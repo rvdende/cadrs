@@ -1660,6 +1660,7 @@ model-plane-type-mid-plane = 중간 평면
 model-plane-type-curve-point = 곡선 점
 model-plane-type-fit = 맞춤
 model-plane-type-tangent = 접선
+model-plane-type-fixed = 고정
 model-sweep-keep-orientation = 프로파일 방향 유지
 model-sweep-lock-direction = 프로파일 방향 잠금
 model-sweep-lock-faces = 프로파일 면 잠금

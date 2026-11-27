@@ -1660,6 +1660,7 @@ model-plane-type-mid-plane = Plano médio
 model-plane-type-curve-point = Curva e ponto
 model-plane-type-fit = Ajuste
 model-plane-type-tangent = Tangente
+model-plane-type-fixed = Fixo
 model-sweep-keep-orientation = Manter a orientação do perfil
 model-sweep-lock-direction = Travar a direção do perfil
 model-sweep-lock-faces = Travar as faces do perfil

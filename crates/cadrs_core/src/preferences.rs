@@ -813,6 +813,7 @@ mod tests {
         let _ = cadrs_fs::remove_dir_all(&dir);
         assert_eq!(Preferences::load(&dir), Preferences::default());
         let p = Preferences {
+            solidworks_importer: Default::default(),
             mouse: MousePreset::SolidWorks,
             mcp: McpPreferences {
                 enabled: true,

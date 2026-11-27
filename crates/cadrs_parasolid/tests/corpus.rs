@@ -1084,3 +1084,209 @@ fn debug_raw_face() {
         }
     }
 }
+
+/// The sections of a part's active `Config-N-Partition` stream: the partition, then the deltas.
+fn partition_sections(sldprt: &Path) -> Vec<Vec<u8>> {
+    let bytes = std::fs::read(sldprt).unwrap();
+    let doc = cadrs_sldprt::SwDocument::read(&bytes).unwrap();
+    let n = doc.active_config().unwrap();
+    let name = doc
+        .partition_streams()
+        .into_iter()
+        .find(|p| p.0 == n)
+        .unwrap()
+        .1
+        .to_string();
+    cadrs_sldprt::container::sections(&doc.streams.streams[&name], 0)
+}
+
+#[test]
+#[ignore]
+fn debug_deltas_bytes() {
+    let Some(dir) = corpus() else { return };
+    let secs = partition_sections(&dir.join(std::env::var("FILE").unwrap()));
+    for (i, s) in secs.iter().enumerate() {
+        let head: String = s
+            .iter()
+            .take(120)
+            .map(|&c| {
+                if (32..127).contains(&c) {
+                    c as char
+                } else {
+                    '.'
+                }
+            })
+            .collect();
+        eprintln!("section {i}: {} bytes: {head}", s.len());
+    }
+    if let Some(d) = secs.get(1) {
+        let at = d.windows(4).position(|w| w == b"PS\0\0").unwrap_or(0);
+        for row in d[at..].chunks(32).take(24) {
+            eprintln!(
+                "{}",
+                row.iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            );
+        }
+        std::fs::write("/tmp/claude-1000/-home-rouan-work-cadrs/23bb6a74-175c-4eb2-a656-619945522a28/scratchpad/c04.deltas", d).unwrap();
+    }
+}
+
+/// A part's deltas: the main line of marks, each delta's size, and the body at each mark
+/// (volume and faces as cadrs imports it).
+#[test]
+#[ignore]
+fn debug_deltas() {
+    let Some(dir) = corpus() else { return };
+    let secs = partition_sections(&dir.join(std::env::var("FILE").unwrap()));
+    let ds = cadrs_parasolid::deltas::parse_deltas(&secs[1]).unwrap();
+    eprintln!(
+        "partition {:?}, current mark {}",
+        ds.partition, ds.current.identifier
+    );
+    let base = cadrs_parasolid::parse(&secs[0]).unwrap();
+    for p in ds.main_line() {
+        let d = ds.deltas.get(&p.index);
+        eprint!(
+            "  mark {} (index {}, preceding {}, new {} del {} mod {}): restored {} created {} older {}",
+            p.identifier,
+            p.index,
+            p.preceding,
+            p.n_new,
+            p.n_del,
+            p.n_copy_mod,
+            d.map_or(0, |d| d.restored.len()),
+            d.map_or(0, |d| d.created.len()),
+            d.map_or(0, |d| d.older.len())
+        );
+        match cadrs_parasolid::deltas::replay(&base, &ds, p.identifier) {
+            Ok(f) => {
+                let faces = f.of_type(14).count();
+                let r =
+                    cadrs_parasolid::file_to_step(&f, "at").and_then(|s| import(s.step.as_bytes()));
+                eprintln!(
+                    " -> {faces} faces: {:?}",
+                    r.map(|v| v
+                        .iter()
+                        .map(|x| (format!("{:.3}", x.0), x.1))
+                        .collect::<Vec<_>>())
+                );
+            }
+            Err(e) => eprintln!(" -> {e}"),
+        }
+    }
+}
+
+/// The body at a feature's partition mark is SolidWorks' own body after that feature: the cube
+/// after Boss-Extrude1, then the finished part after the hole, fillet, chamfer or shell.
+#[test]
+fn deltas_replay_controlled() {
+    let Some(dir) = corpus() else { return };
+    let volume_at = |part: &str, mark: u32| -> f64 {
+        let secs = partition_sections(&dir.join("test files new").join(part).join("model.SLDPRT"));
+        let f = cadrs_parasolid::partition_at_mark(&secs[0], &[&secs[1]], mark).unwrap();
+        let s = cadrs_parasolid::file_to_step(&f, "at").unwrap();
+        import(s.step.as_bytes()).unwrap().iter().map(|x| x.0).sum()
+    };
+    let near = |got: f64, want: f64, what: &str| {
+        assert!((got - want).abs() < 1e-3, "{what}: {got} mm³, want {want}")
+    };
+    let quarter = 10.0 * (1.0 - std::f64::consts::FRAC_PI_4);
+    for (part, before, after, want) in [
+        (
+            "SW2022/C04_cube_hole_5mm",
+            5,
+            11,
+            1000.0 - std::f64::consts::PI * 2.5 * 2.5 * 10.0,
+        ),
+        ("SW2022/C03_cube_fillet_1mm", 5, 9, 1000.0 - quarter),
+        ("SW2022/C09_cube_chamfer_1mm", 5, 7, 995.0),
+        ("SW2022/C10_cube_shell_1mm", 5, 8, 424.0),
+        ("SW2011/C03_cube_fillet_1mm", 6, 10, 1000.0 - quarter),
+        ("SW2011/C09_cube_chamfer_1mm", 6, 8, 995.0),
+        ("SW2011/C10_cube_shell_1mm", 6, 9, 424.0),
+    ] {
+        near(
+            volume_at(part, before),
+            1000.0,
+            &format!("{part} at mark {before}"),
+        );
+        near(
+            volume_at(part, after),
+            want,
+            &format!("{part} at mark {after}"),
+        );
+    }
+}
+
+/// Every deltas section of the corpus reads to its end, and replays to every main-line mark
+/// with every pointer resolving; the current mark is the partition itself. Reports the rest.
+#[test]
+fn deltas_read_everywhere() {
+    let Some(dir) = corpus() else { return };
+    let mut files: Vec<PathBuf> = controlled()
+        .into_iter()
+        .map(|d| d.join("model.SLDPRT"))
+        .collect();
+    let n_controlled = files.len();
+    let mut stack = vec![dir.join("test files online")];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() && !p.ends_with("not-a-part") {
+                stack.push(p);
+            } else if p
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("sldprt"))
+            {
+                files.push(p);
+            }
+        }
+    }
+    let (mut ok, mut marks, mut failures) = (0, 0, Vec::new());
+    for (k, p) in files.iter().enumerate() {
+        let short = p.display().to_string();
+        let r = std::panic::catch_unwind(|| partition_sections(p));
+        let Ok(secs) = r else { continue };
+        if secs.len() < 2 {
+            continue;
+        }
+        let res = (|| -> Result<usize, String> {
+            let base = cadrs_parasolid::parse(&secs[0])?;
+            let ds = cadrs_parasolid::deltas::parse_deltas(&secs[1])?;
+            let mut n = 0;
+            for m in ds.main_line() {
+                let f = cadrs_parasolid::deltas::replay(&base, &ds, m.identifier)?;
+                for node in &f.nodes {
+                    for q in cadrs_parasolid::deltas::pointers(node) {
+                        if f.node(q).is_none() {
+                            return Err(format!(
+                                "mark {}: node {} points at missing {q}",
+                                m.identifier, node.index
+                            ));
+                        }
+                    }
+                }
+                if m.identifier == ds.current.identifier && f.nodes.len() != base.nodes.len() {
+                    return Err("the current mark isn't the partition".into());
+                }
+                n += 1;
+            }
+            Ok(n)
+        })();
+        match res {
+            Ok(n) => {
+                ok += 1;
+                marks += n;
+            }
+            Err(e) => failures.push((k < n_controlled, format!("{short}: {e}"))),
+        }
+    }
+    eprintln!("deltas: {ok} parts read, {marks} marks replayed");
+    for (_, f) in &failures {
+        eprintln!("  {f}");
+    }
+    assert!(!failures.iter().any(|f| f.0), "controlled parts failed");
+}

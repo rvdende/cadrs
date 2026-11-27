@@ -421,12 +421,47 @@ impl Replay<'_> {
             return Ok(());
         }
         // Another plane: an Offset plane from the default plane it is parallel to.
-        let made = self.offset_plane(&frame, &f.name, fr);
+        let made = self
+            .offset_plane(&frame, &f.name, fr)
+            .or_else(|| self.fixed_plane(&frame, &f.name, fr));
         self.planes.insert(f.id, (frame, made));
         if made.is_none() {
-            return Err("a plane not parallel to a default plane is not replayed yet".into());
+            return Err("the plane could not be made".into());
         }
         Ok(())
+    }
+
+    /// A Fixed plane at `frame` (one parallel to no default plane, whose references SolidWorks
+    /// didn't keep or this reader doesn't follow).
+    fn fixed_plane(
+        &mut self,
+        frame: &Frame,
+        name: &str,
+        fr: &mut FeatureReport,
+    ) -> Option<PlaneRef> {
+        let id = FeatureId::new();
+        let kind = FeatureKind::Plane(PlaneFeature {
+            kind: PlaneType::Fixed,
+            fixed: Some(PlaneFrame {
+                origin: frame.origin,
+                u: frame.x,
+                v: frame.y,
+            }),
+            ..PlaneFeature::default()
+        });
+        self.s
+            .run(&AddFeature {
+                element: self.el,
+                feature: id,
+                base_name: "Plane".into(),
+                kind,
+            })
+            .ok()?;
+        self.rename(id, name);
+        self.rebuild(id, fr);
+        let b = self.s.build(self.el)?;
+        let f = *b.planes.get(&id)?;
+        Some(PlaneRef::Feature(cadrs_sketch::FeaturePlane::new(id.0, f)))
     }
 
     /// An Offset plane through `frame`'s origin, parallel to the default plane it is parallel
@@ -507,7 +542,9 @@ impl Replay<'_> {
         if let Some((_, p)) = best {
             return Some(p);
         }
-        self.offset_plane(frame, &format!("{name} plane"), fr)
+        let plane_name = format!("{name} plane");
+        self.offset_plane(frame, &plane_name, fr)
+            .or_else(|| self.fixed_plane(frame, &plane_name, fr))
     }
 
     // Sketches ----------------------------------------------------------------------------

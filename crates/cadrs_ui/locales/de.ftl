@@ -1660,6 +1660,7 @@ model-plane-type-mid-plane = Mittelebene
 model-plane-type-curve-point = Kurvenpunkt
 model-plane-type-fit = Einpassen
 model-plane-type-tangent = Tangential
+model-plane-type-fixed = Fest
 model-sweep-keep-orientation = Profilausrichtung beibehalten
 model-sweep-lock-direction = Profilrichtung fixieren
 model-sweep-lock-faces = Profilflächen fixieren

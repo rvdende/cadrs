@@ -2428,6 +2428,7 @@ model-plane-type-curve-point = Curve point
 model-plane-type-fit = Fit
 # A plane type: tangent to a cylindrical or conical face.
 model-plane-type-tangent = Tangent
+model-plane-type-fixed = Fixed
 model-sweep-keep-orientation = Keep profile orientation
 model-sweep-lock-direction = Lock profile direction
 model-sweep-lock-faces = Lock profile faces

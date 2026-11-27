@@ -396,6 +396,7 @@ fn plane_type_text(p: PlaneType) -> String {
         PlaneType::CurvePoint => "model-plane-type-curve-point",
         PlaneType::Fit => "model-plane-type-fit",
         PlaneType::Tangent => "model-plane-type-tangent",
+        PlaneType::Fixed => "model-plane-type-fixed",
     })
 }
 

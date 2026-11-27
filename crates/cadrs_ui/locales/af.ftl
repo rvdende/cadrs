@@ -1660,6 +1660,7 @@ model-plane-type-mid-plane = Middelvlak
 model-plane-type-curve-point = Kromme en punt
 model-plane-type-fit = Pas
 model-plane-type-tangent = Raaklyn
+model-plane-type-fixed = Vas
 model-sweep-keep-orientation = Behou profieloriëntasie
 model-sweep-lock-direction = Sluit profielrigting
 model-sweep-lock-faces = Sluit profielvlakke

@@ -1660,6 +1660,7 @@ model-plane-type-mid-plane = Средняя плоскость
 model-plane-type-curve-point = Кривая и точка
 model-plane-type-fit = По точкам
 model-plane-type-tangent = Касательная
+model-plane-type-fixed = Фиксированная
 model-sweep-keep-orientation = Сохранять ориентацию профиля
 model-sweep-lock-direction = Зафиксировать направление профиля
 model-sweep-lock-faces = Зафиксировать грани профиля

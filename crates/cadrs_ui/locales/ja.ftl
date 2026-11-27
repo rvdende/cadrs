@@ -1660,6 +1660,7 @@ model-plane-type-mid-plane = 中間平面
 model-plane-type-curve-point = 曲線と点
 model-plane-type-fit = フィット
 model-plane-type-tangent = 正接
+model-plane-type-fixed = 固定
 model-sweep-keep-orientation = プロファイルの向きを維持
 model-sweep-lock-direction = プロファイルの方向をロック
 model-sweep-lock-faces = プロファイルの面をロック

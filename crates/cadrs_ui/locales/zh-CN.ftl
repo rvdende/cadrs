@@ -1660,6 +1660,7 @@ model-plane-type-mid-plane = 中间平面
 model-plane-type-curve-point = 曲线点
 model-plane-type-fit = 拟合
 model-plane-type-tangent = 相切
+model-plane-type-fixed = 固定
 model-sweep-keep-orientation = 保持轮廓方向
 model-sweep-lock-direction = 锁定轮廓方向
 model-sweep-lock-faces = 锁定轮廓面

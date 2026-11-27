@@ -5,6 +5,7 @@
 //! by *SLDPRT format research* (blussyya, CC BY-SA 4.0) and its Apache-2.0 reference reader
 //! (solidworks-converters, `src/parasolid/`); see `NOTICE`.
 
+pub mod deltas;
 pub mod fit;
 pub mod geom;
 pub mod model;
@@ -13,6 +14,7 @@ pub mod resolve;
 pub mod step;
 pub mod xt;
 
+pub use deltas::partition_at_mark;
 pub use xt::{Node, Value, XtFile, parse};
 
 /// What [`transmit_to_step`] makes.

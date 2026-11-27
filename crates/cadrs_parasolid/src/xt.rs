@@ -234,6 +234,8 @@ const GEOM: &str =
 fn base_spec(t: u16) -> Option<String> {
     let g = |rest: &str| format!("{GEOM} {rest}");
     Some(match t {
+        // WORKSPACE, in deltas streams
+        2 => "ws:c:*".into(),
         12 => "highest_node_id:d attributes_groups:p attribute_chains:p surface:p curve:p point:p key:p res_size:f res_linear:f ref_instance:p next:p previous:p state:u owner:p body_type:u nom_geom_state:u shell:p boundary_surface:p boundary_curve:p boundary_point:p region:p edge:p vertex:p".into(),
         13 => "node_id:d attributes_groups:p body:p next:p face:p edge:p vertex:p region:p front_face:p".into(),
         14 => "node_id:d attributes_groups:p tolerance:f next:p previous:p loop:p shell:p surface:p sense:c next_on_surface:p previous_on_surface:p next_front:p previous_front:p front_shell:p".into(),
@@ -371,13 +373,16 @@ fn base_names() -> HashMap<u16, String> {
     .collect()
 }
 
-struct Reader<'a> {
-    raw: &'a [u8],
+pub(crate) struct Reader<'a> {
+    pub(crate) raw: &'a [u8],
     /// Text: the file without line breaks.
     text: Vec<u8>,
     binary: bool,
     le: bool,
-    p: usize,
+    pub(crate) p: usize,
+    /// A deltas stream: every pointer field is followed by a status byte, and a vector of kind
+    /// `h` holds eleven reals.
+    pub(crate) status: bool,
 }
 
 type R<T> = Result<T, String>;
@@ -386,7 +391,7 @@ const NULL_REAL: f64 = -3.14158e13;
 const NULL_INT: i64 = -32764;
 
 impl Reader<'_> {
-    fn buf(&self) -> &[u8] {
+    pub(crate) fn buf(&self) -> &[u8] {
         if self.binary { self.raw } else { &self.text }
     }
     fn need(&self, n: usize) -> R<()> {
@@ -395,7 +400,7 @@ impl Reader<'_> {
         }
         Ok(())
     }
-    fn byte(&mut self) -> R<u8> {
+    pub(crate) fn byte(&mut self) -> R<u8> {
         self.need(1)?;
         let b = self.buf()[self.p];
         self.p += 1;
@@ -404,7 +409,7 @@ impl Reader<'_> {
     fn chr(&mut self) -> R<char> {
         Ok(char::from(self.byte()?))
     }
-    fn bytes(&mut self, n: usize) -> R<&[u8]> {
+    pub(crate) fn bytes(&mut self, n: usize) -> R<&[u8]> {
         self.need(n)?;
         let s = self.p;
         self.p += n;
@@ -490,12 +495,12 @@ impl Reader<'_> {
         }
         Ok(Some(v))
     }
-    fn int(&mut self, kind: char) -> R<i64> {
+    pub(crate) fn int(&mut self, kind: char) -> R<i64> {
         self.num(kind)?
             .map(|v| v as i64)
             .ok_or_else(|| format!("null where a count is expected at {}", self.p))
     }
-    fn ptr(&mut self) -> R<usize> {
+    pub(crate) fn ptr(&mut self) -> R<usize> {
         if !self.binary {
             let v = self.int('d')?;
             return usize::try_from(v).map_err(|_| "negative pointer".to_string());
@@ -550,7 +555,13 @@ impl Reader<'_> {
     }
     fn value(&mut self, kind: char) -> R<Value> {
         Ok(match kind {
-            'p' => Value::Ptr(self.ptr()?),
+            'p' => {
+                let p = self.ptr()?;
+                if self.status {
+                    self.byte()?;
+                }
+                Value::Ptr(p)
+            }
             'c' => Value::Char(self.chr()?),
             'l' => {
                 if self.binary {
@@ -575,11 +586,15 @@ impl Reader<'_> {
                 let n = match kind {
                     'i' => 2,
                     'b' => 6,
+                    'h' if self.status => 11,
                     _ => 3,
                 };
                 let mut v = Vec::with_capacity(n);
                 for _ in 0..n {
                     v.push(self.num('f')?.unwrap_or(f64::NAN));
+                }
+                if n == 11 {
+                    v.truncate(3);
                 }
                 Value::Reals(v)
             }
@@ -657,21 +672,86 @@ pub fn parse(bytes: &[u8]) -> Result<XtFile, String> {
 }
 
 pub fn parse_as(raw: &[u8], binary: bool) -> Result<XtFile, String> {
-    let text = if binary {
-        Vec::new()
-    } else {
-        raw.iter()
-            .copied()
-            .filter(|&c| c != b'\r' && c != b'\n')
-            .collect()
-    };
-    let mut r = Reader {
-        raw,
-        text,
-        binary,
-        le: false,
-        p: 0,
-    };
+    let mut r = Reader::new(raw, binary);
+    let header = read_header(&mut r)?;
+    let mut st = SchemaState::new();
+    let mut nodes = Vec::new();
+    let mut by_index = HashMap::new();
+    loop {
+        if nodes.len() > 5_000_000 {
+            return Err("node limit".into());
+        }
+        let start = r.p;
+        let t = r.int('n')?;
+        if t == 1 {
+            if r.ptr()? != 0 {
+                return Err("nonzero terminator".into());
+            }
+            break;
+        }
+        let node = read_node(&mut r, &header, &mut st, t, start)?;
+        if node.index == 0 || by_index.contains_key(&node.index) {
+            return Err(format!(
+                "invalid or repeated node index {} at {start}",
+                node.index
+            ));
+        }
+        by_index.insert(node.index, nodes.len());
+        nodes.push(node);
+    }
+    if r.p != r.buf().len() {
+        // Trailing bytes after the terminator: tolerated (some writers pad), but only whitespace or zeros.
+        if r.buf()[r.p..].iter().any(|&c| c != 0 && c != b' ') {
+            return Err(format!("trailing content at {}", r.p));
+        }
+    }
+    Ok(XtFile {
+        header,
+        nodes,
+        by_index,
+        names: st.names,
+    })
+}
+
+/// Node types' field lists and names, as a file declares them on first use.
+pub(crate) struct SchemaState {
+    pub(crate) names: HashMap<u16, String>,
+    schemas: HashMap<u16, Vec<Field>>,
+}
+
+impl SchemaState {
+    pub(crate) fn new() -> Self {
+        Self {
+            names: base_names(),
+            schemas: HashMap::new(),
+        }
+    }
+}
+
+impl<'a> Reader<'a> {
+    pub(crate) fn new(raw: &'a [u8], binary: bool) -> Self {
+        let text = if binary {
+            Vec::new()
+        } else {
+            raw.iter()
+                .copied()
+                .filter(|&c| c != b'\r' && c != b'\n')
+                .collect()
+        };
+        Reader {
+            raw,
+            text,
+            binary,
+            le: false,
+            p: 0,
+            status: false,
+        }
+    }
+}
+
+/// The transmit header, up to the first node.
+pub(crate) fn read_header(r: &mut Reader) -> Result<Header, String> {
+    let (raw, binary) = (r.raw, r.binary);
     let marker = b"**END_OF_HEADER";
     let description = if binary && find(raw, marker).is_none() && raw.first() == Some(&b'B') {
         // Bare binary (Parasolid 9): `B`, then everything little-endian.
@@ -728,148 +808,124 @@ pub fn parse_as(raw: &[u8], binary: bool) -> Result<XtFile, String> {
     if r.int('d')? != 0 {
         return Err("nonzero userfield size".into());
     }
-    let header = Header {
+    Ok(Header {
         schema,
         description,
         is_base,
         version,
         little_endian: r.le,
         binary,
-    };
+    })
+}
 
-    let mut names = base_names();
-    let mut schemas: HashMap<u16, Vec<Field>> = HashMap::new();
-    let mut nodes = Vec::new();
-    let mut by_index = HashMap::new();
-    loop {
-        if nodes.len() > 5_000_000 {
-            return Err("node limit".into());
+/// One node after its type `t`: its schema on first use, then its count, index and fields.
+pub(crate) fn read_node(
+    r: &mut Reader,
+    header: &Header,
+    st: &mut SchemaState,
+    t: i64,
+    start: usize,
+) -> Result<Node, String> {
+    let (is_base, version) = (header.is_base, header.version);
+    let t = u16::try_from(t).map_err(|_| format!("node type {t} at {start}"))?;
+    if let std::collections::hash_map::Entry::Vacant(slot) = st.schemas.entry(t) {
+        let v9 = if version == 9008 { v9_spec(t) } else { None };
+        let base = base_spec(t).map(|s| spec(&s)).or_else(|| v9.map(spec));
+        if is_base && base.is_none() {
+            return Err(format!(
+                "node type {t} is not in the base schema (at {start})"
+            ));
         }
-        let start = r.p;
-        let t = r.int('n')?;
-        if t == 1 {
-            if r.ptr()? != 0 {
-                return Err("nonzero terminator".into());
-            }
-            break;
-        }
-        let t = u16::try_from(t).map_err(|_| format!("node type {t} at {start}"))?;
-        if let std::collections::hash_map::Entry::Vacant(slot) = schemas.entry(t) {
-            let v9 = if version == 9008 { v9_spec(t) } else { None };
-            let base = base_spec(t).map(|s| spec(&s)).or_else(|| v9.map(spec));
-            if is_base && base.is_none() {
-                return Err(format!(
-                    "node type {t} is not in the base schema (at {start})"
-                ));
-            }
-            let declared = if is_base { 255 } else { r.int('u')? };
-            let from_base = if let Some(s) = v9 {
-                Some(spec(s))
-            } else if is_base && base_file_spec(t).is_some() {
-                base_file_spec(t).map(spec)
-            } else {
-                base.clone()
-            };
-            let mut fields = Vec::new();
-            match base {
-                None => {
-                    if declared == 255 {
-                        return Err(format!("no base schema for node type {t} at {start}"));
-                    }
-                    let name = r.short_string()?;
-                    let _description = r.short_string()?;
-                    if name.is_empty()
-                        || !name
-                            .chars()
-                            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
-                    {
-                        return Err(format!("malformed new type {t} at {start}"));
-                    }
-                    names.insert(t, name);
-                    for _ in 0..declared {
-                        fields.push(r.field()?);
-                    }
-                }
-                Some(base) => {
-                    if declared == 255 {
-                        fields = from_base.unwrap();
-                    } else {
-                        let mut cursor = 0;
-                        loop {
-                            match r.chr()? {
-                                'Z' => break,
-                                op @ ('C' | 'D') => {
-                                    let f = base
-                                        .get(cursor)
-                                        .ok_or_else(|| format!("base exhausted for type {t}"))?;
-                                    if op == 'C' {
-                                        fields.push(f.clone());
-                                    }
-                                    cursor += 1;
-                                }
-                                'I' | 'A' => fields.push(r.field()?),
-                                op => {
-                                    return Err(format!("unknown schema edit {op:?} for type {t}"));
-                                }
-                            }
-                        }
-                        if cursor != base.len() || fields.len() as i64 != declared {
-                            return Err(format!("schema count for type {t}"));
-                        }
-                    }
-                }
-            }
-            slot.insert(fields);
-        }
-        let fields = schemas[&t].clone();
-        let length = if fields.iter().any(|f| f.count.is_none()) {
-            let l = r.int('d')?;
-            if !(0..=10_000_000).contains(&l) {
-                return Err(format!("variable length {l}"));
-            }
-            l as usize
+        let declared = if is_base { 255 } else { r.int('u')? };
+        let from_base = if let Some(s) = v9 {
+            Some(spec(s))
+        } else if is_base && base_file_spec(t).is_some() {
+            base_file_spec(t).map(spec)
         } else {
-            0
+            base.clone()
         };
-        let index = r.ptr()?;
-        if index == 0 || by_index.contains_key(&index) {
-            return Err(format!("invalid or repeated node index {index} at {start}"));
-        }
-        let mut values = Vec::with_capacity(fields.len());
-        for f in &fields {
-            let n = f.count.unwrap_or(length);
-            let v = if f.count.is_none() && !f.transmit {
-                Value::Null
-            } else if f.kind == 'c' && f.count.is_none() {
-                Value::Str(r.string(n)?)
-            } else if f.count != Some(1) {
-                let mut l = Vec::with_capacity(n);
-                for _ in 0..n {
-                    l.push(r.value(f.kind)?);
+        let mut fields = Vec::new();
+        match base {
+            None => {
+                if declared == 255 {
+                    return Err(format!("no base schema for node type {t} at {start}"));
                 }
-                Value::List(l)
-            } else {
-                r.value(f.kind)?
-            };
-            values.push((f.name.clone(), v));
+                let name = r.short_string()?;
+                let _description = r.short_string()?;
+                if name.is_empty()
+                    || !name
+                        .chars()
+                        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+                {
+                    return Err(format!("malformed new type {t} at {start}"));
+                }
+                st.names.insert(t, name);
+                for _ in 0..declared {
+                    fields.push(r.field()?);
+                }
+            }
+            Some(base) => {
+                if declared == 255 {
+                    fields = from_base.unwrap();
+                } else {
+                    let mut cursor = 0;
+                    loop {
+                        match r.chr()? {
+                            'Z' => break,
+                            op @ ('C' | 'D') => {
+                                let f = base
+                                    .get(cursor)
+                                    .ok_or_else(|| format!("base exhausted for type {t}"))?;
+                                if op == 'C' {
+                                    fields.push(f.clone());
+                                }
+                                cursor += 1;
+                            }
+                            'I' | 'A' => fields.push(r.field()?),
+                            op => return Err(format!("unknown schema edit {op:?} for type {t}")),
+                        }
+                    }
+                    if cursor != base.len() || fields.len() as i64 != declared {
+                        return Err(format!("schema count for type {t}"));
+                    }
+                }
+            }
         }
-        by_index.insert(index, nodes.len());
-        nodes.push(Node {
-            type_id: t,
-            index,
-            fields: values,
-        });
+        slot.insert(fields);
     }
-    if r.p != r.buf().len() {
-        // Trailing bytes after the terminator: tolerated (some writers pad), but only whitespace or zeros.
-        if r.buf()[r.p..].iter().any(|&c| c != 0 && c != b' ') {
-            return Err(format!("trailing content at {}", r.p));
+    let fields = st.schemas[&t].clone();
+    let length = if fields.iter().any(|f| f.count.is_none()) {
+        let l = r.int('d')?;
+        if !(0..=10_000_000).contains(&l) {
+            return Err(format!("variable length {l}"));
         }
+        l as usize
+    } else {
+        0
+    };
+    // the node's own index carries no status byte
+    let index = r.ptr()?;
+    let mut values = Vec::with_capacity(fields.len());
+    for f in &fields {
+        let n = f.count.unwrap_or(length);
+        let v = if f.count.is_none() && !f.transmit {
+            Value::Null
+        } else if f.kind == 'c' && f.count.is_none() {
+            Value::Str(r.string(n)?)
+        } else if f.count != Some(1) {
+            let mut l = Vec::with_capacity(n);
+            for _ in 0..n {
+                l.push(r.value(f.kind)?);
+            }
+            Value::List(l)
+        } else {
+            r.value(f.kind)?
+        };
+        values.push((f.name.clone(), v));
     }
-    Ok(XtFile {
-        header,
-        nodes,
-        by_index,
-        names,
+    Ok(Node {
+        type_id: t,
+        index,
+        fields: values,
     })
 }

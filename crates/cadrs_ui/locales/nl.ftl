@@ -1660,6 +1660,7 @@ model-plane-type-mid-plane = Middenvlak
 model-plane-type-curve-point = Curve en punt
 model-plane-type-fit = Passend
 model-plane-type-tangent = Rakend
+model-plane-type-fixed = Vast
 model-sweep-keep-orientation = Profieloriëntatie behouden
 model-sweep-lock-direction = Profielrichting vergrendelen
 model-sweep-lock-faces = Profielvlakken vergrendelen
