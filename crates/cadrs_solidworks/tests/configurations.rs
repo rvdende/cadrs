@@ -63,6 +63,5 @@ fn configurations_rebuild_their_saved_bodies() {
             }
         })
         .expect("the rows were checked");
-    // (One row, "25", is the kernel's: its cut's end face on the holes leaves an open shell.)
-    assert!(rows_ok >= 4, "{rows_ok} rows rebuild their saved body");
+    assert_eq!(rows_ok, rows.len(), "every row rebuilds its saved body");
 }

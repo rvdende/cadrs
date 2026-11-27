@@ -274,10 +274,16 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
             && (!pu || (a.x - b.x).abs() < 1e-3 * mu)
             && (!pv || (a.y - b.y).abs() < 1e-3 * mv)
     };
+    // The node of vertex `v` nearest `p` within the tolerance (the nearest, not the first: an
+    // edge shorter than it has a node at each end, both of one vertex), else a new one.
     let node_of = |v: usize, p: P2, nodes: &mut Vec<(usize, P2)>| -> usize {
-        if let Some(i) = nodes
+        if let Some((i, _)) = nodes
             .iter()
-            .position(|(nv, np)| *nv == v && (np - p).norm() < ntol * 100.0)
+            .enumerate()
+            .filter(|(_, (nv, _))| *nv == v)
+            .map(|(i, (_, np))| (i, (np - p).norm()))
+            .filter(|(_, d)| *d < ntol * 100.0)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
         {
             return i;
         }
@@ -286,8 +292,24 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
     };
     let mut ends: Vec<[usize; 2]> = Vec::with_capacity(arcs.len());
     for a in &arcs {
-        let s = node_of(a.v[0], o(a.uv_at(0.0)), &mut nodes);
-        let e = node_of(a.v[1], o(a.uv_at(1.0)), &mut nodes);
+        let (p0, p1) = (o(a.uv_at(0.0)), o(a.uv_at(1.0)));
+        let s = node_of(a.v[0], p0, &mut nodes);
+        let mut e = node_of(a.v[1], p1, &mut nodes);
+        // An edge shorter than the tolerance, both its ends one vertex but not one point (a
+        // tolerant vertex's gap in an imported face, a nanometre long): two nodes, as the arcs
+        // on either side of it end at one or the other; one node would make it a loop of its
+        // own, which the walk round the face's loops takes in place of the way on. (An arc
+        // closing on itself, its ends one point, keeps one.)
+        if e == s && a.v[0] == a.v[1] && p0 != p1 && {
+            // Its ends as far apart as it is long: a short straight piece, not a loop.
+            let mid = o(a.uv_at(0.5));
+            let gap = (p1 - p0).norm();
+            gap > 0.5 * ((mid - p0).norm() + (p1 - mid).norm())
+                && gap > tol::ROUNDOFF_FINE * (1.0 + size)
+        } {
+            nodes.push((a.v[1], p1));
+            e = nodes.len() - 1;
+        }
         ends.push([s, e]);
     }
     // Then nodes of one vertex `near` each other are one, unless an arc runs between them (an
@@ -694,6 +716,63 @@ mod tests {
             deg: false,
         };
         let r = split_face(&surf, false, &boundary, &[cut]);
+        assert_eq!(
+            r.faces.len(),
+            2,
+            "{:?}",
+            r.faces.iter().map(|f| f.len()).collect::<Vec<_>>()
+        );
+    }
+
+    /// A face's sides each with an edge a few nanometres long whose ends are one vertex (a
+    /// tolerant vertex's gap in an imported part: a VEX angle's scallop), cut across the middle:
+    /// two faces, each with its own short edge. (The short edge's ends were one node, a loop of
+    /// its own the walk took in place of the way on; the face stayed whole and was dropped.)
+    #[test]
+    fn edge_shorter_than_the_tolerance_one_vertex() {
+        let surf = Surface::Cylinder {
+            f: Frame::from_z(P3::origin(), V3::z()),
+            r: 0.4,
+        };
+        let arc = |edge, fwd, pc, t: [f64; 2], v: [usize; 2]| Arc {
+            edge,
+            fwd,
+            pc,
+            t,
+            v,
+            cut: false,
+            deg: false,
+        };
+        let gap = 2e-9;
+        // Clockwise in (u, v), as a concave face's is: bottom right to left, the left side up
+        // (its short piece first), the top left to right, the right side down (its short piece
+        // last).
+        let boundary = vec![vec![
+            arc(0, false, line((0.0, 0.0), (1.0, 0.0)), [0.0, 1.0], [10, 20]),
+            arc(
+                1,
+                false,
+                line((-1.0, 0.0), (1.0, 0.0)),
+                [0.0, 1.0],
+                [20, 11],
+            ),
+            arc(2, true, line((-1.0, 0.0), (0.0, 1.0)), [0.0, gap], [11, 11]),
+            arc(3, true, line((-1.0, 0.0), (0.0, 1.0)), [gap, 1.0], [11, 12]),
+            arc(4, true, line((-1.0, 1.0), (1.0, 0.0)), [0.0, 1.0], [12, 21]),
+            arc(5, true, line((0.0, 1.0), (1.0, 0.0)), [0.0, 1.0], [21, 13]),
+            arc(6, false, line((1.0, 0.0), (0.0, 1.0)), [gap, 1.0], [13, 10]),
+            arc(7, false, line((1.0, 0.0), (0.0, 1.0)), [0.0, gap], [10, 10]),
+        ]];
+        let cut = Arc {
+            edge: 8,
+            fwd: true,
+            pc: line((0.0, 0.0), (0.0, 1.0)),
+            t: [0.0, 1.0],
+            v: [20, 21],
+            cut: true,
+            deg: false,
+        };
+        let r = split_face(&surf, true, &boundary, &[cut]);
         assert_eq!(
             r.faces.len(),
             2,
