@@ -85,6 +85,10 @@ pub enum FeatureKind {
     /// A body imported from another file (`Imported1`): its geometry is in the partition
     /// (`Config-N-FeatureBodies/LocalBodies`), not in the tree.
     ImportedBody,
+    /// An imported surface (`moRefSurface_c`, "Surface-Imported1"): a sheet body, stored like
+    /// imported bodies in `Config-N-FeatureBodies/LocalBodies` (in tree order, imported
+    /// bodies and surfaces alike). Its own data isn't decoded.
+    ImportedSurface,
     /// A feature whose class the model doesn't type yet.
     Unknown,
 }
@@ -488,6 +492,18 @@ pub fn feature_tree_with(a: &Archive, dims: DimensionLookup) -> FeatureTree {
                     && sc.points.len() > 1
                 {
                     f.kind = FeatureKind::Sketch(scanned_sketch(sc));
+                }
+                // a plane whose read stopped after its frame
+                if o.class == "moRefPlane_c"
+                    && let Some(d) = cx
+                        .obj(o.get("data"))
+                        .filter(|d| d.get("frame_only").is_some())
+                {
+                    f.kind = FeatureKind::Plane(cx.plane(d));
+                }
+                // an imported surface: nothing of it is decoded but its node
+                if o.class == "moRefSurface_c" {
+                    f.kind = FeatureKind::ImportedSurface;
                 }
                 // an extrude whose decode stopped: its end condition read from the bytes
                 // stepped over, when its node (flags: cut or boss) was read and it starts at

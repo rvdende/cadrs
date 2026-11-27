@@ -279,7 +279,10 @@ impl Replay<'_> {
         };
         // An imported body needs nothing from the tree but its order: by class, even where the
         // reader stepped over it.
-        let imported = matches!(f.class.as_str(), "moBaseBody_c" | "moMBimport_c");
+        let imported = matches!(
+            f.class.as_str(),
+            "moBaseBody_c" | "moMBimport_c" | "moRefSurface_c"
+        );
         let result = match &f.kind {
             _ if imported => self.imported_body(f, &mut fr),
             SwKind::Material { name } => {
@@ -306,6 +309,8 @@ impl Replay<'_> {
             SwKind::SplitLine(x) => self.split_line(f, x, &mut fr),
             SwKind::CircularPattern(_) => Err("circular patterns are not replayed yet".to_string()),
             SwKind::ImportedBody => self.imported_body(f, &mut fr),
+            // A surface imported into the part (its sheet is the next LocalBodies section too).
+            SwKind::ImportedSurface => self.imported_body(f, &mut fr),
             SwKind::Mirror(x) => self.mirror(f, x, &mut fr),
             SwKind::LinearPattern(x) => self.linear_pattern(f, x, &mut fr),
             SwKind::Unknown => Err(format!("{} is not read yet", f.class)),

@@ -101,8 +101,22 @@ impl Reader<'_> {
                     &[150, 146, 140, 144, 148, 152, 154]
                 };
                 self.skip_before_object(lens, false)?;
-                let d = self.object()?;
-                self.put(id, "data", d);
+                let first = self.objects.len();
+                match self.object() {
+                    Ok(d) => self.put(id, "data", d),
+                    Err(e) => {
+                        // the frame read before the rest stopped still places the plane
+                        if let Some(i) = self
+                            .objects
+                            .get(first)
+                            .filter(|o| o.get("frame_only").is_some())
+                            .map(|o| o.index)
+                        {
+                            self.put(id, "data", Val::Obj(i));
+                        }
+                        return Err(e);
+                    }
+                }
             }
             // default plane: origin, normal, optional 3×3 rotation, then display data
             "moDefaultRefPlnData_c" => {
@@ -138,8 +152,14 @@ impl Reader<'_> {
                 // folder, 28 in a plain folder) and itself
                 if name.ends_with("___EndTag___") {
                     self.object()?;
-                    self.skip(if class == "moFtrFolder_c" { 28 } else { 32 })?;
-                    self.object()?;
+                    // some files (a 2016 part) write 24 bytes of settings and no closing
+                    // object: the next feature follows
+                    if class == "moFtrFolder_c" && self.next_is_feature(self.p + 24) {
+                        self.skip(24)?;
+                    } else {
+                        self.skip(if class == "moFtrFolder_c" { 28 } else { 32 })?;
+                        self.object()?;
+                    }
                 }
             }
             // ---- sketches ----
@@ -681,6 +701,39 @@ impl Reader<'_> {
                 self.put(id, "dim", d);
                 let d2 = self.object()?;
                 self.put(id, "dim2", d2);
+            }
+            // planes made in other ways (fixed, absolute, through points or lines, mid plane,
+            // at an angle): their data opens with the plane's frame, like the default plane's;
+            // the rest (the references) isn't decoded
+            "moRefPlnData_c"
+            | "moFixedRefPlnData_c"
+            | "moAbsoluteRefPlnData_c"
+            | "moFacePtRefPlnData_c"
+            | "moLinePtRefPlnData_c"
+            | "moConstraintMidPlaneRefplaneData_c"
+            | "moConstraintCoincLineAtAnglePlaneRefplaneData_c" => {
+                self.plane_frame(id, "")?;
+                let o = &self.objects[id];
+                let unit = |v: [f64; 3]| {
+                    ((v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() - 1.0).abs() < 1e-6
+                };
+                let ok = o.vec3("normal").is_some_and(unit)
+                    && o.vec3("origin")
+                        .is_some_and(|v| v.iter().all(|x| x.is_finite() && x.abs() < 1e3))
+                    && o.list("rot").iter().all(|r| {
+                        let l = r.as_list();
+                        l.len() == 3
+                            && unit([
+                                l[0].as_f64().unwrap_or(0.0),
+                                l[1].as_f64().unwrap_or(0.0),
+                                l[2].as_f64().unwrap_or(0.0),
+                            ])
+                    });
+                if !ok {
+                    return self.err(format!("{class}: no plane frame"));
+                }
+                self.put(id, "frame_only", 1u8);
+                self.skip_to_next_feature(64_000)?;
             }
             "moFaceRefPlnData_c" => {
                 self.plane_frame(id, "")?;
