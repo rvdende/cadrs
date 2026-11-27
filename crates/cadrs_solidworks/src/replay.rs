@@ -2110,7 +2110,7 @@ impl Replay<'_> {
                 kind: PatternKind::Circular,
                 pattern_type: PatternType::Feature,
                 features: features.clone(),
-                axis: Some(axis.clone()),
+                axis: Some(*axis),
                 angle: total,
                 angle_expr: format!("{} deg", fmt_num(total)),
                 equal_spacing: equal || full,
@@ -2126,11 +2126,11 @@ impl Replay<'_> {
         for a in &axes {
             for equal in if full { vec![true] } else { vec![false, true] } {
                 for flip in [false, true] {
-                    tries.push((a.clone(), equal, flip));
+                    tries.push((*a, equal, flip));
                 }
             }
         }
-        let (a0, e0, f0) = tries[0].clone();
+        let (a0, e0, f0) = tries[0];
         let id = self.add(f, "Circular pattern", make(&a0, e0, f0), fr)?;
         if self.as_saved_after(f) == Some(false) {
             let mut found = false;
