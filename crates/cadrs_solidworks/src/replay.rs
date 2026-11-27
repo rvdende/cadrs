@@ -539,7 +539,12 @@ impl Replay<'_> {
                     b
                 })
             }
-            sw::SketchPlane::Unknown => Err("its plane is not read yet".into()),
+            // A plane the reader didn't name but whose frame it found (a scanned sketch): placed
+            // by that frame. A normal alone doesn't fix the sketch's axes.
+            sw::SketchPlane::Unknown => match (sk.rotation, sk.origin.or(sk.offset)) {
+                (Some(rot), Some(o)) => Ok(Frame::from_sw(o, Some(rot))),
+                _ => Err("its plane is not read yet".into()),
+            },
         }
     }
 

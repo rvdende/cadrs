@@ -14,6 +14,7 @@ pub mod design_table;
 pub mod features;
 pub mod keywords;
 pub mod mates;
+pub mod sketch_scan;
 
 use container::{ContainerKind, Streams};
 
@@ -299,7 +300,74 @@ impl SwDocument {
 
     /// Configuration `config`'s feature tree, typed ([`features`]).
     pub fn feature_tree(&self, config: u32) -> Option<features::FeatureTree> {
-        Some(features::feature_tree(&self.feature_archive(config)?))
+        let a = self.feature_archive(config)?;
+        // KeyWords shows the saved configuration's dimensions, in the document's length unit
+        if Some(config) != self.active_config() {
+            return Some(features::feature_tree(&a));
+        }
+        let unit = self.length_unit();
+        let kw = self.keywords();
+        let lookup = |id: u32, name: &str, dim: &str| -> Option<f64> {
+            let k = kw
+                .iter()
+                .find(|k| k.id == id && k.name == name)
+                .or_else(|| kw.iter().find(|k| k.name == name))?;
+            let text = &k.dimensions.iter().find(|(n, _)| n == dim)?.1;
+            let v: f64 = text.trim().parse().ok()?;
+            Some(v * unit?)
+        };
+        Some(features::feature_tree_with(&a, &lookup))
+    }
+
+    /// The length the document displays lengths in (KeyWords and equations write them in it),
+    /// in metres: `SW_UnitsLinear` of `docProps/ISolidWorksInformation.xml` (0 mm, 1 cm, 2 m,
+    /// 3 inch, 4 foot, 7 nm, 8 µm, 9 mil).
+    pub fn length_unit(&self) -> Option<f64> {
+        let code = self.length_unit_xml().or_else(|| self.length_unit_config());
+        Some(match code? {
+            0 => 0.001,
+            1 => 0.01,
+            2 => 1.0,
+            3 => 0.0254,
+            4 => 0.3048,
+            7 => 1e-9,
+            8 => 1e-6,
+            9 => 0.0000254,
+            _ => return None,
+        })
+    }
+
+    /// The length unit's code in the document properties (`SW_UnitsLinear`).
+    pub fn length_unit_xml(&self) -> Option<u32> {
+        let x = self.streams.get("ISolidWorksInformation.xml")?;
+        let x = String::from_utf8_lossy(x);
+        let at = x.find("\"SW_UnitsLinear\"")?;
+        let rest = &x[at..];
+        let v = rest.find("<vt:i4>").map(|i| &rest[i + 7..])?;
+        v[..v.find('<')?].trim().parse().ok()
+    }
+
+    /// The length unit's code in the configuration's units table: the u16 after the 62-byte
+    /// base of the first `moLengthUserUnits_c` of `Config-N` (modern documents; cadmpeg,
+    /// sldprt.md §8).
+    pub fn length_unit_config(&self) -> Option<u32> {
+        if self.streams.get("Contents/Config-0").is_none() && self.streams.get("Config-0").is_none()
+        {
+            return None;
+        }
+        let n = self.active_config().unwrap_or(0);
+        let b = self
+            .streams
+            .get(&format!("Config-{n}"))
+            .or_else(|| self.streams.get("Config-0"))?;
+        let name = b"moLengthUserUnits_c";
+        let at = b.windows(name.len()).position(|w| w == name)? + name.len();
+        // the base: u32 places, u32, f64, u32, u32, f64, u32 8, u32, u32, u32, f64, 6 bytes
+        if b.get(at + 32..at + 36) != Some(&[8, 0, 0, 0]) {
+            return None;
+        }
+        let u = u16::from_le_bytes(b.get(at + 62..at + 64)?.try_into().ok()?);
+        (u <= 10).then_some(u32::from(u))
     }
 
     /// The saved configuration's feature tree.

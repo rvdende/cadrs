@@ -10,5 +10,11 @@ and ports parts of its reference implementation,
   https://github.com/blussyya/solidworks-converters, Apache-2.0,
   and the scripts of https://github.com/blussyya/sldprt-research-dump (code: Apache-2.0).
 
+and takes knowledge (not code) from
+
+  cadmpeg (Apache-2.0 code, CC BY 4.0 documentation), docs/formats/sldprt.md:
+  the sketch record markers, the partition marks (moPMarkRecord_c), configuration
+  manifests.
+
 Changes: rewritten in Rust; the readers follow the same layouts. No SolidWorks or Parasolid
 source code, binaries or SDK files were used.

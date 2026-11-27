@@ -30,7 +30,10 @@ fn main() {
                 ),
                 k => format!("{k:?}").chars().take(40).collect::<String>(),
             };
-            println!("   [{}] {:24} {:#010x} {}", f.id, f.name, f.flags, extra);
+            println!(
+                "   [{}] {:24} {:#010x} mark {:?} {}",
+                f.id, f.name, f.flags, f.mark, extra
+            );
         }
     }
 }

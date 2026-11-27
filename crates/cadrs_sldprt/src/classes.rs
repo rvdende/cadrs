@@ -317,6 +317,8 @@ impl Reader<'_> {
                 self.put(id, "owner", o);
             }
             // the data object every feature carries (class from Config-0)
+            // the feature data: u32 at +0 is the partition mark set after the feature (named
+            // `version` here), u32 form, u32 form word, …
             "moPMarkRecord_c" => {
                 let v = self.u32()?;
                 self.put(id, "version", v);

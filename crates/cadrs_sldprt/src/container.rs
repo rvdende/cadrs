@@ -468,6 +468,11 @@ pub fn embedded_sections(b: &[u8]) -> Vec<Vec<u8>> {
     out
 }
 
+/// Where `pat` first occurs in `b` at or after `from`.
+pub fn find_at(b: &[u8], pat: &[u8], from: usize) -> Option<usize> {
+    find(b, pat, from)
+}
+
 /// Where `pat` first occurs in `b`.
 pub fn find_bytes_at(b: &[u8], pat: &[u8]) -> Option<usize> {
     find(b, pat, 0)

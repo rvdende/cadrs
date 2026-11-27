@@ -54,10 +54,15 @@ pub struct Feature {
     /// children is 1 (found on the VEX parts whose "30" configuration suppresses the length
     /// cut, the other configurations having it at 0).
     pub suppressed: bool,
+    /// The partition mark (Parasolid PMARK id) set after this feature: the u32 at +0 of the
+    /// feature data (`moPMarkRecord_c`) it holds, when it holds one (cadmpeg, sldprt.md §3.4).
+    /// The partition's deltas lead back from the current mark through these marks.
+    pub mark: Option<u32>,
 }
 
 /// What a feature is.
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)] // kept unboxed: the importer matches on it
 pub enum FeatureKind {
     /// Folders, lights, notes and the like: nothing to build.
     Folder,
@@ -217,6 +222,14 @@ pub struct Sketch {
     pub face_parasolid: Option<Vec<u8>>,
     /// The sketch's patterns (circular ones read; fitted on one part).
     pub patterns: Vec<SkPattern>,
+    /// For a scanned sketch on a face: the frame of its hidden plane (origin in metres, and
+    /// [`Self::rotation`] its axes; without a rotation, the normal alone).
+    pub origin: Option<[f64; 3]>,
+    pub normal: Option<[f64; 3]>,
+    /// Found by record signature after the full decode stopped ([`crate::sketch_scan`]):
+    /// points, lines, arcs and circles, and the plane and rotation when found; no relations,
+    /// dimensions or regions.
+    pub scanned: bool,
 }
 
 /// A sketch pattern: copies of sketch entities about a centre (circular) or along directions
@@ -323,6 +336,11 @@ pub struct CircularPattern {
     pub features: Vec<u32>,
     pub axis: Option<External>,
     pub dimensions: Vec<Dimension>,
+    /// The instance count (seed included): the pattern's integer dimension.
+    pub count: Option<u32>,
+    /// The angle (radians): the total angle with equal spacing (360° = 2π), else between
+    /// instances. Whether spacing is equal isn't decoded: an angle of 2π reads as equal.
+    pub angle: Option<f64>,
 }
 
 /// A mirror of features, faces or bodies about a plane or planar face.
@@ -430,6 +448,16 @@ fn is_cut(o: &Obj) -> bool {
 
 /// Reads the typed tree from an archive.
 pub fn feature_tree(a: &Archive) -> FeatureTree {
+    feature_tree_with(a, &|_, _, _| None)
+}
+
+/// A dimension's value (metres or radians) found elsewhere than the feature's own objects: by
+/// feature id, feature name and dimension name (`D1`).
+pub type DimensionLookup<'a> = &'a dyn Fn(u32, &str, &str) -> Option<f64>;
+
+/// [`feature_tree`], with the values of dimensions the archive doesn't give looked up in
+/// `dims` (the KeyWords index, for the configuration it shows).
+pub fn feature_tree_with(a: &Archive, dims: DimensionLookup) -> FeatureTree {
     let cx = Cx { a };
     let mut features = Vec::new();
     let last = a.top.len().checked_sub(1);
@@ -451,6 +479,59 @@ pub fn feature_tree(a: &Archive) -> FeatureTree {
             if let Some(why) = stopped {
                 f.kind = FeatureKind::Unknown;
                 f.skipped = Some(why);
+                // a sketch whose decode stopped: its geometry by record signature
+                if let Some(sc) = a
+                    .skipped
+                    .iter()
+                    .find(|s| s.index == i)
+                    .and_then(|s| s.sketch.as_ref())
+                    && sc.points.len() > 1
+                {
+                    f.kind = FeatureKind::Sketch(scanned_sketch(sc));
+                }
+                // an extrude whose decode stopped: its end condition read from the bytes
+                // stepped over, when its node (flags: cut or boss) was read and it starts at
+                // its sketch's plane
+                if let Some(e) = a
+                    .skipped
+                    .iter()
+                    .find(|s| s.index == i)
+                    .and_then(|s| s.extrude_end.as_ref())
+                    && f.flags != 0
+                    && e.from_type.unwrap_or(0) == 0
+                {
+                    let looked_up = |d: &str| {
+                        dims(f.id, &f.name, d).map(|value| Dimension {
+                            name: d.to_string(),
+                            value,
+                        })
+                    };
+                    let both = e.x0[2] == 0;
+                    let depth = e
+                        .depth
+                        .clone()
+                        .or_else(|| cx.dim(e.depth_ref.as_ref()))
+                        .or_else(|| looked_up("D1"));
+                    let depth2 = e
+                        .depth2
+                        .clone()
+                        .or_else(|| cx.dim(e.depth2_ref.as_ref()))
+                        .or_else(|| both.then(|| looked_up("D2")).flatten());
+                    let mut x = cx.extrude(o);
+                    let u16_at = |at: usize| u16::from_le_bytes([e.x0[at], e.x0[at + 1]]);
+                    x.end = u16_at(16);
+                    x.end2 = u16_at(20);
+                    x.reversed = e.x0[10] != 0;
+                    x.both_directions = e.x0[2] == 0;
+                    x.depth = depth;
+                    x.depth2 = depth2;
+                    x.from_face = None;
+                    x.end_raw = e.x0.clone();
+                    // a blind or mid-plane end needs its depth
+                    if x.depth.is_some() || !matches!(x.end, 0 | 6) {
+                        f.kind = FeatureKind::Extrude(x);
+                    }
+                }
             }
             features.push(f);
         }
@@ -460,6 +541,93 @@ pub fn feature_tree(a: &Archive) -> FeatureTree {
         legacy: a.legacy,
         error: a.error.as_ref().map(|e| e.to_string()),
         skipped: a.skipped.len(),
+    }
+}
+
+/// A sketch found by record signature, as a [`Sketch`].
+fn scanned_sketch(sc: &crate::sketch_scan::ScannedSketch) -> Sketch {
+    let points: Vec<SkPoint> = sc
+        .points
+        .iter()
+        .map(|&(id, x, y, kind, _)| SkPoint {
+            id,
+            x,
+            y,
+            kind,
+            flags: 0,
+            external: None,
+        })
+        .collect();
+    let n = points.len();
+    let mut lines = Vec::new();
+    let mut arcs = Vec::new();
+    for (k, &(start, end, construction, centre)) in sc.segments.iter().enumerate() {
+        if start >= n || end >= n {
+            continue;
+        }
+        match centre {
+            Some(c) if c < n => arcs.push(SkArc {
+                id: k as i32 + 1,
+                start,
+                end,
+                centre: c,
+                construction,
+                external: None,
+            }),
+            Some(_) => {}
+            None => lines.push(SkLine {
+                id: k as i32 + 1,
+                start,
+                end,
+                construction,
+                external: None,
+            }),
+        }
+    }
+    // without a rotation the frame is the identity's, so a hidden plane alone places the sketch
+    // only when its normal is +z
+    let frame_ok = sc
+        .face_frame
+        .is_some_and(|(_, n, r)| r.is_some() || (n[2] - 1.0).abs() < 1e-9);
+    let face = sc.plane.is_none() && (sc.placement.is_some() || frame_ok);
+    // the placement as the full decode reads it; else the hidden plane's origin projected on
+    // its normal, which is where the placement's offset lies
+    let (rotation, offset) = match (sc.placement, sc.face_frame) {
+        (Some((r, o)), _) => (r, Some(o)),
+        (None, Some((o, n, r))) if frame_ok => {
+            let d = o[0] * n[0] + o[1] * n[1] + o[2] * n[2];
+            (r, Some([d * n[0], d * n[1], d * n[2]]))
+        }
+        _ => (None, None),
+    };
+    Sketch {
+        plane: match sc.plane {
+            Some((id, stamp)) => SketchPlane::Plane(FeatureRef { id, stamp }),
+            None if face => SketchPlane::Face,
+            None => SketchPlane::Unknown,
+        },
+        rotation: if face { rotation } else { sc.rotation },
+        origin: if face {
+            sc.face_frame.map(|f| f.0)
+        } else {
+            None
+        },
+        normal: if face {
+            sc.face_frame.map(|f| f.1)
+        } else {
+            None
+        },
+        offset: if face { offset } else { None },
+        points,
+        lines,
+        arcs,
+        relations: Vec::new(),
+        dimensions: Vec::new(),
+        regions: Vec::new(),
+        axis: None,
+        face_parasolid: None,
+        patterns: Vec::new(),
+        scanned: true,
     }
 }
 
@@ -546,27 +714,48 @@ impl Cx<'_> {
                     .filter_map(|f| self.comp_face(f))
                     .collect(),
             }),
-            "moCirPattern_c" => FeatureKind::CircularPattern(CircularPattern {
-                features: self
-                    .obj(o.get("features"))
-                    .map(|l| {
-                        l.list("items")
-                            .iter()
-                            .filter_map(|f| self.obj(Some(f)))
-                            .filter_map(|f| f.u("id"))
-                            .map(|x| x as u32)
-                            .collect()
-                    })
-                    .unwrap_or_default(),
-                axis: self
-                    .obj(o.get("axis"))
-                    .and_then(|x| self.external_of(x.get("ent"))),
-                dimensions: o
+            "moCirPattern_c" => FeatureKind::CircularPattern({
+                let dims: Vec<&Obj> = o
                     .list("dims")
                     .iter()
                     .chain(o.get("angle_dim"))
-                    .filter_map(|d| self.dim(Some(d)))
-                    .collect(),
+                    .filter_map(|d| self.obj(Some(d)))
+                    .collect();
+                let count = dims
+                    .iter()
+                    .find(|d| self.dim_is_count(d))
+                    .and_then(|d| self.dim(Some(&Val::Obj(d.index))))
+                    .map(|d| d.value.round() as u32);
+                let angle = dims
+                    .iter()
+                    .filter(|d| !self.dim_is_count(d))
+                    .filter_map(|d| self.dim(Some(&Val::Obj(d.index))))
+                    .map(|d| d.value)
+                    .find(|v| *v > 0.0 && *v <= std::f64::consts::TAU + 1e-9);
+                CircularPattern {
+                    count,
+                    angle,
+                    features: self
+                        .obj(o.get("features"))
+                        .map(|l| {
+                            l.list("items")
+                                .iter()
+                                .filter_map(|f| self.obj(Some(f)))
+                                .filter_map(|f| f.u("id"))
+                                .map(|x| x as u32)
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    axis: self
+                        .obj(o.get("axis"))
+                        .and_then(|x| self.external_of(x.get("ent"))),
+                    dimensions: o
+                        .list("dims")
+                        .iter()
+                        .chain(o.get("angle_dim"))
+                        .filter_map(|d| self.dim(Some(d)))
+                        .collect(),
+                }
             }),
             "moMirrorPattern_c" => {
                 let (features, faces, bodies) = self.pattern_lists(o);
@@ -652,6 +841,12 @@ impl Cx<'_> {
             children,
             kind,
             skipped: None,
+            mark: ["spec", "data"]
+                .iter()
+                .filter_map(|k| self.obj(o.get(k)))
+                .find(|d| d.class == "moPMarkRecord_c")
+                .and_then(|d| d.u("version"))
+                .map(|v| v as u32),
             suppressed: {
                 let n = o.obj("node").and_then(|i| self.a.get(i)).unwrap_or(o);
                 n.u("suppressed") == Some(1)
@@ -1059,6 +1254,9 @@ impl Cx<'_> {
             regions,
             axis: s.get("axis").and_then(|h| self.handle(h)),
             face_parasolid: s.get("face_parasolid").map(|b| b.as_bytes().to_vec()),
+            scanned: false,
+            origin: None,
+            normal: None,
             patterns: s
                 .list("patterns")
                 .iter()

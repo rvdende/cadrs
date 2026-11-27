@@ -653,6 +653,228 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// The dimension, or the reference where the chain leaves the objects read here (to a
+    /// parameter of the configuration's archive).
+    fn dimension_or_ref(&self, v: Option<&Val>) -> Result<crate::features::Dimension, Option<Val>> {
+        let mut v = v.ok_or(None)?.clone();
+        for _ in 0..6 {
+            let o = self.get(v.index().ok_or(None)?).ok_or(Some(v.clone()))?;
+            match o.class.as_str() {
+                "moLengthParameter_c" | "moAngleParameter_c" | "moIntegerParameter_c" => {
+                    let value = o
+                        .f("value")
+                        .or_else(|| o.u("value").map(|x| x as f64))
+                        .ok_or(None)?;
+                    let name = o
+                        .obj("node")
+                        .and_then(|n| self.get(n))
+                        .and_then(|n| n.s("name"))
+                        .unwrap_or("")
+                        .to_string();
+                    return Ok(crate::features::Dimension { name, value });
+                }
+                _ => {
+                    v = ["handle", "dim", "param"]
+                        .iter()
+                        .find_map(|k| o.get(k))
+                        .ok_or(None)?
+                        .clone();
+                }
+            }
+        }
+        Err(None)
+    }
+
+    /// An extrude's end condition in `b[from..to]`, a stretch stepped over: an object of
+    /// `moEndSpec_c` (by its definition, or its tag when the class is known) read and then
+    /// rolled back. When its dimensions don't read, the 24 bytes it opens with alone.
+    fn scan_end_spec(&mut self, from: usize, to: usize) -> Option<ScannedEnd> {
+        const NAME: &str = "moEndSpec_c";
+        let span = &self.b[from..to];
+        // (object start, data start, the class index guessed for its tag)
+        let mut starts: Vec<(usize, usize, Option<u32>)> = Vec::new();
+        let mut i = 0;
+        while let Some(q) = crate::container::find_at(span, NAME.as_bytes(), i) {
+            i = q + 1;
+            if q >= 6
+                && span[q - 6] == 0xff
+                && span[q - 5] == 0xff
+                && usize::from(span[q - 2]) == NAME.len()
+            {
+                starts.push((from + q - 6, from + q + NAME.len(), None));
+            }
+        }
+        let known = self
+            .classes
+            .values()
+            .find(|c| c.name == NAME)
+            .map(|c| c.index);
+        // the class is known; or it was defined in a stretch stepped over, whose indices hold
+        // its index: each is tried, and only an object that reads whole is kept
+        let guesses: Vec<u32> = match known {
+            Some(_) => Vec::new(),
+            None => self
+                .skipped_defs
+                .iter()
+                .filter(|(lo, hi, names)| hi - lo <= 2000 && names.iter().any(|n| n == NAME))
+                .flat_map(|(lo, hi, _)| *lo..*hi)
+                .filter(|k| !self.classes.contains_key(k))
+                .collect(),
+        };
+        for (k, guess) in known
+            .map(|k| (k, None))
+            .into_iter()
+            .chain(guesses.into_iter().map(|k| (k, Some(k))))
+        {
+            let tag = [(k & 0xff) as u8, 0x80 | (k >> 8) as u8];
+            let mut i = 0;
+            while let Some(q) = crate::container::find_at(span, &tag, i) {
+                i = q + 1;
+                starts.push((from + q, from + q + 2, guess));
+            }
+        }
+        starts.sort_unstable();
+        let plausible = |x: &[u8]| {
+            let u = |a: usize| u16::from_le_bytes([x[a], x[a + 1]]);
+            x.len() == 24 && u(16) <= 10 && u(20) <= 10 && x[10] <= 1 && x[2] <= 1
+        };
+        let mut fallback = None;
+        for (start, data, guess) in starts {
+            let Some(x0) = self.b.get(data..data + 24).map(<[u8]>::to_vec) else {
+                continue;
+            };
+            if !plausible(&x0) {
+                continue;
+            }
+            let cp = self.checkpoint();
+            // everything else a read can change, so the read leaves no trace
+            let saved = (
+                self.classes.clone(),
+                self.by_index.clone(),
+                self.flex.clone(),
+                (
+                    self.rep_chains,
+                    self.pat_rep,
+                    self.surf_reps,
+                    self.node_no_state,
+                ),
+                (
+                    self.chain_depth,
+                    self.pending_child,
+                    self.part_node,
+                    self.depth,
+                ),
+                (self.top_refs.clone(), self.top.len(), self.failed_slot),
+            );
+            if let Some(k) = guess {
+                self.classes.insert(
+                    k,
+                    Class {
+                        name: NAME.into(),
+                        index: k,
+                    },
+                );
+            }
+            self.p = start;
+            let read = self.object();
+            let out = match &read {
+                Ok(v) => v
+                    .index()
+                    .and_then(|i| self.get(i))
+                    .filter(|o| o.class == NAME)
+                    .map(|o| {
+                        let (d, d2) = (o.get("dim").cloned(), o.get("dim2").cloned());
+                        let (depth, depth_ref) = match self.dimension_or_ref(d.as_ref()) {
+                            Ok(x) => (Some(x), None),
+                            Err(r) => (None, r),
+                        };
+                        let (depth2, depth2_ref) = match self.dimension_or_ref(d2.as_ref()) {
+                            Ok(x) => (Some(x), None),
+                            Err(r) => (None, r),
+                        };
+                        ScannedEnd {
+                            x0: x0.clone(),
+                            depth,
+                            depth2,
+                            depth_ref,
+                            depth2_ref,
+                            from_type: None,
+                        }
+                    }),
+                Err(_) => None,
+            };
+            self.rollback(cp);
+            let (classes, by_index, flex, a, b, c) = saved;
+            self.classes = classes;
+            self.by_index = by_index;
+            self.flex = flex;
+            (
+                self.rep_chains,
+                self.pat_rep,
+                self.surf_reps,
+                self.node_no_state,
+            ) = a;
+            (
+                self.chain_depth,
+                self.pending_child,
+                self.part_node,
+                self.depth,
+            ) = b;
+            self.top_refs = c.0;
+            self.top.truncate(c.1);
+            self.failed_slot = c.2;
+            match out {
+                Some(e) if (e.depth.is_some() || e.depth_ref.is_some()) => {
+                    fallback = Some(e);
+                    break;
+                }
+                Some(e) => fallback = fallback.or(Some(e)),
+                None if guess.is_some() => {}
+                None => {
+                    fallback = fallback.or(Some(ScannedEnd {
+                        x0,
+                        depth: None,
+                        depth2: None,
+                        depth_ref: None,
+                        depth2_ref: None,
+                        from_type: None,
+                    }))
+                }
+            }
+        }
+        let from_type = self.first_u32_of(from, to, "moFromEndSpec_c");
+        fallback.map(|e| ScannedEnd { from_type, ..e })
+    }
+
+    /// The u32 an object of class `name` opens with, for its first object in `b[from..to]`
+    /// (by definition, or by tag when the class is known).
+    fn first_u32_of(&self, from: usize, to: usize, name: &str) -> Option<u32> {
+        let span = &self.b[from..to];
+        let mut at = Vec::new();
+        if let Some(q) = crate::container::find_at(span, name.as_bytes(), 0)
+            && q >= 6
+            && span[q - 6] == 0xff
+            && span[q - 5] == 0xff
+        {
+            at.push(from + q + name.len());
+        }
+        if let Some(k) = self
+            .classes
+            .values()
+            .find(|c| c.name == name)
+            .map(|c| c.index)
+        {
+            let tag = [(k & 0xff) as u8, 0x80 | (k >> 8) as u8];
+            if let Some(q) = crate::container::find_at(span, &tag, 0) {
+                at.push(from + q + 2);
+            }
+        }
+        at.into_iter()
+            .min()
+            .and_then(|a| self.b.get(a..a + 4))
+            .map(|x| u32::from_le_bytes(x.try_into().unwrap()))
+    }
+
     /// The reader's position and counts, to try a reading and undo it ([`Self::rollback`]).
     pub(crate) fn checkpoint(&self) -> (usize, u32, usize, HashMap<u32, &'static str>) {
         (self.p, self.next, self.objects.len(), self.pre.clone())
@@ -918,7 +1140,39 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                     to,
                     delta,
                     resumed: 0,
+                    sketch: None,
+                    extrude_end: None,
                 });
+                if r.skipped
+                    .last()
+                    .is_some_and(|k| k.class == "moExtrusion_c" || k.class == "moICE_c")
+                {
+                    let end = r.scan_end_spec(at, to);
+                    if let Some(k) = r.skipped.last_mut() {
+                        k.extrude_end = end;
+                    }
+                }
+                if r.skipped
+                    .last()
+                    .is_some_and(|k| k.class == "moProfileFeature_c")
+                {
+                    let planes: Vec<u32> = r
+                        .top
+                        .iter()
+                        .filter_map(|&i| r.get(i))
+                        .filter(|o| o.class == "moRefPlane_c")
+                        .filter_map(|o| o.u("id").map(|x| x as u32))
+                        .collect();
+                    let tag = |n: &str| r.classes.values().find(|c| c.name == n).map(|c| c.index);
+                    let tags = crate::sketch_scan::ClassTags {
+                        comp_ref_plane: tag("moCompRefPlane_c"),
+                        face_ref_pln_data: tag("moFaceRefPlnData_c"),
+                    };
+                    let scanned = crate::sketch_scan::scan_sketch(&r.b[at..to], &planes, &tags);
+                    if let Some(k) = r.skipped.last_mut() {
+                        k.sketch = Some(scanned);
+                    }
+                }
                 let stop = match e {
                     ArchiveError::UnknownClass { at, .. }
                     | ArchiveError::NoReader { at, .. }
@@ -972,6 +1226,26 @@ pub struct Skip {
     pub delta: u32,
     /// The archive index the read resumed at.
     pub resumed: u32,
+    /// For a sketch: its geometry found by record signature in the bytes stepped over
+    /// ([`crate::sketch_scan`]).
+    pub sketch: Option<crate::sketch_scan::ScannedSketch>,
+    /// For an extrude: its end condition (`moEndSpec_c`), read from the bytes stepped over.
+    pub extrude_end: Option<ScannedEnd>,
+}
+
+/// An extrude's end condition found in the bytes stepped over: the 24 bytes it opens with and
+/// its two depths, when they read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScannedEnd {
+    pub x0: Vec<u8>,
+    pub depth: Option<crate::features::Dimension>,
+    pub depth2: Option<crate::features::Dimension>,
+    /// When a depth leads out of this stream (to a parameter of the configuration's archive):
+    /// the reference to resolve there.
+    pub depth_ref: Option<Val>,
+    pub depth2_ref: Option<Val>,
+    /// Where it starts (`moFromEndSpec_c`'s type, 0 the sketch plane), when found.
+    pub from_type: Option<u32>,
 }
 
 /// The names of the class definitions in `b`, in order.
