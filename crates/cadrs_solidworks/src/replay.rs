@@ -1218,14 +1218,58 @@ impl Replay<'_> {
         // SolidWorks' own body after it says which way, where the part's deltas give it.
         match self.as_saved_after(f) {
             Some(true) => return Ok(()),
-            Some(false) if !symmetric => {
-                self.set_kind(id, FeatureKind::Extrude(make(!first)), fr);
-                if self.as_saved_after(f) != Some(true) {
-                    self.set_kind(id, FeatureKind::Extrude(make(first)), fr);
+            Some(false) => {
+                // The other way; then the other end conditions (one the tree read wrongly or
+                // not at all): through all one way or both, mid plane, blind.
+                let base = make(first);
+                let mut tries: Vec<ExtrudeFeature> = Vec::new();
+                if !symmetric {
+                    tries.push(make(!first));
                 }
+                let d = base.depth;
+                let through = |flip: bool, both: bool| ExtrudeFeature {
+                    end: EndType::ThroughAll,
+                    symmetric: false,
+                    flip,
+                    second: both.then(|| EndCondition {
+                        end: EndType::ThroughAll,
+                        depth: d,
+                        depth_expr: base.depth_expr.clone(),
+                        up_to: None,
+                        offset: None,
+                    }),
+                    ..base.clone()
+                };
+                tries.extend([
+                    through(first, false),
+                    through(!first, false),
+                    through(first, true),
+                ]);
+                tries.push(ExtrudeFeature {
+                    end: EndType::Blind,
+                    symmetric: true,
+                    second: None,
+                    ..base.clone()
+                });
+                for flip in [first, !first] {
+                    tries.push(ExtrudeFeature {
+                        end: EndType::Blind,
+                        symmetric: false,
+                        second: None,
+                        flip,
+                        ..base.clone()
+                    });
+                }
+                for t in tries {
+                    self.set_kind(id, FeatureKind::Extrude(t), fr);
+                    if self.as_saved_after(f) == Some(true) {
+                        return Ok(());
+                    }
+                }
+                self.set_kind(id, FeatureKind::Extrude(base), fr);
                 return Ok(());
             }
-            _ => {}
+            None => {}
         }
         if symmetric || self.plausible(before, x.cut) {
             return Ok(());
