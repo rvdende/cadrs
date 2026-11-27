@@ -363,7 +363,7 @@ impl Replay<'_> {
             SwKind::Shell(x) => self.shell(f, x, &mut fr),
             SwKind::Loft(x) => self.loft(f, x, &mut fr),
             SwKind::SplitLine(x) => self.split_line(f, x, &mut fr),
-            SwKind::CircularPattern(_) => Err("circular patterns are not replayed yet".to_string()),
+            SwKind::CircularPattern(x) => self.circular_pattern(f, x, &mut fr),
             SwKind::ImportedBody => self.imported_body(f, &mut fr),
             // A surface imported into the part (its sheet is the next LocalBodies section too).
             SwKind::ImportedSurface => self.imported_body(f, &mut fr),
@@ -2033,6 +2033,120 @@ impl Replay<'_> {
                 break;
             }
             self.set_kind(id, make(a, b), fr);
+        }
+        Ok(())
+    }
+
+    /// A circular pattern of features. Its axis is the tree's where read (a sketch line or
+    /// circle, an edge, a reference axis on one of the origin's); else the origin's axes are
+    /// tried. Equal spacing over the angle or the angle between instances, and the way round,
+    /// are the ones that build SolidWorks' body after it.
+    fn circular_pattern(
+        &mut self,
+        f: &sw::Feature,
+        x: &sw::CircularPattern,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        use cadrs_core::document::OriginAxis;
+        use cadrs_core::pattern::{LinearDirection, PatternFeature, PatternKind, PatternType};
+        let features = self.mapped(&x.features, fr);
+        if features.is_empty() {
+            return Err("nothing it patterns was found".into());
+        }
+        let count = x.count.ok_or("its instance count is not read")?;
+        let angle = x.angle.ok_or("its angle is not read")?.to_degrees();
+        let origin_axis = |p: Vec3, d: Vec3| -> Option<AxisRef> {
+            if norm3(sub(p, scale3(d, dot(p, d)))) > 1e-3 {
+                return None;
+            }
+            [
+                (OriginAxis::X, [1.0, 0.0, 0.0]),
+                (OriginAxis::Y, [0.0, 1.0, 0.0]),
+                (OriginAxis::Z, [0.0, 0.0, 1.0]),
+            ]
+            .into_iter()
+            .find(|(_, a)| norm3(cross(*a, d)) < 1e-6)
+            .map(|(o, _)| AxisRef::Origin(o))
+        };
+        let read = match &x.axis {
+            Some(External::SketchEntity {
+                feature,
+                entity: Some(e @ (SkEntity::Line(_) | SkEntity::Arc(_))),
+                ..
+            }) => self.sketches.get(&feature.id).and_then(|m| {
+                let c = match e {
+                    SkEntity::Line(i) => m.lines.get(i),
+                    SkEntity::Arc(i) => m.arcs.get(i),
+                    _ => None,
+                }?;
+                Some(AxisRef::SketchCurve {
+                    sketch: m.feature,
+                    curve: *c,
+                })
+            }),
+            Some(External::SketchEntity { feature, .. }) => self
+                .axes
+                .get(&feature.id)
+                .and_then(|&(p, d)| origin_axis(p, d)),
+            Some(External::Edge(t)) => self.edge(t).map(AxisRef::Edge),
+            _ => None,
+        };
+        let mut axes: Vec<AxisRef> = read.into_iter().collect();
+        if axes.is_empty() {
+            axes.extend(
+                [OriginAxis::X, OriginAxis::Y, OriginAxis::Z]
+                    .into_iter()
+                    .map(AxisRef::Origin),
+            );
+        }
+        let full = (angle - 360.0).abs() < 1e-6;
+        let make = |axis: &AxisRef, equal: bool, flip: bool| {
+            let total = if equal || full {
+                angle
+            } else {
+                angle * (count.max(2) - 1) as f64
+            };
+            FeatureKind::Pattern(PatternFeature {
+                kind: PatternKind::Circular,
+                pattern_type: PatternType::Feature,
+                features: features.clone(),
+                axis: Some(axis.clone()),
+                angle: total,
+                angle_expr: format!("{} deg", fmt_num(total)),
+                equal_spacing: equal || full,
+                first: LinearDirection {
+                    count,
+                    flip,
+                    ..LinearDirection::default()
+                },
+                ..PatternFeature::default()
+            })
+        };
+        let mut tries = Vec::new();
+        for a in &axes {
+            for equal in if full { vec![true] } else { vec![false, true] } {
+                for flip in [false, true] {
+                    tries.push((a.clone(), equal, flip));
+                }
+            }
+        }
+        let (a0, e0, f0) = tries[0].clone();
+        let id = self.add(f, "Circular pattern", make(&a0, e0, f0), fr)?;
+        if self.as_saved_after(f) == Some(false) {
+            let mut found = false;
+            for (a, e, fl) in tries.iter().skip(1) {
+                self.set_kind(id, make(a, *e, *fl), fr);
+                if self.as_saved_after(f) == Some(true) {
+                    found = true;
+                    break;
+                }
+            }
+            if !found {
+                self.set_kind(id, make(&a0, e0, f0), fr);
+            }
+        } else if read.is_none() && self.as_saved_after(f).is_none() {
+            fr.notes
+                .push("its axis is not read: the origin's X axis is taken".into());
         }
         Ok(())
     }
