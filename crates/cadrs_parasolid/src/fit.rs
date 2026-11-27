@@ -17,7 +17,7 @@ type R<T> = Result<T, String>;
 pub struct EdgeFit {
     /// Written through the chart's points: the exact curve couldn't be followed.
     pub from_chart: bool,
-    pub curve: CurveId,
+    pub curve: BCurve,
     pub t0: f64,
     pub t1: f64,
     pub error: f64,
@@ -185,12 +185,23 @@ type PointFn<'a> = dyn FnMut(f64) -> R<Option<V3>> + 'a;
 /// measure at mid-parameters, add points where the fit is off by more than `tol`, repeat; then a
 /// dense pass. `fixed` gives the points at `ss` when already known; `ends` pins the ends.
 fn fit_points(
-    f: &mut PointFn,
+    f0: &mut PointFn,
     ss: &[f64],
     tol: f64,
     fixed: Option<&[V3]>,
     ends: Option<[V3; 2]>,
 ) -> R<Fitted> {
+    // Every round measures every interval again at the same parameters: the exact points are
+    // computed once each.
+    let mut memo: HashMap<u64, Option<V3>> = HashMap::new();
+    let mut f = |x: f64| -> R<Option<V3>> {
+        if let Some(q) = memo.get(&x.to_bits()) {
+            return Ok(*q);
+        }
+        let q = f0(x)?;
+        memo.insert(x.to_bits(), q);
+        Ok(q)
+    };
     let mut s = ss.to_vec();
     let mut pts: Vec<V3> = Vec::with_capacity(s.len());
     for (i, &x) in s.iter().enumerate() {
@@ -211,6 +222,7 @@ fn fit_points(
     let mut curve = cubic_through(&pts, &chord_params(&pts))?;
     let mut error: f64;
     let (mut dense, mut cheap_err, mut dense_done) = (false, 0.0f64, false);
+    let (mut best, mut stalled) = (f64::INFINITY, 0);
     for _round in 0..24 {
         let t = chord_params(&pts);
         if !dense {
@@ -239,8 +251,16 @@ fn fit_points(
         } else {
             cheap_err = error;
             dense_done = false;
+            // Stalled: the exact points themselves are only this good (a support that is a fit
+            // of its own); more points won't bring the error down.
+            if error > 0.7 * best {
+                stalled += 1;
+            } else {
+                stalled = 0;
+            }
+            best = best.min(error);
         }
-        if s.len() > 20000 {
+        if s.len() > 20000 || stalled >= 3 {
             break;
         }
         if bad.is_empty() {
@@ -255,10 +275,14 @@ fn fit_points(
         }
         dense = false;
         let (mut ns, mut np) = (Vec::new(), Vec::new());
+        let mut is_bad = vec![false; s.len()];
+        for &i in &bad {
+            is_bad[i] = true;
+        }
         for i in 0..s.len() {
             ns.push(s[i]);
             np.push(pts[i]);
-            if bad.contains(&i) {
+            if is_bad[i] {
                 let m = (s[i] + s[i + 1]) / 2.0;
                 if let Some(q) = f(m)? {
                     ns.push(m);
@@ -779,87 +803,121 @@ pub fn fit_spines(m: &mut Model, tol: f64) -> R<HashMap<SurfId, (CurveId, f64)>>
     let blends: Vec<SurfId> = (0..m.geo.surfaces.len())
         .filter(|&s| matches!(m.geo.surfaces[s].kind, SurfKind::Blend { .. }))
         .collect();
-    // Spines on blends need those blends' spines first: a few passes.
-    for _pass in 0..4 {
-        let mut progress = false;
-        for &b in &blends {
-            if spines.contains_key(&b) {
-                continue;
-            }
-            let SurfKind::Blend { spine, .. } = m.geo.surfaces[b].kind else {
-                continue;
-            };
-            let mut c = spine;
-            if let Curve::Trimmed { basis, .. } = m.geo.curves[c] {
-                c = basis;
-            }
-            match m.geo.curves[c].clone() {
-                Curve::Line { .. }
-                | Curve::Circle { .. }
-                | Curve::Ellipse { .. }
-                | Curve::BSpline(_) => {
-                    spines.insert(b, (c, 0.0));
-                    progress = true;
-                }
-                Curve::Intersection {
+    let basis = |m: &Model, b: SurfId| {
+        let SurfKind::Blend { spine, .. } = m.geo.surfaces[b].kind else {
+            unreachable!()
+        };
+        match m.geo.curves[spine] {
+            Curve::Trimmed { basis, .. } => basis,
+            _ => spine,
+        }
+    };
+    // Exact spines as they are.
+    for &b in &blends {
+        let c = basis(m, b);
+        if matches!(
+            m.geo.curves[c],
+            Curve::Line { .. } | Curve::Circle { .. } | Curve::Ellipse { .. } | Curve::BSpline(_)
+        ) {
+            spines.insert(b, (c, 0.0));
+        } else if !matches!(m.geo.curves[c], Curve::Intersection { .. }) {
+            return Err(format!(
+                "blend: spine {:?}",
+                std::mem::discriminant(&m.geo.curves[c])
+            ));
+        }
+    }
+    // Intersection spines fitted in parallel; a spine on a blend needs that blend's spine
+    // first, so a few passes.
+    enum Got {
+        Fit(BCurve, f64),
+        Wait,
+    }
+    for _pass in 0..8 {
+        let todo: Vec<SurfId> = blends
+            .iter()
+            .copied()
+            .filter(|b| !spines.contains_key(b))
+            .collect();
+        if std::env::var_os("CADRS_PS_PROFILE").is_some() {
+            eprintln!("spine pass: {} to do", todo.len());
+        }
+        if todo.is_empty() {
+            break;
+        }
+        let results = {
+            let (g, sp) = (&m.geo, &spines);
+            let mm = &*m;
+            crate::par::map(&todo, |&b| -> R<Got> {
+                let c = basis(mm, b);
+                let Curve::Intersection {
                     surfaces,
                     chart,
                     start,
                     end,
-                    ..
-                } => {
-                    let (Some(st), Some(en)) = (start, end) else {
-                        return Err("blend: intersection spine without limits".into());
+                    chordal,
+                } = &g.curves[c]
+                else {
+                    unreachable!()
+                };
+                let (Some(st), Some(en)) = (start, end) else {
+                    return Err("blend: intersection spine without limits".into());
+                };
+                let (a, z) = (st.hvec[0], en.hvec[0]);
+                let ctx = Ctx { g, spines: sp };
+                let tt = std::env::var_os("CADRS_PS_PROFILE").is_some().then(std::time::Instant::now);
+                let mut how = "chart";
+                let attempt = (|| -> R<Fitted> {
+                    let cd = if chart.len() > 1 {
+                        sub(chart[1], chart[0])
+                    } else {
+                        sub(z, a)
                     };
-                    let (a, z) = (st.hvec[0], en.hvec[0]);
-                    let ctx = Ctx {
-                        g: &m.geo,
-                        spines: &spines,
-                    };
-                    let attempt = (|| -> R<Fitted> {
-                        let cd = if chart.len() > 1 {
-                            sub(chart[1], chart[0])
-                        } else {
-                            sub(z, a)
-                        };
-                        let scale: f64 = chart.windows(2).map(|w| dist(w[0], w[1])).sum();
-                        let poly = match ctx.chart_march(surfaces[0], surfaces[1], a, z, &chart)? {
-                            Some(p) => p,
-                            None => ctx.march(
-                                surfaces[0],
-                                surfaces[1],
-                                a,
-                                z,
-                                cd,
-                                scale.max(1e-6),
-                                false,
-                            )?,
-                        };
-                        let (ss, mut f) = ctx.poly_fn(surfaces[0], surfaces[1], &poly);
-                        fit_points(&mut *f, &ss, tol / 10.0, Some(&poly), None)
-                    })();
-                    match attempt {
-                        Ok(r) => {
-                            let id = m.geo.add_curve(Curve::BSpline(r.curve));
-                            spines.insert(b, (id, r.error));
-                            progress = true;
+                    let scale: f64 = chart.windows(2).map(|w| dist(w[0], w[1])).sum();
+                    let poly = match ctx.chart_march(surfaces[0], surfaces[1], a, z, chart)? {
+                        Some(p) => p,
+                        None => {
+                            ctx.march(surfaces[0], surfaces[1], a, z, cd, scale.max(1e-6), false)?
                         }
-                        Err(e) if e.contains("blend without a spine") => {}
-                        // The exact spine can't be followed (a touching end, a foot that won't
-                        // settle): Parasolid's chart, within its chordal error.
-                        Err(e) => {
-                            let Curve::Intersection { chordal, .. } = m.geo.curves[c] else { unreachable!() };
-                            let fake = Edge { id: 0, v: None, curve: c, same_sense: true, tolerance: 0.0, pcurves: Vec::new(), tolerant: false };
-                            let Some((curve, _, _, err)) = chart_edge(&fake, &chart, Some((a, z)), chordal) else {
-                                return Err(format!("blend spine: {e}"));
-                            };
-                            let id = m.geo.add_curve(Curve::BSpline(curve));
-                            spines.insert(b, (id, err));
-                            progress = true;
+                    };
+                    let (ss, mut f) = ctx.poly_fn(surfaces[0], surfaces[1], &poly);
+                    fit_points(&mut *f, &ss, tol / 10.0, Some(&poly), None)
+                })();
+                if let Some(t) = tt
+                    && t.elapsed().as_secs_f64() > 0.5
+                {
+                    let kinds: Vec<String> = surfaces.iter().map(|&q| format!("{:?}", g.surfaces[q].kind).chars().take_while(|c| c.is_alphanumeric()).collect()).collect();
+                    eprintln!("slow spine of blend {b}: {:.2}s via {how}, {:?}, {}", t.elapsed().as_secs_f64(), kinds, attempt.as_ref().map(|r| format!("err {:.1e}", r.error)).unwrap_or_else(|e| e.clone()));
+                }
+                match attempt {
+                    Ok(r) => Ok(Got::Fit(r.curve, r.error)),
+                    Err(e) if e.contains("blend without a spine") => Ok(Got::Wait),
+                    // The exact spine can't be followed (a touching end, a foot that won't
+                    // settle): Parasolid's chart, within its chordal error.
+                    Err(e) => {
+                        let fake = Edge {
+                            id: 0,
+                            v: None,
+                            curve: c,
+                            same_sense: true,
+                            tolerance: 0.0,
+                            pcurves: Vec::new(),
+                            tolerant: false,
+                        };
+                        match chart_edge(&fake, chart, Some((a, z)), *chordal) {
+                            Some((curve, _, _, err)) => Ok(Got::Fit(curve, err)),
+                            None => Err(format!("blend spine: {e}")),
                         }
                     }
                 }
-                other => return Err(format!("blend: spine {:?}", std::mem::discriminant(&other))),
+            })
+        };
+        let mut progress = false;
+        for (b, r) in todo.into_iter().zip(results) {
+            if let Got::Fit(curve, err) = r? {
+                let id = m.geo.add_curve(Curve::BSpline(curve));
+                spines.insert(b, (id, err));
+                progress = true;
             }
         }
         if !progress {
@@ -1069,6 +1127,7 @@ fn blend_surface(
             v_periodic: false,
             u_closed: false,
             v_closed: false,
+            grid: Default::default(),
         };
         let mut bad = Vec::new();
         error = 0.0;
@@ -1125,28 +1184,49 @@ pub fn fit_blend_faces(
     }
     fits.spines = fit_spines(m, tol)?;
     let mut made = Vec::new();
+    let mut on_blends = Vec::new();
     for (i, f) in m.faces.iter().enumerate() {
-        let s = f.surface;
-        match m.geo.surfaces[s].kind {
-            SurfKind::Blend { .. } => {
-                let ctx = Ctx {
-                    g: &m.geo,
-                    spines: &fits.spines,
-                };
-                let (surf, err, range) =
-                    blend_surface(&ctx, s, f, m, tol).map_err(|e| format!("face {}: {e}", f.id))?;
-                report.fitted_surfaces += 1;
-                if err > report.max_error {
-                    report.max_error = err;
-                    report.worst = format!("face {}", f.id);
-                }
-                made.push((i, s, surf, range));
-            }
+        match m.geo.surfaces[f.surface].kind {
+            SurfKind::Blend { .. } => on_blends.push(i),
             SurfKind::BlendBound { .. } => {
                 return Err(format!("face {} lies on a blend boundary surface", f.id));
             }
             _ => {}
         }
+    }
+    let results = {
+        let mm = &*m;
+        let ctx = Ctx {
+            g: &mm.geo,
+            spines: &fits.spines,
+        };
+        crate::par::map(&on_blends, |&i| {
+            let f = &mm.faces[i];
+            blend_surface(&ctx, f.surface, f, mm, tol).map_err(|e| format!("face {}: {e}", f.id))
+        })
+    };
+    for (i, r) in on_blends.into_iter().zip(results) {
+        let (surf, err, range) = r?;
+        if std::env::var_os("CADRS_PS_PROFILE").is_some() && err > 1e-6 {
+            let s = m.faces[i].surface;
+            if let SurfKind::Blend { range: rr, spine, surfaces, .. } = &m.geo.surfaces[s].kind {
+                let sp = fits.spines.get(&s);
+                let kinds: Vec<String> = surfaces.iter().map(|&q| format!("{:?}", m.geo.surfaces[q].kind).chars().take_while(|c| c.is_alphanumeric()).collect()).collect();
+                eprintln!(
+                    "blend face {} error {err:.2e}: radius {rr:?}, spine {} (fit error {:?}), supports {kinds:?}, spine range {range:?}, u knots {}",
+                    m.faces[i].id,
+                    format!("{:?}", m.geo.curves[*spine]).chars().take(12).collect::<String>(),
+                    sp.map(|x| x.1),
+                    surf.ku.len()
+                );
+            }
+        }
+        report.fitted_surfaces += 1;
+        if err > report.max_error {
+            report.max_error = err;
+            report.worst = format!("face {}", m.faces[i].id);
+        }
+        made.push((i, m.faces[i].surface, surf, range));
     }
     for (i, raw, surf, range) in made {
         let id = m.geo.add_surface(Surface {
@@ -1196,7 +1276,7 @@ impl BlendFits {
 // ---------------- edges ----------------
 
 /// Fits an INTERSECTION or SP_CURVE edge as a cubic B-spline through its vertices.
-pub fn edge_curve(m: &mut Model, e: &Edge, c: CurveId, tol: f64, fits: &BlendFits) -> R<EdgeFit> {
+pub fn edge_curve(m: &Model, e: &Edge, c: CurveId, tol: f64, fits: &BlendFits) -> R<EdgeFit> {
     let p0 = e.v.map(|v| m.vertices[&v[0]].p);
     let p1 = e.v.map(|v| m.vertices[&v[1]].p);
     let vtol =
@@ -1280,10 +1360,9 @@ pub fn edge_curve(m: &mut Model, e: &Edge, c: CurveId, tol: f64, fits: &BlendFit
         }
         _ => return Err(format!("edge {}: no fit for its curve", e.id)),
     };
-    let id = m.geo.add_curve(Curve::BSpline(curve));
     Ok(EdgeFit {
         from_chart,
-        curve: id,
+        curve,
         t0,
         t1,
         error,

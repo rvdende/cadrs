@@ -172,7 +172,10 @@ pub enum SketchTool {
     Offset,
     Slot,
     Mirror,
+    /// A sketch Linear pattern (#346, [`crate::sketch_pattern`]): the Pattern ▾ button's first.
     Pattern,
+    /// A sketch Circular pattern (#346): Pattern ▾.
+    CircularPattern,
     Dimension,
     /// A constraint tool (Constraints ▾): applies to the selection, or, with nothing selected,
     /// stays active and constrains each set of entities picked.
@@ -215,7 +218,8 @@ impl SketchTool {
             SketchTool::Offset => "common-offset",
             SketchTool::Slot => "sketch-tool-slot",
             SketchTool::Mirror => "sketch-tool-mirror",
-            SketchTool::Pattern => "sketch-tool-pattern",
+            SketchTool::Pattern => "sketch-toolbar-linear-pattern",
+            SketchTool::CircularPattern => "sketch-toolbar-circular-pattern",
             SketchTool::Dimension => "common-dimension",
             SketchTool::Constrain(k) => constraint_label_key(k),
         }
@@ -224,7 +228,7 @@ impl SketchTool {
     /// True for the tools cadrs has. The others' buttons stay disabled and their shortcuts do
     /// nothing (`intro-to-sketching-gaps.md`: a tool that is not there must not look like one).
     pub fn implemented(self) -> bool {
-        !matches!(self, SketchTool::Pattern)
+        true
     }
 
     /// The toolbar button a tool belongs to (variants share their group's button).
@@ -241,6 +245,7 @@ impl SketchTool {
             SketchTool::Chamfer => SketchTool::Fillet,
             SketchTool::Slot => SketchTool::Offset,
             SketchTool::Extend | SketchTool::Split => SketchTool::Trim,
+            SketchTool::CircularPattern => SketchTool::Pattern,
             SketchTool::Constrain(_) => SketchTool::Constrain(ConstraintKind::Coincident),
             t => t,
         }
@@ -933,9 +938,11 @@ pub(crate) fn sketch_keys(
     frame: Res<bevy::diagnostic::FrameCount>,
     mut dim: ResMut<crate::sketch_dimension::DimensionTool>,
     mut regions: ResMut<crate::region_select::SketchRegionSelection>,
-    (text, search, mut commands): (
+    (text, search, pattern, pattern_closed, mut commands): (
         Res<crate::sketch_text::TextEditing>,
         Res<crate::search_tools::SearchClosedFrame>,
+        Option<Res<crate::sketch_pattern::PatternSession>>,
+        Option<Res<crate::sketch_pattern::ClosedFrame>>,
         Commands,
     ),
 ) {
@@ -965,6 +972,20 @@ pub(crate) fn sketch_keys(
         // The Text dialog takes Enter and Esc while it is open (S16.1), and the one that closed
         // it.
         if text.closed_frame == Some(frame.0) {
+            continue;
+        }
+        // So does a sketch pattern's (#346).
+        if pattern_closed.as_ref().is_some_and(|c| c.0 == frame.0) {
+            continue;
+        }
+        if pattern.is_some() {
+            match k.shortcut_code() {
+                KeyCode::Enter | KeyCode::NumpadEnter => {
+                    commands.queue(crate::sketch_pattern::accept)
+                }
+                KeyCode::Escape => commands.queue(crate::sketch_pattern::close),
+                _ => {}
+            }
             continue;
         }
         if text.open.is_some() {
@@ -1343,6 +1364,23 @@ fn tool_variants(family: SketchTool) -> &'static [Variant] {
                 Some(SketchTool::Slot),
                 "sketch-tool-slot",
                 "slot",
+                "",
+            ),
+        ],
+        // Pattern ▾ (#346): Linear and Circular.
+        SketchTool::Pattern => &[
+            (
+                "sketch-variant-linear-pattern",
+                Some(SketchTool::Pattern),
+                "sketch-toolbar-linear-pattern",
+                "sketch-pattern",
+                "",
+            ),
+            (
+                "sketch-variant-circular-pattern",
+                Some(SketchTool::CircularPattern),
+                "sketch-toolbar-circular-pattern",
+                "sketch-circular-pattern",
                 "",
             ),
         ],
@@ -2921,8 +2959,6 @@ mod toolbar_tests {
     #[test]
     fn unimplemented_tools_are_disabled_and_their_keys_do_nothing() {
         use SketchTool as T;
-        assert!(!T::Pattern.implemented());
-        assert!(!SketchToolButton::Tool(T::Pattern).implemented());
         assert!(T::Spline.implemented());
         for t in [
             T::Line,
@@ -2934,6 +2970,8 @@ mod toolbar_tests {
             T::CenterArc,
             T::Offset,
             T::Mirror,
+            T::Pattern,
+            T::CircularPattern,
             T::Dimension,
             T::Constrain(ConstraintKind::Symmetric),
             // T3.
@@ -2969,6 +3007,7 @@ mod toolbar_tests {
             T::Fillet,
             T::Trim,
             T::Offset,
+            T::Pattern,
         ] {
             for v in tool_variants(family) {
                 let tool = v.1.expect("every variant is a tool");

@@ -237,8 +237,31 @@ impl Reader<'_> {
                 self.feature(id)?;
                 self.body_header(id, false)?;
                 self.body_tail(id)?;
-                let spec = self.object_as("moPMarkRecord_c")?;
-                self.put(id, "spec", spec);
+                let is_end =
+                    |r: &Self, at: usize| r.class_at(at).is_some_and(|c| c == "moEndSpec_c");
+                if is_end(self, self.p + 2)
+                    || self.unnamed_preloaded().is_some()
+                    || self
+                        .class_at(self.p)
+                        .is_some_and(|c| c == "moPMarkRecord_c")
+                {
+                    let spec = self.object_as("moPMarkRecord_c")?;
+                    self.put(id, "spec", spec);
+                }
+                // some files (a 2023 part) write no feature data here, and other fields
+                // before the end condition: found by its class
+                if !is_end(self, self.p) {
+                    let n = (0..=200).find(|&n| is_end(self, self.p + n)).ok_or(
+                        ArchiveError::Other {
+                            message: "extrude: no end condition ahead".into(),
+                            at: self.p,
+                        },
+                    )?;
+                    if !crate::archive::class_defs_in(&self.b[self.p..self.p + n]).is_empty() {
+                        return self.err("extrude: a class definition before the end condition");
+                    }
+                    self.skip(n)?;
+                }
                 let e = self.object()?;
                 self.put(id, "end_spec", e);
                 // u8 flag; when set, u16, u32 1 and 36 bytes
@@ -256,9 +279,25 @@ impl Reader<'_> {
                 let from = self.object()?;
                 self.put(id, "from", from);
             }
+            // where an extrude starts: u32 type; 0 (the sketch plane): 28 bytes; otherwise the
+            // face or surface it starts from, then data not decoded up to the next feature
             "moFromEndSpec_c" => {
-                let x = self.bytes(32)?;
-                self.put(id, "x0", Val::Bytes(x));
+                let t = self.peek_u32_at(self.p);
+                if t == 0 {
+                    let x = self.bytes(32)?;
+                    self.put(id, "x0", Val::Bytes(x));
+                } else {
+                    self.skip(4)?;
+                    self.put(id, "type", t);
+                    let f = self.object()?;
+                    self.put(id, "face", f);
+                    self.skip_to_next_feature(4000)?;
+                }
+            }
+            // a face picked as a reference: the face component; the rest is read by the owner
+            "moSingleFaceRef_w" => {
+                let f = self.object_as("moCompFace_c")?;
+                self.put(id, "ent", f);
             }
             "moBBoxCenterData_c" => {
                 self.skip(4)?;
@@ -778,9 +817,15 @@ impl Reader<'_> {
                 self.skip(4)?;
             }
             // the sketch's extension-line indicator: the sketch, u32
+            // the sketch's extension-line indicator: the sketch, u16 n, (n > 1) a nested one
             "moExtensionLineIndicator_c" => {
                 self.object()?;
-                self.skip(4)?;
+                let n = self.u16()?;
+                if n > 1 {
+                    self.object()?;
+                } else {
+                    self.skip(2)?;
+                }
             }
             "sgEntHandle" => {
                 let i = self.u32()?;
@@ -800,7 +845,20 @@ impl Reader<'_> {
                 self.str()?;
                 self.skip(4)?;
                 self.str()?;
-                self.skip(1)?;
+                // then zero bytes: 4 in 2023, 5 in 2025 (the next object, or the stream's end,
+                // follows them)
+                let zeros = |r: &Self, k: usize| {
+                    r.b.get(r.p..r.p + k)
+                        .is_some_and(|z| z.iter().all(|&x| x == 0))
+                };
+                let k = (1..=8)
+                    .find(|&k| {
+                        zeros(self, k)
+                            && (self.object_starts_at(self.p + k, false)
+                                || self.p + k >= self.b.len())
+                    })
+                    .unwrap_or(1);
+                self.skip(k.min(self.b.len() - self.p))?;
             }
             "moConfigTableFolder_c" => {
                 self.feature(id)?;
@@ -1146,7 +1204,7 @@ impl Reader<'_> {
         self.skip(4)?;
         let t = self.u32()?;
         self.put(id, "profile_type", t);
-        if t > 101 && t & 1 == 1 {
+        if t > 101 && t & 1 == 1 && self.peek_u16() == 18 {
             self.skip(2)?;
             let c = self.object()?;
             self.put(id, "chooser", c);
@@ -1230,9 +1288,11 @@ impl Reader<'_> {
         }
         self.skip(6)?;
         let n = self.u16()?;
+        let mut patterns = Vec::new();
         for _ in 0..n {
-            self.sketch_pattern()?;
+            patterns.push(self.sketch_pattern()?);
         }
+        self.put(id, "patterns", patterns);
         rels.extend(self.relations(2, 20)?);
         self.put(id, "relations", rels);
         self.object_as("@oblist")?;
@@ -1269,8 +1329,22 @@ impl Reader<'_> {
         // indicator), 22 bytes
         self.skip(24 + 8 + 4)?;
         let ind = self.object()?;
+        let has_ind = !matches!(ind, Val::Null);
         self.put(id, "extension_lines", ind);
-        self.skip(22)?;
+        if has_ind {
+            // zeros up to the regions list (22 with one indicator, more with nested ones)
+            let k = (18..=48)
+                .find(|&k| {
+                    self.b
+                        .get(self.p..self.p + k)
+                        .is_some_and(|z| z.iter().all(|&x| x == 0))
+                        && self.object_starts_at(self.p + k, false)
+                })
+                .unwrap_or(22);
+            self.skip(k)?;
+        } else {
+            self.skip(22)?;
+        }
         let regions = self.object_as("@oblist")?;
         self.put(id, "regions", regions);
         // 10 bytes in 2011, 28 in 2019, 30 in 2022: the one after which the chain count comes
@@ -1317,9 +1391,25 @@ impl Reader<'_> {
             self.put(id, "face_edges", fe);
             self.skip(12)?;
             let nk = self.u32()?;
-            self.skip(4 * nk as usize + 4)?;
+            self.skip(4 * nk as usize)?;
+            // a u32 (C18), absent in some files: the next block starts with u32 100000
+            if self.peek_u32_at(self.p) != 100_000 {
+                self.skip(4)?;
+            }
         } else {
-            self.skip(10)?;
+            // u32, u16 n and n model edges the sketch uses (converted entities); with edges,
+            // u32 4, 16, 1, u32 k and k indices; without, a u32 (10 bytes in all)
+            self.skip(4)?;
+            let ne = self.u16()?;
+            if ne > 0 && ne < 10_000 && self.object_starts_at(self.p, false) {
+                let fe = self.objects_n(ne.into())?;
+                self.put(id, "face_edges", fe);
+                self.skip(12)?;
+                let nk = self.u32()?;
+                self.skip(4 * nk as usize)?;
+            } else {
+                self.skip(4)?;
+            }
         }
         self.skip(4 + 2)?;
         let axis = self.object()?;
@@ -1457,18 +1547,33 @@ impl Reader<'_> {
         Ok(out)
     }
 
-    fn sketch_pattern(&mut self) -> Res<()> {
-        self.skip(12 + 6 + 4 + 24)?;
-        self.object()?;
+    /// A circular sketch pattern: u32 23, u32 24, u32 1, 6 bytes, u16 n, u16 n, 24 bytes, a
+    /// line handle, 4 bytes, a line handle, 6 bytes, an arc handle, 8 bytes, the centre point's
+    /// handle, u32 1, u16, the count dimension (fitted on one part). Values: [kind 23, n,
+    /// handle, handle, handle, centre, count dimension].
+    fn sketch_pattern(&mut self) -> Res<Val> {
+        let kind = self.u32()?;
+        self.skip(8 + 6)?;
+        let n = self.u16()?;
+        self.skip(2 + 24)?;
+        let a = self.object()?;
         self.skip(4)?;
-        self.object()?;
+        let b = self.object()?;
         self.skip(6)?;
-        self.object()?;
+        let c = self.object()?;
         self.skip(8)?;
-        self.object()?;
+        let centre = self.object()?;
         self.skip(6)?;
-        self.object()?;
-        Ok(())
+        let count = self.object()?;
+        Ok(Val::List(vec![
+            Val::from(kind),
+            Val::from(n),
+            a,
+            b,
+            c,
+            centre,
+            count,
+        ]))
     }
 
     fn sketch_dim_head(&mut self, id: usize) -> Res<()> {
@@ -1528,15 +1633,34 @@ impl Reader<'_> {
     /// The header of features that make or change a body: codes, boss (101) or cut (102), the
     /// bodies acted on.
     fn body_header(&mut self, id: usize, short: bool) -> Res<()> {
+        let start = self.p;
         self.skip(if short { 8 } else { 10 })?;
         // (u16 1, u16 code) pairs: one, then u32 n and n more
         let mut codes = vec![Val::from(self.u32()? >> 16)];
         let nc = self.u32()?;
-        for _ in 0..nc {
-            codes.push(Val::from(self.u32()? >> 16));
+        let op_fits = |r: &Self, at: usize| {
+            (101..=130).contains(&r.peek_u32_at(at + 4)) && r.peek_u32_at(at + 8) == 3
+        };
+        let op_plausible = |r: &Self, at: usize| (101..=130).contains(&r.peek_u32_at(at + 4));
+        if nc < 64 && op_plausible(self, self.p + 4 * nc as usize + 2) {
+            for _ in 0..nc {
+                codes.push(Val::from(self.u32()? >> 16));
+            }
+            self.skip(2)?;
+        } else {
+            // a layout with a shorter head (16 bytes in a 2023 part): found by the op code
+            // (101–130) and the u32 3 after it
+            let q =
+                (start + 4..start + 64)
+                    .find(|&q| op_fits(self, q))
+                    .ok_or(ArchiveError::Other {
+                        message: "body header: no op code".into(),
+                        at: start,
+                    })?;
+            codes.clear();
+            self.p = q;
         }
         self.put(id, "codes", codes);
-        self.skip(2)?;
         self.skip(4)?;
         let op = self.u32()?;
         self.put(id, "op", op);
@@ -1545,7 +1669,7 @@ impl Reader<'_> {
         let mut scope = Vec::new();
         for _ in 0..n {
             self.skip(2)?;
-            scope.push(self.object()?);
+            scope.push(self.object_as("moCompSolidBody_c")?);
             let k = self.u32()?;
             self.skip(4 * k as usize + 12)?;
         }
@@ -1671,34 +1795,48 @@ impl Reader<'_> {
             "moFilletSurfIdRep_c",
             "moSimpleSurfIdRep_c",
         ];
-        for cand in REPS {
-            let cp = self.checkpoint();
-            self.pre.insert(k, cand);
-            let ok = match self.object() {
-                Ok(v) => {
-                    let o = v.index().and_then(|i| self.get(i));
-                    // sketch entity ids start at 1; a cap is end 0 or 1, then 0
-                    let plausible = o.is_some_and(|o| {
-                        o.u("entity").is_none_or(|e| (1..100_000).contains(&e))
-                            && o.u("end").is_none_or(|e| e <= 1)
-                            && o.u("b").is_none_or(|b| b == 0)
-                            && o.u("a").is_none_or(|e| e < 100_000)
-                            && o.list("ints")
-                                .first()
-                                .and_then(Val::as_i64)
-                                .is_none_or(|e| (1..100_000).contains(&e))
-                    });
-                    let next = self.peek_u16();
-                    plausible
-                        && (next == 0 || self.object_starts_at(self.p, false) || next < 0x7fff)
+        // first a candidate after which a real object follows, then one after which anything
+        // plausible does (a null ends a list as well as filling an empty slot)
+        for strict in [true, false] {
+            // the strict pass tells apart the layouts the same bytes can fit (a side face
+            // from entity 1 with no child, an end face 1 with b 0, with or without a third int)
+            let cands: &[&str] = if strict { &REPS[..4] } else { &REPS };
+            for &cand in cands {
+                let cp = self.checkpoint();
+                self.pre.insert(k, cand);
+                let ok = match self.object() {
+                    Ok(v) => {
+                        let o = v.index().and_then(|i| self.get(i));
+                        // sketch entity ids start at 1; a cap is end 0 or 1, then 0
+                        let plausible = o.is_some_and(|o| {
+                            o.u("entity").is_none_or(|e| (1..100_000).contains(&e))
+                                && o.u("end").is_none_or(|e| e <= 1)
+                                && o.u("b").is_none_or(|b| b == 0)
+                                && o.u("a").is_none_or(|e| e < 100_000)
+                                && o.list("ints")
+                                    .first()
+                                    .and_then(Val::as_i64)
+                                    .is_none_or(|e| (1..100_000).contains(&e))
+                                // a side face's three ints are (entity, −1, 0)
+                                && o.list("ints").get(1).and_then(Val::as_i64).is_none_or(|e| e == -1)
+                        });
+                        let next = self.peek_u16();
+                        let follows = self.object_starts_at(self.p, false);
+                        plausible
+                            && if strict {
+                                follows
+                            } else {
+                                next == 0 || follows || next < 0x7fff
+                            }
+                    }
+                    Err(_) => false,
+                };
+                if ok {
+                    let v = Val::Obj(self.objects[cp.2].index);
+                    return Ok(v);
                 }
-                Err(_) => false,
-            };
-            if ok {
-                let v = Val::Obj(self.objects[cp.2].index);
-                return Ok(v);
+                self.rollback(cp);
             }
-            self.rollback(cp);
         }
         self.object()
     }

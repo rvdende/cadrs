@@ -445,7 +445,7 @@ impl Item {
 }
 
 /// The type of a stored constraint (`None` for the hidden bookkeeping ones: a rectangle's
-/// centre, a polygon's corners, a text box's aspect).
+/// centre, a polygon's corners, a text box's aspect, a sketch pattern's copies).
 pub fn constraint_type(c: &crate::Constraint) -> Option<ItemType> {
     use ConstraintOf::*;
     Some(match c {
@@ -466,7 +466,7 @@ pub fn constraint_type(c: &crate::Constraint) -> Option<ItemType> {
         Pierce(_, crate::Link::Vertex { .. }) => ItemType::Projected,
         Pierce(..) => ItemType::Pierce,
         Curvature(..) => ItemType::Curvature,
-        Center(..) | EqualDistance(..) | TextAspect(_) => return None,
+        Center(..) | EqualDistance(..) | TextAspect(_) | PatternCopy(..) => return None,
     })
 }
 

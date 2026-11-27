@@ -110,9 +110,47 @@ pub fn resolve(mut m: Model, tol: f64) -> Result<Resolved, String> {
     exact_offsets(&mut m);
     // Blend surfaces become B-splines first: curves on them must see the fit.
     let mut fits = fit::BlendFits::default();
+    let t = std::env::var_os("CADRS_PS_PROFILE").is_some().then(std::time::Instant::now);
     fit::fit_blend_faces(&mut m, tol, &mut report, &mut fits)?;
+    if let Some(t) = t {
+        eprintln!("spines + blend faces {:.2}s", t.elapsed().as_secs_f64());
+    }
 
     let mut edges = std::collections::BTreeMap::new();
+    // The edges that need a fit, fitted in parallel first.
+    let basis_of = |m: &Model, c: CurveId| match m.geo.curves[c] {
+        Curve::Trimmed { basis, .. } => basis,
+        _ => c,
+    };
+    let to_fit: Vec<(usize, CurveId)> = m
+        .edges
+        .values()
+        .map(|e| (e.id, basis_of(&m, e.curve)))
+        .filter(|&(_, c)| {
+            !writable(&m.geo.curves[c])
+                && !matches!(&m.geo.curves[c], Curve::SpCurve { surface, .. } if matches!(m.geo.surfaces[*surface].kind, SurfKind::Plane { .. }))
+        })
+        .collect();
+    let mut fitted: std::collections::HashMap<usize, Result<fit::EdgeFit, String>> = {
+        let m = &m;
+        let fits = &fits;
+        let prof = std::env::var_os("CADRS_PS_PROFILE").is_some();
+        let t0 = prof.then(std::time::Instant::now);
+        let results = crate::par::map(&to_fit, |&(id, c)| {
+            let t = prof.then(std::time::Instant::now);
+            let r = fit::edge_curve(m, &m.edges[&id], c, tol, fits);
+            if let Some(t) = t
+                && t.elapsed().as_secs_f64() > 0.5
+            {
+                eprintln!("slow edge {id}: {:.2}s ({})", t.elapsed().as_secs_f64(), crate::model::describe(m, &m.edges[&id]));
+            }
+            r
+        });
+        if let Some(t) = t0 {
+            eprintln!("edges {:.2}s", t.elapsed().as_secs_f64());
+        }
+        to_fit.iter().map(|x| x.0).zip(results).collect()
+    };
     let ids: Vec<usize> = m.edges.keys().copied().collect();
     for id in ids {
         let e = m.edges[&id].clone();
@@ -167,9 +205,19 @@ pub fn resolve(mut m: Model, tol: f64) -> Result<Resolved, String> {
             )?;
             (nc, t0, t1)
         } else {
-            let r = fit::edge_curve(&mut m, &e, c, tol, &fits)
+            let r = fitted
+                .remove(&e.id)
+                .ok_or("edge fitted twice")?
                 .map_err(|err| format!("edge {}: {err}", e.id))?;
             report.fitted_curves += 1;
+            if std::env::var_os("CADRS_PS_PROFILE").is_some() && r.error > 1e-6 {
+                eprintln!(
+                    "edge {} error {:.2e} m ({})",
+                    e.id,
+                    r.error,
+                    crate::model::describe(&m, &e)
+                );
+            }
             if r.from_chart {
                 report.chart_edges += 1;
             } else {
@@ -178,7 +226,7 @@ pub fn resolve(mut m: Model, tol: f64) -> Result<Resolved, String> {
                     report.worst = format!("edge {}", e.id);
                 }
             }
-            (r.curve, r.t0, r.t1)
+            (m.geo.add_curve(Curve::BSpline(r.curve)), r.t0, r.t1)
         };
         // A ring edge gets a vertex at its start.
         let v = match e.v {

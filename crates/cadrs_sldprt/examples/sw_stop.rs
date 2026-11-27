@@ -21,7 +21,11 @@ fn main() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(8);
     let doc = cadrs_sldprt::SwDocument::read(&std::fs::read(&path).unwrap()).unwrap();
-    let cfg = doc.active_config().unwrap_or(0);
+    let cfg = std::env::var("SW_CFG")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .or(doc.active_config())
+        .unwrap_or(0);
     let b = doc
         .streams
         .get(&format!("Config-{cfg}-ResolvedFeatures"))

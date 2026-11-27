@@ -211,6 +211,29 @@ pub struct Sketch {
     pub axis: Option<SkEntity>,
     /// For a sketch on a face: the face as a zlib-compressed Parasolid transmit file.
     pub face_parasolid: Option<Vec<u8>>,
+    /// The sketch's patterns (circular ones read; fitted on one part).
+    pub patterns: Vec<SkPattern>,
+}
+
+/// A sketch pattern: copies of sketch entities about a centre (circular) or along directions
+/// (linear, not read yet).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SkPattern {
+    pub kind: SkPatternKind,
+    /// The entities the record names: for a circular pattern two lines and an arc of the
+    /// pattern's construction (seed reference, angle) — their roles aren't settled.
+    pub entities: Vec<SkEntity>,
+    /// The instance count (the seed included), from its dimension.
+    pub count: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum SkPatternKind {
+    Circular {
+        /// The centre point.
+        centre: Option<SkEntity>,
+    },
+    Linear,
 }
 
 /// An extrude, boss or cut.
@@ -230,6 +253,9 @@ pub struct Extrude {
     /// and on the controlled through-all cuts (C04 and kin, whose cut goes into the boss on
     /// the sketch normal's side): check the direction against the material.
     pub reversed: bool,
+    /// Where the extrude starts when not on its sketch plane: the face (or surface) it starts
+    /// from (the "From: Surface/Face/Plane" condition).
+    pub from_face: Option<TopoName>,
     /// Whether a second direction is used (fitted on two-direction blind extrudes).
     pub both_directions: bool,
     pub depth: Option<Dimension>,
@@ -1025,6 +1051,23 @@ impl Cx<'_> {
             regions,
             axis: s.get("axis").and_then(|h| self.handle(h)),
             face_parasolid: s.get("face_parasolid").map(|b| b.as_bytes().to_vec()),
+            patterns: s
+                .list("patterns")
+                .iter()
+                .map(|p| {
+                    let l = p.as_list();
+                    let h = |k: usize| l.get(k).and_then(|v| self.handle(v));
+                    SkPattern {
+                        kind: SkPatternKind::Circular { centre: h(5) },
+                        entities: (2..5).filter_map(h).collect(),
+                        count: l
+                            .get(6)
+                            .and_then(|d| self.obj(Some(d)))
+                            .and_then(|d| self.dim(d.get("param")))
+                            .map(|d| d.value.round() as u32),
+                    }
+                })
+                .collect(),
         }
     }
 
@@ -1047,6 +1090,11 @@ impl Cx<'_> {
             sketch: None,
             end: u16_at(16),
             end2: u16_at(20),
+            from_face: self
+                .obj(o.get("from"))
+                .and_then(|f| self.obj(f.get("face")))
+                .and_then(|w| self.obj(w.get("ent")).or(Some(w)))
+                .and_then(|c| self.comp_face(c)),
             reversed: raw.get(10).is_some_and(|&b| b != 0),
             both_directions: raw.get(2) == Some(&0),
             depth: spec.and_then(|s| self.dim(s.get("dim"))),
@@ -1076,5 +1124,13 @@ impl Cx<'_> {
                 .map(|b| b.as_bytes().to_vec())
                 .unwrap_or_default(),
         }
+    }
+}
+
+impl Feature {
+    /// Whether the feature is suppressed in its configuration. (Stub until the flag is decoded;
+    /// the feature-tree reader fills it in.)
+    pub fn is_suppressed(&self) -> bool {
+        false
     }
 }

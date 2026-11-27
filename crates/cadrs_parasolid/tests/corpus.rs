@@ -268,7 +268,7 @@ fn online_parts_report() {
         .unwrap_or(60);
     let (mut converted, mut imported) = (0, 0);
     let mut why: std::collections::BTreeMap<String, Vec<String>> = Default::default();
-    // Each part on a thread of its own, eight at a time, given up after `limit` seconds.
+    // Each part on a thread of its own, `WORKERS` (8) at a time, given up after `limit` seconds.
     let files: Vec<PathBuf> = files
         .into_iter()
         .filter(|p| {
@@ -279,7 +279,11 @@ fn online_parts_report() {
     let total = files.len();
     let (tx, rx) = std::sync::mpsc::channel();
     let queue = std::sync::Arc::new(std::sync::Mutex::new(files));
-    for _ in 0..8 {
+    let workers: usize = std::env::var("WORKERS")
+        .ok()
+        .and_then(|x| x.parse().ok())
+        .unwrap_or(8);
+    for _ in 0..workers {
         let (tx, queue) = (tx.clone(), queue.clone());
         std::thread::spawn(move || {
             loop {
@@ -315,7 +319,12 @@ fn online_parts_report() {
                 converted += 1;
                 imported += 1;
                 if std::env::var_os("VERBOSE").is_some() {
-                    eprintln!("ok {short} convert {:.2}s import {:.2}s {} bodies {notes:?}", secs.0, secs.1, b.len());
+                    eprintln!(
+                        "ok {short} convert {:.2}s import {:.2}s {} bodies {notes:?}",
+                        secs.0,
+                        secs.1,
+                        b.len()
+                    );
                 }
             }
             (Ok(_), Some(Ok(_))) => {
@@ -365,8 +374,9 @@ fn debug_one() {
     } else {
         std::fs::read(&path).unwrap()
     };
+    let t = std::time::Instant::now();
     let s = cadrs_parasolid::transmit_to_step(&d).unwrap();
-    eprintln!("{:?}", s.notes);
+    eprintln!("{:.2}s {:?}", t.elapsed().as_secs_f64(), s.notes);
     eprintln!("{:?}", import(s.step.as_bytes()));
     if let Ok(out) = std::env::var("OUT") {
         std::fs::write(out, &s.step).unwrap();

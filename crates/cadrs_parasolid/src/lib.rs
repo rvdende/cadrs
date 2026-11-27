@@ -8,6 +8,7 @@
 pub mod fit;
 pub mod geom;
 pub mod model;
+mod par;
 pub mod resolve;
 pub mod step;
 pub mod xt;
@@ -71,7 +72,11 @@ fn files_to_step(files: &[XtFile], name: &str, include_hidden: bool) -> Result<S
     let mut hidden_count = 0;
     let mut report = resolve::Report::default();
     for file in files {
-        let hidden = if include_hidden { Default::default() } else { model::hidden_bodies(file) };
+        let hidden = if include_hidden {
+            Default::default()
+        } else {
+            model::hidden_bodies(file)
+        };
         hidden_count += hidden.len();
         let m = model::build(file, &hidden)?;
         let r = resolve::resolve(m, FIT_TOLERANCE)?;

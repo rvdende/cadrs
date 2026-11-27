@@ -131,6 +131,16 @@ fn faces(s: &Studio, placed: &[Placed]) -> Vec<Vec<Face>> {
     placed
         .iter()
         .map(|p| {
+            if p.id == InstanceId::ORIGIN {
+                // The assembly's own planes (Front, Top, Right) through its origin.
+                return [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]
+                    .into_iter()
+                    .map(|n| Face::Plane {
+                        point: [0.0; 3],
+                        normal: n,
+                    })
+                    .collect();
+            }
             let local = by_studio
                 .entry(p.studio)
                 .or_insert_with(|| {
@@ -257,10 +267,16 @@ fn holds(m: &SwMate, a: &Face, b: &Face) -> bool {
                 point: p,
                 normal: n,
             },
-            Face::Plane { normal: k, .. },
+            Face::Plane {
+                point: q,
+                normal: k,
+            },
         ) => {
-            let _ = p;
+            // Parallel, as far apart as the limit allows.
+            let d = dot(sub(*q, *p), *n).abs();
             dot(*n, *k).abs() > 1.0 - ANG
+                && m.range()
+                    .is_none_or(|(lo, hi)| d > lo * 1000.0 - TOL && d < hi * 1000.0 + TOL)
         }
         (SwType::LimitAngle, Face::Plane { .. }, Face::Plane { .. }) => true,
         _ => false,
@@ -298,11 +314,31 @@ pub fn replay(
     if mates.is_empty() || placed.is_empty() {
         return;
     }
+    // The assembly itself, for mates to its planes: last, fixed.
+    let mut all = placed.to_vec();
+    all.push(Placed {
+        id: InstanceId::ORIGIN,
+        studio: ElementId::from_u128(0),
+        pose: Pose::IDENTITY,
+        name: String::new(),
+        number: 0,
+    });
+    let origin = all.len() - 1;
+    let placed = &all[..];
     let faces = faces(s, placed);
     let mut found: Vec<Found> = Vec::new();
     let mut grounded: Vec<usize> = Vec::new();
     let mut lost = Vec::new();
+    let suppressed = mates.iter().filter(|m| m.suppressed).count();
+    if suppressed > 0 {
+        report
+            .notes
+            .push(format!("{suppressed} suppressed mates left out"));
+    }
     for (mi, m) in mates.iter().enumerate() {
+        if m.suppressed {
+            continue;
+        }
         // A coincident of a component's origin with the assembly's: that instance is fixed.
         if matches!(m.kind, SwType::Coordinate)
             || (m.components.len() == 1 && !m.origins.is_empty())
@@ -326,7 +362,7 @@ pub fn replay(
         }
         if matches!(
             m.kind,
-            SwType::Other(_) | SwType::Tangent | SwType::Gear | SwType::Width | SwType::Symmetric
+            SwType::Other(_) | SwType::Tangent | SwType::Gear | SwType::Symmetric
         ) {
             lost.push(format!("{} ({:?}) is not replayed yet", m.name, m.kind));
             continue;
@@ -337,6 +373,22 @@ pub fn replay(
             .iter()
             .map(|c| (0..placed.len()).filter(|&i| on(c, &faces[i])).collect())
             .collect();
+        if std::env::var_os("CADRS_SW_MATES_DEBUG").is_some() {
+            eprintln!("{} {:?}:", m.name, m.kind);
+            for (c, on) in cand.iter().zip(&on_inst) {
+                eprintln!("    {c:?} on {on:?}");
+            }
+        }
+        if m.kind == SwType::Width {
+            match width(m, &cand, &on_inst, placed, mi) {
+                Some(f) => found.push(f),
+                None => lost.push(format!(
+                    "{}: its faces were not found on the instances",
+                    m.name
+                )),
+            }
+            continue;
+        }
         let mut best: Option<(u32, Found)> = None;
         for (x, fa) in cand.iter().enumerate() {
             for (y, fb) in cand.iter().enumerate() {
@@ -345,7 +397,8 @@ pub fn replay(
                 }
                 for &a in &on_inst[x] {
                     for &b in &on_inst[y] {
-                        if a == b {
+                        // The assembly's planes only for a mate naming one component.
+                        if a == b || ((a == origin || b == origin) && m.components.len() > 1) {
                             continue;
                         }
                         let score = m
@@ -448,23 +501,23 @@ pub fn replay(
             group[ra.max(rb)] = ra.min(rb);
         }
     }
-    let mut anchored: HashMap<usize, bool> = HashMap::new();
+    let mut anchored: std::collections::HashSet<usize> = Default::default();
+    // The assembly's origin, and its first instance (SolidWorks fixes the first component).
+    grounded.extend([origin, 0]);
     for &g in &grounded {
         let r = root(&mut group, g);
-        anchored.insert(r, true);
+        anchored.insert(r);
     }
     let mut free = Vec::new();
-    for i in 0..placed.len() {
-        if !mated.contains(&i) || grounded.contains(&i) {
+    for (i, p) in placed.iter().enumerate() {
+        if !mated.contains(&i) || grounded.contains(&i) || i == origin {
             continue;
         }
-        let r = root(&mut group, i);
-        if !anchored.contains_key(&r) {
-            // The group's first instance stays fixed.
-            anchored.insert(r, true);
+        // The group's first instance stays fixed.
+        if anchored.insert(root(&mut group, i)) {
             continue;
         }
-        free.push(placed[i].id);
+        free.push(p.id);
     }
     if !free.is_empty() {
         let _ = s.run(&SetInstancesFixed {
@@ -473,6 +526,78 @@ pub fn replay(
             fixed: false,
         });
     }
+}
+
+/// A width mate: two parallel faces of one instance (the width) and two of another (the tab),
+/// their middle planes the same as placed. Found as the two middle planes, coincident.
+fn width(
+    m: &SwMate,
+    cand: &[Face],
+    on_inst: &[Vec<usize>],
+    placed: &[Placed],
+    mi: usize,
+) -> Option<Found> {
+    let planes: Vec<(usize, V3, V3)> = cand
+        .iter()
+        .enumerate()
+        .filter_map(|(i, c)| match c {
+            Face::Plane { point, normal } => Some((i, *point, *normal)),
+            _ => None,
+        })
+        .collect();
+    // Pairs of distinct parallel planes on one instance: (instance, middle point, normal, gap).
+    let mut pairs: Vec<(usize, V3, V3, f64)> = Vec::new();
+    for (x, (i, p, n)) in planes.iter().enumerate() {
+        for (j, q, k) in planes.iter().skip(x + 1) {
+            let gap = dot(sub(*q, *p), *n).abs();
+            if dot(*n, *k).abs() < 1.0 - ANG || gap < TOL {
+                continue;
+            }
+            for &a in &on_inst[*i] {
+                if on_inst[*j].contains(&a) {
+                    let mid = scale([p[0] + q[0], p[1] + q[1], p[2] + q[2]], 0.5);
+                    pairs.push((a, mid, *n, gap));
+                }
+            }
+        }
+    }
+    let mut best: Option<(u32, Found)> = None;
+    for (x, (a, pa, na, ga)) in pairs.iter().enumerate() {
+        for (b, pb, nb, gb) in pairs.iter().skip(x + 1) {
+            if a == b || dot(*na, *nb).abs() < 1.0 - ANG || dot(sub(*pb, *pa), *na).abs() > TOL {
+                continue;
+            }
+            // The width is the wider pair.
+            let (wa, wb) = if ga >= gb { (*a, *b) } else { (*b, *a) };
+            let score = m
+                .components
+                .first()
+                .map_or(0, |c| name_score(&placed[wa], c))
+                + m.components
+                    .get(1)
+                    .map_or(0, |c| name_score(&placed[wb], c))
+                + 1;
+            if best.as_ref().is_none_or(|(s, _)| score > *s) {
+                best = Some((
+                    score,
+                    Found {
+                        mate: mi,
+                        a: *a,
+                        b: *b,
+                        fa: Face::Plane {
+                            point: *pa,
+                            normal: *na,
+                        },
+                        fb: Face::Plane {
+                            point: *pb,
+                            normal: *nb,
+                        },
+                    },
+                ));
+            }
+        }
+    }
+    best.map(|(_, f)| f)
 }
 
 /// A joint between two instances.
@@ -503,7 +628,7 @@ fn joint(mates: &[SwMate], list: &[Found]) -> Result<Joint, String> {
         let mate = &mates[f.mate];
         match (&mate.kind, f.fa, f.fb) {
             (
-                SwType::Coincident | SwType::Distance,
+                SwType::Coincident | SwType::Distance | SwType::Width,
                 Face::Plane { point, normal },
                 Face::Plane { .. },
             ) => {
@@ -666,6 +791,15 @@ fn joint(mates: &[SwMate], list: &[Found]) -> Result<Joint, String> {
                 };
                 let (lo, hi) = (lo * 1000.0, hi * 1000.0);
                 let along = dot(n, frame.z);
+                if along.abs() > 1.0 - 1e-6
+                    && matches!(
+                        kind,
+                        MateType::Fastened | MateType::Revolute | MateType::Ball
+                    )
+                {
+                    // Along an axis the joint doesn't slide on: it holds anyway.
+                    continue;
+                }
                 if along.abs() < 1.0 - 1e-6
                     || !matches!(kind, MateType::Slider | MateType::Cylindrical)
                 {

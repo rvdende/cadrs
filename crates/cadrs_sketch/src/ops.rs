@@ -256,6 +256,24 @@ pub enum SketchOp {
         left: bool,
         label: (f64, f64),
     },
+    /// A sketch pattern (#346) of the curves `seeds`: copies in a row, a grid or round a
+    /// centre, held where `kind` puts them as the seeds change ([`crate::pattern`]).
+    AddPattern {
+        seeds: Vec<CurveId>,
+        kind: crate::pattern::PatternKind,
+    },
+    /// Changes a sketch pattern's parameters (and its seeds, when given): its copies are made
+    /// again.
+    EditPattern {
+        pattern: crate::PatternId,
+        kind: crate::pattern::PatternKind,
+        seeds: Option<Vec<CurveId>>,
+    },
+    /// Deletes a sketch pattern: its copies with it, or kept as free curves (`keep_copies`).
+    DeletePattern {
+        pattern: crate::PatternId,
+        keep_copies: bool,
+    },
     /// Several edits as one command (a tool adding geometry together with its automatic
     /// constraints). The label is the first edit's.
     Batch(Vec<SketchOp>),
@@ -323,6 +341,13 @@ impl SketchOp {
             SketchOp::NormalToPlane { .. } => "Add normal".into(),
             SketchOp::Paste { .. } => "Paste sketch".into(),
             SketchOp::OffsetLoop { .. } => "Offset".into(),
+            SketchOp::AddPattern {
+                kind: crate::pattern::PatternKind::Linear { .. },
+                ..
+            } => "Linear pattern".into(),
+            SketchOp::AddPattern { .. } => "Circular pattern".into(),
+            SketchOp::EditPattern { .. } => "Edit pattern".into(),
+            SketchOp::DeletePattern { .. } => "Delete pattern".into(),
             // The edit itself, not the part edges it uses on the way.
             SketchOp::Batch(ops) => ops
                 .iter()
@@ -638,6 +663,24 @@ impl SketchOp {
     /// Applies the edit without solving.
     pub(crate) fn apply_raw(&self, s: &mut Sketch) -> Result<(), String> {
         match self {
+            SketchOp::AddPattern { seeds, kind } => {
+                crate::pattern::add_pattern(s, seeds, *kind).map(|_| ())
+            }
+            SketchOp::EditPattern {
+                pattern,
+                kind,
+                seeds,
+            } => crate::pattern::set_pattern(s, *pattern, *kind, seeds.as_deref()),
+            SketchOp::DeletePattern {
+                pattern,
+                keep_copies,
+            } => {
+                if !s.patterns.contains_key(*pattern) {
+                    return Err("the pattern is gone".into());
+                }
+                crate::pattern::remove_pattern(s, *pattern, *keep_copies);
+                Ok(())
+            }
             SketchOp::AddSpline {
                 points,
                 periodic,

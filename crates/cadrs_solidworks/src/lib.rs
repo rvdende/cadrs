@@ -12,6 +12,7 @@
 //! never less than the part; the [`report::ImportReport`] says which features fell short.
 
 pub mod assembly;
+pub mod configurations;
 pub mod mates;
 pub mod replay;
 pub mod report;
@@ -246,7 +247,8 @@ pub fn import_part_into(
         after: None,
     })
     .map_err(|e| e.to_string())?;
-    replay::replay(s, history_el, &sw, &mut report);
+    let map = replay::replay(s, history_el, &sw, &mut report);
+    configurations::configure(s, history_el, &sw, &map, &mut report);
     let replayed = Shape::of(&s.parts(history_el));
     report.replayed = replayed;
     report.matches = matches!((exact, replayed), (Some(a), Some(b)) if a.matches(&b));
@@ -287,6 +289,22 @@ pub fn import_part_into(
             name,
         });
     }
+    // The material, from cadrs's library (by what SolidWorks calls it).
+    if let Some((sw_name, ours)) = report.material.as_mut()
+        && let Some(m) = library_material(sw_name)
+    {
+        *ours = Some(m.name.clone());
+        for el in [history_el, exact_el] {
+            let parts: Vec<cadrs_core::PartId> = s.parts(el).iter().map(|p| p.id).collect();
+            if !parts.is_empty() {
+                let _ = s.run(&cadrs_core::commands::SetPartMaterial {
+                    element: el,
+                    parts,
+                    material: Some(m.clone()),
+                });
+            }
+        }
+    }
     let element = if report.matches {
         // The history is the part: the exact body's tab goes.
         s.run(&cadrs_core::commands::DeleteElement { id: exact_el })
@@ -301,4 +319,53 @@ pub fn import_part_into(
         exact_el
     };
     Ok(PartImport { element, report })
+}
+
+/// The cadrs library material a SolidWorks material name stands for, if any.
+pub fn library_material(sw: &str) -> Option<cadrs_core::material::Material> {
+    let l = sw.to_lowercase();
+    const TABLE: &[(&[&str], &str)] = &[
+        (&["6061"], "Aluminum - 6061"),
+        (&["7075"], "Aluminum - 7075"),
+        (&["1060"], "Aluminum - 1060"),
+        (&["a380", "380 alloy"], "Aluminum - 380"),
+        (&["304", "stainless"], "Stainless Steel - 304"),
+        (&["a36"], "Steel - A36"),
+        (
+            &["plain carbon", "1020", "1018", "1045", "carbon steel"],
+            "Carbon Steel",
+        ),
+        (&["cast iron", "grey iron", "gray iron"], "Cast Iron"),
+        (&["brass"], "Brass"),
+        (&["bronze"], "Bronze"),
+        (&["copper"], "Copper"),
+        (&["ti-6al", "titanium"], "Titanium - Ti-6Al-4V"),
+        (&["abs"], "ABS"),
+        (&["pla"], "PLA"),
+        (&["nylon", "pa66", "pa 66", "polyamide"], "Nylon 6/6"),
+        (&["polycarbonate"], "Polycarbonate"),
+        (&["acetal", "delrin", "pom"], "Acetal"),
+        (&["acrylic", "pmma"], "Acrylic"),
+        (&["polypropylene"], "Polypropylene"),
+        (&["alumin"], "Aluminum - 6061"),
+        (&["steel"], "Steel"),
+    ];
+    let word = |k: &str| {
+        // Short keys (abs, pla, pom) as whole words only.
+        if k.len() > 4 {
+            l.contains(k)
+        } else {
+            l.split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|w| w == k)
+        }
+    };
+    TABLE
+        .iter()
+        .find(|(keys, _)| keys.iter().any(|k| word(k)))
+        .and_then(|(_, name)| cadrs_core::material::library(name))
+        .or_else(|| {
+            cadrs_core::material::search(sw)
+                .first()
+                .map(|m| m.material())
+        })
 }

@@ -631,6 +631,14 @@ impl<'a> Reader<'a> {
                 self.p = t;
                 Ok(())
             }
+            // no feature follows at all, and no class is defined in the rest: it is this
+            // (last) feature's tail
+            None if next_feature_start(self.b, self.p, node).is_none()
+                && class_defs(&self.b[self.p..]).is_empty() =>
+            {
+                self.p = self.b.len();
+                Ok(())
+            }
             _ if end_of_stream => {
                 self.p = self.b.len();
                 Ok(())
@@ -961,6 +969,11 @@ pub struct Skip {
 }
 
 /// The names of the class definitions in `b`, in order.
+pub(crate) fn class_defs_in(b: &[u8]) -> Vec<String> {
+    class_defs(b)
+}
+
+/// The names of the class definitions in `b`, in order.
 fn class_defs(b: &[u8]) -> Vec<String> {
     let mut out = Vec::new();
     let mut i = 0;
@@ -1051,7 +1064,7 @@ fn read_with_skips(
             let mut cands: Vec<u32> = best
                 .classes
                 .iter()
-                .filter(|(j, _)| *j >= last.resumed && *k > *j)
+                .filter(|(j, _)| *j >= last.resumed && *k > *j && *k - *j <= 5000 && *k < 30000)
                 .map(|(j, _)| entry.2 + (k - j))
                 .collect();
             cands.sort_unstable();
@@ -1061,7 +1074,10 @@ fn read_with_skips(
                 let mut p = plan.clone();
                 *p.last_mut().unwrap() = (entry.0, entry.1, d);
                 let (a, _) = run_plan(b, start, pre, legacy, version, &p);
-                let beats = |x: &Archive, y: &Archive| (x.complete() && !y.complete()) || (!y.complete() && x.stopped_at > y.stopped_at);
+                let beats = |x: &Archive, y: &Archive| {
+                    (x.complete() && !y.complete())
+                        || (!y.complete() && x.stopped_at > y.stopped_at)
+                };
                 if beats(&a, better.as_ref().map(|b| &b.0).unwrap_or(&best)) {
                     better = Some((a, d));
                 }

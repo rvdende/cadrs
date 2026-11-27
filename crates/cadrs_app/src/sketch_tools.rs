@@ -1442,6 +1442,21 @@ pub(crate) fn sketch_pointer(
                         commands.queue(move |world: &mut World| {
                             crate::sketch_constrain::open_point_menu(world, p, pos)
                         });
+                    } else if let Some(id) = select
+                        .then(|| {
+                            let hit =
+                                hit_test(sketch, SVec2::new(pos.x as f64, pos.y as f64), |p| {
+                                    map.to_screen64(p)
+                                })
+                                .map(|h| h.entity);
+                            crate::sketch_pattern::pattern_under(sketch, hit)
+                        })
+                        .flatten()
+                    {
+                        // #346: Edit pattern, Delete pattern.
+                        commands.queue(move |world: &mut World| {
+                            crate::sketch_pattern::open_pattern_menu(world, id, pos)
+                        });
                     } else if let Some(id) = text {
                         // S16.3: Edit text.
                         commands.queue(move |world: &mut World| {

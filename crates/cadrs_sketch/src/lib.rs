@@ -30,6 +30,7 @@ pub mod hit;
 pub mod infer;
 pub mod modify;
 pub mod ops;
+pub mod pattern;
 pub mod projection;
 pub mod region;
 pub mod solve;
@@ -60,6 +61,8 @@ new_key_type! {
     pub struct ConstraintId;
     /// Identifies a text entity (S16) in a [`Sketch`].
     pub struct TextId;
+    /// Identifies a sketch pattern (#346) in a [`Sketch`].
+    pub struct PatternId;
 }
 
 /// A 2D vector in sketch-plane coordinates, in millimetres.
@@ -1205,6 +1208,10 @@ pub struct Sketch {
     /// document re-evaluates those that name variables when a variable changes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expressions: Vec<(DimensionId, String)>,
+    /// Sketch patterns (#346): seed curves and their copies, which the solver keeps where the
+    /// pattern puts them ([`pattern`]).
+    #[serde(default, skip_serializing_if = "SlotMap::is_empty")]
+    pub patterns: SlotMap<PatternId, pattern::SketchPattern>,
 }
 
 /// A boundary imprinted from a part face's edge (S21): see [`Sketch::imprint`].
@@ -1305,6 +1312,11 @@ impl PartialEq for Sketch {
                 .iter()
                 .all(|(k, v)| other.splines.get(k) == Some(v))
             && self.expressions == other.expressions
+            && self.patterns.len() == other.patterns.len()
+            && self
+                .patterns
+                .iter()
+                .all(|(k, v)| other.patterns.get(k) == Some(v))
     }
 }
 
@@ -1385,6 +1397,9 @@ impl Sketch {
                 self.remove_point(p);
             }
         }
+        if !self.patterns.is_empty() {
+            pattern::curve_removed(self, id);
+        }
         Some(curve)
     }
 
@@ -1402,6 +1417,9 @@ impl Sketch {
         self.constraints.retain(|_, c| !c.uses_point(id));
         for c in users {
             self.remove_curve(c);
+        }
+        if !self.patterns.is_empty() {
+            pattern::point_removed(self, id);
         }
     }
 

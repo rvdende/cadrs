@@ -13,18 +13,23 @@
 
 pub type V3 = [f64; 3];
 
+#[inline]
 pub fn add(a: V3, b: V3) -> V3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
+#[inline]
 pub fn sub(a: V3, b: V3) -> V3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
+#[inline]
 pub fn mul(a: V3, k: f64) -> V3 {
     [a[0] * k, a[1] * k, a[2] * k]
 }
+#[inline]
 pub fn dot(a: V3, b: V3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
+#[inline]
 pub fn cross(a: V3, b: V3) -> V3 {
     [
         a[1] * b[2] - a[2] * b[1],
@@ -32,13 +37,16 @@ pub fn cross(a: V3, b: V3) -> V3 {
         a[0] * b[1] - a[1] * b[0],
     ]
 }
+#[inline]
 pub fn norm(a: V3) -> f64 {
     dot(a, a).sqrt()
 }
+#[inline]
 pub fn unit(a: V3) -> V3 {
     let m = norm(a);
     if m > 0.0 { mul(a, 1.0 / m) } else { [0.0; 3] }
 }
+#[inline]
 pub fn dist(a: V3, b: V3) -> f64 {
     norm(sub(a, b))
 }
@@ -83,6 +91,8 @@ pub struct BSurf {
     pub v_periodic: bool,
     pub u_closed: bool,
     pub v_closed: bool,
+    /// The grid a foot search starts from, computed once: (u, v, point).
+    pub grid: std::sync::OnceLock<Vec<(f64, f64, V3)>>,
 }
 
 impl BSurf {
@@ -270,13 +280,15 @@ fn span(knots: &[f64], degree: usize, n: usize, mut t: f64) -> usize {
 
 /// The highest B-spline degree read (Parasolid's limit is lower); basis arrays live on the stack.
 pub const MAX_DEGREE: usize = 32;
-type Basis = [f64; MAX_DEGREE + 1];
+/// Basis arrays: `M` = degree + 1 at most (8 for the usual degrees, 33 for any).
+const SMALL: usize = 8;
+const BIG: usize = MAX_DEGREE + 1;
 
 /// Nonzero basis functions of degree p on span k (The NURBS Book A2.2).
-fn basis_funs(knots: &[f64], p: usize, k: usize, t: f64) -> Basis {
-    let mut n = [0.0; MAX_DEGREE + 1];
-    let mut left = [0.0; MAX_DEGREE + 1];
-    let mut right = [0.0; MAX_DEGREE + 1];
+fn basis_funs<const M: usize>(knots: &[f64], p: usize, k: usize, t: f64) -> [f64; M] {
+    let mut n = [0.0; M];
+    let mut left = [0.0; M];
+    let mut right = [0.0; M];
     n[0] = 1.0;
     for j in 1..=p {
         left[j] = t - knots[k + 1 - j];
@@ -294,13 +306,13 @@ fn basis_funs(knots: &[f64], p: usize, k: usize, t: f64) -> Basis {
 }
 
 /// Basis values and first derivatives for functions k−p … k.
-fn basis(knots: &[f64], p: usize, k: usize, t: f64) -> (Basis, Basis) {
-    let b = basis_funs(knots, p, k, t);
-    let mut d = [0.0; MAX_DEGREE + 1];
+fn basis<const M: usize>(knots: &[f64], p: usize, k: usize, t: f64) -> ([f64; M], [f64; M]) {
+    let b = basis_funs::<M>(knots, p, k, t);
+    let mut d = [0.0; M];
     if p == 0 {
         return (b, d);
     }
-    let m = basis_funs(knots, p - 1, k, t);
+    let m = basis_funs::<M>(knots, p - 1, k, t);
     for j in 0..=p {
         let i = k + j - p;
         let mut x = 0.0;
@@ -321,15 +333,111 @@ fn basis(knots: &[f64], p: usize, k: usize, t: f64) -> (Basis, Basis) {
     (b, d)
 }
 
+/// Basis values with first and second derivatives for functions k−p … k (The NURBS Book A2.3).
+fn ders2<const M: usize>(knots: &[f64], p: usize, k: usize, t: f64) -> [[f64; M]; 3] {
+    let mut ndu = [[0.0f64; M]; M];
+    let mut left = [0.0; M];
+    let mut right = [0.0; M];
+    ndu[0][0] = 1.0;
+    for j in 1..=p {
+        left[j] = t - knots[k + 1 - j];
+        right[j] = knots[k + j] - t;
+        let mut saved = 0.0;
+        for r in 0..j {
+            ndu[j][r] = right[r + 1] + left[j - r];
+            let temp = if ndu[j][r] != 0.0 {
+                ndu[r][j - 1] / ndu[j][r]
+            } else {
+                0.0
+            };
+            ndu[r][j] = saved + right[r + 1] * temp;
+            saved = left[j - r] * temp;
+        }
+        ndu[j][j] = saved;
+    }
+    let mut out = [[0.0; M]; 3];
+    for j in 0..=p {
+        out[0][j] = ndu[j][p];
+    }
+    let n = 2.min(p);
+    let mut a = [[0.0f64; M]; 2];
+    for r in 0..=p {
+        let (mut s1, mut s2) = (0usize, 1usize);
+        a[0][0] = 1.0;
+        for kk in 1..=n {
+            let mut d = 0.0;
+            let rk = r as isize - kk as isize;
+            let pk = p - kk;
+            if r >= kk {
+                let den = ndu[pk + 1][rk as usize];
+                a[s2][0] = if den != 0.0 { a[s1][0] / den } else { 0.0 };
+                d = a[s2][0] * ndu[rk as usize][pk];
+            }
+            let j1 = if rk >= -1 { 1 } else { (-rk) as usize };
+            let j2 = if r as isize - 1 <= pk as isize {
+                kk - 1
+            } else {
+                p - r
+            };
+            for j in j1..=j2 {
+                let den = ndu[pk + 1][(rk + j as isize) as usize];
+                a[s2][j] = if den != 0.0 {
+                    (a[s1][j] - a[s1][j - 1]) / den
+                } else {
+                    0.0
+                };
+                d += a[s2][j] * ndu[(rk + j as isize) as usize][pk];
+            }
+            if r <= pk {
+                let den = ndu[pk + 1][r];
+                a[s2][kk] = if den != 0.0 {
+                    -a[s1][kk - 1] / den
+                } else {
+                    0.0
+                };
+                d += a[s2][kk] * ndu[r][pk];
+            }
+            out[kk][r] = d;
+            std::mem::swap(&mut s1, &mut s2);
+        }
+    }
+    let mut f = p as f64;
+    for (kk, row) in out.iter_mut().enumerate().take(n + 1).skip(1) {
+        for x in row.iter_mut().take(p + 1) {
+            *x *= f;
+        }
+        f *= (p - kk) as f64;
+    }
+    out
+}
+
+/// A surface point with first and second derivatives.
+#[derive(Debug, Clone, Copy)]
+pub struct SurfD2 {
+    pub p: V3,
+    pub du: V3,
+    pub dv: V3,
+    pub duu: V3,
+    pub duv: V3,
+    pub dvv: V3,
+}
+
 impl BCurve {
     pub fn range(&self) -> [f64; 2] {
         [self.knots[self.degree], self.knots[self.ctrl.len()]]
     }
     /// Point and derivative.
     pub fn eval(&self, t: f64) -> (V3, V3) {
+        if self.degree < SMALL {
+            self.eval_m::<SMALL>(t)
+        } else {
+            self.eval_m::<BIG>(t)
+        }
+    }
+    fn eval_m<const M: usize>(&self, t: f64) -> (V3, V3) {
         let n = self.ctrl.len();
         let k = span(&self.knots, self.degree, n, t);
-        let (b, d) = basis(&self.knots, self.degree, k, t);
+        let (b, d) = basis::<M>(&self.knots, self.degree, k, t);
         let (mut p, mut dp, mut w, mut dw) = ([0.0; 3], [0.0; 3], 0.0, 0.0);
         for j in 0..=self.degree {
             let i = k + j - self.degree;
@@ -349,13 +457,20 @@ impl BCurve {
 
 impl BSurf {
     fn core(&self, u: f64, v: f64) -> SurfPt {
+        if self.du.max(self.dv) < SMALL {
+            self.core_m::<SMALL>(u, v)
+        } else {
+            self.core_m::<BIG>(u, v)
+        }
+    }
+    fn core_m<const M: usize>(&self, u: f64, v: f64) -> SurfPt {
         let (nu, nv) = (self.ctrl.len(), self.ctrl[0].len());
         let (ku, kv) = (
             span(&self.ku, self.du, nu, u),
             span(&self.kv, self.dv, nv, v),
         );
-        let (bu, du) = basis(&self.ku, self.du, ku, u);
-        let (bv, dv) = basis(&self.kv, self.dv, kv, v);
+        let (bu, du) = basis::<M>(&self.ku, self.du, ku, u);
+        let (bv, dv) = basis::<M>(&self.kv, self.dv, kv, v);
         let (mut p, mut pu, mut pv, mut w, mut wu, mut wv) =
             ([0.0; 3], [0.0; 3], [0.0; 3], 0.0, 0.0, 0.0);
         for a in 0..=self.du {
@@ -381,7 +496,69 @@ impl BSurf {
             dv: mul(sub(pv, mul(p, wv)), 1.0 / w),
         }
     }
-    /// Past its knot range the surface carries on along its edge tangent.
+    /// Point with first and second derivatives inside the knot range (rational by the quotient
+    /// rule on S = A / w).
+    pub fn core_d2(&self, u: f64, v: f64) -> SurfD2 {
+        if self.du.max(self.dv) < SMALL {
+            self.core_d2_m::<SMALL>(u, v)
+        } else {
+            self.core_d2_m::<BIG>(u, v)
+        }
+    }
+    fn core_d2_m<const M: usize>(&self, u: f64, v: f64) -> SurfD2 {
+        let (nu, nv) = (self.ctrl.len(), self.ctrl[0].len());
+        let (ku, kv) = (
+            span(&self.ku, self.du, nu, u),
+            span(&self.kv, self.dv, nv, v),
+        );
+        let bu = ders2::<M>(&self.ku, self.du, ku, u);
+        let bv = ders2::<M>(&self.kv, self.dv, kv, v);
+        // A (homogeneous) and w with derivatives: index [du order][dv order]
+        let mut a = [[[0.0f64; 3]; 3]; 3];
+        let mut w = [[0.0f64; 3]; 3];
+        for i in 0..=self.du {
+            for j in 0..=self.dv {
+                let (ci, cj) = (ku + i - self.du, kv + j - self.dv);
+                let wt = self.weights.as_ref().map_or(1.0, |w| w[ci][cj]);
+                let q = self.ctrl[ci][cj];
+                for (x, y) in [(0, 0), (1, 0), (0, 1), (2, 0), (1, 1), (0, 2)] {
+                    let f = bu[x][i] * bv[y][j] * wt;
+                    a[x][y] = add(a[x][y], mul(q, f));
+                    w[x][y] += f;
+                }
+            }
+        }
+        let iw = 1.0 / w[0][0];
+        let p = mul(a[0][0], iw);
+        let su = mul(sub(a[1][0], mul(p, w[1][0])), iw);
+        let sv = mul(sub(a[0][1], mul(p, w[0][1])), iw);
+        let suu = mul(
+            sub(sub(a[2][0], mul(su, 2.0 * w[1][0])), mul(p, w[2][0])),
+            iw,
+        );
+        let svv = mul(
+            sub(sub(a[0][2], mul(sv, 2.0 * w[0][1])), mul(p, w[0][2])),
+            iw,
+        );
+        let suv = mul(
+            sub(
+                sub(sub(a[1][1], mul(su, w[0][1])), mul(sv, w[1][0])),
+                mul(p, w[1][1]),
+            ),
+            iw,
+        );
+        SurfD2 {
+            p,
+            du: su,
+            dv: sv,
+            duu: suu,
+            duv: suv,
+            dvv: svv,
+        }
+    }
+
+    /// Past its knot range the surface carries on along its edge tangent:
+    /// `S(uc, vc) + (u − uc) Su + (v − vc) Sv`, with the derivatives of that extension.
     pub fn eval(&self, u: f64, v: f64) -> SurfPt {
         let [[u0, u1], [v0, v1]] = self.range();
         let uc = if self.wraps_u() { u } else { u.clamp(u0, u1) };
@@ -389,14 +566,46 @@ impl BSurf {
         if uc == u && vc == v {
             return self.core(u, v);
         }
-        let e = self.core(uc, vc);
+        let e = self.core_d2(uc, vc);
         let (a, b) = (u - uc, v - vc);
+        let mut du = e.du;
+        let mut dv = e.dv;
+        if b != 0.0 && a == 0.0 {
+            du = add(e.du, mul(e.duv, b));
+        }
+        if a != 0.0 && b == 0.0 {
+            dv = add(e.dv, mul(e.duv, a));
+        }
         SurfPt {
             p: add(e.p, add(mul(e.du, a), mul(e.dv, b))),
-            du: e.du,
-            dv: e.dv,
+            du,
+            dv,
         }
     }
+
+    /// [`Self::eval`] with second derivatives (those of the extension past the range, to first
+    /// order).
+    pub fn eval_d2(&self, u: f64, v: f64) -> SurfD2 {
+        let [[u0, u1], [v0, v1]] = self.range();
+        let uc = if self.wraps_u() { u } else { u.clamp(u0, u1) };
+        let vc = if self.wraps_v() { v } else { v.clamp(v0, v1) };
+        let e = self.core_d2(uc, vc);
+        if uc == u && vc == v {
+            return e;
+        }
+        let (a, b) = (u - uc, v - vc);
+        let first = self.eval(u, v);
+        let z = [0.0; 3];
+        SurfD2 {
+            p: first.p,
+            du: first.du,
+            dv: first.dv,
+            duu: if a == 0.0 { e.duu } else { z },
+            duv: if a != 0.0 && b != 0.0 { z } else { e.duv },
+            dvv: if b == 0.0 { e.dvv } else { z },
+        }
+    }
+
     fn keep_in(lo: f64, hi: f64, x: f64, wrap: bool) -> f64 {
         if !wrap {
             return x.clamp(lo, hi);
@@ -445,15 +654,12 @@ impl BSurf {
     /// Gauss-Newton to finish across an edge. `None` when it doesn't settle.
     pub fn project_free(&self, p: V3, mut u: f64, mut v: f64) -> Option<(f64, f64)> {
         let [[u0, u1], [v0, v1]] = self.range();
-        let (hu, hv) = (1e-6 * (u1 - u0), 1e-6 * (v1 - v0));
+        let _ = (u0, u1, v0, v1);
         for _ in 0..30 {
-            let e = self.eval(u, v);
+            let e = self.eval_d2(u, v);
             let r = sub(p, e.p);
             let (mut a, mut b, mut c) = (dot(e.du, e.du), dot(e.du, e.dv), dot(e.dv, e.dv));
-            let (pu1, pu0, pv1, pv0) = (self.eval(u + hu, v), self.eval(u - hu, v), self.eval(u, v + hv), self.eval(u, v - hv));
-            let ruu = dot(r, sub(pu1.du, pu0.du)) / (2.0 * hu);
-            let rvv = dot(r, sub(pv1.dv, pv0.dv)) / (2.0 * hv);
-            let ruv = (dot(r, sub(pu1.dv, pu0.dv)) / (2.0 * hu) + dot(r, sub(pv1.du, pv0.du)) / (2.0 * hv)) / 2.0;
+            let (ruu, ruv, rvv) = (dot(r, e.duu), dot(r, e.duv), dot(r, e.dvv));
             if a - ruu > 0.0 && (a - ruu) * (c - rvv) - (b - ruv).powi(2) > 0.0 {
                 a -= ruu;
                 b -= ruv;
@@ -500,19 +706,26 @@ impl BSurf {
             }
         }
         let [[u0, u1], [v0, v1]] = self.range();
-        let g = (self.ctrl.len() * 4).max(24);
-        let h = (self.ctrl[0].len() * 4).max(24);
-        let mut top: Vec<(f64, f64, f64)> = Vec::new();
-        for i in 0..=g {
-            for j in 0..=h {
-                let u = u0 + (u1 - u0) * i as f64 / g as f64;
-                let v = v0 + (v1 - v0) * j as f64 / h as f64;
-                let d = dist(p, self.eval(u, v).p);
-                if top.len() < 8 || d < top[top.len() - 1].2 {
-                    top.push((u, v, d));
-                    top.sort_by(|a, b| a.2.total_cmp(&b.2));
-                    top.truncate(8);
+        let grid = self.grid.get_or_init(|| {
+            let g = (self.ctrl.len() * 4).max(24);
+            let h = (self.ctrl[0].len() * 4).max(24);
+            let mut out = Vec::with_capacity((g + 1) * (h + 1));
+            for i in 0..=g {
+                for j in 0..=h {
+                    let u = u0 + (u1 - u0) * i as f64 / g as f64;
+                    let v = v0 + (v1 - v0) * j as f64 / h as f64;
+                    out.push((u, v, self.eval(u, v).p));
                 }
+            }
+            out
+        });
+        let mut top: Vec<(f64, f64, f64)> = Vec::with_capacity(9);
+        for &(u, v, q) in grid {
+            let d = dist(p, q);
+            if top.len() < 8 || d < top[top.len() - 1].2 {
+                top.push((u, v, d));
+                top.sort_by(|a, b| a.2.total_cmp(&b.2));
+                top.truncate(8);
             }
         }
         let mut best = (u0, v0, f64::INFINITY);
@@ -926,6 +1139,56 @@ impl Geo {
                     dot(q, n).signum() * d
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The analytic second derivatives agree with differences of the first ones.
+    #[test]
+    fn second_derivatives_match_differences() {
+        let ctrl: Vec<Vec<V3>> = (0..5)
+            .map(|i| {
+                (0..4)
+                    .map(|j| [i as f64, j as f64, ((i * 7 + j * 3) % 5) as f64 * 0.3])
+                    .collect()
+            })
+            .collect();
+        let weights = Some(
+            (0..5)
+                .map(|i| {
+                    (0..4)
+                        .map(|j| 1.0 + 0.1 * ((i + 2 * j) % 3) as f64)
+                        .collect()
+                })
+                .collect(),
+        );
+        let s = BSurf {
+            du: 3,
+            dv: 2,
+            ctrl,
+            weights,
+            ku: vec![0.0, 0.0, 0.0, 0.0, 0.4, 1.0, 1.0, 1.0, 1.0],
+            kv: vec![0.0, 0.0, 0.0, 0.6, 1.0, 1.0, 1.0],
+            u_periodic: false,
+            v_periodic: false,
+            u_closed: false,
+            v_closed: false,
+            grid: Default::default(),
+        };
+        let h = 1e-6;
+        for (u, v) in [(0.2, 0.3), (0.55, 0.8), (0.9, 0.1)] {
+            let e = s.core_d2(u, v);
+            let f = s.core(u, v);
+            assert!(dist(e.p, f.p) < 1e-12 && dist(e.du, f.du) < 1e-9 && dist(e.dv, f.dv) < 1e-9);
+            let (u1, u0) = (s.core(u + h, v), s.core(u - h, v));
+            let (v1, v0) = (s.core(u, v + h), s.core(u, v - h));
+            assert!(dist(e.duu, mul(sub(u1.du, u0.du), 0.5 / h)) < 1e-4, "duu");
+            assert!(dist(e.dvv, mul(sub(v1.dv, v0.dv), 0.5 / h)) < 1e-4, "dvv");
+            assert!(dist(e.duv, mul(sub(u1.dv, u0.dv), 0.5 / h)) < 1e-4, "duv");
         }
     }
 }

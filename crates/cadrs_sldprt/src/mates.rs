@@ -121,16 +121,19 @@ pub struct Mate {
     /// copies of them, and some that only look like one). A replay keeps those that lie on a
     /// face of a component.
     pub surfaces: Vec<Surface>,
-    /// A distance or angle mate's value, a limit's first (metres or radians).
+    /// A distance or angle mate's value, a limit's nominal one (metres or radians).
     pub value: Option<f64>,
-    /// A limit mate's second value.
+    /// A limit mate's variation from [`Self::value`] (the two pistons sampled: 25 and 75 mm,
+    /// their strokes).
     pub max: Option<f64>,
+    /// Suppressed in this configuration.
+    pub suppressed: bool,
 }
 
 impl Mate {
-    /// A limit mate's range, smallest first.
+    /// A limit mate's range: from its value to its value plus the variation, smallest first.
     pub fn range(&self) -> Option<(f64, f64)> {
-        let (a, b) = (self.value?, self.max?);
+        let (a, b) = (self.value?, self.value? + self.max?);
         Some((a.min(b), a.max(b)))
     }
 }
@@ -190,6 +193,7 @@ pub fn read_mates(b: &[u8]) -> Vec<Mate> {
             surfaces,
             value,
             max,
+            suppressed: s.suppressed,
         });
     }
     out
@@ -203,6 +207,8 @@ struct Start {
     class: Option<String>,
     /// Where each `D<n>` dimension node inside the mate ends its name.
     dims: Vec<usize>,
+    /// The node's second byte after the name: 1 active, 0 suppressed (in this configuration).
+    suppressed: bool,
 }
 
 /// An MFC string (`ff fe ff`, a u8 length, UTF-16) at `at`: its text and end.
@@ -293,12 +299,14 @@ fn mate_starts(b: &[u8]) -> Vec<Start> {
         if class.is_none() && (ctag & 0x8000 == 0 || ctag == 0xffff) {
             continue;
         }
+        let suppressed = mfc_string(b, at).is_some_and(|(_, end)| b.get(end + 1) == Some(&0));
         out.push(Start {
             at: tag_at,
             name,
             tag: ctag,
             class,
             dims: Vec::new(),
+            suppressed,
         });
     }
     out
@@ -346,6 +354,9 @@ fn plausible(b: &[u8], at: usize) -> Option<f64> {
 /// numbers, a translation) are left out.
 fn records(b: &[u8]) -> Vec<(usize, Surface)> {
     let mut out = Vec::new();
+    // The run before (its start, values, end): a plane is also kept as its point, then, a few
+    // bytes on, a frame (three orthonormal rows) whose third row is its normal.
+    let mut prev: Option<(usize, Vec<f64>, usize)> = None;
     let mut i = 0;
     while i + 8 <= b.len() {
         if plausible(b, i).is_none() {
@@ -357,6 +368,26 @@ fn records(b: &[u8]) -> Vec<(usize, Surface)> {
         while let Some(v) = plausible(b, p) {
             vals.push(v);
             p += 8;
+        }
+        if vals.len() >= 9
+            && let Some((_, pv, end)) = &prev
+            && pv.len() >= 3
+            && i >= *end
+            && i - end <= 40
+            && is_frame(&vals[..9])
+        {
+            let n = pv.len();
+            let point = [pv[n - 3], pv[n - 2], pv[n - 1]];
+            out.push((
+                i,
+                Surface::Plane {
+                    point,
+                    normal: [vals[6], vals[7], vals[8]],
+                },
+            ));
+        }
+        if vals.len() >= 3 {
+            prev = Some((i, vals.clone(), p));
         }
         if vals.len() >= 6 && !vals.iter().all(|v| *v == 0.0) && !is_transform(&vals) {
             let unit = |k: usize| {
@@ -417,6 +448,16 @@ fn same(a: &Surface, b: &Surface) -> bool {
         ) => close(*p, *q) && close(*a, *c) && (r - s).abs() < 1e-9,
         _ => false,
     }
+}
+
+/// Nine numbers forming three orthonormal rows.
+fn is_frame(r: &[f64]) -> bool {
+    let row = |i: usize| [r[3 * i], r[3 * i + 1], r[3 * i + 2]];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    (0..3).all(|i| (dot(row(i), row(i)) - 1.0).abs() < 1e-9)
+        && dot(row(0), row(1)).abs() < 1e-9
+        && dot(row(1), row(2)).abs() < 1e-9
+        && dot(row(0), row(2)).abs() < 1e-9
 }
 
 /// Nine numbers forming a rotation (orthonormal rows), then a translation.

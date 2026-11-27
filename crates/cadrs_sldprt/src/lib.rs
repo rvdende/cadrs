@@ -22,6 +22,16 @@ pub struct SwDocument {
     pub streams: Streams,
 }
 
+/// A configuration of the document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Configuration {
+    /// N of its `Config-N` streams.
+    pub n: u32,
+    pub name: String,
+    /// Active when the file was saved.
+    pub active: bool,
+}
+
 /// A configuration's Parasolid partition.
 #[derive(Debug, Clone)]
 pub struct Partition {
@@ -59,9 +69,168 @@ impl SwDocument {
         out
     }
 
+    /// The document's configurations: (N, name, active) for each `Config-N`, by N. Names come
+    /// from `swXmlContents/Features` (each `swConfiguration`'s `swID` is N, and
+    /// `swMostRecentConfiguration` marks the one active at the save), else from KeyWords'
+    /// `Configuration` entries; files without either (SolidWorks 2011–2014) name them
+    /// `Config-N`, the active one told by [`Self::active_config`].
+    pub fn configurations(&self) -> Vec<Configuration> {
+        let mut out: Vec<Configuration> = Vec::new();
+        if let Some(xml) = self
+            .streams
+            .get("Features")
+            .map(|b| String::from_utf8_lossy(b).into_owned())
+        {
+            for tag in xml.split("<swConfiguration ").skip(1) {
+                let tag = tag.split('>').next().unwrap_or("");
+                let attr = |k: &str| keywords::xml_attr(tag, k);
+                if let (Some(n), Some(name)) =
+                    (attr("swID").and_then(|v| v.parse().ok()), attr("swName"))
+                {
+                    out.push(Configuration {
+                        n,
+                        name,
+                        active: attr("swMostRecentConfiguration").as_deref() == Some("YES"),
+                    });
+                }
+            }
+        }
+        if out.is_empty() {
+            for k in self
+                .keywords()
+                .into_iter()
+                .filter(|k| k.element == "Configuration")
+            {
+                out.push(Configuration {
+                    n: k.id,
+                    name: k.name,
+                    active: false,
+                });
+            }
+        }
+        // the configuration manager (CMgr) names every configuration, the XML only some
+        for (n, name) in self.cmgr_names() {
+            if !out.iter().any(|c| c.n == n) {
+                out.push(Configuration {
+                    n,
+                    name,
+                    active: false,
+                });
+            }
+        }
+        // only configurations with a feature tree or a body (others keep just properties)
+        let mut ns: Vec<u32> = self
+            .streams
+            .names()
+            .filter_map(|name| {
+                let leaf = name.rsplit('/').next()?;
+                let rest = leaf.strip_prefix("Config-")?;
+                let (n, kind) = rest.split_once('-')?;
+                matches!(kind, "Partition" | "ResolvedFeatures").then(|| n.parse().ok())?
+            })
+            .collect();
+        ns.sort_unstable();
+        ns.dedup();
+        for n in ns {
+            if !out.iter().any(|c| c.n == n) {
+                out.push(Configuration {
+                    n,
+                    name: format!("Config-{n}"),
+                    active: false,
+                });
+            }
+        }
+        out.retain(|c| ns_has(self, c.n));
+        out.sort_by_key(|c| c.n);
+        if !out.iter().any(|c| c.active) {
+            let a = self.active_config();
+            for c in &mut out {
+                c.active = Some(c.n) == a;
+            }
+        }
+        out
+    }
+
+    /// The configurations the configuration manager stream (`Contents/CMgr`) names: each is a
+    /// `moPartConfiguration_c` whose node gives its name and, as its id, N. Found by the tag
+    /// pair (configuration, node) that comes before every one.
+    fn cmgr_names(&self) -> Vec<(u32, String)> {
+        let Some(b) = self.streams.get("CMgr") else {
+            return Vec::new();
+        };
+        let u32_at = |at: usize| {
+            b.get(at..at + 4)
+                .map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+        };
+        // a Unicode string at `at` (FF FE FF, u8 length): (text, end)
+        let wide = |at: usize| -> Option<(String, usize)> {
+            if b.get(at..at + 3)? != [0xff, 0xfe, 0xff] {
+                return None;
+            }
+            let n = usize::from(*b.get(at + 3)?);
+            let units: Vec<u16> = b
+                .get(at + 4..at + 4 + 2 * n)?
+                .chunks(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .collect();
+            Some((String::from_utf16_lossy(&units), at + 4 + 2 * n))
+        };
+        let mut pairs: std::collections::HashMap<[u8; 4], usize> = Default::default();
+        let mut at = 4;
+        while let Some(i) = container::find(b, &[0xff, 0xfe, 0xff], at) {
+            at = i + 1;
+            let t = &b[i - 4..i];
+            if t[1] & 0x80 != 0 && t[3] & 0x80 != 0 && t[1] != 0xff && t[3] != 0xff {
+                *pairs.entry([t[0], t[1], t[2], t[3]]).or_default() += 1;
+            }
+        }
+        let Some((tags, _)) = pairs.into_iter().max_by_key(|(_, n)| *n) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        // the first configuration has its classes defined in place
+        let first = container::find(b, b"moPartConfiguration_c", 0)
+            .and_then(|i| container::find(b, b"moNodeName_c", i))
+            .map(|i| i + "moNodeName_c".len());
+        let mut starts: Vec<usize> = first.into_iter().collect();
+        let mut at = 0;
+        while let Some(i) = container::find(b, &tags, at) {
+            at = i + 1;
+            starts.push(i + 4);
+        }
+        for s in starts {
+            let Some((name, end)) = wide(s) else { continue };
+            let (Some(_a), Some(flags), Some(id)) = (u32_at(end), u32_at(end + 4), u32_at(end + 8))
+            else {
+                continue;
+            };
+            if id < 1_000_000 && flags & 0x4000_0000 != 0 && !out.iter().any(|(n, _)| *n == id) {
+                out.push((id, name));
+            }
+        }
+        out
+    }
+
     /// The configuration active when the file was saved: the one whose `Config-N-ModelHeader` is
     /// closest to `Header2` (a copy of it from about SolidWorks 2020 on), else the lowest N.
     pub fn active_config(&self) -> Option<u32> {
+        // the configuration the XML marks as the most recent, when it has a partition
+        if let Some(xml) = self
+            .streams
+            .get("Features")
+            .map(|b| String::from_utf8_lossy(b).into_owned())
+        {
+            for tag in xml.split("<swConfiguration ").skip(1) {
+                let tag = tag.split('>').next().unwrap_or("");
+                if keywords::xml_attr(tag, "swMostRecentConfiguration").as_deref() == Some("YES")
+                    && let Some(n) =
+                        keywords::xml_attr(tag, "swID").and_then(|v| v.parse::<u32>().ok())
+                    && self.partition_streams().iter().any(|p| p.0 == n)
+                {
+                    return Some(n);
+                }
+            }
+        }
         let parts = self.partition_streams();
         let header = self.streams.get("Header2");
         let mut best = None;
@@ -174,6 +343,25 @@ impl SwDocument {
             .get("KeyWords")
             .map(|b| String::from_utf8_lossy(b).into_owned())
     }
+
+    /// Each configuration's name, by its N (`Config-N`): those [`Self::configurations`] names
+    /// (from the XML, KeyWords or the configuration manager). Configurations with streams but
+    /// no name anywhere (left from deleted ones) are left out.
+    pub fn configuration_names(&self) -> Vec<(u32, String)> {
+        self.configurations()
+            .into_iter()
+            .filter(|c| c.name != format!("Config-{}", c.n))
+            .map(|c| (c.n, c.name))
+            .collect()
+    }
+}
+
+/// Whether configuration `n` has a feature tree or a body.
+fn ns_has(doc: &SwDocument, n: u32) -> bool {
+    doc.streams
+        .get(&format!("Config-{n}-ResolvedFeatures"))
+        .is_some()
+        || doc.streams.get(&format!("Config-{n}-Partition")).is_some()
 }
 
 /// Bytes shared at both ends, as a share of the longer one.

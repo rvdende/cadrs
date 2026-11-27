@@ -32,6 +32,8 @@ pub struct ImportReport {
     pub file_name: String,
     /// The SolidWorks release that saved it.
     pub saved_by: Option<String>,
+    /// The part's material as SolidWorks names it, and the cadrs library material given.
+    pub material: Option<(String, Option<String>)>,
     pub features: Vec<FeatureReport>,
     /// The shape of the body SolidWorks saved, as imported.
     pub exact: Option<Shape>,
@@ -62,6 +64,12 @@ impl fmt::Display for ImportReport {
             ),
             None => "no solid".into(),
         };
+        if let Some((sw, ours)) = &self.material {
+            match ours {
+                Some(m) => writeln!(f, "  material:    {sw} (as {m})")?,
+                None => writeln!(f, "  material:    {sw} (no cadrs equivalent: not assigned)")?,
+            }
+        }
         writeln!(f, "  exact body:  {}", shape(&self.exact))?;
         writeln!(f, "  history:     {}", shape(&self.replayed))?;
         writeln!(

@@ -138,7 +138,53 @@ impl Pat {
     }
 }
 
+/// Where a SolidWorks dimension went: the cadrs parameter that holds it.
+#[derive(Debug, Clone)]
+pub struct DimLink {
+    /// The SolidWorks feature it belongs to.
+    pub sw_feature: u32,
+    pub key: DimKey,
+    pub target: cadrs_core::configuration::ParamTarget,
+    /// An angle (degrees in cadrs, radians in the file), else a length.
+    pub angle: bool,
+}
+
+/// A SolidWorks dimension within its feature.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DimKey {
+    /// A feature's dimension, by its name (`D1`).
+    Named(String),
+    /// A sketch's dimension, by its index in [`sw::Sketch::dimensions`].
+    Sketch(usize),
+}
+
+/// What the replay made of the tree: the cadrs feature of each SolidWorks one, and where each
+/// dimension went.
+#[derive(Debug, Clone, Default)]
+pub struct ReplayMap {
+    pub features: HashMap<u32, FeatureId>,
+    pub links: Vec<DimLink>,
+}
+
+/// A feature's own dimensions (not its sketch's), with whether each is an angle.
+pub fn feature_dims(kind: &SwKind) -> Vec<(&sw::Dimension, bool)> {
+    let pairs: Vec<(&Option<sw::Dimension>, bool)> = match kind {
+        SwKind::Extrude(x) => vec![(&x.depth, false), (&x.depth2, false)],
+        SwKind::Revolve(x) => vec![(&x.angle, true), (&x.angle2, true)],
+        SwKind::Fillet(x) => vec![(&x.dimension, false)],
+        SwKind::Chamfer(x) => vec![(&x.distance, false), (&x.second, true)],
+        SwKind::Shell(x) => vec![(&x.thickness, false)],
+        SwKind::Plane(x) => vec![(&x.offset, false)],
+        _ => Vec::new(),
+    };
+    pairs
+        .into_iter()
+        .filter_map(|(d, angle)| d.as_ref().map(|d| (d, angle)))
+        .collect()
+}
+
 struct Replay<'a> {
+    links: Vec<DimLink>,
     s: &'a mut Studio,
     el: ElementId,
     tree: &'a sw::FeatureTree,
@@ -163,12 +209,12 @@ pub fn replay(
     el: ElementId,
     sw: &cadrs_sldprt::SwDocument,
     report: &mut ImportReport,
-) {
+) -> ReplayMap {
     let Some(tree) = sw.active_feature_tree() else {
         report
             .notes
             .push("the file has no feature tree this reader knows".into());
-        return;
+        return ReplayMap::default();
     };
     if let Some(e) = &tree.error {
         report
@@ -188,6 +234,7 @@ pub fn replay(
         })
         .unwrap_or_default();
     let mut r = Replay {
+        links: Vec::new(),
         local_bodies,
         local_used: 0,
         s,
@@ -201,6 +248,10 @@ pub fn replay(
     };
     for f in &tree.features {
         r.feature(f, report);
+    }
+    ReplayMap {
+        features: r.features,
+        links: r.links,
     }
 }
 
@@ -224,7 +275,16 @@ impl Replay<'_> {
         let imported = matches!(f.class.as_str(), "moBaseBody_c" | "moMBimport_c");
         let result = match &f.kind {
             _ if imported => self.imported_body(f, &mut fr),
-            SwKind::Folder | SwKind::Origin | SwKind::Material { .. } => {
+            SwKind::Material { name } => {
+                // The material's name is the node's ("Material <not specified>" when none).
+                let n = if name.is_empty() { &f.name } else { name };
+                if !n.is_empty() && !n.starts_with("Material <") {
+                    report.material = Some((n.clone(), None));
+                }
+                fr.outcome = FeatureOutcome::Ignored;
+                Ok(())
+            }
+            SwKind::Folder | SwKind::Origin => {
                 fr.outcome = FeatureOutcome::Ignored;
                 Ok(())
             }
@@ -271,7 +331,46 @@ impl Replay<'_> {
         self.rename(id, &f.name);
         self.features.insert(f.id, id);
         self.rebuild(id, fr);
+        self.link_dims(f, id);
         Ok(id)
+    }
+
+    /// Records which field of cadrs feature `id` holds each of `f`'s dimensions: the field
+    /// showing its value.
+    fn link_dims(&mut self, f: &sw::Feature, id: FeatureId) {
+        let Some(feature) = self
+            .s
+            .doc
+            .element(self.el)
+            .and_then(|e| e.feature(id))
+            .cloned()
+        else {
+            return;
+        };
+        let slots = cadrs_core::configuration::parameter_slots(&feature);
+        let mut used = vec![false; slots.len()];
+        for (d, angle) in feature_dims(&f.kind) {
+            let want = if angle {
+                format!("{} deg", fmt_num(d.value.to_degrees()))
+            } else {
+                format!("{} mm", fmt_num(d.value * 1000.0))
+            };
+            let Some(k) = (0..slots.len()).find(|&k| !used[k] && slots[k].2 == want) else {
+                continue;
+            };
+            used[k] = true;
+            let occurrence = slots[..k].iter().filter(|s| s.0 == slots[k].0).count() as u32;
+            self.links.push(DimLink {
+                sw_feature: f.id,
+                key: DimKey::Named(d.name.clone()),
+                target: cadrs_core::configuration::ParamTarget::Field {
+                    feature: id,
+                    label: slots[k].0.to_string(),
+                    occurrence,
+                },
+                angle,
+            });
+        }
     }
 
     fn rename(&mut self, id: FeatureId, name: &str) {
@@ -543,7 +642,7 @@ impl Replay<'_> {
         if skipped > 0 {
             fr.notes.push(format!("{skipped} entities not drawn"));
         }
-        self.constrain(id, sk, &pts, &map, fr);
+        self.constrain(f.id, id, sk, &pts, &map, fr);
         self.sketches.insert(f.id, map);
         self.rebuild(id, fr);
         Ok(())
@@ -577,8 +676,10 @@ impl Replay<'_> {
     }
 
     /// Adds the sketch's relations and dimensions that hold its geometry where it is.
+    #[allow(clippy::too_many_arguments)]
     fn constrain(
         &mut self,
+        sw_id: u32,
         id: FeatureId,
         sk: &sw::Sketch,
         pts: &[Vec2],
@@ -642,11 +743,15 @@ impl Replay<'_> {
             };
             ops.push(SketchOp::AddConstraints(vec![spec]));
         }
-        for d in &sk.dimensions {
+        // The sketch dimensions added, by their index in the SolidWorks sketch.
+        let mut dim_of_op: HashMap<usize, (usize, DimensionKind, bool)> = HashMap::new();
+        for (i, d) in sk.dimensions.iter().enumerate() {
             let Some(value) = d.dimension.as_ref().map(|d| d.value) else {
                 continue;
             };
             if let Some(dim) = dimension_of(&g, d, value, &curve, &point) {
+                let angle = matches!(dim.kind, DimensionKind::Angle { .. });
+                dim_of_op.insert(ops.len(), (i, dim.kind, angle));
                 ops.push(SketchOp::SetDimension {
                     dimension: dim,
                     moves: Vec::new(),
@@ -657,11 +762,15 @@ impl Replay<'_> {
         // Each op is tried on a copy: kept if the sketch solves with every point where it was.
         let mut work = g.clone();
         let (mut kept, mut left) = (Vec::new(), 0);
-        for op in ops {
+        let mut kept_dims = Vec::new();
+        for (k, op) in ops.into_iter().enumerate() {
             let mut trial = work.clone();
             if op.apply(&mut trial).is_ok() && drift(&g, &trial) < 1e-6 {
                 work = trial;
                 kept.push(op);
+                if let Some(d) = dim_of_op.get(&k) {
+                    kept_dims.push(*d);
+                }
             } else {
                 left += 1;
             }
@@ -674,6 +783,22 @@ impl Replay<'_> {
             })
         {
             fr.notes.push(format!("relations: {e}"));
+        }
+        // Each kept dimension's id, for configurations.
+        if let Some(g) = self.geometry(id) {
+            for (i, kind, angle) in kept_dims {
+                if let Some((did, _)) = g.dimensions.iter().find(|(_, d)| d.kind == kind) {
+                    self.links.push(DimLink {
+                        sw_feature: sw_id,
+                        key: DimKey::Sketch(i),
+                        target: cadrs_core::configuration::ParamTarget::Dimension {
+                            feature: id,
+                            dimension: did,
+                        },
+                        angle,
+                    });
+                }
+            }
         }
         if left > 0 {
             fr.notes.push(format!(
@@ -756,9 +881,10 @@ impl Replay<'_> {
             second: second.clone(),
             ..ExtrudeFeature::default()
         };
-        // SolidWorks' direction flag is not read yet: the sketch normal for a boss, against it
-        // for a cut, then the other way if that builds nothing or goes outside the saved part.
-        let first = if x.cut { along } else { !along };
+        // Along the sketch normal unless SolidWorks' Reverse direction is set; then the other
+        // way if that builds nothing or goes outside the saved part (the flag is fitted on few
+        // parts).
+        let first = !along ^ x.reversed;
         let before = Shape::of(&self.parts);
         let id = self.add(f, "Extrude", FeatureKind::Extrude(make(first)), fr)?;
         if symmetric || self.plausible(before, x.cut) {

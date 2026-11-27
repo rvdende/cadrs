@@ -60,6 +60,9 @@ pub struct SwModel {
 pub struct InstanceTree {
     pub files: Vec<SwFile>,
     pub models: Vec<SwModel>,
+    /// The model of the configuration last active (`swMostRecentConfiguration`): its
+    /// placements are the ones SolidWorks solved last.
+    pub active_model: Option<u32>,
 }
 
 impl InstanceTree {
@@ -90,6 +93,11 @@ impl InstanceTree {
                     if !self_closing {
                         open = Some(tree.models.len() - 1);
                     }
+                }
+                "swConfiguration"
+                    if !closing && tag.attr("swMostRecentConfiguration") == Some("YES") =>
+                {
+                    tree.active_model = tag.num("swModelRef");
                 }
                 "swReference" if !closing => {
                     let mut transform = [0.0; 16];
@@ -195,12 +203,17 @@ pub fn import_assembly(
         .flat_map(|m| m.references.iter().map(|r| r.model))
         .collect();
     let top = tree
-        .models
-        .iter()
-        .filter(|m| !m.references.is_empty() && !used.contains(&m.id))
-        .find(|m| {
-            tree.file(m.file)
-                .is_some_and(|f| stem_of(&f.path, "") == stem)
+        .active_model
+        .and_then(|a| tree.model(a))
+        .filter(|m| !m.references.is_empty())
+        .or_else(|| {
+            tree.models
+                .iter()
+                .filter(|m| !m.references.is_empty() && !used.contains(&m.id))
+                .find(|m| {
+                    tree.file(m.file)
+                        .is_some_and(|f| stem_of(&f.path, "") == stem)
+                })
         })
         .or_else(|| {
             tree.models
@@ -222,7 +235,15 @@ pub fn import_assembly(
                 .map(|(_, v)| v.clone())
         })
     };
-    let mates = sw.mates(top.configuration_id);
+    // The mates of the top assembly's configuration (a file may keep only some
+    // configurations' lists: then the lowest one's).
+    let mut mates = sw.mates(top.configuration_id);
+    if mates.is_empty() {
+        mates = (0..64)
+            .map(|n| sw.mates(n))
+            .find(|m| !m.is_empty())
+            .unwrap_or_default();
+    }
     let mut cx = Cx {
         s: &mut s,
         tree: &tree,
@@ -333,10 +354,35 @@ impl Cx<'_> {
                 self.report.notes.push(format!("{}: {e}", r.name));
             }
         }
-        if m.id == self.top.0 {
-            let mates = std::mem::take(&mut self.top.1);
-            crate::mates::replay(self.s, el, &mates, &placed, self.report);
-        }
+        // Its mates: the top assembly's are in this file, a subassembly's in its own.
+        let mates = if m.id == self.top.0 {
+            std::mem::take(&mut self.top.1)
+        } else {
+            self.tree
+                .file(m.file)
+                .map(|f| {
+                    f.path
+                        .rsplit(['/', '\\'])
+                        .next()
+                        .unwrap_or(&f.path)
+                        .to_string()
+                })
+                .and_then(|leaf| (self.resolve)(&leaf))
+                .and_then(|b| cadrs_sldprt::SwDocument::read(&b).ok())
+                .map(|d| {
+                    let mates = d.mates(m.configuration_id);
+                    if mates.is_empty() {
+                        (0..64)
+                            .map(|n| d.mates(n))
+                            .find(|x| !x.is_empty())
+                            .unwrap_or_default()
+                    } else {
+                        mates
+                    }
+                })
+                .unwrap_or_default()
+        };
+        crate::mates::replay(self.s, el, &mates, &placed, self.report);
         Ok(el)
     }
 

@@ -63,6 +63,11 @@ pub fn parse_keywords(xml: &str) -> Vec<Keyword> {
     out
 }
 
+/// The value of attribute `name` in an XML start tag's text.
+pub fn xml_attr(tag: &str, name: &str) -> Option<String> {
+    attr(&format!(" {tag}"), name)
+}
+
 fn attr(tag: &str, name: &str) -> Option<String> {
     let key = format!(" {name}=\"");
     let at = tag.find(&key)? + key.len();

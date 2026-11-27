@@ -613,3 +613,17 @@ fn online_config_archives_report() {
         eprintln!("  {:3} {k}   e.g. {}", v.len(), v[0]);
     }
 }
+
+/// Every controlled part has one configuration, active; the 2022 ones name it "Default" (from
+/// the XML, the 2011 ones from the configuration manager).
+#[test]
+fn controlled_configurations() {
+    for (v, name, doc) in &controlled() {
+        let c = doc.configurations();
+        assert_eq!(c.len(), 1, "{v}/{name}: {c:?}");
+        assert!(c[0].active, "{v}/{name}: {c:?}");
+        if v == "SW2022" {
+            assert_eq!(c[0].name, "Default", "{v}/{name}");
+        }
+    }
+}

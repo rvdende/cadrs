@@ -262,6 +262,7 @@ impl<'a> Builder<'a> {
             v_periodic: ns.get("v_periodic").bool(),
             u_closed: ns.get("u_closed").bool(),
             v_closed: ns.get("v_closed").bool(),
+            grid: Default::default(),
         })
     }
 
@@ -729,4 +730,32 @@ pub fn build(f: &XtFile, hidden: &HashSet<usize>) -> Result<Model, String> {
         .max(m.edges.keys().max().copied().unwrap_or(0))
         .max(m.faces.iter().map(|f| f.id).max().unwrap_or(0));
     Ok(m)
+}
+
+/// What an edge's curve is, for reports: `SpCurve on Blend`, `Intersection of Offset × Plane`.
+pub fn describe(m: &Model, e: &Edge) -> String {
+    let surf = |s: SurfId| {
+        let k = &m.geo.surfaces[s].kind;
+        let name = format!("{k:?}");
+        let name: String = name.chars().take_while(|c| c.is_alphanumeric()).collect();
+        if m.geo.surfaces[s].fitted {
+            format!("fitted {name}")
+        } else {
+            name
+        }
+    };
+    let mut c = e.curve;
+    if let Curve::Trimmed { basis, .. } = m.geo.curves[c] {
+        c = basis;
+    }
+    let what = match &m.geo.curves[c] {
+        Curve::SpCurve { surface, .. } => format!("SP-curve on {}", surf(*surface)),
+        Curve::Intersection { surfaces, .. } => format!(
+            "intersection of {} × {}",
+            surf(surfaces[0]),
+            surf(surfaces[1])
+        ),
+        other => format!("{other:?}").chars().take(20).collect(),
+    };
+    format!("{what}{}", if e.tolerant { ", tolerant" } else { "" })
 }

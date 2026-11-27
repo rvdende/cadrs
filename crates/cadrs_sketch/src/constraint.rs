@@ -33,6 +33,8 @@
 //! - `EqualDistance(c, a, b)`: `|a − c| = |b − c|` (a polygon's corners, hidden).
 //! - `Curvature(a, b)`: two curves meeting end to end, at least one a Bézier curve, join with
 //!   G2 continuity: tangent there, with the same curvature (S12.14).
+//! - `PatternCopy(p, q, slot)`: `p` is where a sketch pattern's slot puts `q` (#346): `q`
+//!   moved along the pattern's directions, or turned about its centre ([`crate::pattern`]).
 //!
 //! The solver ([`crate::solve`]) turns these into equations.
 
@@ -149,6 +151,9 @@ pub enum ConstraintOf<P, C> {
     /// they share and with equal curvature there. At least one is a Bézier curve; the other a
     /// Bézier curve, a line (curvature 0) or an arc (1/r).
     Curvature(C, C),
+    /// The first point is the second's copy in a sketch pattern (#346): where the pattern's
+    /// slot puts it ([`crate::pattern`]). Hidden.
+    PatternCopy(P, P, crate::pattern::PatternSlot),
 }
 
 /// A constraint stored in a sketch.
@@ -200,6 +205,7 @@ impl<P: Copy, C: Copy> ConstraintOf<P, C> {
             Pierce(p, l) => Pierce(fp(p)?, l),
             TextAspect(t) => TextAspect(t),
             Curvature(a, b) => Curvature(fc(a)?, fc(b)?),
+            PatternCopy(a, b, slot) => PatternCopy(fp(a)?, fp(b)?, slot),
         })
     }
 
@@ -213,7 +219,7 @@ impl<P: Copy, C: Copy> ConstraintOf<P, C> {
                 vec![a, b]
             }
             PointOnCurve(p, _) | Midpoint(p, _) | FixPoint(p) | Pierce(p, _) => vec![p],
-            SymmetricPoints(a, b, _) => vec![a, b],
+            SymmetricPoints(a, b, _) | PatternCopy(a, b, _) => vec![a, b],
             Center(p, a, b) | EqualDistance(p, a, b) => vec![p, a, b],
             _ => vec![],
         }

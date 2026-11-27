@@ -69,6 +69,12 @@ pub fn icons() -> Vec<Def> {
         def("offset", Sketch, "Offset", offset),
         def("mirror", Sketch, "Mirror", mirror),
         def("sketch-pattern", Sketch, "Sketch pattern", sketch_pattern),
+        def(
+            "sketch-circular-pattern",
+            Sketch,
+            "Sketch circular pattern",
+            sketch_circular_pattern,
+        ),
         def("dxf-import", Sketch, "Import DXF", dxf_import),
         def("dimension", Sketch, "Dimension", dimension),
         def("diagnostics", Sketch, "Sketch diagnostics", diagnostics),
@@ -497,6 +503,30 @@ fn sketch_pattern() -> Vec<String> {
             )
         })
         .collect()
+}
+
+/// Holes round a centre (its dot), the seed in accent: a sketch circular pattern.
+fn sketch_circular_pattern() -> Vec<String> {
+    let (c, r, h) = ((12.0, 12.0), 7.2, 2.6);
+    let mut out: Vec<String> = (0..5)
+        .map(|i| {
+            let p = on(c, r, 90.0 + 72.0 * i as f64);
+            circle(
+                p.0,
+                p.1,
+                h,
+                FILL,
+                &if i == 0 {
+                    format!("{REGION} {ACC}")
+                } else {
+                    REGION.to_owned()
+                },
+            )
+        })
+        .collect();
+    out.push(circle(c.0, c.1, r, "", CON));
+    out.push(dot(c.0, c.1));
+    out
 }
 
 fn dxf_import() -> Vec<String> {

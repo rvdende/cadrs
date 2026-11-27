@@ -817,7 +817,9 @@ pub fn glyph_groups(s: &Sketch) -> Vec<(Host, Vec<GroupGlyph>)> {
             | ConstraintOf::Center(..)
             | ConstraintOf::EqualDistance(..)
             | ConstraintOf::Use(..)
-            | ConstraintOf::TextAspect(..) => {}
+            | ConstraintOf::TextAspect(..)
+            // (Quiet: a pattern's copies show the pattern, not a glyph per point.)
+            | ConstraintOf::PatternCopy(..) => {}
         }
     }
     groups
