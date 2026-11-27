@@ -1677,6 +1677,14 @@ pub(crate) fn part_studio(d: &ActiveDocument, name: Option<&str>) -> Result<Elem
 
 /// The document, its tabs, and the active Part Studio's features and parts.
 pub(crate) fn describe(world: &World) -> Result<Value, String> {
+    describe_with(world, serde_json::Map::new())
+}
+
+/// [`describe`] with `extra` fields added to the answer (also when it waits for a rebuild).
+pub(crate) fn describe_with(
+    world: &World,
+    extra: serde_json::Map<String, Value>,
+) -> Result<Value, String> {
     let d = doc(world)?;
     let tabs: Vec<Value> = d
         .doc
@@ -1687,6 +1695,9 @@ pub(crate) fn describe(world: &World) -> Result<Value, String> {
     let mut out = json!({ "document": d.doc.name, "tabs": tabs });
     if d.meta.is_some() {
         out["id"] = json!(d.doc.id.to_string());
+    }
+    if let Some(o) = out.as_object_mut() {
+        o.extend(extra);
     }
     let Some(e) = d
         .active_element()
@@ -3118,11 +3129,9 @@ fn import_solidworks(world: &mut World, path: &str) -> Result<Value, String> {
     if let Some(first) = d.doc.elements.first().map(|e| e.id) {
         d.set_active(first);
     }
-    let mut out = describe(world)?;
-    if let Some(o) = out.as_object_mut() {
-        o.insert("import_report".into(), Value::String(report));
-    }
-    Ok(out)
+    let mut extra = serde_json::Map::new();
+    extra.insert("import_report".into(), Value::String(report));
+    describe_with(world, extra)
 }
 
 fn export_step(world: &mut World, p: &tools::ExportStep) -> Result<Value, String> {
