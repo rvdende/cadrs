@@ -269,6 +269,10 @@ pub struct Reader<'a> {
     plan: Vec<(usize, usize, u32)>,
     skipped: Vec<Skip>,
     failed_slot: Option<usize>,
+    /// Each top-level object's partition mark, by the first feature-data record in its bytes.
+    top_marks: HashMap<u32, u32>,
+    /// The class index of the feature-data records (`moPMarkRecord_c`), named or inferred.
+    pub(crate) mark_class: Option<u32>,
 }
 
 impl<'a> Reader<'a> {
@@ -305,6 +309,8 @@ impl<'a> Reader<'a> {
             plan: Vec::new(),
             skipped: Vec::new(),
             failed_slot: None,
+            top_marks: HashMap::new(),
+            mark_class: None,
         }
     }
 
@@ -875,6 +881,36 @@ impl<'a> Reader<'a> {
             .map(|x| u32::from_le_bytes(x.try_into().unwrap()))
     }
 
+    /// The mark of the first feature-data record (`moPMarkRecord_c`) in `b[from..to]`: its tag
+    /// (a class pre-loaded from `Config-N`), u32 mark, 44 bytes (mostly zeros), entries.
+    fn scan_mark(&self, from: usize, to: usize) -> Option<u32> {
+        // named while reading (an owner reads its record as one), else inferred
+        let k = self
+            .pre
+            .iter()
+            .find(|(_, v)| **v == "moPMarkRecord_c")
+            .map(|(k, _)| *k)
+            .or(self.mark_class)?;
+        let tag = [(k & 0xff) as u8, 0x80 | (k >> 8) as u8];
+        let span = &self.b[from..to.min(self.b.len())];
+        let u32_at = |a: usize| {
+            span.get(a..a + 4)
+                .map(|x| u32::from_le_bytes(x.try_into().unwrap()))
+        };
+        let mut i = 0;
+        while let Some(q) = crate::container::find_at(span, &tag, i) {
+            i = q + 1;
+            let (Some(mark), Some(mid)) = (u32_at(q + 2), span.get(q + 6..q + 50)) else {
+                break;
+            };
+            // the 44 bytes after the mark are zeros but for a few (a fillet's, a chamfer's)
+            if (1..1_000_000).contains(&mark) && mid.iter().filter(|&&x| x != 0).count() <= 12 {
+                return Some(mark);
+            }
+        }
+        None
+    }
+
     /// The reader's position and counts, to try a reading and undo it ([`Self::rollback`]).
     pub(crate) fn checkpoint(&self) -> (usize, u32, usize, HashMap<u32, &'static str>) {
         (self.p, self.next, self.objects.len(), self.pre.clone())
@@ -984,6 +1020,9 @@ pub struct Archive {
     pub skipped: Vec<Skip>,
     /// The top-level slot whose read stopped, when [`Self::error`] is inside one.
     pub failed_slot: Option<usize>,
+    /// Each top-level object's partition mark, found by the first feature-data record
+    /// (`moPMarkRecord_c`) in its bytes, read or stepped over.
+    pub top_marks: HashMap<u32, u32>,
     by_index: HashMap<u32, usize>,
 }
 
@@ -1104,10 +1143,48 @@ fn preloaded_roles(b: &[u8]) -> HashMap<u32, &'static str> {
     pre
 }
 
+/// The class index of the feature-data records (`moPMarkRecord_c`, a class pre-loaded from
+/// `Config-N`): named by `pre`, else the pre-loaded index (below `start`) whose objects look
+/// like records (a mark from 1, then 44 bytes, mostly zeros) and whose marks rise through the
+/// stream, at least three of them and nine in ten rising.
+fn mark_class(b: &[u8], start: u32, pre: &HashMap<u32, &'static str>) -> Option<u32> {
+    if let Some(k) = pre
+        .iter()
+        .find(|(_, v)| **v == "moPMarkRecord_c")
+        .map(|(k, _)| *k)
+    {
+        return Some(k);
+    }
+    let mut seen: HashMap<u32, Vec<u32>> = HashMap::new();
+    for q in 0..b.len().saturating_sub(50) {
+        let w = u16::from_le_bytes([b[q], b[q + 1]]);
+        if w & 0x8000 == 0 || w == 0xffff {
+            continue;
+        }
+        let k = u32::from(w & 0x7fff);
+        if k == 0 || k >= start {
+            continue;
+        }
+        let mark = u32::from_le_bytes(b[q + 2..q + 6].try_into().unwrap());
+        let zeros = b[q + 6..q + 50].iter().filter(|&&x| x == 0).count();
+        if (1..1_000_000).contains(&mark) && zeros >= 32 {
+            seen.entry(k).or_default().push(mark);
+        }
+    }
+    seen.into_iter()
+        .filter(|(_, m)| {
+            let rising = m.windows(2).filter(|w| w[1] > w[0]).count();
+            m.len() >= 3 && rising * 10 >= (m.len() - 1) * 9
+        })
+        .max_by_key(|(_, m)| m.len())
+        .map(|(k, _)| k)
+}
+
 fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
     if modern {
         r.p = 4;
     }
+    r.mark_class = mark_class(r.b, r.start, &r.pre);
     let n = r.u16()?;
     for slot in 0..n as usize {
         if r.p >= r.b.len() {
@@ -1142,7 +1219,12 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                     resumed: 0,
                     sketch: None,
                     extrude_end: None,
+                    mark: None,
                 });
+                let mark = r.scan_mark(at, to);
+                if let Some(k) = r.skipped.last_mut() {
+                    k.mark = mark;
+                }
                 if r.skipped
                     .last()
                     .is_some_and(|k| k.class == "moExtrusion_c" || k.class == "moICE_c")
@@ -1191,7 +1273,12 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
             r.failed_slot = Some(slot);
         }
         match read? {
-            Val::Obj(i) => r.top.push(i),
+            Val::Obj(i) => {
+                r.top.push(i);
+                if let Some(m) = r.scan_mark(at, r.p) {
+                    r.top_marks.insert(i, m);
+                }
+            }
             Val::Null => {}
             // An object written earlier (a feature inside a user folder) comes back as a
             // reference; SolidWorks 2011 streams never have one, so there it means the first
@@ -1231,6 +1318,9 @@ pub struct Skip {
     pub sketch: Option<crate::sketch_scan::ScannedSketch>,
     /// For an extrude: its end condition (`moEndSpec_c`), read from the bytes stepped over.
     pub extrude_end: Option<ScannedEnd>,
+    /// The partition mark after the feature: the first feature-data record
+    /// (`moPMarkRecord_c`, by its tag) in the bytes stepped over.
+    pub mark: Option<u32>,
 }
 
 /// An extrude's end condition found in the bytes stepped over: the 24 bytes it opens with and
@@ -1450,6 +1540,7 @@ fn finish(mut r: Reader, start: u32, legacy: bool) -> (Archive, usize) {
             classes,
             skipped: r.skipped,
             failed_slot: r.failed_slot,
+            top_marks: r.top_marks,
             by_index: r.by_index,
         },
         pos,

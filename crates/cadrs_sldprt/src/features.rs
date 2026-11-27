@@ -283,6 +283,10 @@ pub struct Extrude {
     pub depth2: Option<Dimension>,
     /// The end condition's raw 24 bytes.
     pub end_raw: Vec<u8>,
+    /// The end condition wasn't found (a stepped-over extrude): `end` is 0 and `depth` is
+    /// KeyWords' D1, and the end may as well be through all or mid plane (to tell by the body
+    /// after the feature, [`Feature::mark`]).
+    pub end_unknown: bool,
     /// The bodies a cut acts on, each named by one of its faces.
     pub scope: Vec<TopoName>,
 }
@@ -452,7 +456,7 @@ fn is_cut(o: &Obj) -> bool {
 
 /// Reads the typed tree from an archive.
 pub fn feature_tree(a: &Archive) -> FeatureTree {
-    feature_tree_with(a, &|_, _, _| None)
+    feature_tree_with(a, &|_, _, _| None, &[])
 }
 
 /// A dimension's value (metres or radians) found elsewhere than the feature's own objects: by
@@ -460,14 +464,21 @@ pub fn feature_tree(a: &Archive) -> FeatureTree {
 pub type DimensionLookup<'a> = &'a dyn Fn(u32, &str, &str) -> Option<f64>;
 
 /// [`feature_tree`], with the values of dimensions the archive doesn't give looked up in
-/// `dims` (the KeyWords index, for the configuration it shows).
-pub fn feature_tree_with(a: &Archive, dims: DimensionLookup) -> FeatureTree {
+/// `dims` (the KeyWords index, for the configuration it shows), and the geometry of sketches
+/// written in the configuration's own archive (`sketches`, by feature name;
+/// [`crate::sketch_scan::config_sketches`]).
+pub fn feature_tree_with(
+    a: &Archive,
+    dims: DimensionLookup,
+    sketches: &[(String, crate::sketch_scan::ScannedSketch)],
+) -> FeatureTree {
     let cx = Cx { a };
     let mut features = Vec::new();
     let last = a.top.len().checked_sub(1);
     for (k, &i) in a.top.iter().enumerate() {
         if let Some(o) = a.get(i) {
             let mut f = cx.feature(o);
+            f.mark = f.mark.or_else(|| a.top_marks.get(&i).copied());
             // a feature whose read stopped (skipped, or the last one when the read ended
             // inside it) holds only part of its fields: not typed
             let stopped = a
@@ -481,8 +492,17 @@ pub fn feature_tree_with(a: &Archive, dims: DimensionLookup) -> FeatureTree {
                         .flatten()
                 });
             if let Some(why) = stopped {
+                let looked_up = |d: &str| {
+                    dims(f.id, &f.name, d).map(|value| Dimension {
+                        name: d.to_string(),
+                        value,
+                    })
+                };
                 f.kind = FeatureKind::Unknown;
                 f.skipped = Some(why);
+                f.mark = f
+                    .mark
+                    .or_else(|| a.skipped.iter().find(|s| s.index == i).and_then(|s| s.mark));
                 // a sketch whose decode stopped: its geometry by record signature
                 if let Some(sc) = a
                     .skipped
@@ -493,6 +513,26 @@ pub fn feature_tree_with(a: &Archive, dims: DimensionLookup) -> FeatureTree {
                 {
                     f.kind = FeatureKind::Sketch(scanned_sketch(sc));
                 }
+                // a sketch whose geometry the configuration's archive holds: that geometry, and
+                // the placement found here
+                if o.class == "moProfileFeature_c"
+                    && let Some((_, geometry)) = sketches.iter().find(|(n, _)| *n == f.name)
+                {
+                    let here = a
+                        .skipped
+                        .iter()
+                        .find(|s| s.index == i)
+                        .and_then(|s| s.sketch.clone())
+                        .unwrap_or_default();
+                    if here.points.len() <= 1 {
+                        let merged = crate::sketch_scan::ScannedSketch {
+                            points: geometry.points.clone(),
+                            segments: geometry.segments.clone(),
+                            ..here
+                        };
+                        f.kind = FeatureKind::Sketch(scanned_sketch(&merged));
+                    }
+                }
                 // a plane whose read stopped after its frame
                 if o.class == "moRefPlane_c"
                     && let Some(d) = cx
@@ -500,6 +540,44 @@ pub fn feature_tree_with(a: &Archive, dims: DimensionLookup) -> FeatureTree {
                         .filter(|d| d.get("frame_only").is_some())
                 {
                     f.kind = FeatureKind::Plane(cx.plane(d));
+                }
+                // an extrude whose end condition wasn't found: blind by KeyWords' depth, the
+                // end marked unknown (the body after it tells)
+                if matches!(o.class.as_str(), "moExtrusion_c" | "moICE_c")
+                    && matches!(f.kind, FeatureKind::Unknown)
+                    && f.flags != 0
+                {
+                    let mut x = cx.extrude(o);
+                    x.end = 0;
+                    x.end2 = 0;
+                    x.end_unknown = true;
+                    x.reversed = false;
+                    x.both_directions = false;
+                    x.from_face = None;
+                    x.depth = looked_up("D1");
+                    x.depth2 = None;
+                    x.end_raw = Vec::new();
+                    f.kind = FeatureKind::Extrude(x);
+                }
+                // fillets and chamfers: their values by KeyWords; their edges aren't read (the
+                // body after the feature tells which)
+                match o.class.as_str() {
+                    "Fillet_c" => {
+                        let d = looked_up("D1");
+                        f.kind = FeatureKind::Fillet(Fillet {
+                            radius: d.as_ref().map_or(0.0, |d| d.value),
+                            dimension: d,
+                            edges: Vec::new(),
+                        });
+                    }
+                    "Chamfer_c" => {
+                        f.kind = FeatureKind::Chamfer(Chamfer {
+                            distance: looked_up("D1"),
+                            second: looked_up("D2"),
+                            edges: Vec::new(),
+                        });
+                    }
+                    _ => {}
                 }
                 // folders whose read stopped inside (the configuration table's, the reference
                 // axes'): stepping over them loses nothing to build
@@ -528,12 +606,6 @@ pub fn feature_tree_with(a: &Archive, dims: DimensionLookup) -> FeatureTree {
                     && f.flags != 0
                     && e.from_type.unwrap_or(0) == 0
                 {
-                    let looked_up = |d: &str| {
-                        dims(f.id, &f.name, d).map(|value| Dimension {
-                            name: d.to_string(),
-                            value,
-                        })
-                    };
                     let both = e.x0[2] == 0;
                     let depth = e
                         .depth
@@ -560,6 +632,18 @@ pub fn feature_tree_with(a: &Archive, dims: DimensionLookup) -> FeatureTree {
                         f.kind = FeatureKind::Extrude(x);
                     }
                 }
+            }
+            // features that hold no record of their own (sketches, planes, folders): a record
+            // in their bytes is a later feature's
+            if matches!(
+                f.kind,
+                FeatureKind::Sketch(_)
+                    | FeatureKind::Plane(_)
+                    | FeatureKind::Origin
+                    | FeatureKind::Folder
+                    | FeatureKind::Material { .. }
+            ) {
+                f.mark = None;
             }
             features.push(f);
         }
@@ -1340,6 +1424,7 @@ impl Cx<'_> {
                 .filter_map(|b| self.comp_face(b))
                 .collect(),
             end_raw: raw,
+            end_unknown: false,
         }
     }
 

@@ -34,6 +34,9 @@ pub struct ScannedSketch {
     pub placement: Option<Placement>,
 }
 
+/// A plane reference found: (plane feature id, stamp) and the rotation stored with it.
+type PlaneHit = ((u32, u32), Option<[[f64; 3]; 3]>);
+
 /// A placement: the rotation (when stored) and the offset (metres).
 pub type Placement = (Option<[[f64; 3]; 3]>, [f64; 3]);
 
@@ -174,30 +177,52 @@ pub fn scan_sketch(b: &[u8], plane_ids: &[u32], tags: &ClassTags) -> ScannedSket
         };
         out.face_frame = Some(([o0, o1, o2], normal, rot));
     }
-    // the plane: the last plane component naming a plane feature; then u16, u32, has-rotation
+    // the plane: the last plane component naming a plane feature: sixteen ff bytes, a pad,
+    // u32 id and stamp; then u16, u32, has-rotation and the rotation
     let ff = [0xffu8; 16];
-    let comps = object_starts(b, "moCompRefPlane_c", tags.comp_ref_plane);
-    for c in comps {
-        let Some(q) = crate::container::find_at(&b[..b.len().min(c + 120)], &ff, c) else {
-            continue;
-        };
+    let plane_at = |q: usize| -> Option<PlaneHit> {
         for pad in [20usize, 16, 24] {
             let at = q + 16 + pad;
             let (Some(id), Some(stamp)) = (u32_at(b, at), u32_at(b, at + 4)) else {
                 continue;
             };
             if plane_ids.contains(&id) && stamp > 0 {
-                out.plane = Some((id, stamp));
-                out.rotation = None;
                 let r = at + 8 + 6;
+                let mut rotation = None;
                 if b.get(r) == Some(&1) {
                     let v: Vec<f64> = (0..9).filter_map(|k| f64_at(b, r + 1 + 8 * k)).collect();
                     if v.len() == 9 && v.iter().all(|x| x.abs() <= 1.0 + 1e-9) {
-                        out.rotation =
+                        rotation =
                             Some([[v[0], v[1], v[2]], [v[3], v[4], v[5]], [v[6], v[7], v[8]]]);
                     }
                 }
-                break;
+                return Some(((id, stamp), rotation));
+            }
+        }
+        None
+    };
+    for c in object_starts(b, "moCompRefPlane_c", tags.comp_ref_plane) {
+        let Some(q) = crate::container::find_at(&b[..b.len().min(c + 120)], &ff, c) else {
+            continue;
+        };
+        if let Some((p, r)) = plane_at(q) {
+            out.plane = Some(p);
+            out.rotation = r;
+        }
+    }
+    // the component's class unknown (pre-loaded from Config-N): any such run naming a plane
+    if out.plane.is_none() {
+        let mut from = 0;
+        while let Some(q) = crate::container::find_at(b, &ff, from) {
+            // the run's last sixteen bytes
+            let mut e = q + 16;
+            while b.get(e) == Some(&0xff) {
+                e += 1;
+            }
+            from = e;
+            if let Some((p, r)) = plane_at(e - 16) {
+                out.plane = Some(p);
+                out.rotation = r;
             }
         }
     }
@@ -264,4 +289,41 @@ fn placement(b: &[u8]) -> Option<Placement> {
         }
     }
     best
+}
+
+/// Sketches written in a configuration's own archive (`Config-N`): where the equation manager
+/// refers to a sketch's dimension first, the dimension's handles, and with them the whole
+/// sketch, are written there, followed by the dimension's name token (`"D1@Sketch3"`). Each is
+/// scanned between the token before it and its name token, and named by that token's feature
+/// (the first block of records for each).
+pub fn config_sketches(b: &[u8]) -> Vec<(String, ScannedSketch)> {
+    let mut out: Vec<(String, ScannedSketch)> = Vec::new();
+    let mut prev = 0;
+    let mut from = 0;
+    while let Some(q) = crate::container::find_at(b, &[0xff, 0xfe, 0xff], from) {
+        from = q + 1;
+        let Some((t, e)) = crate::equations::counted_string(b, q) else {
+            continue;
+        };
+        // a bare name token: "dimension@feature", nothing after the closing quote
+        let Some(name) = t.strip_prefix('"').and_then(|x| x.strip_suffix('"')) else {
+            continue;
+        };
+        let Some((_, feature)) = name.split_once('@') else {
+            continue;
+        };
+        if name.contains('"') {
+            continue;
+        }
+        let region = &b[prev..q];
+        prev = e;
+        if out.iter().any(|(f, _)| f == feature) {
+            continue;
+        }
+        let sc = scan_sketch(region, &[], &ClassTags::default());
+        if sc.points.len() > 1 {
+            out.push((feature.to_string(), sc));
+        }
+    }
+    out
 }

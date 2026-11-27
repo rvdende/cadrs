@@ -303,9 +303,14 @@ impl SwDocument {
     /// Configuration `config`'s feature tree, typed ([`features`]).
     pub fn feature_tree(&self, config: u32) -> Option<features::FeatureTree> {
         let a = self.feature_archive(config)?;
+        let sketches = self
+            .streams
+            .get(&format!("Config-{config}"))
+            .map(sketch_scan::config_sketches)
+            .unwrap_or_default();
         // KeyWords shows the saved configuration's dimensions, in the document's length unit
         if Some(config) != self.active_config() {
-            return Some(features::feature_tree(&a));
+            return Some(features::feature_tree_with(&a, &|_, _, _| None, &sketches));
         }
         let unit = self.length_unit();
         let kw = self.keywords();
@@ -314,11 +319,16 @@ impl SwDocument {
                 .iter()
                 .find(|k| k.id == id && k.name == name)
                 .or_else(|| kw.iter().find(|k| k.name == name))?;
-            let text = &k.dimensions.iter().find(|(n, _)| n == dim)?.1;
-            let v: f64 = text.trim().parse().ok()?;
+            // as displayed: `10`, `R1` (a radius), `Ø5`, `45°` (an angle, in degrees)
+            let text = k.dimensions.iter().find(|(n, _)| n == dim)?.1.trim();
+            let text = text.trim_start_matches(['R', 'Ø', '⌀']);
+            if let Some(deg) = text.strip_suffix('°') {
+                return deg.trim().parse::<f64>().ok().map(f64::to_radians);
+            }
+            let v: f64 = text.parse().ok()?;
             Some(v * unit?)
         };
-        Some(features::feature_tree_with(&a, &lookup))
+        Some(features::feature_tree_with(&a, &lookup, &sketches))
     }
 
     /// The length the document displays lengths in (KeyWords and equations write them in it),

@@ -20,6 +20,9 @@ impl Reader<'_> {
             | "moDocsFolder_c"
             | "moInkMarkupFolder_c"
             | "moEqnFolder_c"
+            // the axes and planes folders an imported body (moMBimport_c) holds
+            | "moRefAxisFtrFolder_c"
+            | "moRefPlaneFtrFolder_c"
             | "moInkMarkupView_c" => {
                 self.feature(id)?;
                 if !legacy {
@@ -69,13 +72,16 @@ impl Reader<'_> {
                 self.feature(id)?;
                 self.skip(10)?;
             }
-            "moSurfaceBodyFolder_c" | "moFeatSurfaceBodyFolder_c" => {
+            // the surface bodies folder, and an imported body's folders of its surface and solid
+            // bodies (moFeatSolidBodyFolder_c: no body slot; the next folder follows, in every
+            // part that has one)
+            "moSurfaceBodyFolder_c" | "moFeatSurfaceBodyFolder_c" | "moFeatSolidBodyFolder_c" => {
                 self.feature(id)?;
                 self.skip(if legacy { 10 } else { 16 })?;
             }
-            // the solid bodies folder, a feature's bodies (moFeatSolidBodyFolder_c) and a weldment
-            // or sheet-metal cut list: 16 bytes (10 in 2011), the bodies
-            "moSolidBodyFolder_c" | "moFeatSolidBodyFolder_c" | "moCutListFolder_c" => {
+            // the solid bodies folder and a weldment or sheet-metal cut list: 16 bytes (10 in
+            // 2011), the bodies
+            "moSolidBodyFolder_c" | "moCutListFolder_c" => {
                 self.feature(id)?;
                 self.skip(if legacy { 10 } else { 16 })?;
                 let b = self.object()?;
@@ -121,7 +127,15 @@ impl Reader<'_> {
             // default plane: origin, normal, optional 3×3 rotation, then display data
             "moDefaultRefPlnData_c" => {
                 self.plane_frame(id, "")?;
-                self.skip(if legacy { 88 } else { 96 })?;
+                // display data: 88 bytes in 2011, 90 in 2015–2018 (to 11000), 96 from 2019
+                let tail = if legacy {
+                    88
+                } else if self.version != 0 && self.version < 12000 {
+                    90
+                } else {
+                    96
+                };
+                self.skip(tail)?;
             }
             "moContourChooser_c" => {
                 self.skip(6)?;
@@ -152,10 +166,17 @@ impl Reader<'_> {
                 // folder, 28 in a plain folder) and itself
                 if name.ends_with("___EndTag___") {
                     self.object()?;
+                    // the closing object is the tag itself: after 28 bytes, or (an imported
+                    // body's folders, 2015–2021) after 24
+                    let own = self.objects[id].index as u16;
+                    let itself = |r: &Self, n: usize| r.p + n + 2 <= r.b.len() && r.peek_u16_at(r.p + n) == own;
                     // some files (a 2016 part) write 24 bytes of settings and no closing
                     // object: the next feature follows
                     if class == "moFtrFolder_c" && self.next_is_feature(self.p + 24) {
                         self.skip(24)?;
+                    } else if class == "moFtrFolder_c" && !itself(self, 28) && itself(self, 24) {
+                        self.skip(24)?;
+                        self.object()?;
                     } else {
                         self.skip(if class == "moFtrFolder_c" { 28 } else { 32 })?;
                         self.object()?;
@@ -926,7 +947,6 @@ impl Reader<'_> {
             // feature the tree steps over keeps its name and class), then the read stops here
             "moRefSurface_c"
             | "moNativeConfigurationTableFeature_c"
-            | "moRefAxisFtrFolder_c"
             | "moSavedExtBody_c"
             | "moSplitBody_c"
             | "moHoleWzd_c"
@@ -960,13 +980,56 @@ impl Reader<'_> {
                     at,
                 });
             }
+            // an imported body (a STEP or other file): the node (its folders of bodies, axes,
+            // planes and sketches as children), a stretch not decoded, the partition mark, the
+            // part's name, the file's path, 12 bytes, the ID maps; then up to the next feature
             "moMBimport_c" => {
                 self.feature(id)?;
-                // what follows the node includes an object of a Config-0 class not decoded
-                return Err(ArchiveError::NoReader {
-                    class: format!("{class} (after its node)"),
-                    at,
-                });
+                // the mark's class by name, or (a class declared before this archive, not named)
+                // by the index the feature-data records are known to have
+                let pmark = |r: &Self, n: usize| {
+                    r.class_at(r.p + n).is_some_and(|c| c == "moPMarkRecord_c")
+                        || r.mark_class.is_some_and(|k| {
+                            let t = r.peek_u16_at(r.p + n);
+                            t & 0x8000 != 0 && t != 0xffff && u32::from(t & 0x7fff) == k
+                        })
+                };
+                // else a new object of a class declared before this archive and not named yet,
+                // holding a small mark number
+                let unnamed = |r: &Self, n: usize| {
+                    let at = r.p + n;
+                    let t = r.peek_u16_at(at);
+                    at + 6 <= r.b.len()
+                        && t & 0x8000 != 0
+                        && t != 0xffff
+                        && u32::from(t & 0x7fff) < r.start
+                        && r.class_at(at).is_none()
+                        && u32::from_le_bytes([r.b[at + 2], r.b[at + 3], r.b[at + 4], r.b[at + 5]]) < 100_000
+                };
+                let found = (0..400)
+                    .find(|&n| self.p + n < self.b.len() && pmark(self, n))
+                    .or_else(|| (40..400).find(|&n| self.p + n < self.b.len() && unnamed(self, n)));
+                let Some(n) = found else {
+                    return Err(ArchiveError::NoReader { class: format!("{class} (no mark after its node)"), at });
+                };
+                self.skip(n)?;
+                let spec = self.object_as("moPMarkRecord_c")?;
+                self.put(id, "spec", spec);
+                let name = self.str()?;
+                self.put(id, "source_name", name);
+                let path = self.str()?;
+                self.put(id, "source_path", path);
+                self.skip(12)?;
+                let maps = self.object()?;
+                self.put(id, "maps", maps);
+                self.skip_to_next_feature(20000)?;
+            }
+            // what an imported body keeps of the source file's ids: u32, a name, then data not
+            // decoded (its feature reads on to the next feature)
+            "mbBodyImportIDMaps_c" => {
+                self.skip(4)?;
+                let n = self.str()?;
+                self.put(id, "name", n);
             }
             // a mirror: the body header, 18 bytes, u32, the feature data, the features mirrored,
             // the faces mirrored, 11 bytes, the bodies mirrored, settings (192 bytes in 2022), an
@@ -1021,6 +1084,15 @@ impl Reader<'_> {
                 let d = self.object()?;
                 self.put(id, "angle_dim", d);
                 self.skip(9 + 7)?;
+            }
+            // the other folders an imported body (moMBimport_c) holds, its graphics bodies and
+            // sketches (2015–2021 parts): the node, 4 bytes
+            c if !legacy
+                && (c.ends_with("FtrFolder_c")
+                    || (c.starts_with("moFeat") && c.ends_with("BodyFolder_c"))) =>
+            {
+                self.feature(id)?;
+                self.skip(4)?;
             }
             _ => match self.read_config0_class(class, id) {
                 Some(r) => r?,
@@ -1115,10 +1187,13 @@ impl Reader<'_> {
 
     /// The bytes after a component's first 43, by version (2022 layout when unknown).
     fn comp_tail(&self) -> usize {
+        // measured on the corpus: no ff run up to 2017 (10000), 16 × ff and 8 bytes in 2018
+        // (11000), 16 in 2019 (12000), 20 from 2020 (13000), and a u32 version from 2024
         match self.version {
             0 => 36,
-            v if v < 10000 => 0,
-            v if v < 14000 => 32,
+            v if v < 11000 => 0,
+            v if v < 12000 => 24,
+            v if v < 13000 => 32,
             v if v < 17000 => 36,
             _ => 40,
         }
@@ -1192,9 +1267,12 @@ impl Reader<'_> {
             self.skip(4 + 2)?;
         } else {
             self.skip(4)?;
-            let c = self.str()?;
-            if !c.is_empty() {
-                self.put(id, "comment", c);
+            // no comment up to 2017 (version 10000)
+            if !self.early_node() {
+                let c = self.str()?;
+                if !c.is_empty() {
+                    self.put(id, "comment", c);
+                }
             }
             if short {
                 self.skip(2)?;
@@ -1224,6 +1302,10 @@ impl Reader<'_> {
         let tail = self.bytes(54)?;
         self.put(id, "tail", Val::Bytes(tail));
         self.skip(2)?;
+        // up to 2017 the node ends here: no 8 bytes, no state
+        if self.early_node() {
+            return Ok(());
+        }
         if !self.legacy {
             self.skip(8)?;
         }
@@ -1234,6 +1316,12 @@ impl Reader<'_> {
         let state = self.u32()?;
         self.put(id, "state", state);
         Ok(())
+    }
+
+    /// A feature node as SolidWorks 2015–2017 (versions to 10000) write it: no comment, and
+    /// nothing after the 54-byte tail but two bytes.
+    fn early_node(&self) -> bool {
+        !self.legacy && self.version != 0 && self.version < 11000
     }
 
     /// Origin, normal, optional rotation (fields suffixed `sfx`).
