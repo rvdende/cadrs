@@ -354,6 +354,12 @@ impl Replay<'_> {
             SwKind::ImportedSurface => self.imported_body(f, &mut fr),
             SwKind::Mirror(x) => self.mirror(f, x, &mut fr),
             SwKind::LinearPattern(x) => self.linear_pattern(f, x, &mut fr),
+            // Objects that build nothing (history items, folders, the origin, references,
+            // sketch entities and dimensions the reader stepped over as if features).
+            SwKind::Unknown if builds_nothing(&f.class) => {
+                fr.outcome = FeatureOutcome::Ignored;
+                Ok(())
+            }
             SwKind::Unknown => Err(format!("{} is not read yet", f.class)),
         };
         if let Err(why) = result {
@@ -2096,4 +2102,27 @@ fn scale3(a: Vec3, k: f64) -> Vec3 {
 
 fn norm3(a: Vec3) -> f64 {
     dot(a, a).sqrt()
+}
+
+/// Whether an archive class builds no geometry: history and folder items, the origin, face and
+/// edge references, a body chooser, sketch entities and dimensions (`sg…`), the reader's own
+/// node objects (`@…`).
+fn builds_nothing(class: &str) -> bool {
+    class.starts_with('@')
+        || class.starts_with("sg")
+        || class.contains("Folder")
+        || matches!(
+            class,
+            "moHistoryFeatItemData_c"
+                | "moOriginProfileFeature_c"
+                | "moEdgeRef_c"
+                | "moFaceRef_c"
+                | "moVertexRef_c"
+                | "moPerBodyChooserData_c"
+                | "moCompFeature_c"
+                | "moNotesAreaFtrFolder_c"
+                | "moLightFolder_c"
+                | "moDetailCabinet_c"
+                | "moSensorFolder_c"
+        )
 }
