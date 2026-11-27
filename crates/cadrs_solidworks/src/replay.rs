@@ -357,7 +357,12 @@ impl Replay<'_> {
             SwKind::Unknown => Err(format!("{} is not read yet", f.class)),
         };
         if let Err(why) = result {
-            fr.outcome = FeatureOutcome::Skipped(why);
+            // SolidWorks' body after it stands in, where the part's deltas give it.
+            fr.outcome = if self.stand_in(f) {
+                FeatureOutcome::StandIn(why)
+            } else {
+                FeatureOutcome::Skipped(why)
+            };
         } else if fr.outcome == FeatureOutcome::Full && !fr.notes.is_empty() {
             fr.outcome = FeatureOutcome::Partial;
         }
@@ -564,6 +569,78 @@ impl Replay<'_> {
             }
         }
         out
+    }
+
+    /// Puts SolidWorks' body after feature `f` (which wasn't replayed) in its place: an Import
+    /// of it, the part features before it suppressed (kept, as the history they are). The replay
+    /// goes on from that body.
+    fn stand_in(&mut self, f: &sw::Feature) -> bool {
+        let Some(mark) = f.mark else { return false };
+        // Only for a feature that changed the body (not a sketch, a plane): the body after it
+        // must differ from the parts the replay has.
+        match (self.saved_shape_at(mark), Shape::of(&self.parts)) {
+            (Some(want), Some(got)) if want.close(&got) => return false,
+            (None, _) => return false,
+            _ => {}
+        }
+        let Some((partition, deltas)) = self.partition.as_ref() else {
+            return false;
+        };
+        let deltas: Vec<&[u8]> = deltas.iter().map(Vec::as_slice).collect();
+        let Ok(file) = cadrs_parasolid::partition_at_mark(partition, &deltas, mark) else {
+            return false;
+        };
+        let Ok(step) = cadrs_parasolid::file_to_step(&file, "part") else {
+            return false;
+        };
+        if step.bodies == 0 {
+            return false;
+        }
+        let earlier: Vec<FeatureId> = self
+            .s
+            .doc
+            .element(self.el)
+            .map(|e| {
+                e.features()
+                    .iter()
+                    .filter(|x| x.is_part_feature())
+                    .map(|x| x.id)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !earlier.is_empty() {
+            let _ = self.s.run(&cadrs_core::commands::SetSuppressed {
+                element: self.el,
+                features: earlier,
+                suppressed: true,
+                label: "Suppress".into(),
+            });
+        }
+        let id = FeatureId::new();
+        if self
+            .s
+            .run(&cadrs_core::import::AddImport {
+                element: self.el,
+                feature: id,
+                file_name: format!("{}.step", f.name),
+                bytes: std::sync::Arc::new(step.step.into_bytes()),
+                y_axis_up: true,
+                units: None,
+            })
+            .is_err()
+        {
+            return false;
+        }
+        self.rename(id, &format!("{} (SolidWorks body)", f.name));
+        self.features.insert(f.id, id);
+        let mut scratch = FeatureReport {
+            name: String::new(),
+            kind: String::new(),
+            outcome: FeatureOutcome::Full,
+            notes: Vec::new(),
+        };
+        self.rebuild(id, &mut scratch);
+        true
     }
 
     /// Whether the parts now are SolidWorks' body after feature `f` (`None`: not known).

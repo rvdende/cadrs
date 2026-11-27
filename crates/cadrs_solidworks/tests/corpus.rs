@@ -61,8 +61,10 @@ fn controlled_parts_import() {
                 } else {
                     failures.push(format!("{name}: no exact body"));
                 }
-                if i.report.matches {
+                if i.report.matches && i.report.stand_ins() == 0 {
                     matched += 1;
+                } else if i.report.matches {
+                    failures.push(format!("{name}: SolidWorks' body stands in for a feature"));
                 } else {
                     failures.push(format!("{name}: the history does not build the part"));
                 }

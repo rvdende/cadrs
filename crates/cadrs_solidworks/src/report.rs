@@ -13,6 +13,9 @@ pub enum FeatureOutcome {
     Partial,
     /// Not replayed: why.
     Skipped(String),
+    /// Not replayed (why), SolidWorks' body after it stands in for it and the features
+    /// before it (those are kept, suppressed), and the replay goes on from there.
+    StandIn(String),
     /// Nothing to replay (folders, the origin, annotations).
     Ignored,
 }
@@ -46,6 +49,11 @@ pub struct ImportReport {
 }
 
 impl ImportReport {
+    /// Features SolidWorks' body stands in for.
+    pub fn stand_ins(&self) -> usize {
+        self.count(|o| matches!(o, FeatureOutcome::StandIn(_)))
+    }
+
     pub fn count(&self, f: impl Fn(&FeatureOutcome) -> bool) -> usize {
         self.features.iter().filter(|r| f(&r.outcome)).count()
     }
@@ -75,7 +83,9 @@ impl fmt::Display for ImportReport {
         writeln!(
             f,
             "  {}",
-            if self.matches {
+            if self.matches && self.stand_ins() > 0 {
+                "the history builds the part, SolidWorks' body standing in where a feature isn't replayed"
+            } else if self.matches {
                 "the history builds the part"
             } else {
                 "the history does not build the part: the exact body is kept beside it"
@@ -86,6 +96,7 @@ impl fmt::Display for ImportReport {
                 FeatureOutcome::Full => "ok".to_string(),
                 FeatureOutcome::Partial => "partial".to_string(),
                 FeatureOutcome::Skipped(why) => format!("SKIPPED: {why}"),
+                FeatureOutcome::StandIn(why) => format!("SolidWorks' body stands in: {why}"),
                 FeatureOutcome::Ignored => continue,
             };
             writeln!(f, "  {:<28} {:<22} {outcome}", r.name, r.kind)?;
