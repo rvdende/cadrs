@@ -1937,6 +1937,12 @@ impl Replay<'_> {
                 .collect();
         }
         if parts.is_empty() {
+            // Nothing to delete (a Delete/Keep that keeps every body): fine if the parts are
+            // already SolidWorks' body after it.
+            if self.fit_after(f).is_some_and(|fit| fit > 0) {
+                fr.outcome = FeatureOutcome::Ignored;
+                return Ok(());
+            }
             return Err("the bodies it deletes were not found".into());
         }
         let kind = FeatureKind::DeletePart(cadrs_core::document::DeletePartFeature { parts });
