@@ -375,6 +375,7 @@ impl Replay<'_> {
                 fr.outcome = FeatureOutcome::Ignored;
                 Ok(())
             }
+            SwKind::Hole(x) => self.hole(f, x, &mut fr),
             SwKind::Unknown => Err(format!("{} is not read yet", f.class)),
         };
         if let Err(why) = result {
@@ -389,7 +390,7 @@ impl Replay<'_> {
         }
         // Checked against the body SolidWorks had after this feature.
         if matches!(fr.outcome, FeatureOutcome::Full | FeatureOutcome::Partial)
-            && let Some(mark) = f.mark
+            && let Some(mark) = self.mark_after(f)
             && let Some(want) = self.saved_shape_at(mark)
         {
             self.checked.0 += 1;
@@ -494,6 +495,29 @@ impl Replay<'_> {
 
     /// The shape of the body SolidWorks had at rollback mark `mark` (after a feature), imported
     /// into a scratch Part Studio; `None` when the part's deltas don't give it.
+    /// The rollback mark of SolidWorks' body after feature `f`: its own, or (one the reader
+    /// didn't find) [`FINAL`], the part as saved, when no feature after it builds anything.
+    fn mark_after(&self, f: &sw::Feature) -> Option<u32> {
+        if f.mark.is_some() {
+            return f.mark;
+        }
+        let i = self.tree.features.iter().position(|x| x.id == f.id)?;
+        let builds = |x: &sw::Feature| {
+            !x.is_suppressed()
+                && !matches!(
+                    x.kind,
+                    SwKind::Folder
+                        | SwKind::Origin
+                        | SwKind::Material { .. }
+                        | SwKind::Plane(_)
+                        | SwKind::Sketch(_)
+                        | SwKind::RefAxis(_)
+                )
+                && !(matches!(x.kind, SwKind::Unknown) && builds_nothing(&x.class))
+        };
+        (!self.tree.features[i + 1..].iter().any(builds)).then_some(FINAL)
+    }
+
     fn saved_shape_at(&mut self, mark: u32) -> Option<Shape> {
         self.saved_at(mark).map(|(s, _)| s)
     }
@@ -505,9 +529,13 @@ impl Replay<'_> {
         }
         let shape = (|| {
             let (partition, deltas) = self.partition.as_ref()?;
-            let deltas: Vec<&[u8]> = deltas.iter().map(Vec::as_slice).collect();
-            let file = cadrs_parasolid::partition_at_mark(partition, &deltas, mark).ok()?;
-            let step = cadrs_parasolid::file_to_step(&file, "part").ok()?;
+            let step = if mark == FINAL {
+                cadrs_parasolid::transmit_to_step(partition).ok()?
+            } else {
+                let deltas: Vec<&[u8]> = deltas.iter().map(Vec::as_slice).collect();
+                let file = cadrs_parasolid::partition_at_mark(partition, &deltas, mark).ok()?;
+                cadrs_parasolid::file_to_step(&file, "part").ok()?
+            };
             if step.bodies == 0 {
                 return None;
             }
@@ -543,7 +571,7 @@ impl Replay<'_> {
     /// middles off its surface (by more than `away` mm). What a fillet or chamfer whose edges
     /// the tree doesn't name rounded or cut.
     fn edges_gone_after(&mut self, f: &sw::Feature, away: f64) -> Vec<EdgeOrFace> {
-        let Some((_, after)) = f.mark.and_then(|m| self.saved_at(m)) else {
+        let Some((_, after)) = self.mark_after(f).and_then(|m| self.saved_at(m)) else {
             return Vec::new();
         };
         let tris: Vec<[Vec3; 3]> = after
@@ -551,7 +579,9 @@ impl Replay<'_> {
             .flat_map(|p| {
                 let s = &p.solid;
                 s.indices
-                    .chunks_exact(3)
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
                     .map(|t| {
                         [
                             s.positions[t[0] as usize],
@@ -665,8 +695,287 @@ impl Replay<'_> {
     }
 
     /// Whether the parts now are SolidWorks' body after feature `f` (`None`: not known).
+    /// A hole wizard feature as a cadrs Hole. Where its holes are comes from SolidWorks' body
+    /// after it: the cylinders and cones about axes the part didn't have, one hole per axis,
+    /// drilled from the end with the head (a counterbore or countersink) or away from the drill
+    /// point. The holes on each entry plane are the points of a sketch on it; the sizes are the
+    /// holes' own (the reader's where the body shows no head). The end (blind to the depth
+    /// measured, through all, up to next) is the one that builds SolidWorks' body.
+    fn hole(
+        &mut self,
+        f: &sw::Feature,
+        h: &sw::Hole,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        use cadrs_core::applied::HoleFeature;
+        use cadrs_core::hole::{HoleEnd, HoleSpec, HoleStyle, HoleType, Length};
+        use cadrs_kernel::SurfaceKind as K;
+        let mark = self
+            .mark_after(f)
+            .ok_or("where its holes are is not read (no body after it)")?;
+        let (_, after) = self
+            .saved_at(mark)
+            .ok_or("SolidWorks' body after it is not read")?;
+        // Faces of revolution: point on the axis, unit direction, radius, cone?, their points.
+        type Rev = (Vec3, Vec3, f64, bool, Vec<Vec3>);
+        let revs = |parts: &[Part]| -> Vec<Rev> {
+            let mut out = Vec::new();
+            for p in parts {
+                let sol = &p.solid;
+                for face in &sol.faces {
+                    let cone = match face.kind {
+                        Some(K::Cylinder) => false,
+                        Some(K::Cone) => true,
+                        _ => continue,
+                    };
+                    let (Some((o, d)), Some(r)) = (face.axis, face.radius) else {
+                        continue;
+                    };
+                    let pts: Vec<Vec3> = sol.indices
+                        [3 * face.first_triangle..3 * (face.first_triangle + face.triangle_count)]
+                        .iter()
+                        .map(|&i| sol.positions[i as usize])
+                        .collect();
+                    out.push((o, d, r, cone, pts));
+                }
+            }
+            out
+        };
+        let same_line = |a: &Rev, o: Vec3, d: Vec3| {
+            norm3(cross(a.1, d)) < 1e-6 && {
+                let w = sub(a.0, o);
+                norm3(sub(w, scale3(d, dot(w, d)))) < 1e-3
+            }
+        };
+        let before = revs(&self.parts);
+        let new: Vec<Rev> = revs(&after)
+            .into_iter()
+            .filter(|a| {
+                !before
+                    .iter()
+                    .any(|b| b.3 == a.3 && (b.2 - a.2).abs() < 1e-4 && same_line(b, a.0, a.1))
+            })
+            .collect();
+        // One hole per axis line.
+        let mut axes: Vec<Vec<Rev>> = Vec::new();
+        for a in new {
+            match axes.iter_mut().find(|g| same_line(&g[0], a.0, a.1)) {
+                Some(g) => g.push(a),
+                None => axes.push(vec![a]),
+            }
+        }
+        if axes.is_empty() {
+            return Err("no hole was found in SolidWorks' body after it".into());
+        }
+        struct One {
+            entry: Vec3,
+            /// Into the material.
+            dir: Vec3,
+            drill: f64,
+            depth: f64,
+            head: Option<(bool, f64, f64)>,
+        }
+        if std::env::var_os("CADRS_SW_DEBUG").is_some() {
+            for g in &axes {
+                let v: Vec<(bool, f64, usize)> = g.iter().map(|a| (a.3, a.2, a.4.len())).collect();
+                eprintln!("hole axis {:?} {:?}: {v:?}", g[0].0, g[0].1);
+            }
+        }
+        let mut holes: Vec<One> = Vec::new();
+        for g in &axes {
+            let (o, d) = (g[0].0, g[0].1);
+            let t = |p: Vec3| dot(sub(p, o), d);
+            let radial = |p: Vec3| {
+                let w = sub(p, o);
+                norm3(sub(w, scale3(d, dot(w, d))))
+            };
+            let range = |pts: &[Vec3]| {
+                pts.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &p| {
+                    (lo.min(t(p)), hi.max(t(p)))
+                })
+            };
+            // The drill: the narrowest new cylinder, else (a head on a hole the part had) the
+            // narrowest one already there on this axis.
+            let Some(drill) = g
+                .iter()
+                .filter(|a| !a.3)
+                .min_by(|a, b| a.2.total_cmp(&b.2))
+                .or_else(|| {
+                    before
+                        .iter()
+                        .filter(|b| !b.3 && same_line(b, o, d))
+                        .min_by(|a, b| a.2.total_cmp(&b.2))
+                })
+            else {
+                continue;
+            };
+            let r = drill.2;
+            let (d0, d1) = range(&drill.4);
+            // A head (wider cylinder or a cone wider than the drill) is at the entry; a cone no
+            // wider than it is the drill point, at the bottom.
+            let head = g.iter().find(|a| {
+                !std::ptr::eq(*a, drill)
+                    && a.4.iter().map(|&p| radial(p)).fold(0.0, f64::max) > r * 1.02
+            });
+            let tip = g
+                .iter()
+                .find(|a| a.3 && a.4.iter().map(|&p| radial(p)).fold(0.0, f64::max) <= r * 1.02);
+            let (lo, hi) = g
+                .iter()
+                .map(|a| range(&a.4))
+                .fold((f64::MAX, f64::MIN), |(l, h), (a, b)| (l.min(a), h.max(b)));
+            let mid = |a: &Rev| {
+                let (x, y) = range(&a.4);
+                (x + y) / 2.0
+            };
+            // Entry at the top (`hi`) unless the head is low or the drill point high.
+            let from_hi = match (head, tip) {
+                (Some(hd), _) => mid(hd) > (d0 + d1) / 2.0,
+                (None, Some(tp)) => mid(tp) < (d0 + d1) / 2.0,
+                (None, None) => true,
+            };
+            let (te, dir) = if from_hi {
+                (hi, scale3(d, -1.0))
+            } else {
+                (lo, d)
+            };
+            let far = if from_hi { d0 } else { d1 };
+            let head = head.map(|hd| {
+                let wide = hd.4.iter().map(|&p| radial(p)).fold(0.0, f64::max);
+                let (a, b) = range(&hd.4);
+                (hd.3, 2.0 * wide, (b - a).abs())
+            });
+            holes.push(One {
+                entry: add(o, scale3(d, te)),
+                dir,
+                drill: 2.0 * r,
+                depth: (te - far).abs(),
+                head,
+            });
+        }
+        let Some(first) = holes.first() else {
+            return Err("no drilled hole was found in SolidWorks' body after it".into());
+        };
+        // The spec, from the first hole (one wizard feature is one size).
+        let mut spec = HoleSpec::new(format!("{} mm", fmt_mm(first.drill)));
+        spec.hole_type = HoleType::Drilled;
+        spec.diameter = Length::mm(first.drill);
+        spec.depth = Length::mm(first.depth);
+        match first.head {
+            Some((false, dia, depth)) => {
+                spec.style = HoleStyle::Counterbore;
+                spec.cbore_diameter = Length::mm(dia);
+                spec.cbore_depth = Length::mm(depth);
+            }
+            Some((true, dia, _)) => {
+                spec.style = HoleStyle::Countersink;
+                spec.csink_diameter = Length::mm(dia);
+                let angle = h.head_angle.as_ref().map_or(90.0, |a| a.value.to_degrees());
+                spec.csink_angle = Length::deg(angle);
+            }
+            None => spec.style = HoleStyle::Simple,
+        }
+        if matches!(h.kind, sw::HoleKind::Tapped) {
+            fr.notes
+                .push("a tapped hole: drilled to its tap drill (no thread modelled)".into());
+        }
+        // A sketch of points on each entry plane.
+        let mut sketches: Vec<FeatureId> = Vec::new();
+        let mut done = vec![false; holes.len()];
+        for i in 0..holes.len() {
+            if done[i] {
+                continue;
+            }
+            let n = scale3(holes[i].dir, -1.0);
+            let level = dot(holes[i].entry, n);
+            let group: Vec<usize> = (i..holes.len())
+                .filter(|&j| {
+                    !done[j]
+                        && norm3(sub(scale3(holes[j].dir, -1.0), n)) < 1e-6
+                        && (dot(holes[j].entry, n) - level).abs() < 1e-3
+                })
+                .collect();
+            let x = {
+                let a = if n[0].abs() < 0.9 {
+                    [1.0, 0.0, 0.0]
+                } else {
+                    [0.0, 1.0, 0.0]
+                };
+                let x = cross(a, n);
+                scale3(x, 1.0 / norm3(x))
+            };
+            let frame = Frame {
+                origin: holes[i].entry,
+                x,
+                y: cross(n, x),
+                normal: n,
+            };
+            let plane = self
+                .fixed_plane(&frame, &format!("{} plane", f.name), fr)
+                .ok_or("its hole plane could not be made")?;
+            let id = FeatureId::new();
+            self.s
+                .run(&AddSketch {
+                    element: self.el,
+                    feature: id,
+                    plane: Some(plane),
+                })
+                .map_err(|e| e.to_string())?;
+            self.rename(id, &format!("{} positions", f.name));
+            let pf = plane.frame();
+            for &j in &group {
+                done[j] = true;
+                let w = sub(holes[j].entry, pf.origin);
+                let _ = self.s.run(&EditSketch {
+                    element: self.el,
+                    feature: id,
+                    op: SketchOp::AddPoint {
+                        pos: Vec2::new(dot(w, pf.u), dot(w, pf.v)),
+                    },
+                });
+            }
+            sketches.push(id);
+        }
+        let id = FeatureId::new();
+        let hf = |end: HoleEnd, flip: bool| {
+            let mut spec = spec.clone();
+            spec.end = end;
+            FeatureKind::Hole(HoleFeature {
+                sketches: sketches.clone(),
+                spec,
+                flip,
+                ..HoleFeature::default()
+            })
+        };
+        self.s
+            .run(&AddFeature {
+                element: self.el,
+                feature: id,
+                base_name: "Hole".into(),
+                kind: hf(HoleEnd::Blind, false),
+            })
+            .map_err(|e| e.to_string())?;
+        self.rename(id, &f.name);
+        self.features.insert(f.id, id);
+        self.rebuild(id, fr);
+        if self.as_saved_after(f) == Some(false) {
+            for (end, flip) in [
+                (HoleEnd::ThroughAll, false),
+                (HoleEnd::UpToNext, false),
+                (HoleEnd::Blind, true),
+                (HoleEnd::ThroughAll, true),
+            ] {
+                self.set_kind(id, hf(end, flip), fr);
+                if self.as_saved_after(f) == Some(true) {
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn as_saved_after(&mut self, f: &sw::Feature) -> Option<bool> {
-        let want = self.saved_shape_at(f.mark?)?;
+        let want = self.saved_shape_at(self.mark_after(f)?)?;
         Some(Shape::of(&self.parts).is_some_and(|got| want.close(&got)))
     }
 
@@ -2148,4 +2457,13 @@ fn builds_nothing(class: &str) -> bool {
                 | "moDetailCabinet_c"
                 | "moSensorFolder_c"
         )
+}
+
+/// The "mark" of the part as saved (after every feature).
+const FINAL: u32 = u32::MAX;
+
+/// A length in mm as the hole size shows it.
+fn fmt_mm(v: f64) -> String {
+    let s = format!("{v:.4}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
