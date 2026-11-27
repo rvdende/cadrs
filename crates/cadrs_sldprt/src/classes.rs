@@ -26,16 +26,16 @@ impl Reader<'_> {
             | "moInkMarkupView_c" => {
                 self.feature(id)?;
                 if !legacy {
-                    self.skip(4)?;
+                    self.skip(4 - self.cut2017())?;
                 }
             }
             "moFavoriteFolder_c" => {
                 self.feature(id)?;
-                self.skip(12)?;
+                self.skip(12 - self.cut2017())?;
             }
             "moHistoryFolder_c" => {
                 self.feature(id)?;
-                self.skip(4)?;
+                self.skip(4 - self.cut2017())?;
                 let n = self.count()?;
                 let items = self.objects_n(n)?;
                 self.put(id, "items", items);
@@ -70,28 +70,28 @@ impl Reader<'_> {
             }
             "moSelectionSetFolder_c" => {
                 self.feature(id)?;
-                self.skip(10)?;
+                self.skip(10 - self.cut2017())?;
             }
             // the surface bodies folder, and an imported body's folders of its surface and solid
             // bodies (moFeatSolidBodyFolder_c: no body slot; the next folder follows, in every
             // part that has one)
             "moSurfaceBodyFolder_c" | "moFeatSurfaceBodyFolder_c" | "moFeatSolidBodyFolder_c" => {
                 self.feature(id)?;
-                // 14 bytes up to 2017
-                self.skip(if legacy { 10 } else if self.early_node() { 14 } else { 16 })?;
+                // 14 bytes up to 2016
+                self.skip(if legacy { 10 } else if self.early_node() { 14 } else { 16 - self.cut2017() })?;
             }
             // the solid bodies folder and a weldment or sheet-metal cut list: 16 bytes (10 in
             // 2011), the bodies
             "moSolidBodyFolder_c" | "moCutListFolder_c" => {
                 self.feature(id)?;
-                self.skip(if legacy { 10 } else { 16 })?;
+                self.skip(if legacy { 10 } else { 16 - self.cut2017() })?;
                 let b = self.object()?;
                 self.put(id, "body", b);
             }
             "moMaterialFolder_c" => {
                 self.feature(id)?;
                 if !legacy {
-                    self.skip(4)?;
+                    self.skip(4 - self.cut2017())?;
                 }
                 let m = self.str()?;
                 self.put(id, "material", m);
@@ -154,29 +154,35 @@ impl Reader<'_> {
             "moDetailCabinet_c" => {
                 self.feature(id)?;
                 self.skip(2 + 16)?;
-                // 10 more bytes, 6 up to 2017 (its node is shorter too)
+                // 10 more bytes; 6 up to 2016, 2 in 2017
                 if !legacy {
-                    self.skip(if self.early_node() { 6 } else { 10 })?;
+                    self.skip(if self.early_node() {
+                        6
+                    } else if self.v2017() {
+                        2
+                    } else {
+                        10
+                    })?;
                 }
             }
             // a user folder (and in later versions the notes' end tag): as the notes folder
             "moNotesAreaFtrFolder_c" | "moFtrFolder_c" => {
                 self.feature(id)?;
-                self.skip(4)?;
+                self.skip(4 - self.cut2017())?;
                 let name = self.objects[id].s("name").unwrap_or("").to_string();
                 // the closing tag carries the opening folder, settings (32 bytes in the notes
                 // folder, 28 in a plain folder) and itself
                 if name.ends_with("___EndTag___") {
                     self.object()?;
-                    // the closing object is the tag itself: after 28 bytes, or (an imported
-                    // body's folders, 2015–2021) after 24
+                    // the closing object is the tag itself: after 28 bytes (32 for notes), or
+                    // after 24 (an imported body's folders; 2017 parts)
                     let own = self.objects[id].index as u16;
                     let itself = |r: &Self, n: usize| r.p + n + 2 <= r.b.len() && r.peek_u16_at(r.p + n) == own;
                     // some files (a 2016 part) write 24 bytes of settings and no closing
                     // object: the next feature follows
                     if class == "moFtrFolder_c" && self.next_is_feature(self.p + 24) {
                         self.skip(24)?;
-                    } else if class == "moFtrFolder_c" && !itself(self, 28) && itself(self, 24) {
+                    } else if !itself(self, 28) && !itself(self, 32) && itself(self, 24) {
                         self.skip(24)?;
                         self.object()?;
                     } else {
@@ -940,7 +946,13 @@ impl Reader<'_> {
             }
             // a design table: nothing after the node (its cells are the workbook in
             // Contents/OleItems)
-            "moDesignTableFeature_c" => self.feature(id)?,
+            "moDesignTableFeature_c" => {
+                self.feature(id)?;
+                // up to 2016 its node's state follows (inside the tables folder's node)
+                if self.early_node() {
+                    self.skip(4)?;
+                }
+            }
             "moConfigTableFolder_c" => {
                 self.feature(id)?;
                 self.skip(4)?;
@@ -1094,7 +1106,7 @@ impl Reader<'_> {
                     || (c.starts_with("moFeat") && c.ends_with("BodyFolder_c"))) =>
             {
                 self.feature(id)?;
-                self.skip(4)?;
+                self.skip(4 - self.cut2017())?;
             }
             _ => match self.read_config0_class(class, id) {
                 Some(r) => r?,
@@ -1269,7 +1281,7 @@ impl Reader<'_> {
             self.skip(4 + 2)?;
         } else {
             self.skip(4)?;
-            // no comment up to 2017 (version 10000)
+            // no comment up to 2016 (version 9000)
             if !self.early_node() {
                 let c = self.str()?;
                 if !c.is_empty() {
@@ -1304,12 +1316,14 @@ impl Reader<'_> {
         let tail = self.bytes(54)?;
         self.put(id, "tail", Val::Bytes(tail));
         self.skip(2)?;
-        // up to 2017 the node ends here: no 8 bytes, no state
+        // up to 2016 the node ends here (each class's tail starts with what later nodes hold
+        // as 8 bytes and the state)
         if self.early_node() {
             return Ok(());
         }
         if !self.legacy {
-            self.skip(8)?;
+            // 4 bytes before the state in 2017 (version 10000), 8 from 2018
+            self.skip(if self.v2017() { 4 } else { 8 })?;
         }
         if self.node_no_state {
             self.node_no_state = false;
@@ -1320,10 +1334,21 @@ impl Reader<'_> {
         Ok(())
     }
 
-    /// A feature node as SolidWorks 2015–2017 (versions to 10000) write it: no comment, and
-    /// nothing after the 54-byte tail but two bytes.
+    /// A feature node as SolidWorks 2015–2016 (versions 8000 and 9000) write it: no comment,
+    /// and nothing after the 54-byte tail but two bytes.
     fn early_node(&self) -> bool {
-        !self.legacy && self.version != 0 && self.version < 11000
+        !self.legacy && self.version != 0 && self.version < 10000
+    }
+
+    /// Saved by SolidWorks 2017 (version 10000): its node ends 4 bytes sooner, and some class
+    /// tails are shorter.
+    fn v2017(&self) -> bool {
+        (10000..11000).contains(&self.version)
+    }
+
+    /// What a 2017 class tail lacks: the 4 bytes its node holds instead.
+    fn cut2017(&self) -> usize {
+        if self.v2017() { 4 } else { 0 }
     }
 
     /// Origin, normal, optional rotation (fields suffixed `sfx`).

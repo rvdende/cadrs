@@ -1211,7 +1211,17 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                 r.top.push(*index);
             }
             if let Some(&(_, to, delta)) = r.plan.iter().find(|p| p.0 == slot) {
-                let (index, class, name) = partial.unwrap_or((0, String::new(), String::new()));
+                let (index, class, mut name) = partial.unwrap_or((0, String::new(), String::new()));
+                // a read that stopped before the node's name: the first string in the
+                // feature's opening bytes (its node's name)
+                if name.is_empty() {
+                    let head = &r.b[at..to.min(at + 96)];
+                    if let Some(q) = crate::container::find_at(head, &[0xff, 0xfe, 0xff], 0)
+                        && let Some((s, _)) = crate::equations::counted_string(r.b, at + q)
+                    {
+                        name = s;
+                    }
+                }
                 r.skipped.push(Skip {
                     slot,
                     index,

@@ -328,7 +328,23 @@ impl SwDocument {
             let v: f64 = text.parse().ok()?;
             Some(v * unit?)
         };
-        Some(features::feature_tree_with(&a, &lookup, &sketches))
+        let mut t = features::feature_tree_with(&a, &lookup, &sketches);
+        for f in &mut t.features {
+            // a feature whose read stopped before its node's id: KeyWords' id for its name
+            if f.id == 0
+                && !f.name.is_empty()
+                && let Some(k) = kw.iter().find(|k| k.name == f.name)
+            {
+                f.id = k.id;
+            }
+            if f.class == "moHoleWzd_c"
+                && matches!(f.kind, features::FeatureKind::Unknown)
+                && let Some(h) = hole_from_keywords(&kw, f.id, &f.name, unit)
+            {
+                f.kind = features::FeatureKind::Hole(h);
+            }
+        }
+        Some(t)
     }
 
     /// The length the document displays lengths in (KeyWords and equations write them in it),
@@ -475,4 +491,98 @@ fn closeness(a: &[u8], b: &[u8]) -> f64 {
         .take_while(|(x, y)| x == y)
         .count();
     (p + q) as f64 / a.len().max(b.len()).max(1) as f64
+}
+
+/// A hole wizard's hole from KeyWords: its entry (`HoleWizard`, by id or name) names its profile
+/// sketch among its children, whose dimensions size it.
+fn hole_from_keywords(
+    kw: &[keywords::Keyword],
+    id: u32,
+    name: &str,
+    unit: Option<f64>,
+) -> Option<features::Hole> {
+    use features::{Dimension, HoleKind};
+    let h = kw
+        .iter()
+        .find(|k| k.element == "HoleWizard" && k.id == id)
+        .or_else(|| {
+            kw.iter()
+                .find(|k| k.element == "HoleWizard" && k.name == name)
+        })?;
+    // the profile: the child with diameters among its dimensions (else any with dimensions)
+    let child = |diameters: bool| {
+        h.children.iter().find_map(|c| {
+            let k = kw.iter().find(|k| {
+                k.id == *c
+                    && !k.dimensions.is_empty()
+                    && (!diameters || k.dimensions.iter().any(|(_, v)| v.contains("MOD-DIAM")))
+            })?;
+            Some((k.id, &k.dimensions))
+        })
+    };
+    let (profile, dims) = child(true).or_else(|| child(false))?;
+    // by display: `<MOD-DIAM>` a diameter, `°` an angle, else a length
+    let (mut diameters, mut lengths, mut angles) = (Vec::new(), Vec::new(), Vec::new());
+    let mut all = Vec::new();
+    for (n, text) in dims {
+        let t = text.trim();
+        let (t, diameter) = match t.strip_prefix("<MOD-DIAM>") {
+            Some(r) => (r, true),
+            None => (t, false),
+        };
+        let t = t.trim_start_matches(['Ø', '⌀']);
+        let d = if let Some(deg) = t.strip_suffix('°') {
+            let d = Dimension {
+                name: n.clone(),
+                value: deg.trim().parse::<f64>().ok()?.to_radians(),
+            };
+            angles.push(d.clone());
+            d
+        } else {
+            let d = Dimension {
+                name: n.clone(),
+                value: t.parse::<f64>().ok()? * unit?,
+            };
+            if diameter {
+                diameters.push(d.clone());
+            } else {
+                lengths.push(d.clone());
+            }
+            d
+        };
+        all.push(d);
+    }
+    let by = |v: &mut Vec<Dimension>| v.sort_by(|a, b| a.value.total_cmp(&b.value));
+    by(&mut diameters);
+    by(&mut lengths);
+    let (nd, nl, na) = (diameters.len(), lengths.len(), angles.len());
+    let kind = match (nd, nl, na) {
+        (1, 1, 0 | 1) => HoleKind::Simple,
+        (2, 2, 0) => HoleKind::Counterbore,
+        (2, 1 | 0, 1) => HoleKind::Countersink,
+        (2, 2, 1) => HoleKind::Tapped,
+        _ => HoleKind::Other,
+    };
+    let mut hole = features::Hole {
+        kind,
+        diameter: diameters.first().cloned(),
+        depth: lengths.last().cloned(),
+        head_diameter: None,
+        head_depth: None,
+        head_angle: None,
+        profile_sketch: Some(profile),
+        dimensions: all,
+    };
+    match kind {
+        HoleKind::Counterbore => {
+            hole.head_diameter = diameters.last().cloned();
+            hole.head_depth = lengths.first().cloned();
+        }
+        HoleKind::Countersink => {
+            hole.head_diameter = diameters.last().cloned();
+            hole.head_angle = angles.first().cloned();
+        }
+        _ => {}
+    }
+    Some(hole)
 }

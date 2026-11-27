@@ -87,6 +87,8 @@ pub enum FeatureKind {
     ImportedBody,
     /// A reference axis (`moRefAxis_c`).
     RefAxis(RefAxis),
+    /// A hole wizard hole (`moHoleWzd_c`), sized from its profile sketch's dimensions.
+    Hole(Hole),
     /// An imported surface (`moRefSurface_c`, "Surface-Imported1"): a sheet body, stored like
     /// imported bodies in `Config-N-FeatureBodies/LocalBodies` (in tree order, imported
     /// bodies and surfaces alike). Its own data isn't decoded.
@@ -311,6 +313,38 @@ pub struct Fillet {
     pub edges: Vec<TopoName>,
 }
 
+/// A hole wizard hole, typed from its profile sketch's dimensions (KeyWords: diameters, lengths
+/// and angles, by their display). Where the holes are (the position sketch's points, on a face)
+/// and whether they go through aren't read: the body after the feature ([`Feature::mark`]) has
+/// them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hole {
+    pub kind: HoleKind,
+    pub diameter: Option<Dimension>,
+    /// The hole's depth as displayed (a through hole shows one too).
+    pub depth: Option<Dimension>,
+    /// A counterbore's or countersink's diameter.
+    pub head_diameter: Option<Dimension>,
+    /// A counterbore's depth.
+    pub head_depth: Option<Dimension>,
+    /// A countersink's angle (radians).
+    pub head_angle: Option<Dimension>,
+    /// The profile sketch (feature id) and all its dimensions, as given.
+    pub profile_sketch: Option<u32>,
+    pub dimensions: Vec<Dimension>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HoleKind {
+    Simple,
+    Counterbore,
+    Countersink,
+    /// Threaded (tap drill and thread diameters): `diameter` is the smaller.
+    Tapped,
+    /// Some other combination of dimensions.
+    Other,
+}
+
 /// A reference axis: the segment SolidWorks shows (model space, metres) and its direction.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RefAxis {
@@ -506,6 +540,11 @@ pub fn feature_tree_with(
                         .flatten()
                 });
             if let Some(why) = stopped {
+                if f.name.is_empty()
+                    && let Some(k) = a.skipped.iter().find(|s| s.index == i)
+                {
+                    f.name = k.name.clone();
+                }
                 let looked_up = |d: &str| {
                     dims(f.id, &f.name, d).map(|value| Dimension {
                         name: d.to_string(),

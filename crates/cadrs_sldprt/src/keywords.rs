@@ -12,6 +12,9 @@ pub struct Keyword {
     pub kind: String,
     /// Dimensions as written (display units, e.g. `"10"`, `"R1"`, `"45°"`).
     pub dimensions: Vec<(String, String)>,
+    /// The ids of the entries it is made of (`DissectableChildren`: a hole wizard's profile
+    /// sketch and position sketch).
+    pub children: Vec<u32>,
 }
 
 /// Parses the index (entries in file order).
@@ -57,6 +60,9 @@ pub fn parse_keywords(xml: &str) -> Vec<Keyword> {
             name: attr(tag, "Name").unwrap_or_default(),
             kind: attr(tag, "Type").unwrap_or_default(),
             dimensions: Vec::new(),
+            children: attr(tag, "DissectableChildren")
+                .map(|c| c.split(',').filter_map(|x| x.trim().parse().ok()).collect())
+                .unwrap_or_default(),
         });
         open = (!self_closing).then_some(out.len() - 1);
     }
