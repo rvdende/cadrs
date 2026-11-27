@@ -85,6 +85,8 @@ pub enum FeatureKind {
     /// A body imported from another file (`Imported1`): its geometry is in the partition
     /// (`Config-N-FeatureBodies/LocalBodies`), not in the tree.
     ImportedBody,
+    /// A reference axis (`moRefAxis_c`).
+    RefAxis(RefAxis),
     /// An imported surface (`moRefSurface_c`, "Surface-Imported1"): a sheet body, stored like
     /// imported bodies in `Config-N-FeatureBodies/LocalBodies` (in tree order, imported
     /// bodies and surfaces alike). Its own data isn't decoded.
@@ -307,6 +309,18 @@ pub struct Fillet {
     pub radius: f64,
     pub dimension: Option<Dimension>,
     pub edges: Vec<TopoName>,
+}
+
+/// A reference axis: the segment SolidWorks shows (model space, metres) and its direction.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RefAxis {
+    pub start: [f64; 3],
+    pub end: [f64; 3],
+    /// Unit, from `start` to `end`.
+    pub direction: [f64; 3],
+    /// How it was made: its data's class (`moPlanePtAxisData_c`: through a point, normal to a
+    /// plane; …), when defined in its bytes.
+    pub how: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -587,6 +601,37 @@ pub fn feature_tree_with(
                 ) {
                     f.kind = FeatureKind::Folder;
                 }
+                // a reference axis: found by signature
+                if let Some((start, end, direction, how)) = a
+                    .skipped
+                    .iter()
+                    .find(|s| s.index == i)
+                    .and_then(|s| s.axis.clone())
+                {
+                    f.kind = FeatureKind::RefAxis(RefAxis {
+                        start,
+                        end,
+                        direction,
+                        how,
+                    });
+                }
+                // a plane whose frame wasn't read: the frame found by signature
+                if o.class == "moRefPlane_c"
+                    && matches!(f.kind, FeatureKind::Unknown)
+                    && let Some((origin, normal, rotation)) = a
+                        .skipped
+                        .iter()
+                        .find(|s| s.index == i)
+                        .and_then(|s| s.plane)
+                {
+                    f.kind = FeatureKind::Plane(Plane {
+                        origin,
+                        normal,
+                        rotation,
+                        reference: None,
+                        offset: None,
+                    });
+                }
                 // an imported surface: nothing of it is decoded but its node
                 if o.class == "moRefSurface_c" {
                     f.kind = FeatureKind::ImportedSurface;
@@ -642,6 +687,9 @@ pub fn feature_tree_with(
                     | FeatureKind::Origin
                     | FeatureKind::Folder
                     | FeatureKind::Material { .. }
+            ) || matches!(
+                f.class.as_str(),
+                "moProfileFeature_c" | "moOriginProfileFeature_c" | "moRefPlane_c"
             ) {
                 f.mark = None;
             }

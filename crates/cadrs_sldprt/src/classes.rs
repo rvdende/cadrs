@@ -77,7 +77,8 @@ impl Reader<'_> {
             // part that has one)
             "moSurfaceBodyFolder_c" | "moFeatSurfaceBodyFolder_c" | "moFeatSolidBodyFolder_c" => {
                 self.feature(id)?;
-                self.skip(if legacy { 10 } else { 16 })?;
+                // 14 bytes up to 2017
+                self.skip(if legacy { 10 } else if self.early_node() { 14 } else { 16 })?;
             }
             // the solid bodies folder and a weldment or sheet-metal cut list: 16 bytes (10 in
             // 2011), the bodies
@@ -153,8 +154,9 @@ impl Reader<'_> {
             "moDetailCabinet_c" => {
                 self.feature(id)?;
                 self.skip(2 + 16)?;
+                // 10 more bytes, 6 up to 2017 (its node is shorter too)
                 if !legacy {
-                    self.skip(10)?;
+                    self.skip(if self.early_node() { 6 } else { 10 })?;
                 }
             }
             // a user folder (and in later versions the notes' end tag): as the notes folder

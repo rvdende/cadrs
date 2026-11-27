@@ -6,6 +6,9 @@ fn main() {
         .feature_archive(doc.active_config().unwrap_or(0))
         .unwrap();
     for k in &a.skipped {
+        if k.axis.is_some() || k.class == "moRefAxis_c" {
+            println!("{} axis {:?}", k.name, k.axis);
+        }
         if let Some(s) = &k.sketch {
             println!("{} {}..{}: {:?}", k.name, k.from, k.to, s);
         }

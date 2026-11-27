@@ -327,3 +327,84 @@ pub fn config_sketches(b: &[u8]) -> Vec<(String, ScannedSketch)> {
     }
     out
 }
+
+/// A plane's frame found by signature in a plane feature's bytes (`moRefPlane_c` stepped
+/// over): origin (finite, within 100 m), unit normal, has-rotation and, when set, an
+/// orthonormal rotation that has the normal as a row; the first such frame.
+pub fn scan_plane(b: &[u8]) -> Option<crate::sketch_scan::FaceFrame> {
+    let unit = |v: [f64; 3]| ((v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() - 1.0).abs() < 1e-9;
+    let v3 = |at: usize| -> Option<[f64; 3]> {
+        Some([f64_at(b, at)?, f64_at(b, at + 8)?, f64_at(b, at + 16)?])
+    };
+    for p in 0..b.len().saturating_sub(49) {
+        let (Some(o), Some(n)) = (v3(p), v3(p + 24)) else {
+            break;
+        };
+        if !unit(n) || o.iter().any(|x| !x.is_finite() || x.abs() > 100.0) {
+            continue;
+        }
+        // not a run of zeros or of denormals read as numbers
+        if o.iter().any(|x| *x != 0.0 && x.abs() < 1e-30) {
+            continue;
+        }
+        // not two rows of a rotation (a unit origin square to the normal)
+        if unit(o) && (o[0] * n[0] + o[1] * n[1] + o[2] * n[2]).abs() < 1e-9 {
+            continue;
+        }
+        let rot = match b[p + 48] {
+            0 => None,
+            1 => {
+                let (Some(r0), Some(r1), Some(r2)) = (v3(p + 49), v3(p + 73), v3(p + 97)) else {
+                    continue;
+                };
+                let dot = |a: [f64; 3], c: [f64; 3]| a[0] * c[0] + a[1] * c[1] + a[2] * c[2];
+                let rows = [r0, r1, r2];
+                let ortho = (0..3).all(|i| {
+                    (0..3)
+                        .all(|j| (dot(rows[i], rows[j]) - f64::from(u8::from(i == j))).abs() < 1e-6)
+                });
+                let has_normal = rows.iter().any(|r| (dot(*r, n).abs() - 1.0).abs() < 1e-9);
+                if !ortho || !has_normal {
+                    continue;
+                }
+                Some(rows)
+            }
+            _ => continue,
+        };
+        return Some((o, n, rot));
+    }
+    None
+}
+
+/// A reference axis found by signature in its feature's bytes (`moRefAxis_c`): two points, the
+/// extents along the axis from a base point (adding up to the distance between the points), 0,
+/// then ±1.0. Returns the points and the unit direction from
+/// the first to the second.
+pub fn scan_axis(b: &[u8]) -> Option<([f64; 3], [f64; 3], [f64; 3])> {
+    let v3 = |at: usize| -> Option<[f64; 3]> {
+        Some([f64_at(b, at)?, f64_at(b, at + 8)?, f64_at(b, at + 16)?])
+    };
+    for p in 0..b.len().saturating_sub(96) {
+        let (Some(p0), Some(p1), Some(v), Some(d)) = (v3(p), v3(p + 24), v3(p + 48), v3(p + 72))
+        else {
+            break;
+        };
+        if p0
+            .iter()
+            .chain(&p1)
+            .any(|x| !x.is_finite() || x.abs() > 100.0)
+        {
+            continue;
+        }
+        let e = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+        let len = (e[0] * e[0] + e[1] * e[1] + e[2] * e[2]).sqrt();
+        if len < 1e-9 {
+            continue;
+        }
+        // the extents along the axis (from a base point) add up to its length
+        if (v[0].abs() + v[1].abs() - len).abs() < 1e-12 && v[2] == 0.0 && d[0].abs() == 1.0 {
+            return Some((p0, p1, [e[0] / len, e[1] / len, e[2] / len]));
+        }
+    }
+    None
+}

@@ -273,6 +273,8 @@ pub struct Reader<'a> {
     top_marks: HashMap<u32, u32>,
     /// The class index of the feature-data records (`moPMarkRecord_c`), named or inferred.
     pub(crate) mark_class: Option<u32>,
+    /// Each top-level object's bytes (start, end), read or stepped over.
+    top_spans: HashMap<u32, (usize, usize)>,
 }
 
 impl<'a> Reader<'a> {
@@ -311,6 +313,7 @@ impl<'a> Reader<'a> {
             failed_slot: None,
             top_marks: HashMap::new(),
             mark_class: None,
+            top_spans: HashMap::new(),
         }
     }
 
@@ -1023,6 +1026,8 @@ pub struct Archive {
     /// Each top-level object's partition mark, found by the first feature-data record
     /// (`moPMarkRecord_c`) in its bytes, read or stepped over.
     pub top_marks: HashMap<u32, u32>,
+    /// Each top-level object's bytes in the stream (start, end), read or stepped over.
+    pub top_spans: HashMap<u32, (usize, usize)>,
     by_index: HashMap<u32, usize>,
 }
 
@@ -1220,7 +1225,31 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                     sketch: None,
                     extrude_end: None,
                     mark: None,
+                    plane: None,
+                    axis: None,
                 });
+                if r.skipped.last().is_some_and(|k| k.class == "moRefAxis_c") {
+                    let span = &r.b[at..to];
+                    let how = class_defs(span)
+                        .into_iter()
+                        .find(|n| {
+                            n.ends_with("AxisData_c") || n.contains("Axis") && n != "moRefAxis_c"
+                        })
+                        .unwrap_or_default();
+                    let axis = crate::sketch_scan::scan_axis(span).map(|(s, e, d)| (s, e, d, how));
+                    if let Some(k) = r.skipped.last_mut() {
+                        k.axis = axis;
+                    }
+                }
+                if r.skipped.last().is_some_and(|k| k.class == "moRefPlane_c") {
+                    let p = crate::sketch_scan::scan_plane(&r.b[at..to]);
+                    if let Some(k) = r.skipped.last_mut() {
+                        k.plane = p;
+                    }
+                }
+                if index != 0 {
+                    r.top_spans.insert(index, (at, to));
+                }
                 let mark = r.scan_mark(at, to);
                 if let Some(k) = r.skipped.last_mut() {
                     k.mark = mark;
@@ -1275,6 +1304,7 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
         match read? {
             Val::Obj(i) => {
                 r.top.push(i);
+                r.top_spans.insert(i, (at, r.p));
                 if let Some(m) = r.scan_mark(at, r.p) {
                     r.top_marks.insert(i, m);
                 }
@@ -1321,6 +1351,12 @@ pub struct Skip {
     /// The partition mark after the feature: the first feature-data record
     /// (`moPMarkRecord_c`, by its tag) in the bytes stepped over.
     pub mark: Option<u32>,
+    /// For a plane: its frame found by signature in the bytes stepped over
+    /// ([`crate::sketch_scan::scan_plane`]).
+    pub plane: Option<crate::sketch_scan::FaceFrame>,
+    /// For a reference axis: its points, direction and data class
+    /// ([`crate::sketch_scan::scan_axis`]).
+    pub axis: Option<([f64; 3], [f64; 3], [f64; 3], String)>,
 }
 
 /// An extrude's end condition found in the bytes stepped over: the 24 bytes it opens with and
@@ -1541,6 +1577,7 @@ fn finish(mut r: Reader, start: u32, legacy: bool) -> (Archive, usize) {
             skipped: r.skipped,
             failed_slot: r.failed_slot,
             top_marks: r.top_marks,
+            top_spans: r.top_spans,
             by_index: r.by_index,
         },
         pos,

@@ -19,6 +19,9 @@ fn main() {
         for f in t.features.iter().filter(|f| f.skipped.is_some()) {
             let k = format!("{:?}", f.kind);
             let mut k = k.split(['(', ' ', '{']).next().unwrap_or("").to_string();
+            if k == "Unknown" {
+                k = format!("Unknown {}", f.class);
+            }
             if let cadrs_sldprt::features::FeatureKind::Extrude(x) = &f.kind
                 && x.end_unknown
             {
