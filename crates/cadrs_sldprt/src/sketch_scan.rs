@@ -101,7 +101,11 @@ pub fn scan_sketch(b: &[u8], plane_ids: &[u32], tags: &ClassTags) -> ScannedSket
             continue;
         };
         // the bytes after the block: null object slot, else up to the tail's f64 1.0
-        let legacy = m == 1;
+        // the tail: 19 bytes in 2011 files, 27 later (also after the older marker, in 2022
+        // parts): the one a point or segment record follows
+        let record_at =
+            |a: usize| matches!(u16_at(b, a), Some(0x1e | 0x1f)) || f64_at(b, a + 8) == Some(-1.0);
+        let legacy = m == 1 && !record_at(i + 37 + 27);
         let tail = if legacy { 19 } else { 27 };
         let after = if u16_at(b, i + 35) == Some(0) {
             i + 37 + tail
@@ -270,6 +274,7 @@ fn one_placement(b: &[u8], p: usize) -> Option<(Placement, usize)> {
 fn placement(b: &[u8]) -> Option<Placement> {
     let one = [0, 0, 0, 0, 0, 0, 0xf0, 0x3f];
     let mut best = None;
+    let mut single = None;
     let mut from = 0;
     while let Some(q) = crate::container::find_at(b, &one, from) {
         from = q + 1;
@@ -286,10 +291,14 @@ fn placement(b: &[u8]) -> Option<Placement> {
             }
             if one_placement(b, end + 3).is_some() {
                 best = Some((rot, off));
+            } else if rot.is_some() && u32_at(b, end + 3) == Some(4) {
+                // a 2016 part: no second placement, 3 bytes and u32 4 (as after a plane
+                // sketch's); taken only with a rotation, and when no pair is found
+                single = Some((rot, off));
             }
         }
     }
-    best
+    best.or(single)
 }
 
 /// Sketches written in a configuration's own archive (`Config-N`): where the equation manager

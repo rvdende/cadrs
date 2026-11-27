@@ -2204,7 +2204,9 @@ impl Reader<'_> {
         self.skip(if self.version >= 16000 { 56 } else { 52 })?;
         let v = self.peek_u32_at(at + 34);
         self.put(id, "version", v);
-        if v >= 15000 {
+        // (a backed-up copy also in some 2020 parts: an object starts here)
+        let backup = |c: String| c.ends_with("BackedUpData_c");
+        if v >= 15000 || self.class_at(self.p).is_some_and(backup) {
             let b = self.object()?;
             self.put(id, "backup", b);
         } else {

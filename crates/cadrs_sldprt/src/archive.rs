@@ -1428,6 +1428,23 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                         name = s;
                     }
                 }
+                // a feature whose read stopped at its first tag (its class unknown) but whose
+                // name was found: listed all the same, as an object of no class with its name
+                // (the tree types it by KeyWords)
+                let mut index = index;
+                if index == 0 && !name.is_empty() {
+                    index = 0x7f00_0000 + r.skipped.len() as u32;
+                    let id = r.objects.len();
+                    r.objects.push(Obj {
+                        class: String::new(),
+                        index,
+                        at,
+                        end: to,
+                        fields: vec![("name", Val::S(name.clone()))],
+                    });
+                    r.by_index.insert(index, id);
+                    r.top.push(index);
+                }
                 r.skipped.push(Skip {
                     slot,
                     index,

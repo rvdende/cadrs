@@ -390,6 +390,50 @@ impl SwDocument {
                     radii,
                 });
             }
+            // a feature whose class wasn't read (its read stopped at its first tag): typed by
+            // KeyWords' entry of its name, for the kinds sized by their dimensions alone
+            if f.class.is_empty()
+                && matches!(f.kind, features::FeatureKind::Unknown)
+                && let Some(k) = kw.iter().find(|k| k.name == f.name)
+            {
+                f.id = k.id;
+                let dim = |d: &str| {
+                    let t = k.dimensions.iter().find(|(n, _)| n == d)?.1.trim();
+                    let t = t.trim_start_matches(['R', 'Ø', '⌀']);
+                    if let Some(deg) = t.strip_suffix('°') {
+                        return Some(features::Dimension {
+                            name: d.to_string(),
+                            value: deg.trim().parse::<f64>().ok()?.to_radians(),
+                        });
+                    }
+                    Some(features::Dimension {
+                        name: d.to_string(),
+                        value: t.parse::<f64>().ok()? * unit?,
+                    })
+                };
+                match k.kind.as_str() {
+                    "Fillet" => {
+                        f.class = "Fillet_c".into();
+                        let d = dim("D1");
+                        f.kind = features::FeatureKind::Fillet(features::Fillet {
+                            radius: d.as_ref().map_or(0.0, |d| d.value),
+                            dimension: d,
+                            edges: Vec::new(),
+                            variable: false,
+                            radii: Vec::new(),
+                        });
+                    }
+                    "Chamfer" => {
+                        f.class = "Chamfer_c".into();
+                        f.kind = features::FeatureKind::Chamfer(features::Chamfer {
+                            distance: dim("D1"),
+                            second: dim("D2"),
+                            edges: Vec::new(),
+                        });
+                    }
+                    _ => {}
+                }
+            }
             if f.class == "moHoleWzd_c"
                 && matches!(f.kind, features::FeatureKind::Unknown)
                 && let Some(h) = hole_from_keywords(&kw, f.id, &f.name, unit)
