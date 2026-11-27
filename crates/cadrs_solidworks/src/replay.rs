@@ -188,6 +188,9 @@ pub fn feature_dims(kind: &SwKind) -> Vec<(&sw::Dimension, bool)> {
 }
 
 struct Replay<'a> {
+    /// Features suppressed where SolidWorks' body stands in (gone from the part: nothing after
+    /// can pattern or mirror them).
+    stood_in: std::collections::HashSet<FeatureId>,
     /// Reference axes, by SolidWorks feature: a point on each and its direction (cadrs space).
     axes: HashMap<u32, (Vec3, Vec3)>,
     /// The sketches replayed, in order, and those a feature has used.
@@ -276,6 +279,7 @@ pub fn replay(
         })
         .flatten();
     let mut r = Replay {
+        stood_in: std::collections::HashSet::new(),
         axes: HashMap::new(),
         sketch_order: Vec::new(),
         consumed: std::collections::HashSet::new(),
@@ -411,15 +415,29 @@ impl Replay<'_> {
             match Shape::of(&self.parts) {
                 Some(got) if want.close(&got) => self.checked.1 += 1,
                 got => {
+                    // Far off (another shape, not the same one a little different): SolidWorks'
+                    // body stands in, so what follows builds on the right body.
+                    let far = got.as_ref().is_none_or(|g| {
+                        let dv = (g.volume - want.volume).abs() / want.volume.abs().max(1e-9);
+                        let db = (0..6)
+                            .map(|k| (g.bbox[k] - want.bbox[k]).abs())
+                            .fold(0.0, f64::max);
+                        dv > 0.02 || db > 0.5
+                    });
                     let got = got.map_or("no solid".to_string(), |g| {
                         format!("{:.3} mm³, {} faces", g.volume, g.faces)
                     });
-                    fr.notes.push(format!(
+                    let why = format!(
                         "differs from SolidWorks' body after it ({:.3} mm³, {} faces): {got}",
                         want.volume, want.faces
-                    ));
-                    if fr.outcome == FeatureOutcome::Full {
-                        fr.outcome = FeatureOutcome::Partial;
+                    );
+                    if far && self.stand_in(f) {
+                        fr.outcome = FeatureOutcome::StandIn(why);
+                    } else {
+                        fr.notes.push(why);
+                        if fr.outcome == FeatureOutcome::Full {
+                            fr.outcome = FeatureOutcome::Partial;
+                        }
                     }
                 }
             }
@@ -514,6 +532,10 @@ impl Replay<'_> {
     fn mark_after(&self, f: &sw::Feature) -> Option<u32> {
         if f.mark.is_some() {
             return f.mark;
+        }
+        // Only a tree read to its end says nothing builds after it.
+        if self.tree.error.is_some() {
+            return None;
         }
         let i = self.tree.features.iter().position(|x| x.id == f.id)?;
         let builds = |x: &sw::Feature| {
@@ -673,6 +695,7 @@ impl Replay<'_> {
                     .collect()
             })
             .unwrap_or_default();
+        self.stood_in.extend(earlier.iter().copied());
         if !earlier.is_empty() {
             let _ = self.s.run(&cadrs_core::commands::SetSuppressed {
                 element: self.el,
@@ -697,7 +720,8 @@ impl Replay<'_> {
             return false;
         }
         self.rename(id, &format!("{} (SolidWorks body)", f.name));
-        self.features.insert(f.id, id);
+        // (Not mapped as `f`: a pattern or mirror of `f` would copy the whole body.)
+        self.features.remove(&f.id);
         let mut scratch = FeatureReport {
             name: String::new(),
             kind: String::new(),
@@ -2029,6 +2053,7 @@ impl Replay<'_> {
         let out: Vec<FeatureId> = ids
             .iter()
             .filter_map(|i| self.features.get(i).copied())
+            .filter(|id| !self.stood_in.contains(id))
             .collect();
         if out.len() < ids.len() {
             fr.notes.push(format!(
