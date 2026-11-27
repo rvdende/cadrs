@@ -1341,15 +1341,24 @@ fn preloaded_roles(b: &[u8]) -> HashMap<u32, &'static str> {
             let at = i + name.len() + off;
             if let Some(s) = b.get(at..at + 2) {
                 let w = u16::from_le_bytes([s[0], s[1]]);
-                if w & 0x8000 != 0 && w != 0xffff {
+                // (a list's tag is followed by a plausible count)
+                let list_ok = label != "@oblist"
+                    || b.get(at + 2..at + 4)
+                        .is_some_and(|c| u16::from_le_bytes([c[0], c[1]]) < 10_000);
+                if w & 0x8000 != 0 && w != 0xffff && list_ok {
                     pre.insert(u32::from(w & 0x7fff), label);
+                    return true;
                 }
             }
         }
+        false
     };
     role("moCommentsFolder_c", 0, "@node");
     role("moCompFeature_c", 0, "@comp");
-    role("sgPointHandle", 37, "@oblist");
+    // (24 bytes after it in 2016 parts)
+    if !role("sgPointHandle", 37, "@oblist") {
+        role("sgPointHandle", 24, "@oblist");
+    }
     pre
 }
 

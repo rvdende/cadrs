@@ -91,6 +91,8 @@ pub enum FeatureKind {
     Hole(Hole),
     /// Body-Delete/Keep (`moDeleteBody_c`).
     DeleteBody(DeleteBody),
+    /// A body scaled (`moScale_c`).
+    Scale(Scale),
     /// A draft (`moDraft_c`).
     Draft(Draft),
     /// An imported surface (`moRefSurface_c`, "Surface-Imported1"): a sheet body, stored like
@@ -353,6 +355,15 @@ pub struct DeleteBody {
     pub bodies: Vec<TopoName>,
 }
 
+/// A body scaled (`moScale_c`): the three factors as stored. The first is the factor of a
+/// uniform scale; the other two were 1 in every part seen, so whether the scale is uniform (or
+/// those are Y and Z of a non-uniform one) isn't read, nor what it scales about (centroid,
+/// origin, a coordinate system): the body after it ([`Feature::mark`]) tells.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Scale {
+    pub factors: [f64; 3],
+}
+
 /// A draft (`moDraft_c`): its angle (KeyWords). The faces and the neutral plane aren't read:
 /// the body after it tells.
 #[derive(Debug, Clone, PartialEq)]
@@ -586,6 +597,38 @@ pub fn feature_tree_with(
         if let Some(o) = a.get(i) {
             let mut f = cx.feature(o);
             f.mark = f.mark.or_else(|| a.top_marks.get(&i).copied());
+            // a pattern or mirror whose list of features doesn't resolve (indices drifted over
+            // stretches stepped over): the last features before it that change the body, as
+            // many as its list holds
+            let listed = cx
+                .obj(o.get("features"))
+                .map_or(0, |l| l.list("items").len());
+            let guess = |n: usize, features: &[Feature], mark: Option<u32>| -> Vec<u32> {
+                let before: Vec<u32> = features
+                    .iter()
+                    .rev()
+                    .filter(|p: &&Feature| !holds_no_record(p) && p.mark.is_some())
+                    .filter(|p| mark.is_none_or(|m| p.mark.is_some_and(|pm| pm < m)))
+                    .take(n)
+                    .map(|p| p.id)
+                    .collect();
+                before.into_iter().rev().collect()
+            };
+            match &mut f.kind {
+                FeatureKind::LinearPattern(x) if x.features.is_empty() && listed > 0 => {
+                    x.features = guess(listed, &features, f.mark);
+                    x.features_guessed = true;
+                }
+                FeatureKind::Mirror(x) if x.features.is_empty() && listed > 0 => {
+                    x.features = guess(listed, &features, f.mark);
+                    x.features_guessed = true;
+                }
+                FeatureKind::CircularPattern(x) if x.features.is_empty() && listed > 0 => {
+                    x.features = guess(listed, &features, f.mark);
+                    x.features_guessed = true;
+                }
+                _ => {}
+            }
             // a feature whose read stopped (skipped, or the last one when the read ended
             // inside it) holds only part of its fields: not typed
             let stopped = a
@@ -603,6 +646,13 @@ pub fn feature_tree_with(
                     && let Some(k) = a.skipped.iter().find(|s| s.index == i)
                 {
                     f.name = k.name.clone();
+                }
+                // its id not read: KeyWords' for its name (before later features refer to it)
+                if f.id == 0
+                    && !f.name.is_empty()
+                    && let Some(id) = dims(0, &f.name, "#id")
+                {
+                    f.id = id as u32;
                 }
                 let looked_up = |d: &str| {
                     dims(f.id, &f.name, d).map(|value| Dimension {
@@ -1204,6 +1254,10 @@ impl Cx<'_> {
                 })
             }
             "moBaseBody_c" | "moMBimport_c" => FeatureKind::ImportedBody,
+            "moScale_c" => match o.vec3("factors") {
+                Some(factors) => FeatureKind::Scale(Scale { factors }),
+                None => FeatureKind::Unknown,
+            },
             "moSplitBody_c" => {
                 let body = match o.get("body") {
                     Some(Val::Bytes(b)) => Some(b.clone()),

@@ -41,7 +41,8 @@ impl Reader<'_> {
                 self.put(id, "items", items);
             }
             "moHistoryFeatItemData_c" => {
-                self.skip(22)?;
+                // 18 bytes up to 2016
+                self.skip(if self.early_node() { 18 } else { 22 })?;
                 let c = self.object_as("@comp")?;
                 self.put(id, "comp", c);
             }
@@ -192,7 +193,8 @@ impl Reader<'_> {
             }
             "moOriginProfileFeature_c" | "moProfileFeature_c" => {
                 self.feature(id)?;
-                self.skip(10)?;
+                // 14 bytes up to 2016
+                self.skip(if self.early_node() { 14 } else { 10 })?;
                 let s = self.object()?;
                 self.put(id, "sketch", s);
                 // (2019: a profile of contours picked from another sketch, written inside the
@@ -200,6 +202,22 @@ impl Reader<'_> {
                 if self.class_at(self.p).is_some_and(|c| c == "moContourChooser_c") {
                     let c = self.object()?;
                     self.put(id, "chooser", vec![c]);
+                    // …then bytes, a sketch entity's handle and the contours block (u32
+                    // 100000 + n, …) with its end (u16, u32 100000)
+                    let set = |r: &Self, k: usize| {
+                        let at = r.p + k;
+                        r.class_at(at).is_some_and(|c| c.ends_with("Handle"))
+                            && (100_001..100_100).contains(&r.peek_u32_at(at + 12))
+                    };
+                    if let Some(k) = (0..64).find(|&k| set(self, k)) {
+                        self.skip(k)?;
+                        let h = self.object()?;
+                        self.put(id, "handle", h);
+                        self.offset_contours(id)?;
+                        if self.peek_u32_at(self.p + 2) == 100_000 {
+                            self.skip(2 + 4)?;
+                        }
+                    }
                 } else {
                     self.profile_tail(id)?;
                 }
@@ -383,6 +401,40 @@ impl Reader<'_> {
             }
             // where an extrude starts: u32 type; 0 (the sketch plane): 28 bytes; otherwise the
             // face or surface it starts from, then data not decoded up to the next feature
+            // a body scaled: the node, its feature-data record (found by its tag), u32, the
+            // three factors (the first the uniform factor, the others 1 in every part seen),
+            // then the rest up to the next feature
+            "moScale_c" => {
+                self.feature(id)?;
+                let k = self
+                    .pre
+                    .iter()
+                    .find(|(_, v)| **v == "moPMarkRecord_c")
+                    .map(|(k, _)| *k)
+                    .or(self.mark_class);
+                let Some(k) = k else {
+                    return self.err("scale: no feature-data class to find its record by");
+                };
+                let tag = [(k & 0xff) as u8, 0x80 | (k >> 8) as u8];
+                let reach = &self.b[..self.b.len().min(self.p + 4000)];
+                let Some(q) = crate::container::find_at(reach, &tag, self.p) else {
+                    return self.err("scale: no feature-data record ahead");
+                };
+                if !crate::archive::class_defs_in(&self.b[self.p..q]).is_empty() {
+                    return self.err("scale: a class definition before its record");
+                }
+                self.skip(q - self.p)?;
+                let spec = self.object_as("moPMarkRecord_c")?;
+                self.put(id, "spec", spec);
+                self.skip(4)?;
+                let f = vec![
+                    Val::from(self.f64()?),
+                    Val::from(self.f64()?),
+                    Val::from(self.f64()?),
+                ];
+                self.put(id, "factors", f);
+                self.skip_to_next_feature(4000)?;
+            }
             "moFromEndSpec_c" => {
                 let t = self.peek_u32_at(self.p);
                 if t == 0 {
@@ -401,8 +453,8 @@ impl Reader<'_> {
                 let f = self.object_as("moCompFace_c")?;
                 self.put(id, "ent", f);
             }
-            // (2019: u32, 8 bytes, the centre, u32 k and k × (object, u32, 12 bytes), u32)
-            "moBBoxCenterData_c" if (12000..13000).contains(&self.version) => {
+            // (2019–2020: u32, 8 bytes, the centre, u32 k and k × (object, u32, 12 bytes), u32)
+            "moBBoxCenterData_c" if (12000..14000).contains(&self.version) => {
                 self.skip(4 + 8)?;
                 let c = self.vec3()?;
                 self.put(id, "centre", c);
@@ -579,7 +631,12 @@ impl Reader<'_> {
                     let name = |r: &Self, k: usize| {
                         r.b.get(r.p + k..r.p + k + 3) == Some(&[0xff, 0xfe, 0xff][..])
                     };
-                    self.skip(if !name(self, 18) && name(self, 16) { 16 } else { 18 })?;
+                    // (17 in a 2020 part)
+                    let k = [18, 16, 17, 19, 15, 20, 14]
+                        .into_iter()
+                        .find(|&k| name(self, k))
+                        .unwrap_or(18);
+                    self.skip(k)?;
                 }
                 let c = self.str()?;
                 self.put(id, "config", c);
@@ -1718,8 +1775,8 @@ impl Reader<'_> {
         let edges = self.objects_n(m.into())?;
         self.put(id, "edges", edges);
         if !self.legacy {
-            // none in 2017 and 2018 (versions 10000, 11000)
-            let none = (10000..12000).contains(&self.version);
+            // none up to 2018 (version 11000)
+            let none = self.version != 0 && self.version < 12000;
             self.skip(if none { 0 } else { 4 })?;
         }
         Ok(())
@@ -2092,7 +2149,8 @@ impl Reader<'_> {
             self.skip(mid)?;
             let t = self.u32()?;
             self.skip(4)?;
-            if self.legacy {
+            // (a u16 more where the stretch is 14 bytes: 2011, and up to 2016)
+            if self.legacy || mid == 14 {
                 self.skip(2)?;
             }
             self.skip(6)?;
@@ -2276,9 +2334,9 @@ impl Reader<'_> {
         self.put(id, "bodies", b);
         self.skip(4)?;
         let bb = self.object()?;
-        // 2019: after a box, u16 flag, (set) u32, u32, the box's owner (read inside the box
+        // 2019–2020: after a box, u16 n, n × u32, u32, the box's owner (read inside the box
         // from 2022)
-        let box19 = (12000..13000).contains(&self.version)
+        let box19 = (12000..14000).contains(&self.version)
             && self.class_of(&bb) == Some("moBBoxCenterData_c");
         self.put(id, "bbox", bb);
         if box19 {
@@ -2292,11 +2350,10 @@ impl Reader<'_> {
         Ok(())
     }
 
-    /// (2019) after a bounding box: u16 flag, (set) u32, u32, the box's owner.
+    /// (2019–2020) after a bounding box: u16 n, n × u32, u32, the box's owner.
     fn box_owner19(&mut self) -> Res<()> {
-        if self.u16()? != 0 {
-            self.skip(4)?;
-        }
+        let n = self.u16()?;
+        self.skip(4 * usize::from(n.min(64)))?;
         self.skip(4)?;
         self.object()?;
         Ok(())
@@ -2366,7 +2423,7 @@ impl Reader<'_> {
             // the next edge follows)
             let mut more = Vec::new();
             let rep = |r: &Self| r.class_at(r.p).is_some_and(|c| c.ends_with("IdRep_c"));
-            if !self.legacy && (12000..13000).contains(&self.version) {
+            if !self.legacy && (12000..15000).contains(&self.version) {
                 while rep(self) {
                     more.push(self.chain_object()?);
                 }

@@ -319,6 +319,10 @@ impl SwDocument {
                 .iter()
                 .find(|k| k.id == id && k.name == name)
                 .or_else(|| kw.iter().find(|k| k.name == name))?;
+            // `#id`: the id KeyWords gives a feature of this name
+            if dim == "#id" {
+                return Some(f64::from(k.id));
+            }
             // `#D1`: the number as written (a count)
             if let Some(dim) = dim.strip_prefix('#') {
                 return k
@@ -341,9 +345,8 @@ impl SwDocument {
         };
         let mut t = features::feature_tree_with(&a, &lookup, &sketches);
         for f in &mut t.features {
-            // children not read (a feature stepped over): KeyWords' (its sketch)
+            // children not read: KeyWords' (its sketch)
             if f.children.is_empty()
-                && f.skipped.is_some()
                 && let Some(k) = kw
                     .iter()
                     .find(|k| k.id == f.id && k.name == f.name)
@@ -431,7 +434,8 @@ impl SwDocument {
                             edges: Vec::new(),
                         });
                     }
-                    _ => {}
+                    // other kinds: named by KeyWords' type, the class not read
+                    t => f.class = format!("({t}: class not read)"),
                 }
             }
             if f.class == "moHoleWzd_c"

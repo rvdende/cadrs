@@ -355,6 +355,15 @@ impl Replay<'_> {
                 Ok(())
             }
             SwKind::Plane(p) => self.plane(f, p, &mut fr),
+            // A hole's profile sketch: the hole's own sizes stand for it.
+            SwKind::Sketch(_)
+                if self.tree.features.iter().any(
+                    |h| matches!(&h.kind, SwKind::Hole(x) if x.profile_sketch == Some(f.id)),
+                ) =>
+            {
+                fr.outcome = FeatureOutcome::Ignored;
+                Ok(())
+            }
             SwKind::Sketch(sk) => self.sketch(f, sk, &mut fr),
             SwKind::Extrude(x) => self.extrude(f, x, &mut fr),
             SwKind::Revolve(x) => self.revolve(f, x, &mut fr),
@@ -377,6 +386,7 @@ impl Replay<'_> {
             }
             SwKind::Hole(x) => self.hole(f, x, &mut fr),
             SwKind::DeleteBody(x) => self.delete_body(f, x, &mut fr),
+            SwKind::Scale(x) => self.scale(f, x, &mut fr),
             SwKind::Draft(_) => Err("a draft is not replayed yet".into()),
             SwKind::SplitBody(x) => self.split_body(f, x, &mut fr),
             SwKind::Dome(_) => Err("Dome is not replayed yet".into()),
@@ -1947,6 +1957,42 @@ impl Replay<'_> {
         }
         let kind = FeatureKind::DeletePart(cadrs_core::document::DeletePartFeature { parts });
         self.add(f, "Delete part", kind, fr).map(|_| ())
+    }
+
+    /// A scale as a cadrs Transform, Scale uniformly about the origin. SolidWorks' factors are
+    /// per axis (`[1.08, 1, 1]` scales X alone, as the pin parts show); a scale that isn't
+    /// the same on all three, cadrs has no transform for yet.
+    fn scale(
+        &mut self,
+        f: &sw::Feature,
+        x: &sw::Scale,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        use cadrs_core::transform::{TransformFeature, TransformType};
+        let [a, b, c] = x.factors;
+        if (a - b).abs() > 1e-12 || (a - c).abs() > 1e-12 {
+            return Err("a scale by different factors per axis: cadrs has none yet".into());
+        }
+        let k = a;
+        let parts: Vec<cadrs_core::PartId> = self.parts.iter().map(|p| p.id).collect();
+        if parts.is_empty() {
+            return Err("there is no part to scale".into());
+        }
+        let kind = FeatureKind::Transform(TransformFeature {
+            transform_type: TransformType::ScaleUniformly,
+            parts,
+            scale: k,
+            scale_expr: fmt_num(k),
+            ..TransformFeature::default()
+        });
+        self.add(f, "Scale", kind, fr)?;
+        if self.fit_after(f) == Some(0) {
+            fr.notes.push(
+                "scaled uniformly about the origin; SolidWorks' body after it differs (about the centroid, or X only?)"
+                    .into(),
+            );
+        }
+        Ok(())
     }
 
     /// Imports Parasolid transmit `bytes` (binary or text) as feature `f`.
