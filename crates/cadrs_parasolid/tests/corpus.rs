@@ -508,6 +508,23 @@ fn debug_edge() {
     let f = cadrs_parasolid::parse(&partition(&path).unwrap()).unwrap();
     let m = cadrs_parasolid::model::build(&f, &Default::default()).unwrap();
     let e = &m.edges[&want];
+    for face in &m.faces {
+        if face
+            .loops
+            .iter()
+            .any(|l| l.coedges.iter().any(|c| c.edge == want))
+        {
+            eprintln!(
+                "on face {} surface id {} {}",
+                face.id,
+                face.surface,
+                format!("{:?}", m.geo.surfaces[face.surface].kind)
+                    .chars()
+                    .take(40)
+                    .collect::<String>()
+            );
+        }
+    }
     eprintln!(
         "edge {want}: v {:?} same {} tolerant {} tol {}",
         e.v, e.same_sense, e.tolerant, e.tolerance
@@ -526,17 +543,66 @@ fn debug_edge() {
         other => format!("{other:?}").chars().take(300).collect(),
     };
     eprintln!("curve: {}", show(e.curve));
+    if let cadrs_parasolid::geom::Curve::Intersection {
+        chart,
+        chordal,
+        start,
+        end,
+        ..
+    } = &m.geo.curves[e.curve]
+    {
+        let n = chart.len();
+        eprintln!(
+            "chart {n} points, chordal {chordal:e}, closed {}, start {:?} end {:?}",
+            cadrs_parasolid::geom::dist(chart[0], chart[n - 1]) < 1e-9,
+            start.as_ref().map(|l| l.kind),
+            end.as_ref().map(|l| l.kind)
+        );
+        if let Some(v) = e.v {
+            for x in v {
+                let p = m.vertices[&x].p;
+                let (i, d) = chart
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| (i, cadrs_parasolid::geom::dist(*c, p)))
+                    .fold((0, f64::INFINITY), |a, b| if b.1 < a.1 { b } else { a });
+                eprintln!("  vertex {x} nearest chart point {i} at {d:.2e}");
+            }
+        }
+        if let Ok(fs) = std::env::var("ON_SURFACE") {
+            let s: usize = fs.parse().unwrap();
+            let us: Vec<String> = chart
+                .iter()
+                .map(|c| format!("{:.2}", m.geo.surface_inverse(s, *c, None).0))
+                .collect();
+            eprintln!("  chart u: {}", us.join(" "));
+        }
+    }
     if let cadrs_parasolid::geom::Curve::Trimmed { basis, .. } = m.geo.curves[e.curve] {
         eprintln!("basis: {}", show(basis));
     }
     if let Some(v) = e.v {
+        if let Ok(fs) = std::env::var("ON_SURFACE") {
+            let s: usize = fs.parse().unwrap();
+            for x in v {
+                eprintln!(
+                    "  vertex {x} u {:.3}",
+                    m.geo.surface_inverse(s, m.vertices[&x].p, None).0
+                );
+            }
+        }
         for x in v {
             let p = m.vertices[&x].p;
             let c = match m.geo.curves[e.curve] {
                 cadrs_parasolid::geom::Curve::Trimmed { basis, .. } => basis,
                 _ => e.curve,
             };
-            eprintln!("vertex {x} {p:?} -> {:?}", m.geo.curve_project(c, p));
+            if !matches!(
+                m.geo.curves[c],
+                cadrs_parasolid::geom::Curve::Intersection { .. }
+            ) {
+                eprintln!("vertex {x} {p:?} -> {:?}", m.geo.curve_project(c, p));
+            }
         }
     }
 }
@@ -602,5 +668,419 @@ fn debug_attributes() {
     }
     for (k, (n, ex)) in seen {
         eprintln!("{n:>7} {k}: {ex}");
+    }
+}
+
+/// The edges of face `FACE` (its Parasolid id) after resolving: curve kind, sense, vertices, and
+/// the u range each covers on the face's surface (for periodic faces).
+#[test]
+#[ignore]
+fn debug_face() {
+    use cadrs_parasolid::geom::*;
+    let Some(dir) = corpus() else { return };
+    let path = dir.join(std::env::var("FILE").unwrap());
+    let want: usize = std::env::var("FACE").unwrap().parse().unwrap();
+    let f = cadrs_parasolid::parse(&partition(&path).unwrap()).unwrap();
+    let hidden = cadrs_parasolid::model::hidden_bodies(&f);
+    let m = cadrs_parasolid::model::build(&f, &hidden).unwrap();
+    let raw = m.clone();
+    let r = cadrs_parasolid::resolve::resolve(m, cadrs_parasolid::FIT_TOLERANCE).unwrap();
+    for face in r.model.faces.iter().filter(|x| x.source == want) {
+        eprintln!(
+            "face {} surface {:?}",
+            face.id,
+            format!("{:?}", r.model.geo.surfaces[face.surface].kind)
+                .chars()
+                .take(400)
+                .collect::<String>()
+        );
+        for (li, l) in face.loops.iter().enumerate() {
+            let mut total = 0.0;
+            for co in &l.coedges {
+                let e = &r.edges[&co.edge];
+                let mut us = Vec::new();
+                for k in 0..=16 {
+                    let p = r
+                        .model
+                        .geo
+                        .curve_point(e.curve, e.t0 + (e.t1 - e.t0) * k as f64 / 16.0);
+                    us.push(r.model.geo.surface_inverse(face.surface, p, None).0);
+                }
+                if !co.sense {
+                    us.reverse();
+                }
+                let mut d = 0.0;
+                for w in us.windows(2) {
+                    let mut x = w[1] - w[0];
+                    while x > PI {
+                        x -= TAU;
+                    }
+                    while x < -PI {
+                        x += TAU;
+                    }
+                    d += x;
+                }
+                total += d;
+                let re = raw.edges.get(&co.edge);
+                eprintln!(
+                    "  loop {li} edge {} sense {} v {:?} {} du {d:.3} u {:.3}..{:.3}",
+                    co.edge,
+                    co.sense,
+                    e.v,
+                    re.map(|x| format!(
+                        "{} same {}",
+                        cadrs_parasolid::model::describe(&raw, x),
+                        x.same_sense
+                    ))
+                    .unwrap_or_default(),
+                    us[0],
+                    us[16]
+                );
+            }
+            eprintln!("  loop {li} winding {total:.3}");
+        }
+    }
+}
+
+/// Every face on a cylinder or cone whose loops' windings round the axis don't sum to zero
+/// (a face's boundary can't wind round once in total), with its loops.
+#[test]
+#[ignore]
+fn debug_windings() {
+    use cadrs_parasolid::geom::*;
+    let Some(dir) = corpus() else { return };
+    let path = dir.join(std::env::var("FILE").unwrap());
+    let f = cadrs_parasolid::parse(&partition(&path).unwrap()).unwrap();
+    let hidden = cadrs_parasolid::model::hidden_bodies(&f);
+    let m = cadrs_parasolid::model::build(&f, &hidden).unwrap();
+    let raw = m.clone();
+    let r = cadrs_parasolid::resolve::resolve(m, cadrs_parasolid::FIT_TOLERANCE).unwrap();
+    for face in &r.model.faces {
+        if !matches!(
+            r.model.geo.surfaces[face.surface].kind,
+            SurfKind::Cylinder { .. } | SurfKind::Cone { .. }
+        ) {
+            continue;
+        }
+        let mut lines = Vec::new();
+        let mut sum = 0.0;
+        for l in &face.loops {
+            let mut total = 0.0;
+            let mut desc = Vec::new();
+            for co in &l.coedges {
+                let e = &r.edges[&co.edge];
+                let mut us = Vec::new();
+                for k in 0..=32 {
+                    let p = r
+                        .model
+                        .geo
+                        .curve_point(e.curve, e.t0 + (e.t1 - e.t0) * k as f64 / 32.0);
+                    us.push(r.model.geo.surface_inverse(face.surface, p, None).0);
+                }
+                if !co.sense {
+                    us.reverse();
+                }
+                let mut d = 0.0;
+                for w in us.windows(2) {
+                    let mut x = w[1] - w[0];
+                    while x > PI {
+                        x -= TAU;
+                    }
+                    while x < -PI {
+                        x += TAU;
+                    }
+                    d += x;
+                }
+                total += d;
+                let kind = raw
+                    .edges
+                    .get(&co.edge)
+                    .map(|x| cadrs_parasolid::model::describe(&raw, x))
+                    .unwrap_or_default();
+                desc.push(format!(
+                    "{} {}{:+.2}",
+                    co.edge,
+                    kind.chars().take(30).collect::<String>(),
+                    d
+                ));
+            }
+            sum += total;
+            lines.push(format!("    loop {total:+.3}: {}", desc.join(" | ")));
+        }
+        if sum.abs() > 0.1 {
+            eprintln!("face {} winding {sum:+.3}", face.source);
+            for l in lines {
+                eprintln!("{l}");
+            }
+        }
+    }
+}
+
+/// The raw nodes of edge `EDGE` (Parasolid node id): the edge, its fins, its curve.
+#[test]
+#[ignore]
+fn debug_raw_edge() {
+    let Some(dir) = corpus() else { return };
+    let path = dir.join(std::env::var("FILE").unwrap());
+    let want: i64 = std::env::var("EDGE").unwrap().parse().unwrap();
+    let f = cadrs_parasolid::parse(&partition(&path).unwrap()).unwrap();
+    let show = |n: &cadrs_parasolid::Node| {
+        let fs: Vec<String> = n
+            .fields
+            .iter()
+            .filter(|(k, _)| !k.starts_with("attrib"))
+            .map(|(k, v)| format!("{k}={v:?}"))
+            .collect();
+        format!("{} #{} {}", f.name(n.type_id), n.index, fs.join(" "))
+            .chars()
+            .take(400)
+            .collect::<String>()
+    };
+    for e in f.of_type(16).filter(|e| e.int("node_id") == want) {
+        eprintln!("{}", show(e));
+        let fin = f.node(e.ptr("fin")).unwrap();
+        eprintln!("  fin {}", show(fin));
+        eprintln!("  other {}", show(f.node(fin.ptr("other")).unwrap()));
+        if let Some(c) = f.node(e.ptr("curve")) {
+            eprintln!("  curve {}", show(c));
+            if let Some(b) = f.node(c.ptr("basis_curve")) {
+                eprintln!("  basis {}", show(b));
+                if let Some(ch) = f.node(b.ptr("chart")) {
+                    let fs: Vec<String> = ch
+                        .fields
+                        .iter()
+                        .filter(|(k, _)| &**k != "hvec")
+                        .map(|(k, v)| format!("{k}={v:?}"))
+                        .collect();
+                    let h = ch.vecs("hvec");
+                    let mut acc = vec![0.0];
+                    for w in h.windows(2) {
+                        acc.push(acc.last().unwrap() + cadrs_parasolid::geom::dist(w[0], w[1]));
+                    }
+                    eprintln!(
+                        "  chart {} points: {} cumulative {:?}",
+                        h.len(),
+                        fs.join(" "),
+                        acc.iter()
+                            .map(|x| (x * 1e4).round() / 1e4)
+                            .collect::<Vec<_>>()
+                    );
+                }
+                for k in ["start", "end"] {
+                    if let Some(l) = f.node(b.ptr(k)) {
+                        eprintln!("  {k} limit {:?} {:?}", l.get("type"), l.vecs("hvec"));
+                    }
+                }
+            }
+        }
+        for v in [
+            fin.ptr("vertex"),
+            f.node(fin.ptr("other")).unwrap().ptr("vertex"),
+        ] {
+            if let Some(vn) = f.node(v) {
+                eprintln!(
+                    "  vertex {} at {:?}",
+                    vn.int("node_id"),
+                    f.node(vn.ptr("point")).and_then(|p| p.vec3("pvec"))
+                );
+            }
+        }
+    }
+}
+
+/// Circle edges centred near `CENTRE` (x,y,z in m) in a transmit file (`FILE`, x_t or SLDPRT):
+/// their curve's sense, normal, the fins' senses and the vertices in edge order.
+#[test]
+#[ignore]
+fn debug_circles_at() {
+    let Some(dir) = corpus() else { return };
+    let path = dir.join(std::env::var("FILE").unwrap());
+    let c: Vec<f64> = std::env::var("CENTRE")
+        .unwrap()
+        .split(',')
+        .map(|x| x.parse().unwrap())
+        .collect();
+    let data = if path
+        .extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("sldprt"))
+    {
+        partition(&path).unwrap()
+    } else {
+        std::fs::read(&path).unwrap()
+    };
+    let f = cadrs_parasolid::parse(&data).unwrap();
+    for e in f.of_type(16) {
+        let Some(mut cn) = f.node(e.ptr("curve")) else {
+            continue;
+        };
+        let mut trimmed = String::new();
+        if f.name(cn.type_id) == "TRIMMED_CURVE" {
+            trimmed = format!(
+                "trimmed sense {:?} parms {} {}",
+                cn.get("sense"),
+                cn.real("parm_1"),
+                cn.real("parm_2")
+            );
+            cn = f.node(cn.ptr("basis_curve")).unwrap();
+        }
+        if f.name(cn.type_id) != "CIRCLE" {
+            continue;
+        }
+        let cc = cn.vec3("centre").unwrap();
+        if (0..3).map(|k| (cc[k] - c[k]).abs()).fold(0.0, f64::max) > 1e-6 {
+            continue;
+        }
+        let fin = f.node(e.ptr("fin")).unwrap();
+        let other = f.node(fin.ptr("other")).unwrap();
+        let vp = |v: usize| {
+            f.node(v)
+                .and_then(|vn| f.node(vn.ptr("point")))
+                .and_then(|p| p.vec3("pvec"))
+        };
+        eprintln!(
+            "edge {} circle sense {:?} normal {:?} r {} {trimmed}\n   start(other.vertex) {:?}\n   end(fin.vertex) {:?}",
+            e.int("node_id"),
+            cn.get("sense"),
+            cn.vec3("normal"),
+            cn.real("radius"),
+            vp(other.ptr("vertex")),
+            vp(fin.ptr("vertex"))
+        );
+    }
+}
+
+/// The signed areas of a plane face's loops (positive: anticlockwise about the face's outward
+/// normal), and of each edge's part.
+#[test]
+#[ignore]
+fn debug_plane_loops() {
+    let Some(dir) = corpus() else { return };
+    let path = dir.join(std::env::var("FILE").unwrap());
+    let want: usize = std::env::var("FACE").unwrap().parse().unwrap();
+    let f = cadrs_parasolid::parse(&partition(&path).unwrap()).unwrap();
+    let hidden = cadrs_parasolid::model::hidden_bodies(&f);
+    let m = cadrs_parasolid::model::build(&f, &hidden).unwrap();
+    let r = cadrs_parasolid::resolve::resolve(m, cadrs_parasolid::FIT_TOLERANCE).unwrap();
+    for face in r.model.faces.iter().filter(|x| x.source == want) {
+        eprintln!("face {} same_sense {}", face.id, face.same_sense);
+        for (li, l) in face.loops.iter().enumerate() {
+            let mut pts = Vec::new();
+            for co in &l.coedges {
+                let e = &r.edges[&co.edge];
+                let mut q: Vec<(f64, f64)> = (0..=64)
+                    .map(|k| {
+                        let p = r
+                            .model
+                            .geo
+                            .curve_point(e.curve, e.t0 + (e.t1 - e.t0) * k as f64 / 64.0);
+                        r.model.geo.surface_inverse(face.surface, p, None)
+                    })
+                    .collect();
+                if !co.sense {
+                    q.reverse();
+                }
+                pts.extend(q);
+            }
+            let mut a = 0.0;
+            for i in 0..pts.len() {
+                let (p, q) = (pts[i], pts[(i + 1) % pts.len()]);
+                a += p.0 * q.1 - q.0 * p.1;
+            }
+            let a = a / 2.0 * if face.same_sense { 1.0 } else { -1.0 };
+            eprintln!(
+                "  loop {li}: area {:.3e} m², edges {:?}",
+                a,
+                l.coedges
+                    .iter()
+                    .map(|c| (c.edge, c.sense))
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+}
+
+/// Volume, area and area by surface kind of our STEP of `FILE` against a reference STEP `REF`.
+#[test]
+#[ignore]
+fn debug_compare_reference() {
+    use cadrs_kernel::Kernel;
+    let Some(dir) = corpus() else { return };
+    let ours = cadrs_parasolid::transmit_to_step(
+        &partition(&dir.join(std::env::var("FILE").unwrap())).unwrap(),
+    )
+    .unwrap();
+    let reference = std::fs::read(dir.join(std::env::var("REF").unwrap())).unwrap();
+    for (label, step) in [
+        ("ours", ours.step.as_bytes().to_vec()),
+        ("reference", reference),
+    ] {
+        let mut k = cadrs_kernel::DefaultKernel::new();
+        for b in k.import_step(&step).unwrap() {
+            let mp = k.mass_properties(b).unwrap();
+            let mut by: std::collections::BTreeMap<String, (usize, f64)> = Default::default();
+            for f in k.faces(b).unwrap() {
+                let e = by.entry(format!("{:?}", f.kind)).or_default();
+                e.0 += 1;
+                e.1 += f.area;
+            }
+            eprintln!(
+                "{label}: volume {:.3} area {:.3} {:?}",
+                mp.volume, mp.surface_area, by
+            );
+            if let Ok(out) = std::env::var("AREAS") {
+                let lines: Vec<String> = k
+                    .faces(b)
+                    .unwrap()
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, f)| format!("{:?}", f.kind) == "Other")
+                    .map(|(i, f)| {
+                        format!(
+                            "{:.4} {:.3} {:.3} {:.3} {i}",
+                            f.area, f.center.x, f.center.y, f.center.z
+                        )
+                    })
+                    .collect();
+                std::fs::write(format!("{out}.{label}"), lines.join("\n")).unwrap();
+            }
+        }
+    }
+}
+
+/// The raw surface of face `FACE` (Parasolid node id) and what it's built on.
+#[test]
+#[ignore]
+fn debug_raw_face() {
+    let Some(dir) = corpus() else { return };
+    let path = dir.join(std::env::var("FILE").unwrap());
+    let want: i64 = std::env::var("FACE").unwrap().parse().unwrap();
+    let f = cadrs_parasolid::parse(&partition(&path).unwrap()).unwrap();
+    let show = |n: &cadrs_parasolid::Node| {
+        let fs: Vec<String> = n
+            .fields
+            .iter()
+            .filter(|(k, _)| !k.starts_with("attrib") && *k != "vertices".into())
+            .map(|(k, v)| format!("{k}={v:?}"))
+            .collect();
+        format!("{} #{} {}", f.name(n.type_id), n.index, fs.join(" "))
+            .chars()
+            .take(500)
+            .collect::<String>()
+    };
+    for fc in f.of_type(14).filter(|x| x.int("node_id") == want) {
+        eprintln!("{}", show(fc));
+        let mut s = f.node(fc.ptr("surface"));
+        for _ in 0..4 {
+            let Some(n) = s else { break };
+            eprintln!("  {}", show(n));
+            for k in ["nurbs", "surface"] {
+                if let Some(x) = f.node(n.ptr(k)) {
+                    eprintln!("    {k}: {}", show(x));
+                }
+            }
+            s = f
+                .node(n.ptr("surface"))
+                .or_else(|| f.node(n.ptr("basis_surface")));
+        }
     }
 }

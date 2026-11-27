@@ -601,6 +601,7 @@ impl Ctx<'_> {
 
     /// Exact points from A to B along the chart between them; `None` when the chart is too
     /// coarse to follow.
+    #[allow(clippy::too_many_arguments)]
     fn chart_march(
         &self,
         s1: SurfId,
@@ -608,63 +609,30 @@ impl Ctx<'_> {
         a: V3,
         b: V3,
         chart: &[V3],
+        forward: Option<bool>,
+        ring: bool,
     ) -> R<Option<Vec<V3>>> {
-        match self.chart_poly(s1, s2, a, b, chart) {
+        match self.chart_poly(s1, s2, a, b, chart, forward, ring) {
             Ok(p) => Ok(p),
             Err(e) if e.contains("chart too coarse") => Ok(None),
             Err(e) => Err(e),
         }
     }
 
-    fn chart_poly(&self, s1: SurfId, s2: SurfId, a: V3, b: V3, chart: &[V3]) -> R<Option<Vec<V3>>> {
-        if chart.len() < 2 {
+    #[allow(clippy::too_many_arguments)]
+    fn chart_poly(
+        &self,
+        s1: SurfId,
+        s2: SurfId,
+        a: V3,
+        b: V3,
+        chart: &[V3],
+        forward: Option<bool>,
+        ring: bool,
+    ) -> R<Option<Vec<V3>>> {
+        let Some(way) = chart_way(chart, a, b, forward, ring) else {
             return Ok(None);
-        }
-        let near = |q: V3| {
-            let mut best = (0, f64::INFINITY);
-            for (i, x) in chart.iter().enumerate() {
-                let d = dist(*x, q);
-                if d < best.1 {
-                    best = (i, d);
-                }
-            }
-            best.0
         };
-        let (mut ia, mut ib) = (near(a) as isize, near(b) as isize);
-        let n0 = chart.len() as isize - 1;
-        if ia == ib
-            && n0 > 1
-            && dist(a, b) < 1e-12
-            && dist(chart[0], a) < 1e-12
-            && dist(chart[n0 as usize], a) < 1e-12
-        {
-            ia = 0;
-            ib = n0;
-        }
-        if ia == ib {
-            return Ok(None);
-        }
-        let step: isize = if ib > ia { 1 } else { -1 };
-        let at = |k: isize| chart[k as usize];
-        let mut way = vec![a];
-        let inside = |k: isize, from: V3, dir: isize| {
-            let k2 = k + dir;
-            dist(at(k), from) > 1e-9
-                && (0..=n0).contains(&k2)
-                && dot(sub(at(k), from), sub(at(k2), at(k))) > 0.0
-        };
-        if inside(ia, a, step) {
-            way.push(at(ia));
-        }
-        let mut k = ia + step;
-        while k != ib {
-            way.push(at(k));
-            k += step;
-        }
-        if dist(at(ib), b) > 1e-9 && dot(sub(b, at(ib)), sub(at(ib), at(ib - step))) > 0.0 {
-            way.push(at(ib));
-        }
-        way.push(b);
         let mut cache = Cache::new();
         let mut poly = vec![a];
         let n = 16;
@@ -798,6 +766,126 @@ impl Ctx<'_> {
     }
 }
 
+/// The way from A to B along a chart: A, the chart points between, B. A and B are placed on the
+/// chart's polyline by projection (segment and fraction), so two vertices both close to one
+/// chart point still fall on either side of it. `forward` (when given) is whether the way runs
+/// in the chart's own order (an edge does when it runs along its curve); on a closed curve
+/// (`ring`: its chart's ends, or its start and end limits, are one point) the way then wraps
+/// round past the end, so the two edges of a ring between the same two vertices take different
+/// halves, and an edge round nearly the whole ring takes the long way. Without `forward`, the
+/// way runs from A's position to B's in index order. `None` when the chart can't be followed.
+fn chart_way(chart: &[V3], a: V3, b: V3, forward: Option<bool>, ring: bool) -> Option<Vec<V3>> {
+    let n = chart.len();
+    if n < 2 {
+        return None;
+    }
+    let explicit = dist(chart[0], chart[n - 1]) < 1e-9;
+    let closed = ring || explicit;
+    // the polyline's points: on a closed curve without a repeated end, the closing segment too
+    let mut pts: Vec<V3> = chart.to_vec();
+    if closed && !explicit {
+        pts.push(chart[0]);
+    }
+    let segs = pts.len() - 1;
+    let pos = |q: V3| {
+        let mut best = (0.0, f64::INFINITY);
+        for k in 0..segs {
+            let (p0, p1) = (pts[k], pts[k + 1]);
+            let d = sub(p1, p0);
+            let l2 = dot(d, d);
+            let f = if l2 > 0.0 {
+                (dot(sub(q, p0), d) / l2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let x = dist(q, add(p0, mul(d, f)));
+            if x < best.1 {
+                best = (k as f64 + f, x);
+            }
+        }
+        best.0
+    };
+    let (pa, pb) = (pos(a), pos(b));
+    let total = segs as f64;
+    let same_place = dist(a, b) < 1e-12;
+    let fwd = match forward {
+        Some(f) => f,
+        None => {
+            if same_place {
+                // a closed spine from its limit round to itself
+                if !closed {
+                    return None;
+                }
+                true
+            } else {
+                pb >= pa
+            }
+        }
+    };
+    // the polyline points strictly between, in travel order
+    let mut mids: Vec<V3> = Vec::new();
+    let span = if fwd {
+        let d = pb - pa;
+        if d > 0.0 {
+            d
+        } else if closed {
+            d + total
+        } else {
+            return None;
+        }
+    } else {
+        let d = pa - pb;
+        if d > 0.0 {
+            d
+        } else if closed {
+            d + total
+        } else {
+            return None;
+        }
+    };
+    let span = if same_place && closed { total } else { span };
+    // walk the integer positions passed
+    let wrap = |x: f64| if closed { x.rem_euclid(total) } else { x };
+    let step = if fwd { 1.0 } else { -1.0 };
+    let mut k = if fwd {
+        pa.floor() + 1.0
+    } else {
+        pa.ceil() - 1.0
+    };
+    let mut gone = (k - pa).abs();
+    while gone < span - 1e-12 {
+        let idx = wrap(k).round() as usize;
+        if idx < pts.len() {
+            mids.push(pts[idx]);
+        }
+        k += step;
+        gone = (k - pa).abs();
+        if mids.len() > pts.len() + 1 {
+            return None;
+        }
+    }
+    let mut way = vec![a];
+    way.extend(mids);
+    way.push(b);
+    way.dedup_by(|x, y| dist(*x, *y) < 1e-12);
+    (way.len() >= 2 && !(way.len() == 2 && dist(way[0], way[1]) < 1e-12)).then_some(way)
+}
+
+/// Whether an intersection curve is a closed ring: its start and end limits are one point.
+fn ring_of(g: &Geo, c: CurveId) -> bool {
+    match &g.curves[c] {
+        Curve::Intersection {
+            start: Some(a),
+            end: Some(b),
+            ..
+        } => match (a.hvec.first(), b.hvec.first()) {
+            (Some(x), Some(y)) => dist(*x, *y) < 1e-9,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 fn nearest_chart(chart: &[V3], q: V3) -> usize {
     let mut best = (0, f64::INFINITY);
     for (i, x) in chart.iter().enumerate() {
@@ -883,7 +971,15 @@ pub fn fit_spines(m: &mut Model, tol: f64) -> R<HashMap<SurfId, (CurveId, f64)>>
                         sub(z, a)
                     };
                     let scale: f64 = chart.windows(2).map(|w| dist(w[0], w[1])).sum();
-                    let poly = match ctx.chart_march(surfaces[0], surfaces[1], a, z, chart)? {
+                    let poly = match ctx.chart_march(
+                        surfaces[0],
+                        surfaces[1],
+                        a,
+                        z,
+                        chart,
+                        None,
+                        dist(a, z) < 1e-9,
+                    )? {
                         Some(p) => p,
                         None => {
                             ctx.march(surfaces[0], surfaces[1], a, z, cd, scale.max(1e-6), false)?
@@ -934,7 +1030,14 @@ pub fn fit_spines(m: &mut Model, tol: f64) -> R<HashMap<SurfId, (CurveId, f64)>>
                             pcurves: Vec::new(),
                             tolerant: false,
                         };
-                        match chart_edge(&fake, chart, Some((a, z)), *chordal) {
+                        match chart_edge(
+                            &fake,
+                            chart,
+                            Some((a, z)),
+                            *chordal,
+                            None,
+                            dist(a, z) < 1e-9,
+                        ) {
                             Some((curve, _, _, err)) => Ok(Got::Fit(curve, err)),
                             None => Err(format!("blend spine: {e}")),
                         }
@@ -1070,6 +1173,26 @@ fn blend_surface(
         t0 = t0.max(a);
         t1 = t1.min(z);
     }
+    // A face all the way round a closed spine (a fillet round a boss): exactly one turn, and
+    // the surface closed in u, so its ring loops wind round it.
+    let [slo, shi] = g.curve_range(sp);
+    let closed_bspline = matches!(g.curves[sp], Curve::BSpline(_))
+        && dist(g.curve_point(sp, slo), g.curve_point(sp, shi)) < 1e-9;
+    let rings = face
+        .loops
+        .iter()
+        .any(|l| l.coedges.len() == 1 && m.edges[&l.coedges[0].edge].v.is_none());
+    let full_turn = (periodic(g, sp) && span > 0.75 * TAU)
+        || (closed_bspline && (rings || span > 0.75 * (shi - slo)));
+    if full_turn {
+        if periodic(g, sp) {
+            t0 = reference - PI;
+            t1 = reference + PI;
+        } else {
+            t0 = slo;
+            t1 = shi;
+        }
+    }
     let mut segs = 1;
     let section = |t: f64, segs: usize, cache: &mut Cache| -> R<(f64, Vec<[f64; 4]>)> {
         let c = g.curve_point(sp, t);
@@ -1155,7 +1278,7 @@ fn blend_surface(
             kv: kv.clone(),
             u_periodic: false,
             v_periodic: false,
-            u_closed: false,
+            u_closed: full_turn,
             v_closed: false,
             grid: Default::default(),
         };
@@ -1388,19 +1511,43 @@ pub fn edge_curve(m: &Model, e: &Edge, c: CurveId, tol: f64, fits: &BlendFits) -
                 .iter()
                 .position(|s| matches!(m.geo.surfaces[*s].kind, SurfKind::BlendBound { .. }));
             if let Some(i) = bb {
-                contact_edge(&ctx, e, surfaces, i, &chart, p0.zip(p1), tol)?
+                contact_edge(
+                    &ctx,
+                    e,
+                    surfaces,
+                    i,
+                    &chart,
+                    p0.zip(p1),
+                    tol,
+                    ring_of(&m.geo, c),
+                )?
             } else if let Some(x) = swept_plane_edge(&ctx, e, surfaces, &chart, p0.zip(p1)) {
                 x
             } else {
-                match intersection_edge(&ctx, e, surfaces, &chart, p0.zip(p1), tol) {
+                match intersection_edge(
+                    &ctx,
+                    e,
+                    surfaces,
+                    &chart,
+                    p0.zip(p1),
+                    tol,
+                    ring_of(&m.geo, c),
+                ) {
                     Ok(x) => x,
                     // The exact curve can't be followed (a foot that won't settle near a
                     // tangency): Parasolid's own chart, within its chordal error, pinned to the
                     // vertices.
                     Err(err) => {
                         from_chart = true;
-                        chart_edge(e, &chart, p0.zip(p1), chordal_of(&m.geo, c))
-                            .ok_or_else(|| format!("{err}; and its chart can't stand in"))?
+                        chart_edge(
+                            e,
+                            &chart,
+                            p0.zip(p1),
+                            chordal_of(&m.geo, c),
+                            Some(e.same_sense),
+                            ring_of(&m.geo, c),
+                        )
+                        .ok_or_else(|| format!("{err}; and its chart can't stand in"))?
                     }
                 }
             }
@@ -1425,29 +1572,21 @@ fn chordal_of(g: &Geo, c: CurveId) -> f64 {
 
 /// A cubic through the chart points between the edge's vertices (or all of them for a ring),
 /// pinned to the vertices. Its error is the chart's own chordal error.
-fn chart_edge(e: &Edge, chart: &[V3], ends: Option<(V3, V3)>, chordal: f64) -> Option<Out> {
+fn chart_edge(
+    e: &Edge,
+    chart: &[V3],
+    ends: Option<(V3, V3)>,
+    chordal: f64,
+    forward: Option<bool>,
+    ring: bool,
+) -> Option<Out> {
     if chart.len() < 2 {
         return None;
     }
     let mut pts: Vec<V3> = match ends {
         None if e.same_sense => chart.to_vec(),
         None => chart.iter().rev().copied().collect(),
-        Some((a, b)) => {
-            let (ia, ib) = (nearest_chart(chart, a), nearest_chart(chart, b));
-            if ia == ib {
-                vec![a, b]
-            } else {
-                let mut way: Vec<V3> = if ia < ib {
-                    chart[ia..=ib].to_vec()
-                } else {
-                    chart[ib..=ia].iter().rev().copied().collect()
-                };
-                let n = way.len();
-                way[0] = a;
-                way[n - 1] = b;
-                way
-            }
-        }
+        Some((a, b)) => chart_way(chart, a, b, forward, ring).unwrap_or_else(|| vec![a, b]),
     };
     pts.dedup_by(|x, y| dist(*x, *y) < 1e-12);
     if pts.len() < 2 {
@@ -1565,6 +1704,7 @@ fn intersection_edge(
     chart: &[V3],
     ends: Option<(V3, V3)>,
     tol: f64,
+    closed_curve: bool,
 ) -> R<Out> {
     if chart.len() < 2 {
         return Err(format!("edge {}: intersection without a chart", e.id));
@@ -1587,7 +1727,7 @@ fn intersection_edge(
     let sb = !ring && ctx.singular(s[0], s[1], b);
     let mut poly = None;
     if !ring {
-        poly = ctx.chart_march(s[0], s[1], a, b, chart)?;
+        poly = ctx.chart_march(s[0], s[1], a, b, chart, Some(e.same_sense), closed_curve)?;
     }
     let mut poly = match poly {
         Some(p) => p,
@@ -1674,6 +1814,7 @@ fn nearest01(f: &dyn Fn(f64) -> V3, q: V3, mut t: f64, mut h: f64) -> f64 {
 }
 
 /// The contact curve of a blend with one of its supports: the feet of the spine on the support.
+#[allow(clippy::too_many_arguments)]
 fn contact_edge(
     ctx: &Ctx,
     e: &Edge,
@@ -1682,6 +1823,7 @@ fn contact_edge(
     chart: &[V3],
     ends: Option<(V3, V3)>,
     tol: f64,
+    ring: bool,
 ) -> R<Out> {
     let g = ctx.g;
     let SurfKind::BlendBound { boundary, blend } = g.surfaces[s[bb_at]].kind else {
@@ -1697,9 +1839,31 @@ fn contact_edge(
     let same_geometry = |a: SurfId, b: SurfId| {
         format!("{:?}", g.surfaces[a].kind) == format!("{:?}", g.surfaces[b].kind)
     };
+    // The support this contact is with: the surface itself when it is one of the blend's
+    // supports.
+    let (sp0, _) = *ctx.spines.get(&blend).ok_or("blend without a spine")?;
+    // Else the side whose contact passes through the edge's own point (a vertex, or the chart's
+    // first point for a ring): the edge's surface can be a node of its own with geometry of its
+    // own (head_back's edges 824 and 826, BLEND_BOUND boundaries 1 and 0, would both match
+    // support 0 by the boundary).
+    let by_point = || -> Option<usize> {
+        let p = ends.map(|(a, _)| a).or_else(|| chart.first().copied())?;
+        let t = g.curve_project(sp0, p).0;
+        let c = g.curve_point(sp0, t);
+        let d: Vec<f64> = (0..2)
+            .map(|k| {
+                ctx.contact(supports, k, c, &mut Cache::new())
+                    .map(|q| dist(q, p))
+                    .unwrap_or(f64::INFINITY)
+            })
+            .collect();
+        (d[0].min(d[1]).is_finite() && (d[0] - d[1]).abs() > 1e-9)
+            .then(|| if d[0] < d[1] { 0 } else { 1 })
+    };
     let i = supports
         .iter()
         .position(|&x| x == support)
+        .or_else(by_point)
         .or_else(|| supports.iter().position(|&x| same_geometry(x, support)))
         .unwrap_or((boundary - 1).clamp(0, 1) as usize);
     let (sp, _) = *ctx.spines.get(&blend).ok_or("blend without a spine")?;
@@ -1756,6 +1920,39 @@ fn contact_edge(
         }
         Some((p0, p1)) => {
             let (ta, tb) = (param_of(p0)?, param_of(p1)?);
+            // A closed spine (a ring round a cone or cylinder): the contact runs from A to B one
+            // way or the other round it. The edge's chart says which: the way through its
+            // middle point.
+            let period = hi - lo;
+            let closed = dist(point(lo)?, point(hi)?) <= tol.max(1e-9) && period.is_finite();
+            let way = closed
+                .then(|| chart_way(chart, p0, p1, Some(e.same_sense), ring))
+                .flatten();
+            if let Some(way) = way.filter(|w| w.len() > 2) {
+                let tm = param_of(way[way.len() / 2])?;
+                let ahead = |t: f64| (t - ta).rem_euclid(period);
+                let forward = ahead(tm) < ahead(tb);
+                let span = if forward {
+                    ahead(tb)
+                } else {
+                    -(ta - tb).rem_euclid(period)
+                };
+                let span = if span == 0.0 {
+                    if forward { period } else { -period }
+                } else {
+                    span
+                };
+                let wrap = |t: f64| lo + (t - lo).rem_euclid(period);
+                let mut g = |x: f64| -> R<Option<V3>> { point(wrap(ta + span * x)).map(Some) };
+                let ss: Vec<f64> = (0..=16).map(|k| k as f64 / 16.0).collect();
+                let end_of = |p: V3, t: f64| -> R<V3> {
+                    let q = point(t)?;
+                    Ok(if dist(p, q) <= tol { p } else { q })
+                };
+                let (q0, q1) = (end_of(p0, ta)?, end_of(p1, tb)?);
+                let r = fit_points(&mut g, &ss, tol, None, Some([q0, q1]))?;
+                return Ok(finish(r, true));
+            }
             let (a, z) = (ta.min(tb), ta.max(tb));
             let ss: Vec<f64> = (0..=16).map(|k| a + (z - a) * k as f64 / 16.0).collect();
             let end_of = |p: V3, t: f64| -> R<V3> {
@@ -2337,13 +2534,21 @@ pub fn fit_offset_faces(
             let mut ur = [ur[0] - du, ur[1] + du];
             let mut vr = [vr[0] - dv, vr[1] + dv];
             // Not past a B-spline basis's knot range: its tangent extension meets it with a kink
-            // no cubic follows.
+            // no cubic follows. A basis closed in a direction: exactly its one period there, the
+            // fit closed too, so a face across its seam keeps its region.
+            let mut closed = [false; 2];
             if let SurfKind::BSpline(b) = &g.surfaces[basis].kind {
                 let [[a0, a1], [b0, b1]] = b.range();
-                if !(b.u_periodic || b.u_closed) {
+                if b.u_periodic || b.u_closed {
+                    ur = [a0, a1];
+                    closed[0] = true;
+                } else {
                     ur = [ur[0].max(a0), ur[1].min(a1)];
                 }
-                if !(b.v_periodic || b.v_closed) {
+                if b.v_periodic || b.v_closed {
+                    vr = [b0, b1];
+                    closed[1] = true;
+                } else {
                     vr = [vr[0].max(b0), vr[1].min(b1)];
                 }
             }
@@ -2352,13 +2557,16 @@ pub fn fit_offset_faces(
                 _ => [16, 16],
             };
             let eval = |u: f64, v: f64| g.surface_eval(s, u, v).p;
-            fit_patch(
+            let (mut surf, err) = fit_patch(
                 &eval,
                 ur,
                 vr,
                 [start[0].min(64), start[1].min(64)],
                 OFFSET_TOLERANCE.max(tol),
-            )
+            )?;
+            surf.u_closed = closed[0];
+            surf.v_closed = closed[1];
+            Ok((surf, err))
         })
     };
     for (i, r) in todo.into_iter().zip(results) {
