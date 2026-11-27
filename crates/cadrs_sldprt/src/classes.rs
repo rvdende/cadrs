@@ -2092,10 +2092,15 @@ impl Reader<'_> {
             self.put(id, "face_plane", fp);
             // 4 bytes, then the placement; 2 in some 2019 parts (found by the placement: a
             // rotation of unit rows, or none and a scale of 1)
-            // (where the face plane's own length isn't fitted, 2016–2017, it can end past
-            // the placement's start)
+            // (in 2016–2017 the face plane's read can end past the placement's start)
             let fitted = self.legacy || matches!(self.version, 0 | 15000);
-            let k: isize = if !fitted {
+            let early = self.version != 0 && self.version < 11000;
+            let k: isize = if (12000..13000).contains(&self.version) {
+                [4isize, 2, 6]
+                    .into_iter()
+                    .find(|&k| self.placement_at(self.p + k as usize))
+                    .unwrap_or(4)
+            } else if !fitted && early {
                 [4isize, 2, 6, 0, -1, -2, -3, -4, -5, -6, 1, 3, 5, 7, 8]
                     .into_iter()
                     .find(|&k| {

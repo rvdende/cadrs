@@ -419,7 +419,7 @@ impl SwDocument {
                 let words = format!("{} {}", k.kind, f.name).to_lowercase();
                 let has = |ws: &[&str]| ws.iter().any(|w| words.contains(w));
                 let kind = match k.element.as_str() {
-                    "Extrusion" => {
+                    "Extrusion" | "Cut" => {
                         // cut or boss: by the type or the default name
                         let cut = has(&[
                             "cut",
@@ -440,6 +440,8 @@ impl SwDocument {
                             "base",
                             "выдав",
                         ]);
+                        let cut = cut || k.element == "Cut";
+                        let boss = boss && k.element != "Cut";
                         (cut != boss).then(|| {
                             features::FeatureKind::Extrude(features::Extrude {
                                 cut,
@@ -486,6 +488,53 @@ impl SwDocument {
                             distance: dim("D1"),
                             second: dim("D2"),
                             edges: Vec::new(),
+                        }))
+                    }
+                    _ if has(&[
+                        "lpattern",
+                        "répétition linéaire",
+                        "répét. linéaire",
+                        "线性阵列",
+                        "lineares muster",
+                        "matriz lineal",
+                    ]) =>
+                    {
+                        // count D1 and spacing D3 (direction 2: D2, D4); its features aren't read
+                        let mut counts = Vec::new();
+                        let mut spacings = Vec::new();
+                        let mut dimensions = Vec::new();
+                        for (c, sp) in [("D1", "D3"), ("D2", "D4")] {
+                            let n = k
+                                .dimensions
+                                .iter()
+                                .find(|(n, _)| n == c)
+                                .and_then(|(_, v)| v.trim().parse::<f64>().ok());
+                            if let (Some(n), Some(d)) = (n, dim(sp)) {
+                                counts.push(n.round() as u32);
+                                spacings.push(d.value);
+                                dimensions.push(d);
+                            }
+                        }
+                        Some(features::FeatureKind::LinearPattern(
+                            features::LinearPattern {
+                                features: Vec::new(),
+                                faces: Vec::new(),
+                                bodies: Vec::new(),
+                                directions: Vec::new(),
+                                counts,
+                                spacings,
+                                dimensions,
+                                features_guessed: false,
+                            },
+                        ))
+                    }
+                    _ if has(&["mirror", "symétrie", "镜向", "spiegeln", "simetría"]) => {
+                        Some(features::FeatureKind::Mirror(features::Mirror {
+                            features: Vec::new(),
+                            faces: Vec::new(),
+                            bodies: Vec::new(),
+                            plane: None,
+                            features_guessed: false,
                         }))
                     }
                     _ if has(&[
