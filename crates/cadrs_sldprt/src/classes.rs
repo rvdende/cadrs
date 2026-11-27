@@ -395,7 +395,8 @@ impl Reader<'_> {
                 self.put(id, "x6", Val::Bytes(x6));
                 let x7 = self.u32()?;
                 self.put(id, "x7", x7);
-                self.skip(if legacy { 4 } else { 8 })?;
+                // 4 bytes in 2011 and up to 2016, 8 from 2017
+                self.skip(if legacy || self.early_node() { 4 } else { 8 })?;
                 let from = self.object()?;
                 self.put(id, "from", from);
             }
@@ -622,6 +623,15 @@ impl Reader<'_> {
                 if legacy {
                     self.str()?;
                     self.skip(16)?;
+                } else if self.early_node() {
+                    // up to 2016: the path, 17 bytes, the configuration's name, 12 bytes
+                    let path = self.str()?;
+                    self.put(id, "path", path);
+                    self.skip(17)?;
+                    let c = self.str()?;
+                    self.put(id, "config", c);
+                    self.skip(12)?;
+                    return Ok(());
                 } else {
                     let path = self.str()?;
                     self.put(id, "path", path);
@@ -703,6 +713,12 @@ impl Reader<'_> {
                 self.skip(4)?;
                 let p = self.object()?;
                 self.put(id, "param", p);
+                // (2016: u8 and the dimension's tolerance)
+                if self.class_at(self.p + 1).is_some_and(|c| c == "moDimTolerance_c") {
+                    self.skip(1)?;
+                    let t = self.object()?;
+                    self.put(id, "tolerance", t);
+                }
             }
             "edgeRadiusObject_c" => {
                 let d = self.object()?;
@@ -720,7 +736,20 @@ impl Reader<'_> {
             "moFeatureDimHandle_c" => {
                 // 63 bytes in 2011, 103 in 2022, 99 in 2019: where the dimension starts
                 let own = if legacy { 63 } else { 103 };
-                let n = if legacy || self.object_starts_at(self.p + own, false) {
+                let fitted = legacy || matches!(self.version, 0 | 15000);
+                let dim_at =
+                    |r: &Self, n: usize| r.class_at(r.p + n).is_some_and(|c| c.ends_with("Dim_c"));
+                let dim = (!fitted)
+                    .then(|| {
+                        [own, 99, 101, 105, 107, 95, 67]
+                            .into_iter()
+                            .chain(60..=110)
+                            .find(|&n| dim_at(self, n))
+                    })
+                    .flatten();
+                let n = if let Some(n) = dim {
+                    n
+                } else if legacy || self.object_starts_at(self.p + own, false) {
                     own
                 } else {
                     [99, 101, 105, 107, 95]
@@ -736,7 +765,26 @@ impl Reader<'_> {
             | "moSkDimHandleRadial_c"
             | "moSkDimHandleCircularPattCnt_c"
             | "moSkDimHandleOffset_c" => {
-                self.skip(if legacy { 63 } else { 103 })?;
+                // 63 bytes in 2011, 103 in 2022, 67 in 2016: where the sketch (a reference to
+                // the sgSketch) is
+                let own = if legacy { 63 } else { 103 };
+                let fitted = legacy || matches!(self.version, 0 | 15000);
+                let sketch_at = |r: &Self, n: usize| {
+                    let t = r.peek_u16_at(r.p + n);
+                    t != 0
+                        && t & 0x8000 == 0
+                        && r.get(u32::from(t)).is_some_and(|o| o.class == "sgSketch")
+                };
+                let n = if fitted || sketch_at(self, own) {
+                    own
+                } else {
+                    [99, 101, 105, 67]
+                        .into_iter()
+                        .chain(60..=110)
+                        .find(|&n| sketch_at(self, n))
+                        .unwrap_or(own)
+                };
+                self.skip(n)?;
                 let s = self.object()?;
                 self.put(id, "sketch", s);
             }
@@ -2429,7 +2477,15 @@ impl Reader<'_> {
                 }
             }
             if more.is_empty() {
-                self.skip_flex(if self.legacy { 2 } else { 14 })?;
+                // (4 bytes up to 2016)
+                let own = if self.legacy {
+                    2
+                } else if self.early_node() {
+                    4
+                } else {
+                    14
+                };
+                self.skip_flex(own)?;
             } else {
                 // (8 after trim reps, an offset's contour)
                 let trims = more.iter().any(|v| {
@@ -2625,7 +2681,16 @@ impl Reader<'_> {
     /// n − 1 representations.
     fn applied(&mut self, id: usize) -> Res<()> {
         self.feature(id)?;
-        self.skip(58)?;
+        // 58 bytes (62 up to 2016): found by the record when not at 58
+        let n = if self.legacy || self.mark_at(self.p + 58) {
+            58
+        } else {
+            [62, 54, 60, 56, 64, 66, 50]
+                .into_iter()
+                .find(|&n| self.mark_at(self.p + n))
+                .unwrap_or(58)
+        };
+        self.skip(n)?;
         let d = self.object_as("moPMarkRecord_c")?;
         self.put(id, "data", d);
         let n = self.u32()?;

@@ -468,6 +468,37 @@ pub fn embedded_sections(b: &[u8]) -> Vec<Vec<u8>> {
     out
 }
 
+/// [`embedded_sections`], each with the name written before it (the feature's or body's name,
+/// a counted string: `Importée112` in `LocalBodies`), when one is.
+pub fn named_sections(b: &[u8]) -> Vec<(Option<String>, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    let mut prev_end = 0;
+    while let Some(g) = find(b, &SECTION_GUID, from) {
+        from = g + 1;
+        if g < 4 {
+            continue;
+        }
+        if let Ok((data, end)) = section(b, g - 4) {
+            // the last counted string between the previous section and this one
+            let head = &b[prev_end.min(g - 4)..g - 4];
+            let mut name = None;
+            let mut i = 0;
+            while let Some(q) = find_at(head, &[0xff, 0xfe, 0xff], i) {
+                i = q + 1;
+                if let Some((t, _)) = crate::equations::counted_string(head, q)
+                    && !t.is_empty()
+                {
+                    name = Some(t);
+                }
+            }
+            out.push((name, data));
+            prev_end = end;
+        }
+    }
+    out
+}
+
 /// Where `pat` first occurs in `b` at or after `from`.
 pub fn find_at(b: &[u8], pat: &[u8], from: usize) -> Option<usize> {
     find(b, pat, from)

@@ -414,28 +414,101 @@ impl SwDocument {
                         value: t.parse::<f64>().ok()? * unit?,
                     })
                 };
-                match k.kind.as_str() {
-                    "Fillet" => {
-                        f.class = "Fillet_c".into();
+                // by KeyWords' element, else its type (localised: the feature kind's name in
+                // the language SolidWorks ran in), else the name it was given by default
+                let words = format!("{} {}", k.kind, f.name).to_lowercase();
+                let has = |ws: &[&str]| ws.iter().any(|w| words.contains(w));
+                let kind = match k.element.as_str() {
+                    "Extrusion" => {
+                        // cut or boss: by the type or the default name
+                        let cut = has(&[
+                            "cut",
+                            "enlèv",
+                            "切除",
+                            "corte",
+                            "schnitt",
+                            "taglio",
+                            "вырез",
+                            "rez",
+                        ]);
+                        let boss = has(&[
+                            "boss",
+                            "凸台",
+                            "saliente",
+                            "aufsatz",
+                            "bossage",
+                            "base",
+                            "выдав",
+                        ]);
+                        (cut != boss).then(|| {
+                            features::FeatureKind::Extrude(features::Extrude {
+                                cut,
+                                sketch: None,
+                                end: 0,
+                                end2: 0,
+                                reversed: false,
+                                from_face: None,
+                                both_directions: false,
+                                depth: dim("D1"),
+                                depth2: None,
+                                end_raw: Vec::new(),
+                                end_unknown: true,
+                                scope: Vec::new(),
+                            })
+                        })
+                    }
+                    "HoleWizard" => hole_from_keywords(&kw, k.id, &f.name, unit)
+                        .map(features::FeatureKind::Hole),
+                    _ if has(&["import", "输入", "импорт"]) => {
+                        Some(features::FeatureKind::ImportedBody)
+                    }
+                    _ if has(&[
+                        "fillet",
+                        "congé",
+                        "圆角",
+                        "verrundung",
+                        "redondeo",
+                        "raccordo",
+                        "скругление",
+                    ]) =>
+                    {
                         let d = dim("D1");
-                        f.kind = features::FeatureKind::Fillet(features::Fillet {
+                        Some(features::FeatureKind::Fillet(features::Fillet {
                             radius: d.as_ref().map_or(0.0, |d| d.value),
                             dimension: d,
                             edges: Vec::new(),
                             variable: false,
                             radii: Vec::new(),
-                        });
+                        }))
                     }
-                    "Chamfer" => {
-                        f.class = "Chamfer_c".into();
-                        f.kind = features::FeatureKind::Chamfer(features::Chamfer {
+                    _ if has(&["chamfer", "chanfrein", "倒角", "fase", "smusso", "фаска"]) => {
+                        Some(features::FeatureKind::Chamfer(features::Chamfer {
                             distance: dim("D1"),
                             second: dim("D2"),
                             edges: Vec::new(),
-                        });
+                        }))
                     }
-                    // other kinds: named by KeyWords' type, the class not read
-                    t => f.class = format!("({t}: class not read)"),
+                    _ if has(&[
+                        "draft",
+                        "dépouille",
+                        "拔模",
+                        "formschräge",
+                        "ángulo de salida",
+                        "уклон",
+                    ]) =>
+                    {
+                        Some(features::FeatureKind::Draft(features::Draft {
+                            angle: dim("D1"),
+                            faces: Vec::new(),
+                            neutral: None,
+                        }))
+                    }
+                    _ => None,
+                };
+                // named by KeyWords' element and type, the class not read
+                f.class = format!("({} {}: class not read)", k.element, k.kind);
+                if let Some(kind) = kind {
+                    f.kind = kind;
                 }
             }
             if f.class == "moHoleWzd_c"
@@ -508,6 +581,19 @@ impl SwDocument {
     /// [`appearance`]).
     pub fn appearance(&self, config: u32) -> Option<appearance::Appearance> {
         appearance::read_appearance(self.streams.get(&format!("Config-{config}"))?)
+    }
+
+    /// The bodies of imported bodies and surfaces of configuration `config`
+    /// (`Config-N-FeatureBodies/LocalBodies`), each by the name of the feature it belongs to
+    /// (`Importée112`) when written: Parasolid sections, in file order.
+    pub fn local_bodies(&self, config: u32) -> Vec<(Option<String>, Vec<u8>)> {
+        let name = format!("Config-{config}-FeatureBodies/LocalBodies");
+        self.streams
+            .streams
+            .iter()
+            .find(|(k, _)| k.ends_with(&name))
+            .map(|(_, v)| container::named_sections(v))
+            .unwrap_or_default()
     }
 
     /// The equation manager of configuration `config` (its `Config-N` stream; [`equations`]),
