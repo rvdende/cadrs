@@ -505,6 +505,7 @@ impl BSurf {
             self.core_d2_m::<BIG>(u, v)
         }
     }
+    #[allow(clippy::needless_range_loop)]
     fn core_d2_m<const M: usize>(&self, u: f64, v: f64) -> SurfD2 {
         let (nu, nv) = (self.ctrl.len(), self.ctrl[0].len());
         let (ku, kv) = (

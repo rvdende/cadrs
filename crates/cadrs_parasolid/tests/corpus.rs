@@ -377,7 +377,40 @@ fn debug_one() {
     let t = std::time::Instant::now();
     let s = cadrs_parasolid::transmit_to_step(&d).unwrap();
     eprintln!("{:.2}s {:?}", t.elapsed().as_secs_f64(), s.notes);
-    eprintln!("{:?}", import(s.step.as_bytes()));
+    let t = std::time::Instant::now();
+    eprintln!("names {:?}", s.names);
+    if let Ok(rm) = cadrs_kernel::native::step::read(s.step.as_bytes()) {
+        for w in rm.warnings.iter().take(20) {
+            eprintln!("warning: {w}");
+        }
+        for p in &rm.parts {
+            let mut colours: Vec<_> = p.colors.iter().flatten().collect();
+            let n = colours.len();
+            colours.sort_by_key(|c| format!("{c:?}"));
+            colours.dedup();
+            eprintln!(
+                "read part {:?}: {} faces coloured, colours {:?}",
+                p.name,
+                n,
+                colours.iter().take(4).collect::<Vec<_>>()
+            );
+        }
+    }
+    {
+        use cadrs_kernel::Kernel;
+        let mut k = cadrs_kernel::DefaultKernel::new();
+        for b in k.import_step(s.step.as_bytes()).unwrap() {
+            eprintln!(
+                "body: mass {:?} class {:?} solids {:?} box {:?}",
+                k.mass_properties(b).map(|m| m.volume),
+                k.body_class(b),
+                k.solid_count(b),
+                k.bounding_box(b)
+            );
+        }
+    }
+    let i = import(s.step.as_bytes());
+    eprintln!("import {:.2}s {:?}", t.elapsed().as_secs_f64(), i);
     if let Ok(out) = std::env::var("OUT") {
         std::fs::write(out, &s.step).unwrap();
     }
@@ -505,5 +538,69 @@ fn debug_edge() {
             };
             eprintln!("vertex {x} {p:?} -> {:?}", m.geo.curve_project(c, p));
         }
+    }
+}
+
+/// Attribute definitions over the corpus: name, owner types, field kinds, how many and an example.
+#[test]
+#[ignore]
+fn debug_attributes() {
+    let Some(dir) = corpus() else { return };
+    let mut files: Vec<PathBuf> = controlled()
+        .into_iter()
+        .map(|d| d.join("model.SLDPRT"))
+        .collect();
+    let mut stack = vec![dir.join("test files online")];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("sldprt"))
+            {
+                files.push(p);
+            }
+        }
+    }
+    let mut seen: std::collections::BTreeMap<String, (usize, String)> = Default::default();
+    for p in files {
+        let Ok(d) = partition(&p) else { continue };
+        let Ok(f) = cadrs_parasolid::parse(&d) else {
+            continue;
+        };
+        for a in f.of_type(81) {
+            let def = f.node(a.ptr("definition"));
+            let name = def
+                .and_then(|d| f.node(d.ptr("identifier")))
+                .and_then(|i| i.get("string").string())
+                .unwrap_or_default();
+            let owner = f
+                .node(a.ptr("owner"))
+                .map(|o| f.name(o.type_id).to_string())
+                .unwrap_or_default();
+            let vals: Vec<String> = a
+                .ptrs("fields")
+                .into_iter()
+                .filter_map(|i| f.node(i))
+                .map(|n| {
+                    format!(
+                        "{}={:?}",
+                        f.name(n.type_id),
+                        n.fields.iter().map(|x| &x.1).collect::<Vec<_>>()
+                    )
+                    .chars()
+                    .take(80)
+                    .collect()
+                })
+                .collect();
+            let key = format!("{name} on {owner}");
+            let e = seen.entry(key).or_insert((0, vals.join(" ")));
+            e.0 += 1;
+        }
+    }
+    for (k, (n, ex)) in seen {
+        eprintln!("{n:>7} {k}: {ex}");
     }
 }

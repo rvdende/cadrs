@@ -64,9 +64,10 @@ impl Plugin for SketchPatternPlugin {
                     .after(crate::sketch_draw::SketchDrawSet)
                     .run_if(in_state(AppState::Document)),
             )
-            .add_systems(OnExit(PartStudioMode::Sketching), |mut commands: Commands| {
-                commands.queue(close)
-            });
+            .add_systems(
+                OnExit(PartStudioMode::Sketching),
+                |mut commands: Commands| commands.queue(close),
+            );
     }
 }
 
@@ -135,7 +136,10 @@ impl PatternSession {
     /// The session of pattern `id` as it is.
     fn of(sketch: &cadrs_sketch::Sketch, id: PatternId) -> Option<Self> {
         let p = sketch.patterns.get(id)?;
-        let mut s = Self::new(matches!(p.kind, PatternKind::Circular { .. }), p.seeds.clone());
+        let mut s = Self::new(
+            matches!(p.kind, PatternKind::Circular { .. }),
+            p.seeds.clone(),
+        );
         s.editing = Some(id);
         match p.kind {
             PatternKind::Linear {
@@ -242,7 +246,8 @@ pub fn open_edit(world: &mut World, id: PatternId) {
         return;
     };
     close(world);
-    world.resource_mut::<SketchSelection>().0 = s.seeds.iter().map(|c| SketchEntity::Curve(*c)).collect();
+    world.resource_mut::<SketchSelection>().0 =
+        s.seeds.iter().map(|c| SketchEntity::Curve(*c)).collect();
     world.insert_resource(s);
 }
 
@@ -369,7 +374,10 @@ fn follow_selection(
                 SketchEntity::YAxis => Some(CurveRef::YAxis),
                 SketchEntity::Curve(c)
                     if !p.seeds.contains(&c)
-                        && matches!(sketch.curves.get(c).map(|x| x.kind), Some(CurveKind::Line { .. })) =>
+                        && matches!(
+                            sketch.curves.get(c).map(|x| x.kind),
+                            Some(CurveKind::Line { .. })
+                        ) =>
                 {
                     Some(CurveRef::Curve(c))
                 }
@@ -391,7 +399,9 @@ fn follow_selection(
                 SketchEntity::Point(q) => Some(PointRef::Point(q)),
                 SketchEntity::Curve(c) => match sketch.curves.get(c).map(|x| x.kind) {
                     // A circle or arc: its centre.
-                    Some(CurveKind::Circle { center, .. } | CurveKind::Arc { center, .. }) if !p.seeds.contains(&c) => {
+                    Some(CurveKind::Circle { center, .. } | CurveKind::Arc { center, .. })
+                        if !p.seeds.contains(&c) =>
+                    {
                         Some(PointRef::Point(center))
                     }
                     _ => None,
@@ -437,7 +447,10 @@ fn sync_dialog(
         if n == 1 {
             tr("sketch-pattern-one-entity")
         } else {
-            cadrs_ui::i18n::tr_with("sketch-pattern-entities-count", &[("count", &n.to_string())])
+            cadrs_ui::i18n::tr_with(
+                "sketch-pattern-entities-count",
+                &[("count", &n.to_string())],
+            )
         }
     });
     let center = match p.center {
@@ -449,7 +462,10 @@ fn sync_dialog(
         axis_label(p.first.axis),
         p.first.count.to_string(),
         len(p.first.spacing),
-        format!("{} {} {} {}", p.first.flip, p.second_on, p.second.flip, p.centered),
+        format!(
+            "{} {} {} {}",
+            p.first.flip, p.second_on, p.second.flip, p.centered
+        ),
         axis_label(p.second.axis),
         p.second.count.to_string(),
         len(p.second.spacing),
@@ -480,7 +496,9 @@ fn sync_dialog(
     for e in &q_roots {
         commands.entity(e).try_despawn();
     }
-    let Some(area) = q_area.iter().next() else { return };
+    let Some(area) = q_area.iter().next() else {
+        return;
+    };
     let t = theme.clone();
     let p = p.clone();
     let k = key.clone();
@@ -494,7 +512,11 @@ fn sync_dialog(
                 ..default()
             })
             .with_children(|b| {
-                let sel = |b: &mut ChildSpawner, name: &'static str, f: PatternField, placeholder: &str, value: Option<String>| {
+                let sel = |b: &mut ChildSpawner,
+                           name: &'static str,
+                           f: PatternField,
+                           placeholder: &str,
+                           value: Option<String>| {
                     b.spawn((
                         Sel(f),
                         SelectionField::new(name)
@@ -504,32 +526,127 @@ fn sync_dialog(
                             .build(&t),
                     ));
                 };
-                let num = |b: &mut ChildSpawner, name: &'static str, which: Num, label: &str, text: String| {
-                    b.spawn((which, NumberField::new(name, tr(label)).text(text).label_width(64.0).build(&t)));
+                let num = |b: &mut ChildSpawner,
+                           name: &'static str,
+                           which: Num,
+                           label: &str,
+                           text: String| {
+                    b.spawn((
+                        which,
+                        NumberField::new(name, tr(label))
+                            .text(text)
+                            .label_width(64.0)
+                            .build(&t),
+                    ));
                 };
                 let opt = |b: &mut ChildSpawner, name: &'static str, label: &str, on: bool| {
                     b.spawn(OptionRow::new(name, tr(label)).checked(on).build(&t));
                 };
-                sel(b, "sketch-pattern-entities", PatternField::Entities, "sketch-pattern-entities", entities.clone());
+                sel(
+                    b,
+                    "sketch-pattern-entities",
+                    PatternField::Entities,
+                    "sketch-pattern-entities",
+                    entities.clone(),
+                );
                 if p.circular {
-                    sel(b, "sketch-pattern-center", PatternField::Center, "sketch-pattern-center", Some(center.clone()));
-                    num(b, "sketch-pattern-count", Num::Count, "sketch-pattern-count", k[9].clone());
-                    num(b, "sketch-pattern-angle", Num::Angle, "sketch-pattern-angle", k[10].clone());
-                    opt(b, "sketch-pattern-equal", "sketch-pattern-equal-spacing", p.equal_spacing);
+                    sel(
+                        b,
+                        "sketch-pattern-center",
+                        PatternField::Center,
+                        "sketch-pattern-center",
+                        Some(center.clone()),
+                    );
+                    num(
+                        b,
+                        "sketch-pattern-count",
+                        Num::Count,
+                        "sketch-pattern-count",
+                        k[9].clone(),
+                    );
+                    num(
+                        b,
+                        "sketch-pattern-angle",
+                        Num::Angle,
+                        "sketch-pattern-angle",
+                        k[10].clone(),
+                    );
+                    opt(
+                        b,
+                        "sketch-pattern-equal",
+                        "sketch-pattern-equal-spacing",
+                        p.equal_spacing,
+                    );
                     opt(b, "sketch-pattern-flip", "sketch-pattern-opposite", p.flip);
                 } else {
-                    sel(b, "sketch-pattern-direction", PatternField::Direction, "sketch-pattern-direction", Some(k[1].clone()));
-                    num(b, "sketch-pattern-count", Num::Count, "sketch-pattern-count", k[2].clone());
-                    num(b, "sketch-pattern-distance", Num::Distance, "sketch-pattern-distance", k[3].clone());
-                    opt(b, "sketch-pattern-flip", "sketch-pattern-opposite", p.first.flip);
-                    opt(b, "sketch-pattern-second", "sketch-pattern-second-direction", p.second_on);
+                    sel(
+                        b,
+                        "sketch-pattern-direction",
+                        PatternField::Direction,
+                        "sketch-pattern-direction",
+                        Some(k[1].clone()),
+                    );
+                    num(
+                        b,
+                        "sketch-pattern-count",
+                        Num::Count,
+                        "sketch-pattern-count",
+                        k[2].clone(),
+                    );
+                    num(
+                        b,
+                        "sketch-pattern-distance",
+                        Num::Distance,
+                        "sketch-pattern-distance",
+                        k[3].clone(),
+                    );
+                    opt(
+                        b,
+                        "sketch-pattern-flip",
+                        "sketch-pattern-opposite",
+                        p.first.flip,
+                    );
+                    opt(
+                        b,
+                        "sketch-pattern-second",
+                        "sketch-pattern-second-direction",
+                        p.second_on,
+                    );
                     if p.second_on {
-                        sel(b, "sketch-pattern-direction2", PatternField::Direction2, "sketch-pattern-direction", Some(k[5].clone()));
-                        num(b, "sketch-pattern-count2", Num::Count2, "sketch-pattern-count", k[6].clone());
-                        num(b, "sketch-pattern-distance2", Num::Distance2, "sketch-pattern-distance", k[7].clone());
-                        opt(b, "sketch-pattern-flip2", "sketch-pattern-opposite", p.second.flip);
+                        sel(
+                            b,
+                            "sketch-pattern-direction2",
+                            PatternField::Direction2,
+                            "sketch-pattern-direction",
+                            Some(k[5].clone()),
+                        );
+                        num(
+                            b,
+                            "sketch-pattern-count2",
+                            Num::Count2,
+                            "sketch-pattern-count",
+                            k[6].clone(),
+                        );
+                        num(
+                            b,
+                            "sketch-pattern-distance2",
+                            Num::Distance2,
+                            "sketch-pattern-distance",
+                            k[7].clone(),
+                        );
+                        opt(
+                            b,
+                            "sketch-pattern-flip2",
+                            "sketch-pattern-opposite",
+                            p.second.flip,
+                        );
                     }
-                    opt(b, "sketch-pattern-centered", "sketch-pattern-centered", p.centered);
+                    opt(
+                        b,
+                        "sketch-pattern-centered",
+                        "sketch-pattern-centered",
+                        p.centered,
+                    );
                 }
             });
         })
@@ -697,7 +814,10 @@ fn draw_preview(
 struct PatternMenuFor(PatternId);
 
 /// The pattern a curve belongs to (a seed or a copy).
-pub fn pattern_under(sketch: &cadrs_sketch::Sketch, hit: Option<SketchEntity>) -> Option<PatternId> {
+pub fn pattern_under(
+    sketch: &cadrs_sketch::Sketch,
+    hit: Option<SketchEntity>,
+) -> Option<PatternId> {
     match hit? {
         SketchEntity::Curve(c) => cadrs_sketch::pattern::pattern_of(sketch, c),
         _ => None,

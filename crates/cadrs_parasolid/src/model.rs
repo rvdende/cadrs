@@ -64,6 +64,8 @@ pub struct Face {
     pub surface: SurfId,
     pub same_sense: bool,
     pub loops: Vec<Loop>,
+    /// RGBA, components 0 to 1, when the file colours the face (SolidWorks: `SDL/TYSA_COLOUR`).
+    pub color: Option<[f64; 4]>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -84,6 +86,10 @@ pub struct Body {
     /// 1 solid, 2 wire, 3 sheet, 6 general.
     pub body_type: i64,
     pub regions: Vec<Region>,
+    /// The body's name (SolidWorks' solid-body name, else Parasolid's), or empty.
+    pub name: String,
+    /// The body's colour (RGBA, 0 to 1), for its faces without one of their own.
+    pub color: Option<[f64; 4]>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -135,6 +141,95 @@ pub fn hidden_bodies(f: &XtFile) -> HashSet<usize> {
         }
     }
     out
+}
+
+/// Every attribute of `owner` (a node index): (definition name, its value nodes).
+fn attributes(f: &XtFile) -> HashMap<usize, Vec<(String, Vec<&Node>)>> {
+    let mut out: HashMap<usize, Vec<(String, Vec<&Node>)>> = HashMap::new();
+    for a in f.of_type(xt::ATTRIBUTE) {
+        let name = f
+            .node(a.ptr("definition"))
+            .and_then(|d| f.node(d.ptr("identifier")))
+            .and_then(|i| i.get("string").string())
+            .unwrap_or_default();
+        let vals = a
+            .ptrs("fields")
+            .into_iter()
+            .filter_map(|i| f.node(i))
+            .collect();
+        out.entry(a.ptr("owner")).or_default().push((name, vals));
+    }
+    out
+}
+
+/// A text attribute's value: CHAR_VALUES, or UNICODE_VALUES (UTF-16).
+fn text_of(f: &XtFile, vals: &[&Node]) -> Option<String> {
+    for v in vals {
+        match f.name(v.type_id) {
+            "CHAR_VALUES" => return v.get("values").string(),
+            "UNICODE_VALUES" => {
+                let units: Vec<u16> = v.ints("values").into_iter().map(|x| x as u16).collect();
+                return Some(
+                    String::from_utf16_lossy(&units)
+                        .trim_end_matches('\0')
+                        .to_string(),
+                );
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn reals_of(f: &XtFile, vals: &[&Node]) -> Vec<f64> {
+    vals.iter()
+        .find(|v| f.name(v.type_id) == "REAL_VALUES")
+        .map(|v| v.reals("values"))
+        .unwrap_or_default()
+}
+
+/// The colour attributes of a node as RGBA: `colour` (three reals 0 to 1) and `translucency`.
+fn color_of(
+    f: &XtFile,
+    attrs: &[(String, Vec<&Node>)],
+    colour: &str,
+    translucency: &str,
+) -> Option<[f64; 4]> {
+    let rgb = attrs
+        .iter()
+        .find(|(n, _)| n == colour)
+        .map(|(_, v)| reals_of(f, v))?;
+    if rgb.len() < 3 || rgb.iter().take(3).any(|x| !(0.0..=1.0).contains(x)) {
+        return None;
+    }
+    let t = attrs
+        .iter()
+        .find(|(n, _)| n == translucency)
+        .and_then(|(_, v)| reals_of(f, v).first().copied())
+        .unwrap_or(0.0)
+        .clamp(0.0, 1.0);
+    Some([rgb[0], rgb[1], rgb[2], 1.0 - t])
+}
+
+/// A body's name: SolidWorks' solid-body name, else Parasolid's.
+fn body_name(f: &XtFile, attrs: &[(String, Vec<&Node>)]) -> String {
+    for key in [
+        "SWIMPLICITBODYNAME_ID_U",
+        "SWIMPLICITBODYNAME_ID",
+        "SDL/TYSA_UNAME",
+        "SDL/TYSA_NAME",
+        "ATTRIB_XPARASOLID_NAME",
+    ] {
+        if let Some(t) = attrs
+            .iter()
+            .find(|(n, _)| n == key)
+            .and_then(|(_, v)| text_of(f, v))
+            && !t.trim().is_empty()
+        {
+            return t;
+        }
+    }
+    String::new()
 }
 
 struct Builder<'a> {
@@ -499,6 +594,7 @@ pub fn build(f: &XtFile, hidden: &HashSet<usize>) -> Result<Model, String> {
         curves: HashMap::new(),
         surfaces: HashMap::new(),
     };
+    let attrs = attributes(f);
     let shell_body = |s: usize| f.node(s).map(|n| n.ptr("body")).unwrap_or(0);
     let face_body = |n: &Node| {
         let s = shell_body(n.ptr("shell"));
@@ -663,12 +759,16 @@ pub fn build(f: &XtFile, hidden: &HashSet<usize>) -> Result<Model, String> {
         }
         let id = id_of[&fnode.index];
         face_shell.insert(id, (fnode.ptr("shell"), fnode.ptr("front_shell")));
+        let color = attrs
+            .get(&fnode.index)
+            .and_then(|a| color_of(f, a, "SDL/TYSA_COLOUR", "SDL/TYSA_TRANSLUCENCY"));
         m.faces.push(Face {
             id,
             source: id,
             surface,
             same_sense: sn.sense() * fnode.sense() > 0.0,
             loops,
+            color,
         });
     }
     for v in f.of_type(xt::VERTEX) {
@@ -719,9 +819,13 @@ pub fn build(f: &XtFile, hidden: &HashSet<usize>) -> Result<Model, String> {
             r = rn.ptr("next");
         }
         regions.retain(|r| r.solid || !r.shells.is_empty());
+        let a = attrs.get(&bn.index).map(Vec::as_slice).unwrap_or(&[]);
         m.bodies.push(Body {
             body_type: bn.int("body_type"),
             regions,
+            name: body_name(f, a),
+            color: color_of(f, a, "SDL/TYSA_COLOUR_2", "SDL/TYSA_TRANSLUCENCY_2")
+                .or_else(|| color_of(f, a, "SDL/TYSA_COLOUR", "SDL/TYSA_TRANSLUCENCY")),
         });
     }
     m.geo = b.geo;

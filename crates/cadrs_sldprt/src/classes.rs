@@ -860,6 +860,9 @@ impl Reader<'_> {
                     .unwrap_or(1);
                 self.skip(k.min(self.b.len() - self.p))?;
             }
+            // a design table: nothing after the node (its cells are the workbook in
+            // Contents/OleItems)
+            "moDesignTableFeature_c" => self.feature(id)?,
             "moConfigTableFolder_c" => {
                 self.feature(id)?;
                 self.skip(4)?;
@@ -868,7 +871,6 @@ impl Reader<'_> {
             // feature the tree steps over keeps its name and class), then the read stops here
             "moRefSurface_c"
             | "moNativeConfigurationTableFeature_c"
-            | "moDesignTableFeature_c"
             | "moRefAxisFtrFolder_c"
             | "moSavedExtBody_c"
             | "moSplitBody_c"
@@ -1148,7 +1150,12 @@ impl Reader<'_> {
         let n = self.u16()?;
         let children = self.objects_n(n.into())?;
         self.put(id, "children", children);
-        self.skip(12)?;
+        // 12 bytes: u32, u32 suppressed (1 when the feature is suppressed in this
+        // configuration), u32
+        let e = self.bytes(12)?;
+        let suppressed = u32::from_le_bytes([e[4], e[5], e[6], e[7]]);
+        self.put(id, "suppressed", suppressed);
+        self.put(id, "e", Val::Bytes(e));
         let order = self.u32()?;
         self.put(id, "order", order);
         self.skip(1 + 4)?;
@@ -1447,7 +1454,36 @@ impl Reader<'_> {
             self.skip(24)?;
             let s = self.f64()?;
             self.put(id, "scale", s);
-            self.skip(3 + 4)?;
+            // 3 bytes and u32 4; or (a 2023 part) a second placement as a face sketch has:
+            // 3 bytes, has-rotation, the rotation, offset, scale, u8, u32
+            let f64_at = |r: &Self, at: usize| {
+                r.b.get(at..at + 8)
+                    .map(|x| f64::from_le_bytes(x.try_into().unwrap()))
+            };
+            let has_rot = self.b.get(self.p + 3).copied();
+            let second = match has_rot {
+                Some(0) => f64_at(self, self.p + 4 + 24) == Some(1.0),
+                Some(1) => f64_at(self, self.p + 4 + 72 + 24) == Some(1.0),
+                _ => false,
+            };
+            if self.peek_u32_at(self.p + 3) == 4 || !second {
+                self.skip(3 + 4)?;
+            } else {
+                self.skip(3)?;
+                if self.u8()? != 0 {
+                    let rot = vec![
+                        Val::from(self.vec3()?),
+                        Val::from(self.vec3()?),
+                        Val::from(self.vec3()?),
+                    ];
+                    self.put(id, "rot2", rot);
+                }
+                let off = self.vec3()?;
+                self.put(id, "offset2", off);
+                let s = self.f64()?;
+                self.put(id, "scale2", s);
+                self.skip(5)?;
+            }
         }
         Ok(())
     }
@@ -1748,7 +1784,7 @@ impl Reader<'_> {
             let n = if self.legacy { 6 } else { 18 } - if kind == 1 { 2 } else { 0 };
             self.skip_flex(n)?;
         } else {
-            let r = self.rep_object()?;
+            let r = self.chain_object()?;
             self.put(id, "rep", r);
             self.skip_flex(if self.legacy { 2 } else { 14 })?;
         }
@@ -1758,7 +1794,7 @@ impl Reader<'_> {
     fn null_list(&mut self) -> Res<Vec<Val>> {
         let mut out = Vec::new();
         loop {
-            match self.rep_object()? {
+            match self.chain_object()? {
                 Val::Null => return Ok(out),
                 v => out.push(v),
             }
@@ -1773,10 +1809,36 @@ impl Reader<'_> {
         Ok(())
     }
 
+    /// A rep's child (always its last field). A rep a chain reader reads directly leaves it to
+    /// the chain reader ([`Self::chain_object`]), which reads the chain flat: a face can be
+    /// named by hundreds of neighbours.
     fn child(&mut self, id: usize) -> Res<()> {
+        if self.chain_depth.is_some_and(|d| self.depth == d + 1) {
+            self.pending_child = Some(id);
+            return Ok(());
+        }
         let c = self.rep_object()?;
         self.put(id, "child", c);
         Ok(())
+    }
+
+    /// A rep and the chain of children under it, read one after another (not nested).
+    fn chain_object(&mut self) -> Res<Val> {
+        let saved = self.chain_depth.replace(self.depth);
+        let first = self.rep_object();
+        let mut res = first;
+        while res.is_ok() {
+            let Some(pid) = self.pending_child.take() else {
+                break;
+            };
+            match self.rep_object() {
+                Ok(c) => self.put(pid, "child", c),
+                Err(e) => res = Err(e),
+            }
+        }
+        self.pending_child = None;
+        self.chain_depth = saved;
+        res
     }
 
     /// A face's naming representation. In files where its class is one of `Config-0`'s and has
@@ -1795,48 +1857,44 @@ impl Reader<'_> {
             "moFilletSurfIdRep_c",
             "moSimpleSurfIdRep_c",
         ];
-        // first a candidate after which a real object follows, then one after which anything
-        // plausible does (a null ends a list as well as filling an empty slot)
-        for strict in [true, false] {
-            // the strict pass tells apart the layouts the same bytes can fit (a side face
-            // from entity 1 with no child, an end face 1 with b 0, with or without a third int)
-            let cands: &[&str] = if strict { &REPS[..4] } else { &REPS };
-            for &cand in cands {
-                let cp = self.checkpoint();
-                self.pre.insert(k, cand);
-                let ok = match self.object() {
-                    Ok(v) => {
-                        let o = v.index().and_then(|i| self.get(i));
-                        // sketch entity ids start at 1; a cap is end 0 or 1, then 0
-                        let plausible = o.is_some_and(|o| {
-                            o.u("entity").is_none_or(|e| (1..100_000).contains(&e))
-                                && o.u("end").is_none_or(|e| e <= 1)
-                                && o.u("b").is_none_or(|b| b == 0)
-                                && o.u("a").is_none_or(|e| e < 100_000)
-                                && o.list("ints")
-                                    .first()
-                                    .and_then(Val::as_i64)
-                                    .is_none_or(|e| (1..100_000).contains(&e))
-                                // a side face's three ints are (entity, −1, 0)
-                                && o.list("ints").get(1).and_then(Val::as_i64).is_none_or(|e| e == -1)
-                        });
-                        let next = self.peek_u16();
-                        let follows = self.object_starts_at(self.p, false);
-                        plausible
-                            && if strict {
-                                follows
-                            } else {
-                                next == 0 || follows || next < 0x7fff
-                            }
-                    }
-                    Err(_) => false,
-                };
-                if ok {
-                    let v = Val::Obj(self.objects[cp.2].index);
-                    return Ok(v);
+        // every candidate that reads with plausible values and leaves a plausible next tag;
+        // the one that reads furthest is taken (a short misread leaves the rest of its chain
+        // unread), the first in order on a tie
+        let mut best: Option<(usize, &str)> = None;
+        for cand in REPS {
+            let cp = self.checkpoint();
+            self.pre.insert(k, cand);
+            if let Ok(v) = self.object() {
+                let o = v.index().and_then(|i| self.get(i));
+                // sketch entity ids start at 1; a cap is end 0 or 1, then 0; a side face's three
+                // ints are (entity, −1, 0)
+                let plausible = o.is_some_and(|o| {
+                    o.u("entity").is_none_or(|e| (1..100_000).contains(&e))
+                        && o.u("end").is_none_or(|e| e <= 1)
+                        && o.u("b").is_none_or(|b| b == 0)
+                        && o.u("a").is_none_or(|e| e < 100_000)
+                        && o.list("ints")
+                            .first()
+                            .and_then(Val::as_i64)
+                            .is_none_or(|e| (1..100_000).contains(&e))
+                        && o.list("ints")
+                            .get(1)
+                            .and_then(Val::as_i64)
+                            .is_none_or(|e| e == -1)
+                });
+                let next = self.peek_u16();
+                let ok = plausible
+                    && (next == 0 || self.object_starts_at(self.p, false) || next < 0x7fff);
+                if ok && best.is_none_or(|(end, _)| self.p > end) {
+                    best = Some((self.p, cand));
                 }
-                self.rollback(cp);
             }
+            self.rollback(cp);
+            self.pending_child = None;
+        }
+        if let Some((_, cand)) = best {
+            self.pre.insert(k, cand);
+            return self.object();
         }
         self.object()
     }

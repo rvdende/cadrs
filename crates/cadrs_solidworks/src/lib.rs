@@ -47,11 +47,12 @@ impl Studio {
         self.history.execute(&mut self.doc, c)
     }
 
-    /// `element`'s features rebuilt (up to its rollback bar).
+    /// `element`'s features rebuilt, as the Part Studio shows them.
     pub fn build(&self, element: ElementId) -> Option<Arc<cadrs_core::rebuild::Build>> {
         let el = self.doc.element(element)?;
-        let feats = el.features()[..el.rollback_index()].to_vec();
-        Some(cadrs_core::rebuild::build(&feats))
+        // What the Part Studio shows: above its rollback bar, not suppressed (by a
+        // configuration too), after its configuration's values.
+        Some(cadrs_core::rebuild::build(&el.active_features()))
     }
 
     /// The parts `element`'s features build, as a rebuild makes them.

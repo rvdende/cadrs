@@ -1717,7 +1717,11 @@ impl System {
         vars.iter()
             .map(|v| {
                 let k = 1.0 / weight(*v).sqrt();
-                if self.followers.contains(v) { k * 1e3 } else { k }
+                if self.followers.contains(v) {
+                    k * 1e3
+                } else {
+                    k
+                }
             })
             .collect()
     }

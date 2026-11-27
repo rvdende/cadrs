@@ -758,7 +758,21 @@ impl Ctx<'_> {
             }
             let mut seed = feet[i - 1].clone();
             let g = add(a, mul(sub(b, a), fr));
-            let x = self.corrector(s1, s2, g, unit(sub(b, a)), &mut seed, false)?;
+            let next_to_touch = touch
+                .iter()
+                .any(|t| dist(*t, a) == 0.0 || dist(*t, b) == 0.0);
+            let x = match self.corrector(s1, s2, g, unit(sub(b, a)), &mut seed, false) {
+                Ok(x) => x,
+                // beside an end where the surfaces touch: no point of this curve given there
+                Err(_) if next_to_touch => return Ok(None),
+                Err(e) => return Err(e),
+            };
+            // A point of the curve between two of its points is within the chord's sagitta of it
+            // (an eighth of the chord for any reasonable bend): further, the corrector landed on
+            // another branch (two branches cross where the surfaces touch).
+            if dist(x, g) > dist(a, b).max(1e-12) / 4.0 {
+                return Ok(None);
+            }
             for p in [a, b] {
                 if touch.iter().any(|t| dist(*t, p) == 0.0) && dist(x, p) > 2.0 * dist(g, p) + 1e-12
                 {
@@ -839,9 +853,6 @@ pub fn fit_spines(m: &mut Model, tol: f64) -> R<HashMap<SurfId, (CurveId, f64)>>
             .copied()
             .filter(|b| !spines.contains_key(b))
             .collect();
-        if std::env::var_os("CADRS_PS_PROFILE").is_some() {
-            eprintln!("spine pass: {} to do", todo.len());
-        }
         if todo.is_empty() {
             break;
         }
@@ -865,8 +876,6 @@ pub fn fit_spines(m: &mut Model, tol: f64) -> R<HashMap<SurfId, (CurveId, f64)>>
                 };
                 let (a, z) = (st.hvec[0], en.hvec[0]);
                 let ctx = Ctx { g, spines: sp };
-                let tt = std::env::var_os("CADRS_PS_PROFILE").is_some().then(std::time::Instant::now);
-                let mut how = "chart";
                 let attempt = (|| -> R<Fitted> {
                     let cd = if chart.len() > 1 {
                         sub(chart[1], chart[0])
@@ -880,15 +889,36 @@ pub fn fit_spines(m: &mut Model, tol: f64) -> R<HashMap<SurfId, (CurveId, f64)>>
                             ctx.march(surfaces[0], surfaces[1], a, z, cd, scale.max(1e-6), false)?
                         }
                     };
+                    // A spine's limit point can sit a little off the intersection (the spine
+                    // runs on past where the offsets meet): the polyline ends on the curve.
+                    let mut poly = poly;
+                    let n = poly.len();
+                    if n > 2 {
+                        for k in [0, n - 1] {
+                            let (p, q) = (poly[k], poly[if k > 0 { k - 1 } else { 1 }]);
+                            if ctx.singular(surfaces[0], surfaces[1], p) {
+                                continue;
+                            }
+                            // corrected in the plane through the end normal to the last step:
+                            // the curve's own point there, still ahead of the step before
+                            if let Ok(x) = ctx.corrector(
+                                surfaces[0],
+                                surfaces[1],
+                                p,
+                                unit(sub(p, q)),
+                                &mut Cache::new(),
+                                false,
+                            ) && dist(x, p) > tol / 10.0
+                                && dist(x, p) < 1e-4
+                                && dot(sub(x, q), sub(p, q)) > 0.0
+                            {
+                                poly[k] = x;
+                            }
+                        }
+                    }
                     let (ss, mut f) = ctx.poly_fn(surfaces[0], surfaces[1], &poly);
                     fit_points(&mut *f, &ss, tol / 10.0, Some(&poly), None)
                 })();
-                if let Some(t) = tt
-                    && t.elapsed().as_secs_f64() > 0.5
-                {
-                    let kinds: Vec<String> = surfaces.iter().map(|&q| format!("{:?}", g.surfaces[q].kind).chars().take_while(|c| c.is_alphanumeric()).collect()).collect();
-                    eprintln!("slow spine of blend {b}: {:.2}s via {how}, {:?}, {}", t.elapsed().as_secs_f64(), kinds, attempt.as_ref().map(|r| format!("err {:.1e}", r.error)).unwrap_or_else(|e| e.clone()));
-                }
                 match attempt {
                     Ok(r) => Ok(Got::Fit(r.curve, r.error)),
                     Err(e) if e.contains("blend without a spine") => Ok(Got::Wait),
@@ -1209,13 +1239,30 @@ pub fn fit_blend_faces(
         let (surf, err, range) = r?;
         if std::env::var_os("CADRS_PS_PROFILE").is_some() && err > 1e-6 {
             let s = m.faces[i].surface;
-            if let SurfKind::Blend { range: rr, spine, surfaces, .. } = &m.geo.surfaces[s].kind {
+            if let SurfKind::Blend {
+                range: rr,
+                spine,
+                surfaces,
+                ..
+            } = &m.geo.surfaces[s].kind
+            {
                 let sp = fits.spines.get(&s);
-                let kinds: Vec<String> = surfaces.iter().map(|&q| format!("{:?}", m.geo.surfaces[q].kind).chars().take_while(|c| c.is_alphanumeric()).collect()).collect();
+                let kinds: Vec<String> = surfaces
+                    .iter()
+                    .map(|&q| {
+                        format!("{:?}", m.geo.surfaces[q].kind)
+                            .chars()
+                            .take_while(|c| c.is_alphanumeric())
+                            .collect()
+                    })
+                    .collect();
                 eprintln!(
-                    "blend face {} error {err:.2e}: radius {rr:?}, spine {} (fit error {:?}), supports {kinds:?}, spine range {range:?}, u knots {}",
+                    "blend face {} (surface {s}) error {err:.2e}: radius {rr:?}, spine {} (fit error {:?}), supports {kinds:?}, spine range {range:?}, u knots {}",
                     m.faces[i].id,
-                    format!("{:?}", m.geo.curves[*spine]).chars().take(12).collect::<String>(),
+                    format!("{:?}", m.geo.curves[*spine])
+                        .chars()
+                        .take(12)
+                        .collect::<String>(),
                     sp.map(|x| x.1),
                     surf.ku.len()
                 );
@@ -2059,6 +2106,284 @@ pub fn orient_fitted_faces(
     }
     for (i, s) in senses {
         m.faces[i].same_sense = s;
+    }
+    Ok(())
+}
+
+// ---------------- offset surfaces ----------------
+
+/// The bar for a fitted offset face (m): 0.1 µm. At 1e-8 m a sculpted 1 mm offset takes
+/// 500 × 300 control points and the import's mass properties take seconds; a tenth of a micron
+/// is still far inside any model's own tolerance.
+pub const OFFSET_TOLERANCE: f64 = 1e-7;
+
+/// A tensor-product cubic through `f` on a grid over `[u0, u1] × [v0, v1]`, in that same
+/// parameterisation (so the surface's orientation and the edges on it carry over). The grid is
+/// refined where the surface strays from `f` at the mid-points by more than `tol`. Returns the
+/// surface and the largest error found.
+fn fit_patch(
+    f: &(dyn Fn(f64, f64) -> V3 + Sync),
+    [u0, u1]: [f64; 2],
+    [v0, v1]: [f64; 2],
+    start: [usize; 2],
+    tol: f64,
+) -> R<(BSurf, f64)> {
+    let lin = |a: f64, b: f64, n: usize| {
+        (0..=n)
+            .map(|i| a + (b - a) * i as f64 / n as f64)
+            .collect::<Vec<_>>()
+    };
+    let mut us = lin(u0, u1, start[0].max(4));
+    let mut vs = lin(v0, v1, start[1].max(4));
+    let norm01 =
+        |xs: &[f64], a: f64, b: f64| xs.iter().map(|x| (x - a) / (b - a)).collect::<Vec<_>>();
+    let mut last = None;
+    for _round in 0..10 {
+        let (pu, pv) = (norm01(&us, u0, u1), norm01(&vs, v0, v1));
+        // rows along v, then the rows' control points along u
+        let mut rows = Vec::with_capacity(us.len());
+        let mut kv = Vec::new();
+        for &u in &us {
+            let pts: Vec<Vec<f64>> = vs.iter().map(|&v| f(u, v).to_vec()).collect();
+            let (_, ctrl, k) = interp(&pts, &pv, 3)?;
+            kv = k;
+            rows.push(ctrl);
+        }
+        let nv = rows[0].len();
+        let mut cols = Vec::with_capacity(nv);
+        let mut ku = Vec::new();
+        for j in 0..nv {
+            let pts: Vec<Vec<f64>> = rows.iter().map(|r| r[j].clone()).collect();
+            let (_, ctrl, k) = interp(&pts, &pu, 3)?;
+            ku = k;
+            cols.push(ctrl);
+        }
+        let nu = cols[0].len();
+        let ctrl: Vec<Vec<V3>> = (0..nu)
+            .map(|i| {
+                (0..nv)
+                    .map(|j| [cols[j][i][0], cols[j][i][1], cols[j][i][2]])
+                    .collect()
+            })
+            .collect();
+        let s = BSurf {
+            du: ku.iter().take_while(|&&k| k == ku[0]).count() - 1,
+            dv: kv.iter().take_while(|&&k| k == kv[0]).count() - 1,
+            ctrl,
+            weights: None,
+            ku,
+            kv,
+            u_periodic: false,
+            v_periodic: false,
+            u_closed: false,
+            v_closed: false,
+            grid: Default::default(),
+        };
+        // the error at the mid-points of every cell and side
+        let (mut bad_u, mut bad_v) = (vec![false; us.len()], vec![false; vs.len()]);
+        let mut err: f64 = 0.0;
+        for i in 0..us.len() {
+            for j in 0..vs.len() {
+                let mids: [(f64, f64, bool, bool); 3] = [
+                    (
+                        if i + 1 < us.len() {
+                            (us[i] + us[i + 1]) / 2.0
+                        } else {
+                            f64::NAN
+                        },
+                        vs[j],
+                        true,
+                        false,
+                    ),
+                    (
+                        us[i],
+                        if j + 1 < vs.len() {
+                            (vs[j] + vs[j + 1]) / 2.0
+                        } else {
+                            f64::NAN
+                        },
+                        false,
+                        true,
+                    ),
+                    (
+                        if i + 1 < us.len() {
+                            (us[i] + us[i + 1]) / 2.0
+                        } else {
+                            f64::NAN
+                        },
+                        if j + 1 < vs.len() {
+                            (vs[j] + vs[j + 1]) / 2.0
+                        } else {
+                            f64::NAN
+                        },
+                        true,
+                        true,
+                    ),
+                ];
+                for (u, v, in_u, in_v) in mids {
+                    if u.is_nan() || v.is_nan() {
+                        continue;
+                    }
+                    let e = dist(
+                        f(u, v),
+                        s.eval((u - u0) / (u1 - u0), (v - v0) / (v1 - v0)).p,
+                    );
+                    err = err.max(e);
+                    if e > tol {
+                        if in_u {
+                            bad_u[i] = true;
+                        }
+                        if in_v {
+                            bad_v[j] = true;
+                        }
+                    }
+                }
+            }
+        }
+        let done = !bad_u.contains(&true) && !bad_v.contains(&true);
+        last = Some((s, err));
+        if done || us.len() > 300 || vs.len() > 300 {
+            break;
+        }
+        let refine = |xs: &[f64], bad: &[bool]| {
+            let mut out = Vec::new();
+            for i in 0..xs.len() {
+                out.push(xs[i]);
+                if bad[i] && i + 1 < xs.len() {
+                    out.push((xs[i] + xs[i + 1]) / 2.0);
+                }
+            }
+            out
+        };
+        us = refine(&us, &bad_u);
+        vs = refine(&vs, &bad_v);
+    }
+    let (mut s, err) = last.ok_or("offset: no fit")?;
+    // the surface was built on [0, 1]²: back to the basis's own parameters
+    for k in &mut s.ku {
+        *k = u0 + (u1 - u0) * *k;
+    }
+    for k in &mut s.kv {
+        *k = v0 + (v1 - v0) * *k;
+    }
+    Ok((s, err))
+}
+
+/// Faces on offsets of B-spline, swept or spun surfaces (which cadrs's STEP reader doesn't
+/// take as OFFSET_SURFACE) get a B-spline fitted over their own patch of the offset, in the
+/// offset's parameters. Edges keep the exact offset.
+pub fn fit_offset_faces(
+    m: &mut Model,
+    edges: &std::collections::BTreeMap<usize, crate::resolve::REdge>,
+    tol: f64,
+    report: &mut Report,
+) -> R<()> {
+    let todo: Vec<usize> = (0..m.faces.len())
+        .filter(|&i| {
+            matches!(
+                m.geo.surfaces[m.faces[i].surface].kind,
+                SurfKind::Offset { .. }
+            )
+        })
+        .collect();
+    if todo.is_empty() {
+        return Ok(());
+    }
+    let results = {
+        let mm = &*m;
+        crate::par::map(&todo, |&i| -> R<(BSurf, f64)> {
+            let f = &mm.faces[i];
+            let g = &mm.geo;
+            let s = f.surface;
+            // the face's patch: its boundary's parameters, a little wider
+            let mut pts = Vec::new();
+            for l in &f.loops {
+                for co in &l.coedges {
+                    let e = &edges[&co.edge];
+                    for k in 0..=8 {
+                        pts.push(g.curve_point(e.curve, e.t0 + (e.t1 - e.t0) * k as f64 / 8.0));
+                    }
+                }
+            }
+            let mut near = None;
+            let mut uv = Vec::with_capacity(pts.len());
+            for p in &pts {
+                let x = g.surface_inverse(s, *p, near);
+                near = Some(x);
+                uv.push(x);
+            }
+            let (mut ur, mut vr) = (
+                [f64::INFINITY, f64::NEG_INFINITY],
+                [f64::INFINITY, f64::NEG_INFINITY],
+            );
+            for (u, v) in &uv {
+                ur = [ur[0].min(*u), ur[1].max(*u)];
+                vr = [vr[0].min(*v), vr[1].max(*v)];
+            }
+            if !ur[0].is_finite() || !vr[0].is_finite() {
+                return Err(format!("offset face {}: no boundary to fit over", f.id));
+            }
+            // A spun basis wraps in u: a face across its seam takes the whole turn.
+            let SurfKind::Offset { basis, .. } = g.surfaces[s].kind else {
+                unreachable!()
+            };
+            if matches!(g.surfaces[basis].kind, SurfKind::Spun { .. }) && ur[1] - ur[0] > PI {
+                ur = [-PI, PI];
+            }
+            let (du, dv) = (
+                (ur[1] - ur[0]).max(1e-9) * 0.02,
+                (vr[1] - vr[0]).max(1e-9) * 0.02,
+            );
+            let mut ur = [ur[0] - du, ur[1] + du];
+            let mut vr = [vr[0] - dv, vr[1] + dv];
+            // Not past a B-spline basis's knot range: its tangent extension meets it with a kink
+            // no cubic follows.
+            if let SurfKind::BSpline(b) = &g.surfaces[basis].kind {
+                let [[a0, a1], [b0, b1]] = b.range();
+                if !(b.u_periodic || b.u_closed) {
+                    ur = [ur[0].max(a0), ur[1].min(a1)];
+                }
+                if !(b.v_periodic || b.v_closed) {
+                    vr = [vr[0].max(b0), vr[1].min(b1)];
+                }
+            }
+            let start = match &g.surfaces[basis].kind {
+                SurfKind::BSpline(b) => [b.ctrl.len() * 2, b.ctrl[0].len() * 2],
+                _ => [16, 16],
+            };
+            let eval = |u: f64, v: f64| g.surface_eval(s, u, v).p;
+            fit_patch(
+                &eval,
+                ur,
+                vr,
+                [start[0].min(64), start[1].min(64)],
+                OFFSET_TOLERANCE.max(tol),
+            )
+        })
+    };
+    for (i, r) in todo.into_iter().zip(results) {
+        let (surf, err) = r?;
+        if std::env::var_os("CADRS_PS_PROFILE").is_some() {
+            eprintln!(
+                "offset face {}: {}×{} control points, error {err:.1e}",
+                m.faces[i].id,
+                surf.ctrl.len(),
+                surf.ctrl[0].len()
+            );
+        }
+        report.fitted_surfaces += 1;
+        if err > report.max_error {
+            report.max_error = err;
+            report.worst = format!("face {} (offset)", m.faces[i].id);
+        }
+        let sense = m.geo.surfaces[m.faces[i].surface].sense;
+        let id = m.geo.add_surface(Surface {
+            kind: SurfKind::BSpline(surf),
+            sense,
+            node: 0,
+            fitted: false,
+        });
+        m.faces[i].surface = id;
     }
     Ok(())
 }

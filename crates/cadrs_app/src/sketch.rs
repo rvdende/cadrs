@@ -922,7 +922,7 @@ pub fn delete_features(world: &mut World, features: &[FeatureId]) {
 
 /// Sketching: Enter accepts; Esc leaves the active tool, then clears the selection (it never
 /// cancels the sketch); tool shortcuts.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(crate) fn sketch_keys(
     mut keys_in: MessageReader<KeyboardInput>,
     keys: Res<ButtonInput<KeyCode>>,

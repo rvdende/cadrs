@@ -2731,6 +2731,7 @@ version = "0.2.9"
 dependencies = [
  "cadrs_core",
  "cadrs_kernel",
+ "cadrs_parasolid",
  "cadrs_sketch",
  "cadrs_sldprt",
  "nalgebra",

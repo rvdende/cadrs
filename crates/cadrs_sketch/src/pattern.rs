@@ -92,7 +92,9 @@ impl PatternKind {
                 }
                 out
             }
-            PatternKind::Circular { count, .. } => (1..count.max(1) as i32).map(|i| (i, 0)).collect(),
+            PatternKind::Circular { count, .. } => {
+                (1..count.max(1) as i32).map(|i| (i, 0)).collect()
+            }
         }
     }
 
@@ -180,7 +182,9 @@ pub struct SketchPattern {
 impl SketchPattern {
     /// Every copy curve.
     pub fn copy_curves(&self) -> impl Iterator<Item = CurveId> + '_ {
-        self.copies.iter().flat_map(|c| c.curves.iter().map(|x| x.1))
+        self.copies
+            .iter()
+            .flat_map(|c| c.curves.iter().map(|x| x.1))
     }
 }
 
@@ -273,7 +277,11 @@ fn check(s: &Sketch, seeds: &[CurveId], kind: &PatternKind) -> Result<(), String
 }
 
 /// Adds a pattern of `seeds` (curves of the sketch) and its copies. Returns its id.
-pub fn add_pattern(s: &mut Sketch, seeds: &[CurveId], kind: PatternKind) -> Result<PatternId, String> {
+pub fn add_pattern(
+    s: &mut Sketch,
+    seeds: &[CurveId],
+    kind: PatternKind,
+) -> Result<PatternId, String> {
     let mut seeds: Vec<CurveId> = seeds.to_vec();
     seeds.dedup();
     // A copy can't be a seed of another pattern of the same curves.
@@ -312,7 +320,27 @@ pub fn set_pattern(
 /// Removes pattern `id`; its copies are deleted, or kept as free curves (`keep_copies`).
 pub fn remove_pattern(s: &mut Sketch, id: PatternId, keep_copies: bool) {
     if keep_copies {
-        s.constraints.retain(|_, c| !matches!(c, ConstraintOf::PatternCopy(_, _, slot) if slot.pattern == id));
+        // The copies come free: their hidden ties to the seeds go (the radius ties too).
+        let pairs: Vec<(CurveId, CurveId)> = s
+            .patterns
+            .get(id)
+            .map(|p| {
+                p.copies
+                    .iter()
+                    .flat_map(|c| c.curves.iter().copied())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let quiet = s.quiet.constraints.clone();
+        s.constraints.retain(|k, c| match *c {
+            ConstraintOf::PatternCopy(_, _, slot) => slot.pattern != id,
+            ConstraintOf::Equal(CurveRef::Curve(a), CurveRef::Curve(b)) if quiet.contains(&k) => {
+                !pairs
+                    .iter()
+                    .any(|&(x, y)| (x, y) == (a, b) || (x, y) == (b, a))
+            }
+            _ => true,
+        });
         s.patterns.remove(id);
     } else {
         remove_copies(s, id);
@@ -342,9 +370,12 @@ pub fn pattern_of(s: &Sketch, c: CurveId) -> Option<PatternId> {
 }
 
 fn remove_copies(s: &mut Sketch, id: PatternId) {
-    let Some(p) = s.patterns.get_mut(id) else { return };
+    let Some(p) = s.patterns.get_mut(id) else {
+        return;
+    };
     let copies = std::mem::take(&mut p.copies);
-    s.constraints.retain(|_, c| !matches!(c, ConstraintOf::PatternCopy(_, _, slot) if slot.pattern == id));
+    s.constraints
+        .retain(|_, c| !matches!(c, ConstraintOf::PatternCopy(_, _, slot) if slot.pattern == id));
     for copy in copies {
         for (_, c) in copy.curves {
             s.remove_curve(c);
@@ -359,7 +390,9 @@ fn remove_copies(s: &mut Sketch, id: PatternId) {
 
 /// Makes pattern `id`'s copies where its parameters put them.
 fn make_copies(s: &mut Sketch, id: PatternId) {
-    let Some(p) = s.patterns.get(id).cloned() else { return };
+    let Some(p) = s.patterns.get(id).cloned() else {
+        return;
+    };
     // The seeds' points, each once (corners shared by two seed curves stay shared in a copy).
     let mut seed_points: Vec<PointId> = Vec::new();
     for &c in &p.seeds {
@@ -381,7 +414,9 @@ fn make_copies(s: &mut Sketch, id: PatternId) {
         let map = |q: PointId| points.iter().find(|x| x.0 == q).map_or(q, |x| x.1);
         let mut curves = Vec::new();
         for &c in &p.seeds {
-            let Some(curve) = s.curves.get(c).copied() else { continue };
+            let Some(curve) = s.curves.get(c).copied() else {
+                continue;
+            };
             let kind = curve.kind.map_points(map);
             let copy = s.curves.insert(crate::Curve {
                 kind,
@@ -404,18 +439,28 @@ fn make_copies(s: &mut Sketch, id: PatternId) {
             }
             // A circle's radius (an ellipse's minor radius) is the seed's.
             if curve.kind.scalar().is_some() {
-                s.add_quiet_constraint(ConstraintOf::Equal(CurveRef::Curve(c), CurveRef::Curve(copy)));
+                s.add_quiet_constraint(ConstraintOf::Equal(
+                    CurveRef::Curve(c),
+                    CurveRef::Curve(copy),
+                ));
             }
             curves.push((c, copy));
         }
         let slot = PatternSlot { pattern: id, i, j };
         for &(seed, copy) in &points {
-            let k = s
-                .constraints
-                .insert(ConstraintOf::PatternCopy(PointRef::Point(copy), PointRef::Point(seed), slot));
+            let k = s.constraints.insert(ConstraintOf::PatternCopy(
+                PointRef::Point(copy),
+                PointRef::Point(seed),
+                slot,
+            ));
             s.quiet.constraints.insert(k);
         }
-        copies.push(PatternCopy { i, j, curves, points });
+        copies.push(PatternCopy {
+            i,
+            j,
+            curves,
+            points,
+        });
     }
     if let Some(p) = s.patterns.get_mut(id) {
         p.copies = copies;
@@ -428,7 +473,9 @@ fn make_copies(s: &mut Sketch, id: PatternId) {
 pub(crate) fn curve_removed(s: &mut Sketch, removed: CurveId) {
     let ids: Vec<PatternId> = s.patterns.keys().collect();
     for id in ids {
-        let Some(p) = s.patterns.get(id).cloned() else { continue };
+        let Some(p) = s.patterns.get(id).cloned() else {
+            continue;
+        };
         if p.seeds.contains(&removed) {
             let seeds: Vec<CurveId> = p.seeds.iter().copied().filter(|c| *c != removed).collect();
             if seeds.is_empty() {
@@ -578,14 +625,23 @@ mod tests {
     fn a_linear_grid_copies_the_seed() {
         let (mut s, seeds, _, line) = seed();
         let n = s.curves.len();
-        run(&mut s, SketchOp::AddPattern { seeds: seeds.clone(), kind: grid(line) });
+        run(
+            &mut s,
+            SketchOp::AddPattern {
+                seeds: seeds.clone(),
+                kind: grid(line),
+            },
+        );
         // 11 copies of 5 curves.
         assert_eq!(s.curves.len(), n + 11 * 5);
         let centers = circle_centers(&s);
         assert_eq!(centers.len(), 12);
         for (k, c) in centers.iter().enumerate() {
             let (i, j) = (k % 4, k / 4);
-            assert!(c.distance(v(5.0 + 20.0 * i as f64, 2.5 + 10.0 * j as f64)) < 1e-9, "{k}: {c:?}");
+            assert!(
+                c.distance(v(5.0 + 20.0 * i as f64, 2.5 + 10.0 * j as f64)) < 1e-9,
+                "{k}: {c:?}"
+            );
         }
         // Each copy of the rectangle is closed: its corners shared.
         let p = s.patterns.values().next().unwrap();
@@ -600,7 +656,13 @@ mod tests {
     #[test]
     fn editing_the_seed_moves_the_copies() {
         let (mut s, seeds, circle, line) = seed();
-        run(&mut s, SketchOp::AddPattern { seeds, kind: grid(line) });
+        run(
+            &mut s,
+            SketchOp::AddPattern {
+                seeds,
+                kind: grid(line),
+            },
+        );
         // The seed circle's diameter set by a dimension: every copy follows.
         let d = Dimension::new(DimensionKind::Diameter { curve: circle }, 2.0, 0.0);
         run(
@@ -633,7 +695,12 @@ mod tests {
         let centers = circle_centers(&s);
         // (The free direction line may turn a hair as the solve spreads the move.)
         assert!(seed_c.distance(v(6.0, 3.0)) < 1e-3, "{seed_c:?}");
-        assert!(centers.iter().any(|c| c.distance(seed_c + v(60.0, 20.0)) < 1e-3), "{centers:?}");
+        assert!(
+            centers
+                .iter()
+                .any(|c| c.distance(seed_c + v(60.0, 20.0)) < 1e-3),
+            "{centers:?}"
+        );
     }
 
     #[test]
@@ -655,12 +722,21 @@ mod tests {
             equal_spacing: true,
             flip: false,
         };
-        run(&mut s, SketchOp::AddPattern { seeds: vec![hole], kind });
+        run(
+            &mut s,
+            SketchOp::AddPattern {
+                seeds: vec![hole],
+                kind,
+            },
+        );
         let centers = circle_centers(&s);
         assert_eq!(centers.len(), 3);
         for a in [0.0f64, 120.0, 240.0] {
             let p = v(20.0 * a.to_radians().cos(), 20.0 * a.to_radians().sin());
-            assert!(centers.iter().any(|c| c.distance(p) < 1e-9), "{a}: {centers:?}");
+            assert!(
+                centers.iter().any(|c| c.distance(p) < 1e-9),
+                "{a}: {centers:?}"
+            );
         }
         // More holes: the copies are made again.
         let id = s.patterns.keys().next().unwrap();
@@ -683,12 +759,33 @@ mod tests {
         // The analysis: copies are fully held by the seed.
         let a = crate::solve::analyze(&s);
         assert!(!a.has_conflicts());
+        // Deleted keeping the copies: they come free (no hidden ties left).
+        run(
+            &mut s,
+            SketchOp::DeletePattern {
+                pattern: id,
+                keep_copies: true,
+            },
+        );
+        assert_eq!(circle_centers(&s).len(), 6);
+        assert!(s.patterns.is_empty());
+        assert!(
+            !s.constraints
+                .values()
+                .any(|c| matches!(c, ConstraintOf::PatternCopy(..) | ConstraintOf::Equal(..)))
+        );
     }
 
     #[test]
     fn deleting_the_seed_deletes_its_copies() {
         let (mut s, seeds, circle, line) = seed();
-        run(&mut s, SketchOp::AddPattern { seeds, kind: grid(line) });
+        run(
+            &mut s,
+            SketchOp::AddPattern {
+                seeds,
+                kind: grid(line),
+            },
+        );
         run(
             &mut s,
             SketchOp::Delete {
@@ -715,13 +812,23 @@ mod tests {
         );
         assert!(s.patterns.is_empty());
         assert_eq!(s.curves.len(), n - 1);
-        assert!(!s.constraints.values().any(|c| matches!(c, ConstraintOf::PatternCopy(..))));
+        assert!(
+            !s.constraints
+                .values()
+                .any(|c| matches!(c, ConstraintOf::PatternCopy(..)))
+        );
     }
 
     #[test]
     fn a_pattern_survives_saving() {
         let (mut s, seeds, _, line) = seed();
-        run(&mut s, SketchOp::AddPattern { seeds, kind: grid(line) });
+        run(
+            &mut s,
+            SketchOp::AddPattern {
+                seeds,
+                kind: grid(line),
+            },
+        );
         let text = ron::to_string(&s).unwrap();
         let back: Sketch = ron::from_str(&text).unwrap();
         assert_eq!(back, s);
@@ -750,7 +857,13 @@ mod tests {
             second: None,
             centered: true,
         };
-        run(&mut s, SketchOp::AddPattern { seeds: vec![c], kind });
+        run(
+            &mut s,
+            SketchOp::AddPattern {
+                seeds: vec![c],
+                kind,
+            },
+        );
         let xs: Vec<f64> = circle_centers(&s).iter().map(|p| p.x).collect();
         assert_eq!(xs, vec![-8.0, -4.0, 0.0, 4.0, 8.0]);
     }

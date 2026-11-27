@@ -251,6 +251,10 @@ pub struct Reader<'a> {
     pub(crate) node_no_state: bool,
     /// Stretches stepped over: the archive indices they held and the classes defined in them.
     pub(crate) skipped_defs: Vec<(u32, u32, Vec<String>)>,
+    /// The depth of the chain reader reading a rep chain flat, and the rep whose child it reads
+    /// next ([`Reader::chain_object`]).
+    pub(crate) chain_depth: Option<usize>,
+    pub(crate) pending_child: Option<usize>,
     /// Lengths of blocks that vary between versions, as settled in this file (fitted length →
     /// this file's).
     pub(crate) flex: HashMap<usize, usize>,
@@ -258,7 +262,7 @@ pub struct Reader<'a> {
     pub(crate) config0: bool,
     /// The next node is the part document's own (its short form).
     pub(crate) part_node: bool,
-    depth: usize,
+    pub(crate) depth: usize,
     top: Vec<u32>,
     top_refs: Vec<u32>,
     /// Top-level slots to step over when their read stops: slot → (resume at, indices skipped).
@@ -290,6 +294,8 @@ impl<'a> Reader<'a> {
             surf_reps: None,
             node_no_state: false,
             flex: HashMap::new(),
+            chain_depth: None,
+            pending_child: None,
             skipped_defs: Vec::new(),
             config0: false,
             part_node: false,
@@ -494,7 +500,7 @@ impl<'a> Reader<'a> {
             fields: Vec::new(),
         });
         self.by_index.insert(index, id);
-        if self.depth > 200 {
+        if self.depth > 400 {
             return self.err("objects nested too deep");
         }
         if trace() {

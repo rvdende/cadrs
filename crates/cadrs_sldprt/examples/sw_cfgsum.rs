@@ -28,7 +28,7 @@ fn main() {
                     e.depth.as_ref().map(|d| d.value),
                     e.from_face.is_some()
                 ),
-                k => format!("{}", format!("{k:?}").chars().take(40).collect::<String>()),
+                k => format!("{k:?}").chars().take(40).collect::<String>(),
             };
             println!("   [{}] {:24} {:#010x} {}", f.id, f.name, f.flags, extra);
         }

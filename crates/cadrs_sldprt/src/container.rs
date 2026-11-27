@@ -250,6 +250,17 @@ fn modern_streams(b: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
 
 /// The streams of an OLE2 compound file ([MS-CFB]), versions 3 and 4, read strictly.
 fn ole_streams(b: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    // an embedded compound file can end partway through its last sector: pad it
+    let padded;
+    let b = if b.len() >= 512 && b.len() % 512 != 0 {
+        let ss = 1usize << u16_at(b, 30).unwrap_or(9).min(12);
+        let mut v = b.to_vec();
+        v.resize(b.len().div_ceil(ss) * ss, 0);
+        padded = v;
+        &padded[..]
+    } else {
+        b
+    };
     const END: usize = 0xffff_fffe;
     const FREE: usize = 0xffff_ffff;
     let bad = |m: &str| format!("OLE: {m}");
@@ -455,6 +466,11 @@ pub fn embedded_sections(b: &[u8]) -> Vec<Vec<u8>> {
         }
     }
     out
+}
+
+/// Where `pat` first occurs in `b`.
+pub fn find_bytes_at(b: &[u8], pat: &[u8]) -> Option<usize> {
+    find(b, pat, 0)
 }
 
 /// Whether `pat` occurs in `b`.

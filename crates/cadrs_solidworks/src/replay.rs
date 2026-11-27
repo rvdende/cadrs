@@ -164,6 +164,10 @@ pub enum DimKey {
 pub struct ReplayMap {
     pub features: HashMap<u32, FeatureId>,
     pub links: Vec<DimLink>,
+    /// Features the tree doesn't pin down (a cut from a face the names don't find): the cadrs
+    /// feature and the ways it could be, the one replayed first. The configurations' saved
+    /// bodies choose ([`crate::configurations::check_rows`]).
+    pub alternatives: Vec<(FeatureId, Vec<FeatureKind>)>,
 }
 
 /// A feature's own dimensions (not its sketch's), with whether each is an angle.
@@ -185,6 +189,7 @@ pub fn feature_dims(kind: &SwKind) -> Vec<(&sw::Dimension, bool)> {
 
 struct Replay<'a> {
     links: Vec<DimLink>,
+    alternatives: Vec<(FeatureId, Vec<FeatureKind>)>,
     s: &'a mut Studio,
     el: ElementId,
     tree: &'a sw::FeatureTree,
@@ -235,6 +240,7 @@ pub fn replay(
         .unwrap_or_default();
     let mut r = Replay {
         links: Vec::new(),
+        alternatives: Vec::new(),
         local_bodies,
         local_used: 0,
         s,
@@ -252,6 +258,7 @@ pub fn replay(
     ReplayMap {
         features: r.features,
         links: r.links,
+        alternatives: r.alternatives,
     }
 }
 
@@ -784,6 +791,37 @@ impl Replay<'_> {
         {
             fr.notes.push(format!("relations: {e}"));
         }
+        // Relations that conflict (redundant with the shared end points, or with each other) put
+        // the sketch in error: left out, as the Onshape importer does.
+        let mut dropped = 0;
+        for _ in 0..5 {
+            let Some(g) = self.geometry(id) else { break };
+            let a = cadrs_sketch::solve::analyze(&g);
+            if !a.has_conflicts() {
+                break;
+            }
+            let (constraints, dimensions) =
+                (a.conflicting.clone(), a.conflicting_dimensions.clone());
+            if constraints.is_empty() && dimensions.is_empty() {
+                break;
+            }
+            dropped += constraints.len() + dimensions.len();
+            let _ = self.s.run(&EditSketch {
+                element: self.el,
+                feature: id,
+                op: SketchOp::Delete {
+                    curves: Vec::new(),
+                    points: Vec::new(),
+                    dimensions,
+                    constraints,
+                },
+            });
+        }
+        if dropped > 0 {
+            fr.notes.push(format!(
+                "{dropped} conflicting relations or dimensions left out"
+            ));
+        }
         // Each kept dimension's id, for configurations.
         if let Some(g) = self.geometry(id) {
             for (i, kind, angle) in kept_dims {
@@ -866,7 +904,54 @@ impl Replay<'_> {
                 offset: None,
             }
         });
-        let make = |flip: bool| ExtrudeFeature {
+        // "From: Surface/Face": it starts at that face (a planar one: its distance from the
+        // sketch plane along the extrude direction) rather than on the sketch plane.
+        let from = x
+            .from_face
+            .as_ref()
+            .and_then(|t| self.face(t))
+            .map(|f| f.seed);
+        let pf = plane.frame();
+        // Not found by name (a face of an imported body, named in the model it came from): the
+        // planar faces parallel to the sketch plane are the candidates.
+        let candidates: Vec<Vec3> = if x.from_face.is_some() && from.is_none() {
+            let n = pf.normal();
+            let mut at: Vec<(f64, Vec3)> = Vec::new();
+            for part in &self.parts {
+                for (i, face) in part.solid.faces.iter().enumerate() {
+                    let (Some(fp), Some(seed)) = (face.plane, part.solid.face_point(i)) else {
+                        continue;
+                    };
+                    let d = dot(sub(fp.origin, pf.origin), n);
+                    if dot(fp.normal(), n).abs() > 1.0 - 1e-9
+                        && d.abs() > 1e-6
+                        && !at.iter().any(|(e, _)| (e - d).abs() < 1e-6)
+                    {
+                        at.push((d, seed));
+                    }
+                }
+            }
+            at.into_iter().map(|(_, p)| p).collect()
+        } else {
+            Vec::new()
+        };
+        if x.from_face.is_some() && from.is_none() && candidates.is_empty() {
+            fr.notes
+                .push("the face it starts from was not found".into());
+        }
+        let start_offset = |flip: bool, from: Option<Vec3>| {
+            let f = from?;
+            let n = pf.normal();
+            let n = if flip { [-n[0], -n[1], -n[2]] } else { n };
+            let d = dot(sub(f, pf.origin), n);
+            (d.abs() > 1e-9).then(|| cadrs_core::document::Offset {
+                value: d.abs(),
+                expr: format!("{} mm", fmt_num(d.abs())),
+                flip: d < 0.0,
+            })
+        };
+        let make_from = |flip: bool, from: Option<Vec3>| ExtrudeFeature {
+            start_offset: start_offset(flip, from),
             sketches: vec![map.feature],
             op: if x.cut {
                 BooleanOp::Remove
@@ -886,6 +971,23 @@ impl Replay<'_> {
         // parts).
         let first = !along ^ x.reversed;
         let before = Shape::of(&self.parts);
+        if !candidates.is_empty() {
+            // Each candidate face, each way: the configurations' saved bodies choose.
+            let kinds: Vec<FeatureKind> = candidates
+                .iter()
+                .flat_map(|c| {
+                    [first, !first].map(|fl| FeatureKind::Extrude(make_from(fl, Some(*c))))
+                })
+                .collect();
+            let id = self.add(f, "Extrude", kinds[0].clone(), fr)?;
+            fr.notes.push(format!(
+                "the face it starts from is named in another model: {} candidates, checked against the configurations",
+                kinds.len()
+            ));
+            self.alternatives.push((id, kinds));
+            return Ok(());
+        }
+        let make = |flip: bool| make_from(flip, from);
         let id = self.add(f, "Extrude", FeatureKind::Extrude(make(first)), fr)?;
         if symmetric || self.plausible(before, x.cut) {
             return Ok(());

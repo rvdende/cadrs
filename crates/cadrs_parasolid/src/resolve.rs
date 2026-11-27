@@ -110,11 +110,7 @@ pub fn resolve(mut m: Model, tol: f64) -> Result<Resolved, String> {
     exact_offsets(&mut m);
     // Blend surfaces become B-splines first: curves on them must see the fit.
     let mut fits = fit::BlendFits::default();
-    let t = std::env::var_os("CADRS_PS_PROFILE").is_some().then(std::time::Instant::now);
     fit::fit_blend_faces(&mut m, tol, &mut report, &mut fits)?;
-    if let Some(t) = t {
-        eprintln!("spines + blend faces {:.2}s", t.elapsed().as_secs_f64());
-    }
 
     let mut edges = std::collections::BTreeMap::new();
     // The edges that need a fit, fitted in parallel first.
@@ -134,21 +130,9 @@ pub fn resolve(mut m: Model, tol: f64) -> Result<Resolved, String> {
     let mut fitted: std::collections::HashMap<usize, Result<fit::EdgeFit, String>> = {
         let m = &m;
         let fits = &fits;
-        let prof = std::env::var_os("CADRS_PS_PROFILE").is_some();
-        let t0 = prof.then(std::time::Instant::now);
         let results = crate::par::map(&to_fit, |&(id, c)| {
-            let t = prof.then(std::time::Instant::now);
-            let r = fit::edge_curve(m, &m.edges[&id], c, tol, fits);
-            if let Some(t) = t
-                && t.elapsed().as_secs_f64() > 0.5
-            {
-                eprintln!("slow edge {id}: {:.2}s ({})", t.elapsed().as_secs_f64(), crate::model::describe(m, &m.edges[&id]));
-            }
-            r
+            fit::edge_curve(m, &m.edges[&id], c, tol, fits)
         });
-        if let Some(t) = t0 {
-            eprintln!("edges {:.2}s", t.elapsed().as_secs_f64());
-        }
         to_fit.iter().map(|x| x.0).zip(results).collect()
     };
     let ids: Vec<usize> = m.edges.keys().copied().collect();
@@ -259,6 +243,7 @@ pub fn resolve(mut m: Model, tol: f64) -> Result<Resolved, String> {
     }
 
     fit::orient_fitted_faces(&mut m, &edges)?;
+    fit::fit_offset_faces(&mut m, &edges, tol, &mut report)?;
 
     // Faces without a boundary: split along seams.
     let faces = std::mem::take(&mut m.faces);
@@ -481,6 +466,7 @@ fn split_sphere(
         source: f.source,
         surface: f.surface,
         same_sense: f.same_sense,
+        color: f.color,
         loops: vec![Loop {
             coedges: orient(f, loop_),
             vertex: None,
@@ -571,6 +557,7 @@ fn split_torus(
                 source: f.source,
                 surface: f.surface,
                 same_sense: f.same_sense,
+                color: f.color,
                 loops: vec![Loop {
                     coedges: orient(f, l),
                     vertex: None,

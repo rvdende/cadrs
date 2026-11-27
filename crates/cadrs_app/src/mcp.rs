@@ -1702,7 +1702,7 @@ pub(crate) fn describe(world: &World) -> Result<Value, String> {
     let config = e
         .configuration()
         .and_then(|_| crate::mcp_config::describe(world, e.id).ok());
-    after_build(world, e.features_to_build(), move |b| {
+    after_build(world, e.active_features(), move |b| {
         out["part_studio"] = studio_state(&name, &features, &props, b);
         if let Some(c) = config {
             out["part_studio"]["configuration"] = c;
@@ -2241,7 +2241,7 @@ fn outcome(world: &World, element: ElementId, feature: FeatureId) -> Result<Valu
         e.features().to_vec(),
         e.part_props().to_vec(),
     );
-    after_build(world, e.features_to_build(), move |b| {
+    after_build(world, e.active_features(), move |b| {
         let state = studio_state(&studio, &features, &props, b);
         let mut out = json!({ "feature": name, "parts": state["parts"] });
         if let Some(f) = state["features"]
@@ -2267,7 +2267,7 @@ fn rebuild(world: &mut World, p: &tools::Rebuild) -> Result<Value, String> {
     let studio = e.name.clone();
     let features = e.features().to_vec();
     let ms = |d: std::time::Duration| (d.as_secs_f64() * 10_000.0).round() / 10.0;
-    after_build(world, e.features_to_build(), move |b| {
+    after_build(world, e.active_features(), move |b| {
         let name = |id: &FeatureId| {
             features
                 .iter()
@@ -2760,7 +2760,7 @@ fn set_part(world: &mut World, p: &tools::SetPart) -> Result<Value, String> {
         let d = doc(world)?;
         let element = part_studio(d, p.part_studio.as_deref())?;
         let e = d.doc.element(element).ok_or("the Part Studio is gone")?;
-        (element, e.features_to_build(), e.part_props().to_vec())
+        (element, e.active_features(), e.part_props().to_vec())
     };
     let p = p.clone();
     after_build_mut(world, features, move |world, b| {
@@ -2801,7 +2801,7 @@ fn studio_features(
     let d = doc(world)?;
     let element = part_studio(d, studio)?;
     let e = d.doc.element(element).ok_or("the Part Studio is gone")?;
-    Ok(e.features_to_build())
+    Ok(e.active_features())
 }
 
 /// What the user has selected in the 3D view (issue #177): the document and tab, and each pick
@@ -3128,7 +3128,7 @@ fn export_step(world: &mut World, p: &tools::ExportStep) -> Result<Value, String
         .doc
         .element(element)
         .ok_or("the Part Studio is gone")?
-        .features_to_build();
+        .active_features();
     let parts = cadrs_core::rebuild::build(&features).parts.clone();
     if parts.is_empty() {
         return Err("the Part Studio has no parts".into());

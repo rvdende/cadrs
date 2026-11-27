@@ -66,6 +66,10 @@ struct W<'a> {
     surfaces: HashMap<SurfId, String>,
     vertices: HashMap<usize, String>,
     edges: HashMap<usize, String>,
+    /// The coloured faces written: (ADVANCED_FACE, RGBA).
+    styled: Vec<(String, [f64; 4])>,
+    /// The colour of the body being written, for its faces without one.
+    body_color: Option<[f64; 4]>,
 }
 
 fn list<I: IntoIterator<Item = String>>(a: I) -> String {
@@ -322,12 +326,16 @@ impl W<'_> {
             f.same_sense
         };
         let s = self.surface(f.surface)?;
-        Ok(self.emit(format!(
+        let face = self.emit(format!(
             "ADVANCED_FACE({},{},{s},{})",
             string(&format!("F{}", f.source)),
             list(bounds),
             if same { ".T." } else { ".F." }
-        )))
+        ));
+        if let Some(c) = f.color.or(self.body_color) {
+            self.styled.push((face.clone(), c));
+        }
+        Ok(face)
     }
     fn shell_faces(
         &mut self,
@@ -368,12 +376,12 @@ impl W<'_> {
 
 /// Writes every solid region of `r` as STEP, and sheet bodies as surface models. Returns the
 /// text and the number of bodies written.
-pub fn write(r: &Resolved, name: &str) -> Result<(String, usize), String> {
+pub fn write(r: &Resolved, name: &str) -> Result<(String, Vec<String>), String> {
     write_many(std::slice::from_ref(r), name)
 }
 
 /// [`write`] of several models (a partition and the bodies stored beside it) as one file.
-pub fn write_many(models: &[Resolved], name: &str) -> Result<(String, usize), String> {
+pub fn write_many(models: &[Resolved], name: &str) -> Result<(String, Vec<String>), String> {
     let Some(r) = models.first() else {
         return Err("no bodies".into());
     };
@@ -384,9 +392,12 @@ pub fn write_many(models: &[Resolved], name: &str) -> Result<(String, usize), St
         surfaces: HashMap::new(),
         vertices: HashMap::new(),
         edges: HashMap::new(),
+        styled: Vec::new(),
+        body_color: None,
     };
     let mut items = Vec::new();
     let mut sheets = Vec::new();
+    let (mut solid_names, mut sheet_names) = (Vec::new(), Vec::new());
     for r in models {
         // ids are per model: fresh memo tables for each
         w.r = r;
@@ -395,6 +406,12 @@ pub fn write_many(models: &[Resolved], name: &str) -> Result<(String, usize), St
         w.vertices.clear();
         w.edges.clear();
         for b in &r.model.bodies {
+            w.body_color = b.color;
+            let bname = if b.name.is_empty() {
+                name
+            } else {
+                b.name.as_str()
+            };
             if b.body_type != 1 {
                 // A sheet (or general) body: its shells as open shells of a surface model.
                 let mut shells = Vec::new();
@@ -407,7 +424,12 @@ pub fn write_many(models: &[Resolved], name: &str) -> Result<(String, usize), St
                     }
                 }
                 if !shells.is_empty() {
-                    sheets.push(w.emit(format!("SHELL_BASED_SURFACE_MODEL('',{})", list(shells))));
+                    sheets.push(w.emit(format!(
+                        "SHELL_BASED_SURFACE_MODEL({},{})",
+                        string(bname),
+                        list(shells)
+                    )));
+                    sheet_names.push(b.name.clone());
                 }
                 continue;
             }
@@ -421,7 +443,8 @@ pub fn write_many(models: &[Resolved], name: &str) -> Result<(String, usize), St
                 let faces = w.shell_faces(shells[0].0, false)?;
                 let outer = w.emit(format!("CLOSED_SHELL('',{})", list(faces)));
                 if shells.len() == 1 {
-                    items.push(w.emit(format!("MANIFOLD_SOLID_BREP({},{outer})", string(name))));
+                    items.push(w.emit(format!("MANIFOLD_SOLID_BREP({},{outer})", string(bname))));
+                    solid_names.push(b.name.clone());
                     continue;
                 }
                 // a void's closed shell faces away from the cavity; the oriented shell turns it round
@@ -433,17 +456,24 @@ pub fn write_many(models: &[Resolved], name: &str) -> Result<(String, usize), St
                 }
                 items.push(w.emit(format!(
                     "BREP_WITH_VOIDS({},{outer},{})",
-                    string(name),
+                    string(bname),
                     list(voids)
                 )));
+                solid_names.push(b.name.clone());
             }
         }
     }
     if items.is_empty() && sheets.is_empty() {
         return Err("no bodies".into());
     }
-    let solids = items.len();
-    let sheet_count = sheets.len();
+    let names: Vec<String> = solid_names.into_iter().chain(sheet_names).collect();
+    // One named body names the product too.
+    let named: Vec<&String> = names.iter().filter(|n| !n.is_empty()).collect();
+    let name = if names.len() == 1 && named.len() == 1 {
+        named[0].as_str()
+    } else {
+        name
+    };
     let app = w.emit("APPLICATION_CONTEXT('automotive design')".into());
     w.emit(format!(
         "APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,{app})"
@@ -493,6 +523,46 @@ pub fn write_many(models: &[Resolved], name: &str) -> Result<(String, usize), St
         }
     }
 
+    // Colours as OCCT writes them (and cadrs reads them): a STYLED_ITEM per coloured face in
+    // one presentation representation, one style per colour.
+    if !w.styled.is_empty() {
+        let mut styles: HashMap<[u64; 4], String> = HashMap::new();
+        let mut sitems = Vec::new();
+        for (face, c) in std::mem::take(&mut w.styled) {
+            let key = c.map(f64::to_bits);
+            let psa = match styles.get(&key) {
+                Some(p) => p.clone(),
+                None => {
+                    let rgb = w.emit(format!(
+                        "COLOUR_RGB('',{},{},{})",
+                        real(c[0]),
+                        real(c[1]),
+                        real(c[2])
+                    ));
+                    let fasc = w.emit(format!("FILL_AREA_STYLE_COLOUR('',{rgb})"));
+                    let fas = w.emit(format!("FILL_AREA_STYLE('',({fasc}))"));
+                    let mut elems = vec![w.emit(format!("SURFACE_STYLE_FILL_AREA({fas})"))];
+                    if c[3] < 1.0 {
+                        let t = w.emit(format!("SURFACE_STYLE_TRANSPARENT({})", real(1.0 - c[3])));
+                        elems.push(w.emit(format!(
+                            "SURFACE_STYLE_RENDERING_WITH_PROPERTIES(.NORMAL_SHADING.,{rgb},({t}))"
+                        )));
+                    }
+                    let sss = w.emit(format!("SURFACE_SIDE_STYLE('',{})", list(elems)));
+                    let ssu = w.emit(format!("SURFACE_STYLE_USAGE(.BOTH.,{sss})"));
+                    let p = w.emit(format!("PRESENTATION_STYLE_ASSIGNMENT(({ssu}))"));
+                    styles.insert(key, p.clone());
+                    p
+                }
+            };
+            sitems.push(w.emit(format!("STYLED_ITEM('color',({psa}),{face})")));
+        }
+        w.emit(format!(
+            "MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',{},{ctx})",
+            list(sitems)
+        ));
+    }
+
     let mut out = String::new();
     out.push_str("ISO-10303-21;\nHEADER;\n");
     let _ = writeln!(
@@ -508,5 +578,5 @@ pub fn write_many(models: &[Resolved], name: &str) -> Result<(String, usize), St
         let _ = writeln!(out, "#{}={l};", i + 1);
     }
     out.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
-    Ok((out, solids + sheet_count))
+    Ok((out, names))
 }

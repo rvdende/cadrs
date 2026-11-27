@@ -50,6 +50,10 @@ pub struct Feature {
     /// Why the reader stepped over it, when it did: its read stopped (a class or layout not
     /// known yet) and the tree was read on after it. Its `kind` is then [`FeatureKind::Unknown`].
     pub skipped: Option<String>,
+    /// Suppressed in this configuration: the u32 at offset 4 of the 12 bytes after the node's
+    /// children is 1 (found on the VEX parts whose "30" configuration suppresses the length
+    /// cut, the other configurations having it at 0).
+    pub suppressed: bool,
 }
 
 /// What a feature is.
@@ -648,6 +652,10 @@ impl Cx<'_> {
             children,
             kind,
             skipped: None,
+            suppressed: {
+                let n = o.obj("node").and_then(|i| self.a.get(i)).unwrap_or(o);
+                n.u("suppressed") == Some(1)
+            },
         };
         let first_child = f.children.first().copied();
         match &mut f.kind {
@@ -1128,9 +1136,8 @@ impl Cx<'_> {
 }
 
 impl Feature {
-    /// Whether the feature is suppressed in its configuration. (Stub until the flag is decoded;
-    /// the feature-tree reader fills it in.)
+    /// Whether the feature is suppressed in its configuration ([`Feature::suppressed`]).
     pub fn is_suppressed(&self) -> bool {
-        false
+        self.suppressed
     }
 }

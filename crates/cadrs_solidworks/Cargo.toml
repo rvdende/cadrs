@@ -19,3 +19,4 @@ uuid.workspace = true
 web-time.workspace = true
 slotmap.workspace = true
 nalgebra.workspace = true
+cadrs_parasolid.workspace = true

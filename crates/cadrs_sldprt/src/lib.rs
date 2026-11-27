@@ -10,6 +10,7 @@ pub mod archive;
 mod classes;
 pub mod config0;
 pub mod container;
+pub mod design_table;
 pub mod features;
 pub mod keywords;
 pub mod mates;
@@ -342,6 +343,12 @@ impl SwDocument {
         self.streams
             .get("KeyWords")
             .map(|b| String::from_utf8_lossy(b).into_owned())
+    }
+
+    /// The design table, when the part has one (an embedded Excel workbook; see
+    /// [`design_table`]).
+    pub fn design_table(&self) -> Option<design_table::DesignTable> {
+        design_table::read_design_table(self.streams.get("OleItems")?)
     }
 
     /// Each configuration's name, by its N (`Config-N`): those [`Self::configurations`] names

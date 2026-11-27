@@ -91,7 +91,8 @@ fn files_to_step(files: &[XtFile], name: &str, include_hidden: bool) -> Result<S
         report.chart_edges += r.report.chart_edges;
         resolved.push(r);
     }
-    let (step, bodies) = step::write_many(&resolved, name)?;
+    let (step, names) = step::write_many(&resolved, name)?;
+    let bodies = names.len();
     let mut notes = Vec::new();
     if hidden_count > 0 {
         notes.push(format!("{hidden_count} hidden bodies left out"));
@@ -121,7 +122,7 @@ fn files_to_step(files: &[XtFile], name: &str, include_hidden: bool) -> Result<S
     Ok(StepOut {
         step,
         bodies,
-        names: vec![String::new(); bodies],
+        names,
         notes,
     })
 }

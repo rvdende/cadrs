@@ -3161,7 +3161,10 @@ fn native_pattern(g: &Sketch, c: &Value, map: &SketchMap) -> Option<NativePatter
     // The groups of curves; a group of a seed curve's own ends (`<curve>.start`) is covered by
     // the curves' copies, another point can't be a native pattern's.
     let all: std::collections::BTreeSet<usize> = instances.keys().map(|k| k.0).collect();
-    let seed_oids: Vec<&String> = all.iter().filter_map(|g| instances.get(&(*g, 0, 0))).collect();
+    let seed_oids: Vec<&String> = all
+        .iter()
+        .filter_map(|g| instances.get(&(*g, 0, 0)))
+        .collect();
     let mut groups = Vec::new();
     for &grp in &all {
         let oid = instances.get(&(grp, 0, 0))?;
@@ -3180,8 +3183,16 @@ fn native_pattern(g: &Sketch, c: &Value, map: &SketchMap) -> Option<NativePatter
         let k = curve(instances.get(&(first, i, j))?)?;
         Some(pts(k).first().copied()? - pts(seed0).first().copied()?)
     };
-    let a = if n1 > 1 { Some((step(1, 0)?, n1 as u32)) } else { None };
-    let b = if n2 > 1 { Some((step(0, 1)?, n2 as u32)) } else { None };
+    let a = if n1 > 1 {
+        Some((step(1, 0)?, n1 as u32))
+    } else {
+        None
+    };
+    let b = if n2 > 1 {
+        Some((step(0, 1)?, n2 as u32))
+    } else {
+        None
+    };
     if [a, b].iter().flatten().any(|(d, _)| d.length() < 1e-9) {
         return None;
     }
@@ -3192,7 +3203,11 @@ fn native_pattern(g: &Sketch, c: &Value, map: &SketchMap) -> Option<NativePatter
         (None, None) => return None,
     };
     let slot = |i: usize, j: usize| -> (i32, i32) {
-        if a.is_some() { (i as i32, j as i32) } else { (j as i32, 0) }
+        if a.is_some() {
+            (i as i32, j as i32)
+        } else {
+            (j as i32, 0)
+        }
     };
     let mut seeds = Vec::new();
     let mut copies = Vec::new();
@@ -3211,7 +3226,9 @@ fn native_pattern(g: &Sketch, c: &Value, map: &SketchMap) -> Option<NativePatter
                 let off = a.map_or(Vec2::ZERO, |(d, _)| d * i as f64)
                     + b.map_or(Vec2::ZERO, |(d, _)| d * j as f64);
                 let cp = pts(k);
-                if cp.len() != sp.len() || cp.iter().zip(&sp).any(|(p, q)| p.distance(*q + off) > 1e-6) {
+                if cp.len() != sp.len()
+                    || cp.iter().zip(&sp).any(|(p, q)| p.distance(*q + off) > 1e-6)
+                {
                     return None;
                 }
                 let (si, sj) = slot(i, j);
@@ -3238,7 +3255,11 @@ fn make_native(
     n: &NativePattern,
     map: &mut SketchMap,
 ) -> Result<(), CommandError> {
-    let copies: Vec<CurveId> = n.copies.iter().filter_map(|c| map.curves.get(&c.0).copied()).collect();
+    let copies: Vec<CurveId> = n
+        .copies
+        .iter()
+        .filter_map(|c| map.curves.get(&c.0).copied())
+        .collect();
     s.run(&EditSketch {
         element: el,
         feature: id,
@@ -3264,7 +3285,8 @@ fn make_native(
         } else if d.x.abs() < 1e-9 {
             (cadrs_sketch::CurveRef::YAxis, d.y < 0.0)
         } else {
-            let before: std::collections::HashSet<CurveId> = sketch_of(s, el, id)?.curves.keys().collect();
+            let before: std::collections::HashSet<CurveId> =
+                sketch_of(s, el, id)?.curves.keys().collect();
             s.run(&EditSketch {
                 element: el,
                 feature: id,
