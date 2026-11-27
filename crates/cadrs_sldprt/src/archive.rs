@@ -903,6 +903,7 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                     from: at,
                     to,
                     delta,
+                    resumed: 0,
                 });
                 let stop = match e {
                     ArchiveError::UnknownClass { at, .. }
@@ -914,6 +915,9 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                 r.skipped_defs.push((r.next, r.next + delta, names));
                 r.p = to;
                 r.next += delta;
+                if let Some(sk) = r.skipped.last_mut() {
+                    sk.resumed = r.next;
+                }
                 continue;
             }
             r.failed_slot = Some(slot);
@@ -952,6 +956,8 @@ pub struct Skip {
     pub from: usize,
     pub to: usize,
     pub delta: u32,
+    /// The archive index the read resumed at.
+    pub resumed: u32,
 }
 
 /// The names of the class definitions in `b`, in order.
@@ -1032,9 +1038,39 @@ fn read_with_skips(
     let mut plan: Vec<(usize, usize, u32)> = Vec::new();
     let (mut best, _) = run_plan(b, start, pre, legacy, version, &plan);
     let Some(node) = node else { return best };
-    for _ in 0..24 {
+    for _ in 0..64 {
         if best.complete() {
             break;
+        }
+        // A skipped stretch can hold far more objects than the offsets tried. The next failure
+        // tells: a new object of class index k that the read gave index j (a class defined
+        // after the last skip) means the skip held k − j more indices.
+        if let (Some(ArchiveError::UnknownClass { index: k, .. }), Some(last), Some(entry)) =
+            (&best.error, best.skipped.last(), plan.last().copied())
+        {
+            let mut cands: Vec<u32> = best
+                .classes
+                .iter()
+                .filter(|(j, _)| *j >= last.resumed && *k > *j)
+                .map(|(j, _)| entry.2 + (k - j))
+                .collect();
+            cands.sort_unstable();
+            cands.dedup();
+            let mut better: Option<(Archive, u32)> = None;
+            for d in cands.into_iter().take(80) {
+                let mut p = plan.clone();
+                *p.last_mut().unwrap() = (entry.0, entry.1, d);
+                let (a, _) = run_plan(b, start, pre, legacy, version, &p);
+                let beats = |x: &Archive, y: &Archive| (x.complete() && !y.complete()) || (!y.complete() && x.stopped_at > y.stopped_at);
+                if beats(&a, better.as_ref().map(|b| &b.0).unwrap_or(&best)) {
+                    better = Some((a, d));
+                }
+            }
+            if let Some((a, d)) = better {
+                plan.last_mut().unwrap().2 = d;
+                best = a;
+                continue;
+            }
         }
         let Some(slot) = best.failed_slot else { break };
         let Some(to) = next_feature_start(b, best.stopped_at, node) else {

@@ -138,6 +138,20 @@ impl Shape {
             .fold(0.0, f64::max);
         dv < 1e-3 && db < 0.05 && self.faces == other.faces
     }
+
+    /// Whether `other` is the same design built another way: as many faces, the same extent, and
+    /// the volume within 0.5 % (a loft cadrs rules by angle where SolidWorks follows its NURBS
+    /// form). cadrs's construction is kept then, not SolidWorks' artifact.
+    pub fn close(&self, other: &Shape) -> bool {
+        let dv = (self.volume - other.volume).abs() / self.volume.abs().max(1e-9);
+        let db = self
+            .bbox
+            .iter()
+            .zip(&other.bbox)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max);
+        dv < 5e-3 && db < 0.05 && self.faces == other.faces
+    }
 }
 
 /// Imports the SolidWorks part `bytes` (file `file_name`) for `user` at `now` (unix seconds).
@@ -236,6 +250,23 @@ pub fn import_part_into(
     let replayed = Shape::of(&s.parts(history_el));
     report.replayed = replayed;
     report.matches = matches!((exact, replayed), (Some(a), Some(b)) if a.matches(&b));
+    // Every feature replayed in full and the part the same design: the history is the part,
+    // cadrs's construction of it kept (with a note of the difference).
+    let all_full = report
+        .features
+        .iter()
+        .all(|f| matches!(f.outcome, FeatureOutcome::Full | FeatureOutcome::Ignored));
+    if !report.matches
+        && all_full
+        && let (Some(a), Some(b)) = (exact, replayed)
+        && a.close(&b)
+    {
+        report.matches = true;
+        report.notes.push(format!(
+            "the history builds the part with {:+.3} % of SolidWorks' volume: cadrs's own construction of a feature, kept",
+            (b.volume / a.volume - 1.0) * 100.0
+        ));
+    }
 
     // The parts are named after the file, as SolidWorks names a part's body (several: "name (2)" …).
     let solids: Vec<cadrs_core::PartId> = s

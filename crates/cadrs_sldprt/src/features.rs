@@ -221,8 +221,15 @@ pub struct Extrude {
     pub sketch: Option<u32>,
     /// Direction 1's end condition (SolidWorks' `swEndConditions_e`: 0 blind, 1 through all,
     /// 2 up to next, 3 up to vertex, 4 up to surface, 5 offset from surface, 6 mid plane, 7 up
-    /// to body), the u16 at byte 10 of [`Self::end_raw`]. Fitted: blind and through all only.
+    /// to body), the u32 at byte 16 of [`Self::end_raw`]. Seen: 0, 1 and 6 (mid plane: `depth`
+    /// is the total depth).
     pub end: u16,
+    /// Direction 2's end condition (the u32 at byte 20), when [`Self::both_directions`].
+    pub end2: u16,
+    /// SolidWorks' "reverse direction" (byte 10 of [`Self::end_raw`]). Seen on blind bosses
+    /// and on the controlled through-all cuts (C04 and kin, whose cut goes into the boss on
+    /// the sketch normal's side): check the direction against the material.
+    pub reversed: bool,
     /// Whether a second direction is used (fitted on two-direction blind extrudes).
     pub both_directions: bool,
     pub depth: Option<Dimension>,
@@ -468,7 +475,7 @@ impl Cx<'_> {
                 None => FeatureKind::Unknown,
             },
             "moExtrusion_c" | "moICE_c" => FeatureKind::Extrude(self.extrude(o)),
-            "moRevolution_c" => FeatureKind::Revolve(self.revolve(o)),
+            "moRevolution_c" | "moRevCut_c" => FeatureKind::Revolve(self.revolve(o)),
             "Fillet_c" => FeatureKind::Fillet(Fillet {
                 radius: o.f("radius").unwrap_or(0.0),
                 dimension: self.list_dim(o, "radii"),
@@ -1038,7 +1045,9 @@ impl Cx<'_> {
             // body: C20's merging Boss-Extrude2 is a moICE_c with op 102, like the cuts).
             cut: is_cut(o),
             sketch: None,
-            end: u16_at(10),
+            end: u16_at(16),
+            end2: u16_at(20),
+            reversed: raw.get(10).is_some_and(|&b| b != 0),
             both_directions: raw.get(2) == Some(&0),
             depth: spec.and_then(|s| self.dim(s.get("dim"))),
             depth2: spec.and_then(|s| self.dim(s.get("dim2"))),
@@ -1055,7 +1064,7 @@ impl Cx<'_> {
     fn revolve(&self, o: &Obj) -> Revolve {
         let spec = self.obj(o.get("end_spec"));
         Revolve {
-            cut: is_cut(o),
+            cut: o.class == "moRevCut_c" || is_cut(o),
             sketch: None,
             axis: self
                 .obj(o.get("axis"))

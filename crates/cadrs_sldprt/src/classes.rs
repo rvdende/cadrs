@@ -612,7 +612,8 @@ impl Reader<'_> {
                 self.put(id, "edge", e);
                 self.skip(2)?;
             }
-            "moRevolution_c" => {
+            // a revolve, and a revolved cut (laid out the same)
+            "moRevolution_c" | "moRevCut_c" => {
                 self.feature(id)?;
                 self.body_header(id, false)?;
                 self.body_tail(id)?;

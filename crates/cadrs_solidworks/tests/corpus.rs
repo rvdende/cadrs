@@ -44,8 +44,7 @@ fn label(p: &std::path::Path) -> String {
     )
 }
 
-/// Every controlled part imports; prints how many replay to the saved body. Fails only when a
-/// part's exact body doesn't import (the replay is still growing: see the report).
+/// Every controlled part imports its exact body and its history rebuilds it.
 #[test]
 fn controlled_parts_import() {
     let parts = controlled();
@@ -64,6 +63,8 @@ fn controlled_parts_import() {
                 }
                 if i.report.matches {
                     matched += 1;
+                } else {
+                    failures.push(format!("{name}: the history does not build the part"));
                 }
             }
             Err(e) => failures.push(format!("{name}: {e}")),
