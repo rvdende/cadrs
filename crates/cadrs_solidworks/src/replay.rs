@@ -192,7 +192,7 @@ struct Replay<'a> {
     /// when the part has no imported bodies (those are outside the deltas).
     partition: Option<(Vec<u8>, Vec<Vec<u8>>)>,
     /// The body SolidWorks had after each rollback mark, as imported (cached).
-    saved_at: HashMap<u32, Option<Shape>>,
+    saved_at: HashMap<u32, Option<(Shape, Vec<Part>)>>,
     /// Features checked against SolidWorks' body after them, and how many matched.
     checked: (usize, usize),
     links: Vec<DimLink>,
@@ -469,8 +469,13 @@ impl Replay<'_> {
     /// The shape of the body SolidWorks had at rollback mark `mark` (after a feature), imported
     /// into a scratch Part Studio; `None` when the part's deltas don't give it.
     fn saved_shape_at(&mut self, mark: u32) -> Option<Shape> {
+        self.saved_at(mark).map(|(s, _)| s)
+    }
+
+    /// The parts SolidWorks had at rollback mark `mark`, with their shape (cached).
+    fn saved_at(&mut self, mark: u32) -> Option<(Shape, Vec<Part>)> {
         if let Some(s) = self.saved_at.get(&mark) {
-            return *s;
+            return s.clone();
         }
         let shape = (|| {
             let (partition, deltas) = self.partition.as_ref()?;
@@ -500,12 +505,65 @@ impl Replay<'_> {
                     units: None,
                 })
                 .is_ok();
-            let shape = ok.then(|| Shape::of(&self.s.parts(el))).flatten();
+            let parts = if ok { self.s.parts(el) } else { Vec::new() };
             let _ = self.s.run(&cadrs_core::commands::DeleteElement { id: el });
-            shape
+            Shape::of(&parts).map(|s| (s, parts))
         })();
-        self.saved_at.insert(mark, shape);
+        self.saved_at.insert(mark, shape.clone());
         shape
+    }
+
+    /// The edges of the parts now that SolidWorks' body after feature `f` no longer has: their
+    /// middles off its surface (by more than `away` mm). What a fillet or chamfer whose edges
+    /// the tree doesn't name rounded or cut.
+    fn edges_gone_after(&mut self, f: &sw::Feature, away: f64) -> Vec<EdgeOrFace> {
+        let Some((_, after)) = f.mark.and_then(|m| self.saved_at(m)) else {
+            return Vec::new();
+        };
+        let tris: Vec<[Vec3; 3]> = after
+            .iter()
+            .flat_map(|p| {
+                let s = &p.solid;
+                s.indices
+                    .chunks_exact(3)
+                    .map(|t| {
+                        [
+                            s.positions[t[0] as usize],
+                            s.positions[t[1] as usize],
+                            s.positions[t[2] as usize],
+                        ]
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let mut out = Vec::new();
+        for part in &self.parts {
+            for e in &part.solid.edges {
+                if e.points.is_empty() {
+                    continue;
+                }
+                // (The middle along it: a straight edge has only its two ends.)
+                let m = e.midpoint();
+                let d = tris
+                    .iter()
+                    .map(|t| point_triangle_distance(m, t))
+                    .fold(f64::INFINITY, f64::min);
+                if std::env::var_os("CADRS_SW_DEBUG").is_some() {
+                    eprintln!(
+                        "edge mid {m:?} {} points: {d:.4} from the body after",
+                        e.points.len()
+                    );
+                }
+                if d > away {
+                    out.push(EdgeOrFace::Edge(EdgeRef {
+                        part: part.id,
+                        edge: e.name,
+                        seed: m,
+                    }));
+                }
+            }
+        }
+        out
     }
 
     /// Whether the parts now are SolidWorks' body after feature `f` (`None`: not known).
@@ -1648,11 +1706,26 @@ impl Replay<'_> {
         x: &sw::Fillet,
         fr: &mut FeatureReport,
     ) -> Result<(), String> {
-        let entities = self.edges(&x.edges, fr);
+        let r = x.dimension.as_ref().map_or(x.radius, |d| d.value) * 1000.0;
+        // (CADRS_SW_NO_EDGE_NAMES: edges from the body after it alone, to test that way.)
+        let mut entities = if std::env::var_os("CADRS_SW_NO_EDGE_NAMES").is_some() {
+            Vec::new()
+        } else {
+            self.edges(&x.edges, fr)
+        };
+        if entities.is_empty() && r > 0.0 {
+            // The edges SolidWorks' body after it no longer has (rounded away).
+            entities = self.edges_gone_after(f, (0.1 * r).max(1e-3));
+            if !entities.is_empty() {
+                fr.notes.push(format!(
+                    "its {} edges found from SolidWorks' body after it",
+                    entities.len()
+                ));
+            }
+        }
         if entities.is_empty() {
             return Err("none of its edges was found".into());
         }
-        let r = x.dimension.as_ref().map_or(x.radius, |d| d.value) * 1000.0;
         let kind = FeatureKind::Fillet(FilletFeature {
             entities,
             size: r,
@@ -1669,11 +1742,26 @@ impl Replay<'_> {
         x: &sw::Chamfer,
         fr: &mut FeatureReport,
     ) -> Result<(), String> {
-        let entities = self.edges(&x.edges, fr);
+        let d = x.distance.as_ref().ok_or("its distance is not read")?.value * 1000.0;
+        // (CADRS_SW_NO_EDGE_NAMES: edges from the body after it alone, to test that way.)
+        let mut entities = if std::env::var_os("CADRS_SW_NO_EDGE_NAMES").is_some() {
+            Vec::new()
+        } else {
+            self.edges(&x.edges, fr)
+        };
+        if entities.is_empty() && d > 0.0 {
+            // The edges SolidWorks' body after it no longer has (cut away).
+            entities = self.edges_gone_after(f, (0.1 * d).max(1e-3));
+            if !entities.is_empty() {
+                fr.notes.push(format!(
+                    "its {} edges found from SolidWorks' body after it",
+                    entities.len()
+                ));
+            }
+        }
         if entities.is_empty() {
             return Err("none of its edges was found".into());
         }
-        let d = x.distance.as_ref().ok_or("its distance is not read")?.value * 1000.0;
         let mut c = ChamferFeature {
             entities,
             distance: d,
@@ -1836,4 +1924,55 @@ fn dimension_of(
 fn fmt_num(v: f64) -> String {
     let s = format!("{v:.6}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// The distance from `p` to the triangle `t`.
+fn point_triangle_distance(p: Vec3, t: &[Vec3; 3]) -> f64 {
+    let [a, b, c] = *t;
+    let (ab, ac, ap) = (sub(b, a), sub(c, a), sub(p, a));
+    let (d1, d2) = (dot(ab, ap), dot(ac, ap));
+    let closest = |q: Vec3| norm3(sub(p, q));
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return closest(a);
+    }
+    let bp = sub(p, b);
+    let (d3, d4) = (dot(ab, bp), dot(ac, bp));
+    if d3 >= 0.0 && d4 <= d3 {
+        return closest(b);
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        let v = d1 / (d1 - d3);
+        return closest(add(a, scale3(ab, v)));
+    }
+    let cp = sub(p, c);
+    let (d5, d6) = (dot(ab, cp), dot(ac, cp));
+    if d6 >= 0.0 && d5 <= d6 {
+        return closest(c);
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        let w = d2 / (d2 - d6);
+        return closest(add(a, scale3(ac, w)));
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
+        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return closest(add(b, scale3(sub(c, b), w)));
+    }
+    let denom = 1.0 / (va + vb + vc);
+    let (v, w) = (vb * denom, vc * denom);
+    closest(add(a, add(scale3(ab, v), scale3(ac, w))))
+}
+
+fn add(a: Vec3, b: Vec3) -> Vec3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+fn scale3(a: Vec3, k: f64) -> Vec3 {
+    [a[0] * k, a[1] * k, a[2] * k]
+}
+
+fn norm3(a: Vec3) -> f64 {
+    dot(a, a).sqrt()
 }
