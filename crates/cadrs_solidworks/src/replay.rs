@@ -188,6 +188,13 @@ pub fn feature_dims(kind: &SwKind) -> Vec<(&sw::Dimension, bool)> {
 }
 
 struct Replay<'a> {
+    /// The saved configuration's partition and its deltas (the bodies after each feature),
+    /// when the part has no imported bodies (those are outside the deltas).
+    partition: Option<(Vec<u8>, Vec<Vec<u8>>)>,
+    /// The body SolidWorks had after each rollback mark, as imported (cached).
+    saved_at: HashMap<u32, Option<Shape>>,
+    /// Features checked against SolidWorks' body after them, and how many matched.
+    checked: (usize, usize),
     links: Vec<DimLink>,
     alternatives: Vec<(FeatureId, Vec<FeatureKind>)>,
     s: &'a mut Studio,
@@ -238,7 +245,35 @@ pub fn replay(
                 .map(|(_, v)| cadrs_sldprt::container::embedded_sections(v))
         })
         .unwrap_or_default();
+    let imports = tree.features.iter().any(|f| {
+        matches!(f.kind, SwKind::ImportedBody | SwKind::ImportedSurface)
+            || matches!(
+                f.class.as_str(),
+                "moBaseBody_c" | "moMBimport_c" | "moRefSurface_c"
+            )
+    });
+    let partition = (!imports)
+        .then(|| {
+            let n = sw.active_config()?;
+            let name = sw
+                .partition_streams()
+                .into_iter()
+                .find(|p| p.0 == n)?
+                .1
+                .to_string();
+            let stream = sw.streams.streams.get(&name)?;
+            let mut sections = cadrs_sldprt::container::sections(stream, 0);
+            if sections.is_empty() {
+                return None;
+            }
+            let first = sections.remove(0);
+            Some((first, sections))
+        })
+        .flatten();
     let mut r = Replay {
+        partition,
+        saved_at: HashMap::new(),
+        checked: (0, 0),
         links: Vec::new(),
         alternatives: Vec::new(),
         local_bodies,
@@ -254,6 +289,12 @@ pub fn replay(
     };
     for f in &tree.features {
         r.feature(f, report);
+    }
+    if r.checked.0 > 0 {
+        report.notes.push(format!(
+            "{} of {} features checked build SolidWorks' body after them",
+            r.checked.1, r.checked.0
+        ));
     }
     ReplayMap {
         features: r.features,
@@ -319,6 +360,28 @@ impl Replay<'_> {
             fr.outcome = FeatureOutcome::Skipped(why);
         } else if fr.outcome == FeatureOutcome::Full && !fr.notes.is_empty() {
             fr.outcome = FeatureOutcome::Partial;
+        }
+        // Checked against the body SolidWorks had after this feature.
+        if matches!(fr.outcome, FeatureOutcome::Full | FeatureOutcome::Partial)
+            && let Some(mark) = f.mark
+            && let Some(want) = self.saved_shape_at(mark)
+        {
+            self.checked.0 += 1;
+            match Shape::of(&self.parts) {
+                Some(got) if want.close(&got) => self.checked.1 += 1,
+                got => {
+                    let got = got.map_or("no solid".to_string(), |g| {
+                        format!("{:.3} mm³, {} faces", g.volume, g.faces)
+                    });
+                    fr.notes.push(format!(
+                        "differs from SolidWorks' body after it ({:.3} mm³, {} faces): {got}",
+                        want.volume, want.faces
+                    ));
+                    if fr.outcome == FeatureOutcome::Full {
+                        fr.outcome = FeatureOutcome::Partial;
+                    }
+                }
+            }
         }
         report.features.push(fr);
     }
@@ -401,6 +464,54 @@ impl Replay<'_> {
             }
             self.parts = b.parts.clone();
         }
+    }
+
+    /// The shape of the body SolidWorks had at rollback mark `mark` (after a feature), imported
+    /// into a scratch Part Studio; `None` when the part's deltas don't give it.
+    fn saved_shape_at(&mut self, mark: u32) -> Option<Shape> {
+        if let Some(s) = self.saved_at.get(&mark) {
+            return *s;
+        }
+        let shape = (|| {
+            let (partition, deltas) = self.partition.as_ref()?;
+            let deltas: Vec<&[u8]> = deltas.iter().map(Vec::as_slice).collect();
+            let file = cadrs_parasolid::partition_at_mark(partition, &deltas, mark).ok()?;
+            let step = cadrs_parasolid::file_to_step(&file, "part").ok()?;
+            if step.bodies == 0 {
+                return None;
+            }
+            let el = ElementId::new();
+            self.s
+                .run(&cadrs_core::commands::AddElement {
+                    id: el,
+                    kind: cadrs_core::commands::NewElementKind::PartStudio,
+                    name: Some(format!("mark {mark}")),
+                    after: None,
+                })
+                .ok()?;
+            let ok = self
+                .s
+                .run(&cadrs_core::import::AddImport {
+                    element: el,
+                    feature: FeatureId::new(),
+                    file_name: format!("mark-{mark}.step"),
+                    bytes: std::sync::Arc::new(step.step.into_bytes()),
+                    y_axis_up: true,
+                    units: None,
+                })
+                .is_ok();
+            let shape = ok.then(|| Shape::of(&self.s.parts(el))).flatten();
+            let _ = self.s.run(&cadrs_core::commands::DeleteElement { id: el });
+            shape
+        })();
+        self.saved_at.insert(mark, shape);
+        shape
+    }
+
+    /// Whether the parts now are SolidWorks' body after feature `f` (`None`: not known).
+    fn as_saved_after(&mut self, f: &sw::Feature) -> Option<bool> {
+        let want = self.saved_shape_at(f.mark?)?;
+        Some(Shape::of(&self.parts).is_some_and(|got| want.close(&got)))
     }
 
     // Planes ------------------------------------------------------------------------------
@@ -1027,6 +1138,16 @@ impl Replay<'_> {
                 })
                 .collect();
             let id = self.add(f, "Extrude", kinds[0].clone(), fr)?;
+            // The body after it, where known, picks the candidate at once.
+            if self.as_saved_after(f).is_some() {
+                for k in &kinds {
+                    self.set_kind(id, k.clone(), fr);
+                    if self.as_saved_after(f) == Some(true) {
+                        return Ok(());
+                    }
+                }
+                self.set_kind(id, kinds[0].clone(), fr);
+            }
             fr.notes.push(format!(
                 "the face it starts from is named in another model: {} candidates, checked against the configurations",
                 kinds.len()
@@ -1036,6 +1157,18 @@ impl Replay<'_> {
         }
         let make = |flip: bool| make_from(flip, from);
         let id = self.add(f, "Extrude", FeatureKind::Extrude(make(first)), fr)?;
+        // SolidWorks' own body after it says which way, where the part's deltas give it.
+        match self.as_saved_after(f) {
+            Some(true) => return Ok(()),
+            Some(false) if !symmetric => {
+                self.set_kind(id, FeatureKind::Extrude(make(!first)), fr);
+                if self.as_saved_after(f) != Some(true) {
+                    self.set_kind(id, FeatureKind::Extrude(make(first)), fr);
+                }
+                return Ok(());
+            }
+            _ => {}
+        }
         if symmetric || self.plausible(before, x.cut) {
             return Ok(());
         }
