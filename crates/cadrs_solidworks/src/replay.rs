@@ -188,6 +188,8 @@ pub fn feature_dims(kind: &SwKind) -> Vec<(&sw::Dimension, bool)> {
 }
 
 struct Replay<'a> {
+    /// Reference axes, by SolidWorks feature: a point on each and its direction (cadrs space).
+    axes: HashMap<u32, (Vec3, Vec3)>,
     /// The sketches replayed, in order, and those a feature has used.
     sketch_order: Vec<u32>,
     consumed: std::collections::HashSet<u32>,
@@ -274,6 +276,7 @@ pub fn replay(
         })
         .flatten();
     let mut r = Replay {
+        axes: HashMap::new(),
         sketch_order: Vec::new(),
         consumed: std::collections::HashSet::new(),
         partition,
@@ -337,6 +340,13 @@ impl Replay<'_> {
                 if !n.is_empty() && !n.starts_with("Material <") {
                     report.material = Some((n.clone(), None));
                 }
+                fr.outcome = FeatureOutcome::Ignored;
+                Ok(())
+            }
+            // A reference axis builds nothing; kept (cadrs space) for what turns about it.
+            SwKind::RefAxis(a) => {
+                self.axes
+                    .insert(f.id, (to_cadrs(a.start), dir_to_cadrs(a.direction)));
                 fr.outcome = FeatureOutcome::Ignored;
                 Ok(())
             }
