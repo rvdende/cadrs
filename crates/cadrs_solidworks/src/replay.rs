@@ -975,6 +975,47 @@ impl Replay<'_> {
         Ok(())
     }
 
+    /// How well the parts now fit SolidWorks' body after `f`: 2 the same, 1 close (the same
+    /// design built another way), 0 neither; `None` not known.
+    fn fit_after(&mut self, f: &sw::Feature) -> Option<u8> {
+        let want = self.saved_shape_at(self.mark_after(f)?)?;
+        Some(match Shape::of(&self.parts) {
+            Some(got) if want.matches(&got) => 2,
+            Some(got) if want.close(&got) => 1,
+            _ => 0,
+        })
+    }
+
+    /// Gives feature `id` (SolidWorks' `f`) the first of `kinds` that builds SolidWorks' body
+    /// after it, else the first close to it, else the first of them. `kinds[0]` is what `id`
+    /// has now. Whether one fitted (`None`: nothing to check against).
+    fn pick(
+        &mut self,
+        f: &sw::Feature,
+        id: FeatureId,
+        kinds: &[FeatureKind],
+        fr: &mut FeatureReport,
+    ) -> Option<bool> {
+        let mut best: Option<(u8, usize)> = None;
+        for (i, k) in kinds.iter().enumerate() {
+            if i > 0 {
+                self.set_kind(id, k.clone(), fr);
+            }
+            let fit = self.fit_after(f)?;
+            if fit == 2 {
+                return Some(true);
+            }
+            if best.is_none_or(|(b, _)| fit > b) {
+                best = Some((fit, i));
+            }
+        }
+        let (fit, i) = best?;
+        if i + 1 != kinds.len() {
+            self.set_kind(id, kinds[i].clone(), fr);
+        }
+        Some(fit > 0)
+    }
+
     fn as_saved_after(&mut self, f: &sw::Feature) -> Option<bool> {
         let want = self.saved_shape_at(self.mark_after(f)?)?;
         Some(Shape::of(&self.parts).is_some_and(|got| want.close(&got)))
@@ -1617,14 +1658,8 @@ impl Replay<'_> {
                 .collect();
             let id = self.add(f, "Extrude", kinds[0].clone(), fr)?;
             // The body after it, where known, picks the candidate at once.
-            if self.as_saved_after(f).is_some() {
-                for k in &kinds {
-                    self.set_kind(id, k.clone(), fr);
-                    if self.as_saved_after(f) == Some(true) {
-                        return Ok(());
-                    }
-                }
-                self.set_kind(id, kinds[0].clone(), fr);
+            if self.pick(f, id, &kinds, fr) == Some(true) {
+                return Ok(());
             }
             fr.notes.push(format!(
                 "the face it starts from is named in another model: {} candidates, checked against the configurations",
@@ -1636,13 +1671,13 @@ impl Replay<'_> {
         let make = |flip: bool| make_from(flip, from);
         let id = self.add(f, "Extrude", FeatureKind::Extrude(make(first)), fr)?;
         // SolidWorks' own body after it says which way, where the part's deltas give it.
-        match self.as_saved_after(f) {
-            Some(true) => return Ok(()),
-            Some(false) => {
+        match self.fit_after(f) {
+            Some(2) => return Ok(()),
+            Some(_) => {
                 // The other way; then the other end conditions (one the tree read wrongly or
                 // not at all): through all one way or both, mid plane, blind.
                 let base = make(first);
-                let mut tries: Vec<ExtrudeFeature> = Vec::new();
+                let mut tries: Vec<ExtrudeFeature> = vec![base.clone()];
                 if !symmetric {
                     tries.push(make(!first));
                 }
@@ -1680,13 +1715,8 @@ impl Replay<'_> {
                         ..base.clone()
                     });
                 }
-                for t in tries {
-                    self.set_kind(id, FeatureKind::Extrude(t), fr);
-                    if self.as_saved_after(f) == Some(true) {
-                        return Ok(());
-                    }
-                }
-                self.set_kind(id, FeatureKind::Extrude(base), fr);
+                let kinds: Vec<FeatureKind> = tries.into_iter().map(FeatureKind::Extrude).collect();
+                self.pick(f, id, &kinds, fr);
                 return Ok(());
             }
             None => {}
