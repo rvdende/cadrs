@@ -5,6 +5,7 @@
 //! by *SLDPRT format research* (blussyya, CC BY-SA 4.0) and its Apache-2.0 reference reader
 //! (solidworks-converters, `src/parasolid/`); see `NOTICE`.
 
+pub mod appearance;
 pub mod deltas;
 pub mod fit;
 pub mod geom;
@@ -14,6 +15,7 @@ pub mod resolve;
 pub mod step;
 pub mod xt;
 
+pub use appearance::{Appearances, BodyLook, FaceLook};
 pub use deltas::partition_at_mark;
 pub use xt::{Node, Value, XtFile, parse};
 
@@ -127,6 +129,20 @@ fn files_to_step(files: &[XtFile], name: &str, include_hidden: bool) -> Result<S
         names,
         notes,
     })
+}
+
+/// The bodies' names and colours, and the faces with colours of their own (each by a point on
+/// it), of any transmit data; hidden bodies left out, bodies in the file's order.
+pub fn appearances(transmit: &[u8]) -> Result<Appearances, String> {
+    appearances_of(&parse(transmit)?)
+}
+
+/// [`appearances`] of a file already read (a partition replayed to a mark, say).
+pub fn appearances_of(file: &XtFile) -> Result<Appearances, String> {
+    let hidden = model::hidden_bodies(file);
+    let m = model::build(file, &hidden)?;
+    let r = resolve::resolve(m, FIT_TOLERANCE)?;
+    appearance::of_resolved(&r)
 }
 
 /// How close a fitted curve or surface must come to the exact one (m).

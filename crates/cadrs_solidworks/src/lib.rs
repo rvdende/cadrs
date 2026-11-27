@@ -11,6 +11,7 @@
 //! body as an Import in its own Part Studio, first, and the history beside it, so what opens is
 //! never less than the part; the [`report::ImportReport`] says which features fell short.
 
+pub mod appearance;
 pub mod assembly;
 pub mod configurations;
 pub mod equations;
@@ -312,6 +313,12 @@ pub fn import_part_into(
                 });
             }
         }
+    }
+    // SolidWorks' colours on the history's parts (the saved body's Import has them already).
+    if report.matches
+        && let Ok(p) = sw.active_partition()
+    {
+        appearance::apply(s, history_el, &p.data, &mut report);
     }
     let element = if report.matches {
         // The history is the part: the exact body's tab goes.

@@ -1290,3 +1290,183 @@ fn deltas_read_everywhere() {
     }
     assert!(!failures.iter().any(|f| f.0), "controlled parts failed");
 }
+
+/// Appearances over the corpus: coloured bodies and faces; a point found inside every face of
+/// every part (plane faces checked by even-odd counting against their loops).
+#[test]
+fn appearances_everywhere() {
+    use cadrs_parasolid::geom::*;
+    let Some(dir) = corpus() else { return };
+    let mut files: Vec<PathBuf> = controlled()
+        .into_iter()
+        .map(|d| d.join("model.SLDPRT"))
+        .collect();
+    let mut stack = vec![dir.join("test files online")];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() && !p.ends_with("not-a-part") {
+                stack.push(p);
+            } else if p
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("sldprt"))
+            {
+                files.push(p);
+            }
+        }
+    }
+    let (mut parts, mut bodies, mut coloured_bodies, mut named, mut faces, mut coloured_faces) =
+        (0, 0, 0, 0, 0, 0);
+    let (mut planes, mut outside, mut missing) = (0, Vec::new(), Vec::new());
+    let mut most = (0, String::new());
+    for p in &files {
+        let Ok(data) = partition(p) else { continue };
+        let Ok(file) = cadrs_parasolid::parse(&data) else {
+            continue;
+        };
+        let hidden = cadrs_parasolid::model::hidden_bodies(&file);
+        let Ok(m) = cadrs_parasolid::model::build(&file, &hidden) else {
+            continue;
+        };
+        let Ok(r) = cadrs_parasolid::resolve::resolve(m, cadrs_parasolid::FIT_TOLERANCE) else {
+            continue;
+        };
+        let a = cadrs_parasolid::appearance::of_resolved(&r).unwrap();
+        parts += 1;
+        bodies += a.bodies.len();
+        coloured_bodies += a.bodies.iter().filter(|b| b.colour.is_some()).count();
+        named += a.bodies.iter().filter(|b| !b.name.is_empty()).count();
+        coloured_faces += a.faces.len();
+        if a.faces.len() > most.0 {
+            most = (
+                a.faces.len(),
+                p.file_name().unwrap().to_string_lossy().into_owned(),
+            );
+        }
+        for f in &r.model.faces {
+            faces += 1;
+            let Some((pt, _)) = cadrs_parasolid::appearance::point_on_face(&r, f.id) else {
+                missing.push(format!("{} face {}", p.display(), f.source));
+                continue;
+            };
+            let SurfKind::Plane { p: o, n, x } = r.model.geo.surfaces[f.surface].kind else {
+                continue;
+            };
+            planes += 1;
+            let y = cross(n, x);
+            let uv = |q: V3| (dot(sub(q, o), x), dot(sub(q, o), y));
+            let (pu, pv) = uv(pt);
+            let mut inside = false;
+            for l in &f.loops {
+                let mut poly = Vec::new();
+                for co in &l.coedges {
+                    let e = &r.edges[&co.edge];
+                    let mut q: Vec<(f64, f64)> = (0..=48)
+                        .map(|k| {
+                            uv(r.model
+                                .geo
+                                .curve_point(e.curve, e.t0 + (e.t1 - e.t0) * k as f64 / 48.0))
+                        })
+                        .collect();
+                    if !co.sense {
+                        q.reverse();
+                    }
+                    poly.extend(q);
+                }
+                for i in 0..poly.len() {
+                    let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+                    if (a.1 > pv) != (b.1 > pv) && pu < (b.0 - a.0) * (pv - a.1) / (b.1 - a.1) + a.0
+                    {
+                        inside = !inside;
+                    }
+                }
+            }
+            if !inside {
+                outside.push(format!("{} face {}", p.display(), f.source));
+            }
+        }
+    }
+    eprintln!(
+        "appearances: {parts} parts, {bodies} bodies ({coloured_bodies} coloured, {named} named), {coloured_faces} faces coloured apart from their body (most: {} in {}); points: {faces} faces, {} without, {planes} planes, {} outside",
+        most.0,
+        most.1,
+        missing.len(),
+        outside.len()
+    );
+    for x in missing.iter().chain(&outside).take(10) {
+        eprintln!("  {x}");
+    }
+    // One plane face of the spring part 5f8e9db3 (350, a loop of one long fitted edge and a
+    // 0.4 mm line) gets a point the even-odd count puts outside: allowed, one in a thousand.
+    assert!(
+        missing.is_empty() && outside.len() * 1000 <= planes,
+        "{} plane points outside",
+        outside.len()
+    );
+}
+
+#[test]
+#[ignore]
+fn debug_point_on_face() {
+    let Some(dir) = corpus() else { return };
+    let path = dir.join(std::env::var("FILE").unwrap());
+    let want: usize = std::env::var("FACE").unwrap().parse().unwrap();
+    let f = cadrs_parasolid::parse(&partition(&path).unwrap()).unwrap();
+    let m = cadrs_parasolid::model::build(&f, &Default::default()).unwrap();
+    let r = cadrs_parasolid::resolve::resolve(m, cadrs_parasolid::FIT_TOLERANCE).unwrap();
+    for face in r.model.faces.iter().filter(|x| x.source == want) {
+        eprintln!(
+            "face {} same_sense {} surface {:?}",
+            face.id,
+            face.same_sense,
+            format!("{:?}", r.model.geo.surfaces[face.surface].kind)
+                .chars()
+                .take(120)
+                .collect::<String>()
+        );
+        eprintln!(
+            "point {:?}",
+            cadrs_parasolid::appearance::point_on_face(&r, face.id)
+        );
+        for (li, l) in face.loops.iter().enumerate() {
+            for co in &l.coedges {
+                let e = &r.edges[&co.edge];
+                let a = r.model.geo.curve_point(e.curve, e.t0);
+                let b = r.model.geo.curve_point(e.curve, (e.t0 + e.t1) / 2.0);
+                eprintln!(
+                    "  loop {li} edge {} sense {} t {:.3}->{:.3} start {a:?} mid {b:?}",
+                    co.edge, co.sense, e.t0, e.t1
+                );
+            }
+        }
+    }
+}
+
+/// Every resolved edge's curve starts at its start vertex and ends at its end vertex.
+#[test]
+#[ignore]
+fn debug_edge_ends() {
+    let Some(dir) = corpus() else { return };
+    let path = dir.join(std::env::var("FILE").unwrap());
+    let f = cadrs_parasolid::parse(&partition(&path).unwrap()).unwrap();
+    let m = cadrs_parasolid::model::build(&f, &Default::default()).unwrap();
+    let raw = m.clone();
+    let r = cadrs_parasolid::resolve::resolve(m, cadrs_parasolid::FIT_TOLERANCE).unwrap();
+    for e in r.edges.values() {
+        let a = r.model.geo.curve_point(e.curve, e.t0);
+        let b = r.model.geo.curve_point(e.curve, e.t1);
+        let (va, vb) = (r.model.vertices[&e.v[0]].p, r.model.vertices[&e.v[1]].p);
+        let (da, db) = (
+            cadrs_parasolid::geom::dist(a, va),
+            cadrs_parasolid::geom::dist(b, vb),
+        );
+        if da.max(db) > 1e-6 {
+            let k = raw
+                .edges
+                .get(&e.id)
+                .map(|x| cadrs_parasolid::model::describe(&raw, x))
+                .unwrap_or_default();
+            eprintln!("edge {}: start {da:.2e} end {db:.2e} off ({k})", e.id);
+        }
+    }
+}
