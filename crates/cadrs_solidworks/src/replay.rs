@@ -188,6 +188,9 @@ pub fn feature_dims(kind: &SwKind) -> Vec<(&sw::Dimension, bool)> {
 }
 
 struct Replay<'a> {
+    /// The sketches replayed, in order, and those a feature has used.
+    sketch_order: Vec<u32>,
+    consumed: std::collections::HashSet<u32>,
     /// The saved configuration's partition and its deltas (the bodies after each feature),
     /// when the part has no imported bodies (those are outside the deltas).
     partition: Option<(Vec<u8>, Vec<Vec<u8>>)>,
@@ -271,6 +274,8 @@ pub fn replay(
         })
         .flatten();
     let mut r = Replay {
+        sketch_order: Vec::new(),
+        consumed: std::collections::HashSet::new(),
         partition,
         saved_at: HashMap::new(),
         checked: (0, 0),
@@ -950,6 +955,7 @@ impl Replay<'_> {
         }
         self.constrain(f.id, id, sk, &pts, &map, fr);
         self.sketches.insert(f.id, map);
+        self.sketch_order.push(f.id);
         self.rebuild(id, fr);
         Ok(())
     }
@@ -1147,10 +1153,23 @@ impl Replay<'_> {
     // Features made from a sketch ----------------------------------------------------------
 
     /// The cadrs sketch and map of SolidWorks sketch feature `id`.
-    fn sketch_map(&self, id: Option<u32>) -> Result<&SketchMap, String> {
-        let id = id.ok_or("its sketch is not read")?;
+    fn sketch_map(&mut self, id: Option<u32>) -> Result<SketchMap, String> {
+        // Not named (the tree didn't read the link): the last sketch replayed that no feature
+        // has used yet, as SolidWorks puts a feature's sketch just before it. The body after
+        // the feature checks it.
+        let id = match id {
+            Some(id) => id,
+            None => *self
+                .sketch_order
+                .iter()
+                .rev()
+                .find(|s| !self.consumed.contains(*s))
+                .ok_or("its sketch is not read")?,
+        };
+        self.consumed.insert(id);
         self.sketches
             .get(&id)
+            .cloned()
             .ok_or_else(|| format!("its sketch (feature {id}) was not replayed"))
     }
 
@@ -1169,9 +1188,7 @@ impl Replay<'_> {
             x.cut = true;
         }
         let x = &x;
-        let map = self
-            .sketch_map(x.sketch.or_else(|| f.children.first().copied()))?
-            .clone();
+        let map = self.sketch_map(x.sketch.or_else(|| f.children.first().copied()))?;
         let plane = map.plane.ok_or("its sketch has no plane")?;
         let frame = map.sw_frame.ok_or("its sketch has no plane")?;
         // Extruding along the SolidWorks sketch normal (a cut into the material, against it).
@@ -1410,9 +1427,7 @@ impl Replay<'_> {
         x: &sw::Revolve,
         fr: &mut FeatureReport,
     ) -> Result<(), String> {
-        let map = self
-            .sketch_map(x.sketch.or_else(|| f.children.first().copied()))?
-            .clone();
+        let map = self.sketch_map(x.sketch.or_else(|| f.children.first().copied()))?;
         let axis = match &x.axis {
             Some(External::SketchEntity {
                 entity: Some(SkEntity::Line(i)),
@@ -1488,9 +1503,7 @@ impl Replay<'_> {
         x: &sw::SplitLine,
         fr: &mut FeatureReport,
     ) -> Result<(), String> {
-        let map = self
-            .sketch_map(x.sketch.or_else(|| f.children.first().copied()))?
-            .clone();
+        let map = self.sketch_map(x.sketch.or_else(|| f.children.first().copied()))?;
         let mut faces: Vec<FaceRef> = Vec::new();
         for t in &x.faces {
             if let Some(fc) = self.face(t)
