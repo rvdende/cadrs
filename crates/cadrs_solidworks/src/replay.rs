@@ -376,7 +376,7 @@ impl Replay<'_> {
                 Ok(())
             }
             SwKind::Hole(x) => self.hole(f, x, &mut fr),
-            SwKind::DeleteBody(_) => Err("a body delete is not replayed yet".into()),
+            SwKind::DeleteBody(x) => self.delete_body(f, x, &mut fr),
             SwKind::Draft(_) => Err("a draft is not replayed yet".into()),
             SwKind::SplitBody(x) => self.split_body(f, x, &mut fr),
             SwKind::Unknown => Err(format!("{} is not read yet", f.class)),
@@ -1910,6 +1910,41 @@ impl Replay<'_> {
         Ok(())
     }
 
+    /// A body delete as a cadrs Delete part: the bodies the tree names, else the parts with no
+    /// part of the same volume in SolidWorks' body after it.
+    fn delete_body(
+        &mut self,
+        f: &sw::Feature,
+        x: &sw::DeleteBody,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        let mut parts = self.bodies(&x.bodies);
+        if parts.is_empty()
+            && let Some((_, after)) = self.mark_after(f).and_then(|m| self.saved_at(m))
+        {
+            let vol = |p: &Part| p.mass.as_ref().map(|m| m.volume);
+            parts = self
+                .parts
+                .iter()
+                .filter(|p| {
+                    let Some(v) = vol(p) else { return false };
+                    !after
+                        .iter()
+                        .any(|a| vol(a).is_some_and(|w| (w - v).abs() <= 1e-3 * v.abs().max(1e-9)))
+                })
+                .map(|p| p.id)
+                .collect();
+        }
+        if parts.is_empty() {
+            return Err("the bodies it deletes were not found".into());
+        }
+        let kind = FeatureKind::DeletePart(cadrs_core::document::DeletePartFeature {
+            parts,
+            ..Default::default()
+        });
+        self.add(f, "Delete part", kind, fr).map(|_| ())
+    }
+
     /// Imports Parasolid transmit `bytes` (binary or text) as feature `f`.
     fn import_transmit(
         &mut self,
@@ -2635,6 +2670,7 @@ fn builds_nothing(class: &str) -> bool {
                 | "moLightFolder_c"
                 | "moDetailCabinet_c"
                 | "moSensorFolder_c"
+                | "moCompVertex_c"
         )
 }
 
