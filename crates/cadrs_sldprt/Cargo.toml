@@ -1,0 +1,10 @@
+[package]
+name = "cadrs_sldprt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Reads SolidWorks files: the container, the Parasolid bodies and the feature tree"
+
+[dependencies]
+flate2.workspace = true

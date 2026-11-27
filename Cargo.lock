@@ -2637,6 +2637,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "cadrs_parasolid"
+version = "0.2.9"
+
+[[package]]
 name = "cadrs_pcb"
 version = "0.2.9"
 dependencies = [
@@ -2705,6 +2709,13 @@ dependencies = [
  "slotmap",
  "ttf-parser",
  "uuid",
+]
+
+[[package]]
+name = "cadrs_sldprt"
+version = "0.2.9"
+dependencies = [
+ "flate2",
 ]
 
 [[package]]
