@@ -489,6 +489,26 @@ impl SwDocument {
                         }))
                     }
                     _ if has(&[
+                        "move face",
+                        "déplacer la face",
+                        "移动面",
+                        "fläche verschieben",
+                        "mover cara",
+                        "sposta faccia",
+                    ]) =>
+                    {
+                        let d = dim("D1");
+                        let angle = k
+                            .dimensions
+                            .iter()
+                            .any(|(n, v)| n == "D1" && v.trim().ends_with('°'));
+                        Some(features::FeatureKind::MoveFace(features::MoveFace {
+                            faces: Vec::new(),
+                            distance: if angle { None } else { d.clone() },
+                            angle: if angle { d } else { None },
+                        }))
+                    }
+                    _ if has(&[
                         "draft",
                         "dépouille",
                         "拔模",

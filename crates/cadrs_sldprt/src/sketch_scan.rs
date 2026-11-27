@@ -94,6 +94,7 @@ fn f64_at(b: &[u8], at: usize) -> Option<f64> {
 /// Scans one sketch's bytes. `plane_ids` are the ids of the tree's plane features.
 pub fn scan_sketch(b: &[u8], plane_ids: &[u32], tags: &ClassTags) -> ScannedSketch {
     let mut out = ScannedSketch::default();
+    let mut short_tail: Option<bool> = None;
     let mut i = 0;
     while i + 5 <= b.len() {
         let Some(m) = MARKERS.iter().position(|m| b[i..].starts_with(m)) else {
@@ -105,7 +106,21 @@ pub fn scan_sketch(b: &[u8], plane_ids: &[u32], tags: &ClassTags) -> ScannedSket
         // parts): the one a point or segment record follows
         let record_at =
             |a: usize| matches!(u16_at(b, a), Some(0x1e | 0x1f)) || f64_at(b, a + 8) == Some(-1.0);
-        let legacy = m == 1 && !record_at(i + 37 + 27);
+        // which tail: the one a record follows (2015 parts have the short one after the newer
+        // marker too); a block with an object after it tells by what earlier blocks had
+        let legacy = if u16_at(b, i + 35) == Some(0) {
+            let l = if record_at(i + 37 + 27) {
+                false
+            } else if record_at(i + 37 + 19) {
+                true
+            } else {
+                m == 1
+            };
+            short_tail = Some(l);
+            l
+        } else {
+            short_tail.unwrap_or(m == 1)
+        };
         let tail = if legacy { 19 } else { 27 };
         let after = if u16_at(b, i + 35) == Some(0) {
             i + 37 + tail
@@ -291,9 +306,15 @@ fn placement(b: &[u8]) -> Option<Placement> {
             }
             if one_placement(b, end + 3).is_some() {
                 best = Some((rot, off));
-            } else if rot.is_some() && u32_at(b, end + 3) == Some(4) {
+            } else if rot.is_some()
+                && (u32_at(b, end + 3) == Some(4)
+                    || (u32_at(b, end + 3).is_some_and(|n| (1..64).contains(&n))
+                        && u32_at(b, end + 7) == Some(0xffff_fff9)))
+            {
                 // a 2016 part: no second placement, 3 bytes and u32 4 (as after a plane
-                // sketch's); taken only with a rotation, and when no pair is found
+                // sketch's; in a 2018 part's inserted features a small number and u32 −7); taken only
+                // with a rotation,
+                // and when no pair is found
                 single = Some((rot, off));
             }
         }

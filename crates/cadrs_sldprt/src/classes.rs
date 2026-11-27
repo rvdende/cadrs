@@ -1035,8 +1035,19 @@ impl Reader<'_> {
             }
             "moFaceRefPlnData_c" => {
                 self.plane_frame(id, "")?;
-                self.skip(8 + 1 + 32 + 6 + 9)?;
-                self.skip(if legacy { 8 } else { 16 })?;
+                // 8, 1, 32, 6, 9, then 16 bytes (8 in 2011); 58 in all in 2016: found by the
+                // reference object where none starts at the fitted length
+                let own = 8 + 1 + 32 + 6 + 9 + if legacy { 8 } else { 16 };
+                let fitted = legacy || matches!(self.version, 0 | 15000);
+                let n = if fitted || self.object_starts_at(self.p + own, true) {
+                    own
+                } else {
+                    [58, 66, 62, 70, 74, 54]
+                        .into_iter()
+                        .find(|&n| self.object_starts_at(self.p + n, false))
+                        .unwrap_or(own)
+                };
+                self.skip(n)?;
                 let r = self.object()?;
                 let face = self.class_of(&r) == Some("moCompFace_c");
                 self.put(id, "ref", r);
@@ -2081,15 +2092,28 @@ impl Reader<'_> {
             self.put(id, "face_plane", fp);
             // 4 bytes, then the placement; 2 in some 2019 parts (found by the placement: a
             // rotation of unit rows, or none and a scale of 1)
-            let k = if (12000..13000).contains(&self.version) {
-                [4, 2, 6]
+            // (where the face plane's own length isn't fitted, 2016–2017, it can end past
+            // the placement's start)
+            let fitted = self.legacy || matches!(self.version, 0 | 15000);
+            let k: isize = if !fitted {
+                [4isize, 2, 6, 0, -1, -2, -3, -4, -5, -6, 1, 3, 5, 7, 8]
                     .into_iter()
-                    .find(|&k| self.placement_at(self.p + k))
+                    .find(|&k| {
+                        self.p
+                            .checked_add_signed(k)
+                            .is_some_and(|at| self.placement_at(at))
+                    })
                     .unwrap_or(4)
             } else {
                 4
             };
-            self.skip(k)?;
+            self.p = self
+                .p
+                .checked_add_signed(k)
+                .ok_or_else(|| ArchiveError::Other {
+                    message: "placement before the stream".into(),
+                    at: self.p,
+                })?;
             self.rotation(id)?;
             let off = self.vec3()?;
             self.put(id, "offset", off);
@@ -2501,21 +2525,21 @@ impl Reader<'_> {
             // the next edge follows)
             let mut more = Vec::new();
             let rep = |r: &Self| r.class_at(r.p).is_some_and(|c| c.ends_with("IdRep_c"));
-            if !self.legacy && (12000..15000).contains(&self.version) {
+            if !self.legacy && (9000..15000).contains(&self.version) {
                 while rep(self) {
                     more.push(self.chain_object()?);
                 }
             }
-            if more.is_empty() {
-                // (4 bytes up to 2016)
-                let own = if self.legacy {
-                    2
-                } else if self.early_node() {
-                    4
+            if more.is_empty() && self.early_node() {
+                // (4 bytes up to 2016: taken where the next object starts after them, else the
+                // length settled in the file)
+                if self.object_starts_at(self.p + 4, false) {
+                    self.skip(4)?;
                 } else {
-                    14
-                };
-                self.skip_flex(own)?;
+                    self.skip_flex(4)?;
+                }
+            } else if more.is_empty() {
+                self.skip_flex(if self.legacy { 2 } else { 14 })?;
             } else {
                 // (8 after trim reps, an offset's contour)
                 let trims = more.iter().any(|v| {
@@ -2523,7 +2547,13 @@ impl Reader<'_> {
                         .is_some_and(|c| c.ends_with("TrimEdgeIdRep_c"))
                 });
                 self.put(id, "more_reps", more);
-                let k = if trims {
+                let k = if self.early_node() {
+                    // (up to 2016: 4 bytes, as after a single chain)
+                    [4, 2, 6]
+                        .into_iter()
+                        .find(|&k| self.object_starts_at(self.p + k, false))
+                        .unwrap_or(4)
+                } else if trims {
                     8
                 } else {
                     [6, 8, 14]

@@ -385,6 +385,7 @@ impl Replay<'_> {
             SwKind::Hole(x) => self.hole(f, x, &mut fr),
             SwKind::DeleteBody(x) => self.delete_body(f, x, &mut fr),
             SwKind::Scale(x) => self.scale(f, x, &mut fr),
+            SwKind::MoveFace(_) => Err("a face move is not replayed yet".into()),
             SwKind::Draft(_) => Err("a draft is not replayed yet".into()),
             SwKind::SplitBody(x) => self.split_body(f, x, &mut fr),
             SwKind::Dome(_) => Err("Dome is not replayed yet".into()),
@@ -409,15 +410,11 @@ impl Replay<'_> {
             match Shape::of(&self.parts) {
                 Some(got) if want.close(&got) => self.checked.1 += 1,
                 got => {
-                    // Far off (another shape, not the same one a little different): SolidWorks'
-                    // body stands in, so what follows builds on the right body.
-                    let far = got.as_ref().is_none_or(|g| {
-                        let dv = (g.volume - want.volume).abs() / want.volume.abs().max(1e-9);
-                        let db = (0..6)
-                            .map(|k| (g.bbox[k] - want.bbox[k]).abs())
-                            .fold(0.0, f64::max);
-                        dv > 0.02 || db > 0.5
-                    });
+                    // Not even the same design built another way (`Shape::close`): SolidWorks'
+                    // body stands in, so what follows builds on the right body (the feature is
+                    // kept, suppressed, with those before it). A part that differs from the
+                    // saved one is the less accurate result.
+                    let far = true;
                     let got = got.map_or("no solid".to_string(), |g| {
                         format!("{:.3} mm³, {} faces", g.volume, g.faces)
                     });

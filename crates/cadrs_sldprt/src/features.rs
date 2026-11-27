@@ -93,6 +93,8 @@ pub enum FeatureKind {
     DeleteBody(DeleteBody),
     /// A body scaled (`moScale_c`).
     Scale(Scale),
+    /// Faces moved (`moMoveFace_c`, Move Face).
+    MoveFace(MoveFace),
     /// A draft (`moDraft_c`).
     Draft(Draft),
     /// An imported surface (`moRefSurface_c`, "Surface-Imported1"): a sheet body, stored like
@@ -362,6 +364,16 @@ pub struct DeleteBody {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scale {
     pub factors: [f64; 3],
+}
+
+/// Faces moved (Move Face): its value (KeyWords' D1), a distance (metres), or an angle (radians)
+/// when it rotates. Which faces, and whether it offsets, translates or rotates them, aren't read:
+/// the body after it ([`Feature::mark`]) tells.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MoveFace {
+    pub faces: Vec<TopoName>,
+    pub distance: Option<Dimension>,
+    pub angle: Option<Dimension>,
 }
 
 /// A draft (`moDraft_c`): its angle (KeyWords). The faces and the neutral plane aren't read:
