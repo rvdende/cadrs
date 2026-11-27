@@ -210,8 +210,9 @@ pub fn scan_sketch(b: &[u8], plane_ids: &[u32], tags: &ClassTags) -> ScannedSket
             out.rotation = r;
         }
     }
-    // the component's class unknown (pre-loaded from Config-N): any such run naming a plane
-    if out.plane.is_none() {
+    // the component's class unknown (pre-loaded from Config-N): any such run naming a plane;
+    // not for a sketch on a face (its placement found), whose bytes name other planes
+    if out.plane.is_none() && out.placement.is_none() && out.face_frame.is_none() {
         let mut from = 0;
         while let Some(q) = crate::container::find_at(b, &ff, from) {
             // the run's last sixteen bytes

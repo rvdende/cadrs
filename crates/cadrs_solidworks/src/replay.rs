@@ -376,6 +376,7 @@ impl Replay<'_> {
                 Ok(())
             }
             SwKind::Hole(x) => self.hole(f, x, &mut fr),
+            SwKind::SplitBody(_) => Err("SplitBody is not replayed yet".into()),
             SwKind::Unknown => Err(format!("{} is not read yet", f.class)),
         };
         if let Err(why) = result {

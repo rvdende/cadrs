@@ -6,6 +6,12 @@ fn main() {
         .feature_archive(doc.active_config().unwrap_or(0))
         .unwrap();
     for k in &a.skipped {
+        if k.class.contains("Pattern") {
+            println!(
+                "{} {} patterns {:?} count {:?}",
+                k.class, k.name, k.pattern_features, k.pattern_count
+            );
+        }
         if k.axis.is_some() || k.class == "moRefAxis_c" {
             println!("{} axis {:?}", k.name, k.axis);
         }

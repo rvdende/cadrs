@@ -319,6 +319,17 @@ impl SwDocument {
                 .iter()
                 .find(|k| k.id == id && k.name == name)
                 .or_else(|| kw.iter().find(|k| k.name == name))?;
+            // `#D1`: the number as written (a count)
+            if let Some(dim) = dim.strip_prefix('#') {
+                return k
+                    .dimensions
+                    .iter()
+                    .find(|(n, _)| n == dim)?
+                    .1
+                    .trim()
+                    .parse()
+                    .ok();
+            }
             // as displayed: `10`, `R1` (a radius), `Ø5`, `45°` (an angle, in degrees)
             let text = k.dimensions.iter().find(|(n, _)| n == dim)?.1.trim();
             let text = text.trim_start_matches(['R', 'Ø', '⌀']);
@@ -330,6 +341,16 @@ impl SwDocument {
         };
         let mut t = features::feature_tree_with(&a, &lookup, &sketches);
         for f in &mut t.features {
+            // children not read (a feature stepped over): KeyWords' (its sketch)
+            if f.children.is_empty()
+                && f.skipped.is_some()
+                && let Some(k) = kw
+                    .iter()
+                    .find(|k| k.id == f.id && k.name == f.name)
+                    .or_else(|| kw.iter().find(|k| k.name == f.name))
+            {
+                f.children = k.children.clone();
+            }
             // a feature whose read stopped before its node's id: KeyWords' id for its name
             if f.id == 0
                 && !f.name.is_empty()

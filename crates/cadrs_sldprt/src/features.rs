@@ -93,8 +93,22 @@ pub enum FeatureKind {
     /// imported bodies in `Config-N-FeatureBodies/LocalBodies` (in tree order, imported
     /// bodies and surfaces alike). Its own data isn't decoded.
     ImportedSurface,
+    /// A body a split saved into a part of its own (`moSplitBody_c`, "Stock-<part>-1"): the
+    /// body comes from the other part, its Parasolid transmit kept in the tree.
+    SplitBody(SplitBody),
     /// A feature whose class the model doesn't type yet.
     Unknown,
+}
+
+/// A body from a split in another part.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SplitBody {
+    /// The body, a Parasolid transmit (text or binary, as `cadrs_parasolid` reads them).
+    pub body: Option<Vec<u8>>,
+    /// The feature in the other part the body is the result of (its id and stamp there).
+    pub source: Option<FeatureRef>,
+    /// The other part's configuration.
+    pub configuration: Option<String>,
 }
 
 /// A reference to a feature: its id and creation time (unix seconds).
@@ -397,6 +411,10 @@ pub struct CircularPattern {
     /// The angle (radians): the total angle with equal spacing (360° = 2π), else between
     /// instances. Whether spacing is equal isn't decoded: an angle of 2π reads as equal.
     pub angle: Option<f64>,
+    /// `features` weren't read but taken as the last body-changing features before the
+    /// pattern, as many as its list holds (a pattern stepped over; check against the body
+    /// after it).
+    pub features_guessed: bool,
 }
 
 /// A mirror of features, faces or bodies about a plane or planar face.
@@ -596,7 +614,7 @@ pub fn feature_tree_with(
                 }
                 // an extrude whose end condition wasn't found: blind by KeyWords' depth, the
                 // end marked unknown (the body after it tells)
-                if matches!(o.class.as_str(), "moExtrusion_c" | "moICE_c")
+                if matches!(o.class.as_str(), "moExtrusion_c" | "moICE_c" | "moCut_c")
                     && matches!(f.kind, FeatureKind::Unknown)
                     && f.flags != 0
                 {
@@ -631,6 +649,37 @@ pub fn feature_tree_with(
                         });
                     }
                     _ => {}
+                }
+                // a circular pattern: its count and angle by KeyWords; its features read, or
+                // the last ones before it that change the body, as many as its list holds
+                if o.class == "moCirPattern_c"
+                    && let Some(k) = a.skipped.iter().find(|s| s.index == i)
+                {
+                    let (features, guessed) = if !k.pattern_features.is_empty() {
+                        (k.pattern_features.clone(), false)
+                    } else if let Some(n) = k.pattern_count.filter(|&n| n > 0) {
+                        let before: Vec<u32> = features
+                            .iter()
+                            .rev()
+                            .filter(|p: &&Feature| !holds_no_record(p) && p.mark.is_some())
+                            .filter(|p| f.mark.is_none_or(|m| p.mark.is_some_and(|pm| pm < m)))
+                            .take(n)
+                            .map(|p| p.id)
+                            .collect();
+                        (before.into_iter().rev().collect(), true)
+                    } else {
+                        (Vec::new(), false)
+                    };
+                    let count = dims(f.id, &f.name, "#D1").map(|c| c.round() as u32);
+                    let angle = looked_up("D2");
+                    f.kind = FeatureKind::CircularPattern(CircularPattern {
+                        features,
+                        axis: None,
+                        dimensions: angle.iter().cloned().collect(),
+                        count,
+                        angle: angle.map(|d| d.value),
+                        features_guessed: guessed,
+                    });
                 }
                 // folders whose read stopped inside (the configuration table's, the reference
                 // axes'): stepping over them loses nothing to build
@@ -719,18 +768,20 @@ pub fn feature_tree_with(
             }
             // features that hold no record of their own (sketches, planes, folders): a record
             // in their bytes is a later feature's
-            if matches!(
-                f.kind,
-                FeatureKind::Sketch(_)
-                    | FeatureKind::Plane(_)
-                    | FeatureKind::Origin
-                    | FeatureKind::Folder
-                    | FeatureKind::Material { .. }
-            ) || matches!(
-                f.class.as_str(),
-                "moProfileFeature_c" | "moOriginProfileFeature_c" | "moRefPlane_c"
-            ) {
-                f.mark = None;
+            if holds_no_record(&f) {
+                // a record in a sketch's bytes after a stepped-over feature that has none: that
+                // feature's (a hole wizard's sketches are its children; the read went on at
+                // them as if they were features, and the hole's record follows them)
+                if let Some(m) = f.mark.take()
+                    && let Some(prev) = features
+                        .iter_mut()
+                        .rev()
+                        .find(|p: &&mut Feature| !holds_no_record(p))
+                    && prev.mark.is_none()
+                    && prev.skipped.is_some()
+                {
+                    prev.mark = Some(m);
+                }
             }
             features.push(f);
         }
@@ -741,6 +792,21 @@ pub fn feature_tree_with(
         error: a.error.as_ref().map(|e| e.to_string()),
         skipped: a.skipped.len(),
     }
+}
+
+/// A feature that holds no feature-data record of its own (sketches, planes, folders).
+fn holds_no_record(f: &Feature) -> bool {
+    matches!(
+        f.kind,
+        FeatureKind::Sketch(_)
+            | FeatureKind::Plane(_)
+            | FeatureKind::Origin
+            | FeatureKind::Folder
+            | FeatureKind::Material { .. }
+    ) || matches!(
+        f.class.as_str(),
+        "moProfileFeature_c" | "mo3DProfileFeature_c" | "moOriginProfileFeature_c" | "moRefPlane_c"
+    )
 }
 
 /// A sketch found by record signature, as a [`Sketch`].
@@ -934,6 +1000,7 @@ impl Cx<'_> {
                 CircularPattern {
                     count,
                     angle,
+                    features_guessed: false,
                     features: self
                         .obj(o.get("features"))
                         .map(|l| {
@@ -1016,6 +1083,30 @@ impl Cx<'_> {
                 })
             }
             "moBaseBody_c" | "moMBimport_c" => FeatureKind::ImportedBody,
+            "moSplitBody_c" => {
+                let body = match o.get("body") {
+                    Some(Val::Bytes(b)) => Some(b.clone()),
+                    _ => None,
+                };
+                let bf = self
+                    .obj(o.get("body_feature"))
+                    .and_then(|r| self.obj(r.get("comp")));
+                let source = bf.and_then(|c| {
+                    Some(FeatureRef {
+                        id: c.u("feature")? as u32,
+                        stamp: c.u("stamp")? as u32,
+                    })
+                });
+                let configuration = bf
+                    .and_then(|c| self.obj(c.get("comp")))
+                    .and_then(|u| u.s("configuration"))
+                    .map(str::to_string);
+                FeatureKind::SplitBody(SplitBody {
+                    body,
+                    source,
+                    configuration,
+                })
+            }
             "moMaterialFolder_c" => FeatureKind::Material {
                 name: o.s("material").unwrap_or("").to_string(),
             },
@@ -1491,7 +1582,7 @@ impl Cx<'_> {
             // The node flags tell: every cut has bits 0x8a (flags 0x…1ca against 0x…140 for a
             // boss), in 2011 and 2022. `op` doesn't (102 is any feature acting on an existing
             // body: C20's merging Boss-Extrude2 is a moICE_c with op 102, like the cuts).
-            cut: is_cut(o),
+            cut: is_cut(o) || o.class == "moCut_c",
             sketch: None,
             end: u16_at(16),
             end2: u16_at(20),

@@ -84,7 +84,15 @@ impl Reader<'_> {
             // 2011), the bodies
             "moSolidBodyFolder_c" | "moCutListFolder_c" => {
                 self.feature(id)?;
-                self.skip(if legacy { 10 } else { 16 - self.cut2017() })?;
+                let k = if legacy { 10 } else { 16 - self.cut2017() };
+                // a cut list's sort options take the slot of the last 2 bytes (2020)
+                if self.class_at(self.p + k - 2).is_some_and(|c| c == "moCutListSortOptions_c") {
+                    self.skip(k - 2)?;
+                    let o = self.object()?;
+                    self.put(id, "sort_options", o);
+                } else {
+                    self.skip(k)?;
+                }
                 let b = self.object()?;
                 self.put(id, "body", b);
             }
@@ -138,6 +146,32 @@ impl Reader<'_> {
                 };
                 self.skip(tail)?;
             }
+            // (2019, an offset's contours: u16 n, the contours, u16, their box's centre, bytes,
+            // then the reps naming the chosen edges)
+            "moContourChooser_c" if self.class_at(self.p + 2).is_some_and(|c| c == "moOneContour_c") => {
+                let n = self.u16()?;
+                let c = self.objects_n(n.into())?;
+                self.put(id, "contours", c);
+                if self.class_at(self.p + 2).is_some_and(|c| c == "moBBoxCenterData_c") {
+                    self.skip(2)?;
+                    let b = self.object()?;
+                    self.put(id, "box_centre", b);
+                }
+                let rep = |r: &Self, k: usize| r.class_at(r.p + k).is_some_and(|c| c.ends_with("IdRep_c"));
+                if let Some(k) = (0..80).find(|&k| rep(self, k)) {
+                    self.skip(k)?;
+                    // the first, u16 n, n more
+                    let mut reps = vec![self.chain_object()?];
+                    let n = self.peek_u16();
+                    if n > 0 && rep(self, 2) {
+                        self.skip(2)?;
+                        for _ in 0..n {
+                            reps.push(self.chain_object()?);
+                        }
+                    }
+                    self.put(id, "reps", reps);
+                }
+            }
             "moContourChooser_c" => {
                 self.skip(6)?;
                 let o = self.u32()?;
@@ -154,9 +188,9 @@ impl Reader<'_> {
             "moDetailCabinet_c" => {
                 self.feature(id)?;
                 self.skip(2 + 16)?;
-                // 10 more bytes; 6 up to 2016, 2 in 2017
+                // 10 more bytes; 6 up to 2016 and in 2018 (version 11000), 2 in 2017
                 if !legacy {
-                    self.skip(if self.early_node() {
+                    self.skip(if self.early_node() || (11000..12000).contains(&self.version) {
                         6
                     } else if self.v2017() {
                         2
@@ -348,6 +382,20 @@ impl Reader<'_> {
                 let f = self.object_as("moCompFace_c")?;
                 self.put(id, "ent", f);
             }
+            // (2019: u32, 8 bytes, the centre, u32 k and k × (object, u32, 12 bytes), u32)
+            "moBBoxCenterData_c" if (12000..13000).contains(&self.version) => {
+                self.skip(4 + 8)?;
+                let c = self.vec3()?;
+                self.put(id, "centre", c);
+                let k = self.u32()?;
+                let mut of = Vec::new();
+                for _ in 0..k.min(1000) {
+                    of.push(self.object()?);
+                    self.skip(4 + 12)?;
+                }
+                self.put(id, "of", of);
+                self.skip(4)?;
+            }
             "moBBoxCenterData_c" => {
                 self.skip(4)?;
                 let c = self.vec3()?;
@@ -499,7 +547,11 @@ impl Reader<'_> {
                     self.put(id, "path", path);
                     self.str()?;
                     self.str()?;
-                    self.skip(18)?;
+                    // 18 bytes before the configuration's name; 16 in a 2019 part
+                    let name = |r: &Self, k: usize| {
+                        r.b.get(r.p + k..r.p + k + 3) == Some(&[0xff, 0xfe, 0xff][..])
+                    };
+                    self.skip(if !name(self, 18) && name(self, 16) { 16 } else { 18 })?;
                 }
                 let c = self.str()?;
                 self.put(id, "config", c);
@@ -870,7 +922,31 @@ impl Reader<'_> {
                 self.put(id, "h", h);
                 self.skip(6 + 28)?;
             }
-            "sgOffsetDim" => {
+            // (sgSkOffsetDim: an offset entities' distance, laid out the same)
+            // offset entities' loops: u16 n and the loops; a loop: u32, u32, u16 n and its edges
+            // (each the u32 id of the entity offset)
+            // a contour of model edges a sketch converted (offset): u16 n, the edges
+            "moOneContour_c" => {
+                let n = self.u16()?;
+                let e = self.objects_n(n.into())?;
+                self.put(id, "edges", e);
+            }
+            "sgPGMProfileData_c" => {
+                let n = self.u16()?;
+                let l = self.objects_n(n.into())?;
+                self.put(id, "loops", l);
+            }
+            "sgPGMLoopOffsetData_c" => {
+                self.skip(8)?;
+                let n = self.u16()?;
+                let e = self.objects_n(n.into())?;
+                self.put(id, "edges", e);
+            }
+            "sgPGMLoopOffsetEdgeData_c" => {
+                let e = self.u32()?;
+                self.put(id, "entity", e);
+            }
+            "sgOffsetDim" | "sgSkOffsetDim" => {
                 self.sketch_dim_head(id)?;
                 self.skip(4 + 2 + 2 + 4 + 2 + 2)?;
             }
@@ -962,7 +1038,6 @@ impl Reader<'_> {
             "moRefSurface_c"
             | "moNativeConfigurationTableFeature_c"
             | "moSavedExtBody_c"
-            | "moSplitBody_c"
             | "moHoleWzd_c"
             | "moDraft_c"
             | "moRefAxis_c"
@@ -994,32 +1069,103 @@ impl Reader<'_> {
                     at,
                 });
             }
+            // a body a split saved into a part of its own ("Stock-<part>-1"; the 2017 layout):
+            // the node, 66 bytes, the partition mark, the split body (moSolidRef_w), the body feature it came from
+            // (moBodyFeatRef_w), two records, the body as a compressed Parasolid transmit; then
+            // data not decoded (the part it came from, a transform) up to the next feature
+            "moSplitBody_c" => {
+                self.feature(id)?;
+                let mark = (0..200)
+                    .find(|&n| self.mark_at(self.p + n))
+                    .or_else(|| (0..200).find(|&n| self.unnamed_mark_at(self.p + n)));
+                if let Some(n) = mark {
+                    self.skip(n)?;
+                    let spec = self.object_as("moPMarkRecord_c")?;
+                    self.put(id, "spec", spec);
+                }
+                let solid = (0..400).find(|&n| {
+                    self.class_at(self.p + n).is_some_and(|c| c == "moSolidRef_w")
+                });
+                let Some(n) = solid else {
+                    return Err(ArchiveError::NoReader { class: format!("{class} (after its node)"), at });
+                };
+                self.skip(n)?;
+                let s = self.object()?;
+                self.put(id, "solid", s);
+                if let Some(n) = (0..64).find(|&n| {
+                    self.class_at(self.p + n).is_some_and(|c| c == "moBodyFeatRef_w")
+                }) {
+                    self.skip(n)?;
+                    let b = self.object()?;
+                    self.put(id, "body_feature", b);
+                }
+                // the transmit: u32 n + 5, a byte, u32 n, then n bytes: a 16-byte id, u32 size,
+                // u32 packed size, the zlib stream, 8 bytes
+                let blob = |r: &Self, k: usize| {
+                    let at = r.p + k;
+                    let n = r.peek_u32_at(at + 5) as usize;
+                    at + 9 + 26 <= r.b.len()
+                        && r.peek_u32_at(at) as usize == n + 5
+                        && r.b[at + 4] == 0
+                        && r.peek_u32_at(at + 9 + 20) as usize + 32 == n
+                        && r.b[at + 9 + 24] == 0x78
+                };
+                if let Some(k) = (0..600).find(|&k| blob(self, k)) {
+                    self.skip(k + 5)?;
+                    let n = self.u32()? as usize;
+                    let data = self.bytes(n)?;
+                    let size = u32::from_le_bytes([data[16], data[17], data[18], data[19]]) as usize;
+                    let packed = u32::from_le_bytes([data[20], data[21], data[22], data[23]]) as usize;
+                    if let Ok(body) = crate::container::inflate_zlib(&data[24..24 + packed], size) {
+                        self.put(id, "body", Val::Bytes(body));
+                    }
+                }
+                self.skip_to_next_feature(4000)?;
+            }
+            // the split body's reference: the component of the split feature, 18 bytes
+            "moCutListSortOptions_c" => {
+                let o = self.u32()?;
+                self.put(id, "options", o);
+            }
+            "moSolidRef_w" => {
+                let c = self.object()?;
+                self.put(id, "comp", c);
+            }
+            "moCompSplitFeatBody_c" => {
+                let c = self.object()?;
+                self.put(id, "comp", c);
+                self.skip(18)?;
+            }
+            "moBodyFeatRef_w" => {
+                let c = self.object()?;
+                self.put(id, "comp", c);
+            }
+            // the component of a feature in another part: the comp, the feature id and stamp
+            "moCompBodyFeature_c" => {
+                let c = self.object()?;
+                self.put(id, "comp", c);
+                let f = self.u32()?;
+                self.put(id, "feature", f);
+                let s = self.u32()?;
+                self.put(id, "stamp", s);
+            }
+            // a component in the context of another part: u16 2, u32 flags, u16, its
+            // configuration's name, 44 bytes (2017)
+            "moContextUnitComponent_c" => {
+                self.skip(8)?;
+                let c = self.str()?;
+                self.put(id, "configuration", c);
+                self.skip(44)?;
+            }
             // an imported body (a STEP or other file): the node (its folders of bodies, axes,
             // planes and sketches as children), a stretch not decoded, the partition mark, the
             // part's name, the file's path, 12 bytes, the ID maps; then up to the next feature
             "moMBimport_c" => {
                 self.feature(id)?;
-                // the mark's class by name, or (a class declared before this archive, not named)
-                // by the index the feature-data records are known to have
-                let pmark = |r: &Self, n: usize| {
-                    r.class_at(r.p + n).is_some_and(|c| c == "moPMarkRecord_c")
-                        || r.mark_class.is_some_and(|k| {
-                            let t = r.peek_u16_at(r.p + n);
-                            t & 0x8000 != 0 && t != 0xffff && u32::from(t & 0x7fff) == k
-                        })
-                };
+                let pmark = |r: &Self, n: usize| r.mark_at(r.p + n);
                 // else a new object of a class declared before this archive and not named yet,
                 // holding a small mark number
-                let unnamed = |r: &Self, n: usize| {
-                    let at = r.p + n;
-                    let t = r.peek_u16_at(at);
-                    at + 6 <= r.b.len()
-                        && t & 0x8000 != 0
-                        && t != 0xffff
-                        && u32::from(t & 0x7fff) < r.start
-                        && r.class_at(at).is_none()
-                        && u32::from_le_bytes([r.b[at + 2], r.b[at + 3], r.b[at + 4], r.b[at + 5]]) < 100_000
-                };
+                let unnamed = |r: &Self, n: usize| r.unnamed_mark_at(r.p + n);
                 let found = (0..400)
                     .find(|&n| self.p + n < self.b.len() && pmark(self, n))
                     .or_else(|| (40..400).find(|&n| self.p + n < self.b.len() && unnamed(self, n)));
@@ -1174,6 +1320,29 @@ impl Reader<'_> {
         }
         self.put(id, "tail", out);
         Ok(())
+    }
+
+    /// Whether a partition mark (a new `moPMarkRecord_c`) starts at `at`: its class by name, or
+    /// (a class declared before this archive, not named) by the index the feature-data records
+    /// are known to have.
+    fn mark_at(&self, at: usize) -> bool {
+        self.class_at(at).is_some_and(|c| c == "moPMarkRecord_c")
+            || self.mark_class.is_some_and(|k| {
+                let t = self.peek_u16_at(at);
+                t & 0x8000 != 0 && t != 0xffff && u32::from(t & 0x7fff) == k
+            })
+    }
+
+    /// Whether a new object of a class declared before this archive and not named yet starts at
+    /// `at`, holding a small number (a partition mark, when its class isn't known).
+    fn unnamed_mark_at(&self, at: usize) -> bool {
+        let t = self.peek_u16_at(at);
+        at + 6 <= self.b.len()
+            && t & 0x8000 != 0
+            && t != 0xffff
+            && u32::from(t & 0x7fff) < self.start
+            && self.class_at(at).is_none()
+            && self.peek_u32_at(at + 2) < 100_000
     }
 
     /// Whether a top-level feature starts at `at` (its class tag, then a new feature node).
@@ -1381,6 +1550,18 @@ impl Reader<'_> {
         self.skip(4)?;
         let t = self.u32()?;
         self.put(id, "profile_type", t);
+        // (2019, an offset's contours) u16 1 and the chooser, then bytes up to the next feature
+        if t > 101
+            && self.peek_u16() == 1
+            && self
+                .class_at(self.p + 2)
+                .is_some_and(|c| c == "moContourChooser_c")
+        {
+            self.skip(2)?;
+            let c = self.object()?;
+            self.put(id, "chooser", c);
+            return self.skip_to_next_feature(400);
+        }
         if t > 101 && t & 1 == 1 && self.peek_u16() == 18 {
             self.skip(2)?;
             let c = self.object()?;
@@ -1396,7 +1577,9 @@ impl Reader<'_> {
         let edges = self.objects_n(m.into())?;
         self.put(id, "edges", edges);
         if !self.legacy {
-            self.skip(4)?;
+            // none in 2017 and 2018 (versions 10000, 11000)
+            let none = (10000..12000).contains(&self.version);
+            self.skip(if none { 0 } else { 4 })?;
         }
         Ok(())
     }
@@ -1406,7 +1589,9 @@ impl Reader<'_> {
     fn attrs(&mut self) -> Res<Val> {
         self.skip(35)?;
         let ext = self.object()?;
-        self.skip(if self.legacy { 19 } else { 27 })?;
+        // 8 bytes more from 2018 (version 11000)
+        let pre2018 = self.legacy || (self.version != 0 && self.version < 11000);
+        self.skip(if pre2018 { 19 } else { 27 })?;
         Ok(ext)
     }
 
@@ -1480,18 +1665,38 @@ impl Reader<'_> {
             v if v >= 19000 => 14,
             _ => 12,
         };
-        let name_at = |x: usize| {
-            self.p + x + 4 + 4 * if legacy { 13 } else { 14 } + if legacy { 14 } else { 16 }
+        let name_fits = |r: &Self, x: usize| {
+            let at = r.p + x + 4 + 4 * if legacy { 13 } else { 14 } + if legacy { 14 } else { 16 };
+            r.b.get(at..at + 3) == Some(&[0xff, 0xfe, 0xff][..])
         };
         let x4 = if legacy {
-            own
+            Some(own)
         } else {
             [own, 10, 12, 14, 8, 16]
                 .into_iter()
-                .find(|&x| self.b.get(name_at(x)..name_at(x) + 3) == Some(&[0xff, 0xfe, 0xff][..]))
-                .unwrap_or(own)
+                .find(|&x| name_fits(self, x))
         };
-        self.skip(x4)?;
+        match x4 {
+            Some(x) => self.skip(x)?,
+            None => {
+                // a sketch with offset entities: their loops' data (sgPGMProfileData_c) comes
+                // first, then bytes up to the counters
+                let pgm = (0..400).find(|&n| {
+                    self.class_at(self.p + n)
+                        .is_some_and(|c| c == "sgPGMProfileData_c")
+                });
+                match pgm {
+                    Some(n) => {
+                        self.skip(n)?;
+                        let o = self.object()?;
+                        self.put(id, "offset_data", o);
+                        let x = (0..64).find(|&x| name_fits(self, x)).unwrap_or(0);
+                        self.skip(x)?;
+                    }
+                    None => self.skip(own)?,
+                }
+            }
+        }
         self.skip(4)?;
         self.skip(4 * if legacy { 13 } else { 14 })?;
         if legacy {
@@ -1586,6 +1791,31 @@ impl Reader<'_> {
                 self.skip(4 * nk as usize)?;
             } else {
                 self.skip(4)?;
+            }
+            // u32 100001, u16 n and n contours of model edges the sketch offsets (2019); with
+            // one: u16, their box's centre, bytes up to the u32 100000 before the axis
+            if self.peek_u32_at(self.p) == 100_001 {
+                self.skip(4)?;
+                let n = self.u16()?;
+                let c = self.objects_n(n.into())?;
+                self.put(id, "contours", c);
+                if self
+                    .class_at(self.p + 2)
+                    .is_some_and(|c| c == "moBBoxCenterData_c")
+                {
+                    self.skip(2)?;
+                    let c = self.object()?;
+                    self.put(id, "box_centre", c);
+                }
+                // …then u32 100000, u16 and the plane: no axis slot, so the read goes on 2 bytes
+                // early (reading a null axis)
+                let k = (2..128).find(|&k| {
+                    self.peek_u32_at(self.p + k) == 100_000
+                        && self.object_starts_at(self.p + k + 6, false)
+                });
+                if let Some(k) = k {
+                    self.skip(k - 2)?;
+                }
             }
         }
         self.skip(4 + 2)?;
@@ -1810,6 +2040,27 @@ impl Reader<'_> {
             self.put(id, "name", s);
             return Ok(());
         }
+        // up to 2019 (version 12000) the block holds two i32 −12345 (at 18..26), the version
+        // 12 bytes after the first; the name starts 26 bytes after it in 2015, 34 up to 2018,
+        // 38 in 2019
+        // (an owner without the block reads on as below)
+        const TWO: [u8; 8] = [0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff];
+        let two = (self.version != 0 && self.version < 13000)
+            .then(|| crate::container::find(&self.b[..self.b.len().min(at + 100)], &TWO, at))
+            .flatten();
+        if let Some(q) = two {
+            let v = self.peek_u32_at(q + 12);
+            self.put(id, "version", v);
+            let d = match self.version {
+                v if v < 9000 => 26,
+                v if v < 12000 => 34,
+                _ => 38,
+            };
+            self.skip(q + d - self.p)?;
+            let s = self.str()?;
+            self.put(id, "name", s);
+            return Ok(());
+        }
         // 52 bytes (version at 34); 56 from 2023 (version 16000). The block holds three i32
         // −12345 at 18..30; some owners write bytes of their own before it (a plane reference
         // 4), so the block is found by them
@@ -1956,7 +2207,22 @@ impl Reader<'_> {
         } else {
             let r = self.chain_object()?;
             self.put(id, "rep", r);
-            self.skip_flex(if self.legacy { 2 } else { 14 })?;
+            // an edge of an offset's contour (2019) is named by further reps, null-ended, and a
+            // tail of 6 bytes
+            let mut more = Vec::new();
+            while !self.legacy
+                && self
+                    .class_at(self.p)
+                    .is_some_and(|c| c.ends_with("IdRep_c"))
+            {
+                more.push(self.chain_object()?);
+            }
+            if more.is_empty() {
+                self.skip_flex(if self.legacy { 2 } else { 14 })?;
+            } else {
+                self.put(id, "more_reps", more);
+                self.skip(2 + 6)?;
+            }
         }
         Ok(())
     }

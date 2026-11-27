@@ -887,6 +887,11 @@ impl<'a> Reader<'a> {
     /// The mark of the first feature-data record (`moPMarkRecord_c`) in `b[from..to]`: its tag
     /// (a class pre-loaded from `Config-N`), u32 mark, 44 bytes (mostly zeros), entries.
     fn scan_mark(&self, from: usize, to: usize) -> Option<u32> {
+        self.scan_mark_at(from, to).map(|(m, _, _)| m)
+    }
+
+    /// [`Self::scan_mark`], with where the record starts and its class index.
+    fn scan_mark_at(&self, from: usize, to: usize) -> Option<(u32, usize, u32)> {
         // named while reading (an owner reads its record as one), else inferred
         let k = self
             .pre
@@ -908,10 +913,117 @@ impl<'a> Reader<'a> {
             };
             // the 44 bytes after the mark are zeros but for a few (a fillet's, a chamfer's)
             if (1..1_000_000).contains(&mark) && mid.iter().filter(|&&x| x != 0).count() <= 12 {
-                return Some(mark);
+                return Some((mark, from + q, k));
             }
         }
         None
+    }
+
+    /// Runs `f` and then puts the reader back exactly as it was (position, objects, classes
+    /// and every piece of reading context), so a trial read leaves no trace.
+    fn speculate<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        let cp = self.checkpoint();
+        let saved = (
+            self.classes.clone(),
+            self.by_index.clone(),
+            self.flex.clone(),
+            (
+                self.rep_chains,
+                self.pat_rep,
+                self.surf_reps,
+                self.node_no_state,
+            ),
+            (
+                self.chain_depth,
+                self.pending_child,
+                self.part_node,
+                self.depth,
+            ),
+            (self.top_refs.clone(), self.top.len(), self.failed_slot),
+        );
+        let out = f(self);
+        self.rollback(cp);
+        let (classes, by_index, flex, a, b, c) = saved;
+        self.classes = classes;
+        self.by_index = by_index;
+        self.flex = flex;
+        (
+            self.rep_chains,
+            self.pat_rep,
+            self.surf_reps,
+            self.node_no_state,
+        ) = a;
+        (
+            self.chain_depth,
+            self.pending_child,
+            self.part_node,
+            self.depth,
+        ) = b;
+        self.top_refs = c.0;
+        self.top.truncate(c.1);
+        self.failed_slot = c.2;
+        out
+    }
+
+    /// The features a pattern or mirror stepped over patterns: after its feature-data record
+    /// (found by [`Self::scan_mark_at`]) comes the list of the features, read on trial and
+    /// resolved to their feature ids (the objects read before it).
+    fn scan_pattern_features(&mut self, from: usize, to: usize) -> (Vec<u32>, Option<usize>) {
+        let Some((_, q, k)) = self.scan_mark_at(from, to) else {
+            return (Vec::new(), None);
+        };
+        let oblist = self
+            .pre
+            .iter()
+            .find(|(_, v)| **v == "@oblist")
+            .map(|(k, _)| *k);
+        // the list's count from the bytes: a record without entries is 68 bytes (tag, mark,
+        // 44 bytes, u32 0, 14 bytes), then the list's tag and a u16 count
+        let raw_count = {
+            let b = self.b;
+            let u32_at = |a: usize| {
+                b.get(a..a + 4)
+                    .map(|x| u32::from_le_bytes(x.try_into().unwrap()))
+            };
+            let u16_at = |a: usize| b.get(a..a + 2).map(|x| u16::from_le_bytes([x[0], x[1]]));
+            // the list's tag: a new object (its class pre-loaded); its items references
+            let l = q + 68;
+            let new_object = u16_at(l).is_some_and(|t| t & 0x8000 != 0 && t != 0xffff);
+            (u32_at(q + 50) == Some(0) && new_object)
+                .then(|| u16_at(l + 2))
+                .flatten()
+                .map(usize::from)
+                .filter(|&n| {
+                    n < 1000
+                        && (0..n).all(|i| {
+                            u16_at(l + 4 + 2 * i).is_some_and(|x| x & 0x8000 == 0 && x != 0)
+                        })
+                })
+        };
+        if oblist.is_none() {
+            return (Vec::new(), raw_count);
+        }
+        self.speculate(|r| {
+            r.pre.insert(k, "moPMarkRecord_c");
+            r.p = q;
+            if r.object_as("moPMarkRecord_c").is_err() {
+                return (Vec::new(), raw_count);
+            }
+            let Ok(list) = r.object_as("@oblist") else {
+                return (Vec::new(), raw_count);
+            };
+            let items: Vec<u32> = list
+                .index()
+                .and_then(|i| r.get(i))
+                .map(|l| l.list("items").iter().filter_map(Val::index).collect())
+                .unwrap_or_default();
+            let n = items.len();
+            let ids: Vec<u32> = items
+                .into_iter()
+                .filter_map(|i| r.get(i).and_then(|o| o.u("id")).map(|x| x as u32))
+                .collect();
+            (if ids.len() == n { ids } else { Vec::new() }, Some(n))
+        })
     }
 
     /// The reader's position and counts, to try a reading and undo it ([`Self::rollback`]).
@@ -1151,7 +1263,7 @@ fn preloaded_roles(b: &[u8]) -> HashMap<u32, &'static str> {
 /// The class index of the feature-data records (`moPMarkRecord_c`, a class pre-loaded from
 /// `Config-N`): named by `pre`, else the pre-loaded index (below `start`) whose objects look
 /// like records (a mark from 1, then 44 bytes, mostly zeros) and whose marks rise through the
-/// stream, at least three of them and nine in ten rising.
+/// stream, at least two of them and nine in ten rising.
 fn mark_class(b: &[u8], start: u32, pre: &HashMap<u32, &'static str>) -> Option<u32> {
     if let Some(k) = pre
         .iter()
@@ -1179,7 +1291,7 @@ fn mark_class(b: &[u8], start: u32, pre: &HashMap<u32, &'static str>) -> Option<
     seen.into_iter()
         .filter(|(_, m)| {
             let rising = m.windows(2).filter(|w| w[1] > w[0]).count();
-            m.len() >= 3 && rising * 10 >= (m.len() - 1) * 9
+            m.len() >= 2 && rising * 10 >= (m.len() - 1) * 9
         })
         .max_by_key(|(_, m)| m.len())
         .map(|(k, _)| k)
@@ -1237,7 +1349,21 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                     mark: None,
                     plane: None,
                     axis: None,
+                    pattern_features: Vec::new(),
+                    pattern_count: None,
                 });
+                if r.skipped.last().is_some_and(|k| {
+                    matches!(
+                        k.class.as_str(),
+                        "moCirPattern_c" | "moLPattern_c" | "moMirrorPattern_c"
+                    )
+                }) {
+                    let (fs, n) = r.scan_pattern_features(at, to);
+                    if let Some(k) = r.skipped.last_mut() {
+                        k.pattern_features = fs;
+                        k.pattern_count = n;
+                    }
+                }
                 if r.skipped.last().is_some_and(|k| k.class == "moRefAxis_c") {
                     let span = &r.b[at..to];
                     let how = class_defs(span)
@@ -1264,10 +1390,9 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                 if let Some(k) = r.skipped.last_mut() {
                     k.mark = mark;
                 }
-                if r.skipped
-                    .last()
-                    .is_some_and(|k| k.class == "moExtrusion_c" || k.class == "moICE_c")
-                {
+                if r.skipped.last().is_some_and(|k| {
+                    matches!(k.class.as_str(), "moExtrusion_c" | "moICE_c" | "moCut_c")
+                }) {
                     let end = r.scan_end_spec(at, to);
                     if let Some(k) = r.skipped.last_mut() {
                         k.extrude_end = end;
@@ -1366,8 +1491,16 @@ pub struct Skip {
     pub plane: Option<crate::sketch_scan::FaceFrame>,
     /// For a reference axis: its points, direction and data class
     /// ([`crate::sketch_scan::scan_axis`]).
-    pub axis: Option<([f64; 3], [f64; 3], [f64; 3], String)>,
+    pub axis: Option<ScannedAxis>,
+    /// For a pattern or mirror: the features it patterns (feature ids), read on trial; and
+    /// how many its list holds (when they don't resolve: indices drifted over stretches
+    /// stepped over).
+    pub pattern_features: Vec<u32>,
+    pub pattern_count: Option<usize>,
 }
+
+/// A reference axis found in the bytes stepped over: start, end, unit direction, data class.
+pub type ScannedAxis = ([f64; 3], [f64; 3], [f64; 3], String);
 
 /// An extrude's end condition found in the bytes stepped over: the 24 bytes it opens with and
 /// its two depths, when they read.
