@@ -45,32 +45,70 @@ pub fn transmit_to_step(bytes: &[u8]) -> Result<StepOut, String> {
     file_to_step(&file, "part")
 }
 
+/// Several pieces of transmit data (a SolidWorks partition and the bodies stored beside it in
+/// `LocalBodies`) written as one STEP file; hidden bodies left out of each.
+pub fn transmits_to_step(parts: &[&[u8]]) -> Result<StepOut, String> {
+    let files = parts
+        .iter()
+        .map(|b| parse(b))
+        .collect::<Result<Vec<_>, _>>()?;
+    files_to_step(&files, "part")
+}
+
 /// [`transmit_to_step`] of a file already read.
 pub fn file_to_step(file: &XtFile, name: &str) -> Result<StepOut, String> {
-    let hidden = model::hidden_bodies(file);
-    let m = model::build(file, &hidden)?;
-    let r = resolve::resolve(m, FIT_TOLERANCE)?;
-    let (step, bodies) = step::write(&r, name)?;
-    let mut notes = Vec::new();
-    if !hidden.is_empty() {
-        notes.push(format!("{} hidden bodies left out", hidden.len()));
+    files_to_step(std::slice::from_ref(file), name)
+}
+
+fn files_to_step(files: &[XtFile], name: &str) -> Result<StepOut, String> {
+    let mut resolved = Vec::new();
+    let mut hidden_count = 0;
+    let mut report = resolve::Report::default();
+    for file in files {
+        let hidden = model::hidden_bodies(file);
+        hidden_count += hidden.len();
+        let m = model::build(file, &hidden)?;
+        let r = resolve::resolve(m, FIT_TOLERANCE)?;
+        report.fitted_curves += r.report.fitted_curves;
+        report.fitted_surfaces += r.report.fitted_surfaces;
+        report.max_error = report.max_error.max(r.report.max_error);
+        report.tolerant_edges += r.report.tolerant_edges;
+        report.max_edge_tolerance = report.max_edge_tolerance.max(r.report.max_edge_tolerance);
+        report.chart_edges += r.report.chart_edges;
+        resolved.push(r);
     }
-    if r.report.fitted_curves > 0 || r.report.fitted_surfaces > 0 {
+    let (step, bodies) = step::write_many(&resolved, name)?;
+    let mut notes = Vec::new();
+    if hidden_count > 0 {
+        notes.push(format!("{hidden_count} hidden bodies left out"));
+    }
+    if report.chart_edges > 0 {
+        notes.push(format!(
+            "{} intersection edges written through Parasolid's chart points (approximate)",
+            report.chart_edges
+        ));
+    }
+    if report.fitted_curves > 0 || report.fitted_surfaces > 0 {
         notes.push(format!(
             "{} curves and {} surfaces fitted as B-splines, within {:.1e} mm",
-            r.report.fitted_curves,
-            r.report.fitted_surfaces,
-            r.report.max_error * 1000.0
+            report.fitted_curves,
+            report.fitted_surfaces,
+            report.max_error * 1000.0
         ));
     }
-    if r.report.tolerant_edges > 0 {
+    if report.tolerant_edges > 0 {
         notes.push(format!(
             "{} tolerant edges written along one face's curve (model tolerance up to {:.1e} mm)",
-            r.report.tolerant_edges,
-            r.report.max_edge_tolerance * 1000.0
+            report.tolerant_edges,
+            report.max_edge_tolerance * 1000.0
         ));
     }
-    Ok(StepOut { step, bodies, names: vec![String::new(); bodies], notes })
+    Ok(StepOut {
+        step,
+        bodies,
+        names: vec![String::new(); bodies],
+        notes,
+    })
 }
 
 /// How close a fitted curve or surface must come to the exact one (m).

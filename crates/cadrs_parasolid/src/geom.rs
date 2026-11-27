@@ -45,7 +45,10 @@ pub fn dist(a: V3, b: V3) -> f64 {
 /// Rodrigues rotation of `q` about unit axis `a` by `t`.
 pub fn rotate(q: V3, a: V3, t: f64) -> V3 {
     let (s, c) = t.sin_cos();
-    add(add(mul(q, c), mul(cross(a, q), s)), mul(a, dot(a, q) * (1.0 - c)))
+    add(
+        add(mul(q, c), mul(cross(a, q), s)),
+        mul(a, dot(a, q) * (1.0 - c)),
+    )
 }
 
 pub const TAU: f64 = std::f64::consts::TAU;
@@ -109,32 +112,109 @@ pub struct Limit {
 
 #[derive(Debug, Clone)]
 pub enum Curve {
-    Line { p: V3, d: V3 },
-    Circle { c: V3, n: V3, x: V3, r: f64 },
-    Ellipse { c: V3, n: V3, x: V3, r1: f64, r2: f64 },
+    Line {
+        p: V3,
+        d: V3,
+    },
+    Circle {
+        c: V3,
+        n: V3,
+        x: V3,
+        r: f64,
+    },
+    Ellipse {
+        c: V3,
+        n: V3,
+        x: V3,
+        r1: f64,
+        r2: f64,
+    },
     BSpline(BCurve),
     /// A parameter range of `basis`, which runs with the curve when `basis_sense` is +1.
-    Trimmed { basis: CurveId, basis_sense: f64, t0: f64, t1: f64 },
+    Trimmed {
+        basis: CurveId,
+        basis_sense: f64,
+        t0: f64,
+        t1: f64,
+    },
     /// `surface(c2(t))`, c2 a 2D B-spline in the surface's (u, v).
-    SpCurve { surface: SurfId, c2: BCurve, tolerance: f64 },
+    SpCurve {
+        surface: SurfId,
+        c2: BCurve,
+        tolerance: f64,
+    },
     /// Where two surfaces meet, through the chart's points.
-    Intersection { surfaces: [SurfId; 2], chart: Vec<V3>, chordal: f64, start: Option<Limit>, end: Option<Limit> },
+    Intersection {
+        surfaces: [SurfId; 2],
+        chart: Vec<V3>,
+        chordal: f64,
+        start: Option<Limit>,
+        end: Option<Limit>,
+    },
 }
 
 #[derive(Debug, Clone)]
 pub enum SurfKind {
-    Plane { p: V3, n: V3, x: V3 },
-    Cylinder { p: V3, a: V3, x: V3, r: f64 },
-    Cone { p: V3, a: V3, x: V3, r: f64, angle: f64 },
-    Sphere { c: V3, a: V3, x: V3, r: f64 },
-    Torus { c: V3, a: V3, x: V3, big: f64, r: f64 },
+    Plane {
+        p: V3,
+        n: V3,
+        x: V3,
+    },
+    Cylinder {
+        p: V3,
+        a: V3,
+        x: V3,
+        r: f64,
+    },
+    Cone {
+        p: V3,
+        a: V3,
+        x: V3,
+        r: f64,
+        angle: f64,
+    },
+    Sphere {
+        c: V3,
+        a: V3,
+        x: V3,
+        r: f64,
+    },
+    Torus {
+        c: V3,
+        a: V3,
+        x: V3,
+        big: f64,
+        r: f64,
+    },
     BSpline(BSurf),
-    Swept { curve: CurveId, d: V3 },
-    Spun { curve: CurveId, c: V3, a: V3 },
-    Offset { basis: SurfId, d: f64 },
+    Swept {
+        curve: CurveId,
+        d: V3,
+    },
+    Spun {
+        curve: CurveId,
+        c: V3,
+        a: V3,
+    },
+    Offset {
+        basis: SurfId,
+        d: f64,
+    },
     /// A rolling-ball blend between two surfaces along `spine`.
-    Blend { blend_type: char, surfaces: [SurfId; 2], senses: [f64; 2], spine: CurveId, spine_sense: f64, range: [f64; 2], start: Option<Limit>, end: Option<Limit> },
-    BlendBound { boundary: i64, blend: SurfId },
+    Blend {
+        blend_type: char,
+        surfaces: [SurfId; 2],
+        senses: [f64; 2],
+        spine: CurveId,
+        spine_sense: f64,
+        range: [f64; 2],
+        start: Option<Limit>,
+        end: Option<Limit>,
+    },
+    BlendBound {
+        boundary: i64,
+        blend: SurfId,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -188,11 +268,15 @@ fn span(knots: &[f64], degree: usize, n: usize, mut t: f64) -> usize {
     a
 }
 
+/// The highest B-spline degree read (Parasolid's limit is lower); basis arrays live on the stack.
+pub const MAX_DEGREE: usize = 32;
+type Basis = [f64; MAX_DEGREE + 1];
+
 /// Nonzero basis functions of degree p on span k (The NURBS Book A2.2).
-fn basis_funs(knots: &[f64], p: usize, k: usize, t: f64) -> Vec<f64> {
-    let mut n = vec![0.0; p + 1];
-    let mut left = vec![0.0; p + 1];
-    let mut right = vec![0.0; p + 1];
+fn basis_funs(knots: &[f64], p: usize, k: usize, t: f64) -> Basis {
+    let mut n = [0.0; MAX_DEGREE + 1];
+    let mut left = [0.0; MAX_DEGREE + 1];
+    let mut right = [0.0; MAX_DEGREE + 1];
     n[0] = 1.0;
     for j in 1..=p {
         left[j] = t - knots[k + 1 - j];
@@ -210,9 +294,9 @@ fn basis_funs(knots: &[f64], p: usize, k: usize, t: f64) -> Vec<f64> {
 }
 
 /// Basis values and first derivatives for functions k−p … k.
-fn basis(knots: &[f64], p: usize, k: usize, t: f64) -> (Vec<f64>, Vec<f64>) {
+fn basis(knots: &[f64], p: usize, k: usize, t: f64) -> (Basis, Basis) {
     let b = basis_funs(knots, p, k, t);
-    let mut d = vec![0.0; p + 1];
+    let mut d = [0.0; MAX_DEGREE + 1];
     if p == 0 {
         return (b, d);
     }
@@ -266,10 +350,14 @@ impl BCurve {
 impl BSurf {
     fn core(&self, u: f64, v: f64) -> SurfPt {
         let (nu, nv) = (self.ctrl.len(), self.ctrl[0].len());
-        let (ku, kv) = (span(&self.ku, self.du, nu, u), span(&self.kv, self.dv, nv, v));
+        let (ku, kv) = (
+            span(&self.ku, self.du, nu, u),
+            span(&self.kv, self.dv, nv, v),
+        );
         let (bu, du) = basis(&self.ku, self.du, ku, u);
         let (bv, dv) = basis(&self.kv, self.dv, kv, v);
-        let (mut p, mut pu, mut pv, mut w, mut wu, mut wv) = ([0.0; 3], [0.0; 3], [0.0; 3], 0.0, 0.0, 0.0);
+        let (mut p, mut pu, mut pv, mut w, mut wu, mut wv) =
+            ([0.0; 3], [0.0; 3], [0.0; 3], 0.0, 0.0, 0.0);
         for a in 0..=self.du {
             for b in 0..=self.dv {
                 let (i, j) = (ku + a - self.du, kv + b - self.dv);
@@ -315,9 +403,10 @@ impl BSurf {
         }
         lo + modp(x - lo, hi - lo)
     }
-    /// Gauss-Newton foot from (u, v).
-    fn project_from(&self, p: V3, mut u: f64, mut v: f64) -> (f64, f64, f64) {
+    /// Gauss-Newton foot from (u, v): (u, v, distance, whether it settled).
+    fn project_from(&self, p: V3, mut u: f64, mut v: f64) -> (f64, f64, f64, bool) {
         let [[u0, u1], [v0, v1]] = self.range();
+        let mut settled = false;
         for _ in 0..60 {
             let e = self.eval(u, v);
             let r = sub(p, e.p);
@@ -334,19 +423,79 @@ impl BSurf {
             let nu = Self::keep_in(u0, u1, u + su, self.wraps_u());
             let nv = Self::keep_in(v0, v1, v + sv, self.wraps_v());
             let done = su.abs() < 1e-16 && sv.abs() < 1e-16;
+            // the clamped step: at a knot-range edge the foot stops there
+            let moved = norm(add(mul(e.du, nu - u), mul(e.dv, nv - v)));
             u = nu;
             v = nv;
-            if done || norm(add(mul(e.du, su), mul(e.dv, sv))) < 1e-14 {
+            if done || norm(add(mul(e.du, su), mul(e.dv, sv))) < 1e-14 || moved < 1e-15 {
+                settled = true;
                 break;
             }
         }
-        (u, v, dist(p, self.eval(u, v).p))
+        (u, v, dist(p, self.eval(u, v).p), settled)
     }
+    /// Whether (u, v) is at or past an edge of the knot range (in a direction that doesn't wrap).
+    pub fn at_edge(&self, u: f64, v: f64) -> bool {
+        let [[u0, u1], [v0, v1]] = self.range();
+        (!self.wraps_u() && (u <= u0 || u >= u1)) || (!self.wraps_v() && (v <= v0 || v >= v1))
+    }
+
+    /// The foot of `p` on the surface carried on past its edges along its tangent (an offset
+    /// can reach out there): Newton with the curvature term from (u, v), unclamped, then plain
+    /// Gauss-Newton to finish across an edge. `None` when it doesn't settle.
+    pub fn project_free(&self, p: V3, mut u: f64, mut v: f64) -> Option<(f64, f64)> {
+        let [[u0, u1], [v0, v1]] = self.range();
+        let (hu, hv) = (1e-6 * (u1 - u0), 1e-6 * (v1 - v0));
+        for _ in 0..30 {
+            let e = self.eval(u, v);
+            let r = sub(p, e.p);
+            let (mut a, mut b, mut c) = (dot(e.du, e.du), dot(e.du, e.dv), dot(e.dv, e.dv));
+            let (pu1, pu0, pv1, pv0) = (self.eval(u + hu, v), self.eval(u - hu, v), self.eval(u, v + hv), self.eval(u, v - hv));
+            let ruu = dot(r, sub(pu1.du, pu0.du)) / (2.0 * hu);
+            let rvv = dot(r, sub(pv1.dv, pv0.dv)) / (2.0 * hv);
+            let ruv = (dot(r, sub(pu1.dv, pu0.dv)) / (2.0 * hu) + dot(r, sub(pv1.du, pv0.du)) / (2.0 * hv)) / 2.0;
+            if a - ruu > 0.0 && (a - ruu) * (c - rvv) - (b - ruv).powi(2) > 0.0 {
+                a -= ruu;
+                b -= ruv;
+                c -= rvv;
+            }
+            let det = a * c - b * b;
+            if det == 0.0 {
+                return None;
+            }
+            let (x, y) = (dot(r, e.du), dot(r, e.dv));
+            let (su, sv) = ((c * x - b * y) / det, (a * y - b * x) / det);
+            u += su;
+            v += sv;
+            if norm(add(mul(e.du, su), mul(e.dv, sv))) < 1e-14 {
+                return Some((u, v));
+            }
+        }
+        for _ in 0..400 {
+            let e = self.eval(u, v);
+            let r = sub(p, e.p);
+            let (a, b, c) = (dot(e.du, e.du), dot(e.du, e.dv), dot(e.dv, e.dv));
+            let det = a * c - b * b;
+            if det == 0.0 {
+                return None;
+            }
+            let (x, y) = (dot(r, e.du), dot(r, e.dv));
+            let (su, sv) = ((c * x - b * y) / det, (a * y - b * x) / det);
+            u += su;
+            v += sv;
+            if norm(add(mul(e.du, su), mul(e.dv, sv))) < 1e-14 {
+                return Some((u, v));
+            }
+        }
+        None
+    }
+
     /// The foot of `p`: Newton from the eight best grid points (or from `near`).
     pub fn project(&self, p: V3, near: Option<(f64, f64)>) -> (f64, f64) {
+        // Seeded (the previous foot along a curve): Newton from there, if it settles.
         if let Some((u, v)) = near {
             let r = self.project_from(p, u, v);
-            if r.2 < 1e-7 {
+            if r.3 {
                 return (r.0, r.1);
             }
         }
@@ -370,7 +519,7 @@ impl BSurf {
         for t in top {
             let r = self.project_from(p, t.0, t.1);
             if r.2 < best.2 {
-                best = r;
+                best = (r.0, r.1, r.2);
             }
             if best.2 < 1e-12 {
                 break;
@@ -423,7 +572,9 @@ impl Geo {
                 let e = self.surface_eval(*surface, q[0], q[1]);
                 (e.p, add(mul(e.du, d[0]), mul(e.dv, d[1])))
             }
-            Curve::Intersection { .. } => panic!("an intersection curve is evaluated through its fit"),
+            Curve::Intersection { .. } => {
+                panic!("an intersection curve is evaluated through its fit")
+            }
         }
     }
 
@@ -478,14 +629,21 @@ impl Geo {
             let h = (b - a) * 1e-7;
             let (cp, d1) = self.curve_eval(c, t);
             let (hi, lo) = ((t + h).min(b), (t - h).max(a));
-            let d2 = mul(sub(self.curve_eval(c, hi).1, self.curve_eval(c, lo).1), 1.0 / (hi - lo));
+            let d2 = mul(
+                sub(self.curve_eval(c, hi).1, self.curve_eval(c, lo).1),
+                1.0 / (hi - lo),
+            );
             let f = dot(sub(cp, p), d1);
             let fp = dot(d1, d1) + dot(sub(cp, p), d2);
             if fp == 0.0 {
                 break;
             }
             let mut nt = t - f / fp;
-            nt = if ellipse { modp(nt, TAU) } else { nt.clamp(a, b) };
+            nt = if ellipse {
+                modp(nt, TAU)
+            } else {
+                nt.clamp(a, b)
+            };
             let done = (nt - t).abs() < 1e-15 * (1.0 + t.abs());
             t = nt;
             if done {
@@ -502,7 +660,11 @@ impl Geo {
         match &self.surfaces[s].kind {
             SurfKind::Plane { p, n, x } => {
                 let y = cross(*n, *x);
-                SurfPt { p: add(*p, add(mul(*x, u), mul(y, v))), du: *x, dv: y }
+                SurfPt {
+                    p: add(*p, add(mul(*x, u), mul(y, v))),
+                    du: *x,
+                    dv: y,
+                }
             }
             SurfKind::Cylinder { p, a, x, r } => {
                 let y = cross(*a, *x);
@@ -560,15 +722,27 @@ impl Geo {
                     }
                     _ => self.curve_eval(*curve, u),
                 };
-                SurfPt { p: add(p, mul(*d, v)), du: t, dv: *d }
+                SurfPt {
+                    p: add(p, mul(*d, v)),
+                    du: t,
+                    dv: *d,
+                }
             }
             SurfKind::Spun { curve, c, a } => {
                 let (q, dq) = self.curve_eval(*curve, v);
                 let p = add(*c, rotate(sub(q, *c), *a, u));
-                SurfPt { p, du: cross(*a, sub(p, *c)), dv: rotate(dq, *a, u) }
+                SurfPt {
+                    p,
+                    du: cross(*a, sub(p, *c)),
+                    dv: rotate(dq, *a, u),
+                }
             }
             SurfKind::Offset { basis, d } => {
-                let d = if self.surfaces[*basis].sense < 0.0 { -d } else { *d };
+                let d = if self.surfaces[*basis].sense < 0.0 {
+                    -d
+                } else {
+                    *d
+                };
                 let at = |u: f64, v: f64| {
                     let f = self.surface_eval(*basis, u, v);
                     add(f.p, mul(unit(cross(f.du, f.dv)), d))
@@ -604,7 +778,13 @@ impl Geo {
                 let y = cross(*a, *x);
                 (dot(q, y).atan2(dot(q, *x)), dot(q, *a))
             }
-            SurfKind::Cone { p: o, a, x, r, angle } => {
+            SurfKind::Cone {
+                p: o,
+                a,
+                x,
+                r,
+                angle,
+            } => {
                 let q = sub(p, *o);
                 let y = cross(*a, *x);
                 let u = dot(q, y).atan2(dot(q, *x));
@@ -627,8 +807,32 @@ impl Geo {
                 let w = sub(q, mul(rr, *big));
                 (u, dot(w, *a).atan2(dot(w, rr)))
             }
-            SurfKind::BSpline(b) => b.project(p, near),
-            SurfKind::Offset { basis, .. } => self.surface_inverse(*basis, p, near),
+            // A foot clamped to the knot range is only a first-order foot on the surface's
+            // tangent extension: followed on out without the clamp.
+            SurfKind::BSpline(b) => {
+                let (u, v) = b.project(p, near);
+                if b.at_edge(u, v) {
+                    return b.project_free(p, u, v).unwrap_or((u, v));
+                }
+                (u, v)
+            }
+            // The nearest points on an offset and on its basis share (u, v); an offset can reach
+            // past its basis's edge.
+            SurfKind::Offset { basis, .. } => {
+                if let SurfKind::BSpline(b) = &self.surfaces[*basis].kind {
+                    if let Some((u, v)) = near
+                        && let Some(x) = b.project_free(p, u, v)
+                    {
+                        return x;
+                    }
+                    let (u, v) = b.project(p, near);
+                    if b.at_edge(u, v) {
+                        return b.project_free(p, u, v).unwrap_or((u, v));
+                    }
+                    return (u, v);
+                }
+                self.surface_inverse(*basis, p, near)
+            }
             _ => self.generic_inverse(s, p, near),
         }
     }
@@ -690,7 +894,8 @@ impl Geo {
             }
             let (x, y) = (dot(r, e.du), dot(r, e.dv));
             let (nu, nv) = (u + (c * x - b * y) / det, v + (a * y - b * x) / det);
-            let done = (nu - u).abs() < 1e-15 * (1.0 + u.abs()) && (nv - v).abs() < 1e-15 * (1.0 + v.abs());
+            let done = (nu - u).abs() < 1e-15 * (1.0 + u.abs())
+                && (nv - v).abs() < 1e-15 * (1.0 + v.abs());
             u = nu;
             v = nv;
             if done {
@@ -715,7 +920,11 @@ impl Geo {
                 let n = unit(cross(e.du, e.dv));
                 let q = sub(p, e.p);
                 let d = norm(q);
-                if d == 0.0 { 0.0 } else { dot(q, n).signum() * d }
+                if d == 0.0 {
+                    0.0
+                } else {
+                    dot(q, n).signum() * d
+                }
             }
         }
     }

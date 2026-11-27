@@ -113,7 +113,11 @@ impl SwDocument {
             .get(&format!("Config-{config}-ResolvedFeatures"))?;
         let version = self.version().unwrap_or(0);
         let c0 = self.config_archive(config);
-        Some(archive::read_resolved_features_with(b, version, c0.as_ref()))
+        Some(archive::read_resolved_features_with(
+            b,
+            version,
+            c0.as_ref(),
+        ))
     }
 
     /// Configuration `config`'s own archive (`Config-N`), which its feature tree continues.

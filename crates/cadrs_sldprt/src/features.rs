@@ -30,6 +30,8 @@ pub struct FeatureTree {
     pub legacy: bool,
     /// Where the archive read stopped short (the features read so far are listed).
     pub error: Option<String>,
+    /// Features the reader stepped over (also marked in [`Feature::skipped`]).
+    pub skipped: usize,
 }
 
 /// One feature of the tree.
@@ -45,6 +47,9 @@ pub struct Feature {
     /// The features it absorbed (an extrude's sketch), by id.
     pub children: Vec<u32>,
     pub kind: FeatureKind,
+    /// Why the reader stepped over it, when it did: its read stopped (a class or layout not
+    /// known yet) and the tree was read on after it. Its `kind` is then [`FeatureKind::Unknown`].
+    pub skipped: Option<String>,
 }
 
 /// What a feature is.
@@ -357,15 +362,34 @@ fn is_cut(o: &Obj) -> bool {
 pub fn feature_tree(a: &Archive) -> FeatureTree {
     let cx = Cx { a };
     let mut features = Vec::new();
-    for &i in &a.top {
+    let last = a.top.len().checked_sub(1);
+    for (k, &i) in a.top.iter().enumerate() {
         if let Some(o) = a.get(i) {
-            features.push(cx.feature(o));
+            let mut f = cx.feature(o);
+            // a feature whose read stopped (skipped, or the last one when the read ended
+            // inside it) holds only part of its fields: not typed
+            let stopped = a
+                .skipped
+                .iter()
+                .find(|s| s.index == i)
+                .map(|s| s.error.to_string())
+                .or_else(|| {
+                    (Some(k) == last && a.failed_slot.is_some())
+                        .then(|| a.error.as_ref().map(|e| e.to_string()))
+                        .flatten()
+                });
+            if let Some(why) = stopped {
+                f.kind = FeatureKind::Unknown;
+                f.skipped = Some(why);
+            }
+            features.push(f);
         }
     }
     FeatureTree {
         features,
         legacy: a.legacy,
         error: a.error.as_ref().map(|e| e.to_string()),
+        skipped: a.skipped.len(),
     }
 }
 
@@ -498,6 +522,7 @@ impl Cx<'_> {
             flags: o.u("flags").unwrap_or(0) as u32,
             children,
             kind,
+            skipped: None,
         };
         let first_child = f.children.first().copied();
         match &mut f.kind {
@@ -581,7 +606,8 @@ impl Cx<'_> {
         match c.class.as_str() {
             "moCompEdge_c" => self.topo(self.obj(c.get("edge"))?),
             "moCompFace_c" | "moCompSolidBody_c" => self.topo(self.obj(c.get("face"))?),
-            "moFaceRef_c" | "moEdgeRef_c" => self.topo(c),
+            "moFaceRef_c" | "moEdgeRef_c" | "moVertexRef_c" => self.topo(c),
+            "moCompVertex_c" => self.topo(self.obj(c.get("vertex"))?),
             "moPLineSurfIdRep_c" => Some(TopoName {
                 kind: 6,
                 tag: 0,
@@ -592,7 +618,7 @@ impl Cx<'_> {
     }
 
     fn topo(&self, r: &Obj) -> Option<TopoName> {
-        let chains = if r.class == "moFaceRef_c" {
+        let chains = if r.class == "moFaceRef_c" || r.class == "moVertexRef_c" {
             r.list("reps")
                 .iter()
                 .filter_map(|x| self.obj(Some(x)))

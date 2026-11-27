@@ -338,6 +338,7 @@ fn run(world: &mut World, call: &Call) -> Result<Value, String> {
         Call::ListVersions => list_versions(world),
         Call::RestoreVersion(p) => restore_version(world, p),
         Call::ImportStep(p) => import_step(world, &p.path),
+        Call::ImportSolidWorks(p) => import_solidworks(world, &p.path),
         Call::ExportStep(p) => export_step(world, p),
         Call::ExportFile(p) => export_file(world, p),
         Call::CreateDrawing(p) => create_drawing(world, p),
@@ -3078,6 +3079,46 @@ fn import_step(world: &mut World, path: &str) -> Result<Value, String> {
         d.set_active(ps);
     }
     describe(world)
+}
+
+/// Imports a SolidWorks part with its history as a new stored document and opens it.
+fn import_solidworks(world: &mut World, path: &str) -> Result<Value, String> {
+    let path = std::path::Path::new(path);
+    let bytes = cadrs_fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let now = world.resource::<AppClock>().now();
+    let user = world.resource::<UserProfile>().id.clone();
+    let imported = if crate::solidworks_import::is_assembly(path) {
+        let dir = path
+            .parent()
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_default();
+        let resolve = |name: &str| cadrs_solidworks::assembly::find_beside(&dir, name);
+        cadrs_solidworks::assembly::import_assembly(&bytes, &file_name, &resolve, &user, now)?
+    } else {
+        cadrs_solidworks::import_part(&bytes, &file_name, &user, now)?
+    };
+    let report = imported.report.to_string();
+    let store = world.resource::<DocumentStore>().0.clone();
+    let id = imported.doc.id;
+    store
+        .create(&imported.doc, &imported.meta)
+        .map_err(|e| format!("cannot create the document: {e}"))?;
+    crate::move_document::open_document(world, id);
+    let mut d = doc_mut(world)?;
+    d.fresh = true;
+    // The first tab: the assembly, or the part (its history when that builds it).
+    if let Some(first) = d.doc.elements.first().map(|e| e.id) {
+        d.set_active(first);
+    }
+    let mut out = describe(world)?;
+    if let Some(o) = out.as_object_mut() {
+        o.insert("import_report".into(), Value::String(report));
+    }
+    Ok(out)
 }
 
 fn export_step(world: &mut World, p: &tools::ExportStep) -> Result<Value, String> {

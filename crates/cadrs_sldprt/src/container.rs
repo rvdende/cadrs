@@ -457,6 +457,11 @@ pub fn embedded_sections(b: &[u8]) -> Vec<Vec<u8>> {
     out
 }
 
+/// Whether `pat` occurs in `b`.
+pub fn find_bytes(b: &[u8], pat: &[u8]) -> bool {
+    find(b, pat, 0).is_some()
+}
+
 pub(crate) fn find(b: &[u8], pat: &[u8], from: usize) -> Option<usize> {
     if pat.is_empty() || b.len() < pat.len() {
         return None;

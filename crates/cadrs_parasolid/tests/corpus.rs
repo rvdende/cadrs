@@ -15,7 +15,9 @@ fn corpus() -> Option<PathBuf> {
 
 /// The controlled models' folders (each with model.SLDPRT, model.x_t, model.x_b, model.step).
 fn controlled() -> Vec<PathBuf> {
-    let Some(dir) = corpus() else { return Vec::new() };
+    let Some(dir) = corpus() else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for version in ["SW2011", "SW2022"] {
         let Ok(rd) = std::fs::read_dir(dir.join("test files new").join(version)) else {
@@ -37,7 +39,8 @@ fn partition(sldprt: &Path) -> Result<Vec<u8>, String> {
     let first = doc.active_partition()?.data;
     // The saved configuration's partition can hold no body: then another configuration's, else
     // the first section with faces in any stream (as solidworks-converters' readBody does).
-    let has_faces = |d: &[u8]| cadrs_parasolid::parse(d).is_ok_and(|f| f.of_type(14).next().is_some());
+    let has_faces =
+        |d: &[u8]| cadrs_parasolid::parse(d).is_ok_and(|f| f.of_type(14).next().is_some());
     if has_faces(&first) {
         return Ok(first);
     }
@@ -69,15 +72,38 @@ fn name(dir: &Path) -> String {
 #[test]
 fn census() {
     let skip = [
-        "ATTRIBUTE", "ATT_DEF_ID", "ATTRIB_DEF", "INT_VALUES", "REAL_VALUES", "CHAR_VALUES",
-        "UNICODE_VALUES", "FIN", "LOOP", "POINT", "LIST", "POINTER_LIS_BLOCK", "KNOT_MULT",
-        "KNOT_SET", "BSPLINE_VERTICES", "SHELL", "REGION", "VERTEX", "EDGE", "BODY",
+        "ATTRIBUTE",
+        "ATT_DEF_ID",
+        "ATTRIB_DEF",
+        "INT_VALUES",
+        "REAL_VALUES",
+        "CHAR_VALUES",
+        "UNICODE_VALUES",
+        "FIN",
+        "LOOP",
+        "POINT",
+        "LIST",
+        "POINTER_LIS_BLOCK",
+        "KNOT_MULT",
+        "KNOT_SET",
+        "BSPLINE_VERTICES",
+        "SHELL",
+        "REGION",
+        "VERTEX",
+        "EDGE",
+        "BODY",
     ];
     let mut failures = Vec::new();
     for dir in controlled() {
         for (kind, data) in [
-            ("x_t", std::fs::read(dir.join("model.x_t")).map_err(|e| e.to_string())),
-            ("x_b", std::fs::read(dir.join("model.x_b")).map_err(|e| e.to_string())),
+            (
+                "x_t",
+                std::fs::read(dir.join("model.x_t")).map_err(|e| e.to_string()),
+            ),
+            (
+                "x_b",
+                std::fs::read(dir.join("model.x_b")).map_err(|e| e.to_string()),
+            ),
             ("partition", partition(&dir.join("model.SLDPRT"))),
         ] {
             let r = data.and_then(|d| cadrs_parasolid::parse(&d));
@@ -122,10 +148,15 @@ fn import(step: &[u8]) -> Result<Vec<(f64, usize)>, String> {
 #[test]
 fn controlled_volumes_match_solidworks_step() {
     let mut failures = Vec::new();
-    let mut table = vec![format!("{:<40} {:>9} {:>9} {:>13}", "part", "parasolid", "imported", "SW STEP imp.")];
+    let mut table = vec![format!(
+        "{:<40} {:>9} {:>9} {:>13}",
+        "part", "parasolid", "imported", "SW STEP imp."
+    )];
     let mut checked = 0;
     for dir in controlled() {
-        let Ok(reference) = std::fs::read(dir.join("model.step")) else { continue };
+        let Ok(reference) = std::fs::read(dir.join("model.step")) else {
+            continue;
+        };
         let want = match import(&reference) {
             Ok(w) => w,
             Err(e) => {
@@ -135,17 +166,29 @@ fn controlled_volumes_match_solidworks_step() {
         };
         let want_v: f64 = want.iter().map(|w| w.0).sum();
         for (kind, data) in [
-            ("x_t", std::fs::read(dir.join("model.x_t")).map_err(|e| e.to_string())),
-            ("x_b", std::fs::read(dir.join("model.x_b")).map_err(|e| e.to_string())),
+            (
+                "x_t",
+                std::fs::read(dir.join("model.x_t")).map_err(|e| e.to_string()),
+            ),
+            (
+                "x_b",
+                std::fs::read(dir.join("model.x_b")).map_err(|e| e.to_string()),
+            ),
             ("partition", partition(&dir.join("model.SLDPRT"))),
         ] {
             checked += 1;
-            let r = data.and_then(|d| cadrs_parasolid::transmit_to_step(&d)).and_then(|s| {
-                // Tolerant edges (no exact 3D curve) put the volume within the model's own
-                // tolerance only; SolidWorks' STEP is from the exact body.
-                let bar = if s.notes.iter().any(|n| n.contains("tolerant")) { 1e-4 } else { 1e-6 };
-                import(s.step.as_bytes()).map(|g| (g, bar))
-            });
+            let r = data
+                .and_then(|d| cadrs_parasolid::transmit_to_step(&d))
+                .and_then(|s| {
+                    // Tolerant edges (no exact 3D curve) put the volume within the model's own
+                    // tolerance only; SolidWorks' STEP is from the exact body.
+                    let bar = if s.notes.iter().any(|n| n.contains("tolerant")) {
+                        1e-4
+                    } else {
+                        1e-6
+                    };
+                    import(s.step.as_bytes()).map(|g| (g, bar))
+                });
             match r {
                 Ok((got, bar)) => {
                     if kind == "partition" {
@@ -158,7 +201,10 @@ fn controlled_volumes_match_solidworks_step() {
                         let sw: usize = want.iter().map(|g| g.1).sum();
                         table.push(format!("{:<40} {pf:>9} {imported:>9} {sw:>13}", name(&dir)));
                         if pf != imported {
-                            failures.push(format!("{} partition: {pf} Parasolid faces, {imported} imported", name(&dir)));
+                            failures.push(format!(
+                                "{} partition: {pf} Parasolid faces, {imported} imported",
+                                name(&dir)
+                            ));
                         }
                     }
                     let v: f64 = got.iter().map(|g| g.0).sum();
@@ -185,7 +231,11 @@ fn controlled_volumes_match_solidworks_step() {
         eprintln!("FAIL {f}");
     }
     eprintln!("{} failures in {checked} conversions", failures.len());
-    assert!(failures.is_empty(), "{} of {checked} failed", failures.len());
+    assert!(
+        failures.is_empty(),
+        "{} of {checked} failed",
+        failures.len()
+    );
 }
 
 /// The public parts (third-party, on this machine only): how many convert and import, and why
@@ -202,20 +252,29 @@ fn online_parts_report() {
                 if !p.ends_with("not-a-part") {
                     stack.push(p);
                 }
-            } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("sldprt")) {
+            } else if p
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("sldprt"))
+            {
                 files.push(p);
             }
         }
     }
     files.sort();
     let only = std::env::var("ONLY").ok();
-    let limit: u64 = std::env::var("LIMIT_SECS").ok().and_then(|x| x.parse().ok()).unwrap_or(60);
+    let limit: u64 = std::env::var("LIMIT_SECS")
+        .ok()
+        .and_then(|x| x.parse().ok())
+        .unwrap_or(60);
     let (mut converted, mut imported) = (0, 0);
     let mut why: std::collections::BTreeMap<String, Vec<String>> = Default::default();
     // Each part on a thread of its own, eight at a time, given up after `limit` seconds.
     let files: Vec<PathBuf> = files
         .into_iter()
-        .filter(|p| only.as_ref().is_none_or(|o| p.to_string_lossy().contains(o.as_str())))
+        .filter(|p| {
+            only.as_ref()
+                .is_none_or(|o| p.to_string_lossy().contains(o.as_str()))
+        })
         .collect();
     let total = files.len();
     let (tx, rx) = std::sync::mpsc::channel();
@@ -224,14 +283,17 @@ fn online_parts_report() {
         let (tx, queue) = (tx.clone(), queue.clone());
         std::thread::spawn(move || {
             loop {
-                let Some(p) = queue.lock().unwrap().pop() else { break };
+                let Some(p) = queue.lock().unwrap().pop() else {
+                    break;
+                };
                 let (tx2, rx2) = std::sync::mpsc::channel();
                 let p2 = p.clone();
                 std::thread::spawn(move || {
                     let started = std::time::Instant::now();
                     let r = partition(&p2).and_then(|d| cadrs_parasolid::transmit_to_step(&d));
+                    let conv = started.elapsed().as_secs_f64();
                     let imp = r.as_ref().ok().map(|s| import(s.step.as_bytes()));
-                    let secs = started.elapsed().as_secs_f64();
+                    let secs = (conv, started.elapsed().as_secs_f64() - conv);
                     let _ = tx2.send((r.map(|s| s.notes), imp, secs));
                 });
                 let got = rx2.recv_timeout(std::time::Duration::from_secs(limit)).ok();
@@ -243,7 +305,9 @@ fn online_parts_report() {
     for (p, got) in rx.iter().take(total) {
         let short = p.file_name().unwrap().to_string_lossy().into_owned();
         let Some((r, imp, secs)) = got else {
-            why.entry(format!("timeout ({limit} s)")).or_default().push(short);
+            why.entry(format!("timeout ({limit} s)"))
+                .or_default()
+                .push(short);
             continue;
         };
         match (r, imp) {
@@ -251,17 +315,21 @@ fn online_parts_report() {
                 converted += 1;
                 imported += 1;
                 if std::env::var_os("VERBOSE").is_some() {
-                    eprintln!("ok {short} {secs:.1}s {} solids {notes:?}", b.len());
+                    eprintln!("ok {short} convert {:.2}s import {:.2}s {} bodies {notes:?}", secs.0, secs.1, b.len());
                 }
             }
             (Ok(_), Some(Ok(_))) => {
                 converted += 1;
-                why.entry("import: no solids".into()).or_default().push(short)
+                why.entry("import: no solids".into())
+                    .or_default()
+                    .push(short)
             }
             (Ok(_), Some(Err(e))) => {
                 converted += 1;
                 let k: String = e.chars().filter(|c| !c.is_ascii_digit()).take(60).collect();
-                why.entry(format!("import: {k}")).or_default().push(format!("{short}: {e}"))
+                why.entry(format!("import: {k}"))
+                    .or_default()
+                    .push(format!("{short}: {e}"))
             }
             (Ok(_), None) => unreachable!(),
             (Err(e), _) => {
@@ -271,7 +339,10 @@ fn online_parts_report() {
         }
     }
     let files = vec![(); total];
-    eprintln!("online: {converted} of {} convert, {imported} import", files.len());
+    eprintln!(
+        "online: {converted} of {} convert, {imported} import",
+        files.len()
+    );
     for (k, v) in &why {
         eprintln!("  {} × {k}", v.len());
         for x in v.iter().take(4) {
@@ -286,7 +357,10 @@ fn debug_one() {
     let Some(dir) = corpus() else { return };
     let p = std::env::var("FILE").unwrap();
     let path = dir.join(p);
-    let d = if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("sldprt")) {
+    let d = if path
+        .extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("sldprt"))
+    {
         partition(&path).unwrap()
     } else {
         std::fs::read(&path).unwrap()
@@ -307,29 +381,53 @@ fn debug_compare_c16() {
     let a = cadrs_parasolid::parse(&std::fs::read(d.join("model.x_t")).unwrap()).unwrap();
     let b = cadrs_parasolid::parse(&partition(&d.join("model.SLDPRT")).unwrap()).unwrap();
     let surfs = |f: &cadrs_parasolid::XtFile| -> Vec<Vec<f64>> {
-        f.of_type(126).map(|n| f.node(n.ptr("bspline_vertices")).unwrap().reals("vertices")).collect()
+        f.of_type(126)
+            .map(|n| f.node(n.ptr("bspline_vertices")).unwrap().reals("vertices"))
+            .collect()
     };
     let (sa, sb) = (surfs(&a), surfs(&b));
     for (x, y) in sa.iter().zip(&sb) {
-        let m = x.iter().zip(y).map(|(p, q)| (p - q).abs()).fold(0.0, f64::max);
+        let m = x
+            .iter()
+            .zip(y)
+            .map(|(p, q)| (p - q).abs())
+            .fold(0.0, f64::max);
         eprintln!("surface: {} vs {} values, max diff {m:e}", x.len(), y.len());
     }
     let curves = |f: &cadrs_parasolid::XtFile| -> Vec<(String, usize)> {
-        f.of_type(16).map(|e| {
-            let c = f.node(e.ptr("curve")).map(|c| f.name(c.type_id).to_string()).unwrap_or("-".into());
-            (c, e.int("node_id") as usize)
-        }).collect()
+        f.of_type(16)
+            .map(|e| {
+                let c = f
+                    .node(e.ptr("curve"))
+                    .map(|c| f.name(c.type_id).to_string())
+                    .unwrap_or("-".into());
+                (c, e.int("node_id") as usize)
+            })
+            .collect()
     };
     eprintln!("x_t edges {:?}", curves(&a));
     for e in a.of_type(16) {
-        let fins: Vec<String> = [e.ptr("fin"), a.node(e.ptr("fin")).unwrap().ptr("other")].iter().map(|&f| {
-            let fin = a.node(f).unwrap();
-            let c = a.node(fin.ptr("curve")).map(|c| a.name(c.type_id).to_string()).unwrap_or("-".into());
-            let face = a.node(a.node(fin.ptr("loop")).unwrap().ptr("face")).unwrap();
-            let s = a.node(face.ptr("surface")).unwrap();
-            format!("{c} on {}", a.name(s.type_id))
-        }).collect();
-        eprintln!("edge {} tol {:?}: {:?}", e.int("node_id"), e.get("tolerance"), fins);
+        let fins: Vec<String> = [e.ptr("fin"), a.node(e.ptr("fin")).unwrap().ptr("other")]
+            .iter()
+            .map(|&f| {
+                let fin = a.node(f).unwrap();
+                let c = a
+                    .node(fin.ptr("curve"))
+                    .map(|c| a.name(c.type_id).to_string())
+                    .unwrap_or("-".into());
+                let face = a
+                    .node(a.node(fin.ptr("loop")).unwrap().ptr("face"))
+                    .unwrap();
+                let s = a.node(face.ptr("surface")).unwrap();
+                format!("{c} on {}", a.name(s.type_id))
+            })
+            .collect();
+        eprintln!(
+            "edge {} tol {:?}: {:?}",
+            e.int("node_id"),
+            e.get("tolerance"),
+            fins
+        );
     }
     eprintln!("partition edges {:?}", curves(&b));
 }
@@ -348,7 +446,11 @@ fn debug_bodies() {
             regs.push(format!("{:?} shell {}", rn.get("type"), rn.ptr("shell")));
             r = rn.ptr("next");
         }
-        eprintln!("body {} type {:?} regions {regs:?}", b.index, b.get("body_type"));
+        eprintln!(
+            "body {} type {:?} regions {regs:?}",
+            b.index,
+            b.get("body_type")
+        );
     }
     eprintln!("hidden {:?}", cadrs_parasolid::model::hidden_bodies(&f));
     eprintln!("{:?}", f.census());
@@ -363,11 +465,20 @@ fn debug_edge() {
     let f = cadrs_parasolid::parse(&partition(&path).unwrap()).unwrap();
     let m = cadrs_parasolid::model::build(&f, &Default::default()).unwrap();
     let e = &m.edges[&want];
-    eprintln!("edge {want}: v {:?} same {} tolerant {} tol {}", e.v, e.same_sense, e.tolerant, e.tolerance);
+    eprintln!(
+        "edge {want}: v {:?} same {} tolerant {} tol {}",
+        e.v, e.same_sense, e.tolerant, e.tolerance
+    );
     let show = |c: usize| match &m.geo.curves[c] {
         cadrs_parasolid::geom::Curve::BSpline(b) => format!(
             "bspline deg {} n {} range {:?} closed {} periodic {} start {:?} end {:?}",
-            b.degree, b.ctrl.len(), b.range(), b.closed, b.periodic, b.eval(b.range()[0]).0, b.eval(b.range()[1]).0
+            b.degree,
+            b.ctrl.len(),
+            b.range(),
+            b.closed,
+            b.periodic,
+            b.eval(b.range()[0]).0,
+            b.eval(b.range()[1]).0
         ),
         other => format!("{other:?}").chars().take(300).collect(),
     };
@@ -378,7 +489,10 @@ fn debug_edge() {
     if let Some(v) = e.v {
         for x in v {
             let p = m.vertices[&x].p;
-            let c = match m.geo.curves[e.curve] { cadrs_parasolid::geom::Curve::Trimmed { basis, .. } => basis, _ => e.curve };
+            let c = match m.geo.curves[e.curve] {
+                cadrs_parasolid::geom::Curve::Trimmed { basis, .. } => basis,
+                _ => e.curve,
+            };
             eprintln!("vertex {x} {p:?} -> {:?}", m.geo.curve_project(c, p));
         }
     }

@@ -18,10 +18,16 @@ impl Plugin for SolidWorksImportPlugin {
     }
 }
 
-/// Whether `path` is a SolidWorks part (by its extension).
+/// Whether `path` is a SolidWorks part or assembly (by its extension).
 pub fn is_part(path: &std::path::Path) -> bool {
     path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("sldprt"))
+        .is_some_and(|e| e.eq_ignore_ascii_case("sldprt") || e.eq_ignore_ascii_case("sldasm"))
+}
+
+/// Whether `path` is a SolidWorks assembly.
+pub fn is_assembly(path: &std::path::Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("sldasm"))
 }
 
 type Outcome = Result<cadrs_solidworks::Imported, String>;
@@ -57,8 +63,31 @@ pub fn import_document(world: &mut World, path: &std::path::Path) {
     let user = world.resource::<UserProfile>().id.clone();
     let (tx, rx) = std::sync::mpsc::channel();
     let name = file_name.clone();
+    let assembly = is_assembly(path);
+    let dir = path
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_default();
     let _ = cadrs_core::background::spawn("solidworks-import", move || {
-        let _ = tx.send(cadrs_solidworks::import_part(&bytes, &name, &user, now));
+        let out = if assembly {
+            // The parts' files beside the assembly.
+            let resolve = |n: &str| {
+                let p = dir.join(n);
+                cadrs_fs::read(&p).ok().or_else(|| {
+                    let lower = n.to_lowercase();
+                    cadrs_fs::read_dir(&dir).ok()?.flatten().find_map(|e| {
+                        let f = e.file_name().to_string_lossy().to_lowercase();
+                        (f == lower)
+                            .then(|| cadrs_fs::read(e.path()).ok())
+                            .flatten()
+                    })
+                })
+            };
+            cadrs_solidworks::assembly::import_assembly(&bytes, &name, &resolve, &user, now)
+        } else {
+            cadrs_solidworks::import_part(&bytes, &name, &user, now)
+        };
+        let _ = tx.send(out);
     });
     let mut commands = world.commands();
     show_notification(

@@ -437,6 +437,12 @@ pub struct ImportStep {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ImportSolidWorks {
+    /// The SolidWorks part's (.sldprt) or assembly's (.sldasm) path on this computer.
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ExportStep {
     /// Where to write the STEP file (every part of the Part Studio in one file).
     pub path: String,

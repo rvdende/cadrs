@@ -69,6 +69,7 @@ pub enum Call {
     ListVersions,
     RestoreVersion(VersionName),
     ImportStep(ImportStep),
+    ImportSolidWorks(ImportSolidWorks),
     ExportStep(ExportStep),
     ExportFile(ExportFile),
     RunScenario(RunScenario),
@@ -872,6 +873,21 @@ impl Cadrs {
         Parameters(p): Parameters<ImportStep>,
     ) -> Result<CallToolResult, ErrorData> {
         self.call(Call::ImportStep(p)).await
+    }
+
+    #[tool(
+        description = "Import a SolidWorks part (.sldprt) as a new document with its feature history \
+        (sketches, extrudes, fillets … replayed as cadrs features) and open it; or an assembly \
+        (.sldasm, its parts' files found beside it), each part a Part Studio and the assembly an \
+        Assembly tab. When the history \
+        doesn't rebuild the part SolidWorks saved, the saved body is kept in a Part Studio of its \
+        own beside it. Returns the document and the import report, feature by feature."
+    )]
+    async fn import_solidworks(
+        &self,
+        Parameters(p): Parameters<ImportSolidWorks>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::ImportSolidWorks(p)).await
     }
 
     #[tool(

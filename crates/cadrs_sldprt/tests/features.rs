@@ -392,7 +392,9 @@ fn online_trees_report() {
         }
     }
     files.sort();
-    let (mut parts, mut complete, mut no_tree) = (0, 0, 0);
+    let (mut parts, mut complete, mut no_tree, mut skips, mut with_skips) = (0, 0, 0, 0, 0);
+    let mut kinds: std::collections::BTreeMap<String, usize> = Default::default();
+    let mut skip_classes: std::collections::BTreeMap<String, usize> = Default::default();
     let (mut modelling, mut with_modelling, mut imported) = (0, 0, 0);
     let mut stops: std::collections::BTreeMap<String, Vec<String>> = Default::default();
     let mut untyped: std::collections::BTreeMap<String, usize> = Default::default();
@@ -410,6 +412,33 @@ fn online_trees_report() {
             continue;
         };
         let t = cadrs_sldprt::features::feature_tree(&a);
+        skips += t.skipped;
+        for k in &a.skipped {
+            let why = match &k.error {
+                cadrs_sldprt::archive::ArchiveError::NoReader { class, .. } => {
+                    format!("no reader {class}")
+                }
+                e => e
+                    .to_string()
+                    .split(" at byte")
+                    .next()
+                    .unwrap_or("")
+                    .chars()
+                    .take(40)
+                    .collect(),
+            };
+            *skip_classes
+                .entry(format!("{} <- {why}", k.class))
+                .or_default() += 1;
+        }
+        if a.error.is_none() && t.skipped > 0 {
+            with_skips += 1;
+        }
+        for f in &t.features {
+            let k = format!("{:?}", f.kind);
+            let k = k.split(['(', ' ', '{']).next().unwrap_or("").to_string();
+            *kinds.entry(k).or_default() += 1;
+        }
         let n = t
             .features
             .iter()
@@ -470,7 +499,15 @@ fn online_trees_report() {
             }
         }
     }
-    eprintln!("online: {complete} of {parts} trees read to the end ({no_tree} without a tree)");
+    eprintln!(
+        "online: {complete} of {parts} trees read to the end ({with_skips} of them stepping over features; {no_tree} without a tree); {skips} features stepped over"
+    );
+    eprintln!("  features by kind: {kinds:?}");
+    let mut sc: Vec<_> = skip_classes.into_iter().collect();
+    sc.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+    for (k, n) in sc.iter().take(40) {
+        eprintln!("  skipped {n:3} {k}");
+    }
     eprintln!(
         "  {modelling} modelling features typed before the reads stopped, in {with_modelling} parts; \
          {imported} parts start with an imported body"
@@ -508,7 +545,9 @@ fn online_trees_report() {
 #[test]
 fn controlled_config_archives_end_where_the_tree_starts() {
     for (v, name, doc) in &controlled() {
-        let c = doc.config_archive(0).unwrap_or_else(|| panic!("{v}/{name}: no Config-0"));
+        let c = doc
+            .config_archive(0)
+            .unwrap_or_else(|| panic!("{v}/{name}: no Config-0"));
         assert!(c.complete, "{v}/{name}: {:?}", c.error);
         let a = doc.feature_archive(0).unwrap();
         assert_eq!(c.next, a.start, "{v}/{name}");
@@ -529,9 +568,16 @@ fn online_config_archives_report() {
                 stack.push(p);
                 continue;
             }
-            let Ok(doc) = std::fs::read(&p).map_err(|e| e.to_string()).and_then(|b| SwDocument::read(&b)) else { continue };
+            let Ok(doc) = std::fs::read(&p)
+                .map_err(|e| e.to_string())
+                .and_then(|b| SwDocument::read(&b))
+            else {
+                continue;
+            };
             let cfg = doc.active_config().unwrap_or(0);
-            let Some(c) = doc.config_archive(cfg) else { continue };
+            let Some(c) = doc.config_archive(cfg) else {
+                continue;
+            };
             n += 1;
             if c.complete {
                 ok += 1;
@@ -540,15 +586,27 @@ fn online_config_archives_report() {
                 }
             } else {
                 let key = match &c.error {
-                    Some(cadrs_sldprt::archive::ArchiveError::NoReader { class, .. }) => format!("no reader: {class}"),
-                    Some(e) => format!("{}", e).split(" at byte").next().unwrap_or("").to_string(),
+                    Some(cadrs_sldprt::archive::ArchiveError::NoReader { class, .. }) => {
+                        format!("no reader: {class}")
+                    }
+                    Some(e) => format!("{}", e)
+                        .split(" at byte")
+                        .next()
+                        .unwrap_or("")
+                        .to_string(),
                     None => "?".into(),
                 };
-                stops.entry(key).or_default().push(format!("v{:?} {}", doc.version(), p.file_name().unwrap().to_string_lossy()));
+                stops.entry(key).or_default().push(format!(
+                    "v{:?} {}",
+                    doc.version(),
+                    p.file_name().unwrap().to_string_lossy()
+                ));
             }
         }
     }
-    eprintln!("config archives: {ok} of {n} read to the end, {agree} end at the tree's first index");
+    eprintln!(
+        "config archives: {ok} of {n} read to the end, {agree} end at the tree's first index"
+    );
     let mut by: Vec<_> = stops.into_iter().collect();
     by.sort_by_key(|(_, v)| std::cmp::Reverse(v.len()));
     for (k, v) in by.iter().take(25) {

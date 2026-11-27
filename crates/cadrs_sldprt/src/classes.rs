@@ -94,7 +94,13 @@ impl Reader<'_> {
             }
             "moRefPlane_c" => {
                 self.feature(id)?;
-                self.skip(if legacy { 140 } else { 150 })?;
+                // 140 bytes in 2011, 146 in 2019, 150 in 2022
+                let lens: &[usize] = if legacy {
+                    &[140, 146, 150]
+                } else {
+                    &[150, 146, 140, 144, 148, 152, 154]
+                };
+                self.skip_before_object(lens, false)?;
                 let d = self.object()?;
                 self.put(id, "data", d);
             }
@@ -296,10 +302,24 @@ impl Reader<'_> {
             }
             "moPerBodyChooserData_c" | "moPerBodyChooserDataWithFileName_c" => {
                 let n = self.u16()?;
-                let f = self.objects_n(n.into())?;
+                let mut f = Vec::new();
+                for _ in 0..n {
+                    f.push(self.object_as("moFaceRef_c")?);
+                }
                 self.put(id, "faces", f);
             }
-            "moFaceRef_c" | "moEdgeRef_c" => self.topo_ref(id, class)?,
+            "moFaceRef_c" | "moEdgeRef_c" | "moVertexRef_c" => self.topo_ref(id, class)?,
+            // a model vertex: component, u8, its name, u32 1, its position (metres)
+            "moCompVertex_c" => {
+                let c = self.object_as("@comp")?;
+                self.put(id, "comp", c);
+                self.skip(1)?;
+                let v = self.object_as("moVertexRef_c")?;
+                self.put(id, "vertex", v);
+                self.skip(4)?;
+                let p = self.vec3()?;
+                self.put(id, "position", p);
+            }
             // ---- how a face is named ----
             "moEndFaceSurfIdRep_c" => {
                 self.rep_head(id)?;
@@ -431,18 +451,11 @@ impl Reader<'_> {
                 let d2 = self.object()?;
                 self.put(id, "dim2", d2);
             }
-            "moDisplayDistanceDim_c" => {
-                self.display_dim(id, None)?;
-                self.skip(54)?;
-            }
-            "moDisplayRevolveDim_c" => {
-                self.display_dim(id, None)?;
-                self.skip(246)?;
-            }
-            "moDisplayCircularPattCntDim_c" | "moDisplayDim_c" => self.display_dim(id, None)?,
+            "moDisplayDistanceDim_c" => self.display_dim(id, None, 54)?,
+            "moDisplayRevolveDim_c" => self.display_dim(id, None, 246)?,
+            "moDisplayCircularPattCntDim_c" | "moDisplayDim_c" => self.display_dim(id, None, 0)?,
             "moDisplayRadialDim_c" => {
-                self.display_dim(id, None)?;
-                self.skip(if legacy { 122 } else { 124 })?;
+                self.display_dim(id, None, if legacy { 122 } else { 124 })?;
                 let h = self.objects[id].obj("handle");
                 let sketch_radius = h
                     .and_then(|h| self.get(h))
@@ -452,12 +465,7 @@ impl Reader<'_> {
                     self.put(id, "edge", e);
                 }
             }
-            "moDisplayAngularDim_c" => {
-                self.display_dim(id, Some(252))?;
-                self.skip(5)?;
-                self.skip(80)?;
-                self.skip(4)?;
-            }
+            "moDisplayAngularDim_c" => self.display_dim(id, Some(252), 5 + 80 + 4)?,
             "ThreeDRadiusDim_c" | "ParallelPlaneDistanceDim_c" | "AngleDim_c" | "moNumberDim_c" => {
                 self.skip(4)?;
                 let p = self.object()?;
@@ -471,7 +479,7 @@ impl Reader<'_> {
                 let c = self.object_as("@comp")?;
                 self.put(id, "comp", c);
                 self.skip(1)?;
-                let e = self.object()?;
+                let e = self.object_as("moEdgeRef_c")?;
                 self.put(id, "edge", e);
                 self.skip(62)?;
             }
@@ -502,7 +510,7 @@ impl Reader<'_> {
             "moCompSolidBody_c" => {
                 let c = self.object_as("@comp")?;
                 self.put(id, "comp", c);
-                let f = self.object()?;
+                let f = self.object_as("moFaceRef_c")?;
                 self.put(id, "face", f);
             }
             "Fillet_c" => {
@@ -540,13 +548,23 @@ impl Reader<'_> {
                 let c = self.object_as("@comp")?;
                 self.put(id, "comp", c);
                 self.skip(1)?;
-                let f = self.object()?;
+                let f = self.object_as("moFaceRef_c")?;
                 self.put(id, "face", f);
                 let b = self.object()?;
                 self.put(id, "face2", b);
             }
             "Chamfer_c" => {
                 self.applied(id)?;
+                // a chamfer of several edges names the others here, before the edge list
+                let mut more = Vec::new();
+                while self.class_at(self.p).is_some_and(|c| c == "moEdgeRef_c" || c == "moFaceRef_c") {
+                    more.push(self.object()?);
+                }
+                // …as a null-terminated list
+                if !more.is_empty() && self.peek_u16() == 0 {
+                    self.skip(2)?;
+                }
+                self.put(id, "more_targets", more);
                 let e = self.object()?;
                 self.put(id, "edges", e);
                 self.object()?;
@@ -702,7 +720,8 @@ impl Reader<'_> {
                 let f = self.objects_n(n.into())?;
                 self.put(id, "faces", f);
             }
-            "sgPntPntDist" | "sgPntLineDist" | "sgLLDist" | "sgPntPntHorDist" | "sgCircleDim" => {
+            "sgPntPntDist" | "sgPntLineDist" | "sgLLDist" | "sgPntPntHorDist" | "sgCircleDim"
+            | "sgAnglDim" => {
                 self.sketch_dim_head(id)?;
                 let b = vec![
                     Val::from(self.u32()?),
@@ -724,6 +743,31 @@ impl Reader<'_> {
                 self.skip(12)?;
                 let h = vec![self.object()?, self.object()?];
                 self.put(id, "h", h);
+            }
+            // a dimension's tolerance: two blocks of a flag, three values (1, 1 and the display
+            // precision?) and strings. Fitted on one 2019 part
+            "moDimTolerance_c" => {
+                self.skip(24)?;
+                self.u8()?;
+                let v = vec![
+                    Val::from(self.f64()?),
+                    Val::from(self.f64()?),
+                    Val::from(self.f64()?),
+                ];
+                self.put(id, "values", v);
+                self.str()?;
+                self.str()?;
+                self.skip(1 + 4 + 1)?;
+                self.skip(24 + 6)?;
+                for _ in 0..3 {
+                    self.str()?;
+                }
+                self.skip(4)?;
+            }
+            // the sketch's extension-line indicator: the sketch, u32
+            "moExtensionLineIndicator_c" => {
+                self.object()?;
+                self.skip(4)?;
             }
             "sgEntHandle" => {
                 let i = self.u32()?;
@@ -749,15 +793,44 @@ impl Reader<'_> {
                 self.feature(id)?;
                 self.skip(4)?;
             }
-            "moRefSurface_c" | "moNativeConfigurationTableFeature_c" | "moRefAxisFtrFolder_c" | "moDesignTableFeature_c"
-            | "moFixedRefPlnData_c" | "moSavedExtBody_c" | "moRefPlnData_c" | "moSplitBody_c"
-                if std::env::var_os("CADRS_SW_PROBE").is_some() =>
-            {
-                if class.ends_with("Data_c") {
-                    return Err(ArchiveError::NoReader { class: format!("{class} (probe)"), at });
-                }
+            // features whose layout after the node isn't decoded yet: their node is read (so a
+            // feature the tree steps over keeps its name and class), then the read stops here
+            "moRefSurface_c"
+            | "moNativeConfigurationTableFeature_c"
+            | "moDesignTableFeature_c"
+            | "moRefAxisFtrFolder_c"
+            | "moSavedExtBody_c"
+            | "moSplitBody_c"
+            | "moHoleWzd_c"
+            | "moDraft_c"
+            | "moRefAxis_c"
+            | "moCut_c"
+            | "moSheetMetal_c"
+            | "moOneBend_c"
+            | "moFlatPattern_c"
+            | "moHelix_c"
+            | "moMoveCopyBody_c"
+            | "moDeleteBody_c"
+            | "moBossThin_c"
+            | "moDelFace_c"
+            | "mo3DProfileFeature_c"
+            | "moCosmeticThread_c"
+            | "moSweep_c"
+            | "moRib_c"
+            | "moMirrorSolid_c"
+            | "moMateReferenceGroupFolder_c"
+            | "moSubAtomFolder_c"
+            | "moCombineBodies_c"
+            | "moDome_c"
+            | "moCurvePattern_c"
+            | "moSketchPattern_c"
+            | "moTablePattern_c"
+            | "moThread_c" => {
                 self.feature(id)?;
-                return Err(ArchiveError::NoReader { class: format!("{class} (after its node)"), at });
+                return Err(ArchiveError::NoReader {
+                    class: format!("{class} (after its node)"),
+                    at,
+                });
             }
             "moMBimport_c" => {
                 self.feature(id)?;
@@ -766,6 +839,12 @@ impl Reader<'_> {
                     class: format!("{class} (after its node)"),
                     at,
                 });
+            }
+            "moMirrorPattern_c" | "moLPattern_c" => {
+                self.feature(id)?;
+                self.body_header(id, false)?;
+                let _ = at;
+                return Err(ArchiveError::NoReader { class: format!("{class} (after its body header)"), at: self.p });
             }
             "moCirPattern_c" => {
                 self.feature(id)?;
@@ -1047,12 +1126,25 @@ impl Reader<'_> {
         rels.extend(self.relations(2, 20)?);
         self.put(id, "relations", rels);
         self.object_as("@oblist")?;
-        // 8 bytes in 2011, 12 in 2022, 14 in 2026
-        self.skip(match self.version {
+        // 8 bytes in 2011, 10 in 2019, 12 in 2022, 14 in 2026: the one after which, past the
+        // counters, the sketch's name (a Unicode string) starts
+        let own = match self.version {
             _ if legacy => 8,
             v if v >= 19000 => 14,
             _ => 12,
-        })?;
+        };
+        let name_at = |x: usize| {
+            self.p + x + 4 + 4 * if legacy { 13 } else { 14 } + if legacy { 14 } else { 16 }
+        };
+        let x4 = if legacy {
+            own
+        } else {
+            [own, 10, 12, 14, 8, 16]
+                .into_iter()
+                .find(|&x| self.b.get(name_at(x)..name_at(x) + 3) == Some(&[0xff, 0xfe, 0xff][..]))
+                .unwrap_or(own)
+        };
+        self.skip(x4)?;
         self.skip(4)?;
         self.skip(4 * if legacy { 13 } else { 14 })?;
         if legacy {
@@ -1063,10 +1155,33 @@ impl Reader<'_> {
         let name = self.str()?;
         self.put(id, "sketch_name", name);
         self.skip(2 + 4 + 4 + 4 + 4)?;
-        self.skip(24 + 8 + 28)?;
+        // 24 bytes, two u32, then u32, an object slot (null, or the sketch's extension-line
+        // indicator), 22 bytes
+        self.skip(24 + 8 + 4)?;
+        let ind = self.object()?;
+        self.put(id, "extension_lines", ind);
+        self.skip(22)?;
         let regions = self.object_as("@oblist")?;
         self.put(id, "regions", regions);
-        self.skip(if legacy { 10 } else { 30 })?;
+        // 10 bytes in 2011, 28 in 2019, 30 in 2022: the one after which the chain count comes
+        // twice, followed by the first chain or (none) the u32 3
+        let fits = |x: usize| {
+            let at = self.p + x;
+            let (n, n2) = (self.peek_u32_at(at), self.peek_u32_at(at + 4));
+            n == n2
+                && n < 10_000
+                && if n == 0 {
+                    self.peek_u32_at(at + 8) == 3
+                } else {
+                    self.object_starts_at(at + 8, false)
+                }
+        };
+        let own = if legacy { 10 } else { 30 };
+        let x6b = [own, 28, 30, 10, 26, 32, 34]
+            .into_iter()
+            .find(|&x| fits(x))
+            .unwrap_or(own);
+        self.skip(x6b)?;
         let nc = self.u32()?;
         self.skip(4)?;
         let mut chains = Vec::new();
@@ -1259,7 +1374,15 @@ impl Reader<'_> {
             self.put(id, "name", s);
             return Ok(());
         }
-        // 52 bytes (version at 34); 56 from 2023 (version 16000)
+        // 52 bytes (version at 34); 56 from 2023 (version 16000). The block holds three i32
+        // −12345 at 18..30; some owners write bytes of their own before it (a plane reference
+        // 4), so the block is found by them
+        const MARK: [u8; 12] = [0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff];
+        let at = match crate::container::find(&self.b[..self.b.len().min(at + 100)], &MARK, at + 18) {
+            Some(q) if q - 18 <= at + 16 => q - 18,
+            _ => at,
+        };
+        self.skip(at - self.p)?;
         self.skip(if self.version >= 16000 { 56 } else { 52 })?;
         let v = self.peek_u32_at(at + 34);
         self.put(id, "version", v);
@@ -1345,23 +1468,35 @@ impl Reader<'_> {
         let tag = self.u32()?;
         self.put(id, "tag", tag);
         self.skip(16 + 2)?;
-        if class == "moFaceRef_c" {
+        if class == "moVertexRef_c" {
+            // named like a face (the faces meeting there), with an edge's tail
+            let reps = self.null_list()?;
+            self.put(id, "reps", reps);
+            self.skip_flex(if self.legacy { 2 } else { 14 })?;
+        } else if class == "moFaceRef_c" {
             let reps = self.null_list()?;
             self.put(id, "reps", reps);
             if self.rep_chains {
-                loop {
-                    let l = self.null_list()?;
-                    if l.is_empty() {
-                        break;
+                // further chains, each null-terminated, ended by an empty one. Some files write
+                // none and no terminator: the tail (its version at offset 6) follows at once
+                let version_like = |v: u32| (4000..=40000).contains(&v);
+                let tail_now = !self.legacy && self.peek_u16() == 0 && version_like(self.peek_u32_at(self.p + 6));
+                if !tail_now {
+                    loop {
+                        let l = self.null_list()?;
+                        if l.is_empty() {
+                            break;
+                        }
                     }
                 }
             }
+            // 6 bytes in 2011, 18 in 2022, 20 in 2019 (2 fewer for a body's only face)
             let n = if self.legacy { 6 } else { 18 } - if kind == 1 { 2 } else { 0 };
-            self.skip(n)?;
+            self.skip_flex(n)?;
         } else {
-            let r = self.object()?;
+            let r = self.rep_object()?;
             self.put(id, "rep", r);
-            self.skip(if self.legacy { 2 } else { 14 })?;
+            self.skip_flex(if self.legacy { 2 } else { 14 })?;
         }
         Ok(())
     }
@@ -1369,7 +1504,7 @@ impl Reader<'_> {
     fn null_list(&mut self) -> Res<Vec<Val>> {
         let mut out = Vec::new();
         loop {
-            match self.object()? {
+            match self.rep_object()? {
                 Val::Null => return Ok(out),
                 v => out.push(v),
             }
@@ -1379,34 +1514,125 @@ impl Reader<'_> {
     fn rep_head(&mut self, id: usize) -> Res<()> {
         let c = self.object()?;
         self.put(id, "ctx", c);
-        let f = self.object()?;
+        let f = self.object_as("moFR_c")?;
         self.put(id, "fr", f);
         Ok(())
     }
 
     fn child(&mut self, id: usize) -> Res<()> {
-        let c = self.object()?;
+        let c = self.rep_object()?;
         self.put(id, "child", c);
         Ok(())
     }
 
+    /// A face's naming representation. In files where its class is one of `Config-0`'s and has
+    /// no name here, the class is told by trying each representation's layout: the first that
+    /// reads with plausible values and is followed by an object or a null is taken (and kept
+    /// for the class).
+    fn rep_object(&mut self) -> Res<Val> {
+        let Some(k) = self.unnamed_preloaded() else {
+            return self.object();
+        };
+        const REPS: [&str; 6] = [
+            "moFromSktEntSurfIdRep_c",
+            "moEndFaceSurfIdRep_c",
+            "moFromSktEnt3IntSurfIdRep_c",
+            "moEndFace3IntSurfIdRep_c",
+            "moFilletSurfIdRep_c",
+            "moSimpleSurfIdRep_c",
+        ];
+        for cand in REPS {
+            let cp = self.checkpoint();
+            self.pre.insert(k, cand);
+            let ok = match self.object() {
+                Ok(v) => {
+                    let o = v.index().and_then(|i| self.get(i));
+                    // sketch entity ids start at 1; a cap is end 0 or 1, then 0
+                    let plausible = o.is_some_and(|o| {
+                        o.u("entity").is_none_or(|e| (1..100_000).contains(&e))
+                            && o.u("end").is_none_or(|e| e <= 1)
+                            && o.u("b").is_none_or(|b| b == 0)
+                            && o.u("a").is_none_or(|e| e < 100_000)
+                            && o.list("ints")
+                                .first()
+                                .and_then(Val::as_i64)
+                                .is_none_or(|e| (1..100_000).contains(&e))
+                    });
+                    let next = self.peek_u16();
+                    plausible
+                        && (next == 0 || self.object_starts_at(self.p, false) || next < 0x7fff)
+                }
+                Err(_) => false,
+            };
+            if ok {
+                let v = Val::Obj(self.objects[cp.2].index);
+                return Ok(v);
+            }
+            self.rollback(cp);
+        }
+        self.object()
+    }
+
     /// A displayed dimension: settings (with its annotation views), the handle to the dimension
     /// and its value, an undecoded placement block, a favourites handle, more settings.
-    fn display_dim(&mut self, id: usize, after_2011: Option<usize>) -> Res<()> {
+    fn display_dim(&mut self, id: usize, after_2011: Option<usize>, extra: usize) -> Res<()> {
         self.skip(151)?;
         let nv = self.u32()?;
         self.skip(4 * nv as usize)?;
-        self.skip(if self.legacy { 374 - 159 } else { 556 - 159 })?;
+        // settings: 215 bytes in 2011, 397 in 2022, 245 in 2019. Outside the fitted versions,
+        // the length after which the dimension's handle (a *DimHandle* class) starts
+        let own = if self.legacy { 374 - 159 } else { 556 - 159 };
+        let fitted = self.legacy || matches!(self.version, 0 | 15000);
+        let is_handle =
+            |r: &Self, n: usize| r.class_at(r.p + n).is_some_and(|c| c.contains("DimHandle"));
+        let n = if fitted || is_handle(self, own) {
+            own
+        } else {
+            (150..=460).find(|&n| is_handle(self, n)).unwrap_or(own)
+        };
+        self.skip(n)?;
         let h = self.object()?;
         self.put(id, "handle", h);
         self.skip_to_object("moFavoriteHandle_c", &FAV_SIG)?;
         self.object()?;
-        self.skip(if self.legacy {
+        // settings after the favourite (248 bytes in 2011, 374 in 2022; a few bytes fewer in
+        // 2019) and the class's own tail
+        let own = if self.legacy {
             after_2011.unwrap_or(248)
         } else {
             374
-        })?;
-        Ok(())
+        } + extra;
+        self.skip_flex(own)
+    }
+
+    /// Skips `own` bytes, the length fitted on SolidWorks 2011 and 2022 files. In files of
+    /// other versions, when no object starts after `own` bytes, a nearby length after which one
+    /// does is taken instead.
+    pub(crate) fn skip_flex(&mut self, own: usize) -> Res<()> {
+        let fitted = self.legacy || matches!(self.version, 0 | 15000);
+        if fitted {
+            return self.skip(own);
+        }
+        // a length settled once (by an object following it) holds for the rest of the file
+        if let Some(&n) = self.flex.get(&own) {
+            return self.skip(n);
+        }
+        if self.object_starts_at(self.p + own, false) {
+            self.flex.insert(own, own);
+            return self.skip(own);
+        }
+        let near = [-2isize, 2, -4, 4, -6, 6, -8, 8, -12, 12, -16, 16];
+        match near
+            .iter()
+            .filter_map(|d| own.checked_add_signed(*d))
+            .find(|&n| self.object_starts_at(self.p + n, false))
+        {
+            Some(n) => {
+                self.flex.insert(own, n);
+                self.skip(n)
+            }
+            None => self.skip(own),
+        }
     }
 
     /// Fillet, chamfer, shell: node, 58 bytes, the data object, u32 n, the target named with

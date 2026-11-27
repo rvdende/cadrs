@@ -11,6 +11,7 @@
 //! body as an Import in its own Part Studio, first, and the history beside it, so what opens is
 //! never less than the part; the [`report::ImportReport`] says which features fell short.
 
+pub mod assembly;
 pub mod replay;
 pub mod report;
 
@@ -145,14 +146,45 @@ pub fn import_part(
     user: &str,
     now: i64,
 ) -> Result<Imported, String> {
-    let sw = cadrs_sldprt::SwDocument::read(bytes)?;
-    let stem = std::path::Path::new(file_name)
+    let stem = stem_of(file_name, "SolidWorks part");
+    let mut s = Studio::new(Document::empty(stem));
+    let part = import_part_into(&mut s, bytes, file_name)?;
+    Ok(Imported {
+        doc: s.doc,
+        meta: DocumentMeta::new(user, now),
+        report: part.report,
+    })
+}
+
+/// A file name without its extension (`fallback` if it has none).
+pub(crate) fn stem_of(file_name: &str, fallback: &str) -> String {
+    // A SolidWorks path may be a Windows one.
+    let leaf = file_name.rsplit(['/', '\\']).next().unwrap_or(file_name);
+    std::path::Path::new(leaf)
         .file_stem()
         .and_then(|s| s.to_str())
         .filter(|s| !s.is_empty())
-        .unwrap_or("SolidWorks part")
-        .to_string();
-    let mut s = Studio::new(Document::empty(stem.clone()));
+        .unwrap_or(fallback)
+        .to_string()
+}
+
+/// A part imported into a document.
+pub struct PartImport {
+    /// The Part Studio that is the part: the history when it builds the part, else the saved
+    /// body's.
+    pub element: ElementId,
+    pub report: ImportReport,
+}
+
+/// Imports the SolidWorks part `bytes` (file `file_name`) into `s`'s document: a Part Studio
+/// with its history and, if that doesn't build the saved body, one with the body beside it.
+pub fn import_part_into(
+    s: &mut Studio,
+    bytes: &[u8],
+    file_name: &str,
+) -> Result<PartImport, String> {
+    let sw = cadrs_sldprt::SwDocument::read(bytes)?;
+    let stem = stem_of(file_name, "SolidWorks part");
     let mut report = ImportReport {
         file_name: file_name.to_string(),
         ..Default::default()
@@ -199,25 +231,42 @@ pub fn import_part(
         after: None,
     })
     .map_err(|e| e.to_string())?;
-    replay::replay(&mut s, history_el, &sw, &mut report);
+    replay::replay(s, history_el, &sw, &mut report);
     let replayed = Shape::of(&s.parts(history_el));
     report.replayed = replayed;
     report.matches = matches!((exact, replayed), (Some(a), Some(b)) if a.matches(&b));
 
-    if report.matches {
+    // The parts are named after the file, as SolidWorks names a part's body (several: "name (2)" …).
+    let solids: Vec<cadrs_core::PartId> = s
+        .parts(history_el)
+        .iter()
+        .filter(|p| p.solid.volume() > 0.0)
+        .map(|p| p.id)
+        .collect();
+    for (i, part) in solids.iter().enumerate() {
+        let name = if i == 0 {
+            stem.clone()
+        } else {
+            format!("{stem} ({})", i + 1)
+        };
+        let _ = s.run(&cadrs_core::commands::RenamePart {
+            element: history_el,
+            part: *part,
+            name,
+        });
+    }
+    let element = if report.matches {
         // The history is the part: the exact body's tab goes.
         s.run(&cadrs_core::commands::DeleteElement { id: exact_el })
             .map_err(|e| e.to_string())?;
         s.run(&cadrs_core::commands::RenameElement {
             id: history_el,
-            name: stem.clone(),
+            name: stem,
         })
         .map_err(|e| e.to_string())?;
-    }
-    let meta = DocumentMeta::new(user, now);
-    Ok(Imported {
-        doc: s.doc,
-        meta,
-        report,
-    })
+        history_el
+    } else {
+        exact_el
+    };
+    Ok(PartImport { element, report })
 }

@@ -106,7 +106,8 @@ fn the_launcher_entry_names_the_files_the_app_opens() {
             "model/step",
             "model/x-brep",
             "model/x-parasolid",
-            "model/x-solidworks-part"
+            "model/x-solidworks-part",
+            "model/x-solidworks-assembly"
         ]
     );
     // (Without one a `model/…` type's icon is `model-x-generic`, which no icon theme has.)

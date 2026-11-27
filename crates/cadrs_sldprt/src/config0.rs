@@ -44,7 +44,11 @@ pub fn read_config0(b: &[u8], version: u32) -> Config0 {
         Ok(_) => None,
     };
     Config0 {
-        classes: r.classes.iter().map(|(k, c)| (*k, c.name.clone())).collect(),
+        classes: r
+            .classes
+            .iter()
+            .map(|(k, c)| (*k, c.name.clone()))
+            .collect(),
         next: r.next,
         complete,
         error,
@@ -53,7 +57,8 @@ pub fn read_config0(b: &[u8], version: u32) -> Config0 {
 }
 
 const UNIT: &str = "u32 unit, u32 a, f64 round, u32 decimals, u32 b, f64 angle, u32*4 c, 22:b14";
-const LIGHT: &str = "f64*3 v, u32 color, u32 a, u32 b, u32 c, u32 d, str name, b12, f64 e, u32 f, f64 g, u32 h";
+const LIGHT: &str =
+    "f64*3 v, u32 color, u32 a, u32 b, u32 c, u32 d, str name, b12, f64 e, u32 f, f64 g, u32 h";
 const THREADS_HEAD: &str = "u32*3 b, u32 c, u32 d";
 const THREADS: &str = "f64 e, f64*3 f, f64*3 g, f64*3 h, f64 k, b16 l, u32 m, b16 n, f64 p, 22:b16 q, 22:str s1, \
                        22:str s2, 22:b28 t, 22:f64*9 rot, 22:u32 u, 22:u32 v, 22:u16 w";
@@ -109,7 +114,11 @@ impl Reader<'_> {
                 vals.push(v);
             }
             if let Some(n) = name {
-                let v = if times == 1 { vals.pop().unwrap_or(Val::Null) } else { Val::List(vals) };
+                let v = if times == 1 {
+                    vals.pop().unwrap_or(Val::Null)
+                } else {
+                    Val::List(vals)
+                };
                 if !matches!(v, Val::Null) {
                     self.put(id, intern(n), v);
                 }
@@ -303,7 +312,8 @@ impl Reader<'_> {
         self.object()?;
         loop {
             let t = self.peek_u16();
-            let named = t == 0xffff && self.b.get(self.p + 6..self.p + 14) == Some(&b"moView_c"[..]);
+            let named =
+                t == 0xffff && self.b.get(self.p + 6..self.p + 14) == Some(&b"moView_c"[..]);
             let known = self
                 .classes
                 .values()
@@ -339,7 +349,11 @@ impl Reader<'_> {
             if Some(w) == tag {
                 let u = self.peek_u32_at(p + 2);
                 let one = self.peek_u32_at(p + 6);
-                let f = self.b.get(p + 10..p + 18).map(|s| f64::from_le_bytes(s.try_into().unwrap())).unwrap_or(f64::NAN);
+                let f = self
+                    .b
+                    .get(p + 10..p + 18)
+                    .map(|s| f64::from_le_bytes(s.try_into().unwrap()))
+                    .unwrap_or(f64::NAN);
                 if u < 16 && one == 1 && f.is_finite() && f > 0.0 && f < 1e3 {
                     self.p = p;
                     self.object()?;
@@ -358,12 +372,19 @@ impl Reader<'_> {
         let b = self.b;
         let mut i = self.p;
         while i + 7 <= b.len() {
-            if b[i] == 0xff && b[i + 1] == 0xff && b[i + 2] <= 9 && b[i + 3] == 0 && (5..=0x40).contains(&b[i + 4]) && b[i + 5] == 0 {
+            if b[i] == 0xff
+                && b[i + 1] == 0xff
+                && b[i + 2] <= 9
+                && b[i + 3] == 0
+                && (5..=0x40).contains(&b[i + 4])
+                && b[i + 5] == 0
+            {
                 let n = b[i + 4] as usize;
-                if let Some(name) = b.get(i + 6..i + 6 + n) {
-                    if (name[0].is_ascii_alphabetic() || name[0] == b'_') && name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_') {
-                        return i;
-                    }
+                if let Some(name) = b.get(i + 6..i + 6 + n)
+                    && (name[0].is_ascii_alphabetic() || name[0] == b'_')
+                    && name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
+                {
+                    return i;
                 }
             }
             i += 1;
@@ -376,7 +397,10 @@ impl Reader<'_> {
 fn intern(s: &str) -> &'static str {
     use std::sync::{Mutex, OnceLock};
     static NAMES: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
-    let mut m = NAMES.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    let mut m = NAMES
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     if let Some(&k) = m.get(s) {
         return k;
     }

@@ -1,7 +1,7 @@
 //! `cadrs-solidworks`: imports SolidWorks parts as cadrs documents.
 //!
 //! ```text
-//! cadrs-solidworks <part.sldprt>… [-o <dir>] [--store] [--data-dir <dir>]
+//! cadrs-solidworks <part.sldprt|assembly.sldasm>… [-o <dir>] [--store] [--data-dir <dir>]
 //! ```
 //!
 //! Prints each part's report: which features were replayed and whether the replayed history
@@ -28,7 +28,7 @@ fn main() -> ExitCode {
             "--data-dir" => data_dir = args.next().map(PathBuf::from),
             "-h" | "--help" => {
                 eprintln!(
-                    "cadrs-solidworks <part.sldprt>… [-o <dir>] [--store] [--data-dir <dir>]"
+                    "cadrs-solidworks <part.sldprt|assembly.sldasm>… [-o <dir>] [--store] [--data-dir <dir>]"
                 );
                 return ExitCode::SUCCESS;
             }
@@ -47,9 +47,20 @@ fn main() -> ExitCode {
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or("part.sldprt");
+        let is_assembly = path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("sldasm"));
+        let dir = path.parent().map(PathBuf::from).unwrap_or_default();
         let imported = std::fs::read(path)
             .map_err(|e| e.to_string())
-            .and_then(|b| cadrs_solidworks::import_part(&b, name, &user, now));
+            .and_then(|b| {
+                if is_assembly {
+                    let resolve = |name: &str| cadrs_solidworks::assembly::find_beside(&dir, name);
+                    cadrs_solidworks::assembly::import_assembly(&b, name, &resolve, &user, now)
+                } else {
+                    cadrs_solidworks::import_part(&b, name, &user, now)
+                }
+            });
         let imported = match imported {
             Ok(i) => i,
             Err(e) => {

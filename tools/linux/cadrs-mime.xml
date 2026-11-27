@@ -43,4 +43,9 @@
     <generic-icon name="x-office-document"/>
     <glob pattern="*.sldprt"/>
   </mime-type>
+  <mime-type type="model/x-solidworks-assembly">
+    <comment>SolidWorks assembly</comment>
+    <generic-icon name="x-office-document"/>
+    <glob pattern="*.sldasm"/>
+  </mime-type>
 </mime-info>

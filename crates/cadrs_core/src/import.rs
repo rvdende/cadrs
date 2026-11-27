@@ -100,15 +100,11 @@ impl ImportFormat {
     /// are translated to STEP first; the others are read as they are.
     pub fn kernel_bytes<'a>(self, bytes: &'a [u8]) -> Result<std::borrow::Cow<'a, [u8]>, String> {
         use std::borrow::Cow;
-        let transmit: Cow<[u8]> = match self {
-            Self::Parasolid => Cow::Borrowed(bytes),
-            Self::SolidWorks => {
-                let doc = cadrs_sldprt::SwDocument::read(bytes)?;
-                Cow::Owned(doc.active_partition()?.data)
-            }
+        let out = match self {
+            Self::Parasolid => cadrs_parasolid::transmit_to_step(bytes)?,
+            Self::SolidWorks => solidworks_step(bytes)?,
             _ => return Ok(Cow::Borrowed(bytes)),
         };
-        let out = cadrs_parasolid::transmit_to_step(&transmit)?;
         Ok(Cow::Owned(out.step.into_bytes()))
     }
 
@@ -312,6 +308,58 @@ impl ImportFeature {
             | ImportFormat::SolidWorks => 1.0,
         }
     }
+}
+
+/// A SolidWorks part's body as STEP: the saved configuration's partition with the bodies
+/// imported into it (`LocalBodies`); if that holds no body (some parts keep only a WORLD node
+/// there), another configuration's; else the first body any other stream holds.
+fn solidworks_step(bytes: &[u8]) -> Result<cadrs_parasolid::StepOut, String> {
+    let doc = cadrs_sldprt::SwDocument::read(bytes)?;
+    let mut configs: Vec<u32> = doc.partition_streams().iter().map(|p| p.0).collect();
+    if let Some(a) = doc.active_config() {
+        configs.retain(|&c| c != a);
+        configs.insert(0, a);
+    }
+    let mut first_err = None;
+    for n in configs {
+        let part = match doc.partition(n) {
+            Ok(p) => p,
+            Err(e) => {
+                first_err.get_or_insert(e);
+                continue;
+            }
+        };
+        let local_name = format!("Config-{n}-FeatureBodies/LocalBodies");
+        let local: Vec<Vec<u8>> = doc
+            .streams
+            .streams
+            .iter()
+            .find(|(k, _)| k.ends_with(&local_name))
+            .map(|(_, v)| cadrs_sldprt::container::embedded_sections(v))
+            .unwrap_or_default();
+        let mut pieces: Vec<&[u8]> = vec![&part.data];
+        pieces.extend(local.iter().map(Vec::as_slice));
+        match cadrs_parasolid::transmits_to_step(&pieces) {
+            Ok(o) if o.bodies > 0 => return Ok(o),
+            Ok(_) => {}
+            Err(e) => {
+                first_err.get_or_insert(e);
+            }
+        }
+    }
+    for (name, data) in &doc.streams.streams {
+        if name.ends_with("Partition") {
+            continue;
+        }
+        for section in cadrs_sldprt::container::embedded_sections(data) {
+            if let Ok(o) = cadrs_parasolid::transmit_to_step(&section)
+                && o.bodies > 0
+            {
+                return Ok(o);
+            }
+        }
+    }
+    Err(first_err.unwrap_or_else(|| "the part holds no body".into()))
 }
 
 /// The format of a file by its contents.

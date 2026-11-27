@@ -1,6 +1,18 @@
-//! Where a feature-tree read stops: the last objects read (class, span, scalar fields) and the
-//! bytes from the last object's start to past the stop.
+//! Where a feature-tree read stops: the features stepped over, the objects still being read at
+//! the stop, the last ones finished before it, and the bytes around it.
+//!
+//! `SW_SKIP=k` looks at the k-th feature stepped over instead of the final stop; `SW_BEFORE=n`
+//! sets how many bytes before the stop are shown (96).
 use cadrs_sldprt::archive::{ArchiveError, Val};
+
+fn at(e: &ArchiveError) -> usize {
+    match e {
+        ArchiveError::UnknownClass { at, .. }
+        | ArchiveError::NoReader { at, .. }
+        | ArchiveError::Other { at, .. }
+        | ArchiveError::TopRef { at, .. } => *at,
+    }
+}
 
 fn main() {
     let path = std::env::args().nth(1).unwrap();
@@ -23,18 +35,38 @@ fn main() {
         a.objects.len(),
         a.error
     );
-    let stop = match &a.error {
-        Some(
-            ArchiveError::UnknownClass { at, .. }
-            | ArchiveError::NoReader { at, .. }
-            | ArchiveError::Other { at, .. }
-            | ArchiveError::TopRef { at, .. },
-        ) => *at,
-        None => return,
+    for (k, sk) in a.skipped.iter().enumerate() {
+        println!(
+            "  skip {k}: #{} {} {:?} {}..{} +{} : {}",
+            sk.index, sk.class, sk.name, sk.from, sk.to, sk.delta, sk.error
+        );
+    }
+    let pick = std::env::var("SW_SKIP")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok());
+    let err = match pick {
+        Some(k) => a.skipped.get(k).map(|s| s.error.clone()),
+        None => a.error.clone(),
     };
-    for o in a
+    let Some(err) = err else { return };
+    let stop = at(&err);
+    println!("stop: {err}");
+    // objects whose read began before the stop and never finished
+    let open: Vec<String> = a
         .objects
         .iter()
+        .filter(|o| o.end == o.at && o.at <= stop)
+        .map(|o| format!("{}@{}", o.class, o.at))
+        .collect();
+    println!("  being read: {}", open.join(" > "));
+    let mut done: Vec<_> = a
+        .objects
+        .iter()
+        .filter(|o| o.end > o.at && o.end <= stop)
+        .collect();
+    done.sort_by_key(|o| o.end);
+    for o in done
+        .into_iter()
         .rev()
         .take(n)
         .collect::<Vec<_>>()
@@ -56,13 +88,11 @@ fn main() {
             sc.join(" ")
         );
     }
-    let from = a
-        .objects
-        .last()
-        .map(|o| o.at)
-        .unwrap_or(0)
-        .min(stop)
-        .saturating_sub(16);
+    let before = std::env::var("SW_BEFORE")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(96);
+    let from = stop.saturating_sub(before);
     let to = (stop + 160).min(b.len());
     for (i, c) in b[from..to].chunks(32).enumerate() {
         let hex: String = c.iter().map(|x| format!("{x:02x}")).collect();

@@ -118,7 +118,9 @@ pub fn hidden_bodies(f: &XtFile) -> HashSet<usize> {
         }
         let def = f.node(a.ptr("definition"));
         let ident = def.and_then(|d| f.node(d.ptr("identifier")));
-        let name = ident.and_then(|i| i.get("string").string()).unwrap_or_default();
+        let name = ident
+            .and_then(|i| i.get("string").string())
+            .unwrap_or_default();
         if name != "BODY_IN_LIGHTWEIGHT_PERM" {
             continue;
         }
@@ -152,7 +154,8 @@ impl<'a> Builder<'a> {
         self.f.name(n.type_id)
     }
     fn v3(n: &Node, k: &str) -> R<V3> {
-        n.vec3(k).ok_or_else(|| format!("node {} has no {k}", n.index))
+        n.vec3(k)
+            .ok_or_else(|| format!("node {} has no {k}", n.index))
     }
 
     fn nurbs_curve(&self, nc: &Node) -> R<BCurve> {
@@ -186,8 +189,12 @@ impl<'a> Builder<'a> {
                 knots.push(kn[i]);
             }
         }
+        let degree = nc.int("degree") as usize;
+        if degree > MAX_DEGREE {
+            return Err(format!("B-curve of degree {degree}"));
+        }
         Ok(BCurve {
-            degree: nc.int("degree") as usize,
+            degree,
             ctrl,
             weights,
             knots,
@@ -212,7 +219,10 @@ impl<'a> Builder<'a> {
             }
             Ok(out)
         };
-        let (nu, nv) = (ns.int("n_u_vertices") as usize, ns.int("n_v_vertices") as usize);
+        let (nu, nv) = (
+            ns.int("n_u_vertices") as usize,
+            ns.int("n_v_vertices") as usize,
+        );
         if flat.len() < nu * nv * dim {
             return Err("B-surface control points cut short".into());
         }
@@ -237,9 +247,13 @@ impl<'a> Builder<'a> {
                 ws.push(wrow);
             }
         }
+        let (du, dv) = (ns.int("u_degree") as usize, ns.int("v_degree") as usize);
+        if du.max(dv) > MAX_DEGREE {
+            return Err(format!("B-surface of degree {du}×{dv}"));
+        }
         Ok(BSurf {
-            du: ns.int("u_degree") as usize,
-            dv: ns.int("v_degree") as usize,
+            du,
+            dv,
             ctrl,
             weights,
             ku: knots("u_knot_mult", "u_knots", "n_u_knots")?,
@@ -268,7 +282,10 @@ impl<'a> Builder<'a> {
         }
         let n = self.node(i)?;
         let c = match self.name(n) {
-            "LINE" => Curve::Line { p: Self::v3(n, "pvec")?, d: unit(Self::v3(n, "direction")?) },
+            "LINE" => Curve::Line {
+                p: Self::v3(n, "pvec")?,
+                d: unit(Self::v3(n, "direction")?),
+            },
             "CIRCLE" => Curve::Circle {
                 c: Self::v3(n, "centre")?,
                 n: unit(Self::v3(n, "normal")?),
@@ -293,7 +310,12 @@ impl<'a> Builder<'a> {
                 let b = n.ptr("basis_curve");
                 let basis_sense = self.node(b)?.sense();
                 let basis = self.curve(b)?;
-                Curve::Trimmed { basis, basis_sense, t0: n.real("parm_1"), t1: n.real("parm_2") }
+                Curve::Trimmed {
+                    basis,
+                    basis_sense,
+                    t0: n.real("parm_1"),
+                    t1: n.real("parm_2"),
+                }
             }
             "SP_CURVE" => {
                 let bc = self.node(n.ptr("b_curve"))?;
@@ -318,7 +340,11 @@ impl<'a> Builder<'a> {
                     }
                     _ => {}
                 }
-                Curve::SpCurve { surface, c2, tolerance: n.real("tolerance_to_original") }
+                Curve::SpCurve {
+                    surface,
+                    c2,
+                    tolerance: n.real("tolerance_to_original"),
+                }
             }
             "INTERSECTION" => {
                 let ch = self.node(n.ptr("chart"))?;
@@ -351,7 +377,11 @@ impl<'a> Builder<'a> {
         let sense = n.sense();
         let node = n.int("node_id");
         let kind = match self.name(n) {
-            "PLANE" => SurfKind::Plane { p: Self::v3(n, "pvec")?, n: unit(Self::v3(n, "normal")?), x: unit(Self::v3(n, "x_axis")?) },
+            "PLANE" => SurfKind::Plane {
+                p: Self::v3(n, "pvec")?,
+                n: unit(Self::v3(n, "normal")?),
+                x: unit(Self::v3(n, "x_axis")?),
+            },
             "CYLINDER" => SurfKind::Cylinder {
                 p: Self::v3(n, "pvec")?,
                 a: unit(Self::v3(n, "axis")?),
@@ -379,17 +409,26 @@ impl<'a> Builder<'a> {
                 r: n.real("minor_radius"),
             },
             "B_SURFACE" => SurfKind::BSpline(self.nurbs_surface(self.node(n.ptr("nurbs"))?)?),
-            "SWEPT_SURF" => SurfKind::Swept { curve: self.curve(n.ptr("section"))?, d: unit(Self::v3(n, "sweep")?) },
+            "SWEPT_SURF" => SurfKind::Swept {
+                curve: self.curve(n.ptr("section"))?,
+                d: unit(Self::v3(n, "sweep")?),
+            },
             "SPUN_SURF" => SurfKind::Spun {
                 curve: self.curve(n.ptr("profile"))?,
                 c: Self::v3(n, "base")?,
                 a: unit(Self::v3(n, "axis")?),
             },
-            "OFFSET_SURF" => SurfKind::Offset { basis: self.surface(n.ptr("surface"))?, d: n.real("offset") },
+            "OFFSET_SURF" => SurfKind::Offset {
+                basis: self.surface(n.ptr("surface"))?,
+                d: n.real("offset"),
+            },
             "BLENDED_EDGE" => {
                 // Blends may refer to each other: register a placeholder first.
                 let id = self.geo.add_surface(Surface {
-                    kind: SurfKind::BlendBound { boundary: 0, blend: 0 },
+                    kind: SurfKind::BlendBound {
+                        boundary: 0,
+                        blend: 0,
+                    },
                     sense,
                     node,
                     fitted: false,
@@ -411,7 +450,10 @@ impl<'a> Builder<'a> {
                     senses,
                     spine,
                     spine_sense,
-                    range: [r.first().copied().unwrap_or(0.0), r.get(1).copied().unwrap_or(0.0)],
+                    range: [
+                        r.first().copied().unwrap_or(0.0),
+                        r.get(1).copied().unwrap_or(0.0),
+                    ],
                     start: self.limit(n.ptr("start"))?,
                     end: self.limit(n.ptr("end"))?,
                 };
@@ -419,19 +461,30 @@ impl<'a> Builder<'a> {
             }
             "BLEND_BOUND" => {
                 let id = self.geo.add_surface(Surface {
-                    kind: SurfKind::BlendBound { boundary: 0, blend: 0 },
+                    kind: SurfKind::BlendBound {
+                        boundary: 0,
+                        blend: 0,
+                    },
                     sense,
                     node,
                     fitted: false,
                 });
                 self.surfaces.insert(i, id);
                 let blend = self.surface(n.ptr("blend"))?;
-                self.geo.surfaces[id].kind = SurfKind::BlendBound { boundary: n.int("boundary"), blend };
+                self.geo.surfaces[id].kind = SurfKind::BlendBound {
+                    boundary: n.int("boundary"),
+                    blend,
+                };
                 return Ok(id);
             }
             other => return Err(format!("unsupported surface {other} (node {i})")),
         };
-        let id = self.geo.add_surface(Surface { kind, sense, node, fitted: false });
+        let id = self.geo.add_surface(Surface {
+            kind,
+            sense,
+            node,
+            fitted: false,
+        });
         self.surfaces.insert(i, id);
         Ok(id)
     }
@@ -439,13 +492,28 @@ impl<'a> Builder<'a> {
 
 /// Builds the B-rep of every body not in `hidden`.
 pub fn build(f: &XtFile, hidden: &HashSet<usize>) -> Result<Model, String> {
-    let mut b = Builder { f, geo: Geo::default(), curves: HashMap::new(), surfaces: HashMap::new() };
+    let mut b = Builder {
+        f,
+        geo: Geo::default(),
+        curves: HashMap::new(),
+        surfaces: HashMap::new(),
+    };
     let shell_body = |s: usize| f.node(s).map(|n| n.ptr("body")).unwrap_or(0);
     let face_body = |n: &Node| {
         let s = shell_body(n.ptr("shell"));
-        if s != 0 { s } else { shell_body(n.ptr("front_shell")) }
+        if s != 0 {
+            s
+        } else {
+            shell_body(n.ptr("front_shell"))
+        }
     };
-    let body_of = |n: &Node| if n.type_id == xt::FACE { face_body(n) } else { n.ptr("owner") };
+    let body_of = |n: &Node| {
+        if n.type_id == xt::FACE {
+            face_body(n)
+        } else {
+            n.ptr("owner")
+        }
+    };
 
     // node_ids are unique within a body, not a partition: repeats get fresh ids above the
     // highest, visible bodies first.
@@ -485,7 +553,11 @@ pub fn build(f: &XtFile, hidden: &HashSet<usize>) -> Result<Model, String> {
                 .node(n.ptr("point"))
                 .and_then(|pt| pt.vec3("pvec"))
                 .ok_or_else(|| format!("vertex {id} has no point"))?;
-            e.insert(Vertex { id, p, tolerance: n.get("tolerance").real().unwrap_or(0.0) });
+            e.insert(Vertex {
+                id,
+                p,
+                tolerance: n.get("tolerance").real().unwrap_or(0.0),
+            });
         }
         Ok(Some(id))
     };
@@ -496,7 +568,10 @@ pub fn build(f: &XtFile, hidden: &HashSet<usize>) -> Result<Model, String> {
         }
         let fin = b.node(e.ptr("fin"))?;
         if fin.get("sense").char() != Some('+') {
-            return Err(format!("edge {}: its positive fin has sense -", e.int("node_id")));
+            return Err(format!(
+                "edge {}: its positive fin has sense -",
+                e.int("node_id")
+            ));
         }
         let other = b.node(fin.ptr("other"))?;
         let start = vertex(&mut m, other.ptr("vertex"))?;
@@ -569,7 +644,10 @@ pub fn build(f: &XtFile, hidden: &HashSet<usize>) -> Result<Model, String> {
             loop {
                 let fin = b.node(x)?;
                 if fin.ptr("edge") != 0 {
-                    lp.coedges.push(Coedge { edge: id_of[&fin.ptr("edge")], sense: fin.get("sense").char() == Some('+') });
+                    lp.coedges.push(Coedge {
+                        edge: id_of[&fin.ptr("edge")],
+                        sense: fin.get("sense").char() == Some('+'),
+                    });
                 } else {
                     lp.vertex = vertex(&mut m, fin.ptr("vertex"))?;
                 }
@@ -598,8 +676,15 @@ pub fn build(f: &XtFile, hidden: &HashSet<usize>) -> Result<Model, String> {
         }
     }
     if !hidden.is_empty() {
-        let used: HashSet<usize> =
-            m.faces.iter().flat_map(|f| f.loops.iter().flat_map(|l| l.coedges.iter().map(|c| c.edge))).collect();
+        let used: HashSet<usize> = m
+            .faces
+            .iter()
+            .flat_map(|f| {
+                f.loops
+                    .iter()
+                    .flat_map(|l| l.coedges.iter().map(|c| c.edge))
+            })
+            .collect();
         m.edges.retain(|id, _| used.contains(id));
     }
 
@@ -626,11 +711,17 @@ pub fn build(f: &XtFile, hidden: &HashSet<usize>) -> Result<Model, String> {
                 shells.push(sf);
                 s = b.node(s)?.ptr("next");
             }
-            regions.push(Region { solid: rn.get("type").char() == Some('S'), shells });
+            regions.push(Region {
+                solid: rn.get("type").char() == Some('S'),
+                shells,
+            });
             r = rn.ptr("next");
         }
         regions.retain(|r| r.solid || !r.shells.is_empty());
-        m.bodies.push(Body { body_type: bn.int("body_type"), regions });
+        m.bodies.push(Body {
+            body_type: bn.int("body_type"),
+            regions,
+        });
     }
     m.geo = b.geo;
     m.next_id = next

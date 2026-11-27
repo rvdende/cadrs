@@ -122,6 +122,8 @@ pub fn start(world: &mut World, target: ImportTarget) {
     if matches!(target, ImportTarget::NewDocument) {
         exts.push("stl");
         exts.push("glb");
+        // A SolidWorks assembly, with the parts beside it.
+        exts.push("sldasm");
     }
     // A cadrs file: a new document there, new tabs with their features here.
     exts.push("cadrs");

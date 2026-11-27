@@ -22,6 +22,8 @@ pub struct Report {
     /// The largest distance found between a fit and the exact geometry (m).
     pub max_error: f64,
     pub ring_vertices: usize,
+    /// Intersection edges written through the chart's points (approximate).
+    pub chart_edges: usize,
     /// Edges without a 3D curve, written along one face's curve; the largest such tolerance (m).
     pub tolerant_edges: usize,
     pub max_edge_tolerance: f64,
@@ -46,8 +48,10 @@ pub struct Resolved {
 }
 
 fn writable(c: &Curve) -> bool {
-    matches!(c, Curve::Line { .. } | Curve::Circle { .. } | Curve::Ellipse { .. })
-        || matches!(c, Curve::BSpline(b) if b.dim == 3)
+    matches!(
+        c,
+        Curve::Line { .. } | Curve::Circle { .. } | Curve::Ellipse { .. }
+    ) || matches!(c, Curve::BSpline(b) if b.dim == 3)
 }
 
 /// Offsets of analytic surfaces are analytic surfaces of the same kind (cadrs's STEP reader has
@@ -55,20 +59,42 @@ fn writable(c: &Curve) -> bool {
 /// reversed by the basis's sense.
 fn exact_offsets(m: &mut Model) {
     for i in 0..m.geo.surfaces.len() {
-        let SurfKind::Offset { basis, d } = m.geo.surfaces[i].kind else { continue };
-        let d = if m.geo.surfaces[basis].sense < 0.0 { -d } else { d };
+        let SurfKind::Offset { basis, d } = m.geo.surfaces[i].kind else {
+            continue;
+        };
+        let d = if m.geo.surfaces[basis].sense < 0.0 {
+            -d
+        } else {
+            d
+        };
         let new = match m.geo.surfaces[basis].kind.clone() {
-            SurfKind::Plane { p, n, x } => Some(SurfKind::Plane { p: add(p, mul(n, d)), n, x }),
-            SurfKind::Cylinder { p, a, x, r } if r + d > 0.0 => Some(SurfKind::Cylinder { p, a, x, r: r + d }),
-            SurfKind::Sphere { c, a, x, r } if r + d > 0.0 => Some(SurfKind::Sphere { c, a, x, r: r + d }),
-            SurfKind::Torus { c, a, x, big, r } if r + d > 0.0 => Some(SurfKind::Torus { c, a, x, big, r: r + d }),
-            SurfKind::Cone { p, a, x, r, angle } if r + d * angle.cos() >= 0.0 => Some(SurfKind::Cone {
-                p: sub(p, mul(a, d * angle.sin())),
+            SurfKind::Plane { p, n, x } => Some(SurfKind::Plane {
+                p: add(p, mul(n, d)),
+                n,
+                x,
+            }),
+            SurfKind::Cylinder { p, a, x, r } if r + d > 0.0 => {
+                Some(SurfKind::Cylinder { p, a, x, r: r + d })
+            }
+            SurfKind::Sphere { c, a, x, r } if r + d > 0.0 => {
+                Some(SurfKind::Sphere { c, a, x, r: r + d })
+            }
+            SurfKind::Torus { c, a, x, big, r } if r + d > 0.0 => Some(SurfKind::Torus {
+                c,
                 a,
                 x,
-                r: r + d * angle.cos(),
-                angle,
+                big,
+                r: r + d,
             }),
+            SurfKind::Cone { p, a, x, r, angle } if r + d * angle.cos() >= 0.0 => {
+                Some(SurfKind::Cone {
+                    p: sub(p, mul(a, d * angle.sin())),
+                    a,
+                    x,
+                    r: r + d * angle.cos(),
+                    angle,
+                })
+            }
             _ => None,
         };
         if let Some(k) = new {
@@ -99,14 +125,28 @@ pub fn resolve(mut m: Model, tol: f64) -> Result<Resolved, String> {
         let p = |m: &Model, v: usize| m.vertices[&v].p;
         let (curve, t0, t1) = if writable(&m.geo.curves[c]) {
             report.exact_edges += 1;
-            let vtol = e.v.map_or(0.0, |v| v.iter().map(|i| m.vertices[i].tolerance).fold(0.0, f64::max));
-            let (t0, t1) = range(&m.geo, c, e.same_sense, e.v.map(|v| (p(&m, v[0]), p(&m, v[1]))), &e, vtol)?;
+            let vtol = e.v.map_or(0.0, |v| {
+                v.iter()
+                    .map(|i| m.vertices[i].tolerance)
+                    .fold(0.0, f64::max)
+            });
+            let (t0, t1) = range(
+                &m.geo,
+                c,
+                e.same_sense,
+                e.v.map(|v| (p(&m, v[0]), p(&m, v[1]))),
+                &e,
+                vtol,
+            )?;
             (c, t0, t1)
-        } else if let (Curve::SpCurve { surface, c2, .. }, true) =
-            (&m.geo.curves[c], matches!(&m.geo.curves[c], Curve::SpCurve { surface, .. } if matches!(m.geo.surfaces[*surface].kind, SurfKind::Plane { .. })))
-        {
+        } else if let (Curve::SpCurve { surface, c2, .. }, true) = (
+            &m.geo.curves[c],
+            matches!(&m.geo.curves[c], Curve::SpCurve { surface, .. } if matches!(m.geo.surfaces[*surface].kind, SurfKind::Plane { .. })),
+        ) {
             // On a plane the 2D B-spline maps to 3D by an affine map: exact.
-            let SurfKind::Plane { p: o, n, x } = m.geo.surfaces[*surface].kind else { unreachable!() };
+            let SurfKind::Plane { p: o, n, x } = m.geo.surfaces[*surface].kind else {
+                unreachable!()
+            };
             let y = cross(n, x);
             let mut b = c2.clone();
             for q in &mut b.ctrl {
@@ -115,12 +155,24 @@ pub fn resolve(mut m: Model, tol: f64) -> Result<Resolved, String> {
             b.dim = 3;
             let nc = m.geo.add_curve(Curve::BSpline(b));
             report.exact_edges += 1;
-            let (t0, t1) = range(&m.geo, nc, e.same_sense, e.v.map(|v| (p(&m, v[0]), p(&m, v[1]))), &e, 0.0)?;
+            let (t0, t1) = range(
+                &m.geo,
+                nc,
+                e.same_sense,
+                e.v.map(|v| (p(&m, v[0]), p(&m, v[1]))),
+                &e,
+                0.0,
+            )?;
             (nc, t0, t1)
         } else {
-            let r = fit::edge_curve(&mut m, &e, c, tol, &fits).map_err(|err| format!("edge {}: {err}", e.id))?;
+            let r = fit::edge_curve(&mut m, &e, c, tol, &fits)
+                .map_err(|err| format!("edge {}: {err}", e.id))?;
             report.fitted_curves += 1;
-            report.max_error = report.max_error.max(r.error);
+            if r.from_chart {
+                report.chart_edges += 1;
+            } else {
+                report.max_error = report.max_error.max(r.error);
+            }
             (r.curve, r.t0, r.t1)
         };
         // A ring edge gets a vertex at its start.
@@ -129,12 +181,28 @@ pub fn resolve(mut m: Model, tol: f64) -> Result<Resolved, String> {
             None => {
                 let vid = m.new_id();
                 let pt = m.geo.curve_point(curve, t0);
-                m.vertices.insert(vid, Vertex { id: vid, p: pt, tolerance: 0.0 });
+                m.vertices.insert(
+                    vid,
+                    Vertex {
+                        id: vid,
+                        p: pt,
+                        tolerance: 0.0,
+                    },
+                );
                 report.ring_vertices += 1;
                 [vid, vid]
             }
         };
-        edges.insert(id, REdge { id, v, curve, t0, t1 });
+        edges.insert(
+            id,
+            REdge {
+                id,
+                v,
+                curve,
+                t0,
+                t1,
+            },
+        );
     }
 
     fit::orient_fitted_faces(&mut m, &edges)?;
@@ -144,13 +212,20 @@ pub fn resolve(mut m: Model, tol: f64) -> Result<Resolved, String> {
     let mut out = Vec::new();
     for f in faces {
         // A whole sphere or torus stays one face with no bounds, as cadrs's own STEP writes it.
-        if !f.loops.is_empty() || matches!(m.geo.surfaces[f.surface].kind, SurfKind::Sphere { .. } | SurfKind::Torus { .. }) {
+        if !f.loops.is_empty()
+            || matches!(
+                m.geo.surfaces[f.surface].kind,
+                SurfKind::Sphere { .. } | SurfKind::Torus { .. }
+            )
+        {
             out.push(f);
             continue;
         }
         let pieces = match m.geo.surfaces[f.surface].kind.clone() {
             SurfKind::Sphere { c, a, x, r } => split_sphere(&mut m, &mut edges, &f, c, a, x, r),
-            SurfKind::Torus { c, a, x, big, r } => split_torus(&mut m, &mut edges, &f, c, a, x, big, r),
+            SurfKind::Torus { c, a, x, big, r } => {
+                split_torus(&mut m, &mut edges, &f, c, a, x, big, r)
+            }
             _ => return Err(format!("face {} has no boundary and no seam rule", f.id)),
         };
         report.split_faces += 1;
@@ -169,11 +244,22 @@ pub fn resolve(mut m: Model, tol: f64) -> Result<Resolved, String> {
         out.extend(pieces);
     }
     m.faces = out;
-    Ok(Resolved { model: m, edges, report })
+    Ok(Resolved {
+        model: m,
+        edges,
+        report,
+    })
 }
 
 /// The parameters of an exact curve between the edge's vertices, in the edge's direction.
-fn range(g: &Geo, c: CurveId, same: bool, ends: Option<(V3, V3)>, e: &Edge, vtol: f64) -> Result<(f64, f64), String> {
+fn range(
+    g: &Geo,
+    c: CurveId,
+    same: bool,
+    ends: Option<(V3, V3)>,
+    e: &Edge,
+    vtol: f64,
+) -> Result<(f64, f64), String> {
     let Some((p0, p1)) = ends else {
         let [a, b] = match g.curves[c] {
             Curve::Circle { .. } | Curve::Ellipse { .. } => [0.0, TAU],
@@ -187,7 +273,10 @@ fn range(g: &Geo, c: CurveId, same: bool, ends: Option<(V3, V3)>, e: &Edge, vtol
     // A tolerant vertex may sit off its curve by its tolerance; beyond that up to 10 µm it is
     // still written (and counted in the report), further off the edge is refused.
     if gap > 1e-5_f64.max(e.tolerance * 2.0).max(vtol) {
-        return Err(format!("edge {}: its vertices are {gap:.2e} m off its curve", e.id));
+        return Err(format!(
+            "edge {}: its vertices are {gap:.2e} m off its curve",
+            e.id
+        ));
     }
     let (t0, mut t1) = (a, b);
     match &g.curves[c] {
@@ -229,13 +318,19 @@ fn range(g: &Geo, c: CurveId, same: bool, ends: Option<(V3, V3)>, e: &Edge, vtol
                 }
             }
             if (t1 > t0) != same {
-                return Err(format!("edge {} runs against its sense ({t0} -> {t1})", e.id));
+                return Err(format!(
+                    "edge {} runs against its sense ({t0} -> {t1})",
+                    e.id
+                ));
             }
             return Ok((t0, t1));
         }
         _ => {
             if (t1 > t0) != same {
-                return Err(format!("edge {} runs against its sense ({t0} -> {t1})", e.id));
+                return Err(format!(
+                    "edge {} runs against its sense ({t0} -> {t1})",
+                    e.id
+                ));
             }
         }
     }
@@ -248,31 +343,82 @@ fn orient(f: &Face, co: Vec<Coedge>) -> Vec<Coedge> {
     if f.same_sense {
         co
     } else {
-        co.into_iter().rev().map(|c| Coedge { edge: c.edge, sense: !c.sense }).collect()
+        co.into_iter()
+            .rev()
+            .map(|c| Coedge {
+                edge: c.edge,
+                sense: !c.sense,
+            })
+            .collect()
     }
 }
 
 fn add_vertex(m: &mut Model, p: V3) -> usize {
     let id = m.new_id();
-    m.vertices.insert(id, Vertex { id, p, tolerance: 0.0 });
+    m.vertices.insert(
+        id,
+        Vertex {
+            id,
+            p,
+            tolerance: 0.0,
+        },
+    );
     id
 }
 
-fn add_edge(m: &mut Model, edges: &mut std::collections::BTreeMap<usize, REdge>, curve: Curve, t0: f64, t1: f64, v0: usize, v1: usize) -> usize {
+fn add_edge(
+    m: &mut Model,
+    edges: &mut std::collections::BTreeMap<usize, REdge>,
+    curve: Curve,
+    t0: f64,
+    t1: f64,
+    v0: usize,
+    v1: usize,
+) -> usize {
     let id = m.new_id();
     let c = m.geo.add_curve(curve);
-    edges.insert(id, REdge { id, v: [v0, v1], curve: c, t0, t1 });
+    edges.insert(
+        id,
+        REdge {
+            id,
+            v: [v0, v1],
+            curve: c,
+            t0,
+            t1,
+        },
+    );
     id
 }
 
 #[allow(clippy::too_many_arguments)]
-fn split_sphere(m: &mut Model, edges: &mut std::collections::BTreeMap<usize, REdge>, f: &Face, c: V3, z: V3, x: V3, r: f64) -> Vec<Face> {
+fn split_sphere(
+    m: &mut Model,
+    edges: &mut std::collections::BTreeMap<usize, REdge>,
+    f: &Face,
+    c: V3,
+    z: V3,
+    x: V3,
+    r: f64,
+) -> Vec<Face> {
     let y = cross(z, x);
     let s = add_vertex(m, sub(c, mul(z, r)));
     let n = add_vertex(m, add(c, mul(z, r)));
     let mut meridian = |m: &mut Model, u: f64| {
         let d = add(mul(x, u.cos()), mul(y, u.sin()));
-        add_edge(m, edges, Curve::Circle { c, n: cross(d, z), x: d, r }, -PI / 2.0, PI / 2.0, s, n)
+        add_edge(
+            m,
+            edges,
+            Curve::Circle {
+                c,
+                n: cross(d, z),
+                x: d,
+                r,
+            },
+            -PI / 2.0,
+            PI / 2.0,
+            s,
+            n,
+        )
     };
     let m0 = meridian(m, 0.0);
     let m1 = meridian(m, PI);
@@ -282,13 +428,28 @@ fn split_sphere(m: &mut Model, edges: &mut std::collections::BTreeMap<usize, REd
         source: f.source,
         surface: f.surface,
         same_sense: f.same_sense,
-        loops: vec![Loop { coedges: orient(f, loop_), vertex: None }],
+        loops: vec![Loop {
+            coedges: orient(f, loop_),
+            vertex: None,
+        }],
     };
-    vec![mk(m, vec![co(m1, true), co(m0, false)]), mk(m, vec![co(m0, true), co(m1, false)])]
+    vec![
+        mk(m, vec![co(m1, true), co(m0, false)]),
+        mk(m, vec![co(m0, true), co(m1, false)]),
+    ]
 }
 
 #[allow(clippy::too_many_arguments)]
-fn split_torus(m: &mut Model, edges: &mut std::collections::BTreeMap<usize, REdge>, f: &Face, c: V3, z: V3, x: V3, big: f64, r: f64) -> Vec<Face> {
+fn split_torus(
+    m: &mut Model,
+    edges: &mut std::collections::BTreeMap<usize, REdge>,
+    f: &Face,
+    c: V3,
+    z: V3,
+    x: V3,
+    big: f64,
+    r: f64,
+) -> Vec<Face> {
     let y = cross(z, x);
     let dir = |u: f64| add(mul(x, u.cos()), mul(y, u.sin()));
     let p = |u: f64, v: f64| add(c, add(mul(dir(u), big + r * v.cos()), mul(z, r * v.sin())));
@@ -304,15 +465,41 @@ fn split_torus(m: &mut Model, edges: &mut std::collections::BTreeMap<usize, REdg
     for u in 0..2 {
         for h in 0..2 {
             let d = dir(u as f64 * PI);
-            let curve = Curve::Circle { c: add(c, mul(d, big)), n: cross(d, z), x: d, r };
-            mer[u][h] = add_edge(m, edges, curve, h as f64 * PI, (h + 1) as f64 * PI, vs[u][h], vs[u][(h + 1) % 2]);
+            let curve = Curve::Circle {
+                c: add(c, mul(d, big)),
+                n: cross(d, z),
+                x: d,
+                r,
+            };
+            mer[u][h] = add_edge(
+                m,
+                edges,
+                curve,
+                h as f64 * PI,
+                (h + 1) as f64 * PI,
+                vs[u][h],
+                vs[u][(h + 1) % 2],
+            );
         }
     }
     for v in 0..2 {
         for h in 0..2 {
             let vv = v as f64 * PI;
-            let curve = Curve::Circle { c: add(c, mul(z, r * vv.sin())), n: z, x, r: big + r * vv.cos() };
-            par[v][h] = add_edge(m, edges, curve, h as f64 * PI, (h + 1) as f64 * PI, vs[h][v], vs[(h + 1) % 2][v]);
+            let curve = Curve::Circle {
+                c: add(c, mul(z, r * vv.sin())),
+                n: z,
+                x,
+                r: big + r * vv.cos(),
+            };
+            par[v][h] = add_edge(
+                m,
+                edges,
+                curve,
+                h as f64 * PI,
+                (h + 1) as f64 * PI,
+                vs[h][v],
+                vs[(h + 1) % 2][v],
+            );
         }
     }
     let co = |e: usize, sense: bool| Coedge { edge: e, sense };
@@ -320,13 +507,21 @@ fn split_torus(m: &mut Model, edges: &mut std::collections::BTreeMap<usize, REdg
     for hu in 0..2 {
         for hv in 0..2 {
             let u1 = (hu + 1) % 2;
-            let l = vec![co(par[hv][hu], true), co(mer[u1][hv], true), co(par[(hv + 1) % 2][hu], false), co(mer[hu][hv], false)];
+            let l = vec![
+                co(par[hv][hu], true),
+                co(mer[u1][hv], true),
+                co(par[(hv + 1) % 2][hu], false),
+                co(mer[hu][hv], false),
+            ];
             out.push(Face {
                 id: m.new_id(),
                 source: f.source,
                 surface: f.surface,
                 same_sense: f.same_sense,
-                loops: vec![Loop { coedges: orient(f, l), vertex: None }],
+                loops: vec![Loop {
+                    coedges: orient(f, l),
+                    vertex: None,
+                }],
             });
         }
     }

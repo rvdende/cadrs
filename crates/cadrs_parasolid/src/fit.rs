@@ -15,6 +15,8 @@ use crate::resolve::Report;
 type R<T> = Result<T, String>;
 
 pub struct EdgeFit {
+    /// Written through the chart's points: the exact curve couldn't be followed.
+    pub from_chart: bool,
     pub curve: CurveId,
     pub t0: f64,
     pub t1: f64,
@@ -25,7 +27,11 @@ pub struct EdgeFit {
 
 /// A curve of `degree` through `points` (any dimension) at `params` (increasing): global
 /// interpolation (The NURBS Book A9.1), averaged knots, banded solve.
-fn interp(points: &[Vec<f64>], params: &[f64], degree: usize) -> R<(usize, Vec<Vec<f64>>, Vec<f64>)> {
+fn interp(
+    points: &[Vec<f64>],
+    params: &[f64],
+    degree: usize,
+) -> R<(usize, Vec<Vec<f64>>, Vec<f64>)> {
     let n = points.len() - 1;
     let p = degree.min(n);
     let dim = points[0].len();
@@ -178,7 +184,13 @@ type PointFn<'a> = dyn FnMut(f64) -> R<Option<V3>> + 'a;
 /// Adaptive fit of the exact point function `f` over parameters starting at `ss`: interpolate,
 /// measure at mid-parameters, add points where the fit is off by more than `tol`, repeat; then a
 /// dense pass. `fixed` gives the points at `ss` when already known; `ends` pins the ends.
-fn fit_points(f: &mut PointFn, ss: &[f64], tol: f64, fixed: Option<&[V3]>, ends: Option<[V3; 2]>) -> R<Fitted> {
+fn fit_points(
+    f: &mut PointFn,
+    ss: &[f64],
+    tol: f64,
+    fixed: Option<&[V3]>,
+    ends: Option<[V3; 2]>,
+) -> R<Fitted> {
     let mut s = ss.to_vec();
     let mut pts: Vec<V3> = Vec::with_capacity(s.len());
     for (i, &x) in s.iter().enumerate() {
@@ -210,7 +222,9 @@ fn fit_points(f: &mut PointFn, ss: &[f64], tol: f64, fixed: Option<&[V3]>, ends:
             let mut e: f64 = 0.0;
             let fr: &[f64] = if dense { &DENSE } else { &CHEAP };
             for &fx in fr {
-                let Some(q) = f(s[i] + (s[i + 1] - s[i]) * fx)? else { continue };
+                let Some(q) = f(s[i] + (s[i + 1] - s[i]) * fx)? else {
+                    continue;
+                };
                 let u = nearest_param(&curve, q, t[i] + (t[i + 1] - t[i]) * fx);
                 e = e.max(dist(q, curve.eval(u).0));
             }
@@ -231,7 +245,10 @@ fn fit_points(f: &mut PointFn, ss: &[f64], tol: f64, fixed: Option<&[V3]>, ends:
         }
         if bad.is_empty() {
             if dense {
-                return Ok(Fitted { curve, error: error.max(end_gap) });
+                return Ok(Fitted {
+                    curve,
+                    error: error.max(end_gap),
+                });
             }
             dense = true;
             continue;
@@ -259,12 +276,17 @@ fn fit_points(f: &mut PointFn, ss: &[f64], tol: f64, fixed: Option<&[V3]>, ends:
     error = 0.0;
     for i in 0..s.len() - 1 {
         for &fx in CHEAP.iter().chain(DENSE.iter()) {
-            let Some(q) = f(s[i] + (s[i + 1] - s[i]) * fx)? else { continue };
+            let Some(q) = f(s[i] + (s[i + 1] - s[i]) * fx)? else {
+                continue;
+            };
             let u = nearest_param(&curve, q, t[i] + (t[i + 1] - t[i]) * fx);
             error = error.max(dist(q, curve.eval(u).0));
         }
     }
-    Ok(Fitted { curve, error: error.max(end_gap) })
+    Ok(Fitted {
+        curve,
+        error: error.max(end_gap),
+    })
 }
 
 // ---------------- exact points ----------------
@@ -301,7 +323,9 @@ fn periodic(g: &Geo, c: CurveId) -> bool {
 /// The spine parameter nearest x (unwrapped near `reference` on a periodic spine).
 fn spine_param(g: &Geo, sp: CurveId, x: V3, reference: Option<f64>) -> f64 {
     let mut t = match &g.curves[sp] {
-        Curve::BSpline(b) => nearest_param(b, x, reference.unwrap_or_else(|| g.curve_project(sp, x).0)),
+        Curve::BSpline(b) => {
+            nearest_param(b, x, reference.unwrap_or_else(|| g.curve_project(sp, x).0))
+        }
         _ => g.curve_project(sp, x).0,
     };
     if let Some(r) = reference
@@ -346,13 +370,23 @@ impl Ctx<'_> {
             }
             let n = mul(v, 1.0 / rho);
             let r = range[0].abs();
-            return Ok(Foot { q: add(c, mul(n, r)), n, d: rho - r });
+            return Ok(Foot {
+                q: add(c, mul(n, r)),
+                n,
+                d: rho - r,
+            });
         }
-        if matches!(self.g.surfaces[s].kind, SurfKind::Blend { .. } | SurfKind::BlendBound { .. }) {
+        if matches!(
+            self.g.surfaces[s].kind,
+            SurfKind::Blend { .. } | SurfKind::BlendBound { .. }
+        ) {
             return Err("foot on a variable blend".into());
         }
         if let SurfKind::Offset { basis, .. } = self.g.surfaces[s].kind
-            && matches!(self.g.surfaces[basis].kind, SurfKind::Blend { .. } | SurfKind::BlendBound { .. })
+            && matches!(
+                self.g.surfaces[basis].kind,
+                SurfKind::Blend { .. } | SurfKind::BlendBound { .. }
+            )
         {
             return Err("offset of a blend".into());
         }
@@ -364,12 +398,24 @@ impl Ctx<'_> {
         let e = self.g.surface_eval(s, u, v);
         cache.insert(s, Near::Uv(u, v));
         let n = unit(cross(e.du, e.dv));
-        Ok(Foot { q: e.p, n, d: dot(sub(p, e.p), n) })
+        Ok(Foot {
+            q: e.p,
+            n,
+            d: dot(sub(p, e.p), n),
+        })
     }
 
     /// The point on S1 ∩ S2 in the plane through `g0` normal to `t` (Newton on the three
     /// equations; damped least squares where the surfaces touch).
-    fn corrector(&self, s1: SurfId, s2: SurfId, g0: V3, t: V3, cache: &mut Cache, force_lm: bool) -> R<V3> {
+    fn corrector(
+        &self,
+        s1: SurfId,
+        s2: SurfId,
+        g0: V3,
+        t: V3,
+        cache: &mut Cache,
+        force_lm: bool,
+    ) -> R<V3> {
         const FOOT_BAR: f64 = 1e-8;
         let foot_off = |f: &Foot, x: V3| norm(sub(sub(x, f.q), mul(f.n, f.d)));
         let mut x = g0;
@@ -384,7 +430,14 @@ impl Ctx<'_> {
             let det = dot(a.n, cross(b.n, t));
             if lm || det.abs() < 1e-8 {
                 lm = true;
-                let e1 = unit(cross(t, if t[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }));
+                let e1 = unit(cross(
+                    t,
+                    if t[0].abs() < 0.9 {
+                        [1.0, 0.0, 0.0]
+                    } else {
+                        [0.0, 1.0, 0.0]
+                    },
+                ));
                 let e2 = cross(t, e1);
                 let j = [[dot(a.n, e1), dot(a.n, e2)], [dot(b.n, e1), dot(b.n, e2)]];
                 let mu = 1e-12;
@@ -406,7 +459,10 @@ impl Ctx<'_> {
             let c0 = cross(b.n, t);
             let c1 = cross(t, a.n);
             let c2 = cross(a.n, b.n);
-            let d = mul(add(add(mul(c0, f[0]), mul(c1, f[1])), mul(c2, f[2])), -1.0 / det);
+            let d = mul(
+                add(add(mul(c0, f[0]), mul(c1, f[1])), mul(c2, f[2])),
+                -1.0 / det,
+            );
             x = add(x, d);
             step = norm(d);
             miss = a.d.abs().max(b.d.abs());
@@ -419,7 +475,9 @@ impl Ctx<'_> {
             let b = self.foot(s2, x, cache)?;
             let m = a.d.abs().max(b.d.abs());
             if m > 1e-8 {
-                return Err(format!("intersection: surfaces tangent, no common point ({m:.1e} m)"));
+                return Err(format!(
+                    "intersection: surfaces tangent, no common point ({m:.1e} m)"
+                ));
             }
             off = foot_off(&a, x).max(foot_off(&b, x));
         }
@@ -427,7 +485,9 @@ impl Ctx<'_> {
             return self.corrector(s1, s2, g0, t, cache, true);
         }
         if off > FOOT_BAR {
-            return Err(format!("intersection: no foot settled ({off:.1e} m off its normal)"));
+            return Err(format!(
+                "intersection: no foot settled ({off:.1e} m off its normal)"
+            ));
         }
         Ok(x)
     }
@@ -447,7 +507,17 @@ impl Ctx<'_> {
     }
 
     /// March along S1 ∩ S2 from A towards B (or once round, for a ring).
-    fn march(&self, s1: SurfId, s2: SurfId, a: V3, b: V3, dir0: V3, scale: f64, ring: bool) -> R<Vec<V3>> {
+    #[allow(clippy::too_many_arguments)]
+    fn march(
+        &self,
+        s1: SurfId,
+        s2: SurfId,
+        a: V3,
+        b: V3,
+        dir0: V3,
+        scale: f64,
+        ring: bool,
+    ) -> R<Vec<V3>> {
         let mut cache = Cache::new();
         let (mut x, mut t);
         if self.singular(s1, s2, a) {
@@ -507,7 +577,14 @@ impl Ctx<'_> {
 
     /// Exact points from A to B along the chart between them; `None` when the chart is too
     /// coarse to follow.
-    fn chart_march(&self, s1: SurfId, s2: SurfId, a: V3, b: V3, chart: &[V3]) -> R<Option<Vec<V3>>> {
+    fn chart_march(
+        &self,
+        s1: SurfId,
+        s2: SurfId,
+        a: V3,
+        b: V3,
+        chart: &[V3],
+    ) -> R<Option<Vec<V3>>> {
         match self.chart_poly(s1, s2, a, b, chart) {
             Ok(p) => Ok(p),
             Err(e) if e.contains("chart too coarse") => Ok(None),
@@ -531,7 +608,12 @@ impl Ctx<'_> {
         };
         let (mut ia, mut ib) = (near(a) as isize, near(b) as isize);
         let n0 = chart.len() as isize - 1;
-        if ia == ib && n0 > 1 && dist(a, b) < 1e-12 && dist(chart[0], a) < 1e-12 && dist(chart[n0 as usize], a) < 1e-12 {
+        if ia == ib
+            && n0 > 1
+            && dist(a, b) < 1e-12
+            && dist(chart[0], a) < 1e-12
+            && dist(chart[n0 as usize], a) < 1e-12
+        {
             ia = 0;
             ib = n0;
         }
@@ -543,7 +625,9 @@ impl Ctx<'_> {
         let mut way = vec![a];
         let inside = |k: isize, from: V3, dir: isize| {
             let k2 = k + dir;
-            dist(at(k), from) > 1e-9 && (0..=n0).contains(&k2) && dot(sub(at(k), from), sub(at(k2), at(k))) > 0.0
+            dist(at(k), from) > 1e-9
+                && (0..=n0).contains(&k2)
+                && dot(sub(at(k), from), sub(at(k2), at(k))) > 0.0
         };
         if inside(ia, a, step) {
             way.push(at(ia));
@@ -572,11 +656,20 @@ impl Ctx<'_> {
                 let x = if k == n {
                     q
                 } else {
-                    self.corrector(s1, s2, add(p, mul(sub(q, p), k as f64 / n as f64)), t, &mut cache, false)
-                        .map_err(|e| format!("intersection: chart too coarse to follow ({e})"))?
+                    self.corrector(
+                        s1,
+                        s2,
+                        add(p, mul(sub(q, p), k as f64 / n as f64)),
+                        t,
+                        &mut cache,
+                        false,
+                    )
+                    .map_err(|e| format!("intersection: chart too coarse to follow ({e})"))?
                 };
                 let sx = dot(sub(x, p), t);
-                if sx.partial_cmp(&prev_s) != Some(std::cmp::Ordering::Greater) || dist(x, prev) > 3.0 * l / n as f64 {
+                if sx.partial_cmp(&prev_s) != Some(std::cmp::Ordering::Greater)
+                    || dist(x, prev) > 3.0 * l / n as f64
+                {
                     return Err("intersection: chart too coarse to follow".into());
                 }
                 poly.push(x);
@@ -589,7 +682,12 @@ impl Ctx<'_> {
 
     /// The exact point at fraction s of a polyline of exact points (Newton in the plane normal
     /// to the chord), and the polyline's fractions.
-    fn poly_fn<'b>(&'b self, s1: SurfId, s2: SurfId, poly: &'b [V3]) -> (Vec<f64>, Box<PointFn<'b>>) {
+    fn poly_fn<'b>(
+        &'b self,
+        s1: SurfId,
+        s2: SurfId,
+        poly: &'b [V3],
+    ) -> (Vec<f64>, Box<PointFn<'b>>) {
         let mut l = vec![0.0];
         for i in 1..poly.len() {
             l.push(l[i - 1] + dist(poly[i], poly[i - 1]));
@@ -601,7 +699,10 @@ impl Ctx<'_> {
             .into_iter()
             .filter(|&i| {
                 let mut c = Cache::new();
-                match (self.foot(s1, poly[i], &mut c), self.foot(s2, poly[i], &mut c)) {
+                match (
+                    self.foot(s1, poly[i], &mut c),
+                    self.foot(s2, poly[i], &mut c),
+                ) {
                     (Ok(a), Ok(b)) => norm(cross(a.n, b.n)) < 1e-3,
                     _ => false,
                 }
@@ -635,7 +736,8 @@ impl Ctx<'_> {
             let g = add(a, mul(sub(b, a), fr));
             let x = self.corrector(s1, s2, g, unit(sub(b, a)), &mut seed, false)?;
             for p in [a, b] {
-                if touch.iter().any(|t| dist(*t, p) == 0.0) && dist(x, p) > 2.0 * dist(g, p) + 1e-12 {
+                if touch.iter().any(|t| dist(*t, p) == 0.0) && dist(x, p) > 2.0 * dist(g, p) + 1e-12
+                {
                     return Ok(None);
                 }
             }
@@ -684,28 +786,54 @@ pub fn fit_spines(m: &mut Model, tol: f64) -> R<HashMap<SurfId, (CurveId, f64)>>
             if spines.contains_key(&b) {
                 continue;
             }
-            let SurfKind::Blend { spine, .. } = m.geo.surfaces[b].kind else { continue };
+            let SurfKind::Blend { spine, .. } = m.geo.surfaces[b].kind else {
+                continue;
+            };
             let mut c = spine;
             if let Curve::Trimmed { basis, .. } = m.geo.curves[c] {
                 c = basis;
             }
             match m.geo.curves[c].clone() {
-                Curve::Line { .. } | Curve::Circle { .. } | Curve::Ellipse { .. } | Curve::BSpline(_) => {
+                Curve::Line { .. }
+                | Curve::Circle { .. }
+                | Curve::Ellipse { .. }
+                | Curve::BSpline(_) => {
                     spines.insert(b, (c, 0.0));
                     progress = true;
                 }
-                Curve::Intersection { surfaces, chart, start, end, .. } => {
+                Curve::Intersection {
+                    surfaces,
+                    chart,
+                    start,
+                    end,
+                    ..
+                } => {
                     let (Some(st), Some(en)) = (start, end) else {
                         return Err("blend: intersection spine without limits".into());
                     };
                     let (a, z) = (st.hvec[0], en.hvec[0]);
-                    let ctx = Ctx { g: &m.geo, spines: &spines };
+                    let ctx = Ctx {
+                        g: &m.geo,
+                        spines: &spines,
+                    };
                     let attempt = (|| -> R<Fitted> {
-                        let cd = if chart.len() > 1 { sub(chart[1], chart[0]) } else { sub(z, a) };
+                        let cd = if chart.len() > 1 {
+                            sub(chart[1], chart[0])
+                        } else {
+                            sub(z, a)
+                        };
                         let scale: f64 = chart.windows(2).map(|w| dist(w[0], w[1])).sum();
                         let poly = match ctx.chart_march(surfaces[0], surfaces[1], a, z, &chart)? {
                             Some(p) => p,
-                            None => ctx.march(surfaces[0], surfaces[1], a, z, cd, scale.max(1e-6), false)?,
+                            None => ctx.march(
+                                surfaces[0],
+                                surfaces[1],
+                                a,
+                                z,
+                                cd,
+                                scale.max(1e-6),
+                                false,
+                            )?,
                         };
                         let (ss, mut f) = ctx.poly_fn(surfaces[0], surfaces[1], &poly);
                         fit_points(&mut *f, &ss, tol / 10.0, Some(&poly), None)
@@ -733,8 +861,22 @@ pub fn fit_spines(m: &mut Model, tol: f64) -> R<HashMap<SurfId, (CurveId, f64)>>
 /// A rolling-ball blend face as a rational B-spline surface: cubic along the spine, each section
 /// the exact circular arc (a rational quadratic). Returns the surface, its error and the spine
 /// range it covers.
-fn blend_surface(ctx: &Ctx, b: SurfId, face: &Face, m: &Model, tol: f64) -> R<(BSurf, f64, [f64; 2])> {
-    let SurfKind::Blend { blend_type, surfaces, range, start, end, .. } = ctx.g.surfaces[b].kind.clone() else {
+fn blend_surface(
+    ctx: &Ctx,
+    b: SurfId,
+    face: &Face,
+    m: &Model,
+    tol: f64,
+) -> R<(BSurf, f64, [f64; 2])> {
+    let SurfKind::Blend {
+        blend_type,
+        surfaces,
+        range,
+        start,
+        end,
+        ..
+    } = ctx.g.surfaces[b].kind.clone()
+    else {
         return Err("not a blend".into());
     };
     if blend_type != 'R' && blend_type != 'E' {
@@ -775,7 +917,11 @@ fn blend_surface(ctx: &Ctx, b: SurfId, face: &Face, m: &Model, tol: f64) -> R<(B
                         let z = g.curve_project(c, m.vertices[&v[1]].p).0;
                         let mut dz = z - a;
                         if periodic(g, c) {
-                            dz = if e.same_sense { modp(dz, TAU) } else { -modp(-dz, TAU) };
+                            dz = if e.same_sense {
+                                modp(dz, TAU)
+                            } else {
+                                -modp(-dz, TAU)
+                            };
                         }
                         for k in 1..8 {
                             pts.push(g.curve_point(c, a + dz * k as f64 / 8.0));
@@ -832,12 +978,18 @@ fn blend_surface(ctx: &Ctx, b: SurfId, face: &Face, m: &Model, tol: f64) -> R<(B
         let p2 = ctx.contact(surfaces, 1, c, cache)?;
         let (a1, a2) = (sub(p1, c), sub(p2, c));
         let den = norm(a1) * norm(a2);
-        let th = (dot(a1, a2) / if den > 0.0 { den } else { 1.0 }).clamp(-1.0, 1.0).acos();
+        let th = (dot(a1, a2) / if den > 0.0 { den } else { 1.0 })
+            .clamp(-1.0, 1.0)
+            .acos();
         let h = |p: V3, w: f64| [p[0] * w, p[1] * w, p[2] * w, w];
         if segs == 1 {
             let w = (th / 2.0).cos();
             let bis = unit(add(a1, a2));
-            let mid = if norm(add(a1, a2)) < 1e-15 { p1 } else { add(c, mul(bis, r / w)) };
+            let mid = if norm(add(a1, a2)) < 1e-15 {
+                p1
+            } else {
+                add(c, mul(bis, r / w))
+            };
             return Ok((th, vec![h(p1, 1.0), h(mid, w), h(p2, 1.0)]));
         }
         let bis = unit(add(a1, a2));
@@ -845,7 +997,10 @@ fn blend_surface(ctx: &Ctx, b: SurfId, face: &Face, m: &Model, tol: f64) -> R<(B
         let w = (th / 4.0).cos();
         let m1 = add(c, mul(unit(add(a1, mul(bis, r))), r / w));
         let m2 = add(c, mul(unit(add(a2, mul(bis, r))), r / w));
-        Ok((th, vec![h(p1, 1.0), h(m1, w), h(q, 1.0), h(m2, w), h(p2, 1.0)]))
+        Ok((
+            th,
+            vec![h(p1, 1.0), h(m1, w), h(q, 1.0), h(m2, w), h(p2, 1.0)],
+        ))
     };
     let mut max_th: f64 = 0.0;
     for k in 0..=16 {
@@ -858,7 +1013,11 @@ fn blend_surface(ctx: &Ctx, b: SurfId, face: &Face, m: &Model, tol: f64) -> R<(B
         return Err(format!("blend: section arc of {max_th} rad"));
     }
     let mut us: Vec<f64> = (0..=8).map(|k| t0 + (t1 - t0) * k as f64 / 8.0).collect();
-    let kv = if segs == 1 { vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0] } else { vec![0.0, 0.0, 0.0, 0.5, 0.5, 1.0, 1.0, 1.0] };
+    let kv = if segs == 1 {
+        vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+    } else {
+        vec![0.0, 0.0, 0.0, 0.5, 0.5, 1.0, 1.0, 1.0]
+    };
     let mut secs: Vec<Vec<[f64; 4]>> = Vec::new();
     for &u in &us {
         secs.push(section(u, segs, &mut cache)?.1);
@@ -938,7 +1097,12 @@ fn blend_surface(ctx: &Ctx, b: SurfId, face: &Face, m: &Model, tol: f64) -> R<(B
 
 /// Fits every blend face; each face on a blend gets its own fit (a blend can carry several
 /// faces over different spine ranges). Records the fits in `fits`.
-pub fn fit_blend_faces(m: &mut Model, tol: f64, report: &mut Report, fits: &mut BlendFits) -> R<()> {
+pub fn fit_blend_faces(
+    m: &mut Model,
+    tol: f64,
+    report: &mut Report,
+    fits: &mut BlendFits,
+) -> R<()> {
     let has_blend = m.faces.iter().any(|f| {
         matches!(m.geo.surfaces[f.surface].kind, SurfKind::Blend { .. } | SurfKind::BlendBound { .. })
     }) || m.edges.values().any(|e| {
@@ -954,18 +1118,29 @@ pub fn fit_blend_faces(m: &mut Model, tol: f64, report: &mut Report, fits: &mut 
         let s = f.surface;
         match m.geo.surfaces[s].kind {
             SurfKind::Blend { .. } => {
-                let ctx = Ctx { g: &m.geo, spines: &fits.spines };
-                let (surf, err, range) = blend_surface(&ctx, s, f, m, tol).map_err(|e| format!("face {}: {e}", f.id))?;
+                let ctx = Ctx {
+                    g: &m.geo,
+                    spines: &fits.spines,
+                };
+                let (surf, err, range) =
+                    blend_surface(&ctx, s, f, m, tol).map_err(|e| format!("face {}: {e}", f.id))?;
                 report.fitted_surfaces += 1;
                 report.max_error = report.max_error.max(err);
                 made.push((i, s, surf, range));
             }
-            SurfKind::BlendBound { .. } => return Err(format!("face {} lies on a blend boundary surface", f.id)),
+            SurfKind::BlendBound { .. } => {
+                return Err(format!("face {} lies on a blend boundary surface", f.id));
+            }
             _ => {}
         }
     }
     for (i, raw, surf, range) in made {
-        let id = m.geo.add_surface(Surface { kind: SurfKind::BSpline(surf), sense: 1.0, node: 0, fitted: true });
+        let id = m.geo.add_surface(Surface {
+            kind: SurfKind::BSpline(surf),
+            sense: 1.0,
+            node: 0,
+            fitted: true,
+        });
         fits.u_range.insert(id, range);
         fits.by_face.insert(m.faces[i].id, (raw, id));
         m.faces[i].surface = id;
@@ -989,12 +1164,18 @@ impl BlendFits {
         for f in &m.faces {
             if let Some(&(raw, fit)) = self.by_face.get(&f.id)
                 && raw == q
-                && f.loops.iter().any(|l| l.coedges.iter().any(|c| c.edge == edge))
+                && f.loops
+                    .iter()
+                    .any(|l| l.coedges.iter().any(|c| c.edge == edge))
             {
                 return fit;
             }
         }
-        self.by_face.values().find(|(raw, _)| *raw == q).map(|x| x.1).unwrap_or(q)
+        self.by_face
+            .values()
+            .find(|(raw, _)| *raw == q)
+            .map(|x| x.1)
+            .unwrap_or(q)
     }
 }
 
@@ -1004,12 +1185,32 @@ impl BlendFits {
 pub fn edge_curve(m: &mut Model, e: &Edge, c: CurveId, tol: f64, fits: &BlendFits) -> R<EdgeFit> {
     let p0 = e.v.map(|v| m.vertices[&v[0]].p);
     let p1 = e.v.map(|v| m.vertices[&v[1]].p);
-    let vtol = e.v.map(|v| [m.vertices[&v[0]].tolerance, m.vertices[&v[1]].tolerance]).unwrap_or([0.0; 2]);
-    let ctx = Ctx { g: &m.geo, spines: &fits.spines };
+    let vtol =
+        e.v.map(|v| [m.vertices[&v[0]].tolerance, m.vertices[&v[1]].tolerance])
+            .unwrap_or([0.0; 2]);
+    let ctx = Ctx {
+        g: &m.geo,
+        spines: &fits.spines,
+    };
+    let mut from_chart = false;
     let (curve, t0, t1, error) = match m.geo.curves[c].clone() {
-        Curve::SpCurve { surface, c2, tolerance } => {
+        Curve::SpCurve {
+            surface,
+            c2,
+            tolerance,
+        } => {
             let s = fits.fitted(m, surface, e.id);
-            let mut r = spcurve_edge(&ctx, e, s, &c2, tolerance, p0.zip(p1), tol, vtol, fits.u_range.get(&s).copied());
+            let mut r = spcurve_edge(
+                &ctx,
+                e,
+                s,
+                &c2,
+                tolerance,
+                p0.zip(p1),
+                tol,
+                vtol,
+                fits.u_range.get(&s).copied(),
+            );
             // On a fitted blend the 2D curve is in Parasolid's (u, v): when it misses, fit a fin
             // on a surface evaluated exactly instead.
             if m.geo.surfaces[s].fitted && r.as_ref().map_or(true, |x| x.3 > tol) {
@@ -1018,11 +1219,19 @@ pub fn edge_curve(m: &mut Model, e: &Edge, c: CurveId, tol: f64, fits: &BlendFit
                     if let Curve::Trimmed { basis, .. } = m.geo.curves[k] {
                         k = basis;
                     }
-                    let Curve::SpCurve { surface: s2, c2: c22, tolerance: t2 } = m.geo.curves[k].clone() else { continue };
+                    let Curve::SpCurve {
+                        surface: s2,
+                        c2: c22,
+                        tolerance: t2,
+                    } = m.geo.curves[k].clone()
+                    else {
+                        continue;
+                    };
                     if blendish(&m.geo, s2) {
                         continue;
                     }
-                    if let Ok(alt) = spcurve_edge(&ctx, e, s2, &c22, t2, p0.zip(p1), tol, vtol, None)
+                    if let Ok(alt) =
+                        spcurve_edge(&ctx, e, s2, &c22, t2, p0.zip(p1), tol, vtol, None)
                         && r.as_ref().map_or(true, |x| alt.3 < x.3)
                     {
                         r = Ok(alt);
@@ -1031,8 +1240,12 @@ pub fn edge_curve(m: &mut Model, e: &Edge, c: CurveId, tol: f64, fits: &BlendFit
             }
             r?
         }
-        Curve::Intersection { surfaces, chart, .. } => {
-            let bb = surfaces.iter().position(|s| matches!(m.geo.surfaces[*s].kind, SurfKind::BlendBound { .. }));
+        Curve::Intersection {
+            surfaces, chart, ..
+        } => {
+            let bb = surfaces
+                .iter()
+                .position(|s| matches!(m.geo.surfaces[*s].kind, SurfKind::BlendBound { .. }));
             if let Some(i) = bb {
                 contact_edge(&ctx, e, surfaces, i, &chart, p0.zip(p1), tol)?
             } else if let Some(x) = swept_plane_edge(&ctx, e, surfaces, &chart, p0.zip(p1)) {
@@ -1043,15 +1256,24 @@ pub fn edge_curve(m: &mut Model, e: &Edge, c: CurveId, tol: f64, fits: &BlendFit
                     // The exact curve can't be followed (a foot that won't settle near a
                     // tangency): Parasolid's own chart, within its chordal error, pinned to the
                     // vertices.
-                    Err(err) => chart_edge(e, &chart, p0.zip(p1), chordal_of(&m.geo, c))
-                        .ok_or_else(|| format!("{err}; and its chart can't stand in"))?,
+                    Err(err) => {
+                        from_chart = true;
+                        chart_edge(e, &chart, p0.zip(p1), chordal_of(&m.geo, c))
+                            .ok_or_else(|| format!("{err}; and its chart can't stand in"))?
+                    }
                 }
             }
         }
         _ => return Err(format!("edge {}: no fit for its curve", e.id)),
     };
     let id = m.geo.add_curve(Curve::BSpline(curve));
-    Ok(EdgeFit { curve: id, t0, t1, error })
+    Ok(EdgeFit {
+        from_chart,
+        curve: id,
+        t0,
+        t1,
+        error,
+    })
 }
 
 fn chordal_of(g: &Geo, c: CurveId) -> f64 {
@@ -1075,7 +1297,11 @@ fn chart_edge(e: &Edge, chart: &[V3], ends: Option<(V3, V3)>, chordal: f64) -> O
             if ia == ib {
                 vec![a, b]
             } else {
-                let mut way: Vec<V3> = if ia < ib { chart[ia..=ib].to_vec() } else { chart[ib..=ia].iter().rev().copied().collect() };
+                let mut way: Vec<V3> = if ia < ib {
+                    chart[ia..=ib].to_vec()
+                } else {
+                    chart[ib..=ia].iter().rev().copied().collect()
+                };
                 let n = way.len();
                 way[0] = a;
                 way[n - 1] = b;
@@ -1104,17 +1330,35 @@ type Out = (BCurve, f64, f64, f64);
 
 fn finish(r: Fitted, forward: bool) -> Out {
     let [a, b] = r.curve.range();
-    if forward { (r.curve, a, b, r.error) } else { (r.curve, b, a, r.error) }
+    if forward {
+        (r.curve, a, b, r.error)
+    } else {
+        (r.curve, b, a, r.error)
+    }
 }
 
 /// A swept B-spline surface cut by a plane is its profile projected along the sweep onto the
 /// plane: an affine map, so an exact B-spline.
-fn swept_plane_edge(ctx: &Ctx, e: &Edge, surfaces: [SurfId; 2], chart: &[V3], ends: Option<(V3, V3)>) -> Option<Out> {
+fn swept_plane_edge(
+    ctx: &Ctx,
+    e: &Edge,
+    surfaces: [SurfId; 2],
+    chart: &[V3],
+    ends: Option<(V3, V3)>,
+) -> Option<Out> {
     let g = ctx.g;
-    let sw = surfaces.iter().position(|s| matches!(g.surfaces[*s].kind, SurfKind::Swept { .. }))?;
-    let SurfKind::Swept { curve, d } = g.surfaces[surfaces[sw]].kind else { return None };
-    let SurfKind::Plane { p, n, .. } = g.surfaces[surfaces[1 - sw]].kind else { return None };
-    let Curve::BSpline(bc) = &g.curves[curve] else { return None };
+    let sw = surfaces
+        .iter()
+        .position(|s| matches!(g.surfaces[*s].kind, SurfKind::Swept { .. }))?;
+    let SurfKind::Swept { curve, d } = g.surfaces[surfaces[sw]].kind else {
+        return None;
+    };
+    let SurfKind::Plane { p, n, .. } = g.surfaces[surfaces[1 - sw]].kind else {
+        return None;
+    };
+    let Curve::BSpline(bc) = &g.curves[curve] else {
+        return None;
+    };
     let dn = dot(d, n);
     if dn.abs() < 1e-9 || chart.len() < 2 {
         return None;
@@ -1126,7 +1370,11 @@ fn swept_plane_edge(ctx: &Ctx, e: &Edge, surfaces: [SurfId; 2], chart: &[V3], en
     let [lo, hi] = proj.range();
     let way = |q: V3| {
         let i = nearest_chart(chart, q);
-        let dd = if i < chart.len() - 1 { sub(chart[i + 1], chart[i]) } else { sub(chart[i], chart[i - 1]) };
+        let dd = if i < chart.len() - 1 {
+            sub(chart[i + 1], chart[i])
+        } else {
+            sub(chart[i], chart[i - 1])
+        };
         if e.same_sense { dd } else { mul(dd, -1.0) }
     };
     let project = |q: V3| {
@@ -1149,7 +1397,11 @@ fn swept_plane_edge(ctx: &Ctx, e: &Edge, surfaces: [SurfId; 2], chart: &[V3], en
                 return None;
             }
             let fwd = dot(proj.eval(t).1, way(chart[0])) > 0.0;
-            Some(if fwd { (proj, lo, hi, dd) } else { (proj, hi, lo, dd) })
+            Some(if fwd {
+                (proj, lo, hi, dd)
+            } else {
+                (proj, hi, lo, dd)
+            })
         }
         Some((p0, p1)) => {
             let (a, da) = project(p0);
@@ -1166,14 +1418,25 @@ fn swept_plane_edge(ctx: &Ctx, e: &Edge, surfaces: [SurfId; 2], chart: &[V3], en
     }
 }
 
-fn intersection_edge(ctx: &Ctx, e: &Edge, s: [SurfId; 2], chart: &[V3], ends: Option<(V3, V3)>, tol: f64) -> R<Out> {
+fn intersection_edge(
+    ctx: &Ctx,
+    e: &Edge,
+    s: [SurfId; 2],
+    chart: &[V3],
+    ends: Option<(V3, V3)>,
+    tol: f64,
+) -> R<Out> {
     if chart.len() < 2 {
         return Err(format!("edge {}: intersection without a chart", e.id));
     }
     let ring = ends.is_none();
     let (a, b) = ends.unwrap_or((chart[0], chart[0]));
     let ia = nearest_chart(chart, a);
-    let cd = if ia < chart.len() - 1 { sub(chart[ia + 1], chart[ia]) } else { sub(chart[ia], chart[ia - 1]) };
+    let cd = if ia < chart.len() - 1 {
+        sub(chart[ia + 1], chart[ia])
+    } else {
+        sub(chart[ia], chart[ia - 1])
+    };
     let dir = if e.same_sense { cd } else { mul(cd, -1.0) };
     let mut scale: f64 = chart.windows(2).map(|w| dist(w[0], w[1])).sum();
     if !ring {
@@ -1190,8 +1453,20 @@ fn intersection_edge(ctx: &Ctx, e: &Edge, s: [SurfId; 2], chart: &[V3], ends: Op
         Some(p) => p,
         None if sa && !sb => {
             let ib = nearest_chart(chart, b);
-            let cb = if ib > 0 { sub(chart[ib], chart[ib - 1]) } else { sub(chart[ib + 1], chart[ib]) };
-            let mut p = ctx.march(s[0], s[1], b, a, if e.same_sense { mul(cb, -1.0) } else { cb }, scale, false)?;
+            let cb = if ib > 0 {
+                sub(chart[ib], chart[ib - 1])
+            } else {
+                sub(chart[ib + 1], chart[ib])
+            };
+            let mut p = ctx.march(
+                s[0],
+                s[1],
+                b,
+                a,
+                if e.same_sense { mul(cb, -1.0) } else { cb },
+                scale,
+                false,
+            )?;
             p.reverse();
             p
         }
@@ -1220,7 +1495,14 @@ fn intersection_edge(ctx: &Ctx, e: &Edge, s: [SurfId; 2], chart: &[V3], ends: Op
 
 /// The ends a fit is pinned to: a vertex within its tolerance of the curve but off by more than
 /// the fit bar keeps its tolerance and the curve ends on its own point.
-fn ends_for(f: &mut PointFn, s0: f64, s1: f64, ends: Option<[V3; 2]>, tol: f64, tols: Option<[f64; 2]>) -> R<Option<[V3; 2]>> {
+fn ends_for(
+    f: &mut PointFn,
+    s0: f64,
+    s1: f64,
+    ends: Option<[V3; 2]>,
+    tol: f64,
+    tols: Option<[f64; 2]>,
+) -> R<Option<[V3; 2]>> {
     let Some(mut out) = ends else { return Ok(None) };
     for (i, x) in [s0, s1].into_iter().enumerate() {
         if let Some(q) = f(x)? {
@@ -1252,14 +1534,29 @@ fn nearest01(f: &dyn Fn(f64) -> V3, q: V3, mut t: f64, mut h: f64) -> f64 {
 }
 
 /// The contact curve of a blend with one of its supports: the feet of the spine on the support.
-fn contact_edge(ctx: &Ctx, e: &Edge, s: [SurfId; 2], bb_at: usize, chart: &[V3], ends: Option<(V3, V3)>, tol: f64) -> R<Out> {
+fn contact_edge(
+    ctx: &Ctx,
+    e: &Edge,
+    s: [SurfId; 2],
+    bb_at: usize,
+    chart: &[V3],
+    ends: Option<(V3, V3)>,
+    tol: f64,
+) -> R<Out> {
     let g = ctx.g;
-    let SurfKind::BlendBound { boundary, blend } = g.surfaces[s[bb_at]].kind else { unreachable!() };
+    let SurfKind::BlendBound { boundary, blend } = g.surfaces[s[bb_at]].kind else {
+        unreachable!()
+    };
     let support = s[1 - bb_at];
-    let SurfKind::Blend { surfaces: supports, .. } = g.surfaces[blend].kind else {
+    let SurfKind::Blend {
+        surfaces: supports, ..
+    } = g.surfaces[blend].kind
+    else {
         return Err("blend boundary without a blend".into());
     };
-    let same_geometry = |a: SurfId, b: SurfId| format!("{:?}", g.surfaces[a].kind) == format!("{:?}", g.surfaces[b].kind);
+    let same_geometry = |a: SurfId, b: SurfId| {
+        format!("{:?}", g.surfaces[a].kind) == format!("{:?}", g.surfaces[b].kind)
+    };
     let i = supports
         .iter()
         .position(|&x| x == support)
@@ -1267,7 +1564,9 @@ fn contact_edge(ctx: &Ctx, e: &Edge, s: [SurfId; 2], bb_at: usize, chart: &[V3],
         .unwrap_or((boundary - 1).clamp(0, 1) as usize);
     let (sp, _) = *ctx.spines.get(&blend).ok_or("blend without a spine")?;
     let cache = std::cell::RefCell::new(Cache::new());
-    let point = |t: f64| -> R<V3> { ctx.contact(supports, i, g.curve_point(sp, t), &mut cache.borrow_mut()) };
+    let point = |t: f64| -> R<V3> {
+        ctx.contact(supports, i, g.curve_point(sp, t), &mut cache.borrow_mut())
+    };
     let [lo, hi] = g.curve_range(sp);
     let param_of = |p: V3| -> R<f64> {
         let k = 400;
@@ -1279,7 +1578,10 @@ fn contact_edge(ctx: &Ctx, e: &Edge, s: [SurfId; 2], bb_at: usize, chart: &[V3],
                 best = (t, d);
             }
         }
-        let (mut a, mut z) = ((best.0 - (hi - lo) / k as f64).max(lo), (best.0 + (hi - lo) / k as f64).min(hi));
+        let (mut a, mut z) = (
+            (best.0 - (hi - lo) / k as f64).max(lo),
+            (best.0 + (hi - lo) / k as f64).min(hi),
+        );
         for _ in 0..100 {
             let m1 = a + (z - a) * 0.382;
             let m2 = a + (z - a) * 0.618;
@@ -1303,7 +1605,10 @@ fn contact_edge(ctx: &Ctx, e: &Edge, s: [SurfId; 2], bb_at: usize, chart: &[V3],
             if chart.len() < 2 {
                 return Ok(finish(r, true));
             }
-            let want = mul(sub(chart[1], chart[0]), if e.same_sense { 1.0 } else { -1.0 });
+            let want = mul(
+                sub(chart[1], chart[0]),
+                if e.same_sense { 1.0 } else { -1.0 },
+            );
             let t = param_of(chart[0])?;
             let h = (hi - lo) * 1e-4;
             let fwd = dot(sub(point((t + h).min(hi))?, point((t - h).max(lo))?), want) > 0.0;
@@ -1318,7 +1623,13 @@ fn contact_edge(ctx: &Ctx, e: &Edge, s: [SurfId; 2], bb_at: usize, chart: &[V3],
                 Ok(if dist(p, q) <= tol { p } else { q })
             };
             let (q0, q1) = (end_of(p0, ta)?, end_of(p1, tb)?);
-            let r = fit_points(&mut f, &ss, tol, None, Some(if ta < tb { [q0, q1] } else { [q1, q0] }))?;
+            let r = fit_points(
+                &mut f,
+                &ss,
+                tol,
+                None,
+                Some(if ta < tb { [q0, q1] } else { [q1, q0] }),
+            )?;
             Ok(finish(r, ta <= tb))
         }
     }
@@ -1326,7 +1637,17 @@ fn contact_edge(ctx: &Ctx, e: &Edge, s: [SurfId; 2], bb_at: usize, chart: &[V3],
 
 /// An SP_CURVE edge: the surface's image of its 2D B-spline, fitted.
 #[allow(clippy::too_many_arguments)]
-fn spcurve_edge(ctx: &Ctx, e: &Edge, s: SurfId, c2: &BCurve, _tolerance: f64, ends: Option<(V3, V3)>, tol: f64, vtol: [f64; 2], u_range: Option<[f64; 2]>) -> R<Out> {
+fn spcurve_edge(
+    ctx: &Ctx,
+    e: &Edge,
+    s: SurfId,
+    c2: &BCurve,
+    _tolerance: f64,
+    ends: Option<(V3, V3)>,
+    tol: f64,
+    vtol: [f64; 2],
+    u_range: Option<[f64; 2]>,
+) -> R<Out> {
     let g = ctx.g;
     let at = |t: f64| {
         let (q, _) = c2.eval(t);
@@ -1344,7 +1665,10 @@ fn spcurve_edge(ctx: &Ctx, e: &Edge, s: SurfId, c2: &BCurve, _tolerance: f64, en
             }
         }
         // golden refinement around the best sample
-        let (mut a, mut z) = ((best.0 - (r1 - r0) / n as f64).max(r0), (best.0 + (r1 - r0) / n as f64).min(r1));
+        let (mut a, mut z) = (
+            (best.0 - (r1 - r0) / n as f64).max(r0),
+            (best.0 + (r1 - r0) / n as f64).min(r1),
+        );
         for _ in 0..80 {
             let m1 = a + (z - a) * 0.382;
             let m2 = a + (z - a) * 0.618;
@@ -1375,7 +1699,9 @@ fn spcurve_edge(ctx: &Ctx, e: &Edge, s: SurfId, c2: &BCurve, _tolerance: f64, en
     }
     let (lo, hi) = (ta.min(tb), ta.max(tb));
     let n = (c2.ctrl.len() * 2).max(8);
-    let ss: Vec<f64> = (0..=n).map(|i| lo + (hi - lo) * i as f64 / n as f64).collect();
+    let ss: Vec<f64> = (0..=n)
+        .map(|i| lo + (hi - lo) * i as f64 / n as f64)
+        .collect();
     let mut f = |t: f64| -> R<Option<V3>> { Ok(Some(at(t))) };
     let pinned = ends.map(|(p0, p1)| if ta < tb { [p0, p1] } else { [p1, p0] });
     let et = e.tolerance;
@@ -1383,8 +1709,19 @@ fn spcurve_edge(ctx: &Ctx, e: &Edge, s: SurfId, c2: &BCurve, _tolerance: f64, en
     let end_tols = if ta < tb { tols } else { [tols[1], tols[0]] };
     let mut out: Option<Out> = None;
     let mut first_err = None;
-    match ends_for(&mut f, lo, hi, pinned, tol, if u_range.is_some() { None } else { Some(end_tols) })
-        .and_then(|en| fit_points(&mut f, &ss, tol, None, en))
+    match ends_for(
+        &mut f,
+        lo,
+        hi,
+        pinned,
+        tol,
+        if u_range.is_some() {
+            None
+        } else {
+            Some(end_tols)
+        },
+    )
+    .and_then(|en| fit_points(&mut f, &ss, tol, None, en))
     {
         Ok(r) => out = Some(finish(r, ta <= tb)),
         Err(err) => first_err = Some(err),
@@ -1404,7 +1741,15 @@ fn spcurve_edge(ctx: &Ctx, e: &Edge, s: SurfId, c2: &BCurve, _tolerance: f64, en
         && dist(a, b) < (64.0 * tol).max(1e-9)
     {
         out = Some((
-            BCurve { degree: 1, ctrl: vec![a, b], weights: None, knots: vec![0.0, 0.0, 1.0, 1.0], closed: false, periodic: false, dim: 3 },
+            BCurve {
+                degree: 1,
+                ctrl: vec![a, b],
+                weights: None,
+                knots: vec![0.0, 0.0, 1.0, 1.0],
+                closed: false,
+                periodic: false,
+                dim: 3,
+            },
             0.0,
             1.0,
             0.0,
@@ -1416,7 +1761,16 @@ fn spcurve_edge(ctx: &Ctx, e: &Edge, s: SurfId, c2: &BCurve, _tolerance: f64, en
 /// Re-anchors an SP_CURVE on a fitted blend by its vertices: the section (constant u) or
 /// boundary curve (constant v) through both vertices is the curve.
 #[allow(clippy::too_many_arguments)]
-fn reanchor(g: &Geo, s: SurfId, c2: &BCurve, p0: V3, p1: V3, n: usize, tol: f64, tols: [f64; 2]) -> R<Option<Out>> {
+fn reanchor(
+    g: &Geo,
+    s: SurfId,
+    c2: &BCurve,
+    p0: V3,
+    p1: V3,
+    n: usize,
+    tol: f64,
+    tols: [f64; 2],
+) -> R<Option<Out>> {
     let [d, z] = c2.range();
     let m = 24;
     let (mut us, mut vs) = (Vec::new(), Vec::new());
@@ -1430,7 +1784,11 @@ fn reanchor(g: &Geo, s: SurfId, c2: &BCurve, p0: V3, p1: V3, n: usize, tol: f64,
     let (umin, umax, vmin, vmax) = (fmin(&us), fmax(&us), fmin(&vs), fmax(&vs));
     let ev = |u: f64, v: f64| g.surface_eval(s, u, v).p;
     let k = 32usize;
-    let nearest = |row: &[V3], q: V3| row.iter().map(|x| dist(*x, q)).fold(f64::INFINITY, f64::min);
+    let nearest = |row: &[V3], q: V3| {
+        row.iter()
+            .map(|x| dist(*x, q))
+            .fold(f64::INFINITY, f64::min)
+    };
     let ss: Vec<f64> = (0..=n).map(|i| i as f64 / n as f64).collect();
     if umax - umin < 1e-3 {
         let score = |t: f64| {
@@ -1481,16 +1839,27 @@ fn reanchor(g: &Geo, s: SurfId, c2: &BCurve, p0: V3, p1: V3, n: usize, tol: f64,
         };
         let (va, vb) = (anchor(p0), anchor(p1));
         let start_v = c2.eval(d).0[1];
-        let fwd = if (start_v - vmin) * (vmax - vmin) >= 0.0 { va <= vb } else { vb <= va };
+        let fwd = if (start_v - vmin) * (vmax - vmin) >= 0.0 {
+            va <= vb
+        } else {
+            vb <= va
+        };
         let (a0, a1) = (va.min(vb), va.max(vb));
         let ends = if fwd { [p0, p1] } else { [p1, p0] };
         let mut f = |x: f64| -> R<Option<V3>> { Ok(Some(ev(bt, a0 + (a1 - a0) * x))) };
-        let en = ends_for(&mut f, 0.0, 1.0, Some(ends), tol, Some(if fwd { tols } else { [tols[1], tols[0]] }))?;
+        let en = ends_for(
+            &mut f,
+            0.0,
+            1.0,
+            Some(ends),
+            tol,
+            Some(if fwd { tols } else { [tols[1], tols[0]] }),
+        )?;
         let r = fit_points(&mut f, &ss, tol, None, en)?;
         return Ok(Some(finish(r, fwd)));
     }
     if vmax - vmin < 1e-3 {
-        let mut vc = if vmin == vmax { vmin } else if vmin.abs() <= vmax.abs() { vmin } else { vmax };
+        let mut vc = if vmin.abs() <= vmax.abs() { vmin } else { vmax };
         if vc.min(1.0 - vc) < 1e-2 {
             let off = |w: f64| {
                 let mut sum = 0.0;
@@ -1526,11 +1895,22 @@ fn reanchor(g: &Geo, s: SurfId, c2: &BCurve, p0: V3, p1: V3, n: usize, tol: f64,
             nearest01(&|t| ev(t, vc), q, bvv, 1.0 / 2048.0)
         };
         let (ta, tb) = (anchor(p0), anchor(p1));
-        let fwd = if ta != tb { ta < tb } else { us[0] < (umin + umax) / 2.0 };
+        let fwd = if ta != tb {
+            ta < tb
+        } else {
+            us[0] < (umin + umax) / 2.0
+        };
         let (b0, b1) = (ta.min(tb), ta.max(tb));
         let ends = if fwd { [p0, p1] } else { [p1, p0] };
         let mut f = |x: f64| -> R<Option<V3>> { Ok(Some(ev(b0 + (b1 - b0) * x, vc))) };
-        let en = ends_for(&mut f, 0.0, 1.0, Some(ends), tol, Some(if fwd { tols } else { [tols[1], tols[0]] }))?;
+        let en = ends_for(
+            &mut f,
+            0.0,
+            1.0,
+            Some(ends),
+            tol,
+            Some(if fwd { tols } else { [tols[1], tols[0]] }),
+        )?;
         let r = fit_points(&mut f, &ss, tol, None, en)?;
         return Ok(Some(finish(r, fwd)));
     }
@@ -1539,7 +1919,10 @@ fn reanchor(g: &Geo, s: SurfId, c2: &BCurve, p0: V3, p1: V3, n: usize, tol: f64,
 
 /// A fitted blend's parameterisation is ours, so its face sense is too: the blend meets its
 /// supports tangentially, so agree with the neighbour whose normal is most nearly parallel.
-pub fn orient_fitted_faces(m: &mut Model, edges: &std::collections::BTreeMap<usize, crate::resolve::REdge>) -> R<()> {
+pub fn orient_fitted_faces(
+    m: &mut Model,
+    edges: &std::collections::BTreeMap<usize, crate::resolve::REdge>,
+) -> R<()> {
     let g = &m.geo;
     let mut senses = Vec::new();
     for (i, f) in m.faces.iter().enumerate() {
@@ -1555,11 +1938,18 @@ pub fn orient_fitted_faces(m: &mut Model, edges: &std::collections::BTreeMap<usi
                     if std::ptr::eq(h, f) || g.surfaces[h.surface].fitted {
                         continue;
                     }
-                    if !h.loops.iter().any(|l| l.coedges.iter().any(|c| c.edge == e.id)) {
+                    if !h
+                        .loops
+                        .iter()
+                        .any(|l| l.coedges.iter().any(|c| c.edge == e.id))
+                    {
                         continue;
                     }
                     let (u, v) = g.surface_inverse(h.surface, x, None);
-                    let ng = mul(g.surface_normal(h.surface, u, v), if h.same_sense { 1.0 } else { -1.0 });
+                    let ng = mul(
+                        g.surface_normal(h.surface, u, v),
+                        if h.same_sense { 1.0 } else { -1.0 },
+                    );
                     let (fu, fv) = g.surface_inverse(f.surface, x, None);
                     let nf = g.surface_normal(f.surface, fu, fv);
                     let d = dot(ng, nf);
@@ -1570,7 +1960,8 @@ pub fn orient_fitted_faces(m: &mut Model, edges: &std::collections::BTreeMap<usi
                 }
             }
         }
-        let best = best.ok_or_else(|| format!("blend face {} has no neighbour to orient it by", f.id))?;
+        let best =
+            best.ok_or_else(|| format!("blend face {} has no neighbour to orient it by", f.id))?;
         senses.push((i, best > 0.0));
     }
     for (i, s) in senses {

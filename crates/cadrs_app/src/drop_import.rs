@@ -6,8 +6,10 @@
 //! | Native: cadrs | a new library copy | (note) | (note) | (note) |
 //! | Drawing: SVG, EPS, PS, PDF, AI, DXF, DWG | (note) | a new sketch of it | its curves added | (note) |
 //! | Picture: PNG, JPEG, GIF | (note) | an Image ([`crate::picture`]) | (note) | (note) |
-//! | Model: STEP, IGES, BREP | a new document ([`crate::import_file`]) | an Import ([`crate::import_dialog`]) | (note) | new tabs ([`crate::import_file`]) |
+//! | Model: STEP, IGES, BREP, Parasolid | a new document ([`crate::import_file`]) | an Import ([`crate::import_dialog`]) | (note) | new tabs ([`crate::import_file`]) |
 //! | Model: STL | a new document | an Import | (note) | (note) |
+//! | Model: SolidWorks part | a new document with its history ([`crate::solidworks_import`]) | an Import (its body) | (note) | new tabs (its body) |
+//! | SolidWorks assembly | a new document, its parts beside it | the same | the same | the same |
 //!
 //! - **Drawings** ([`cadrs_core::vector_import`]) are centred where they are dropped: in a Part
 //!   Studio, on the default plane facing the view most (as pictures are), as a new sketch
@@ -63,6 +65,10 @@ impl DropKind {
             .is_some_and(|e| e.eq_ignore_ascii_case("cadrs"))
         {
             return Some(Self::Native);
+        }
+        // A SolidWorks assembly: always a new document of its own (with its parts).
+        if crate::solidworks_import::is_assembly(path) {
+            return Some(Self::Model);
         }
         if VectorFormat::of_path(path).is_some() {
             return Some(Self::Drawing);
@@ -168,6 +174,9 @@ pub fn dropped(world: &mut World, paths: Vec<PathBuf>) {
                 crate::import_dialog::import_dropped(world, &path)
             }
             (DropKind::Model, Page::Documents) if crate::solidworks_import::is_part(&path) => {
+                crate::solidworks_import::import_document(world, &path)
+            }
+            (DropKind::Model, _) if crate::solidworks_import::is_assembly(&path) => {
                 crate::solidworks_import::import_document(world, &path)
             }
             (DropKind::Model, Page::Documents) => {

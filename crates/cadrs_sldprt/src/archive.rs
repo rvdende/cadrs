@@ -26,6 +26,12 @@
 use std::collections::HashMap;
 use std::fmt;
 
+/// `CADRS_SW_TRACE=1` prints every object as it is read (class, index, offsets), to stderr.
+fn trace() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("CADRS_SW_TRACE").is_some())
+}
+
 /// A field value.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Val {
@@ -243,6 +249,11 @@ pub struct Reader<'a> {
     pub(crate) pat_rep: bool,
     pub(crate) surf_reps: Option<u32>,
     pub(crate) node_no_state: bool,
+    /// Stretches stepped over: the archive indices they held and the classes defined in them.
+    pub(crate) skipped_defs: Vec<(u32, u32, Vec<String>)>,
+    /// Lengths of blocks that vary between versions, as settled in this file (fitted length →
+    /// this file's).
+    pub(crate) flex: HashMap<usize, usize>,
     /// Reading the configuration archive (`Config-N`), whose classes lay out differently.
     pub(crate) config0: bool,
     /// The next node is the part document's own (its short form).
@@ -250,6 +261,10 @@ pub struct Reader<'a> {
     depth: usize,
     top: Vec<u32>,
     top_refs: Vec<u32>,
+    /// Top-level slots to step over when their read stops: slot → (resume at, indices skipped).
+    plan: Vec<(usize, usize, u32)>,
+    skipped: Vec<Skip>,
+    failed_slot: Option<usize>,
 }
 
 impl<'a> Reader<'a> {
@@ -274,11 +289,16 @@ impl<'a> Reader<'a> {
             pat_rep: false,
             surf_reps: None,
             node_no_state: false,
+            flex: HashMap::new(),
+            skipped_defs: Vec::new(),
             config0: false,
             part_node: false,
             depth: 0,
             top: Vec::new(),
             top_refs: Vec::new(),
+            plan: Vec::new(),
+            skipped: Vec::new(),
+            failed_slot: None,
         }
     }
 
@@ -450,9 +470,10 @@ impl<'a> Reader<'a> {
                 .ok_or(ArchiveError::UnknownClass { index: k, at })?;
         } else if tag & 0x8000 != 0 {
             let k = u32::from(tag & 0x7fff);
-            class = self
-                .class_name(k)
-                .ok_or(ArchiveError::UnknownClass { index: k, at })?;
+            match self.class_name(k) {
+                Some(c) => class = c,
+                None => return self.object_of_skipped_class(k, at),
+            }
         } else {
             return Ok(Val::Ref(tag.into()));
         }
@@ -470,6 +491,13 @@ impl<'a> Reader<'a> {
         if self.depth > 200 {
             return self.err("objects nested too deep");
         }
+        if trace() {
+            eprintln!(
+                "{:indent$}> {class} #{index} @{at}",
+                "",
+                indent = self.depth * 2
+            );
+        }
         self.depth += 1;
         let r = match self.config0 {
             true => match self.read_config0_class(&class, id) {
@@ -479,6 +507,17 @@ impl<'a> Reader<'a> {
             false => self.read_class(&class, id, at),
         };
         self.depth -= 1;
+        if trace() {
+            eprintln!(
+                "{:indent$}< {class} #{index} {}",
+                "",
+                match &r {
+                    Ok(()) => format!("end {}", self.p),
+                    Err(e) => e.to_string(),
+                },
+                indent = self.depth * 2
+            );
+        }
         r?;
         self.objects[id].end = self.p;
         Ok(Val::Obj(index))
@@ -492,6 +531,107 @@ impl<'a> Reader<'a> {
             return self.pre.get(&k).map(|s| s.to_string());
         }
         None
+    }
+
+    /// Whether a new object starts at `at`: a class definition with a valid name, or a
+    /// new-object tag of a class the reader knows (`null` also accepts a null object).
+    pub(crate) fn object_starts_at(&self, at: usize, null: bool) -> bool {
+        let Some(s) = self.b.get(at..at + 2) else {
+            return false;
+        };
+        let t = u16::from_le_bytes([s[0], s[1]]);
+        if t == 0 {
+            return null;
+        }
+        if t == 0xffff {
+            let Some(h) = self.b.get(at + 2..at + 6) else {
+                return false;
+            };
+            let n = usize::from(u16::from_le_bytes([h[2], h[3]]));
+            return h[1] == 0
+                && (1..=64).contains(&n)
+                && self.b.get(at + 6..at + 6 + n).is_some_and(|name| {
+                    (name[0].is_ascii_alphabetic() || name[0] == b'_')
+                        && name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
+                });
+        }
+        t & 0x8000 != 0 && t != 0xffff && self.class_name(u32::from(t & 0x7fff)).is_some()
+    }
+
+    /// The class of the object starting at `at` (a class definition or a new-object tag of a
+    /// class the reader knows), if one does.
+    pub(crate) fn class_at(&self, at: usize) -> Option<String> {
+        if !self.object_starts_at(at, false) {
+            return None;
+        }
+        let t = u16::from_le_bytes([self.b[at], self.b[at + 1]]);
+        if t == 0xffff {
+            let n = usize::from(u16::from_le_bytes([self.b[at + 4], self.b[at + 5]]));
+            return Some(String::from_utf8_lossy(&self.b[at + 6..at + 6 + n]).into_owned());
+        }
+        self.class_name(u32::from(t & 0x7fff))
+    }
+
+    /// A new object of class `k` that no definition read so far names. When `k` falls in the
+    /// indices of a stretch the reader stepped over, its class is one of the classes defined in
+    /// that stretch: each is tried, and the first that reads is kept.
+    fn object_of_skipped_class(&mut self, k: u32, at: usize) -> Res<Val> {
+        let names: Vec<String> = self
+            .skipped_defs
+            .iter()
+            .filter(|(lo, hi, _)| (*lo..*hi).contains(&k))
+            .flat_map(|(_, _, n)| n.iter().cloned())
+            .filter(|n| !self.classes.values().any(|c| &c.name == n))
+            .collect();
+        for name in names {
+            let cp = self.checkpoint();
+            self.p = at;
+            self.classes.insert(k, Class { name: name.clone(), index: k });
+            match self.object() {
+                Ok(v) if self.p > at => return Ok(v),
+                _ => {
+                    self.rollback(cp);
+                    self.classes.remove(&k);
+                }
+            }
+        }
+        Err(ArchiveError::UnknownClass { index: k, at })
+    }
+
+    /// The reader's position and counts, to try a reading and undo it ([`Self::rollback`]).
+    pub(crate) fn checkpoint(&self) -> (usize, u32, usize, HashMap<u32, &'static str>) {
+        (self.p, self.next, self.objects.len(), self.pre.clone())
+    }
+
+    pub(crate) fn rollback(&mut self, c: (usize, u32, usize, HashMap<u32, &'static str>)) {
+        let (p, next, n, pre) = c;
+        self.p = p;
+        self.next = next;
+        self.objects.truncate(n);
+        self.by_index.retain(|k, _| *k < next);
+        self.classes.retain(|k, _| *k < next);
+        self.pre = pre;
+    }
+
+    /// The index of a pre-loaded class a new-object tag at the reader's position names, when
+    /// that class has no name yet.
+    pub(crate) fn unnamed_preloaded(&self) -> Option<u32> {
+        let t = self.peek_u16();
+        let k = u32::from(t & 0x7fff);
+        (t & 0x8000 != 0 && t != 0xffff && k < self.start && self.class_name(k).is_none())
+            .then_some(k)
+    }
+
+    /// Skips a block whose length varies between versions: the first of `lens` (the file's own
+    /// version's first) after which an object starts; the first length when none fits.
+    pub(crate) fn skip_before_object(&mut self, lens: &[usize], null: bool) -> Res<usize> {
+        let n = lens
+            .iter()
+            .copied()
+            .find(|&n| self.object_starts_at(self.p + n, null))
+            .unwrap_or(lens[0]);
+        self.skip(n)?;
+        Ok(n)
     }
 
     /// The object with archive index `i`, if it was read here.
@@ -563,6 +703,10 @@ pub struct Archive {
     pub stopped_at: usize,
     /// The classes the stream defines, by index.
     pub classes: Vec<(u32, String)>,
+    /// Top-level features stepped over (their reads stopped; the read went on after them).
+    pub skipped: Vec<Skip>,
+    /// The top-level slot whose read stopped, when [`Self::error`] is inside one.
+    pub failed_slot: Option<usize>,
     by_index: HashMap<u32, usize>,
 }
 
@@ -598,7 +742,11 @@ pub fn read_resolved_features(b: &[u8], version: u32) -> Archive {
 /// [`read_resolved_features`] with the configuration archive the stream continues
 /// ([`crate::config0::read_config0`]): its classes name the ones the stream uses without defining
 /// them, and for a SolidWorks 2011 stream, where it ends is the first index.
-pub fn read_resolved_features_with(b: &[u8], version: u32, config: Option<&crate::config0::Config0>) -> Archive {
+pub fn read_resolved_features_with(
+    b: &[u8],
+    version: u32,
+    config: Option<&crate::config0::Config0>,
+) -> Archive {
     let modern = b.len() >= 4 && u16::from_le_bytes([b[2], b[3]]) != 0xffff;
     let mut pre: HashMap<u32, &'static str> = HashMap::new();
     // only a configuration archive read to the end: after a misread its indices drift
@@ -611,7 +759,7 @@ pub fn read_resolved_features_with(b: &[u8], version: u32, config: Option<&crate
     let run = |start: u32, legacy: bool| run(b, start, &pre, legacy, version);
     if modern {
         let start = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-        return run(start, false).0;
+        return read_with_skips(b, start, &pre, false, version);
     }
     if let Some(c) = config.filter(|c| c.complete) {
         let (a, _) = run(c.next, true);
@@ -650,7 +798,11 @@ pub fn read_resolved_features_with(b: &[u8], version: u32, config: Option<&crate
             best = Some((a, pos));
         }
     }
-    best.map(|b| b.0).unwrap_or(first)
+    match best {
+        Some((a, _)) if !a.complete() => read_with_skips(b, a.start, &pre, true, version),
+        Some((a, _)) => a,
+        None => first,
+    }
 }
 
 /// `Config-0`'s classes that appear here, found by role: the tag right after the first
@@ -680,18 +832,50 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
         r.p = 4;
     }
     let n = r.u16()?;
-    for _ in 0..n {
+    for slot in 0..n as usize {
         if r.p >= r.b.len() {
             break;
         }
         let at = r.p;
         let first = r.objects.len();
         let read = r.object();
-        if read.is_err() {
+        if let Err(e) = &read {
             // a feature that stopped partway is still listed, with what was read of it
-            if let Some(o) = r.objects.get(first) {
-                r.top.push(o.index);
+            let partial = r.objects.get(first).map(|o| {
+                (
+                    o.index,
+                    o.class.clone(),
+                    o.s("name").unwrap_or("").to_string(),
+                )
+            });
+            if let Some((index, _, _)) = &partial {
+                r.top.push(*index);
             }
+            if let Some(&(_, to, delta)) = r.plan.iter().find(|p| p.0 == slot) {
+                let (index, class, name) = partial.unwrap_or((0, String::new(), String::new()));
+                r.skipped.push(Skip {
+                    slot,
+                    index,
+                    class,
+                    name,
+                    error: e.clone(),
+                    from: at,
+                    to,
+                    delta,
+                });
+                let stop = match e {
+                    ArchiveError::UnknownClass { at, .. }
+                    | ArchiveError::NoReader { at, .. }
+                    | ArchiveError::Other { at, .. }
+                    | ArchiveError::TopRef { at, .. } => *at,
+                };
+                let names = class_defs(&r.b[stop.min(to)..to]);
+                r.skipped_defs.push((r.next, r.next + delta, names));
+                r.p = to;
+                r.next += delta;
+                continue;
+            }
+            r.failed_slot = Some(slot);
         }
         match read? {
             Val::Obj(i) => r.top.push(i),
@@ -705,10 +889,159 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
         }
     }
     // the stream ends with a u16 (and sometimes further null slots): zeros are fine
-    if r.b.len() - r.p > 2 && r.b[r.p..].iter().any(|&x| x != 0) {
+    // (a few bytes after the last slot are the stream's trailer)
+    if r.b.len() - r.p > 8 && r.b[r.p..].iter().any(|&x| x != 0) {
+        r.failed_slot = None;
         return r.err(format!("{} unread bytes", r.b.len() - r.p));
     }
     Ok(())
+}
+
+/// A top-level feature the reader stepped over: its read stopped (`error`), and reading went on
+/// at the next feature's start (`to`), taking the skipped bytes to hold `delta` archive indices
+/// (the count that read furthest).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Skip {
+    pub slot: usize,
+    /// The feature's archive index, class and name (as far as read).
+    pub index: u32,
+    pub class: String,
+    pub name: String,
+    pub error: ArchiveError,
+    pub from: usize,
+    pub to: usize,
+    pub delta: u32,
+}
+
+/// The names of the class definitions in `b`, in order.
+fn class_defs(b: &[u8]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 7 <= b.len() {
+        if b[i] == 0xff && b[i + 1] == 0xff && b[i + 3] == 0 && b[i + 5] == 0 {
+            let n = usize::from(b[i + 4]);
+            if let Some(name) = b.get(i + 6..i + 6 + n)
+                && n >= 3
+                && (name[0].is_ascii_alphabetic() || name[0] == b'_')
+                && name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
+            {
+                out.push(String::from_utf8_lossy(name).into_owned());
+                i += 6 + n;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The start of the next feature at or after `from`: a new object of the feature-node class
+/// (`node`) followed by a Unicode name, behind its feature's class tag or class definition.
+fn next_feature_start(b: &[u8], from: usize, node: u32) -> Option<usize> {
+    let pat = [
+        (node & 0xff) as u8,
+        0x80 | (node >> 8) as u8,
+        0xff,
+        0xfe,
+        0xff,
+    ];
+    let mut q = from + 2;
+    while let Some(i) = crate::container::find(b, &pat, q) {
+        q = i + 1;
+        // a feature's node has a real id after its name, a dimension's short node −1
+        let n = usize::from(*b.get(i + 5).unwrap_or(&0));
+        let at = i + 6 + 2 * n;
+        let id = b
+            .get(at + 8..at + 12)
+            .map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]));
+        if !id.is_some_and(|id| id < 1_000_000) {
+            continue;
+        }
+        for len in 1..=0x40usize {
+            let Some(d) = i.checked_sub(6 + len) else {
+                break;
+            };
+            if d >= from
+                && b[d] == 0xff
+                && b[d + 1] == 0xff
+                && b[d + 3] == 0
+                && b[d + 4] as usize == len
+                && b[d + 5] == 0
+            {
+                return Some(d);
+            }
+        }
+        if i >= from + 2 && b[i - 1] & 0x80 != 0 && b[i - 1] != 0xff {
+            return Some(i - 2);
+        }
+    }
+    None
+}
+
+/// Reads from `start`, stepping over top-level features whose read stops: each is skipped to the
+/// next feature's start, with the index offset (0–40) that then reads furthest.
+fn read_with_skips(
+    b: &[u8],
+    start: u32,
+    pre: &HashMap<u32, &'static str>,
+    legacy: bool,
+    version: u32,
+) -> Archive {
+    let node = pre.iter().find(|(_, v)| **v == "@node").map(|(k, _)| *k);
+    let mut plan: Vec<(usize, usize, u32)> = Vec::new();
+    let (mut best, _) = run_plan(b, start, pre, legacy, version, &plan);
+    let Some(node) = node else { return best };
+    for _ in 0..24 {
+        if best.complete() {
+            break;
+        }
+        let Some(slot) = best.failed_slot else { break };
+        let Some(to) = next_feature_start(b, best.stopped_at, node) else {
+            break;
+        };
+        let mut found: Option<(Archive, u32)> = None;
+        for delta in 0..=40 {
+            let mut p = plan.clone();
+            p.push((slot, to, delta));
+            let (a, _) = run_plan(b, start, pre, legacy, version, &p);
+            let better = match &found {
+                None => true,
+                Some((f, _)) => {
+                    (a.complete() && !f.complete())
+                        || (a.complete() == f.complete()
+                            && !f.complete()
+                            && a.stopped_at > f.stopped_at)
+                }
+            };
+            if better {
+                found = Some((a, delta));
+            }
+            if found.as_ref().is_some_and(|f| f.0.complete()) {
+                break;
+            }
+        }
+        let Some((a, delta)) = found else { break };
+        if !a.complete() && a.stopped_at <= to {
+            break;
+        }
+        plan.push((slot, to, delta));
+        best = a;
+    }
+    best
+}
+
+fn run_plan(
+    b: &[u8],
+    start: u32,
+    pre: &HashMap<u32, &'static str>,
+    legacy: bool,
+    version: u32,
+    plan: &[(usize, usize, u32)],
+) -> (Archive, usize) {
+    let mut r = Reader::new(b, start, pre.clone(), legacy);
+    r.version = version;
+    r.plan = plan.to_vec();
+    finish(r, start, legacy)
 }
 
 fn run(
@@ -718,8 +1051,10 @@ fn run(
     legacy: bool,
     version: u32,
 ) -> (Archive, usize) {
-    let mut r = Reader::new(b, start, pre.clone(), legacy);
-    r.version = version;
+    run_plan(b, start, pre, legacy, version, &[])
+}
+
+fn finish(mut r: Reader, start: u32, legacy: bool) -> (Archive, usize) {
     let error = read_top(&mut r, !legacy).err();
     let pos = r.p;
     let mut classes: Vec<(u32, String)> = r
@@ -738,6 +1073,8 @@ fn run(
             error,
             stopped_at: pos,
             classes,
+            skipped: r.skipped,
+            failed_slot: r.failed_slot,
             by_index: r.by_index,
         },
         pos,

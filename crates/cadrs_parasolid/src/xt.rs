@@ -116,7 +116,11 @@ impl Node {
     }
     /// The sense character as ±1 (`-` is −1).
     pub fn sense(&self) -> f64 {
-        if self.get("sense").char() == Some('-') { -1.0 } else { 1.0 }
+        if self.get("sense").char() == Some('-') {
+            -1.0
+        } else {
+            1.0
+        }
     }
     /// A list of pointers (a `p:*` or `p:2` field).
     pub fn ptrs(&self, name: &str) -> Vec<usize> {
@@ -143,7 +147,11 @@ impl Node {
     }
     /// The `h`-vectors of a `h:*` field.
     pub fn vecs(&self, name: &str) -> Vec<[f64; 3]> {
-        self.get(name).list().iter().filter_map(Value::vec3).collect()
+        self.get(name)
+            .list()
+            .iter()
+            .filter_map(Value::vec3)
+            .collect()
     }
 }
 
@@ -289,7 +297,9 @@ fn base_file_spec(t: u16) -> Option<&'static str> {
 /// Schema 9008 (Parasolid 9), where it differs.
 fn v9_spec(t: u16) -> Option<&'static str> {
     Some(match t {
-        12 => "highest_node_id:d attributes_groups:p attribute_chains:p surface:p curve:p point:p key:p res_size:f res_linear:f ref_instance:p next:p previous:p state:u owner:p body_type:u shell:p boundary_surface:p boundary_curve:p boundary_point:p region:p edge:p vertex:p",
+        12 => {
+            "highest_node_id:d attributes_groups:p attribute_chains:p surface:p curve:p point:p key:p res_size:f res_linear:f ref_instance:p next:p previous:p state:u owner:p body_type:u shell:p boundary_surface:p boundary_curve:p boundary_point:p region:p edge:p vertex:p"
+        }
         17 => "loop:p forward:p backward:p vertex:p other:p edge:p curve:p next_at_vx:p sense:c",
         80 => "next:p identifier:p type_id:d actions:u:8 legal_owners:l:13 fields:u:*",
         102 => "string:c:*",
@@ -299,19 +309,61 @@ fn v9_spec(t: u16) -> Option<&'static str> {
 
 fn base_names() -> HashMap<u16, String> {
     [
-        (12, "BODY"), (13, "SHELL"), (14, "FACE"), (15, "LOOP"), (16, "EDGE"), (17, "FIN"),
-        (18, "VERTEX"), (19, "REGION"), (29, "POINT"), (30, "LINE"), (31, "CIRCLE"),
-        (32, "ELLIPSE"), (38, "INTERSECTION"), (40, "CHART"), (41, "LIMIT"),
-        (45, "BSPLINE_VERTICES"), (50, "PLANE"), (51, "CYLINDER"), (52, "CONE"), (53, "SPHERE"),
-        (54, "TORUS"), (56, "BLENDED_EDGE"), (59, "BLEND_BOUND"), (60, "OFFSET_SURF"),
-        (67, "SWEPT_SURF"), (68, "SPUN_SURF"), (70, "LIST"), (74, "POINTER_LIS_BLOCK"),
-        (79, "ATT_DEF_ID"), (80, "ATTRIB_DEF"), (81, "ATTRIBUTE"), (82, "INT_VALUES"),
-        (83, "REAL_VALUES"), (84, "CHAR_VALUES"), (85, "POINT_VALUES"), (86, "VECTOR_VALUES"),
-        (87, "AXIS_VALUES"), (88, "TAG_VALUES"), (89, "DIRECTION_VALUES"), (98, "UNICODE_VALUES"),
-        (100, "TRANSFORM"), (101, "WORLD"), (102, "KEY"), (124, "B_SURFACE"),
-        (125, "SURFACE_DATA"), (126, "NURBS_SURF"), (127, "KNOT_MULT"), (128, "KNOT_SET"),
-        (133, "TRIMMED_CURVE"), (134, "B_CURVE"), (135, "CURVE_DATA"), (136, "NURBS_CURVE"),
-        (137, "SP_CURVE"), (141, "GEOMETRIC_OWNER"), (163, "HELIX_SU_FORM"),
+        (12, "BODY"),
+        (13, "SHELL"),
+        (14, "FACE"),
+        (15, "LOOP"),
+        (16, "EDGE"),
+        (17, "FIN"),
+        (18, "VERTEX"),
+        (19, "REGION"),
+        (29, "POINT"),
+        (30, "LINE"),
+        (31, "CIRCLE"),
+        (32, "ELLIPSE"),
+        (38, "INTERSECTION"),
+        (40, "CHART"),
+        (41, "LIMIT"),
+        (45, "BSPLINE_VERTICES"),
+        (50, "PLANE"),
+        (51, "CYLINDER"),
+        (52, "CONE"),
+        (53, "SPHERE"),
+        (54, "TORUS"),
+        (56, "BLENDED_EDGE"),
+        (59, "BLEND_BOUND"),
+        (60, "OFFSET_SURF"),
+        (67, "SWEPT_SURF"),
+        (68, "SPUN_SURF"),
+        (70, "LIST"),
+        (74, "POINTER_LIS_BLOCK"),
+        (79, "ATT_DEF_ID"),
+        (80, "ATTRIB_DEF"),
+        (81, "ATTRIBUTE"),
+        (82, "INT_VALUES"),
+        (83, "REAL_VALUES"),
+        (84, "CHAR_VALUES"),
+        (85, "POINT_VALUES"),
+        (86, "VECTOR_VALUES"),
+        (87, "AXIS_VALUES"),
+        (88, "TAG_VALUES"),
+        (89, "DIRECTION_VALUES"),
+        (98, "UNICODE_VALUES"),
+        (100, "TRANSFORM"),
+        (101, "WORLD"),
+        (102, "KEY"),
+        (124, "B_SURFACE"),
+        (125, "SURFACE_DATA"),
+        (126, "NURBS_SURF"),
+        (127, "KNOT_MULT"),
+        (128, "KNOT_SET"),
+        (133, "TRIMMED_CURVE"),
+        (134, "B_CURVE"),
+        (135, "CURVE_DATA"),
+        (136, "NURBS_CURVE"),
+        (137, "SP_CURVE"),
+        (141, "GEOMETRIC_OWNER"),
+        (163, "HELIX_SU_FORM"),
         (184, "HELIX_CU_FORM"),
     ]
     .into_iter()
@@ -356,23 +408,39 @@ impl Reader<'_> {
         self.need(n)?;
         let s = self.p;
         self.p += n;
-        Ok(if self.binary { &self.raw[s..s + n] } else { &self.text[s..s + n] })
+        Ok(if self.binary {
+            &self.raw[s..s + n]
+        } else {
+            &self.text[s..s + n]
+        })
     }
     fn i16(&mut self) -> R<i64> {
         let b = self.bytes(2)?;
         let a = [b[0], b[1]];
-        Ok(if self.le { i16::from_le_bytes(a) } else { i16::from_be_bytes(a) } as i64)
+        Ok(if self.le {
+            i16::from_le_bytes(a)
+        } else {
+            i16::from_be_bytes(a)
+        } as i64)
     }
     fn i32(&mut self) -> R<i64> {
         let b = self.bytes(4)?;
         let a = [b[0], b[1], b[2], b[3]];
-        Ok(if self.le { i32::from_le_bytes(a) } else { i32::from_be_bytes(a) } as i64)
+        Ok(if self.le {
+            i32::from_le_bytes(a)
+        } else {
+            i32::from_be_bytes(a)
+        } as i64)
     }
     fn f64(&mut self) -> R<f64> {
         let b = self.bytes(8)?;
         let mut a = [0u8; 8];
         a.copy_from_slice(b);
-        Ok(if self.le { f64::from_le_bytes(a) } else { f64::from_be_bytes(a) })
+        Ok(if self.le {
+            f64::from_le_bytes(a)
+        } else {
+            f64::from_be_bytes(a)
+        })
     }
     /// A text token up to the next space (consumed).
     fn token(&mut self) -> R<String> {
@@ -399,7 +467,8 @@ impl Reader<'_> {
             let v: f64 = if kind == 'f' {
                 t.parse().map_err(|_| format!("invalid real {t:?}"))?
             } else {
-                t.parse::<i64>().map_err(|_| format!("invalid integer {t:?}"))? as f64
+                t.parse::<i64>()
+                    .map_err(|_| format!("invalid integer {t:?}"))? as f64
             };
             return Ok(Some(v));
         }
@@ -538,7 +607,11 @@ impl Reader<'_> {
                 _ => return Err(format!("field kind {k:?}")),
             };
         }
-        let transmit = if n == 1 { self.value('l')?.bool() } else { true };
+        let transmit = if n == 1 {
+            self.value('l')?.bool()
+        } else {
+            true
+        };
         Ok(Field {
             name: name.into(),
             kind,
@@ -562,10 +635,16 @@ pub fn is_text(bytes: &[u8]) -> bool {
         return false;
     }
     let Some(end) = find(bytes, b"**END_OF_HEADER") else {
-        return bytes.iter().take(4096).all(|&c| c == b'\n' || c == b'\r' || (32..127).contains(&c));
+        return bytes
+            .iter()
+            .take(4096)
+            .all(|&c| c == b'\n' || c == b'\r' || (32..127).contains(&c));
     };
     // After the header line: text starts with `T`, binary with `PS\0\0`.
-    let after = bytes[end..].iter().position(|&c| c == b'\n').map(|i| end + i + 1);
+    let after = bytes[end..]
+        .iter()
+        .position(|&c| c == b'\n')
+        .map(|i| end + i + 1);
     match after {
         Some(a) => !bytes[a..].starts_with(b"PS"),
         None => true,
@@ -581,7 +660,10 @@ pub fn parse_as(raw: &[u8], binary: bool) -> Result<XtFile, String> {
     let text = if binary {
         Vec::new()
     } else {
-        raw.iter().copied().filter(|&c| c != b'\r' && c != b'\n').collect()
+        raw.iter()
+            .copied()
+            .filter(|&c| c != b'\r' && c != b'\n')
+            .collect()
     };
     let mut r = Reader {
         raw,
@@ -591,13 +673,12 @@ pub fn parse_as(raw: &[u8], binary: bool) -> Result<XtFile, String> {
         p: 0,
     };
     let marker = b"**END_OF_HEADER";
-    let description;
-    if binary && find(raw, marker).is_none() && raw.first() == Some(&b'B') {
+    let description = if binary && find(raw, marker).is_none() && raw.first() == Some(&b'B') {
         // Bare binary (Parasolid 9): `B`, then everything little-endian.
         r.le = true;
         r.p = 1;
         let dl = r.int('d')?;
-        description = r.string(dl as usize)?;
+        r.string(dl as usize)?
     } else {
         if binary {
             match find(raw, marker) {
@@ -625,17 +706,22 @@ pub fn parse_as(raw: &[u8], binary: bool) -> Result<XtFile, String> {
             }
         }
         let dl = r.int(if binary { 'n' } else { 'd' })?;
-        description = r.string(dl as usize)?;
-    }
+        r.string(dl as usize)?
+    };
     let sl = r.int('d')?;
     let schema = r.string(sl as usize)?;
     let parts: Vec<&str> = schema.split('_').collect();
-    let is_base = parts.len() == 3 && parts[0] == "SCH" && (parts[2] == "13006" || parts[2] == "9008");
+    let is_base =
+        parts.len() == 3 && parts[0] == "SCH" && (parts[2] == "13006" || parts[2] == "9008");
     let later = parts.len() == 4 && parts[0] == "SCH" && parts[3] == "13006";
     if !is_base && !later {
         return Err(format!("unsupported schema {schema}"));
     }
-    let version: u32 = if is_base { parts[2].parse().unwrap() } else { 13006 };
+    let version: u32 = if is_base {
+        parts[2].parse().unwrap()
+    } else {
+        13006
+    };
     if !is_base {
         r.int('n')?; // max node types
     }
@@ -668,11 +754,13 @@ pub fn parse_as(raw: &[u8], binary: bool) -> Result<XtFile, String> {
             break;
         }
         let t = u16::try_from(t).map_err(|_| format!("node type {t} at {start}"))?;
-        if !schemas.contains_key(&t) {
+        if let std::collections::hash_map::Entry::Vacant(slot) = schemas.entry(t) {
             let v9 = if version == 9008 { v9_spec(t) } else { None };
             let base = base_spec(t).map(|s| spec(&s)).or_else(|| v9.map(spec));
             if is_base && base.is_none() {
-                return Err(format!("node type {t} is not in the base schema (at {start})"));
+                return Err(format!(
+                    "node type {t} is not in the base schema (at {start})"
+                ));
             }
             let declared = if is_base { 255 } else { r.int('u')? };
             let from_base = if let Some(s) = v9 {
@@ -691,7 +779,9 @@ pub fn parse_as(raw: &[u8], binary: bool) -> Result<XtFile, String> {
                     let name = r.short_string()?;
                     let _description = r.short_string()?;
                     if name.is_empty()
-                        || !name.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+                        || !name
+                            .chars()
+                            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
                     {
                         return Err(format!("malformed new type {t} at {start}"));
                     }
@@ -718,7 +808,9 @@ pub fn parse_as(raw: &[u8], binary: bool) -> Result<XtFile, String> {
                                     cursor += 1;
                                 }
                                 'I' | 'A' => fields.push(r.field()?),
-                                op => return Err(format!("unknown schema edit {op:?} for type {t}")),
+                                op => {
+                                    return Err(format!("unknown schema edit {op:?} for type {t}"));
+                                }
                             }
                         }
                         if cursor != base.len() || fields.len() as i64 != declared {
@@ -727,7 +819,7 @@ pub fn parse_as(raw: &[u8], binary: bool) -> Result<XtFile, String> {
                     }
                 }
             }
-            schemas.insert(t, fields);
+            slot.insert(fields);
         }
         let fields = schemas[&t].clone();
         let length = if fields.iter().any(|f| f.count.is_none()) {

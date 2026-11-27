@@ -17,7 +17,11 @@ pub fn real(x: f64) -> String {
     let s = format!("{x:?}");
     if let Some(e) = s.find('e') {
         let (m, ex) = s.split_at(e);
-        let m = if m.contains('.') { m.to_string() } else { format!("{m}.") };
+        let m = if m.contains('.') {
+            m.to_string()
+        } else {
+            format!("{m}.")
+        };
         return format!("{m}E{}", &ex[1..]);
     }
     if s.contains('.') { s } else { format!("{s}.") }
@@ -74,11 +78,17 @@ impl W<'_> {
         format!("#{}", self.lines.len())
     }
     fn pt(&mut self, p: V3) -> String {
-        self.emit(format!("CARTESIAN_POINT('',{})", list(p.iter().map(|x| real(x * S)))))
+        self.emit(format!(
+            "CARTESIAN_POINT('',{})",
+            list(p.iter().map(|x| real(x * S)))
+        ))
     }
     fn dir(&mut self, d: V3) -> String {
         let u = unit(d);
-        self.emit(format!("DIRECTION('',{})", list(u.iter().map(|x| real(*x)))))
+        self.emit(format!(
+            "DIRECTION('',{})",
+            list(u.iter().map(|x| real(*x)))
+        ))
     }
     fn ax2(&mut self, o: V3, z: V3, x: V3) -> String {
         let zz = unit(z);
@@ -91,7 +101,10 @@ impl W<'_> {
         let ctrl: Vec<String> = c.ctrl.iter().map(|p| self.pt(*p)).collect();
         let ctrl = list(ctrl);
         let closed = if c.closed { ".T." } else { ".F." };
-        let (ms, ks) = (list(ms.iter().map(|m| m.to_string())), list(ks.iter().map(|k| real(*k))));
+        let (ms, ks) = (
+            list(ms.iter().map(|m| m.to_string())),
+            list(ks.iter().map(|k| real(*k))),
+        );
         match &c.weights {
             None => self.emit(format!(
                 "B_SPLINE_CURVE_WITH_KNOTS('',{},{ctrl},.UNSPECIFIED.,{closed},.F.,{ms},{ks},.UNSPECIFIED.)",
@@ -120,7 +133,11 @@ impl W<'_> {
             }
             Curve::Ellipse { c, n, x, r1, r2 } => {
                 // readers want the major axis first
-                let (x, r1, r2) = if r1 < r2 { (cross(n, x), r2, r1) } else { (x, r1, r2) };
+                let (x, r1, r2) = if r1 < r2 {
+                    (cross(n, x), r2, r1)
+                } else {
+                    (x, r1, r2)
+                };
                 let a = self.ax2(c, n, x);
                 self.emit(format!("ELLIPSE('',{a},{},{})", real(r1 * S), real(r2 * S)))
             }
@@ -148,7 +165,11 @@ impl W<'_> {
                     return Err(format!("STEP: cone with half angle {angle}"));
                 }
                 let ax = self.ax2(p, a, x);
-                self.emit(format!("CONICAL_SURFACE('',{ax},{},{})", real(r * S), real(angle)))
+                self.emit(format!(
+                    "CONICAL_SURFACE('',{ax},{},{})",
+                    real(r * S),
+                    real(angle)
+                ))
             }
             SurfKind::Sphere { c, a, x, r } => {
                 let ax = self.ax2(c, a, x);
@@ -156,7 +177,11 @@ impl W<'_> {
             }
             SurfKind::Torus { c, a, x, big, r } => {
                 let ax = self.ax2(c, a, x);
-                self.emit(format!("TOROIDAL_SURFACE('',{ax},{},{})", real(big * S), real(r * S)))
+                self.emit(format!(
+                    "TOROIDAL_SURFACE('',{ax},{},{})",
+                    real(big * S),
+                    real(r * S)
+                ))
             }
             SurfKind::BSpline(b) => {
                 let (uk, um) = knots_of(&b.ku);
@@ -209,7 +234,11 @@ impl W<'_> {
             }
             SurfKind::Offset { basis, d } => {
                 let b = self.surface(basis)?;
-                let d = if self.r.model.geo.surfaces[basis].sense < 0.0 { -d } else { d };
+                let d = if self.r.model.geo.surfaces[basis].sense < 0.0 {
+                    -d
+                } else {
+                    d
+                };
                 self.emit(format!("OFFSET_SURFACE('',{b},{},.F.)", real(d * S)))
             }
             SurfKind::Blend { .. } | SurfKind::BlendBound { .. } => {
@@ -223,7 +252,13 @@ impl W<'_> {
         if let Some(id) = self.vertices.get(&v) {
             return Ok(id.clone());
         }
-        let p = self.r.model.vertices.get(&v).ok_or_else(|| format!("STEP: missing vertex {v}"))?.p;
+        let p = self
+            .r
+            .model
+            .vertices
+            .get(&v)
+            .ok_or_else(|| format!("STEP: missing vertex {v}"))?
+            .p;
         let pt = self.pt(p);
         let id = self.emit(format!("VERTEX_POINT('',{pt})"));
         self.vertices.insert(v, id.clone());
@@ -233,7 +268,12 @@ impl W<'_> {
         if let Some(id) = self.edges.get(&e) {
             return Ok(id.clone());
         }
-        let re = self.r.edges.get(&e).ok_or_else(|| format!("STEP: missing edge {e}"))?.clone();
+        let re = self
+            .r
+            .edges
+            .get(&e)
+            .ok_or_else(|| format!("STEP: missing edge {e}"))?
+            .clone();
         let c = self.curve(re.curve)?;
         let (a, b) = (self.vertex(re.v[0])?, self.vertex(re.v[1])?);
         let same = if re.t1 > re.t0 { ".T." } else { ".F." };
@@ -242,7 +282,12 @@ impl W<'_> {
         Ok(id)
     }
     fn face(&mut self, id: usize, reversed: bool) -> Result<String, String> {
-        let f = self.r.model.face(id).ok_or_else(|| format!("STEP: missing face {id}"))?.clone();
+        let f = self
+            .r
+            .model
+            .face(id)
+            .ok_or_else(|| format!("STEP: missing face {id}"))?
+            .clone();
         let mut bounds = Vec::new();
         for (i, l) in f.loops.iter().enumerate() {
             if l.coedges.is_empty() {
@@ -250,19 +295,32 @@ impl W<'_> {
                 let Some(v) = l.vertex else { continue };
                 let vp = self.vertex(v)?;
                 let lp = self.emit(format!("VERTEX_LOOP('',{vp})"));
-                bounds.push(self.emit(format!("FACE_BOUND('',{lp},{})", if reversed { ".F." } else { ".T." })));
+                bounds.push(self.emit(format!(
+                    "FACE_BOUND('',{lp},{})",
+                    if reversed { ".F." } else { ".T." }
+                )));
                 continue;
             }
             let mut oes = Vec::new();
             for &Coedge { edge, sense } in &l.coedges {
                 let e = self.edge(edge)?;
-                oes.push(self.emit(format!("ORIENTED_EDGE('',*,*,{e},{})", if sense { ".T." } else { ".F." })));
+                oes.push(self.emit(format!(
+                    "ORIENTED_EDGE('',*,*,{e},{})",
+                    if sense { ".T." } else { ".F." }
+                )));
             }
             let lp = self.emit(format!("EDGE_LOOP('',{})", list(oes)));
             let _ = i;
-            bounds.push(self.emit(format!("FACE_BOUND('',{lp},{})", if reversed { ".F." } else { ".T." })));
+            bounds.push(self.emit(format!(
+                "FACE_BOUND('',{lp},{})",
+                if reversed { ".F." } else { ".T." }
+            )));
         }
-        let same = if reversed { !f.same_sense } else { f.same_sense };
+        let same = if reversed {
+            !f.same_sense
+        } else {
+            f.same_sense
+        };
         let s = self.surface(f.surface)?;
         Ok(self.emit(format!(
             "ADVANCED_FACE({},{},{s},{})",
@@ -271,7 +329,11 @@ impl W<'_> {
             if same { ".T." } else { ".F." }
         )))
     }
-    fn shell_faces(&mut self, sh: &crate::model::ShellFaces, flip: bool) -> Result<Vec<String>, String> {
+    fn shell_faces(
+        &mut self,
+        sh: &crate::model::ShellFaces,
+        flip: bool,
+    ) -> Result<Vec<String>, String> {
         let mut out = Vec::new();
         for &f in &sh.faces {
             out.push(self.face(f, flip)?);
@@ -285,7 +347,9 @@ impl W<'_> {
     fn shell_size(&self, sh: &crate::model::ShellFaces) -> f64 {
         let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
         for id in sh.faces.iter().chain(&sh.reversed) {
-            let Some(f) = self.r.model.face(*id) else { continue };
+            let Some(f) = self.r.model.face(*id) else {
+                continue;
+            };
             for l in &f.loops {
                 for c in &l.coedges {
                     for v in self.r.edges[&c.edge].v {
@@ -305,6 +369,14 @@ impl W<'_> {
 /// Writes every solid region of `r` as STEP, and sheet bodies as surface models. Returns the
 /// text and the number of bodies written.
 pub fn write(r: &Resolved, name: &str) -> Result<(String, usize), String> {
+    write_many(std::slice::from_ref(r), name)
+}
+
+/// [`write`] of several models (a partition and the bodies stored beside it) as one file.
+pub fn write_many(models: &[Resolved], name: &str) -> Result<(String, usize), String> {
+    let Some(r) = models.first() else {
+        return Err("no bodies".into());
+    };
     let mut w = W {
         lines: Vec::new(),
         r,
@@ -315,44 +387,56 @@ pub fn write(r: &Resolved, name: &str) -> Result<(String, usize), String> {
     };
     let mut items = Vec::new();
     let mut sheets = Vec::new();
-    for b in &r.model.bodies {
-        if b.body_type != 1 {
-            // A sheet (or general) body: its shells as open shells of a surface model.
-            let mut shells = Vec::new();
-            for reg in &b.regions {
-                for sh in &reg.shells {
-                    let faces = w.shell_faces(sh, false)?;
-                    if !faces.is_empty() {
-                        shells.push(w.emit(format!("OPEN_SHELL('',{})", list(faces))));
+    for r in models {
+        // ids are per model: fresh memo tables for each
+        w.r = r;
+        w.curves.clear();
+        w.surfaces.clear();
+        w.vertices.clear();
+        w.edges.clear();
+        for b in &r.model.bodies {
+            if b.body_type != 1 {
+                // A sheet (or general) body: its shells as open shells of a surface model.
+                let mut shells = Vec::new();
+                for reg in &b.regions {
+                    for sh in &reg.shells {
+                        let faces = w.shell_faces(sh, false)?;
+                        if !faces.is_empty() {
+                            shells.push(w.emit(format!("OPEN_SHELL('',{})", list(faces))));
+                        }
                     }
                 }
-            }
-            if !shells.is_empty() {
-                sheets.push(w.emit(format!("SHELL_BASED_SURFACE_MODEL('',{})", list(shells))));
-            }
-            continue;
-        }
-        for reg in &b.regions {
-            if !reg.solid || reg.shells.is_empty() {
+                if !shells.is_empty() {
+                    sheets.push(w.emit(format!("SHELL_BASED_SURFACE_MODEL('',{})", list(shells))));
+                }
                 continue;
             }
-            let mut shells: Vec<(&crate::model::ShellFaces, f64)> =
-                reg.shells.iter().map(|s| (s, w.shell_size(s))).collect();
-            shells.sort_by(|a, b| b.1.total_cmp(&a.1));
-            let faces = w.shell_faces(shells[0].0, false)?;
-            let outer = w.emit(format!("CLOSED_SHELL('',{})", list(faces)));
-            if shells.len() == 1 {
-                items.push(w.emit(format!("MANIFOLD_SOLID_BREP({},{outer})", string(name))));
-                continue;
+            for reg in &b.regions {
+                if !reg.solid || reg.shells.is_empty() {
+                    continue;
+                }
+                let mut shells: Vec<(&crate::model::ShellFaces, f64)> =
+                    reg.shells.iter().map(|s| (s, w.shell_size(s))).collect();
+                shells.sort_by(|a, b| b.1.total_cmp(&a.1));
+                let faces = w.shell_faces(shells[0].0, false)?;
+                let outer = w.emit(format!("CLOSED_SHELL('',{})", list(faces)));
+                if shells.len() == 1 {
+                    items.push(w.emit(format!("MANIFOLD_SOLID_BREP({},{outer})", string(name))));
+                    continue;
+                }
+                // a void's closed shell faces away from the cavity; the oriented shell turns it round
+                let mut voids = Vec::new();
+                for (s, _) in &shells[1..] {
+                    let faces = w.shell_faces(s, true)?;
+                    let cs = w.emit(format!("CLOSED_SHELL('',{})", list(faces)));
+                    voids.push(w.emit(format!("ORIENTED_CLOSED_SHELL('',*,{cs},.F.)")));
+                }
+                items.push(w.emit(format!(
+                    "BREP_WITH_VOIDS({},{outer},{})",
+                    string(name),
+                    list(voids)
+                )));
             }
-            // a void's closed shell faces away from the cavity; the oriented shell turns it round
-            let mut voids = Vec::new();
-            for (s, _) in &shells[1..] {
-                let faces = w.shell_faces(s, true)?;
-                let cs = w.emit(format!("CLOSED_SHELL('',{})", list(faces)));
-                voids.push(w.emit(format!("ORIENTED_CLOSED_SHELL('',*,{cs},.F.)")));
-            }
-            items.push(w.emit(format!("BREP_WITH_VOIDS({},{outer},{})", string(name), list(voids))));
         }
     }
     if items.is_empty() && sheets.is_empty() {
@@ -361,13 +445,19 @@ pub fn write(r: &Resolved, name: &str) -> Result<(String, usize), String> {
     let solids = items.len();
     let sheet_count = sheets.len();
     let app = w.emit("APPLICATION_CONTEXT('automotive design')".into());
-    w.emit(format!("APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,{app})"));
+    w.emit(format!(
+        "APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,{app})"
+    ));
     let pctx = w.emit(format!("PRODUCT_CONTEXT('',{app},'mechanical')"));
     let n = string(name);
     let prod = w.emit(format!("PRODUCT({n},{n},'',({pctx}))"));
-    w.emit(format!("PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,({prod}))"));
+    w.emit(format!(
+        "PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,({prod}))"
+    ));
     let pdf = w.emit(format!("PRODUCT_DEFINITION_FORMATION('','',{prod})"));
-    let pdctx = w.emit(format!("PRODUCT_DEFINITION_CONTEXT('part definition',{app},'design')"));
+    let pdctx = w.emit(format!(
+        "PRODUCT_DEFINITION_CONTEXT('part definition',{app},'design')"
+    ));
     let pd = w.emit(format!("PRODUCT_DEFINITION('design','',{pdf},{pdctx})"));
     let pds = w.emit(format!("PRODUCT_DEFINITION_SHAPE('','',{pd})"));
     let len = w.emit("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))".into());
@@ -397,14 +487,22 @@ pub fn write(r: &Resolved, name: &str) -> Result<(String, usize), String> {
             rep = this;
             w.emit(format!("SHAPE_DEFINITION_REPRESENTATION({pds},{rep})"));
         } else {
-            w.emit(format!("SHAPE_REPRESENTATION_RELATIONSHIP('','',{rep},{this})"));
+            w.emit(format!(
+                "SHAPE_REPRESENTATION_RELATIONSHIP('','',{rep},{this})"
+            ));
         }
     }
 
     let mut out = String::new();
     out.push_str("ISO-10303-21;\nHEADER;\n");
-    let _ = writeln!(out, "FILE_DESCRIPTION(('exact B-rep read from Parasolid transmit data'),'2;1');");
-    let _ = writeln!(out, "FILE_NAME({n},'',(''),(''),'cadrs_parasolid','cadrs','');");
+    let _ = writeln!(
+        out,
+        "FILE_DESCRIPTION(('exact B-rep read from Parasolid transmit data'),'2;1');"
+    );
+    let _ = writeln!(
+        out,
+        "FILE_NAME({n},'',(''),(''),'cadrs_parasolid','cadrs','');"
+    );
     out.push_str("FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n");
     for (i, l) in w.lines.iter().enumerate() {
         let _ = writeln!(out, "#{}={l};", i + 1);
