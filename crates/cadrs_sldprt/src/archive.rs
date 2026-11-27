@@ -1026,6 +1026,82 @@ impl<'a> Reader<'a> {
         })
     }
 
+    /// A revolve stepped over: from its feature-data record on, read on trial (the record, 9
+    /// bytes, a list, 8 bytes, the axis, the end condition): the axis (a sketch entity of
+    /// another sketch) and the end condition's bytes and angles.
+    fn scan_revolve(&mut self, from: usize, to: usize) -> Option<ScannedRevolve> {
+        let (_, q, k) = self.scan_mark_at(from, to)?;
+        self.speculate(|r| {
+            r.pre.insert(k, "moPMarkRecord_c");
+            r.p = q;
+            r.object_as("moPMarkRecord_c").ok()?;
+            r.skip(9).ok()?;
+            r.object().ok()?;
+            r.skip(8).ok()?;
+            let axis = r.object().ok()?;
+            let end = r.object().ok();
+            let axis = axis
+                .index()
+                .and_then(|i| r.get(i))
+                .and_then(|a| a.get("ent").cloned())
+                .and_then(|e| r.sketch_entity_ref(&e));
+            let end = end
+                .and_then(|e| e.index())
+                .and_then(|i| r.get(i))
+                .filter(|o| o.class == "moRevEndSpec_c");
+            let (x0, d, d2) = match end {
+                Some(o) => (
+                    o.get("x0")
+                        .map(|x| x.as_bytes().to_vec())
+                        .unwrap_or_default(),
+                    o.get("dim").cloned(),
+                    o.get("dim2").cloned(),
+                ),
+                None => (Vec::new(), None, None),
+            };
+            Some(ScannedRevolve {
+                axis,
+                end_raw: x0,
+                angle: d.and_then(|d| r.dimension_or_ref(Some(&d)).ok()),
+                angle2: d2.and_then(|d| r.dimension_or_ref(Some(&d)).ok()),
+            })
+        })
+    }
+
+    /// A sketch entity of another sketch, by its component (`moCompSketchEntHandle_c`: the
+    /// feature, its stamp, the entity's handle), as the feature tree reads it.
+    fn sketch_entity_ref(&self, v: &Val) -> Option<crate::features::External> {
+        use crate::features::{External, FeatureRef, SkEntity};
+        let ent = self.get(v.index()?)?;
+        if ent.class != "moCompSketchEntHandle_c" {
+            return Some(External::Other {
+                class: ent.class.clone(),
+            });
+        }
+        let feature = FeatureRef {
+            id: ent.u("feature")? as u32,
+            stamp: ent.u("stamp").unwrap_or(0) as u32,
+        };
+        let entity = ent
+            .get("handle")
+            .and_then(|h| h.index())
+            .and_then(|i| self.get(i))
+            .and_then(|h| {
+                let id = h.u("id")?;
+                Some(match h.class.as_str() {
+                    "sgPointHandle" => SkEntity::Point(id as usize),
+                    "sgLineHandle" => SkEntity::Line(id as usize),
+                    "sgArcHandle" => SkEntity::Arc(id as usize),
+                    _ => SkEntity::Other(id as u32),
+                })
+            });
+        Some(External::SketchEntity {
+            feature,
+            entity,
+            name: None,
+        })
+    }
+
     /// The reader's position and counts, to try a reading and undo it ([`Self::rollback`]).
     pub(crate) fn checkpoint(&self) -> (usize, u32, usize, HashMap<u32, &'static str>) {
         (self.p, self.next, self.objects.len(), self.pre.clone())
@@ -1351,7 +1427,17 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                     axis: None,
                     pattern_features: Vec::new(),
                     pattern_count: None,
+                    revolve: None,
                 });
+                if r.skipped
+                    .last()
+                    .is_some_and(|k| matches!(k.class.as_str(), "moRevolution_c" | "moRevCut_c"))
+                {
+                    let rv = r.scan_revolve(at, to);
+                    if let Some(k) = r.skipped.last_mut() {
+                        k.revolve = rv;
+                    }
+                }
                 if r.skipped.last().is_some_and(|k| {
                     matches!(
                         k.class.as_str(),
@@ -1497,6 +1583,17 @@ pub struct Skip {
     /// stepped over).
     pub pattern_features: Vec<u32>,
     pub pattern_count: Option<usize>,
+    /// For a revolve: its axis and end condition, read on trial.
+    pub revolve: Option<ScannedRevolve>,
+}
+
+/// A revolve's axis and end condition found in the bytes stepped over.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScannedRevolve {
+    pub axis: Option<crate::features::External>,
+    pub end_raw: Vec<u8>,
+    pub angle: Option<crate::features::Dimension>,
+    pub angle2: Option<crate::features::Dimension>,
 }
 
 /// A reference axis found in the bytes stepped over: start, end, unit direction, data class.
@@ -1638,33 +1735,46 @@ fn read_with_skips(
             }
         }
         let Some(slot) = best.failed_slot else { break };
-        let Some(to) = next_feature_start(b, best.stopped_at, node) else {
-            break;
-        };
-        let mut found: Option<(Archive, u32)> = None;
-        // the stretch holds at least an index per class it defines
-        let defs = class_defs(&b[best.stopped_at.min(to)..to]).len() as u32;
-        for delta in defs..=defs + 40 {
-            let mut p = plan.clone();
-            p.push((slot, to, delta));
-            let (a, _) = run_plan(b, start, pre, legacy, version, &p);
-            let better = match &found {
-                None => true,
-                Some((f, _)) => {
-                    (a.complete() && !f.complete())
-                        || (a.complete() == f.complete()
-                            && !f.complete()
-                            && a.stopped_at > f.stopped_at)
-                }
+        // where the stretch ends: the next feature start, or one of the two after it (a
+        // feature can be written nested in the one that stopped, where it is first referred
+        // to: taking it as the next top-level slot runs the read out of slots early); the one
+        // that reads furthest
+        let mut starts = Vec::new();
+        let mut from = best.stopped_at;
+        while starts.len() < 3 {
+            let Some(t) = next_feature_start(b, from, node) else {
+                break;
             };
-            if better {
-                found = Some((a, delta));
+            starts.push(t);
+            from = t + 1;
+        }
+        if starts.is_empty() {
+            break;
+        }
+        let mut found: Option<(Archive, usize, u32)> = None;
+        let better = |a: &Archive, f: &Archive| {
+            (a.complete() && !f.complete())
+                || (a.complete() == f.complete() && !f.complete() && a.stopped_at > f.stopped_at)
+        };
+        for &to in &starts {
+            // the stretch holds at least an index per class it defines
+            let defs = class_defs(&b[best.stopped_at.min(to)..to]).len() as u32;
+            for delta in defs..=defs + 40 {
+                let mut p = plan.clone();
+                p.push((slot, to, delta));
+                let (a, _) = run_plan(b, start, pre, legacy, version, &p);
+                if found.as_ref().is_none_or(|f| better(&a, &f.0)) {
+                    found = Some((a, to, delta));
+                }
+                if found.as_ref().is_some_and(|f| f.0.complete()) {
+                    break;
+                }
             }
             if found.as_ref().is_some_and(|f| f.0.complete()) {
                 break;
             }
         }
-        let Some((a, delta)) = found else { break };
+        let Some((a, to, delta)) = found else { break };
         if !a.complete() && a.stopped_at <= to {
             break;
         }

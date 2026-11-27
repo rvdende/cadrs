@@ -358,6 +358,38 @@ impl SwDocument {
             {
                 f.id = k.id;
             }
+            // a variable fillet: its radii by KeyWords (`R2`), the smallest above zero
+            if f.class == "VarFillet_c"
+                && matches!(f.kind, features::FeatureKind::Unknown)
+                && let Some(k) = kw
+                    .iter()
+                    .find(|k| k.id == f.id && k.name == f.name)
+                    .or_else(|| kw.iter().find(|k| k.name == f.name))
+            {
+                let radii: Vec<features::Dimension> = k
+                    .dimensions
+                    .iter()
+                    .filter_map(|(n, t)| {
+                        let v: f64 = t.trim().trim_start_matches('R').parse().ok()?;
+                        Some(features::Dimension {
+                            name: n.clone(),
+                            value: v * unit?,
+                        })
+                    })
+                    .collect();
+                let least = radii
+                    .iter()
+                    .filter(|d| d.value > 0.0)
+                    .min_by(|a, b| a.value.total_cmp(&b.value))
+                    .cloned();
+                f.kind = features::FeatureKind::Fillet(features::Fillet {
+                    radius: least.as_ref().map_or(0.0, |d| d.value),
+                    dimension: least,
+                    edges: Vec::new(),
+                    variable: true,
+                    radii,
+                });
+            }
             if f.class == "moHoleWzd_c"
                 && matches!(f.kind, features::FeatureKind::Unknown)
                 && let Some(h) = hole_from_keywords(&kw, f.id, &f.name, unit)

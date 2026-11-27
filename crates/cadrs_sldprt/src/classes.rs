@@ -2210,12 +2210,17 @@ impl Reader<'_> {
             // an edge of an offset's contour (2019) is named by further reps, null-ended, and a
             // tail of 6 bytes
             let mut more = Vec::new();
-            while !self.legacy
-                && self
-                    .class_at(self.p)
-                    .is_some_and(|c| c.ends_with("IdRep_c"))
-            {
-                more.push(self.chain_object()?);
+            let trim = |r: &Self| {
+                r.class_at(r.p)
+                    .is_some_and(|c| c.starts_with("moSegm") && c.ends_with("TrimEdgeIdRep_c"))
+            };
+            let simple = self.objects[id]
+                .get("rep")
+                .is_some_and(|r| self.class_of(r) == Some("moSimpleSurfIdRep_c"));
+            if !self.legacy && simple {
+                while trim(self) {
+                    more.push(self.chain_object()?);
+                }
             }
             if more.is_empty() {
                 self.skip_flex(if self.legacy { 2 } else { 14 })?;

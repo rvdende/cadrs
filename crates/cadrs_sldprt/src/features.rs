@@ -89,6 +89,10 @@ pub enum FeatureKind {
     RefAxis(RefAxis),
     /// A hole wizard hole (`moHoleWzd_c`), sized from its profile sketch's dimensions.
     Hole(Hole),
+    /// Body-Delete/Keep (`moDeleteBody_c`).
+    DeleteBody(DeleteBody),
+    /// A draft (`moDraft_c`).
+    Draft(Draft),
     /// An imported surface (`moRefSurface_c`, "Surface-Imported1"): a sheet body, stored like
     /// imported bodies in `Config-N-FeatureBodies/LocalBodies` (in tree order, imported
     /// bodies and surfaces alike). Its own data isn't decoded.
@@ -325,6 +329,26 @@ pub struct Fillet {
     pub radius: f64,
     pub dimension: Option<Dimension>,
     pub edges: Vec<TopoName>,
+    /// A variable-radius fillet (`VarFillet_c`): `radius` is its smallest radius above zero,
+    /// and `radii` every radius it gives (KeyWords).
+    pub variable: bool,
+    pub radii: Vec<Dimension>,
+}
+
+/// A body deleted or kept (`moDeleteBody_c`, Body-Delete/Keep). Which bodies isn't read: the
+/// body after it ([`Feature::mark`]) tells.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeleteBody {
+    pub bodies: Vec<TopoName>,
+}
+
+/// A draft (`moDraft_c`): its angle (KeyWords). The faces and the neutral plane aren't read:
+/// the body after it tells.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Draft {
+    pub angle: Option<Dimension>,
+    pub faces: Vec<TopoName>,
+    pub neutral: Option<PlaneReference>,
 }
 
 /// A hole wizard hole, typed from its profile sketch's dimensions (KeyWords: diameters, lengths
@@ -428,6 +452,9 @@ pub struct Mirror {
     pub bodies: Vec<TopoName>,
     /// The mirror plane: a reference plane, or a planar face.
     pub plane: Option<PlaneReference>,
+    /// `features` weren't read but taken as the last body-changing features before it, as
+    /// many as its list holds (a mirror stepped over; check against the body after it).
+    pub features_guessed: bool,
 }
 
 /// A linear pattern of features, faces or bodies, in one or two directions.
@@ -446,6 +473,9 @@ pub struct LinearPattern {
     pub spacings: Vec<f64>,
     /// Every dimension of the pattern, in file order.
     pub dimensions: Vec<Dimension>,
+    /// `features` weren't read but taken as the last body-changing features before it, as
+    /// many as its list holds (a pattern stepped over; check against the body after it).
+    pub features_guessed: bool,
 }
 
 /// A face or edge, named by the faces around it. Each chain lists surface ids: for a face, the
@@ -639,6 +669,8 @@ pub fn feature_tree_with(
                             radius: d.as_ref().map_or(0.0, |d| d.value),
                             dimension: d,
                             edges: Vec::new(),
+                            variable: false,
+                            radii: Vec::new(),
                         });
                     }
                     "Chamfer_c" => {
@@ -650,12 +682,31 @@ pub fn feature_tree_with(
                     }
                     _ => {}
                 }
-                // a circular pattern: its count and angle by KeyWords; its features read, or
-                // the last ones before it that change the body, as many as its list holds
-                if o.class == "moCirPattern_c"
-                    && let Some(k) = a.skipped.iter().find(|s| s.index == i)
+                // a revolve: its axis and angle read on trial, else the angle by KeyWords
+                if matches!(o.class.as_str(), "moRevolution_c" | "moRevCut_c") && f.flags != 0 {
+                    let k = a
+                        .skipped
+                        .iter()
+                        .find(|s| s.index == i)
+                        .and_then(|s| s.revolve.clone());
+                    let mut x = cx.revolve(o);
+                    x.axis = k.as_ref().and_then(|k| k.axis.clone());
+                    x.angle = k
+                        .as_ref()
+                        .and_then(|k| k.angle.clone())
+                        .or_else(|| looked_up("D1"));
+                    x.angle2 = k.as_ref().and_then(|k| k.angle2.clone());
+                    x.end_raw = k.map(|k| k.end_raw).unwrap_or_default();
+                    f.kind = FeatureKind::Revolve(x);
+                }
+                // patterns and mirrors: their features read, or the last ones before them that
+                // change the body, as many as their list holds; sizes by KeyWords
+                if matches!(
+                    o.class.as_str(),
+                    "moCirPattern_c" | "moLPattern_c" | "moMirrorPattern_c"
+                ) && let Some(k) = a.skipped.iter().find(|s| s.index == i)
                 {
-                    let (features, guessed) = if !k.pattern_features.is_empty() {
+                    let (pfeatures, guessed) = if !k.pattern_features.is_empty() {
                         (k.pattern_features.clone(), false)
                     } else if let Some(n) = k.pattern_count.filter(|&n| n > 0) {
                         let before: Vec<u32> = features
@@ -670,16 +721,67 @@ pub fn feature_tree_with(
                     } else {
                         (Vec::new(), false)
                     };
-                    let count = dims(f.id, &f.name, "#D1").map(|c| c.round() as u32);
-                    let angle = looked_up("D2");
-                    f.kind = FeatureKind::CircularPattern(CircularPattern {
-                        features,
-                        axis: None,
-                        dimensions: angle.iter().cloned().collect(),
-                        count,
-                        angle: angle.map(|d| d.value),
-                        features_guessed: guessed,
-                    });
+                    match o.class.as_str() {
+                        "moCirPattern_c" => {
+                            let count = dims(f.id, &f.name, "#D1").map(|c| c.round() as u32);
+                            let angle = looked_up("D2");
+                            f.kind = FeatureKind::CircularPattern(CircularPattern {
+                                features: pfeatures,
+                                axis: None,
+                                dimensions: angle.iter().cloned().collect(),
+                                count,
+                                angle: angle.map(|d| d.value),
+                                features_guessed: guessed,
+                            });
+                        }
+                        // direction 1: D1 the count, D3 the spacing; direction 2: D2, D4
+                        "moLPattern_c" => {
+                            let mut counts = Vec::new();
+                            let mut spacings = Vec::new();
+                            let mut dimensions = Vec::new();
+                            for (c, sp) in [("D1", "D3"), ("D2", "D4")] {
+                                if let (Some(n), Some(d)) =
+                                    (dims(f.id, &f.name, &format!("#{c}")), looked_up(sp))
+                                {
+                                    counts.push(n.round() as u32);
+                                    spacings.push(d.value);
+                                    dimensions.push(d);
+                                }
+                            }
+                            f.kind = FeatureKind::LinearPattern(LinearPattern {
+                                features: pfeatures,
+                                faces: Vec::new(),
+                                bodies: Vec::new(),
+                                directions: Vec::new(),
+                                counts,
+                                spacings,
+                                dimensions,
+                                features_guessed: guessed,
+                            });
+                        }
+                        _ => {
+                            f.kind = FeatureKind::Mirror(Mirror {
+                                features: pfeatures,
+                                faces: Vec::new(),
+                                bodies: Vec::new(),
+                                plane: None,
+                                features_guessed: guessed,
+                            });
+                        }
+                    }
+                }
+                match o.class.as_str() {
+                    "moDeleteBody_c" => {
+                        f.kind = FeatureKind::DeleteBody(DeleteBody { bodies: Vec::new() })
+                    }
+                    "moDraft_c" => {
+                        f.kind = FeatureKind::Draft(Draft {
+                            angle: looked_up("D1"),
+                            faces: Vec::new(),
+                            neutral: None,
+                        })
+                    }
+                    _ => {}
                 }
                 // folders whose read stopped inside (the configuration table's, the reference
                 // axes'): stepping over them loses nothing to build
@@ -943,6 +1045,8 @@ impl Cx<'_> {
                 radius: o.f("radius").unwrap_or(0.0),
                 dimension: self.list_dim(o, "radii"),
                 edges: self.comp_edges(o, "edges"),
+                variable: false,
+                radii: Vec::new(),
             }),
             "Chamfer_c" => FeatureKind::Chamfer(Chamfer {
                 distance: self.dim(o.get("dim")),
@@ -1036,6 +1140,7 @@ impl Cx<'_> {
                             "moCompFace_c" => self.comp_face(r).map(PlaneReference::Face),
                             _ => None,
                         }),
+                    features_guessed: false,
                 })
             }
             "moLPattern_c" => {
@@ -1080,6 +1185,7 @@ impl Cx<'_> {
                     counts,
                     spacings,
                     dimensions,
+                    features_guessed: false,
                 })
             }
             "moBaseBody_c" | "moMBimport_c" => FeatureKind::ImportedBody,

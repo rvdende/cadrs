@@ -376,7 +376,9 @@ impl Replay<'_> {
                 Ok(())
             }
             SwKind::Hole(x) => self.hole(f, x, &mut fr),
-            SwKind::SplitBody(_) => Err("SplitBody is not replayed yet".into()),
+            SwKind::DeleteBody(_) => Err("a body delete is not replayed yet".into()),
+            SwKind::Draft(_) => Err("a draft is not replayed yet".into()),
+            SwKind::SplitBody(x) => self.split_body(f, x, &mut fr),
             SwKind::Unknown => Err(format!("{} is not read yet", f.class)),
         };
         if let Err(why) = result {
@@ -1888,13 +1890,45 @@ impl Replay<'_> {
             .cloned()
             .ok_or("its body is not in the file (LocalBodies)")?;
         self.local_used += 1;
+        self.import_transmit(f, section, fr)
+    }
+
+    /// A body a split saved from another part: its Parasolid transmit, kept in the tree, as an
+    /// Import (the other part's history isn't in this file).
+    fn split_body(
+        &mut self,
+        f: &sw::Feature,
+        x: &sw::SplitBody,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        let body = x.body.clone().ok_or("its body is not read")?;
+        self.import_transmit(f, body, fr)?;
+        fr.notes.push(match &x.configuration {
+            Some(c) => format!("the body of a split in another part (configuration {c})"),
+            None => "the body of a split in another part".into(),
+        });
+        Ok(())
+    }
+
+    /// Imports Parasolid transmit `bytes` (binary or text) as feature `f`.
+    fn import_transmit(
+        &mut self,
+        f: &sw::Feature,
+        bytes: Vec<u8>,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        let ext = if bytes.starts_with(b"PS") {
+            "x_b"
+        } else {
+            "x_t"
+        };
         let id = FeatureId::new();
         self.s
             .run(&cadrs_core::import::AddImport {
                 element: self.el,
                 feature: id,
-                file_name: format!("{}.x_b", f.name),
-                bytes: std::sync::Arc::new(section),
+                file_name: format!("{}.{ext}", f.name),
+                bytes: std::sync::Arc::new(bytes),
                 y_axis_up: true,
                 units: None,
             })
