@@ -1938,10 +1938,7 @@ impl Replay<'_> {
         if parts.is_empty() {
             return Err("the bodies it deletes were not found".into());
         }
-        let kind = FeatureKind::DeletePart(cadrs_core::document::DeletePartFeature {
-            parts,
-            ..Default::default()
-        });
+        let kind = FeatureKind::DeletePart(cadrs_core::document::DeletePartFeature { parts });
         self.add(f, "Delete part", kind, fr).map(|_| ())
     }
 
