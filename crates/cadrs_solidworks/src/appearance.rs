@@ -31,17 +31,49 @@ pub fn apply(s: &mut Studio, el: ElementId, transmit: &[u8], report: &mut Import
         .filter(|p| p.solid.volume() > 0.0)
         .map(|p| p.id)
         .collect();
-    // A body's colour: on the part when there is one body (several: which part is which body
-    // isn't known yet).
+    // The part a ray along `n` meets at `p` (SolidWorks' space), and its face there.
+    let hit = |p: [f64; 3], n: [f64; 3]| {
+        let (p, n) = (to_cadrs(p), dir_to_cadrs(n));
+        let from = [p[0] + n[0] * 0.05, p[1] + n[1] * 0.05, p[2] + n[2] * 0.05];
+        let dir = [-n[0], -n[1], -n[2]];
+        parts.iter().find_map(|part| {
+            let (tri, t) = part.solid.pick(from, dir)?;
+            if t >= 0.1 {
+                return None;
+            }
+            Some((
+                part.id,
+                part.solid.faces[part.solid.face_of_triangle(tri)?].name,
+            ))
+        })
+    };
+    // A body's colour: on its part (one body: all the solid parts; several: the part at a point
+    // of each).
+    let mut body_coloured = 0;
     if let [body] = &a.bodies[..]
         && let Some(c) = body.colour
         && !solids.is_empty()
     {
+        body_coloured = 1;
         let _ = s.run(&SetPartAppearance {
             element: el,
-            parts: solids,
+            parts: solids.clone(),
             appearance: Some(look(c)),
         });
+    } else {
+        for b in &a.bodies {
+            let (Some(c), Some(p), Some(n)) = (b.colour, b.point, b.normal) else {
+                continue;
+            };
+            if let Some((part, _)) = hit(p, n) {
+                body_coloured += 1;
+                let _ = s.run(&SetPartAppearance {
+                    element: el,
+                    parts: vec![part],
+                    appearance: Some(look(c)),
+                });
+            }
+        }
     }
     // Faces: the replayed face a short ray along the normal meets at the point.
     let mut by_part: BTreeMap<(cadrs_core::PartId, [u8; 4]), Vec<cadrs_sketch::FaceName>> =
@@ -73,11 +105,9 @@ pub fn apply(s: &mut Studio, el: ElementId, transmit: &[u8], report: &mut Import
         }
     }
     let coloured: usize = by_part.values().map(Vec::len).sum();
-    let body = a.bodies.len() == 1 && a.bodies[0].colour.is_some();
-    if body || coloured > 0 {
+    if body_coloured > 0 || coloured > 0 {
         report.notes.push(format!(
-            "colours: {}{coloured} faces of their own",
-            if body { "the body's, and " } else { "" }
+            "colours: {body_coloured} bodies', {coloured} faces of their own"
         ));
     }
     for ((part, c), faces) in by_part {

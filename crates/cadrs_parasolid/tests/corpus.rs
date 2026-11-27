@@ -1319,6 +1319,7 @@ fn appearances_everywhere() {
         (0, 0, 0, 0, 0, 0);
     let (mut planes, mut outside, mut missing) = (0, Vec::new(), Vec::new());
     let mut most = (0, String::new());
+    let mut body_points = 0;
     for p in &files {
         let Ok(data) = partition(p) else { continue };
         let Ok(file) = cadrs_parasolid::parse(&data) else {
@@ -1337,6 +1338,19 @@ fn appearances_everywhere() {
         coloured_bodies += a.bodies.iter().filter(|b| b.colour.is_some()).count();
         named += a.bodies.iter().filter(|b| !b.name.is_empty()).count();
         coloured_faces += a.faces.len();
+        for (b, look) in r.model.bodies.iter().zip(&a.bodies) {
+            let has_faces = b.regions.iter().any(|reg| {
+                reg.shells
+                    .iter()
+                    .any(|sh| !sh.faces.is_empty() || !sh.reversed.is_empty())
+            });
+            if has_faces && look.point.is_none() {
+                missing.push(format!("{} body without a point", p.display()));
+            }
+            if look.point.is_some() {
+                body_points += 1;
+            }
+        }
         if a.faces.len() > most.0 {
             most = (
                 a.faces.len(),
@@ -1386,6 +1400,7 @@ fn appearances_everywhere() {
             }
         }
     }
+    eprintln!("appearances: {body_points} of {bodies} bodies have a point");
     eprintln!(
         "appearances: {parts} parts, {bodies} bodies ({coloured_bodies} coloured, {named} named), {coloured_faces} faces coloured apart from their body (most: {} in {}); points: {faces} faces, {} without, {planes} planes, {} outside",
         most.0,

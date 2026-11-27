@@ -15,6 +15,11 @@ use crate::resolve::Resolved;
 pub struct BodyLook {
     pub name: String,
     pub colour: Option<[f32; 4]>,
+    /// A point on one of the body's faces (metres, the file's model space), to tell which part
+    /// of a rebuilt model is this body; `None` for a body without faces.
+    pub point: Option<[f64; 3]>,
+    /// The face's outward normal there.
+    pub normal: Option<[f64; 3]>,
 }
 
 /// A face with a colour of its own, other than its body's.
@@ -43,28 +48,36 @@ fn rgba(c: [f64; 4]) -> [f32; 4] {
 /// The looks of a resolved model's bodies and faces.
 pub fn of_resolved(r: &Resolved) -> Result<Appearances, String> {
     let m = &r.model;
-    let mut out = Appearances {
-        bodies: m
-            .bodies
-            .iter()
-            .map(|b| BodyLook {
-                name: b.name.clone(),
-                colour: b.color.map(rgba),
-            })
-            .collect(),
-        faces: Vec::new(),
-    };
-    // each face's body
+    // each face's body, and the faces of each body in shell order
     let mut body_of = std::collections::HashMap::new();
+    let mut faces_of: Vec<Vec<usize>> = vec![Vec::new(); m.bodies.len()];
     for (bi, b) in m.bodies.iter().enumerate() {
         for reg in &b.regions {
             for sh in &reg.shells {
                 for &f in sh.faces.iter().chain(&sh.reversed) {
                     body_of.insert(f, bi);
+                    faces_of[bi].push(f);
                 }
             }
         }
     }
+    let mut out = Appearances {
+        bodies: m
+            .bodies
+            .iter()
+            .zip(&faces_of)
+            .map(|(b, fs)| {
+                let at = fs.iter().find_map(|&f| point_on_face(r, f));
+                BodyLook {
+                    name: b.name.clone(),
+                    colour: b.color.map(rgba),
+                    point: at.map(|x| x.0),
+                    normal: at.map(|x| x.1),
+                }
+            })
+            .collect(),
+        faces: Vec::new(),
+    };
     // a face split in pieces (or fitted) is listed once, by its first piece
     let mut seen = std::collections::HashSet::new();
     for f in &m.faces {
