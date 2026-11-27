@@ -6,11 +6,13 @@
 //! reference implementation (solidworks-converters and the lab notebook's scripts, Apache-2.0);
 //! see `NOTICE`. No SolidWorks or Parasolid code, binaries or SDKs were used.
 
+pub mod appearance;
 pub mod archive;
 mod classes;
 pub mod config0;
 pub mod container;
 pub mod design_table;
+pub mod equations;
 pub mod features;
 pub mod keywords;
 pub mod mates;
@@ -373,6 +375,18 @@ impl SwDocument {
     /// The saved configuration's feature tree.
     pub fn active_feature_tree(&self) -> Option<features::FeatureTree> {
         self.feature_tree(self.active_config().unwrap_or(0))
+    }
+
+    /// The part's appearance in configuration `config` (colour, material, lighting;
+    /// [`appearance`]).
+    pub fn appearance(&self, config: u32) -> Option<appearance::Appearance> {
+        appearance::read_appearance(self.streams.get(&format!("Config-{config}"))?)
+    }
+
+    /// The equation manager of configuration `config` (its `Config-N` stream; [`equations`]),
+    /// when it has equations.
+    pub fn equations(&self, config: u32) -> Option<equations::Equations> {
+        equations::read_equations(self.streams.get(&format!("Config-{config}"))?)
     }
 
     /// The KeyWords index ([`keywords`]); modern files only.

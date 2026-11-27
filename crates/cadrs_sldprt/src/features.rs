@@ -501,9 +501,21 @@ pub fn feature_tree_with(a: &Archive, dims: DimensionLookup) -> FeatureTree {
                 {
                     f.kind = FeatureKind::Plane(cx.plane(d));
                 }
+                // folders whose read stopped inside (the configuration table's, the reference
+                // axes'): stepping over them loses nothing to build
+                if matches!(
+                    o.class.as_str(),
+                    "moConfigTableFolder_c" | "moRefAxisFtrFolder_c"
+                ) {
+                    f.kind = FeatureKind::Folder;
+                }
                 // an imported surface: nothing of it is decoded but its node
                 if o.class == "moRefSurface_c" {
                     f.kind = FeatureKind::ImportedSurface;
+                }
+                // an imported body: its body is in LocalBodies, whatever its own read did
+                if matches!(o.class.as_str(), "moBaseBody_c" | "moMBimport_c") {
+                    f.kind = FeatureKind::ImportedBody;
                 }
                 // an extrude whose decode stopped: its end condition read from the bytes
                 // stepped over, when its node (flags: cut or boss) was read and it starts at

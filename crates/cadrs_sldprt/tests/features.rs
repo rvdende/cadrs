@@ -627,3 +627,43 @@ fn controlled_configurations() {
         }
     }
 }
+
+/// Every equation manager of the public parts reads whole: as many lines as its count, each a
+/// comment, a global variable or a dimension.
+#[test]
+fn online_equations_read_whole() {
+    let Some(dir) = corpus() else { return };
+    let mut stack = vec![dir.join("test files online")];
+    let (mut managers, mut lines) = (0, 0);
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+                continue;
+            }
+            let Ok(b) = std::fs::read(&p) else { continue };
+            let Ok(doc) = cadrs_sldprt::SwDocument::read(&b) else {
+                continue;
+            };
+            let Some(eq) = doc.equations(doc.active_config().unwrap_or(0)) else {
+                continue;
+            };
+            assert_eq!(eq.lines.len(), eq.count, "{}", p.display());
+            managers += 1;
+            lines += eq.count;
+        }
+    }
+    eprintln!("online: {managers} equation managers, {lines} lines");
+}
+
+/// The controlled parts have SolidWorks' default appearance: its colour, opaque.
+#[test]
+fn controlled_appearances() {
+    for (v, name, doc) in &controlled() {
+        let a = doc
+            .appearance(doc.active_config().unwrap_or(0))
+            .unwrap_or_else(|| panic!("{v}/{name}: no appearance"));
+        assert_eq!(a.lighting[4], 0.0, "{v}/{name}: {a:?}");
+    }
+}

@@ -83,6 +83,7 @@ pub fn configure(
     el: ElementId,
     sw: &cadrs_sldprt::SwDocument,
     map: &ReplayMap,
+    driven: &[ParamTarget],
     report: &mut ImportReport,
 ) {
     let configs = configurations(sw);
@@ -98,7 +99,8 @@ pub fn configure(
 
     // The columns: (target, value per row).
     let mut columns: Vec<(ParamTarget, Vec<CellValue>)> = Vec::new();
-    for link in &map.links {
+    // (A dimension an equation drives follows the equation, not the table.)
+    for link in map.links.iter().filter(|l| !driven.contains(&l.target)) {
         let values: Vec<Option<f64>> = trees
             .iter()
             .map(|t| {

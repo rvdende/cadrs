@@ -13,6 +13,7 @@
 
 pub mod assembly;
 pub mod configurations;
+pub mod equations;
 pub mod mates;
 pub mod replay;
 pub mod report;
@@ -248,8 +249,14 @@ pub fn import_part_into(
         after: None,
     })
     .map_err(|e| e.to_string())?;
+    // Global variables first, above the features that use them.
+    equations::add_globals(s, history_el, &sw, &mut report);
     let map = replay::replay(s, history_el, &sw, &mut report);
-    configurations::configure(s, history_el, &sw, &map, &mut report);
+    let driven = match sw.active_feature_tree() {
+        Some(tree) => equations::connect_dimensions(s, history_el, &sw, &tree, &map, &mut report),
+        None => Vec::new(),
+    };
+    configurations::configure(s, history_el, &sw, &map, &driven, &mut report);
     let replayed = Shape::of(&s.parts(history_el));
     report.replayed = replayed;
     report.matches = matches!((exact, replayed), (Some(a), Some(b)) if a.matches(&b));
