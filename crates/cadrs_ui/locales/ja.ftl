@@ -144,6 +144,7 @@ ui-feature-dialog-cancel = キャンセル (Esc)
 
 ## crates/cadrs_ui/src/file_picker.rs
 ui-file-picker-all-files = すべてのファイル
+ui-file-picker-all-supported = サポートされているすべてのファイル
 ui-file-picker-look-in = 場所
 ui-file-picker-up = 1 つ上のフォルダーへ
 ui-file-picker-folders-hint = フォルダーを開いてから「フォルダーを選択」を押してください
@@ -3783,8 +3784,9 @@ io-flat-export-nothing = エクスポートに失敗しました：エクスポ�
 io-exported-files-to = { $count } 個のファイルを{ $folder }にエクスポートしました
 
 ## crates/cadrs_app/src/import_file.rs
-io-import-only-exchange = { $name }：インポートできるのは STEP、IGES、BREP、Parasolid、SolidWorks ファイルのみです
+io-import-only-exchange = { $name }：インポートできるのは STEP、IGES、BREP と他の CAD ソフトのファイルのみです
 io-import-reading = { $name }を読み込み中…
+io-import-converting = { $name }を STEP に変換中…
 io-import-kernel-stopped = カーネルスレッドが停止しました
 io-import-of-failed = { $name }のインポートに失敗しました：{ $error }
 io-import-solidworks-partial = { $name }：一部のフィーチャーを再構築できなかったため、SolidWorks が保存したままの部品を履歴の隣の別タブに置きました
@@ -4541,3 +4543,11 @@ model-frame-end-offset = 端部オフセット
 model-frame-members = 回転した部材 (曲線)
 model-frame-member-angle = 部材 { $n } の角度
 model-frame-next-pair = 次のペア (3 本以上の部材のコーナー)
+preferences-import = インポート
+preferences-import-about = 他の CAD プログラムのファイルの読み込み方法。
+preferences-group-solidworks = SolidWorks
+preferences-solidworks-importer = SolidWorks インポーター
+preferences-solidworks-importer-note = 自動：cadrs 独自のリーダーで部品のフィーチャー履歴ごと読み込み、ボディが見つからない場合は cadmpeg を使います。cadrs のみ：履歴、または保存されたボディを横に。cadmpeg：部品のボディのみを STEP として。
+preferences-solidworks-auto = 自動
+preferences-solidworks-builtin = cadrs のみ
+preferences-solidworks-cadmpeg = cadmpeg

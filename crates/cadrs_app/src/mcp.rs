@@ -3035,15 +3035,19 @@ fn edge_json(p: &cadrs_core::parts::Part, e: &cadrs_core::solid::SolidEdge) -> O
     Some(v)
 }
 
-/// Imports a STEP file as a new stored document (its parts flattened into a Part Studio) and
-/// opens it, as the documents page's Import files does.
+/// Imports a STEP file (or another CAD program's file, through cadmpeg) as a new stored document
+/// (its parts flattened into a Part Studio) and opens it, as the documents page's Import files
+/// does.
 fn import_step(world: &mut World, path: &str) -> Result<Value, String> {
     use cadrs_core::import::{ImportAs, ImportFormat, ImportIds, imported_document};
     let path = std::path::Path::new(path);
     let format = ImportFormat::of_path(path)
         .filter(|f| f.kernel().is_some())
-        .ok_or("only STEP, IGES, BREP, Parasolid and SolidWorks files can be imported")?;
-    let data = cadrs_fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        .ok_or("only STEP, IGES, BREP, Parasolid and other CAD programs' files can be imported")?;
+    let bytes = cadrs_fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    // Another CAD program's file: the STEP cadmpeg makes of it.
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let data = cadrs_core::import::readable(name, bytes)?;
     let plan = cadrs_core::rebuild::exchange::plan_import(format, data.clone())
         .wait()
         .ok_or("the kernel thread stopped")??;

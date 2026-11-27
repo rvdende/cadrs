@@ -144,6 +144,7 @@ ui-feature-dialog-cancel = 取消 (Esc)
 
 ## crates/cadrs_ui/src/file_picker.rs
 ui-file-picker-all-files = 所有文件
+ui-file-picker-all-supported = 所有支持的文件
 ui-file-picker-look-in = 查找范围
 ui-file-picker-up = 上一级文件夹
 ui-file-picker-folders-hint = 打开一个文件夹，然后点击“选择文件夹”
@@ -3783,8 +3784,9 @@ io-flat-export-nothing = 导出失败：没有可导出的展开图
 io-exported-files-to = 已将 { $count } 个文件导出到 { $folder }
 
 ## crates/cadrs_app/src/import_file.rs
-io-import-only-exchange = { $name }：只能导入 STEP、IGES、BREP、Parasolid 和 SolidWorks 文件
+io-import-only-exchange = { $name }：只能导入 STEP、IGES、BREP 和其他 CAD 软件的文件
 io-import-reading = 正在读取 { $name }…
+io-import-converting = 正在将 { $name } 转换为 STEP…
 io-import-kernel-stopped = 内核线程已停止
 io-import-of-failed = 导入 { $name } 失败：{ $error }
 io-import-solidworks-partial = { $name }：并非所有特征都能重建，因此 SolidWorks 保存的零件放在历史旁边的单独标签页中
@@ -4541,3 +4543,11 @@ model-frame-end-offset = 端部偏移
 model-frame-members = 旋转的构件 (曲线)
 model-frame-member-angle = 构件 { $n } 角度
 model-frame-next-pair = 下一对 (三根及以上构件的拐角)
+preferences-import = 导入
+preferences-import-about = 读取其他 CAD 程序文件的方式。
+preferences-group-solidworks = SolidWorks
+preferences-solidworks-importer = SolidWorks 导入器
+preferences-solidworks-importer-note = 自动：使用 cadrs 自己的读取器，并带零件的特征历史；找不到实体时使用 cadmpeg。仅 cadrs：历史，或旁边保存的实体。cadmpeg：只导入零件实体，作为 STEP。
+preferences-solidworks-auto = 自动
+preferences-solidworks-builtin = 仅 cadrs
+preferences-solidworks-cadmpeg = cadmpeg

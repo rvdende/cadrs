@@ -144,6 +144,7 @@ ui-feature-dialog-cancel = Annuler (Esc)
 
 ## crates/cadrs_ui/src/file_picker.rs
 ui-file-picker-all-files = Tous les fichiers
+ui-file-picker-all-supported = Tous les fichiers pris en charge
 ui-file-picker-look-in = Rechercher dans
 ui-file-picker-up = Dossier parent
 ui-file-picker-folders-hint = Ouvrez un dossier, puis Sélectionner le dossier
@@ -3783,8 +3784,9 @@ io-flat-export-nothing = Échec de l'export : aucune mise à plat à exporter
 io-exported-files-to = { $count } fichiers exportés dans { $folder }
 
 ## crates/cadrs_app/src/import_file.rs
-io-import-only-exchange = { $name } : seuls les fichiers STEP, IGES, BREP, Parasolid et SolidWorks peuvent être importés
+io-import-only-exchange = { $name } : seuls les fichiers STEP, IGES, BREP et d'autres logiciels de CAO peuvent être importés
 io-import-reading = Lecture de { $name }…
+io-import-converting = Conversion de { $name } en STEP…
 io-import-kernel-stopped = le thread du noyau s'est arrêté
 io-import-of-failed = Échec de l'import de { $name } : { $error }
 io-import-solidworks-partial = { $name } : toutes les fonctions n’ont pas pu être reconstruites ; la pièce telle que SolidWorks l’a enregistrée est dans son propre onglet, à côté de l’historique
@@ -4541,3 +4543,11 @@ model-frame-end-offset = Décalage des extrémités
 model-frame-members = Membres tournés (courbes)
 model-frame-member-angle = Angle du membre { $n }
 model-frame-next-pair = Paire suivante (angles de trois membres ou plus)
+preferences-import = Import
+preferences-import-about = Comment les fichiers d'autres logiciels de CAO sont lus.
+preferences-group-solidworks = SolidWorks
+preferences-solidworks-importer = Importateur SolidWorks
+preferences-solidworks-importer-note = Automatique : le lecteur de cadrs, avec l'historique des fonctions de la pièce ; cadmpeg là où il ne trouve pas de corps. cadrs seul : l'historique, ou le corps enregistré à côté. cadmpeg : le corps de la pièce seul, en STEP.
+preferences-solidworks-auto = Automatique
+preferences-solidworks-builtin = cadrs seul
+preferences-solidworks-cadmpeg = cadmpeg

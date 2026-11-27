@@ -144,6 +144,7 @@ ui-feature-dialog-cancel = Annuleren (Esc)
 
 ## crates/cadrs_ui/src/file_picker.rs
 ui-file-picker-all-files = Alle bestanden
+ui-file-picker-all-supported = Alle ondersteunde bestanden
 ui-file-picker-look-in = Zoeken in
 ui-file-picker-up = Eén map omhoog
 ui-file-picker-folders-hint = Open een map en kies dan Map selecteren
@@ -3783,8 +3784,9 @@ io-flat-export-nothing = Exporteren mislukt: geen uitslag om te exporteren
 io-exported-files-to = { $count } bestanden geëxporteerd naar { $folder }
 
 ## crates/cadrs_app/src/import_file.rs
-io-import-only-exchange = { $name }: alleen STEP-, IGES-, BREP-, Parasolid- en SolidWorks-bestanden kunnen worden geïmporteerd
+io-import-only-exchange = { $name }: alleen STEP-, IGES-, BREP- en bestanden van andere CAD-programma's kunnen worden geïmporteerd
 io-import-reading = { $name } lezen…
+io-import-converting = { $name } omzetten naar STEP…
 io-import-kernel-stopped = de kernelthread is gestopt
 io-import-of-failed = Importeren van { $name } mislukt: { $error }
 io-import-solidworks-partial = { $name }: niet elke feature kon opnieuw worden opgebouwd, dus staat het onderdeel zoals SolidWorks het opsloeg in een eigen tabblad naast de geschiedenis
@@ -4541,3 +4543,11 @@ model-frame-end-offset = Eindverschuiving
 model-frame-members = Gedraaide delen (curven)
 model-frame-member-angle = Hoek deel { $n }
 model-frame-next-pair = Volgend paar (hoeken van drie of meer delen)
+preferences-import = Importeren
+preferences-import-about = Hoe bestanden van andere CAD-programma's worden gelezen.
+preferences-group-solidworks = SolidWorks
+preferences-solidworks-importer = SolidWorks-importeur
+preferences-solidworks-importer-note = Automatisch: de eigen lezer van cadrs, met de featuregeschiedenis van het onderdeel; cadmpeg waar die geen lichaam vindt. Alleen cadrs: de geschiedenis, of het opgeslagen lichaam ernaast. cadmpeg: alleen het lichaam van het onderdeel, als STEP.
+preferences-solidworks-auto = Automatisch
+preferences-solidworks-builtin = Alleen cadrs
+preferences-solidworks-cadmpeg = cadmpeg

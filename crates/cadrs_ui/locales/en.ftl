@@ -134,6 +134,14 @@ preferences-assembly = Assembly
 preferences-interface-about = How cadrs looks, and what the 3D view shows.
 preferences-navigation-about = How the mouse moves the 3D view.
 preferences-assembly-about = How parts move in an assembly.
+preferences-import = Import
+preferences-import-about = How files from other CAD programs are read.
+preferences-group-solidworks = SolidWorks
+preferences-solidworks-importer = SolidWorks importer
+preferences-solidworks-importer-note = Automatic: cadrs's own reader, with the part's feature history; cadmpeg where it finds no body. cadrs only: the history, or the saved body beside it. cadmpeg: the part's body alone, as STEP.
+preferences-solidworks-auto = Automatic
+preferences-solidworks-builtin = cadrs only
+preferences-solidworks-cadmpeg = cadmpeg
 preferences-collab-about = Sharing documents, peer to peer.
 preferences-assistants-about = Letting AI assistants on this computer work in cadrs.
 # The headings in Interface.
@@ -254,6 +262,8 @@ ui-feature-dialog-cancel = Cancel (Esc)
 ## crates/cadrs_ui/src/file_picker.rs
 # The file types the file picker shows when any file will do.
 ui-file-picker-all-files = All files
+# The file dialog's first file type: every kind of file the picker takes (then each kind by name).
+ui-file-picker-all-supported = All supported files
 # The label of the field with the folder the picker shows.
 ui-file-picker-look-in = Look in
 ui-file-picker-up = Up one folder
@@ -5641,9 +5651,11 @@ io-exported-files-to = Exported { $count } files to { $folder }
 
 ## crates/cadrs_app/src/import_file.rs
 # { $name } is the file's name (STEP, IGES and BREP are file formats).
-io-import-only-exchange = { $name }: only STEP, IGES, BREP, Parasolid and SolidWorks files can be imported
+io-import-only-exchange = { $name }: only STEP, IGES, BREP and other CAD programs' files can be imported
 # { $name } is the file being read.
 io-import-reading = Reading { $name }…
+# A toast while another CAD program's file (SolidWorks, Fusion, …) is turned into STEP to import it.
+io-import-converting = Converting { $name } to STEP…
 # Why an import failed: the background thread doing the work stopped.
 io-import-kernel-stopped = the kernel thread stopped
 # { $name } is the file's name, { $error } why its import failed.

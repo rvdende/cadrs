@@ -144,6 +144,7 @@ ui-feature-dialog-cancel = Kanselleer (Esc)
 
 ## crates/cadrs_ui/src/file_picker.rs
 ui-file-picker-all-files = Alle lêers
+ui-file-picker-all-supported = Alle ondersteunde lêers
 ui-file-picker-look-in = Soek in
 ui-file-picker-up = Een vouer op
 ui-file-picker-folders-hint = Maak 'n vouer oop en klik dan Kies vouer
@@ -3783,8 +3784,9 @@ io-flat-export-nothing = Uitvoer het misluk: geen plat uitleg om uit te voer nie
 io-exported-files-to = { $count } lêers na { $folder } uitgevoer
 
 ## crates/cadrs_app/src/import_file.rs
-io-import-only-exchange = { $name }: slegs STEP-, IGES-, BREP-, Parasolid- en SolidWorks-lêers kan ingevoer word
+io-import-only-exchange = { $name }: slegs STEP-, IGES-, BREP- en ander CAD-programme se lêers kan ingevoer word
 io-import-reading = Lees tans { $name }…
+io-import-converting = Skakel tans { $name } om na STEP…
 io-import-kernel-stopped = die kerndraad het gestop
 io-import-of-failed = Invoer van { $name } het misluk: { $error }
 io-import-solidworks-partial = { $name }: nie elke kenmerk kon herbou word nie, dus is die onderdeel soos SolidWorks dit gestoor het in sy eie oortjie langs die geskiedenis
@@ -4541,3 +4543,11 @@ model-frame-end-offset = Endverskuiwing
 model-frame-members = Gedraaide lede (kurwes)
 model-frame-member-angle = Hoek van lid { $n }
 model-frame-next-pair = Volgende paar (hoeke van drie of meer lede)
+preferences-import = Invoer
+preferences-import-about = Hoe lêers van ander CAD-programme gelees word.
+preferences-group-solidworks = SolidWorks
+preferences-solidworks-importer = SolidWorks-invoerder
+preferences-solidworks-importer-note = Outomaties: cadrs se eie leser, met die onderdeel se kenmerkgeskiedenis; cadmpeg waar dit geen liggaam vind nie. Slegs cadrs: die geskiedenis, of die gestoorde liggaam langsaan. cadmpeg: net die onderdeel se liggaam, as STEP.
+preferences-solidworks-auto = Outomaties
+preferences-solidworks-builtin = Slegs cadrs
+preferences-solidworks-cadmpeg = cadmpeg

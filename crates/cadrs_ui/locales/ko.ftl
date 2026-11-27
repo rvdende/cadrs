@@ -144,6 +144,7 @@ ui-feature-dialog-cancel = 취소 (Esc)
 
 ## crates/cadrs_ui/src/file_picker.rs
 ui-file-picker-all-files = 모든 파일
+ui-file-picker-all-supported = 지원되는 모든 파일
 ui-file-picker-look-in = 찾는 위치
 ui-file-picker-up = 상위 폴더로
 ui-file-picker-folders-hint = 폴더를 연 다음 폴더 선택을 누르세요
@@ -3783,8 +3784,9 @@ io-flat-export-nothing = 내보내기 실패: 내보낼 전개도가 없습니�
 io-exported-files-to = 파일 { $count }개를 { $folder }에 내보냈습니다
 
 ## crates/cadrs_app/src/import_file.rs
-io-import-only-exchange = { $name }: STEP, IGES, BREP, Parasolid, SolidWorks 파일만 가져올 수 있습니다
+io-import-only-exchange = { $name }: STEP, IGES, BREP 및 다른 CAD 프로그램의 파일만 가져올 수 있습니다
 io-import-reading = { $name } 읽는 중…
+io-import-converting = { $name }을(를) STEP으로 변환 중…
 io-import-kernel-stopped = 커널 스레드가 중지됨
 io-import-of-failed = { $name } 가져오기 실패: { $error }
 io-import-solidworks-partial = { $name }: 일부 피처를 다시 만들 수 없어, SolidWorks가 저장한 그대로의 부품을 히스토리 옆의 별도 탭에 두었습니다
@@ -4541,3 +4543,11 @@ model-frame-end-offset = 끝 오프셋
 model-frame-members = 회전한 부재 (곡선)
 model-frame-member-angle = 부재 { $n } 각도
 model-frame-next-pair = 다음 쌍 (부재 셋 이상의 모서리)
+preferences-import = 가져오기
+preferences-import-about = 다른 CAD 프로그램 파일을 읽는 방법입니다.
+preferences-group-solidworks = SolidWorks
+preferences-solidworks-importer = SolidWorks 가져오기
+preferences-solidworks-importer-note = 자동: cadrs 자체 리더로 부품의 피처 히스토리까지 읽고, 바디를 찾지 못하면 cadmpeg를 씁니다. cadrs만: 히스토리, 또는 저장된 바디를 옆에. cadmpeg: 부품의 바디만 STEP으로.
+preferences-solidworks-auto = 자동
+preferences-solidworks-builtin = cadrs만
+preferences-solidworks-cadmpeg = cadmpeg

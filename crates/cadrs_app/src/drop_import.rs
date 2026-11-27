@@ -6,7 +6,7 @@
 //! | Native: cadrs | a new library copy | (note) | (note) | (note) |
 //! | Drawing: SVG, EPS, PS, PDF, AI, DXF, DWG | (note) | a new sketch of it | its curves added | (note) |
 //! | Picture: PNG, JPEG, GIF | (note) | an Image ([`crate::picture`]) | (note) | (note) |
-//! | Model: STEP, IGES, BREP, Parasolid | a new document ([`crate::import_file`]) | an Import ([`crate::import_dialog`]) | (note) | new tabs ([`crate::import_file`]) |
+//! | Model: STEP, IGES, BREP, Parasolid, other CAD programs' files (through cadmpeg) | a new document ([`crate::import_file`]) | an Import ([`crate::import_dialog`]) | (note) | new tabs ([`crate::import_file`]) |
 //! | Model: STL | a new document | an Import | (note) | (note) |
 //! | Model: SolidWorks part | a new document with its history ([`crate::solidworks_import`]) | an Import (its body) | (note) | new tabs (its body) |
 //! | SolidWorks assembly | a new document, its parts beside it | the same | the same | the same |

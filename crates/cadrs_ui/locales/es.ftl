@@ -144,6 +144,7 @@ ui-feature-dialog-cancel = Cancelar (Esc)
 
 ## crates/cadrs_ui/src/file_picker.rs
 ui-file-picker-all-files = Todos los archivos
+ui-file-picker-all-supported = Todos los archivos compatibles
 ui-file-picker-look-in = Buscar en
 ui-file-picker-up = Subir un nivel
 ui-file-picker-folders-hint = Abra una carpeta y pulse Seleccionar carpeta
@@ -3783,8 +3784,9 @@ io-flat-export-nothing = Error al exportar: no hay desarrollo que exportar
 io-exported-files-to = Se exportaron { $count } archivos a { $folder }
 
 ## crates/cadrs_app/src/import_file.rs
-io-import-only-exchange = { $name }: solo se pueden importar archivos STEP, IGES, BREP, Parasolid y SolidWorks
+io-import-only-exchange = { $name }: solo se pueden importar archivos STEP, IGES, BREP y de otros programas CAD
 io-import-reading = Leyendo { $name }…
+io-import-converting = Convirtiendo { $name } a STEP…
 io-import-kernel-stopped = el hilo del núcleo se detuvo
 io-import-of-failed = Error al importar { $name }: { $error }
 io-import-solidworks-partial = { $name }: no se pudieron reconstruir todas las operaciones, así que la pieza tal como la guardó SolidWorks está en su propia pestaña junto al historial
@@ -4541,3 +4543,11 @@ model-frame-end-offset = Desfase de extremos
 model-frame-members = Miembros girados (curvas)
 model-frame-member-angle = Ángulo del miembro { $n }
 model-frame-next-pair = Par siguiente (esquinas de tres o más miembros)
+preferences-import = Importar
+preferences-import-about = Cómo se leen los archivos de otros programas CAD.
+preferences-group-solidworks = SolidWorks
+preferences-solidworks-importer = Importador de SolidWorks
+preferences-solidworks-importer-note = Automático: el lector propio de cadrs, con el historial de operaciones de la pieza; cadmpeg donde no encuentra un cuerpo. Solo cadrs: el historial, o el cuerpo guardado al lado. cadmpeg: solo el cuerpo de la pieza, como STEP.
+preferences-solidworks-auto = Automático
+preferences-solidworks-builtin = Solo cadrs
+preferences-solidworks-cadmpeg = cadmpeg

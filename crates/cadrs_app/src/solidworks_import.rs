@@ -14,14 +14,19 @@ pub struct SolidWorksImportPlugin;
 
 impl Plugin for SolidWorksImportPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, poll_imports);
+        app.add_systems(Update, (poll_imports, sync_importer));
     }
 }
 
 /// Whether `path` is a SolidWorks part or assembly (by its extension).
+/// A part only while cadrs's own importer reads them (Preferences › Import): with cadmpeg's, a
+/// part is a plain Import of its body.
 pub fn is_part(path: &std::path::Path) -> bool {
-    path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("sldprt") || e.eq_ignore_ascii_case("sldasm"))
+    let ours = cadrs_core::import::solidworks_importer()
+        != cadrs_core::import::SolidWorksImporter::Cadmpeg;
+    path.extension().is_some_and(|e| {
+        (ours && e.eq_ignore_ascii_case("sldprt")) || e.eq_ignore_ascii_case("sldasm")
+    })
 }
 
 /// Whether `path` is a SolidWorks assembly.
@@ -163,5 +168,14 @@ fn poll_imports(world: &mut World) {
                 world.flush();
             }
         }
+    }
+}
+
+/// Preferences › Import › SolidWorks importer, for the import code (`cadrs_core::import`).
+fn sync_importer(prefs: Option<Res<crate::preferences_ui::LocalPreferences>>) {
+    if let Some(p) = prefs
+        && p.is_changed()
+    {
+        cadrs_core::import::set_solidworks_importer(p.0.solidworks_importer);
     }
 }

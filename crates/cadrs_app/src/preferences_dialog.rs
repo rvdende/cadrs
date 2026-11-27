@@ -17,6 +17,7 @@ use bevy::prelude::*;
 use bevy::text::{EditableText, FontWeight};
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::{Activate, observe};
+use cadrs_core::import::SolidWorksImporter;
 use cadrs_core::preferences::{
     ColorScheme, FrameStatsMode, GridStyle, Language, MousePreset, OriginStyle, Preferences,
     SPACE_MOUSE_SPEEDS, SpaceMouseZoom, UI_SCALES, ViewAction,
@@ -66,15 +67,17 @@ pub enum Section {
     Interface,
     Navigation,
     Assembly,
+    Import,
     Collaboration,
     Assistants,
 }
 
 impl Section {
-    const ALL: [Section; 5] = [
+    const ALL: [Section; 6] = [
         Section::Interface,
         Section::Navigation,
         Section::Assembly,
+        Section::Import,
         Section::Collaboration,
         Section::Assistants,
     ];
@@ -85,6 +88,7 @@ impl Section {
             Section::Interface => "interface",
             Section::Navigation => "navigation",
             Section::Assembly => "assembly",
+            Section::Import => "import",
             Section::Collaboration => "collaboration",
             Section::Assistants => "assistants",
         }
@@ -95,6 +99,7 @@ impl Section {
             Section::Interface => "preferences-interface",
             Section::Navigation => "preferences-navigation",
             Section::Assembly => "preferences-assembly",
+            Section::Import => "preferences-import",
             Section::Collaboration => "shell-prefs-collab-heading",
             Section::Assistants => "shell-prefs-mcp-heading",
         })
@@ -105,6 +110,7 @@ impl Section {
             Section::Interface => "preferences-interface-about",
             Section::Navigation => "preferences-navigation-about",
             Section::Assembly => "preferences-assembly-about",
+            Section::Import => "preferences-import-about",
             Section::Collaboration => "preferences-collab-about",
             Section::Assistants => "preferences-assistants-about",
         })
@@ -115,6 +121,7 @@ impl Section {
             Section::Interface => "interface",
             Section::Navigation => "mouse",
             Section::Assembly => "assembly",
+            Section::Import => "file-import",
             Section::Collaboration => "network",
             Section::Assistants => "assistant",
         }
@@ -209,6 +216,7 @@ impl PrefsDialog {
                 self.snap = degrees(d.rotation_snap_degrees);
                 self.tolerance = degrees(d.rotation_snap_tolerance_degrees);
             }
+            Section::Import => p.solidworks_importer = d.solidworks_importer,
             Section::Collaboration => {
                 p.autoconnect_p2p = d.autoconnect_p2p;
                 p.public_documents = d.public_documents;
@@ -720,6 +728,22 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
                 .note("shell-prefs-snap-hint"),
             ],
         }],
+        Section::Import => vec![Group {
+            key: "preferences-group-solidworks",
+            rows: vec![
+                Row::new(
+                    "pref-solidworks-importer",
+                    tr("preferences-solidworks-importer"),
+                    "solidworks sldprt cadmpeg importer history",
+                    options(
+                        &SolidWorksImporter::ALL,
+                        solidworks_label,
+                        p.solidworks_importer,
+                    ),
+                )
+                .note("preferences-solidworks-importer-note"),
+            ],
+        }],
         Section::Collaboration => {
             let id = facts.cadrs_id.clone();
             let seeds = s.seeds.clone();
@@ -864,6 +888,14 @@ fn scheme_label(c: ColorScheme) -> String {
         ColorScheme::System => "preferences-scheme-system",
         ColorScheme::Light => "ui-color-scheme-light",
         ColorScheme::Dark => "ui-color-scheme-dark",
+    })
+}
+
+fn solidworks_label(i: SolidWorksImporter) -> String {
+    tr(match i {
+        SolidWorksImporter::Auto => "preferences-solidworks-auto",
+        SolidWorksImporter::Builtin => "preferences-solidworks-builtin",
+        SolidWorksImporter::Cadmpeg => "preferences-solidworks-cadmpeg",
     })
 }
 
@@ -1216,6 +1248,10 @@ fn on_select(
         },
         "pref-language" => match key.as_deref().and_then(Language::from_code) {
             Some(l) => Box::new(move |s| s.draft.language = l),
+            None => return,
+        },
+        "pref-solidworks-importer" => match SolidWorksImporter::ALL.get(i) {
+            Some(&v) => Box::new(move |s| s.draft.solidworks_importer = v),
             None => return,
         },
         "pref-grid" => match GridStyle::ALL.get(i) {

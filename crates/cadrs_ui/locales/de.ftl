@@ -144,6 +144,7 @@ ui-feature-dialog-cancel = Abbrechen (Esc)
 
 ## crates/cadrs_ui/src/file_picker.rs
 ui-file-picker-all-files = Alle Dateien
+ui-file-picker-all-supported = Alle unterstützten Dateien
 ui-file-picker-look-in = Suchen in
 ui-file-picker-up = Einen Ordner nach oben
 ui-file-picker-folders-hint = Einen Ordner öffnen, dann „Ordner auswählen“
@@ -3783,8 +3784,9 @@ io-flat-export-nothing = Export fehlgeschlagen: keine Abwicklung zum Exportieren
 io-exported-files-to = { $count } Dateien nach { $folder } exportiert
 
 ## crates/cadrs_app/src/import_file.rs
-io-import-only-exchange = { $name }: Nur STEP-, IGES-, BREP-, Parasolid- und SolidWorks-Dateien können importiert werden
+io-import-only-exchange = { $name }: Nur STEP-, IGES-, BREP- und Dateien anderer CAD-Programme können importiert werden
 io-import-reading = { $name } wird gelesen…
+io-import-converting = { $name } wird in STEP umgewandelt…
 io-import-kernel-stopped = der Kernel-Thread wurde beendet
 io-import-of-failed = Import von { $name } fehlgeschlagen: { $error }
 io-import-solidworks-partial = { $name }: Nicht jedes Feature ließ sich neu aufbauen, daher liegt das Teil, wie SolidWorks es gespeichert hat, in einem eigenen Tab neben dem Verlauf
@@ -4541,3 +4543,11 @@ model-frame-end-offset = Endversatz
 model-frame-members = Gedrehte Teile (Kurven)
 model-frame-member-angle = Winkel Teil { $n }
 model-frame-next-pair = Nächstes Paar (Ecken mit drei oder mehr Teilen)
+preferences-import = Import
+preferences-import-about = Wie Dateien anderer CAD-Programme gelesen werden.
+preferences-group-solidworks = SolidWorks
+preferences-solidworks-importer = SolidWorks-Import
+preferences-solidworks-importer-note = Automatisch: cadrs' eigener Leser, mit der Feature-Historie des Teils; cadmpeg, wo er keinen Körper findet. Nur cadrs: die Historie oder daneben der gespeicherte Körper. cadmpeg: nur der Körper des Teils, als STEP.
+preferences-solidworks-auto = Automatisch
+preferences-solidworks-builtin = Nur cadrs
+preferences-solidworks-cadmpeg = cadmpeg
