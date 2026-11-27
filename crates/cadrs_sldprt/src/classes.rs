@@ -1,0 +1,1426 @@
+//! The field layout of each class in a feature-tree archive, SolidWorks 2011 (`legacy`) and 2022.
+//!
+//! Ported from `classes.js` of the EXP-079 reader of *SLDPRT format research* (blussyya; code
+//! Apache-2.0), where each layout is documented with the files it was fitted on. Raw stretches not
+//! decoded yet are skipped, not kept; fields a replay needs are named.
+
+use crate::archive::{ArchiveError, Reader, Res, Val};
+
+/// The data after a dimension's placement block starts with this (`moFavoriteHandle_c`).
+const FAV_SIG: [u8; 8] = [0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff];
+
+impl Reader<'_> {
+    pub(crate) fn read_class(&mut self, class: &str, id: usize, at: usize) -> Res<()> {
+        let legacy = self.legacy;
+        match class {
+            "@node" | "moNodeName_c" => self.node(id, false)?,
+            // ---- folders: the feature base, then a class-specific tail ----
+            "moCommentsFolder_c"
+            | "moSensorFolder_c"
+            | "moDocsFolder_c"
+            | "moInkMarkupFolder_c"
+            | "moEqnFolder_c"
+            | "moInkMarkupView_c" => {
+                self.feature(id)?;
+                if !legacy {
+                    self.skip(4)?;
+                }
+            }
+            "moFavoriteFolder_c" => {
+                self.feature(id)?;
+                self.skip(12)?;
+            }
+            "moHistoryFolder_c" => {
+                self.feature(id)?;
+                self.skip(4)?;
+                let n = self.count()?;
+                let items = self.objects_n(n)?;
+                self.put(id, "items", items);
+            }
+            "moHistoryFeatItemData_c" => {
+                self.skip(22)?;
+                let c = self.object_as("@comp")?;
+                self.put(id, "comp", c);
+            }
+            "moCompFeature_c" | "moCompRefPlane_c" => {
+                let c = self.object_as("@comp")?;
+                self.put(id, "comp", c);
+                let f = self.u32()?;
+                self.put(id, "feature", f);
+                let s = self.u32()?;
+                self.put(id, "stamp", s);
+            }
+            "@comp" | "moUnitComponent_c" => {
+                // u16 2, u32 flags, u8, u32 kind, u32, 28 bytes (43 bytes up to SolidWorks
+                // 2016, version 9000); then 16 × ff and 16 bytes (2017–2020), 20 bytes
+                // (2021–2023, the 2022 layout), or 20 bytes and a u32 version (2024 on)
+                self.skip(2)?;
+                let flags = self.u32()?;
+                self.put(id, "flags", flags);
+                self.skip(1)?;
+                let kind = self.u32()?;
+                self.put(id, "kind", kind);
+                self.skip(4 + 28)?;
+                if !legacy {
+                    self.skip(self.comp_tail())?;
+                }
+            }
+            "moSelectionSetFolder_c" => {
+                self.feature(id)?;
+                self.skip(10)?;
+            }
+            "moSurfaceBodyFolder_c" | "moFeatSurfaceBodyFolder_c" => {
+                self.feature(id)?;
+                self.skip(if legacy { 10 } else { 16 })?;
+            }
+            // the solid bodies folder, a feature's bodies (moFeatSolidBodyFolder_c) and a weldment
+            // or sheet-metal cut list: 16 bytes (10 in 2011), the bodies
+            "moSolidBodyFolder_c" | "moFeatSolidBodyFolder_c" | "moCutListFolder_c" => {
+                self.feature(id)?;
+                self.skip(if legacy { 10 } else { 16 })?;
+                let b = self.object()?;
+                self.put(id, "body", b);
+            }
+            "moMaterialFolder_c" => {
+                self.feature(id)?;
+                if !legacy {
+                    self.skip(4)?;
+                }
+                let m = self.str()?;
+                self.put(id, "material", m);
+                if !legacy {
+                    self.skip(4)?;
+                }
+            }
+            "moRefPlane_c" => {
+                self.feature(id)?;
+                self.skip(if legacy { 140 } else { 150 })?;
+                let d = self.object()?;
+                self.put(id, "data", d);
+            }
+            // default plane: origin, normal, optional 3×3 rotation, then display data
+            "moDefaultRefPlnData_c" => {
+                self.plane_frame(id, "")?;
+                self.skip(if legacy { 88 } else { 96 })?;
+            }
+            "moContourChooser_c" => {
+                self.skip(6)?;
+                let o = self.u32()?;
+                self.put(id, "owner", o);
+                self.skip(14)?;
+            }
+            "moOriginProfileFeature_c" | "moProfileFeature_c" => {
+                self.feature(id)?;
+                self.skip(10)?;
+                let s = self.object()?;
+                self.put(id, "sketch", s);
+                self.profile_tail(id)?;
+            }
+            "moDetailCabinet_c" => {
+                self.feature(id)?;
+                self.skip(2 + 16)?;
+                if !legacy {
+                    self.skip(10)?;
+                }
+            }
+            // a user folder (and in later versions the notes' end tag): as the notes folder
+            "moNotesAreaFtrFolder_c" | "moFtrFolder_c" => {
+                self.feature(id)?;
+                self.skip(4)?;
+                let name = self.objects[id].s("name").unwrap_or("").to_string();
+                // the closing tag carries the opening folder, settings (32 bytes in the notes
+                // folder, 28 in a plain folder) and itself
+                if name.ends_with("___EndTag___") {
+                    self.object()?;
+                    self.skip(if class == "moFtrFolder_c" { 28 } else { 32 })?;
+                    self.object()?;
+                }
+            }
+            // ---- sketches ----
+            "@oblist" | "suObList" => {
+                let n = self.count()?;
+                let items = self.objects_n(n)?;
+                self.put(id, "items", items);
+            }
+            "sgPointHandle" | "sgLineHandle" | "sgArcHandle" => {
+                let i = self.u16()?;
+                self.put(id, "id", i);
+                self.skip(4)?;
+                if !legacy {
+                    self.skip(4)?;
+                }
+            }
+            "sgSketch" => self.sketch(id)?,
+            "moSketchRegion_c" => {
+                let e = self.object_as("@oblist")?;
+                self.put(id, "edges", e);
+            }
+            "moSketchChain_c" => {
+                let n = self.u16()?;
+                let mut ents = Vec::new();
+                for _ in 0..n {
+                    ents.push(Val::from(self.u32()?));
+                }
+                self.put(id, "ents", ents);
+                self.skip(2 + 4 + 4 + 4 + 8)?;
+            }
+            "sgExtEnt_c" => {
+                let r = self.object()?;
+                self.put(id, "ref", r);
+            }
+            "moSketchExtRef_w" | "moLineRef_w" => {
+                let e = self.object()?;
+                let edge = self.class_of(&e) == Some("moCompEdge_c");
+                self.put(id, "ent", e);
+                if edge {
+                    self.skip(6)?;
+                }
+                if class == "moSketchExtRef_w" {
+                    self.ext_ref_tail(id)?;
+                } else {
+                    // the revolve axis: a version block, bytes, seven doubles (the line's length
+                    // first), a byte
+                    self.skip(if legacy { 34 + 8 } else { 52 + 6 })?;
+                    let mut v = Vec::new();
+                    for _ in 0..7 {
+                        v.push(Val::from(self.f64()?));
+                    }
+                    self.put(id, "v", v);
+                    self.skip(1)?;
+                }
+            }
+            "moCompSketchEntHandle_c" => {
+                let c = self.object_as("@comp")?;
+                self.put(id, "comp", c);
+                let f = self.u32()?;
+                self.put(id, "feature", f);
+                let s = self.u32()?;
+                self.put(id, "stamp", s);
+                let h = self.object()?;
+                self.put(id, "handle", h);
+                self.skip(10)?;
+            }
+            "moPointBackedUpData_c" => {
+                let p = self.vec3()?;
+                self.put(id, "p", p);
+                let n = self.object()?;
+                self.put(id, "next", n);
+                self.skip(4)?;
+                let s = self.str()?;
+                self.put(id, "name", s);
+            }
+            "moLineBackedUpData_c" => {
+                let p = self.object()?;
+                self.put(id, "p", p);
+                self.skip(2)?;
+                let s = self.str()?;
+                self.put(id, "name", s);
+            }
+            "moArcBackedUpData_c" => {
+                let p = self.object()?;
+                self.put(id, "p", p);
+                let c = self.object()?;
+                self.put(id, "centre", c);
+                self.skip(7)?;
+                let s = self.str()?;
+                self.put(id, "name", s);
+            }
+            // ---- features that make or change a body ----
+            "moExtrusion_c" | "moICE_c" => {
+                self.feature(id)?;
+                self.body_header(id, false)?;
+                self.body_tail(id)?;
+                let spec = self.object_as("moPMarkRecord_c")?;
+                self.put(id, "spec", spec);
+                let e = self.object()?;
+                self.put(id, "end_spec", e);
+                // u8 flag; when set, u16, u32 1 and 36 bytes
+                let flag = self.u8()?;
+                self.put(id, "flag", flag);
+                if flag != 0 {
+                    let x = self.bytes(42)?;
+                    self.put(id, "flag_data", Val::Bytes(x));
+                }
+                let x6 = self.bytes(19)?;
+                self.put(id, "x6", Val::Bytes(x6));
+                let x7 = self.u32()?;
+                self.put(id, "x7", x7);
+                self.skip(if legacy { 4 } else { 8 })?;
+                let from = self.object()?;
+                self.put(id, "from", from);
+            }
+            "moFromEndSpec_c" => {
+                let x = self.bytes(32)?;
+                self.put(id, "x0", Val::Bytes(x));
+            }
+            "moBBoxCenterData_c" => {
+                self.skip(4)?;
+                let c = self.vec3()?;
+                self.put(id, "centre", c);
+                let d = self.f64()?;
+                self.put(id, "diagonal", d);
+                self.skip(8)?;
+                let n = self.u32()?;
+                self.skip(4 * n as usize)?;
+                self.skip(2)?;
+                if self.b.get(self.p..self.p + 3) == Some(&[0xff, 0xfe, 0xff][..]) {
+                    self.str()?;
+                    self.skip(6)?;
+                }
+                let o = self.object()?;
+                self.put(id, "owner", o);
+            }
+            // the data object every feature carries (class from Config-0)
+            "moPMarkRecord_c" => {
+                let v = self.u32()?;
+                self.put(id, "version", v);
+                if legacy {
+                    self.skip(58)?;
+                } else {
+                    // 44 bytes, u32 n and n entries (u32 kind, a string), 14 bytes. In an
+                    // imported body the entries are objects (its faces' components)
+                    self.skip(44)?;
+                    let n = self.u32()?;
+                    let t = self.peek_u16();
+                    let objects = n > 0 && t & 0x8000 != 0;
+                    for _ in 0..n {
+                        if objects {
+                            self.object()?;
+                        } else {
+                            self.u32()?;
+                            self.str()?;
+                        }
+                    }
+                    self.skip(14)?;
+                }
+            }
+            "moPerBodyChooserData_c" | "moPerBodyChooserDataWithFileName_c" => {
+                let n = self.u16()?;
+                let f = self.objects_n(n.into())?;
+                self.put(id, "faces", f);
+            }
+            "moFaceRef_c" | "moEdgeRef_c" => self.topo_ref(id, class)?,
+            // ---- how a face is named ----
+            "moEndFaceSurfIdRep_c" => {
+                self.rep_head(id)?;
+                let e = self.u32()?;
+                self.put(id, "end", e);
+                let b = self.u32()?;
+                self.put(id, "b", b);
+                self.child(id)?;
+            }
+            "moFromSktEntSurfIdRep_c" => {
+                self.rep_head(id)?;
+                let e = self.u32()?;
+                self.put(id, "entity", e);
+                self.child(id)?;
+            }
+            "moFromSktEnt3IntSurfIdRep_c" => {
+                self.rep_head(id)?;
+                let ints = vec![
+                    Val::from(self.i32()?),
+                    Val::from(self.i32()?),
+                    Val::from(self.i32()?),
+                ];
+                self.put(id, "ints", ints);
+                if self.pat_rep {
+                    self.pat_rep = false;
+                    let inst = vec![Val::from(self.u32()?), Val::from(self.u32()?)];
+                    self.put(id, "instance", inst);
+                }
+                self.child(id)?;
+            }
+            "moCirPatternSurfIdRep2_c" => {
+                self.rep_head(id)?;
+                self.pat_rep = true;
+                let c = self.object();
+                self.pat_rep = false;
+                self.put(id, "child", c?);
+            }
+            "moEndFace3IntSurfIdRep_c" => {
+                self.rep_head(id)?;
+                let e = self.u32()?;
+                self.put(id, "end", e);
+                let b = self.u32()?;
+                self.put(id, "b", b);
+                let c = self.i32()?;
+                self.put(id, "c", c);
+                self.child(id)?;
+            }
+            "moSurfaceIdRep_c" => {
+                self.rep_head(id)?;
+                let k = self.surf_reps.take().unwrap_or(1);
+                let items = self.objects_n(k)?;
+                self.put(id, "items", items);
+                let n = self.u16()?;
+                let e = self.objects_n(n.into())?;
+                self.put(id, "edges", e);
+            }
+            "moFilletSurfIdRep_c" => {
+                self.rep_head(id)?;
+                let a = self.u32()?;
+                self.put(id, "a", a);
+            }
+            "moFR_c" => {
+                let e = self.object_as("moExtObject_c")?;
+                self.put(id, "ext", e);
+                let f = self.u32()?;
+                self.put(id, "feature", f);
+                let s = self.u32()?;
+                self.put(id, "stamp", s);
+            }
+            "moExtObject_c" => {
+                self.object()?;
+                self.object()?;
+                self.skip(3)?;
+                let s = self.u32()?;
+                self.put(id, "stamp", s);
+                if legacy {
+                    self.str()?;
+                    self.skip(16)?;
+                } else {
+                    let path = self.str()?;
+                    self.put(id, "path", path);
+                    self.str()?;
+                    self.str()?;
+                    self.skip(18)?;
+                }
+                let c = self.str()?;
+                self.put(id, "config", c);
+                self.skip(12)?;
+            }
+            "moCStringHandle_c" => {
+                let s = self.str()?;
+                self.put(id, "s", s);
+            }
+            "moPLineProjIdRep_c" => {
+                self.rep_head(id)?;
+                let i = self.object()?;
+                self.put(id, "items", vec![i]);
+            }
+            "moPLineSurfIdRep_c" => {
+                self.rep_head(id)?;
+                let k = if self.objects[id].get("ctx") == Some(&Val::Null) {
+                    4
+                } else {
+                    2
+                };
+                let items = self.objects_n(k)?;
+                self.put(id, "items", items);
+            }
+            "moSimpleSurfIdRep_c" => {
+                self.rep_head(id)?;
+                let a = self.u32()?;
+                self.put(id, "a", a);
+                if self.objects[id].get("ctx") == Some(&Val::Null) {
+                    self.child(id)?;
+                }
+            }
+            "moSegmRightTrimEdgeIdRep_c" | "moSegmLeftTrimEdgeIdRep_c" => {
+                self.rep_head(id)?;
+                let e = self.u32()?;
+                self.put(id, "entity", e);
+                self.skip(4)?;
+            }
+            // ---- end conditions and dimensions ----
+            "moEndSpec_c" => {
+                let x = self.bytes(24)?;
+                self.put(id, "x0", Val::Bytes(x));
+                let d = self.object()?;
+                self.put(id, "dim", d);
+                let d2 = self.object()?;
+                self.put(id, "dim2", d2);
+            }
+            "moDisplayDistanceDim_c" => {
+                self.display_dim(id, None)?;
+                self.skip(54)?;
+            }
+            "moDisplayRevolveDim_c" => {
+                self.display_dim(id, None)?;
+                self.skip(246)?;
+            }
+            "moDisplayCircularPattCntDim_c" | "moDisplayDim_c" => self.display_dim(id, None)?,
+            "moDisplayRadialDim_c" => {
+                self.display_dim(id, None)?;
+                self.skip(if legacy { 122 } else { 124 })?;
+                let h = self.objects[id].obj("handle");
+                let sketch_radius = h
+                    .and_then(|h| self.get(h))
+                    .is_some_and(|o| o.class == "moSkDimHandleRadial_c");
+                if !sketch_radius {
+                    let e = self.object()?;
+                    self.put(id, "edge", e);
+                }
+            }
+            "moDisplayAngularDim_c" => {
+                self.display_dim(id, Some(252))?;
+                self.skip(5)?;
+                self.skip(80)?;
+                self.skip(4)?;
+            }
+            "ThreeDRadiusDim_c" | "ParallelPlaneDistanceDim_c" | "AngleDim_c" | "moNumberDim_c" => {
+                self.skip(4)?;
+                let p = self.object()?;
+                self.put(id, "param", p);
+            }
+            "edgeRadiusObject_c" => {
+                let d = self.object()?;
+                self.put(id, "dim", d);
+            }
+            "moCompEdge_c" => {
+                let c = self.object_as("@comp")?;
+                self.put(id, "comp", c);
+                self.skip(1)?;
+                let e = self.object()?;
+                self.put(id, "edge", e);
+                self.skip(62)?;
+            }
+            "moFavoriteHandle_c" => self.skip(8)?,
+            "moFeatureDimHandle_c" => {
+                self.skip(if legacy { 63 } else { 103 })?;
+                let d = self.object()?;
+                self.put(id, "dim", d);
+            }
+            "moSkDimHandleValG2_c" | "moSkDimHandleRadial_c" | "moSkDimHandleCircularPattCnt_c" => {
+                self.skip(if legacy { 63 } else { 103 })?;
+                let s = self.object()?;
+                self.put(id, "sketch", s);
+            }
+            // a dimension's value: the short node form (name, id −1), then metres or radians
+            "moLengthParameter_c" | "moAngleParameter_c" => {
+                let n = self.object()?;
+                self.put(id, "node", n);
+                let v = self.f64()?;
+                self.put(id, "value", v);
+            }
+            "moIntegerParameter_c" => {
+                let n = self.object()?;
+                self.put(id, "node", n);
+                let v = self.u32()?;
+                self.put(id, "value", v);
+            }
+            "moCompSolidBody_c" => {
+                let c = self.object_as("@comp")?;
+                self.put(id, "comp", c);
+                let f = self.object()?;
+                self.put(id, "face", f);
+            }
+            "Fillet_c" => {
+                self.applied(id)?;
+                self.skip(6)?;
+                let e = self.object()?;
+                self.put(id, "edges", e);
+                for _ in 0..3 {
+                    self.object()?;
+                }
+                self.skip(12)?;
+                let r = self.object()?;
+                self.put(id, "radii", r);
+                self.skip(5)?;
+                self.object()?;
+                self.skip(8 + 4 + 9)?;
+                let rho = vec![Val::from(self.f64()?), Val::from(self.f64()?)];
+                self.put(id, "rho", rho);
+                self.skip(1 + 6 + 4 + 10 + 4)?;
+                let f = self.object()?;
+                self.put(id, "face", f);
+                let e2 = self.object()?;
+                self.put(id, "edge2", e2);
+                self.skip(6 + 32)?;
+                let r = self.f64()?;
+                self.put(id, "radius", r);
+                let e3 = self.object()?;
+                self.put(id, "edge3", e3);
+                self.skip(6 + 20)?;
+                if !legacy {
+                    self.skip(16)?;
+                }
+            }
+            "moCompFace_c" => {
+                let c = self.object_as("@comp")?;
+                self.put(id, "comp", c);
+                self.skip(1)?;
+                let f = self.object()?;
+                self.put(id, "face", f);
+                let b = self.object()?;
+                self.put(id, "face2", b);
+            }
+            "Chamfer_c" => {
+                self.applied(id)?;
+                let e = self.object()?;
+                self.put(id, "edges", e);
+                self.object()?;
+                self.object()?;
+                let d = self.object()?;
+                self.put(id, "dim", d);
+                let d2 = self.object()?;
+                self.put(id, "dim2", d2);
+                let c0 = self.u8()?;
+                self.put(id, "c0", c0);
+                let c1 = self.u16()?;
+                self.put(id, "c1", c1);
+                let c2 = self.u16()?;
+                self.put(id, "c2", c2);
+                let e = self.object()?;
+                self.put(id, "edge", e);
+                self.skip(14 + 20 + 19)?;
+                if !legacy {
+                    self.skip(1)?;
+                }
+            }
+            "moShell_c" => {
+                self.applied(id)?;
+                let d = self.object()?;
+                self.put(id, "dim", d);
+                let s0 = self.u8()?;
+                self.put(id, "s0", s0);
+                let l1 = self.object()?;
+                self.put(id, "faces", l1);
+                let l2 = self.object()?;
+                self.put(id, "list2", l2);
+                let e = self.object()?;
+                self.put(id, "edge", e);
+                self.skip(2)?;
+            }
+            "moRevolution_c" => {
+                self.feature(id)?;
+                self.body_header(id, false)?;
+                self.body_tail(id)?;
+                let spec = self.object_as("moPMarkRecord_c")?;
+                self.put(id, "spec", spec);
+                self.skip(9)?;
+                let l = self.object()?;
+                self.put(id, "list", l);
+                self.skip(8)?;
+                let a = self.object()?;
+                self.put(id, "axis", a);
+                let e = self.object()?;
+                self.put(id, "end_spec", e);
+                self.skip(4)?;
+            }
+            "moRevEndSpec_c" => {
+                self.skip(4)?;
+                let x = self.bytes(24)?;
+                self.put(id, "x0", Val::Bytes(x));
+                let v = vec![Val::from(self.f64()?), Val::from(self.f64()?)];
+                self.put(id, "v", v);
+                self.skip(8)?;
+                let d = self.object()?;
+                self.put(id, "dim", d);
+                let d2 = self.object()?;
+                self.put(id, "dim2", d2);
+            }
+            "moFaceRefPlnData_c" => {
+                self.plane_frame(id, "")?;
+                self.skip(8 + 1 + 32 + 6 + 9)?;
+                self.skip(if legacy { 8 } else { 16 })?;
+                let r = self.object()?;
+                let face = self.class_of(&r) == Some("moCompFace_c");
+                self.put(id, "ref", r);
+                if face {
+                    self.skip(if legacy { 40 } else { 56 })?;
+                } else {
+                    let h = self.object()?;
+                    self.put(id, "handle", h);
+                    self.skip(if legacy { 44 } else { 60 })?;
+                }
+                self.skip(32)?;
+                self.plane_frame(id, "2")?;
+                self.vec3()?;
+                self.skip(8 + 25)?;
+                let d = self.object()?;
+                self.put(id, "dim", d);
+                self.skip(16)?;
+            }
+            "moBlend_c" => {
+                self.feature(id)?;
+                self.body_header(id, false)?;
+                let o = self.object()?;
+                self.put(id, "owner", o);
+                self.extra_groups()?;
+                self.skip(4)?;
+                let spec = self.object_as("moPMarkRecord_c")?;
+                self.put(id, "spec", spec);
+                self.skip(4)?;
+                let np = self.u16()? as usize;
+                let p = self.objects_n(np as u32)?;
+                self.put(id, "profiles", p);
+                self.skip(8 + 4 * np + 4 * np.saturating_sub(1) + 24 * np + 4 * np)?;
+                self.skip(27 + 8 + 9 + 7 + 16 + 21 + 4 + 8 + 8 + 12 + 5)?;
+            }
+            "moGeneralCurveRef_w" => {
+                let p = self.object()?;
+                self.put(id, "profile", p);
+                self.skip(4 + 8 + 1 + 8 + 6)?;
+            }
+            "moCompProfile_c" => {
+                let c = self.object_as("@comp")?;
+                self.put(id, "comp", c);
+                let f = self.u32()?;
+                self.put(id, "feature", f);
+                let s = self.u32()?;
+                self.put(id, "stamp", s);
+                self.skip(if legacy { 44 } else { 60 })?;
+            }
+            "moPLine_c" => {
+                self.feature(id)?;
+                self.skip(4)?;
+                let r = self.object()?;
+                self.put(id, "rep", r);
+                self.body_header(id, true)?;
+                self.body_tail(id)?;
+                let spec = self.object_as("moPMarkRecord_c")?;
+                self.put(id, "spec", spec);
+                let n = self.u32()?;
+                let f = self.objects_n(n)?;
+                self.put(id, "faces", f);
+                let n = self.u16()?;
+                let f = self.objects_n(n.into())?;
+                self.put(id, "face_refs", f);
+                let n = self.u16()?;
+                self.objects_n(n.into())?;
+                let n = self.u16()?;
+                self.skip(n as usize)?;
+                self.skip(6)?;
+                let f = self.object()?;
+                self.put(id, "new_face", f);
+                let n = self.u16()?;
+                self.skip(4 * n as usize + 12)?;
+                let p = self.object()?;
+                self.put(id, "project", p);
+                self.skip(8)?;
+            }
+            "su_CDWordArray" => {
+                let n = self.count()?;
+                self.skip(4 * n as usize)?;
+            }
+            "moPLineProject_c" => {
+                let r = self.object()?;
+                self.put(id, "ref", r);
+                self.skip(4)?;
+                let n = self.u16()?;
+                let f = self.objects_n(n.into())?;
+                self.put(id, "faces", f);
+            }
+            "sgPntPntDist" | "sgPntLineDist" | "sgLLDist" | "sgPntPntHorDist" | "sgCircleDim" => {
+                self.sketch_dim_head(id)?;
+                let b = vec![
+                    Val::from(self.u32()?),
+                    Val::from(self.u16()?),
+                    Val::from(self.u16()?),
+                    Val::from(self.u32()?),
+                ];
+                self.put(id, "b", b);
+                let h = vec![self.object()?, self.object()?];
+                self.put(id, "h", h);
+                self.skip(6 + 28)?;
+            }
+            "sgOffsetDim" => {
+                self.sketch_dim_head(id)?;
+                self.skip(4 + 2 + 2 + 4 + 2 + 2)?;
+            }
+            "sgCircularPattCntDim" => {
+                self.sketch_dim_head(id)?;
+                self.skip(12)?;
+                let h = vec![self.object()?, self.object()?];
+                self.put(id, "h", h);
+            }
+            "sgEntHandle" => {
+                let i = self.u32()?;
+                self.put(id, "id", i);
+                self.skip(8)?;
+            }
+            // an imported body ("Imported1"): its node; the body is in
+            // Config-N-FeatureBodies/LocalBodies
+            // an imported body ("Imported1", or a 3D Interconnect import): its node; the body is
+            // in Config-N-FeatureBodies/LocalBodies
+            "moBaseBody_c" => {
+                // 66 bytes, the feature data, an empty string, u32 1, the name again, a byte
+                self.feature(id)?;
+                self.skip(66)?;
+                let d = self.object_as("moPMarkRecord_c")?;
+                self.put(id, "data", d);
+                self.str()?;
+                self.skip(4)?;
+                self.str()?;
+                self.skip(1)?;
+            }
+            "moConfigTableFolder_c" => {
+                self.feature(id)?;
+                self.skip(4)?;
+            }
+            "moRefSurface_c" | "moNativeConfigurationTableFeature_c" | "moRefAxisFtrFolder_c" | "moDesignTableFeature_c"
+            | "moFixedRefPlnData_c" | "moSavedExtBody_c" | "moRefPlnData_c" | "moSplitBody_c"
+                if std::env::var_os("CADRS_SW_PROBE").is_some() =>
+            {
+                if class.ends_with("Data_c") {
+                    return Err(ArchiveError::NoReader { class: format!("{class} (probe)"), at });
+                }
+                self.feature(id)?;
+                return Err(ArchiveError::NoReader { class: format!("{class} (after its node)"), at });
+            }
+            "moMBimport_c" => {
+                self.feature(id)?;
+                // what follows the node includes an object of a Config-0 class not decoded
+                return Err(ArchiveError::NoReader {
+                    class: format!("{class} (after its node)"),
+                    at,
+                });
+            }
+            "moCirPattern_c" => {
+                self.feature(id)?;
+                self.body_header(id, false)?;
+                self.skip(18 + 4)?;
+                let spec = self.object_as("moPMarkRecord_c")?;
+                self.put(id, "spec", spec);
+                let f = self.object_as("@oblist")?;
+                self.put(id, "features", f);
+                let f = self.object_as("@oblist")?;
+                self.put(id, "faces", f);
+                self.skip(11)?;
+                let b = self.object_as("@oblist")?;
+                self.put(id, "bodies", b);
+                self.skip(228)?;
+                self.object_as("@oblist")?;
+                self.skip(11)?;
+                let mut dims = Vec::new();
+                for _ in 0..4 {
+                    dims.push(self.object()?);
+                }
+                self.put(id, "dims", dims);
+                self.skip(2)?;
+                let a = self.object()?;
+                self.put(id, "axis", a);
+                self.skip(1)?;
+                let d = self.object()?;
+                self.put(id, "angle_dim", d);
+                self.skip(9 + 7)?;
+            }
+            _ => match self.read_config0_class(class, id) {
+                Some(r) => r?,
+                None => {
+                    return Err(ArchiveError::NoReader {
+                        class: class.to_string(),
+                        at,
+                    });
+                }
+            },
+        }
+        Ok(())
+    }
+
+    /// The bytes after a component's first 43, by version (2022 layout when unknown).
+    fn comp_tail(&self) -> usize {
+        match self.version {
+            0 => 36,
+            v if v < 10000 => 0,
+            v if v < 14000 => 32,
+            v if v < 17000 => 36,
+            _ => 40,
+        }
+    }
+
+    fn objects_n(&mut self, n: u32) -> Res<Vec<Val>> {
+        let mut out = Vec::with_capacity(n.min(4096) as usize);
+        for _ in 0..n {
+            out.push(self.object()?);
+        }
+        Ok(out)
+    }
+
+    pub(crate) fn class_of(&self, v: &Val) -> Option<&str> {
+        match v {
+            Val::Obj(i) | Val::Ref(i) => self.get(*i).map(|o| o.class.as_str()),
+            _ => None,
+        }
+    }
+
+    /// The base of every feature: a new object of the node class, or (a feature written inside
+    /// another object, such as a sketch's hidden plane) a null and the node's fields inline.
+    pub(crate) fn feature(&mut self, id: usize) -> Res<()> {
+        let n = self.object()?;
+        match n {
+            Val::Null => self.node(id, true)?,
+            v => {
+                let (name, fid, flags, children) = match self.get(v.index().unwrap_or(0)) {
+                    Some(o) => (
+                        o.s("name").map(str::to_string),
+                        o.u("id"),
+                        o.u("flags"),
+                        o.get("children").cloned(),
+                    ),
+                    None => (None, None, None, None),
+                };
+                self.put(id, "node", v);
+                if let Some(s) = name {
+                    self.put(id, "name", s);
+                }
+                if let Some(x) = fid {
+                    self.put(id, "id", Val::U(x));
+                }
+                if let Some(x) = flags {
+                    self.put(id, "flags", Val::U(x));
+                }
+                if let Some(c) = children {
+                    self.put(id, "children", c);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The feature node: name, flags, feature id (= KeyWords id), comment, children, order,
+    /// version stamps, display state. Parameters (D1 …) carry a short form.
+    fn node(&mut self, id: usize, no_name: bool) -> Res<()> {
+        let name = if no_name { String::new() } else { self.str()? };
+        self.put(id, "name", name);
+        self.skip(4)?;
+        let flags = self.u32()?;
+        self.put(id, "flags", flags);
+        let fid = self.u32()?;
+        self.put(id, "id", fid);
+        let short = fid == 0xffff_ffff && !no_name;
+        if self.legacy {
+            if short {
+                self.skip(2)?;
+                return Ok(());
+            }
+            self.skip(4 + 2)?;
+        } else {
+            self.skip(4)?;
+            let c = self.str()?;
+            if !c.is_empty() {
+                self.put(id, "comment", c);
+            }
+            if short {
+                self.skip(2)?;
+                return Ok(());
+            }
+            self.skip(4 + 2)?;
+        }
+        let n = self.u16()?;
+        let children = self.objects_n(n.into())?;
+        self.put(id, "children", children);
+        self.skip(12)?;
+        let order = self.u32()?;
+        self.put(id, "order", order);
+        self.skip(1 + 4)?;
+        let cv = self.u32()?;
+        self.put(id, "created_version", cv);
+        self.skip(4)?;
+        let mv = self.u32()?;
+        self.put(id, "modified_version", mv);
+        self.skip(8 + 4 + 2)?;
+        self.str()?;
+        let tail = self.bytes(54)?;
+        self.put(id, "tail", Val::Bytes(tail));
+        self.skip(2)?;
+        if !self.legacy {
+            self.skip(8)?;
+        }
+        if self.node_no_state {
+            self.node_no_state = false;
+            return Ok(());
+        }
+        let state = self.u32()?;
+        self.put(id, "state", state);
+        Ok(())
+    }
+
+    /// Origin, normal, optional rotation (fields suffixed `sfx`).
+    fn plane_frame(&mut self, id: usize, sfx: &'static str) -> Res<()> {
+        let (o, n, r) = match sfx {
+            "" => ("origin", "normal", "rot"),
+            _ => ("origin2", "normal2", "rot2"),
+        };
+        let origin = self.vec3()?;
+        self.put(id, o, origin);
+        let normal = self.vec3()?;
+        self.put(id, n, normal);
+        if self.u8()? != 0 {
+            let rot = vec![
+                Val::from(self.vec3()?),
+                Val::from(self.vec3()?),
+                Val::from(self.vec3()?),
+            ];
+            self.put(id, r, rot);
+        }
+        if sfx.is_empty() {
+            let v = self.vec3()?;
+            self.put(id, "v", v);
+        }
+        Ok(())
+    }
+
+    fn profile_tail(&mut self, id: usize) -> Res<()> {
+        self.skip(4)?;
+        self.skip(4)?;
+        let t = self.u32()?;
+        self.put(id, "profile_type", t);
+        if t > 101 && t & 1 == 1 {
+            self.skip(2)?;
+            let c = self.object()?;
+            self.put(id, "chooser", c);
+            self.skip(6)?;
+            return Ok(());
+        }
+        self.skip(4)?;
+        let n = self.u16()?;
+        let objs = self.objects_n(n.into())?;
+        self.put(id, "objs", objs);
+        let m = self.u16()?;
+        let edges = self.objects_n(m.into())?;
+        self.put(id, "edges", edges);
+        if !self.legacy {
+            self.skip(4)?;
+        }
+        Ok(())
+    }
+
+    /// The attribute block of sketch objects: 35 bytes, one object (an external reference such
+    /// as "coincident with the Origin", else null), 27 bytes (19 in 2011).
+    fn attrs(&mut self) -> Res<Val> {
+        self.skip(35)?;
+        let ext = self.object()?;
+        self.skip(if self.legacy { 19 } else { 27 })?;
+        Ok(ext)
+    }
+
+    /// A sketch: points, lines, arcs, dimensions, relations, regions, its plane and placement.
+    fn sketch(&mut self, id: usize) -> Res<()> {
+        let legacy = self.legacy;
+        let n = self.u16()?;
+        self.skip(2)?;
+        let mut points = Vec::new();
+        for _ in 0..n {
+            // u16 q (1 = tied to outside geometry), u32, u32 id, attributes, u16 kind, x, y,
+            // u16 flags, u16 uses, two handle slots, u16 arcs centred here, i32 −2, 36 bytes
+            self.skip(2 + 4)?;
+            let pid = self.u32()?;
+            let ext = self.attrs()?;
+            let kind = self.u16()?;
+            let x = self.f64()?;
+            let y = self.f64()?;
+            let flags = self.u16()?;
+            self.skip(2)?;
+            self.object()?;
+            self.object()?;
+            self.skip(2 + 4 + 36)?;
+            points.push(Val::List(vec![
+                Val::from(pid),
+                ext,
+                Val::from(kind),
+                Val::from(x),
+                Val::from(y),
+                Val::from(flags),
+            ]));
+        }
+        self.put(id, "points", points);
+        let lines = self.segments(false)?;
+        self.put(id, "lines", lines);
+        self.skip(6)?;
+        let arcs = self.segments(true)?;
+        self.put(id, "arcs", arcs);
+        self.skip(30)?;
+        let n = self.u16()?;
+        let diams = self.objects_n(n.into())?;
+        let n = self.u16()?;
+        let dims = self.objects_n(n.into())?;
+        let n = self.u16()?;
+        let dims3 = self.objects_n(n.into())?;
+        let n = self.u16()?;
+        let offsets = self.objects_n(n.into())?;
+        let mut all_dims = diams;
+        all_dims.extend(dims);
+        all_dims.extend(dims3);
+        all_dims.extend(offsets);
+        self.put(id, "dims", all_dims);
+        let mut rels = Vec::new();
+        for k in 1..=3 {
+            rels.extend(self.relations(k, 0)?);
+        }
+        self.skip(6)?;
+        let n = self.u16()?;
+        for _ in 0..n {
+            self.sketch_pattern()?;
+        }
+        rels.extend(self.relations(2, 20)?);
+        self.put(id, "relations", rels);
+        self.object_as("@oblist")?;
+        // 8 bytes in 2011, 12 in 2022, 14 in 2026
+        self.skip(match self.version {
+            _ if legacy => 8,
+            v if v >= 19000 => 14,
+            _ => 12,
+        })?;
+        self.skip(4)?;
+        self.skip(4 * if legacy { 13 } else { 14 })?;
+        if legacy {
+            self.skip(14)?;
+        } else {
+            self.skip(16)?;
+        }
+        let name = self.str()?;
+        self.put(id, "sketch_name", name);
+        self.skip(2 + 4 + 4 + 4 + 4)?;
+        self.skip(24 + 8 + 28)?;
+        let regions = self.object_as("@oblist")?;
+        self.put(id, "regions", regions);
+        self.skip(if legacy { 10 } else { 30 })?;
+        let nc = self.u32()?;
+        self.skip(4)?;
+        let mut chains = Vec::new();
+        for _ in 0..nc {
+            chains.push(self.object()?);
+            self.skip(4 + 4 + 4 + 2 + 4 + 20)?;
+        }
+        self.put(id, "chains", chains);
+        self.skip(4)?;
+        let on_plane = self.u8()?;
+        self.put(id, "on_plane", on_plane);
+        if on_plane == 0 {
+            // a sketch on a face: the face as an embedded, zlib-compressed Parasolid transmit file
+            self.skip(4 + 1 + 4 + 16)?;
+            let raw = self.u32()?;
+            self.put(id, "face_raw_size", raw);
+            let n = self.u32()? as usize;
+            let ps = self.bytes(n)?;
+            self.put(id, "face_parasolid", Val::Bytes(ps));
+            self.skip(12)?;
+            let ne = self.u16()?;
+            let fe = self.objects_n(ne.into())?;
+            self.put(id, "face_edges", fe);
+            self.skip(12)?;
+            let nk = self.u32()?;
+            self.skip(4 * nk as usize + 4)?;
+        } else {
+            self.skip(10)?;
+        }
+        self.skip(4 + 2)?;
+        let axis = self.object()?;
+        self.put(id, "axis", axis);
+        let plane = self.object()?;
+        self.put(id, "plane", plane);
+        if on_plane == 0 {
+            let fp = self.object()?;
+            self.put(id, "face_plane", fp);
+            self.skip(4)?;
+            self.rotation(id)?;
+            let off = self.vec3()?;
+            self.put(id, "offset", off);
+            let s = self.f64()?;
+            self.put(id, "scale", s);
+            self.skip(5 + 23 + 8 + 5)?;
+        } else {
+            self.skip(6)?;
+            self.rotation(id)?;
+            self.skip(24)?;
+            let s = self.f64()?;
+            self.put(id, "scale", s);
+            self.skip(3 + 4)?;
+        }
+        Ok(())
+    }
+
+    fn rotation(&mut self, id: usize) -> Res<()> {
+        if self.u8()? != 0 {
+            let rot = vec![
+                Val::from(self.vec3()?),
+                Val::from(self.vec3()?),
+                Val::from(self.vec3()?),
+            ];
+            self.put(id, "rot", rot);
+        }
+        Ok(())
+    }
+
+    /// Lines or arcs: u16 count, u32, then per entity u32 order, i32 id, attributes, u16 start,
+    /// u16 end, u16 a (0 = construction), u16 b, f64 −1, u32 type; arcs add u16 centre, four
+    /// i32 and a u16. Values: [order, id, ext, start, end, a, b, type, centre].
+    fn segments(&mut self, arc: bool) -> Res<Vec<Val>> {
+        let n = self.u16()?;
+        self.skip(4)?;
+        let mut out = Vec::new();
+        for _ in 0..n {
+            let order = self.u32()?;
+            let sid = self.i32()?;
+            let ext = self.attrs()?;
+            let s = self.u16()?;
+            let e = self.u16()?;
+            let a = self.u16()?;
+            let b = self.u16()?;
+            self.skip(8)?;
+            let t = self.u32()?;
+            let mut v = vec![
+                Val::from(order),
+                Val::from(sid),
+                ext,
+                Val::from(s),
+                Val::from(e),
+                Val::from(a),
+                Val::from(b),
+                Val::from(t),
+            ];
+            if arc {
+                v.push(Val::from(self.u16()?));
+                self.skip(18)?;
+            }
+            out.push(Val::List(v));
+        }
+        Ok(out)
+    }
+
+    /// Relations constraining `k` entities: u16 count, then per relation 8 bytes, i32 −1, 16
+    /// bytes (14 in 2011), u32 type (`swConstraintType_e`), u32 2, (2011: u16), u16, i16, u16,
+    /// the handles, and per arity a tail. Values: [type, handles...].
+    fn relations(&mut self, k: usize, extra: usize) -> Res<Vec<Val>> {
+        let n = self.u16()?;
+        let mut out = Vec::new();
+        for _ in 0..n {
+            // the stretch before the type is 14 bytes in 2011, 16 in 2022, 17 in 2025. The
+            // type is followed by u32 2 in all but a few (a 2011 loft's sketch): that picks
+            // another length only when the version's own doesn't fit
+            self.skip(8 + 4)?;
+            let own = match self.version {
+                _ if self.legacy => 14,
+                v if v >= 18000 => 17,
+                _ => 16,
+            };
+            let fits = |m: usize| self.peek_u32_at(self.p + m + 4) == 2;
+            let mid = if fits(own) {
+                own
+            } else {
+                [16, 17, 14, 15, 18]
+                    .into_iter()
+                    .find(|&m| fits(m))
+                    .unwrap_or(own)
+            };
+            self.skip(mid)?;
+            let t = self.u32()?;
+            self.skip(4)?;
+            if self.legacy {
+                self.skip(2)?;
+            }
+            self.skip(6)?;
+            let mut v = vec![Val::from(t)];
+            for _ in 0..k {
+                v.push(self.object()?);
+            }
+            match k {
+                2 => self.skip(8 + 8 + 24)?,
+                3 => self.skip(6)?,
+                _ => {}
+            }
+            self.skip(extra)?;
+            out.push(Val::List(v));
+        }
+        Ok(out)
+    }
+
+    fn sketch_pattern(&mut self) -> Res<()> {
+        self.skip(12 + 6 + 4 + 24)?;
+        self.object()?;
+        self.skip(4)?;
+        self.object()?;
+        self.skip(6)?;
+        self.object()?;
+        self.skip(8)?;
+        self.object()?;
+        self.skip(6)?;
+        self.object()?;
+        Ok(())
+    }
+
+    fn sketch_dim_head(&mut self, id: usize) -> Res<()> {
+        self.skip(4)?;
+        let p = self.object()?;
+        self.put(id, "param", p);
+        // u8, then the dimension's tolerance (moDimTolerance_c; null when it has none)
+        self.skip(1)?;
+        let t = self.object()?;
+        self.put(id, "tolerance", t);
+        let i = self.u32()?;
+        self.put(id, "sketch_id", i);
+        // 16 bytes; 17 from 2025, as in the relations
+        self.skip(if self.version >= 18000 { 17 } else { 16 })?;
+        Ok(())
+    }
+
+    /// The tail after a reference to outside geometry: a version block, then (version ≥ 15000)
+    /// a backed-up copy of the entity, else two u32 and its name.
+    fn ext_ref_tail(&mut self, id: usize) -> Res<()> {
+        let at = self.p;
+        if self.legacy {
+            self.skip(34)?;
+            let v = self.peek_u32_at(at + 30);
+            self.put(id, "version", v);
+            self.skip(10)?;
+            let s = self.str()?;
+            self.put(id, "name", s);
+            return Ok(());
+        }
+        // 52 bytes (version at 34); 56 from 2023 (version 16000)
+        self.skip(if self.version >= 16000 { 56 } else { 52 })?;
+        let v = self.peek_u32_at(at + 34);
+        self.put(id, "version", v);
+        if v >= 15000 {
+            let b = self.object()?;
+            self.put(id, "backup", b);
+        } else {
+            self.skip(8)?;
+            let s = self.str()?;
+            self.put(id, "name", s);
+        }
+        Ok(())
+    }
+
+    /// The header of features that make or change a body: codes, boss (101) or cut (102), the
+    /// bodies acted on.
+    fn body_header(&mut self, id: usize, short: bool) -> Res<()> {
+        self.skip(if short { 8 } else { 10 })?;
+        // (u16 1, u16 code) pairs: one, then u32 n and n more
+        let mut codes = vec![Val::from(self.u32()? >> 16)];
+        let nc = self.u32()?;
+        for _ in 0..nc {
+            codes.push(Val::from(self.u32()? >> 16));
+        }
+        self.put(id, "codes", codes);
+        self.skip(2)?;
+        self.skip(4)?;
+        let op = self.u32()?;
+        self.put(id, "op", op);
+        self.skip(4)?;
+        let n = self.u32()?;
+        let mut scope = Vec::new();
+        for _ in 0..n {
+            self.skip(2)?;
+            scope.push(self.object()?);
+            let k = self.u32()?;
+            self.skip(4 * k as usize + 12)?;
+        }
+        self.put(id, "scope", scope);
+        self.skip(8)?;
+        Ok(())
+    }
+
+    /// After the body header of extrude, cut, revolve and split line: the per-body chooser, the
+    /// bounding box, the owner, extra groups, a u32.
+    fn body_tail(&mut self, id: usize) -> Res<()> {
+        let b = self.object()?;
+        self.put(id, "bodies", b);
+        self.skip(4)?;
+        let bb = self.object()?;
+        self.put(id, "bbox", bb);
+        self.skip(6)?;
+        let o = self.object()?;
+        self.put(id, "owner", o);
+        self.extra_groups()?;
+        self.skip(4)?;
+        Ok(())
+    }
+
+    fn extra_groups(&mut self) -> Res<()> {
+        let ng = self.u32()?;
+        self.skip(4)?;
+        for _ in 0..ng {
+            self.rep_chains = true;
+            let g = self.object();
+            self.rep_chains = false;
+            g?;
+            self.skip(4)?;
+            self.object()?;
+            self.skip(2)?;
+        }
+        self.skip(8)?;
+        Ok(())
+    }
+
+    /// A face or edge picked by name: u32 1, u32 0, u32 kind (6 face, 4 edge), u8, u16, u8,
+    /// u32 tag, a 64-bit key twice, u16, the naming tree, a tail.
+    fn topo_ref(&mut self, id: usize, class: &str) -> Res<()> {
+        self.skip(8)?;
+        let kind = self.u32()?;
+        self.put(id, "kind", kind);
+        self.skip(4)?;
+        let tag = self.u32()?;
+        self.put(id, "tag", tag);
+        self.skip(16 + 2)?;
+        if class == "moFaceRef_c" {
+            let reps = self.null_list()?;
+            self.put(id, "reps", reps);
+            if self.rep_chains {
+                loop {
+                    let l = self.null_list()?;
+                    if l.is_empty() {
+                        break;
+                    }
+                }
+            }
+            let n = if self.legacy { 6 } else { 18 } - if kind == 1 { 2 } else { 0 };
+            self.skip(n)?;
+        } else {
+            let r = self.object()?;
+            self.put(id, "rep", r);
+            self.skip(if self.legacy { 2 } else { 14 })?;
+        }
+        Ok(())
+    }
+
+    fn null_list(&mut self) -> Res<Vec<Val>> {
+        let mut out = Vec::new();
+        loop {
+            match self.object()? {
+                Val::Null => return Ok(out),
+                v => out.push(v),
+            }
+        }
+    }
+
+    fn rep_head(&mut self, id: usize) -> Res<()> {
+        let c = self.object()?;
+        self.put(id, "ctx", c);
+        let f = self.object()?;
+        self.put(id, "fr", f);
+        Ok(())
+    }
+
+    fn child(&mut self, id: usize) -> Res<()> {
+        let c = self.object()?;
+        self.put(id, "child", c);
+        Ok(())
+    }
+
+    /// A displayed dimension: settings (with its annotation views), the handle to the dimension
+    /// and its value, an undecoded placement block, a favourites handle, more settings.
+    fn display_dim(&mut self, id: usize, after_2011: Option<usize>) -> Res<()> {
+        self.skip(151)?;
+        let nv = self.u32()?;
+        self.skip(4 * nv as usize)?;
+        self.skip(if self.legacy { 374 - 159 } else { 556 - 159 })?;
+        let h = self.object()?;
+        self.put(id, "handle", h);
+        self.skip_to_object("moFavoriteHandle_c", &FAV_SIG)?;
+        self.object()?;
+        self.skip(if self.legacy {
+            after_2011.unwrap_or(248)
+        } else {
+            374
+        })?;
+        Ok(())
+    }
+
+    /// Fillet, chamfer, shell: node, 58 bytes, the data object, u32 n, the target named with
+    /// n − 1 representations.
+    fn applied(&mut self, id: usize) -> Res<()> {
+        self.feature(id)?;
+        self.skip(58)?;
+        let d = self.object_as("moPMarkRecord_c")?;
+        self.put(id, "data", d);
+        let n = self.u32()?;
+        self.surf_reps = Some(n.saturating_sub(1));
+        let t = self.object();
+        self.surf_reps = None;
+        self.put(id, "target", t?);
+        Ok(())
+    }
+}

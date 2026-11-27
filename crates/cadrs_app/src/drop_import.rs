@@ -167,6 +167,9 @@ pub fn dropped(world: &mut World, paths: Vec<PathBuf>) {
             (DropKind::Model | DropKind::Mesh, Page::PartStudio) => {
                 crate::import_dialog::import_dropped(world, &path)
             }
+            (DropKind::Model, Page::Documents) if crate::solidworks_import::is_part(&path) => {
+                crate::solidworks_import::import_document(world, &path)
+            }
             (DropKind::Model, Page::Documents) => {
                 let theme = world.resource::<Theme>().clone();
                 let mut commands = world.commands();

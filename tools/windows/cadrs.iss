@@ -85,6 +85,11 @@ Root: HKA; Subkey: "Software\Classes\Applications\cadrs.exe\shell\open\command";
 #emit Model("brp")
 #emit Model("stl")
 #emit Model("glb")
+#emit Model("x_t")
+#emit Model("x_b")
+#emit Model("xmt_txt")
+#emit Model("xmt_bin")
+#emit Model("sldprt")
 Root: HKA; Subkey: "Software\Classes\.cadrs\OpenWithProgids"; ValueType: string; ValueName: "cadrs.Document"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\cadrs.exe\SupportedTypes"; ValueType: string; ValueName: ".cadrs"; ValueData: ""
 

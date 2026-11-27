@@ -52,6 +52,12 @@ pub enum ImportFormat {
     /// glTF binary (`.glb`): its meshes, a part per closed piece of each (else a surface),
     /// in metres and +Y up unless told otherwise ([`crate::glb`]).
     Glb,
+    /// A Parasolid transmit file (`.x_t` text, `.x_b` binary): translated to STEP
+    /// ([`ImportFormat::kernel_bytes`]) and read as one.
+    Parasolid,
+    /// A SolidWorks part (`.sldprt`): the saved configuration's Parasolid body, as
+    /// [`Self::Parasolid`]. (Its feature history is `cadrs_solidworks`'s.)
+    SolidWorks,
 }
 
 impl ImportFormat {
@@ -67,6 +73,8 @@ impl ImportFormat {
             "iges" | "igs" => Some(Self::Iges),
             "brep" | "brp" => Some(Self::Brep),
             "glb" => Some(Self::Glb),
+            "x_t" | "x_b" | "xmt_txt" | "xmt_bin" => Some(Self::Parasolid),
+            "sldprt" => Some(Self::SolidWorks),
             _ => None,
         }
     }
@@ -83,7 +91,25 @@ impl ImportFormat {
             Self::Iges => "IGES",
             Self::Brep => "BREP",
             Self::Glb => "GLB",
+            Self::Parasolid => "Parasolid",
+            Self::SolidWorks => "SolidWorks",
         }
+    }
+
+    /// The bytes the kernel reads for a file of this format: Parasolid and SolidWorks files
+    /// are translated to STEP first; the others are read as they are.
+    pub fn kernel_bytes<'a>(self, bytes: &'a [u8]) -> Result<std::borrow::Cow<'a, [u8]>, String> {
+        use std::borrow::Cow;
+        let transmit: Cow<[u8]> = match self {
+            Self::Parasolid => Cow::Borrowed(bytes),
+            Self::SolidWorks => {
+                let doc = cadrs_sldprt::SwDocument::read(bytes)?;
+                Cow::Owned(doc.active_partition()?.data)
+            }
+            _ => return Ok(Cow::Borrowed(bytes)),
+        };
+        let out = cadrs_parasolid::transmit_to_step(&transmit)?;
+        Ok(Cow::Owned(out.step.into_bytes()))
     }
 
     /// The kernel's B-rep exchange format (the XDE reader), for STEP, IGES and BREP.
@@ -92,18 +118,24 @@ impl ImportFormat {
             Self::Step => Some(cadrs_kernel::exchange::ExchangeFormat::Step),
             Self::Iges => Some(cadrs_kernel::exchange::ExchangeFormat::Iges),
             Self::Brep => Some(cadrs_kernel::exchange::ExchangeFormat::Brep),
+            // Translated to STEP on the way in.
+            Self::Parasolid | Self::SolidWorks => {
+                Some(cadrs_kernel::exchange::ExchangeFormat::Step)
+            }
             Self::Stl | Self::Glb => None,
         }
     }
 
     /// The extensions of the B-rep files the kernel's XDE reader takes (the files flow's
     /// picker, [`structure`]).
-    pub const EXCHANGE_EXTENSIONS: [&'static str; 6] =
-        ["step", "stp", "iges", "igs", "brep", "brp"];
+    pub const EXCHANGE_EXTENSIONS: [&'static str; 10] = [
+        "step", "stp", "iges", "igs", "brep", "brp", "x_t", "x_b", "sldprt", "xmt_txt",
+    ];
 
     /// The extensions of every file the Import feature reads.
-    pub const EXTENSIONS: [&'static str; 9] = [
-        "step", "stp", "iges", "igs", "brep", "brp", "stl", "p21", "glb",
+    pub const EXTENSIONS: [&'static str; 14] = [
+        "step", "stp", "iges", "igs", "brep", "brp", "stl", "p21", "glb", "x_t", "x_b", "xmt_txt",
+        "xmt_bin", "sldprt",
     ];
 
     /// A mesh (STL, GLB): its numbers have no units of their own (*Specify units*).
@@ -119,9 +151,10 @@ impl ImportFormat {
         }
     }
 
-    /// Whether its +Y is up unless told otherwise (glTF says so).
+    /// Whether its +Y is up unless told otherwise (glTF says so, and SolidWorks parts are).
     pub fn y_up_by_default(self) -> bool {
-        self == Self::Glb
+        // SolidWorks models +Y up; its Front, Top and Right planes then land on cadrs's.
+        matches!(self, Self::Glb | Self::SolidWorks)
     }
 }
 
@@ -260,6 +293,8 @@ impl ImportFeature {
                 ImportFormat::Iges => "igs".into(),
                 ImportFormat::Brep => "brep".into(),
                 ImportFormat::Glb => "glb".into(),
+                ImportFormat::Parasolid => "x_t".into(),
+                ImportFormat::SolidWorks => "sldprt".into(),
             })
     }
 
@@ -270,7 +305,11 @@ impl ImportFeature {
             ImportFormat::Stl | ImportFormat::Glb => {
                 self.units.unwrap_or(self.format.default_unit()).mm()
             }
-            ImportFormat::Step | ImportFormat::Iges | ImportFormat::Brep => 1.0,
+            ImportFormat::Step
+            | ImportFormat::Iges
+            | ImportFormat::Brep
+            | ImportFormat::Parasolid
+            | ImportFormat::SolidWorks => 1.0,
         }
     }
 }
@@ -279,6 +318,12 @@ impl ImportFeature {
 fn sniff(bytes: &[u8]) -> Option<ImportFormat> {
     if bytes.starts_with(b"glTF") {
         return Some(ImportFormat::Glb);
+    }
+    if cadrs_sldprt::container::Streams::is_container(bytes) {
+        return Some(ImportFormat::SolidWorks);
+    }
+    if cadrs_parasolid::is_transmit(bytes) {
+        return Some(ImportFormat::Parasolid);
     }
     let head = String::from_utf8_lossy(&bytes[..bytes.len().min(512)]).to_ascii_uppercase();
     if head.contains("ISO-10303-21") {

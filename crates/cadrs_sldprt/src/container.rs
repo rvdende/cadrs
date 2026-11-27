@@ -34,6 +34,18 @@ pub struct Streams {
 }
 
 impl Streams {
+    /// Whether `bytes` look like a SolidWorks document: the modern archive's marker at bytes
+    /// 4..8, or an OLE compound file holding a `Config-0-Partition` or `Contents` stream name.
+    pub fn is_container(bytes: &[u8]) -> bool {
+        if bytes.len() >= 30 && bytes[4..8] == [0, 0, 0, 4] {
+            // `Contents/`, each byte rotated as the names are.
+            let marker = [0x34, 0xf6, 0xe6, 0x47, 0x56, 0xe6, 0x47, 0x37, 0xf2];
+            return find(&bytes[..bytes.len().min(4096)], &marker, 0).is_some();
+        }
+        bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1])
+            && Self::read(bytes).is_ok_and(|s| s.names().any(|n| n.ends_with("-Partition")))
+    }
+
     /// Reads every stream of a SolidWorks document.
     pub fn read(bytes: &[u8]) -> Result<Self, String> {
         if bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]) {

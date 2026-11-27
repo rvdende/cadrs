@@ -797,7 +797,7 @@ pub struct ConnectParameter {
 /// Imports a file into the open document as a new Part Studio tab holding an Import feature.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ImportFile {
-    /// The file's path on this computer: STEP, IGES, BREP, STL or GLB, or a cadrs document
+    /// The file's path on this computer: STEP, IGES, BREP, Parasolid (.x_t/.x_b), SolidWorks (.sldprt), STL or GLB, or a cadrs document
     /// package (.cadrs), which is copied into the library and opened instead.
     pub path: String,
     /// The new Part Studio tab's name; omitted: the file's name without its extension.

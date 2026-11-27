@@ -1,0 +1,391 @@
+//! The configuration archive (`Config-N`): the MFC archive that `Config-N-ResolvedFeatures`
+//! continues. Reading it names the classes the feature tree uses without defining them (the
+//! feature node, the component, the object list, the feature data …) and, for SolidWorks 2011
+//! files, gives the feature tree's first index.
+//!
+//! It holds the part document (`moPart_c`): its node, display properties, units, plane
+//! defaults, material, document properties, lights, named views, sketch-block manager and PMI
+//! marks. Ported from `config0.js` of the EXP-081 reader of *SLDPRT format research* (blussyya;
+//! code Apache-2.0). Layouts are written there as field lists (`u32 name`, `f64*4 v`, `str s`,
+//! `obj o`, `b12` raw bytes; `11:` only in SolidWorks 2011 files, `22:` only in later ones),
+//! which [`Reader::seq`] reads as written.
+
+use std::collections::HashMap;
+
+use crate::archive::{ArchiveError, Reader, Res, Val};
+
+/// What reading a configuration archive gave.
+#[derive(Debug, Clone)]
+pub struct Config0 {
+    /// Every class it defines, by archive index.
+    pub classes: HashMap<u32, String>,
+    /// The index after its last object: the feature tree's first index.
+    pub next: u32,
+    /// Whether it read to the last byte.
+    pub complete: bool,
+    pub error: Option<ArchiveError>,
+    pub legacy: bool,
+}
+
+/// Reads a `Config-N` stream.
+pub fn read_config0(b: &[u8], version: u32) -> Config0 {
+    let legacy = crate::container::find(&b[..b.len().min(40)], b"moHeader_c", 0).is_some();
+    let mut r = Reader::new(b, if legacy { 1 } else { 2 }, HashMap::new(), legacy);
+    r.version = version;
+    r.config0 = true;
+    let res = r.object();
+    let complete = res.is_ok() && r.p == b.len();
+    let error = match res {
+        Err(e) => Some(e),
+        Ok(_) if !complete => Some(ArchiveError::Other {
+            message: format!("{} unread bytes", b.len() - r.p),
+            at: r.p,
+        }),
+        Ok(_) => None,
+    };
+    Config0 {
+        classes: r.classes.iter().map(|(k, c)| (*k, c.name.clone())).collect(),
+        next: r.next,
+        complete,
+        error,
+        legacy,
+    }
+}
+
+const UNIT: &str = "u32 unit, u32 a, f64 round, u32 decimals, u32 b, f64 angle, u32*4 c, 22:b14";
+const LIGHT: &str = "f64*3 v, u32 color, u32 a, u32 b, u32 c, u32 d, str name, b12, f64 e, u32 f, f64 g, u32 h";
+const THREADS_HEAD: &str = "u32*3 b, u32 c, u32 d";
+const THREADS: &str = "f64 e, f64*3 f, f64*3 g, f64*3 h, f64 k, b16 l, u32 m, b16 n, f64 p, 22:b16 q, 22:str s1, \
+                       22:str s2, 22:b28 t, 22:f64*9 rot, 22:u32 u, 22:u32 v, 22:u16 w";
+const VISUAL: &str = "u32 color, u32 a, u32 b, str s0, str material, f64*4 v, b20, u32*5 c, str s1, u32*4 d, \
+    str appearance, u8 e, u32 color2, f32*4 f0, f32 f1, f32*4 f2, f32 f3, u32 g, f32 h0, f32 h1, f32*3 h2, b12, \
+    str texture, u32 color3, f32 k0, f32 k1, str s2, f32*2 k2, u32 m0, u32 m1, f32*11 m2, f32 angle, f32 n0, \
+    11:f32 n1, 11:str s5, 11:u32*2 q0, 11:str s6, 11:u32*2 q1, \
+    22:f32*2 n1, 22:str s3, 22:u32 p0, 22:str*3 s4, 22:b92, 22:str s5, 22:u32*2 q0, 22:str s6, 22:u32*2 q1, \
+    22:str s7, 22:u32 q2, 22:u32 q3, 22:i32 q4, 22:u32*2 q5";
+
+impl Reader<'_> {
+    /// Reads fields by a field list (see the module doc). Named scalars are kept on the object.
+    pub(crate) fn seq(&mut self, id: usize, spec: &str) -> Res<()> {
+        for f in spec.split(',').map(str::trim).filter(|f| !f.is_empty()) {
+            let (only, f) = match f.split_once(':') {
+                Some((o, rest)) => (Some(o), rest),
+                None => (None, f),
+            };
+            match only {
+                Some("11") if !self.legacy => continue,
+                Some("22") if self.legacy => continue,
+                _ => {}
+            }
+            let (ty, name) = match f.split_once(' ') {
+                Some((t, n)) => (t, Some(n.trim())),
+                None => (f, None),
+            };
+            let (ty, times) = match ty.split_once('*') {
+                Some((t, n)) => (t, n.parse::<usize>().unwrap_or(1)),
+                None => (ty, 1),
+            };
+            let mut vals = Vec::with_capacity(times);
+            for _ in 0..times {
+                let v = match ty {
+                    "u8" => Val::from(self.u8()?),
+                    "u16" => Val::from(self.u16()?),
+                    "u32" => Val::from(self.u32()?),
+                    "i32" => Val::from(self.i32()?),
+                    "f32" => Val::from(f64::from(f32::from_bits(self.u32()?))),
+                    "f64" => Val::from(self.f64()?),
+                    "str" => Val::from(self.str()?),
+                    "obj" => self.object()?,
+                    t if t.starts_with('b') => {
+                        let n: usize = t[1..].parse().map_err(|_| ArchiveError::Other {
+                            message: format!("bad field {f}"),
+                            at: self.p,
+                        })?;
+                        self.skip(n)?;
+                        Val::Null
+                    }
+                    _ => return self.err(format!("bad field {f}")),
+                };
+                vals.push(v);
+            }
+            if let Some(n) = name {
+                let v = if times == 1 { vals.pop().unwrap_or(Val::Null) } else { Val::List(vals) };
+                if !matches!(v, Val::Null) {
+                    self.put(id, intern(n), v);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The configuration archive's classes; `None` for a class it has no layout for.
+    pub(crate) fn read_config0_class(&mut self, class: &str, id: usize) -> Option<Res<()>> {
+        Some(match class {
+            "moNodeName_c" if self.part_node => {
+                self.part_node = false;
+                self.seq(id, "str name, u32 a, u32 flags, u32 id, u32 b, 22:str comment, 22:u32 c")
+            }
+            "moPart_c" => self.part(id),
+            "moHeader_c" => (|| {
+                for _ in 0..3 {
+                    self.object()?;
+                }
+                self.seq(id, "u32 created, u32 nextId, u16 a, u32 stampA")?;
+                self.object()?;
+                self.seq(id, "u32 stampB, u32*2 c, u32 rebuilt, b22, u32 saved")?;
+                self.object()?;
+                self.seq(id, "u32 d, u32 version")
+            })(),
+            "su_CStringArray" => (|| {
+                let n = self.count()?;
+                for _ in 0..n {
+                    self.str()?;
+                }
+                Ok(())
+            })(),
+            "moLogs_c" => (|| {
+                let n = self.count()?;
+                for _ in 0..n {
+                    self.object()?;
+                }
+                self.u32()?;
+                let s = self.str()?;
+                self.put(id, "name", s);
+                Ok(())
+            })(),
+            "moStamp_c" => self.seq(id, "u32 a, u16 b, u32 time, str what"),
+            "moVisualProperties_c" => self.seq(id, VISUAL),
+            "moUnitsTable_c" => (|| {
+                let n = self.count()?;
+                for _ in 0..n {
+                    self.object()?;
+                }
+                Ok(())
+            })(),
+            "moLengthUserUnits_c" => (|| {
+                self.seq(id, UNIT)?;
+                self.u16()?;
+                self.object()?;
+                Ok(())
+            })(),
+            "moAngleUserUnits_c" | "moUnitSysUnits_c" | "moForceUnits_c" | "moPowerUnits_c" | "moEnergyUnits_c"
+            | "moTimeUnits_c" => (|| {
+                self.seq(id, UNIT)?;
+                self.u16()?;
+                Ok(())
+            })(),
+            "moNumberUserUnits_c" | "moFloatNumberUserUnits_c" | "moSpringConstantUnits_c" | "moStressUnits_c"
+            | "moGravityUnits_c" | "moLinearMotorUnits_c" | "moRotaryMotorUnits_c" | "moFrequencyUserUnits_c" => {
+                self.seq(id, UNIT)
+            }
+            "moDensityUnits_c" => (|| {
+                self.seq(id, UNIT)?;
+                self.seq(id, "u16 mass, u16 length, u8 e, 22:b6 f")
+            })(),
+            "moUnitComponent_c" if self.config0 => self.seq(id, "u32 a, u32 b, u16 c"),
+            "gcCurvatureObject_c" => self.seq(id, "f64*5 v, b8 filetime"),
+            "moTransRefPlaneData_c" => self.seq(
+                id,
+                "u32 a, u32 b, u32 color, u32 color2, u32 c, u32 d, u8 e, f64*6 size, b24, f64 f, b24, f64 g, \
+                 f64 tol, u32 h, 11:b4 i, 22:u16 i, 22:u32 pat1, 22:u32 pat2, 22:b92",
+            ),
+            "gcXhatch_c" => self.seq(id, "str name, f64 angle, f64 scale, f64 c, u32 d, 22:i32*2 e, 22:u32 f"),
+            "moMaterial_c" => (|| {
+                self.object()?;
+                self.u8()?;
+                Ok(())
+            })(),
+            "moDensityParameter_c" => (|| {
+                if self.object()? == Val::Null {
+                    self.seq(id, "u32 a, u32 flags, i32 id, 22:u32 b, 22:str comment, u16 d")?;
+                }
+                let v = self.f64()?;
+                self.put(id, "value", v);
+                Ok(())
+            })(),
+            "uoModelData_c" => self.seq(id, "b28, 22:b4, u32 a, u32*2 b, u32 c, u32 d"),
+            "moAtom_c" => (|| {
+                self.object()?;
+                self.seq(
+                    id,
+                    "u32 a, u32 flags, i32 id, u32 b, 22:str s, 22:u32 c0, u32*2 c, u32 kind, u32 d, u32 n1, u32 n2, \
+                     u32*3 e, u32 f, i32 g, u32 h, u32 k, u32 m, u32 six",
+                )?;
+                if self.objects[id].u("kind") == Some(102) {
+                    self.object()?;
+                    return Ok(());
+                }
+                self.seq(id, "u32 version, u32 lastId, u32 count")?;
+                let n = self.objects[id].u("count").unwrap_or(0) & 0xffff;
+                self.skip(32 * n as usize)
+            })(),
+            "moPrtExplViewManager_c" => (|| {
+                self.feature(id)?;
+                self.seq(id, "b8 a, i32*2 b, u16 c, u32 d, u32 e, b16 f, u32 g, b8 h")
+            })(),
+            "moAmbientLight_c" => (|| {
+                self.feature(id)?;
+                self.seq(id, LIGHT)
+            })(),
+            "moDirectionLight_c" => (|| {
+                self.feature(id)?;
+                self.seq(id, LIGHT)?;
+                self.seq(id, "f64 lon, f64 lat, b16")
+            })(),
+            "moEnvFolder_c" => (|| {
+                self.feature(id)?;
+                self.seq(id, "22:u32 a, u16 b")
+            })(),
+            "moView_c" => self.view(id),
+            "moAnnotationView_c" => (|| {
+                self.view(id)?;
+                self.seq(id, "b26 a, u32 b, 22:u16 c, 22:i32 d, 22:u32 e, 22:i32*2 f")
+            })(),
+            "moRelMgr_c" => self.rel_mgr(),
+            "moFeatColorTab_c" => self.seq(id, "u32 a, u16 b, u32 c, b8 d"),
+            "moSketchBlockMgr_c" => (|| {
+                self.node_no_state = true;
+                self.feature(id)?;
+                self.seq(id, "b16 guid, u32 a, u32 b, b6 c")?;
+                self.object()?;
+                self.seq(id, "u32 nextNumber, u32 d, 22:u32 n")?;
+                let n = self.objects[id].u("n").unwrap_or(0);
+                self.skip(4 * n as usize)?;
+                self.skip(30)
+            })(),
+            "moPMarkRecord_c" if self.peek_u32_at(self.p) < 5 => self.pmark_config(id),
+            "moCThreadRefMgr_c" => self.seq(id, &format!("b19 a, {THREADS_HEAD}, {THREADS}")),
+            _ => return None,
+        })
+    }
+
+    fn view(&mut self, id: usize) -> Res<()> {
+        let n = self.str()?;
+        self.put(id, "name", n);
+        if self.u8()? != 0 {
+            self.skip(72)?;
+        }
+        self.seq(
+            id,
+            "f64*3 t, f64 s, f64*3 t2, u16 a, f64 scale, b3 b, i32 c, f64 d, u32 e, u32 number, 22:b32",
+        )
+    }
+
+    fn pmark_config(&mut self, id: usize) -> Res<()> {
+        self.seq(id, "u32 version, u32 b, u32 c, u32 n")?;
+        let n = self.objects[id].u("n").unwrap_or(0);
+        for _ in 0..n {
+            self.feature(id)?;
+        }
+        let threads = format!("{THREADS_HEAD}, u16 x, {THREADS}");
+        if self.legacy {
+            return self.seq(id, &format!("b7 a, {threads}"));
+        }
+        self.seq(id, "u32 c2, u32 d, u32 e, u32 f, b16 g")?;
+        self.object()?;
+        self.seq(id, "u32 h, str s1, str s2")?;
+        if self.objects[id].u("version").unwrap_or(0) >= 4 {
+            self.seq(id, &format!("b11 a, {threads}"))?;
+        }
+        Ok(())
+    }
+
+    /// The part document: its node and members, named views, then whatever else it holds.
+    fn part(&mut self, id: usize) -> Res<()> {
+        self.seq(id, "u32 a, 22:u32 b, 22:u32 version")?;
+        if self.legacy {
+            self.object()?;
+        }
+        self.part_node = true;
+        for _ in 0..13 {
+            self.object()?;
+        }
+        self.object()?;
+        loop {
+            let t = self.peek_u16();
+            let named = t == 0xffff && self.b.get(self.p + 6..self.p + 14) == Some(&b"moView_c"[..]);
+            let known = self
+                .classes
+                .values()
+                .find(|c| c.name == "moView_c")
+                .is_some_and(|c| u32::from(t) == (0x8000 | c.index));
+            if !named && !known {
+                break;
+            }
+            self.object()?;
+        }
+        self.seq(id, "u8 b, u32 c, u32 d")?;
+        for _ in 0..3 {
+            self.object()?;
+        }
+        while self.p < self.b.len() {
+            self.object()?;
+        }
+        Ok(())
+    }
+
+    /// Document properties: not split yet. Steps over the bytes up to the next class definition,
+    /// reading the length-unit objects its style records embed where they sit.
+    fn rel_mgr(&mut self) -> Res<()> {
+        let tag = self
+            .classes
+            .values()
+            .find(|c| c.name == "moLengthUserUnits_c")
+            .map(|c| 0x8000 | c.index);
+        let end = self.next_class_def();
+        let mut p = self.p;
+        while p + 2 < end {
+            let w = u32::from(u16::from_le_bytes([self.b[p], self.b[p + 1]]));
+            if Some(w) == tag {
+                let u = self.peek_u32_at(p + 2);
+                let one = self.peek_u32_at(p + 6);
+                let f = self.b.get(p + 10..p + 18).map(|s| f64::from_le_bytes(s.try_into().unwrap())).unwrap_or(f64::NAN);
+                if u < 16 && one == 1 && f.is_finite() && f > 0.0 && f < 1e3 {
+                    self.p = p;
+                    self.object()?;
+                    p = self.p;
+                    continue;
+                }
+            }
+            p += 1;
+        }
+        self.p = end;
+        Ok(())
+    }
+
+    /// The offset of the next class definition (`FF FF`, schema, a name), or the end.
+    pub(crate) fn next_class_def(&self) -> usize {
+        let b = self.b;
+        let mut i = self.p;
+        while i + 7 <= b.len() {
+            if b[i] == 0xff && b[i + 1] == 0xff && b[i + 2] <= 9 && b[i + 3] == 0 && (5..=0x40).contains(&b[i + 4]) && b[i + 5] == 0 {
+                let n = b[i + 4] as usize;
+                if let Some(name) = b.get(i + 6..i + 6 + n) {
+                    if (name[0].is_ascii_alphabetic() || name[0] == b'_') && name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_') {
+                        return i;
+                    }
+                }
+            }
+            i += 1;
+        }
+        b.len()
+    }
+}
+
+/// Field names for [`Reader::seq`]: each name is allocated once for the program's life.
+fn intern(s: &str) -> &'static str {
+    use std::sync::{Mutex, OnceLock};
+    static NAMES: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
+    let mut m = NAMES.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(&k) = m.get(s) {
+        return k;
+    }
+    let k: &'static str = Box::leak(s.to_string().into_boxed_str());
+    m.insert(s.to_string(), k);
+    k
+}
+
+/// A class name as a `&'static str` (the reader's role map holds them).
+pub(crate) fn class_name(s: &str) -> &'static str {
+    intern(s)
+}

@@ -2355,6 +2355,7 @@ dependencies = [
  "cadrs_router_kernels",
  "cadrs_sheetmetal",
  "cadrs_sketch",
+ "cadrs_solidworks",
  "cadrs_ui",
  "cadrs_vars",
  "chrono",
@@ -2409,9 +2410,11 @@ dependencies = [
  "cadrs_fs",
  "cadrs_idf",
  "cadrs_kernel",
+ "cadrs_parasolid",
  "cadrs_render",
  "cadrs_sheetmetal",
  "cadrs_sketch",
+ "cadrs_sldprt",
  "cadrs_vars",
  "directories",
  "earcutr",
@@ -2639,6 +2642,10 @@ dependencies = [
 [[package]]
 name = "cadrs_parasolid"
 version = "0.2.9"
+dependencies = [
+ "cadrs_kernel",
+ "cadrs_sldprt",
+]
 
 [[package]]
 name = "cadrs_pcb"
@@ -2716,6 +2723,19 @@ name = "cadrs_sldprt"
 version = "0.2.9"
 dependencies = [
  "flate2",
+]
+
+[[package]]
+name = "cadrs_solidworks"
+version = "0.2.9"
+dependencies = [
+ "cadrs_core",
+ "cadrs_kernel",
+ "cadrs_sketch",
+ "cadrs_sldprt",
+ "slotmap",
+ "uuid",
+ "web-time",
 ]
 
 [[package]]

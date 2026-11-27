@@ -3763,10 +3763,11 @@ io-flat-export-nothing = 导出失败：没有可导出的展开图
 io-exported-files-to = 已将 { $count } 个文件导出到 { $folder }
 
 ## crates/cadrs_app/src/import_file.rs
-io-import-only-exchange = { $name }：只能导入 STEP、IGES 和 BREP 文件
+io-import-only-exchange = { $name }：只能导入 STEP、IGES、BREP、Parasolid 和 SolidWorks 文件
 io-import-reading = 正在读取 { $name }…
 io-import-kernel-stopped = 内核线程已停止
 io-import-of-failed = 导入 { $name } 失败：{ $error }
+io-import-solidworks-partial = { $name }：并非所有特征都能重建，因此 SolidWorks 保存的零件放在历史旁边的单独标签页中
 io-import-summary-assembly-1-1 = { $format } 文件：包含 1 个零件、1 个实例的装配体
 io-import-summary-assembly-1-n = { $format } 文件：包含 1 个零件、{ $instances } 个实例的装配体
 io-import-summary-assembly-n-1 = { $format } 文件：包含 { $parts } 个零件、1 个实例的装配体

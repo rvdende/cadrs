@@ -3763,10 +3763,11 @@ io-flat-export-nothing = エクスポートに失敗しました：エクスポ�
 io-exported-files-to = { $count } 個のファイルを{ $folder }にエクスポートしました
 
 ## crates/cadrs_app/src/import_file.rs
-io-import-only-exchange = { $name }：インポートできるのは STEP、IGES、BREP ファイルのみです
+io-import-only-exchange = { $name }：インポートできるのは STEP、IGES、BREP、Parasolid、SolidWorks ファイルのみです
 io-import-reading = { $name }を読み込み中…
 io-import-kernel-stopped = カーネルスレッドが停止しました
 io-import-of-failed = { $name }のインポートに失敗しました：{ $error }
+io-import-solidworks-partial = { $name }：一部のフィーチャーを再構築できなかったため、SolidWorks が保存したままの部品を履歴の隣の別タブに置きました
 io-import-summary-assembly-1-1 = { $format } ファイル：1 個のパーツと 1 個のインスタンスからなるアセンブリ
 io-import-summary-assembly-1-n = { $format } ファイル：1 個のパーツと { $instances } 個のインスタンスからなるアセンブリ
 io-import-summary-assembly-n-1 = { $format } ファイル：{ $parts } 個のパーツと 1 個のインスタンスからなるアセンブリ

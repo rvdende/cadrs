@@ -1,0 +1,1192 @@
+//! The SolidWorks feature tree, replayed as cadrs features.
+//!
+//! Each SolidWorks feature becomes the cadrs feature that builds the same thing, through the
+//! command layer. What links them:
+//!
+//! - **Coordinates.** SolidWorks' model space is +Y up, cadrs's +Z up: a SolidWorks point
+//!   `(x, y, z)` (metres) is cadrs's `(x, −z, y)` (mm). That puts SolidWorks' Front, Top and
+//!   Right planes, axes and all, exactly on cadrs's (Onshape's) Front, Top and Right.
+//! - **Sketches** are drawn entity by entity; each SolidWorks entity's cadrs curve is kept
+//!   ([`SketchMap`]), for the faces later features name by it. Relations and dimensions are
+//!   added where they hold the geometry where SolidWorks solved it.
+//! - **Faces and edges**: SolidWorks names a face by the feature that made it and how (the side
+//!   swept from sketch entity N, the start or end cap) and an edge by its two faces; cadrs names
+//!   them the same way ([`FaceOrigin::Side`], [`FaceOrigin::Cap`], [`EdgeName`]), so a fillet's
+//!   edges are found by name in the parts built so far.
+
+use std::collections::HashMap;
+
+use cadrs_core::applied::{ChamferFeature, ChamferType, EdgeOrFace, FilletFeature, ShellFeature};
+use cadrs_core::commands::{AddFeature, AddSketch, EditSketch, RenameFeature};
+use cadrs_core::document::{
+    AxisRef, BooleanOp, EdgeRef, EndCondition, EndType, ExtrudeFeature, FaceRef, FeatureKind,
+    RevolveFeature, RevolveType,
+};
+use cadrs_core::ids::{ElementId, FeatureId};
+use cadrs_core::parts::Part;
+use cadrs_core::plane::{PlaneEntity, PlaneFeature, PlaneType};
+use cadrs_sketch::constraint::{ConstraintSpec, CurveSpec, Orient, PointSpec};
+use cadrs_sketch::{
+    CurveId, Dimension, DimensionKind, FaceName, FaceOrigin, PlaneFrame, PlaneRef, Sketch,
+    SketchOp, Vec2, Vec3,
+};
+use cadrs_sldprt::features::{
+    self as sw, External, FeatureKind as SwKind, SkEntity, SurfHow, SurfId, TopoName,
+};
+
+use crate::report::{FeatureOutcome, FeatureReport};
+use crate::{ImportReport, Shape, Studio};
+
+/// A SolidWorks point (metres, +Y up) in cadrs's model space (mm, +Z up).
+pub fn to_cadrs(p: [f64; 3]) -> Vec3 {
+    [p[0] * 1000.0, -p[2] * 1000.0, p[1] * 1000.0]
+}
+
+/// A SolidWorks direction in cadrs's model space.
+pub fn dir_to_cadrs(d: [f64; 3]) -> Vec3 {
+    [d[0], -d[2], d[1]]
+}
+
+fn dot(a: Vec3, b: Vec3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn sub(a: Vec3, b: Vec3) -> Vec3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn cross(a: Vec3, b: Vec3) -> Vec3 {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// A sketch's frame in cadrs's model space: origin (mm) and axes.
+#[derive(Debug, Clone, Copy)]
+pub struct Frame {
+    pub origin: Vec3,
+    pub x: Vec3,
+    pub y: Vec3,
+    pub normal: Vec3,
+}
+
+impl Frame {
+    /// From a SolidWorks origin and a rotation whose columns are x, y and the normal (`None`:
+    /// the identity, the Front plane).
+    fn from_sw(origin: [f64; 3], rotation: Option<[[f64; 3]; 3]>) -> Self {
+        let r = rotation.unwrap_or([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+        let col = |k: usize| dir_to_cadrs([r[0][k], r[1][k], r[2][k]]);
+        Self {
+            origin: to_cadrs(origin),
+            x: col(0),
+            y: col(1),
+            normal: col(2),
+        }
+    }
+
+    /// A SolidWorks sketch point (metres, sketch coordinates) in cadrs's model space.
+    fn world(&self, x: f64, y: f64) -> Vec3 {
+        let (x, y) = (x * 1000.0, y * 1000.0);
+        [
+            self.origin[0] + self.x[0] * x + self.y[0] * y,
+            self.origin[1] + self.x[1] * x + self.y[1] * y,
+            self.origin[2] + self.x[2] * x + self.y[2] * y,
+        ]
+    }
+}
+
+/// How a SolidWorks sketch's entities map to cadrs.
+#[derive(Debug, Clone, Default)]
+pub struct SketchMap {
+    pub feature: FeatureId,
+    /// Line index → curve.
+    pub lines: HashMap<usize, CurveId>,
+    /// Arc index → curve.
+    pub arcs: HashMap<usize, CurveId>,
+    /// SolidWorks entity id (a line's or arc's `id`) → curve.
+    pub by_id: HashMap<i32, CurveId>,
+    /// The cadrs plane it was drawn on and its frame, and the SolidWorks frame.
+    pub plane: Option<PlaneRef>,
+    pub sw_frame: Option<Frame>,
+}
+
+/// A face as a name pattern: made by operation `op`, as …
+#[derive(Debug, Clone, PartialEq)]
+enum Pat {
+    /// … the side swept from one of these curves.
+    Side(FeatureId, Vec<u64>),
+    /// … the start (false) or end (true) cap.
+    Cap(FeatureId, bool),
+    /// … any face it made (a fillet's face, a face named by the feature alone).
+    Any(FeatureId),
+}
+
+impl Pat {
+    fn matches(&self, f: &FaceName) -> bool {
+        match self {
+            Pat::Side(op, curves) => {
+                f.op == op.0
+                    && matches!(f.origin, FaceOrigin::Side { curve, .. } if curves.contains(&curve))
+            }
+            Pat::Cap(op, end) => {
+                f.op == op.0 && matches!(f.origin, FaceOrigin::Cap { end: e, .. } if e == *end)
+            }
+            Pat::Any(op) => f.op == op.0,
+        }
+    }
+}
+
+struct Replay<'a> {
+    s: &'a mut Studio,
+    el: ElementId,
+    tree: &'a sw::FeatureTree,
+    /// SolidWorks feature id → the cadrs feature made from it.
+    features: HashMap<u32, FeatureId>,
+    sketches: HashMap<u32, SketchMap>,
+    /// SolidWorks plane id → its frame (cadrs space) and the cadrs plane made for it.
+    planes: HashMap<u32, (Frame, Option<PlaneRef>)>,
+    /// The body SolidWorks saved, to tell a wrong direction from a right one.
+    exact: Option<Shape>,
+    /// The parts as of the last feature.
+    parts: Vec<Part>,
+}
+
+/// Replays the active configuration's feature tree of `sw` into Part Studio `el`.
+pub fn replay(
+    s: &mut Studio,
+    el: ElementId,
+    sw: &cadrs_sldprt::SwDocument,
+    report: &mut ImportReport,
+) {
+    let Some(tree) = sw.active_feature_tree() else {
+        report
+            .notes
+            .push("the file has no feature tree this reader knows".into());
+        return;
+    };
+    if let Some(e) = &tree.error {
+        report
+            .notes
+            .push(format!("the feature tree reads only partly: {e}"));
+    }
+    let mut r = Replay {
+        s,
+        el,
+        tree: &tree,
+        features: HashMap::new(),
+        sketches: HashMap::new(),
+        planes: HashMap::new(),
+        exact: report.exact,
+        parts: Vec::new(),
+    };
+    for f in &tree.features {
+        r.feature(f, report);
+    }
+}
+
+impl Replay<'_> {
+    fn feature_by_id(&self, id: u32) -> Option<&sw::Feature> {
+        fn find(list: &[sw::Feature], id: u32) -> Option<&sw::Feature> {
+            list.iter().find(|f| f.id == id)
+        }
+        find(&self.tree.features, id)
+    }
+
+    fn feature(&mut self, f: &sw::Feature, report: &mut ImportReport) {
+        let mut fr = FeatureReport {
+            name: f.name.clone(),
+            kind: f.class.clone(),
+            outcome: FeatureOutcome::Full,
+            notes: Vec::new(),
+        };
+        let result = match &f.kind {
+            SwKind::Folder | SwKind::Origin | SwKind::Material { .. } => {
+                fr.outcome = FeatureOutcome::Ignored;
+                Ok(())
+            }
+            SwKind::Plane(p) => self.plane(f, p, &mut fr),
+            SwKind::Sketch(sk) => self.sketch(f, sk, &mut fr),
+            SwKind::Extrude(x) => self.extrude(f, x, &mut fr),
+            SwKind::Revolve(x) => self.revolve(f, x, &mut fr),
+            SwKind::Fillet(x) => self.fillet(f, x, &mut fr),
+            SwKind::Chamfer(x) => self.chamfer(f, x, &mut fr),
+            SwKind::Shell(x) => self.shell(f, x, &mut fr),
+            SwKind::Loft(x) => self.loft(f, x, &mut fr),
+            SwKind::SplitLine(x) => self.split_line(f, x, &mut fr),
+            SwKind::CircularPattern(_) => Err("circular patterns are not replayed yet".to_string()),
+            SwKind::ImportedBody => Err("imported bodies are not replayed yet".to_string()),
+            SwKind::Unknown => Err(format!("{} is not read yet", f.class)),
+        };
+        if let Err(why) = result {
+            fr.outcome = FeatureOutcome::Skipped(why);
+        } else if fr.outcome == FeatureOutcome::Full && !fr.notes.is_empty() {
+            fr.outcome = FeatureOutcome::Partial;
+        }
+        report.features.push(fr);
+    }
+
+    /// Adds `kind` as feature `f`, named as in SolidWorks, and rebuilds.
+    fn add(
+        &mut self,
+        f: &sw::Feature,
+        base: &str,
+        kind: FeatureKind,
+        fr: &mut FeatureReport,
+    ) -> Result<FeatureId, String> {
+        let id = FeatureId::new();
+        self.s
+            .run(&AddFeature {
+                element: self.el,
+                feature: id,
+                base_name: base.into(),
+                kind,
+            })
+            .map_err(|e| e.to_string())?;
+        self.rename(id, &f.name);
+        self.features.insert(f.id, id);
+        self.rebuild(id, fr);
+        Ok(id)
+    }
+
+    fn rename(&mut self, id: FeatureId, name: &str) {
+        let _ = self.s.run(&RenameFeature {
+            element: self.el,
+            feature: id,
+            name: name.to_string(),
+        });
+    }
+
+    /// Rebuilds, noting feature `id`'s rebuild error.
+    fn rebuild(&mut self, id: FeatureId, fr: &mut FeatureReport) {
+        if let Some(b) = self.s.build(self.el) {
+            if let Some((_, e)) = b.errors.iter().find(|(f, _)| *f == id) {
+                fr.notes.push(format!("rebuild error: {e}"));
+            }
+            self.parts = b.parts.clone();
+        }
+    }
+
+
+    // Planes ------------------------------------------------------------------------------
+
+    fn plane(
+        &mut self,
+        f: &sw::Feature,
+        p: &sw::Plane,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        let frame = Frame::from_sw(p.origin, p.rotation);
+        let normal = dir_to_cadrs(p.normal);
+        let frame = Frame { normal, ..frame };
+        // The default planes are cadrs's own.
+        if let Some(d) = default_plane(&frame) {
+            self.planes.insert(f.id, (frame, Some(d)));
+            fr.outcome = FeatureOutcome::Ignored;
+            return Ok(());
+        }
+        // Another plane: an Offset plane from the default plane it is parallel to.
+        let made = self.offset_plane(&frame, &f.name, fr);
+        self.planes.insert(f.id, (frame, made));
+        if made.is_none() {
+            return Err("a plane not parallel to a default plane is not replayed yet".into());
+        }
+        Ok(())
+    }
+
+    /// An Offset plane through `frame`'s origin, parallel to the default plane it is parallel
+    /// to; `None` if it is parallel to none.
+    fn offset_plane(
+        &mut self,
+        frame: &Frame,
+        name: &str,
+        fr: &mut FeatureReport,
+    ) -> Option<PlaneRef> {
+        let n = frame.normal;
+        let (base, axis) = [
+            (PlaneRef::Top, 2),
+            (PlaneRef::Front, 1),
+            (PlaneRef::Right, 0),
+        ]
+        .into_iter()
+        .find(|(_, k)| n[*k].abs() > 1.0 - 1e-9)?;
+        let base_normal = base.frame().normal();
+        let offset = dot(frame.origin, base_normal);
+        let _ = axis;
+        let id = FeatureId::new();
+        let kind = FeatureKind::Plane(PlaneFeature {
+            kind: PlaneType::Offset,
+            entities: vec![PlaneEntity::Plane(base)],
+            offset: offset.abs(),
+            offset_expr: format!("{} mm", fmt_num(offset.abs())),
+            flip: offset < 0.0,
+            ..PlaneFeature::default()
+        });
+        self.s
+            .run(&AddFeature {
+                element: self.el,
+                feature: id,
+                base_name: "Plane".into(),
+                kind,
+            })
+            .ok()?;
+        self.rename(id, name);
+        self.rebuild(id, fr);
+        let b = self.s.build(self.el)?;
+        let f = *b.planes.get(&id)?;
+        Some(PlaneRef::Feature(cadrs_sketch::FeaturePlane::new(id.0, f)))
+    }
+
+    /// The cadrs plane to draw a sketch with frame `frame` on: a default plane, a part face, or
+    /// a new Offset plane.
+    fn plane_for(&mut self, frame: &Frame, name: &str, fr: &mut FeatureReport) -> Option<PlaneRef> {
+        if let Some(d) = default_plane(frame) {
+            return Some(d);
+        }
+        // A planar face of the parts built so far, in the sketch's plane.
+        let mut best: Option<(bool, PlaneRef)> = None;
+        let features = self
+            .s
+            .doc
+            .element(self.el)
+            .map(|e| e.features().to_vec())
+            .unwrap_or_default();
+        for part in &self.parts {
+            for (i, face) in part.solid.faces.iter().enumerate() {
+                let Some(pf) = face.plane else { continue };
+                let n = pf.normal();
+                let parallel = dot(n, frame.normal);
+                if parallel.abs() < 1.0 - 1e-9 || dot(sub(frame.origin, pf.origin), n).abs() > 1e-6
+                {
+                    continue;
+                }
+                let same = parallel > 0.0;
+                if best.as_ref().is_some_and(|(s, _)| *s || !same) {
+                    continue;
+                }
+                if let Some(p) = plane_on(&features, part, i) {
+                    best = Some((same, p));
+                }
+            }
+        }
+        if let Some((_, p)) = best {
+            return Some(p);
+        }
+        self.offset_plane(frame, &format!("{name} plane"), fr)
+    }
+
+    // Sketches ----------------------------------------------------------------------------
+
+    fn sketch_frame(&self, sk: &sw::Sketch) -> Result<Frame, String> {
+        match &sk.plane {
+            sw::SketchPlane::Plane(r) => {
+                let (pf, _) = self
+                    .planes
+                    .get(&r.id)
+                    .copied()
+                    .ok_or_else(|| format!("its plane (feature {}) was not read", r.id))?;
+                Ok(match sk.rotation {
+                    Some(rot) => {
+                        let mut f = Frame::from_sw([0.0; 3], Some(rot));
+                        f.origin = pf.origin;
+                        if let Some(o) = sk.offset {
+                            f.origin = to_cadrs(o);
+                        }
+                        f
+                    }
+                    None => pf,
+                })
+            }
+            sw::SketchPlane::Face => {
+                // Its placement; the offset's sign is not known for sure: the one that puts the
+                // sketch on a face of the part.
+                let o = sk.offset.unwrap_or([0.0; 3]);
+                let a = Frame::from_sw(o, sk.rotation);
+                let b = Frame::from_sw([-o[0], -o[1], -o[2]], sk.rotation);
+                Ok(if self.face_at(&a) || !self.face_at(&b) {
+                    a
+                } else {
+                    b
+                })
+            }
+            sw::SketchPlane::Unknown => Err("its plane is not read yet".into()),
+        }
+    }
+
+    /// Whether a planar face of the parts built so far lies in `frame`'s plane.
+    fn face_at(&self, frame: &Frame) -> bool {
+        self.parts.iter().any(|part| {
+            part.solid.faces.iter().any(|face| {
+                face.plane.is_some_and(|pf| {
+                    let n = pf.normal();
+                    dot(n, frame.normal).abs() > 1.0 - 1e-9
+                        && dot(sub(frame.origin, pf.origin), n).abs() < 1e-6
+                })
+            })
+        })
+    }
+
+    fn sketch(
+        &mut self,
+        f: &sw::Feature,
+        sk: &sw::Sketch,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        let frame = self.sketch_frame(sk)?;
+        let plane = self
+            .plane_for(&frame, &f.name, fr)
+            .ok_or("no cadrs plane for its plane")?;
+        let id = FeatureId::new();
+        self.s
+            .run(&AddSketch {
+                element: self.el,
+                feature: id,
+                plane: Some(plane),
+            })
+            .map_err(|e| e.to_string())?;
+        self.rename(id, &f.name);
+        self.features.insert(f.id, id);
+        let pf = plane.frame();
+        let mirrored = dot(cross(pf.u, pf.v), frame.normal) < 0.0;
+        let to2 = |x: f64, y: f64| -> Vec2 {
+            let w = sub(frame.world(x, y), pf.origin);
+            Vec2::new(dot(w, pf.u), dot(w, pf.v))
+        };
+        let pts: Vec<Vec2> = sk.points.iter().map(|p| to2(p.x, p.y)).collect();
+        let mut map = SketchMap {
+            feature: id,
+            plane: Some(plane),
+            sw_frame: Some(frame),
+            ..Default::default()
+        };
+        let mut skipped = 0;
+        for (i, l) in sk.lines.iter().enumerate() {
+            let (Some(&a), Some(&b)) = (pts.get(l.start), pts.get(l.end)) else {
+                skipped += 1;
+                continue;
+            };
+            if a.distance(b) < 1e-9 {
+                continue;
+            }
+            let op = SketchOp::AddPolyline {
+                points: vec![a, b],
+                closed: false,
+                construction: l.construction,
+                label: "Add line",
+            };
+            match self.add_curve(id, op) {
+                Ok(Some(c)) => {
+                    map.lines.insert(i, c);
+                    map.by_id.insert(l.id, c);
+                }
+                Ok(None) => skipped += 1,
+                Err(e) => fr.notes.push(format!("line {}: {e}", l.id)),
+            }
+        }
+        for (i, a) in sk.arcs.iter().enumerate() {
+            let (Some(&c), Some(&s0), Some(&e0)) =
+                (pts.get(a.centre), pts.get(a.start), pts.get(a.end))
+            else {
+                skipped += 1;
+                continue;
+            };
+            let op = if a.start == a.end || s0.distance(e0) < 1e-9 {
+                SketchOp::AddCircle {
+                    center: c,
+                    radius: c.distance(s0),
+                    construction: a.construction,
+                }
+            } else {
+                // SolidWorks runs arcs counter-clockwise about its sketch normal; a plane facing
+                // the other way sees them clockwise.
+                let (start, end) = if mirrored { (e0, s0) } else { (s0, e0) };
+                SketchOp::AddArc {
+                    center: c,
+                    start,
+                    end,
+                    construction: a.construction,
+                }
+            };
+            match self.add_curve(id, op) {
+                Ok(Some(cid)) => {
+                    map.arcs.insert(i, cid);
+                    map.by_id.insert(a.id, cid);
+                }
+                Ok(None) => skipped += 1,
+                Err(e) => fr.notes.push(format!("arc {}: {e}", a.id)),
+            }
+        }
+        if skipped > 0 {
+            fr.notes.push(format!("{skipped} entities not drawn"));
+        }
+        self.constrain(id, sk, &pts, &map, fr);
+        self.sketches.insert(f.id, map);
+        self.rebuild(id, fr);
+        Ok(())
+    }
+
+    fn geometry(&self, sketch: FeatureId) -> Option<Sketch> {
+        self.s
+            .doc
+            .element(self.el)?
+            .feature(sketch)?
+            .sketch()
+            .map(|s| s.geometry.clone())
+    }
+
+    /// Runs `op` on `sketch`; the curve it added.
+    fn add_curve(&mut self, sketch: FeatureId, op: SketchOp) -> Result<Option<CurveId>, String> {
+        let before: std::collections::HashSet<CurveId> = self
+            .geometry(sketch)
+            .map(|g| g.curves.keys().collect())
+            .unwrap_or_default();
+        self.s
+            .run(&EditSketch {
+                element: self.el,
+                feature: sketch,
+                op,
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(self
+            .geometry(sketch)
+            .and_then(|g| g.curves.keys().find(|c| !before.contains(c))))
+    }
+
+    /// Adds the sketch's relations and dimensions that hold its geometry where it is.
+    fn constrain(
+        &mut self,
+        id: FeatureId,
+        sk: &sw::Sketch,
+        pts: &[Vec2],
+        map: &SketchMap,
+        fr: &mut FeatureReport,
+    ) {
+        let Some(g) = self.geometry(id) else { return };
+        let curve = |e: &SkEntity| -> Option<CurveId> {
+            match e {
+                SkEntity::Line(i) => map.lines.get(i).copied(),
+                SkEntity::Arc(i) => map.arcs.get(i).copied(),
+                _ => None,
+            }
+        };
+        let point = |e: &SkEntity| -> Option<Vec2> {
+            match e {
+                SkEntity::Point(i) => pts.get(*i).copied(),
+                _ => None,
+            }
+        };
+        let mut ops = Vec::new();
+        // Points tied to the Origin.
+        for (i, p) in sk.points.iter().enumerate() {
+            let at_origin = matches!(&p.external, Some(External::SketchEntity { name: Some(n), .. }) if n.starts_with("Point1@Origin"));
+            if (at_origin || p.flags & 1 != 0)
+                && let Some(&q) = pts.get(i)
+                && q.length() < 1e-6
+            {
+                ops.push(SketchOp::AddConstraints(vec![ConstraintSpec::Coincident(
+                    PointSpec::At(q),
+                    PointSpec::Origin,
+                )]));
+            }
+        }
+        for r in &sk.relations {
+            let c: Vec<CurveId> = r.entities.iter().filter_map(curve).collect();
+            let p: Vec<Vec2> = r.entities.iter().filter_map(point).collect();
+            let spec = match (r.kind, c.as_slice(), p.as_slice()) {
+                (4, [l], _) => ConstraintSpec::Horizontal(Orient::Line(CurveSpec::Id(*l))),
+                (5, [l], _) => ConstraintSpec::Vertical(Orient::Line(CurveSpec::Id(*l))),
+                (25, _, [a, b]) | (4, [], [a, b]) => {
+                    ConstraintSpec::Horizontal(Orient::Points(PointSpec::At(*a), PointSpec::At(*b)))
+                }
+                (26, _, [a, b]) | (5, [], [a, b]) => {
+                    ConstraintSpec::Vertical(Orient::Points(PointSpec::At(*a), PointSpec::At(*b)))
+                }
+                (6, [a, b], _) => ConstraintSpec::Tangent(CurveSpec::Id(*a), CurveSpec::Id(*b)),
+                (7, [a, b], _) => ConstraintSpec::Parallel(CurveSpec::Id(*a), CurveSpec::Id(*b)),
+                (8, [a, b], _) => {
+                    ConstraintSpec::Perpendicular(CurveSpec::Id(*a), CurveSpec::Id(*b))
+                }
+                (9, [c], [q]) => ConstraintSpec::PointOnCurve(PointSpec::At(*q), CurveSpec::Id(*c)),
+                (10, [a, b], _) => ConstraintSpec::Concentric(CurveSpec::Id(*a), CurveSpec::Id(*b)),
+                (12, [c], [q]) => ConstraintSpec::Midpoint(PointSpec::At(*q), CurveSpec::Id(*c)),
+                (14, [a, b], _) | (28, [a, b], _) => {
+                    ConstraintSpec::Equal(CurveSpec::Id(*a), CurveSpec::Id(*b))
+                }
+                (17, [c], _) => ConstraintSpec::FixCurve(CurveSpec::Id(*c)),
+                (17, [], [q]) => ConstraintSpec::FixPoint(PointSpec::At(*q)),
+                _ => continue,
+            };
+            ops.push(SketchOp::AddConstraints(vec![spec]));
+        }
+        for d in &sk.dimensions {
+            let Some(value) = d.dimension.as_ref().map(|d| d.value) else {
+                continue;
+            };
+            if let Some(dim) = dimension_of(&g, d, value, &curve, &point) {
+                ops.push(SketchOp::SetDimension {
+                    dimension: dim,
+                    moves: Vec::new(),
+                    radii: Vec::new(),
+                });
+            }
+        }
+        // Each op is tried on a copy: kept if the sketch solves with every point where it was.
+        let mut work = g.clone();
+        let (mut kept, mut left) = (Vec::new(), 0);
+        for op in ops {
+            let mut trial = work.clone();
+            if op.apply(&mut trial).is_ok() && drift(&g, &trial) < 1e-6 {
+                work = trial;
+                kept.push(op);
+            } else {
+                left += 1;
+            }
+        }
+        if !kept.is_empty()
+            && let Err(e) = self.s.run(&EditSketch {
+                element: self.el,
+                feature: id,
+                op: SketchOp::Batch(kept),
+            })
+        {
+            fr.notes.push(format!("relations: {e}"));
+        }
+        if left > 0 {
+            fr.notes.push(format!(
+                "{left} relations or dimensions left out (they would move the geometry)"
+            ));
+        }
+    }
+
+    // Features made from a sketch ----------------------------------------------------------
+
+    /// The cadrs sketch and map of SolidWorks sketch feature `id`.
+    fn sketch_map(&self, id: Option<u32>) -> Result<&SketchMap, String> {
+        let id = id.ok_or("its sketch is not read")?;
+        self.sketches
+            .get(&id)
+            .ok_or_else(|| format!("its sketch (feature {id}) was not replayed"))
+    }
+
+    fn extrude(
+        &mut self,
+        f: &sw::Feature,
+        x: &sw::Extrude,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        // The reader can't yet tell every boss from a cut (both can be moICE_c with op 102):
+        // SolidWorks' default names can.
+        let mut x = x.clone();
+        if x.cut && f.name.starts_with("Boss-") {
+            x.cut = false;
+        } else if !x.cut && f.name.starts_with("Cut-") {
+            x.cut = true;
+        }
+        let x = &x;
+        let map = self
+            .sketch_map(x.sketch.or_else(|| f.children.first().copied()))?
+            .clone();
+        let plane = map.plane.ok_or("its sketch has no plane")?;
+        let frame = map.sw_frame.ok_or("its sketch has no plane")?;
+        // Extruding along the SolidWorks sketch normal (a cut into the material, against it).
+        let along = dot(plane.frame().normal(), frame.normal) > 0.0;
+        let depth = |d: &Option<sw::Dimension>| d.as_ref().map_or(10.0, |d| d.value * 1000.0);
+        let (end, symmetric) = match x.end {
+            0 => (EndType::Blind, false),
+            1 => (EndType::ThroughAll, false),
+            2 => (EndType::UpToNext, false),
+            6 => (EndType::Blind, true),
+            e => {
+                fr.notes
+                    .push(format!("end condition {e} replayed as blind"));
+                (EndType::Blind, false)
+            }
+        };
+        let d1 = depth(&x.depth);
+        let second = (x.both_directions && !symmetric).then(|| {
+            let d = depth(&x.depth2);
+            EndCondition {
+                end: if x.end == 1 {
+                    EndType::ThroughAll
+                } else {
+                    EndType::Blind
+                },
+                depth: d,
+                depth_expr: format!("{} mm", fmt_num(d)),
+                up_to: None,
+                offset: None,
+            }
+        });
+        let make = |flip: bool| ExtrudeFeature {
+            sketches: vec![map.feature],
+            op: if x.cut {
+                BooleanOp::Remove
+            } else {
+                BooleanOp::Add
+            },
+            end,
+            depth: d1,
+            depth_expr: format!("{} mm", fmt_num(d1)),
+            flip,
+            symmetric,
+            second: second.clone(),
+            ..ExtrudeFeature::default()
+        };
+        // SolidWorks' direction flag is not read yet: the sketch normal for a boss, against it
+        // for a cut, then the other way if that builds nothing or goes outside the saved part.
+        let first = if x.cut { along } else { !along };
+        let before = Shape::of(&self.parts);
+        let id = self.add(f, "Extrude", FeatureKind::Extrude(make(first)), fr)?;
+        if symmetric || self.plausible(before, x.cut) {
+            return Ok(());
+        }
+        self.set_kind(id, FeatureKind::Extrude(make(!first)), fr);
+        if !self.plausible(before, x.cut) {
+            self.set_kind(id, FeatureKind::Extrude(make(first)), fr);
+            fr.notes.push("its direction could not be told".into());
+        }
+        Ok(())
+    }
+
+    /// Whether the parts as built now are plausible after a boss or cut that went from `before`:
+    /// a cut removed something, a boss stayed inside the saved part's box.
+    fn plausible(&self, before: Option<Shape>, cut: bool) -> bool {
+        let now = Shape::of(&self.parts);
+        if cut {
+            return match (before, now) {
+                (Some(b), Some(n)) => n.volume < b.volume - 1e-6,
+                (Some(_), None) => true,
+                _ => false,
+            };
+        }
+        match (now, self.exact) {
+            (Some(n), Some(x)) => (0..3)
+                .all(|k| n.bbox[k] >= x.bbox[k] - 0.05 && n.bbox[k + 3] <= x.bbox[k + 3] + 0.05),
+            (Some(_), None) => true,
+            (None, _) => false,
+        }
+    }
+
+    fn set_kind(&mut self, id: FeatureId, kind: FeatureKind, fr: &mut FeatureReport) {
+        let Some(mut feature) = self
+            .s
+            .doc
+            .element(self.el)
+            .and_then(|e| e.feature(id))
+            .cloned()
+        else {
+            return;
+        };
+        feature.kind = kind;
+        let _ = self.s.run(&cadrs_core::commands::ReplaceFeature {
+            element: self.el,
+            feature,
+            label: "Edit".into(),
+        });
+        fr.notes.retain(|n| !n.starts_with("rebuild error"));
+        self.rebuild(id, fr);
+    }
+
+    fn revolve(
+        &mut self,
+        f: &sw::Feature,
+        x: &sw::Revolve,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        let map = self
+            .sketch_map(x.sketch.or_else(|| f.children.first().copied()))?
+            .clone();
+        let axis = match &x.axis {
+            Some(External::SketchEntity {
+                entity: Some(SkEntity::Line(i)),
+                feature,
+                ..
+            }) => {
+                let m = self.sketches.get(&feature.id).unwrap_or(&map);
+                m.lines.get(i).map(|&c| AxisRef::SketchCurve {
+                    sketch: m.feature,
+                    curve: c,
+                })
+            }
+            _ => None,
+        }
+        .ok_or("its axis is not replayed yet")?;
+        let angle = x.angle.as_ref().map_or(std::f64::consts::TAU, |d| d.value);
+        let deg = angle.to_degrees();
+        let full = (deg - 360.0).abs() < 1e-6;
+        let make = |flip: bool| RevolveFeature {
+            sketches: vec![map.feature],
+            op: if x.cut {
+                BooleanOp::Remove
+            } else {
+                BooleanOp::Add
+            },
+            axis: Some(axis),
+            kind: if full {
+                RevolveType::Full
+            } else {
+                RevolveType::Blind
+            },
+            angle: deg,
+            angle_expr: format!("{} deg", fmt_num(deg)),
+            flip,
+            ..RevolveFeature::default()
+        };
+        let before = Shape::of(&self.parts);
+        let id = self.add(f, "Revolve", FeatureKind::Revolve(make(false)), fr)?;
+        if !full && !self.plausible(before, x.cut) {
+            self.set_kind(id, FeatureKind::Revolve(make(true)), fr);
+        }
+        Ok(())
+    }
+
+    fn loft(
+        &mut self,
+        f: &sw::Feature,
+        x: &sw::Loft,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        let mut profiles = Vec::new();
+        for p in &x.profiles {
+            let m = self
+                .sketches
+                .get(&p.id)
+                .ok_or_else(|| format!("its profile (feature {}) was not replayed", p.id))?;
+            profiles.push(cadrs_core::advanced::LoftProfile::Sketch(m.feature));
+        }
+        if profiles.len() < 2 {
+            return Err("it has fewer than two profiles".into());
+        }
+        let kind = FeatureKind::Loft(cadrs_core::advanced::LoftFeature {
+            profiles,
+            op: BooleanOp::Add,
+            ..cadrs_core::advanced::LoftFeature::default()
+        });
+        self.add(f, "Loft", kind, fr).map(|_| ())
+    }
+
+    fn split_line(
+        &mut self,
+        f: &sw::Feature,
+        x: &sw::SplitLine,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        let map = self
+            .sketch_map(x.sketch.or_else(|| f.children.first().copied()))?
+            .clone();
+        let mut faces: Vec<FaceRef> = Vec::new();
+        for t in &x.faces {
+            if let Some(fc) = self.face(t)
+                && !faces.iter().any(|g| g.face == fc.face)
+            {
+                faces.push(fc);
+            }
+        }
+        if faces.is_empty() {
+            return Err("none of its faces was found".into());
+        }
+        let parts = faces
+            .iter()
+            .map(|fc| fc.part)
+            .collect::<std::collections::BTreeSet<_>>();
+        let kind = FeatureKind::Split(cadrs_core::advanced::SplitFeature {
+            parts: parts.into_iter().collect(),
+            tool: Some(cadrs_core::advanced::SplitToolRef::Sketch(map.feature)),
+            split_type: cadrs_core::advanced::SplitType::Face,
+            faces,
+            ..cadrs_core::advanced::SplitFeature::default()
+        });
+        self.add(f, "Split", kind, fr).map(|_| ())
+    }
+
+    // Features on edges and faces ------------------------------------------------------------
+
+    /// The face pattern a SolidWorks surface id stands for.
+    fn pattern(&self, s: &SurfId) -> Option<Pat> {
+        let fid = s.feature?.id;
+        let op = *self.features.get(&fid)?;
+        Some(match &s.how {
+            SurfHow::FromSketchEntity { entity } => {
+                let sk = self.sketch_of_feature(fid)?;
+                let c = *sk.by_id.get(&(*entity as i32))?;
+                Pat::Side(op, vec![curve_key(c)])
+            }
+            SurfHow::FromSketchEntity3 { ints } => {
+                let sk = self.sketch_of_feature(fid)?;
+                let c = *sk.by_id.get(&ints[0])?;
+                Pat::Side(op, vec![curve_key(c)])
+            }
+            SurfHow::EndFace { end } | SurfHow::EndFace3 { end, .. } => Pat::Cap(op, *end == 1),
+            _ => Pat::Any(op),
+        })
+    }
+
+    /// The sketch a feature (an extrude, a revolve) was made from.
+    fn sketch_of_feature(&self, fid: u32) -> Option<&SketchMap> {
+        let f = self.feature_by_id(fid)?;
+        let sk = match &f.kind {
+            SwKind::Extrude(x) => x.sketch,
+            SwKind::Revolve(x) => x.sketch,
+            _ => None,
+        }
+        .or_else(|| f.children.first().copied())?;
+        self.sketches.get(&sk)
+    }
+
+    /// The two face patterns of a SolidWorks edge name.
+    fn edge_patterns(&self, t: &TopoName) -> Option<(Pat, Pat)> {
+        let ids: Vec<&SurfId> = t.chains.iter().flatten().collect();
+        let a = self.pattern(ids.first()?)?;
+        let b = self.pattern(ids.get(1)?)?;
+        Some((a, b))
+    }
+
+    fn edge(&self, t: &TopoName) -> Option<EdgeRef> {
+        let (a, b) = self.edge_patterns(t)?;
+        for part in &self.parts {
+            for e in &part.solid.edges {
+                let [f, g] = e.name.faces;
+                if (a.matches(&f) && b.matches(&g)) || (a.matches(&g) && b.matches(&f)) {
+                    let seed = e
+                        .points
+                        .get(e.points.len() / 2)
+                        .copied()
+                        .unwrap_or([0.0; 3]);
+                    return Some(EdgeRef {
+                        part: part.id,
+                        edge: e.name,
+                        seed,
+                    });
+                }
+            }
+        }
+        None
+    }
+
+    fn face(&self, t: &TopoName) -> Option<FaceRef> {
+        let first = t.chains.iter().flatten().next()?;
+        let pat = self.pattern(first)?;
+        for part in &self.parts {
+            if let Some(i) = part.solid.faces.iter().position(|f| pat.matches(&f.name)) {
+                return Some(FaceRef {
+                    part: part.id,
+                    face: part.solid.faces[i].name,
+                    seed: part.solid.face_point(i).unwrap_or([0.0; 3]),
+                });
+            }
+        }
+        None
+    }
+
+    fn edges(&self, names: &[TopoName], fr: &mut FeatureReport) -> Vec<EdgeOrFace> {
+        let mut out = Vec::new();
+        let mut lost = 0;
+        for t in names {
+            match self.edge(t) {
+                Some(e) => out.push(EdgeOrFace::Edge(e)),
+                None => lost += 1,
+            }
+        }
+        if lost > 0 {
+            fr.notes
+                .push(format!("{lost} of its {} edges not found", names.len()));
+        }
+        out
+    }
+
+    fn fillet(
+        &mut self,
+        f: &sw::Feature,
+        x: &sw::Fillet,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        let entities = self.edges(&x.edges, fr);
+        if entities.is_empty() {
+            return Err("none of its edges was found".into());
+        }
+        let r = x.dimension.as_ref().map_or(x.radius, |d| d.value) * 1000.0;
+        let kind = FeatureKind::Fillet(FilletFeature {
+            entities,
+            size: r,
+            size_expr: format!("{} mm", fmt_num(r)),
+            tangent_propagation: true,
+            ..FilletFeature::default()
+        });
+        self.add(f, "Fillet", kind, fr).map(|_| ())
+    }
+
+    fn chamfer(
+        &mut self,
+        f: &sw::Feature,
+        x: &sw::Chamfer,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        let entities = self.edges(&x.edges, fr);
+        if entities.is_empty() {
+            return Err("none of its edges was found".into());
+        }
+        let d = x.distance.as_ref().ok_or("its distance is not read")?.value * 1000.0;
+        let mut c = ChamferFeature {
+            entities,
+            distance: d,
+            distance_expr: format!("{} mm", fmt_num(d)),
+            tangent_propagation: true,
+            ..ChamferFeature::default()
+        };
+        if let Some(second) = &x.second {
+            let a = second.value.to_degrees();
+            if (a - 45.0).abs() > 1e-9 {
+                c.kind = ChamferType::DistanceAngle;
+                c.angle = a;
+                c.angle_expr = format!("{} deg", fmt_num(a));
+            }
+        }
+        self.add(f, "Chamfer", FeatureKind::Chamfer(c), fr)
+            .map(|_| ())
+    }
+
+    fn shell(
+        &mut self,
+        f: &sw::Feature,
+        x: &sw::Shell,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        let mut faces = Vec::new();
+        for t in &x.faces {
+            match self.face(t) {
+                Some(fc) => faces.push(fc),
+                None => fr.notes.push("a removed face was not found".into()),
+            }
+        }
+        let t = x
+            .thickness
+            .as_ref()
+            .ok_or("its thickness is not read")?
+            .value
+            * 1000.0;
+        let kind = FeatureKind::Shell(ShellFeature {
+            faces,
+            hollow: x.faces.is_empty(),
+            parts: self.parts.iter().map(|p| p.id).collect(),
+            thickness: t,
+            thickness_expr: format!("{} mm", fmt_num(t)),
+            ..ShellFeature::default()
+        });
+        self.add(f, "Shell", kind, fr).map(|_| ())
+    }
+}
+
+/// A sketch curve's id as face names carry it.
+fn curve_key(c: CurveId) -> u64 {
+    use slotmap::Key;
+    c.data().as_ffi()
+}
+
+/// The default plane a frame lies on (through the origin, its normal along the plane's).
+fn default_plane(f: &Frame) -> Option<PlaneRef> {
+    PlaneRef::ALL.into_iter().find(|p| {
+        let n = p.frame().normal();
+        dot(n, f.normal).abs() > 1.0 - 1e-9 && dot(f.origin, n).abs() < 1e-6
+    })
+}
+
+/// A plane on face `fi` of `part`, as cadrs's sketch on face takes it.
+fn plane_on(
+    features: &[cadrs_core::document::Feature],
+    part: &Part,
+    fi: usize,
+) -> Option<PlaneRef> {
+    let face = &part.solid.faces[fi];
+    let frame: PlaneFrame = face.plane?;
+    let maker = FeatureId(face.name.op);
+    let feature = if features
+        .iter()
+        .any(|f| f.id == maker && f.is_part_feature())
+    {
+        maker
+    } else {
+        part.id.feature
+    };
+    Some(PlaneRef::Face(cadrs_sketch::FacePlane {
+        feature: feature.0,
+        face: face.name,
+        origin: frame.origin,
+        u: frame.u,
+        v: frame.v,
+        seed: part.solid.face_point(fi),
+        upright: false,
+    }))
+}
+
+/// How far any point of `b` is from where it is in `a`.
+fn drift(a: &Sketch, b: &Sketch) -> f64 {
+    a.points
+        .iter()
+        .map(|(id, p)| {
+            b.points
+                .get(id)
+                .map_or(f64::INFINITY, |q| p.pos.distance(q.pos))
+        })
+        .fold(0.0, f64::max)
+}
+
+/// The cadrs dimension a SolidWorks sketch dimension is, by what it measures and its value
+/// (metres or radians).
+fn dimension_of(
+    g: &Sketch,
+    d: &sw::SkDimension,
+    value: f64,
+    curve: &dyn Fn(&SkEntity) -> Option<CurveId>,
+    point: &dyn Fn(&SkEntity) -> Option<Vec2>,
+) -> Option<Dimension> {
+    let near = |q: Vec2| {
+        g.points
+            .iter()
+            .find(|(_, p)| p.pos.distance(q) < 1e-6)
+            .map(|(id, _)| id)
+    };
+    let mm = value * 1000.0;
+    let curves: Vec<CurveId> = d.entities.iter().filter_map(curve).collect();
+    let points: Vec<Vec2> = d.entities.iter().filter_map(point).collect();
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-6 * b.abs().max(1.0);
+    let kind = match (curves.as_slice(), points.as_slice()) {
+        ([c], []) => {
+            let r = match g.curves.get(*c)?.kind {
+                cadrs_sketch::CurveKind::Circle { radius, .. } => radius,
+                cadrs_sketch::CurveKind::Arc { center, start, .. } => {
+                    g.points.get(center)?.pos.distance(g.points.get(start)?.pos)
+                }
+                _ => return None,
+            };
+            if close(mm, 2.0 * r) {
+                DimensionKind::Diameter { curve: *c }
+            } else if close(mm, r) {
+                DimensionKind::Radius { curve: *c }
+            } else {
+                return None;
+            }
+        }
+        ([], [a, b]) => {
+            let (pa, pb) = (near(*a)?, near(*b)?);
+            if close(mm, a.distance(*b)) {
+                DimensionKind::Aligned { a: pa, b: pb }
+            } else if close(mm, (a.x - b.x).abs()) {
+                DimensionKind::Horizontal { a: pa, b: pb }
+            } else if close(mm, (a.y - b.y).abs()) {
+                DimensionKind::Vertical { a: pa, b: pb }
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+    let value = cadrs_sketch::dimension::measure(g, kind)?;
+    Some(Dimension::new(kind, value, 0.0))
+}
+
+/// A number as a field shows it: up to six decimals, no trailing zeros.
+fn fmt_num(v: f64) -> String {
+    let s = format!("{v:.6}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}

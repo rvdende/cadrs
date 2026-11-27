@@ -7,7 +7,8 @@ exclude = ["vendor"]
 # the fast tests of the crates without Bevy. The app's own tests need the `app-tests` feature
 # (`cargo test -r -p cadrs -F app-tests`); the golden screenshot tests are also `#[ignore]`d.
 # cadrs_onshape (the Onshape importer, a second binary) is left out so `cargo run` stays
-# unambiguous: `cargo test -r -p cadrs_onshape`.
+# unambiguous: `cargo test -r -p cadrs_onshape`. So is cadrs_solidworks (the SolidWorks importer,
+# `cadrs-solidworks`): `cargo test -r -p cadrs_solidworks`.
 default-members = [
     "crates/cadrs",
     "crates/cadrs_cam",
@@ -155,6 +156,7 @@ cadrs_render = { path = "crates/cadrs_render" }
 cadrs_onshape = { path = "crates/cadrs_onshape" }
 cadrs_parasolid = { path = "crates/cadrs_parasolid" }
 cadrs_sldprt = { path = "crates/cadrs_sldprt" }
+cadrs_solidworks = { path = "crates/cadrs_solidworks" }
 cadrs_sheetmetal = { path = "crates/cadrs_sheetmetal" }
 cadrs_mcp = { path = "crates/cadrs_mcp" }
 

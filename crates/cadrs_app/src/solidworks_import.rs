@@ -1,0 +1,138 @@
+//! A SolidWorks part as a new document, with its feature history (`cadrs_solidworks`).
+//!
+//! The import replays the part's features and rebuilds them, which takes a while: it runs on
+//! its own thread, and [`poll_imports`] stores the document when it is done. Into an open
+//! document a `.sldprt` comes in as an Import feature (the saved body), like any other file.
+
+use bevy::prelude::*;
+use cadrs_ui::i18n::{tr, tr_with};
+use cadrs_ui::{Notification, show_notification};
+
+use crate::{AppClock, UserProfile};
+
+pub struct SolidWorksImportPlugin;
+
+impl Plugin for SolidWorksImportPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, poll_imports);
+    }
+}
+
+/// Whether `path` is a SolidWorks part (by its extension).
+pub fn is_part(path: &std::path::Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("sldprt"))
+}
+
+type Outcome = Result<cadrs_solidworks::Imported, String>;
+
+/// An import running on its own thread.
+#[derive(Component)]
+struct Running {
+    file_name: String,
+    rx: std::sync::Mutex<std::sync::mpsc::Receiver<Outcome>>,
+}
+
+/// Starts importing the SolidWorks part at `path` as a new document.
+pub fn import_document(world: &mut World, path: &std::path::Path) {
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "part.sldprt".into());
+    let theme = world.resource::<cadrs_ui::Theme>().clone();
+    let bytes = match cadrs_fs::read(path) {
+        Ok(b) => b,
+        Err(e) => {
+            let mut commands = world.commands();
+            show_notification(
+                &mut commands,
+                &theme,
+                Notification::warning(format!("{file_name}: {e}")).name("import-toast"),
+            );
+            world.flush();
+            return;
+        }
+    };
+    let now = world.resource::<AppClock>().now();
+    let user = world.resource::<UserProfile>().id.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let name = file_name.clone();
+    let _ = cadrs_core::background::spawn("solidworks-import", move || {
+        let _ = tx.send(cadrs_solidworks::import_part(&bytes, &name, &user, now));
+    });
+    let mut commands = world.commands();
+    show_notification(
+        &mut commands,
+        &theme,
+        Notification::info(tr_with("io-import-reading", &[("name", &file_name)]))
+            .seconds(4.0)
+            .name("import-reading"),
+    );
+    commands.spawn((
+        Name::new("solidworks-import-running"),
+        Running {
+            file_name,
+            rx: std::sync::Mutex::new(rx),
+        },
+    ));
+    world.flush();
+}
+
+fn poll_imports(world: &mut World) {
+    let mut done = Vec::new();
+    let mut q = world.query::<(Entity, &Running)>();
+    for (e, job) in q.iter(world) {
+        let outcome = match job.rx.lock().map(|rx| rx.try_recv()) {
+            Ok(Ok(o)) => o,
+            Ok(Err(std::sync::mpsc::TryRecvError::Empty)) => continue,
+            _ => Err(tr("io-import-kernel-stopped")),
+        };
+        done.push((e, job.file_name.clone(), outcome));
+    }
+    for (e, file_name, outcome) in done {
+        world.despawn(e);
+        match outcome {
+            Ok(imported) => {
+                for line in imported.report.to_string().lines() {
+                    info!("{line}");
+                }
+                let partial = !imported.report.matches;
+                crate::landing::add_imported_document(
+                    world,
+                    imported.doc,
+                    imported.meta,
+                    &file_name,
+                );
+                if partial {
+                    let theme = world.resource::<cadrs_ui::Theme>().clone();
+                    let mut commands = world.commands();
+                    show_notification(
+                        &mut commands,
+                        &theme,
+                        Notification::info(tr_with(
+                            "io-import-solidworks-partial",
+                            &[("name", &file_name)],
+                        ))
+                        .seconds(8.0)
+                        .name("import-toast"),
+                    );
+                    world.flush();
+                }
+            }
+            Err(why) => {
+                let theme = world.resource::<cadrs_ui::Theme>().clone();
+                let mut commands = world.commands();
+                show_notification(
+                    &mut commands,
+                    &theme,
+                    Notification::warning(tr_with(
+                        "io-import-of-failed",
+                        &[("name", &file_name), ("error", &why)],
+                    ))
+                    .name("import-toast"),
+                );
+                world.flush();
+            }
+        }
+    }
+}

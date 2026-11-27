@@ -6,7 +6,12 @@
 //! reference implementation (solidworks-converters and the lab notebook's scripts, Apache-2.0);
 //! see `NOTICE`. No SolidWorks or Parasolid code, binaries or SDKs were used.
 
+pub mod archive;
+mod classes;
+pub mod config0;
 pub mod container;
+pub mod features;
+pub mod keywords;
 
 use container::{ContainerKind, Streams};
 
@@ -98,6 +103,52 @@ impl SwDocument {
             .active_config()
             .ok_or("the document holds no body (no Config-N-Partition stream)")?;
         self.partition(n)
+    }
+
+    /// Configuration `config`'s feature tree (`Config-N-ResolvedFeatures`), read as far as the
+    /// reader knows its classes ([`archive::Archive::error`] says where it stopped).
+    pub fn feature_archive(&self, config: u32) -> Option<archive::Archive> {
+        let b = self
+            .streams
+            .get(&format!("Config-{config}-ResolvedFeatures"))?;
+        let version = self.version().unwrap_or(0);
+        let c0 = self.config_archive(config);
+        Some(archive::read_resolved_features_with(b, version, c0.as_ref()))
+    }
+
+    /// Configuration `config`'s own archive (`Config-N`), which its feature tree continues.
+    pub fn config_archive(&self, config: u32) -> Option<config0::Config0> {
+        let b = self.streams.get(&format!("Config-{config}"))?;
+        Some(config0::read_config0(b, self.version().unwrap_or(0)))
+    }
+
+    /// Configuration `config`'s feature tree, typed ([`features`]).
+    pub fn feature_tree(&self, config: u32) -> Option<features::FeatureTree> {
+        Some(features::feature_tree(&self.feature_archive(config)?))
+    }
+
+    /// The saved configuration's feature tree.
+    pub fn active_feature_tree(&self) -> Option<features::FeatureTree> {
+        self.feature_tree(self.active_config().unwrap_or(0))
+    }
+
+    /// The KeyWords index ([`keywords`]); modern files only.
+    pub fn keywords(&self) -> Vec<keywords::Keyword> {
+        self.keywords_xml()
+            .map(|x| keywords::parse_keywords(&x))
+            .unwrap_or_default()
+    }
+
+    /// The SolidWorks version that last saved the document (the `_MO_VERSION_<n>` stream name:
+    /// 4700 for 2011, then 1000 a year, 15000 for 2022).
+    pub fn version(&self) -> Option<u32> {
+        self.streams
+            .names()
+            .filter_map(|n| {
+                let at = n.find("_MO_VERSION_")? + "_MO_VERSION_".len();
+                n[at..].split('/').next()?.parse().ok()
+            })
+            .max()
     }
 
     /// `swXmlContents/KeyWords`, a plain XML index of the feature tree (modern files only).

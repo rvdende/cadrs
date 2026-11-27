@@ -3763,10 +3763,11 @@ io-flat-export-nothing = Échec de l'export : aucune mise à plat à exporter
 io-exported-files-to = { $count } fichiers exportés dans { $folder }
 
 ## crates/cadrs_app/src/import_file.rs
-io-import-only-exchange = { $name } : seuls les fichiers STEP, IGES et BREP peuvent être importés
+io-import-only-exchange = { $name } : seuls les fichiers STEP, IGES, BREP, Parasolid et SolidWorks peuvent être importés
 io-import-reading = Lecture de { $name }…
 io-import-kernel-stopped = le thread du noyau s'est arrêté
 io-import-of-failed = Échec de l'import de { $name } : { $error }
+io-import-solidworks-partial = { $name } : toutes les fonctions n’ont pas pu être reconstruites ; la pièce telle que SolidWorks l’a enregistrée est dans son propre onglet, à côté de l’historique
 io-import-summary-assembly-1-1 = Fichier { $format } : un assemblage de 1 pièce avec 1 instance
 io-import-summary-assembly-1-n = Fichier { $format } : un assemblage de 1 pièce avec { $instances } instances
 io-import-summary-assembly-n-1 = Fichier { $format } : un assemblage de { $parts } pièces avec 1 instance

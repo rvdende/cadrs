@@ -3763,10 +3763,11 @@ io-flat-export-nothing = Uitvoer het misluk: geen plat uitleg om uit te voer nie
 io-exported-files-to = { $count } lêers na { $folder } uitgevoer
 
 ## crates/cadrs_app/src/import_file.rs
-io-import-only-exchange = { $name }: slegs STEP-, IGES- en BREP-lêers kan ingevoer word
+io-import-only-exchange = { $name }: slegs STEP-, IGES-, BREP-, Parasolid- en SolidWorks-lêers kan ingevoer word
 io-import-reading = Lees tans { $name }…
 io-import-kernel-stopped = die kerndraad het gestop
 io-import-of-failed = Invoer van { $name } het misluk: { $error }
+io-import-solidworks-partial = { $name }: nie elke kenmerk kon herbou word nie, dus is die onderdeel soos SolidWorks dit gestoor het in sy eie oortjie langs die geskiedenis
 io-import-summary-assembly-1-1 = { $format }-lêer: 'n samestelling van 1 onderdeel met 1 instansie
 io-import-summary-assembly-1-n = { $format }-lêer: 'n samestelling van 1 onderdeel met { $instances } instansies
 io-import-summary-assembly-n-1 = { $format }-lêer: 'n samestelling van { $parts } onderdele met 1 instansie

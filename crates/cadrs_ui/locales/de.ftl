@@ -3763,10 +3763,11 @@ io-flat-export-nothing = Export fehlgeschlagen: keine Abwicklung zum Exportieren
 io-exported-files-to = { $count } Dateien nach { $folder } exportiert
 
 ## crates/cadrs_app/src/import_file.rs
-io-import-only-exchange = { $name }: Nur STEP-, IGES- und BREP-Dateien können importiert werden
+io-import-only-exchange = { $name }: Nur STEP-, IGES-, BREP-, Parasolid- und SolidWorks-Dateien können importiert werden
 io-import-reading = { $name } wird gelesen…
 io-import-kernel-stopped = der Kernel-Thread wurde beendet
 io-import-of-failed = Import von { $name } fehlgeschlagen: { $error }
+io-import-solidworks-partial = { $name }: Nicht jedes Feature ließ sich neu aufbauen, daher liegt das Teil, wie SolidWorks es gespeichert hat, in einem eigenen Tab neben dem Verlauf
 io-import-summary-assembly-1-1 = { $format }-Datei: eine Baugruppe aus 1 Teil mit 1 Instanz
 io-import-summary-assembly-1-n = { $format }-Datei: eine Baugruppe aus 1 Teil mit { $instances } Instanzen
 io-import-summary-assembly-n-1 = { $format }-Datei: eine Baugruppe aus { $parts } Teilen mit 1 Instanz

@@ -3763,10 +3763,11 @@ io-flat-export-nothing = Ошибка экспорта: нет развертк�
 io-exported-files-to = Экспортировано файлов в { $folder }: { $count }
 
 ## crates/cadrs_app/src/import_file.rs
-io-import-only-exchange = { $name }: импортировать можно только файлы STEP, IGES и BREP
+io-import-only-exchange = { $name }: импортировать можно только файлы STEP, IGES, BREP, Parasolid и SolidWorks
 io-import-reading = Чтение { $name }…
 io-import-kernel-stopped = поток ядра остановился
 io-import-of-failed = Не удалось импортировать { $name }: { $error }
+io-import-solidworks-partial = { $name }: не все элементы удалось перестроить, поэтому деталь в том виде, как её сохранил SolidWorks, лежит на отдельной вкладке рядом с историей
 io-import-summary-assembly-1-1 = Файл { $format }: сборка из 1 детали с 1 экземпляром
 io-import-summary-assembly-1-n = Файл { $format }: сборка из 1 детали, экземпляров: { $instances }
 io-import-summary-assembly-n-1 = Файл { $format }: сборка, деталей: { $parts }, 1 экземпляр

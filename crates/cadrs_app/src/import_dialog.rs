@@ -136,7 +136,7 @@ fn open_picker(world: &mut World) {
         &tr("common-import"),
         PICK_TAG,
         start_dir(),
-        &["step", "stp", "iges", "igs", "brep", "brp", "stl", "glb"],
+        &cadrs_core::import::ImportFormat::EXTENSIONS,
     );
     world.flush();
 }

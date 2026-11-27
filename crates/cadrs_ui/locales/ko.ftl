@@ -3763,10 +3763,11 @@ io-flat-export-nothing = 내보내기 실패: 내보낼 전개도가 없습니�
 io-exported-files-to = 파일 { $count }개를 { $folder }에 내보냈습니다
 
 ## crates/cadrs_app/src/import_file.rs
-io-import-only-exchange = { $name }: STEP, IGES, BREP 파일만 가져올 수 있습니다
+io-import-only-exchange = { $name }: STEP, IGES, BREP, Parasolid, SolidWorks 파일만 가져올 수 있습니다
 io-import-reading = { $name } 읽는 중…
 io-import-kernel-stopped = 커널 스레드가 중지됨
 io-import-of-failed = { $name } 가져오기 실패: { $error }
+io-import-solidworks-partial = { $name }: 일부 피처를 다시 만들 수 없어, SolidWorks가 저장한 그대로의 부품을 히스토리 옆의 별도 탭에 두었습니다
 io-import-summary-assembly-1-1 = { $format } 파일: 파트 1개, 인스턴스 1개로 된 어셈블리
 io-import-summary-assembly-1-n = { $format } 파일: 파트 1개, 인스턴스 { $instances }개로 된 어셈블리
 io-import-summary-assembly-n-1 = { $format } 파일: 파트 { $parts }개, 인스턴스 1개로 된 어셈블리

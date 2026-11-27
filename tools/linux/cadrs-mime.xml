@@ -30,4 +30,17 @@
     <glob pattern="*.brep"/>
     <glob pattern="*.brp"/>
   </mime-type>
+  <mime-type type="model/x-parasolid">
+    <comment>Parasolid model</comment>
+    <generic-icon name="x-office-document"/>
+    <glob pattern="*.x_t"/>
+    <glob pattern="*.x_b"/>
+    <glob pattern="*.xmt_txt"/>
+    <glob pattern="*.xmt_bin"/>
+  </mime-type>
+  <mime-type type="model/x-solidworks-part">
+    <comment>SolidWorks part</comment>
+    <generic-icon name="x-office-document"/>
+    <glob pattern="*.sldprt"/>
+  </mime-type>
 </mime-info>

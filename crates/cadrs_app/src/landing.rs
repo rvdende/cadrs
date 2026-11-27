@@ -57,6 +57,7 @@ mod details;
 mod organize;
 #[path = "landing_public.rs"]
 mod public_panel;
+pub use details::add_imported_document;
 pub use details::import_file as import_mesh_document;
 pub use details::{DetailsTab, LandingDetails, Pick};
 

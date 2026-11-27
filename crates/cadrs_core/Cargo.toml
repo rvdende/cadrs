@@ -27,6 +27,9 @@ cadrs_drawing.workspace = true
 cadrs_idf.workspace = true
 cadrs_eda.workspace = true
 cadrs_sheetmetal.workspace = true
+# SolidWorks and Parasolid files, read as STEP (`import::ImportFormat::kernel_bytes`).
+cadrs_parasolid.workspace = true
+cadrs_sldprt.workspace = true
 nalgebra.workspace = true
 serde.workspace = true
 uuid.workspace = true

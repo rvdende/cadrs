@@ -101,7 +101,13 @@ fn the_launcher_entry_names_the_files_the_app_opens() {
         .collect();
     assert_eq!(
         defined,
-        ["application/x-cadrs", "model/step", "model/x-brep"]
+        [
+            "application/x-cadrs",
+            "model/step",
+            "model/x-brep",
+            "model/x-parasolid",
+            "model/x-solidworks-part"
+        ]
     );
     // (Without one a `model/…` type's icon is `model-x-generic`, which no icon theme has.)
     assert_eq!(MIME.matches("<generic-icon name=").count(), defined.len());

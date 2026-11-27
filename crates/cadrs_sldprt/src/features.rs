@@ -1,0 +1,903 @@
+//! A SolidWorks part's feature tree as typed features, read from the archive ([`crate::archive`]).
+//!
+//! **Units are the file's: metres and radians.** Points, lengths and dimension values are in
+//! metres (multiply by 1000 for millimetres), angles in radians.
+//!
+//! Coordinates:
+//! - A plane's or sketch's `rotation` is row-major with the **columns** the sketch's x axis,
+//!   y axis and normal in model space (Top Plane: x → +X, y → −Z, normal +Y). `None` is the
+//!   identity (Front Plane). Model space is SolidWorks', +Y up.
+//! - Sketch entities refer to points by their index in [`Sketch::points`]; relations, regions
+//!   and the revolve axis refer to entities by [`SkEntity`], an index into the list of its kind.
+//!   Arcs run counter-clockwise (about the sketch normal) from `start` to `end`; a full circle
+//!   has `start == end`.
+//!
+//! Faces and edges are named, not stored ([`TopoName`]): by the feature that made each face and
+//! how (the side face swept from sketch entity N, the start or end cap, a fillet face …),
+//! with the faces around it to tell it apart. A replay resolves them against its own faces.
+//!
+//! Some fields were fitted on the controlled models of *SLDPRT format research* only (noted
+//! "fitted"); their raw bytes are kept beside them.
+
+use crate::archive::{Archive, Obj, Val};
+
+/// A configuration's feature tree.
+#[derive(Debug, Clone)]
+pub struct FeatureTree {
+    /// The features in tree order (top level; folders included).
+    pub features: Vec<Feature>,
+    /// Saved by SolidWorks 2011–2014 (else 2015 and later).
+    pub legacy: bool,
+    /// Where the archive read stopped short (the features read so far are listed).
+    pub error: Option<String>,
+}
+
+/// One feature of the tree.
+#[derive(Debug, Clone)]
+pub struct Feature {
+    /// Its id (the KeyWords id, and what face names refer to).
+    pub id: u32,
+    pub name: String,
+    /// The archive class (`moExtrusion_c`, …).
+    pub class: String,
+    /// The node's flags (not decoded; suppression is likely among them).
+    pub flags: u32,
+    /// The features it absorbed (an extrude's sketch), by id.
+    pub children: Vec<u32>,
+    pub kind: FeatureKind,
+}
+
+/// What a feature is.
+#[derive(Debug, Clone)]
+pub enum FeatureKind {
+    /// Folders, lights, notes and the like: nothing to build.
+    Folder,
+    Material {
+        name: String,
+    },
+    Plane(Plane),
+    Origin,
+    Sketch(Sketch),
+    Extrude(Extrude),
+    Revolve(Revolve),
+    Fillet(Fillet),
+    Chamfer(Chamfer),
+    Shell(Shell),
+    Loft(Loft),
+    SplitLine(SplitLine),
+    CircularPattern(CircularPattern),
+    /// A body imported from another file (`Imported1`): its geometry is in the partition
+    /// (`Config-N-FeatureBodies/LocalBodies`), not in the tree.
+    ImportedBody,
+    /// A feature whose class the model doesn't type yet.
+    Unknown,
+}
+
+/// A reference to a feature: its id and creation time (unix seconds).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FeatureRef {
+    pub id: u32,
+    pub stamp: u32,
+}
+
+/// A dimension: its name (`D1`) and value (metres or radians).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dimension {
+    pub name: String,
+    pub value: f64,
+}
+
+/// A reference plane.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Plane {
+    pub origin: [f64; 3],
+    pub normal: [f64; 3],
+    pub rotation: Option<[[f64; 3]; 3]>,
+    /// For a plane made from another plane or a face: what, and the offset.
+    pub reference: Option<PlaneReference>,
+    pub offset: Option<Dimension>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum PlaneReference {
+    Plane(FeatureRef),
+    Face(TopoName),
+}
+
+/// A sketch entity, by its index in the list of its kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkEntity {
+    Point(usize),
+    Line(usize),
+    Arc(usize),
+    /// A handle of another kind (`sgEntHandle`), by its raw id.
+    Other(u32),
+}
+
+/// Outside geometry a sketch entity is tied to.
+#[derive(Debug, Clone, PartialEq)]
+pub enum External {
+    /// An entity of another sketch (the Origin's point is `Point1@Origin`).
+    SketchEntity {
+        feature: FeatureRef,
+        entity: Option<SkEntity>,
+        name: Option<String>,
+    },
+    /// A model edge.
+    Edge(TopoName),
+    Other {
+        class: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SkPoint {
+    pub id: u32,
+    pub x: f64,
+    pub y: f64,
+    /// 0x1e, or 0x1f for the Origin's point.
+    pub kind: u16,
+    /// Bit 1: the start of a full circle; 1: the Origin's point; 8: a split-line point.
+    pub flags: u16,
+    pub external: Option<External>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SkLine {
+    pub id: i32,
+    pub start: usize,
+    pub end: usize,
+    pub construction: bool,
+    pub external: Option<External>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SkArc {
+    pub id: i32,
+    pub start: usize,
+    pub end: usize,
+    pub centre: usize,
+    pub construction: bool,
+    pub external: Option<External>,
+}
+
+/// A sketch relation: its type (SolidWorks' `swConstraintType_e`: 4 horizontal, 5 vertical,
+/// 9 coincident, 14 equal length, 17 fixed …) and the entities it ties.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Relation {
+    pub kind: u32,
+    pub entities: Vec<SkEntity>,
+}
+
+/// A sketch dimension (`sgPntPntDist`, `sgCircleDim` …): its value and the entities measured.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SkDimension {
+    pub class: String,
+    pub dimension: Option<Dimension>,
+    pub entities: Vec<SkEntity>,
+}
+
+/// What a sketch lies on.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SketchPlane {
+    Plane(FeatureRef),
+    /// A model face; [`Sketch::face_parasolid`] holds it.
+    Face,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sketch {
+    pub plane: SketchPlane,
+    /// The sketch's placement (columns: x, y, normal in model space); `None` = the plane's own.
+    pub rotation: Option<[[f64; 3]; 3]>,
+    /// For a sketch on a face: its offset along the face normal, as a vector (metres).
+    pub offset: Option<[f64; 3]>,
+    pub points: Vec<SkPoint>,
+    pub lines: Vec<SkLine>,
+    pub arcs: Vec<SkArc>,
+    pub relations: Vec<Relation>,
+    pub dimensions: Vec<SkDimension>,
+    /// Closed regions, each by its boundary entities (empty in files from SolidWorks 2011).
+    pub regions: Vec<Vec<SkEntity>>,
+    /// The centreline a revolve uses, if the sketch names one.
+    pub axis: Option<SkEntity>,
+    /// For a sketch on a face: the face as a zlib-compressed Parasolid transmit file.
+    pub face_parasolid: Option<Vec<u8>>,
+}
+
+/// An extrude, boss or cut.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Extrude {
+    pub cut: bool,
+    /// The sketch extruded (feature id).
+    pub sketch: Option<u32>,
+    /// Direction 1's end condition (SolidWorks' `swEndConditions_e`: 0 blind, 1 through all,
+    /// 2 up to next, 3 up to vertex, 4 up to surface, 5 offset from surface, 6 mid plane, 7 up
+    /// to body), the u16 at byte 10 of [`Self::end_raw`]. Fitted: blind and through all only.
+    pub end: u16,
+    /// Whether a second direction is used (fitted on two-direction blind extrudes).
+    pub both_directions: bool,
+    pub depth: Option<Dimension>,
+    pub depth2: Option<Dimension>,
+    /// The end condition's raw 24 bytes.
+    pub end_raw: Vec<u8>,
+    /// The bodies a cut acts on, each named by one of its faces.
+    pub scope: Vec<TopoName>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Revolve {
+    pub cut: bool,
+    pub sketch: Option<u32>,
+    /// The axis: a line of a sketch (feature, entity), or a model edge.
+    pub axis: Option<External>,
+    pub angle: Option<Dimension>,
+    pub angle2: Option<Dimension>,
+    pub end_raw: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fillet {
+    pub radius: f64,
+    pub dimension: Option<Dimension>,
+    pub edges: Vec<TopoName>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Chamfer {
+    /// The distance and the second value (an angle for angle–distance chamfers).
+    pub distance: Option<Dimension>,
+    pub second: Option<Dimension>,
+    pub edges: Vec<TopoName>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shell {
+    pub thickness: Option<Dimension>,
+    /// The faces removed.
+    pub faces: Vec<TopoName>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Loft {
+    /// The profiles, by sketch feature.
+    pub profiles: Vec<FeatureRef>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SplitLine {
+    /// The sketch projected (an absorbed child).
+    pub sketch: Option<u32>,
+    /// The faces split.
+    pub faces: Vec<TopoName>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CircularPattern {
+    /// The features patterned.
+    pub features: Vec<u32>,
+    pub axis: Option<External>,
+    pub dimensions: Vec<Dimension>,
+}
+
+/// A face or edge, named by the faces around it. Each chain lists surface ids: for a face, the
+/// face itself and then its neighbours; for an edge, its two faces and then the faces at its
+/// ends.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TopoName {
+    /// 6 face, 5 face of a cut, 4 edge, 1 a body's only face (fitted).
+    pub kind: u32,
+    /// A Parasolid tag of the entity when it was named (0 when none).
+    pub tag: u32,
+    pub chains: Vec<Vec<SurfId>>,
+}
+
+/// How a feature named a face.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SurfId {
+    pub feature: Option<FeatureRef>,
+    pub how: SurfHow,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum SurfHow {
+    /// The side face swept from sketch entity `entity` (an entity id, not an index).
+    FromSketchEntity {
+        entity: u32,
+    },
+    /// The same with three integers (entity, …).
+    FromSketchEntity3 {
+        ints: [i32; 3],
+    },
+    /// A cap: 0 the start (the sketch plane), 1 the end.
+    EndFace {
+        end: u32,
+    },
+    EndFace3 {
+        end: u32,
+        b: u32,
+        c: i32,
+    },
+    /// A face of a fillet or chamfer.
+    Fillet {
+        a: u32,
+    },
+    /// A face named by the feature alone.
+    Simple {
+        a: u32,
+    },
+    /// A face of a pattern instance, named by its seed's chain.
+    PatternInstance {
+        seed: Vec<SurfId>,
+    },
+    /// An edge named by a trimmed sketch segment.
+    TrimmedSegment {
+        entity: u32,
+        right: bool,
+    },
+    /// Faces named through several items and edges (a fillet's target, a split line).
+    Composite {
+        items: Vec<Vec<SurfId>>,
+        edges: Vec<TopoName>,
+    },
+    Other {
+        class: String,
+    },
+}
+
+/// Whether a body feature removes material: bits 0x8a of its node flags (fitted on every
+/// extrude and cut of the controlled set, 2011 and 2022; the op code in the body header is 102
+/// for any feature acting on an existing body, boss or cut).
+fn is_cut(o: &Obj) -> bool {
+    o.u("flags").is_some_and(|f| f & 0x8a == 0x8a)
+}
+
+/// Reads the typed tree from an archive.
+pub fn feature_tree(a: &Archive) -> FeatureTree {
+    let cx = Cx { a };
+    let mut features = Vec::new();
+    for &i in &a.top {
+        if let Some(o) = a.get(i) {
+            features.push(cx.feature(o));
+        }
+    }
+    FeatureTree {
+        features,
+        legacy: a.legacy,
+        error: a.error.as_ref().map(|e| e.to_string()),
+    }
+}
+
+struct Cx<'a> {
+    a: &'a Archive,
+}
+
+fn mat(l: &[Val]) -> Option<[[f64; 3]; 3]> {
+    let row = |v: &Val| -> Option<[f64; 3]> {
+        let r = v.as_list();
+        Some([
+            r.first()?.as_f64()?,
+            r.get(1)?.as_f64()?,
+            r.get(2)?.as_f64()?,
+        ])
+    };
+    if l.len() != 3 {
+        return None;
+    }
+    Some([row(&l[0])?, row(&l[1])?, row(&l[2])?])
+}
+
+impl Cx<'_> {
+    fn obj(&self, v: Option<&Val>) -> Option<&Obj> {
+        self.a.resolve(v)
+    }
+
+    fn feature(&self, o: &Obj) -> Feature {
+        let children = o
+            .list("children")
+            .iter()
+            .filter_map(|v| self.obj(Some(v)))
+            .filter_map(|c| c.u("id").map(|x| x as u32))
+            .collect();
+        let kind = match o.class.as_str() {
+            "moRefPlane_c" => self
+                .obj(o.get("data"))
+                .map(|d| FeatureKind::Plane(self.plane(d)))
+                .unwrap_or(FeatureKind::Unknown),
+            "moOriginProfileFeature_c" => FeatureKind::Origin,
+            "moProfileFeature_c" => match self.obj(o.get("sketch")) {
+                Some(s) => FeatureKind::Sketch(self.sketch(s)),
+                None => FeatureKind::Unknown,
+            },
+            "moExtrusion_c" | "moICE_c" => FeatureKind::Extrude(self.extrude(o)),
+            "moRevolution_c" => FeatureKind::Revolve(self.revolve(o)),
+            "Fillet_c" => FeatureKind::Fillet(Fillet {
+                radius: o.f("radius").unwrap_or(0.0),
+                dimension: self.list_dim(o, "radii"),
+                edges: self.comp_edges(o, "edges"),
+            }),
+            "Chamfer_c" => FeatureKind::Chamfer(Chamfer {
+                distance: self.dim(o.get("dim")),
+                second: self.dim(o.get("dim2")),
+                edges: self.comp_edges(o, "edges"),
+            }),
+            "moShell_c" => {
+                let mut faces: Vec<TopoName> = self
+                    .obj(o.get("target"))
+                    .and_then(|t| self.comp_face(t))
+                    .into_iter()
+                    .collect();
+                faces.extend(self.comp_edges(o, "faces"));
+                FeatureKind::Shell(Shell {
+                    thickness: self.dim(o.get("dim")),
+                    faces,
+                })
+            }
+            "moBlend_c" => FeatureKind::Loft(Loft {
+                profiles: o
+                    .list("profiles")
+                    .iter()
+                    .filter_map(|p| self.obj(Some(p)))
+                    .filter_map(|p| self.obj(p.get("profile")))
+                    .filter_map(|p| self.fref(p))
+                    .collect(),
+            }),
+            "moPLine_c" => FeatureKind::SplitLine(SplitLine {
+                sketch: None,
+                faces: o
+                    .list("face_refs")
+                    .iter()
+                    .filter_map(|f| self.obj(Some(f)))
+                    .filter_map(|f| self.comp_face(f))
+                    .collect(),
+            }),
+            "moCirPattern_c" => FeatureKind::CircularPattern(CircularPattern {
+                features: self
+                    .obj(o.get("features"))
+                    .map(|l| {
+                        l.list("items")
+                            .iter()
+                            .filter_map(|f| self.obj(Some(f)))
+                            .filter_map(|f| f.u("id"))
+                            .map(|x| x as u32)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                axis: self
+                    .obj(o.get("axis"))
+                    .and_then(|x| self.external_of(x.get("ent"))),
+                dimensions: o
+                    .list("dims")
+                    .iter()
+                    .chain(o.get("angle_dim"))
+                    .filter_map(|d| self.dim(Some(d)))
+                    .collect(),
+            }),
+            "moBaseBody_c" | "moMBimport_c" => FeatureKind::ImportedBody,
+            "moMaterialFolder_c" => FeatureKind::Material {
+                name: o.s("material").unwrap_or("").to_string(),
+            },
+            c if c.ends_with("Folder_c")
+                || matches!(
+                    c,
+                    "moDetailCabinet_c"
+                        | "moAmbientLight_c"
+                        | "moDirectionLight_c"
+                        | "moEnvFolder_c"
+                ) =>
+            {
+                FeatureKind::Folder
+            }
+            _ => FeatureKind::Unknown,
+        };
+        let mut f = Feature {
+            id: o.u("id").unwrap_or(0) as u32,
+            name: o.s("name").unwrap_or("").to_string(),
+            class: o.class.clone(),
+            flags: o.u("flags").unwrap_or(0) as u32,
+            children,
+            kind,
+        };
+        let first_child = f.children.first().copied();
+        match &mut f.kind {
+            FeatureKind::Extrude(e) => e.sketch = first_child,
+            FeatureKind::Revolve(r) => r.sketch = first_child,
+            FeatureKind::SplitLine(s) => s.sketch = first_child,
+            _ => {}
+        }
+        f
+    }
+
+    fn fref(&self, o: &Obj) -> Option<FeatureRef> {
+        Some(FeatureRef {
+            id: o.u("feature")? as u32,
+            stamp: o.u("stamp").unwrap_or(0) as u32,
+        })
+    }
+
+    fn plane(&self, d: &Obj) -> Plane {
+        let mut p = Plane {
+            origin: d.vec3("origin").unwrap_or_default(),
+            normal: d.vec3("normal").unwrap_or([0.0, 0.0, 1.0]),
+            rotation: mat(d.list("rot")),
+            reference: None,
+            offset: None,
+        };
+        if d.class == "moFaceRefPlnData_c" {
+            p.reference = self.obj(d.get("ref")).and_then(|r| match r.class.as_str() {
+                "moCompRefPlane_c" => self.fref(r).map(PlaneReference::Plane),
+                "moCompFace_c" => self.comp_face(r).map(PlaneReference::Face),
+                _ => None,
+            });
+            p.offset = self.dim(d.get("dim"));
+        }
+        p
+    }
+
+    /// A dimension: a displayed dimension, its handle, the dimension object, the parameter.
+    fn dim(&self, v: Option<&Val>) -> Option<Dimension> {
+        let mut o = self.obj(v)?;
+        for _ in 0..6 {
+            match o.class.as_str() {
+                "moLengthParameter_c" | "moAngleParameter_c" | "moIntegerParameter_c" => {
+                    let value = o.f("value").or_else(|| o.u("value").map(|x| x as f64))?;
+                    let name = self
+                        .obj(o.get("node"))
+                        .and_then(|n| n.s("name"))
+                        .unwrap_or("")
+                        .to_string();
+                    return Some(Dimension { name, value });
+                }
+                _ => {
+                    o = self
+                        .obj(o.get("handle"))
+                        .or_else(|| self.obj(o.get("dim")))
+                        .or_else(|| self.obj(o.get("param")))?;
+                }
+            }
+        }
+        None
+    }
+
+    fn list_dim(&self, o: &Obj, k: &str) -> Option<Dimension> {
+        let l = self.obj(o.get(k))?;
+        l.list("items").iter().find_map(|i| self.dim(Some(i)))
+    }
+
+    /// The faces or edges in an object list of `moCompEdge_c` / `moCompFace_c`.
+    fn comp_edges(&self, o: &Obj, k: &str) -> Vec<TopoName> {
+        let Some(l) = self.obj(o.get(k)) else {
+            return Vec::new();
+        };
+        l.list("items")
+            .iter()
+            .filter_map(|i| self.obj(Some(i)))
+            .filter_map(|c| self.comp_face(c))
+            .collect()
+    }
+
+    fn comp_face(&self, c: &Obj) -> Option<TopoName> {
+        match c.class.as_str() {
+            "moCompEdge_c" => self.topo(self.obj(c.get("edge"))?),
+            "moCompFace_c" | "moCompSolidBody_c" => self.topo(self.obj(c.get("face"))?),
+            "moFaceRef_c" | "moEdgeRef_c" => self.topo(c),
+            "moPLineSurfIdRep_c" => Some(TopoName {
+                kind: 6,
+                tag: 0,
+                chains: vec![self.chain(c)],
+            }),
+            _ => None,
+        }
+    }
+
+    fn topo(&self, r: &Obj) -> Option<TopoName> {
+        let chains = if r.class == "moFaceRef_c" {
+            r.list("reps")
+                .iter()
+                .filter_map(|x| self.obj(Some(x)))
+                .map(|x| self.chain(x))
+                .collect()
+        } else if r.class == "moEdgeRef_c" {
+            self.obj(r.get("rep"))
+                .map(|x| vec![self.chain(x)])
+                .unwrap_or_default()
+        } else {
+            return None;
+        };
+        Some(TopoName {
+            kind: r.u("kind").unwrap_or(0) as u32,
+            tag: r.u("tag").unwrap_or(0) as u32,
+            chains,
+        })
+    }
+
+    /// A representation and the chain of children under it.
+    fn chain(&self, first: &Obj) -> Vec<SurfId> {
+        let mut out = Vec::new();
+        let mut cur = Some(first);
+        while let Some(o) = cur {
+            if out.len() > 64 {
+                break;
+            }
+            out.push(self.surf(o));
+            cur = match o.class.as_str() {
+                "moCirPatternSurfIdRep2_c" => None,
+                _ => self.obj(o.get("child")),
+            };
+        }
+        out
+    }
+
+    fn surf(&self, o: &Obj) -> SurfId {
+        let feature = self.obj(o.get("fr")).and_then(|f| self.fref(f));
+        let u = |k: &str| o.u(k).unwrap_or(0) as u32;
+        let how = match o.class.as_str() {
+            "moFromSktEntSurfIdRep_c" => SurfHow::FromSketchEntity {
+                entity: u("entity"),
+            },
+            "moFromSktEnt3IntSurfIdRep_c" => {
+                let l = o.list("ints");
+                let i = |k: usize| l.get(k).and_then(Val::as_i64).unwrap_or(0) as i32;
+                SurfHow::FromSketchEntity3 {
+                    ints: [i(0), i(1), i(2)],
+                }
+            }
+            "moEndFaceSurfIdRep_c" => SurfHow::EndFace { end: u("end") },
+            "moEndFace3IntSurfIdRep_c" => SurfHow::EndFace3 {
+                end: u("end"),
+                b: u("b"),
+                c: o.i("c").unwrap_or(0) as i32,
+            },
+            "moFilletSurfIdRep_c" => SurfHow::Fillet { a: u("a") },
+            "moSimpleSurfIdRep_c" => SurfHow::Simple { a: u("a") },
+            "moCirPatternSurfIdRep2_c" => SurfHow::PatternInstance {
+                seed: self
+                    .obj(o.get("child"))
+                    .map(|c| self.chain(c))
+                    .unwrap_or_default(),
+            },
+            "moSegmRightTrimEdgeIdRep_c" | "moSegmLeftTrimEdgeIdRep_c" => SurfHow::TrimmedSegment {
+                entity: u("entity"),
+                right: o.class.starts_with("moSegmRight"),
+            },
+            "moSurfaceIdRep_c" | "moPLineSurfIdRep_c" | "moPLineProjIdRep_c" => {
+                SurfHow::Composite {
+                    items: o
+                        .list("items")
+                        .iter()
+                        .filter_map(|i| self.obj(Some(i)))
+                        .map(|i| self.chain(i))
+                        .collect(),
+                    edges: o
+                        .list("edges")
+                        .iter()
+                        .filter_map(|e| self.obj(Some(e)))
+                        .filter_map(|e| self.topo(e))
+                        .collect(),
+                }
+            }
+            c => SurfHow::Other {
+                class: c.to_string(),
+            },
+        };
+        SurfId { feature, how }
+    }
+
+    fn handle(&self, v: &Val) -> Option<SkEntity> {
+        let h = self.obj(Some(v))?;
+        let id = h.u("id")?;
+        Some(match h.class.as_str() {
+            "sgPointHandle" => SkEntity::Point(id as usize),
+            "sgLineHandle" => SkEntity::Line(id as usize),
+            "sgArcHandle" => SkEntity::Arc(id as usize),
+            _ => SkEntity::Other(id as u32),
+        })
+    }
+
+    /// The outside geometry behind a sketch entity's attribute object (`sgExtEnt_c` →
+    /// `moSketchExtRef_w` → the entity).
+    fn external(&self, v: &Val) -> Option<External> {
+        let e = self.obj(Some(v))?;
+        let r = if e.class == "sgExtEnt_c" {
+            self.obj(e.get("ref"))?
+        } else {
+            e
+        };
+        let mut x = self.external_of(r.get("ent"))?;
+        if let External::SketchEntity { name, .. } = &mut x {
+            *name = r.s("name").map(str::to_string).or_else(|| {
+                self.obj(r.get("backup"))
+                    .and_then(|b| b.s("name"))
+                    .map(str::to_string)
+            });
+        }
+        Some(x)
+    }
+
+    fn external_of(&self, v: Option<&Val>) -> Option<External> {
+        let ent = self.obj(v)?;
+        Some(match ent.class.as_str() {
+            "moCompSketchEntHandle_c" => External::SketchEntity {
+                feature: self.fref(ent)?,
+                entity: ent.get("handle").and_then(|h| self.handle(h)),
+                name: None,
+            },
+            "moCompEdge_c" => match self.comp_face(ent) {
+                Some(t) => External::Edge(t),
+                None => External::Other {
+                    class: ent.class.clone(),
+                },
+            },
+            c => External::Other {
+                class: c.to_string(),
+            },
+        })
+    }
+
+    fn sketch(&self, s: &Obj) -> Sketch {
+        let points = s
+            .list("points")
+            .iter()
+            .map(|p| {
+                let l = p.as_list();
+                let g = |k: usize| l.get(k);
+                SkPoint {
+                    id: g(0).and_then(Val::as_u64).unwrap_or(0) as u32,
+                    external: g(1).and_then(|v| self.external(v)),
+                    kind: g(2).and_then(Val::as_u64).unwrap_or(0) as u16,
+                    x: g(3).and_then(Val::as_f64).unwrap_or(0.0),
+                    y: g(4).and_then(Val::as_f64).unwrap_or(0.0),
+                    flags: g(5).and_then(Val::as_u64).unwrap_or(0) as u16,
+                }
+            })
+            .collect();
+        let seg = |v: &Val| {
+            let l = v.as_list();
+            let n = |k: usize| l.get(k).and_then(Val::as_i64).unwrap_or(0);
+            (
+                n(1) as i32,
+                l.get(2).and_then(|x| self.external(x)),
+                n(3) as usize,
+                n(4) as usize,
+                n(5) == 0,
+                n(8) as usize,
+            )
+        };
+        let lines = s
+            .list("lines")
+            .iter()
+            .map(|v| {
+                let (id, external, start, end, construction, _) = seg(v);
+                SkLine {
+                    id,
+                    start,
+                    end,
+                    construction,
+                    external,
+                }
+            })
+            .collect();
+        let arcs = s
+            .list("arcs")
+            .iter()
+            .map(|v| {
+                let (id, external, start, end, construction, centre) = seg(v);
+                SkArc {
+                    id,
+                    start,
+                    end,
+                    centre,
+                    construction,
+                    external,
+                }
+            })
+            .collect();
+        let relations = s
+            .list("relations")
+            .iter()
+            .map(|r| {
+                let l = r.as_list();
+                Relation {
+                    kind: l.first().and_then(Val::as_u64).unwrap_or(0) as u32,
+                    entities: l[1..].iter().filter_map(|h| self.handle(h)).collect(),
+                }
+            })
+            .collect();
+        let dimensions = s
+            .list("dims")
+            .iter()
+            .filter_map(|d| self.obj(Some(d)))
+            .map(|d| SkDimension {
+                class: d.class.clone(),
+                dimension: self.dim(d.get("param")),
+                entities: d.list("h").iter().filter_map(|h| self.handle(h)).collect(),
+            })
+            .collect();
+        let regions = self
+            .obj(s.get("regions"))
+            .map(|l| {
+                l.list("items")
+                    .iter()
+                    .filter_map(|r| self.obj(Some(r)))
+                    .filter_map(|r| self.obj(r.get("edges")))
+                    .map(|e| {
+                        e.list("items")
+                            .iter()
+                            .filter_map(|h| self.handle(h))
+                            .collect()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let plane = if s.u("on_plane") == Some(0) {
+            SketchPlane::Face
+        } else {
+            match self.obj(s.get("plane")).and_then(|p| self.fref(p)) {
+                Some(f) => SketchPlane::Plane(f),
+                None => SketchPlane::Unknown,
+            }
+        };
+        Sketch {
+            plane,
+            rotation: mat(s.list("rot")),
+            offset: s.vec3("offset"),
+            points,
+            lines,
+            arcs,
+            relations,
+            dimensions,
+            regions,
+            axis: s.get("axis").and_then(|h| self.handle(h)),
+            face_parasolid: s.get("face_parasolid").map(|b| b.as_bytes().to_vec()),
+        }
+    }
+
+    fn extrude(&self, o: &Obj) -> Extrude {
+        let spec = self.obj(o.get("end_spec"));
+        let raw = spec
+            .and_then(|s| s.get("x0"))
+            .map(|b| b.as_bytes().to_vec())
+            .unwrap_or_default();
+        let u16_at = |at: usize| {
+            raw.get(at..at + 2)
+                .map(|b| u16::from_le_bytes([b[0], b[1]]))
+                .unwrap_or(0)
+        };
+        Extrude {
+            // The node flags tell: every cut has bits 0x8a (flags 0x…1ca against 0x…140 for a
+            // boss), in 2011 and 2022. `op` doesn't (102 is any feature acting on an existing
+            // body: C20's merging Boss-Extrude2 is a moICE_c with op 102, like the cuts).
+            cut: is_cut(o),
+            sketch: None,
+            end: u16_at(10),
+            both_directions: raw.get(2) == Some(&0),
+            depth: spec.and_then(|s| self.dim(s.get("dim"))),
+            depth2: spec.and_then(|s| self.dim(s.get("dim2"))),
+            scope: o
+                .list("scope")
+                .iter()
+                .filter_map(|b| self.obj(Some(b)))
+                .filter_map(|b| self.comp_face(b))
+                .collect(),
+            end_raw: raw,
+        }
+    }
+
+    fn revolve(&self, o: &Obj) -> Revolve {
+        let spec = self.obj(o.get("end_spec"));
+        Revolve {
+            cut: is_cut(o),
+            sketch: None,
+            axis: self
+                .obj(o.get("axis"))
+                .and_then(|x| self.external_of(x.get("ent"))),
+            angle: spec.and_then(|s| self.dim(s.get("dim"))),
+            angle2: spec.and_then(|s| self.dim(s.get("dim2"))),
+            end_raw: spec
+                .and_then(|s| s.get("x0"))
+                .map(|b| b.as_bytes().to_vec())
+                .unwrap_or_default(),
+        }
+    }
+}
