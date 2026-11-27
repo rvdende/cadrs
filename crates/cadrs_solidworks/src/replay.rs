@@ -1329,9 +1329,27 @@ impl Replay<'_> {
     fn edges(&self, names: &[TopoName], fr: &mut FeatureReport) -> Vec<EdgeOrFace> {
         let mut out = Vec::new();
         let mut lost = 0;
+        let debug = std::env::var_os("CADRS_SW_DEBUG").is_some();
         for t in names {
             match self.edge(t) {
-                Some(e) => out.push(EdgeOrFace::Edge(e)),
+                Some(e) => {
+                    if debug {
+                        eprintln!(
+                            "edge {:?} -> {:?} at {:?}",
+                            self.edge_patterns(t),
+                            e.edge,
+                            e.seed
+                        );
+                    }
+                    if out
+                        .iter()
+                        .any(|o| matches!(o, EdgeOrFace::Edge(x) if x.edge == e.edge))
+                    {
+                        fr.notes
+                            .push("two of its edge names found the same edge".into());
+                    }
+                    out.push(EdgeOrFace::Edge(e))
+                }
                 None => lost += 1,
             }
         }
