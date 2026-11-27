@@ -84,7 +84,14 @@ impl Reader<'_> {
             // 2011), the bodies
             "moSolidBodyFolder_c" | "moCutListFolder_c" => {
                 self.feature(id)?;
-                let k = if legacy { 10 } else { 16 - self.cut2017() };
+                // 12 in 2015 (version 8000)
+                let k = if legacy {
+                    10
+                } else if self.version != 0 && self.version < 9000 {
+                    12
+                } else {
+                    16 - self.cut2017()
+                };
                 // a cut list's sort options take the slot of the last 2 bytes (2020)
                 if self.class_at(self.p + k - 2).is_some_and(|c| c == "moCutListSortOptions_c") {
                     self.skip(k - 2)?;
@@ -149,14 +156,19 @@ impl Reader<'_> {
             // (2019, an offset's contours: u16 n, the contours, u16, their box's centre, bytes,
             // then the reps naming the chosen edges)
             "moContourChooser_c" if self.class_at(self.p + 2).is_some_and(|c| c == "moOneContour_c") => {
+                // each contour followed by u16 and its box's centre
                 let n = self.u16()?;
-                let c = self.objects_n(n.into())?;
-                self.put(id, "contours", c);
-                if self.class_at(self.p + 2).is_some_and(|c| c == "moBBoxCenterData_c") {
-                    self.skip(2)?;
-                    let b = self.object()?;
-                    self.put(id, "box_centre", b);
+                let mut contours = Vec::new();
+                let mut boxes = Vec::new();
+                for _ in 0..n {
+                    contours.push(self.object()?);
+                    if self.class_at(self.p + 2).is_some_and(|c| c == "moBBoxCenterData_c") {
+                        self.skip(2)?;
+                        boxes.push(self.object()?);
+                    }
                 }
+                self.put(id, "contours", contours);
+                self.put(id, "box_centres", boxes);
                 let rep = |r: &Self, k: usize| r.class_at(r.p + k).is_some_and(|c| c.ends_with("IdRep_c"));
                 if let Some(k) = (0..80).find(|&k| rep(self, k)) {
                     self.skip(k)?;
@@ -183,7 +195,14 @@ impl Reader<'_> {
                 self.skip(10)?;
                 let s = self.object()?;
                 self.put(id, "sketch", s);
-                self.profile_tail(id)?;
+                // (2019: a profile of contours picked from another sketch, written inside the
+                // feature using it: its chooser follows at once)
+                if self.class_at(self.p).is_some_and(|c| c == "moContourChooser_c") {
+                    let c = self.object()?;
+                    self.put(id, "chooser", vec![c]);
+                } else {
+                    self.profile_tail(id)?;
+                }
             }
             "moDetailCabinet_c" => {
                 self.feature(id)?;
@@ -442,7 +461,16 @@ impl Reader<'_> {
             "moPerBodyChooserData_c" | "moPerBodyChooserDataWithFileName_c" => {
                 let n = self.u16()?;
                 let mut f = Vec::new();
-                for _ in 0..n {
+                for i in 0..n {
+                    // (2019: a face's name can end 2 bytes before the length its tail took)
+                    let face = |r: &Self, at: usize| r.class_at(at).is_some_and(|c| c == "moFaceRef_c");
+                    if i > 0
+                        && (12000..13000).contains(&self.version)
+                        && !face(self, self.p)
+                        && face(self, self.p - 2)
+                    {
+                        self.p -= 2;
+                    }
                     f.push(self.object_as("moFaceRef_c")?);
                 }
                 self.put(id, "faces", f);
@@ -633,7 +661,17 @@ impl Reader<'_> {
             }
             "moFavoriteHandle_c" => self.skip(8)?,
             "moFeatureDimHandle_c" => {
-                self.skip(if legacy { 63 } else { 103 })?;
+                // 63 bytes in 2011, 103 in 2022, 99 in 2019: where the dimension starts
+                let own = if legacy { 63 } else { 103 };
+                let n = if legacy || self.object_starts_at(self.p + own, false) {
+                    own
+                } else {
+                    [99, 101, 105, 107, 95]
+                        .into_iter()
+                        .find(|&n| self.object_starts_at(self.p + n, false))
+                        .unwrap_or(own)
+                };
+                self.skip(n)?;
                 let d = self.object()?;
                 self.put(id, "dim", d);
             }
@@ -685,6 +723,38 @@ impl Reader<'_> {
                 self.put(id, "face", f);
                 let e2 = self.object()?;
                 self.put(id, "edge2", e2);
+                // (2019: more faces and edges follow at once)
+                let more_pick = |r: &Self| {
+                    r.class_at(r.p)
+                        .is_some_and(|c| c == "moCompFace_c" || c == "moCompEdge_c")
+                };
+                if (12000..13000).contains(&self.version) {
+                    let mut more = Vec::new();
+                    while more_pick(self) {
+                        more.push(self.object()?);
+                    }
+                    self.put(id, "more_picks", more);
+                    // then per edge: bytes, u32 1, the radius, the edge; then bytes up to the next
+                    // feature
+                    let next = |r: &Self, k: usize| {
+                        r.peek_u32_at(r.p + k) == 1
+                            && r.class_at(r.p + k + 12).is_some_and(|c| c == "moCompEdge_c")
+                    };
+                    let mut edges = Vec::new();
+                    let mut radii = Vec::new();
+                    while let Some(k) = (0..96).find(|&k| next(self, k)) {
+                        self.skip(k + 4)?;
+                        radii.push(Val::from(self.f64()?));
+                        edges.push(self.object()?);
+                    }
+                    if let Some(Val::F(r)) = radii.first() {
+                        self.put(id, "radius", *r);
+                    }
+                    self.put(id, "edge_radii", radii);
+                    self.put(id, "edge3", edges);
+                    self.skip_to_next_feature(600)?;
+                    return Ok(());
+                }
                 self.skip(6 + 32)?;
                 let r = self.f64()?;
                 self.put(id, "radius", r);
@@ -739,6 +809,18 @@ impl Reader<'_> {
                 if !legacy {
                     self.skip(1)?;
                 }
+            }
+            // a dome: the base of applied features, an object slot (null), the height's
+            // dimension, the faces domed; then bytes up to the next feature
+            "moDome_c" => {
+                self.applied(id)?;
+                let a = self.object()?;
+                self.put(id, "a", a);
+                let d = self.object()?;
+                self.put(id, "dim", d);
+                let f = self.object()?;
+                self.put(id, "faces", f);
+                self.skip_to_next_feature(400)?;
             }
             "moShell_c" => {
                 self.applied(id)?;
@@ -843,7 +925,7 @@ impl Reader<'_> {
                 self.body_header(id, false)?;
                 let o = self.object()?;
                 self.put(id, "owner", o);
-                self.extra_groups()?;
+                self.extra_groups(false)?;
                 self.skip(4)?;
                 let spec = self.object_as("moPMarkRecord_c")?;
                 self.put(id, "spec", spec);
@@ -1058,7 +1140,6 @@ impl Reader<'_> {
             | "moMateReferenceGroupFolder_c"
             | "moSubAtomFolder_c"
             | "moCombineBodies_c"
-            | "moDome_c"
             | "moCurvePattern_c"
             | "moSketchPattern_c"
             | "moTablePattern_c"
@@ -1322,6 +1403,66 @@ impl Reader<'_> {
         Ok(())
     }
 
+    /// (2019) u32 100000 + n, u16 n and n contours of model edges the sketch offsets, each: the
+    /// contour, u16, their box's centre, then (but the last) u16 and u32 100000.
+    fn offset_contours(&mut self, id: usize) -> Res<()> {
+        let v = self.peek_u32_at(self.p);
+        if (100_001..100_100).contains(&v) && self.peek_u16_at(self.p + 4) == (v - 100_000) as u16 {
+            self.skip(4)?;
+            let n = self.u16()?;
+            let mut contours = Vec::new();
+            let mut boxes = Vec::new();
+            for i in 0..n {
+                contours.push(self.object()?);
+                if self
+                    .class_at(self.p + 2)
+                    .is_some_and(|c| c == "moBBoxCenterData_c")
+                {
+                    self.skip(2)?;
+                    boxes.push(self.object()?);
+                }
+                if i + 1 < n {
+                    self.skip(2 + 4)?;
+                }
+            }
+            self.put(id, "contours", contours);
+            self.put(id, "box_centres", boxes);
+            // …then u16, u32 100000, a null axis and the plane: read on as below, 2 bytes
+            // early
+            if self.peek_u32_at(self.p + 2) == 100_000 {
+                // (the u16 takes the place of the axis slot)
+            } else if let Some(k) = (2..128).find(|&k| {
+                self.peek_u32_at(self.p + k) == 100_000
+                    && self.object_starts_at(self.p + k + 6, false)
+            }) {
+                self.skip(k - 2)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a sketch placement starts at `at`: u8 has-rotation, then (with) three unit rows,
+    /// the offset and the scale 1.
+    fn placement_at(&self, at: usize) -> bool {
+        let f = |q: usize| {
+            self.b
+                .get(q..q + 8)
+                .map(|x| f64::from_le_bytes(x.try_into().unwrap()))
+                .unwrap_or(f64::NAN)
+        };
+        match self.b.get(at) {
+            Some(1) => {
+                let unit = (0..3).all(|r| {
+                    let v = [f(at + 1 + 24 * r), f(at + 9 + 24 * r), f(at + 17 + 24 * r)];
+                    ((v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) - 1.0).abs() < 1e-6
+                });
+                unit && (f(at + 1 + 72 + 24) - 1.0).abs() < 1e-9
+            }
+            Some(0) => (f(at + 1 + 24) - 1.0).abs() < 1e-9,
+            _ => false,
+        }
+    }
+
     /// Whether a partition mark (a new `moPMarkRecord_c`) starts at `at`: its class by name, or
     /// (a class declared before this archive, not named) by the index the feature-data records
     /// are known to have.
@@ -1550,15 +1691,15 @@ impl Reader<'_> {
         self.skip(4)?;
         let t = self.u32()?;
         self.put(id, "profile_type", t);
-        // (2019, an offset's contours) u16 1 and the chooser, then bytes up to the next feature
+        // (2019, an offset's contours) u16 n and the choosers, then bytes up to the next feature
         if t > 101
-            && self.peek_u16() == 1
+            && (1..64).contains(&self.peek_u16())
             && self
                 .class_at(self.p + 2)
                 .is_some_and(|c| c == "moContourChooser_c")
         {
-            self.skip(2)?;
-            let c = self.object()?;
+            let n = self.u16()?;
+            let c = self.objects_n(n.into())?;
             self.put(id, "chooser", c);
             return self.skip_to_next_feature(400);
         }
@@ -1778,6 +1919,7 @@ impl Reader<'_> {
             if self.peek_u32_at(self.p) != 100_000 {
                 self.skip(4)?;
             }
+            self.offset_contours(id)?;
         } else {
             // u32, u16 n and n model edges the sketch uses (converted entities); with edges,
             // u32 4, 16, 1, u32 k and k indices; without, a u32 (10 bytes in all)
@@ -1792,31 +1934,7 @@ impl Reader<'_> {
             } else {
                 self.skip(4)?;
             }
-            // u32 100001, u16 n and n contours of model edges the sketch offsets (2019); with
-            // one: u16, their box's centre, bytes up to the u32 100000 before the axis
-            if self.peek_u32_at(self.p) == 100_001 {
-                self.skip(4)?;
-                let n = self.u16()?;
-                let c = self.objects_n(n.into())?;
-                self.put(id, "contours", c);
-                if self
-                    .class_at(self.p + 2)
-                    .is_some_and(|c| c == "moBBoxCenterData_c")
-                {
-                    self.skip(2)?;
-                    let c = self.object()?;
-                    self.put(id, "box_centre", c);
-                }
-                // …then u32 100000, u16 and the plane: no axis slot, so the read goes on 2 bytes
-                // early (reading a null axis)
-                let k = (2..128).find(|&k| {
-                    self.peek_u32_at(self.p + k) == 100_000
-                        && self.object_starts_at(self.p + k + 6, false)
-                });
-                if let Some(k) = k {
-                    self.skip(k - 2)?;
-                }
-            }
+            self.offset_contours(id)?;
         }
         self.skip(4 + 2)?;
         let axis = self.object()?;
@@ -1826,7 +1944,17 @@ impl Reader<'_> {
         if on_plane == 0 {
             let fp = self.object()?;
             self.put(id, "face_plane", fp);
-            self.skip(4)?;
+            // 4 bytes, then the placement; 2 in some 2019 parts (found by the placement: a
+            // rotation of unit rows, or none and a scale of 1)
+            let k = if (12000..13000).contains(&self.version) {
+                [4, 2, 6]
+                    .into_iter()
+                    .find(|&k| self.placement_at(self.p + k))
+                    .unwrap_or(4)
+            } else {
+                4
+            };
+            self.skip(k)?;
             self.rotation(id)?;
             let off = self.vec3()?;
             self.put(id, "offset", off);
@@ -2127,6 +2255,10 @@ impl Reader<'_> {
         for _ in 0..n {
             self.skip(2)?;
             scope.push(self.object_as("moCompSolidBody_c")?);
+            // (the body's face ends 2 bytes later in some 2019 parts: the count is small)
+            if !self.legacy && self.peek_u32_at(self.p) >= 64 && self.peek_u32_at(self.p + 2) < 64 {
+                self.skip(2)?;
+            }
             let k = self.u32()?;
             self.skip(4 * k as usize + 12)?;
         }
@@ -2142,16 +2274,33 @@ impl Reader<'_> {
         self.put(id, "bodies", b);
         self.skip(4)?;
         let bb = self.object()?;
+        // 2019: after a box, u16 flag, (set) u32, u32, the box's owner (read inside the box
+        // from 2022)
+        let box19 = (12000..13000).contains(&self.version)
+            && self.class_of(&bb) == Some("moBBoxCenterData_c");
         self.put(id, "bbox", bb);
+        if box19 {
+            self.box_owner19()?;
+        }
         self.skip(6)?;
         let o = self.object()?;
         self.put(id, "owner", o);
-        self.extra_groups()?;
+        self.extra_groups(box19)?;
         self.skip(4)?;
         Ok(())
     }
 
-    fn extra_groups(&mut self) -> Res<()> {
+    /// (2019) after a bounding box: u16 flag, (set) u32, u32, the box's owner.
+    fn box_owner19(&mut self) -> Res<()> {
+        if self.u16()? != 0 {
+            self.skip(4)?;
+        }
+        self.skip(4)?;
+        self.object()?;
+        Ok(())
+    }
+
+    fn extra_groups(&mut self, box19: bool) -> Res<()> {
         let ng = self.u32()?;
         self.skip(4)?;
         for _ in 0..ng {
@@ -2161,6 +2310,9 @@ impl Reader<'_> {
             g?;
             self.skip(4)?;
             self.object()?;
+            if box19 {
+                self.box_owner19()?;
+            }
             self.skip(2)?;
         }
         self.skip(8)?;
@@ -2207,26 +2359,34 @@ impl Reader<'_> {
         } else {
             let r = self.chain_object()?;
             self.put(id, "rep", r);
-            // an edge of an offset's contour (2019) is named by further reps, null-ended, and a
-            // tail of 6 bytes
+            // further reps after the chain (2019: an edge of a sketch's converted or offset
+            // edges); then a null and a tail: 14 bytes in all, fewer in a list of edges (where
+            // the next edge follows)
             let mut more = Vec::new();
-            let trim = |r: &Self| {
-                r.class_at(r.p)
-                    .is_some_and(|c| c.starts_with("moSegm") && c.ends_with("TrimEdgeIdRep_c"))
-            };
-            let simple = self.objects[id]
-                .get("rep")
-                .is_some_and(|r| self.class_of(r) == Some("moSimpleSurfIdRep_c"));
-            if !self.legacy && simple {
-                while trim(self) {
+            let rep = |r: &Self| r.class_at(r.p).is_some_and(|c| c.ends_with("IdRep_c"));
+            if !self.legacy && (12000..13000).contains(&self.version) {
+                while rep(self) {
                     more.push(self.chain_object()?);
                 }
             }
             if more.is_empty() {
                 self.skip_flex(if self.legacy { 2 } else { 14 })?;
             } else {
+                // (8 after trim reps, an offset's contour)
+                let trims = more.iter().any(|v| {
+                    self.class_of(v)
+                        .is_some_and(|c| c.ends_with("TrimEdgeIdRep_c"))
+                });
                 self.put(id, "more_reps", more);
-                self.skip(2 + 6)?;
+                let k = if trims {
+                    8
+                } else {
+                    [6, 8, 14]
+                        .into_iter()
+                        .find(|&k| self.object_starts_at(self.p + k, false))
+                        .unwrap_or(14)
+                };
+                self.skip(k)?;
             }
         }
         Ok(())

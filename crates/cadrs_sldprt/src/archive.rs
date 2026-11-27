@@ -275,6 +275,12 @@ pub struct Reader<'a> {
     pub(crate) mark_class: Option<u32>,
     /// Each top-level object's bytes (start, end), read or stepped over.
     top_spans: HashMap<u32, (usize, usize)>,
+    /// Feature starts [`Self::skip_to_next_feature`] may not stop at (nested features, found
+    /// by a read that ran out of slots), and where it did stop.
+    pub(crate) forbid: Vec<usize>,
+    jumps: Vec<usize>,
+    /// Where each top-level slot read started (slot, byte).
+    slot_starts: Vec<(usize, usize)>,
 }
 
 impl<'a> Reader<'a> {
@@ -314,6 +320,9 @@ impl<'a> Reader<'a> {
             top_marks: HashMap::new(),
             mark_class: None,
             top_spans: HashMap::new(),
+            forbid: Vec::new(),
+            jumps: Vec::new(),
+            slot_starts: Vec::new(),
         }
     }
 
@@ -637,13 +646,17 @@ impl<'a> Reader<'a> {
         let Some(node) = node else {
             return self.err("no feature-node class to find the next feature by");
         };
-        let to = next_feature_start(self.b, self.p.saturating_sub(2), node)
-            .filter(|&t| t >= self.p && t <= self.p + max);
+        let mut to = next_feature_start(self.b, self.p.saturating_sub(2), node);
+        while let Some(t) = to.filter(|t| self.forbid.contains(t)) {
+            to = next_feature_start(self.b, t + 1, node);
+        }
+        let to = to.filter(|&t| t >= self.p && t <= self.p + max);
         let end_of_stream = self.b.len().saturating_sub(self.p) <= 64
             && self.b[self.p..].iter().filter(|&&x| x != 0).count() <= 4;
         match to {
             Some(t) if class_defs(&self.b[self.p..t]).is_empty() => {
                 self.p = t;
+                self.jumps.push(t);
                 Ok(())
             }
             // no feature follows at all, and no class is defined in the rest: it is this
@@ -1216,6 +1229,10 @@ pub struct Archive {
     pub top_marks: HashMap<u32, u32>,
     /// Each top-level object's bytes in the stream (start, end), read or stepped over.
     pub top_spans: HashMap<u32, (usize, usize)>,
+    /// Where reads of undecoded tails jumped to the next feature.
+    pub(crate) jumps: Vec<usize>,
+    /// Where each top-level slot read started (slot, byte).
+    pub(crate) slot_starts: Vec<(usize, usize)>,
     by_index: HashMap<u32, usize>,
 }
 
@@ -1384,6 +1401,7 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
             break;
         }
         let at = r.p;
+        r.slot_starts.push((slot, at));
         let first = r.objects.len();
         let read = r.object();
         if let Err(e) = &read {
@@ -1528,6 +1546,16 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                 r.top_spans.insert(i, (at, r.p));
                 if let Some(m) = r.scan_mark(at, r.p) {
                     r.top_marks.insert(i, m);
+                }
+                // a planned step over a slot that read: what follows it up to the plan's end
+                // (a feature written nested in it) is stepped over, its indices counted
+                if let Some(&(_, to, delta)) = r.plan.iter().find(|p| p.0 == slot)
+                    && to > r.p
+                {
+                    let names = class_defs(&r.b[r.p..to]);
+                    r.skipped_defs.push((r.next, r.next + delta, names));
+                    r.p = to;
+                    r.next += delta;
                 }
             }
             Val::Null => {}
@@ -1686,6 +1714,16 @@ fn next_feature_start(b: &[u8], from: usize, node: u32) -> Option<usize> {
 
 /// Reads from `start`, stepping over top-level features whose read stops: each is skipped to the
 /// next feature's start, with the index offset (0–40) that then reads furthest.
+/// Whether a read ran out of top-level slots with the stream's rest unread (a feature nested
+/// in another taken for the next top-level one).
+fn ran_out(a: &Archive) -> bool {
+    matches!(&a.error, Some(ArchiveError::Other { message, .. }) if message.ends_with("unread bytes"))
+        && a.failed_slot.is_none()
+}
+
+/// The read with features stepped over where reads stop ([`plan_reads`]). When it runs out of
+/// slots, a jump to "the next feature" landed on a nested one: it is read again with that
+/// jump's target forbidden (each of the last four tried, latest first), keeping what reads best.
 fn read_with_skips(
     b: &[u8],
     start: u32,
@@ -1693,9 +1731,111 @@ fn read_with_skips(
     legacy: bool,
     version: u32,
 ) -> Archive {
+    let mut forbid: Vec<usize> = Vec::new();
+    let mut best = plan_reads(b, start, pre, legacy, version, &forbid, &[]);
+    let beats = |a: &Archive, b: &Archive| {
+        (ran_out(b) && !ran_out(a))
+            || (ran_out(a) == ran_out(b)
+                && ((a.complete() && !b.complete())
+                    || (!b.complete() && a.stopped_at > b.stopped_at)))
+    };
+    for _ in 0..3 {
+        if !ran_out(&best) {
+            break;
+        }
+        let mut improved: Option<(Archive, Vec<usize>)> = None;
+        for &t in best
+            .jumps
+            .iter()
+            .rev()
+            .filter(|t| !forbid.contains(t))
+            .take(4)
+        {
+            let mut f = forbid.clone();
+            f.push(t);
+            let a = plan_reads(b, start, pre, legacy, version, &f, &[]);
+            let current = improved.as_ref().map_or(&best, |x| &x.0);
+            if beats(&a, current) {
+                improved = Some((a, f));
+            }
+        }
+        let Some((a, f)) = improved else { break };
+        best = a;
+        forbid = f;
+    }
+    // a feature written nested in the one before it, read as a top-level slot without a jump:
+    // the one before it and it stepped over together, up to the next feature start (for each
+    // of the last six slots, latest first)
+    if ran_out(&best)
+        && let Some(node) = pre.iter().find(|(_, v)| **v == "@node").map(|(k, _)| *k)
+    {
+        // slots where a feature started (not null slots or references)
+        let starts: Vec<(usize, usize)> = best
+            .slot_starts
+            .iter()
+            .copied()
+            .filter(|&(_, at)| next_feature_start(b, at, node) == Some(at))
+            .collect();
+        let mut improved: Option<Archive> = None;
+        for w in starts.windows(2).rev().take(6) {
+            let ((prev, from), (_, x)) = (w[0], w[1]);
+            let Some(to) = next_feature_start(b, x + 1, node) else {
+                continue;
+            };
+            let defs = class_defs(&b[from..to]).len() as u32;
+            let mut pick: Option<(usize, u32)> = None;
+            for delta in defs..=defs + 40 {
+                let (a, _) = run_plan_forbid(
+                    b,
+                    start,
+                    pre,
+                    legacy,
+                    version,
+                    &[(prev, to, delta)],
+                    &forbid,
+                );
+                if pick.is_none_or(|(s, _)| a.stopped_at > s) {
+                    pick = Some((a.stopped_at, delta));
+                }
+            }
+            let Some((_, delta)) = pick else { continue };
+            let a = plan_reads(
+                b,
+                start,
+                pre,
+                legacy,
+                version,
+                &forbid,
+                &[(prev, to, delta)],
+            );
+            let current = improved.as_ref().unwrap_or(&best);
+            if beats(&a, current) {
+                let done = !ran_out(&a);
+                improved = Some(a);
+                if done {
+                    break;
+                }
+            }
+        }
+        if let Some(a) = improved {
+            best = a;
+        }
+    }
+    best
+}
+
+fn plan_reads(
+    b: &[u8],
+    start: u32,
+    pre: &HashMap<u32, &'static str>,
+    legacy: bool,
+    version: u32,
+    forbid: &[usize],
+    initial: &[(usize, usize, u32)],
+) -> Archive {
     let node = pre.iter().find(|(_, v)| **v == "@node").map(|(k, _)| *k);
-    let mut plan: Vec<(usize, usize, u32)> = Vec::new();
-    let (mut best, _) = run_plan(b, start, pre, legacy, version, &plan);
+    let mut plan: Vec<(usize, usize, u32)> = initial.to_vec();
+    let (mut best, _) = run_plan_forbid(b, start, pre, legacy, version, &plan, forbid);
     let Some(node) = node else { return best };
     for _ in 0..64 {
         if best.complete() {
@@ -1719,7 +1859,7 @@ fn read_with_skips(
             for d in cands.into_iter().take(80) {
                 let mut p = plan.clone();
                 *p.last_mut().unwrap() = (entry.0, entry.1, d);
-                let (a, _) = run_plan(b, start, pre, legacy, version, &p);
+                let (a, _) = run_plan_forbid(b, start, pre, legacy, version, &p, forbid);
                 let beats = |x: &Archive, y: &Archive| {
                     (x.complete() && !y.complete())
                         || (!y.complete() && x.stopped_at > y.stopped_at)
@@ -1735,10 +1875,11 @@ fn read_with_skips(
             }
         }
         let Some(slot) = best.failed_slot else { break };
-        // where the stretch ends: the next feature start, or one of the two after it (a
-        // feature can be written nested in the one that stopped, where it is first referred
-        // to: taking it as the next top-level slot runs the read out of slots early); the one
-        // that reads furthest
+        // where the stretch ends: the next feature start; but one nested in the feature that
+        // stopped (written where it is first referred to) is no top-level slot, and the read
+        // taking it as one runs out of slots, leaving the stream's rest unread: then the next
+        // start after it (up to two more), the first whose read doesn't run out (else the one
+        // that reads furthest)
         let mut starts = Vec::new();
         let mut from = best.stopped_at;
         while starts.len() < 3 {
@@ -1751,27 +1892,34 @@ fn read_with_skips(
         if starts.is_empty() {
             break;
         }
-        let mut found: Option<(Archive, usize, u32)> = None;
         let better = |a: &Archive, f: &Archive| {
             (a.complete() && !f.complete())
                 || (a.complete() == f.complete() && !f.complete() && a.stopped_at > f.stopped_at)
         };
+        let mut found: Option<(Archive, usize, u32)> = None;
         for &to in &starts {
+            let mut here: Option<(Archive, usize, u32)> = None;
             // the stretch holds at least an index per class it defines
             let defs = class_defs(&b[best.stopped_at.min(to)..to]).len() as u32;
             for delta in defs..=defs + 40 {
                 let mut p = plan.clone();
                 p.push((slot, to, delta));
-                let (a, _) = run_plan(b, start, pre, legacy, version, &p);
-                if found.as_ref().is_none_or(|f| better(&a, &f.0)) {
-                    found = Some((a, to, delta));
+                let (a, _) = run_plan_forbid(b, start, pre, legacy, version, &p, forbid);
+                if here.as_ref().is_none_or(|f| better(&a, &f.0)) {
+                    here = Some((a, to, delta));
                 }
-                if found.as_ref().is_some_and(|f| f.0.complete()) {
+                if here.as_ref().is_some_and(|f| f.0.complete()) {
                     break;
                 }
             }
-            if found.as_ref().is_some_and(|f| f.0.complete()) {
+            let Some(h) = here else { continue };
+            // a read that gets past the stretch and doesn't run out of slots: taken
+            if !ran_out(&h.0) && (h.0.complete() || h.0.stopped_at > to) {
+                found = Some(h);
                 break;
+            }
+            if found.as_ref().is_none_or(|f| better(&h.0, &f.0)) {
+                found = Some(h);
             }
         }
         let Some((a, to, delta)) = found else { break };
@@ -1792,9 +1940,22 @@ fn run_plan(
     version: u32,
     plan: &[(usize, usize, u32)],
 ) -> (Archive, usize) {
+    run_plan_forbid(b, start, pre, legacy, version, plan, &[])
+}
+
+fn run_plan_forbid(
+    b: &[u8],
+    start: u32,
+    pre: &HashMap<u32, &'static str>,
+    legacy: bool,
+    version: u32,
+    plan: &[(usize, usize, u32)],
+    forbid: &[usize],
+) -> (Archive, usize) {
     let mut r = Reader::new(b, start, pre.clone(), legacy);
     r.version = version;
     r.plan = plan.to_vec();
+    r.forbid = forbid.to_vec();
     finish(r, start, legacy)
 }
 
@@ -1831,6 +1992,8 @@ fn finish(mut r: Reader, start: u32, legacy: bool) -> (Archive, usize) {
             failed_slot: r.failed_slot,
             top_marks: r.top_marks,
             top_spans: r.top_spans,
+            jumps: r.jumps,
+            slot_starts: r.slot_starts,
             by_index: r.by_index,
         },
         pos,

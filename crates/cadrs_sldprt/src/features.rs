@@ -100,8 +100,19 @@ pub enum FeatureKind {
     /// A body a split saved into a part of its own (`moSplitBody_c`, "Stock-<part>-1"): the
     /// body comes from the other part, its Parasolid transmit kept in the tree.
     SplitBody(SplitBody),
+    /// A dome on faces (`moDome_c`): its height, the faces domed.
+    Dome(Dome),
     /// A feature whose class the model doesn't type yet.
     Unknown,
+}
+
+/// A dome.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dome {
+    /// The height (metres).
+    pub height: Option<Dimension>,
+    /// The faces domed.
+    pub faces: Vec<TopoName>,
 }
 
 /// A body from a split in another part.
@@ -1052,6 +1063,10 @@ impl Cx<'_> {
                 distance: self.dim(o.get("dim")),
                 second: self.dim(o.get("dim2")),
                 edges: self.comp_edges(o, "edges"),
+            }),
+            "moDome_c" => FeatureKind::Dome(Dome {
+                height: self.dim(o.get("dim")),
+                faces: self.comp_edges(o, "faces"),
             }),
             "moShell_c" => {
                 let mut faces: Vec<TopoName> = self

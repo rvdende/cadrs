@@ -379,6 +379,7 @@ impl Replay<'_> {
             SwKind::DeleteBody(x) => self.delete_body(f, x, &mut fr),
             SwKind::Draft(_) => Err("a draft is not replayed yet".into()),
             SwKind::SplitBody(x) => self.split_body(f, x, &mut fr),
+            SwKind::Dome(_) => Err("Dome is not replayed yet".into()),
             SwKind::Unknown => Err(format!("{} is not read yet", f.class)),
         };
         if let Err(why) = result {
@@ -2376,6 +2377,10 @@ impl Replay<'_> {
         x: &sw::Fillet,
         fr: &mut FeatureReport,
     ) -> Result<(), String> {
+        if x.variable {
+            // One radius would build another shape; SolidWorks' body stands in.
+            return Err("a variable-radius fillet: cadrs has none yet".into());
+        }
         let r = x.dimension.as_ref().map_or(x.radius, |d| d.value) * 1000.0;
         // (CADRS_SW_NO_EDGE_NAMES: edges from the body after it alone, to test that way.)
         let mut entities = if std::env::var_os("CADRS_SW_NO_EDGE_NAMES").is_some() {
