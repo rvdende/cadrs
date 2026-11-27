@@ -12,6 +12,7 @@
 //! never less than the part; the [`report::ImportReport`] says which features fell short.
 
 pub mod assembly;
+pub mod mates;
 pub mod replay;
 pub mod report;
 

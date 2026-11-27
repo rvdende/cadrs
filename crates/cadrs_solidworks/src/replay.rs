@@ -151,6 +151,10 @@ struct Replay<'a> {
     exact: Option<Shape>,
     /// The parts as of the last feature.
     parts: Vec<Part>,
+    /// The bodies imported into the part (`Config-N-FeatureBodies/LocalBodies`), each a
+    /// Parasolid section, and how many the imported-body features have used.
+    local_bodies: Vec<Vec<u8>>,
+    local_used: usize,
 }
 
 /// Replays the active configuration's feature tree of `sw` into Part Studio `el`.
@@ -171,7 +175,21 @@ pub fn replay(
             .notes
             .push(format!("the feature tree reads only partly: {e}"));
     }
+    let local_name = sw
+        .active_config()
+        .map(|n| format!("Config-{n}-FeatureBodies/LocalBodies"));
+    let local_bodies = local_name
+        .and_then(|n| {
+            sw.streams
+                .streams
+                .iter()
+                .find(|(k, _)| k.ends_with(&n))
+                .map(|(_, v)| cadrs_sldprt::container::embedded_sections(v))
+        })
+        .unwrap_or_default();
     let mut r = Replay {
+        local_bodies,
+        local_used: 0,
         s,
         el,
         tree: &tree,
@@ -201,7 +219,11 @@ impl Replay<'_> {
             outcome: FeatureOutcome::Full,
             notes: Vec::new(),
         };
+        // An imported body needs nothing from the tree but its order: by class, even where the
+        // reader stepped over it.
+        let imported = matches!(f.class.as_str(), "moBaseBody_c" | "moMBimport_c");
         let result = match &f.kind {
+            _ if imported => self.imported_body(f, &mut fr),
             SwKind::Folder | SwKind::Origin | SwKind::Material { .. } => {
                 fr.outcome = FeatureOutcome::Ignored;
                 Ok(())
@@ -216,7 +238,9 @@ impl Replay<'_> {
             SwKind::Loft(x) => self.loft(f, x, &mut fr),
             SwKind::SplitLine(x) => self.split_line(f, x, &mut fr),
             SwKind::CircularPattern(_) => Err("circular patterns are not replayed yet".to_string()),
-            SwKind::ImportedBody => Err("imported bodies are not replayed yet".to_string()),
+            SwKind::ImportedBody => self.imported_body(f, &mut fr),
+            SwKind::Mirror(x) => self.mirror(f, x, &mut fr),
+            SwKind::LinearPattern(x) => self.linear_pattern(f, x, &mut fr),
             SwKind::Unknown => Err(format!("{} is not read yet", f.class)),
         };
         if let Err(why) = result {
@@ -897,6 +921,204 @@ impl Replay<'_> {
             ..cadrs_core::advanced::SplitFeature::default()
         });
         self.add(f, "Split", kind, fr).map(|_| ())
+    }
+
+    /// A body imported into the part: an Import of its Parasolid section (the next one in
+    /// `LocalBodies`), hidden bodies included (a later feature used them up).
+    fn imported_body(&mut self, f: &sw::Feature, fr: &mut FeatureReport) -> Result<(), String> {
+        let section = self
+            .local_bodies
+            .get(self.local_used)
+            .cloned()
+            .ok_or("its body is not in the file (LocalBodies)")?;
+        self.local_used += 1;
+        let id = FeatureId::new();
+        self.s
+            .run(&cadrs_core::import::AddImport {
+                element: self.el,
+                feature: id,
+                file_name: format!("{}.x_b", f.name),
+                bytes: std::sync::Arc::new(section),
+                y_axis_up: true,
+                units: None,
+            })
+            .map_err(|e| e.to_string())?;
+        self.rename(id, &f.name);
+        self.features.insert(f.id, id);
+        self.rebuild(id, fr);
+        Ok(())
+    }
+
+    /// The cadrs features of SolidWorks features `ids` (those replayed).
+    fn mapped(&self, ids: &[u32], fr: &mut FeatureReport) -> Vec<FeatureId> {
+        let out: Vec<FeatureId> = ids
+            .iter()
+            .filter_map(|i| self.features.get(i).copied())
+            .collect();
+        if out.len() < ids.len() {
+            fr.notes.push(format!(
+                "{} of its {} features were not replayed",
+                ids.len() - out.len(),
+                ids.len()
+            ));
+        }
+        out
+    }
+
+    /// The parts the bodies (each named by a face) are.
+    fn bodies(&self, names: &[TopoName]) -> Vec<cadrs_core::PartId> {
+        let mut out = Vec::new();
+        for t in names {
+            if let Some(f) = self.face(t)
+                && !out.contains(&f.part)
+            {
+                out.push(f.part);
+            }
+        }
+        out
+    }
+
+    fn faces_of(&self, names: &[TopoName]) -> Vec<FaceRef> {
+        names.iter().filter_map(|t| self.face(t)).collect()
+    }
+
+    fn mirror(
+        &mut self,
+        f: &sw::Feature,
+        x: &sw::Mirror,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        use cadrs_core::pattern::{MirrorFeature, MirrorPlane, PatternType};
+        let plane = match &x.plane {
+            Some(sw::PlaneReference::Plane(r)) => self
+                .planes
+                .get(&r.id)
+                .and_then(|(_, p)| *p)
+                .map(MirrorPlane::Plane),
+            Some(sw::PlaneReference::Face(t)) => self.face(t).map(MirrorPlane::Face),
+            None => None,
+        }
+        .ok_or("its mirror plane was not found")?;
+        let features = self.mapped(&x.features, fr);
+        let parts = self.bodies(&x.bodies);
+        let faces = self.faces_of(&x.faces);
+        let mirror_type = if !features.is_empty() {
+            PatternType::Feature
+        } else if !parts.is_empty() {
+            PatternType::Part
+        } else if !faces.is_empty() {
+            PatternType::Face
+        } else {
+            return Err("nothing it mirrors was found".into());
+        };
+        let kind = FeatureKind::Mirror(MirrorFeature {
+            mirror_type,
+            parts,
+            features,
+            faces,
+            plane: Some(plane),
+            op: BooleanOp::Add,
+            ..MirrorFeature::default()
+        });
+        self.add(f, "Mirror", kind, fr).map(|_| ())
+    }
+
+    /// A direction SolidWorks gives as a sketch line or a model edge.
+    fn direction(&self, e: &External) -> Option<cadrs_core::document::DirectionRef> {
+        use cadrs_core::document::DirectionRef;
+        match e {
+            External::SketchEntity {
+                feature,
+                entity: Some(SkEntity::Line(i)),
+                ..
+            } => {
+                let m = self.sketches.get(&feature.id)?;
+                Some(DirectionRef::SketchLine {
+                    sketch: m.feature,
+                    curve: *m.lines.get(i)?,
+                })
+            }
+            External::Edge(t) => self.edge(t).map(DirectionRef::Edge),
+            _ => None,
+        }
+    }
+
+    fn linear_pattern(
+        &mut self,
+        f: &sw::Feature,
+        x: &sw::LinearPattern,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        use cadrs_core::pattern::{LinearDirection, PatternFeature, PatternKind, PatternType};
+        let features = self.mapped(&x.features, fr);
+        let parts = self.bodies(&x.bodies);
+        let faces = self.faces_of(&x.faces);
+        let pattern_type = if !features.is_empty() {
+            PatternType::Feature
+        } else if !parts.is_empty() {
+            PatternType::Part
+        } else if !faces.is_empty() {
+            PatternType::Face
+        } else {
+            return Err("nothing it patterns was found".into());
+        };
+        let dir = |k: usize, flip: bool| -> Option<LinearDirection> {
+            let d = self.direction(x.directions.get(k)?)?;
+            let count = *x.counts.get(k)?;
+            let mm = x.spacings.get(k).copied().unwrap_or(0.0) * 1000.0;
+            Some(LinearDirection {
+                direction: Some(d),
+                distance: mm,
+                distance_expr: format!("{} mm", fmt_num(mm)),
+                count,
+                flip,
+                ..LinearDirection::default()
+            })
+        };
+        let first = dir(0, false).ok_or("its first direction was not found")?;
+        let second = dir(1, false).filter(|d| d.count > 1);
+        let make = |f1: bool, f2: bool| {
+            let mut first = first.clone();
+            first.flip = f1;
+            let mut p = PatternFeature {
+                kind: PatternKind::Linear,
+                pattern_type,
+                parts: parts.clone(),
+                features: features.clone(),
+                faces: faces.clone(),
+                first,
+                ..PatternFeature::default()
+            };
+            if let Some(mut s) = second.clone() {
+                s.flip = f2;
+                p.second_on = true;
+                p.second = s;
+            }
+            FeatureKind::Pattern(p)
+        };
+        // Which way along each direction is not read: the way that stays inside the saved part.
+        let id = self.add(f, "Linear pattern", make(false, false), fr)?;
+        let options: &[(bool, bool)] = if second.is_some() {
+            &[(true, false), (false, true), (true, true)]
+        } else {
+            &[(true, false)]
+        };
+        for &(a, b) in options {
+            if self.inside_exact() {
+                break;
+            }
+            self.set_kind(id, make(a, b), fr);
+        }
+        Ok(())
+    }
+
+    /// Whether the parts as built now stay inside the saved part's box.
+    fn inside_exact(&self) -> bool {
+        match (Shape::of(&self.parts), self.exact) {
+            (Some(n), Some(x)) => (0..3)
+                .all(|k| n.bbox[k] >= x.bbox[k] - 0.05 && n.bbox[k + 3] <= x.bbox[k + 3] + 0.05),
+            _ => true,
+        }
     }
 
     // Features on edges and faces ------------------------------------------------------------

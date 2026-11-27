@@ -360,6 +360,12 @@ impl<'a> Reader<'a> {
             None => 0,
         }
     }
+    pub(crate) fn peek_u16_at(&self, at: usize) -> u16 {
+        match self.b.get(at..at + 2) {
+            Some(s) => u16::from_le_bytes([s[0], s[1]]),
+            None => 0,
+        }
+    }
     pub(crate) fn peek_u32_at(&self, at: usize) -> u32 {
         match self.b.get(at..at + 4) {
             Some(s) => u32::from_le_bytes([s[0], s[1], s[2], s[3]]),
@@ -586,7 +592,13 @@ impl<'a> Reader<'a> {
         for name in names {
             let cp = self.checkpoint();
             self.p = at;
-            self.classes.insert(k, Class { name: name.clone(), index: k });
+            self.classes.insert(
+                k,
+                Class {
+                    name: name.clone(),
+                    index: k,
+                },
+            );
             match self.object() {
                 Ok(v) if self.p > at => return Ok(v),
                 _ => {
@@ -596,6 +608,35 @@ impl<'a> Reader<'a> {
             }
         }
         Err(ArchiveError::UnknownClass { index: k, at })
+    }
+
+    /// Steps over the rest of a top-level feature whose tail isn't decoded: to the next
+    /// feature's start, within `max` bytes and with no class definition in between (so no
+    /// object of a new class hides there).
+    pub(crate) fn skip_to_next_feature(&mut self, max: usize) -> Res<()> {
+        let node = self
+            .pre
+            .iter()
+            .find(|(_, v)| **v == "@node" || **v == "moNodeName_c")
+            .map(|(k, _)| *k);
+        let Some(node) = node else {
+            return self.err("no feature-node class to find the next feature by");
+        };
+        let to = next_feature_start(self.b, self.p.saturating_sub(2), node)
+            .filter(|&t| t >= self.p && t <= self.p + max);
+        let end_of_stream = self.b.len().saturating_sub(self.p) <= 64
+            && self.b[self.p..].iter().filter(|&&x| x != 0).count() <= 4;
+        match to {
+            Some(t) if class_defs(&self.b[self.p..t]).is_empty() => {
+                self.p = t;
+                Ok(())
+            }
+            _ if end_of_stream => {
+                self.p = self.b.len();
+                Ok(())
+            }
+            _ => self.err("no next feature in reach"),
+        }
     }
 
     /// The reader's position and counts, to try a reading and undo it ([`Self::rollback`]).
@@ -1000,7 +1041,9 @@ fn read_with_skips(
             break;
         };
         let mut found: Option<(Archive, u32)> = None;
-        for delta in 0..=40 {
+        // the stretch holds at least an index per class it defines
+        let defs = class_defs(&b[best.stopped_at.min(to)..to]).len() as u32;
+        for delta in defs..=defs + 40 {
             let mut p = plan.clone();
             p.push((slot, to, delta));
             let (a, _) = run_plan(b, start, pre, legacy, version, &p);

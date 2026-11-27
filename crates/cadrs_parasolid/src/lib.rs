@@ -41,8 +41,14 @@ pub fn is_transmit(bytes: &[u8]) -> bool {
 /// Reads any transmit data (`.x_t`, `.x_b` or a SolidWorks partition) and writes its solid
 /// bodies (hidden ones left out) as exact STEP.
 pub fn transmit_to_step(bytes: &[u8]) -> Result<StepOut, String> {
+    transmit_to_step_with(bytes, false)
+}
+
+/// [`transmit_to_step`], with the bodies SolidWorks hides (BODY_IN_LIGHTWEIGHT_PERM = 0: an
+/// imported body a later feature used up) written too when `include_hidden`.
+pub fn transmit_to_step_with(bytes: &[u8], include_hidden: bool) -> Result<StepOut, String> {
     let file = parse(bytes)?;
-    file_to_step(&file, "part")
+    files_to_step(std::slice::from_ref(&file), "part", include_hidden)
 }
 
 /// Several pieces of transmit data (a SolidWorks partition and the bodies stored beside it in
@@ -52,26 +58,29 @@ pub fn transmits_to_step(parts: &[&[u8]]) -> Result<StepOut, String> {
         .iter()
         .map(|b| parse(b))
         .collect::<Result<Vec<_>, _>>()?;
-    files_to_step(&files, "part")
+    files_to_step(&files, "part", false)
 }
 
 /// [`transmit_to_step`] of a file already read.
 pub fn file_to_step(file: &XtFile, name: &str) -> Result<StepOut, String> {
-    files_to_step(std::slice::from_ref(file), name)
+    files_to_step(std::slice::from_ref(file), name, false)
 }
 
-fn files_to_step(files: &[XtFile], name: &str) -> Result<StepOut, String> {
+fn files_to_step(files: &[XtFile], name: &str, include_hidden: bool) -> Result<StepOut, String> {
     let mut resolved = Vec::new();
     let mut hidden_count = 0;
     let mut report = resolve::Report::default();
     for file in files {
-        let hidden = model::hidden_bodies(file);
+        let hidden = if include_hidden { Default::default() } else { model::hidden_bodies(file) };
         hidden_count += hidden.len();
         let m = model::build(file, &hidden)?;
         let r = resolve::resolve(m, FIT_TOLERANCE)?;
         report.fitted_curves += r.report.fitted_curves;
         report.fitted_surfaces += r.report.fitted_surfaces;
-        report.max_error = report.max_error.max(r.report.max_error);
+        if r.report.max_error > report.max_error {
+            report.max_error = r.report.max_error;
+            report.worst = r.report.worst.clone();
+        }
         report.tolerant_edges += r.report.tolerant_edges;
         report.max_edge_tolerance = report.max_edge_tolerance.max(r.report.max_edge_tolerance);
         report.chart_edges += r.report.chart_edges;
@@ -90,10 +99,11 @@ fn files_to_step(files: &[XtFile], name: &str) -> Result<StepOut, String> {
     }
     if report.fitted_curves > 0 || report.fitted_surfaces > 0 {
         notes.push(format!(
-            "{} curves and {} surfaces fitted as B-splines, within {:.1e} mm",
+            "{} curves and {} surfaces fitted as B-splines, within {:.1e} mm (worst: {})",
             report.fitted_curves,
             report.fitted_surfaces,
-            report.max_error * 1000.0
+            report.max_error * 1000.0,
+            report.worst
         ));
     }
     if report.tolerant_edges > 0 {

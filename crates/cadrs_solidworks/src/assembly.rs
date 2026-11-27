@@ -50,6 +50,8 @@ pub struct SwModel {
     pub name: String,
     pub file: u32,
     pub configuration: String,
+    /// Its configuration's number (the `N` of its `Config-N-…` streams).
+    pub configuration_id: u32,
     pub references: Vec<SwReference>,
 }
 
@@ -82,6 +84,7 @@ impl InstanceTree {
                         name: tag.text("swName").unwrap_or_default(),
                         file: tag.num("swFileRef").unwrap_or(0),
                         configuration: tag.text("swConfigurationName").unwrap_or_default(),
+                        configuration_id: tag.num("swConfigurationId").unwrap_or(0),
                         references: Vec::new(),
                     });
                     if !self_closing {
@@ -206,10 +209,25 @@ pub fn import_assembly(
         })
         .ok_or("the assembly lists no instances")?
         .clone();
+    // A virtual component's part is kept inside the assembly (`VirtualComp/<name>`), not
+    // beside it.
+    let with_virtual = |name: &str| {
+        resolve(name).or_else(|| {
+            let stem = stem_of(name, "");
+            let base = stem.split('^').next().unwrap_or(&stem);
+            sw.streams
+                .streams
+                .iter()
+                .find(|(k, _)| k.strip_prefix("VirtualComp/") == Some(base))
+                .map(|(_, v)| v.clone())
+        })
+    };
+    let mates = sw.mates(top.configuration_id);
     let mut cx = Cx {
         s: &mut s,
         tree: &tree,
-        resolve,
+        resolve: &with_virtual,
+        top: (top.id, mates),
         parts: HashMap::new(),
         assemblies: HashMap::new(),
         report: &mut report,
@@ -226,6 +244,8 @@ struct Cx<'a> {
     s: &'a mut Studio,
     tree: &'a InstanceTree,
     resolve: &'a dyn Fn(&str) -> Option<Vec<u8>>,
+    /// The top assembly's model and its mates (replayed once its instances are placed).
+    top: (u32, Vec<cadrs_sldprt::mates::Mate>),
     /// A part file (by name) → its Part Studio (`None`: it could not be imported).
     parts: HashMap<String, Option<ElementId>>,
     /// An assembly model → its Assembly tab.
@@ -250,6 +270,8 @@ impl Cx<'_> {
             .map_err(|e| e.to_string())?;
         self.assemblies.insert(m.id, el);
         let mut counts: HashMap<ElementId, u32> = HashMap::new();
+        let mut placed: Vec<crate::mates::Placed> = Vec::new();
+        let mut numbers: HashMap<String, u32> = HashMap::new();
         for r in &m.references {
             let Some(model) = self.tree.model(r.model).cloned() else {
                 self.report
@@ -285,12 +307,24 @@ impl Cx<'_> {
             };
             let n = counts.entry(source.element()).or_default();
             *n += 1;
-            let mut instance = Instance::new(InstanceId::new(), source, pose);
+            let id = InstanceId::new();
+            if let cadrs_core::assembly::InstanceSource::Studio { element, .. } = source {
+                let k = numbers.entry(r.name.clone()).or_default();
+                *k += 1;
+                placed.push(crate::mates::Placed {
+                    id,
+                    studio: element,
+                    pose,
+                    name: r.name.clone(),
+                    number: *k,
+                });
+            }
+            let mut instance = Instance::new(id, source, pose);
             instance.index = *n;
             instance.parts = parts;
             instance.suppressed = r.suppressed;
             instance.hidden = r.hidden;
-            // Mates are not read yet: every instance stays where SolidWorks solved it.
+            // Fixed where SolidWorks solved it; the mates free the instances they move.
             instance.fixed = true;
             if let Err(e) = self.s.run(&InsertInstance {
                 element: el,
@@ -298,6 +332,10 @@ impl Cx<'_> {
             }) {
                 self.report.notes.push(format!("{}: {e}", r.name));
             }
+        }
+        if m.id == self.top.0 {
+            let mates = std::mem::take(&mut self.top.1);
+            crate::mates::replay(self.s, el, &mates, &placed, self.report);
         }
         Ok(el)
     }

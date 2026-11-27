@@ -148,7 +148,8 @@ impl Reader<'_> {
                 let items = self.objects_n(n)?;
                 self.put(id, "items", items);
             }
-            "sgPointHandle" | "sgLineHandle" | "sgArcHandle" => {
+            "sgPointHandle" | "sgLineHandle" | "sgArcHandle" | "sgSplineHandle"
+            | "sgEllipseHandle" => {
                 let i = self.u16()?;
                 self.put(id, "id", i);
                 self.skip(4)?;
@@ -174,14 +175,14 @@ impl Reader<'_> {
                 let r = self.object()?;
                 self.put(id, "ref", r);
             }
-            "moSketchExtRef_w" | "moLineRef_w" => {
+            "moSketchExtRef_w" | "moTempAxisRef_w" | "moLineRef_w" => {
                 let e = self.object()?;
                 let edge = self.class_of(&e) == Some("moCompEdge_c");
                 self.put(id, "ent", e);
                 if edge {
                     self.skip(6)?;
                 }
-                if class == "moSketchExtRef_w" {
+                if class != "moLineRef_w" {
                     self.ext_ref_tail(id)?;
                 } else {
                     // the revolve axis: a version block, bytes, seven doubles (the line's length
@@ -350,7 +351,12 @@ impl Reader<'_> {
                 }
                 self.child(id)?;
             }
-            "moCirPatternSurfIdRep2_c" => {
+            // a face of a mirror's copy: context, the mirror, the seed face's chain
+            "moMirPatternSurfIdRep_c" => {
+                self.rep_head(id)?;
+                self.child(id)?;
+            }
+            "moCirPatternSurfIdRep2_c" | "moLPatternSurfIdRep_c" | "moCirPatternSurfIdRep_c" => {
                 self.rep_head(id)?;
                 self.pat_rep = true;
                 let c = self.object();
@@ -489,7 +495,10 @@ impl Reader<'_> {
                 let d = self.object()?;
                 self.put(id, "dim", d);
             }
-            "moSkDimHandleValG2_c" | "moSkDimHandleRadial_c" | "moSkDimHandleCircularPattCnt_c" => {
+            "moSkDimHandleValG2_c"
+            | "moSkDimHandleRadial_c"
+            | "moSkDimHandleCircularPattCnt_c"
+            | "moSkDimHandleOffset_c" => {
                 self.skip(if legacy { 63 } else { 103 })?;
                 let s = self.object()?;
                 self.put(id, "sketch", s);
@@ -557,7 +566,10 @@ impl Reader<'_> {
                 self.applied(id)?;
                 // a chamfer of several edges names the others here, before the edge list
                 let mut more = Vec::new();
-                while self.class_at(self.p).is_some_and(|c| c == "moEdgeRef_c" || c == "moFaceRef_c") {
+                while self
+                    .class_at(self.p)
+                    .is_some_and(|c| c == "moEdgeRef_c" || c == "moFaceRef_c")
+                {
                     more.push(self.object()?);
                 }
                 // …as a null-terminated list
@@ -720,8 +732,8 @@ impl Reader<'_> {
                 let f = self.objects_n(n.into())?;
                 self.put(id, "faces", f);
             }
-            "sgPntPntDist" | "sgPntLineDist" | "sgLLDist" | "sgPntPntHorDist" | "sgCircleDim"
-            | "sgAnglDim" => {
+            "sgPntPntDist" | "sgPntLineDist" | "sgLLDist" | "sgPntPntHorDist"
+            | "sgPntPntVertDist" | "sgCircleDim" | "sgAnglDim" => {
                 self.sketch_dim_head(id)?;
                 let b = vec![
                     Val::from(self.u32()?),
@@ -840,11 +852,30 @@ impl Reader<'_> {
                     at,
                 });
             }
-            "moMirrorPattern_c" | "moLPattern_c" => {
-                self.feature(id)?;
-                self.body_header(id, false)?;
-                let _ = at;
-                return Err(ArchiveError::NoReader { class: format!("{class} (after its body header)"), at: self.p });
+            // a mirror: the body header, 18 bytes, u32, the feature data, the features mirrored,
+            // the faces mirrored, 11 bytes, the bodies mirrored, settings (192 bytes in 2022), an
+            // object list, the mirror plane (a plane or a face), then data not decoded (the
+            // plane's geometry …) up to the next feature
+            "moMirrorPattern_c" => {
+                self.pattern_head(id)?;
+                let plane = |r: &Self, n: usize| {
+                    r.class_at(r.p + n)
+                        .is_some_and(|c| matches!(c.as_str(), "moCompRefPlane_c" | "moCompFace_c"))
+                };
+                if let Some(n) = (0..=40).find(|&n| plane(self, n)) {
+                    // the stretch holds only null slots
+                    self.skip(n)?;
+                    let pl = self.object()?;
+                    self.put(id, "plane", pl);
+                }
+                self.skip_to_next_feature(2000)?;
+            }
+            // a linear pattern: as a mirror up to its settings' object list, then its dimensions
+            // (spacings, instance counts) and direction references among fields not decoded
+            "moLPattern_c" => {
+                self.pattern_head(id)?;
+                self.collect_tail(id)?;
+                self.skip_to_next_feature(4000)?;
             }
             "moCirPattern_c" => {
                 self.feature(id)?;
@@ -886,6 +917,84 @@ impl Reader<'_> {
             },
         }
         Ok(())
+    }
+
+    /// The start shared by mirrors and patterns: the node, the body header, 18 bytes, u32, the
+    /// feature data, the features, the faces, 11 bytes, the bodies, settings (192 bytes in
+    /// 2022), an object list.
+    fn pattern_head(&mut self, id: usize) -> Res<()> {
+        self.feature(id)?;
+        self.body_header(id, false)?;
+        self.skip(18 + 4)?;
+        let spec = self.object_as("moPMarkRecord_c")?;
+        self.put(id, "spec", spec);
+        let f = self.object_as("@oblist")?;
+        self.put(id, "features", f);
+        let f = self.object_as("@oblist")?;
+        self.put(id, "faces", f);
+        self.skip(11)?;
+        let b = self.object_as("@oblist")?;
+        self.put(id, "bodies", b);
+        let is_list = |r: &Self, n: usize| {
+            r.class_at(r.p + n)
+                .is_some_and(|c| c == "@oblist" || c == "suObList")
+        };
+        let n = (120..=320)
+            .find(|&n| is_list(self, n))
+            .ok_or(ArchiveError::Other {
+                message: "pattern settings: no object list after them".into(),
+                at: self.p,
+            })?;
+        self.skip(n)?;
+        self.object_as("@oblist")?;
+        Ok(())
+    }
+
+    /// The objects of a feature's tail whose fields aren't decoded, in order (`tail`): each
+    /// object of a known class is read where it starts, and up to 64 bytes between them are
+    /// stepped over. Ends where no object follows within reach.
+    fn collect_tail(&mut self, id: usize) -> Res<()> {
+        let mut out = Vec::new();
+        while let Some(n) = (0..=64).find(|&n| self.object_starts_at(self.p + n, false)) {
+            // a class definition at the next feature's start ends the tail
+            if self.peek_u16_at(self.p + n) == 0xffff
+                && self.class_at(self.p + n).is_some_and(|c| {
+                    !c.contains("Dim") && !c.contains("Ref") && !c.contains("Parameter")
+                })
+            {
+                break;
+            }
+            if self.next_is_feature(self.p + n) {
+                break;
+            }
+            self.skip(n)?;
+            out.push(self.object()?);
+        }
+        self.put(id, "tail", out);
+        Ok(())
+    }
+
+    /// Whether a top-level feature starts at `at` (its class tag, then a new feature node).
+    fn next_is_feature(&self, at: usize) -> bool {
+        let node = self
+            .pre
+            .iter()
+            .find(|(_, v)| **v == "@node" || **v == "moNodeName_c")
+            .map(|(k, _)| *k);
+        let Some(node) = node else { return false };
+        let tag = [
+            (node & 0xff) as u8,
+            0x80 | (node >> 8) as u8,
+            0xff,
+            0xfe,
+            0xff,
+        ];
+        let after = if self.peek_u16_at(at) == 0xffff {
+            at + 6 + usize::from(self.peek_u16_at(at + 4))
+        } else {
+            at + 2
+        };
+        self.b.get(after..after + 5) == Some(&tag[..])
     }
 
     /// The bytes after a component's first 43, by version (2022 layout when unknown).
@@ -1225,7 +1334,22 @@ impl Reader<'_> {
             self.put(id, "offset", off);
             let s = self.f64()?;
             self.put(id, "scale", s);
-            self.skip(5 + 23 + 8 + 5)?;
+            // a second placement: 3 bytes, has-rotation, the rotation, offset, scale; then u8,
+            // u32 (41 bytes without the rotation)
+            self.skip(3)?;
+            if self.u8()? != 0 {
+                let rot = vec![
+                    Val::from(self.vec3()?),
+                    Val::from(self.vec3()?),
+                    Val::from(self.vec3()?),
+                ];
+                self.put(id, "rot2", rot);
+            }
+            let off = self.vec3()?;
+            self.put(id, "offset2", off);
+            let s = self.f64()?;
+            self.put(id, "scale2", s);
+            self.skip(5)?;
         } else {
             self.skip(6)?;
             self.rotation(id)?;
@@ -1377,8 +1501,11 @@ impl Reader<'_> {
         // 52 bytes (version at 34); 56 from 2023 (version 16000). The block holds three i32
         // −12345 at 18..30; some owners write bytes of their own before it (a plane reference
         // 4), so the block is found by them
-        const MARK: [u8; 12] = [0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff];
-        let at = match crate::container::find(&self.b[..self.b.len().min(at + 100)], &MARK, at + 18) {
+        const MARK: [u8; 12] = [
+            0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff,
+        ];
+        let at = match crate::container::find(&self.b[..self.b.len().min(at + 100)], &MARK, at + 18)
+        {
             Some(q) if q - 18 <= at + 16 => q - 18,
             _ => at,
         };
@@ -1480,7 +1607,9 @@ impl Reader<'_> {
                 // further chains, each null-terminated, ended by an empty one. Some files write
                 // none and no terminator: the tail (its version at offset 6) follows at once
                 let version_like = |v: u32| (4000..=40000).contains(&v);
-                let tail_now = !self.legacy && self.peek_u16() == 0 && version_like(self.peek_u32_at(self.p + 6));
+                let tail_now = !self.legacy
+                    && self.peek_u16() == 0
+                    && version_like(self.peek_u32_at(self.p + 6));
                 if !tail_now {
                     loop {
                         let l = self.null_list()?;

@@ -2733,6 +2733,7 @@ dependencies = [
  "cadrs_kernel",
  "cadrs_sketch",
  "cadrs_sldprt",
+ "nalgebra",
  "slotmap",
  "uuid",
  "web-time",

@@ -21,6 +21,8 @@ pub struct Report {
     pub fitted_surfaces: usize,
     /// The largest distance found between a fit and the exact geometry (m).
     pub max_error: f64,
+    /// What that fit was (`edge N`, `face N`).
+    pub worst: String,
     pub ring_vertices: usize,
     /// Intersection edges written through the chart's points (approximate).
     pub chart_edges: usize,
@@ -171,7 +173,10 @@ pub fn resolve(mut m: Model, tol: f64) -> Result<Resolved, String> {
             if r.from_chart {
                 report.chart_edges += 1;
             } else {
-                report.max_error = report.max_error.max(r.error);
+                if r.error > report.max_error {
+                    report.max_error = r.error;
+                    report.worst = format!("edge {}", e.id);
+                }
             }
             (r.curve, r.t0, r.t1)
         };

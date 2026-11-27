@@ -18,3 +18,4 @@ cadrs_sldprt.workspace = true
 uuid.workspace = true
 web-time.workspace = true
 slotmap.workspace = true
+nalgebra.workspace = true

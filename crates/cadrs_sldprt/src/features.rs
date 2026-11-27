@@ -71,6 +71,8 @@ pub enum FeatureKind {
     Loft(Loft),
     SplitLine(SplitLine),
     CircularPattern(CircularPattern),
+    Mirror(Mirror),
+    LinearPattern(LinearPattern),
     /// A body imported from another file (`Imported1`): its geometry is in the partition
     /// (`Config-N-FeatureBodies/LocalBodies`), not in the tree.
     ImportedBody,
@@ -286,6 +288,37 @@ pub struct CircularPattern {
     pub dimensions: Vec<Dimension>,
 }
 
+/// A mirror of features, faces or bodies about a plane or planar face.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mirror {
+    /// The features mirrored, by id.
+    pub features: Vec<u32>,
+    /// The faces mirrored.
+    pub faces: Vec<TopoName>,
+    /// The bodies mirrored, each named by one of its faces.
+    pub bodies: Vec<TopoName>,
+    /// The mirror plane: a reference plane, or a planar face.
+    pub plane: Option<PlaneReference>,
+}
+
+/// A linear pattern of features, faces or bodies, in one or two directions.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LinearPattern {
+    pub features: Vec<u32>,
+    pub faces: Vec<TopoName>,
+    pub bodies: Vec<TopoName>,
+    /// Each direction's reference (a sketch line or a model edge), in order (direction 1 first;
+    /// a second only when it is used).
+    pub directions: Vec<External>,
+    /// Per direction: the instance count (seed included) and the spacing (metres), as far as
+    /// read. Fitted on one 2022 part: direction 1's count, its spacing, direction 2's count and
+    /// spacing (the count 1 when unused).
+    pub counts: Vec<u32>,
+    pub spacings: Vec<f64>,
+    /// Every dimension of the pattern, in file order.
+    pub dimensions: Vec<Dimension>,
+}
+
 /// A face or edge, named by the faces around it. Each chain lists surface ids: for a face, the
 /// face itself and then its neighbours; for an edge, its two faces and then the faces at its
 /// ends.
@@ -498,6 +531,65 @@ impl Cx<'_> {
                     .filter_map(|d| self.dim(Some(d)))
                     .collect(),
             }),
+            "moMirrorPattern_c" => {
+                let (features, faces, bodies) = self.pattern_lists(o);
+                FeatureKind::Mirror(Mirror {
+                    features,
+                    faces,
+                    bodies,
+                    plane: self
+                        .obj(o.get("plane"))
+                        .and_then(|r| match r.class.as_str() {
+                            "moCompRefPlane_c" => self.fref(r).map(PlaneReference::Plane),
+                            "moCompFace_c" => self.comp_face(r).map(PlaneReference::Face),
+                            _ => None,
+                        }),
+                })
+            }
+            "moLPattern_c" => {
+                let (features, faces, bodies) = self.pattern_lists(o);
+                let tail: Vec<&Obj> = o
+                    .list("tail")
+                    .iter()
+                    .filter_map(|v| self.obj(Some(v)))
+                    .collect();
+                let dimensions: Vec<Dimension> = tail
+                    .iter()
+                    .filter_map(|t| self.dim(Some(&Val::Obj(t.index))))
+                    .collect();
+                let mut counts = Vec::new();
+                let mut spacings = Vec::new();
+                for t in &tail {
+                    let is_count = self.dim_is_count(t);
+                    if let Some(d) = self.dim(Some(&Val::Obj(t.index))) {
+                        if is_count {
+                            counts.push(d.value.round() as u32);
+                        } else {
+                            spacings.push(d.value);
+                        }
+                    }
+                }
+                let directions = tail
+                    .iter()
+                    .filter(|t| t.class == "moLineRef_w" || t.class == "moCompEdge_c")
+                    .filter_map(|t| {
+                        if t.class == "moLineRef_w" {
+                            self.external_of(t.get("ent"))
+                        } else {
+                            self.comp_face(t).map(External::Edge)
+                        }
+                    })
+                    .collect();
+                FeatureKind::LinearPattern(LinearPattern {
+                    features,
+                    faces,
+                    bodies,
+                    directions,
+                    counts,
+                    spacings,
+                    dimensions,
+                })
+            }
             "moBaseBody_c" | "moMBimport_c" => FeatureKind::ImportedBody,
             "moMaterialFolder_c" => FeatureKind::Material {
                 name: o.s("material").unwrap_or("").to_string(),
@@ -532,6 +624,50 @@ impl Cx<'_> {
             _ => {}
         }
         f
+    }
+
+    /// A mirror's or pattern's features (ids), faces and bodies.
+    fn pattern_lists(&self, o: &Obj) -> (Vec<u32>, Vec<TopoName>, Vec<TopoName>) {
+        let items = |k: &str| -> Vec<&Obj> {
+            self.obj(o.get(k))
+                .map(|l| {
+                    l.list("items")
+                        .iter()
+                        .filter_map(|i| self.obj(Some(i)))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let features = items("features")
+            .iter()
+            .filter_map(|f| f.u("id"))
+            .map(|x| x as u32)
+            .collect();
+        let faces = items("faces")
+            .iter()
+            .filter_map(|f| self.comp_face(f))
+            .collect();
+        let bodies = items("bodies")
+            .iter()
+            .filter_map(|f| self.comp_face(f))
+            .collect();
+        (features, faces, bodies)
+    }
+
+    /// Whether a displayed dimension holds a count (an integer parameter).
+    fn dim_is_count(&self, o: &Obj) -> bool {
+        let mut cur = Some(o);
+        for _ in 0..6 {
+            let Some(c) = cur else { return false };
+            if c.class == "moIntegerParameter_c" {
+                return true;
+            }
+            cur = self
+                .obj(c.get("handle"))
+                .or_else(|| self.obj(c.get("dim")))
+                .or_else(|| self.obj(c.get("param")));
+        }
+        false
     }
 
     fn fref(&self, o: &Obj) -> Option<FeatureRef> {
@@ -648,7 +784,10 @@ impl Cx<'_> {
             }
             out.push(self.surf(o));
             cur = match o.class.as_str() {
-                "moCirPatternSurfIdRep2_c" => None,
+                "moCirPatternSurfIdRep2_c"
+                | "moCirPatternSurfIdRep_c"
+                | "moLPatternSurfIdRep_c"
+                | "moMirPatternSurfIdRep_c" => None,
                 _ => self.obj(o.get("child")),
             };
         }
@@ -677,7 +816,10 @@ impl Cx<'_> {
             },
             "moFilletSurfIdRep_c" => SurfHow::Fillet { a: u("a") },
             "moSimpleSurfIdRep_c" => SurfHow::Simple { a: u("a") },
-            "moCirPatternSurfIdRep2_c" => SurfHow::PatternInstance {
+            "moCirPatternSurfIdRep2_c"
+            | "moCirPatternSurfIdRep_c"
+            | "moLPatternSurfIdRep_c"
+            | "moMirPatternSurfIdRep_c" => SurfHow::PatternInstance {
                 seed: self
                     .obj(o.get("child"))
                     .map(|c| self.chain(c))
@@ -749,7 +891,7 @@ impl Cx<'_> {
                 entity: ent.get("handle").and_then(|h| self.handle(h)),
                 name: None,
             },
-            "moCompEdge_c" => match self.comp_face(ent) {
+            "moCompEdge_c" | "moCompFace_c" => match self.comp_face(ent) {
                 Some(t) => External::Edge(t),
                 None => External::Other {
                     class: ent.class.clone(),

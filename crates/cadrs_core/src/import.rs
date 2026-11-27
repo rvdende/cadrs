@@ -101,7 +101,8 @@ impl ImportFormat {
     pub fn kernel_bytes<'a>(self, bytes: &'a [u8]) -> Result<std::borrow::Cow<'a, [u8]>, String> {
         use std::borrow::Cow;
         let out = match self {
-            Self::Parasolid => cadrs_parasolid::transmit_to_step(bytes)?,
+            // Every body (a body SolidWorks marks used up, kept by an imported-body feature, too).
+            Self::Parasolid => cadrs_parasolid::transmit_to_step_with(bytes, true)?,
             Self::SolidWorks => solidworks_step(bytes)?,
             _ => return Ok(Cow::Borrowed(bytes)),
         };

@@ -12,6 +12,7 @@ pub mod config0;
 pub mod container;
 pub mod features;
 pub mod keywords;
+pub mod mates;
 
 use container::{ContainerKind, Streams};
 
@@ -153,6 +154,18 @@ impl SwDocument {
                 n[at..].split('/').next()?.parse().ok()
             })
             .max()
+    }
+
+    /// An assembly's mates in configuration `config` (`Config-N-MatesList`); empty when it has
+    /// none.
+    pub fn mates(&self, config: u32) -> Vec<mates::Mate> {
+        let name = format!("Config-{config}-MatesList");
+        self.streams
+            .streams
+            .iter()
+            .find(|(k, _)| k.rsplit('/').next() == Some(name.as_str()))
+            .map(|(_, b)| mates::read_mates(b))
+            .unwrap_or_default()
     }
 
     /// `swXmlContents/KeyWords`, a plain XML index of the feature tree (modern files only).

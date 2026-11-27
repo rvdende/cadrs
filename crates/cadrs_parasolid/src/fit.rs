@@ -845,7 +845,18 @@ pub fn fit_spines(m: &mut Model, tol: f64) -> R<HashMap<SurfId, (CurveId, f64)>>
                             progress = true;
                         }
                         Err(e) if e.contains("blend without a spine") => {}
-                        Err(e) => return Err(format!("blend spine: {e}")),
+                        // The exact spine can't be followed (a touching end, a foot that won't
+                        // settle): Parasolid's chart, within its chordal error.
+                        Err(e) => {
+                            let Curve::Intersection { chordal, .. } = m.geo.curves[c] else { unreachable!() };
+                            let fake = Edge { id: 0, v: None, curve: c, same_sense: true, tolerance: 0.0, pcurves: Vec::new(), tolerant: false };
+                            let Some((curve, _, _, err)) = chart_edge(&fake, &chart, Some((a, z)), chordal) else {
+                                return Err(format!("blend spine: {e}"));
+                            };
+                            let id = m.geo.add_curve(Curve::BSpline(curve));
+                            spines.insert(b, (id, err));
+                            progress = true;
+                        }
                     }
                 }
                 other => return Err(format!("blend: spine {:?}", std::mem::discriminant(&other))),
@@ -1125,7 +1136,10 @@ pub fn fit_blend_faces(
                 let (surf, err, range) =
                     blend_surface(&ctx, s, f, m, tol).map_err(|e| format!("face {}: {e}", f.id))?;
                 report.fitted_surfaces += 1;
-                report.max_error = report.max_error.max(err);
+                if err > report.max_error {
+                    report.max_error = err;
+                    report.worst = format!("face {}", f.id);
+                }
                 made.push((i, s, surf, range));
             }
             SurfKind::BlendBound { .. } => {
