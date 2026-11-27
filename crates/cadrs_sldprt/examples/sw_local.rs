@@ -1,4 +1,5 @@
-//! LocalBodies sections against the imported bodies and surfaces of the tree.
+//! LocalBodies sections against the imported bodies and surfaces of the tree: how many, how
+//! many sections are named, and how many of the tree's bodies find their section by name.
 use cadrs_sldprt::features::FeatureKind;
 
 fn main() {
@@ -13,28 +14,30 @@ fn main() {
             continue;
         };
         let n = doc.active_config().unwrap_or(0);
-        let name = format!("Config-{n}-FeatureBodies/LocalBodies");
-        let sections = doc
-            .streams
-            .streams
-            .iter()
-            .find(|(k, _)| k.ends_with(&name))
-            .map_or(0, |(_, v)| {
-                cadrs_sldprt::container::embedded_sections(v).len()
-            });
-        let bodies = t
+        let named = doc.local_bodies(n);
+        let names: Vec<&str> = named.iter().filter_map(|(n, _)| n.as_deref()).collect();
+        let imported: Vec<_> = t
             .features
             .iter()
-            .filter(|f| matches!(f.kind, FeatureKind::ImportedBody))
-            .count();
-        let surfaces = t
-            .features
+            .filter(|f| {
+                matches!(
+                    f.kind,
+                    FeatureKind::ImportedBody | FeatureKind::ImportedSurface
+                )
+            })
+            .collect();
+        let _ = &names;
+        let matched = imported
             .iter()
-            .filter(|f| matches!(f.kind, FeatureKind::ImportedSurface))
+            .filter(|f| !doc.local_bodies_of(n, &f.name).is_empty())
             .count();
-        if sections + bodies + surfaces > 0 {
+        if !named.is_empty() || !imported.is_empty() {
             println!(
-                "sections {sections:3} bodies {bodies:3} surfaces {surfaces:3}  {}",
+                "{}\t{}\t{}\t{}\t{}",
+                named.len(),
+                names.len(),
+                imported.len(),
+                matched,
                 path.rsplit('/').next().unwrap_or("")
             );
         }

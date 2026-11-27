@@ -704,6 +704,14 @@ impl Reader<'_> {
                     .and_then(|h| self.get(h))
                     .is_some_and(|o| o.class == "moSkDimHandleRadial_c");
                 if !sketch_radius {
+                    // (the settings' length can run 2 bytes into the edge: 2016)
+                    let edge = |r: &Self, at: usize| {
+                        r.class_at(at)
+                            .is_some_and(|c| c == "moCompEdge_c" || c == "moCompFace_c")
+                    };
+                    if !edge(self, self.p) && self.p >= 2 && edge(self, self.p - 2) {
+                        self.p -= 2;
+                    }
                     let e = self.object()?;
                     self.put(id, "edge", e);
                 }
@@ -818,7 +826,18 @@ impl Reader<'_> {
                 self.skip(12)?;
                 let r = self.object()?;
                 self.put(id, "radii", r);
-                self.skip(5)?;
+                // 5 bytes, then an object list; further on in 2016 and 2020 (found by its tag)
+                let fitted = legacy || matches!(self.version, 0 | 15000);
+                let k = if fitted || self.object_starts_at(self.p + 5, false) {
+                    5
+                } else {
+                    (5..=160)
+                        .find(|&k| {
+                            self.class_at(self.p + k).is_some_and(|c| c == "@oblist")
+                        })
+                        .unwrap_or(5)
+                };
+                self.skip(k)?;
                 self.object()?;
                 self.skip(8 + 4 + 9)?;
                 let rho = vec![Val::from(self.f64()?), Val::from(self.f64()?)];
@@ -828,14 +847,25 @@ impl Reader<'_> {
                 self.put(id, "face", f);
                 let e2 = self.object()?;
                 self.put(id, "edge2", e2);
-                // (2019: more faces and edges follow at once)
+                // (2016–2020: more faces and edges follow at once)
                 let more_pick = |r: &Self| {
                     r.class_at(r.p)
                         .is_some_and(|c| c == "moCompFace_c" || c == "moCompEdge_c")
                 };
-                if (12000..13000).contains(&self.version) {
+                if (9000..14000).contains(&self.version) {
                     let mut more = Vec::new();
-                    while more_pick(self) {
+                    loop {
+                        // (and lists of them: u16 n, then the picks; null slots between)
+                        if !more_pick(self) && self.peek_u16() < 64 {
+                            self.p += 2;
+                            if !more_pick(self) {
+                                self.p -= 2;
+                                break;
+                            }
+                        }
+                        if !more_pick(self) {
+                            break;
+                        }
                         more.push(self.object()?);
                     }
                     self.put(id, "more_picks", more);

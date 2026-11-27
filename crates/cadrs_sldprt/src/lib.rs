@@ -596,6 +596,25 @@ impl SwDocument {
             .unwrap_or_default()
     }
 
+    /// The LocalBodies sections of the imported body or surface feature named `feature`:
+    /// those written under its name, or its name and `_<n>` (one per body it holds). The
+    /// stream's order isn't the tree's (names sorted as text, or by recency), so a feature's
+    /// bodies are found by name, not by counting.
+    pub fn local_bodies_of(&self, config: u32, feature: &str) -> Vec<Vec<u8>> {
+        self.local_bodies(config)
+            .into_iter()
+            .filter(|(n, _)| {
+                n.as_deref().is_some_and(|n| {
+                    n == feature
+                        || n.strip_prefix(feature)
+                            .and_then(|r| r.strip_prefix('_'))
+                            .is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()))
+                })
+            })
+            .map(|(_, b)| b)
+            .collect()
+    }
+
     /// The equation manager of configuration `config` (its `Config-N` stream; [`equations`]),
     /// when it has equations.
     pub fn equations(&self, config: u32) -> Option<equations::Equations> {

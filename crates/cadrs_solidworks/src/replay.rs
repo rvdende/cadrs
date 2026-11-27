@@ -219,8 +219,10 @@ struct Replay<'a> {
     parts: Vec<Part>,
     /// The bodies imported into the part (`Config-N-FeatureBodies/LocalBodies`), each a
     /// Parasolid section, and how many the imported-body features have used.
-    local_bodies: Vec<Vec<u8>>,
-    local_used: usize,
+    /// `LocalBodies`' sections, each with the name of the feature it is the body of
+    /// (`<feature>` or `<feature>_<n>`), and whether one was imported.
+    local_bodies: Vec<(Option<String>, Vec<u8>)>,
+    local_taken: Vec<bool>,
 }
 
 /// Replays the active configuration's feature tree of `sw` into Part Studio `el`.
@@ -241,17 +243,9 @@ pub fn replay(
             .notes
             .push(format!("the feature tree reads only partly: {e}"));
     }
-    let local_name = sw
+    let local_bodies = sw
         .active_config()
-        .map(|n| format!("Config-{n}-FeatureBodies/LocalBodies"));
-    let local_bodies = local_name
-        .and_then(|n| {
-            sw.streams
-                .streams
-                .iter()
-                .find(|(k, _)| k.ends_with(&n))
-                .map(|(_, v)| cadrs_sldprt::container::embedded_sections(v))
-        })
+        .map(|n| sw.local_bodies(n))
         .unwrap_or_default();
     let imports = tree.features.iter().any(|f| {
         matches!(f.kind, SwKind::ImportedBody | SwKind::ImportedSurface)
@@ -288,8 +282,8 @@ pub fn replay(
         checked: (0, 0),
         links: Vec::new(),
         alternatives: Vec::new(),
+        local_taken: vec![false; local_bodies.len()],
         local_bodies,
-        local_used: 0,
         s,
         el,
         tree: &tree,
@@ -1916,16 +1910,46 @@ impl Replay<'_> {
         self.add(f, "Split", kind, fr).map(|_| ())
     }
 
-    /// A body imported into the part: an Import of its Parasolid section (the next one in
-    /// `LocalBodies`), hidden bodies included (a later feature used them up).
+    /// A body imported into the part: an Import of each of its Parasolid sections in
+    /// `LocalBodies` (named after the feature, `<name>` or `<name>_<n>`; the stream isn't in
+    /// tree order), hidden bodies included (a later feature used them up). A file whose
+    /// sections aren't named: the next one not taken.
     fn imported_body(&mut self, f: &sw::Feature, fr: &mut FeatureReport) -> Result<(), String> {
-        let section = self
-            .local_bodies
-            .get(self.local_used)
-            .cloned()
-            .ok_or("its body is not in the file (LocalBodies)")?;
-        self.local_used += 1;
-        self.import_transmit(f, section, fr)
+        let named = |n: &str| {
+            n == f.name
+                || n.strip_prefix(f.name.as_str())
+                    .and_then(|r| r.strip_prefix('_'))
+                    .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+        };
+        let mut picked: Vec<usize> = (0..self.local_bodies.len())
+            .filter(|&i| {
+                !self.local_taken[i] && self.local_bodies[i].0.as_deref().is_some_and(named)
+            })
+            .collect();
+        if picked.is_empty() {
+            picked.extend(
+                (0..self.local_bodies.len())
+                    .find(|&i| !self.local_taken[i] && self.local_bodies[i].0.is_none()),
+            );
+        }
+        if picked.is_empty() {
+            return Err("its body is not in the file (LocalBodies)".into());
+        }
+        let n = picked.len();
+        for (k, i) in picked.into_iter().enumerate() {
+            self.local_taken[i] = true;
+            let bytes = self.local_bodies[i].1.clone();
+            if n == 1 {
+                self.import_transmit(f, bytes, fr)?;
+            } else {
+                let mut g = f.clone();
+                if k > 0 {
+                    g.name = format!("{} ({})", f.name, k + 1);
+                }
+                self.import_transmit(&g, bytes, fr)?;
+            }
+        }
+        Ok(())
     }
 
     /// A body a split saved from another part: its Parasolid transmit, kept in the tree, as an
