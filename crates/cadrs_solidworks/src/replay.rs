@@ -1044,6 +1044,75 @@ impl Replay<'_> {
         Some(fit > 0)
     }
 
+    /// Which of the sketch's regions extrude `id` takes, where the whole sketch doesn't build
+    /// SolidWorks' body after it (the contours a SolidWorks feature picks aren't read): all
+    /// but one, one alone, and (up to five regions) every other choice, against that body.
+    fn pick_regions(
+        &mut self,
+        f: &sw::Feature,
+        id: FeatureId,
+        sketch: FeatureId,
+        fr: &mut FeatureReport,
+    ) {
+        use cadrs_core::document::RegionRef;
+        if !matches!(self.fit_after(f), Some(0 | 1)) {
+            return;
+        }
+        let Some(g) = self.geometry(sketch) else {
+            return;
+        };
+        let regs = cadrs_sketch::region::regions(&g);
+        let n = regs.len();
+        if !(2..=12).contains(&n) {
+            return;
+        }
+        let Some(FeatureKind::Extrude(cur)) = self
+            .s
+            .doc
+            .element(self.el)
+            .and_then(|e| e.feature(id))
+            .map(|x| x.kind.clone())
+        else {
+            return;
+        };
+        let mut subsets: Vec<Vec<usize>> = Vec::new();
+        subsets.extend((0..n).map(|skip| (0..n).filter(|&i| i != skip).collect()));
+        subsets.extend((0..n).map(|i| vec![i]));
+        if n <= 5 {
+            for mask in 1u32..(1 << n) - 1 {
+                let k = mask.count_ones() as usize;
+                if k > 1 && k < n - 1 {
+                    subsets.push((0..n).filter(|i| mask & (1 << i) != 0).collect());
+                }
+            }
+        }
+        let mut kinds = vec![FeatureKind::Extrude(cur.clone())];
+        kinds.extend(subsets.iter().map(|sub| {
+            FeatureKind::Extrude(ExtrudeFeature {
+                sketches: Vec::new(),
+                regions: sub
+                    .iter()
+                    .map(|&i| RegionRef::new(sketch, &regs[i]))
+                    .collect(),
+                ..cur.clone()
+            })
+        }));
+        if self.pick(f, id, &kinds, fr) == Some(true)
+            && let Some(FeatureKind::Extrude(x)) = self
+                .s
+                .doc
+                .element(self.el)
+                .and_then(|e| e.feature(id))
+                .map(|x| x.kind.clone())
+            && x.sketches.is_empty()
+        {
+            fr.notes.push(format!(
+                "{} of its sketch's {n} regions, as SolidWorks' body after it has",
+                x.regions.len()
+            ));
+        }
+    }
+
     fn as_saved_after(&mut self, f: &sw::Feature) -> Option<bool> {
         let want = self.saved_shape_at(self.mark_after(f)?)?;
         Some(Shape::of(&self.parts).is_some_and(|got| want.close(&got)))
@@ -1745,6 +1814,7 @@ impl Replay<'_> {
                 }
                 let kinds: Vec<FeatureKind> = tries.into_iter().map(FeatureKind::Extrude).collect();
                 self.pick(f, id, &kinds, fr);
+                self.pick_regions(f, id, map.feature, fr);
                 return Ok(());
             }
             None => {}
