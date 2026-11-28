@@ -3219,14 +3219,26 @@ impl Replay<'_> {
         if x.variable {
             return self.variable_fillet(f, x, entities, r, fr);
         }
-        let kind = FeatureKind::Fillet(FilletFeature {
+        let base = FilletFeature {
             entities,
             size: r,
             size_expr: format!("{} mm", fmt_num(r)),
             tangent_propagation: true,
             ..FilletFeature::default()
-        });
-        self.add(f, "Fillet", kind, fr).map(|_| ())
+        };
+        let id = self.add(f, "Fillet", FeatureKind::Fillet(base.clone()), fr)?;
+        let sets = self.edge_choices(f, &base.entities, (0.1 * r).max(1e-3));
+        if !sets.is_empty() {
+            let mut kinds = vec![FeatureKind::Fillet(base.clone())];
+            kinds.extend(sets.into_iter().map(|e| {
+                FeatureKind::Fillet(FilletFeature {
+                    entities: e,
+                    ..base.clone()
+                })
+            }));
+            self.pick(f, id, &kinds, fr);
+        }
+        Ok(())
     }
 
     /// A variable-radius fillet: its radii (KeyWords) at the ends of its edges. Which radius
@@ -3461,8 +3473,64 @@ impl Replay<'_> {
                 c.angle_expr = format!("{} deg", fmt_num(a));
             }
         }
-        self.add(f, "Chamfer", FeatureKind::Chamfer(c), fr)
-            .map(|_| ())
+        let id = self.add(f, "Chamfer", FeatureKind::Chamfer(c.clone()), fr)?;
+        let sets = self.edge_choices(f, &c.entities, (0.1 * d).max(1e-3));
+        if !sets.is_empty() {
+            let mut kinds = vec![FeatureKind::Chamfer(c.clone())];
+            kinds.extend(sets.into_iter().map(|e| {
+                FeatureKind::Chamfer(ChamferFeature {
+                    entities: e,
+                    ..c.clone()
+                })
+            }));
+            self.pick(f, id, &kinds, fr);
+        }
+        Ok(())
+    }
+
+    /// Other edge sets to try where the edges first taken don't build SolidWorks' body after
+    /// `f`: the edges that body no longer has (if not those already), and of whichever set is
+    /// in hand all but one, one alone and (up to five) pairs.
+    fn edge_choices(
+        &mut self,
+        f: &sw::Feature,
+        first: &[EdgeOrFace],
+        away: f64,
+    ) -> Vec<Vec<EdgeOrFace>> {
+        if !matches!(self.fit_after(f), Some(0 | 1)) {
+            return Vec::new();
+        }
+        let gone = self.edges_gone_after(f, away);
+        let mut out: Vec<Vec<EdgeOrFace>> = Vec::new();
+        if !gone.is_empty() && gone != first {
+            out.push(gone.clone());
+        }
+        for set in [first.to_vec(), gone] {
+            let n = set.len();
+            if !(2..=8).contains(&n) {
+                continue;
+            }
+            for skip in 0..n {
+                out.push(
+                    (0..n)
+                        .filter(|&i| i != skip)
+                        .map(|i| set[i].clone())
+                        .collect(),
+                );
+            }
+            for i in 0..n {
+                out.push(vec![set[i].clone()]);
+            }
+            if n <= 5 {
+                for i in 0..n {
+                    for j in i + 1..n {
+                        out.push(vec![set[i].clone(), set[j].clone()]);
+                    }
+                }
+            }
+        }
+        out.dedup();
+        out
     }
 
     /// The planar faces of the parts now on whose plane (facing the same way) SolidWorks' body
