@@ -1626,8 +1626,14 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
     }
     r.mark_class = mark_class(r.b, r.start, &r.pre);
     let n = r.u16()?;
-    for slot in 0..n as usize {
+    // (a 2012-2014 stream's count covers only its first slots: the rest follow while objects
+    // do)
+    let mid = !modern && (5000..8000).contains(&r.version);
+    for slot in 0.. {
         if r.p >= r.b.len() {
+            break;
+        }
+        if slot >= n as usize && !(mid && r.object_starts_at(r.p, false)) {
             break;
         }
         let at = r.p;

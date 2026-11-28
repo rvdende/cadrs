@@ -403,7 +403,7 @@ impl Replay<'_> {
             SwKind::Hole(x) => self.hole(f, x, &mut fr),
             SwKind::DeleteBody(x) => self.delete_body(f, x, &mut fr),
             SwKind::Scale(x) => self.scale(f, x, &mut fr),
-            SwKind::MoveFace(_) => Err("a face move is not replayed yet".into()),
+            SwKind::MoveFace(x) => self.move_face(f, x, &mut fr),
             SwKind::Draft(x) => self.draft(f, x, &mut fr),
             SwKind::SplitBody(x) => self.split_body(f, x, &mut fr),
             SwKind::Dome(x) => self.dome(f, x, &mut fr),
@@ -2831,7 +2831,7 @@ impl Replay<'_> {
         fr: &mut FeatureReport,
     ) -> Result<(), String> {
         use cadrs_core::pattern::{MirrorFeature, MirrorPlane, PatternType};
-        let plane = match &x.plane {
+        let read_plane = match &x.plane {
             Some(sw::PlaneReference::Plane(r)) => self
                 .planes
                 .get(&r.id)
@@ -2839,30 +2839,167 @@ impl Replay<'_> {
                 .map(MirrorPlane::Plane),
             Some(sw::PlaneReference::Face(t)) => self.face(t).map(MirrorPlane::Face),
             None => None,
-        }
-        .ok_or("its mirror plane was not found")?;
-        let features = self.mapped(&x.features, fr);
-        let parts = self.bodies(&x.bodies);
-        let faces = self.faces_of(&x.faces);
-        let mirror_type = if !features.is_empty() {
-            PatternType::Feature
-        } else if !parts.is_empty() {
-            PatternType::Part
-        } else if !faces.is_empty() {
-            PatternType::Face
-        } else {
-            return Err("nothing it mirrors was found".into());
         };
-        let kind = FeatureKind::Mirror(MirrorFeature {
-            mirror_type,
-            parts,
-            features,
-            faces,
-            plane: Some(plane),
-            op: BooleanOp::Add,
-            ..MirrorFeature::default()
-        });
-        self.add(f, "Mirror", kind, fr).map(|_| ())
+        let seeds = self.pattern_seeds(&x.features, &x.bodies, &x.faces, fr);
+        // What isn't read is chosen against SolidWorks' body after it: the default planes and
+        // the planes read, the whole body or the last features.
+        let planes: Vec<MirrorPlane> = match read_plane {
+            Some(p) => vec![p],
+            None => self
+                .candidate_planes()
+                .into_iter()
+                .map(MirrorPlane::Plane)
+                .collect(),
+        };
+        let guessed = read_plane.is_none() || seeds.len() > 1;
+        if guessed && self.fit_after(f).is_none() {
+            return Err(if read_plane.is_none() {
+                "its mirror plane was not found".into()
+            } else {
+                "nothing it mirrors was found".into()
+            });
+        }
+        if seeds.is_empty() {
+            return Err("nothing it mirrors was found".into());
+        }
+        let mut kinds = Vec::new();
+        for plane in &planes {
+            for (t, parts, features, faces) in &seeds {
+                kinds.push(FeatureKind::Mirror(MirrorFeature {
+                    mirror_type: *t,
+                    parts: parts.clone(),
+                    features: features.clone(),
+                    faces: faces.clone(),
+                    plane: Some(*plane),
+                    op: BooleanOp::Add,
+                    ..MirrorFeature::default()
+                }));
+            }
+        }
+        let id = self.add(f, "Mirror", kinds[0].clone(), fr)?;
+        if guessed {
+            self.pick(f, id, &kinds, fr);
+            fr.notes.push(
+                "its plane or what it mirrors chosen against SolidWorks' body after it".into(),
+            );
+        }
+        let _ = PatternType::Feature;
+        Ok(())
+    }
+
+    /// A Move Face that offsets or translates faces (its distance; a rotation isn't
+    /// replayed): the faces the tree names, else the planar faces SolidWorks' body after it has
+    /// left; all of them or one at a time, outward or inward, as that body has it.
+    fn move_face(
+        &mut self,
+        f: &sw::Feature,
+        x: &sw::MoveFace,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        use cadrs_core::direct_edit::{DirectEditFeature, DirectEditKind};
+        let d = x
+            .distance
+            .as_ref()
+            .ok_or("a face rotation is not replayed yet")?
+            .value
+            * 1000.0;
+        let mut faces: Vec<FaceRef> = x.faces.iter().filter_map(|t| self.face(t)).collect();
+        if faces.is_empty() {
+            faces = self.planar_faces_gone_after(f);
+        }
+        if faces.is_empty() {
+            return Err("the faces it moves were not found".into());
+        }
+        let make = |fs: Vec<FaceRef>, dist: f64| {
+            FeatureKind::DirectEdit(DirectEditFeature {
+                kind: DirectEditKind::MoveFace,
+                faces: fs,
+                distance: dist,
+                distance_expr: format!("{} mm", fmt_num(dist)),
+                ..DirectEditFeature::default()
+            })
+        };
+        let mut kinds = vec![make(faces.clone(), d), make(faces.clone(), -d)];
+        if faces.len() > 1 {
+            for fc in faces.iter().take(8) {
+                kinds.push(make(vec![*fc], d));
+                kinds.push(make(vec![*fc], -d));
+            }
+        }
+        let id = self.add(f, "Move face", kinds[0].clone(), fr)?;
+        self.pick(f, id, &kinds, fr);
+        Ok(())
+    }
+
+    /// What a pattern or mirror copies: what the tree names, else (to be chosen against the
+    /// body after it) the whole body, and the last one, two or three features that built it.
+    #[allow(clippy::type_complexity)]
+    fn pattern_seeds(
+        &mut self,
+        ids: &[u32],
+        bodies: &[TopoName],
+        faces: &[TopoName],
+        fr: &mut FeatureReport,
+    ) -> Vec<(
+        cadrs_core::pattern::PatternType,
+        Vec<cadrs_core::PartId>,
+        Vec<FeatureId>,
+        Vec<FaceRef>,
+    )> {
+        use cadrs_core::pattern::PatternType;
+        let features = self.mapped(ids, fr);
+        let parts = self.bodies(bodies);
+        let faces = self.faces_of(faces);
+        if !features.is_empty() {
+            return vec![(PatternType::Feature, Vec::new(), features, Vec::new())];
+        }
+        if !parts.is_empty() {
+            return vec![(PatternType::Part, parts, Vec::new(), Vec::new())];
+        }
+        if !faces.is_empty() {
+            return vec![(PatternType::Face, Vec::new(), Vec::new(), faces)];
+        }
+        let mut out = Vec::new();
+        let last: Vec<FeatureId> = self
+            .s
+            .doc
+            .element(self.el)
+            .map(|e| {
+                e.features()
+                    .iter()
+                    .filter(|x| x.is_part_feature() && !self.stood_in.contains(&x.id))
+                    .filter(|x| !matches!(x.kind, FeatureKind::Import(_)))
+                    .map(|x| x.id)
+                    .collect()
+            })
+            .unwrap_or_default();
+        for k in 1..=3.min(last.len()) {
+            out.push((
+                PatternType::Feature,
+                Vec::new(),
+                last[last.len() - k..].to_vec(),
+                Vec::new(),
+            ));
+        }
+        let all: Vec<cadrs_core::PartId> = self.parts.iter().map(|p| p.id).collect();
+        if !all.is_empty() {
+            out.push((PatternType::Part, all, Vec::new(), Vec::new()));
+        }
+        out
+    }
+
+    /// The planes a mirror or pattern direction may use when the tree doesn't say: the
+    /// default ones and every plane replayed.
+    fn candidate_planes(&self) -> Vec<PlaneRef> {
+        let mut out: Vec<PlaneRef> = PlaneRef::ALL.to_vec();
+        for (_, p) in self.planes.values() {
+            if let Some(p) = p
+                && !out.contains(p)
+            {
+                out.push(*p);
+            }
+        }
+        out
     }
 
     /// A direction SolidWorks gives as a sketch line or a model edge.
@@ -2891,21 +3028,13 @@ impl Replay<'_> {
         x: &sw::LinearPattern,
         fr: &mut FeatureReport,
     ) -> Result<(), String> {
-        use cadrs_core::pattern::{LinearDirection, PatternFeature, PatternKind, PatternType};
-        let features = self.mapped(&x.features, fr);
-        let parts = self.bodies(&x.bodies);
-        let faces = self.faces_of(&x.faces);
-        let pattern_type = if !features.is_empty() {
-            PatternType::Feature
-        } else if !parts.is_empty() {
-            PatternType::Part
-        } else if !faces.is_empty() {
-            PatternType::Face
-        } else {
+        use cadrs_core::document::DirectionRef;
+        use cadrs_core::pattern::{LinearDirection, PatternFeature, PatternKind};
+        let seeds = self.pattern_seeds(&x.features, &x.bodies, &x.faces, fr);
+        if seeds.is_empty() {
             return Err("nothing it patterns was found".into());
-        };
-        let dir = |k: usize, flip: bool| -> Option<LinearDirection> {
-            let d = self.direction(x.directions.get(k)?)?;
+        }
+        let ldir = |d: DirectionRef, k: usize, flip: bool| -> Option<LinearDirection> {
             let count = *x.counts.get(k)?;
             let mm = x.spacings.get(k).copied().unwrap_or(0.0) * 1000.0;
             Some(LinearDirection {
@@ -2917,39 +3046,93 @@ impl Replay<'_> {
                 ..LinearDirection::default()
             })
         };
-        let first = dir(0, false).ok_or("its first direction was not found")?;
-        let second = dir(1, false).filter(|d| d.count > 1);
-        let make = |f1: bool, f2: bool| {
-            let mut first = first.clone();
-            first.flip = f1;
+        // Directions as read, else the default planes' normals (the origin's axes) and the
+        // planes replayed, chosen against SolidWorks' body after it.
+        let read = |k: usize| x.directions.get(k).and_then(|e| self.direction(e));
+        let read1 = read(0);
+        let read2 = read(1);
+        let dirs1: Vec<DirectionRef> = match read1 {
+            Some(d) => vec![d],
+            None => self
+                .candidate_planes()
+                .into_iter()
+                .map(DirectionRef::PlaneNormal)
+                .collect(),
+        };
+        let guessed = read1.is_none() || seeds.len() > 1;
+        if guessed && self.fit_after(f).is_none() {
+            return Err(if read1.is_none() {
+                "its first direction was not found".into()
+            } else {
+                "nothing it patterns was found".into()
+            });
+        }
+        let second_count = x.counts.get(1).copied().unwrap_or(1);
+        let dirs2: Vec<Option<DirectionRef>> = if second_count > 1 {
+            match read2 {
+                Some(d) => vec![Some(d)],
+                None => self
+                    .candidate_planes()
+                    .into_iter()
+                    .map(|p| Some(DirectionRef::PlaneNormal(p)))
+                    .collect(),
+            }
+        } else {
+            vec![None]
+        };
+        let make = |d1: DirectionRef, d2: Option<DirectionRef>, f1: bool, f2: bool, seed: usize| {
+            let (t, parts, features, faces) = &seeds[seed];
+            let first = ldir(d1, 0, f1)?;
             let mut p = PatternFeature {
                 kind: PatternKind::Linear,
-                pattern_type,
+                pattern_type: *t,
                 parts: parts.clone(),
                 features: features.clone(),
                 faces: faces.clone(),
                 first,
                 ..PatternFeature::default()
             };
-            if let Some(mut s) = second.clone() {
-                s.flip = f2;
+            if let Some(d2) = d2 {
                 p.second_on = true;
-                p.second = s;
+                p.second = ldir(d2, 1, f2)?;
             }
-            FeatureKind::Pattern(p)
+            Some(FeatureKind::Pattern(p))
         };
-        // Which way along each direction is not read: the way that stays inside the saved part.
-        let id = self.add(f, "Linear pattern", make(false, false), fr)?;
-        let options: &[(bool, bool)] = if second.is_some() {
-            &[(true, false), (false, true), (true, true)]
+        let mut kinds = Vec::new();
+        for seed in 0..seeds.len() {
+            for &d1 in &dirs1 {
+                for &d2 in &dirs2 {
+                    for (f1, f2) in [(false, false), (true, false), (false, true), (true, true)] {
+                        if d2.is_none() && f2 {
+                            continue;
+                        }
+                        kinds.extend(make(d1, d2, f1, f2, seed));
+                    }
+                }
+            }
+        }
+        kinds.truncate(96);
+        let Some(first) = kinds.first().cloned() else {
+            return Err("its count is not read".into());
+        };
+        let id = self.add(f, "Linear pattern", first, fr)?;
+        if self.fit_after(f).is_some() {
+            self.pick(f, id, &kinds, fr);
+            if guessed {
+                fr.notes.push(
+                    "its direction or what it patterns chosen against SolidWorks' body after it"
+                        .into(),
+                );
+            }
         } else {
-            &[(true, false)]
-        };
-        for &(a, b) in options {
-            if self.inside_exact() {
-                break;
+            // Which way along each direction is not read: the way that stays inside the saved
+            // part.
+            for k in kinds.iter().skip(1).take(3) {
+                if self.inside_exact() {
+                    break;
+                }
+                self.set_kind(id, k.clone(), fr);
             }
-            self.set_kind(id, make(a, b), fr);
         }
         Ok(())
     }

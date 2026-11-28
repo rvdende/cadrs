@@ -1186,6 +1186,29 @@ impl SwDocument {
                 n[at..].split('/').next()?.parse().ok()
             })
             .max()
+            .or_else(|| self.history_version())
+    }
+
+    /// The newest version in the `History` stream's `moVersionHistory_c` (files without a
+    /// `_MO_VERSION_` stream, 2011-2017 ones saved in the OLE2 container): each entry's version
+    /// is the u32 after an `ff fe ff 00` marker (3800 and 4700 for 2011, 6000 for 2013, 7000
+    /// for 2014, 10000 for 2017).
+    fn history_version(&self) -> Option<u32> {
+        let (_, b) = self
+            .streams
+            .streams
+            .iter()
+            .find(|(k, _)| k.rsplit('/').next() == Some("History"))?;
+        let end = b
+            .windows(19)
+            .position(|w| w == b"moDateCodeHistory_c")
+            .unwrap_or(b.len());
+        let b = &b[..end];
+        (0..b.len().saturating_sub(8))
+            .filter(|&i| b[i..i + 4] == [0xff, 0xfe, 0xff, 0x00])
+            .map(|i| u32::from_le_bytes([b[i + 4], b[i + 5], b[i + 6], b[i + 7]]))
+            .filter(|v| (1000..100_000).contains(v))
+            .max()
     }
 
     /// An assembly's mates in configuration `config` (`Config-N-MatesList`); empty when it has

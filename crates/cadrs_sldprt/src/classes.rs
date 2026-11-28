@@ -31,18 +31,18 @@ impl Reader<'_> {
             }
             "moFavoriteFolder_c" => {
                 self.feature(id)?;
-                self.skip(12 - self.cut2017())?;
+                self.skip(if self.mid() { 2 } else { 12 - self.cut2017() })?;
             }
             "moHistoryFolder_c" => {
                 self.feature(id)?;
-                self.skip(4 - self.cut2017())?;
+                self.skip(if self.mid() { 0 } else { 4 - self.cut2017() })?;
                 let n = self.count()?;
                 let items = self.objects_n(n)?;
                 self.put(id, "items", items);
             }
             "moHistoryFeatItemData_c" => {
                 // 18 bytes up to 2016
-                self.skip(if self.early_node() { 18 } else { 22 })?;
+                self.skip(if self.early_node() || self.mid() { 18 } else { 22 })?;
                 let c = self.object_as("@comp")?;
                 self.put(id, "comp", c);
             }
@@ -2083,7 +2083,8 @@ impl Reader<'_> {
                     let spec = self.object_as("moPMarkRecord_c")?;
                     self.put(id, "spec", spec);
                 }
-                let solid = (0..400).find(|&n| {
+                // (up to 2 KB further in 2013: the split's records before it)
+                let solid = (0..if self.mid() { 8000 } else { 400 }).find(|&n| {
                     self.class_at(self.p + n).is_some_and(|c| c == "moSolidRef_w")
                 });
                 let Some(n) = solid else {
@@ -2562,13 +2563,21 @@ impl Reader<'_> {
         self.put(id, "e", Val::Bytes(e));
         let order = self.u32()?;
         self.put(id, "order", order);
-        self.skip(1 + 4)?;
+        // 2012-2014 (versions 5000..8000, the OLE2 container): 12 more bytes before the
+        // created version, and only a date and 2 bytes before the string.
+        // (12 bytes more before the created version in a 2012-2014 system folder, after the
+        // modified one otherwise: where a version is)
+        let plausible = |v: u32| (1000..=100_000).contains(&v);
+        let mid = self.mid()
+            && plausible(self.peek_u32_at(self.p + 17))
+            && !plausible(self.peek_u32_at(self.p + 5));
+        self.skip(if mid { 17 } else { 1 + 4 })?;
         let cv = self.u32()?;
         self.put(id, "created_version", cv);
         self.skip(4)?;
         let mv = self.u32()?;
         self.put(id, "modified_version", mv);
-        self.skip(8 + 4 + 2)?;
+        self.skip(if mid { 6 } else { 8 + 4 + 2 })?;
         self.str()?;
         let tail = self.bytes(54)?;
         self.put(id, "tail", Val::Bytes(tail));
@@ -2593,6 +2602,11 @@ impl Reader<'_> {
 
     /// A feature node as SolidWorks 2015–2016 (versions 8000 and 9000) write it: no comment,
     /// and nothing after the 54-byte tail but two bytes.
+    /// Saved by SolidWorks 2012-2014 (versions 5000..8000, the OLE2 container, read as legacy).
+    fn mid(&self) -> bool {
+        self.legacy && (5000..8000).contains(&self.version)
+    }
+
     fn early_node(&self) -> bool {
         !self.legacy && self.version != 0 && self.version < 10000
     }
@@ -2915,7 +2929,13 @@ impl Reader<'_> {
             r.b.get(at..at + 3) == Some(&[0xff, 0xfe, 0xff][..])
         };
         let x4 = if legacy {
-            Some(own)
+            // (12 in 2013, 20 in 2014)
+            Some(
+                [own, 12, 16, 20, 4]
+                    .into_iter()
+                    .find(|&x| name_fits(self, x))
+                    .unwrap_or(own),
+            )
         } else {
             // (4 and others up to 2017)
             let early = self.early_node() || self.v2017();
