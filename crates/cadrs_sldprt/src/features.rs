@@ -990,10 +990,11 @@ pub fn feature_tree_with(
                 if o.class == "moRefSurface_c" {
                     f.kind = FeatureKind::ImportedSurface;
                 }
-                // an imported body: its body is in LocalBodies, whatever its own read did
+                // an imported body (or a derived or mirrored part's): its body is in
+                // LocalBodies (StockBodies), whatever its own read did
                 if matches!(
                     o.class.as_str(),
-                    "moBaseBody_c" | "moMBimport_c" | "moSavedExtBody_c"
+                    "moBaseBody_c" | "moMBimport_c" | "moSavedExtBody_c" | "moMirrorStock_c"
                 ) {
                     f.kind = FeatureKind::ImportedBody;
                 }
@@ -1399,7 +1400,9 @@ impl Cx<'_> {
                     features_guessed: false,
                 })
             }
-            "moBaseBody_c" | "moMBimport_c" | "moSavedExtBody_c" => FeatureKind::ImportedBody,
+            "moBaseBody_c" | "moMBimport_c" | "moSavedExtBody_c" | "moMirrorStock_c" => {
+                FeatureKind::ImportedBody
+            }
             "moScale_c" => match o.vec3("factors") {
                 Some(factors) => FeatureKind::Scale(Scale { factors }),
                 None => FeatureKind::Unknown,

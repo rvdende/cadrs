@@ -528,8 +528,9 @@ impl Reader<'_> {
                 self.put(id, "factors", f);
                 self.skip_to_next_feature(4000)?;
             }
-            // a derived part's base body: the node; its body is in `Config-N-StockBodies`
-            "moSavedExtBody_c" => {
+            // a derived part's base body, or a mirrored part's: the node; the body is in
+            // `Config-N-StockBodies`
+            "moSavedExtBody_c" | "moMirrorStock_c" => {
                 self.feature(id)?;
                 self.skip_to_next_feature(200_000)?;
             }

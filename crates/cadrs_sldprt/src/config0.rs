@@ -36,7 +36,10 @@ pub struct Config0 {
 /// and nothing in the stream says which. Each is tried; a complete read wins, otherwise the
 /// one that read furthest.
 pub fn read_config0(b: &[u8], version: u32) -> Config0 {
-    let legacy = crate::container::find(&b[..b.len().min(40)], b"moHeader_c", 0).is_some();
+    // (a header object first: SolidWorks 2011's layout, and 2015–2017's, whose other objects
+    // are written as later versions write them)
+    let header = crate::container::find(&b[..b.len().min(40)], b"moHeader_c", 0).is_some();
+    let legacy = header && !(8000..11000).contains(&version);
     // (`CADRS_SW_C0_START=<n>` tries only that one, for tracing)
     let forced = std::env::var("CADRS_SW_C0_START")
         .ok()
@@ -109,25 +112,49 @@ const VISUAL: &str = "u32 color, u32 a, u32 b, str s0, str material, f64*4 v, f6
 const TEXTURE_MAP: &str = "b104, str texture, b6, f64*2 scale, u32 t";
 // (the tail changes with the version: 2021 adds 104 bytes, 2022 a second u32, 2024 a
 // u32 at the end, 2025 drops the 104 bytes and adds a block of 192 bytes and strings)
-const VISUAL_REST: &str = "u32*5 c, str s1, u32*4 d, \
+const VISUAL_REST: &str = "u32*4 d, \
     str appearance, u8 e, u32 color2, f32*4 f0, f32 f1, f32*4 f2, f32 f3, u32 g, f32 h0, f32 h1, f32*3 h2, b12, \
     str texture, u32 color3, f32 k0, f32 k1, str s2, f32*2 k2, u32 m0, u32 m1, f32*11 m2, f32 angle, f32 n0, \
     11:f32 n1, 11:str s5, 11:u32*2 q0, 11:str s6, 11:u32*2 q1, \
     22:f32*2 n1, 22:str s3, 22:u32 p0, \
     14000-19000:str*3 s4, 14000-19000:b92, 14000:str s5, -15000:u32 q0, 15000:u32*2 q0, \
-    22:str s6, 22:u32*2 q1, 22:str s7, 22:u32 q2, 22:u32 q3, 22:i32 q4, 22:u32*2 q5, 17000:u32 q6, \
+    22:str s6, 22:u32*2 q1, 22:str s7, 22:u32 q2, 22:u32 q3, 22:i32 q4, 11000:u32*2 q5, 10000-11000:u32 q5, 17000:u32 q6, \
     19000:b192, 19000:str*5 s8, 19000:f32 r0, 19000:str*2 s9, 19000:u32*2 r1, 19000:f32*5 r2, \
     19000:str*2 s10, 19000:f32*2 r3, 19000:str*3 s11";
 
 impl Reader<'_> {
     /// Reads fields by a field list (see the module doc). Named scalars are kept on the object.
+    /// A 2015–2016 node ends before its state, which the class then holds: 4 bytes.
+    fn early_state(&mut self) -> Res<()> {
+        if !self.legacy && self.version != 0 && self.version < 10000 {
+            self.skip(4)?;
+        }
+        Ok(())
+    }
+
     fn visual(&mut self, id: usize) -> Res<()> {
         self.seq(id, VISUAL)?;
-        let maps = self.objects[id].u("maps").unwrap_or(0);
+        let mut maps = self.objects[id].u("maps").unwrap_or(0);
+        // (no map count in some 2017 parts: what follows is the rest, its strings in place)
+        let str_at = |r: &Self, at: usize| r.b.get(at..at + 3) == Some(&[0xff, 0xfe, 0xff][..]);
+        if !self.legacy && maps > 0 && !str_at(self, self.p + 104) && str_at(self, self.p - 4 + 20)
+        {
+            self.p -= 4;
+            maps = 0;
+        }
         if !self.legacy && maps <= 8 {
             for _ in 0..maps {
                 self.seq(id, TEXTURE_MAP)?;
             }
+        }
+        self.seq(id, "u32*5 c, str s1")?;
+        // (a short form in some 2017 parts: no appearance; three u32, a string, two u32, a
+        // string, two u32, i32, u32)
+        if !self.legacy && !str_at(self, self.p + 16) && str_at(self, self.p + 12) {
+            return self.seq(
+                id,
+                "u32*3 d, str s6, u32*2 q1, str s7, u32*2 q2, i32 q4, u32 q5",
+            );
         }
         self.seq(id, VISUAL_REST)
     }
@@ -205,7 +232,7 @@ impl Reader<'_> {
                 self.part_node = false;
                 self.seq(
                     id,
-                    "str name, u32 a, u32 flags, u32 id, u32 b, 22:str comment, 22:u32 c",
+                    "str name, u32 a, u32 flags, u32 id, u32 b, 10000:str comment, 22:u32 c",
                 )
             }
             "moPart_c" => self.part(id),
@@ -213,10 +240,18 @@ impl Reader<'_> {
                 for _ in 0..3 {
                     self.object()?;
                 }
-                self.seq(id, "u32 created, u32 nextId, u16 a, u32 stampA")?;
+                self.seq(id, "u32 created, u32 nextId")?;
+                // (no u16 or stamp in some 2017 parts: the object at once)
+                if self.legacy || !self.object_starts_at(self.p, false) {
+                    self.seq(id, "u16 a, u32 stampA")?;
+                }
                 self.object()?;
                 self.seq(id, "u32 stampB, u32*2 c, u32 rebuilt, b22, u32 saved")?;
                 self.object()?;
+                // (2015–2017: u32 0, u32 0, u32 1 and ten f64 first)
+                if !self.legacy {
+                    self.seq(id, "u32*3 e, f64*10 box")?;
+                }
                 self.seq(id, "u32 d, u32 version")
             })(),
             "su_CStringArray" => (|| {
@@ -238,6 +273,45 @@ impl Reader<'_> {
             })(),
             "moStamp_c" => self.seq(id, "u32 a, u16 b, u32 time, str what"),
             "moVisualProperties_c" => self.visual(id),
+            // a file a 2017 part derives from: its path and name, 3 bytes, a stamp, two
+            // strings, bytes, the configuration's name; then either 12 bytes, or the file it
+            // in turn derives from
+            "moExtObject_c" if !self.legacy && (10000..11000).contains(&self.version) => (|| {
+                let path = self.object()?;
+                self.put(id, "path", path);
+                let name = self.object()?;
+                self.put(id, "name", name);
+                self.skip(3)?;
+                self.seq(id, "u32 stamp, str s1, str s2")?;
+                let str_at = |r: &Self, at: usize| {
+                    r.b.get(at..at + 3) == Some(&[0xff, 0xfe, 0xff][..])
+                };
+                let k = (12..=24)
+                    .find(|&k| str_at(self, self.p + k))
+                    .ok_or_else(|| ArchiveError::Other {
+                        message: "external object: no configuration name".into(),
+                        at: self.p,
+                    })?;
+                self.skip(k)?;
+                self.seq(id, "str config")?;
+                let ext = |r: &Self, at: usize| r.class_at(at).is_some_and(|c| c == "moExtObject_c");
+                match (0..=16).find(|&k| ext(self, self.p + k)) {
+                    Some(k) => {
+                        self.skip(k)?;
+                        let o = self.object()?;
+                        self.put(id, "from", o);
+                        Ok(())
+                    }
+                    None => self.skip(12),
+                }
+            })(),
+            // the files a 2017 part derives from: u16 n, the n external objects
+            "moExtObjectList_c" => (|| {
+                let n = self.u16()?;
+                let items = self.objects_n(n.into())?;
+                self.put(id, "items", items);
+                Ok(())
+            })(),
             // (a parameter at the part's level, as a sheet-metal part's: its node, the value,
             // u8)
             "moLengthParameter_c" | "moAngleParameter_c" if !self.legacy && self.depth == 2 => {
@@ -251,7 +325,7 @@ impl Reader<'_> {
             }
             // (the part's list, 2018–2021: 4 bytes after its items)
             "suObList"
-                if !self.legacy && (11000..15000).contains(&self.version) && self.depth == 2 =>
+                if !self.legacy && (8000..15000).contains(&self.version) && self.depth == 2 =>
             {
                 (|| {
                     let n = self.count()?;
@@ -386,7 +460,7 @@ impl Reader<'_> {
             })(),
             "gcXhatch_c" => self.seq(
                 id,
-                "str name, f64 angle, f64 scale, f64 c, u32 d, 22:i32*2 e, 22:u32 f",
+                "str name, f64 angle, f64 scale, f64 c, u32 d, 11000:i32*2 e, 11000:u32 f",
             ),
             "moMaterial_c" => (|| {
                 self.object()?;
@@ -397,7 +471,7 @@ impl Reader<'_> {
                 if self.object()? == Val::Null {
                     self.seq(
                         id,
-                        "u32 a, u32 flags, i32 id, 22:u32 b, 22:str comment, u16 d",
+                        "u32 a, u32 flags, i32 id, 22:u32 b, 10000:str comment, u16 d",
                     )?;
                 }
                 let v = self.f64()?;
@@ -405,7 +479,7 @@ impl Reader<'_> {
                 Ok(())
             })(),
             "uoModelData_c" => (|| {
-                self.seq(id, "b28, 22:b4, u32 a, u32*2 b, u32 c, u32 d")?;
+                self.seq(id, "b28, 11000:b4, u32 a, u32*2 b, u32 c, u32 d")?;
                 // (no atom after it, in a 2018 part: the atom's own block follows instead, a
                 // version, last id, count and 32 bytes per entry)
                 let v = self.peek_u32_at(self.p);
@@ -429,7 +503,7 @@ impl Reader<'_> {
                 self.object()?;
                 self.part_node = false;
                 if !named {
-                    self.seq(id, "u32 a, u32 flags, i32 id, u32 b, 22:str s, 22:u32 c0")?;
+                    self.seq(id, "u32 a, u32 flags, i32 id, u32 b, 10000:str s, 22:u32 c0")?;
                 }
                 self.seq(
                     id,
@@ -465,10 +539,12 @@ impl Reader<'_> {
             })(),
             "moAmbientLight_c" => (|| {
                 self.feature(id)?;
+                self.early_state()?;
                 self.seq(id, LIGHT)
             })(),
             "moDirectionLight_c" => (|| {
                 self.feature(id)?;
+                self.early_state()?;
                 self.seq(id, LIGHT)?;
                 self.seq(id, "f64 lon, f64 lat")?;
                 // 16 bytes; 14 in some (2018) parts: the next object says
@@ -482,12 +558,12 @@ impl Reader<'_> {
             })(),
             "moEnvFolder_c" => (|| {
                 self.feature(id)?;
-                self.seq(id, "22:u32 a, u16 b")
+                self.seq(id, "-10000:u32 a, 11000:u32 a, u16 b")
             })(),
             "moView_c" => self.view(id),
             "moAnnotationView_c" => (|| {
                 self.view(id)?;
-                self.seq(id, "b26 a, u32 b, 22:u16 c, 22:i32 d, 22:u32 e, 22:i32*2 f")
+                self.seq(id, "b26 a, u32 b, 10000:u16 c, 11000:i32 d, 11000:u32 e, 11000:i32*2 f")
             })(),
             "moRelMgr_c" => self.rel_mgr(),
             "moFeatColorTab_c" => self.seq(id, "u32 a, u16 b, u32 c, b8 d"),
@@ -499,7 +575,9 @@ impl Reader<'_> {
                 self.seq(id, "u32 nextNumber, u32 d, 22:u32 n")?;
                 let n = self.objects[id].u("n").unwrap_or(0);
                 self.skip(4 * n as usize)?;
-                self.skip(30)
+                // (26 bytes in 2015–2017)
+                let early = !self.legacy && self.version != 0 && self.version < 11000;
+                self.skip(if early { 26 } else { 30 })
             })(),
             "moPMarkRecord_c" => self.pmark_config(id),
             // (no threads: 27 bytes in 2019, 31 in 2022, 39 in 2023, then the next object)
@@ -578,9 +656,12 @@ impl Reader<'_> {
 
     /// The part document: its node and members, named views, then whatever else it holds.
     fn part(&mut self, id: usize) -> Res<()> {
-        self.seq(id, "u32 a, 22:u32 b, 22:u32 version")?;
-        if self.legacy {
+        // (2011 and 2015–2017: u32, then the header object)
+        if self.legacy || self.class_at(self.p + 4).is_some_and(|c| c == "moHeader_c") {
+            self.seq(id, "u32 a")?;
             self.object()?;
+        } else {
+            self.seq(id, "u32 a, 22:u32 b, 22:u32 version")?;
         }
         self.part_node = true;
         // (13 objects, and any parameters at the part's level among them: a sheet-metal

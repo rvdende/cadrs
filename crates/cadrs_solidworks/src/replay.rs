@@ -373,7 +373,11 @@ impl Replay<'_> {
             SwKind::Loft(x) => self.loft(f, x, &mut fr),
             SwKind::SplitLine(x) => self.split_line(f, x, &mut fr),
             SwKind::CircularPattern(x) => self.circular_pattern(f, x, &mut fr),
-            SwKind::ImportedBody => self.imported_body(f, &mut fr),
+            SwKind::ImportedBody => self.imported_body(f, &mut fr).map(|()| {
+                if f.class == "moMirrorStock_c" {
+                    self.mirror_stock(f, &mut fr);
+                }
+            }),
             // A surface imported into the part (its sheet is the next LocalBodies section too).
             SwKind::ImportedSurface => self.imported_body(f, &mut fr),
             SwKind::Mirror(x) => self.mirror(f, x, &mut fr),
@@ -2495,6 +2499,93 @@ impl Replay<'_> {
             }
         }
         Ok(())
+    }
+
+    /// A mirrored part's body (moMirrorStock_c): SolidWorks keeps it un-mirrored, so it is
+    /// mirrored about the plane among the feature's children that builds SolidWorks' body (or
+    /// the saved part's box), the original deleted.
+    fn mirror_stock(&mut self, f: &sw::Feature, fr: &mut FeatureReport) {
+        use cadrs_core::pattern::{MirrorFeature, MirrorPlane, PatternType};
+        let Some(&import) = self.features.get(&f.id) else {
+            return;
+        };
+        let originals: Vec<cadrs_core::PartId> = self
+            .parts
+            .iter()
+            .filter(|p| p.feature == import)
+            .map(|p| p.id)
+            .collect();
+        if originals.is_empty() {
+            return;
+        }
+        let planes: Vec<PlaneRef> = f
+            .children
+            .iter()
+            .filter_map(|c| self.planes.get(c).and_then(|(_, p)| *p))
+            .collect();
+        if planes.is_empty() {
+            fr.notes
+                .push("its mirror plane was not found: the body is left un-mirrored".into());
+            return;
+        }
+        let make = |p: PlaneRef| {
+            FeatureKind::Mirror(MirrorFeature {
+                mirror_type: PatternType::Part,
+                parts: originals.clone(),
+                plane: Some(MirrorPlane::Plane(p)),
+                op: BooleanOp::New,
+                ..MirrorFeature::default()
+            })
+        };
+        let Ok(m) = self.add(f, "Mirror", make(planes[0]), fr) else {
+            return;
+        };
+        self.features.insert(f.id, import);
+        let del = FeatureId::new();
+        if self
+            .s
+            .run(&AddFeature {
+                element: self.el,
+                feature: del,
+                base_name: "Delete part".into(),
+                kind: FeatureKind::DeletePart(cadrs_core::document::DeletePartFeature {
+                    parts: originals.clone(),
+                }),
+            })
+            .is_err()
+        {
+            return;
+        }
+        self.rebuild(del, fr);
+        let fits = |r: &mut Self| -> bool {
+            match r.fit_after(f) {
+                Some(fit) => fit > 0,
+                None => match (Shape::of(&r.parts), r.exact) {
+                    (Some(n), Some(x)) => (0..6).all(|k| (n.bbox[k] - x.bbox[k]).abs() < 0.05),
+                    _ => false,
+                },
+            }
+        };
+        for (i, &p) in planes.iter().enumerate() {
+            if i > 0 {
+                self.set_kind(m, make(p), fr);
+                self.rebuild(del, fr);
+            }
+            if fits(self) {
+                fr.notes.push(
+                    "mirrored about its plane (SolidWorks keeps the body un-mirrored)".into(),
+                );
+                return;
+            }
+        }
+        let _ = self.s.run(&cadrs_core::commands::SetSuppressed {
+            element: self.el,
+            features: vec![m, del],
+            suppressed: true,
+            label: "Suppress".into(),
+        });
+        fr.notes
+            .push("no plane of it mirrors the body to SolidWorks' place".into());
     }
 
     /// A body a split saved from another part: its Parasolid transmit, kept in the tree, as an
