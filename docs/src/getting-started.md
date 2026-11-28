@@ -5,7 +5,7 @@ source code.
 
 ## In a browser
 
-Open [cadrs.net](https://cadrs.net/). The whole app runs in the page, and your documents stay in
+Open [cadrs.net/app](https://cadrs.net/app/). The whole app runs in the page, and your documents stay in
 that browser's storage. You need a browser with WebGPU or WebGL2: a recent Chrome, Edge, Firefox
 or Safari. The browser version has no MCP server for AI assistants and no SpaceMouse support.
 

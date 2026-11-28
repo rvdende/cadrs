@@ -55,6 +55,10 @@ jobs:
       - name: mdbook build
         run: mdbook build docs
 
+      # The front page (site/): every language's page is made, with all its strings and images.
+      - name: Front page
+        run: python3 site/build.py "$RUNNER_TEMP/site"
+
   # Per push and pull request: the kernel's builds without the test feature, its clippy gate and
   # a fast subset of the gate (tools/kernel_gate.sh: the unit tests, conformance, smlib_booleans,
   # validity and determinism, classified as the full gate does: a regression, a stale or

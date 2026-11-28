@@ -1,0 +1,31 @@
+// The site's screenshots of a Part Studio, a sketch and an assembly (site/screenshots.sh, which
+// takes the others from other scenarios): the pneumatic cylinder sample, planes hidden, nothing
+// selected, isometric and zoomed to fit.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Custom("fixture pneumatic_cylinder_ex3"),
+        Key("P"),
+        Key("Shift+7"),
+        Key("F"),
+        Hover(world(148.5, 59.2)),
+        Wait(5),
+        Screenshot("01-part-studio"),
+        ExpectValue("parts", 9),
+        DoubleClick(ui("feature-sketch-7")),
+        Wait(20),
+        Key("F"),
+        Hover(ui_at("viewport-area", 0.9, 0.6)),
+        Wait(5),
+        Screenshot("02-sketch"),
+        Key("Escape"),
+        Click(ui("tab-cylinder-assembly")),
+        Wait(30),
+        Key("Shift+7"),
+        Key("F"),
+        Hover(world(240, 41)),
+        Wait(5),
+        Screenshot("03-assembly"),
+    ],
+)

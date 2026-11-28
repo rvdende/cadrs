@@ -2099,6 +2099,14 @@ fn scenario_readme_screenshots() {
     run_scenario("readme_screenshots");
 }
 
+/// The site's screenshots (`site/screenshots.sh`): the Part Studio, a sketch open on the top
+/// cap, and the assembly.
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_site_screenshots() {
+    run_scenario("site_screenshots");
+}
+
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_section_view_menu() {
