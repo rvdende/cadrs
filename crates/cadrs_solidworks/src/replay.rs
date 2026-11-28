@@ -3511,20 +3511,13 @@ impl Replay<'_> {
                 continue;
             }
             for skip in 0..n {
-                out.push(
-                    (0..n)
-                        .filter(|&i| i != skip)
-                        .map(|i| set[i].clone())
-                        .collect(),
-                );
+                out.push((0..n).filter(|&i| i != skip).map(|i| set[i]).collect());
             }
-            for i in 0..n {
-                out.push(vec![set[i].clone()]);
-            }
+            out.extend(set.iter().map(|e| vec![*e]));
             if n <= 5 {
                 for i in 0..n {
                     for j in i + 1..n {
-                        out.push(vec![set[i].clone(), set[j].clone()]);
+                        out.push(vec![set[i], set[j]]);
                     }
                 }
             }
