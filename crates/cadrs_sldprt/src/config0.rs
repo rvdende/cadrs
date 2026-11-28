@@ -156,6 +156,14 @@ impl Reader<'_> {
                 "u32*3 d, str s6, u32*2 q1, str s7, u32*2 q2, i32 q4, u32 q5",
             );
         }
+        // (another, in a 2022 part's per-body looks with no appearance: three times two u32
+        // and a string, then 20 bytes)
+        if !self.legacy && str_at(self, self.p + 8) && str_at(self, self.p + 20) {
+            return self.seq(
+                id,
+                "u32*2 d, str s6, u32*2 q1, str s7, u32*2 q2, str s8, u32*2 q3, i32 q4, u32*2 q5",
+            );
+        }
         self.seq(id, VISUAL_REST)
     }
 
@@ -391,6 +399,7 @@ impl Reader<'_> {
                     && !self.inside("moCompEdge_c")
                     && !self.inside("moRelation_c")
                     && !self.inside("moCompSolidBody_c")
+                    && !self.inside("moCompSurfaceBody_c")
                     && self.peek_u16_at(self.p) == 2 =>
             {
                 // (faces with their own look: per face a u32, its visual properties, the face,
@@ -432,7 +441,8 @@ impl Reader<'_> {
                     && !self.inside("moCompFace_c")
                     && !self.inside("moCompEdge_c")
                     && !self.inside("moRelation_c")
-                    && !self.inside("moCompSolidBody_c") =>
+                    && !self.inside("moCompSolidBody_c")
+                    && !self.inside("moCompSurfaceBody_c") =>
             {
                 self.seq(id, "u32 a, u32 b, u16 c")
             }
@@ -574,12 +584,36 @@ impl Reader<'_> {
                             self.skip(k)?;
                         } else {
                             // (the last one's ids: u32 k and k ids, i32 −1, 8 bytes, u32 k and
-                            // k ids)
+                            // k ids; where the body's read ended a few bytes short, found by
+                            // the −1)
+                            // (or a few bytes long: within 8 bytes either way)
+                            let ids_at = |r: &Self, q: usize| {
+                                let k = r.peek_u32_at(q) as usize;
+                                (1..=64).contains(&k) && r.peek_u32_at(q + 4 + 4 * k) == u32::MAX
+                            };
+                            let here = self.p;
+                            if let Some(q) = (here.saturating_sub(8)..=here + 8)
+                                .min_by_key(|&q| q.abs_diff(here))
+                                .filter(|_| !ids_at(self, here))
+                                .and_then(|_| {
+                                    let mut qs: Vec<usize> =
+                                        (here.saturating_sub(8)..=here + 8).collect();
+                                    qs.sort_by_key(|&q| q.abs_diff(here));
+                                    qs.into_iter().find(|&q| ids_at(self, q))
+                                })
+                            {
+                                self.p = q;
+                            }
                             let k = self.u32()?;
                             self.skip(4 * k.min(10_000) as usize + 4 + 8)?;
                             let k = self.u32()?;
                             self.skip(4 * k.min(10_000) as usize)?;
                         }
+                    }
+                    // (then the model data's own bytes, fewer than the others': up to the
+                    // next object)
+                    if let Some(k) = (0..=80).find(|&k| self.object_starts_at(self.p + k, false)) {
+                        return self.skip(k);
                     }
                 }
                 self.seq(id, "b28, 11000:b4, u32 a, u32*2 b, u32 c, u32 d")?;
@@ -770,7 +804,24 @@ impl Reader<'_> {
                 self.skip(4 * n as usize)?;
                 // (26 bytes in 2015–2018)
                 let early = !self.legacy && self.version != 0 && self.version < 12000;
-                self.skip(if early { 26 } else { 30 })
+                self.skip(if early { 26 } else { 30 })?;
+                // (then, in a 2018 part with blocks, u32, u32 k and k block records (an id and a
+                // u16), then bytes up to the next object, within 80)
+                // (2 bytes on, in some)
+                if !self.legacy && !self.object_starts_at(self.p, false) {
+                    for o in [0, 2] {
+                        let k = self.peek_u32_at(self.p + o + 4) as usize;
+                        if self.peek_u32_at(self.p + o) == 1
+                            && (1..100_000).contains(&k)
+                            && let Some(d) = (0..80).find(|&d| {
+                                self.object_starts_at(self.p + o + 8 + 6 * k + d, false)
+                            })
+                        {
+                            return self.skip(o + 8 + 6 * k + d);
+                        }
+                    }
+                }
+                Ok(())
             })(),
             "moPMarkRecord_c" => self.pmark_config(id),
             // (no threads: 27 bytes in 2019, 31 in 2022, 39 in 2023, then the next object)
@@ -904,6 +955,18 @@ impl Reader<'_> {
         }
         // (only objects: a reference or a null here is a misread's leftover)
         while self.p < self.b.len() {
+            // (zero bytes before the next object in some 2018 parts: up to 16)
+            if !self.legacy
+                && !self.object_starts_at(self.p, false)
+                && let Some(k) = (1..=16).find(|&k| {
+                    self.b
+                        .get(self.p..self.p + k)
+                        .is_some_and(|z| z.iter().all(|&x| x == 0))
+                        && self.object_starts_at(self.p + k, false)
+                })
+            {
+                self.skip(k)?;
+            }
             if !self.object_starts_at(self.p, false) {
                 return self.err("not an object");
             }

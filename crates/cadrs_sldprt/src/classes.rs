@@ -1185,7 +1185,8 @@ impl Reader<'_> {
                 let items = self.objects_n(k)?;
                 self.put(id, "items", items);
             }
-            "moSimpleSurfIdRep_c" => {
+            // (an edge named the same way: a 2022 part's)
+            "moSimpleSurfIdRep_c" | "moSimpleEdgeIdRep_c" => {
                 self.rep_head(id)?;
                 let a = self.u32()?;
                 self.put(id, "a", a);
@@ -1366,7 +1367,8 @@ impl Reader<'_> {
                 let v = self.u32()?;
                 self.put(id, "value", v);
             }
-            "moCompSolidBody_c" => {
+            // (and a surface body, the same)
+            "moCompSolidBody_c" | "moCompSurfaceBody_c" => {
                 let c = self.object_as("@comp")?;
                 self.put(id, "comp", c);
                 let f = self.object_as("moFaceRef_c")?;
@@ -1660,42 +1662,11 @@ impl Reader<'_> {
                 self.skip_to_next_feature(64_000)?;
             }
             "moFaceRefPlnData_c" => {
-                self.plane_frame(id, "")?;
-                // 8, 1, 32, 6, 9, then 16 bytes (8 in 2011); 58 in all up to 2016: found by the
-                // reference object where none starts at the fitted length
-                let own = 8 + 1 + 32 + 6 + 9 + if legacy { 8 } else { 16 };
-                let fitted = legacy || matches!(self.version, 0 | 15000);
-                // (up to 2016 a null there doesn't count: the reference is further on)
-                let early = self.early_node();
-                let n = if fitted || self.object_starts_at(self.p + own, !early) {
-                    own
-                } else {
-                    [58, 66, 62, 70, 74, 54]
-                        .into_iter()
-                        .find(|&n| self.object_starts_at(self.p + n, false))
-                        .unwrap_or(own)
-                };
-                self.skip(n)?;
-                let r = self.object()?;
-                let face = self.class_of(&r) == Some("moCompFace_c");
-                self.put(id, "ref", r);
-                if face {
-                    self.skip(if legacy { 40 } else { 56 })?;
-                } else {
-                    let h = self.object()?;
-                    self.put(id, "handle", h);
-                    self.skip(if legacy { 44 } else { 60 })?;
-                }
-                self.skip(32)?;
-                self.plane_frame(id, "2")?;
-                self.vec3()?;
-                self.skip(8 + 25)?;
-                let d = self.object()?;
-                self.put(id, "dim", d);
-                // 16 bytes; none in a 2020 part's plane, whose next feature follows at once
-                if !(self.next_is_feature(self.p) && !self.next_is_feature(self.p + 16)) {
-                    self.skip(16)?;
-                }
+                // (the lengths its face and dimension settle don't hold for the file: a 2020
+                // plane's displayed dimension ends 12 bytes past a sketch's)
+                let flex = self.flex.clone();
+                self.face_ref_pln_data(id, legacy)?;
+                self.flex = flex;
             }
             "moBlend_c" => {
                 self.feature(id)?;
@@ -1864,13 +1835,14 @@ impl Reader<'_> {
                 self.str()?;
                 self.skip(4)?;
                 self.str()?;
-                // then zero bytes: 4 in 2023, 5 in 2025 (the next object, or the stream's end,
-                // follows them)
+                // then zero bytes: 4 in 2023, 5 in 2025, none in a 2018 part (the next object,
+                // or the stream's end, follows them)
                 let zeros = |r: &Self, k: usize| {
                     r.b.get(r.p..r.p + k)
                         .is_some_and(|z| z.iter().all(|&x| x == 0))
                 };
-                let k = (1..=8)
+                let none = (11000..12000).contains(&self.version);
+                let k = (if none { 0 } else { 1 }..=8)
                     .find(|&k| {
                         zeros(self, k)
                             && (self.object_starts_at(self.p + k, false)
@@ -3774,6 +3746,48 @@ impl Reader<'_> {
             return self.object();
         }
         self.object()
+    }
+
+    /// A plane on a face (`moFaceRefPlnData_c`): its frame, the face (or a handle), a second
+    /// frame, its offset dimension.
+    fn face_ref_pln_data(&mut self, id: usize, legacy: bool) -> Res<()> {
+        self.plane_frame(id, "")?;
+        // 8, 1, 32, 6, 9, then 16 bytes (8 in 2011); 58 in all up to 2016: found by the
+        // reference object where none starts at the fitted length
+        let own = 8 + 1 + 32 + 6 + 9 + if legacy { 8 } else { 16 };
+        let fitted = legacy || matches!(self.version, 0 | 15000);
+        // (up to 2016 a null there doesn't count: the reference is further on)
+        let early = self.early_node();
+        let n = if fitted || self.object_starts_at(self.p + own, !early) {
+            own
+        } else {
+            [58, 66, 62, 70, 74, 54]
+                .into_iter()
+                .find(|&n| self.object_starts_at(self.p + n, false))
+                .unwrap_or(own)
+        };
+        self.skip(n)?;
+        let r = self.object()?;
+        let face = self.class_of(&r) == Some("moCompFace_c");
+        self.put(id, "ref", r);
+        if face {
+            self.skip(if legacy { 40 } else { 56 })?;
+        } else {
+            let h = self.object()?;
+            self.put(id, "handle", h);
+            self.skip(if legacy { 44 } else { 60 })?;
+        }
+        self.skip(32)?;
+        self.plane_frame(id, "2")?;
+        self.vec3()?;
+        self.skip(8 + 25)?;
+        let d = self.object()?;
+        self.put(id, "dim", d);
+        // 16 bytes; none in a 2020 part's plane, whose next feature follows at once
+        if !(self.next_is_feature(self.p) && !self.next_is_feature(self.p + 16)) {
+            self.skip(16)?;
+        }
+        Ok(())
     }
 
     /// A displayed dimension: settings (with its annotation views), the handle to the dimension

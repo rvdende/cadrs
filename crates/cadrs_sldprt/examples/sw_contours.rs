@@ -27,13 +27,13 @@ fn main() {
         for c in &x.contours {
             let mut parts = Vec::new();
             for l in &sk.1.lines {
-                if c.contains(&l.curve) {
-                    if let (Some(s), Some(e)) = (p(l.start), p(l.end)) {
-                        parts.push(format!(
-                            "L{}({:.2},{:.2})-({:.2},{:.2})",
-                            l.curve, s.0, s.1, e.0, e.1
-                        ));
-                    }
+                if c.contains(&l.curve)
+                    && let (Some(s), Some(e)) = (p(l.start), p(l.end))
+                {
+                    parts.push(format!(
+                        "L{}({:.2},{:.2})-({:.2},{:.2})",
+                        l.curve, s.0, s.1, e.0, e.1
+                    ));
                 }
             }
             for r in &sk.1.arcs {
