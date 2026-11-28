@@ -388,7 +388,7 @@ impl Replay<'_> {
             SwKind::DeleteBody(x) => self.delete_body(f, x, &mut fr),
             SwKind::Scale(x) => self.scale(f, x, &mut fr),
             SwKind::MoveFace(_) => Err("a face move is not replayed yet".into()),
-            SwKind::Draft(_) => Err("a draft is not replayed yet".into()),
+            SwKind::Draft(x) => self.draft(f, x, &mut fr),
             SwKind::SplitBody(x) => self.split_body(f, x, &mut fr),
             SwKind::Dome(_) => Err("Dome is not replayed yet".into()),
             SwKind::Unknown => Err(format!("{} is not read yet", f.class)),
@@ -3143,6 +3143,142 @@ impl Replay<'_> {
                     face: fc.name,
                     seed,
                 });
+            }
+        }
+        out
+    }
+
+    /// A draft. Its faces and neutral plane aren't read: the faces are the planar ones
+    /// SolidWorks' body after it has left (tilted off their planes), the neutral plane one of
+    /// the planar faces square to them all, each way, kept where it builds that body.
+    fn draft(
+        &mut self,
+        f: &sw::Feature,
+        x: &sw::Draft,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        use cadrs_core::draft::{DraftFeature, DraftType};
+        use cadrs_core::pattern::MirrorPlane;
+        let angle = x
+            .angle
+            .as_ref()
+            .ok_or("its angle is not read")?
+            .value
+            .to_degrees();
+        let mut faces = self.planar_faces_gone_after(f);
+        // Cylinders it turned into cones: those SolidWorks' body after it no longer has.
+        let cylinders = self.cylinders_gone_after(f);
+        let axes: Vec<Vec3> = cylinders.iter().map(|(_, a)| *a).collect();
+        faces.extend(cylinders.into_iter().map(|(r, _)| r));
+        if faces.is_empty() {
+            return Err("the faces it drafts were not found".into());
+        }
+        let normal_of = |r: &FaceRef, parts: &[Part]| -> Option<Vec3> {
+            let p = parts.iter().find(|p| p.id == r.part)?;
+            let fc = p.solid.faces.iter().find(|fc| fc.name == r.face)?;
+            fc.plane.as_ref().map(|pf| pf.normal())
+        };
+        let drafted: Vec<Vec3> = faces
+            .iter()
+            .filter_map(|r| normal_of(r, &self.parts))
+            .collect();
+        let mut neutral: Vec<FaceRef> = Vec::new();
+        let mut planes: Vec<(Vec3, f64)> = Vec::new();
+        for part in &self.parts {
+            let sol = &part.solid;
+            for fc in &sol.faces {
+                let Some(pf) = &fc.plane else { continue };
+                let n = pf.normal();
+                if faces.iter().any(|r| r.part == part.id && r.face == fc.name)
+                    || !drafted.iter().all(|d| dot(*d, n).abs() < 1e-6)
+                    || !axes.iter().all(|a| norm3(cross(*a, n)) < 1e-6)
+                {
+                    continue;
+                }
+                let d = dot(pf.origin, n);
+                if planes
+                    .iter()
+                    .any(|(m, e)| dot(*m, n).abs() > 1.0 - 1e-9 && (e.abs() - d.abs()).abs() < 1e-6)
+                {
+                    continue;
+                }
+                planes.push((n, d));
+                let seed = fc.center.unwrap_or(pf.origin);
+                neutral.push(FaceRef {
+                    part: part.id,
+                    face: fc.name,
+                    seed,
+                });
+            }
+        }
+        if neutral.is_empty() {
+            return Err("its neutral plane was not found".into());
+        }
+        neutral.truncate(8);
+        let make = |n: &FaceRef, flip: bool| {
+            FeatureKind::Draft(DraftFeature {
+                draft_type: DraftType::NeutralPlane,
+                neutral: Some(MirrorPlane::Face(n.clone())),
+                faces: faces.clone(),
+                angle,
+                angle_expr: format!("{} deg", fmt_num(angle)),
+                flip,
+                ..DraftFeature::default()
+            })
+        };
+        let mut kinds = Vec::new();
+        for n in &neutral {
+            kinds.push(make(n, false));
+            kinds.push(make(n, true));
+        }
+        let id = self.add(f, "Draft", kinds[0].clone(), fr)?;
+        self.pick(f, id, &kinds, fr);
+        fr.notes.push(format!(
+            "its {} faces and neutral plane found from SolidWorks' body after it",
+            faces.len()
+        ));
+        Ok(())
+    }
+
+    /// The cylindrical faces of the parts now that SolidWorks' body after `f` has no cylinder
+    /// of the same radius about the same axis for, with their axes.
+    fn cylinders_gone_after(&mut self, f: &sw::Feature) -> Vec<(FaceRef, Vec3)> {
+        use cadrs_kernel::SurfaceKind as K;
+        let Some((_, after)) = self.mark_after(f).and_then(|m| self.saved_at(m)) else {
+            return Vec::new();
+        };
+        let kept: Vec<(Vec3, Vec3, f64)> = after
+            .iter()
+            .flat_map(|p| p.solid.faces.iter())
+            .filter(|fc| fc.kind == Some(K::Cylinder))
+            .filter_map(|fc| Some((fc.axis?.0, fc.axis?.1, fc.radius?)))
+            .collect();
+        let mut out = Vec::new();
+        for part in &self.parts {
+            for fc in &part.solid.faces {
+                if fc.kind != Some(K::Cylinder) {
+                    continue;
+                }
+                let (Some((o, d)), Some(r)) = (fc.axis, fc.radius) else {
+                    continue;
+                };
+                let same = kept.iter().any(|(p, e, s)| {
+                    (s - r).abs() < 1e-6 && norm3(cross(*e, d)) < 1e-6 && {
+                        let w = sub(*p, o);
+                        norm3(sub(w, scale3(d, dot(w, d)))) < 1e-4
+                    }
+                });
+                if !same {
+                    let seed = fc.center.unwrap_or(o);
+                    out.push((
+                        FaceRef {
+                            part: part.id,
+                            face: fc.name,
+                            seed,
+                        },
+                        d,
+                    ));
+                }
             }
         }
         out
