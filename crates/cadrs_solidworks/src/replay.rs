@@ -526,6 +526,29 @@ impl Replay<'_> {
         if f.mark.is_some() {
             return f.mark;
         }
+        // The next mark, where everything between builds nothing (a cosmetic thread after a
+        // hole has one: the body is the same).
+        if let Some(i) = self.tree.features.iter().position(|x| x.id == f.id) {
+            for x in &self.tree.features[i + 1..] {
+                let nothing = x.is_suppressed()
+                    || matches!(
+                        x.kind,
+                        SwKind::Folder
+                            | SwKind::Origin
+                            | SwKind::Material { .. }
+                            | SwKind::Plane(_)
+                            | SwKind::Sketch(_)
+                            | SwKind::RefAxis(_)
+                    )
+                    || (matches!(x.kind, SwKind::Unknown) && builds_nothing(&x.class));
+                if !nothing {
+                    break;
+                }
+                if x.mark.is_some() && !matches!(x.kind, SwKind::Sketch(_)) {
+                    return x.mark;
+                }
+            }
+        }
         // Only a tree read to its end says nothing builds after it.
         if self.tree.error.is_some() {
             return None;
@@ -3082,6 +3105,7 @@ fn builds_nothing(class: &str) -> bool {
                 | "moDetailCabinet_c"
                 | "moSensorFolder_c"
                 | "moCompVertex_c"
+                | "moCosmeticThread_c"
         )
 }
 
