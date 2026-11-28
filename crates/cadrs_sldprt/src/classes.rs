@@ -528,6 +528,11 @@ impl Reader<'_> {
                 self.put(id, "factors", f);
                 self.skip_to_next_feature(4000)?;
             }
+            // a derived part's base body: the node; its body is in `Config-N-StockBodies`
+            "moSavedExtBody_c" => {
+                self.feature(id)?;
+                self.skip_to_next_feature(200_000)?;
+            }
             "moFromEndSpec_c" => {
                 let t = self.peek_u32_at(self.p);
                 if t == 0 {
@@ -629,12 +634,19 @@ impl Reader<'_> {
                 self.put(id, "faces", f);
             }
             "moFaceRef_c" | "moEdgeRef_c" | "moVertexRef_c" => self.topo_ref(id, class)?,
+            // a vertex of a silhouette edge (a sketch converting a body's outline): named as a
+            // vertex is
+            "moSilhVertexRef_c" => self.topo_ref(id, "moVertexRef_c")?,
             // a model vertex: component, u8, its name, u32 1, its position (metres)
-            "moCompVertex_c" => {
+            "moCompVertex_c" | "moCompSilhVertex_c" => {
                 let c = self.object_as("@comp")?;
                 self.put(id, "comp", c);
                 self.skip(1)?;
-                let v = self.object_as("moVertexRef_c")?;
+                let v = if class == "moCompSilhVertex_c" {
+                    self.object_as("moSilhVertexRef_c")?
+                } else {
+                    self.object_as("moVertexRef_c")?
+                };
                 self.put(id, "vertex", v);
                 // (a 2019 sketch's reference to a model vertex: u16, then the reference's
                 // version block at once, its two i32 −12345 18 bytes on; no position)
@@ -1527,7 +1539,7 @@ impl Reader<'_> {
             // feature the tree steps over keeps its name and class), then the read stops here
             "moRefSurface_c"
             | "moNativeConfigurationTableFeature_c"
-            | "moSavedExtBody_c"
+
             | "moHoleWzd_c"
             | "moDraft_c"
             | "moRefAxis_c"

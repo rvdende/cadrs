@@ -1603,7 +1603,11 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                     k.mark = mark;
                 }
                 if r.skipped.last().is_some_and(|k| {
-                    matches!(k.class.as_str(), "moExtrusion_c" | "moICE_c" | "moCut_c")
+                    // (also a feature whose class wasn't read: KeyWords may say it's one)
+                    matches!(
+                        k.class.as_str(),
+                        "moExtrusion_c" | "moICE_c" | "moCut_c" | ""
+                    )
                 }) {
                     let end = r.scan_end_spec(at, to);
                     if let Some(k) = r.skipped.last_mut() {

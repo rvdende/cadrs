@@ -404,7 +404,22 @@ impl Reader<'_> {
                 self.put(id, "value", v);
                 Ok(())
             })(),
-            "uoModelData_c" => self.seq(id, "b28, 22:b4, u32 a, u32*2 b, u32 c, u32 d"),
+            "uoModelData_c" => (|| {
+                self.seq(id, "b28, 22:b4, u32 a, u32*2 b, u32 c, u32 d")?;
+                // (no atom after it, in a 2018 part: the atom's own block follows instead, a
+                // version, last id, count and 32 bytes per entry)
+                let v = self.peek_u32_at(self.p);
+                if !self.legacy
+                    && !self.object_starts_at(self.p, false)
+                    && (8000..=20000).contains(&v)
+                    && self.peek_u32_at(self.p + 8) & 0xffff < 1000
+                {
+                    self.seq(id, "u32 version, u32 lastId, u32 count")?;
+                    let n = self.objects[id].u("count").unwrap_or(0) & 0xffff;
+                    self.skip(32 * n as usize)?;
+                }
+                Ok(())
+            })(),
             "moAtom_c" => (|| {
                 // (a named atom's name is a node name holding the fields an unnamed one has
                 // after its null)
@@ -455,7 +470,15 @@ impl Reader<'_> {
             "moDirectionLight_c" => (|| {
                 self.feature(id)?;
                 self.seq(id, LIGHT)?;
-                self.seq(id, "f64 lon, f64 lat, b16")
+                self.seq(id, "f64 lon, f64 lat")?;
+                // 16 bytes; 14 in some (2018) parts: the next object says
+                let light = |r: &Self, at: usize| r.class_at(at).is_some_and(|c| c.ends_with("Light_c"));
+                let k = if !self.legacy && !light(self, self.p + 16) && light(self, self.p + 14) {
+                    14
+                } else {
+                    16
+                };
+                self.skip(k)
             })(),
             "moEnvFolder_c" => (|| {
                 self.feature(id)?;

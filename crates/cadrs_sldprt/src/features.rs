@@ -991,7 +991,10 @@ pub fn feature_tree_with(
                     f.kind = FeatureKind::ImportedSurface;
                 }
                 // an imported body: its body is in LocalBodies, whatever its own read did
-                if matches!(o.class.as_str(), "moBaseBody_c" | "moMBimport_c") {
+                if matches!(
+                    o.class.as_str(),
+                    "moBaseBody_c" | "moMBimport_c" | "moSavedExtBody_c"
+                ) {
                     f.kind = FeatureKind::ImportedBody;
                 }
                 // an extrude whose decode stopped: its end condition read from the bytes
@@ -1396,7 +1399,7 @@ impl Cx<'_> {
                     features_guessed: false,
                 })
             }
-            "moBaseBody_c" | "moMBimport_c" => FeatureKind::ImportedBody,
+            "moBaseBody_c" | "moMBimport_c" | "moSavedExtBody_c" => FeatureKind::ImportedBody,
             "moScale_c" => match o.vec3("factors") {
                 Some(factors) => FeatureKind::Scale(Scale { factors }),
                 None => FeatureKind::Unknown,

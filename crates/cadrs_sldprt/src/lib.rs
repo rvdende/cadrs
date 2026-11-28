@@ -442,22 +442,52 @@ impl SwDocument {
                         ]);
                         let cut = cut || k.element == "Cut";
                         let boss = boss && k.element != "Cut";
+                        // its end condition, where found in its bytes (and it starts at its
+                        // sketch's plane)
+                        let end = a
+                            .skipped
+                            .iter()
+                            .find(|s| s.name == f.name)
+                            .and_then(|s| s.extrude_end.as_ref())
+                            .filter(|e| e.from_type.unwrap_or(0) == 0);
                         (cut != boss).then(|| {
-                            features::FeatureKind::Extrude(features::Extrude {
-                                cut,
-                                sketch: None,
-                                end: 0,
-                                end2: 0,
-                                reversed: false,
-                                from_face: None,
-                                both_directions: false,
-                                depth: dim("D1"),
-                                depth2: None,
-                                end_raw: Vec::new(),
-                                end_unknown: true,
-                                contours: Vec::new(),
-                                scope: Vec::new(),
-                            })
+                            let u16_at =
+                                |x: &[u8], at: usize| u16::from_le_bytes([x[at], x[at + 1]]);
+                            match end {
+                                Some(e) => features::FeatureKind::Extrude(features::Extrude {
+                                    cut,
+                                    sketch: None,
+                                    end: u16_at(&e.x0, 16),
+                                    end2: u16_at(&e.x0, 20),
+                                    reversed: e.x0[10] != 0,
+                                    from_face: None,
+                                    both_directions: e.x0[2] == 0,
+                                    depth: e.depth.clone().or_else(|| dim("D1")),
+                                    depth2: e
+                                        .depth2
+                                        .clone()
+                                        .or_else(|| (e.x0[2] == 0).then(|| dim("D2")).flatten()),
+                                    end_raw: e.x0.clone(),
+                                    end_unknown: false,
+                                    contours: Vec::new(),
+                                    scope: Vec::new(),
+                                }),
+                                None => features::FeatureKind::Extrude(features::Extrude {
+                                    cut,
+                                    sketch: None,
+                                    end: 0,
+                                    end2: 0,
+                                    reversed: false,
+                                    from_face: None,
+                                    both_directions: false,
+                                    depth: dim("D1"),
+                                    depth2: None,
+                                    end_raw: Vec::new(),
+                                    end_unknown: true,
+                                    contours: Vec::new(),
+                                    scope: Vec::new(),
+                                }),
+                            }
                         })
                     }
                     "HoleWizard" => hole_from_keywords(&kw, k.id, &f.name, unit)
@@ -900,15 +930,28 @@ impl SwDocument {
 
     /// The bodies of imported bodies and surfaces of configuration `config`
     /// (`Config-N-FeatureBodies/LocalBodies`), each by the name of the feature it belongs to
-    /// (`Importée112`) when written: Parasolid sections, in file order.
+    /// (`Importée112`) when written: Parasolid sections, in file order; then a derived part's
+    /// base body (`Config-N-StockBodies`, unnamed).
     pub fn local_bodies(&self, config: u32) -> Vec<(Option<String>, Vec<u8>)> {
         let name = format!("Config-{config}-FeatureBodies/LocalBodies");
-        self.streams
+        let mut out: Vec<(Option<String>, Vec<u8>)> = self
+            .streams
             .streams
             .iter()
             .find(|(k, _)| k.ends_with(&name))
             .map(|(_, v)| container::named_sections(v))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // a derived part's base body (`moSavedExtBody_c`, "Stock-<part>"): `Config-N-StockBodies`
+        let stock = format!("Config-{config}-StockBodies");
+        if let Some((_, v)) = self
+            .streams
+            .streams
+            .iter()
+            .find(|(k, _)| k.ends_with(&stock))
+        {
+            out.extend(container::named_sections(v));
+        }
+        out
     }
 
     /// The LocalBodies sections of the imported body or surface feature named `feature`:
