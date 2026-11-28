@@ -202,6 +202,9 @@ pub struct SkPoint {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SkLine {
     pub id: i32,
+    /// The curve's identifier other features name it by (a contour's curves, [`Extrude::contours`]):
+    /// the u32 its record opens with (the chain identifier).
+    pub curve: u32,
     pub start: usize,
     pub end: usize,
     pub construction: bool,
@@ -211,6 +214,9 @@ pub struct SkLine {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SkArc {
     pub id: i32,
+    /// The curve's identifier other features name it by (a contour's curves, [`Extrude::contours`]):
+    /// the u32 its record opens with (the chain identifier).
+    pub curve: u32,
     pub start: usize,
     pub end: usize,
     pub centre: usize,
@@ -264,7 +270,7 @@ pub struct Sketch {
     /// The sketch's patterns (circular ones read; fitted on one part).
     pub patterns: Vec<SkPattern>,
     /// For a profile that takes some contours (of its own sketch or another's, a contour
-    /// chooser): each the ids of its boundary curves. Empty: all.
+    /// chooser): each its boundary curves, by [`SkLine::curve`] / [`SkArc::curve`]. Empty: all.
     pub contours: Vec<Vec<u32>>,
     /// For a scanned sketch on a face: the frame of its hidden plane (origin in metres, and
     /// [`Self::rotation`] its axes; without a rotation, the normal alone).
@@ -328,8 +334,8 @@ pub struct Extrude {
     /// after the feature, [`Feature::mark`]).
     pub end_unknown: bool,
     /// The contours it extrudes, where it picks some of its sketch's (a contour chooser in its
-    /// bytes): each the ids of its boundary curves, as the sketch's lines and arcs carry them
-    /// ([`SkLine::id`], [`SkArc::id`]). Empty: the whole sketch, or not read.
+    /// bytes): each its boundary curves, by the identifier the sketch's lines and arcs carry as
+    /// [`SkLine::curve`] / [`SkArc::curve`]. Empty: the whole sketch, or not read.
     pub contours: Vec<Vec<u32>>,
     /// The bodies a cut acts on, each named by one of its faces.
     pub scope: Vec<TopoName>,
@@ -709,6 +715,7 @@ pub fn feature_tree_with(
                         let merged = crate::sketch_scan::ScannedSketch {
                             points: geometry.points.clone(),
                             segments: geometry.segments.clone(),
+                            segment_ids: geometry.segment_ids.clone(),
                             ..here
                         };
                         f.kind = FeatureKind::Sketch(scanned_sketch(&merged));
@@ -967,6 +974,23 @@ pub fn feature_tree_with(
                     prev.mark = Some(m);
                 }
             }
+            // profiles written inside this feature (one reusing another sketch's contours,
+            // `Sketch2<3>`, written where the extrude first refers to it): listed before it
+            for p in a.objects.iter().filter(|p| {
+                p.class == "moProfileFeature_c"
+                    && p.index != i
+                    && o.at < p.at
+                    && p.at < o.end
+                    && p.u("id").is_some()
+            }) {
+                let mut q = cx.feature(p);
+                q.mark = None;
+                if matches!(q.kind, FeatureKind::Sketch(_))
+                    && !features.iter().any(|x: &Feature| x.id == q.id)
+                {
+                    features.push(q);
+                }
+            }
             features.push(f);
         }
     }
@@ -1017,12 +1041,14 @@ fn scanned_sketch(sc: &crate::sketch_scan::ScannedSketch) -> Sketch {
     let mut lines = Vec::new();
     let mut arcs = Vec::new();
     for (k, &(start, end, construction, centre)) in sc.segments.iter().enumerate() {
+        let (sid, curve) = sc.segment_ids.get(k).copied().unwrap_or((k as i32 + 1, 0));
         if start >= n || end >= n {
             continue;
         }
         match centre {
             Some(c) if c < n => arcs.push(SkArc {
-                id: k as i32 + 1,
+                id: sid,
+                curve,
                 start,
                 end,
                 centre: c,
@@ -1031,7 +1057,8 @@ fn scanned_sketch(sc: &crate::sketch_scan::ScannedSketch) -> Sketch {
             }),
             Some(_) => {}
             None => lines.push(SkLine {
-                id: k as i32 + 1,
+                id: sid,
+                curve,
                 start,
                 end,
                 construction,
@@ -1124,7 +1151,16 @@ impl Cx<'_> {
                 .map(|d| FeatureKind::Plane(self.plane(d)))
                 .unwrap_or(FeatureKind::Unknown),
             "moOriginProfileFeature_c" => FeatureKind::Origin,
-            "moProfileFeature_c" => match self.obj(o.get("sketch")) {
+            "moProfileFeature_c" => match self
+                .obj(o.get("sketch"))
+                // a profile reusing another's sketch (`Sketch2<3>`): that profile's sketch
+                .and_then(|s| {
+                    if s.class == "moProfileFeature_c" {
+                        self.obj(s.get("sketch"))
+                    } else {
+                        Some(s)
+                    }
+                }) {
                 Some(s) => {
                     let mut sk = self.sketch(s);
                     sk.contours = self.contours_in(o);
@@ -1719,6 +1755,7 @@ impl Cx<'_> {
                 let (id, external, start, end, construction, _) = seg(v);
                 SkLine {
                     id,
+                    curve: v.as_list().first().and_then(Val::as_u64).unwrap_or(0) as u32,
                     start,
                     end,
                     construction,
@@ -1733,6 +1770,7 @@ impl Cx<'_> {
                 let (id, external, start, end, construction, centre) = seg(v);
                 SkArc {
                     id,
+                    curve: v.as_list().first().and_then(Val::as_u64).unwrap_or(0) as u32,
                     start,
                     end,
                     centre,

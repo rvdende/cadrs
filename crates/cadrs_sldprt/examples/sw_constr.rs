@@ -4,6 +4,7 @@ use cadrs_sldprt::features::FeatureKind;
 
 fn main() {
     let (mut agree, mut disagree) = (0, 0);
+    let (mut ids_agree, mut ids_disagree) = (0, 0);
     for path in std::env::args().skip(1) {
         let Ok(b) = std::fs::read(&path) else {
             continue;
@@ -39,6 +40,20 @@ fn main() {
             if lines.len() != sk.lines.len() {
                 continue;
             }
+            let ids: Vec<(i32, u32)> = sc
+                .segments
+                .iter()
+                .zip(&sc.segment_ids)
+                .filter(|(g, _)| g.3.is_none())
+                .map(|(_, x)| *x)
+                .collect();
+            for (l, (id, curve)) in sk.lines.iter().zip(&ids) {
+                if l.id == *id && l.curve == *curve {
+                    ids_agree += 1;
+                } else {
+                    ids_disagree += 1;
+                }
+            }
             for (l, c) in sk.lines.iter().zip(&lines) {
                 if l.construction == *c {
                     agree += 1;
@@ -49,4 +64,5 @@ fn main() {
         }
     }
     println!("decoded vs scanned construction: {agree} agree, {disagree} disagree");
+    println!("decoded vs scanned id and curve: {ids_agree} agree, {ids_disagree} disagree");
 }

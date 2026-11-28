@@ -107,6 +107,8 @@ pub struct SketchMap {
     pub arcs: HashMap<usize, CurveId>,
     /// SolidWorks entity id (a line's or arc's `id`) → curve.
     pub by_id: HashMap<i32, CurveId>,
+    /// Each curve by its SolidWorks curve identifier (what a contour chooser names).
+    pub by_curve: HashMap<u32, CurveId>,
     /// The cadrs plane it was drawn on and its frame, and the SolidWorks frame.
     pub plane: Option<PlaneRef>,
     pub sw_frame: Option<Frame>,
@@ -1106,6 +1108,7 @@ impl Replay<'_> {
             return;
         };
         let mut subsets: Vec<Vec<usize>> = Vec::new();
+        let mut read: Option<Vec<usize>> = None;
         // The contours the feature picks, where read (each by its boundary curves' ids): the
         // regions with those outer boundaries, tried first.
         if !contours.is_empty() {
@@ -1114,7 +1117,7 @@ impl Replay<'_> {
                 .map(|c| {
                     let mut want: Vec<CurveId> = c
                         .iter()
-                        .map(|i| map.by_id.get(&(*i as i32)).copied())
+                        .map(|i| map.by_curve.get(i).copied())
                         .collect::<Option<_>>()?;
                     want.sort();
                     want.dedup();
@@ -1126,9 +1129,17 @@ impl Replay<'_> {
                     })
                 })
                 .collect();
+            if std::env::var_os("CADRS_SW_DEBUG").is_some() {
+                eprintln!(
+                    "contours {contours:?}: {:?} of {n} regions; curves known {:?}",
+                    picked,
+                    map.by_curve.keys().collect::<Vec<_>>()
+                );
+            }
             if let Some(mut p) = picked {
                 p.sort();
                 p.dedup();
+                read = Some(p.clone());
                 subsets.push(p);
             }
         }
@@ -1143,6 +1154,27 @@ impl Replay<'_> {
             }
         }
         let mut kinds = vec![FeatureKind::Extrude(cur.clone())];
+        // The read contours with the other ends too (the end chosen for the whole sketch may
+        // be wrong for them).
+        if let Some(sub) = &read {
+            let regions: Vec<RegionRef> = sub
+                .iter()
+                .map(|&i| RegionRef::new(sketch, &regs[i]))
+                .collect();
+            for (end, flip) in [
+                (cur.end, !cur.flip),
+                (EndType::ThroughAll, cur.flip),
+                (EndType::ThroughAll, !cur.flip),
+            ] {
+                kinds.push(FeatureKind::Extrude(ExtrudeFeature {
+                    sketches: Vec::new(),
+                    regions: regions.clone(),
+                    end,
+                    flip,
+                    ..cur.clone()
+                }));
+            }
+        }
         kinds.extend(subsets.iter().map(|sub| {
             FeatureKind::Extrude(ExtrudeFeature {
                 sketches: Vec::new(),
@@ -1426,6 +1458,7 @@ impl Replay<'_> {
                 Ok(Some(c)) => {
                     map.lines.insert(i, c);
                     map.by_id.insert(l.id, c);
+                    map.by_curve.insert(l.curve, c);
                 }
                 Ok(None) => skipped += 1,
                 Err(e) => fr.notes.push(format!("line {}: {e}", l.id)),
@@ -1459,6 +1492,7 @@ impl Replay<'_> {
                 Ok(Some(cid)) => {
                     map.arcs.insert(i, cid);
                     map.by_id.insert(a.id, cid);
+                    map.by_curve.insert(a.curve, cid);
                 }
                 Ok(None) => skipped += 1,
                 Err(e) => fr.notes.push(format!("arc {}: {e}", a.id)),

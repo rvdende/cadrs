@@ -23,6 +23,8 @@ pub struct ScannedSketch {
     pub points: Vec<(u32, f64, f64, u16, bool)>,
     /// (start, end, construction, arc centre) as point indices.
     pub segments: Vec<(usize, usize, bool, Option<usize>)>,
+    /// Each segment's id and curve identifier (the u32s 4 and 8 bytes before its marker).
+    pub segment_ids: Vec<(i32, u32)>,
     /// The plane feature (id, stamp) and the placement rotation, when found.
     pub plane: Option<(u32, u32)>,
     pub rotation: Option<[[f64; 3]; 3]>,
@@ -162,6 +164,12 @@ pub fn scan_sketch(b: &[u8], plane_ids: &[u32], tags: &ClassTags) -> ScannedSket
                     let construction = a == 0;
                     out.segments
                         .push((usize::from(s), usize::from(e), construction, centre));
+                    let id = i
+                        .checked_sub(4)
+                        .and_then(|p| u32_at(b, p))
+                        .map_or(0, |x| x as i32);
+                    let curve = i.checked_sub(8).and_then(|p| u32_at(b, p)).unwrap_or(0);
+                    out.segment_ids.push((id, curve));
                 }
             }
             _ => {}

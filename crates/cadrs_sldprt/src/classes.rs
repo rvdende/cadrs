@@ -319,7 +319,21 @@ impl Reader<'_> {
                 } else {
                     // the revolve axis: a version block, bytes, seven doubles (the line's length
                     // first), a byte
-                    self.skip(if legacy { 34 + 8 } else { 52 + 6 })?;
+                    // (8 bytes fewer in 2016, a block of two marks: the length after which, past
+                    // the doubles and the byte, an object starts)
+                    let own = if legacy { 34 + 8 } else { 52 + 6 };
+                    let k = if legacy
+                        || !self.early_node()
+                        || self.object_starts_at(self.p + own + 57, false)
+                    {
+                        own
+                    } else {
+                        [own - 8, own - 4, own + 4]
+                            .into_iter()
+                            .find(|&k| self.object_starts_at(self.p + k + 57, false))
+                            .unwrap_or(own)
+                    };
+                    self.skip(k)?;
                     let mut v = Vec::new();
                     for _ in 0..7 {
                         v.push(Val::from(self.f64()?));
@@ -736,7 +750,15 @@ impl Reader<'_> {
                     self.put(id, "edge", e);
                 }
             }
-            "moDisplayAngularDim_c" => self.display_dim(id, Some(252), 5 + 80 + 4)?,
+            // (8 bytes fewer up to 2016)
+            "moDisplayAngularDim_c" => {
+                let early = self.early_node();
+                let extra = if early { 5 + 80 + 4 - 8 } else { 5 + 80 + 4 };
+                self.exact_tail = early;
+                let r = self.display_dim(id, Some(252), extra);
+                self.exact_tail = false;
+                r?
+            }
             "ThreeDRadiusDim_c" | "ParallelPlaneDistanceDim_c" | "AngleDim_c" | "moNumberDim_c" => {
                 self.skip(4)?;
                 let p = self.object()?;
@@ -2058,8 +2080,11 @@ impl Reader<'_> {
         let x4 = if legacy {
             Some(own)
         } else {
+            // (4 and others up to 2016)
+            let early = self.early_node();
             [own, 10, 12, 14, 8, 16]
                 .into_iter()
+                .chain([4, 6, 2, 18, 20].into_iter().filter(|_| early))
                 .find(|&x| name_fits(self, x))
         };
         match x4 {
@@ -2129,8 +2154,11 @@ impl Reader<'_> {
                 }
         };
         let own = if legacy { 10 } else { 30 };
+        // (up to 2016 also further: the chain count can come later)
+        let early = self.early_node();
         let x6b = [own, 28, 30, 10, 26, 32, 34]
             .into_iter()
+            .chain((0..120).filter(|_| early))
             .find(|&x| fits(x))
             .unwrap_or(own);
         self.skip(x6b)?;
@@ -2685,11 +2713,14 @@ impl Reader<'_> {
                 });
                 self.put(id, "more_reps", more);
                 let k = if self.early_node() {
-                    // (up to 2016: 4 bytes, as after a single chain)
-                    [4, 2, 6]
-                        .into_iter()
-                        .find(|&k| self.object_starts_at(self.p + k, false))
-                        .unwrap_or(4)
+                    // (up to 2016: 4 bytes, as after a single chain; also where a u16 and an
+                    // object follow, the box after a contour's last edge)
+                    let at = |k: usize| self.object_starts_at(self.p + k, false);
+                    if at(4) || at(6) && self.peek_u16_at(self.p + 4) < 64 {
+                        4
+                    } else {
+                        [2, 6].into_iter().find(|&k| at(k)).unwrap_or(4)
+                    }
                 } else if trims {
                     8
                 } else {
@@ -2841,6 +2872,9 @@ impl Reader<'_> {
         } else {
             374
         } + extra;
+        if self.exact_tail {
+            return self.skip(own);
+        }
         self.skip_flex(own)
     }
 

@@ -263,6 +263,8 @@ pub struct Reader<'a> {
     /// The next node is the part document's own (its short form).
     pub(crate) part_node: bool,
     pub(crate) depth: usize,
+    /// A display dimension's tail taken at its own length (no flex): 2016 angular dimensions.
+    pub(crate) exact_tail: bool,
     top: Vec<u32>,
     top_refs: Vec<u32>,
     /// Top-level slots to step over when their read stops: slot → (resume at, indices skipped).
@@ -312,6 +314,7 @@ impl<'a> Reader<'a> {
             config0: false,
             part_node: false,
             depth: 0,
+            exact_tail: false,
             top: Vec::new(),
             top_refs: Vec::new(),
             plan: Vec::new(),
