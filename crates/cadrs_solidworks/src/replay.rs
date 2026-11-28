@@ -1493,6 +1493,16 @@ impl Replay<'_> {
                         return *c;
                     }
                 }
+                if std::env::var_os("CADRS_SW_DEBUG").is_some() {
+                    for c in &cands {
+                        eprintln!(
+                            "face sketch candidate origin {:?} normal {:?}: on a face {}",
+                            c.origin,
+                            c.normal,
+                            self.face_at(c)
+                        );
+                    }
+                }
                 cands
                     .iter()
                     .find(|c| self.face_at(c))
