@@ -4011,7 +4011,15 @@ impl Reader<'_> {
         let fitted = legacy || matches!(self.version, 0 | 15000);
         // (up to 2016 a null there doesn't count: the reference is further on)
         let early = self.early_node();
-        let n = if fitted || self.object_starts_at(self.p + own, !early) {
+        // (2018: a null at the fitted length can be the face's own bytes, 66 bytes in)
+        let y2018 = (11000..12000).contains(&self.version)
+            && !self.object_starts_at(self.p + own, false)
+            && self
+                .class_at(self.p + 66)
+                .is_some_and(|c| matches!(c.as_str(), "moCompFace_c" | "moCompRefPlane_c"));
+        let n = if y2018 {
+            66
+        } else if fitted || self.object_starts_at(self.p + own, !early) {
             own
         } else {
             [58, 66, 62, 70, 74, 54]
@@ -4022,8 +4030,13 @@ impl Reader<'_> {
         self.skip(n)?;
         let r = self.object()?;
         let face = self.class_of(&r) == Some("moCompFace_c");
+        // (an assembly's plane, 2018: 54 bytes, no handle)
+        let comp_plane =
+            (11000..12000).contains(&self.version) && self.class_of(&r) == Some("moCompRefPlane_c");
         self.put(id, "ref", r);
-        if face {
+        if comp_plane {
+            self.skip(54)?;
+        } else if face {
             self.skip(if legacy { 40 } else { 56 })?;
         } else {
             let h = self.object()?;
