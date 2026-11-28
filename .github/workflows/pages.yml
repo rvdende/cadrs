@@ -78,8 +78,7 @@ jobs:
           key: pages-web
 
       - name: Build
-        # rustc's default LTO (.cargo/config.toml turns it off for local builds; tagged releases
-        # build with fat LTO).
+        # rustc's default LTO, as tagged releases (.cargo/config.toml turns it off for local builds).
         env:
           CARGO_PROFILE_RELEASE_LTO: "false"
         run: tools/web/build.sh site

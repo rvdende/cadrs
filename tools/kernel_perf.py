@@ -5,7 +5,7 @@
                          [--known] [--occt-bench EXE] [--commit SHA]
 
 1. Builds `crates/cadrs_kernel/examples/kernel_bench.rs` and the conformance test binary
-   (release with fat LTO and no incremental, as tagged releases are; in `$KERNEL_PERF_TARGET_DIR`,
+   (release with fat LTO and no incremental, for the fastest code; in `$KERNEL_PERF_TARGET_DIR`,
    default `target/bench`, so it doesn't undo the local incremental build), and `tools/occt_bench` against the static OCCT
    (`$OCCT`, see tools/occt_bench/build.sh).
 2. Writes the cases (`<out>/cases.txt`):

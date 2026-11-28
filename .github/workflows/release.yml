@@ -30,8 +30,10 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
-  # Fat LTO for the fastest code (.cargo/config.toml turns LTO off for local builds).
-  CARGO_PROFILE_RELEASE_LTO: fat
+  # rustc's default LTO (.cargo/config.toml turns LTO off for local builds). Not fat LTO: since the
+  # kernel grew (#354) its whole-app link outgrows the runners' memory (16 GB on Linux, less on
+  # macOS) and they swap for hours or are lost (v0.2.10). CI and the site build this way too.
+  CARGO_PROFILE_RELEASE_LTO: "false"
 
 jobs:
   # On Ubuntu 22.04, so the binary needs only glibc 2.35, on the nightly pinned in
@@ -47,8 +49,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The app's release build with fat LTO outgrew the runner's memory (16 GB) when the kernel
-      # grew: the runner was lost mid-build (v0.2.10). With swap it runs slower instead.
+      # The app's release build outgrew the runner's memory (16 GB) when the kernel grew: the
+      # runner was lost mid-build (v0.2.10). With swap a build that peaks over it runs slower instead.
       - name: Swap
         run: |
           sudo swapoff -a
@@ -94,8 +96,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The app's release build with fat LTO outgrew the runner's memory (16 GB) when the kernel
-      # grew: the runner was lost mid-build (v0.2.10). With swap it runs slower instead.
+      # The app's release build outgrew the runner's memory (16 GB) when the kernel grew: the
+      # runner was lost mid-build (v0.2.10). With swap a build that peaks over it runs slower instead.
       - name: Swap
         run: |
           sudo swapoff -a
@@ -263,8 +265,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The app's release build with fat LTO outgrew the runner's memory (16 GB) when the kernel
-      # grew: the runner was lost mid-build (v0.2.10). With swap it runs slower instead.
+      # The app's release build outgrew the runner's memory (16 GB) when the kernel grew: the
+      # runner was lost mid-build (v0.2.10). With swap a build that peaks over it runs slower instead.
       - name: Swap
         run: |
           sudo swapoff -a
@@ -301,11 +303,7 @@ jobs:
         with:
           key: release-web
 
-      # rustc's default LTO, as the site's build (pages.yml): with fat LTO the two WebAssembly
-      # builds starved the runner of memory even with swap, and it was lost (v0.2.10).
       - name: Build
-        env:
-          CARGO_PROFILE_RELEASE_LTO: "false"
         run: tools/web/build.sh target/web
 
       - name: Package
