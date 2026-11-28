@@ -26,6 +26,13 @@
 use std::collections::HashMap;
 use std::fmt;
 
+/// `CADRS_SW_PLAN_DEBUG=1` prints the step-over planner's decisions (each stop, the stretch
+/// ends it tried and the one taken, index deltas changed), to stderr.
+fn plan_debug() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("CADRS_SW_PLAN_DEBUG").is_some())
+}
+
 /// `CADRS_SW_TRACE=1` prints every object as it is read (class, index, offsets), to stderr.
 fn trace() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -2118,18 +2125,26 @@ fn next_feature_start(b: &[u8], from: usize, node: u32) -> Option<usize> {
 /// Sketches stepped over before the tree's planes were read (a stream that writes the planes
 /// after the features): their plane reference found again with the planes read by the end.
 fn late_planes(a: &mut Archive, b: &[u8]) {
-    let planes: Vec<u32> = a
+    // the tree's planes, with where each is written (a hidden plane, id −1, is none of them)
+    let planes: Vec<(u32, usize)> = a
         .objects
         .iter()
         .filter(|o| o.class == "moRefPlane_c")
-        .filter_map(|o| o.u("id").map(|x| x as u32))
+        .filter_map(|o| o.u("id").map(|x| (x as u32, o.at)))
+        .filter(|&(id, _)| id != 0 && id != u32::MAX)
         .collect();
-    if planes.is_empty() {
-        return;
-    }
+    // only planes written after the sketch (the ones its read couldn't know)
     let find = |from: usize, to: usize| {
+        let ids: Vec<u32> = planes
+            .iter()
+            .filter(|&&(_, at)| at >= to)
+            .map(|&(id, _)| id)
+            .collect();
+        if ids.is_empty() {
+            return None;
+        }
         b.get(from..to.min(b.len()))
-            .and_then(|s| crate::sketch_scan::scan_plane_ref(s, &planes))
+            .and_then(|s| crate::sketch_scan::scan_plane_ref(s, &ids))
     };
     for k in &mut a.skipped {
         if let Some(sc) = k.sketch.as_mut()
@@ -2325,6 +2340,23 @@ fn read_with_skips(
     best
 }
 
+/// How good a read with an index delta changed is: complete first; then one that gets past
+/// `past` (where the read stopped before); among those, one that keeps the top-level slot count
+/// (doesn't run out of slots with the stream's rest unread: a nested feature or a misread tail
+/// taken for top-level slots); only then how far it gets. (Stretch ends are still compared by
+/// how far they read: there, a read that runs out sends the plan to its fallback, which reads
+/// further in some parts.)
+fn rank(a: &Archive, past: usize) -> (bool, bool, bool, usize) {
+    let complete = a.complete();
+    let on = complete || a.stopped_at > past;
+    (
+        complete,
+        on,
+        !on || !ran_out(a),
+        if complete { 0 } else { a.stopped_at },
+    )
+}
+
 fn plan_reads(
     b: &[u8],
     start: u32,
@@ -2361,19 +2393,26 @@ fn plan_reads(
                 let mut p = plan.clone();
                 *p.last_mut().unwrap() = (entry.0, entry.1, d);
                 let (a, _) = run_plan_forbid(b, start, pre, legacy, version, &p, forbid);
-                let beats = |x: &Archive, y: &Archive| {
-                    (x.complete() && !y.complete())
-                        || (!y.complete() && x.stopped_at > y.stopped_at)
-                };
+                let past = best.stopped_at;
+                let beats = |x: &Archive, y: &Archive| rank(x, past) > rank(y, past);
                 if beats(&a, better.as_ref().map(|b| &b.0).unwrap_or(&best)) {
                     better = Some((a, d));
                 }
             }
             if let Some((a, d)) = better {
+                if plan_debug() {
+                    eprintln!(
+                        "plan: delta of {:?} -> {d} (stop {} -> {})",
+                        entry, best.stopped_at, a.stopped_at
+                    );
+                }
                 plan.last_mut().unwrap().2 = d;
                 best = a;
                 continue;
             }
+        }
+        if plan_debug() {
+            eprintln!("plan: error {:?} slot {:?}", best.error, best.failed_slot);
         }
         let Some(slot) = best.failed_slot else { break };
         // where the stretch ends: the next feature start; but one nested in the feature that
@@ -2449,6 +2488,12 @@ fn plan_reads(
         let Some((a, to, delta)) = found else { break };
         if !a.complete() && a.stopped_at <= to {
             break;
+        }
+        if plan_debug() {
+            eprintln!(
+                "plan: slot {slot} ({class_at_slot:?}) stop {} starts {starts:?} -> to {to} delta {delta} (stop {})",
+                best.stopped_at, a.stopped_at
+            );
         }
         plan.push((slot, to, delta));
         best = a;

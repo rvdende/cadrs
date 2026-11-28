@@ -103,6 +103,34 @@ impl Reader<'_> {
                 }
                 let b = self.object()?;
                 self.put(id, "body", b);
+                // a cut list's properties (2019 sheet metal: "Bounding Box Length", …): a u32
+                // count soon after the body, then each property's name, type and expression,
+                // 8 bytes, its value, 12 bytes
+                if class == "moCutListFolder_c" && !legacy {
+                    let at = (0..=40).find(|&d| {
+                        let n = self.peek_u32_at(self.p + d);
+                        (1..1000).contains(&n)
+                            && self.b.get(self.p + d + 4..self.p + d + 7) == Some(&[0xff, 0xfe, 0xff])
+                    });
+                    if let Some(d) = at {
+                        self.skip(d)?;
+                        let n = self.u32()?;
+                        let mut props = Vec::new();
+                        for k in 0..n {
+                            if k > 0 {
+                                self.skip(12)?;
+                            }
+                            let name = self.str()?;
+                            self.str()?;
+                            self.str()?;
+                            self.skip(8)?;
+                            let value = self.str()?;
+                            props.push(Val::List(vec![Val::S(name), Val::S(value)]));
+                        }
+                        self.skip(12)?;
+                        self.put(id, "properties", Val::List(props));
+                    }
+                }
             }
             "moMaterialFolder_c" => {
                 self.feature(id)?;
@@ -316,6 +344,28 @@ impl Reader<'_> {
                 self.put(id, "ents", ents);
                 self.skip(2 + 4 + 4 + 4 + 8)?;
             }
+            // a constraint's cylinder or plane (2023): the face or plane, its version block
+            // (three i32 −12345), then the geometry (axis, radius; or the plane's frame) up to
+            // the next object, when one follows within the plane's data
+            "moCylinderRef_w" | "moPlaneRef_w"
+                if self.version >= 15000
+                    && self.inside("moConstraintPrllPlnTanOneCylinderRefplaneData_c") =>
+            {
+                let e = self.object()?;
+                self.put(id, "ent", e);
+                const THREE: [u8; 12] = [
+                    0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff,
+                ];
+                let q = crate::container::find(&self.b[..self.b.len().min(self.p + 200)], &THREE, self.p)
+                    .ok_or_else(|| ArchiveError::Other {
+                        message: format!("{class}: no version block"),
+                        at: self.p,
+                    })?;
+                self.skip(q + 12 - self.p)?;
+                if let Some(k) = (0..400).find(|&k| self.object_starts_at(self.p + k, false)) {
+                    self.skip(k)?;
+                }
+            }
             // ---- notes in the annotations folder (a 2017 part's, the one sample: 2017 only) ----
             // a detail folder: its node (no state), u16 n and its n notes
             "moDetailFolder_c" if self.v2017() => {
@@ -513,27 +563,58 @@ impl Reader<'_> {
                 self.put(id, "handle", h);
                 self.skip(10)?;
             }
+            // (a 2023 sketch's converted edges in Config-0 have no names)
             "moPointBackedUpData_c" => {
                 let p = self.vec3()?;
                 self.put(id, "p", p);
                 let n = self.object()?;
                 self.put(id, "next", n);
-                self.skip(4)?;
-                let s = self.str()?;
-                self.put(id, "name", s);
+                let named = |r: &Self| r.b.get(r.p + 4..r.p + 7) == Some(&[0xff, 0xfe, 0xff][..]);
+                if !self.config0 || named(self) {
+                    self.skip(4)?;
+                    let s = self.str()?;
+                    self.put(id, "name", s);
+                } else {
+                    // (up to 4 zero bytes: fewer before an arc's centre)
+                    let z = (0..4).take_while(|&k| self.b.get(self.p + k) == Some(&0)).count();
+                    self.skip(z)?;
+                }
             }
             "moLineBackedUpData_c" => {
                 let p = self.object()?;
                 self.put(id, "p", p);
-                self.skip(2)?;
-                let s = self.str()?;
-                self.put(id, "name", s);
+                let named = |r: &Self| r.b.get(r.p + 2..r.p + 5) == Some(&[0xff, 0xfe, 0xff][..]);
+                if !self.config0 || named(self) {
+                    self.skip(2)?;
+                    let s = self.str()?;
+                    self.put(id, "name", s);
+                } else {
+                    // (up to 2 zero bytes)
+                    let z = (0..2).take_while(|&k| self.b.get(self.p + k) == Some(&0)).count();
+                    self.skip(z)?;
+                }
             }
             "moArcBackedUpData_c" => {
                 let p = self.object()?;
                 self.put(id, "p", p);
+                // (in Config-0, u32 1 before the centre)
+                if self.config0
+                    && !self.object_starts_at(self.p, true)
+                    && let Some(k) = (1..=8).find(|&k| self.object_starts_at(self.p + k, false))
+                {
+                    self.skip(k)?;
+                }
                 let c = self.object()?;
                 self.put(id, "centre", c);
+                // (no name in a 2023 sketch's converted arc in Config-0: the next edge follows
+                // within a few bytes)
+                let named = self.b.get(self.p + 7..self.p + 10) == Some(&[0xff, 0xfe, 0xff][..]);
+                if !named
+                    && self.config0
+                    && let Some(k) = (0..=7).find(|&k| self.object_starts_at(self.p + k, false))
+                {
+                    return self.skip(k);
+                }
                 self.skip(7)?;
                 let s = self.str()?;
                 self.put(id, "name", s);
@@ -789,6 +870,47 @@ impl Reader<'_> {
                     self.object_as("moVertexRef_c")?
                 };
                 self.put(id, "vertex", v);
+                // (a silhouette vertex in Config-0: the faces it lies on, then the reference's
+                // version block)
+                let face_at =
+                    |r: &Self, k: usize| r.class_at(r.p + k).is_some_and(|c| c == "moFaceRef_c");
+                // (the vertex's tail can read 2 bytes into the first face)
+                if self.config0
+                    && class == "moCompSilhVertex_c"
+                    && !face_at(self, 0)
+                    && self.p >= 2
+                    && self.class_at(self.p - 2).is_some_and(|c| c == "moFaceRef_c")
+                {
+                    self.p -= 2;
+                }
+                if self.config0
+                    && class == "moCompSilhVertex_c"
+                    && let Some(k) = (0..=4).find(|&k| face_at(self, k))
+                {
+                    self.skip(k)?;
+                    let mut faces = Vec::new();
+                    while face_at(self, 0) {
+                        faces.push(self.object()?);
+                        if let Some(k) = (1..=16).find(|&k| face_at(self, k))
+                            && self.b[self.p..self.p + k].iter().all(|&x| x == 0 || x == 0x10 || x == 0x27)
+                        {
+                            self.skip(k)?;
+                        }
+                    }
+                    self.put(id, "faces", faces);
+                    return Ok(());
+                }
+                // (a vertex in Config-0, 2022: no position; the reference's version block, three
+                // i32 −12345, follows within a few bytes)
+                const THREE: [u8; 12] = [
+                    0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff,
+                ];
+                if self.config0
+                    && crate::container::find(&self.b[..self.b.len().min(self.p + 64)], &THREE, self.p)
+                        .is_some()
+                {
+                    return Ok(());
+                }
                 // (a 2019 sketch's reference to a model vertex: u16, then the reference's
                 // version block at once, its two i32 −12345 18 bytes on; no position)
                 const TWO: [u8; 8] = [0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff];
@@ -809,7 +931,8 @@ impl Reader<'_> {
             | "moThinClosingSurfIdRep_c"
             | "moBendEndSurfIdRep_c"
             | "moUnBendSurfIdRep_c"
-            | "moRadiateSurfIdRep_c" => {
+            | "moRadiateSurfIdRep_c"
+            | "moSweepSideSurfIdRep_c" => {
                 self.rep_head(id)?;
                 let e = self.u32()?;
                 self.put(id, "end", e);
@@ -821,6 +944,14 @@ impl Reader<'_> {
                 self.rep_head(id)?;
                 let e = self.u32()?;
                 self.put(id, "entity", e);
+                self.child(id)?;
+            }
+            // a sheet-metal feature's face offset by the thickness (2019 sheet metal: a base
+            // flange's, a cut's): the feature, which of its faces, then the chain
+            "moThinOffsetSurfIdRep_c" => {
+                self.rep_head(id)?;
+                let s = self.u32()?;
+                self.put(id, "side", s);
                 self.child(id)?;
             }
             "moFromSktEnt3IntSurfIdRep_c" => {
@@ -923,7 +1054,18 @@ impl Reader<'_> {
                 }
                 let c = self.str()?;
                 self.put(id, "config", c);
-                self.skip(12)?;
+                // 12 bytes; 16 in a 2023 part's Config-0, where its face reference's stamp (as
+                // the file's own) comes 4 bytes later
+                let near = |v: u32| v != 0 && v >> 24 == s >> 24;
+                let k = if self.config0
+                    && !near(self.peek_u32_at(self.p + 16))
+                    && near(self.peek_u32_at(self.p + 20))
+                {
+                    16
+                } else {
+                    12
+                };
+                self.skip(k)?;
             }
             "moCStringHandle_c" => {
                 let s = self.str()?;
@@ -1113,7 +1255,8 @@ impl Reader<'_> {
                 let fitted = legacy || matches!(self.version, 0 | 15000);
                 let dim_at =
                     |r: &Self, n: usize| r.class_at(r.p + n).is_some_and(|c| c.ends_with("Dim_c"));
-                let dim = (!fitted)
+                // (in Config-0, also in the fitted versions: a dimension first mentioned there)
+                let dim = (!fitted || self.config0)
                     .then(|| {
                         [own, 99, 101, 105, 107, 95, 67]
                             .into_iter()
@@ -1394,8 +1537,10 @@ impl Reader<'_> {
             // the constraints (moConstraintRefplaneInterfaceData_c objects, each naming the line
             // or plane), then data not decoded up to the next feature
             // (and a plane coincident with another, in an assembly's context: 2017)
+            // (and a plane parallel to a plane, tangent to a cylinder: 2023)
             "moConstraintCoincLinePerpPlaneRefplaneData_c"
             | "moConstraintCoincPlaneRefplaneData_c"
+            | "moConstraintPrllPlnTanOneCylinderRefplaneData_c"
                 if class != "moConstraintCoincPlaneRefplaneData_c" || self.v2017() =>
             {
                 self.plane_frame(id, "")?;
@@ -1428,8 +1573,11 @@ impl Reader<'_> {
             "moConstraintRefplaneInterfaceData_c"
             | "moRefPlaneCoincidentGeom_c"
             | "moRefPlanePerpendicularGeom_c"
+            | "moRefPlaneTangentGeom_c"
+            | "moRefPlaneParallelGeom_c"
                 if self.inside("moConstraintCoincLinePerpPlaneRefplaneData_c")
-                    || self.inside("moConstraintCoincPlaneRefplaneData_c") =>
+                    || self.inside("moConstraintCoincPlaneRefplaneData_c")
+                    || self.inside("moConstraintPrllPlnTanOneCylinderRefplaneData_c") =>
             {
                 let o = self.object()?;
                 let ok = match class {
@@ -1703,9 +1851,10 @@ impl Reader<'_> {
                     self.skip(4)?;
                 }
             }
+            // (4 bytes after the node; none in 2017, whose node holds them)
             "moConfigTableFolder_c" => {
                 self.feature(id)?;
-                self.skip(4)?;
+                self.skip(4 - self.cut2017())?;
             }
             // features whose layout after the node isn't decoded yet: their node is read (so a
             // feature the tree steps over keeps its name and class), then the read stops here
@@ -2472,6 +2621,54 @@ impl Reader<'_> {
         rels.extend(self.relations(2, 20)?);
         self.put(id, "relations", rels);
         self.object_as("@oblist")?;
+        // (a sketch an equation in Config-0 names, with converted model edges: u16 1, u16 n,
+        // the n edges' references, n u32 and n × (u16, the sketch entity each became), then
+        // the entities' data up to the counters before the name)
+        let mut converted = false;
+        let ext_at =
+            |r: &Self, k: usize| r.class_at(r.p + k).is_some_and(|c| c == "moSketchExtRef_w");
+        // (u32, u16 1, u16 n, then the n edges; a display dimension before them can read the
+        // u16s as its own tail: then they're the 4 bytes before)
+        let at = [8, 6, 4]
+            .into_iter()
+            .find(|&k| ext_at(self, k))
+            .or_else(|| {
+                (ext_at(self, 0) && self.p >= 4 && self.peek_u16_at(self.p - 4) == 1).then_some(0)
+            });
+        if self.config0
+            && let Some(k) = at
+        {
+            let n = if k == 0 {
+                self.peek_u16_at(self.p - 2)
+            } else {
+                self.skip(k - 2)?;
+                self.u16()?
+            };
+            if n > 256 {
+                return self.err(format!("{n} converted edges"));
+            }
+            let mut edges = Vec::new();
+            for _ in 0..n {
+                // (6 bytes between them in a 2023 part)
+                let k = (0..=8)
+                    .find(|&k| ext_at(self, k))
+                    .ok_or_else(|| ArchiveError::Other {
+                        message: "converted edges: one missing".into(),
+                        at: self.p,
+                    })?;
+                self.skip(k)?;
+                edges.push(self.object()?);
+            }
+            // (then n u32, 1 to n, and per edge u16 and the sketch entity it became)
+            let k = edges.len();
+            self.put(id, "converted", edges);
+            self.skip(4 * k)?;
+            for _ in 0..k {
+                self.skip(2)?;
+                self.object()?;
+            }
+            converted = true;
+        }
         // 8 bytes in 2011, 10 in 2019, 12 in 2022, 14 in 2026: the one after which, past the
         // counters, the sketch's name (a Unicode string) starts
         let own = match self.version {
@@ -2492,6 +2689,13 @@ impl Reader<'_> {
                 .into_iter()
                 .chain([4, 6, 2, 18, 20].into_iter().filter(|_| early))
                 .find(|&x| name_fits(self, x))
+                .or_else(|| {
+                    // (past converted entities' data, no object in it)
+                    (0..400).filter(|_| converted).find(|&x| {
+                        name_fits(self, x)
+                            && crate::archive::class_defs_in(&self.b[self.p..self.p + x]).is_empty()
+                    })
+                })
         };
         match x4 {
             Some(x) => self.skip(x)?,
@@ -3000,9 +3204,28 @@ impl Reader<'_> {
         self.put(id, "version", v);
         // (a backed-up copy also in some 2020 parts: an object starts here)
         let backup = |c: String| c.ends_with("BackedUpData_c");
+        let str_at = |r: &Self, at: usize| r.b.get(at..at + 3) == Some(&[0xff, 0xfe, 0xff][..]);
         if v >= 15000 || self.class_at(self.p).is_some_and(backup) {
             let b = self.object()?;
             self.put(id, "backup", b);
+        } else if self.config0
+            && !str_at(self, self.p + 8)
+            && let Some(k) = [0, 2]
+                .into_iter()
+                .find(|&k| self.peek_u32_at(self.p + k) == 1)
+        {
+            // (a sketch's converted edge in Config-0: no name; the sketch's own data, u32 1,
+            // follows, 2 bytes on in a 2022 part)
+            self.skip(k)?;
+        } else if self.config0
+            && !str_at(self, self.p + 8)
+            && let Some(k) = (0..160).find(|&k| str_at(self, self.p + k))
+            && crate::archive::class_defs_in(&self.b[self.p..self.p + k]).is_empty()
+        {
+            // (an axis's line in Config-0: its points before the name)
+            self.skip(k)?;
+            let s = self.str()?;
+            self.put(id, "name", s);
         } else {
             self.skip(8)?;
             let s = self.str()?;
@@ -3243,7 +3466,10 @@ impl Reader<'_> {
             };
             // (also in a shifted trial read of a later file: a pattern's direction edge, named
             // by both its faces)
-            if !self.legacy && ((9000..15000).contains(&self.version) || self.class_shift > 0) {
+            // (and in Config-0: a 2023 sketch's converted edge)
+            if !self.legacy
+                && ((9000..15000).contains(&self.version) || self.class_shift > 0 || self.config0)
+            {
                 while rep(self) {
                     more.push(self.chain_object()?);
                 }
