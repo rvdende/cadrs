@@ -1165,7 +1165,8 @@ impl Reader<'_> {
                 self.child(id)?;
             }
             // a face of a mirror's copy: context, the mirror, the seed face's chain
-            "moMirPatternSurfIdRep_c" => {
+            // (and an indirect one, cadmpeg's sldprt.md §2: one child)
+            "moMirPatternSurfIdRep_c" | "moIndirectSurfIdRep_c" => {
                 self.rep_head(id)?;
                 self.child(id)?;
             }
@@ -1204,11 +1205,25 @@ impl Reader<'_> {
             }
             "moFR_c" => {
                 let e = self.object_as("moExtObject_c")?;
+                let ext = e != Val::Null;
                 self.put(id, "ext", e);
                 let f = self.u32()?;
                 self.put(id, "feature", f);
                 let s = self.u32()?;
                 self.put(id, "stamp", s);
+                // (after another file's object, a u32 more in a 2025 part: the next object
+                // after it)
+                if ext
+                    && !self.legacy
+                    && !self.config0
+                    && self.version >= 18000
+                    && self.peek_u16() != 0xffff
+                    && self.peek_u16_at(self.p + 4) == 0xffff
+                    && self.class_at(self.p + 4).is_some()
+                {
+                    let s2 = self.u32()?;
+                    self.put(id, "stamp2", s2);
+                }
             }
             "moExtObject_c" => {
                 self.object()?;
@@ -2077,9 +2092,75 @@ impl Reader<'_> {
                 self.feature(id)?;
                 self.skip(4 - self.cut2017())?;
             }
-            // features whose layout after the node isn't decoded yet: their node is read (so a
-            // feature the tree steps over keeps its name and class), then the read stops here
-            "moSavedExtBody_c" |
+            // a saved body (cadmpeg's sldprt.md §2): the node and its body head, the mark, 16
+            // zero bytes, the body (moSolidRef_w), ids and a transform block, then u32 n and n
+            // compressed bodies (as a split body's), u16 1, an object, its placement (nine and
+            // three f64), 55 zero bytes, the configuration's name and u32 0
+            "moSavedExtBody_c" => {
+                self.feature(id)?;
+                if let Some(k) = (0..400).find(|&k| self.mark_at(self.p + k)) {
+                    self.skip(k)?;
+                    let spec = self.object_as("moPMarkRecord_c")?;
+                    self.put(id, "spec", spec);
+                }
+                if let Some(k) = (0..64).find(|&k| {
+                    self.class_at(self.p + k).is_some_and(|c| c == "moSolidRef_w")
+                }) {
+                    self.skip(k)?;
+                    let s = self.object()?;
+                    self.put(id, "solid", s);
+                }
+                let blob = |r: &Self, at: usize| {
+                    let n = r.peek_u32_at(at + 5) as usize;
+                    at + 9 + 26 <= r.b.len()
+                        && r.peek_u32_at(at) as usize == n + 5
+                        && r.b[at + 4] == 0
+                        && r.peek_u32_at(at + 9 + 20) as usize + 32 == n
+                        && r.b[at + 9 + 24] == 0x78
+                };
+                let Some(k) = (4..1200).find(|&k| blob(self, self.p + k)) else {
+                    return Err(ArchiveError::NoReader { class: format!("{class} (its bodies)"), at });
+                };
+                let count = self.peek_u32_at(self.p + k - 4);
+                self.skip(k)?;
+                // (a count of 0 before one body in a 2025 part)
+                for i in 0..count.clamp(1, 64) {
+                    if !blob(self, self.p) {
+                        return Err(ArchiveError::NoReader { class: format!("{class} (body {i})"), at });
+                    }
+                    self.skip(5)?;
+                    let n = self.u32()? as usize;
+                    let data = self.bytes(n)?;
+                    if i == 0 {
+                        let size = u32::from_le_bytes([data[16], data[17], data[18], data[19]]) as usize;
+                        let packed = u32::from_le_bytes([data[20], data[21], data[22], data[23]]) as usize;
+                        if let Ok(body) = crate::container::inflate_zlib(&data[24..(24 + packed).min(data.len())], size) {
+                            self.put(id, "body", Val::Bytes(body));
+                        }
+                    }
+                }
+                self.skip(2)?;
+                self.object()?;
+                // (the placement 4 bytes later in a 2025 part: the name found where the zero
+                // bytes after it end, 167 to 180 bytes on)
+                let k = (167..=180)
+                    .find(|&k| self.b.get(self.p + k..self.p + k + 3) == Some(&[0xff, 0xfe, 0xff][..]))
+                    .unwrap_or(167);
+                self.skip(k)?;
+                let c = self.str()?;
+                self.put(id, "configuration", c);
+                // (u32 0, four more zero bytes where the stream ends; i32 −1 and u32 0 in a
+                // 2025 part): up to the next object or the stream's end
+                let rest = self.b.len().saturating_sub(self.p);
+                if rest <= 16 {
+                    self.p = self.b.len();
+                } else {
+                    let k = (4..=16)
+                        .find(|&k| self.object_starts_at(self.p + k, false))
+                        .unwrap_or(4);
+                    self.skip(k)?;
+                }
+            }
             // an imported surface (2022-2023: "Surface-Imported<n>"): the node, u16 n and the
             // n faces it holds, the partition mark, its body's GUID (a Unicode string) and 58
             // bytes
@@ -2126,6 +2207,8 @@ impl Reader<'_> {
                     }
                 }
             }
+            // features whose layout after the node isn't decoded yet: their node is read (so a
+            // feature the tree steps over keeps its name and class), then the read stops here
             "moRefSurface_c"
             | "moNativeConfigurationTableFeature_c"
 
@@ -2281,6 +2364,14 @@ impl Reader<'_> {
                 let c = self.str()?;
                 self.put(id, "configuration", c);
                 self.skip(44)?;
+                // (then, cadmpeg's sldprt.md §2: sixteen ff bytes, 20 bytes and the optional
+                // version)
+                if self.b.get(self.p..self.p + 16).is_some_and(|f| f.iter().all(|&x| x == 0xff)) {
+                    self.skip(16 + 20)?;
+                    if (5000..=40_000).contains(&self.peek_u32_at(self.p)) {
+                        self.skip(4)?;
+                    }
+                }
             }
             // an imported body (a STEP or other file): the node (its folders of bodies, axes,
             // planes and sketches as children), a stretch not decoded, the partition mark, the
