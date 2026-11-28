@@ -1099,6 +1099,73 @@ impl Replay<'_> {
         Some(fit > 0)
     }
 
+    /// Extrudes like `base` from each level of SolidWorks' body after `f` (along `plane`'s
+    /// normal, the plane itself among them, the nearest nine) blind to another.
+    fn level_pairs(
+        &mut self,
+        f: &sw::Feature,
+        plane: PlaneRef,
+        base: &ExtrudeFeature,
+    ) -> Vec<ExtrudeFeature> {
+        let mut lv = self.signed_levels_after(f, plane);
+        lv.push(0.0);
+        lv.sort_by(|a, b| a.abs().total_cmp(&b.abs()));
+        lv.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+        lv.truncate(9);
+        let mut out = Vec::new();
+        for &a in &lv {
+            for &b in &lv {
+                if (b - a).abs() < 1e-6 {
+                    continue;
+                }
+                let up = b > a;
+                let depth = (b - a).abs();
+                out.push(ExtrudeFeature {
+                    end: EndType::Blind,
+                    symmetric: false,
+                    second: None,
+                    flip: !up,
+                    depth,
+                    depth_expr: format!("{} mm", fmt_num(depth)),
+                    start_offset: (a.abs() > 1e-6).then(|| cadrs_core::document::Offset {
+                        value: a.abs(),
+                        expr: format!("{} mm", fmt_num(a.abs())),
+                        // Against the extrude direction when it lies behind.
+                        flip: (a > 0.0) != up,
+                    }),
+                    ..base.clone()
+                });
+            }
+        }
+        out
+    }
+
+    /// The signed distances (along its normal) from `plane` of SolidWorks' body's planar faces
+    /// parallel to it after `f`.
+    fn signed_levels_after(&mut self, f: &sw::Feature, plane: PlaneRef) -> Vec<f64> {
+        let Some((_, after)) = self.mark_after(f).and_then(|m| self.saved_at(m)) else {
+            return Vec::new();
+        };
+        let pf = plane.frame();
+        let n = pf.normal();
+        let mut out: Vec<f64> = Vec::new();
+        for p in &after {
+            for face in &p.solid.faces {
+                let Some(fp) = &face.plane else { continue };
+                let m = cross(fp.u, fp.v);
+                let len = norm3(m);
+                if len < 1e-12 || norm3(cross(scale3(m, 1.0 / len), n)) > 1e-6 {
+                    continue;
+                }
+                let t = dot(sub(fp.origin, pf.origin), n);
+                if !out.iter().any(|o| (o - t).abs() < 1e-6) {
+                    out.push(t);
+                }
+            }
+        }
+        out
+    }
+
     /// The distances from `plane` of SolidWorks' body's planar faces parallel to it after `f`
     /// (where an up-to end can stop), nearest first.
     fn levels_after(&mut self, f: &sw::Feature, plane: PlaneRef) -> Vec<f64> {
@@ -2005,9 +2072,18 @@ impl Replay<'_> {
                 .collect();
             let id = self.add(f, "Extrude", kinds[0].clone(), fr)?;
             // The body after it, where known, picks the candidate at once.
-            if self.pick(f, id, &kinds, fr) == Some(true) {
+            // (Then from each level of SolidWorks' body after it to another: the start may be
+            // none of the part's faces.)
+            let mut all = kinds.clone();
+            all.extend(
+                self.level_pairs(f, plane, &make_from(first, None))
+                    .into_iter()
+                    .map(FeatureKind::Extrude),
+            );
+            if self.pick(f, id, &all, fr) == Some(true) {
                 return Ok(());
             }
+            self.set_kind(id, kinds[0].clone(), fr);
             fr.notes.push(format!(
                 "the face it starts from is named in another model: {} candidates, checked against the configurations",
                 kinds.len()
@@ -2065,6 +2141,11 @@ impl Replay<'_> {
                 // Up to next, a vertex, surface, body or an offset from one (their faces aren't
                 // read): blind to each level of SolidWorks' body after it, parallel to the sketch.
                 // (Up to next too: cadrs's finds nothing where SolidWorks stops at the next face.)
+                // Its start face not found (in another model): from each level of SolidWorks'
+                // body after it to another, the sketch plane among them.
+                if x.from_face.is_some() && from.is_none() {
+                    tries.extend(self.level_pairs(f, plane, &base));
+                }
                 if !matches!(x.end, 0 | 1 | 6 | 9) || x.end_unknown {
                     for t in self.levels_after(f, plane) {
                         for flip in [first, !first] {
