@@ -421,6 +421,7 @@ impl Replay<'_> {
                 Ok(())
             }
 
+            SwKind::Sweep(_) => Err("a sweep is not replayed yet".into()),
             SwKind::Unknown => Err(format!("{} is not read yet", f.class)),
         };
         if let Err(why) = result {
@@ -2463,6 +2464,17 @@ impl Replay<'_> {
             }
         }
         if faces.is_empty() {
+            // Not read: the planar faces SolidWorks' body after it has more faces on (the
+            // same plane, facing the same way) than the part has now: the faces it split.
+            faces = self.planar_faces_split_after(f);
+            if !faces.is_empty() {
+                fr.notes.push(format!(
+                    "its {} faces found from SolidWorks' body after it",
+                    faces.len()
+                ));
+            }
+        }
+        if faces.is_empty() {
             return Err("none of its faces was found".into());
         }
         let parts = faces
@@ -3451,6 +3463,47 @@ impl Replay<'_> {
         }
         self.add(f, "Chamfer", FeatureKind::Chamfer(c), fr)
             .map(|_| ())
+    }
+
+    /// The planar faces of the parts now on whose plane (facing the same way) SolidWorks' body
+    /// after `f` has more faces than the parts have now: the faces a split line split.
+    fn planar_faces_split_after(&mut self, f: &sw::Feature) -> Vec<FaceRef> {
+        let Some((_, after)) = self.mark_after(f).and_then(|m| self.saved_at(m)) else {
+            return Vec::new();
+        };
+        let planes = |parts: &[Part]| -> Vec<(Vec3, f64)> {
+            parts
+                .iter()
+                .flat_map(|p| p.solid.faces.iter())
+                .filter_map(|fc| {
+                    let pf = fc.plane.as_ref()?;
+                    let n = pf.normal();
+                    Some((n, dot(pf.origin, n)))
+                })
+                .collect()
+        };
+        let (now, later) = (planes(&self.parts), planes(&after));
+        let count = |v: &[(Vec3, f64)], n: Vec3, d: f64| {
+            v.iter()
+                .filter(|(m, e)| dot(*m, n) > 1.0 - 1e-9 && (e - d).abs() < 1e-4)
+                .count()
+        };
+        let mut out = Vec::new();
+        for part in &self.parts {
+            for fc in &part.solid.faces {
+                let Some(pf) = &fc.plane else { continue };
+                let n = pf.normal();
+                let d = dot(pf.origin, n);
+                if count(&later, n, d) > count(&now, n, d) {
+                    out.push(FaceRef {
+                        part: part.id,
+                        face: fc.name,
+                        seed: fc.center.unwrap_or(pf.origin),
+                    });
+                }
+            }
+        }
+        out
     }
 
     /// The planar faces of the parts now that SolidWorks' body after `f` has less than half of
