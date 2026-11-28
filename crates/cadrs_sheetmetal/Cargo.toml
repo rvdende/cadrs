@@ -8,7 +8,7 @@ repository.workspace = true
 [dependencies]
 serde.workspace = true
 nalgebra = { workspace = true, features = ["serde-serialize"] }
-geo.workspace = true
+clipper2-rust.workspace = true
 earcutr.workspace = true
 
 [dev-dependencies]

@@ -77,11 +77,9 @@ proptest = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "wasmbind"] }
 nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 ttf-parser = "0.25"
-# Sheet metal flat patterns (P3I.1): 2D polygon booleans for the flat outline, reliefs and the
-# collision check (MIT/Apache-2.0).
-geo = "0.32"
-# Electronics (cadrs_eda): Clipper2 polygon booleans and offsets on i64 (Boost licence) for zone
-# fill, clearances and DRC; gerber_parser checks our Gerber output in tests (MIT/Apache-2.0).
+# Clipper2 polygon booleans and offsets on i64 (Boost licence): zone fill, clearances and DRC in
+# electronics (cadrs_eda), CAM's regions, and sheet metal's flat outline, reliefs and collision
+# check; gerber_parser checks our Gerber output in tests (MIT/Apache-2.0).
 clipper2-rust = "1.2"
 gerber_parser = "0.5"
 tiny-skia = "0.11"
