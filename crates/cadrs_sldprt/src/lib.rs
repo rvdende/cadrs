@@ -516,6 +516,33 @@ impl SwDocument {
                     }
                     "HoleWizard" => hole_from_keywords(&kw, k.id, &f.name, unit)
                         .map(features::FeatureKind::Hole),
+                    // a sweep: its path from its stretch (the curve reference's sketch)
+                    _ if has(&[
+                        "sweep",
+                        "balayage",
+                        "扫描",
+                        "barrido",
+                        "austragung",
+                        "スイープ",
+                    ]) =>
+                    {
+                        let path = a
+                            .skipped
+                            .iter()
+                            .find(|s| s.name == f.name)
+                            .and_then(|s| s.curve_obj.as_ref())
+                            .and_then(|v| a.get(v.index()?))
+                            .and_then(|g| a.get(g.get("profile")?.index()?))
+                            .and_then(|p| p.u("feature"))
+                            .map(|x| x as u32);
+                        Some(features::FeatureKind::Sweep(features::Sweep {
+                            cut: has(&["cut", "enlèv", "切除", "corte", "schnitt", "カット"]),
+                            path,
+                            profile: None,
+                            profile_edge: None,
+                            circle_diameter: dim("D1"),
+                        }))
+                    }
                     _ if has(&["import", "输入", "импорт"]) => {
                         Some(features::FeatureKind::ImportedBody)
                     }
@@ -664,8 +691,11 @@ impl SwDocument {
                         });
                     }
                 }
+                // (a radius not read, or read from the wrong bytes: none a part could have)
                 features::FeatureKind::Fillet(x)
-                    if x.dimension.is_none() && x.radius == 0.0 && !x.variable =>
+                    if x.dimension.is_none()
+                        && !(1e-7..10.0).contains(&x.radius)
+                        && !x.variable =>
                 {
                     if let Some(value) = lookup(f.id, &f.name, "D1") {
                         x.radius = value;
@@ -720,6 +750,16 @@ impl SwDocument {
                     h.head_angle = None;
                     f.kind = features::FeatureKind::Hole(h);
                 }
+            }
+        }
+        // a split line whose sketch wasn't read: the sketch right before it
+        for i in 1..t.features.len() {
+            let before = (matches!(t.features[i - 1].kind, features::FeatureKind::Sketch(_)))
+                .then_some(t.features[i - 1].id);
+            if let features::FeatureKind::SplitLine(x) = &mut t.features[i].kind
+                && x.sketch.is_none()
+            {
+                x.sketch = before;
             }
         }
         // Insert Bends: a Process-Bends' bends are KeyWords' FlatBend entries (by id, after its

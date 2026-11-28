@@ -121,8 +121,24 @@ pub enum FeatureKind {
     /// One bend of a Process-Bends (`moOneBend_c`, FlatBend<n>): built by that feature, listed
     /// in its `bends`.
     Bend(Bend),
+    /// A sweep (`moSweep_c`, `moSweepCut_c`): its path and profile as far as they read.
+    Sweep(Sweep),
     /// A feature whose class the model doesn't type yet.
     Unknown,
+}
+
+/// A sweep, boss or cut.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sweep {
+    pub cut: bool,
+    /// The path: the sketch (feature id) its curve reference names.
+    pub path: Option<u32>,
+    /// The profile sketch (feature id), when it is one.
+    pub profile: Option<u32>,
+    /// A circular profile's model edge (its circle reference), when it is one.
+    pub profile_edge: Option<TopoName>,
+    /// A circular profile's diameter, when given.
+    pub circle_diameter: Option<Dimension>,
 }
 
 /// Sheet metal's parameters (metres).
@@ -940,6 +956,45 @@ pub fn feature_tree_with(
                         f.kind = FeatureKind::ProcessBends(ProcessBends {
                             sketch: None,
                             bends: Vec::new(),
+                        });
+                    }
+                    // a split line: its sketch (else the one before it, by the tree) and the
+                    // faces its record lists
+                    "moPLine_c" => {
+                        let faces = a
+                            .skipped
+                            .iter()
+                            .find(|s| s.index == i)
+                            .map(|s| {
+                                s.faces_obj
+                                    .iter()
+                                    .filter_map(|v| cx.obj(Some(v)))
+                                    .filter_map(|c| cx.comp_face(c))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        f.kind = FeatureKind::SplitLine(SplitLine {
+                            sketch: f.children.first().copied(),
+                            faces,
+                        });
+                    }
+                    "moSweep_c" | "moSweepCut_c" => {
+                        let k = a.skipped.iter().find(|s| s.index == i);
+                        let path = k
+                            .and_then(|k| cx.obj(k.curve_obj.as_ref()))
+                            .and_then(|g| cx.obj(g.get("profile")))
+                            .and_then(|p| p.u("feature"))
+                            .map(|x| x as u32);
+                        let profile_edge = k
+                            .and_then(|k| cx.obj(k.circle_obj.as_ref()))
+                            .and_then(|c| cx.obj(c.get("ent")))
+                            .and_then(|e| cx.comp_face(e));
+                        f.kind = FeatureKind::Sweep(Sweep {
+                            cut: o.class == "moSweepCut_c",
+                            path,
+                            profile: None,
+                            profile_edge,
+                            circle_diameter: looked_up("D1"),
                         });
                     }
                     "moOneBend_c" => {

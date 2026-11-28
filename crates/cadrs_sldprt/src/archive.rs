@@ -1251,6 +1251,56 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// A split line's face references in a stretch stepped over: after its feature-data
+    /// record, u32 n and n faces (the faces it makes, each named by a split-line rep), then
+    /// u16 n and the n references (the faces split), each kept. The stretch's class tags can
+    /// be ahead of the reader's count: read with the shift that names its first face's class.
+    fn scan_split_faces(&mut self, from: usize, to: usize) -> Vec<Val> {
+        let Some((_, q, k)) = self.scan_mark_at(from, to) else {
+            return Vec::new();
+        };
+        let read = |r: &mut Self| -> Option<(Vec<usize>, Option<u32>)> {
+            r.pre.insert(k, "moPMarkRecord_c");
+            r.p = q;
+            r.object_as("moPMarkRecord_c").ok()?;
+            let n = r.u32().ok()?;
+            // the first face's tag: the shift that names it a face
+            let t = u32::from(r.peek_u16() & 0x7fff);
+            let shift = (0..=t.min(400)).find(|&d| {
+                r.class_name(t - d).is_some_and(|c| {
+                    matches!(
+                        c.as_str(),
+                        "moFaceRef_c" | "moCompFace_c" | "moPLineSurfIdRep_c"
+                    )
+                })
+            });
+            r.class_shift = shift.unwrap_or(0);
+            r.objects_n(n).ok()?;
+            let n = r.u16().ok()?;
+            let mut at = Vec::new();
+            for _ in 0..n {
+                at.push(r.p);
+                r.object().ok()?;
+            }
+            Some((at, shift))
+        };
+        let got = self.speculate(|r| {
+            let v = read(r);
+            r.class_shift = 0;
+            v
+        });
+        let Some((starts, shift)) = got else {
+            return Vec::new();
+        };
+        self.class_shift = shift.unwrap_or(0);
+        let kept = starts
+            .into_iter()
+            .filter_map(|p| self.read_kept(p))
+            .collect();
+        self.class_shift = 0;
+        kept
+    }
+
     /// A sketch entity of another sketch, by its component (`moCompSketchEntHandle_c`: the
     /// feature, its stamp, the entity's handle), as the feature tree reads it.
     fn sketch_entity_ref(&self, v: &Val) -> Option<crate::features::External> {
@@ -1648,7 +1698,32 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                     revolve: None,
                     own_scan: None,
                     inner: Vec::new(),
+                    faces_obj: Vec::new(),
+                    curve_obj: None,
+                    circle_obj: None,
                 });
+                // a sweep's path (its curve reference) and circle (a model edge)
+                if r.skipped
+                    .last()
+                    .is_some_and(|k| matches!(k.class.as_str(), "moSweep_c" | "moSweepCut_c" | ""))
+                {
+                    let first_of = |r: &Reader, name: &str| {
+                        (at..to).find(|&p| r.class_at(p).is_some_and(|c| c == name))
+                    };
+                    let path = first_of(r, "moGeneralCurveRef_w").and_then(|q| r.read_kept(q));
+                    let circle = first_of(r, "moCircleRef_w")
+                        .and_then(|q| r.read_line_ref(q).or_else(|| r.read_kept(q)));
+                    if let Some(k) = r.skipped.last_mut() {
+                        k.curve_obj = path;
+                        k.circle_obj = circle;
+                    }
+                }
+                if r.skipped.last().is_some_and(|k| k.class == "moPLine_c") {
+                    let faces = r.scan_split_faces(at, to);
+                    if let Some(k) = r.skipped.last_mut() {
+                        k.faces_obj = faces;
+                    }
+                }
                 if r.skipped
                     .last()
                     .is_some_and(|k| matches!(k.class.as_str(), "moRevolution_c" | "moRevCut_c"))
@@ -1889,6 +1964,9 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                             revolve: None,
                             own_scan: None,
                             inner: Vec::new(),
+                            faces_obj: Vec::new(),
+                            curve_obj: None,
+                            circle_obj: None,
                         });
                         // what a stepped-over feature of its class gets: a sketch's scan, an
                         // extrude's end condition, a revolve's axis and angle
@@ -2008,6 +2086,11 @@ pub struct Skip {
     /// Features that start inside the stretch (written in place, or swallowed by it): their
     /// start, end (the next start or the stretch's end), name and a sketch scan of their bytes.
     pub inner: Vec<InnerFeature>,
+    /// A split line's face references (kept objects), read after its feature-data record.
+    pub faces_obj: Vec<Val>,
+    /// A sweep's curve reference (its path) and circle reference (a model edge), kept.
+    pub curve_obj: Option<Val>,
+    pub circle_obj: Option<Val>,
 }
 
 /// A feature that starts inside a stretch stepped over.

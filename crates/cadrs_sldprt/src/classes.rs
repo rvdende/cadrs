@@ -267,6 +267,14 @@ impl Reader<'_> {
                             self.skip(2 + 4)?;
                         }
                     }
+                } else if (11000..12000).contains(&self.version)
+                    && self.next_is_feature(self.p)
+                    && self.objects[id].get("sketch").is_some_and(|s| {
+                        matches!(s, Val::Obj(i)
+                            if self.get(*i).is_some_and(|o| o.get("own_plane").is_some()))
+                    })
+                {
+                    // (a sketch on an assembly's plane, 2018: no tail, the next feature follows)
                 } else {
                     self.profile_tail(id)?;
                 }
@@ -353,6 +361,12 @@ impl Reader<'_> {
                 if !legacy {
                     self.skip(4)?;
                 }
+            }
+            // a spline's control points (2018): u16 n, their point handles
+            "cptsSplineList_c" => {
+                let n = self.u16()?;
+                let pts = self.objects_n(n.into())?;
+                self.put(id, "points", pts);
             }
             "sgSketch" => self.sketch(id)?,
             "moSketchRegion_c" => {
@@ -490,6 +504,15 @@ impl Reader<'_> {
             "sgExtEnt_c" => {
                 let r = self.object()?;
                 self.put(id, "ref", r);
+            }
+            // a sweep's circle (a model edge, its profile's): the entity, then bytes up to the
+            // next object
+            "moCircleRef_w" => {
+                let e = self.object()?;
+                self.put(id, "ent", e);
+                if let Some(k) = (0..400).find(|&k| self.object_starts_at(self.p + k, false)) {
+                    self.skip(k)?;
+                }
             }
             // a plane constraint's line or plane (2016): the entity, then bytes up to the next
             // object (a version block, the line's ends, …)
@@ -1271,7 +1294,9 @@ impl Reader<'_> {
                 r?
             }
             "moDisplayRevolveDim_c" => self.display_dim(id, None, 246)?,
-            "moDisplayCircularPattCntDim_c" | "moDisplayDim_c" => self.display_dim(id, None, 0)?,
+            "moDisplayCircularPattCntDim_c" | "moDisplayLinearPattCntDim_c" | "moDisplayDim_c" => {
+                self.display_dim(id, None, 0)?
+            }
             "moDisplayRadialDim_c" => {
                 self.display_dim(id, None, if legacy { 122 } else { 124 })?;
                 let h = self.objects[id].obj("handle");
@@ -1373,6 +1398,7 @@ impl Reader<'_> {
             "moSkDimHandleValG2_c"
             | "moSkDimHandleRadial_c"
             | "moSkDimHandleCircularPattCnt_c"
+            | "moSkDimHandleLinearPattCnt_c"
             | "moSkDimHandleOffset_c" => {
                 // 63 bytes in 2011, 103 in 2022, 67 in 2016: where the sketch (a reference to
                 // the sgSketch) is
@@ -1837,6 +1863,8 @@ impl Reader<'_> {
                 self.sketch_dim_head(id)?;
                 self.skip(4 + 2 + 2 + 4 + 2 + 2)?;
             }
+            // (a linear pattern's count, 2018: the rest is the pattern's)
+            "sgLinearPattCntDim" => self.sketch_dim_head(id)?,
             "sgCircularPattCntDim" => {
                 self.sketch_dim_head(id)?;
                 self.skip(12)?;
@@ -2660,7 +2688,16 @@ impl Reader<'_> {
         self.skip(6)?;
         let arcs = self.segments(true)?;
         self.put(id, "arcs", arcs);
-        self.skip(30)?;
+        // (2018: the splines in the second of the lists after the arcs, each a segment's
+        // record, u16, its control points' list, 140 bytes and u16; then the other lists)
+        if (11000..12000).contains(&self.version) && self.peek_u16_at(self.p + 6) != 0 {
+            self.skip(6)?;
+            let splines = self.spline_records()?;
+            self.put(id, "splines", splines);
+            self.skip(18)?;
+        } else {
+            self.skip(30)?;
+        }
         let n = self.u16()?;
         let diams = self.objects_n(n.into())?;
         let n = self.u16()?;
@@ -2678,7 +2715,12 @@ impl Reader<'_> {
         for k in 1..=3 {
             rels.extend(self.relations(k, 0)?);
         }
-        self.skip(6)?;
+        // (2018 linear patterns: u16, u16 n, then the directions: u32 kind, u32 12 or 42, u32 1)
+        let linear = (11000..12000).contains(&self.version)
+            && (1..=16).contains(&self.peek_u16_at(self.p + 2))
+            && matches!(self.peek_u32_at(self.p + 8), 12 | 42)
+            && self.peek_u32_at(self.p + 12) == 1;
+        self.skip(if linear { 2 } else { 6 })?;
         let n = self.u16()?;
         let mut patterns = Vec::new();
         for _ in 0..n {
@@ -2687,6 +2729,14 @@ impl Reader<'_> {
         self.put(id, "patterns", patterns);
         rels.extend(self.relations(2, 20)?);
         self.put(id, "relations", rels);
+        // (and 4 bytes after these relations, 2018, with patterns)
+        if (11000..12000).contains(&self.version)
+            && n > 0
+            && !self.object_starts_at(self.p, false)
+            && self.object_starts_at(self.p + 4, false)
+        {
+            self.skip(4)?;
+        }
         self.object_as("@oblist")?;
         // (a sketch an equation in Config-0 names, with converted model edges: u16 1, u16 n,
         // the n edges' references, n u32 and n × (u16, the sketch entity each became), then
@@ -3043,6 +3093,15 @@ impl Reader<'_> {
             let s = self.f64()?;
             self.put(id, "scale2", s);
             self.skip(5)?;
+        } else if (11000..12000).contains(&self.version)
+            && self.class_at(self.p).is_some_and(|c| c == "moRefPlane_c")
+            && self.peek_u16_at(self.p + 2) == 0
+        {
+            // (on an assembly's plane, 2018: the sketch's copy of it, a plane feature written
+            // inside it, no placement)
+            let h = self.object()?;
+            self.put(id, "own_plane", h);
+            return Ok(());
         } else {
             self.skip(6)?;
             self.rotation(id)?;
@@ -3175,6 +3234,69 @@ impl Reader<'_> {
         Ok(out)
     }
 
+    /// A 2018 sketch's splines: u16 n, 4 bytes, then per spline a segment's record (as
+    /// [`Self::segments`]'), u16, the control points' list (`cptsSplineList_c`) and the
+    /// curve's data.
+    fn spline_records(&mut self) -> Res<Vec<Val>> {
+        let n = self.u16()?;
+        self.skip(4)?;
+        let mut out = Vec::new();
+        for _ in 0..n {
+            let order = self.u32()?;
+            let sid = self.i32()?;
+            let ext = self.attrs()?;
+            let s = self.u16()?;
+            let e = self.u16()?;
+            let a = self.u16()?;
+            let b = self.u16()?;
+            self.skip(8)?;
+            let t = self.u32()?;
+            self.skip(2)?;
+            let pts = self.object()?;
+            // (then 84 bytes, u16 1, the knots (u32 n, n f64), the control points (u32 n,
+            // n × 3 f64), u32, i32 m and when m ≥ 0 u32 n and n f64, 32 bytes, u32 flag: when
+            // 0xfe000001 a compressed copy (28 bytes, u32 length, the bytes) and 10 bytes;
+            // then 4 bytes)
+            self.skip(84)?;
+            self.skip(2)?;
+            let nk = self.u32()?;
+            if nk > 10_000 {
+                return self.err(format!("spline: {nk} knots"));
+            }
+            self.skip(8 * nk as usize)?;
+            let nc = self.u32()?;
+            if nc > 10_000 {
+                return self.err(format!("spline: {nc} control points"));
+            }
+            self.skip(24 * nc as usize)?;
+            self.skip(4)?;
+            let m = self.i32()?;
+            if m >= 0 {
+                let c = self.u32()?;
+                self.skip(8 * c.min(10_000) as usize)?;
+            }
+            self.skip(32)?;
+            if self.u32()? == 0xfe00_0001 {
+                self.skip(28)?;
+                let len = self.u32()?;
+                self.skip(len as usize + 10)?;
+            }
+            self.skip(4)?;
+            out.push(Val::List(vec![
+                Val::from(order),
+                Val::from(sid),
+                ext,
+                Val::from(s),
+                Val::from(e),
+                Val::from(a),
+                Val::from(b),
+                Val::from(t),
+                pts,
+            ]));
+        }
+        Ok(out)
+    }
+
     /// Relations constraining `k` entities: u16 count, then per relation 8 bytes, i32 −1, 16
     /// bytes (14 in 2011), u32 type (`swConstraintType_e`), u32 2, (2011: u16), u16, i16, u16,
     /// the handles, and per arity a tail. Values: [type, handles...].
@@ -3213,10 +3335,10 @@ impl Reader<'_> {
             for _ in 0..k {
                 v.push(self.object()?);
             }
-            // (a relation to a spline, 2019: u16, u16 1 and an array of its helper data
-            // (sgDimEntityHelpData_c or nulls), then a tail of 34 bytes)
+            // (a relation to a spline, 2018 and 2019: u16, u16 1 and an array of its helper
+            // data (sgDimEntityHelpData_c or nulls), then a tail of 34 bytes)
             let spline = k == 2
-                && (12000..13000).contains(&self.version)
+                && (11000..13000).contains(&self.version)
                 && (1..=4).contains(&self.peek_u16())
                 && self.class_at(self.p + 4).is_some_and(|c| c == "suObArray");
             if spline {
@@ -3241,6 +3363,40 @@ impl Reader<'_> {
     /// handle, handle, handle, centre, count dimension].
     fn sketch_pattern(&mut self) -> Res<Val> {
         let kind = self.u32()?;
+        // (a linear pattern's direction, 2018: u32 kind (7, 27, 34), u32 12 or 42, u32 1, 6
+        // bytes, u16 n, u16, 28 bytes (the direction's three doubles last), two line handles,
+        // 10 bytes, the count dimension, then 26 bytes from a u32 76)
+        if (11000..12000).contains(&self.version)
+            && matches!(self.peek_u32_at(self.p), 12 | 42)
+            && self.peek_u32_at(self.p + 4) == 1
+        {
+            self.skip(8 + 6)?;
+            let n = self.u16()?;
+            self.skip(2 + 28)?;
+            // (4 bytes more after a handle to no line, id 0x777f)
+            let a = self.object()?;
+            if !self.object_starts_at(self.p, false) && self.object_starts_at(self.p + 4, false) {
+                self.skip(4)?;
+            }
+            let b = self.object()?;
+            if !self.object_starts_at(self.p + 10, false)
+                && self.object_starts_at(self.p + 14, false)
+            {
+                self.skip(4)?;
+            }
+            self.skip(10)?;
+            let count = self.object()?;
+            let tail = &self.b[self.p..self.b.len().min(self.p + 64)];
+            let k = tail
+                .windows(8)
+                .position(|w| w == [0x4c, 0, 0, 0, 2, 0, 0, 0])
+                .ok_or_else(|| ArchiveError::Other {
+                    message: "linear sketch pattern: no tail".into(),
+                    at: self.p,
+                })?;
+            self.skip(k + 26)?;
+            return Ok(Val::List(vec![Val::from(kind), Val::from(n), a, b, count]));
+        }
         self.skip(8 + 6)?;
         let n = self.u16()?;
         self.skip(2 + 24)?;
