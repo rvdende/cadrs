@@ -2454,11 +2454,11 @@ fn plan_reads(
                         .map(|(_, c)| c.clone())
                         .or_else(|| pre.get(&k).map(|c| c.to_string()))
                 });
-        // a hole wizard's profile and position sketches (made with it, before it: lower ids)
-        // are written inside it: no start of one ends its stretch
+        // a hole wizard's profile and position sketches, and a helix's sketch (made before it:
+        // lower ids), are written inside it: no start of one ends its stretch
         let hole_id = matches!(
             class_at_slot.as_deref(),
-            Some("moHoleWzd_c" | "moAdvHoleWzd_c")
+            Some("moHoleWzd_c" | "moAdvHoleWzd_c" | "moHelix_c")
         )
         .then(|| {
             // (its node's id from the bytes: the read that stopped in it kept no fields)

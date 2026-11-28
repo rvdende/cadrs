@@ -1950,6 +1950,37 @@ impl Cx<'_> {
                     Some(s)
                 }
             });
+        let chooser = self
+            .a
+            .objects
+            .iter()
+            .find(|c| c.class == "moContourChooser_c" && o.at <= c.at && c.at < o.end);
+        // (no chooser in the feature, as in a 2020 part: its profile's (a child of the
+        // feature), kept with the profile; for a feature only, not for the sketch's regions)
+        let kept = || {
+            if o.class == "moProfileFeature_c" {
+                return None;
+            }
+            let p = o
+                .list("children")
+                .iter()
+                .filter_map(|c| self.obj(Some(c)))
+                .find(|c| c.class == "moProfileFeature_c")?;
+            let c = p
+                .list("chooser")
+                .iter()
+                .filter_map(|c| self.obj(Some(c)))
+                .find(|c| c.class == "moContourChooser_c")?;
+            let l = c.list("contours");
+            (!l.is_empty()).then(|| (l.to_vec(), self.obj(p.get("sketch"))))
+        };
+        let (contours, sketch) = match chooser {
+            Some(c) => (c.list("contours").to_vec(), sketch),
+            None => match kept() {
+                Some((l, s)) => (l, s),
+                None => return Vec::new(),
+            },
+        };
         let curve_of: std::collections::HashMap<i64, u32> = sketch
             .map(|s| {
                 ["lines", "arcs"]
@@ -1962,15 +1993,7 @@ impl Cx<'_> {
                     .collect()
             })
             .unwrap_or_default();
-        let Some(c) = self
-            .a
-            .objects
-            .iter()
-            .find(|c| c.class == "moContourChooser_c" && o.at <= c.at && c.at < o.end)
-        else {
-            return Vec::new();
-        };
-        c.list("contours")
+        contours
             .iter()
             .filter_map(|k| self.obj(Some(k)))
             .map(|k| {
