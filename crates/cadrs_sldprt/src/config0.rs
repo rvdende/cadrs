@@ -238,6 +238,17 @@ impl Reader<'_> {
             })(),
             "moStamp_c" => self.seq(id, "u32 a, u16 b, u32 time, str what"),
             "moVisualProperties_c" => self.visual(id),
+            // (a parameter at the part's level, as a sheet-metal part's: its node, the value,
+            // u8)
+            "moLengthParameter_c" | "moAngleParameter_c" if !self.legacy && self.depth == 2 => {
+                (|| {
+                    let n = self.object()?;
+                    self.put(id, "node", n);
+                    let v = self.f64()?;
+                    self.put(id, "value", v);
+                    self.skip(1)
+                })()
+            }
             // (the part's list, 2018–2021: 4 bytes after its items)
             "suObList"
                 if !self.legacy && (11000..15000).contains(&self.version) && self.depth == 2 =>
@@ -311,10 +322,22 @@ impl Reader<'_> {
                         self.seq(id, "u32 flag")?;
                         self.visual(id)?;
                         let face = self.class_at(self.p);
-                        if !face.is_some_and(|c| c.starts_with("moComp")) {
+                        if !face.is_some_and(|c| c.starts_with("moComp") || c == "moFaceRef_c") {
                             break;
                         }
                         self.object()?;
+                        // (u32 1 and the kind, 101–110: where the face's name read long, as
+                        // a 2020 part's can, up to 10 bytes back)
+                        let trailer = |r: &Self, q: usize| {
+                            r.peek_u32_at(q) == 1 && (101..=110).contains(&r.peek_u32_at(q + 4))
+                        };
+                        if !trailer(self, self.p)
+                            && let Some(d) = [2, 4, 6, 8, 10]
+                                .into_iter()
+                                .find(|&d| self.p >= d && trailer(self, self.p - d))
+                        {
+                            self.p -= d;
+                        }
                         self.seq(id, "u32 c, u32 kind, u32 face")?;
                     }
                     self.skip(5)
@@ -537,8 +560,25 @@ impl Reader<'_> {
             self.object()?;
         }
         self.part_node = true;
-        for _ in 0..13 {
-            self.object()?;
+        // (13 objects, and any parameters at the part's level among them: a sheet-metal
+        // part's)
+        let mut n = 0;
+        while n < 13 {
+            let o = self.object()?;
+            if !matches!(
+                self.class_of(&o),
+                Some("moLengthParameter_c" | "moAngleParameter_c")
+            ) {
+                n += 1;
+            }
+        }
+        // (2018–2021: the part's list, when it's null, is still followed by its 4 bytes)
+        if (11000..15000).contains(&self.version)
+            && !self.object_starts_at(self.p, false)
+            && self.b.get(self.p..self.p + 4) == Some(&[0, 0, 0, 0][..])
+            && self.object_starts_at(self.p + 4, false)
+        {
+            self.skip(4)?;
         }
         self.object()?;
         loop {
