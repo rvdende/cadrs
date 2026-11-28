@@ -690,6 +690,57 @@ impl Reader<'_> {
                 let s = self.str()?;
                 self.put(id, "s", s);
             }
+            // a component met in the context of an assembly (a sketch's reference to geometry of
+            // another part there): u16 2, the chain of assemblies down to it, u32, the
+            // configuration's name, u32, u32, 10 bytes; then, for a face's or edge's own
+            // component, a component's fields up to its tail (16 × ff and the version's bytes)
+            "moContextChainComponent_c" if !legacy && self.version >= 11000 => {
+                self.skip(2)?;
+                let mut chain = Vec::new();
+                while self
+                    .class_at(self.p)
+                    .is_some_and(|c| c == "moReferenceChain_c" || c == "moExtFeatureList_c")
+                {
+                    chain.push(self.object()?);
+                }
+                self.put(id, "chain", chain);
+                self.skip(4)?;
+                let config = self.str()?;
+                self.put(id, "config", config);
+                self.skip(4 + 4 + 10)?;
+                let ff = [0xffu8; 16];
+                let window = &self.b[self.p..self.b.len().min(self.p + 64)];
+                if let Some(k) = window.windows(16).position(|w| w == ff) {
+                    self.skip(k + self.comp_tail())?;
+                }
+            }
+            // u16 (0 in those seen)
+            "moReferenceChain_c" => self.skip(2)?,
+            // u16 n, u16, then the n assemblies (or the part) of the chain, outermost first
+            "moExtFeatureList_c" => {
+                let n = self.u16()?;
+                self.skip(2)?;
+                let items = self.objects_n(n.into())?;
+                self.put(id, "items", items);
+            }
+            // one link of the chain: its file, its name, 3 bytes, a stamp, four strings, i32 −1,
+            // 5 bytes, the instance's name, u16, i32 −1
+            "moExtFeature_c" => {
+                let path = self.object()?;
+                self.put(id, "path", path);
+                let name = self.object()?;
+                self.put(id, "name", name);
+                self.skip(3)?;
+                let stamp = self.u32()?;
+                self.put(id, "stamp", stamp);
+                for _ in 0..4 {
+                    self.str()?;
+                }
+                self.skip(4 + 5)?;
+                let inst = self.object()?;
+                self.put(id, "instance", inst);
+                self.skip(2 + 4)?;
+            }
             "moPLineProjIdRep_c" => {
                 self.rep_head(id)?;
                 let i = self.object()?;
@@ -957,6 +1008,16 @@ impl Reader<'_> {
                 self.skip(1)?;
                 let f = self.object_as("moFaceRef_c")?;
                 self.put(id, "face", f);
+                // (a face met in an assembly's context: the face's tail is 4 bytes shorter, and
+                // a component in that context follows, its chain 4 bytes on)
+                if self.p >= 4
+                    && self.class_at(self.p).is_some_and(|c| c == "moReferenceChain_c")
+                    && self
+                        .class_at(self.p - 4)
+                        .is_some_and(|c| c == "moContextChainComponent_c")
+                {
+                    self.p -= 4;
+                }
                 let b = self.object()?;
                 self.put(id, "face2", b);
             }
