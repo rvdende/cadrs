@@ -1982,6 +1982,22 @@ impl Reader<'_> {
                 self.put(id, "h", h);
                 self.skip(6 + 28)?;
             }
+            // a dimension on three entities (2025): as a distance's, with three handles and a
+            // tail 2 bytes longer
+            "sgValG3Dim" => {
+                self.sketch_dim_head(id)?;
+                let b = vec![
+                    Val::from(self.u32()?),
+                    Val::from(self.u16()?),
+                    Val::from(self.u16()?),
+                    Val::from(self.u32()?),
+                ];
+                self.put(id, "b", b);
+                let h = vec![self.object()?, self.object()?, self.object()?];
+                self.put(id, "h", h);
+                // (36 bytes: the length that reads furthest in the one sample; not checked further)
+                self.skip(36)?;
+            }
             // (sgSkOffsetDim: an offset entities' distance, laid out the same)
             // offset entities' loops: u16 n and the loops; a loop: u32, u32, u16 n and its edges
             // (each the u32 id of the entity offset)
