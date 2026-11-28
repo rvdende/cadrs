@@ -295,6 +295,18 @@ impl Reader<'_> {
                 let r = self.object()?;
                 self.put(id, "ref", r);
             }
+            // a plane constraint's line or plane (2016): the entity, then bytes up to the next
+            // object (a version block, the line's ends, …)
+            "moTempAxisRef_w" | "moPlaneRef_w"
+                if self.early_node()
+                    && self.inside("moConstraintCoincLinePerpPlaneRefplaneData_c") =>
+            {
+                let e = self.object()?;
+                self.put(id, "ent", e);
+                if let Some(k) = (0..240).find(|&k| self.object_starts_at(self.p + k, false)) {
+                    self.skip(k)?;
+                }
+            }
             "moSketchExtRef_w" | "moTempAxisRef_w" | "moLineRef_w" => {
                 let e = self.object()?;
                 let edge = self.class_of(&e) == Some("moCompEdge_c");
@@ -1019,15 +1031,14 @@ impl Reader<'_> {
                 }) {
                     self.skip(k)?;
                     let mut refs = Vec::new();
-                    while self
-                        .class_at(self.p)
-                        .is_some_and(|c| c == "moConstraintRefplaneInterfaceData_c")
-                    {
+                    let part = |r: &Self, k: usize| {
+                        r.class_at(r.p + k).is_some_and(|c| {
+                            c == "moConstraintRefplaneInterfaceData_c" || c.ends_with("Geom_c")
+                        })
+                    };
+                    while part(self, 0) {
                         refs.push(self.object()?);
-                        let next = (0..64).find(|&k| {
-                            self.class_at(self.p + k)
-                                .is_some_and(|c| c == "moConstraintRefplaneInterfaceData_c")
-                        });
+                        let next = (0..64).find(|&k| part(self, k));
                         match next {
                             Some(k) => self.skip(k)?,
                             None => break,
@@ -1040,7 +1051,9 @@ impl Reader<'_> {
             // a plane constraint: its geometry (a *Geom_c), which names a line or plane (a *_w
             // reference). Only inside a plane data class that reads them (a class guessed for a
             // stepped-over stretch could otherwise read here)
-            "moConstraintRefplaneInterfaceData_c" | "moRefPlaneCoincidentGeom_c"
+            "moConstraintRefplaneInterfaceData_c"
+            | "moRefPlaneCoincidentGeom_c"
+            | "moRefPlanePerpendicularGeom_c"
                 if self.inside("moConstraintCoincLinePerpPlaneRefplaneData_c") =>
             {
                 let o = self.object()?;
@@ -1048,7 +1061,8 @@ impl Reader<'_> {
                     "moConstraintRefplaneInterfaceData_c" => {
                         self.class_of(&o).is_some_and(|c| c.ends_with("Geom_c"))
                     }
-                    _ => self.class_of(&o).is_some_and(|c| c.ends_with("_w")),
+                    // (an unused constraint slot holds none)
+                    _ => o == Val::Null || self.class_of(&o).is_some_and(|c| c.ends_with("_w")),
                 };
                 if !ok {
                     return self.err(format!("{class}: not a constraint's reference"));

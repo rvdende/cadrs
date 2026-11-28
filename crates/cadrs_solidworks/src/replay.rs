@@ -1079,9 +1079,11 @@ impl Replay<'_> {
         &mut self,
         f: &sw::Feature,
         id: FeatureId,
-        sketch: FeatureId,
+        map: &SketchMap,
+        contours: &[Vec<u32>],
         fr: &mut FeatureReport,
     ) {
+        let sketch = map.feature;
         use cadrs_core::document::RegionRef;
         if !matches!(self.fit_after(f), Some(0 | 1)) {
             return;
@@ -1104,6 +1106,32 @@ impl Replay<'_> {
             return;
         };
         let mut subsets: Vec<Vec<usize>> = Vec::new();
+        // The contours the feature picks, where read (each by its boundary curves' ids): the
+        // regions with those outer boundaries, tried first.
+        if !contours.is_empty() {
+            let picked: Option<Vec<usize>> = contours
+                .iter()
+                .map(|c| {
+                    let mut want: Vec<CurveId> = c
+                        .iter()
+                        .map(|i| map.by_id.get(&(*i as i32)).copied())
+                        .collect::<Option<_>>()?;
+                    want.sort();
+                    want.dedup();
+                    regs.iter().position(|r| {
+                        let mut have = r.curves.clone();
+                        have.sort();
+                        have.dedup();
+                        have == want
+                    })
+                })
+                .collect();
+            if let Some(mut p) = picked {
+                p.sort();
+                p.dedup();
+                subsets.push(p);
+            }
+        }
         subsets.extend((0..n).map(|skip| (0..n).filter(|&i| i != skip).collect()));
         subsets.extend((0..n).map(|i| vec![i]));
         if n <= 5 {
@@ -1861,7 +1889,7 @@ impl Replay<'_> {
                 }
                 let kinds: Vec<FeatureKind> = tries.into_iter().map(FeatureKind::Extrude).collect();
                 self.pick(f, id, &kinds, fr);
-                self.pick_regions(f, id, map.feature, fr);
+                self.pick_regions(f, id, &map, &x.contours, fr);
                 return Ok(());
             }
             None => {}
