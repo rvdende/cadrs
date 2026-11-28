@@ -263,7 +263,7 @@ impl Reader<'_> {
                 }
             }
             // ---- sketches ----
-            "@oblist" | "suObList" => {
+            "@oblist" | "suObList" | "suObArray" => {
                 let n = self.count()?;
                 let items = self.objects_n(n)?;
                 self.put(id, "items", items);
@@ -2038,7 +2038,52 @@ impl Reader<'_> {
             let n = self.u16()?;
             let c = self.objects_n(n.into())?;
             self.put(id, "chooser", c);
-            return self.skip_to_next_feature(400);
+            if self.skip_to_next_feature(400).is_ok() {
+                return Ok(());
+            }
+            // (2020: then the sketch's chains, an array object, and its contour edges as a
+            // chain of reps: read on trial object by object, each within a few bytes of the
+            // last, up to the next feature; undone where that doesn't reach one)
+            // (not where the chooser's read ended inside a class definition: it overran)
+            let inside_def = (self.p.saturating_sub(70)..self.p).any(|q| {
+                self.b.get(q..q + 6).is_some_and(|h| {
+                    h[0] == 0xff
+                        && h[1] == 0xff
+                        && h[3] == 0
+                        && h[5] == 0
+                        && q + 6 + usize::from(h[4]) > self.p
+                        && self.object_starts_at(q, false)
+                })
+            });
+            if inside_def {
+                return self.skip_to_next_feature(400);
+            }
+            let cp = self.checkpoint();
+            let walked = (|| {
+                let mut more = Vec::new();
+                for _ in 0..4096 {
+                    let k = (0..64)
+                        .find(|&k| self.object_starts_at(self.p + k, false))
+                        .ok_or(())?;
+                    if self.next_is_feature(self.p + k) {
+                        self.skip(k).map_err(|_| ())?;
+                        return Ok(more);
+                    }
+                    self.skip(k).map_err(|_| ())?;
+                    more.push(self.chain_object().map_err(|_| ())?);
+                }
+                Err(())
+            })();
+            return match walked {
+                Ok(more) => {
+                    self.put(id, "tail_objects", more);
+                    Ok(())
+                }
+                Err(()) => {
+                    self.rollback(cp);
+                    self.skip_to_next_feature(400)
+                }
+            };
         }
         if t > 101 && t & 1 == 1 && self.peek_u16() == 18 {
             self.skip(2)?;
@@ -2514,7 +2559,15 @@ impl Reader<'_> {
         let b = self.object()?;
         self.skip(6)?;
         let c = self.object()?;
-        self.skip(8)?;
+        // (8 bytes; 4 in a 2020 part's)
+        let gap = if !self.object_starts_at(self.p + 8, false)
+            && self.object_starts_at(self.p + 4, false)
+        {
+            4
+        } else {
+            8
+        };
+        self.skip(gap)?;
         let centre = self.object()?;
         self.skip(6)?;
         let count = self.object()?;
