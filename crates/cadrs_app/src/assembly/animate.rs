@@ -130,6 +130,57 @@ pub fn stop(world: &mut World) {
     world.resource_mut::<super::AssemblyParts>().preview = restore;
 }
 
+/// A scripted step (`Custom("pose J1=40 J2=-30")`): shows the active assembly with the named
+/// mates at those values (degrees, or mm along a sliding mate), each along its first degree of
+/// freedom, as the Animate dialog's preview does: nothing is written. `pose` alone shows the
+/// assembly as the document has it.
+pub fn script_pose(world: &mut World, arg: &str) {
+    let Some((model, solids)) = super::mate_dialog::model_and_solids(world) else {
+        warn!("pose {arg}: the active tab is not an assembly");
+        return;
+    };
+    let mut drives = Vec::new();
+    let mut movers = Vec::new();
+    for word in arg.split_whitespace() {
+        let Some((name, value)) = word.split_once('=') else {
+            warn!("pose {arg}: {word} is not <mate>=<value>");
+            return;
+        };
+        let Ok(value) = value.parse::<f64>() else {
+            warn!("pose {arg}: {value} is not a number");
+            return;
+        };
+        let Some(feature) = model.mates.iter().find(|m| m.name == name) else {
+            warn!("pose {arg}: no mate {name}");
+            return;
+        };
+        let Some(&dof) = feature.mate().and_then(|m| m.mate_type.dof().first()) else {
+            warn!("pose {arg}: {name} does not move");
+            return;
+        };
+        drives.push(Drive {
+            mate: feature.id,
+            dof,
+            value: if dof.is_angle() {
+                value.to_radians()
+            } else {
+                value
+            },
+        });
+        movers.extend(first_mover(&model, feature.id));
+    }
+    let opts = SolveOptions {
+        movers,
+        snap: None,
+        drives,
+        snap_only: false,
+        hold_free: true,
+        keep_sides: true,
+    };
+    let sol = cadrs_core::assembly::solve(&model, &solids, &opts);
+    world.resource_mut::<super::AssemblyParts>().preview = sol.changed(&model).into_iter().collect();
+}
+
 fn first_mover(model: &Assembly, mate: MateId) -> Option<InstanceId> {
     let ground = cadrs_core::assembly::solver::grounded(model);
     model
