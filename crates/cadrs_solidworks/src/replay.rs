@@ -1044,6 +1044,34 @@ impl Replay<'_> {
         Some(fit > 0)
     }
 
+    /// The distances from `plane` of SolidWorks' body's planar faces parallel to it after `f`
+    /// (where an up-to end can stop), nearest first.
+    fn levels_after(&mut self, f: &sw::Feature, plane: PlaneRef) -> Vec<f64> {
+        let Some((_, after)) = self.mark_after(f).and_then(|m| self.saved_at(m)) else {
+            return Vec::new();
+        };
+        let pf = plane.frame();
+        let n = pf.normal();
+        let mut out: Vec<f64> = Vec::new();
+        for p in &after {
+            for face in &p.solid.faces {
+                let Some(fp) = &face.plane else { continue };
+                let m = cross(fp.u, fp.v);
+                let len = norm3(m);
+                if len < 1e-12 || norm3(cross(scale3(m, 1.0 / len), n)) > 1e-6 {
+                    continue;
+                }
+                let t = dot(sub(fp.origin, pf.origin), n).abs();
+                if t > 1e-6 && !out.iter().any(|o| (o - t).abs() < 1e-6) {
+                    out.push(t);
+                }
+            }
+        }
+        out.sort_by(f64::total_cmp);
+        out.truncate(16);
+        out
+    }
+
     /// Which of the sketch's regions extrude `id` takes, where the whole sketch doesn't build
     /// SolidWorks' body after it (the contours a SolidWorks feature picks aren't read): all
     /// but one, one alone, and (up to five regions) every other choice, against that body.
@@ -1657,6 +1685,8 @@ impl Replay<'_> {
             1 => (EndType::ThroughAll, false),
             2 => (EndType::UpToNext, false),
             6 => (EndType::Blind, true),
+            // Through all both ways: the second direction through all too (below).
+            9 => (EndType::ThroughAll, false),
             e => {
                 fr.notes
                     .push(format!("end condition {e} replayed as blind"));
@@ -1664,10 +1694,10 @@ impl Replay<'_> {
             }
         };
         let d1 = depth(&x.depth);
-        let second = (x.both_directions && !symmetric).then(|| {
+        let second = ((x.both_directions || x.end == 9) && !symmetric).then(|| {
             let d = depth(&x.depth2);
             EndCondition {
-                end: if x.end == 1 {
+                end: if matches!(x.end, 1 | 9) {
                     EndType::ThroughAll
                 } else {
                     EndType::Blind
@@ -1811,6 +1841,23 @@ impl Replay<'_> {
                         flip,
                         ..base.clone()
                     });
+                }
+                // Up to a vertex, surface, body or an offset from one (their faces aren't
+                // read): blind to each level of SolidWorks' body after it, parallel to the sketch.
+                if !matches!(x.end, 0 | 1 | 2 | 6 | 9) || x.end_unknown {
+                    for t in self.levels_after(f, plane) {
+                        for flip in [first, !first] {
+                            tries.push(ExtrudeFeature {
+                                end: EndType::Blind,
+                                symmetric: false,
+                                second: None,
+                                flip,
+                                depth: t,
+                                depth_expr: format!("{} mm", fmt_num(t)),
+                                ..base.clone()
+                            });
+                        }
+                    }
                 }
                 let kinds: Vec<FeatureKind> = tries.into_iter().map(FeatureKind::Extrude).collect();
                 self.pick(f, id, &kinds, fr);
