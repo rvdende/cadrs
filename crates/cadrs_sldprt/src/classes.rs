@@ -2164,6 +2164,39 @@ impl Reader<'_> {
             // the node, 66 bytes, the partition mark, the split body (moSolidRef_w), the body feature it came from
             // (moBodyFeatRef_w), two records, the body as a compressed Parasolid transmit; then
             // data not decoded (the part it came from, a transform) up to the next feature
+            // a sheet-metal flat pattern (cadmpeg's sldprt.md §2): the node (its bend-lines
+            // sketches as children), 122 bytes, a null pointer and a moCompFeature_c, 269 bytes
+            // ending in u32 4 four times, i32 −1, u32 0, u32 1 and an id, then the per-body
+            // sheet-metal data
+            "moTemplateFlatPattern_c" => {
+                self.feature(id)?;
+                let comp = (0..200).find(|&k| {
+                    self.class_at(self.p + k).is_some_and(|c| c == "moCompFeature_c")
+                });
+                if let Some(k) = comp {
+                    self.skip(k)?;
+                    let c = self.object()?;
+                    self.put(id, "comp", c);
+                }
+                let run = |r: &Self, q: usize| {
+                    (0..4).all(|i| r.peek_u32_at(q + 4 * i) == 4)
+                        && r.peek_u32_at(q + 16) == u32::MAX
+                        && r.peek_u32_at(q + 20) == 0
+                        && r.peek_u32_at(q + 24) == 1
+                };
+                let Some(k) = (0..600).find(|&k| run(self, self.p + k)) else {
+                    return Err(ArchiveError::NoReader { class: format!("{class} (its tail)"), at });
+                };
+                self.skip(k + 32)?;
+                if self.class_at(self.p).is_some_and(|c| c.starts_with("moPerBodySheetMetalData")) {
+                    let d = self.object()?;
+                    self.put(id, "per_body", d);
+                }
+            }
+            // per body of a sheet-metal part: u16 0 and two u32
+            "moPerBodySheetMetalDataNew_c" => {
+                self.skip(2 + 8)?;
+            }
             "moSplitBody_c" => {
                 self.feature(id)?;
                 let mark = (0..200)
@@ -2700,7 +2733,7 @@ impl Reader<'_> {
     /// A feature node as SolidWorks 2015–2016 (versions 8000 and 9000) write it: no comment,
     /// and nothing after the 54-byte tail but two bytes.
     /// Saved by SolidWorks 2012-2014 (versions 5000..8000, the OLE2 container, read as legacy).
-    fn mid(&self) -> bool {
+    pub(crate) fn mid(&self) -> bool {
         self.legacy && (5000..8000).contains(&self.version)
     }
 

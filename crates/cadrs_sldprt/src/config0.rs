@@ -257,6 +257,29 @@ impl Reader<'_> {
                     self.object()?;
                 }
                 self.seq(id, "u32 created, u32 nextId")?;
+                // (2012-2014: the external objects next, then the rest not split yet, up to
+                // the version and the next object)
+                if self.mid() && self.peek_u16() == 0xffff {
+                    while self
+                        .class_at(self.p)
+                        .is_some_and(|c| c.starts_with("moExtObject"))
+                    {
+                        self.object()?;
+                    }
+                    let v = self.version;
+                    let k = (0..800)
+                        .find(|&k| {
+                            self.peek_u32_at(self.p + k) == v
+                                && self.object_starts_at(self.p + k + 4, false)
+                                && self.peek_u16_at(self.p + k + 4) & 0x8000 != 0
+                        })
+                        .ok_or_else(|| ArchiveError::Other {
+                            message: "header: no version".into(),
+                            at: self.p,
+                        })?;
+                    self.skip(k)?;
+                    return self.seq(id, "u32 version");
+                }
                 // (no u16 or stamp in some 2017 parts: the object at once)
                 if self.legacy || !self.object_starts_at(self.p, false) {
                     self.seq(id, "u16 a, u32 stampA")?;
@@ -288,7 +311,11 @@ impl Reader<'_> {
                 Ok(())
             })(),
             "moStamp_c" => self.seq(id, "u32 a, u16 b, u32 time, str what"),
-            "moVisualProperties_c" => self.visual(id),
+            "moVisualProperties_c" => (|| {
+                self.visual(id)?;
+                // (2012-2014: 26 bytes more, up to the next class's definition)
+                self.mid_to_next_class(48)
+            })(),
             // a file a 2017 part derives from: its path and name, 3 bytes, a stamp, two
             // strings, bytes, the configuration's name; then 12 bytes, or 16 and the file it
             // in turn derives from
@@ -299,9 +326,8 @@ impl Reader<'_> {
                 self.put(id, "name", name);
                 self.skip(3)?;
                 self.seq(id, "u32 stamp, str s1, str s2")?;
-                let str_at = |r: &Self, at: usize| {
-                    r.b.get(at..at + 3) == Some(&[0xff, 0xfe, 0xff][..])
-                };
+                let str_at =
+                    |r: &Self, at: usize| r.b.get(at..at + 3) == Some(&[0xff, 0xfe, 0xff][..]);
                 let k = (12..=24)
                     .find(|&k| str_at(self, self.p + k))
                     .ok_or_else(|| ArchiveError::Other {
@@ -312,7 +338,8 @@ impl Reader<'_> {
                 self.seq(id, "str config")?;
                 // (12 bytes; the file it derives from after 16, its 12 and a u32; an external
                 // object after 12 is the list's next item)
-                let ext = |r: &Self, at: usize| r.class_at(at).is_some_and(|c| c == "moExtObject_c");
+                let ext =
+                    |r: &Self, at: usize| r.class_at(at).is_some_and(|c| c == "moExtObject_c");
                 if ext(self, self.p + 16) {
                     self.skip(16)?;
                     let o = self.object()?;
@@ -321,12 +348,14 @@ impl Reader<'_> {
                 } else {
                     self.skip(12)
                 }
-            })(),
+            })(
+            ),
             // (2015: no path string after the stamp; 17 bytes, the configuration's name, 12
             // bytes)
-            "moExtObject_c" if !self.legacy && (8000..9000).contains(&self.version) => {
-                self.seq(id, "obj path, obj name, b3, u32 stamp, b17, str config, b12")
-            }
+            "moExtObject_c" if !self.legacy && (8000..9000).contains(&self.version) => self.seq(
+                id,
+                "obj path, obj name, b3, u32 stamp, b17, str config, b12",
+            ),
             // the files a 2017 part derives from: u16 n, the n external objects
             "moExtObjectList_c" => (|| {
                 let n = self.u16()?;
@@ -467,11 +496,15 @@ impl Reader<'_> {
                 self.seq(id, "u32 a, u32 b, u16 c")
             }
             "gcCurvatureObject_c" => self.seq(id, "f64*5 v, b8 filetime"),
-            "moTransRefPlaneData_c" if self.legacy => self.seq(
-                id,
-                "u32 a, u32 b, u32 color, u32 color2, u32 c, u32 d, u8 e, f64*6 size, b24, f64 f, b24, \
-                 f64 g, f64 tol, u32 h, b4 i",
-            ),
+            "moTransRefPlaneData_c" if self.legacy => (|| {
+                self.seq(
+                    id,
+                    "u32 a, u32 b, u32 color, u32 color2, u32 c, u32 d, u8 e, f64*6 size, b24, f64 f, b24, \
+                     f64 g, f64 tol, u32 h, b4 i",
+                )?;
+                // (2012-2014: 14 bytes more)
+                self.mid_to_next_class(48)
+            })(),
             "moTransRefPlaneData_c" => (|| {
                 // (faces with their own look: an index and visual properties each)
                 self.seq(
@@ -489,7 +522,10 @@ impl Reader<'_> {
                 }
                 // (a 2018 part: then u32 n and the n faces with a look of their own, an index and
                 // the visual properties each; then bytes up to the next object)
-                if self.class_at(self.p + 8).is_some_and(|c| c == "moVisualProperties_c") {
+                if self
+                    .class_at(self.p + 8)
+                    .is_some_and(|c| c == "moVisualProperties_c")
+                {
                     let n = self.u32()?;
                     if n > 100_000 {
                         return self.err(format!("{n} faces with a look"));
@@ -575,6 +611,10 @@ impl Reader<'_> {
                         id,
                         "u32 a, u32 flags, i32 id, 22:u32 b, 10000:str comment, u16 d",
                     )?;
+                    // (and the u32 in 2012-2014)
+                    if self.mid() {
+                        self.seq(id, "u32 b")?;
+                    }
                 }
                 let v = self.f64()?;
                 self.put(id, "value", v);
@@ -590,7 +630,14 @@ impl Reader<'_> {
                 self.object()?;
                 self.part_node = false;
                 if !named {
-                    self.seq(id, "u32 a, u32 flags, i32 id, u32 b, 10000:str s, 22:u32 c0")?;
+                    self.seq(
+                        id,
+                        "u32 a, u32 flags, i32 id, u32 b, 10000:str s, 22:u32 c0",
+                    )?;
+                    // (and the last u32 in 2012-2014)
+                    if self.mid() {
+                        self.seq(id, "u32 c0")?;
+                    }
                 }
                 self.seq(
                     id,
@@ -650,7 +697,8 @@ impl Reader<'_> {
                 self.seq(id, LIGHT)?;
                 self.seq(id, "f64 lon, f64 lat")?;
                 // 16 bytes; 14 in some (2018) parts: the next object says
-                let light = |r: &Self, at: usize| r.class_at(at).is_some_and(|c| c.ends_with("Light_c"));
+                let light =
+                    |r: &Self, at: usize| r.class_at(at).is_some_and(|c| c.ends_with("Light_c"));
                 let k = if !self.legacy && !light(self, self.p + 16) && light(self, self.p + 14) {
                     14
                 } else {
@@ -705,7 +753,9 @@ impl Reader<'_> {
                     self.put(id, "relations", l);
                 }
                 // (then the manager's own bytes, up to the next class definition)
-                self.rel_mgr()
+                self.rel_mgr()?;
+                // (a byte short of it in 2012-2014)
+                self.mid_to_next_class(4)
             })(),
             // an equation: its text, 6 bytes, the two sides, 8 bytes, the units, 12 bytes
             "moRelation_c" => (|| {
@@ -796,9 +846,8 @@ impl Reader<'_> {
                         let k = self.peek_u32_at(self.p + o + 4) as usize;
                         if self.peek_u32_at(self.p + o) == 1
                             && (1..100_000).contains(&k)
-                            && let Some(d) = (0..80).find(|&d| {
-                                self.object_starts_at(self.p + o + 8 + 6 * k + d, false)
-                            })
+                            && let Some(d) = (0..80)
+                                .find(|&d| self.object_starts_at(self.p + o + 8 + 6 * k + d, false))
                         {
                             return self.skip(o + 8 + 6 * k + d);
                         }
@@ -888,6 +937,20 @@ impl Reader<'_> {
     }
 
     /// The part document: its node and members, named views, then whatever else it holds.
+    /// In a 2012-2014 configuration, past bytes not split yet up to the next class's definition
+    /// within `max` bytes (where no object starts here).
+    fn mid_to_next_class(&mut self, max: usize) -> Res<()> {
+        if self.mid()
+            && self.peek_u16() != 0xffff
+            && let Some(k) = (1..=max).find(|&k| {
+                self.peek_u16_at(self.p + k) == 0xffff && self.class_at(self.p + k).is_some()
+            })
+        {
+            self.skip(k)?;
+        }
+        Ok(())
+    }
+
     /// A `uoModelData_c` object's bytes, or (`lead` 2, after a null pointer to one) the
     /// material's bytes that follow it: `lead` zero bytes, u32 n, the bodies' looks.
     fn model_data(&mut self, id: usize, lead: usize) -> Res<()> {
@@ -1036,10 +1099,10 @@ impl Reader<'_> {
                 self.skip(k)?;
             }
             if !self.object_starts_at(self.p, false) {
-                // (2022-2023: the part's own node data after the last object, and the view
+                // (2021-2023: the part's own node data (2022: thread data) after the last object, and the view
                 // classes defined in it (moAnnotationView_c, moPrtExplViewManager_c): the
                 // classes before are known, and the features stream says where it starts)
-                if !self.legacy && self.version >= 15000 {
+                if !self.legacy && self.version >= 13000 {
                     self.p = self.b.len();
                     break;
                 }
