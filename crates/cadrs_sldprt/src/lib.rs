@@ -1186,7 +1186,8 @@ impl SwDocument {
                 n[at..].split('/').next()?.parse().ok()
             })
             .max()
-            .or_else(|| self.history_version())
+            // (2012 and later only: the 2011 layouts are read as version 0)
+            .or_else(|| self.history_version().filter(|&v| v >= 5000))
     }
 
     /// The newest version in the `History` stream's `moVersionHistory_c` (files without a

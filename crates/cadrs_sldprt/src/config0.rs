@@ -546,6 +546,15 @@ impl Reader<'_> {
             "moMaterial_c" => (|| {
                 self.object()?;
                 self.u8()?;
+                // (a null model-data pointer, then u32 n bodies, u32 1 and their looks:
+                // 2022-2023)
+                if !self.legacy
+                    && self.peek_u16() == 0
+                    && (1..100_000).contains(&self.peek_u32_at(self.p + 2))
+                    && self.peek_u32_at(self.p + 6) == 1
+                {
+                    return self.model_data(id, 2);
+                }
                 Ok(())
             })(),
             "moDensityParameter_c" => (|| {
@@ -559,86 +568,7 @@ impl Reader<'_> {
                 self.put(id, "value", v);
                 Ok(())
             })(),
-            "uoModelData_c" => (|| {
-                // (a 2018 part with bodies of their own look: 6 bytes, u32 n and the n bodies'
-                // looks, an index and visual properties each, then as the others from their
-                // 28th byte)
-                let n = self.peek_u32_at(self.p + 6);
-                if !self.legacy
-                    && (1..100_000).contains(&n)
-                    && self.peek_u32_at(self.p + 10) == 1
-                    && self.b.get(self.p..self.p + 6).is_some_and(|z| z.iter().all(|&x| x == 0))
-                {
-                    self.skip(6 + 4)?;
-                    // (each: u32, visual properties, the body, then its faces' ids and bytes up
-                    // to the next look, found by its two strings)
-                    let look_at = |r: &Self, q: usize| {
-                        r.b.get(q + 16..q + 19) == Some(&[0xff, 0xfe, 0xff][..])
-                            && r.b.get(q + 20..q + 23) == Some(&[0xff, 0xfe, 0xff][..])
-                    };
-                    for i in 0..n {
-                        self.u32()?;
-                        self.visual(id)?;
-                        if self.object_starts_at(self.p, false) {
-                            self.object()?;
-                        }
-                        if i + 1 < n {
-                            let k = (0..96)
-                                .find(|&k| look_at(self, self.p + k))
-                                .ok_or_else(|| ArchiveError::Other {
-                                    message: "model data: no next body's look".into(),
-                                    at: self.p,
-                                })?;
-                            self.skip(k)?;
-                        } else {
-                            // (the last one's ids: u32 k and k ids, i32 −1, 8 bytes, u32 k and
-                            // k ids; where the body's read ended a few bytes short, found by
-                            // the −1)
-                            // (or a few bytes long: within 8 bytes either way)
-                            let ids_at = |r: &Self, q: usize| {
-                                let k = r.peek_u32_at(q) as usize;
-                                (1..=64).contains(&k) && r.peek_u32_at(q + 4 + 4 * k) == u32::MAX
-                            };
-                            let here = self.p;
-                            if let Some(q) = (here.saturating_sub(8)..=here + 8)
-                                .min_by_key(|&q| q.abs_diff(here))
-                                .filter(|_| !ids_at(self, here))
-                                .and_then(|_| {
-                                    let mut qs: Vec<usize> =
-                                        (here.saturating_sub(8)..=here + 8).collect();
-                                    qs.sort_by_key(|&q| q.abs_diff(here));
-                                    qs.into_iter().find(|&q| ids_at(self, q))
-                                })
-                            {
-                                self.p = q;
-                            }
-                            let k = self.u32()?;
-                            self.skip(4 * k.min(10_000) as usize + 4 + 8)?;
-                            let k = self.u32()?;
-                            self.skip(4 * k.min(10_000) as usize)?;
-                        }
-                    }
-                    // (then the model data's own bytes, fewer than the others': up to the
-                    // next object)
-                    if let Some(k) = (0..=80).find(|&k| self.object_starts_at(self.p + k, false)) {
-                        return self.skip(k);
-                    }
-                }
-                self.seq(id, "b28, 11000:b4, u32 a, u32*2 b, u32 c, u32 d")?;
-                // (no atom after it, in a 2018 part: the atom's own block follows instead, a
-                // version, last id, count and 32 bytes per entry)
-                let v = self.peek_u32_at(self.p);
-                if !self.legacy
-                    && !self.object_starts_at(self.p, false)
-                    && (8000..=20000).contains(&v)
-                    && self.peek_u32_at(self.p + 8) & 0xffff < 1000
-                {
-                    self.seq(id, "u32 version, u32 lastId, u32 count")?;
-                    let n = self.objects[id].u("count").unwrap_or(0) & 0xffff;
-                    self.skip(32 * n as usize)?;
-                }
-                Ok(())
-            })(),
+            "uoModelData_c" => self.model_data(id, 6),
             "moAtom_c" => (|| {
                 // (a named atom's name is a node name holding the fields an unnamed one has
                 // after its null)
@@ -923,6 +853,91 @@ impl Reader<'_> {
     }
 
     /// The part document: its node and members, named views, then whatever else it holds.
+    /// A `uoModelData_c` object's bytes, or (`lead` 2, after a null pointer to one) the
+    /// material's bytes that follow it: `lead` zero bytes, u32 n, the bodies' looks.
+    fn model_data(&mut self, id: usize, lead: usize) -> Res<()> {
+        // (a 2018 part with bodies of their own look: 6 bytes, u32 n and the n bodies'
+        // looks, an index and visual properties each, then as the others from their
+        // 28th byte)
+        let n = self.peek_u32_at(self.p + lead);
+        if !self.legacy
+            && (1..100_000).contains(&n)
+            && self.peek_u32_at(self.p + lead + 4) == 1
+            && self
+                .b
+                .get(self.p..self.p + lead)
+                .is_some_and(|z| z.iter().all(|&x| x == 0))
+        {
+            self.skip(lead + 4)?;
+            // (each: u32, visual properties, the body, then its faces' ids and bytes up
+            // to the next look, found by its two strings)
+            let look_at = |r: &Self, q: usize| {
+                r.b.get(q + 16..q + 19) == Some(&[0xff, 0xfe, 0xff][..])
+                    && r.b.get(q + 20..q + 23) == Some(&[0xff, 0xfe, 0xff][..])
+            };
+            for i in 0..n {
+                self.u32()?;
+                self.visual(id)?;
+                if self.object_starts_at(self.p, false) {
+                    self.object()?;
+                }
+                if i + 1 < n {
+                    let k = (0..96)
+                        .find(|&k| look_at(self, self.p + k))
+                        .ok_or_else(|| ArchiveError::Other {
+                            message: "model data: no next body's look".into(),
+                            at: self.p,
+                        })?;
+                    self.skip(k)?;
+                } else {
+                    // (the last one's ids: u32 k and k ids, i32 −1, 8 bytes, u32 k and
+                    // k ids; where the body's read ended a few bytes short, found by
+                    // the −1)
+                    // (or a few bytes long: within 8 bytes either way)
+                    let ids_at = |r: &Self, q: usize| {
+                        let k = r.peek_u32_at(q) as usize;
+                        (1..=64).contains(&k) && r.peek_u32_at(q + 4 + 4 * k) == u32::MAX
+                    };
+                    let here = self.p;
+                    if let Some(q) = (here.saturating_sub(8)..=here + 8)
+                        .min_by_key(|&q| q.abs_diff(here))
+                        .filter(|_| !ids_at(self, here))
+                        .and_then(|_| {
+                            let mut qs: Vec<usize> = (here.saturating_sub(8)..=here + 8).collect();
+                            qs.sort_by_key(|&q| q.abs_diff(here));
+                            qs.into_iter().find(|&q| ids_at(self, q))
+                        })
+                    {
+                        self.p = q;
+                    }
+                    let k = self.u32()?;
+                    self.skip(4 * k.min(10_000) as usize + 4 + 8)?;
+                    let k = self.u32()?;
+                    self.skip(4 * k.min(10_000) as usize)?;
+                }
+            }
+            // (then the model data's own bytes, fewer than the others': up to the
+            // next object)
+            if let Some(k) = (0..=80).find(|&k| self.object_starts_at(self.p + k, false)) {
+                return self.skip(k);
+            }
+        }
+        self.seq(id, "b28, 11000:b4, u32 a, u32*2 b, u32 c, u32 d")?;
+        // (no atom after it, in a 2018 part: the atom's own block follows instead, a
+        // version, last id, count and 32 bytes per entry)
+        let v = self.peek_u32_at(self.p);
+        if !self.legacy
+            && !self.object_starts_at(self.p, false)
+            && (8000..=20000).contains(&v)
+            && self.peek_u32_at(self.p + 8) & 0xffff < 1000
+        {
+            self.seq(id, "u32 version, u32 lastId, u32 count")?;
+            let n = self.objects[id].u("count").unwrap_or(0) & 0xffff;
+            self.skip(32 * n as usize)?;
+        }
+        Ok(())
+    }
+
     fn part(&mut self, id: usize) -> Res<()> {
         // (2011 and 2015–2017: u32, then the header object)
         if self.legacy || self.class_at(self.p + 4).is_some_and(|c| c == "moHeader_c") {
@@ -986,6 +1001,13 @@ impl Reader<'_> {
                 self.skip(k)?;
             }
             if !self.object_starts_at(self.p, false) {
+                // (2022-2023: the part's own node data after the last object, and the view
+                // classes defined in it (moAnnotationView_c, moPrtExplViewManager_c): the
+                // classes before are known, and the features stream says where it starts)
+                if !self.legacy && self.version >= 15000 {
+                    self.p = self.b.len();
+                    break;
+                }
                 return self.err("not an object");
             }
             self.object()?;

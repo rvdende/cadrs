@@ -2035,6 +2035,52 @@ impl Reader<'_> {
             // features whose layout after the node isn't decoded yet: their node is read (so a
             // feature the tree steps over keeps its name and class), then the read stops here
             "moSavedExtBody_c" |
+            // an imported surface (2022-2023: "Surface-Imported<n>"): the node, u16 n and the
+            // n faces it holds, the partition mark, its body's GUID (a Unicode string) and 58
+            // bytes
+            "moRefSurface_c" if self.ref_surface_fits() => {
+                self.feature(id)?;
+                let n = self.u16()?;
+                let faces = self.objects_n(n.into())?;
+                self.put(id, "faces", faces);
+                // (then u16 n and its n edges, when it has any)
+                if self.object_starts_at(self.p + 2, false) {
+                    let n = self.u16()?;
+                    let edges = self.objects_n(n.into())?;
+                    self.put(id, "edges", edges);
+                }
+                let from = self.p;
+                if let Some(k) = (0..600).find(|&k| self.mark_at(self.p + k)) {
+                    self.skip(k)?;
+                    let spec = self.object_as("moPMarkRecord_c")?;
+                    self.put(id, "spec", spec);
+                }
+                // (the mark's reader can run past it: the GUID is the first after the faces)
+                let guid = |r: &Self, at: usize| {
+                    r.b.get(at..at + 4) == Some(&[0xff, 0xfe, 0xff, 0x24][..])
+                };
+                match (from..from + 1200).find(|&g| guid(self, g)) {
+                    Some(g) => {
+                        self.p = g;
+                        let g = self.str()?;
+                        self.put(id, "guid", g);
+                        self.skip(58)?;
+                    }
+                    None => {
+                        // (no GUID, the mark's name empty: the 58 bytes after the mark, up to
+                        // the next object or the stream's end)
+                        let Some(k) = (0..200).find(|&k| {
+                            self.p + k >= self.b.len() || self.object_starts_at(self.p + k, false)
+                        }) else {
+                            return Err(ArchiveError::NoReader {
+                                class: format!("{class} (its GUID)"),
+                                at,
+                            });
+                        };
+                        self.p = (self.p + k).min(self.b.len());
+                    }
+                }
+            }
             "moRefSurface_c"
             | "moNativeConfigurationTableFeature_c"
 
@@ -2414,6 +2460,12 @@ impl Reader<'_> {
     /// Whether a partition mark (a new `moPMarkRecord_c`) starts at `at`: its class by name, or
     /// (a class declared before this archive, not named) by the index the feature-data records
     /// are known to have.
+    /// An imported surface in the layout [`Self::object`]'s `moRefSurface_c` arm reads:
+    /// SolidWorks 2022-2023.
+    fn ref_surface_fits(&self) -> bool {
+        (15000..17000).contains(&self.version) && !self.legacy
+    }
+
     fn mark_at(&self, at: usize) -> bool {
         self.class_at(at).is_some_and(|c| c == "moPMarkRecord_c")
             || self.mark_class.is_some_and(|k| {
