@@ -1521,6 +1521,7 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                     pattern_count: None,
                     plane_ref: None,
                     plane_obj: None,
+                    direction_obj: None,
                     revolve: None,
                     own_scan: None,
                     inner: Vec::new(),
@@ -1550,19 +1551,28 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                         .collect();
                     let plane = crate::sketch_scan::scan_plane_ref(&r.b[at..to], &planes);
                     // a mirror's plane component: the first after its feature-data record
-                    let plane_obj = r.scan_mark_at(at, to).and_then(|(_, q, _)| {
-                        let start = (q..to).find(|&p| {
-                            r.class_at(p).is_some_and(|c| {
-                                matches!(c.as_str(), "moCompRefPlane_c" | "moCompFace_c")
-                            })
-                        })?;
-                        r.read_kept(start)
-                    });
+                    let pattern = r.skipped.last().is_some_and(|k| k.class == "moLPattern_c");
+                    let first_of = |r: &Reader, from: usize, names: &[&str]| {
+                        (from..to)
+                            .find(|&p| r.class_at(p).is_some_and(|c| names.contains(&c.as_str())))
+                    };
+                    let record = r.scan_mark_at(at, to).map(|(_, q, _)| q);
+                    let plane_obj = if pattern {
+                        None
+                    } else {
+                        record
+                            .and_then(|q| first_of(r, q, &["moCompRefPlane_c", "moCompFace_c"]))
+                            .and_then(|start| r.read_kept(start))
+                    };
+                    // (a linear pattern's direction reads as a chain whose integers don't name a
+                    // sketch entity: not taken)
+                    let direction_obj: Option<Val> = None;
                     if let Some(k) = r.skipped.last_mut() {
                         k.pattern_features = fs;
                         k.pattern_count = n;
                         k.plane_ref = plane;
                         k.plane_obj = plane_obj;
+                        k.direction_obj = direction_obj;
                     }
                 }
                 if r.skipped.last().is_some_and(|k| k.class == "moRefAxis_c") {
@@ -1754,6 +1764,9 @@ pub struct Skip {
     /// For a mirror: its plane's component (a `moCompRefPlane_c` or `moCompFace_c`), read on
     /// trial and kept.
     pub plane_obj: Option<Val>,
+    /// For a linear pattern: its first direction's reference (a `moLineRef_w` or
+    /// `moCompEdge_c`), read on trial and kept.
+    pub direction_obj: Option<Val>,
     /// For a revolve: its axis and end condition, read on trial.
     pub revolve: Option<ScannedRevolve>,
     /// A sketch scan of a stepped-over feature of another class, up to the first feature inside

@@ -1220,6 +1220,45 @@ impl Replay<'_> {
                 subsets.push(p);
             }
         }
+        // Groups a profile often takes: the regions with holes (rings), those without (discs),
+        // and each set of regions of the same area (repeated bosses or holes).
+        {
+            let area = |r: &cadrs_sketch::region::Region| {
+                let a = |pts: &[Vec2]| {
+                    let k = pts.len();
+                    (0..k)
+                        .map(|i| {
+                            let (p, q) = (pts[i], pts[(i + 1) % k]);
+                            p.x * q.y - q.x * p.y
+                        })
+                        .sum::<f64>()
+                        .abs()
+                        / 2.0
+                };
+                a(&r.outer) - r.holes.iter().map(|h| a(h)).sum::<f64>()
+            };
+            let ringed: Vec<usize> = (0..n).filter(|&i| !regs[i].holes.is_empty()).collect();
+            let plain: Vec<usize> = (0..n).filter(|&i| regs[i].holes.is_empty()).collect();
+            for g in [ringed, plain] {
+                if !g.is_empty() && g.len() < n {
+                    subsets.push(g);
+                }
+            }
+            let areas: Vec<f64> = regs.iter().map(area).collect();
+            let mut seen: Vec<f64> = Vec::new();
+            for &a in &areas {
+                if seen.iter().any(|s| (s - a).abs() <= 1e-6 * a.max(1.0)) {
+                    continue;
+                }
+                seen.push(a);
+                let g: Vec<usize> = (0..n)
+                    .filter(|&i| (areas[i] - a).abs() <= 1e-6 * a.max(1.0))
+                    .collect();
+                if g.len() > 1 && g.len() < n {
+                    subsets.push(g);
+                }
+            }
+        }
         subsets.extend((0..n).map(|skip| (0..n).filter(|&i| i != skip).collect()));
         subsets.extend((0..n).map(|i| vec![i]));
         if n <= 5 {

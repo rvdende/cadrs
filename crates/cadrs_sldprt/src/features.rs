@@ -623,6 +623,30 @@ pub fn feature_tree_with(
         if let Some(o) = a.get(i) {
             let mut f = cx.feature(o);
             f.mark = f.mark.or_else(|| a.top_marks.get(&i).copied());
+            // children whose references don't resolve (the indices drifted over stretches
+            // stepped over, so they name an index past the object's): the latest profile
+            // before it at or below each reference
+            if f.children.is_empty()
+                && !o.list("children").is_empty()
+                && matches!(f.kind, FeatureKind::Extrude(_) | FeatureKind::Revolve(_))
+            {
+                f.children = o
+                    .list("children")
+                    .iter()
+                    .filter_map(Val::index)
+                    .filter_map(|r| {
+                        a.top
+                            .iter()
+                            .copied()
+                            .filter(|&t| t <= r && t < i)
+                            .filter_map(|t| a.get(t))
+                            .filter(|p| p.class == "moProfileFeature_c")
+                            .max_by_key(|p| p.index)
+                            .and_then(|p| p.u("id"))
+                            .map(|x| x as u32)
+                    })
+                    .collect();
+            }
             // a profile reusing another's sketch whose own read didn't type (a scanned one):
             // the tree's copy of it, with this profile's contours
             if o.class == "moProfileFeature_c"
@@ -853,11 +877,25 @@ pub fn feature_tree_with(
                                     dimensions.push(d);
                                 }
                             }
+                            // its first direction: a sketch line or a model edge
+                            let directions = k
+                                .direction_obj
+                                .as_ref()
+                                .and_then(|v| cx.obj(Some(v)))
+                                .and_then(|t| {
+                                    if t.class == "moLineRef_w" {
+                                        cx.external_of(t.get("ent"))
+                                    } else {
+                                        cx.comp_face(t).map(External::Edge)
+                                    }
+                                })
+                                .into_iter()
+                                .collect();
                             f.kind = FeatureKind::LinearPattern(LinearPattern {
                                 features: pfeatures,
                                 faces: Vec::new(),
                                 bodies: Vec::new(),
-                                directions: Vec::new(),
+                                directions,
                                 counts,
                                 spacings,
                                 dimensions,
@@ -1695,6 +1733,12 @@ impl Cx<'_> {
                     class: ent.class.clone(),
                 },
             },
+            // an edge named by its chain alone (a line reference to a sketch-made edge)
+            c if c.ends_with("IdRep_c") => External::Edge(TopoName {
+                kind: 4,
+                tag: 0,
+                chains: vec![self.chain(ent)],
+            }),
             c => External::Other {
                 class: c.to_string(),
             },
