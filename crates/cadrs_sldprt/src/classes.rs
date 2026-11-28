@@ -245,6 +245,20 @@ impl Reader<'_> {
                     } else {
                         10
                     })?;
+                    // (a 2017 part with notes: u16 0 and a reference to an object of Config-0,
+                    // then the next feature)
+                    let t = self.peek_u16_at(self.p + 2);
+                    if self.v2017()
+                        && self.peek_u16() == 0
+                        && t != 0
+                        && t & 0x8000 == 0
+                        && u32::from(t) < self.start
+                        && self.object_starts_at(self.p + 4, false)
+                    {
+                        self.skip(2)?;
+                        let r = self.object()?;
+                        self.put(id, "ref", r);
+                    }
                 }
             }
             // a user folder (and in later versions the notes' end tag): as the notes folder
@@ -301,6 +315,103 @@ impl Reader<'_> {
                 }
                 self.put(id, "ents", ents);
                 self.skip(2 + 4 + 4 + 4 + 8)?;
+            }
+            // ---- notes in the annotations folder (a 2017 part's; one sample) ----
+            // a detail folder: its node (no state), u16 n and its n notes
+            "moDetailFolder_c" => {
+                self.node_no_state = true;
+                self.feature(id)?;
+                let n = self.u16()?;
+                let l = self.objects_n(n.into())?;
+                self.put(id, "notes", l);
+            }
+            // a note: u16, its folder (a reference), u16, the note's component
+            "moDisplayNote_c" => {
+                self.skip(2)?;
+                self.object()?;
+                self.skip(2)?;
+                let c = self.object()?;
+                self.put(id, "comp", c);
+            }
+            "moCompNote_c" => {
+                self.skip(42)?;
+                let d = self.object()?;
+                self.put(id, "data", d);
+            }
+            // its node (the short form), the folder (a reference), u16 n and n attachment
+            // points, then the text
+            "moNoteData_c" => {
+                self.feature(id)?;
+                self.object()?;
+                let n = self.u16()?;
+                let l = self.objects_n(n.into())?;
+                self.put(id, "points", l);
+                let t = self.object()?;
+                self.put(id, "text", t);
+            }
+            "moAbsolutePoint_c" => self.skip(117)?,
+            // the text, 128 bytes, its runs; then bytes up to where it is attached
+            "moGenericText_c" => {
+                let t = self.str()?;
+                self.put(id, "text", t);
+                self.skip(128)?;
+                let l = self.object()?;
+                self.put(id, "runs", l);
+                let at = |r: &Self, k: usize| {
+                    r.class_at(r.p + k).is_some_and(|c| c == "moAttachPointData_c")
+                };
+                let k = (0..400).find(|&k| at(self, k)).ok_or_else(|| ArchiveError::Other {
+                    message: "note: no attachment".into(),
+                    at: self.p,
+                })?;
+                self.skip(k)?;
+                let a = self.object()?;
+                self.put(id, "attach", a);
+            }
+            // the attachment: bytes, a favourite handle, bytes up to the next class definition
+            "moAttachPointData_c" => {
+                let fav = |r: &Self, k: usize| {
+                    r.class_at(r.p + k).is_some_and(|c| c == "moFavoriteHandle_c")
+                };
+                let k = (0..600).find(|&k| fav(self, k)).ok_or_else(|| ArchiveError::Other {
+                    message: "note attachment: no favourite handle".into(),
+                    at: self.p,
+                })?;
+                self.skip(k)?;
+                self.object()?;
+                let end = self.next_class_def();
+                if end - self.p > 400 {
+                    return self.err("note attachment: no class definition after it");
+                }
+                self.skip(end - self.p)?;
+            }
+            // the runs: a list, then 36 bytes
+            "moGenTextDataList_c" => {
+                let l = self.object()?;
+                self.put(id, "items", l);
+                self.skip(36)?;
+            }
+            // a line's head (148 bytes), a character (24 bytes, 12, the UTF-16 unit), a custom
+            // property (24 bytes, 12, u32, its two names, its runs, u32, value, string)
+            "moTextDataLineHead_c" => self.skip(148)?,
+            "moTextDataChar_c" => self.skip(24 + 12 + 2)?,
+            "moTextDataCustomProperty_c" => {
+                self.skip(24 + 12 + 4)?;
+                let a = self.str()?;
+                self.put(id, "name", a);
+                self.str()?;
+                let l = self.object()?;
+                self.put(id, "runs", l);
+                self.skip(4)?;
+                let v = self.str()?;
+                self.put(id, "value", v);
+                self.str()?;
+            }
+            // a sketch point on a model edge: 20 bytes, the edge's name
+            "moSkIntersectInfo_c" => {
+                self.skip(20)?;
+                let s = self.str()?;
+                self.put(id, "name", s);
             }
             "sgExtEnt_c" => {
                 let r = self.object()?;
@@ -689,8 +800,13 @@ impl Reader<'_> {
                 self.put(id, "position", p);
             }
             // ---- how a face is named ----
-            // (a sheet-metal part's thin closing face: as an end face)
-            "moEndFaceSurfIdRep_c" | "moThinClosingSurfIdRep_c" => {
+            // (a sheet-metal part's thin closing face, bend end, unbent and radiated faces: as an
+            // end face)
+            "moEndFaceSurfIdRep_c"
+            | "moThinClosingSurfIdRep_c"
+            | "moBendEndSurfIdRep_c"
+            | "moUnBendSurfIdRep_c"
+            | "moRadiateSurfIdRep_c" => {
                 self.rep_head(id)?;
                 let e = self.u32()?;
                 self.put(id, "end", e);
@@ -2271,6 +2387,13 @@ impl Reader<'_> {
     fn attrs(&mut self) -> Res<Val> {
         self.skip(35)?;
         let ext = self.object()?;
+        // (a point where the sketch meets a model edge: the intersection, after its edge)
+        if self
+            .class_at(self.p)
+            .is_some_and(|c| c == "moSkIntersectInfo_c")
+        {
+            self.object()?;
+        }
         // 8 bytes more from 2018 (version 11000)
         let pre2018 = self.legacy || (self.version != 0 && self.version < 11000);
         self.skip(if pre2018 { 19 } else { 27 })?;
@@ -2354,8 +2477,8 @@ impl Reader<'_> {
         let x4 = if legacy {
             Some(own)
         } else {
-            // (4 and others up to 2016)
-            let early = self.early_node();
+            // (4 and others up to 2017)
+            let early = self.early_node() || self.v2017();
             [own, 10, 12, 14, 8, 16]
                 .into_iter()
                 .chain([4, 6, 2, 18, 20].into_iter().filter(|_| early))
@@ -2825,10 +2948,15 @@ impl Reader<'_> {
                 _ => 38,
             };
             // (no name in some: a 2017 part's helix edge in an equation, where the next object
-            // follows the block's 32 bytes)
+            // follows 30 bytes after the first mark)
             let str_at = |r: &Self, at: usize| r.b.get(at..at + 3) == Some(&[0xff, 0xfe, 0xff][..]);
-            if !str_at(self, q + d) && self.object_starts_at(q + 32, false) {
-                self.skip(q + 32 - self.p)?;
+            // (32 from 2018)
+            if !str_at(self, q + d)
+                && let Some(k) = [30, 32]
+                    .into_iter()
+                    .find(|&k| self.object_starts_at(q + k, false))
+            {
+                self.skip(q + k - self.p)?;
                 return Ok(());
             }
             self.skip(q + d - self.p)?;
@@ -3266,10 +3394,12 @@ impl Reader<'_> {
                         && o.u("end").is_none_or(|e| e <= 1)
                         && o.u("b").is_none_or(|b| b == 0)
                         && o.u("a").is_none_or(|e| e < 100_000)
-                        // (an end face's third int is small: a class tag read as one isn't)
-                        && o.get("c")
-                            .and_then(Val::as_i64)
-                            .is_none_or(|c| c.abs() < 0x8000)
+                        // (in a shifted trial read, an end face's third int is small: a class
+                        // tag read as one isn't)
+                        && (!own
+                            || o.get("c")
+                                .and_then(Val::as_i64)
+                                .is_none_or(|c| c.abs() < 0x8000))
                         && o.list("ints")
                             .first()
                             .and_then(Val::as_i64)

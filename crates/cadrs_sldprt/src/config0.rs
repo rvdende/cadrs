@@ -661,6 +661,13 @@ impl Reader<'_> {
                 self.node_no_state = true;
                 self.feature(id)?;
                 self.seq(id, "b16 guid, u32 a, u32 b, b6 c")?;
+                // (24 bytes more before the list in a 2017 part with sketch blocks, whose list
+                // holds their views: where the list starts, within 80 bytes)
+                if !self.object_starts_at(self.p, true)
+                    && let Some(k) = (1..80).find(|&k| self.object_starts_at(self.p + k, false))
+                {
+                    self.skip(k)?;
+                }
                 self.object()?;
                 self.seq(id, "u32 nextNumber, u32 d, 22:u32 n")?;
                 let n = self.objects[id].u("n").unwrap_or(0);
@@ -766,8 +773,8 @@ impl Reader<'_> {
                 n += 1;
             }
         }
-        // (2018–2021: the part's list, when it's null, is still followed by its 4 bytes)
-        if (11000..15000).contains(&self.version)
+        // (2017–2021: the part's list, when it's null, is still followed by its 4 bytes)
+        if (10000..15000).contains(&self.version)
             && !self.object_starts_at(self.p, false)
             && self.b.get(self.p..self.p + 4) == Some(&[0, 0, 0, 0][..])
             && self.object_starts_at(self.p + 4, false)
@@ -804,17 +811,35 @@ impl Reader<'_> {
     }
 
     /// Document properties: not split yet. Steps over the bytes up to the next class definition,
-    /// reading the length-unit objects its style records embed where they sit.
+    /// reading the length-unit objects its style records embed where they sit, and the
+    /// parameters among them (a sheet-metal part's thickness: a new parameter, its new node and
+    /// name).
     fn rel_mgr(&mut self) -> Res<()> {
-        let tag = self
-            .classes
-            .values()
-            .find(|c| c.name == "moLengthUserUnits_c")
-            .map(|c| 0x8000 | c.index);
+        let tag_of = |r: &Self, name: &str| {
+            r.classes
+                .values()
+                .find(|c| c.name == name)
+                .map(|c| 0x8000 | c.index)
+        };
+        let tag = tag_of(self, "moLengthUserUnits_c");
+        let node = tag_of(self, "moNodeName_c");
+        let params = [
+            tag_of(self, "moLengthParameter_c"),
+            tag_of(self, "moAngleParameter_c"),
+        ];
         let end = self.next_class_def();
         let mut p = self.p;
         while p + 2 < end {
             let w = u32::from(u16::from_le_bytes([self.b[p], self.b[p + 1]]));
+            if params.contains(&Some(w))
+                && node.is_some_and(|n| u32::from(self.peek_u16_at(p + 2)) == n)
+                && self.b.get(p + 4..p + 7) == Some(&[0xff, 0xfe, 0xff][..])
+            {
+                self.p = p;
+                self.object()?;
+                p = self.p;
+                continue;
+            }
             if Some(w) == tag {
                 let u = self.peek_u32_at(p + 2);
                 let one = self.peek_u32_at(p + 6);

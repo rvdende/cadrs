@@ -287,6 +287,10 @@ pub struct Reader<'a> {
     slot_starts: Vec<(usize, usize)>,
     /// How many trial reads were kept ([`Self::read_kept`]).
     kept: usize,
+    /// Subtracted from a class tag's index while a trial read inside a stepped-over stretch
+    /// runs: classes that were defined inside earlier stretches carry the index the reader had
+    /// counted to there, short of the file's by the objects it couldn't count.
+    pub(crate) class_shift: u32,
 }
 
 impl<'a> Reader<'a> {
@@ -332,6 +336,7 @@ impl<'a> Reader<'a> {
             jumps: Vec::new(),
             slot_starts: Vec::new(),
             kept: 0,
+            class_shift: 0,
         }
     }
 
@@ -462,9 +467,41 @@ impl<'a> Reader<'a> {
             let k = u32::from(t & 0x7fff);
             if k < self.start {
                 self.pre.entry(k).or_insert(role);
+            } else if let Some(k) = self.unnamed_shifted() {
+                // (in a shifted trial read, an archive class not named here: the role's)
+                self.classes.insert(
+                    k,
+                    Class {
+                        name: role.to_string(),
+                        index: k,
+                    },
+                );
             }
         }
         self.object()
+    }
+
+    /// A class tag's index as the reader numbers it: less the trial read's shift, for the
+    /// archive's own classes (not the preloaded ones).
+    pub(crate) fn shifted(&self, k: u32) -> u32 {
+        if self.class_shift > 0 && k >= self.start + self.class_shift {
+            k - self.class_shift
+        } else {
+            k
+        }
+    }
+
+    /// In a shifted trial read, the next tag's class when it is one of the archive's own that
+    /// no definition read names (its index as the reader numbers it).
+    pub(crate) fn unnamed_shifted(&self) -> Option<u32> {
+        let t = self.peek_u16();
+        let k = self.shifted(u32::from(t & 0x7fff));
+        (self.class_shift > 0
+            && t & 0x8000 != 0
+            && t != 0xffff
+            && k >= self.start
+            && self.class_name(k).is_none())
+        .then_some(k)
     }
 
     /// An object: null, a reference, or a new object read by its class's layout.
@@ -508,7 +545,7 @@ impl<'a> Reader<'a> {
                 .class_name(k)
                 .ok_or(ArchiveError::UnknownClass { index: k, at })?;
         } else if tag & 0x8000 != 0 {
-            let k = u32::from(tag & 0x7fff);
+            let k = self.shifted(u32::from(tag & 0x7fff));
             match self.class_name(k) {
                 Some(c) => class = c,
                 None => return self.object_of_skipped_class(k, at),
@@ -562,7 +599,7 @@ impl<'a> Reader<'a> {
         Ok(Val::Obj(index))
     }
 
-    fn class_name(&self, k: u32) -> Option<String> {
+    pub(crate) fn class_name(&self, k: u32) -> Option<String> {
         if let Some(c) = self.classes.get(&k) {
             return Some(c.name.clone());
         }
@@ -594,7 +631,11 @@ impl<'a> Reader<'a> {
                         && name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
                 });
         }
-        t & 0x8000 != 0 && t != 0xffff && self.class_name(u32::from(t & 0x7fff)).is_some()
+        t & 0x8000 != 0
+            && t != 0xffff
+            && self
+                .class_name(self.shifted(u32::from(t & 0x7fff)))
+                .is_some()
     }
 
     /// The class of the object starting at `at` (a class definition or a new-object tag of a
@@ -608,7 +649,7 @@ impl<'a> Reader<'a> {
             let n = usize::from(u16::from_le_bytes([self.b[at + 4], self.b[at + 5]]));
             return Some(String::from_utf8_lossy(&self.b[at + 6..at + 6 + n]).into_owned());
         }
-        self.class_name(u32::from(t & 0x7fff))
+        self.class_name(self.shifted(u32::from(t & 0x7fff)))
     }
 
     /// A new object of class `k` that no definition read so far names. When `k` falls in the
@@ -978,6 +1019,42 @@ impl<'a> Reader<'a> {
             self.objects.push(o);
         }
         Some(remap(&val))
+    }
+
+    /// A line reference (`moLineRef_w`, a pattern's direction) in a stretch stepped over,
+    /// kept: its entity a model edge (`moCompEdge_c`), read with the class-index shift that
+    /// names it so (the stretch's class tags can be ahead of the reader's count).
+    fn read_line_ref(&mut self, at: usize) -> Option<Val> {
+        // the entity's tag, after the reference's own class definition or tag
+        let t = u16::from_le_bytes(self.b.get(at..at + 2)?.try_into().ok()?);
+        let ent = if t == 0xffff {
+            at + 6
+                + usize::from(u16::from_le_bytes(
+                    self.b.get(at + 4..at + 6)?.try_into().ok()?,
+                ))
+        } else {
+            at + 2
+        };
+        let e = u16::from_le_bytes(self.b.get(ent..ent + 2)?.try_into().ok()?);
+        if e & 0x8000 == 0 || e == 0xffff {
+            return None;
+        }
+        let k = u32::from(e & 0x7fff);
+        let shift = (0..=k.min(400))
+            .find(|&d| self.class_name(k - d).is_some_and(|c| c == "moCompEdge_c"))?;
+        self.class_shift = shift;
+        let v = self.read_kept(at);
+        self.class_shift = 0;
+        let v = v?;
+        // (kept only when its entity read as the edge)
+        let ok = match &v {
+            Val::Obj(i) => self
+                .get(*i)
+                .and_then(|o| o.get("ent").cloned())
+                .is_some_and(|x| self.class_of(&x) == Some("moCompEdge_c")),
+            _ => false,
+        };
+        ok.then_some(v)
     }
 
     /// Runs `f` and then puts the reader back exactly as it was (position, objects, classes
@@ -1565,9 +1642,13 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                             .and_then(|q| first_of(r, q, &["moCompRefPlane_c", "moCompFace_c"]))
                             .and_then(|start| r.read_kept(start))
                     };
-                    // (a linear pattern's direction reads as a chain whose integers don't name a
-                    // sketch entity: not taken)
-                    let direction_obj: Option<Val> = None;
+                    // a linear pattern's first direction: its line reference (a model edge or a
+                    // sketch line)
+                    let direction_obj = if pattern {
+                        first_of(r, at, &["moLineRef_w"]).and_then(|start| r.read_line_ref(start))
+                    } else {
+                        None
+                    };
                     if let Some(k) = r.skipped.last_mut() {
                         k.pattern_features = fs;
                         k.pattern_count = n;
