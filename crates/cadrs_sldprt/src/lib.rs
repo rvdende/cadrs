@@ -638,14 +638,30 @@ impl SwDocument {
             if f.skipped.is_some()
                 && !matches!(f.kind, features::FeatureKind::Sketch(_))
                 && is_sketch(&f.name)
-                && let Some(sc) = a
+                && let Some(own) = a
                     .skipped
                     .iter()
                     .find(|k| k.name == f.name)
                     .and_then(|k| k.own_scan.as_ref())
             {
-                f.kind = features::FeatureKind::Sketch(features::scanned_sketch(sc));
-                f.class = "moProfileFeature_c".into();
+                // its geometry from its bytes, or the configuration's archive (a sketch
+                // an equation refers to), with the placement found in its bytes
+                let sc = if own.points.len() > 1 {
+                    Some(own.clone())
+                } else {
+                    sketches.iter().find(|(n, _)| *n == f.name).map(|(_, g)| {
+                        sketch_scan::ScannedSketch {
+                            points: g.points.clone(),
+                            segments: g.segments.clone(),
+                            segment_ids: g.segment_ids.clone(),
+                            ..own.clone()
+                        }
+                    })
+                };
+                if let Some(sc) = sc {
+                    f.kind = features::FeatureKind::Sketch(features::scanned_sketch(&sc));
+                    f.class = "moProfileFeature_c".into();
+                }
             }
         }
         let mut inserts: Vec<(usize, features::Feature)> = Vec::new();
@@ -688,6 +704,64 @@ impl SwDocument {
         }
         for (at, f) in inserts.into_iter().rev() {
             t.features.insert(at.min(t.features.len()), f);
+        }
+        // a shared sketch's further use (`Sketch2<3>`), not read or not in the tree: the tree's
+        // copy of the sketch it uses, before the feature that refers to it
+        let base_of = |name: &str| -> Option<String> {
+            let open = name.rfind('<')?;
+            let digits = name[open + 1..].strip_suffix('>')?;
+            (!digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()))
+                .then(|| name[..open].to_string())
+        };
+        let copy_of = |t: &features::FeatureTree, name: &str| -> Option<features::Sketch> {
+            let base = base_of(name)?;
+            t.features.iter().find_map(|f| match &f.kind {
+                features::FeatureKind::Sketch(s) if f.name == base => Some(s.clone()),
+                _ => None,
+            })
+        };
+        for i in 0..t.features.len() {
+            let f = &t.features[i];
+            if matches!(f.kind, features::FeatureKind::Unknown)
+                && is_sketch(&f.name)
+                && let Some(s) = copy_of(&t, &f.name)
+            {
+                t.features[i].kind = features::FeatureKind::Sketch(s);
+            }
+        }
+        let mut i = 0;
+        while i < t.features.len() {
+            let missing: Vec<u32> = t.features[i]
+                .children
+                .iter()
+                .copied()
+                .filter(|c| !t.features.iter().any(|f| f.id == *c))
+                .collect();
+            let mut added = 0;
+            for c in missing {
+                let Some(k) = kw.iter().find(|k| k.id == c && k.element == "Sketch") else {
+                    continue;
+                };
+                let Some(s) = copy_of(&t, &k.name) else {
+                    continue;
+                };
+                t.features.insert(
+                    i,
+                    features::Feature {
+                        id: c,
+                        name: k.name.clone(),
+                        class: "moProfileFeature_c".into(),
+                        flags: 0,
+                        children: Vec::new(),
+                        kind: features::FeatureKind::Sketch(s),
+                        skipped: Some("a shared sketch's use, not read: its sketch's copy".into()),
+                        suppressed: false,
+                        mark: None,
+                    },
+                );
+                added += 1;
+            }
+            i += added + 1;
         }
         // a feature whose children don't name a sketch of the tree (its references resolved to
         // the wrong objects): KeyWords' children

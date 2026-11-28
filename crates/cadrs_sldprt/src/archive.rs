@@ -1654,7 +1654,7 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                     if let Some(k) = r.skipped.last_mut() {
                         if profile {
                             k.sketch = Some(scanned);
-                        } else if scanned.points.len() > 1 {
+                        } else {
                             k.own_scan = Some(scanned);
                         }
                         k.inner = inner;

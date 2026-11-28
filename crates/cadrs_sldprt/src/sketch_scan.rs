@@ -8,7 +8,7 @@
 //!
 //! - a point: u16 kind (0x1e, or 0x1f for the Origin's point), f64 x, f64 y (metres);
 //! - a segment: u16 start, u16 end, u16 a (0 = construction), u16 b, f64 −1.0, u32 type (0 line,
-//!   1 arc, 0x10000/0x20000 flag bits; −1 an arc too), and for an arc u16 centre. Start, end and centre index
+//!   1 arc, 0x10000/0x20000 flag bits; −1 a clockwise arc), and for an arc u16 centre. Start, end and centre index
 //!   the sketch's points in the order they were written.
 //!
 //! From the EXP-079 `sketch-scan.js` of *SLDPRT format research* (blussyya; code Apache-2.0)
@@ -163,7 +163,17 @@ pub fn scan_sketch(b: &[u8], plane_ids: &[u32], tags: &ClassTags) -> ScannedSket
                         .flatten()
                         .filter(|&c| t != u32::MAX || (c != s && usize::from(c) < 4096))
                         .map(usize::from);
-                    let construction = a == 0;
+                    // (a is 0 for construction geometry, and also for some that isn't: the
+                    // first byte of the attributes' tail says, 4 for a segment, 8 more for a
+                    // construction one, 1 more for one tied to outside geometry)
+                    let construction = a == 0 && !(!ext && b.get(i + 37) == Some(&4));
+                    // (a clockwise arc, type −1: its ends swapped, so that it runs
+                    // counter-clockwise from start to end as the others do)
+                    let (s, e) = if centre.is_some() && t == u32::MAX {
+                        (e, s)
+                    } else {
+                        (s, e)
+                    };
                     out.segments
                         .push((usize::from(s), usize::from(e), construction, centre));
                     let id = i

@@ -2343,7 +2343,9 @@ impl Reader<'_> {
 
     /// Lines or arcs: u16 count, u32, then per entity u32 order, i32 id, attributes, u16 start,
     /// u16 end, u16 a (0 = construction), u16 b, f64 −1, u32 type; arcs add u16 centre, four
-    /// i32 and a u16. Values: [order, id, ext, start, end, a, b, type, centre].
+    /// i32 and a u16. Values: [order, id, ext, start, end, a, b, type, centre]. An arc of type
+    /// u32 −1 runs clockwise from its start: its ends are given swapped, so that every arc runs
+    /// counter-clockwise from start to end.
     fn segments(&mut self, arc: bool) -> Res<Vec<Val>> {
         let n = self.u16()?;
         self.skip(4)?;
@@ -2351,13 +2353,25 @@ impl Reader<'_> {
         for _ in 0..n {
             let order = self.u32()?;
             let sid = self.i32()?;
+            // (the first byte of the attributes' tail: 4 for a segment, 8 more for a
+            // construction one, 1 more for one tied to outside geometry)
+            let tail_at = self.p + 37;
             let ext = self.attrs()?;
+            let tail = self.b.get(tail_at).copied().unwrap_or(0);
             let s = self.u16()?;
             let e = self.u16()?;
             let a = self.u16()?;
+            // (a is 0 for construction geometry, and also for some that isn't: the tail says,
+            // where the attributes hold no object)
+            let a = if a == 0 && matches!(ext, Val::Null) && tail == 4 {
+                1
+            } else {
+                a
+            };
             let b = self.u16()?;
             self.skip(8)?;
             let t = self.u32()?;
+            let (s, e) = if arc && t == u32::MAX { (e, s) } else { (s, e) };
             let mut v = vec![
                 Val::from(order),
                 Val::from(sid),
