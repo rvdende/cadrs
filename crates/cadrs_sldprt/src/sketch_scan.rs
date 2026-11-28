@@ -177,6 +177,20 @@ pub fn scan_sketch(b: &[u8], plane_ids: &[u32], tags: &ClassTags) -> ScannedSket
         i = after.max(i + 5);
     }
     out.placement = placement(b);
+    // a face sketch's hidden plane by its frame's signature, when its class isn't known: the
+    // first plane frame whose normal is the placement's (a column of its rotation)
+    if let Some((Some(r), _)) = out.placement
+        && let Some((o, n, rot)) = scan_plane(b)
+    {
+        let col = |k: usize| [r[0][k], r[1][k], r[2][k]];
+        let parallel = (0..3).any(|k| {
+            let c = col(k);
+            ((c[0] * n[0] + c[1] * n[1] + c[2] * n[2]).abs() - 1.0).abs() < 1e-9
+        });
+        if parallel {
+            out.face_frame = Some((o, n, rot));
+        }
+    }
     // a sketch on a face: its hidden plane's data (the last one): origin, normal, has-rotation,
     // the rotation
     for at in object_starts(b, "moFaceRefPlnData_c", tags.face_ref_pln_data) {
@@ -383,7 +397,7 @@ pub fn scan_plane(b: &[u8]) -> Option<crate::sketch_scan::FaceFrame> {
             continue;
         }
         // not a run of zeros or of denormals read as numbers
-        if o.iter().any(|x| *x != 0.0 && x.abs() < 1e-30) {
+        if o.iter().chain(&n).any(|x| *x != 0.0 && x.abs() < 1e-30) {
             continue;
         }
         // not two rows of a rotation (a unit origin square to the normal)

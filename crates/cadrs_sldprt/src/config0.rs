@@ -132,7 +132,10 @@ impl Reader<'_> {
         Some(match class {
             "moNodeName_c" if self.part_node => {
                 self.part_node = false;
-                self.seq(id, "str name, u32 a, u32 flags, u32 id, u32 b, 22:str comment, 22:u32 c")
+                self.seq(
+                    id,
+                    "str name, u32 a, u32 flags, u32 id, u32 b, 22:str comment, 22:u32 c",
+                )
             }
             "moPart_c" => self.part(id),
             "moHeader_c" => (|| {
@@ -177,28 +180,56 @@ impl Reader<'_> {
                 self.object()?;
                 Ok(())
             })(),
-            "moAngleUserUnits_c" | "moUnitSysUnits_c" | "moForceUnits_c" | "moPowerUnits_c" | "moEnergyUnits_c"
-            | "moTimeUnits_c" => (|| {
+            "moAngleUserUnits_c" | "moUnitSysUnits_c" | "moForceUnits_c" | "moPowerUnits_c"
+            | "moEnergyUnits_c" | "moTimeUnits_c" => (|| {
                 self.seq(id, UNIT)?;
                 self.u16()?;
                 Ok(())
             })(),
-            "moNumberUserUnits_c" | "moFloatNumberUserUnits_c" | "moSpringConstantUnits_c" | "moStressUnits_c"
-            | "moGravityUnits_c" | "moLinearMotorUnits_c" | "moRotaryMotorUnits_c" | "moFrequencyUserUnits_c" => {
-                self.seq(id, UNIT)
-            }
+            "moNumberUserUnits_c"
+            | "moFloatNumberUserUnits_c"
+            | "moSpringConstantUnits_c"
+            | "moStressUnits_c"
+            | "moGravityUnits_c"
+            | "moLinearMotorUnits_c"
+            | "moRotaryMotorUnits_c"
+            | "moFrequencyUserUnits_c" => self.seq(id, UNIT),
+            // a unit and a u32 (2022 on)
+            "moPercentUserUnits_c" => self.seq(id, &format!("{UNIT}, u32 percent")),
             "moDensityUnits_c" => (|| {
                 self.seq(id, UNIT)?;
-                self.seq(id, "u16 mass, u16 length, u8 e, 22:b6 f")
+                self.seq(id, "u16 mass, u16 length, u8 e")?;
+                // (custom mass and length units: their unit objects, when set)
+                if !self.legacy {
+                    while self.object_starts_at(self.p, false) {
+                        self.object()?;
+                    }
+                }
+                self.seq(id, "22:b6 f")
             })(),
             "moUnitComponent_c" if self.config0 => self.seq(id, "u32 a, u32 b, u16 c"),
             "gcCurvatureObject_c" => self.seq(id, "f64*5 v, b8 filetime"),
-            "moTransRefPlaneData_c" => self.seq(
+            "moTransRefPlaneData_c" => (|| {
+                self.seq(
+                    id,
+                    "u32 a, u32 b, u32 color, u32 color2, u32 c, u32 d, u8 e, f64*6 size, b24, f64 f, b24, \
+                     f64 g, f64 tol, u32 h, 11:b4 i, 22:u16 i, 22:u32 pat1, 22:u32 pat2",
+                )?;
+                if self.legacy {
+                    return Ok(());
+                }
+                // 92 bytes (2022), 82 in 2018: the length after which the next object starts
+                let k = [92, 82, 84, 86, 88, 90, 94, 96, 80, 78]
+                    .into_iter()
+                    .chain(60..=200)
+                    .find(|&k| self.object_starts_at(self.p + k, false))
+                    .unwrap_or(92);
+                self.skip(k)
+            })(),
+            "gcXhatch_c" => self.seq(
                 id,
-                "u32 a, u32 b, u32 color, u32 color2, u32 c, u32 d, u8 e, f64*6 size, b24, f64 f, b24, f64 g, \
-                 f64 tol, u32 h, 11:b4 i, 22:u16 i, 22:u32 pat1, 22:u32 pat2, 22:b92",
+                "str name, f64 angle, f64 scale, f64 c, u32 d, 22:i32*2 e, 22:u32 f",
             ),
-            "gcXhatch_c" => self.seq(id, "str name, f64 angle, f64 scale, f64 c, u32 d, 22:i32*2 e, 22:u32 f"),
             "moMaterial_c" => (|| {
                 self.object()?;
                 self.u8()?;
@@ -206,7 +237,10 @@ impl Reader<'_> {
             })(),
             "moDensityParameter_c" => (|| {
                 if self.object()? == Val::Null {
-                    self.seq(id, "u32 a, u32 flags, i32 id, 22:u32 b, 22:str comment, u16 d")?;
+                    self.seq(
+                        id,
+                        "u32 a, u32 flags, i32 id, 22:u32 b, 22:str comment, u16 d",
+                    )?;
                 }
                 let v = self.f64()?;
                 self.put(id, "value", v);
@@ -224,12 +258,24 @@ impl Reader<'_> {
                     self.object()?;
                     return Ok(());
                 }
+                // (an atom holding another: the inner atom, which ends the outer's data)
+                if self.class_at(self.p).is_some_and(|c| c == "moAtom_c") {
+                    let inner = self.object()?;
+                    self.put(id, "inner", inner);
+                    return Ok(());
+                }
                 self.seq(id, "u32 version, u32 lastId, u32 count")?;
                 let n = self.objects[id].u("count").unwrap_or(0) & 0xffff;
                 self.skip(32 * n as usize)
             })(),
             "moPrtExplViewManager_c" => (|| {
                 self.feature(id)?;
+                // (54 bytes; fewer in some parts, where it's the archive's last object and its
+                // tail ends with the stream)
+                let rem = self.b.len() - self.p;
+                if !self.legacy && (8..54).contains(&rem) {
+                    return self.skip(rem);
+                }
                 self.seq(id, "b8 a, i32*2 b, u16 c, u32 d, u32 e, b16 f, u32 g, b8 h")
             })(),
             "moAmbientLight_c" => (|| {
@@ -263,6 +309,12 @@ impl Reader<'_> {
                 self.skip(30)
             })(),
             "moPMarkRecord_c" if self.peek_u32_at(self.p) < 5 => self.pmark_config(id),
+            // (no threads: 19 bytes and three u32, then the next object)
+            "moCThreadRefMgr_c"
+                if !self.legacy && self.object_starts_at(self.p + 19 + 12, false) =>
+            {
+                self.seq(id, "b19 a, u32*3 b")
+            }
             "moCThreadRefMgr_c" => self.seq(id, &format!("b19 a, {THREADS_HEAD}, {THREADS}")),
             _ => return None,
         })

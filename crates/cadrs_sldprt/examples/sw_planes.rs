@@ -19,7 +19,17 @@ fn main() {
             continue;
         };
         let t = cadrs_sldprt::features::feature_tree(&a);
-        for (f, i) in t.features.iter().zip(&a.top) {
+        for i in &a.top {
+            let Some(id) = a.get(*i).and_then(|o| o.u("id")) else {
+                continue;
+            };
+            let Some(f) = t
+                .features
+                .iter()
+                .find(|f| u64::from(f.id) == id && f.class == "moRefPlane_c")
+            else {
+                continue;
+            };
             if f.class != "moRefPlane_c" {
                 continue;
             }
