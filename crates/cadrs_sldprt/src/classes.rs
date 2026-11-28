@@ -539,6 +539,11 @@ impl Reader<'_> {
                 self.put(id, "factors", f);
                 self.skip_to_next_feature(4000)?;
             }
+            // a mirrored part's base body: the node; the body is in `Config-N-StockBodies`
+            "moMirrorStock_c" => {
+                self.feature(id)?;
+                self.skip_to_next_feature(200_000)?;
+            }
             "moFromEndSpec_c" => {
                 let t = self.peek_u32_at(self.p);
                 if t == 0 {
