@@ -3851,9 +3851,11 @@ impl Reader<'_> {
         // 38 in 2019
         // (an owner without the block reads on as below)
         const TWO: [u8; 8] = [0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff];
+        // (three marks in some 2019 parts: the later block, below)
         let two = (self.version != 0 && self.version < 13000)
             .then(|| crate::container::find(&self.b[..self.b.len().min(at + 100)], &TWO, at))
-            .flatten();
+            .flatten()
+            .filter(|&q| self.b.get(q + 8..q + 12) != Some(&TWO[..4]));
         if let Some(q) = two {
             let v = self.peek_u32_at(q + 12);
             self.put(id, "version", v);
@@ -3895,9 +3897,23 @@ impl Reader<'_> {
         const MARK: [u8; 12] = [
             0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff,
         ];
-        let at = match crate::container::find(&self.b[..self.b.len().min(at + 100)], &MARK, at + 18)
+        // (within 16 bytes; or 64 to 80 further, past zero bytes only, before a backed-up copy: a 2025 converted
+        // edge's)
+        let zeros =
+            |r: &Self, a: usize, b: usize| r.b.get(a..b).is_some_and(|z| z.iter().all(|&x| x == 0));
+        let at = match crate::container::find(&self.b[..self.b.len().min(at + 220)], &MARK, at + 18)
         {
             Some(q) if q - 18 <= at + 16 => q - 18,
+            Some(q)
+                if (at + 64..=at + 80).contains(&(q - 18))
+                    && zeros(self, at, q - 18)
+                    && [0, 2, 4, 6].into_iter().any(|k| {
+                        self.class_at(q - 18 + if self.version >= 16000 { 56 } else { 52 } + k)
+                            .is_some_and(|c| c.ends_with("BackedUpData_c"))
+                    }) =>
+            {
+                q - 18
+            }
             _ => at,
         };
         self.skip(at - self.p)?;
@@ -3907,7 +3923,15 @@ impl Reader<'_> {
         // (a backed-up copy also in some 2020 parts: an object starts here)
         let backup = |c: String| c.ends_with("BackedUpData_c");
         let str_at = |r: &Self, at: usize| r.b.get(at..at + 3) == Some(&[0xff, 0xfe, 0xff][..]);
-        if v >= 15000 || self.class_at(self.p).is_some_and(backup) {
+        // (6 bytes on in a 2025 part, its edge's block from 2019)
+        let backup_at = [0, 2, 4, 6]
+            .into_iter()
+            .find(|&k| self.class_at(self.p + k).is_some_and(backup));
+        if let Some(k) = backup_at.filter(|_| v < 15000) {
+            self.skip(k)?;
+            let b = self.object()?;
+            self.put(id, "backup", b);
+        } else if v >= 15000 || self.class_at(self.p).is_some_and(backup) {
             let b = self.object()?;
             self.put(id, "backup", b);
         } else if self.config0
