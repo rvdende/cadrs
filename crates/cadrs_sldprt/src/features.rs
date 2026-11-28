@@ -773,6 +773,30 @@ pub fn feature_tree_with(
                         .then(|| a.error.as_ref().map(|e| e.to_string()))
                         .flatten()
                 });
+            // a profile whose sketch Config-0 holds (first written there, by an equation that
+            // names it): that geometry, and the rest of the sketch the profile holds (its plane,
+            // rotation and offset)
+            if stopped.is_none()
+                && o.class == "moProfileFeature_c"
+                && matches!(f.kind, FeatureKind::Unknown)
+                && o.get("on_plane").is_some()
+                && let Some((_, geometry)) = sketches.iter().find(|(n, _)| *n == f.name)
+            {
+                let mut sk = scanned_sketch(geometry);
+                if o.u("on_plane") != Some(0)
+                    && let Some(r) = cx.obj(o.get("plane")).and_then(|p| cx.fref(p))
+                {
+                    sk.plane = SketchPlane::Plane(r);
+                }
+                if let Some(m) = mat(o.list("rot")) {
+                    sk.rotation = Some(m);
+                }
+                if let Some(v) = o.vec3("offset") {
+                    sk.offset = Some(v);
+                }
+                sk.contours = cx.contours_in(o);
+                f.kind = FeatureKind::Sketch(sk);
+            }
             if let Some(why) = stopped {
                 if f.name.is_empty()
                     && let Some(k) = a.skipped.iter().find(|s| s.index == i)

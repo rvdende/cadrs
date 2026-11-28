@@ -224,7 +224,28 @@ impl Reader<'_> {
                 // 14 bytes up to 2016
                 self.skip(if self.early_node() { 14 } else { 10 })?;
                 let s = self.object()?;
+                let in_config0 = matches!(s, Val::Ref(i) if i < self.start);
                 self.put(id, "sketch", s);
+                // (a sketch first written in Config-0, by an equation that names it, there up
+                // to its regions: a reference to it, then the rest of it, from its chains: u32 n
+                // twice and the first chain, or none and u32 3)
+                let chains_at = |r: &Self| {
+                    let (n, n2) = (r.peek_u32_at(r.p), r.peek_u32_at(r.p + 4));
+                    n == n2
+                        && n < 10_000
+                        && if n == 0 {
+                            r.peek_u32_at(r.p + 8) == 3
+                        } else {
+                            r.object_starts_at(r.p + 8, false)
+                        }
+                };
+                if !legacy
+                    && !self.config0
+                    && in_config0
+                    && chains_at(self)
+                {
+                    self.sketch_rest(id, true)?;
+                }
                 // (2019: a profile of contours picked from another sketch, written inside the
                 // feature using it: its chooser follows at once)
                 if self.class_at(self.p).is_some_and(|c| c == "moContourChooser_c") {
@@ -302,10 +323,13 @@ impl Reader<'_> {
                     // after 24 (an imported body's folders; 2017 parts)
                     let own = self.objects[id].index as u16;
                     let itself = |r: &Self, n: usize| r.p + n + 2 <= r.b.len() && r.peek_u16_at(r.p + n) == own;
-                    // some files (a 2016 part) write 24 bytes of settings and no closing
-                    // object: the next feature follows
-                    if class == "moFtrFolder_c" && self.next_is_feature(self.p + 24) {
-                        self.skip(24)?;
+                    // some files write settings and no closing object, the next feature
+                    // following: 24 bytes (a 2016 part), 16 (a 2017 one)
+                    let then_feature = (class == "moFtrFolder_c")
+                        .then(|| [24, 16, 20].into_iter().find(|&n| self.next_is_feature(self.p + n)))
+                        .flatten();
+                    if let Some(n) = then_feature {
+                        self.skip(n)?;
                     } else if !itself(self, 28) && !itself(self, 32) && itself(self, 24) {
                         self.skip(24)?;
                         self.object()?;
@@ -697,6 +721,13 @@ impl Reader<'_> {
                 }
                 let from = self.object()?;
                 self.put(id, "from", from);
+                // (a 2023 part: u32 −1 after it, then the next feature)
+                if !legacy
+                    && self.peek_u32_at(self.p) == u32::MAX
+                    && self.next_is_feature(self.p + 4)
+                {
+                    self.skip(4)?;
+                }
             }
             // where an extrude starts: u32 type; 0 (the sketch plane): 28 bytes; otherwise the
             // face or surface it starts from, then data not decoded up to the next feature
@@ -948,6 +979,16 @@ impl Reader<'_> {
             }
             // a sheet-metal feature's face offset by the thickness (2019 sheet metal: a base
             // flange's, a cut's): the feature, which of its faces, then the chain
+            // a hole wizard's face (a 2023 part's): the hole feature, which of its faces, u32,
+            // then the chain
+            "moWzdHoleSurfIdRep_c" => {
+                self.rep_head(id)?;
+                let f = self.u32()?;
+                self.put(id, "face", f);
+                let b = self.u32()?;
+                self.put(id, "b", b);
+                self.child(id)?;
+            }
             "moThinOffsetSurfIdRep_c" => {
                 self.rep_head(id)?;
                 let s = self.u32()?;
@@ -1863,6 +1904,7 @@ impl Reader<'_> {
             | "moNativeConfigurationTableFeature_c"
 
             | "moHoleWzd_c"
+            | "moAdvHoleWzd_c"
             | "moDraft_c"
             | "moRefAxis_c"
             | "moCut_c"
@@ -2775,13 +2817,37 @@ impl Reader<'_> {
                 return Ok(());
             }
         }
+        self.sketch_rest(id, false)
+    }
+
+    /// A sketch from its chains on: the chains, its plane, the face it's on, its placement.
+    /// Written right after its regions; for a sketch first written in Config-0 (by an
+    /// equation that names it), the profile feature that uses it holds this part.
+    pub(crate) fn sketch_rest(&mut self, id: usize, at_chains: bool) -> Res<()> {
+        let legacy = self.legacy;
+        // 10 bytes in 2011, 28 in 2019, 30 in 2022: the one after which the chain count comes
+        // twice, followed by the first chain or (none) the u32 3
+        let fits = |x: usize| {
+            let at = self.p + x;
+            let (n, n2) = (self.peek_u32_at(at), self.peek_u32_at(at + 4));
+            n == n2
+                && n < 10_000
+                && if n == 0 {
+                    self.peek_u32_at(at + 8) == 3
+                } else {
+                    self.object_starts_at(at + 8, false)
+                }
+        };
+        let own = if legacy { 10 } else { 30 };
         // (up to 2016 also further: the chain count can come later)
         let early = self.early_node();
         let x6b = [own, 28, 30, 10, 26, 32, 34]
             .into_iter()
-            .chain((0..120).filter(|_| early))
+            .filter(|_| !at_chains)
+            .chain([0].into_iter().filter(|_| at_chains))
+            .chain((0..120).filter(|_| early && !at_chains))
             .find(|&x| fits(x))
-            .unwrap_or(own);
+            .unwrap_or(if at_chains { 0 } else { own });
         self.skip(x6b)?;
         let nc = self.u32()?;
         self.skip(4)?;
