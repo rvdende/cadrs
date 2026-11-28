@@ -178,7 +178,8 @@ pub fn script_pose(world: &mut World, arg: &str) {
         keep_sides: true,
     };
     let sol = cadrs_core::assembly::solve(&model, &solids, &opts);
-    world.resource_mut::<super::AssemblyParts>().preview = sol.changed(&model).into_iter().collect();
+    world.resource_mut::<super::AssemblyParts>().preview =
+        sol.changed(&model).into_iter().collect();
 }
 
 fn first_mover(model: &Assembly, mate: MateId) -> Option<InstanceId> {
