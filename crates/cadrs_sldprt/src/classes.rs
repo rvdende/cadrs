@@ -455,7 +455,7 @@ impl Reader<'_> {
                 self.put(id, "ent", f);
             }
             // (2019–2020: u32, 8 bytes, the centre, u32 k and k × (object, u32, 12 bytes), u32)
-            "moBBoxCenterData_c" if (12000..14000).contains(&self.version) => {
+            "moBBoxCenterData_c" if (9000..14000).contains(&self.version) => {
                 self.skip(4 + 8)?;
                 let c = self.vec3()?;
                 self.put(id, "centre", c);
@@ -2473,11 +2473,11 @@ impl Reader<'_> {
     fn body_tail(&mut self, id: usize) -> Res<()> {
         let b = self.object()?;
         self.put(id, "bodies", b);
-        self.skip(4)?;
+        self.skip_to_box()?;
         let bb = self.object()?;
-        // 2019–2020: after a box, u16 n, n × u32, u32, the box's owner (read inside the box
+        // 2016–2020: after a box, u16 n, n × u32, u32, the box's owner (read inside the box
         // from 2022)
-        let box19 = (12000..14000).contains(&self.version)
+        let box19 = (9000..14000).contains(&self.version)
             && self.class_of(&bb) == Some("moBBoxCenterData_c");
         self.put(id, "bbox", bb);
         if box19 {
@@ -2496,8 +2496,28 @@ impl Reader<'_> {
         let n = self.u16()?;
         self.skip(4 * usize::from(n.min(64)))?;
         self.skip(4)?;
-        self.object()?;
+        let o = self.object()?;
+        // (2016: in its place, another body's chooser, its box and that box's owner)
+        if self.class_of(&o) == Some("moPerBodyChooserData_c") {
+            self.skip_to_box()?;
+            self.object()?;
+            return self.box_owner19();
+        }
         Ok(())
+    }
+
+    /// 4 bytes before a body's box; 2 where the faces before it read 2 bytes long (2016).
+    fn skip_to_box(&mut self) -> Res<()> {
+        let bbox = |r: &Self, k: usize| {
+            r.class_at(r.p + k)
+                .is_some_and(|c| c == "moBBoxCenterData_c")
+        };
+        let k = if !bbox(self, 4) && bbox(self, 2) {
+            2
+        } else {
+            4
+        };
+        self.skip(k)
     }
 
     fn extra_groups(&mut self, box19: bool) -> Res<()> {
@@ -2508,7 +2528,7 @@ impl Reader<'_> {
             let g = self.object();
             self.rep_chains = false;
             g?;
-            self.skip(4)?;
+            self.skip_to_box()?;
             self.object()?;
             if box19 {
                 self.box_owner19()?;
@@ -2754,8 +2774,17 @@ impl Reader<'_> {
         if fitted {
             return self.skip(own);
         }
-        // a length settled once (by an object following it) holds for the rest of the file
+        // a length settled once (by an object following it) holds for the rest of the file;
+        // up to 2016, where no object follows it here but one follows a length 2 shorter or
+        // longer, that one
         if let Some(&n) = self.flex.get(&own) {
+            if self.early_node() && !self.object_starts_at(self.p + n, false) {
+                for m in [n.wrapping_sub(2), n + 2] {
+                    if m < n + 64 && self.object_starts_at(self.p + m, false) {
+                        return self.skip(m);
+                    }
+                }
+            }
             return self.skip(n);
         }
         if self.object_starts_at(self.p + own, false) {

@@ -1876,7 +1876,8 @@ impl Replay<'_> {
         fr: &mut FeatureReport,
     ) -> Result<(), String> {
         let map = self.sketch_map(x.sketch.or_else(|| f.children.first().copied()))?;
-        let axis = match &x.axis {
+        use cadrs_core::document::OriginAxis;
+        let read = match &x.axis {
             Some(External::SketchEntity {
                 entity: Some(SkEntity::Line(i)),
                 feature,
@@ -1888,34 +1889,86 @@ impl Replay<'_> {
                     curve: c,
                 })
             }
+            // A reference axis on one of the origin's.
+            Some(External::SketchEntity { feature, .. }) => {
+                self.axes.get(&feature.id).and_then(|&(p, d)| {
+                    if norm3(sub(p, scale3(d, dot(p, d)))) > 1e-3 {
+                        return None;
+                    }
+                    [
+                        (OriginAxis::X, [1.0, 0.0, 0.0]),
+                        (OriginAxis::Y, [0.0, 1.0, 0.0]),
+                        (OriginAxis::Z, [0.0, 0.0, 1.0]),
+                    ]
+                    .into_iter()
+                    .find(|(_, a)| norm3(cross(*a, d)) < 1e-6)
+                    .map(|(o, _)| AxisRef::Origin(o))
+                })
+            }
             _ => None,
+        };
+        // Not read: each line of its sketch, then the origin's axes, against SolidWorks' body
+        // after it.
+        let mut axes: Vec<AxisRef> = read.into_iter().collect();
+        if axes.is_empty() {
+            let mut lines: Vec<(&usize, &CurveId)> = map.lines.iter().collect();
+            lines.sort();
+            axes.extend(lines.into_iter().map(|(_, &c)| AxisRef::SketchCurve {
+                sketch: map.feature,
+                curve: c,
+            }));
+            axes.extend(
+                [OriginAxis::X, OriginAxis::Y, OriginAxis::Z]
+                    .into_iter()
+                    .map(AxisRef::Origin),
+            );
         }
-        .ok_or("its axis is not replayed yet")?;
+        if axes.is_empty() {
+            return Err("its axis is not replayed yet".into());
+        }
         let angle = x.angle.as_ref().map_or(std::f64::consts::TAU, |d| d.value);
         let deg = angle.to_degrees();
         let full = (deg - 360.0).abs() < 1e-6;
-        let make = |flip: bool| RevolveFeature {
-            sketches: vec![map.feature],
-            op: if x.cut {
-                BooleanOp::Remove
-            } else {
-                BooleanOp::Add
-            },
-            axis: Some(axis),
-            kind: if full {
-                RevolveType::Full
-            } else {
-                RevolveType::Blind
-            },
-            angle: deg,
-            angle_expr: format!("{} deg", fmt_num(deg)),
-            flip,
-            ..RevolveFeature::default()
+        let make = |axis: AxisRef, flip: bool| {
+            FeatureKind::Revolve(RevolveFeature {
+                sketches: vec![map.feature],
+                op: if x.cut {
+                    BooleanOp::Remove
+                } else {
+                    BooleanOp::Add
+                },
+                axis: Some(axis),
+                kind: if full {
+                    RevolveType::Full
+                } else {
+                    RevolveType::Blind
+                },
+                angle: deg,
+                angle_expr: format!("{} deg", fmt_num(deg)),
+                flip,
+                ..RevolveFeature::default()
+            })
         };
         let before = Shape::of(&self.parts);
-        let id = self.add(f, "Revolve", FeatureKind::Revolve(make(false)), fr)?;
-        if !full && !self.plausible(before, x.cut) {
-            self.set_kind(id, FeatureKind::Revolve(make(true)), fr);
+        let id = self.add(f, "Revolve", make(axes[0], false), fr)?;
+        if self.fit_after(f).is_some() {
+            let mut kinds = Vec::new();
+            for &a in &axes {
+                kinds.push(make(a, false));
+                if !full {
+                    kinds.push(make(a, true));
+                }
+            }
+            if self.pick(f, id, &kinds, fr) != Some(true) && read.is_none() {
+                fr.notes.push(
+                    "its axis is not read: none tried builds SolidWorks' body after it".into(),
+                );
+            }
+        } else if read.is_none() {
+            fr.notes
+                .push("its axis is not read: its sketch's first line is taken".into());
+        } else if !full && !self.plausible(before, x.cut) {
+            self.set_kind(id, make(axes[0], true), fr);
         }
         Ok(())
     }
