@@ -2023,9 +2023,10 @@ impl Replay<'_> {
                         ..base.clone()
                     });
                 }
-                // Up to a vertex, surface, body or an offset from one (their faces aren't
+                // Up to next, a vertex, surface, body or an offset from one (their faces aren't
                 // read): blind to each level of SolidWorks' body after it, parallel to the sketch.
-                if !matches!(x.end, 0 | 1 | 2 | 6 | 9) || x.end_unknown {
+                // (Up to next too: cadrs's finds nothing where SolidWorks stops at the next face.)
+                if !matches!(x.end, 0 | 1 | 6 | 9) || x.end_unknown {
                     for t in self.levels_after(f, plane) {
                         for flip in [first, !first] {
                             tries.push(ExtrudeFeature {
