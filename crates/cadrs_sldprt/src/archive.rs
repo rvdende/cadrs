@@ -2494,7 +2494,14 @@ fn plan_reads(
                 *p.last_mut().unwrap() = (entry.0, entry.1, d);
                 let (a, _) = run_plan_forbid(b, start, pre, legacy, version, &p, forbid);
                 let past = best.stopped_at;
-                let beats = |x: &Archive, y: &Archive| rank(x, past) > rank(y, past);
+                // (a delta that only moves the stop a few bytes, the same failure a little
+                // further on, isn't taken: 16 bytes at least, unless it completes the read)
+                let beats = |x: &Archive, y: &Archive| {
+                    rank(x, past) > rank(y, past)
+                        && (std::env::var_os("CADRS_SW_AB").is_none()
+                            || x.complete()
+                            || x.stopped_at >= y.stopped_at + 16)
+                };
                 if beats(&a, better.as_ref().map(|b| &b.0).unwrap_or(&best)) {
                     better = Some((a, d));
                 }

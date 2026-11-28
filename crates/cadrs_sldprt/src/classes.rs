@@ -518,7 +518,8 @@ impl Reader<'_> {
             // object (a version block, the line's ends, …)
             "moTempAxisRef_w" | "moPlaneRef_w"
                 if self.early_node()
-                    && self.inside("moConstraintCoincLinePerpPlaneRefplaneData_c") =>
+                    && (self.inside("moConstraintCoincLinePerpPlaneRefplaneData_c")
+                        || self.inside("moConstraintCoincTwoLinesRefplaneData_c")) =>
             {
                 let e = self.object()?;
                 self.put(id, "ent", e);
@@ -530,7 +531,10 @@ impl Reader<'_> {
             // (and an extrude's end at a vertex, 2020)
             "moSketchExtRef_w" | "moTempAxisRef_w" | "moLineRef_w" | "moPlaneRef_w"
             | "moPointRef_w"
-                if (class != "moPlaneRef_w" || self.v2017())
+                if (class != "moPlaneRef_w"
+                    || self.v2017()
+                    || ((11000..12000).contains(&self.version)
+                        && (self.inside("moICE_c") || self.inside("moExtrusion_c"))))
                     && (class != "moPointRef_w"
                         || self.inside("moICE_c")
                         || self.inside("moExtrusion_c")) =>
@@ -701,7 +705,9 @@ impl Reader<'_> {
             }
             // ---- features that make or change a body ----
             // (a cut written as its own class: as an extrude)
-            "moExtrusion_c" | "moICE_c" | "moCut_c" if class != "moCut_c" || !legacy => {
+            "moExtrusion_c" | "moICE_c" | "moCut_c"
+                if class != "moCut_c" || (!legacy && self.version >= 11000) =>
+            {
                 self.feature(id)?;
                 self.body_header(id, false)?;
                 self.body_tail(id)?;
@@ -745,6 +751,23 @@ impl Reader<'_> {
                     self.skip(2)?;
                     let f = self.object()?;
                     self.put(id, "end_face", f);
+                    // (2018: more faces, each after its geometry's bytes as u8 1, u16 1 and the
+                    // reference)
+                    let more_at = |r: &Self, k: usize| {
+                        r.b.get(r.p + k..r.p + k + 3) == Some(&[1, 1, 0][..])
+                            && r.class_at(r.p + k + 3).is_some_and(|c| c.ends_with("Ref_w"))
+                    };
+                    let mut more = Vec::new();
+                    while (11000..12000).contains(&self.version)
+                        && let Some(k) = (0..200).find(|&k| more_at(self, k))
+                        && crate::archive::class_defs_in(&self.b[self.p..self.p + k]).is_empty()
+                    {
+                        self.skip(k + 3)?;
+                        more.push(self.object()?);
+                    }
+                    if !more.is_empty() {
+                        self.put(id, "end_faces_more", more);
+                    }
                     // (then the face's geometry in the assembly and a compressed copy of it,
                     // up to the start condition: found by its class, with no class defined on
                     // the way)
@@ -760,6 +783,24 @@ impl Reader<'_> {
                         return Ok(());
                     }
                 } else if flag != 0 {
+                    // (an end at a face whose class isn't known here, 2023: the start
+                    // condition found by its class, no class defined on the way)
+                    let from_at = |r: &Self, q: usize| {
+                        r.class_at(q).is_some_and(|c| c == "moFromEndSpec_c")
+                    };
+                    if !legacy
+                        && std::env::var_os("CADRS_SW_AB").is_some()
+                        && !self.object_starts_at(self.p + 2, false)
+                        && self.peek_u16_at(self.p + 2) & 0x8000 != 0
+                        && let Some(q) = (self.p + 44..self.b.len().min(self.p + 4000))
+                            .find(|&q| from_at(self, q))
+                        && crate::archive::class_defs_in(&self.b[self.p..q]).is_empty()
+                    {
+                        self.skip(q - self.p)?;
+                        let from = self.object()?;
+                        self.put(id, "from", from);
+                        return Ok(());
+                    }
                     let x = self.bytes(42)?;
                     self.put(id, "flag_data", Val::Bytes(x));
                 }
@@ -830,6 +871,14 @@ impl Reader<'_> {
                 if t == 0 {
                     let x = self.bytes(32)?;
                     self.put(id, "x0", Val::Bytes(x));
+                    // (from 2023 a u32 −1 after them: up to 2022 its 32 bytes end with it)
+                    if std::env::var_os("CADRS_SW_AB").is_some()
+                        && !legacy
+                        && self.version >= 16000
+                        && self.peek_u32_at(self.p) == u32::MAX
+                    {
+                        self.skip(4)?;
+                    }
                 } else {
                     self.skip(4)?;
                     self.put(id, "type", t);
@@ -1351,12 +1400,20 @@ impl Reader<'_> {
                 let cc = |r: &Self, k: usize| {
                     r.class_at(r.p + k).is_some_and(|c| c == "moContextChainComponent_c")
                 };
+                // (60 bytes in some 2016 and 2019 parts: the next pick's tag, a component's in
+                // its slot past 62)
+                let short = !legacy
+                    && self.version < 15000
+                    && self.class_at(self.p + 62).is_some_and(|c| c == "@comp")
+                    && self
+                        .class_at(self.p + 60)
+                        .is_some_and(|c| c == "moCompEdge_c" || c == "moCompFace_c");
                 if let Some(k) = (0..62).find(|&k| cc(self, k)) {
                     self.skip(k)?;
                     let b = self.object()?;
                     self.put(id, "edge2", b);
                 } else {
-                    self.skip(62)?;
+                    self.skip(if short { 60 } else { 62 })?;
                 }
             }
             "moFavoriteHandle_c" => self.skip(8)?,
@@ -1552,6 +1609,17 @@ impl Reader<'_> {
                 {
                     self.p -= 4;
                 }
+                // (2019: a face's tail settled 2 bytes longer elsewhere in the file can end
+                // past the next pick, a component's tag then in the slot)
+                if (12000..13000).contains(&self.version)
+                    && self.p >= 2
+                    && self.class_at(self.p).is_some_and(|c| c == "@comp")
+                    && self
+                        .class_at(self.p - 2)
+                        .is_some_and(|c| c == "moCompEdge_c" || c == "moCompFace_c")
+                {
+                    self.p -= 2;
+                }
                 let b = self.object()?;
                 self.put(id, "face2", b);
             }
@@ -1657,9 +1725,11 @@ impl Reader<'_> {
             // or plane), then data not decoded up to the next feature
             // (and a plane coincident with another, in an assembly's context: 2017)
             // (and a plane parallel to a plane, tangent to a cylinder: 2023)
+            // (and a plane through two lines: 2016)
             "moConstraintCoincLinePerpPlaneRefplaneData_c"
             | "moConstraintCoincPlaneRefplaneData_c"
             | "moConstraintPrllPlnTanOneCylinderRefplaneData_c"
+            | "moConstraintCoincTwoLinesRefplaneData_c"
                 if class != "moConstraintCoincPlaneRefplaneData_c" || self.v2017() =>
             {
                 self.plane_frame(id, "")?;
@@ -1696,7 +1766,8 @@ impl Reader<'_> {
             | "moRefPlaneParallelGeom_c"
                 if self.inside("moConstraintCoincLinePerpPlaneRefplaneData_c")
                     || self.inside("moConstraintCoincPlaneRefplaneData_c")
-                    || self.inside("moConstraintPrllPlnTanOneCylinderRefplaneData_c") =>
+                    || self.inside("moConstraintPrllPlnTanOneCylinderRefplaneData_c")
+                    || self.inside("moConstraintCoincTwoLinesRefplaneData_c") =>
             {
                 let o = self.object()?;
                 let ok = match class {
@@ -1893,12 +1964,17 @@ impl Reader<'_> {
             }
             // the sketch's extension-line indicator: the sketch, u32
             // the sketch's extension-line indicator: the sketch, u16 n, (n > 1) a nested one
+            // (2018: one per u32 count before the slot, each the sketch and u16, back to back)
             "moExtensionLineIndicator_c" => {
                 self.object()?;
                 let n = self.u16()?;
+                let next = |r: &Self| {
+                    (11000..12000).contains(&r.version)
+                        && r.class_at(r.p).is_some_and(|c| c == "moExtensionLineIndicator_c")
+                };
                 if n > 1 {
                     self.object()?;
-                } else {
+                } else if !next(self) {
                     self.skip(2)?;
                 }
             }
@@ -1946,6 +2022,12 @@ impl Reader<'_> {
                 }
             }
             // (4 bytes after the node; none in 2017, whose node holds them)
+            // a part inserted into this one (2018): its node, whose children are the inserted
+            // part's folders and features, then data up to the next feature
+            "moStock_c" if (11000..12000).contains(&self.version) => {
+                self.feature(id)?;
+                self.skip_to_next_feature(4000)?;
+            }
             "moConfigTableFolder_c" => {
                 self.feature(id)?;
                 self.skip(4 - self.cut2017())?;
@@ -2886,6 +2968,18 @@ impl Reader<'_> {
         let ind = self.object()?;
         let has_ind = !matches!(ind, Val::Null);
         self.put(id, "extension_lines", ind);
+        let mut more = Vec::new();
+        while has_ind
+            && (11000..12000).contains(&self.version)
+            && self
+                .class_at(self.p)
+                .is_some_and(|c| c == "moExtensionLineIndicator_c")
+        {
+            more.push(self.object()?);
+        }
+        if !more.is_empty() {
+            self.put(id, "extension_lines_more", more);
+        }
         if has_ind {
             // zeros up to the regions list (22 with one indicator, more with nested ones)
             let k = (18..=48)
@@ -3558,7 +3652,23 @@ impl Reader<'_> {
             (101..=130).contains(&r.peek_u32_at(at + 4)) && r.peek_u32_at(at + 8) == 3
         };
         let op_plausible = |r: &Self, at: usize| (101..=130).contains(&r.peek_u32_at(at + 4));
-        if nc < 64 && op_plausible(self, self.p + 4 * nc as usize + 2) {
+        // (14 bytes before the codes in a 2016 pattern's: 4 more)
+        let wide = !short
+            && self.early_node()
+            && !(nc < 64 && op_plausible(self, self.p + 4 * nc as usize + 2))
+            && {
+                let n2 = self.peek_u32_at(start + 18);
+                n2 < 64 && op_plausible(self, start + 22 + 4 * n2 as usize + 2)
+            };
+        if wide {
+            self.p = start + 14;
+            codes = vec![Val::from(self.u32()? >> 16)];
+            let nc = self.u32()?;
+            for _ in 0..nc {
+                codes.push(Val::from(self.u32()? >> 16));
+            }
+            self.skip(2)?;
+        } else if nc < 64 && op_plausible(self, self.p + 4 * nc as usize + 2) {
             for _ in 0..nc {
                 codes.push(Val::from(self.u32()? >> 16));
             }
@@ -4056,6 +4166,34 @@ impl Reader<'_> {
         Ok(())
     }
 
+    /// Skips to a displayed dimension's favourites handle (`moFavoriteHandle_c`), also when its
+    /// class is one Config-0 defined (then only its new-object tag is in the tree).
+    fn skip_to_favorite(&mut self) -> Res<()> {
+        const NAME: &str = "moFavoriteHandle_c";
+        let pre = (self.version < 15000 && !self.classes.values().any(|c| c.name == NAME))
+            .then(|| {
+                self.pre
+                    .iter()
+                    .find(|(k, v)| **v == NAME && **k < self.start)
+                    .map(|(k, _)| *k)
+            })
+            .flatten();
+        let Some(k) = pre else {
+            return self.skip_to_object(NAME, &FAV_SIG);
+        };
+        let tag = [(k & 0xff) as u8, 0x80 | (k >> 8) as u8];
+        let b = self.b;
+        let at = (self.p..b.len().saturating_sub(10))
+            .find(|&q| b[q..q + 2] == tag && b[q + 2..q + 10] == FAV_SIG);
+        match at {
+            Some(q) if crate::archive::class_defs_in(&b[self.p..q]).is_empty() => {
+                self.p = q;
+                Ok(())
+            }
+            _ => self.skip_to_object(NAME, &FAV_SIG),
+        }
+    }
+
     /// A displayed dimension: settings (with its annotation views), the handle to the dimension
     /// and its value, an undecoded placement block, a favourites handle, more settings.
     fn display_dim(&mut self, id: usize, after_2011: Option<usize>, extra: usize) -> Res<()> {
@@ -4076,7 +4214,7 @@ impl Reader<'_> {
         self.skip(n)?;
         let h = self.object()?;
         self.put(id, "handle", h);
-        self.skip_to_object("moFavoriteHandle_c", &FAV_SIG)?;
+        self.skip_to_favorite()?;
         self.object()?;
         // settings after the favourite (248 bytes in 2011, 374 in 2022; a few bytes fewer in
         // 2019) and the class's own tail
