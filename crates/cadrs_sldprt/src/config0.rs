@@ -390,6 +390,7 @@ impl Reader<'_> {
                     && !self.inside("moCompFace_c")
                     && !self.inside("moCompEdge_c")
                     && !self.inside("moRelation_c")
+                    && !self.inside("moCompSolidBody_c")
                     && self.peek_u16_at(self.p) == 2 =>
             {
                 // (faces with their own look: per face a u32, its visual properties, the face,
@@ -409,10 +410,10 @@ impl Reader<'_> {
                         }
                         self.object()?;
                         // (u32 1 and the kind, 101–130 (124 in a 2017 part's in-context
-                        // faces): where the face's name read long, as a 2020 part's can, up to
-                        // 10 bytes back)
+                        // faces, 210 in a 2018 part's): where the face's name read long, as a
+                        // 2020 part's can, up to 10 bytes back)
                         let trailer = |r: &Self, q: usize| {
-                            r.peek_u32_at(q) == 1 && (101..=130).contains(&r.peek_u32_at(q + 4))
+                            r.peek_u32_at(q) == 1 && (101..=255).contains(&r.peek_u32_at(q + 4))
                         };
                         if !trailer(self, self.p)
                             && let Some(d) = [2, 4, 6, 8, 10]
@@ -430,7 +431,8 @@ impl Reader<'_> {
                 if self.config0
                     && !self.inside("moCompFace_c")
                     && !self.inside("moCompEdge_c")
-                    && !self.inside("moRelation_c") =>
+                    && !self.inside("moRelation_c")
+                    && !self.inside("moCompSolidBody_c") =>
             {
                 self.seq(id, "u32 a, u32 b, u16 c")
             }
@@ -454,6 +456,49 @@ impl Reader<'_> {
                 for _ in 0..n {
                     self.u32()?;
                     self.object()?;
+                }
+                // (a 2018 part: then u32 n and the n faces with a look of their own, an index and
+                // the visual properties each; then bytes up to the next object)
+                if self.class_at(self.p + 8).is_some_and(|c| c == "moVisualProperties_c") {
+                    let n = self.u32()?;
+                    if n > 100_000 {
+                        return self.err(format!("{n} faces with a look"));
+                    }
+                    for _ in 0..n {
+                        self.u32()?;
+                        self.object()?;
+                    }
+                    // (then as the others, but u16 n and n named faces, a name and the face
+                    // each, where the others hold a u16)
+                    // (16 or 20 bytes before them: where a name follows the count)
+                    let named = |r: &Self, k: usize| {
+                        let n = r.peek_u16_at(r.p + k + 20);
+                        n > 0
+                            && n < 10_000
+                            && r.b.get(r.p + k + 22..r.p + k + 25) == Some(&[0xff, 0xfe, 0xff][..])
+                    };
+                    if let Some(k) = [20, 16, 18, 22].into_iter().find(|&k| named(self, k)) {
+                        self.skip(k)?;
+                        self.seq(id, "f64 g, f64 tol, u32 h")?;
+                        // (u16 n and the faces, by name: each name then its faces; read on
+                        // while a name or a face follows)
+                        self.u16()?;
+                        loop {
+                            if self.b.get(self.p..self.p + 3) == Some(&[0xff, 0xfe, 0xff][..]) {
+                                self.str()?;
+                            } else if self.object_starts_at(self.p, false)
+                                && self.class_at(self.p).is_some_and(|c| c == "moFaceRef_c")
+                            {
+                                self.object()?;
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                    let k = (0..=200)
+                        .find(|&k| self.object_starts_at(self.p + k, false))
+                        .unwrap_or(0);
+                    return self.skip(k);
                 }
                 self.seq(id, "b20, f64 g, f64 tol, u32 h, u16 i, u32 pat1, u32 pat2")?;
                 // 92 bytes (2022), 82 in 2018: the length after which the next object starts;
@@ -497,6 +542,46 @@ impl Reader<'_> {
                 Ok(())
             })(),
             "uoModelData_c" => (|| {
+                // (a 2018 part with bodies of their own look: 6 bytes, u32 n and the n bodies'
+                // looks, an index and visual properties each, then as the others from their
+                // 28th byte)
+                let n = self.peek_u32_at(self.p + 6);
+                if !self.legacy
+                    && (1..100_000).contains(&n)
+                    && self.peek_u32_at(self.p + 10) == 1
+                    && self.b.get(self.p..self.p + 6).is_some_and(|z| z.iter().all(|&x| x == 0))
+                {
+                    self.skip(6 + 4)?;
+                    // (each: u32, visual properties, the body, then its faces' ids and bytes up
+                    // to the next look, found by its two strings)
+                    let look_at = |r: &Self, q: usize| {
+                        r.b.get(q + 16..q + 19) == Some(&[0xff, 0xfe, 0xff][..])
+                            && r.b.get(q + 20..q + 23) == Some(&[0xff, 0xfe, 0xff][..])
+                    };
+                    for i in 0..n {
+                        self.u32()?;
+                        self.visual(id)?;
+                        if self.object_starts_at(self.p, false) {
+                            self.object()?;
+                        }
+                        if i + 1 < n {
+                            let k = (0..96)
+                                .find(|&k| look_at(self, self.p + k))
+                                .ok_or_else(|| ArchiveError::Other {
+                                    message: "model data: no next body's look".into(),
+                                    at: self.p,
+                                })?;
+                            self.skip(k)?;
+                        } else {
+                            // (the last one's ids: u32 k and k ids, i32 −1, 8 bytes, u32 k and
+                            // k ids)
+                            let k = self.u32()?;
+                            self.skip(4 * k.min(10_000) as usize + 4 + 8)?;
+                            let k = self.u32()?;
+                            self.skip(4 * k.min(10_000) as usize)?;
+                        }
+                    }
+                }
                 self.seq(id, "b28, 11000:b4, u32 a, u32*2 b, u32 c, u32 d")?;
                 // (no atom after it, in a 2018 part: the atom's own block follows instead, a
                 // version, last id, count and 32 bytes per entry)

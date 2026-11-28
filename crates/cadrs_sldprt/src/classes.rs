@@ -1692,7 +1692,10 @@ impl Reader<'_> {
                 self.skip(8 + 25)?;
                 let d = self.object()?;
                 self.put(id, "dim", d);
-                self.skip(16)?;
+                // 16 bytes; none in a 2020 part's plane, whose next feature follows at once
+                if !(self.next_is_feature(self.p) && !self.next_is_feature(self.p + 16)) {
+                    self.skip(16)?;
+                }
             }
             "moBlend_c" => {
                 self.feature(id)?;
@@ -3016,14 +3019,32 @@ impl Reader<'_> {
         // (a 2017 sketch on a face can hold more placement data than read here: it ends,
         // as the others, with a scale of 1, a byte and u32 4, before the profile's
         // u32 −1; within 400 bytes, no object in between)
-        const END: [u8; 11] = [0xf0, 0x3f, 0, 4, 0, 0, 0, 0xff, 0xff, 0xff, 0xff];
+        // (in some, 3 bytes and u32 3: the end found as the u32 before the profile's −1)
+        let end_at = |r: &Self, q: usize| {
+            (3..=4).contains(&r.peek_u32_at(q))
+                && r.b.get(q + 4..q + 8) == Some(&[0xff; 4][..])
+                && (1..=3).any(|g| {
+                    q >= g + 2
+                        && r.b.get(q - g - 2..q - g) == Some(&[0xf0, 0x3f][..])
+                        && r.b[q - g..q].iter().all(|&x| x == 0)
+                })
+        };
+        let ended = self.p >= 4 && end_at(self, self.p - 4);
         if self.v2017()
-            && self.b.get(self.p.wrapping_sub(4)..self.p) != Some(&[4, 0, 0, 0][..])
-            && let Some(q) =
-                crate::container::find(&self.b[..self.b.len().min(self.p + 400)], &END, self.p)
-            && crate::archive::class_defs_in(&self.b[self.p..q]).is_empty()
+            && !ended
+            && let Some(k) = (0..400).find(|&k| end_at(self, self.p + k))
+            && crate::archive::class_defs_in(&self.b[self.p..self.p + k]).is_empty()
         {
-            self.skip(q + 7 - self.p)?;
+            self.skip(k + 4)?;
+        }
+        // (the rest of a sketch first written in Config-0, in its profile, 2019: the placement's
+        // read can end past that u32; back to it, within 40 bytes)
+        if at_chains
+            && !ended
+            && !self.v2017()
+            && let Some(k) = (5..=40).find(|&k| self.p >= k && end_at(self, self.p - k))
+        {
+            self.p -= k - 4;
         }
         Ok(())
     }
@@ -3482,6 +3503,20 @@ impl Reader<'_> {
             // follows at once, as in a 2020 part's lists: then up to 10 bytes shorter, where
             // that face starts. 2020 and 2021 only: in 2019 a feature written inside the
             // face's owner can start there)
+            // (in Config-0, a face in a list of named faces, 2018: the next name follows
+            // sooner)
+            let str_in = (self.config0 && !self.legacy)
+                .then(|| {
+                    (0..n).find(|&k| {
+                        self.b.get(self.p + k..self.p + k + 3) == Some(&[0xff, 0xfe, 0xff][..])
+                            && self.b[self.p..self.p + k].iter().all(|&x| x == 0)
+                    })
+                })
+                .flatten();
+            if let Some(k) = str_in {
+                self.skip(k)?;
+                return Ok(());
+            }
             let fitted = self.legacy || !(13000..15000).contains(&self.version);
             let settled = self.flex.get(&n).copied().unwrap_or(n);
             let shorter = (!fitted)
