@@ -638,6 +638,14 @@ fn run_script_commands(mut msgs: MessageReader<ScriptCommand>, mut commands: Com
             });
             continue;
         }
+        // `pose <mate>=<value> …`: the assembly shown with those mates driven there.
+        if let Some(rest) = m.0.trim().strip_prefix("pose") {
+            let rest = rest.to_string();
+            commands.queue(move |world: &mut World| {
+                crate::assembly::animate::script_pose(world, &rest)
+            });
+            continue;
+        }
         // CAM Studio's own steps (`crate::cam::script`).
         if let Some(rest) = m.0.trim().strip_prefix("cam ") {
             let rest = rest.to_string();

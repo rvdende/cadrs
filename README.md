@@ -12,6 +12,10 @@ build; then link it to https://github.com/rvdende/cadrs/releases/latest/download
   <a href="https://github.com/rvdende/cadrs/releases/latest/download/cadrs-x86_64-linux.tar.gz"><img alt="Download for Linux" src="https://img.shields.io/github/v/release/rvdende/cadrs?style=for-the-badge&label=Linux&color=e95420&logo=linux&logoColor=white"></a>
 </p>
 
+<a href="https://cadrs.net"><img alt="cadrs with a housing open in a Part Studio: the part turns round, is cut by a section view, and two of its sketches open" src="site/images/tour.gif"></a>
+
+[cadrs.net](https://cadrs.net) presents cadrs in twelve languages. You can [use cadrs in the browser](https://cadrs.net/app/) or read the [documentation](https://cadrs.net/docs/).
+
 **A parametric, feature-based CAD app written in Rust**, with a Bevy UI and its own pure-Rust
 B-rep modeling kernel. Its workflow is sketch on a plane, constrain and dimension,
 build parts from features, put them together in assemblies, and make drawings from them.

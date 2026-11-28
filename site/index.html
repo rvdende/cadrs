@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://cadrs.net/{{path}}">
+{{alternates}}
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:url" content="https://cadrs.net/{{path}}">
+<meta property="og:image" content="https://cadrs.net/images/tour-still-light.webp">
+<link rel="icon" type="image/png" href="{{base}}cadrs.png">
+<link rel="preload" href="{{base}}fonts/inter-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{base}}site.css">
+<script>{{head_script}}</script>
+</head>
+<body>
+<a class="skip" href="#main">{{skip}}</a>
+
+<header class="top">
+  <a class="brand" href="{{home}}"><img src="{{base}}cadrs.png" alt="" width="28" height="28">cadrs</a>
+  <nav aria-label="cadrs">
+    <a href="#features">{{nav_features}}</a>
+    <a href="#kernel">{{nav_kernel}}</a>
+    <a href="#download">{{nav_download}}</a>
+    <a href="{{base}}docs/">{{nav_docs}}</a>
+    <a href="https://github.com/rvdende/cadrs">{{nav_github}}</a>
+  </nav>
+  <details class="languages">
+    <summary aria-label="{{language}}"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M2.5 10h15M10 2.5c-5 5-5 10 0 15M10 2.5c5 5 5 10 0 15"/></svg>{{name}}</summary>
+    <ul>
+{{languages}}
+    </ul>
+  </details>
+</header>
+
+<main id="main">
+<section class="hero">
+  <div class="pitch">
+    <h1>{{hero_title}}</h1>
+    <p class="lede">{{hero_lede}}</p>
+    <div class="actions">
+      <a class="button primary" href="#download" data-download data-label="{{cta_download_for}}">{{cta_download}}</a>
+      <a class="button" href="{{base}}app/">{{cta_browser}}</a>
+      <a class="button" href="{{base}}docs/">{{cta_docs}}</a>
+      <a class="button" href="https://github.com/rvdende/cadrs">{{cta_github}}</a>
+    </div>
+    <p class="note">{{hero_note}}</p>
+  </div>
+  {{shot:tour:hero_alt:eager}}
+</section>
+
+<section id="features" class="features">
+  <h2>{{features_title}}</h2>
+  <article>
+    <div><h3>{{f_parts_title}}</h3><p>{{f_parts_body}}</p></div>
+    {{shot:sketch:f_parts_alt}}
+  </article>
+  <article>
+    <div><h3>{{f_asm_title}}</h3><p>{{f_asm_body}}</p></div>
+    {{shot:arm:f_asm_alt}}
+  </article>
+  <article>
+    <div><h3>{{f_drw_title}}</h3><p>{{f_drw_body}}</p></div>
+    {{shot:drawing:f_drw_alt}}
+  </article>
+  <article>
+    <div><h3>{{f_pcb_title}}</h3><p>{{f_pcb_body}}</p></div>
+    {{shot:pcb:f_pcb_alt}}
+  </article>
+  <article>
+    <div><h3>{{f_cam_title}}</h3><p>{{f_cam_body}}</p></div>
+    {{shot:cam:f_cam_alt}}
+  </article>
+  <article>
+    <div><h3>{{f_render_title}}</h3><p>{{f_render_body}}</p></div>
+    {{shot:render:f_render_alt}}
+  </article>
+  <article>
+    <div><h3>{{f_docs_title}}</h3><p>{{f_docs_body}}</p></div>
+    {{shot:documents:f_docs_alt}}
+  </article>
+</section>
+
+<section class="more">
+  <h2>{{more_title}}</h2>
+  <dl>
+    <div><dt>{{m_versions_title}}</dt><dd>{{m_versions_body}}</dd></div>
+    <div><dt>{{m_share_title}}</dt><dd>{{m_share_body}}</dd></div>
+    <div><dt>{{m_import_title}}</dt><dd>{{m_import_body}}</dd></div>
+    <div><dt>{{m_sheet_title}}</dt><dd>{{m_sheet_body}}</dd></div>
+    <div><dt>{{m_ai_title}}</dt><dd>{{m_ai_body}}</dd></div>
+    <div><dt>{{m_lang_title}}</dt><dd>{{m_lang_body}}</dd></div>
+  </dl>
+</section>
+
+<section id="kernel" class="kernel">
+  <h2>{{kernel_title}}</h2>
+  <p class="lede">{{kernel_body}}</p>
+  <div class="charts">
+{{charts}}
+  </div>
+  <p class="note">{{rankings_updated}}</p>
+</section>
+
+<section id="download" class="download">
+  <h2>{{download_title}}</h2>
+  <p class="lede">{{download_body}}</p>
+  <ul class="platforms">
+    <li><a data-os="windows" href="https://github.com/rvdende/cadrs/releases/latest/download/cadrs-x86_64-windows.zip">
+      {{icon:platform-windows}}
+      <strong>{{dl_windows}}</strong><span>{{dl_windows_note}}</span></a></li>
+    <li><a data-os="macos" href="https://github.com/rvdende/cadrs/releases/latest/download/cadrs-universal-macos.dmg">
+      {{icon:platform-macos}}
+      <strong>{{dl_macos}}</strong><span>{{dl_macos_note}}</span></a></li>
+    <li><a data-os="linux" href="https://github.com/rvdende/cadrs/releases/latest/download/cadrs-x86_64-linux.tar.gz">
+      {{icon:platform-linux}}
+      <strong>{{dl_linux}}</strong><span>{{dl_linux_note}}</span></a></li>
+    <li><a href="{{base}}app/">
+      <svg viewBox="0 0 24 24" aria-hidden="true" class="line"><circle cx="12" cy="12" r="9.200"/><path d="M2.800 12h18.400M12 2.800c-5.500 6-5.500 12.400 0 18.400M12 2.800c5.500 6 5.500 12.400 0 18.400"/></svg>
+      <strong>{{dl_browser}}</strong><span>{{dl_browser_note}}</span></a></li>
+  </ul>
+  <p class="links"><a href="https://github.com/rvdende/cadrs/releases">{{dl_releases}}</a><a href="https://github.com/rvdende/cadrs#codebase">{{dl_source}}</a></p>
+</section>
+</main>
+
+<footer>
+  <dl class="titleblock">
+    <div class="wide"><dt>{{tb_project}}</dt><dd><img src="{{base}}cadrs.png" alt="" width="22" height="22">cadrs</dd></div>
+    <div><dt>{{tb_release}}</dt><dd><a href="https://github.com/rvdende/cadrs/releases/latest">{{release}}</a></dd></div>
+    <div><dt>{{tb_units}}</dt><dd>mm</dd></div>
+    <div><dt>{{tb_licence}}</dt><dd>MIT / Apache-2.0</dd></div>
+    <div><dt>{{tb_written_in}}</dt><dd><a href="https://www.rust-lang.org/">Rust</a></dd></div>
+    <div><dt>{{tb_source}}</dt><dd><a href="https://github.com/rvdende/cadrs">github.com/rvdende/cadrs</a></dd></div>
+    <div><dt>{{tb_chat}}</dt><dd><a href="https://discord.gg/AmmqETBTKg">Discord</a></dd></div>
+  </dl>
+  <p>{{footer_independent}}</p>
+</footer>
+<script src="{{base}}site.js" defer></script>
+</body>
+</html>

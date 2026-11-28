@@ -1,13 +1,15 @@
 name: Pages
 
-# https://cadrs.net is the app itself, full screen: the browser build (tools/web/build.sh) of
-# main at the site's root, built and deployed once CI has passed on a push to main (and by hand,
-# on main; never from another branch): the site is the latest main whose checks all pass (its
-# tests, the kernel's gate, no regressions on brep-bench or brep-conformance). A push whose CI
-# fails, or is cancelled by a newer push, leaves the site as it was. It draws with WebGPU, or
-# WebGL2 where the browser has no WebGPU; with neither the page offers the downloads instead
-# (tools/web/index.html). The user documentation (docs/, an mdBook) is at /docs/. /app/, where
-# the app used to be, and any path there is no page for go to the app.
+# https://cadrs.net is the project's site (site/, issue #363): a page that says what cadrs is, in
+# the app's twelve languages, with the downloads, the documentation (docs/, an mdBook, at /docs/)
+# and the app itself, the browser build (tools/web/build.sh) of main, at /app/. Built and deployed
+# once CI has passed on a push to main (and by hand, on main; never from another branch): the
+# site is the latest main whose checks all pass (its tests, the kernel's gate, no regressions on
+# brep-bench or brep-conformance). A push whose CI fails, or is cancelled by a newer push, leaves
+# the site as it was. The app draws with WebGPU, or WebGL2 where the browser has no WebGPU; with
+# neither its page offers the downloads instead (tools/web/index.html). An address the app had
+# while it was the whole site (/?quick-start) goes to /app/ (site/head.js); a path there is no
+# page for goes to the front page.
 on:
   workflow_run:
     workflows: [CI]
@@ -82,32 +84,37 @@ jobs:
         # build with fat LTO).
         env:
           CARGO_PROFILE_RELEASE_LTO: "false"
-        run: tools/web/build.sh site
+        run: tools/web/build.sh _site/app
 
-      # The user documentation (docs/) at /docs/, beside the app.
+      # The front page (site/), with the kernel rankings as the two benchmarks publish them now;
+      # the repository's copy stands when one can't be reached.
+      - name: Front page
+        run: |
+          python3 site/rankings.py || echo "::warning::rankings not fetched: the repository's copy is shown"
+          python3 site/build.py _site
+
+      # The user documentation (docs/) at /docs/.
       - uses: taiki-e/install-action@v2
         with:
           tool: mdbook@0.5.4
 
       - name: Documentation
-        run: mdbook build docs --dest-dir site/docs
+        run: mdbook build docs --dest-dir "$PWD/_site/docs"
 
-      - name: Redirects
+      - name: Not found
         run: |
           set -euo pipefail
-          test -f site/index.html
-          test -f site/docs/index.html
-          # Where the app used to be, and pages that are no more: to the app, keeping the query
-          # (/app/?quick-start).
-          redirect='<!doctype html><meta charset="utf-8"><title>cadrs</title><link rel="canonical" href="https://cadrs.net/"><script>location.replace("/" + location.search + location.hash)</script><noscript><meta http-equiv="refresh" content="0; url=/"></noscript><a href="/">cadrs</a>'
-          mkdir -p site/app
-          printf '%s\n' "$redirect" > site/app/index.html
-          printf '%s\n' "$redirect" > site/404.html
-          ls -la site
+          test -f _site/index.html
+          test -f _site/de/index.html
+          test -f _site/app/index.html
+          test -f _site/docs/index.html
+          # A path there is no page for: to the front page.
+          printf '%s\n' '<!doctype html><meta charset="utf-8"><title>cadrs</title><link rel="canonical" href="https://cadrs.net/"><script>location.replace("/")</script><noscript><meta http-equiv="refresh" content="0; url=/"></noscript><a href="/">cadrs</a>' > _site/404.html
+          ls -la _site
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: _site
 
   deploy:
     name: Deploy to GitHub Pages
