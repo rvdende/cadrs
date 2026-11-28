@@ -190,6 +190,11 @@ pub fn feature_dims(kind: &SwKind) -> Vec<(&sw::Dimension, bool)> {
 }
 
 struct Replay<'a> {
+    /// Sheet metal: the plane of the plate's sketch (where the flat sketch's bend lines lie)
+    /// and the SolidWorks sketch frame on it.
+    sheet: Option<(PlaneRef, Frame)>,
+    /// Sketches whose geometry another feature drew (a Process-Bends' flat sketch).
+    drawn: std::collections::HashSet<u32>,
     /// Features suppressed where SolidWorks' body stands in (gone from the part: nothing after
     /// can pattern or mirror them).
     stood_in: std::collections::HashSet<FeatureId>,
@@ -275,6 +280,8 @@ pub fn replay(
         })
         .flatten();
     let mut r = Replay {
+        sheet: None,
+        drawn: std::collections::HashSet::new(),
         stood_in: std::collections::HashSet::new(),
         axes: HashMap::new(),
         sketch_order: Vec::new(),
@@ -355,6 +362,11 @@ impl Replay<'_> {
                 Ok(())
             }
             SwKind::Plane(p) => self.plane(f, p, &mut fr),
+            // A flat sketch Process-Bends drew its bend lines from.
+            SwKind::Sketch(_) if self.drawn.contains(&f.id) => {
+                fr.outcome = FeatureOutcome::Ignored;
+                Ok(())
+            }
             // A hole's profile sketch: the hole's own sizes stand for it.
             SwKind::Sketch(_)
                 if self.tree.features.iter().any(
@@ -396,10 +408,19 @@ impl Replay<'_> {
             SwKind::SplitBody(x) => self.split_body(f, x, &mut fr),
             SwKind::Dome(_) => Err("Dome is not replayed yet".into()),
             SwKind::Sketch3D(_) => Err("a 3D sketch is not replayed yet".into()),
-            SwKind::SheetMetal(_) => Err("sheet metal is not replayed yet".into()),
-            SwKind::FlattenBends(_) => Err("Flatten-Bends is not replayed yet".into()),
-            SwKind::ProcessBends(_) => Err("Process-Bends is not replayed yet".into()),
-            SwKind::Bend(_) => Err("a bend is not replayed yet".into()),
+            SwKind::SheetMetal(x) => self.sheet_metal(f, x, &mut fr),
+            // (A flat plate stays as it is; the sharp sketch after it holds nothing to build.)
+            SwKind::FlattenBends(_) => {
+                fr.outcome = FeatureOutcome::Ignored;
+                Ok(())
+            }
+            SwKind::ProcessBends(x) => self.process_bends(f, x, &mut fr),
+            // Built by the Process-Bends they belong to.
+            SwKind::Bend(_) => {
+                fr.outcome = FeatureOutcome::Ignored;
+                Ok(())
+            }
+
             SwKind::Unknown => Err(format!("{} is not read yet", f.class)),
         };
         if let Err(why) = result {
@@ -3378,6 +3399,286 @@ impl Replay<'_> {
             }
         }
         out
+    }
+
+    /// The planar face of the parts now through `p`, square to `n` (`p` inside it).
+    fn planar_face_at(&self, p: Vec3, n: Vec3) -> Option<FaceRef> {
+        for part in &self.parts {
+            let sol = &part.solid;
+            for fc in &sol.faces {
+                let Some(pf) = &fc.plane else { continue };
+                if norm3(cross(pf.normal(), n)) > 1e-6 || dot(sub(p, pf.origin), n).abs() > 1e-6 {
+                    continue;
+                }
+                let tris = &sol.indices
+                    [3 * fc.first_triangle..3 * (fc.first_triangle + fc.triangle_count)];
+                let inside = tris.as_chunks::<3>().0.iter().any(|t| {
+                    let [a, b, c] = [0, 1, 2].map(|k| sol.positions[t[k] as usize]);
+                    point_triangle_distance(p, &[a, b, c]) < 1e-6
+                });
+                if inside {
+                    return Some(FaceRef {
+                        part: part.id,
+                        face: fc.name,
+                        seed: p,
+                    });
+                }
+            }
+        }
+        None
+    }
+
+    /// SolidWorks' Sheet-Metal on a flat plate (Insert Bends): a cadrs sheet metal Thicken of
+    /// the plate's sketch face (its thickness, bend radius and K-factor), the solid plate
+    /// deleted; the way the material goes is the one that keeps the plate where it is.
+    fn sheet_metal(
+        &mut self,
+        f: &sw::Feature,
+        x: &sw::SheetMetal,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        use cadrs_core::sheetmetal::{SheetMetalModelFeature, SheetMetalOp};
+        let t = x
+            .thickness
+            .as_ref()
+            .ok_or("its thickness is not read")?
+            .value
+            * 1000.0;
+        let r = x.radius.as_ref().map_or(t, |d| d.value * 1000.0);
+        let k = x.k_factor.unwrap_or(0.5);
+        let (plane, frame) = self
+            .sketch_order
+            .first()
+            .and_then(|id| self.sketches.get(id))
+            .and_then(|m| Some((m.plane?, m.sw_frame?)))
+            .ok_or("the plate's sketch was not replayed")?;
+        let before = Shape::of(&self.parts).ok_or("there is no plate")?;
+        let plate: Vec<cadrs_core::PartId> = self.parts.iter().map(|p| p.id).collect();
+        let pf = plane.frame();
+        // A point of the plate's face on the sketch plane: its centre.
+        let mid = {
+            let b = before.bbox;
+            let c = [
+                (b[0] + b[3]) / 2.0,
+                (b[1] + b[4]) / 2.0,
+                (b[2] + b[5]) / 2.0,
+            ];
+            let n = pf.normal();
+            sub(c, scale3(n, dot(sub(c, pf.origin), n)))
+        };
+        // (The centre can fall in a hole: else the largest face on the sketch plane.)
+        let face = self
+            .planar_face_at(mid, pf.normal())
+            .or_else(|| {
+                let n = pf.normal();
+                self.parts
+                    .iter()
+                    .flat_map(|p| {
+                        p.solid.faces.iter().filter_map(move |fc| {
+                            let fp = fc.plane.as_ref()?;
+                            (norm3(cross(fp.normal(), n)) < 1e-6
+                                && dot(sub(fp.origin, pf.origin), n).abs() < 1e-6)
+                                .then(|| {
+                                    (
+                                        fc.area.unwrap_or(0.0),
+                                        FaceRef {
+                                            part: p.id,
+                                            face: fc.name,
+                                            seed: fc.center.unwrap_or(fp.origin),
+                                        },
+                                    )
+                                })
+                        })
+                    })
+                    .max_by(|a, b| a.0.total_cmp(&b.0))
+                    .map(|(_, r)| r)
+            })
+            .ok_or("the plate's face on its sketch plane was not found")?;
+        let make = |flip: bool| {
+            let mut m = SheetMetalModelFeature {
+                operation: SheetMetalOp::Thicken,
+                faces: vec![face],
+                flip_thickness: flip,
+                ..SheetMetalModelFeature::default()
+            };
+            m.params.thickness = t;
+            m.params.bend_radius = r;
+            m.params.k_factor = k;
+            FeatureKind::SheetMetalModel(m)
+        };
+        let id = self.add(f, "Sheet metal", make(false), fr)?;
+        let del = FeatureId::new();
+        self.s
+            .run(&AddFeature {
+                element: self.el,
+                feature: del,
+                base_name: "Delete part".into(),
+                kind: FeatureKind::DeletePart(cadrs_core::document::DeletePartFeature {
+                    parts: plate,
+                }),
+            })
+            .map_err(|e| e.to_string())?;
+        self.rebuild(del, fr);
+        let same = |r: &Self| Shape::of(&r.parts).is_some_and(|s| s.same_but_faces(&before));
+        if !same(self) {
+            self.set_kind(id, make(true), fr);
+            self.rebuild(del, fr);
+            if !same(self) {
+                fr.notes
+                    .push("the sheet doesn't take the plate's place either way".into());
+            }
+        }
+        self.sheet = Some((plane, frame));
+        Ok(())
+    }
+
+    /// SolidWorks' Process-Bends: the flat sketch's bend lines (drawn on the plate's sketch
+    /// plane: the flat sketch stores none, its coordinates are the plate sketch's) as cadrs
+    /// Bends at their angles. Which way each bends and which side stays isn't read: the four
+    /// choices, the same for every bend, are tried against the part as saved.
+    fn process_bends(
+        &mut self,
+        f: &sw::Feature,
+        x: &sw::ProcessBends,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        use cadrs_core::sheetmetal::CurveRef;
+        use cadrs_core::sheetmetal_tools::{BendFeature, LineRef, SheetMetalTool};
+        let (plane, frame) = self.sheet.ok_or("its sheet metal was not replayed")?;
+        let sid = x.sketch.ok_or("its flat sketch is not read")?;
+        let sk = match self
+            .tree
+            .features
+            .iter()
+            .find(|t| t.id == sid)
+            .map(|t| &t.kind)
+        {
+            Some(SwKind::Sketch(sk)) => sk.clone(),
+            _ => return Err("its flat sketch is not read".into()),
+        };
+        let lines: Vec<(Vec2, Vec2)> = sk
+            .lines
+            .iter()
+            .filter(|l| !l.construction)
+            .filter_map(|l| {
+                let (a, b) = (sk.points.get(l.start)?, sk.points.get(l.end)?);
+                Some(((a.x, a.y), (b.x, b.y)))
+            })
+            .map(|((ax, ay), (bx, by))| {
+                let pf = plane.frame();
+                let to2 = |x: f64, y: f64| {
+                    let w = sub(frame.world(x, y), pf.origin);
+                    Vec2::new(dot(w, pf.u), dot(w, pf.v))
+                };
+                (to2(ax, ay), to2(bx, by))
+            })
+            .collect();
+        if lines.len() < x.bends.len() || x.bends.is_empty() {
+            return Err("its bend lines were not found".into());
+        }
+        let sketch = FeatureId::new();
+        self.s
+            .run(&AddSketch {
+                element: self.el,
+                feature: sketch,
+                plane: Some(plane),
+            })
+            .map_err(|e| e.to_string())?;
+        self.rename(sketch, "Bend lines");
+        self.drawn.insert(sid);
+        let mut curves = Vec::new();
+        for (a, b) in &lines[..x.bends.len()] {
+            let c = self
+                .add_curve(
+                    sketch,
+                    SketchOp::AddPolyline {
+                        points: vec![*a, *b],
+                        closed: false,
+                        construction: false,
+                        label: "Add line",
+                    },
+                )?
+                .ok_or("a bend line could not be drawn")?;
+            curves.push((c, *a, *b));
+        }
+        let pf = plane.frame();
+        let n = pf.normal();
+        let world = |p: Vec2| add(pf.origin, add(scale3(pf.u, p.x), scale3(pf.v, p.y)));
+        let mut ids = Vec::new();
+        let make = |c: CurveId, face: Option<FaceRef>, deg: f64, hold: bool, opp: bool| {
+            FeatureKind::SheetMetalTool(SheetMetalTool::Bend(BendFeature {
+                line: Some(LineRef::Sketch(CurveRef { sketch, curve: c })),
+                face,
+                angle: deg,
+                angle_expr: format!("{} deg", fmt_num(deg)),
+                hold_opposite: hold,
+                opposite: opp,
+                ..BendFeature::default()
+            }))
+        };
+        // Each bend holds the side its line has the plate's middle on (the bends sit about the
+        // main plate): which flag value that is, is one of the global choices below.
+        let centre = {
+            let pts: Vec<Vec2> = curves.iter().flat_map(|(_, a, b)| [*a, *b]).collect();
+            let k = pts.len().max(1) as f64;
+            Vec2::new(
+                pts.iter().map(|p| p.x).sum::<f64>() / k,
+                pts.iter().map(|p| p.y).sum::<f64>() / k,
+            )
+        };
+        let side: Vec<bool> = curves
+            .iter()
+            .map(|(_, a, b)| {
+                let (d, w) = ((b.x - a.x, b.y - a.y), (centre.x - a.x, centre.y - a.y));
+                d.0 * w.1 - d.1 * w.0 > 0.0
+            })
+            .collect();
+        let mut specs = Vec::new();
+        for (i, b) in x.bends.iter().enumerate() {
+            let deg = b.angle.as_ref().map_or(90.0, |d| d.value.to_degrees());
+            let (c, p, q) = curves[i];
+            let m = world(Vec2::new((p.x + q.x) / 2.0, (p.y + q.y) / 2.0));
+            let face = self.planar_face_at(m, n);
+            let mut g = f.clone();
+            g.name = b.name.clone();
+            let id = self.add(&g, "Bend", make(c, face, deg, false, false), fr)?;
+            ids.push(id);
+            specs.push((c, face, deg));
+        }
+        self.features.insert(f.id, *ids.last().unwrap());
+        // The four choices against the part as saved.
+        let want = self.exact;
+        let mut best: Option<(f64, bool, bool)> = None;
+        for (hold, opp) in [(false, false), (true, false), (false, true), (true, true)] {
+            for (k, &id) in ids.iter().enumerate() {
+                let (c, face, deg) = specs[k];
+                self.set_kind(id, make(c, face, deg, hold != side[k], opp), fr);
+            }
+            let dv = match (Shape::of(&self.parts), want) {
+                (Some(g), Some(w)) if (0..6).all(|j| (g.bbox[j] - w.bbox[j]).abs() < 0.05) => {
+                    (g.volume - w.volume).abs() / w.volume.abs().max(1e-9)
+                }
+                _ => f64::INFINITY,
+            };
+            if best.is_none_or(|(b, _, _)| dv < b) {
+                best = Some((dv, hold, opp));
+            }
+        }
+        if let Some((dv, hold, opp)) = best {
+            for (k, &id) in ids.iter().enumerate() {
+                let (c, face, deg) = specs[k];
+                self.set_kind(id, make(c, face, deg, hold != side[k], opp), fr);
+            }
+            if !dv.is_finite() {
+                fr.notes
+                    .push("no choice of bend sides puts the part in SolidWorks' box".into());
+            }
+        }
+        fr.notes.push(format!(
+            "{} bends; their sides chosen against the part as saved",
+            ids.len()
+        ));
+        Ok(())
     }
 
     fn shell(
