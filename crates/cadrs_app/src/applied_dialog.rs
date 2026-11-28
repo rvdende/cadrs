@@ -273,6 +273,10 @@ pub(crate) enum Role {
     TransformZ,
     TransformAngle,
     TransformScale,
+    /// Scale by XYZ's factors.
+    TransformScaleX,
+    TransformScaleY,
+    TransformScaleZ,
     // Buttons
     TransformFlipPrimary,
     TransformReorient,
@@ -363,6 +367,22 @@ pub(crate) enum Role {
     // The direct edits (`crate::direct_edit_ui`).
     DirectEditFaces,
     DirectEditDistance,
+    // The Dome (`crate::dome_ui`).
+    DomeFaces,
+    DomeHeight,
+    // The 3D sketch (`crate::sketch3d_ui`): its points and curves, the typed point's X, Y, Z,
+    // Add point, and the Line, Arc and Spline buttons.
+    Sketch3dPoints,
+    Sketch3dCurves,
+    Sketch3dX,
+    Sketch3dY,
+    Sketch3dZ,
+    Sketch3dAdd,
+    Sketch3dMake(u8),
+    // Wrap (`crate::wrap_ui`).
+    WrapRegions,
+    WrapFace,
+    WrapDepth,
     // P3I.2: the Sheet metal model (`crate::sheetmetal_ui`). Tabs:
     SmOpTab,
     // Lists
@@ -961,6 +981,11 @@ fn card(
         Role::SmSecondUpTo,
         Role::FlatRegions,
         Role::DirectEditFaces,
+        Role::DomeFaces,
+        Role::Sketch3dPoints,
+        Role::Sketch3dCurves,
+        Role::WrapRegions,
+        Role::WrapFace,
         Role::HelixEntity,
         Role::FillEdges,
         Role::ThreadEdge,
@@ -2722,6 +2747,18 @@ fn on_number(
 
 fn on_button(a: On<Activate>, q: Query<&Role>, mut commands: Commands) {
     match q.get(a.entity) {
+        Ok(r @ (Role::Sketch3dAdd | Role::Sketch3dMake(_))) => {
+            let r = *r;
+            commands.queue(move |world: &mut World| {
+                let Some(f) = current(world) else { return };
+                let mut k = f.kind.clone();
+                match crate::sketch3d_ui::button(&mut k, r) {
+                    Ok(label) => crate::applied::set(world, k, label),
+                    Err(why) if !why.is_empty() => warn!("3D sketch: {why}"),
+                    Err(_) => {}
+                }
+            });
+        }
         // P3.10: the next edge picked adds a point on it.
         Ok(Role::AddEdgePoint) => commands.queue(|world: &mut World| {
             if let Some(mut s) = world.get_resource_mut::<AppliedSession>() {
@@ -2970,6 +3007,9 @@ pub fn toolbar_kind(name: &str) -> Option<AppliedKind> {
         "fillet" => Some(AppliedKind::Fillet),
         "chamfer" => Some(AppliedKind::Chamfer),
         "shell" => Some(AppliedKind::Shell),
+        "dome" => Some(AppliedKind::Dome),
+        "sketch-3d" => Some(AppliedKind::Sketch3d),
+        "wrap" => Some(AppliedKind::Wrap),
         "hole" => Some(AppliedKind::Hole),
         "plane" => Some(AppliedKind::Plane),
         "sweep" => Some(AppliedKind::Sweep),

@@ -328,6 +328,7 @@ fn run(world: &mut World, call: &Call) -> Result<Value, String> {
         Call::SetPreferences(p) => set_preferences(world, p),
         Call::ListFaces(p) => list_faces(world, p.part_studio.as_deref()),
         Call::ListEdges(p) => list_edges(world, p.part_studio.as_deref()),
+        Call::ListVertices(p) => list_vertices(world, p.part_studio.as_deref()),
         Call::GetSelection => get_selection(world),
         Call::Undo => {
             let mut d = doc_mut(world)?;
@@ -2176,6 +2177,11 @@ fn template(kind: &str) -> Option<FeatureKind> {
             "chamfer" => FeatureKind::Chamfer(applied::ChamferFeature::default()),
             "hole" => FeatureKind::Hole(applied::HoleFeature::default()),
             "shell" => FeatureKind::Shell(applied::ShellFeature::default()),
+            "dome" => FeatureKind::Dome(applied::DomeFeature::default()),
+            "wrap" => FeatureKind::Wrap(cadrs_core::wrap::WrapFeature::default()),
+            "sketch3d" | "3dsketch" => {
+                FeatureKind::Sketch3d(cadrs_core::sketch3d::Sketch3dFeature::default())
+            }
             "plane" => FeatureKind::Plane(plane::PlaneFeature::default()),
             "sweep" => FeatureKind::Sweep(advanced::SweepFeature::default()),
             "loft" => FeatureKind::Loft(advanced::LoftFeature::default()),
@@ -3009,6 +3015,28 @@ fn face_json(p: &cadrs_core::parts::Part, i: usize) -> Option<Value> {
 fn list_edges(world: &mut World, studio: Option<&str>) -> Result<Value, String> {
     let features = studio_features(world, studio)?;
     after_build(world, features, |b| Ok(edges_of(&b.parts)))
+}
+
+/// Every vertex of the parts: its ref (a variable fillet's vertex), part and position.
+fn list_vertices(world: &mut World, studio: Option<&str>) -> Result<Value, String> {
+    let features = studio_features(world, studio)?;
+    after_build(world, features, |b| {
+        let out: Vec<Value> = b
+            .parts
+            .iter()
+            .flat_map(|p| {
+                p.solid.vertices.iter().map(move |v| {
+                    let r = cadrs_core::document::VertexRef {
+                        part: p.id,
+                        vertex: v.name,
+                        point: v.point,
+                    };
+                    json!({ "ref": r, "part": p.name, "point": v.point.map(round) })
+                })
+            })
+            .collect();
+        Ok(json!({ "vertices": out }))
+    })
 }
 
 fn edges_of(parts: &[cadrs_core::parts::Part]) -> Value {

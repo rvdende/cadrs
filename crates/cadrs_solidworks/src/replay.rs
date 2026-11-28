@@ -406,7 +406,7 @@ impl Replay<'_> {
             SwKind::MoveFace(_) => Err("a face move is not replayed yet".into()),
             SwKind::Draft(x) => self.draft(f, x, &mut fr),
             SwKind::SplitBody(x) => self.split_body(f, x, &mut fr),
-            SwKind::Dome(_) => Err("Dome is not replayed yet".into()),
+            SwKind::Dome(x) => self.dome(f, x, &mut fr),
             SwKind::Sketch3D(_) => Err("a 3D sketch is not replayed yet".into()),
             SwKind::SheetMetal(x) => self.sheet_metal(f, x, &mut fr),
             // (A flat plate stays as it is; the sharp sketch after it holds nothing to build.)
@@ -3140,10 +3140,6 @@ impl Replay<'_> {
         x: &sw::Fillet,
         fr: &mut FeatureReport,
     ) -> Result<(), String> {
-        if x.variable {
-            // One radius would build another shape; SolidWorks' body stands in.
-            return Err("a variable-radius fillet: cadrs has none yet".into());
-        }
         let r = x.dimension.as_ref().map_or(x.radius, |d| d.value) * 1000.0;
         // (CADRS_SW_NO_EDGE_NAMES: edges from the body after it alone, to test that way.)
         let mut entities = if std::env::var_os("CADRS_SW_NO_EDGE_NAMES").is_some() {
@@ -3164,6 +3160,9 @@ impl Replay<'_> {
         if entities.is_empty() {
             return Err("none of its edges was found".into());
         }
+        if x.variable {
+            return self.variable_fillet(f, x, entities, r, fr);
+        }
         let kind = FeatureKind::Fillet(FilletFeature {
             entities,
             size: r,
@@ -3172,6 +3171,124 @@ impl Replay<'_> {
             ..FilletFeature::default()
         });
         self.add(f, "Fillet", kind, fr).map(|_| ())
+    }
+
+    /// A variable-radius fillet: its radii (KeyWords) at the ends of its edges. Which radius
+    /// goes to which vertex, and a smooth or straight transition, aren't read: the choices are
+    /// tried against SolidWorks' body after it.
+    fn variable_fillet(
+        &mut self,
+        f: &sw::Feature,
+        x: &sw::Fillet,
+        entities: Vec<EdgeOrFace>,
+        r: f64,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        use cadrs_core::applied::VertexRadius;
+        use cadrs_core::document::VertexRef;
+        let radii: Vec<f64> = x
+            .radii
+            .iter()
+            .map(|d| d.value * 1000.0)
+            .filter(|v| *v > 0.0)
+            .collect();
+        // The edges' end vertices (each once), in the order the edges give them.
+        let mut ends: Vec<VertexRef> = Vec::new();
+        for e in &entities {
+            let EdgeOrFace::Edge(er) = e else { continue };
+            let Some(part) = self.parts.iter().find(|p| p.id == er.part) else { continue };
+            let Some(edge) = part.solid.edges.iter().find(|x| x.name == er.edge) else { continue };
+            for p in [edge.points.first(), edge.points.last()].into_iter().flatten() {
+                let Some(v) = part
+                    .solid
+                    .vertices
+                    .iter()
+                    .min_by(|a, b| norm3(sub(a.point, *p)).total_cmp(&norm3(sub(b.point, *p))))
+                else {
+                    continue;
+                };
+                if norm3(sub(v.point, *p)) < 1e-6 && !ends.iter().any(|w| w.vertex == v.name) {
+                    ends.push(VertexRef {
+                        part: part.id,
+                        vertex: v.name,
+                        point: v.point,
+                    });
+                }
+            }
+        }
+        let base = FilletFeature {
+            entities: entities.clone(),
+            size: r,
+            size_expr: format!("{} mm", fmt_num(r)),
+            tangent_propagation: true,
+            ..FilletFeature::default()
+        };
+        if radii.len() < 2 || ends.len() < 2 {
+            fr.notes.push("a variable-radius fillet replayed at its smallest radius (its vertices or radii not found)".into());
+            return self.add(f, "Fillet", FeatureKind::Fillet(base), fr).map(|_| ());
+        }
+        let make = |order: &[f64], smooth: bool| {
+            FeatureKind::Fillet(FilletFeature {
+                variable: true,
+                vertices: ends
+                    .iter()
+                    .zip(order.iter().cycle())
+                    .map(|(v, &rad)| VertexRadius {
+                        vertex: *v,
+                        radius: rad,
+                        expr: format!("{} mm", fmt_num(rad)),
+                    })
+                    .collect(),
+                smooth_transition: smooth,
+                ..base.clone()
+            })
+        };
+        let rev: Vec<f64> = radii.iter().rev().copied().collect();
+        let kinds: Vec<FeatureKind> = [(&radii, true), (&rev, true), (&radii, false), (&rev, false)]
+            .into_iter()
+            .map(|(o, sm)| make(o, sm))
+            .collect();
+        let id = self.add(f, "Fillet", kinds[0].clone(), fr)?;
+        self.pick(f, id, &kinds, fr);
+        Ok(())
+    }
+
+    /// A dome on flat faces: the faces the tree names, else those SolidWorks' body after it no
+    /// longer has; raised or sunk, creased or continuous, as that body has it.
+    fn dome(&mut self, f: &sw::Feature, x: &sw::Dome, fr: &mut FeatureReport) -> Result<(), String> {
+        use cadrs_core::applied::DomeFeature;
+        let h = x.height.as_ref().ok_or("its height is not read")?.value * 1000.0;
+        let mut faces: Vec<FaceRef> = x.faces.iter().filter_map(|t| self.face(t)).collect();
+        if faces.is_empty() {
+            faces = self.planar_faces_gone_after(f);
+            if !faces.is_empty() {
+                fr.notes.push(format!("its {} faces found from SolidWorks' body after it", faces.len()));
+            }
+        }
+        if faces.is_empty() {
+            return Err("the faces it domes were not found".into());
+        }
+        let make = |reverse: bool, continuous: bool, elliptical: bool| {
+            FeatureKind::Dome(DomeFeature {
+                faces: faces.clone(),
+                height: h,
+                height_expr: format!("{} mm", fmt_num(h)),
+                reverse,
+                elliptical,
+                continuous,
+            })
+        };
+        let mut kinds = Vec::new();
+        for reverse in [false, true] {
+            for continuous in [false, true] {
+                for elliptical in [false, true] {
+                    kinds.push(make(reverse, continuous, elliptical));
+                }
+            }
+        }
+        let id = self.add(f, "Dome", kinds[0].clone(), fr)?;
+        self.pick(f, id, &kinds, fr);
+        Ok(())
     }
 
     fn chamfer(

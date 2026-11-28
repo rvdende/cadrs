@@ -2011,6 +2011,7 @@ impl Kernel for NativeKernel {
                 .map(|l| FilletLaw {
                     edge: l.edge,
                     radii: l.radii.iter().map(|&(s, r)| (s, r * by)).collect(),
+                    slopes: l.slopes.iter().map(|d| d * by).collect(),
                 })
                 .collect();
             let r = super::blend::fillet_variable(k, body, &laws, allow_overflow);
@@ -2033,6 +2034,23 @@ impl Kernel for NativeKernel {
                 })
                 .collect();
             let r = super::blend::chamfer_variable(k, body, &laws);
+            let r = k.dumped(&r);
+            k.colored(r)
+        })
+    }
+
+    fn wrap_sheet(&mut self, spec: &WrapSheetSpec) -> Result<OpResult> {
+        super::wrap::wrap_sheet(self, spec)
+    }
+
+    fn dome(&mut self, body: BodyId, spec: &DomeSpec) -> Result<OpResult> {
+        dump("dome", self.get(body)?, &format!("{spec:?}"));
+        self.at_working_size(body, |k, body, by| {
+            let spec = DomeSpec {
+                height: spec.height * by,
+                ..spec.clone()
+            };
+            let r = super::dome::dome(k, body, &spec);
             let r = k.dumped(&r);
             k.colored(r)
         })

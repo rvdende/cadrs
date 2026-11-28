@@ -4334,15 +4334,25 @@ pub fn fillet_laws_local(
             "local fillets (CADRS_NO_LOCAL_FILLET is set)",
         ));
     }
-    let edges: Vec<super::fillet::RadiusLaw> = laws
+    // (Each law's points in order, its slopes with them.)
+    let (edges, slopes): (Vec<super::fillet::RadiusLaw>, Vec<super::fillet::Slopes>) = laws
         .iter()
         .map(|l| {
-            let mut pts = l.radii.clone();
+            let smooth = l.slopes.len() == l.radii.len();
+            let mut pts: Vec<(f64, f64, f64)> = l
+                .radii
+                .iter()
+                .enumerate()
+                .map(|(i, &(t, r))| (t, r, if smooth { l.slopes[i] } else { 0.0 }))
+                .collect();
             pts.sort_by(|a, c| a.0.total_cmp(&c.0));
-            (l.edge.0 as usize, pts)
+            (
+                (l.edge.0 as usize, pts.iter().map(|x| (x.0, x.1)).collect()),
+                smooth.then(|| pts.iter().map(|x| x.2).collect()),
+            )
         })
-        .collect();
-    let (out, src) = super::fillet::fillet_edges_laws(&b, body, &edges, false)?;
+        .unzip();
+    let (out, src) = super::fillet::fillet_edges_laws_smooth(&b, body, &edges, &slopes)?;
     // (The local result's edges are merged and its tolerances fitted already.)
     if let Some(e) = local_problem(&b, &out) {
         return Err(KernelError::InvalidResult {
@@ -4465,6 +4475,16 @@ fn fillet_variable_tool(
         if pts.last().unwrap().0 < 1.0 {
             let r = pts.last().unwrap().1;
             pts.push((1.0, r));
+        }
+        // A smooth law: its spline sampled finely (the loft passes through the sections).
+        if law.slopes.len() == law.radii.len() && law.radii.len() > 1 {
+            let n = 16 * (pts.len() - 1);
+            pts = (0..=n)
+                .map(|i| {
+                    let f = i as f64 / n as f64;
+                    (f, law.radius_at(f))
+                })
+                .collect();
         }
         let t = d.normalize();
         let len = (ed.t[1] - ed.t[0]) * d.norm();

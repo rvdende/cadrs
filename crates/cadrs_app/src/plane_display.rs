@@ -316,7 +316,9 @@ fn draw_curve_features(
     for f in el.features() {
         if !matches!(
             f.kind,
-            cadrs_core::FeatureKind::Helix(_) | cadrs_core::FeatureKind::ProjectCurve(_)
+            cadrs_core::FeatureKind::Helix(_)
+                | cadrs_core::FeatureKind::ProjectCurve(_)
+                | cadrs_core::FeatureKind::Sketch3d(_)
         ) || el.sketch_visibility(f.id) == Some(false)
         {
             continue;

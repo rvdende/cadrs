@@ -47,7 +47,11 @@ fn is_sketch(features: &[Feature], f: cadrs_core::FeatureId) -> bool {
 
 fn is_curve_feature(features: &[Feature], f: cadrs_core::FeatureId) -> bool {
     features.iter().any(|x| {
-        x.id == f && matches!(x.kind, FeatureKind::Helix(_) | FeatureKind::ProjectCurve(_))
+        x.id == f
+            && matches!(
+                x.kind,
+                FeatureKind::Helix(_) | FeatureKind::ProjectCurve(_) | FeatureKind::Sketch3d(_)
+            )
     })
 }
 

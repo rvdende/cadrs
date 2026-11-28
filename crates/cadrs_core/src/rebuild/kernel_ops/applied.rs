@@ -11,8 +11,8 @@ use cadrs_kernel::{
 use nalgebra::{Point2, Point3, Unit, Vector3};
 
 use crate::applied::{
-    ChamferFeature, ChamferMeasurement, ChamferType, EdgeOrFace, FilletControl, FilletFeature,
-    FilletMeasurement, FilletType, HoleFeature, ShellFeature,
+    ChamferFeature, ChamferMeasurement, ChamferType, DomeFeature, EdgeOrFace, FilletControl,
+    FilletFeature, FilletMeasurement, FilletType, HoleFeature, ShellFeature,
 };
 use crate::document::EdgeRef;
 use crate::hole::{HoleEnd, HoleStart};
@@ -378,10 +378,12 @@ impl Rebuilder {
         })
     }
 
-    /// A variable fillet (P3.10, PS14.6): per edge of the picked edges' tangent chains, the
-    /// radius at its start and end (a picked vertex's radius there, else the fillet's size) and
-    /// at its points on edge; without Smooth transition the radius runs linearly between them
-    /// (the law sampled finely, since OCCT's law interpolates smoothly through its points).
+    /// A variable fillet (P3.10, PS14.6; SolidWorks' VarFillet): per edge of the picked edges'
+    /// tangent chains, the radius at its start and end (a picked vertex's radius there, else the
+    /// fillet's size) and at its points on edge. Without Smooth transition the radius runs
+    /// linearly between them; with it, the cubic Hermite spline through them whose slope at each
+    /// point is the parabola's through it and its neighbours along the chain, across a chain's
+    /// vertices too ([`chain_slopes`]), so the radius runs on C1 from edge to edge.
     fn variable_fillet(
         &mut self,
         id: FeatureId,
@@ -410,7 +412,14 @@ impl Rebuilder {
         let mut laws: Vec<Vec<cadrs_kernel::FilletLaw>> = Vec::new();
         for g in &groups {
             let mut all: Vec<EdgeId> = Vec::new();
+            // Each edge's chain (its index in `chains`): a smooth law runs on across a vertex
+            // only to an edge of the same chain.
+            let mut chain_of: Vec<usize> = Vec::new();
+            let mut chains = 0;
             for &e in &g.edges {
+                if all.contains(&e) {
+                    continue;
+                }
                 for c in self
                     .kernel
                     .tangent_chain(g.body, e)
@@ -418,12 +427,14 @@ impl Rebuilder {
                 {
                     if !all.contains(&c) {
                         all.push(c);
+                        chain_of.push(chains);
                     }
                 }
+                chains += 1;
             }
             let infos = self.kernel.edges(g.body).map_err(|e| e.to_string())?;
-            let mut part_laws = Vec::new();
-            for e in all {
+            let mut edges = Vec::new();
+            for (&e, &chain) in all.iter().zip(&chain_of) {
                 let info = infos
                     .iter()
                     .find(|i| i.id == e)
@@ -445,23 +456,31 @@ impl Rebuilder {
                     }
                 }
                 radii.sort_by(|a, b| a.0.total_cmp(&b.0));
-                if !x.smooth_transition {
-                    let mut dense = Vec::new();
-                    for w in radii.windows(2) {
-                        for k in 0..8 {
-                            let f = k as f64 / 8.0;
-                            dense.push((
-                                w[0].0 + (w[1].0 - w[0].0) * f,
-                                w[0].1 + (w[1].1 - w[0].1) * f,
-                            ));
-                        }
-                    }
-                    dense.push(*radii.last().expect("two"));
-                    radii = dense;
-                }
-                part_laws.push(cadrs_kernel::FilletLaw { edge: e, radii });
+                edges.push(LawEdge {
+                    edge: e,
+                    chain,
+                    start: info.start,
+                    end: info.end,
+                    length: info.length,
+                    radii,
+                });
             }
-            laws.push(part_laws);
+            let slopes = if x.smooth_transition {
+                chain_slopes(&edges)
+            } else {
+                vec![Vec::new(); edges.len()]
+            };
+            laws.push(
+                edges
+                    .into_iter()
+                    .zip(slopes)
+                    .map(|(l, slopes)| cadrs_kernel::FilletLaw {
+                        edge: l.edge,
+                        radii: l.radii,
+                        slopes,
+                    })
+                    .collect(),
+            );
         }
         let bodies = groups.iter().map(|g| (g.part, g.body)).collect();
         let overflow = x.allow_overflow;
@@ -650,6 +669,50 @@ impl Rebuilder {
                 o.stage = self.shell_stage(id, state, &o.state, &shelled, outward);
             }
             o
+        })
+    }
+
+    /// The Dome feature (SolidWorks' Dome): each picked flat face replaced by a dome, by part
+    /// (kernel `dome`).
+    pub(in crate::rebuild) fn dome(
+        &mut self,
+        id: FeatureId,
+        x: &DomeFeature,
+        state: &Arc<State>,
+    ) -> Result<Output, String> {
+        if let Some(p) = x.problem() {
+            return Err(p.into());
+        }
+        let mut groups: Vec<(PartId, BodyId, Vec<cadrs_kernel::FaceId>)> = Vec::new();
+        for f in &x.faces {
+            let (part, ids) = face_ids(state, f).ok_or("A face to dome no longer exists")?;
+            let Some(body) = self.body_or_skip(part) else {
+                continue;
+            };
+            match groups.iter_mut().find(|g| g.0 == part.part.id) {
+                Some(g) => g.2.extend(
+                    ids.into_iter()
+                        .filter(|i| !g.2.contains(i))
+                        .collect::<Vec<_>>(),
+                ),
+                None => groups.push((part.part.id, body, ids)),
+            }
+        }
+        let faces: Vec<Vec<cadrs_kernel::FaceId>> = groups.iter().map(|g| g.2.clone()).collect();
+        let bodies = groups.iter().map(|g| (g.0, g.1)).collect();
+        let (height, reverse, elliptical, continuous) =
+            (x.height, x.reverse, x.elliptical, x.continuous);
+        self.per_part(id, "Dome", state, bodies, |k, i, body| {
+            k.dome(
+                body,
+                &cadrs_kernel::DomeSpec {
+                    faces: faces[i].clone(),
+                    height,
+                    reverse,
+                    elliptical,
+                    continuous,
+                },
+            )
         })
     }
 
@@ -1149,4 +1212,84 @@ pub(super) fn hole_points(before: &[Feature], h: &HoleFeature) -> Result<Vec<Hol
         });
     }
     Ok(out)
+}
+
+/// One edge of a variable fillet's chains, for [`chain_slopes`]: its ends, length and radii
+/// (by fraction of the edge, in order, its ends' among them).
+pub(crate) struct LawEdge {
+    pub edge: EdgeId,
+    /// Its tangent chain (edges of one chain run on smoothly into each other).
+    pub chain: usize,
+    pub start: Point3<f64>,
+    pub end: Point3<f64>,
+    pub length: f64,
+    pub radii: Vec<(f64, f64)>,
+}
+
+/// A smooth transition's slopes (d radius / d fraction, per point of each edge's radii): at a
+/// point inside an edge, from its neighbours on the edge; at a vertex, from its neighbour on the
+/// edge and on the chain's next edge through that vertex (the same slope by length for both
+/// edges there, so the law is C1 along the chain); at a chain's open end, the secant to its
+/// neighbour ([`cadrs_kernel::smooth_slopes`]).
+pub(crate) fn chain_slopes(edges: &[LawEdge]) -> Vec<Vec<f64>> {
+    let near = |p: &Point3<f64>, q: &Point3<f64>| (p - q).norm() < 1e-4;
+    // The radius's rate by length running away from vertex `v` into edge `n`, and over what
+    // length: from `v` to its first point past it.
+    let away = |n: &LawEdge, at_start: bool| -> (f64, f64) {
+        let k = n.radii.len();
+        let (rv, (f, r)) = if at_start {
+            (n.radii[0].1, n.radii[1])
+        } else {
+            (n.radii[k - 1].1, (1.0 - n.radii[k - 2].0, n.radii[k - 2].1))
+        };
+        let h = (f * n.length).max(1e-12);
+        ((r - rv) / h, h)
+    };
+    // The edge (other than `i`, or `i` itself round a closed edge) of `i`'s chain at vertex
+    // `v`, and whether `v` is its start.
+    let next = |i: usize, v: &Point3<f64>, at_start: bool| -> Option<(usize, bool)> {
+        let e = &edges[i];
+        if near(&e.start, &e.end) {
+            return Some((i, !at_start));
+        }
+        edges.iter().enumerate().find_map(|(j, n)| {
+            (j != i && n.chain == e.chain)
+                .then(|| {
+                    if near(&n.start, v) {
+                        Some((j, true))
+                    } else if near(&n.end, v) {
+                        Some((j, false))
+                    } else {
+                        None
+                    }
+                })
+                .flatten()
+        })
+    };
+    // The slope by length at the station between a piece of `h1` with rate `d1` and one of `h2`
+    // with `d2` (in that order along the edge).
+    let between = |(d1, h1): (f64, f64), (d2, h2): (f64, f64)| {
+        cadrs_kernel::smooth_slopes(&[(-h1, -d1 * h1), (0.0, 0.0), (h2, d2 * h2)], false)[1]
+    };
+    edges
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            let k = e.radii.len();
+            let st: Vec<(f64, f64)> = e.radii.iter().map(|&(f, r)| (f * e.length, r)).collect();
+            let mut m = cadrs_kernel::smooth_slopes(&st, false);
+            if k >= 2 {
+                // Its start: the chain's edge before it, run backwards into the start.
+                if let Some((j, s)) = next(i, &e.start, true) {
+                    let (d, h) = away(&edges[j], s);
+                    m[0] = between((-d, h), away(e, true));
+                }
+                if let Some((j, s)) = next(i, &e.end, false) {
+                    let (d, h) = away(e, false);
+                    m[k - 1] = between((-d, h), away(&edges[j], s));
+                }
+            }
+            m.iter().map(|d| d * e.length).collect()
+        })
+        .collect()
 }

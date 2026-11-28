@@ -1168,18 +1168,10 @@ impl<'a> Reader<'a> {
     /// bytes, a list, 8 bytes, the axis, the end condition): the axis (a sketch entity of
     /// another sketch) and the end condition's bytes and angles.
     fn scan_revolve(&mut self, from: usize, to: usize) -> Option<ScannedRevolve> {
-        let (_, q, k) = self.scan_mark_at(from, to)?;
-        self.speculate(|r| {
-            r.pre.insert(k, "moPMarkRecord_c");
-            r.p = q;
-            r.object_as("moPMarkRecord_c").ok()?;
-            r.skip(9).ok()?;
-            r.object().ok()?;
-            r.skip(8).ok()?;
-            let axis = r.object().ok()?;
-            let end = r.object().ok();
+        // what the axis and end condition give
+        let finish = |r: &Self, axis: Option<Val>, end: Option<Val>| {
             let axis = axis
-                .index()
+                .and_then(|a| a.index())
                 .and_then(|i| r.get(i))
                 .and_then(|a| a.get("ent").cloned())
                 .and_then(|e| r.sketch_entity_ref(&e));
@@ -1197,13 +1189,59 @@ impl<'a> Reader<'a> {
                 ),
                 None => (Vec::new(), None, None),
             };
-            Some(ScannedRevolve {
+            ScannedRevolve {
                 axis,
                 end_raw: x0,
                 angle: d.and_then(|d| r.dimension_or_ref(Some(&d)).ok()),
                 angle2: d2.and_then(|d| r.dimension_or_ref(Some(&d)).ok()),
+            }
+        };
+        let by_record = self.scan_mark_at(from, to).and_then(|(_, q, k)| {
+            self.speculate(|r| {
+                r.pre.insert(k, "moPMarkRecord_c");
+                r.p = q;
+                r.object_as("moPMarkRecord_c").ok()?;
+                r.skip(9).ok()?;
+                r.object().ok()?;
+                r.skip(8).ok()?;
+                let axis = r.object().ok()?;
+                let end = r.object().ok();
+                Some(finish(r, Some(axis), end))
             })
-        })
+        });
+        if by_record.as_ref().is_some_and(|s| s.axis.is_some()) {
+            return by_record;
+        }
+        // (a revolve whose record wasn't found, or read: one written after its sketch and a
+        // cosmetic thread, in a stream that defines the record's class only there) the first
+        // line reference that the end condition follows, at once or after up to 8 zero bytes
+        // (4 in a 2024 part)
+        let end_after = |r: &Self, p: usize| {
+            (0..=8usize).step_by(2).find(|&g| {
+                r.b.get(p..p + g).is_some_and(|z| z.iter().all(|&x| x == 0))
+                    && r.class_at(p + g).is_some_and(|c| c == "moRevEndSpec_c")
+            })
+        };
+        let at = (from..to.min(self.b.len())).find_map(|p| {
+            if !self.class_at(p).is_some_and(|c| c == "moLineRef_w") {
+                return None;
+            }
+            self.speculate(|r| {
+                r.p = p;
+                r.object().ok()?;
+                end_after(r, r.p).map(|g| (p, g))
+            })
+        });
+        match at {
+            Some((p, g)) => self.speculate(|r| {
+                r.p = p;
+                let axis = r.object().ok()?;
+                r.skip(g).ok()?;
+                let end = r.object().ok();
+                Some(finish(r, Some(axis), end))
+            }),
+            None => by_record,
+        }
     }
 
     /// A sketch entity of another sketch, by its component (`moCompSketchEntHandle_c`: the
@@ -2077,6 +2115,37 @@ fn next_feature_start(b: &[u8], from: usize, node: u32) -> Option<usize> {
 /// thread), and can lie past where the read stopped: a stepped-over hole with no mark takes the
 /// first record after it whose mark is above every mark before it and no feature's yet, when no
 /// feature starts between the read's stop and that record.
+/// Sketches stepped over before the tree's planes were read (a stream that writes the planes
+/// after the features): their plane reference found again with the planes read by the end.
+fn late_planes(a: &mut Archive, b: &[u8]) {
+    let planes: Vec<u32> = a
+        .objects
+        .iter()
+        .filter(|o| o.class == "moRefPlane_c")
+        .filter_map(|o| o.u("id").map(|x| x as u32))
+        .collect();
+    if planes.is_empty() {
+        return;
+    }
+    let find = |from: usize, to: usize| {
+        b.get(from..to.min(b.len()))
+            .and_then(|s| crate::sketch_scan::scan_plane_ref(s, &planes))
+    };
+    for k in &mut a.skipped {
+        if let Some(sc) = k.sketch.as_mut()
+            && sc.plane.is_none()
+            && sc.points.len() > 1
+        {
+            sc.plane = find(k.from, k.to);
+        }
+        for inner in &mut k.inner {
+            if inner.sketch.plane.is_none() && inner.sketch.points.len() > 1 {
+                inner.sketch.plane = find(inner.from, inner.to);
+            }
+        }
+    }
+}
+
 fn hole_marks(a: &mut Archive, b: &[u8], pre: &HashMap<u32, &'static str>) {
     let Some(k) = pre
         .iter()
@@ -2252,6 +2321,7 @@ fn read_with_skips(
         }
     }
     hole_marks(&mut best, b, pre);
+    late_planes(&mut best, b);
     best
 }
 
@@ -2322,6 +2392,29 @@ fn plan_reads(
         }
         if starts.is_empty() {
             break;
+        }
+        // a sketch holds no feature of its own: its stretch ends at the next feature start (a
+        // later one would step over a top-level feature, as an extrude after a sketch whose
+        // read stopped early)
+        let class_at_slot =
+            best.slot_starts
+                .iter()
+                .find(|(s, _)| *s == slot)
+                .and_then(|&(_, at)| {
+                    let t = u16::from_le_bytes([*b.get(at)?, *b.get(at + 1)?]);
+                    if t == 0xffff {
+                        let n = usize::from(u16::from_le_bytes([*b.get(at + 4)?, *b.get(at + 5)?]));
+                        return String::from_utf8(b.get(at + 6..at + 6 + n)?.to_vec()).ok();
+                    }
+                    let k = u32::from(t & 0x7fff);
+                    best.classes
+                        .iter()
+                        .find(|(j, _)| *j == k)
+                        .map(|(_, c)| c.clone())
+                        .or_else(|| pre.get(&k).map(|c| c.to_string()))
+                });
+        if class_at_slot.as_deref() == Some("moProfileFeature_c") {
+            starts.truncate(1);
         }
         let better = |a: &Archive, f: &Archive| {
             (a.complete() && !f.complete())

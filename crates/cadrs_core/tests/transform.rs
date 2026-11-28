@@ -481,6 +481,68 @@ fn scale_uniformly() {
     fillet_top(&mut d, top, 125.0);
 }
 
+/// Scale by XYZ (SolidWorks' Scale with three factors): the block (1, 2, 0.5) about the origin
+/// is 1000 mm³ still, its centroid (10, 10, 1.25), and its top face still resolves (a fillet round
+/// it); a 5-radius cylinder 10 high scaled (1.08, 1, 1) is an elliptic cylinder of semi-axes
+/// 5.4 and 5, π·5.4·5·10 exactly; then (1, 1, 3) about its top centre (0, 0, 10).
+#[test]
+fn scale_by_xyz() {
+    let (mut d, _, part) = one_block();
+    let top = face_along(&part, [0.0, 0.0, 1.0]);
+    let mut x = TransformFeature::new(TransformType::ScaleXyz);
+    x.parts = vec![part.id];
+    x.scale_xyz = [1.0, 2.0, 0.5];
+    x.scale_xyz_expr = ["1".into(), "2".into(), "0.5".into()];
+    d.transform(x);
+    let p = &d.parts()[0];
+    assert_eq!(p.id, part.id);
+    close(p.mass.unwrap().volume, 1000.0, 1e-6);
+    close3(center(p), [10.0, 10.0, 1.25], 1e-9);
+    fillet_top(&mut d, top, 1000.0);
+
+    let mut d = Doc::new();
+    let s = d.sketch(
+        PlaneRef::Top,
+        vec![SketchOp::AddCircle {
+            center: Vec2::new(0.0, 0.0),
+            radius: 5.0,
+            construction: false,
+        }],
+    );
+    d.extrude(s, Vec2::new(0.0, 0.0), 10.0);
+    let part = d.parts()[0].clone();
+    let mut x = TransformFeature::new(TransformType::ScaleXyz);
+    x.parts = vec![part.id];
+    x.scale_xyz = [1.08, 1.0, 1.0];
+    x.scale_xyz_expr = ["1.08".into(), "1".into(), "1".into()];
+    let t = d.transform(x.clone());
+    let p = &d.parts()[0];
+    close(
+        p.mass.unwrap().volume,
+        std::f64::consts::PI * 5.4 * 5.0 * 10.0,
+        1e-6,
+    );
+    let bb = p.solid.bounds().unwrap();
+    close(bb.0[0], -5.4, 1e-9);
+    close(bb.1[0], 5.4, 1e-9);
+    close(bb.1[1], 5.0, 1e-9);
+    // Three times as tall about the top centre: z from −20 to 10.
+    x.scale_xyz = [1.0, 1.0, 3.0];
+    x.scale_xyz_expr = ["1".into(), "1".into(), "3".into()];
+    x.scale_point = Some(ConnectorRef::Implicit(ConnectorOrigin::Face(face_along(
+        &part,
+        [0.0, 0.0, 1.0],
+    ))));
+    d.set(t, FeatureKind::Transform(x));
+    let p = &d.parts()[0];
+    close(
+        p.mass.unwrap().volume,
+        std::f64::consts::PI * 25.0 * 30.0,
+        1e-6,
+    );
+    close3(center(p), [0.0, 0.0, -5.0], 1e-9);
+}
+
 #[test]
 fn copy_part_and_copy_in_place() {
     let (mut d, _, part) = one_block();

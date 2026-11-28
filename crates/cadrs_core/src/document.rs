@@ -849,6 +849,7 @@ impl Feature {
             FeatureKind::Fillet(x) => x.problem().is_none(),
             FeatureKind::Chamfer(x) => x.problem().is_none(),
             FeatureKind::Shell(x) => x.problem().is_none(),
+            FeatureKind::Dome(x) => x.problem().is_none(),
             FeatureKind::DirectEdit(x) => x.problem().is_none(),
             FeatureKind::Hole(x) => x.problem().is_none(),
             FeatureKind::Plane(x) => x.problem().is_none(),
@@ -866,6 +867,8 @@ impl Feature {
             FeatureKind::Derived(x) => x.problem().is_none(),
             FeatureKind::Thicken(x) => x.problem().is_none(),
             FeatureKind::Helix(x) => x.problem().is_none(),
+            FeatureKind::Sketch3d(x) => x.problem().is_none(),
+            FeatureKind::Wrap(x) => x.problem().is_none(),
             FeatureKind::ProjectCurve(x) => x.problem().is_none(),
             FeatureKind::FaceBlend(x) => x.problem().is_none(),
             FeatureKind::Fill(x) => x.problem().is_none(),
@@ -897,6 +900,7 @@ impl Feature {
             FeatureKind::Fillet(x) => x.problem(),
             FeatureKind::Chamfer(x) => x.problem(),
             FeatureKind::Shell(x) => x.problem(),
+            FeatureKind::Dome(x) => x.problem(),
             FeatureKind::DirectEdit(x) => x.problem(),
             FeatureKind::Hole(x) => x.problem(),
             FeatureKind::Plane(x) => x.problem(),
@@ -914,6 +918,8 @@ impl Feature {
             FeatureKind::Derived(x) => x.problem(),
             FeatureKind::Thicken(x) => x.problem(),
             FeatureKind::Helix(x) => x.problem(),
+            FeatureKind::Sketch3d(x) => x.problem(),
+            FeatureKind::Wrap(x) => x.problem(),
             FeatureKind::ProjectCurve(x) => x.problem(),
             FeatureKind::FaceBlend(x) => x.problem(),
             FeatureKind::Fill(x) => x.problem(),
@@ -1049,6 +1055,12 @@ impl Feature {
             FeatureKind::Shell(x) => {
                 x.faces.iter().map(face).for_each(&mut add);
                 x.parts.iter().for_each(|p| add(p.feature));
+            }
+            FeatureKind::Dome(x) => x.faces.iter().map(face).for_each(&mut add),
+            FeatureKind::Sketch3d(_) => {}
+            FeatureKind::Wrap(x) => {
+                x.sketch_ids().into_iter().for_each(&mut add);
+                x.face.iter().map(face).for_each(&mut add);
             }
             FeatureKind::DirectEdit(x) => x.faces.iter().map(face).for_each(&mut add),
             FeatureKind::Hole(x) => {
@@ -1376,6 +1388,14 @@ pub enum FeatureKind {
     /// An extrude of a flat-pattern sketch, Add or Remove in the flat (P3I.6, SM14;
     /// [`crate::sheetmetal_flat`]). Shown as "Extrude".
     FlatExtrude(crate::sheetmetal_flat::FlatExtrudeFeature),
+    /// Flat faces replaced by domes (SolidWorks' Dome; [`crate::applied::DomeFeature`]).
+    Dome(crate::applied::DomeFeature),
+    /// Lines, arcs and splines in model space, a curve feature like a Helix
+    /// ([`crate::sketch3d`]).
+    Sketch3d(crate::sketch3d::Sketch3dFeature),
+    /// Sketch regions wrapped onto a cylindrical or flat face, embossed, debossed or scribed
+    /// (SolidWorks' Wrap; [`crate::wrap`]).
+    Wrap(crate::wrap::WrapFeature),
 }
 
 /// A closed region of a sketch, as an extrude refers to it: the sketch, the curves on its outer

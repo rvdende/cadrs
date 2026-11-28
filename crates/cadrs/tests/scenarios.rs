@@ -1131,6 +1131,18 @@ fn scenario_course_ps14_fillet_options() {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_model_dome() {
+    run_scenario("model_dome");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_model_sketch_3d() {
+    run_scenario("model_sketch_3d");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_course_ps5_boolean_options() {
     run_scenario("course_ps5_boolean_options");
 }

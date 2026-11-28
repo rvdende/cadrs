@@ -63,6 +63,7 @@ pub enum Call {
     SetPreferences(SetPreferences),
     ListFaces(PartStudio),
     ListEdges(PartStudio),
+    ListVertices(PartStudio),
     GetSelection,
     Undo,
     CreateVersion(CreateVersion),
@@ -831,6 +832,17 @@ impl Cadrs {
         Parameters(p): Parameters<PartStudio>,
     ) -> Result<CallToolResult, ErrorData> {
         self.call(Call::ListEdges(p)).await
+    }
+
+    #[tool(
+        description = "Every vertex of the Part Studio's parts: its reference (\"ref\", for a variable \
+        fillet's \"vertices\": [{\"vertex\": ref, \"radius\": mm, \"expr\": \"2 mm\"}]), part and position."
+    )]
+    async fn list_vertices(
+        &self,
+        Parameters(p): Parameters<PartStudio>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::ListVertices(p)).await
     }
 
     #[tool(description = "Undo the open document's last change.")]

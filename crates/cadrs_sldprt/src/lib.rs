@@ -750,6 +750,9 @@ impl SwDocument {
             }
         }
         let mut inserts: Vec<(usize, features::Feature)> = Vec::new();
+        // (an extrude's or revolve's own profile, written first inside it when the feature
+        // names no sketch: before it, and its sketch)
+        let mut profiles: Vec<(usize, u32)> = Vec::new();
         for k in &a.skipped {
             let Some(at) = t
                 .features
@@ -758,7 +761,13 @@ impl SwDocument {
             else {
                 continue;
             };
-            for inner in &k.inner {
+            let unlinked = t.features[at].children.is_empty()
+                && match &t.features[at].kind {
+                    features::FeatureKind::Extrude(x) => x.sketch.is_none(),
+                    features::FeatureKind::Revolve(x) => x.sketch.is_none(),
+                    _ => false,
+                };
+            for (j, inner) in k.inner.iter().enumerate() {
                 if inner.sketch.points.len() <= 1
                     || !is_sketch(&inner.name)
                     || t.features.iter().any(|f| f.name == inner.name)
@@ -769,8 +778,12 @@ impl SwDocument {
                 let Some(kk) = kw.iter().find(|x| x.name == inner.name) else {
                     continue;
                 };
+                let profile = unlinked && j == 0;
+                if profile {
+                    profiles.push((at, kk.id));
+                }
                 inserts.push((
-                    at + 1,
+                    if profile { at } else { at + 1 },
                     features::Feature {
                         id: kk.id,
                         name: inner.name.clone(),
@@ -787,6 +800,15 @@ impl SwDocument {
                 ));
             }
         }
+        for &(at, sketch) in &profiles {
+            match &mut t.features[at].kind {
+                features::FeatureKind::Extrude(x) => x.sketch = Some(sketch),
+                features::FeatureKind::Revolve(x) => x.sketch = Some(sketch),
+                _ => {}
+            }
+        }
+        // (stable: inserts at the same place keep their order)
+        inserts.sort_by_key(|(at, _)| *at);
         for (at, f) in inserts.into_iter().rev() {
             t.features.insert(at.min(t.features.len()), f);
         }
@@ -916,6 +938,26 @@ impl SwDocument {
                     p.features = guess;
                 }
                 _ => {}
+            }
+        }
+        // a plane of a fixed frame (made from nothing: the default planes) that a stream
+        // writes after the features using it: moved before the first sketch on it
+        let mut i = 0;
+        while i < t.features.len() {
+            let fixed = matches!(&t.features[i].kind,
+                features::FeatureKind::Plane(p) if p.reference.is_none() && p.offset.is_none());
+            let id = t.features[i].id;
+            let first_use = t.features[..i].iter().position(|g| {
+                matches!(&g.kind, features::FeatureKind::Sketch(s)
+                    if matches!(s.plane, features::SketchPlane::Plane(r) if r.id == id))
+            });
+            match first_use {
+                Some(u) if fixed && id != 0 => {
+                    let p = t.features.remove(i);
+                    t.features.insert(u, p);
+                    i += 1;
+                }
+                _ => i += 1,
             }
         }
         Some(t)

@@ -1,0 +1,27 @@
+// The 3D sketch (SolidWorks' 3D sketch; `cadrs_core::sketch3d`, its sweep along a line and an
+// arc asserted exactly in `cadrs_core/tests/part_studio_options.rs`
+// `a_3d_sketch_is_a_sweep_path`): the toolbar's 3D sketch, the origin added as a point, then
+// (0, 0, 30) typed in X, Y, Z and added, made a line; accepted, one feature and no errors; undone.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Click(ui("sketch-3d")),
+        WaitFor("sketch-3d-dialog"),
+        Click(ui("sketch-3d-add-point")),
+        Click(ui("sketch-3d-z-field")),
+        Key("Ctrl+A"),
+        Type("30"),
+        Key("Tab"),
+        Click(ui("sketch-3d-add-point")),
+        Click(ui("sketch-3d-make-line")),
+        MoveTo(1420, 900),
+        Wait(3),
+        Screenshot("01-a-line"),
+        Click(ui("sketch-3d-dialog-accept")),
+        ExpectValue("errors", 0),
+        ExpectValue("features", 1),
+        Key("Ctrl+Z"),
+        ExpectValue("features", 0),
+    ],
+)

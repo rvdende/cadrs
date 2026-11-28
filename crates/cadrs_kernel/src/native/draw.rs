@@ -5422,7 +5422,11 @@ impl NativeKernel {
                     .map(|(u, r)| ((u - u0) / (u1 - u0), *r))
                     .collect()
             };
-            out.push(FilletLaw { edge: *id, radii });
+            out.push(FilletLaw {
+                edge: *id,
+                radii,
+                slopes: Vec::new(),
+            });
         }
         let r = crate::Kernel::fillet_variable(self, b, &out, true)?;
         Ok(Shape::Body(r.bodies[0]))
@@ -5442,6 +5446,7 @@ impl NativeKernel {
                 Shape::BodyEdge(eb, id) if *eb == b0 => Some(FilletLaw {
                     edge: *id,
                     radii: vec![(0.0, *r), (1.0, *r)],
+                    slopes: Vec::new(),
                 }),
                 _ => None,
             })

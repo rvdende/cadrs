@@ -292,7 +292,19 @@ pub struct AddFeature {
     /// chamfer, hole, boss or groove taken away) or MoveFace ({"faces": [refs], "distance": mm}:
     /// faces offset along their outward normals, negative inward: a wall moved, a bore's radius
     /// changed), or Simplify ({"faces": [a face of each part]}: faces and edges on the same
-    /// surface merged, which repairs imported parts split along seams).
+    /// surface merged, which repairs imported parts split along seams), or Dome ({"faces":
+    /// [flat face refs], "height": mm, "height_expr": "5 mm", "reverse": sunk in, "elliptical":
+    /// half an ellipsoid on a circle, "continuous": the smooth dome on a polygon). A variable
+    /// fillet is a Fillet with "variable": true, "vertices": [{"vertex": ref, "radius": mm,
+    /// "expr": "2 mm"}], "edge_points": [{"edge": ref, "location": 0..1, "radius": mm, "expr"}]
+    /// and "smooth_transition" (C1 through the radii along the chain; false: linear). A
+    /// Sketch3d ({"curves": [{"Line": {"start": [x,y,z], "end": [x,y,z]}}, {"Arc": {"start",
+    /// "mid", "end"}}, {"Circle": {"center", "normal", "radius"}}, {"Spline": {"points": [..]}}]})
+    /// is a curve feature, a sweep's path as {"Curve": "<its id>"}. A Transform with
+    /// "transform_type": "ScaleXyz", "scale_xyz": [sx, sy, sz] scales along the axes. A Wrap
+    /// ({"kind": "Emboss"|"Deboss"|"Scribe", "sketches": [sketch id] or "regions", "face": a
+    /// cylindrical or flat face ref, "depth": mm, "depth_expr"}) wraps a sketch (on a plane
+    /// parallel to the face, or to the cylinder's axis) onto the face.
     #[serde(rename = "type")]
     pub kind: String,
     /// The feature's fields as JSON, merged over the type's defaults (so only the fields that

@@ -410,7 +410,9 @@ pub fn pick(world: &mut World, kind: &mut FeatureKind, field: AppliedField, pick
                         y.id == f
                             && matches!(
                                 y.kind,
-                                FeatureKind::Helix(_) | FeatureKind::ProjectCurve(_)
+                                FeatureKind::Helix(_)
+                                    | FeatureKind::ProjectCurve(_)
+                                    | FeatureKind::Sketch3d(_)
                             )
                     }) =>
                 {

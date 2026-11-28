@@ -316,9 +316,9 @@ impl Reader<'_> {
                 self.put(id, "ents", ents);
                 self.skip(2 + 4 + 4 + 4 + 8)?;
             }
-            // ---- notes in the annotations folder (a 2017 part's; one sample) ----
+            // ---- notes in the annotations folder (a 2017 part's, the one sample: 2017 only) ----
             // a detail folder: its node (no state), u16 n and its n notes
-            "moDetailFolder_c" => {
+            "moDetailFolder_c" if self.v2017() => {
                 self.node_no_state = true;
                 self.feature(id)?;
                 let n = self.u16()?;
@@ -326,21 +326,21 @@ impl Reader<'_> {
                 self.put(id, "notes", l);
             }
             // a note: u16, its folder (a reference), u16, the note's component
-            "moDisplayNote_c" => {
+            "moDisplayNote_c" if self.v2017() => {
                 self.skip(2)?;
                 self.object()?;
                 self.skip(2)?;
                 let c = self.object()?;
                 self.put(id, "comp", c);
             }
-            "moCompNote_c" => {
+            "moCompNote_c" if self.v2017() => {
                 self.skip(42)?;
                 let d = self.object()?;
                 self.put(id, "data", d);
             }
             // its node (the short form), the folder (a reference), u16 n and n attachment
             // points, then the text
-            "moNoteData_c" => {
+            "moNoteData_c" if self.v2017() => {
                 self.feature(id)?;
                 self.object()?;
                 let n = self.u16()?;
@@ -349,9 +349,9 @@ impl Reader<'_> {
                 let t = self.object()?;
                 self.put(id, "text", t);
             }
-            "moAbsolutePoint_c" => self.skip(117)?,
+            "moAbsolutePoint_c" if self.v2017() => self.skip(117)?,
             // the text, 128 bytes, its runs; then bytes up to where it is attached
-            "moGenericText_c" => {
+            "moGenericText_c" if self.v2017() => {
                 let t = self.str()?;
                 self.put(id, "text", t);
                 self.skip(128)?;
@@ -369,7 +369,7 @@ impl Reader<'_> {
                 self.put(id, "attach", a);
             }
             // the attachment: bytes, a favourite handle, bytes up to the next class definition
-            "moAttachPointData_c" => {
+            "moAttachPointData_c" if self.v2017() => {
                 let fav = |r: &Self, k: usize| {
                     r.class_at(r.p + k).is_some_and(|c| c == "moFavoriteHandle_c")
                 };
@@ -386,16 +386,16 @@ impl Reader<'_> {
                 self.skip(end - self.p)?;
             }
             // the runs: a list, then 36 bytes
-            "moGenTextDataList_c" => {
+            "moGenTextDataList_c" if self.v2017() => {
                 let l = self.object()?;
                 self.put(id, "items", l);
                 self.skip(36)?;
             }
             // a line's head (148 bytes), a character (24 bytes, 12, the UTF-16 unit), a custom
             // property (24 bytes, 12, u32, its two names, its runs, u32, value, string)
-            "moTextDataLineHead_c" => self.skip(148)?,
-            "moTextDataChar_c" => self.skip(24 + 12 + 2)?,
-            "moTextDataCustomProperty_c" => {
+            "moTextDataLineHead_c" if self.v2017() => self.skip(148)?,
+            "moTextDataChar_c" if self.v2017() => self.skip(24 + 12 + 2)?,
+            "moTextDataCustomProperty_c" if self.v2017() => {
                 self.skip(24 + 12 + 4)?;
                 let a = self.str()?;
                 self.put(id, "name", a);
@@ -429,7 +429,10 @@ impl Reader<'_> {
                     self.skip(k)?;
                 }
             }
-            "moSketchExtRef_w" | "moTempAxisRef_w" | "moLineRef_w" => {
+            // (a plane in an assembly's context, 2017: as a line's)
+            "moSketchExtRef_w" | "moTempAxisRef_w" | "moLineRef_w" | "moPlaneRef_w"
+                if class != "moPlaneRef_w" || self.v2017() =>
+            {
                 let e = self.object()?;
                 let edge = self.class_of(&e) == Some("moCompEdge_c");
                 // (a face or edge met in an assembly's context: its own component is one of
@@ -937,7 +940,7 @@ impl Reader<'_> {
             // another part there): u16 2, the chain of assemblies down to it (or a reference
             // to one read before), u32, 10 bytes; then, for a face's or edge's own
             // component, a component's fields up to its tail (16 × ff and the version's bytes)
-            "moContextChainComponent_c" if !legacy && self.version >= 11000 => {
+            "moContextChainComponent_c" if !legacy && self.version >= 10000 => {
                 self.skip(2)?;
                 let mut chain = Vec::new();
                 while self
@@ -982,7 +985,8 @@ impl Reader<'_> {
                 self.skip(3)?;
                 let stamp = self.u32()?;
                 self.put(id, "stamp", stamp);
-                for _ in 0..4 {
+                // (three strings in 2017)
+                for _ in 0..if self.v2017() { 3 } else { 4 } {
                     self.str()?;
                 }
                 self.skip(4 + 5)?;
@@ -1389,7 +1393,11 @@ impl Reader<'_> {
             // a plane through a line, perpendicular to a plane (2016): the frame, bytes, then
             // the constraints (moConstraintRefplaneInterfaceData_c objects, each naming the line
             // or plane), then data not decoded up to the next feature
-            "moConstraintCoincLinePerpPlaneRefplaneData_c" => {
+            // (and a plane coincident with another, in an assembly's context: 2017)
+            "moConstraintCoincLinePerpPlaneRefplaneData_c"
+            | "moConstraintCoincPlaneRefplaneData_c"
+                if class != "moConstraintCoincPlaneRefplaneData_c" || self.v2017() =>
+            {
                 self.plane_frame(id, "")?;
                 if let Some(k) = (0..160).find(|&k| {
                     self.class_at(self.p + k)
@@ -1420,7 +1428,8 @@ impl Reader<'_> {
             "moConstraintRefplaneInterfaceData_c"
             | "moRefPlaneCoincidentGeom_c"
             | "moRefPlanePerpendicularGeom_c"
-                if self.inside("moConstraintCoincLinePerpPlaneRefplaneData_c") =>
+                if self.inside("moConstraintCoincLinePerpPlaneRefplaneData_c")
+                    || self.inside("moConstraintCoincPlaneRefplaneData_c") =>
             {
                 let o = self.object()?;
                 let ok = match class {

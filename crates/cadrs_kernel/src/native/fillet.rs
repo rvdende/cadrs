@@ -201,6 +201,41 @@ fn is_seam(b: &Body, fi: usize, e: usize) -> bool {
         == 2
 }
 
+/// A radius law's value and derivative at parameter t: `law`'s (parameter, radius) points,
+/// increasing, linear between them, or with `d` (the derivative at each point) the cubic Hermite
+/// spline through them; the end values (and no slope) past its ends.
+fn law_value(law: &[(f64, f64)], d: Option<&[f64]>, t: f64) -> (f64, f64) {
+    let (first, last) = (law[0], law[law.len() - 1]);
+    if t < first.0 || law.len() == 1 {
+        return (first.1, 0.0);
+    }
+    if t > last.0 {
+        return (last.1, 0.0);
+    }
+    // (The first sample at or past t, a law may have a thousand: at a point, the piece before
+    // it, the first piece at the law's start.)
+    let i = law.partition_point(|x| x.0 < t).clamp(1, law.len() - 1);
+    let (a, c) = (law[i - 1], law[i]);
+    let h = (c.0 - a.0).max(tol::TINY);
+    let f = (t - a.0) / h;
+    match d.filter(|d| d.len() == law.len()) {
+        Some(d) => {
+            let (m0, m1) = (d[i - 1] * h, d[i] * h);
+            let (f2, f3) = (f * f, f * f * f);
+            let r = (2.0 * f3 - 3.0 * f2 + 1.0) * a.1
+                + (f3 - 2.0 * f2 + f) * m0
+                + (-2.0 * f3 + 3.0 * f2) * c.1
+                + (f3 - f2) * m1;
+            let dr = (6.0 * f2 - 6.0 * f) * a.1
+                + (3.0 * f2 - 4.0 * f + 1.0) * m0
+                + (-6.0 * f2 + 6.0 * f) * c.1
+                + (3.0 * f2 - 2.0 * f) * m1;
+            (r, dr / h)
+        }
+        None => (a.1 + (c.1 - a.1) * f, (c.1 - a.1) / h),
+    }
+}
+
 /// One picked edge's fillet.
 struct EdgeFillet {
     e: usize,
@@ -209,8 +244,13 @@ struct EdgeFillet {
     /// The ball centre's offset from each face along its outward normal (at the largest
     /// radius).
     k: [f64; 2],
-    /// A radius varying along the edge: (edge parameter, radius), increasing, linear between.
+    /// A radius varying along the edge: (edge parameter, radius), increasing, linear between
+    /// (or by `law_d`).
     law: Option<Vec<(f64, f64)>>,
+    /// The radius's derivative along the edge's parameter at each of `law`'s points: the law is
+    /// then the cubic Hermite spline through them (a smooth transition, C1 along the edge and,
+    /// given matching slopes, across a chain's vertices); `None`, linear between them.
+    law_d: Option<Vec<f64>>,
     /// A chamfer: straight sections between the ball's contacts.
     flat: bool,
     /// The ball's offset from the second face over its offset from the first (1 but for a
@@ -263,30 +303,13 @@ impl EdgeFillet {
         let Some(law) = &self.law else {
             return self.r();
         };
-        let t = self.law_param(t);
-        let (first, last) = (law[0], law[law.len() - 1]);
-        if t <= first.0 {
-            return first.1;
-        }
-        if t >= last.0 {
-            return last.1;
-        }
-        // (The first sample at or past t: a law may have a thousand.)
-        let i = law.partition_point(|x| x.0 < t).clamp(1, law.len() - 1);
-        let w = [law[i - 1], law[i]];
-        let f = (t - w[0].0) / (w[1].0 - w[0].0).max(tol::TINY);
-        w[0].1 + (w[1].1 - w[0].1) * f
+        law_value(law, self.law_d.as_deref(), self.law_param(t)).0
     }
 
     /// The radius's derivative along the spine at t (0 past the law's ends).
     fn radius_slope(&self, t: f64) -> f64 {
         let Some(law) = &self.law else { return 0.0 };
-        let t = self.law_param(t);
-        law.windows(2)
-            .find(|w| t >= w[0].0 && t <= w[1].0)
-            .map_or(0.0, |w| {
-                (w[1].1 - w[0].1) / (w[1].0 - w[0].0).max(tol::TINY)
-            })
+        law_value(law, self.law_d.as_deref(), self.law_param(t)).1
     }
 
     /// The second offset over the first at spine parameter t ([`Self::ratio`], or its law's
@@ -675,6 +698,7 @@ fn edge_fillet(
     b: &Body,
     e: usize,
     law: &[(f64, f64)],
+    slopes: Option<&[f64]>,
     flat: bool,
     ratio: &Ratio,
     budget: &Budget,
@@ -739,12 +763,19 @@ fn edge_fillet(
             "A fillet radius must be positive".into(),
         ));
     }
-    // The law along the edge's parameter, in increasing order.
-    let mut pts: Vec<(f64, f64)> = law
+    // The law along the edge's parameter, in increasing order (with its slopes, per unit of
+    // the edge's parameter, if it has them: given per unit of fraction).
+    let span = ed.t[1] - ed.t[0];
+    let mut pts: Vec<(f64, f64, f64)> = law
         .iter()
-        .map(|&(f, rr)| (ed.t[0] + (ed.t[1] - ed.t[0]) * f, rr))
+        .enumerate()
+        .map(|(i, &(f, rr))| {
+            let d = slopes.and_then(|d| d.get(i)).copied().unwrap_or(0.0);
+            (ed.t[0] + span * f, rr, d / span)
+        })
         .collect();
     pts.sort_by(|a, c| a.0.total_cmp(&c.0));
+    let hermite = slopes.is_some_and(|d| d.len() == law.len());
     if ed.closed() {
         // Round a closed edge the law is periodic: it runs from its first point's radius at the
         // edge's start back to that radius at its end (as OCCT's `ChFiDS_FilSpine::Reset` closes
@@ -752,14 +783,16 @@ fn edge_fillet(
         let (lo, hi) = (ed.t[0].min(ed.t[1]), ed.t[0].max(ed.t[1]));
         let at = |t: f64, u: f64| (t - u).abs() <= tol::REL_FINE * (1.0 + (hi - lo));
         if !at(pts[0].0, lo) {
-            pts.insert(0, (lo, pts[0].1));
+            pts.insert(0, (lo, pts[0].1, pts[0].2));
         }
-        let r0 = pts[0].1;
+        let (r0, d0) = (pts[0].1, pts[0].2);
         match pts.last_mut() {
-            Some(l) if at(l.0, hi) => l.1 = r0,
-            _ => pts.push((hi, r0)),
+            Some(l) if at(l.0, hi) => (l.1, l.2) = (r0, d0),
+            _ => pts.push((hi, r0, d0)),
         }
     }
+    let slopes_d: Vec<f64> = pts.iter().map(|x| x.2).collect();
+    let pts: Vec<(f64, f64)> = pts.iter().map(|x| (x.0, x.1)).collect();
     let r = pts.iter().map(|x| x.1).fold(0.0, f64::max);
     let varies = pts.iter().any(|x| (x.1 - r).abs() > tol::REL_FINE * r);
     let k = if convex {
@@ -776,16 +809,17 @@ fn edge_fillet(
     // A canal surface's envelope is real only where the radius changes slower than the spine
     // runs (Dahl, research/PAPER_SCAN.md item 11: |r′| < |g′|); past that the balls along the
     // edge nest inside one another and no ball touches both faces in its section.
+    let law_d = (varies && hermite).then_some(slopes_d);
     if varies {
         for w in pts.windows(2) {
             let dt = w[1].0 - w[0].0;
             if dt.abs() <= tol::TINY {
                 continue;
             }
-            let slope = (w[1].1 - w[0].1) / dt;
             // (Inside the law's pieces: at their ends, where the slope changes, it has none.)
-            let slow = (1..4).all(|i| {
-                let t = w[0].0 + dt * i as f64 / 4.0;
+            let slow = (1..8).all(|i| {
+                let t = w[0].0 + dt * i as f64 / 8.0;
+                let slope = law_value(&pts, law_d.as_deref(), t).1;
                 slope.abs() < ed.curve.tangent(t).norm()
             });
             if !slow {
@@ -807,6 +841,7 @@ fn edge_fillet(
         faces,
         k,
         law,
+        law_d,
         flat,
         ratio,
         ratio_law,
@@ -2266,6 +2301,7 @@ fn welds(b: &Body, efs: &mut [EdgeFillet]) -> Result<Vec<Weld>> {
                 let ef = &mut efs[ws.i];
                 let guess = [ef.mid.q[0].uv, ef.mid.q[1].uv];
                 ef.law = Some(law);
+                ef.law_d = None;
                 ef.exact = None;
                 ef.welded = true;
                 ef.mid = ef
@@ -5656,12 +5692,13 @@ fn pieces_of(
     b: &Body,
     e: usize,
     law: &[(f64, f64)],
+    slopes: Option<&[f64]>,
     flat: bool,
     ratio: &Ratio,
     budget: &Budget,
     rolls: &mut Vec<Ball>,
 ) -> Result<Vec<(EdgeFillet, [Option<usize>; 2])>> {
-    let mut base = edge_fillet(b, e, law, flat, ratio, budget)?;
+    let mut base = edge_fillet(b, e, law, slopes, flat, ratio, budget)?;
     if base.closed {
         // A closed edge whose ball rolls over a smooth edge of one of its faces (a round's
         // tangent edge): opened at its vertex, its strips rolling as an open edge's do, the
@@ -5995,6 +6032,7 @@ fn clone_fillet(f: &EdgeFillet) -> EdgeFillet {
         faces: f.faces,
         k: f.k,
         law: f.law.clone(),
+        law_d: f.law_d.clone(),
         flat: f.flat,
         ratio: f.ratio,
         ratio_law: f.ratio_law.clone(),
@@ -6022,6 +6060,7 @@ fn clone_fillet(f: &EdgeFillet) -> EdgeFillet {
 fn plan(
     b: &Body,
     edges: &[RadiusLaw],
+    slopes: &[Slopes],
     ratios: &[Ratio],
     flat: bool,
     budget: &Budget,
@@ -6039,22 +6078,26 @@ fn plan(
     } else {
         rim_corners(b, edges)
     };
-    let (edges, ratios): (Vec<RadiusLaw>, Vec<Ratio>) = edges
+    let slope_of = |i: usize| slopes.get(i).cloned().flatten();
+    let kept_ix: Vec<usize> = (0..edges.len())
+        .filter(|&i| !rims.iter().any(|rc| rc.arc == edges[i].0))
+        .collect();
+    let slopes: Vec<Slopes> = kept_ix.iter().map(|&i| slope_of(i)).collect();
+    let (edges, ratios): (Vec<RadiusLaw>, Vec<Ratio>) = kept_ix
         .iter()
-        .zip(ratios)
-        .filter(|(l, _)| !rims.iter().any(|rc| rc.arc == l.0))
-        .map(|(l, q)| (l.clone(), q.clone()))
+        .map(|&i| (edges[i].clone(), ratios[i].clone()))
         .unzip();
     let (edges, ratios) = (&edges[..], &ratios[..]);
-    let one = |((e, law), ratio): (&RadiusLaw, &Ratio)| -> Result<(Pieces, Vec<Ball>)> {
-        let e = *e;
-        debug(|| format!("edge {e}: strips"));
-        let mut own = Vec::new();
-        let pieces = pieces_of(b, e, law, flat, ratio, budget, &mut own)?;
-        Ok((pieces, own))
-    };
+    let one =
+        |(((e, law), ratio), d): ((&RadiusLaw, &Ratio), &Slopes)| -> Result<(Pieces, Vec<Ball>)> {
+            let e = *e;
+            debug(|| format!("edge {e}: strips"));
+            let mut own = Vec::new();
+            let pieces = pieces_of(b, e, law, d.as_deref(), flat, ratio, budget, &mut own)?;
+            Ok((pieces, own))
+        };
     let each: Vec<Result<(Pieces, Vec<Ball>)>> = {
-        let jobs: Vec<_> = edges.iter().zip(ratios).collect();
+        let jobs: Vec<_> = edges.iter().zip(ratios).zip(&slopes).collect();
         super::par::map_heavy(&jobs, true, |&job| one(job))
     };
     // An edge where the ball has no place (along a round as big as the fillet, which a chain
@@ -11548,7 +11591,7 @@ pub fn chamfer_edges_offsets_along(
             (!same).then(|| turned.iter().map(|&(s, k)| (s, k[1] / k[0])).collect()),
         ));
     }
-    local_blend(b, input, &laws, &ratios, true)
+    local_blend(b, input, &laws, &[], &ratios, true)
 }
 
 /// The offsets of the ball touching two faces at `q` (their outward normals there `n`): its
@@ -11583,7 +11626,7 @@ pub fn chamfer_edges_offsets(
         laws.push((e, vec![(0.0, k[0]), (1.0, k[0])]));
         ratios.push((k[1] / k[0], None));
     }
-    local_blend(b, input, &laws, &ratios, true)
+    local_blend(b, input, &laws, &[], &ratios, true)
 }
 
 /// The point `dist` along face f from `p` in the plane square to `t`, starting along `w`: on a
@@ -11677,7 +11720,25 @@ pub fn fillet_edges_laws(
     edges: &[RadiusLaw],
     flat: bool,
 ) -> Result<(Body, Vec<Vec<FaceSrc>>)> {
-    local_blend(b, input, edges, &vec![(1.0, None); edges.len()], flat)
+    local_blend(b, input, edges, &[], &vec![(1.0, None); edges.len()], flat)
+}
+
+/// [`fillet_edges_laws`] with each law's slopes (d radius / d fraction at its points, `None`
+/// for linear): a smooth law, the cubic Hermite spline through its points.
+pub fn fillet_edges_laws_smooth(
+    b: &Body,
+    input: BodyId,
+    edges: &[RadiusLaw],
+    slopes: &[Slopes],
+) -> Result<(Body, Vec<Vec<FaceSrc>>)> {
+    local_blend(
+        b,
+        input,
+        edges,
+        slopes,
+        &vec![(1.0, None); edges.len()],
+        false,
+    )
 }
 
 /// The chamfer of each edge with the distances `d` of its contacts from it along its two faces
@@ -11729,7 +11790,7 @@ pub fn chamfer_edges_measured(
         laws.push((e, vec![(0.0, k[0]), (1.0, k[0])]));
         ratios.push((k[1] / k[0], None));
     }
-    local_blend(b, input, &laws, &ratios, true)
+    local_blend(b, input, &laws, &[], &ratios, true)
 }
 
 /// Equal-distance chamfers `d` (ChamferMeasure::Offset) on `edges` by local trimming: on a face
@@ -11763,7 +11824,7 @@ pub fn chamfer_equal_edges(
             ratios.push((1.0, None));
         }
     }
-    Some(local_blend(b, input, &laws, &ratios, true))
+    Some(local_blend(b, input, &laws, &[], &ratios, true))
 }
 
 /// Each edge's chamfer offsets measured round a face curving across it (`round`, as
@@ -12182,10 +12243,15 @@ fn convex_all_edges(
 /// where it varies along the edge its law, (fraction of the edge, ratio), linear between.
 pub(crate) type Ratio = (f64, Option<Vec<(f64, f64)>>);
 
+/// A radius law's slopes (d radius / d fraction at each of its points), parallel to the laws
+/// of [`local_blend`]'s edges: `None`, or none given, linear between the points.
+pub(crate) type Slopes = Option<Vec<f64>>;
+
 fn local_blend(
     b: &Body,
     input: BodyId,
     edges: &[RadiusLaw],
+    slopes: &[Slopes],
     ratios: &[Ratio],
     flat: bool,
 ) -> Result<(Body, Vec<Vec<FaceSrc>>)> {
@@ -12271,7 +12337,7 @@ fn local_blend(
     let fit_tol = 1e-6 * (1.0 + size);
     let vtol = tol::REL_POINT * (1.0 + r);
     let out_of_work = || out_of_budget("the local fillet takes more work than its budget");
-    let p = plan(b, edges, ratios, flat, &budget, true)
+    let p = plan(b, edges, slopes, ratios, flat, &budget, true)
         .map_err(|e| if budget.spent() { out_of_work() } else { e })?;
     debug(|| {
         format!(
@@ -12325,7 +12391,7 @@ fn local_blend(
             return Err(e);
         }
         debug(|| format!("with three-sided corners: {e}; again with mitres"));
-        let p = plan(b, edges, ratios, flat, &budget, false).map_err(|_| e.clone())?;
+        let p = plan(b, edges, slopes, ratios, flat, &budget, false).map_err(|_| e.clone())?;
         build(&p).map_err(|_| e)
     });
     debug(|| format!("ball solves: {}", BALL_SOLVES - budget.left()));
@@ -15571,7 +15637,7 @@ mod tests {
                 vec![(0.0, 2.0), (1.0, 2.0)],
             ),
         ] {
-            let ef = edge_fillet(&b, e, &law, false, &(1.0, None), &budget).unwrap();
+            let ef = edge_fillet(&b, e, &law, None, false, &(1.0, None), &budget).unwrap();
             let ed = &b.edges[e];
             for f in [0.3, 0.5, 0.7] {
                 let t = ed.t[0] + (ed.t[1] - ed.t[0]) * f;
@@ -16217,7 +16283,16 @@ mod tests {
             .map(|p| (edge_near(&b, *p), vec![(0.0, 1.0), (1.0, 1.0)]))
             .collect();
         let budget = Budget::new(BALL_SOLVES);
-        let p = plan(&b, &laws, &[(1.0, None), (1.0, None)], false, &budget, true).unwrap();
+        let p = plan(
+            &b,
+            &laws,
+            &[],
+            &[(1.0, None), (1.0, None)],
+            false,
+            &budget,
+            true,
+        )
+        .unwrap();
         assert_eq!(p.tris.len(), 1);
         let size = b.bbox().diagonal();
         let (out, _) = trim(

@@ -459,8 +459,14 @@ impl Reader<'_> {
                 // 92 bytes (2022), 82 in 2018: the length after which the next object starts;
                 // longer for an imported body, which names its file and format (up to the next
                 // class definition then)
-                let k = [92, 82, 84, 86, 88, 90, 94, 96, 80, 78]
-                    .into_iter()
+                // (2 in a 2018 part, where a hatch's class definition follows)
+                let def_at = |r: &Self, k: usize| {
+                    r.b.get(r.p + k..r.p + k + 2) == Some(&[0xff, 0xff][..])
+                        && r.object_starts_at(r.p + k, false)
+                };
+                let short = [2].into_iter().filter(|&k| def_at(self, k));
+                let k = short
+                    .chain([92, 82, 84, 86, 88, 90, 94, 96, 80, 78])
                     .chain(60..=200)
                     .find(|&k| self.object_starts_at(self.p + k, false))
                     .or_else(|| {
@@ -580,7 +586,12 @@ impl Reader<'_> {
             "moView_c" => self.view(id),
             "moAnnotationView_c" => (|| {
                 self.view(id)?;
-                self.seq(id, "b26 a, u32 b, 10000:u16 c, 11000:i32 d, 11000:u32 e, 11000:i32*2 f")
+                self.seq(id, "b26 a, u32 b, 10000:u16 c")?;
+                // (not in the sketch blocks' views of a 2018 part)
+                if self.version < 12000 && self.inside("moSketchBlockMgr_c") {
+                    return Ok(());
+                }
+                self.seq(id, "11000:i32 d, 11000:u32 e, 11000:i32*2 f")
             })(),
             // the equations: u16 n and the n relations, then (and in a layout not decoded, in
             // place of them) the units objects among its bytes up to the next class definition
@@ -672,8 +683,8 @@ impl Reader<'_> {
                 self.seq(id, "u32 nextNumber, u32 d, 22:u32 n")?;
                 let n = self.objects[id].u("n").unwrap_or(0);
                 self.skip(4 * n as usize)?;
-                // (26 bytes in 2015–2017)
-                let early = !self.legacy && self.version != 0 && self.version < 11000;
+                // (26 bytes in 2015–2018)
+                let early = !self.legacy && self.version != 0 && self.version < 12000;
                 self.skip(if early { 26 } else { 30 })
             })(),
             "moPMarkRecord_c" => self.pmark_config(id),
@@ -746,6 +757,12 @@ impl Reader<'_> {
                 self.p = at;
                 let end = self.next_class_def();
                 self.skip(end - at)?;
+            }
+        } else if !self.legacy && !self.object_starts_at(self.p, false) {
+            // (version 3, a 2018 part's: 23 bytes, up to the next class definition)
+            let end = self.next_class_def();
+            if end - self.p <= 64 {
+                self.skip(end - self.p)?;
             }
         }
         Ok(())
