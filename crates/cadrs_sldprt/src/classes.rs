@@ -1166,9 +1166,22 @@ impl Reader<'_> {
                 self.child(id)?;
             }
             // a face of a mirror's copy: context, the mirror, the seed face's chain
-            // (and an indirect one, cadmpeg's sldprt.md §2: one child)
-            "moMirPatternSurfIdRep_c" | "moIndirectSurfIdRep_c" => {
+            "moMirPatternSurfIdRep_c" => {
                 self.rep_head(id)?;
+                self.child(id)?;
+            }
+            // an indirect one (cadmpeg's sldprt.md §2: one child), with a u32 before its
+            // child in a 2025 part
+            "moIndirectSurfIdRep_c" => {
+                self.rep_head(id)?;
+                if !self.legacy
+                    && self.peek_u16() != 0xffff
+                    && self.peek_u16_at(self.p + 4) == 0xffff
+                    && self.class_at(self.p + 4).is_some()
+                {
+                    let a = self.u32()?;
+                    self.put(id, "a", a);
+                }
                 self.child(id)?;
             }
             "moCirPatternSurfIdRep2_c" | "moLPatternSurfIdRep_c" | "moCirPatternSurfIdRep_c" => {
@@ -1206,25 +1219,11 @@ impl Reader<'_> {
             }
             "moFR_c" => {
                 let e = self.object_as("moExtObject_c")?;
-                let ext = e != Val::Null;
                 self.put(id, "ext", e);
                 let f = self.u32()?;
                 self.put(id, "feature", f);
                 let s = self.u32()?;
                 self.put(id, "stamp", s);
-                // (after another file's object, a u32 more in a 2025 part: the next object
-                // after it)
-                if ext
-                    && !self.legacy
-                    && !self.config0
-                    && self.version >= 18000
-                    && self.peek_u16() != 0xffff
-                    && self.peek_u16_at(self.p + 4) == 0xffff
-                    && self.class_at(self.p + 4).is_some()
-                {
-                    let s2 = self.u32()?;
-                    self.put(id, "stamp2", s2);
-                }
             }
             "moExtObject_c" => {
                 self.object()?;
