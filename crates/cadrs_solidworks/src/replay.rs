@@ -1032,6 +1032,24 @@ impl Replay<'_> {
                 self.set_kind(id, k.clone(), fr);
             }
             let fit = self.fit_after(f)?;
+            if std::env::var_os("CADRS_SW_DEBUG").is_some() {
+                let got = Shape::of(&self.parts);
+                let err = self.s.build(self.el).and_then(|b| {
+                    b.errors
+                        .iter()
+                        .find(|(x, _)| *x == id)
+                        .map(|(_, e)| e.clone())
+                });
+                let want = self.mark_after(f).and_then(|m| self.saved_shape_at(m));
+                eprintln!(
+                    "pick {} #{i}: fit {fit}, {:?} {:?}\n    got box {:?}\n   want box {:?}",
+                    f.name,
+                    got.as_ref().map(|g| (g.volume, g.faces)),
+                    err,
+                    got.map(|g| g.bbox),
+                    want.map(|w| w.bbox)
+                );
+            }
             if fit == 2 {
                 return Some(true);
             }
@@ -1115,18 +1133,35 @@ impl Replay<'_> {
             let picked: Option<Vec<usize>> = contours
                 .iter()
                 .map(|c| {
+                    // A curve the contour names that the sketch doesn't have (renumbered after
+                    // a copy was made): the region with all the known ones and as many curves.
                     let mut want: Vec<CurveId> = c
                         .iter()
-                        .map(|i| map.by_curve.get(i).copied())
-                        .collect::<Option<_>>()?;
+                        .filter_map(|i| map.by_curve.get(i).copied())
+                        .collect();
                     want.sort();
                     want.dedup();
-                    regs.iter().position(|r| {
-                        let mut have = r.curves.clone();
-                        have.sort();
-                        have.dedup();
-                        have == want
-                    })
+                    let size = {
+                        let mut ids = c.clone();
+                        ids.sort();
+                        ids.dedup();
+                        ids.len()
+                    };
+                    if want.is_empty() {
+                        return None;
+                    }
+                    let found: Vec<usize> = regs
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, r)| {
+                            let mut have = r.curves.clone();
+                            have.sort();
+                            have.dedup();
+                            have.len() == size && want.iter().all(|w| have.contains(w))
+                        })
+                        .map(|(i, _)| i)
+                        .collect();
+                    (found.len() == 1).then(|| found[0])
                 })
                 .collect();
             if std::env::var_os("CADRS_SW_DEBUG").is_some() {

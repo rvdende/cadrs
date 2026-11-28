@@ -1672,10 +1672,41 @@ impl Cx<'_> {
         })
     }
 
-    /// The contours a contour chooser written in `o`'s bytes picks: each contour's edges, by
-    /// the sketch curve they trim (`moSegm…EdgeIdRep_c`'s entity), else the first "from sketch
-    /// entity" of their name.
+    /// The contours a contour chooser written in `o`'s bytes picks: each the curves its edges
+    /// name (their `moSegm…EdgeIdRep_c` entities: an edge's curve and the two it meets), else
+    /// the curve of the first "from sketch entity" of their name; each once, as first named.
     fn contours_in(&self, o: &Obj) -> Vec<Vec<u32>> {
+        // the sketch the contours are of: the profile's (through a reused one's), or that of a
+        // profile written inside this feature; its curves' ids to their identifiers
+        let profile = if o.class == "moProfileFeature_c" {
+            Some(o)
+        } else {
+            self.a
+                .objects
+                .iter()
+                .find(|p| p.class == "moProfileFeature_c" && o.at < p.at && p.at < o.end)
+        };
+        let sketch = profile
+            .and_then(|p| self.obj(p.get("sketch")))
+            .and_then(|s| {
+                if s.class == "moProfileFeature_c" {
+                    self.obj(s.get("sketch"))
+                } else {
+                    Some(s)
+                }
+            });
+        let curve_of: std::collections::HashMap<i64, u32> = sketch
+            .map(|s| {
+                ["lines", "arcs"]
+                    .iter()
+                    .flat_map(|k| s.list(k))
+                    .filter_map(|l| {
+                        let l = l.as_list();
+                        Some((l.get(1)?.as_i64()?, l.first()?.as_u64()? as u32))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let Some(c) = self
             .a
             .objects
@@ -1691,29 +1722,45 @@ impl Cx<'_> {
                 k.list("edges")
                     .iter()
                     .filter_map(|e| self.obj(Some(e)))
-                    .filter_map(|e| {
-                        // a sketch segment's edge: its trimmed-segment rep names the curve
-                        e.list("more_reps")
+                    .flat_map(|e| {
+                        // a sketch segment's edge: its trimmed-segment reps name its curve and
+                        // the two it meets (not in a fixed order): the contour is all of them
+                        let segm: Vec<u32> = e
+                            .list("more_reps")
                             .iter()
                             .filter_map(|r| self.obj(Some(r)))
-                            .find(|r| {
+                            .filter(|r| {
                                 r.class.starts_with("moSegm") && r.class.ends_with("EdgeIdRep_c")
                             })
-                            .and_then(|r| r.u("entity"))
+                            .filter_map(|r| r.u("entity"))
                             .map(|x| x as u32)
-                            .or_else(|| {
-                                self.comp_face(e)?.chains.iter().flatten().find_map(|s| {
-                                    match &s.how {
-                                        SurfHow::FromSketchEntity { entity } => Some(*entity),
-                                        SurfHow::FromSketchEntity3 { ints } if ints[0] >= 0 => {
-                                            Some(ints[0] as u32)
-                                        }
-                                        _ => None,
+                            .collect();
+                        if !segm.is_empty() {
+                            return segm;
+                        }
+                        // a "from sketch entity" names the curve by its id
+                        self.comp_face(e)
+                            .and_then(|t| {
+                                t.chains.iter().flatten().find_map(|s| match &s.how {
+                                    SurfHow::FromSketchEntity { entity } => {
+                                        Some(i64::from(*entity))
                                     }
+                                    SurfHow::FromSketchEntity3 { ints } if ints[0] >= 0 => {
+                                        Some(i64::from(ints[0]))
+                                    }
+                                    _ => None,
                                 })
                             })
+                            .and_then(|id| curve_of.get(&id).copied())
+                            .into_iter()
+                            .collect()
                     })
-                    .collect::<Vec<u32>>()
+                    .fold(Vec::new(), |mut v, c| {
+                        if !v.contains(&c) {
+                            v.push(c);
+                        }
+                        v
+                    })
             })
             .filter(|c| !c.is_empty())
             .collect()

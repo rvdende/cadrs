@@ -728,7 +728,16 @@ impl Reader<'_> {
                 let d2 = self.object()?;
                 self.put(id, "dim2", d2);
             }
-            "moDisplayDistanceDim_c" => self.display_dim(id, None, 54)?,
+            // (60 bytes fewer in 2015, version 8000)
+            "moDisplayDistanceDim_c" => {
+                let v2015 = self.version != 0 && self.version < 9000;
+                self.exact_tail = v2015;
+                self.tail_adjust = if v2015 { -60 } else { 0 };
+                let r = self.display_dim(id, None, 54);
+                self.exact_tail = false;
+                self.tail_adjust = 0;
+                r?
+            }
             "moDisplayRevolveDim_c" => self.display_dim(id, None, 246)?,
             "moDisplayCircularPattCntDim_c" | "moDisplayDim_c" => self.display_dim(id, None, 0)?,
             "moDisplayRadialDim_c" => {
@@ -2873,7 +2882,7 @@ impl Reader<'_> {
             374
         } + extra;
         if self.exact_tail {
-            return self.skip(own);
+            return self.skip(own.saturating_add_signed(self.tail_adjust));
         }
         self.skip_flex(own)
     }
