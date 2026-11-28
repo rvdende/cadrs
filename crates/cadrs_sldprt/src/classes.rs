@@ -957,20 +957,58 @@ impl Reader<'_> {
                     }
                 } else {
                     // 44 bytes, u32 n and n entries (u32 kind, a string), 14 bytes. In an
-                    // imported body the entries are objects (its faces' components)
-                    self.skip(44)?;
+                    // imported body the entries are objects (its faces' components), after 40
+                    // bytes in some 2019-2024 parts
+                    let n40 = self.peek_u32_at(self.p + 40);
+                    let at40 = self.inside("moBaseBody_c")
+                        && (1..100_000).contains(&n40)
+                        && self.peek_u16_at(self.p + 44) & 0x8000 != 0
+                        && self.peek_u32_at(self.p + 44) > 100_000;
+                    self.skip(if at40 { 40 } else { 44 })?;
                     let n = self.u32()?;
                     let t = self.peek_u16();
                     let objects = n > 0 && t & 0x8000 != 0;
+                    let mut guids = false;
                     for _ in 0..n {
                         if objects {
                             self.object()?;
+                            // (each with its body's GUID, in some 2019-2024 parts; where the
+                            // component's face read a few bytes long or short, within 16)
+                            let guid = |r: &Self, q: usize| {
+                                r.b.get(q..q + 4) == Some(&[0xff, 0xfe, 0xff, 0x24][..])
+                            };
+                            let here = self.p;
+                            let mut qs: Vec<usize> =
+                                (here.saturating_sub(16)..=here + 16).collect();
+                            qs.sort_by_key(|&q| q.abs_diff(here));
+                            if let Some(q) = qs.into_iter().find(|&q| guid(self, q)) {
+                                self.p = q;
+                                self.str()?;
+                                guids = true;
+                            }
                         } else {
                             self.u32()?;
                             self.str()?;
                         }
                     }
-                    self.skip(14)?;
+                    // (after the components with GUIDs: u32 1, u32 kind and the body's GUID)
+                    if objects
+                        && self.peek_u32_at(self.p) == 1
+                        && self.b.get(self.p + 8..self.p + 12) == Some(&[0xff, 0xfe, 0xff, 0x24][..])
+                    {
+                        self.skip(8)?;
+                        self.str()?;
+                    }
+                    // (14 bytes; after GUIDs 14 to 24, up to the imported body's empty string)
+                    let empty = |r: &Self, q: usize| {
+                        r.b.get(q..q + 4) == Some(&[0xff, 0xfe, 0xff, 0x00][..])
+                    };
+                    let k = if guids {
+                        (14..=24).find(|&k| empty(self, self.p + k)).unwrap_or(14)
+                    } else {
+                        14
+                    };
+                    self.skip(k)?;
                 }
             }
             "moPerBodyChooserData_c" | "moPerBodyChooserDataWithFileName_c" => {
@@ -1990,7 +2028,14 @@ impl Reader<'_> {
             "moBaseBody_c" => {
                 // 66 bytes, the feature data, an empty string, u32 1, the name again, a byte
                 self.feature(id)?;
-                self.skip(66)?;
+                // (66 bytes before the mark mostly; 112 in some 2019-2024 parts: found by its
+                // class)
+                let k = if self.mark_at(self.p + 66) {
+                    66
+                } else {
+                    (0..240).find(|&k| self.mark_at(self.p + k)).unwrap_or(66)
+                };
+                self.skip(k)?;
                 let d = self.object_as("moPMarkRecord_c")?;
                 self.put(id, "data", d);
                 self.str()?;

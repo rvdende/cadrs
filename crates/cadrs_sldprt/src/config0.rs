@@ -419,12 +419,24 @@ impl Reader<'_> {
                         return self.err(format!("{n} face looks"));
                     }
                     for _ in 0..n {
+                        let look_at = self.p;
                         self.seq(id, "u32 flag")?;
                         self.visual(id)?;
-                        let face = self.class_at(self.p);
-                        if !face.is_some_and(|c| c.starts_with("moComp") || c == "moFaceRef_c") {
+                        // (the face, where the look's visual properties read a few bytes
+                        // short: within 24 bytes)
+                        let is_face = |r: &Self, q: usize| {
+                            r.class_at(q)
+                                .is_some_and(|c| c.starts_with("moComp") || c == "moFaceRef_c")
+                        };
+                        // (or long: up to 32 bytes back, the nearest)
+                        let here = self.p;
+                        let mut qs: Vec<usize> =
+                            (here.saturating_sub(32).max(look_at + 8)..=here + 24).collect();
+                        qs.sort_by_key(|&q| q.abs_diff(here));
+                        let Some(q) = qs.into_iter().find(|&q| is_face(self, q)) else {
                             break;
-                        }
+                        };
+                        self.p = q;
                         self.object()?;
                         // (u32 1 and the kind, 101–130 (124 in a 2017 part's in-context
                         // faces, 210 in a 2018 part's): where the face's name read long, as a
@@ -645,6 +657,29 @@ impl Reader<'_> {
                     16
                 };
                 self.skip(k)
+            })(),
+            // a point light (2019): a light's bytes, then its position and a feature block
+            // not split yet, up to the next object of a class read so far or declared there
+            "moPointLight_c" => (|| {
+                self.feature(id)?;
+                self.early_state()?;
+                self.seq(id, LIGHT)?;
+                let k = (0..800)
+                    .find(|&k| self.class_at(self.p + k).is_some())
+                    .ok_or_else(|| ArchiveError::Other {
+                        message: "point light: no next object".into(),
+                        at: self.p,
+                    })?;
+                // (the last light of the environment folder: its node's remainder comes before
+                // that object, its empty string 47 bytes in, then the tail)
+                let q = self.p + k;
+                let tail = [0xff, 0xfe, 0xff, 0x00, 0x00, 0xff, 0xff, 0x00, 0x00];
+                let end = (self.p + 47..q)
+                    .rev()
+                    .find(|&i| self.b.get(i..i + tail.len()) == Some(&tail[..]))
+                    .map_or(q, |i| i - 47);
+                self.p = end;
+                Ok(())
             })(),
             "moEnvFolder_c" => (|| {
                 self.feature(id)?;
