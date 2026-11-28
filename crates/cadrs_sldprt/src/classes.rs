@@ -2211,7 +2211,6 @@ impl Reader<'_> {
             // features whose layout after the node isn't decoded yet: their node is read (so a
             // feature the tree steps over keeps its name and class), then the read stops here
             "moRefSurface_c"
-            | "moNativeConfigurationTableFeature_c"
 
             | "moHoleWzd_c"
             | "moAdvHoleWzd_c"
@@ -2323,6 +2322,17 @@ impl Reader<'_> {
                     class: format!("{class} (after its node)"),
                     at,
                 });
+            }
+            // a configuration table (2025, in the Tables folder): the node, a string, 12 zero
+            // bytes and i32 −1
+            "moNativeConfigurationTableFeature_c" => {
+                self.feature(id)?;
+                if self.b.get(self.p..self.p + 3) != Some(&[0xff, 0xfe, 0xff][..]) {
+                    return Err(ArchiveError::NoReader { class: format!("{class} (after its node)"), at });
+                }
+                let s = self.str()?;
+                self.put(id, "table", s);
+                self.skip(12 + 4)?;
             }
             "moSplitBody_c" => {
                 self.feature(id)?;
@@ -3962,13 +3972,18 @@ impl Reader<'_> {
         } else {
             // a layout with a shorter head (16 bytes in a 2023 part): found by the op code
             // (101–130) and the u32 3 after it
-            let q =
-                (start + 4..start + 64)
-                    .find(|&q| op_fits(self, q))
-                    .ok_or(ArchiveError::Other {
-                        message: "body header: no op code".into(),
-                        at: start,
-                    })?;
+            let Some(q) = (start + 4..start + 64).find(|&q| op_fits(self, q)) else {
+                // (the head as cadmpeg's sldprt.md §2 gives it, with references and no op
+                // code: a 2023 mirror's)
+                self.p = start;
+                if self.spec_body_head(id).is_ok() {
+                    return Ok(());
+                }
+                return Err(ArchiveError::Other {
+                    message: "body header: no op code".into(),
+                    at: start,
+                });
+            };
             codes.clear();
             self.p = q;
         }
@@ -3991,6 +4006,71 @@ impl Reader<'_> {
         }
         self.put(id, "scope", scope);
         self.skip(8)?;
+        Ok(())
+    }
+
+    /// A feature body head as cadmpeg's sldprt.md §2 gives it: u32 0, u16 0, u16 h, u16 0,
+    /// u16 n and n objects, u32 f (and when 1, u16 n and n objects), u16 0 when h is 1, u32 m
+    /// and m u32, u32 t, u32 g; then when g is 1 u16 n (1 to 3) and n objects (the bodies),
+    /// else u32 e and u16 x, and when x is 0 u16 1, 18 bytes and u32 1, when 1 u16 m and the
+    /// per-body chooser.
+    fn spec_body_head(&mut self, id: usize) -> Res<()> {
+        if self.u32()? != 0 || self.u16()? != 0 {
+            return self.err("body head: not 0");
+        }
+        let h = self.u16()?;
+        if h > 1 || self.u16()? != 0 {
+            return self.err("body head: h");
+        }
+        let n = self.u16()?;
+        if n > 64 {
+            return self.err("body head: inputs");
+        }
+        let inputs = self.objects_n(n.into())?;
+        self.put(id, "inputs", inputs);
+        let f = self.u32()?;
+        if f > 1 {
+            return self.err("body head: f");
+        }
+        if f == 1 {
+            let n = self.u16()?;
+            if n > 64 {
+                return self.err("body head: f objects");
+            }
+            self.objects_n(n.into())?;
+        }
+        if h == 1 && self.u16()? != 0 {
+            return self.err("body head: h tail");
+        }
+        let m = self.u32()?;
+        if m > 1000 {
+            return self.err("body head: m");
+        }
+        self.skip(4 * m as usize)?;
+        let t = self.u32()?;
+        self.put(id, "t", t);
+        let g = self.u32()?;
+        if t > 3 || g > 1 {
+            return self.err("body head: t, g");
+        }
+        if g == 1 {
+            let n = self.u16()?;
+            if !(1..=3).contains(&n) {
+                return self.err("body head: bodies");
+            }
+            let scope = self.objects_n(n.into())?;
+            self.put(id, "scope", scope);
+        } else {
+            self.u32()?;
+            let x = self.u16()?;
+            if x == 0 {
+                self.skip(2 + 18 + 4)?;
+            } else {
+                self.u16()?;
+                let c = self.object()?;
+                self.put(id, "bodies", c);
+            }
+        }
         Ok(())
     }
 
