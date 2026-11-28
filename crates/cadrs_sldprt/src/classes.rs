@@ -214,10 +214,14 @@ impl Reader<'_> {
                 }
             }
             "moContourChooser_c" => {
+                // (18 bytes in some 2020 parts: the next object starts there)
+                let short = !self.object_starts_at(self.p + 24, false)
+                    && self.peek_u16_at(self.p + 18) == 0xffff
+                    && self.class_at(self.p + 18).is_some();
                 self.skip(6)?;
                 let o = self.u32()?;
                 self.put(id, "owner", o);
-                self.skip(14)?;
+                self.skip(if short { 8 } else { 14 })?;
             }
             "moOriginProfileFeature_c" | "moProfileFeature_c" => {
                 self.feature(id)?;
@@ -576,8 +580,21 @@ impl Reader<'_> {
                         });
                     let reach = if frames { 320 } else { 200 };
                     let window = &self.b[self.p..self.b.len().min(self.p + reach)];
+                    // (or an earlier version, the other part's: 8000 in a 2019 part's edge from
+                    // a 2015 part)
+                    let own = self.version;
+                    let earlier = |w: &[u8]| {
+                        let x = u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
+                        x % 1000 == 0 && (3000..own).contains(&x)
+                    };
                     if let Some(q) = (34..window.len().saturating_sub(4))
                         .find(|&q| window[q..q + 4] == v)
+                        .or_else(|| {
+                            (34..window.len().saturating_sub(4)).find(|&q| {
+                                earlier(&window[q..q + 4])
+                                    && window[q..].windows(3).take(160).any(|w| w == [0xff, 0xfe, 0xff])
+                            })
+                        })
                     {
                         let at = self.p + q - 34;
                         self.put(id, "version", self.version);
@@ -1337,8 +1354,12 @@ impl Reader<'_> {
                 self.skip(3)?;
                 let stamp = self.u32()?;
                 self.put(id, "stamp", stamp);
-                // (three strings in 2017)
-                for _ in 0..if self.v2017() { 3 } else { 4 } {
+                // (three strings in 2017 and some 2019 parts, four in others: as many as
+                // there are, up to four)
+                for i in 0..4 {
+                    if i == 3 && self.b.get(self.p..self.p + 3) != Some(&[0xff, 0xfe, 0xff][..]) {
+                        break;
+                    }
                     self.str()?;
                 }
                 self.skip(4 + 5)?;
