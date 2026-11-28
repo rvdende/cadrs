@@ -609,6 +609,22 @@ impl Reader<'_> {
                     self.skip(36 + 4)?;
                     let n = self.u32()?;
                     self.skip(8 * n.min(10_000) as usize + 22)?;
+                } else if self.v2017()
+                    && self.peek_u32_at(self.p + 44) > 10_000
+                    && (1..1000).contains(&self.peek_u32_at(self.p + 40))
+                {
+                    // (some 2017 records too, and in an imported body n objects, its faces'
+                    // components, then 14 bytes)
+                    self.skip(36 + 4)?;
+                    let n = self.u32()?;
+                    if self.peek_u16() & 0x8000 != 0 {
+                        for _ in 0..n {
+                            self.object()?;
+                        }
+                        self.skip(14)?;
+                    } else {
+                        self.skip(8 * n.min(10_000) as usize + 22)?;
+                    }
                 } else {
                     // 44 bytes, u32 n and n entries (u32 kind, a string), 14 bytes. In an
                     // imported body the entries are objects (its faces' components)
@@ -673,7 +689,8 @@ impl Reader<'_> {
                 self.put(id, "position", p);
             }
             // ---- how a face is named ----
-            "moEndFaceSurfIdRep_c" => {
+            // (a sheet-metal part's thin closing face: as an end face)
+            "moEndFaceSurfIdRep_c" | "moThinClosingSurfIdRep_c" => {
                 self.rep_head(id)?;
                 let e = self.u32()?;
                 self.put(id, "end", e);
@@ -992,7 +1009,13 @@ impl Reader<'_> {
                         .find(|&n| self.object_starts_at(self.p + n, false))
                         .unwrap_or(own)
                 };
-                self.skip(n)?;
+                // (in Config-0 the bytes start with the component, an object of its own)
+                let start = self.p;
+                if self.config0 && self.object_starts_at(self.p, false) {
+                    let c = self.object()?;
+                    self.put(id, "comp", c);
+                }
+                self.skip((start + n).saturating_sub(self.p))?;
                 let d = self.object()?;
                 self.put(id, "dim", d);
             }
@@ -1004,13 +1027,15 @@ impl Reader<'_> {
                 // the sgSketch) is
                 let own = if legacy { 63 } else { 103 };
                 let fitted = legacy || matches!(self.version, 0 | 15000);
+                // (in an equation in Config-0, the sketch itself: its first mention)
                 let sketch_at = |r: &Self, n: usize| {
                     let t = r.peek_u16_at(r.p + n);
-                    t != 0
+                    (t != 0
                         && t & 0x8000 == 0
-                        && r.get(u32::from(t)).is_some_and(|o| o.class == "sgSketch")
+                        && r.get(u32::from(t)).is_some_and(|o| o.class == "sgSketch"))
+                        || (r.config0 && r.class_at(r.p + n).is_some_and(|c| c == "sgSketch"))
                 };
-                let n = if fitted || sketch_at(self, own) {
+                let n = if (fitted && !self.config0) || sketch_at(self, own) {
                     own
                 } else {
                     [99, 101, 105, 67]
@@ -1019,7 +1044,13 @@ impl Reader<'_> {
                         .find(|&n| sketch_at(self, n))
                         .unwrap_or(own)
                 };
-                self.skip(n)?;
+                // (in Config-0 the bytes start with the component, an object of its own)
+                let start = self.p;
+                if self.config0 && self.object_starts_at(self.p, false) {
+                    let c = self.object()?;
+                    self.put(id, "comp", c);
+                }
+                self.skip((start + n).saturating_sub(self.p))?;
                 let s = self.object()?;
                 self.put(id, "sketch", s);
             }
@@ -2395,6 +2426,17 @@ impl Reader<'_> {
                 }
         };
         let own = if legacy { 10 } else { 30 };
+        // (a sketch an equation in Config-0 names: its regions, then the equation term's
+        // version block, two i32 −12345, follows within a few bytes)
+        if self.config0 && ![own, 28, 30, 10, 26, 32, 34].into_iter().any(fits) {
+            const TWO: [u8; 8] = [0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff];
+            let end = self.b.len().min(self.p + 100);
+            if crate::container::find(&self.b[..end], &TWO, self.p)
+                .is_some_and(|q| crate::archive::class_defs_in(&self.b[self.p..q]).is_empty())
+            {
+                return Ok(());
+            }
+        }
         // (up to 2016 also further: the chain count can come later)
         let early = self.early_node();
         let x6b = [own, 28, 30, 10, 26, 32, 34]
@@ -3026,7 +3068,24 @@ impl Reader<'_> {
                 None => self.skip_flex(n)?,
             }
         } else {
-            let r = self.chain_object()?;
+            let mut r = self.chain_object()?;
+            // (a wire edge's, kind 5, in a 2017 part: null slots before its representation)
+            if matches!(r, Val::Null) && !self.legacy {
+                let zeros = |s: &Self, k: usize| {
+                    s.b.get(s.p..s.p + k)
+                        .is_some_and(|z| z.iter().all(|&x| x == 0))
+                };
+                let rep_at = |s: &Self, k: usize| {
+                    s.class_at(s.p + k).is_some_and(|c| c.ends_with("IdRep_c"))
+                };
+                if let Some(k) = [2, 4, 6, 8]
+                    .into_iter()
+                    .find(|&k| zeros(self, k) && rep_at(self, k))
+                {
+                    self.skip(k)?;
+                    r = self.chain_object()?;
+                }
+            }
             self.put(id, "rep", r);
             // further reps after the chain (2019: an edge of a sketch's converted or offset
             // edges); then a null and a tail: 14 bytes in all, fewer in a list of edges (where

@@ -334,8 +334,17 @@ impl SwDocument {
                     .parse()
                     .ok();
             }
-            // as displayed: `10`, `R1` (a radius), `Ø5`, `45°` (an angle, in degrees)
-            let text = k.dimensions.iter().find(|(n, _)| n == dim)?.1.trim();
+            // as displayed: `10`, `R1` (a radius), `Ø5`, `45°` (an angle, in degrees). A
+            // feature whose one dimension is linked (named by its linked value, as an extrude's
+            // depth linked to the sheet thickness, "Thickness") has no `D1`: that one is its D1
+            let linked = |n: &str| !(n.starts_with('D') && n[1..].parse::<u32>().is_ok());
+            let text = match k.dimensions.iter().find(|(n, _)| n == dim) {
+                Some(d) => d.1.trim(),
+                None if dim == "D1" && k.dimensions.len() == 1 && linked(&k.dimensions[0].0) => {
+                    k.dimensions[0].1.trim()
+                }
+                None => return None,
+            };
             let text = text.trim_start_matches(['R', 'Ø', '⌀']);
             if let Some(deg) = text.strip_suffix('°') {
                 return deg.trim().parse::<f64>().ok().map(f64::to_radians);
@@ -658,6 +667,52 @@ impl SwDocument {
                 && let Some(h) = hole_from_keywords(&kw, f.id, &f.name, unit)
             {
                 f.kind = features::FeatureKind::Hole(h);
+            }
+        }
+        // Insert Bends: a Process-Bends' bends are KeyWords' FlatBend entries (by id, after its
+        // own and before the next Process-Bends'); its flat sketch, and a Flatten-Bends' sharp
+        // sketch, the feature right after it when that's a sketch
+        let mut flat_bends: Vec<&keywords::Keyword> =
+            kw.iter().filter(|k| k.kind == "FlatBend").collect();
+        flat_bends.sort_by_key(|k| k.id);
+        let mut processes: Vec<u32> = t
+            .features
+            .iter()
+            .filter(|f| matches!(f.kind, features::FeatureKind::ProcessBends(_)))
+            .map(|f| f.id)
+            .collect();
+        processes.sort_unstable();
+        for i in 0..t.features.len() {
+            let next_sketch = t
+                .features
+                .get(i + 1)
+                .filter(|g| {
+                    matches!(g.kind, features::FeatureKind::Sketch(_))
+                        || g.class == "moProfileFeature_c"
+                        || kw.iter().any(|k| k.name == g.name && k.element == "Sketch")
+                })
+                .map(|g| g.id);
+            let id = t.features[i].id;
+            match &mut t.features[i].kind {
+                features::FeatureKind::FlattenBends(x) => x.sketch = next_sketch,
+                features::FeatureKind::ProcessBends(x) => {
+                    x.sketch = next_sketch;
+                    let until = processes.iter().copied().find(|&p| p > id);
+                    x.bends = flat_bends
+                        .iter()
+                        .filter(|k| k.id > id && until.is_none_or(|u| k.id < u))
+                        .map(|k| features::Bend {
+                            id: k.id,
+                            name: k.name.clone(),
+                            angle: lookup(k.id, &k.name, "D4").map(|value| features::Dimension {
+                                name: "D4".into(),
+                                value,
+                            }),
+                            direction: None,
+                        })
+                        .collect();
+                }
+                _ => {}
             }
         }
         // sketches the read missed: a slot read as another class whose bytes are a sketch's

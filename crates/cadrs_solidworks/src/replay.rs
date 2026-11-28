@@ -396,6 +396,10 @@ impl Replay<'_> {
             SwKind::SplitBody(x) => self.split_body(f, x, &mut fr),
             SwKind::Dome(_) => Err("Dome is not replayed yet".into()),
             SwKind::Sketch3D(_) => Err("a 3D sketch is not replayed yet".into()),
+            SwKind::SheetMetal(_) => Err("sheet metal is not replayed yet".into()),
+            SwKind::FlattenBends(_) => Err("Flatten-Bends is not replayed yet".into()),
+            SwKind::ProcessBends(_) => Err("Process-Bends is not replayed yet".into()),
+            SwKind::Bend(_) => Err("a bend is not replayed yet".into()),
             SwKind::Unknown => Err(format!("{} is not read yet", f.class)),
         };
         if let Err(why) = result {

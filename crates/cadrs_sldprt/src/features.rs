@@ -108,8 +108,62 @@ pub enum FeatureKind {
     SplitBody(SplitBody),
     /// A dome on faces (`moDome_c`): its height, the faces domed.
     Dome(Dome),
+    /// A body made sheet metal (`moSheetMetal_c`, Sheet-Metal1 of Insert Bends on a solid of
+    /// even thickness): its thickness, default bend radius and K-factor.
+    SheetMetal(SheetMetal),
+    /// The body's bends flattened (`moFlattenBends_c`, Flatten-Bends1 of Insert Bends), with
+    /// its sharp sketch (the next sketch in the tree). On a body with no bends yet (a flat
+    /// plate) it changes nothing.
+    FlattenBends(SketchedSheet),
+    /// Bends sketched on the flattened body (`moProcessBends_c`, Process-Bends1 of Insert
+    /// Bends): the flat sketch's lines, one bend (FlatBend<n>) each.
+    ProcessBends(ProcessBends),
+    /// One bend of a Process-Bends (`moOneBend_c`, FlatBend<n>): built by that feature, listed
+    /// in its `bends`.
+    Bend(Bend),
     /// A feature whose class the model doesn't type yet.
     Unknown,
+}
+
+/// Sheet metal's parameters (metres).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SheetMetal {
+    /// The sheet's thickness (KeyWords' `Thickness`).
+    pub thickness: Option<Dimension>,
+    /// The default bend radius (D1, as `R10`).
+    pub radius: Option<Dimension>,
+    /// The K-factor (D2): where the neutral layer lies, from the inside of a bend, as a
+    /// fraction of the thickness.
+    pub k_factor: Option<f64>,
+}
+
+/// A sheet-metal feature that works with a sketch of its own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SketchedSheet {
+    /// The sketch's feature id (the sketch follows it in the tree).
+    pub sketch: Option<u32>,
+}
+
+/// Bends sketched on a flat body.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProcessBends {
+    /// The flat sketch's feature id (the sketch follows it in the tree): its lines that aren't
+    /// construction are the bend lines, in the order of `bends`.
+    pub sketch: Option<u32>,
+    /// The bends, FlatBend1 first (KeyWords' `FlatBend` entries).
+    pub bends: Vec<Bend>,
+}
+
+/// One bend.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bend {
+    /// Its KeyWords id and name (FlatBend1 …).
+    pub id: u32,
+    pub name: String,
+    /// The bend angle (D4).
+    pub angle: Option<Dimension>,
+    /// Which way it bends and which side stays put are not read yet.
+    pub direction: Option<bool>,
 }
 
 /// A dome.
@@ -844,6 +898,35 @@ pub fn feature_tree_with(
                     x.depth2 = None;
                     x.end_raw = Vec::new();
                     f.kind = FeatureKind::Extrude(x);
+                }
+                // sheet metal: its values by KeyWords; the bends of a Process-Bends are filled in
+                // from KeyWords' FlatBend entries once the tree is read
+                match o.class.as_str() {
+                    "moSheetMetal_c" => {
+                        f.kind = FeatureKind::SheetMetal(SheetMetal {
+                            thickness: looked_up("Thickness"),
+                            radius: looked_up("D1"),
+                            k_factor: dims(f.id, &f.name, "#D2"),
+                        });
+                    }
+                    "moFlattenBends_c" => {
+                        f.kind = FeatureKind::FlattenBends(SketchedSheet { sketch: None });
+                    }
+                    "moProcessBends_c" => {
+                        f.kind = FeatureKind::ProcessBends(ProcessBends {
+                            sketch: None,
+                            bends: Vec::new(),
+                        });
+                    }
+                    "moOneBend_c" => {
+                        f.kind = FeatureKind::Bend(Bend {
+                            id: f.id,
+                            name: f.name.clone(),
+                            angle: looked_up("D4"),
+                            direction: None,
+                        });
+                    }
+                    _ => {}
                 }
                 // fillets and chamfers: their values by KeyWords; their edges aren't read (the
                 // body after the feature tells which)

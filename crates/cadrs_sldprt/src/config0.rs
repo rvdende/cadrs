@@ -274,7 +274,7 @@ impl Reader<'_> {
             "moStamp_c" => self.seq(id, "u32 a, u16 b, u32 time, str what"),
             "moVisualProperties_c" => self.visual(id),
             // a file a 2017 part derives from: its path and name, 3 bytes, a stamp, two
-            // strings, bytes, the configuration's name; then either 12 bytes, or the file it
+            // strings, bytes, the configuration's name; then 12 bytes, or 16 and the file it
             // in turn derives from
             "moExtObject_c" if !self.legacy && (10000..11000).contains(&self.version) => (|| {
                 let path = self.object()?;
@@ -294,15 +294,16 @@ impl Reader<'_> {
                     })?;
                 self.skip(k)?;
                 self.seq(id, "str config")?;
+                // (12 bytes; the file it derives from after 16, its 12 and a u32; an external
+                // object after 12 is the list's next item)
                 let ext = |r: &Self, at: usize| r.class_at(at).is_some_and(|c| c == "moExtObject_c");
-                match (0..=16).find(|&k| ext(self, self.p + k)) {
-                    Some(k) => {
-                        self.skip(k)?;
-                        let o = self.object()?;
-                        self.put(id, "from", o);
-                        Ok(())
-                    }
-                    None => self.skip(12),
+                if ext(self, self.p + 16) {
+                    self.skip(16)?;
+                    let o = self.object()?;
+                    self.put(id, "from", o);
+                    Ok(())
+                } else {
+                    self.skip(12)
                 }
             })(),
             // (2015: no path string after the stamp; 17 bytes, the configuration's name, 12
@@ -381,12 +382,14 @@ impl Reader<'_> {
             })(),
             // (with display properties: u16 2, u8, u32, u32 1, then visual properties as the
             // part's, its colour first)
-            // (a component inside a picked face or edge has the feature tree's layout)
+            // (a component inside a picked face or edge, or an equation's, has the feature
+            // tree's layout)
             "moUnitComponent_c"
                 if self.config0
                     && !self.legacy
                     && !self.inside("moCompFace_c")
                     && !self.inside("moCompEdge_c")
+                    && !self.inside("moRelation_c")
                     && self.peek_u16_at(self.p) == 2 =>
             {
                 // (faces with their own look: per face a u32, its visual properties, the face,
@@ -405,10 +408,11 @@ impl Reader<'_> {
                             break;
                         }
                         self.object()?;
-                        // (u32 1 and the kind, 101–110: where the face's name read long, as
-                        // a 2020 part's can, up to 10 bytes back)
+                        // (u32 1 and the kind, 101–130 (124 in a 2017 part's in-context
+                        // faces): where the face's name read long, as a 2020 part's can, up to
+                        // 10 bytes back)
                         let trailer = |r: &Self, q: usize| {
-                            r.peek_u32_at(q) == 1 && (101..=110).contains(&r.peek_u32_at(q + 4))
+                            r.peek_u32_at(q) == 1 && (101..=130).contains(&r.peek_u32_at(q + 4))
                         };
                         if !trailer(self, self.p)
                             && let Some(d) = [2, 4, 6, 8, 10]
@@ -423,7 +427,10 @@ impl Reader<'_> {
                 })()
             }
             "moUnitComponent_c"
-                if self.config0 && !self.inside("moCompFace_c") && !self.inside("moCompEdge_c") =>
+                if self.config0
+                    && !self.inside("moCompFace_c")
+                    && !self.inside("moCompEdge_c")
+                    && !self.inside("moRelation_c") =>
             {
                 self.seq(id, "u32 a, u32 b, u16 c")
             }
@@ -530,7 +537,12 @@ impl Reader<'_> {
                 }
                 self.seq(id, "u32 version, u32 lastId, u32 count")?;
                 let n = self.objects[id].u("count").unwrap_or(0) & 0xffff;
-                self.skip(32 * n as usize)
+                // (n records of 32 bytes: u32 id, u32 a, …; 28 when a is 0)
+                for _ in 0..n {
+                    let short = self.peek_u32_at(self.p + 4) == 0;
+                    self.skip(if short { 28 } else { 32 })?;
+                }
+                Ok(())
             })(),
             "moPrtExplViewManager_c" => (|| {
                 self.feature(id)?;
@@ -570,7 +582,80 @@ impl Reader<'_> {
                 self.view(id)?;
                 self.seq(id, "b26 a, u32 b, 10000:u16 c, 11000:i32 d, 11000:u32 e, 11000:i32*2 f")
             })(),
-            "moRelMgr_c" => self.rel_mgr(),
+            // the equations: u16 n and the n relations, then (and in a layout not decoded, in
+            // place of them) the units objects among its bytes up to the next class definition
+            "moRelMgr_c" => (|| {
+                let rel = |r: &Self| r.class_at(r.p + 2).is_some_and(|c| c == "moRelation_c");
+                if rel(self) {
+                    let n = self.u16()?;
+                    let l = self.objects_n(n.into())?;
+                    self.put(id, "relations", l);
+                }
+                // (then the manager's own bytes, up to the next class definition)
+                self.rel_mgr()
+            })(),
+            // an equation: its text, 6 bytes, the two sides, 8 bytes, the units, 12 bytes
+            "moRelation_c" => (|| {
+                self.seq(id, "str text, b6")?;
+                let l = self.object()?;
+                self.put(id, "lhs", l);
+                let r = self.object()?;
+                self.put(id, "rhs", r);
+                self.seq(id, "b8, str units, b12")
+            })(),
+            // a side: u16 n, its n terms, the side's text, u32, u32, the relation (a reference)
+            "moRelEquationSide_c" => (|| {
+                let n = self.u16()?;
+                if n > 10_000 {
+                    return self.err(format!("{n} terms"));
+                }
+                let l = self.objects_n(n.into())?;
+                self.put(id, "terms", l);
+                self.seq(id, "str text, u32 a, u32 b")?;
+                self.object()?;
+                Ok(())
+            })(),
+            // terms: an operator or a number (text, 16 bytes); a global variable (u16, its
+            // reference, text, 16 bytes); a dimension (u32, its reference, text, 16 bytes)
+            "moRelOperator_c" | "moRelValue_c" => self.seq(id, "str text, b16"),
+            // (a file property, "Width@Default": as a global variable)
+            "moRelGlobalVar_c" | "moRelFileProperty_c" => (|| {
+                self.u16()?;
+                let r = self.object()?;
+                self.put(id, "var", r);
+                self.seq(id, "str text, b16")
+            })(),
+            "moRelDimension_c" => (|| {
+                self.u32()?;
+                let r = self.object()?;
+                self.put(id, "dim", r);
+                self.seq(id, "str text, b16")
+            })(),
+            "moGlobalVarRefWrapper_c" | "moCustomPropRefWrapper_c" => (|| {
+                let r = self.object()?;
+                self.put(id, "var", r);
+                Ok(())
+            })(),
+            // the variable: its component, a version block (two i32 −12345), its value as text
+            "moCompGlobalVar_c" => (|| {
+                let c = self.object()?;
+                self.put(id, "comp", c);
+                self.to_after_marks()?;
+                self.seq(id, "str value")
+            })(),
+            // the property: its component, its name, a version block
+            "moCompCustomProperty_c" => (|| {
+                let c = self.object()?;
+                self.put(id, "comp", c);
+                self.to_after_marks()
+            })(),
+            // the dimension: its value (metres or radians), its handle, a version block
+            "moDimRefWrapper_c" => (|| {
+                self.seq(id, "f64 value")?;
+                let h = self.object()?;
+                self.put(id, "handle", h);
+                self.to_after_marks()
+            })(),
             "moFeatColorTab_c" => self.seq(id, "u32 a, u16 b, u32 c, b8 d"),
             "moSketchBlockMgr_c" => (|| {
                 self.node_no_state = true;
@@ -749,6 +834,30 @@ impl Reader<'_> {
         }
         self.p = end;
         Ok(())
+    }
+
+    /// Past a version block of an equation's term: its two i32 −12345 (within 1024 bytes, no
+    /// class definition before them), then up to the string after them.
+    fn to_after_marks(&mut self) -> Res<()> {
+        const TWO: [u8; 8] = [0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff];
+        // (a dimension's display data before it: some 300 bytes)
+        let end = self.b.len().min(self.p + 1024);
+        let q = crate::container::find(&self.b[..end], &TWO, self.p)
+            .filter(|&q| crate::archive::class_defs_in(&self.b[self.p..q]).is_empty())
+            .ok_or_else(|| ArchiveError::Other {
+                message: "equation term: no version block".into(),
+                at: self.p,
+            })?;
+        let s = crate::container::find(
+            &self.b[..self.b.len().min(q + 64)],
+            &[0xff, 0xfe, 0xff],
+            q + 8,
+        )
+        .ok_or_else(|| ArchiveError::Other {
+            message: "equation term: no string after the version block".into(),
+            at: q,
+        })?;
+        self.skip(s - self.p)
     }
 
     /// The offset of the next class definition (`FF FF`, schema, a name), or the end.

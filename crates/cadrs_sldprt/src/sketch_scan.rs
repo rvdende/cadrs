@@ -6,7 +6,8 @@
 //! (versions in between). The block is 35 bytes, one object slot, and a tail (27 bytes, 19 in
 //! 2011) ending in f64 1.0 (and, from 2012, eight zero bytes). After it:
 //!
-//! - a point: u16 kind (0x1e, or 0x1f for the Origin's point), f64 x, f64 y (metres);
+//! - a point: u16 kind (0x1e, 0x1f for the Origin's point, 0x12/0x16/0x1a for some tied to other
+//!   geometry), f64 x, f64 y (metres);
 //! - a segment: u16 start, u16 end, u16 a (0 = construction), u16 b, f64 −1.0, u32 type (0 line,
 //!   1 arc, 0x10000/0x20000 flag bits; −1 a clockwise arc), and for an arc u16 centre. Start, end and centre index
 //!   the sketch's points in the order they were written.
@@ -83,6 +84,13 @@ const MARKERS: [[u8; 5]; 3] = [
     [0xff, 0xff, 0x1f, 0x00, 0x01],
 ];
 
+/// A 2D sketch point record's kind: 0x1e mostly, 0x1f, and 0x12, 0x16 and 0x1a for points
+/// tied to other geometry (a big sketch of 2024 holds all of them). The segments index every
+/// one, so a kind left out shifts the points of all after it.
+fn point_kind(k: u16) -> bool {
+    k & !0x1f == 0 && k & 0x12 == 0x12
+}
+
 fn u16_at(b: &[u8], at: usize) -> Option<u16> {
     b.get(at..at + 2).map(|s| u16::from_le_bytes([s[0], s[1]]))
 }
@@ -93,6 +101,15 @@ fn u32_at(b: &[u8], at: usize) -> Option<u32> {
 fn f64_at(b: &[u8], at: usize) -> Option<f64> {
     b.get(at..at + 8)
         .map(|s| f64::from_le_bytes(s.try_into().unwrap()))
+}
+
+/// A 3D sketch point's x, y, z at `a` (metres): finite, under 100 m, and each zero or a
+/// normal number (a 2D sketch's tail bytes that happen to hold 0x0e give denormals).
+fn point3d_at(b: &[u8], a: usize) -> Option<[f64; 3]> {
+    let p = [f64_at(b, a)?, f64_at(b, a + 8)?, f64_at(b, a + 16)?];
+    p.iter()
+        .all(|v| *v == 0.0 || (v.is_normal() && v.abs() > 1e-12 && v.abs() < 100.0))
+        .then_some(p)
 }
 
 /// Scans one sketch's bytes. `plane_ids` are the ids of the tree's plane features.
@@ -109,7 +126,9 @@ pub fn scan_sketch(b: &[u8], plane_ids: &[u32], tags: &ClassTags) -> ScannedSket
         // the tail: 19 bytes in 2011 files, 27 later (also after the older marker, in 2022
         // parts): the one a point or segment record follows
         let record_at = |a: usize| {
-            matches!(u16_at(b, a), Some(0x1e | 0x1f | 0x0e)) || f64_at(b, a + 8) == Some(-1.0)
+            u16_at(b, a).is_some_and(point_kind)
+                || (u16_at(b, a) == Some(0x0e) && point3d_at(b, a + 2).is_some())
+                || f64_at(b, a + 8) == Some(-1.0)
         };
         // which tail: the one a record follows (2015 parts have the short one after the newer
         // marker too); a block with an object after it tells by what earlier blocks had
@@ -144,8 +163,11 @@ pub fn scan_sketch(b: &[u8], plane_ids: &[u32], tags: &ClassTags) -> ScannedSket
             }
         };
         let ext = u16_at(b, i + 35) != Some(0);
+        // a segment first: one whose start is point 30 or 31 has 0x1e or 0x1f where a point
+        // has its kind
+        let segment = f64_at(b, after + 8) == Some(-1.0);
         match u16_at(b, after) {
-            Some(k @ (0x1e | 0x1f)) => {
+            Some(k) if !segment && point_kind(k) => {
                 if let (Some(x), Some(y)) = (f64_at(b, after + 2), f64_at(b, after + 10))
                     && x.is_finite()
                     && y.is_finite()
@@ -157,18 +179,13 @@ pub fn scan_sketch(b: &[u8], plane_ids: &[u32], tags: &ClassTags) -> ScannedSket
                 }
             }
             // a 3D sketch's point: kind 0x0e, then x, y, z (model space)
-            Some(0x0e) => {
-                if let (Some(x), Some(y), Some(z)) = (
-                    f64_at(b, after + 2),
-                    f64_at(b, after + 10),
-                    f64_at(b, after + 18),
-                ) && [x, y, z].iter().all(|v| v.is_finite() && v.abs() < 100.0)
-                {
+            Some(0x0e) if !segment => {
+                if let Some(p) = point3d_at(b, after + 2) {
                     let id = i.checked_sub(4).and_then(|p| u32_at(b, p)).unwrap_or(0);
-                    out.points3d.push((id, [x, y, z]));
+                    out.points3d.push((id, p));
                 }
             }
-            _ if f64_at(b, after + 8) == Some(-1.0) => {
+            _ if segment => {
                 let (s, e, a) = (u16_at(b, after), u16_at(b, after + 2), u16_at(b, after + 4));
                 let t = u32_at(b, after + 16).unwrap_or(0);
                 if let (Some(s), Some(e), Some(a)) = (s, e, a) {
