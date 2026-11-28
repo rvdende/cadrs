@@ -1471,6 +1471,7 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                     axis: None,
                     pattern_features: Vec::new(),
                     pattern_count: None,
+                    plane_ref: None,
                     revolve: None,
                 });
                 if r.skipped
@@ -1485,13 +1486,22 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                 if r.skipped.last().is_some_and(|k| {
                     matches!(
                         k.class.as_str(),
-                        "moCirPattern_c" | "moLPattern_c" | "moMirrorPattern_c"
+                        "moCirPattern_c" | "moLPattern_c" | "moMirrorPattern_c" | ""
                     )
                 }) {
                     let (fs, n) = r.scan_pattern_features(at, to);
+                    let planes: Vec<u32> = r
+                        .top
+                        .iter()
+                        .filter_map(|&i| r.get(i))
+                        .filter(|o| o.class == "moRefPlane_c")
+                        .filter_map(|o| o.u("id").map(|x| x as u32))
+                        .collect();
+                    let plane = crate::sketch_scan::scan_plane_ref(&r.b[at..to], &planes);
                     if let Some(k) = r.skipped.last_mut() {
                         k.pattern_features = fs;
                         k.pattern_count = n;
+                        k.plane_ref = plane;
                     }
                 }
                 if r.skipped.last().is_some_and(|k| k.class == "moRefAxis_c") {
@@ -1637,6 +1647,9 @@ pub struct Skip {
     /// stepped over).
     pub pattern_features: Vec<u32>,
     pub pattern_count: Option<usize>,
+    /// For a mirror (or a feature whose class wasn't read): a plane it refers to, by signature
+    /// (id, stamp).
+    pub plane_ref: Option<(u32, u32)>,
     /// For a revolve: its axis and end condition, read on trial.
     pub revolve: Option<ScannedRevolve>,
 }
@@ -1740,6 +1753,77 @@ fn next_feature_start(b: &[u8], from: usize, node: u32) -> Option<usize> {
 
 /// Reads from `start`, stepping over top-level features whose read stops: each is skipped to the
 /// next feature's start, with the index offset (0–40) that then reads furthest.
+/// A hole wizard's record follows its children (its profile and position sketches, a cosmetic
+/// thread), and can lie past where the read stopped: a stepped-over hole with no mark takes the
+/// first record after it whose mark is above every mark before it and no feature's yet, when no
+/// feature starts between the read's stop and that record.
+fn hole_marks(a: &mut Archive, b: &[u8], pre: &HashMap<u32, &'static str>) {
+    let Some(k) = pre
+        .iter()
+        .find(|(_, v)| **v == "moPMarkRecord_c")
+        .map(|(k, _)| *k)
+        .or_else(|| mark_class(b, a.start, pre))
+    else {
+        return;
+    };
+    let Some(node) = pre.iter().find(|(_, v)| **v == "@node").map(|(k, _)| *k) else {
+        return;
+    };
+    let tag = [(k & 0xff) as u8, 0x80 | (k >> 8) as u8];
+    let records: Vec<(u32, usize)> = {
+        let mut out = Vec::new();
+        let mut i = 0;
+        while let Some(q) = crate::container::find_at(b, &tag, i) {
+            i = q + 1;
+            let (Some(m), Some(mid)) = (
+                b.get(q + 2..q + 6)
+                    .map(|x| u32::from_le_bytes(x.try_into().unwrap())),
+                b.get(q + 6..q + 50),
+            ) else {
+                break;
+            };
+            if (1..1_000_000).contains(&m) && mid.iter().filter(|&&x| x != 0).count() <= 12 {
+                out.push((m, q));
+            }
+        }
+        out
+    };
+    let mut assigned: Vec<u32> = a.top_marks.values().copied().collect();
+    assigned.extend(a.skipped.iter().filter_map(|s| s.mark));
+    let stop = a.stopped_at;
+    for j in 0..a.skipped.len() {
+        let s = &a.skipped[j];
+        if s.mark.is_some() || !s.class.contains("HoleWzd") {
+            continue;
+        }
+        let before = a
+            .top_spans
+            .iter()
+            .filter(|(_, (from, _))| *from < s.from)
+            .filter_map(|(i, _)| a.top_marks.get(i))
+            .chain(
+                a.skipped
+                    .iter()
+                    .filter(|o| o.from < s.from)
+                    .filter_map(|o| o.mark.as_ref()),
+            )
+            .copied()
+            .max()
+            .unwrap_or(0);
+        let Some(&(m, q)) = records
+            .iter()
+            .find(|(m, q)| *q > s.from && *m > before && !assigned.contains(m))
+        else {
+            continue;
+        };
+        if q > stop && next_feature_start(b, stop, node).is_some_and(|t| t < q) {
+            continue;
+        }
+        a.skipped[j].mark = Some(m);
+        assigned.push(m);
+    }
+}
+
 /// Whether a read ran out of top-level slots with the stream's rest unread (a feature nested
 /// in another taken for the next top-level one).
 fn ran_out(a: &Archive) -> bool {
@@ -1847,6 +1931,7 @@ fn read_with_skips(
             best = a;
         }
     }
+    hole_marks(&mut best, b, pre);
     best
 }
 

@@ -580,11 +580,86 @@ impl SwDocument {
                     f.kind = kind;
                 }
             }
+            // a chamfer's or fillet's size its own objects didn't give: KeyWords'
+            match &mut f.kind {
+                features::FeatureKind::Chamfer(c) if c.distance.is_none() => {
+                    c.distance = lookup(f.id, &f.name, "D1").map(|value| features::Dimension {
+                        name: "D1".into(),
+                        value,
+                    });
+                    if c.second.is_none() {
+                        c.second = lookup(f.id, &f.name, "D2").map(|value| features::Dimension {
+                            name: "D2".into(),
+                            value,
+                        });
+                    }
+                }
+                features::FeatureKind::Fillet(x)
+                    if x.dimension.is_none() && x.radius == 0.0 && !x.variable =>
+                {
+                    if let Some(value) = lookup(f.id, &f.name, "D1") {
+                        x.radius = value;
+                        x.dimension = Some(features::Dimension {
+                            name: "D1".into(),
+                            value,
+                        });
+                    }
+                }
+                _ => {}
+            }
             if f.class == "moHoleWzd_c"
                 && matches!(f.kind, features::FeatureKind::Unknown)
                 && let Some(h) = hole_from_keywords(&kw, f.id, &f.name, unit)
             {
                 f.kind = features::FeatureKind::Hole(h);
+            }
+        }
+        // patterns and mirrors typed from KeyWords alone (their class not read): their plane
+        // and, by the count of their list, the features before them that change the body
+        for i in 0..t.features.len() {
+            let f = &t.features[i];
+            let empty = match &f.kind {
+                features::FeatureKind::Mirror(m) => m.features.is_empty(),
+                features::FeatureKind::LinearPattern(p) => p.features.is_empty(),
+                _ => false,
+            };
+            if !empty || f.skipped.is_none() {
+                continue;
+            }
+            let Some(k) = a.skipped.iter().find(|k| k.name == f.name) else {
+                continue;
+            };
+            let mark = f.mark;
+            let guess: Vec<u32> = match k.pattern_count.filter(|&n| n > 0) {
+                Some(n) => {
+                    let before: Vec<u32> = t.features[..i]
+                        .iter()
+                        .rev()
+                        .filter(|p| p.mark.is_some() && features::changes_body(p))
+                        .filter(|p| mark.is_none_or(|m| p.mark.is_some_and(|pm| pm < m)))
+                        .take(n)
+                        .map(|p| p.id)
+                        .collect();
+                    before.into_iter().rev().collect()
+                }
+                None => Vec::new(),
+            };
+            let plane = k.plane_ref;
+            match &mut t.features[i].kind {
+                features::FeatureKind::Mirror(m) => {
+                    m.features_guessed = !guess.is_empty();
+                    m.features = guess;
+                    if m.plane.is_none() {
+                        m.plane = plane.map(|(id, stamp)| {
+                            features::PlaneReference::Plane(features::FeatureRef { id, stamp })
+                        });
+                    }
+                }
+                features::FeatureKind::LinearPattern(p) => {
+                    p.features_guessed = !guess.is_empty();
+                    p.features = guess;
+                }
+                _ => {}
             }
         }
         Some(t)

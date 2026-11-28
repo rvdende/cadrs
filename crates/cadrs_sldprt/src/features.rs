@@ -837,7 +837,9 @@ pub fn feature_tree_with(
                                 features: pfeatures,
                                 faces: Vec::new(),
                                 bodies: Vec::new(),
-                                plane: None,
+                                plane: k.plane_ref.map(|(id, stamp)| {
+                                    PlaneReference::Plane(FeatureRef { id, stamp })
+                                }),
                                 features_guessed: guessed,
                             });
                         }
@@ -967,6 +969,12 @@ pub fn feature_tree_with(
         error: a.error.as_ref().map(|e| e.to_string()),
         skipped: a.skipped.len(),
     }
+}
+
+/// Whether a feature changes the body (holds a feature-data record of its own; not a sketch,
+/// a plane, a folder).
+pub fn changes_body(f: &Feature) -> bool {
+    !holds_no_record(f)
 }
 
 /// A feature that holds no feature-data record of its own (sketches, planes, folders).

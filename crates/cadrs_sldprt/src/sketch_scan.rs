@@ -159,7 +159,7 @@ pub fn scan_sketch(b: &[u8], plane_ids: &[u32], tags: &ClassTags) -> ScannedSket
                         .then(|| u16_at(b, after + 20))
                         .flatten()
                         .map(usize::from);
-                    let construction = a == 0 || t & 0x20000 != 0;
+                    let construction = a == 0;
                     out.segments
                         .push((usize::from(s), usize::from(e), construction, centre));
                 }
@@ -438,4 +438,30 @@ pub fn scan_axis(b: &[u8]) -> Option<([f64; 3], [f64; 3], [f64; 3])> {
         }
     }
     None
+}
+
+/// A plane reference in a feature's bytes (a mirror's plane): sixteen `ff` bytes, a pad of 20,
+/// 16 or 24, then the plane feature's id (one of `plane_ids`) and a non-zero stamp; the last.
+pub fn scan_plane_ref(b: &[u8], plane_ids: &[u32]) -> Option<(u32, u32)> {
+    let ff = [0xffu8; 16];
+    let mut out = None;
+    let mut from = 0;
+    while let Some(q) = crate::container::find_at(b, &ff, from) {
+        let mut e = q + 16;
+        while b.get(e) == Some(&0xff) {
+            e += 1;
+        }
+        from = e;
+        for pad in [20usize, 16, 24] {
+            let at = e + pad;
+            if let (Some(id), Some(stamp)) = (u32_at(b, at), u32_at(b, at + 4))
+                && plane_ids.contains(&id)
+                && stamp > 0
+            {
+                out = Some((id, stamp));
+                break;
+            }
+        }
+    }
+    out
 }

@@ -1035,11 +1035,13 @@ impl Reader<'_> {
             }
             "moFaceRefPlnData_c" => {
                 self.plane_frame(id, "")?;
-                // 8, 1, 32, 6, 9, then 16 bytes (8 in 2011); 58 in all in 2016: found by the
+                // 8, 1, 32, 6, 9, then 16 bytes (8 in 2011); 58 in all up to 2016: found by the
                 // reference object where none starts at the fitted length
                 let own = 8 + 1 + 32 + 6 + 9 + if legacy { 8 } else { 16 };
                 let fitted = legacy || matches!(self.version, 0 | 15000);
-                let n = if fitted || self.object_starts_at(self.p + own, true) {
+                // (up to 2016 a null there doesn't count: the reference is further on)
+                let early = self.early_node();
+                let n = if fitted || self.object_starts_at(self.p + own, !early) {
                     own
                 } else {
                     [58, 66, 62, 70, 74, 54]
@@ -1587,6 +1589,25 @@ impl Reader<'_> {
         Ok(())
     }
 
+    /// After a sketch's model edges: the block u32 4, u32 16, u32 1, u32 k, k indices. The last
+    /// edge's tail varies (2016), so where the block isn't at the read position it is looked for
+    /// a few bytes around it.
+    fn align_edge_indices(&mut self) {
+        let block = |r: &Self, at: usize| {
+            r.peek_u32_at(at) == 4 && r.peek_u32_at(at + 4) == 16 && r.peek_u32_at(at + 8) == 1
+        };
+        if self.legacy || !self.early_node() || block(self, self.p) {
+            return;
+        }
+        if let Some(d) = [2isize, -2, 4, -4, 6, -6, 8, -8].into_iter().find(|&d| {
+            self.p
+                .checked_add_signed(d)
+                .is_some_and(|at| block(self, at))
+        }) {
+            self.p = self.p.saturating_add_signed(d);
+        }
+    }
+
     /// Whether a sketch placement starts at `at`: u8 has-rotation, then (with) three unit rows,
     /// the offset and the scale 1.
     fn placement_at(&self, at: usize) -> bool {
@@ -2058,6 +2079,7 @@ impl Reader<'_> {
             let ne = self.u16()?;
             let fe = self.objects_n(ne.into())?;
             self.put(id, "face_edges", fe);
+            self.align_edge_indices();
             self.skip(12)?;
             let nk = self.u32()?;
             self.skip(4 * nk as usize)?;
@@ -2074,6 +2096,7 @@ impl Reader<'_> {
             if ne > 0 && ne < 10_000 && self.object_starts_at(self.p, false) {
                 let fe = self.objects_n(ne.into())?;
                 self.put(id, "face_edges", fe);
+                self.align_edge_indices();
                 self.skip(12)?;
                 let nk = self.u32()?;
                 self.skip(4 * nk as usize)?;
@@ -2092,7 +2115,8 @@ impl Reader<'_> {
             self.put(id, "face_plane", fp);
             // 4 bytes, then the placement; 2 in some 2019 parts (found by the placement: a
             // rotation of unit rows, or none and a scale of 1)
-            // (in 2016–2017 the face plane's read can end past the placement's start)
+            // (in 2016–2017 and 2020–2021 the face plane's read can end past the placement's
+            // start)
             let fitted = self.legacy || matches!(self.version, 0 | 15000);
             let early = self.version != 0 && self.version < 11000;
             let k: isize = if (12000..13000).contains(&self.version) {
@@ -2100,13 +2124,23 @@ impl Reader<'_> {
                     .into_iter()
                     .find(|&k| self.placement_at(self.p + k as usize))
                     .unwrap_or(4)
-            } else if !fitted && early {
-                [4isize, 2, 6, 0, -1, -2, -3, -4, -5, -6, 1, 3, 5, 7, 8]
-                    .into_iter()
-                    .find(|&k| {
-                        self.p
-                            .checked_add_signed(k)
-                            .is_some_and(|at| self.placement_at(at))
+            } else if !fitted && (early || (13000..15000).contains(&self.version)) {
+                // both placements (the second 3 bytes after the first), else the first alone
+                let both = |r: &Self, at: usize| {
+                    let len = if r.b.get(at) == Some(&1) {
+                        1 + 72 + 32
+                    } else {
+                        1 + 32
+                    };
+                    r.placement_at(at) && r.placement_at(at + len + 3)
+                };
+                let ks = [4isize, 2, 6, 0, -1, -2, -3, -4, -5, -6, 1, 3, 5, 7, 8];
+                let at = |k: isize| self.p.checked_add_signed(k);
+                ks.into_iter()
+                    .find(|&k| at(k).is_some_and(|a| both(self, a)))
+                    .or_else(|| {
+                        ks.into_iter()
+                            .find(|&k| at(k).is_some_and(|a| self.placement_at(a)))
                     })
                     .unwrap_or(4)
             } else {
