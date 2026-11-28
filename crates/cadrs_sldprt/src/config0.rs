@@ -297,10 +297,28 @@ impl Reader<'_> {
                     && !self.legacy
                     && !self.inside("moCompFace_c")
                     && !self.inside("moCompEdge_c")
-                    && self.peek_u32_at(self.p + 7) == 1 =>
+                    && self.peek_u16_at(self.p) == 2 =>
             {
-                self.seq(id, "u16 a, u8 b, u32 c, u32 n")
-                    .and_then(|_| self.visual(id))
+                // (faces with their own look: per face a u32, its visual properties, the face,
+                // and three u32: a kind and an id; then 5 bytes)
+                (|| {
+                    self.seq(id, "u16 a, u8 b, u32 looks")?;
+                    let n = self.objects[id].u("looks").unwrap_or(0);
+                    if n > 10_000 {
+                        return self.err(format!("{n} face looks"));
+                    }
+                    for _ in 0..n {
+                        self.seq(id, "u32 flag")?;
+                        self.visual(id)?;
+                        let face = self.class_at(self.p);
+                        if !face.is_some_and(|c| c.starts_with("moComp")) {
+                            break;
+                        }
+                        self.object()?;
+                        self.seq(id, "u32 c, u32 kind, u32 face")?;
+                    }
+                    self.skip(5)
+                })()
             }
             "moUnitComponent_c"
                 if self.config0 && !self.inside("moCompFace_c") && !self.inside("moCompEdge_c") =>
@@ -308,20 +326,38 @@ impl Reader<'_> {
                 self.seq(id, "u32 a, u32 b, u16 c")
             }
             "gcCurvatureObject_c" => self.seq(id, "f64*5 v, b8 filetime"),
+            "moTransRefPlaneData_c" if self.legacy => self.seq(
+                id,
+                "u32 a, u32 b, u32 color, u32 color2, u32 c, u32 d, u8 e, f64*6 size, b24, f64 f, b24, \
+                 f64 g, f64 tol, u32 h, b4 i",
+            ),
             "moTransRefPlaneData_c" => (|| {
+                // (faces with their own look: an index and visual properties each)
                 self.seq(
                     id,
-                    "u32 a, u32 b, u32 color, u32 color2, u32 c, u32 d, u8 e, f64*6 size, b24, f64 f, b24, \
-                     f64 g, f64 tol, u32 h, 11:b4 i, 22:u16 i, 22:u32 pat1, 22:u32 pat2",
+                    "u32 a, u32 b, u32 color, u32 color2, u32 c, u32 d, u8 e, f64*6 size, b24, f64 f, \
+                     u32 faces",
                 )?;
-                if self.legacy {
-                    return Ok(());
+                let n = self.objects[id].u("faces").unwrap_or(0);
+                if n > 10_000 {
+                    return self.err(format!("{n} faces with a look"));
                 }
-                // 92 bytes (2022), 82 in 2018: the length after which the next object starts
+                for _ in 0..n {
+                    self.u32()?;
+                    self.object()?;
+                }
+                self.seq(id, "b20, f64 g, f64 tol, u32 h, u16 i, u32 pat1, u32 pat2")?;
+                // 92 bytes (2022), 82 in 2018: the length after which the next object starts;
+                // longer for an imported body, which names its file and format (up to the next
+                // class definition then)
                 let k = [92, 82, 84, 86, 88, 90, 94, 96, 80, 78]
                     .into_iter()
                     .chain(60..=200)
                     .find(|&k| self.object_starts_at(self.p + k, false))
+                    .or_else(|| {
+                        let end = self.next_class_def();
+                        (end - self.p <= 4096).then_some(end - self.p)
+                    })
                     .unwrap_or(92);
                 self.skip(k)
             })(),
@@ -419,15 +455,26 @@ impl Reader<'_> {
                 self.skip(4 * n as usize)?;
                 self.skip(30)
             })(),
-            "moPMarkRecord_c" if self.peek_u32_at(self.p) < 5 => self.pmark_config(id),
-            // (no threads: 19 bytes and three u32, then the next object)
-            "moCThreadRefMgr_c"
-                if !self.legacy && self.object_starts_at(self.p + 19 + 12, false) =>
-            {
-                self.seq(id, "b19 a, u32*3 b")
+            "moPMarkRecord_c" => self.pmark_config(id),
+            // (no threads: 27 bytes in 2019, 31 in 2022, 39 in 2023, then the next object)
+            "moCThreadRefMgr_c" if !self.legacy && self.no_threads().is_some() => {
+                let k = self.no_threads().unwrap_or(0);
+                self.skip(k)
             }
             "moCThreadRefMgr_c" => self.seq(id, &format!("b19 a, {THREADS_HEAD}, {THREADS}")),
             _ => return None,
+        })
+    }
+
+    /// The length of a thread manager with no threads: zeros and small numbers up to the next
+    /// object.
+    fn no_threads(&self) -> Option<usize> {
+        [31, 27, 39, 35, 43].into_iter().find(|&k| {
+            self.object_starts_at(self.p + k, false)
+                && self
+                    .b
+                    .get(self.p..self.p + k)
+                    .is_some_and(|s| s.iter().all(|&c| c < 4))
         })
     }
 
@@ -464,8 +511,21 @@ impl Reader<'_> {
         self.seq(id, "u32 c2, u32 d, u32 e, u32 f, b16 g")?;
         self.object()?;
         self.seq(id, "u32 h, str s1, str s2")?;
+        // (then the threads, which hold no objects: a few u32, per thread two ids and its data,
+        // then up to 8 bytes. How many threads and where the u32 sit varies, so where a read
+        // of one thread doesn't end at the next object, the bytes up to the next class
+        // definition are stepped over.)
         if self.objects[id].u("version").unwrap_or(0) >= 4 {
-            self.seq(id, &format!("b11 a, {threads}"))?;
+            let at = self.p;
+            let one: Res<bool> = (|| {
+                self.seq(id, &format!("b11 a, {THREADS_HEAD}, u16 x, {THREADS}"))?;
+                Ok(self.object_starts_at(self.p, false))
+            })();
+            if !matches!(one, Ok(true)) {
+                self.p = at;
+                let end = self.next_class_def();
+                self.skip(end - at)?;
+            }
         }
         Ok(())
     }
@@ -499,7 +559,11 @@ impl Reader<'_> {
         for _ in 0..3 {
             self.object()?;
         }
+        // (only objects: a reference or a null here is a misread's leftover)
         while self.p < self.b.len() {
+            if !self.object_starts_at(self.p, false) {
+                return self.err("not an object");
+            }
             self.object()?;
         }
         Ok(())
@@ -525,7 +589,7 @@ impl Reader<'_> {
                     .get(p + 10..p + 18)
                     .map(|s| f64::from_le_bytes(s.try_into().unwrap()))
                     .unwrap_or(f64::NAN);
-                if u < 16 && one == 1 && f.is_finite() && f > 0.0 && f < 1e3 {
+                if u < 16 && one <= 1 && f.is_finite() && f > 0.0 && f < 1e3 {
                     self.p = p;
                     self.object()?;
                     p = self.p;

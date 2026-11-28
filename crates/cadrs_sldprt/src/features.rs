@@ -1053,7 +1053,7 @@ fn holds_no_record(f: &Feature) -> bool {
 }
 
 /// A sketch found by record signature, as a [`Sketch`].
-fn scanned_sketch(sc: &crate::sketch_scan::ScannedSketch) -> Sketch {
+pub(crate) fn scanned_sketch(sc: &crate::sketch_scan::ScannedSketch) -> Sketch {
     let points: Vec<SkPoint> = sc
         .points
         .iter()

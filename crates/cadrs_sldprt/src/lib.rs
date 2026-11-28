@@ -615,6 +615,87 @@ impl SwDocument {
                 f.kind = features::FeatureKind::Hole(h);
             }
         }
+        // sketches the read missed: a slot read as another class whose bytes are a sketch's
+        // (KeyWords names it a sketch), and sketches swallowed by a stretch stepped over (their
+        // start inside it), added after the feature whose stretch held them
+        let is_sketch = |name: &str| kw.iter().any(|k| k.name == name && k.element == "Sketch");
+        for f in &mut t.features {
+            if f.skipped.is_some()
+                && !matches!(f.kind, features::FeatureKind::Sketch(_))
+                && is_sketch(&f.name)
+                && let Some(sc) = a
+                    .skipped
+                    .iter()
+                    .find(|k| k.name == f.name)
+                    .and_then(|k| k.own_scan.as_ref())
+            {
+                f.kind = features::FeatureKind::Sketch(features::scanned_sketch(sc));
+                f.class = "moProfileFeature_c".into();
+            }
+        }
+        let mut inserts: Vec<(usize, features::Feature)> = Vec::new();
+        for k in &a.skipped {
+            let Some(at) = t
+                .features
+                .iter()
+                .position(|f| f.name == k.name && !k.name.is_empty())
+            else {
+                continue;
+            };
+            for inner in &k.inner {
+                if inner.sketch.points.len() <= 1
+                    || !is_sketch(&inner.name)
+                    || t.features.iter().any(|f| f.name == inner.name)
+                    || inserts.iter().any(|(_, f)| f.name == inner.name)
+                {
+                    continue;
+                }
+                let Some(kk) = kw.iter().find(|x| x.name == inner.name) else {
+                    continue;
+                };
+                inserts.push((
+                    at + 1,
+                    features::Feature {
+                        id: kk.id,
+                        name: inner.name.clone(),
+                        class: "moProfileFeature_c".into(),
+                        flags: 0,
+                        children: Vec::new(),
+                        kind: features::FeatureKind::Sketch(features::scanned_sketch(
+                            &inner.sketch,
+                        )),
+                        skipped: Some("written inside a stretch stepped over".into()),
+                        suppressed: false,
+                        mark: None,
+                    },
+                ));
+            }
+        }
+        for (at, f) in inserts.into_iter().rev() {
+            t.features.insert(at.min(t.features.len()), f);
+        }
+        // a feature whose children don't name a sketch of the tree (its references resolved to
+        // the wrong objects): KeyWords' children
+        let sketch_ids: Vec<u32> = t
+            .features
+            .iter()
+            .filter(|f| matches!(f.kind, features::FeatureKind::Sketch(_)))
+            .map(|f| f.id)
+            .collect();
+        for f in &mut t.features {
+            let extrudes = matches!(
+                f.kind,
+                features::FeatureKind::Extrude(_) | features::FeatureKind::Revolve(_)
+            );
+            if extrudes
+                && !f.children.is_empty()
+                && !f.children.iter().any(|c| sketch_ids.contains(c))
+                && let Some(k) = kw.iter().find(|k| k.id == f.id && k.name == f.name)
+                && k.children.iter().any(|c| sketch_ids.contains(c))
+            {
+                f.children = k.children.clone();
+            }
+        }
         // patterns and mirrors typed from KeyWords alone (their class not read): their plane
         // and, by the count of their list, the features before them that change the body
         for i in 0..t.features.len() {

@@ -1522,6 +1522,8 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                     plane_ref: None,
                     plane_obj: None,
                     revolve: None,
+                    own_scan: None,
+                    inner: Vec::new(),
                 });
                 if r.skipped
                     .last()
@@ -1597,9 +1599,6 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                         k.extrude_end = end;
                     }
                 }
-                if r.skipped
-                    .last()
-                    .is_some_and(|k| k.class == "moProfileFeature_c")
                 {
                     let planes: Vec<u32> = r
                         .top
@@ -1613,9 +1612,52 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                         comp_ref_plane: tag("moCompRefPlane_c"),
                         face_ref_pln_data: tag("moFaceRefPlnData_c"),
                     };
-                    let scanned = crate::sketch_scan::scan_sketch(&r.b[at..to], &planes, &tags);
+                    // the features starting inside the stretch
+                    let node = r.pre.iter().find(|(_, v)| **v == "@node").map(|(k, _)| *k);
+                    let mut starts = Vec::new();
+                    if let Some(node) = node {
+                        let mut p = at + 2;
+                        while let Some(q) = next_feature_start(r.b, p, node).filter(|&q| q < to) {
+                            starts.push(q);
+                            p = q + 1;
+                        }
+                    }
+                    let mut inner = Vec::new();
+                    for (j, &q) in starts.iter().enumerate() {
+                        let e = starts.get(j + 1).copied().unwrap_or(to);
+                        let head = &r.b[q..e.min(q + 96)];
+                        let Some(name) = crate::container::find_at(head, &[0xff, 0xfe, 0xff], 0)
+                            .and_then(|h| crate::equations::counted_string(r.b, q + h))
+                            .map(|(n, _)| n)
+                            .filter(|n| !n.is_empty())
+                        else {
+                            continue;
+                        };
+                        let sketch = crate::sketch_scan::scan_sketch(&r.b[q..e], &planes, &tags);
+                        inner.push(InnerFeature {
+                            from: q,
+                            to: e,
+                            name,
+                            sketch,
+                        });
+                    }
+                    let own_end = starts.first().copied().unwrap_or(to);
+                    let profile = r
+                        .skipped
+                        .last()
+                        .is_some_and(|k| k.class == "moProfileFeature_c");
+                    let scanned = crate::sketch_scan::scan_sketch(
+                        &r.b[at..if profile { to } else { own_end }],
+                        &planes,
+                        &tags,
+                    );
                     if let Some(k) = r.skipped.last_mut() {
-                        k.sketch = Some(scanned);
+                        if profile {
+                            k.sketch = Some(scanned);
+                        } else if scanned.points.len() > 1 {
+                            k.own_scan = Some(scanned);
+                        }
+                        k.inner = inner;
                     }
                 }
                 let stop = match e {
@@ -1714,6 +1756,21 @@ pub struct Skip {
     pub plane_obj: Option<Val>,
     /// For a revolve: its axis and end condition, read on trial.
     pub revolve: Option<ScannedRevolve>,
+    /// A sketch scan of a stepped-over feature of another class, up to the first feature inside
+    /// it (a slot read as another class whose bytes are a sketch's).
+    pub own_scan: Option<crate::sketch_scan::ScannedSketch>,
+    /// Features that start inside the stretch (written in place, or swallowed by it): their
+    /// start, end (the next start or the stretch's end), name and a sketch scan of their bytes.
+    pub inner: Vec<InnerFeature>,
+}
+
+/// A feature that starts inside a stretch stepped over.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InnerFeature {
+    pub from: usize,
+    pub to: usize,
+    pub name: String,
+    pub sketch: crate::sketch_scan::ScannedSketch,
 }
 
 /// A revolve's axis and end condition found in the bytes stepped over.

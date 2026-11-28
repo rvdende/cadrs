@@ -143,9 +143,11 @@ impl Shape {
         dv < 1e-3 && db < 0.05 && self.faces == other.faces
     }
 
-    /// Whether `other` is the same design built another way: as many faces, the same extent, and
-    /// the volume within 0.5 % (a loft cadrs rules by angle where SolidWorks follows its NURBS
-    /// form). cadrs's construction is kept then, not SolidWorks' artifact.
+    /// Whether `other` is the same design built another way: the same extent, and as many faces
+    /// with the volume within 0.5 % (a loft cadrs rules by angle where SolidWorks follows its
+    /// NURBS form), or the volume within 0.01 % whatever the faces (the same shape with its faces
+    /// split otherwise: cadrs merges neighbouring faces on one surface). cadrs's construction is
+    /// kept then, not SolidWorks' artifact.
     pub fn close(&self, other: &Shape) -> bool {
         let dv = (self.volume - other.volume).abs() / self.volume.abs().max(1e-9);
         let db = self
@@ -154,7 +156,7 @@ impl Shape {
             .zip(&other.bbox)
             .map(|(a, b)| (a - b).abs())
             .fold(0.0, f64::max);
-        dv < 5e-3 && db < 0.05 && self.faces == other.faces
+        db < 0.05 && ((dv < 5e-3 && self.faces == other.faces) || dv < 1e-4)
     }
 }
 

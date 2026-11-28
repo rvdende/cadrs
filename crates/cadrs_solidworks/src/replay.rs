@@ -1049,7 +1049,9 @@ impl Replay<'_> {
         kinds: &[FeatureKind],
         fr: &mut FeatureReport,
     ) -> Option<bool> {
-        let mut best: Option<(u8, usize)> = None;
+        // Ranked by fit, then (all off) by how near: the volume, then the face count.
+        let want = self.mark_after(f).and_then(|m| self.saved_shape_at(m));
+        let mut best: Option<(u8, f64, usize, usize)> = None;
         for (i, k) in kinds.iter().enumerate() {
             if i > 0 {
                 self.set_kind(id, k.clone(), fr);
@@ -1076,11 +1078,21 @@ impl Replay<'_> {
             if fit == 2 {
                 return Some(true);
             }
-            if best.is_none_or(|(b, _)| fit > b) {
-                best = Some((fit, i));
+            let (dv, df) = match (Shape::of(&self.parts), want.as_ref()) {
+                (Some(g), Some(w)) => (
+                    (g.volume - w.volume).abs() / w.volume.abs().max(1e-9),
+                    g.faces.abs_diff(w.faces),
+                ),
+                _ => (f64::INFINITY, usize::MAX),
+            };
+            let better = best.is_none_or(|(b, bv, bf, _)| {
+                fit > b || (fit == b && (dv < bv - 1e-9 || ((dv - bv).abs() <= 1e-9 && df < bf)))
+            });
+            if better {
+                best = Some((fit, dv, df, i));
             }
         }
-        let (fit, i) = best?;
+        let (fit, _, _, i) = best?;
         if i + 1 != kinds.len() {
             self.set_kind(id, kinds[i].clone(), fr);
         }
@@ -1437,7 +1449,24 @@ impl Replay<'_> {
                     None => pf,
                 })
             }
-            sw::SketchPlane::Face => {
+            sw::SketchPlane::Face => Ok(self.face_frame(sk)),
+            // A plane the reader didn't name but whose frame it found (a scanned sketch): on a
+            // face, as a face sketch (`origin` is a point of the face's plane, the offset places
+            // the sketch in it); else by that frame. A normal alone doesn't fix the axes.
+            sw::SketchPlane::Unknown => match (sk.rotation, sk.origin, sk.offset) {
+                (Some(_), Some(_), Some(_)) if sk.normal.is_some() => Ok(self.face_frame(sk)),
+                (Some(rot), Some(o), _) | (Some(rot), None, Some(o)) => {
+                    Ok(Frame::from_sw(o, Some(rot)))
+                }
+                _ => Err("its plane is not read yet".into()),
+            },
+        }
+    }
+
+    /// A face sketch's frame from its placement.
+    fn face_frame(&self, sk: &sw::Sketch) -> Frame {
+        {
+            {
                 // Its placement. Which way the offset reads isn't known for sure: as the origin
                 // itself (either sign), or in the sketch's axes (−R·o where the placement maps
                 // model space into the sketch, as fb449daa's Sketch2 shows). The face plane the
@@ -1461,21 +1490,15 @@ impl Replay<'_> {
                     if let Some(c) = cands.iter().find(|c| {
                         dot(sub(c.origin, po), pn).abs() < 1e-6 && norm3(cross(c.normal, pn)) < 1e-6
                     }) {
-                        return Ok(*c);
+                        return *c;
                     }
                 }
-                Ok(cands
+                cands
                     .iter()
                     .find(|c| self.face_at(c))
                     .copied()
-                    .unwrap_or(cands[0]))
+                    .unwrap_or(cands[0])
             }
-            // A plane the reader didn't name but whose frame it found (a scanned sketch): placed
-            // by that frame. A normal alone doesn't fix the sketch's axes.
-            sw::SketchPlane::Unknown => match (sk.rotation, sk.origin.or(sk.offset)) {
-                (Some(rot), Some(o)) => Ok(Frame::from_sw(o, Some(rot))),
-                _ => Err("its plane is not read yet".into()),
-            },
         }
     }
 
