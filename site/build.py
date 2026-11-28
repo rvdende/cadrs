@@ -10,7 +10,7 @@ and remembers the one they choose from the language menu instead.
 
 In the template, `{{key}}` is a string of the page's language (English where a translation has
 none), `{{shot:name:alt key}}` a screenshot in both themes (`images/<name>-light.webp` and
-`-dark.webp`, or `<name>.webp` alone), `{{icon:name}}` one of cadrs_icons' drawings, and
+`-dark.webp`, or `<name>.webp` alone), `{{hero}}` the moving picture at the top, `{{icon:name}}` one of cadrs_icons' drawings, and
 `{{charts}}` the kernel rankings in `rankings.json` (`rankings.py` fetches them).
 
 The browser build of the app (`app/`) and the documentation (`docs/`) are put beside these
@@ -82,6 +82,22 @@ def shot(name, alt, base, eager):
         f'<a class="shot" href="{base}images/{light.name}"><picture>{source}'
         f'<img src="{base}images/{light.name}" width="{width}" height="{height}" '
         f'alt="{html.escape(alt)}" loading="{loading}" decoding="async"></picture></a>'
+    )
+
+
+def hero(alt, base):
+    """The moving picture at the top (`screenshots.sh`'s tour), in the visitor's theme; the
+    still Part Studio for a visitor who asked for less motion."""
+    images = base + "images/"
+    width, height = webp_size(SITE / "images/tour-light.webp")
+    still, dark = "(prefers-reduced-motion: reduce)", "(prefers-color-scheme: dark)"
+    return (
+        f'<a class="shot" href="{base}app/"><picture>'
+        f'<source srcset="{images}part-studio-dark.webp" media="{still} and {dark}">'
+        f'<source srcset="{images}part-studio-light.webp" media="{still}">'
+        f'<source srcset="{images}tour-dark.webp" media="{dark}">'
+        f'<img src="{images}tour-light.webp" width="{width}" height="{height}" '
+        f'alt="{html.escape(alt)}" decoding="async"></picture></a>'
     )
 
 
@@ -157,6 +173,7 @@ def render(template, lang, strings, names, rankings):
         "alternates": alternates,
         "languages": languages,
         "charts": charts,
+        "hero": hero(t["hero_alt"], base),
         "head_script": head_script,
         "release": release(),
         "rankings_updated": html.escape(t["rankings_updated"].format(date=rankings["updated"])),

@@ -15,7 +15,8 @@ no dependencies.
   visitor's own system's.
 - `site.css`: the app's colours, corners and font (Inter, in `fonts/`, made from
   `assets/fonts` with `pyftsubset`), light or dark by the visitor's system.
-- `images/`: the screenshots, taken by `screenshots.sh`.
+- `images/`: the screenshots and the moving picture at the top (`tour-*.webp`; `tour.gif` is
+  the README's), taken by `screenshots.sh`.
 - `rankings.json`: the numbers of the two kernel charts, fetched by `rankings.py` from
   [brep-bench](https://brepbench.org) and
   [brep-conformance](https://springcraft-ai.github.io/brep-conformance/). The Pages workflow

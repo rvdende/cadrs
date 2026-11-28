@@ -12,7 +12,7 @@ build; then link it to https://github.com/rvdende/cadrs/releases/latest/download
   <a href="https://github.com/rvdende/cadrs/releases/latest/download/cadrs-x86_64-linux.tar.gz"><img alt="Download for Linux" src="https://img.shields.io/github/v/release/rvdende/cadrs?style=for-the-badge&label=Linux&color=e95420&logo=linux&logoColor=white"></a>
 </p>
 
-<a href="https://cadrs.net"><img alt="cadrs with a pneumatic cylinder open in a Part Studio" src="site/images/part-studio-light.webp"></a>
+<a href="https://cadrs.net"><img alt="cadrs with a housing open in a Part Studio: the part turns round, is cut by a section view, and two of its sketches open" src="site/images/tour.gif"></a>
 
 [cadrs.net](https://cadrs.net) presents cadrs in twelve languages. You can [use cadrs in the browser](https://cadrs.net/app/) or read the [documentation](https://cadrs.net/docs/).
 
