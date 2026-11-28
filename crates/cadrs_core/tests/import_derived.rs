@@ -1000,6 +1000,7 @@ fn bracket_fixture_volume() {
 /// whose STEP the Import keeps, and cadrs's own, which keeps the part and reads its Parasolid
 /// body at every rebuild, turned +Y up. Both give the same part.
 #[test]
+#[cfg(feature = "native-import")]
 fn import_a_solidworks_part_through_either_importer() {
     use cadrs_core::import::{ImportFormat, SolidWorksImporter, set_solidworks_importer};
     let path = concat!(

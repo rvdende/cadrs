@@ -78,6 +78,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          cache-on-failure: true
           key: kernel
 
       # The library without the tests' `testkit` feature (every test enables it), and the
@@ -144,6 +145,8 @@ jobs:
 
       # OpenCASCADE is built from source on the first run (several minutes); the cache keeps it.
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
 
       - name: Build
         run: cargo build --workspace
@@ -154,9 +157,11 @@ jobs:
 
       # Unit tests only: each integration test (`crates/*/tests`) links Bevy and OpenCASCADE into
       # its own large binary, too much for a hosted runner's disk. Run them locally with
-      # `cargo test --workspace`.
+      # `cargo test --workspace`. Not cadrs_py, a Python extension with no Rust tests: built with
+      # pyo3's extension-module it doesn't link libpython, so its test binary can't link (and
+      # `--lib` would test it despite its `test = false`).
       - name: Test
-        run: cargo test --workspace --exclude cadrs --lib
+        run: cargo test --workspace --exclude cadrs --exclude cadrs_py --lib
 
   # Per push and pull request: every app scenario (scenarios/*.ron) run headless with no GPU
   # (`cadrs --headless --no-gpu`: nothing is drawn, the UI, input and the document run as usual),
@@ -189,15 +194,16 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          cache-on-failure: true
           key: scenarios
 
       - name: Build
-        run: cargo test -r -p cadrs -F app-tests --test scenarios --no-run
+        run: cargo test -r -p cadrs --no-default-features -F app-tests,gpu,profiler --test scenarios --no-run
 
       - name: Scenarios
         env:
           CADRS_SKIP_IMAGES: 1
-        run: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored
+        run: cargo test -r -p cadrs --no-default-features -F app-tests,gpu,profiler --test scenarios -- --ignored
 
   # Per push and pull request: brep-conformance's suite (springcraft-ai/brep-conformance, at the
   # commit tools/conformance pins) run on this kernel in process (tools/conformance's
@@ -220,12 +226,15 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          cache-on-failure: true
           key: conformance
           workspaces: tools/conformance -> target
 
       - name: The suite, on this kernel
         working-directory: tools/conformance
+        # pipefail: a failed build fails this step, not the next one's missing conformance.json.
         run: |
+          set -o pipefail
           cargo run --release --locked --example suite -- \
             --out "$GITHUB_WORKSPACE/conformance.json" | tee "$GITHUB_WORKSPACE/conformance.txt"
 
@@ -287,6 +296,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          cache-on-failure: true
           key: brep-bench
           workspaces: brep-bench/kernels/cadrs -> target
 
@@ -334,6 +344,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          cache-on-failure: true
           key: web
 
       # With tools/web/build.sh's features: the WebGPU build, then the WebGL2 one.
@@ -345,7 +356,9 @@ jobs:
   macos:
     name: Build (macOS)
     runs-on: macos-26
-    timeout-minutes: 120
+    # A cold build every time (the repository's cache space goes to the Linux jobs' caches),
+    # which with cadmpeg comes close to two hours.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
 
@@ -356,6 +369,8 @@ jobs:
         run: rustup toolchain install && rustc -V
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
 
       # Build only: the tests run on Linux, and building them again here took the job past its
       # two hours on a cold cache.
