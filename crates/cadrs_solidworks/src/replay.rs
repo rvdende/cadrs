@@ -2680,14 +2680,25 @@ impl Replay<'_> {
     ) -> Result<(), String> {
         use cadrs_core::transform::{TransformFeature, TransformType};
         let [a, b, c] = x.factors;
-        if (a - b).abs() > 1e-12 || (a - c).abs() > 1e-12 {
-            return Err("a scale by different factors per axis: cadrs has none yet".into());
-        }
-        let k = a;
         let parts: Vec<cadrs_core::PartId> = self.parts.iter().map(|p| p.id).collect();
         if parts.is_empty() {
             return Err("there is no part to scale".into());
         }
+        if (a - b).abs() > 1e-12 || (a - c).abs() > 1e-12 {
+            // By X, Y and Z: SolidWorks' axes are cadrs's (x, -z, y), so its factors
+            // (sx, sy, sz) are cadrs's (sx, sz, sy).
+            let f3 = [a, c, b];
+            let kind = FeatureKind::Transform(TransformFeature {
+                transform_type: TransformType::ScaleXyz,
+                parts,
+                scale_xyz: f3,
+                scale_xyz_expr: f3.map(fmt_num),
+                ..TransformFeature::default()
+            });
+            self.add(f, "Scale", kind, fr)?;
+            return Ok(());
+        }
+        let k = a;
         let kind = FeatureKind::Transform(TransformFeature {
             transform_type: TransformType::ScaleUniformly,
             parts,
@@ -3196,9 +3207,16 @@ impl Replay<'_> {
         let mut ends: Vec<VertexRef> = Vec::new();
         for e in &entities {
             let EdgeOrFace::Edge(er) = e else { continue };
-            let Some(part) = self.parts.iter().find(|p| p.id == er.part) else { continue };
-            let Some(edge) = part.solid.edges.iter().find(|x| x.name == er.edge) else { continue };
-            for p in [edge.points.first(), edge.points.last()].into_iter().flatten() {
+            let Some(part) = self.parts.iter().find(|p| p.id == er.part) else {
+                continue;
+            };
+            let Some(edge) = part.solid.edges.iter().find(|x| x.name == er.edge) else {
+                continue;
+            };
+            for p in [edge.points.first(), edge.points.last()]
+                .into_iter()
+                .flatten()
+            {
                 let Some(v) = part
                     .solid
                     .vertices
@@ -3225,7 +3243,9 @@ impl Replay<'_> {
         };
         if radii.len() < 2 || ends.len() < 2 {
             fr.notes.push("a variable-radius fillet replayed at its smallest radius (its vertices or radii not found)".into());
-            return self.add(f, "Fillet", FeatureKind::Fillet(base), fr).map(|_| ());
+            return self
+                .add(f, "Fillet", FeatureKind::Fillet(base), fr)
+                .map(|_| ());
         }
         let make = |order: &[f64], smooth: bool| {
             FeatureKind::Fillet(FilletFeature {
@@ -3244,10 +3264,11 @@ impl Replay<'_> {
             })
         };
         let rev: Vec<f64> = radii.iter().rev().copied().collect();
-        let kinds: Vec<FeatureKind> = [(&radii, true), (&rev, true), (&radii, false), (&rev, false)]
-            .into_iter()
-            .map(|(o, sm)| make(o, sm))
-            .collect();
+        let kinds: Vec<FeatureKind> =
+            [(&radii, true), (&rev, true), (&radii, false), (&rev, false)]
+                .into_iter()
+                .map(|(o, sm)| make(o, sm))
+                .collect();
         let id = self.add(f, "Fillet", kinds[0].clone(), fr)?;
         self.pick(f, id, &kinds, fr);
         Ok(())
@@ -3255,14 +3276,22 @@ impl Replay<'_> {
 
     /// A dome on flat faces: the faces the tree names, else those SolidWorks' body after it no
     /// longer has; raised or sunk, creased or continuous, as that body has it.
-    fn dome(&mut self, f: &sw::Feature, x: &sw::Dome, fr: &mut FeatureReport) -> Result<(), String> {
+    fn dome(
+        &mut self,
+        f: &sw::Feature,
+        x: &sw::Dome,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
         use cadrs_core::applied::DomeFeature;
         let h = x.height.as_ref().ok_or("its height is not read")?.value * 1000.0;
         let mut faces: Vec<FaceRef> = x.faces.iter().filter_map(|t| self.face(t)).collect();
         if faces.is_empty() {
             faces = self.planar_faces_gone_after(f);
             if !faces.is_empty() {
-                fr.notes.push(format!("its {} faces found from SolidWorks' body after it", faces.len()));
+                fr.notes.push(format!(
+                    "its {} faces found from SolidWorks' body after it",
+                    faces.len()
+                ));
             }
         }
         if faces.is_empty() {
