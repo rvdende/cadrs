@@ -145,9 +145,22 @@ impl Shape {
 
     /// Whether `other` is the same design built another way: the same extent, and as many faces
     /// with the volume within 0.5 % (a loft cadrs rules by angle where SolidWorks follows its
-    /// NURBS form), or the volume within 0.01 % whatever the faces (the same shape with its faces
+    /// NURBS form), or the volume within a millionth whatever the faces (the same shape with its faces
     /// split otherwise: cadrs merges neighbouring faces on one surface). cadrs's construction is
     /// kept then, not SolidWorks' artifact.
+    /// Whether `other` is the same shape with its faces split otherwise: the same extent and the
+    /// volume within a millionth (a feature left out, however small, changes it more).
+    pub fn same_but_faces(&self, other: &Shape) -> bool {
+        let dv = (self.volume - other.volume).abs() / self.volume.abs().max(1e-9);
+        let db = self
+            .bbox
+            .iter()
+            .zip(&other.bbox)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max);
+        dv < 1e-6 && db < 0.05
+    }
+
     pub fn close(&self, other: &Shape) -> bool {
         let dv = (self.volume - other.volume).abs() / self.volume.abs().max(1e-9);
         let db = self
@@ -156,7 +169,7 @@ impl Shape {
             .zip(&other.bbox)
             .map(|(a, b)| (a - b).abs())
             .fold(0.0, f64::max);
-        db < 0.05 && ((dv < 5e-3 && self.faces == other.faces) || dv < 1e-4)
+        db < 0.05 && ((dv < 5e-3 && self.faces == other.faces) || dv < 1e-6)
     }
 }
 
@@ -278,6 +291,19 @@ pub fn import_part_into(
         report.notes.push(format!(
             "the history builds the part with {:+.3} % of SolidWorks' volume: cadrs's own construction of a feature, kept",
             (b.volume / a.volume - 1.0) * 100.0
+        ));
+    }
+
+    // The same shape with its faces split otherwise (cadrs merges neighbouring faces on one
+    // surface): the volume within a millionth and the same extent.
+    if !report.matches
+        && let (Some(a), Some(b)) = (exact, replayed)
+        && a.same_but_faces(&b)
+    {
+        report.matches = true;
+        report.notes.push(format!(
+            "the history builds the part; it has {} faces where SolidWorks' has {} (neighbouring faces on one surface merged)",
+            b.faces, a.faces
         ));
     }
 
