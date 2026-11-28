@@ -2027,9 +2027,19 @@ impl Replay<'_> {
         });
         // "From: Surface/Face": it starts at that face (a planar one: its distance from the
         // sketch plane along the extrude direction) rather than on the sketch plane.
+        // A face named only by simple reps is an imported body's, named in the model it came
+        // from: its name isn't this part's to resolve (the candidates below are tried instead).
+        let imported_name = |t: &TopoName| {
+            !t.chains.is_empty()
+                && t.chains
+                    .iter()
+                    .flatten()
+                    .all(|id| matches!(id.how, SurfHow::Simple { .. }))
+        };
         let from = x
             .from_face
             .as_ref()
+            .filter(|t| !imported_name(t))
             .and_then(|t| self.face(t))
             .map(|f| f.seed);
         let pf = plane.frame();
