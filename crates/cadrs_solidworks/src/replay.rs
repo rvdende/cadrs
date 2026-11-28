@@ -2663,7 +2663,30 @@ impl Replay<'_> {
                 fr.outcome = FeatureOutcome::Ignored;
                 return Ok(());
             }
-            return Err("the bodies it deletes were not found".into());
+            // No body after it to tell (imported bodies aren't in the rollback partitions):
+            // a Delete/Keep followed by a fresh import clears the bodies made before it.
+            let i = self.tree.features.iter().position(|x| x.id == f.id);
+            let import_follows = i.is_some_and(|i| {
+                self.tree.features[i + 1..]
+                    .iter()
+                    .find(|x| {
+                        !matches!(
+                            x.kind,
+                            SwKind::Sketch(_) | SwKind::Plane(_) | SwKind::Folder
+                        )
+                    })
+                    .is_some_and(|x| {
+                        matches!(x.kind, SwKind::ImportedBody | SwKind::ImportedSurface)
+                    })
+            });
+            if import_follows && self.fit_after(f).is_none() && !self.parts.is_empty() {
+                fr.notes.push(
+                    "which bodies it deletes isn't read: those made before it (a fresh import follows)".into(),
+                );
+                parts = self.parts.iter().map(|p| p.id).collect();
+            } else {
+                return Err("the bodies it deletes were not found".into());
+            }
         }
         let kind = FeatureKind::DeletePart(cadrs_core::document::DeletePartFeature { parts });
         self.add(f, "Delete part", kind, fr).map(|_| ())
