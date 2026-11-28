@@ -445,10 +445,29 @@ impl Reader<'_> {
                 }
                 let e = self.object()?;
                 self.put(id, "end_spec", e);
-                // u8 flag; when set, u16, u32 1 and 36 bytes
+                // u8 flag; when set, u16, u32 1 and 36 bytes, or (an end at a face picked in
+                // an assembly's context, 2020) u16 and the face
                 let flag = self.u8()?;
                 self.put(id, "flag", flag);
-                if flag != 0 {
+                if flag != 0 && !legacy && self.object_starts_at(self.p + 2, false) {
+                    self.skip(2)?;
+                    let f = self.object()?;
+                    self.put(id, "end_face", f);
+                    // (then the face's geometry in the assembly and a compressed copy of it,
+                    // up to the start condition: found by its class, with no class defined on
+                    // the way)
+                    let from_at = |r: &Self, q: usize| {
+                        r.class_at(q).is_some_and(|c| c == "moFromEndSpec_c")
+                    };
+                    if let Some(q) = (self.p..self.b.len().min(self.p + 4000)).find(|&q| from_at(self, q))
+                        && crate::archive::class_defs_in(&self.b[self.p..q]).is_empty()
+                    {
+                        self.skip(q - self.p)?;
+                        let from = self.object()?;
+                        self.put(id, "from", from);
+                        return Ok(());
+                    }
+                } else if flag != 0 {
                     let x = self.bytes(42)?;
                     self.put(id, "flag_data", Val::Bytes(x));
                 }
@@ -1073,9 +1092,9 @@ impl Reader<'_> {
                 let f = self.object_as("moFaceRef_c")?;
                 self.put(id, "face", f);
                 // (a face met in an assembly's context: the face's tail is 4 bytes shorter, and
-                // a component in that context follows, its chain 4 bytes on)
+                // a component in that context follows)
                 if self.p >= 4
-                    && self.class_at(self.p).is_some_and(|c| c == "moReferenceChain_c")
+                    && !self.class_at(self.p).is_some_and(|c| c == "moContextChainComponent_c")
                     && self
                         .class_at(self.p - 4)
                         .is_some_and(|c| c == "moContextChainComponent_c")
@@ -2824,6 +2843,20 @@ impl Reader<'_> {
         } else {
             4
         };
+        // (a face before it that read up to 8 bytes long, in a 2020 part: the box already
+        // started, past bytes that hold no object)
+        if !bbox(self, k)
+            && (13000..15000).contains(&self.version)
+            && let Some(d) = (1..=8).find(|&d| {
+                self.p >= d
+                    && self
+                        .class_at(self.p - d)
+                        .is_some_and(|c| c == "moBBoxCenterData_c")
+            })
+        {
+            self.p -= d;
+            return Ok(());
+        }
         self.skip(k)
     }
 
@@ -2882,10 +2915,11 @@ impl Reader<'_> {
             }
             // 6 bytes in 2011, 18 in 2022, 20 in 2019 (2 fewer for a body's only face)
             let n = if self.legacy { 6 } else { 18 } - if kind == 1 { 2 } else { 0 };
-            // (the length a file settled on can be too long for a face that another object
+            // (the length a file settled on can be too long for a face that the next face
             // follows at once, as in a 2020 part's lists: then up to 10 bytes shorter, where
-            // that object starts)
-            let fitted = self.legacy || matches!(self.version, 0 | 15000);
+            // that face starts. 2020 and 2021 only: in 2019 a feature written inside the
+            // face's owner can start there)
+            let fitted = self.legacy || !(13000..15000).contains(&self.version);
             let settled = self.flex.get(&n).copied().unwrap_or(n);
             let shorter = (!fitted)
                 .then_some(settled)
@@ -2901,14 +2935,11 @@ impl Reader<'_> {
                     (1..=5)
                         .map(|d| 2 * d)
                         .filter_map(|d| m.checked_sub(d))
-                        .find(|&k| self.object_starts_at(self.p + k, false))
+                        .find(|&k| {
+                            self.class_at(self.p + k)
+                                .is_some_and(|c| c == "moFaceRef_c")
+                        })
                 });
-            if std::env::var_os("DBG_FR").is_some() {
-                eprintln!(
-                    "FR tail at {} n {} settled {} shorter {:?}",
-                    self.p, n, settled, shorter
-                );
-            }
             match shorter {
                 Some(k) => self.skip(k)?,
                 None => self.skip_flex(n)?,
