@@ -407,7 +407,7 @@ impl Replay<'_> {
             SwKind::Draft(x) => self.draft(f, x, &mut fr),
             SwKind::SplitBody(x) => self.split_body(f, x, &mut fr),
             SwKind::Dome(x) => self.dome(f, x, &mut fr),
-            SwKind::Sketch3D(_) => Err("a 3D sketch is not replayed yet".into()),
+            SwKind::Sketch3D(x) => self.sketch_3d(f, x, &mut fr),
             SwKind::SheetMetal(x) => self.sheet_metal(f, x, &mut fr),
             // (A flat plate stays as it is; the sharp sketch after it holds nothing to build.)
             SwKind::FlattenBends(_) => {
@@ -3272,6 +3272,61 @@ impl Replay<'_> {
         let id = self.add(f, "Fillet", kinds[0].clone(), fr)?;
         self.pick(f, id, &kinds, fr);
         Ok(())
+    }
+
+    /// A 3D sketch: its lines and arcs, in model space (cadrs's 3D sketch holds fixed curves).
+    /// An arc is read by its centre and ends: it runs the short way between them; a full
+    /// circle or a half one (no plane to tell) is left out, noted.
+    fn sketch_3d(
+        &mut self,
+        f: &sw::Feature,
+        x: &sw::Sketch3D,
+        fr: &mut FeatureReport,
+    ) -> Result<(), String> {
+        use cadrs_core::sketch3d::{Sketch3dCurve, Sketch3dFeature};
+        let at = |i: usize| x.points.get(i).map(|(_, p)| to_cadrs(*p));
+        let mut curves = Vec::new();
+        let mut left = 0;
+        for l in x.lines.iter().filter(|l| !l.construction) {
+            match (at(l.start), at(l.end)) {
+                (Some(a), Some(b)) if norm3(sub(a, b)) > 1e-9 => {
+                    curves.push(Sketch3dCurve::Line { start: a, end: b })
+                }
+                _ => left += 1,
+            }
+        }
+        for a in x.arcs.iter().filter(|a| !a.construction) {
+            let (Some(c), Some(p), Some(q)) = (at(a.centre), at(a.start), at(a.end)) else {
+                left += 1;
+                continue;
+            };
+            let (u, w) = (sub(p, c), sub(q, c));
+            let r = norm3(u);
+            let mid = add(u, w);
+            if norm3(cross(u, w)) < 1e-9 * r * r || norm3(mid) < 1e-9 {
+                left += 1;
+                continue;
+            }
+            let mid = add(c, scale3(mid, r / norm3(mid)));
+            curves.push(Sketch3dCurve::Arc {
+                start: p,
+                mid,
+                end: q,
+            });
+        }
+        if curves.is_empty() {
+            return Err("its 3D curves were not read".into());
+        }
+        if left > 0 {
+            fr.notes.push(format!(
+                "{left} of its curves left out (a full or half circle, or not read)"
+            ));
+        }
+        let kind = FeatureKind::Sketch3d(Sketch3dFeature {
+            curves,
+            ..Sketch3dFeature::default()
+        });
+        self.add(f, "3D sketch", kind, fr).map(|_| ())
     }
 
     /// A dome on flat faces: the faces the tree names, else those SolidWorks' body after it no
