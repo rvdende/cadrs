@@ -835,8 +835,9 @@ impl Reader<'_> {
                 let k = self
                     .pre
                     .iter()
-                    .find(|(_, v)| **v == "moPMarkRecord_c")
+                    .filter(|(_, v)| **v == "moPMarkRecord_c")
                     .map(|(k, _)| *k)
+                    .min()
                     .or(self.mark_class);
                 let Some(k) = k else {
                     return self.err("scale: no feature-data class to find its record by");
@@ -2280,6 +2281,49 @@ impl Reader<'_> {
             "moPerBodySheetMetalDataNew_c" => {
                 self.skip(2 + 8)?;
             }
+            // a reference point (cadmpeg's sldprt.md §2): the node, 112 bytes, the point (three
+            // f64), u32 its kind (4 a face's centre), ten zero bytes and its data
+            "moRefPoint_c" => {
+                self.feature(id)?;
+                let data_at = |r: &Self, q: usize| {
+                    r.b.get(q + 28..q + 38).is_some_and(|z| z.iter().all(|&x| x == 0))
+                        && r.class_at(q + 38).is_some_and(|c| c.ends_with("RefPointData_c"))
+                };
+                let k = (0..400).find(|&k| data_at(self, self.p + k)).ok_or(
+                    ArchiveError::NoReader { class: format!("{class} (its data)"), at },
+                )?;
+                self.skip(k)?;
+                let pt = [self.f64()?, self.f64()?, self.f64()?];
+                self.put(id, "point", Val::List(pt.iter().map(|&v| Val::from(v)).collect()));
+                let kind = self.u32()?;
+                self.put(id, "kind", kind);
+                self.skip(10)?;
+                let d = self.object()?;
+                self.put(id, "data", d);
+            }
+            // a reference point's data: the face or edge whose centre it is, then bytes up to
+            // the next object
+            "moFaceCenterRefPointData_c" | "moCenterEdgeRefPointData_c" => {
+                let r = self.object()?;
+                self.put(id, "of", r);
+                // (its handle block, the centre and the circle or box: up to the next feature)
+                self.skip_to_next_feature(2000)?;
+            }
+            // a move face: its layout after the node isn't decoded yet (cadmpeg's sldprt.md §2
+            // gives one; a 2018 part's differs), and as the stream's last feature its bytes are
+            // stepped over (where no class is defined in them)
+            "moMoveFace_c" if (11000..12000).contains(&self.version) => {
+                self.feature(id)?;
+                let p = self.p;
+                if self.skip_to_next_feature(8000).is_ok() && self.p >= self.b.len() {
+                    return Ok(());
+                }
+                self.p = p;
+                return Err(ArchiveError::NoReader {
+                    class: format!("{class} (after its node)"),
+                    at,
+                });
+            }
             "moSplitBody_c" => {
                 self.feature(id)?;
                 let mark = (0..200)
@@ -2660,8 +2704,9 @@ impl Reader<'_> {
         let node = self
             .pre
             .iter()
-            .find(|(_, v)| **v == "@node" || **v == "moNodeName_c")
-            .map(|(k, _)| *k);
+            .filter(|(_, v)| **v == "@node" || **v == "moNodeName_c")
+            .map(|(k, _)| *k)
+            .min();
         let Some(node) = node else { return false };
         let tag = [
             (node & 0xff) as u8,

@@ -23,7 +23,7 @@
 //!
 //! Ported from the EXP-079 reader of *SLDPRT format research* (blussyya; code Apache-2.0).
 
-use std::collections::HashMap;
+use crate::det::HashMap;
 use std::fmt;
 
 /// `CADRS_SW_PLAN_DEBUG=1` prints the step-over planner's decisions (each stop, the stretch
@@ -313,16 +313,16 @@ impl<'a> Reader<'a> {
             next: start,
             start,
             pre,
-            classes: HashMap::new(),
+            classes: HashMap::default(),
             objects: Vec::new(),
-            by_index: HashMap::new(),
+            by_index: HashMap::default(),
             legacy,
             version: 0,
             rep_chains: false,
             pat_rep: false,
             surf_reps: None,
             node_no_state: false,
-            flex: HashMap::new(),
+            flex: HashMap::default(),
             chain_depth: None,
             pending_child: None,
             skipped_defs: Vec::new(),
@@ -336,9 +336,9 @@ impl<'a> Reader<'a> {
             plan: Vec::new(),
             skipped: Vec::new(),
             failed_slot: None,
-            top_marks: HashMap::new(),
+            top_marks: HashMap::default(),
             mark_class: None,
-            top_spans: HashMap::new(),
+            top_spans: HashMap::default(),
             forbid: Vec::new(),
             jumps: Vec::new(),
             slot_starts: Vec::new(),
@@ -695,11 +695,13 @@ impl<'a> Reader<'a> {
     /// feature's start, within `max` bytes and with no class definition in between (so no
     /// object of a new class hides there).
     pub(crate) fn skip_to_next_feature(&mut self, max: usize) -> Res<()> {
+        // (the lowest such index: the map's order is not fixed)
         let node = self
             .pre
             .iter()
-            .find(|(_, v)| **v == "@node" || **v == "moNodeName_c")
-            .map(|(k, _)| *k);
+            .filter(|(_, v)| **v == "@node" || **v == "moNodeName_c")
+            .map(|(k, _)| *k)
+            .min();
         let Some(node) = node else {
             return self.err("no feature-node class to find the next feature by");
         };
@@ -966,8 +968,9 @@ impl<'a> Reader<'a> {
         let k = self
             .pre
             .iter()
-            .find(|(_, v)| **v == "moPMarkRecord_c")
+            .filter(|(_, v)| **v == "moPMarkRecord_c")
             .map(|(k, _)| *k)
+            .min()
             .or(self.mark_class)?;
         let tag = [(k & 0xff) as u8, 0x80 | (k >> 8) as u8];
         let span = &self.b[from..to.min(self.b.len())];
@@ -1120,8 +1123,9 @@ impl<'a> Reader<'a> {
         let oblist = self
             .pre
             .iter()
-            .find(|(_, v)| **v == "@oblist")
-            .map(|(k, _)| *k);
+            .filter(|(_, v)| **v == "@oblist")
+            .map(|(k, _)| *k)
+            .min();
         // the list's count from the bytes: a record without entries is 68 bytes (tag, mark,
         // 44 bytes, u32 0, 14 bytes), then the list's tag and a u16 count
         let raw_count = {
@@ -1495,7 +1499,7 @@ pub fn read_resolved_features_with(
     config: Option<&crate::config0::Config0>,
 ) -> Archive {
     let modern = b.len() >= 4 && u16::from_le_bytes([b[2], b[3]]) != 0xffff;
-    let mut pre: HashMap<u32, &'static str> = HashMap::new();
+    let mut pre: HashMap<u32, &'static str> = HashMap::default();
     // only a configuration archive read to the end: after a misread its indices drift
     if let Some(c) = config.filter(|c| c.complete) {
         for (k, name) in &c.classes {
@@ -1556,7 +1560,7 @@ pub fn read_resolved_features_with(
 /// `moCommentsFolder_c` definition is a new feature node, the one after `moCompFeature_c` a new
 /// component, and 37 bytes after `sgPointHandle` an object list.
 fn preloaded_roles(b: &[u8]) -> HashMap<u32, &'static str> {
-    let mut pre = HashMap::new();
+    let mut pre = HashMap::default();
     let mut role = |name: &str, off: usize, label: &'static str| {
         if let Some(i) = crate::container::find(b, name.as_bytes(), 0) {
             let at = i + name.len() + off;
@@ -1590,12 +1594,13 @@ fn preloaded_roles(b: &[u8]) -> HashMap<u32, &'static str> {
 fn mark_class(b: &[u8], start: u32, pre: &HashMap<u32, &'static str>) -> Option<u32> {
     if let Some(k) = pre
         .iter()
-        .find(|(_, v)| **v == "moPMarkRecord_c")
+        .filter(|(_, v)| **v == "moPMarkRecord_c")
         .map(|(k, _)| *k)
+        .min()
     {
         return Some(k);
     }
-    let mut seen: HashMap<u32, Vec<u32>> = HashMap::new();
+    let mut seen: HashMap<u32, Vec<u32>> = HashMap::default();
     for q in 0..b.len().saturating_sub(50) {
         let w = u16::from_le_bytes([b[q], b[q + 1]]);
         if w & 0x8000 == 0 || w == 0xffff {
@@ -1829,13 +1834,24 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                         .filter(|o| o.class == "moRefPlane_c")
                         .filter_map(|o| o.u("id").map(|x| x as u32))
                         .collect();
-                    let tag = |n: &str| r.classes.values().find(|c| c.name == n).map(|c| c.index);
+                    let tag = |n: &str| {
+                        r.classes
+                            .values()
+                            .filter(|c| c.name == n)
+                            .map(|c| c.index)
+                            .min()
+                    };
                     let tags = crate::sketch_scan::ClassTags {
                         comp_ref_plane: tag("moCompRefPlane_c"),
                         face_ref_pln_data: tag("moFaceRefPlnData_c"),
                     };
                     // the features starting inside the stretch
-                    let node = r.pre.iter().find(|(_, v)| **v == "@node").map(|(k, _)| *k);
+                    let node = r
+                        .pre
+                        .iter()
+                        .filter(|(_, v)| **v == "@node")
+                        .map(|(k, _)| *k)
+                        .min();
                     let mut starts = Vec::new();
                     if let Some(node) = node {
                         let mut p = at + 2;
@@ -1991,7 +2007,11 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                                     .filter_map(|o| o.u("id").map(|x| x as u32))
                                     .collect();
                                 let tag = |n: &str| {
-                                    r.classes.values().find(|c| c.name == n).map(|c| c.index)
+                                    r.classes
+                                        .values()
+                                        .filter(|c| c.name == n)
+                                        .map(|c| c.index)
+                                        .min()
                                 };
                                 let tags = crate::sketch_scan::ClassTags {
                                     comp_ref_plane: tag("moCompRefPlane_c"),
@@ -2270,13 +2290,19 @@ fn late_planes(a: &mut Archive, b: &[u8]) {
 fn hole_marks(a: &mut Archive, b: &[u8], pre: &HashMap<u32, &'static str>) {
     let Some(k) = pre
         .iter()
-        .find(|(_, v)| **v == "moPMarkRecord_c")
+        .filter(|(_, v)| **v == "moPMarkRecord_c")
         .map(|(k, _)| *k)
+        .min()
         .or_else(|| mark_class(b, a.start, pre))
     else {
         return;
     };
-    let Some(node) = pre.iter().find(|(_, v)| **v == "@node").map(|(k, _)| *k) else {
+    let Some(node) = pre
+        .iter()
+        .filter(|(_, v)| **v == "@node")
+        .map(|(k, _)| *k)
+        .min()
+    else {
         return;
     };
     let tag = [(k & 0xff) as u8, 0x80 | (k >> 8) as u8];
@@ -2387,7 +2413,11 @@ fn read_with_skips(
     // the one before it and it stepped over together, up to the next feature start (for each
     // of the last six slots, latest first)
     if ran_out(&best)
-        && let Some(node) = pre.iter().find(|(_, v)| **v == "@node").map(|(k, _)| *k)
+        && let Some(node) = pre
+            .iter()
+            .filter(|(_, v)| **v == "@node")
+            .map(|(k, _)| *k)
+            .min()
     {
         // slots where a feature started (not null slots or references)
         let starts: Vec<(usize, usize)> = best
@@ -2472,7 +2502,11 @@ fn plan_reads(
     forbid: &[usize],
     initial: &[(usize, usize, u32)],
 ) -> Archive {
-    let node = pre.iter().find(|(_, v)| **v == "@node").map(|(k, _)| *k);
+    let node = pre
+        .iter()
+        .filter(|(_, v)| **v == "@node")
+        .map(|(k, _)| *k)
+        .min();
     let mut plan: Vec<(usize, usize, u32)> = initial.to_vec();
     let (mut best, _) = run_plan_forbid(b, start, pre, legacy, version, &plan, forbid);
     let Some(node) = node else { return best };

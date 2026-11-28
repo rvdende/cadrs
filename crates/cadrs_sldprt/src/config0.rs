@@ -10,7 +10,7 @@
 //! `obj o`, `b12` raw bytes; `11:` only in SolidWorks 2011 files, `22:` only in later ones),
 //! which [`Reader::seq`] reads as written.
 
-use std::collections::HashMap;
+use crate::det::HashMap;
 
 use crate::archive::{ArchiveError, Reader, Res, Val};
 
@@ -64,7 +64,7 @@ pub fn read_config0(b: &[u8], version: u32) -> Config0 {
 }
 
 fn read_config0_from(b: &[u8], version: u32, legacy: bool, start: u32) -> (Config0, usize) {
-    let mut r = Reader::new(b, start, HashMap::new(), legacy);
+    let mut r = Reader::new(b, start, HashMap::default(), legacy);
     r.version = version;
     r.config0 = true;
     let res = r.object();

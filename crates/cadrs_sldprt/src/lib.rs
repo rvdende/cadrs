@@ -6,6 +6,16 @@
 //! reference implementation (solidworks-converters and the lab notebook's scripts, Apache-2.0);
 //! see `NOTICE`. No SolidWorks or Parasolid code, binaries or SDKs were used.
 
+/// Maps whose iteration order is the same run to run (the reader's choices among equally
+/// good readings must not depend on a random hash seed).
+pub(crate) mod det {
+    pub type HashMap<K, V> = std::collections::HashMap<
+        K,
+        V,
+        std::hash::BuildHasherDefault<std::collections::hash_map::DefaultHasher>,
+    >;
+}
+
 pub mod appearance;
 pub mod archive;
 mod classes;
