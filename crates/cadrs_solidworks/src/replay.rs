@@ -2037,14 +2037,61 @@ impl Replay<'_> {
             }
             None => {}
         }
-        if symmetric || self.plausible(before, x.cut) {
+        if self.plausible(before, x.cut) {
             return Ok(());
         }
-        self.set_kind(id, FeatureKind::Extrude(make(!first)), fr);
-        if !self.plausible(before, x.cut) {
-            self.set_kind(id, FeatureKind::Extrude(make(first)), fr);
-            fr.notes.push("its direction could not be told".into());
+        // No body to check against: the other way, then (an end the tree read wrongly, or one
+        // that can't be met: up to next with nothing ahead) through all either way or both,
+        // blind either way, kept at the first that's plausible.
+        let base = make(first);
+        let d = base.depth;
+        let mut tries: Vec<ExtrudeFeature> = Vec::new();
+        if !symmetric {
+            tries.push(make(!first));
         }
+        for flip in [first, !first] {
+            tries.push(ExtrudeFeature {
+                end: EndType::ThroughAll,
+                symmetric: false,
+                second: None,
+                flip,
+                ..base.clone()
+            });
+        }
+        tries.push(ExtrudeFeature {
+            end: EndType::ThroughAll,
+            symmetric: false,
+            flip: first,
+            second: Some(EndCondition {
+                end: EndType::ThroughAll,
+                depth: d,
+                depth_expr: base.depth_expr.clone(),
+                up_to: None,
+                offset: None,
+            }),
+            ..base.clone()
+        });
+        for flip in [first, !first] {
+            tries.push(ExtrudeFeature {
+                end: EndType::Blind,
+                symmetric: false,
+                second: None,
+                flip,
+                ..base.clone()
+            });
+        }
+        for t in tries {
+            self.set_kind(id, FeatureKind::Extrude(t), fr);
+            if self.plausible(before, x.cut) {
+                fr.notes.push(
+                    "its end isn't checked (no body after it): the first plausible end is taken"
+                        .into(),
+                );
+                return Ok(());
+            }
+        }
+        self.set_kind(id, FeatureKind::Extrude(base), fr);
+        fr.notes.push("its direction could not be told".into());
         Ok(())
     }
 
