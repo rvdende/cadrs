@@ -1112,9 +1112,10 @@ pub fn feature_tree_with(
                 }
                 // folders whose read stopped inside (the configuration table's, the reference
                 // axes'): stepping over them loses nothing to build
+                // (and an attribute: its parameters only, nothing to build)
                 if matches!(
                     o.class.as_str(),
-                    "moConfigTableFolder_c" | "moRefAxisFtrFolder_c"
+                    "moConfigTableFolder_c" | "moRefAxisFtrFolder_c" | "moAttribute_c"
                 ) {
                     f.kind = FeatureKind::Folder;
                 }
@@ -1157,7 +1158,11 @@ pub fn feature_tree_with(
                 // LocalBodies (StockBodies), whatever its own read did
                 if matches!(
                     o.class.as_str(),
-                    "moBaseBody_c" | "moMBimport_c" | "moSavedExtBody_c" | "moMirrorStock_c"
+                    "moBaseBody_c"
+                        | "moMBimport_c"
+                        | "moSavedExtBody_c"
+                        | "moMirrorStock_c"
+                        | "moStock_c"
                 ) {
                     f.kind = FeatureKind::ImportedBody;
                 }
@@ -1563,9 +1568,8 @@ impl Cx<'_> {
                     features_guessed: false,
                 })
             }
-            "moBaseBody_c" | "moMBimport_c" | "moSavedExtBody_c" | "moMirrorStock_c" => {
-                FeatureKind::ImportedBody
-            }
+            "moBaseBody_c" | "moMBimport_c" | "moSavedExtBody_c" | "moMirrorStock_c"
+            | "moStock_c" => FeatureKind::ImportedBody,
             "moScale_c" => match o.vec3("factors") {
                 Some(factors) => FeatureKind::Scale(Scale { factors }),
                 None => FeatureKind::Unknown,
@@ -1604,6 +1608,7 @@ impl Cx<'_> {
                         | "moAmbientLight_c"
                         | "moDirectionLight_c"
                         | "moEnvFolder_c"
+                        | "moAttribute_c"
                 ) =>
             {
                 FeatureKind::Folder

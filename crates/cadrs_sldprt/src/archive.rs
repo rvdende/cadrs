@@ -2073,6 +2073,23 @@ fn class_defs(b: &[u8]) -> Vec<String> {
     out
 }
 
+/// The feature id in the node of the feature that starts at `t` (a start
+/// [`next_feature_start`] found).
+fn node_id_at(b: &[u8], t: usize, node: u32) -> Option<u32> {
+    let pat = [
+        (node & 0xff) as u8,
+        0x80 | (node >> 8) as u8,
+        0xff,
+        0xfe,
+        0xff,
+    ];
+    let i = crate::container::find_at(&b[..b.len().min(t + 96)], &pat, t)?;
+    let n = usize::from(*b.get(i + 5)?);
+    let at = i + 6 + 2 * n;
+    b.get(at + 8..at + 12)
+        .map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+}
+
 /// The start of the next feature at or after `from`: a new object of the feature-node class
 /// (`node`) followed by a Unicode name, behind its feature's class tag or class definition.
 fn next_feature_start(b: &[u8], from: usize, node: u32) -> Option<usize> {
@@ -2420,21 +2437,6 @@ fn plan_reads(
         // taking it as one runs out of slots, leaving the stream's rest unread: then the next
         // start after it (up to two more), the first whose read doesn't run out (else the one
         // that reads furthest)
-        let mut starts = Vec::new();
-        let mut from = best.stopped_at;
-        while starts.len() < 3 {
-            let Some(t) = next_feature_start(b, from, node) else {
-                break;
-            };
-            starts.push(t);
-            from = t + 1;
-        }
-        if starts.is_empty() {
-            break;
-        }
-        // a sketch holds no feature of its own: its stretch ends at the next feature start (a
-        // later one would step over a top-level feature, as an extrude after a sketch whose
-        // read stopped early)
         let class_at_slot =
             best.slot_starts
                 .iter()
@@ -2452,6 +2454,38 @@ fn plan_reads(
                         .map(|(_, c)| c.clone())
                         .or_else(|| pre.get(&k).map(|c| c.to_string()))
                 });
+        // a hole wizard's profile and position sketches (made with it, before it: lower ids)
+        // are written inside it: no start of one ends its stretch
+        let hole_id = matches!(
+            class_at_slot.as_deref(),
+            Some("moHoleWzd_c" | "moAdvHoleWzd_c")
+        )
+        .then(|| {
+            // (its node's id from the bytes: the read that stopped in it kept no fields)
+            let at = best.slot_starts.iter().find(|(s, _)| *s == slot)?.1;
+            node_id_at(b, at, node)
+        })
+        .flatten();
+        let mut starts = Vec::new();
+        let mut from = best.stopped_at;
+        while starts.len() < 3 {
+            let Some(t) = next_feature_start(b, from, node) else {
+                break;
+            };
+            from = t + 1;
+            if let Some(h) = hole_id
+                && node_id_at(b, t, node).is_some_and(|id| id < h)
+            {
+                continue;
+            }
+            starts.push(t);
+        }
+        if starts.is_empty() {
+            break;
+        }
+        // a sketch holds no feature of its own: its stretch ends at the next feature start (a
+        // later one would step over a top-level feature, as an extrude after a sketch whose
+        // read stopped early)
         if class_at_slot.as_deref() == Some("moProfileFeature_c") {
             starts.truncate(1);
         }
@@ -2485,8 +2519,19 @@ fn plan_reads(
                 found = Some(h);
             }
         }
-        let Some((a, to, delta)) = found else { break };
+        let Some((a, to, delta)) = found else {
+            if plan_debug() {
+                eprintln!("plan: slot {slot}: no end found (starts {starts:?})");
+            }
+            break;
+        };
         if !a.complete() && a.stopped_at <= to {
+            if plan_debug() {
+                eprintln!(
+                    "plan: slot {slot}: the best end {to} (delta {delta}) reads only to {} ({:?})",
+                    a.stopped_at, a.error
+                );
+            }
             break;
         }
         if plan_debug() {

@@ -721,13 +721,6 @@ impl Reader<'_> {
                 }
                 let from = self.object()?;
                 self.put(id, "from", from);
-                // (a 2023 part: u32 −1 after it, then the next feature)
-                if !legacy
-                    && self.peek_u32_at(self.p) == u32::MAX
-                    && self.next_is_feature(self.p + 4)
-                {
-                    self.skip(4)?;
-                }
             }
             // where an extrude starts: u32 type; 0 (the sketch plane): 28 bytes; otherwise the
             // face or surface it starts from, then data not decoded up to the next feature
@@ -3019,6 +3012,18 @@ impl Reader<'_> {
                 self.put(id, "scale2", s);
                 self.skip(5)?;
             }
+        }
+        // (a 2017 sketch on a face can hold more placement data than read here: it ends,
+        // as the others, with a scale of 1, a byte and u32 4, before the profile's
+        // u32 −1; within 400 bytes, no object in between)
+        const END: [u8; 11] = [0xf0, 0x3f, 0, 4, 0, 0, 0, 0xff, 0xff, 0xff, 0xff];
+        if self.v2017()
+            && self.b.get(self.p.wrapping_sub(4)..self.p) != Some(&[4, 0, 0, 0][..])
+            && let Some(q) =
+                crate::container::find(&self.b[..self.b.len().min(self.p + 400)], &END, self.p)
+            && crate::archive::class_defs_in(&self.b[self.p..q]).is_empty()
+        {
+            self.skip(q + 7 - self.p)?;
         }
         Ok(())
     }
