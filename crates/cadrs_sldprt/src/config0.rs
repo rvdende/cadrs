@@ -640,21 +640,21 @@ impl Reader<'_> {
             "moCompGlobalVar_c" => (|| {
                 let c = self.object()?;
                 self.put(id, "comp", c);
-                self.to_after_marks()?;
+                self.skip_to_after_marks()?;
                 self.seq(id, "str value")
             })(),
             // the property: its component, its name, a version block
             "moCompCustomProperty_c" => (|| {
                 let c = self.object()?;
                 self.put(id, "comp", c);
-                self.to_after_marks()
+                self.skip_to_after_marks()
             })(),
             // the dimension: its value (metres or radians), its handle, a version block
             "moDimRefWrapper_c" => (|| {
                 self.seq(id, "f64 value")?;
                 let h = self.object()?;
                 self.put(id, "handle", h);
-                self.to_after_marks()
+                self.skip_to_after_marks()
             })(),
             "moFeatColorTab_c" => self.seq(id, "u32 a, u16 b, u32 c, b8 d"),
             "moSketchBlockMgr_c" => (|| {
@@ -838,7 +838,7 @@ impl Reader<'_> {
 
     /// Past a version block of an equation's term: its two i32 −12345 (within 1024 bytes, no
     /// class definition before them), then up to the string after them.
-    fn to_after_marks(&mut self) -> Res<()> {
+    fn skip_to_after_marks(&mut self) -> Res<()> {
         const TWO: [u8; 8] = [0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff];
         // (a dimension's display data before it: some 300 bytes)
         let end = self.b.len().min(self.p + 1024);

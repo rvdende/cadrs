@@ -750,7 +750,9 @@ impl Reader<'_> {
                 let e = self.objects_n(n.into())?;
                 self.put(id, "edges", e);
             }
-            "moFilletSurfIdRep_c" => {
+            // (an edge of a wire body, a helix: as a fillet's face, the context, the feature
+            // and an index)
+            "moFilletSurfIdRep_c" | "moWireEdgeIdRep_c" => {
                 self.rep_head(id)?;
                 let a = self.u32()?;
                 self.put(id, "a", a);
@@ -2822,6 +2824,13 @@ impl Reader<'_> {
                 v if v < 12000 => 34,
                 _ => 38,
             };
+            // (no name in some: a 2017 part's helix edge in an equation, where the next object
+            // follows the block's 32 bytes)
+            let str_at = |r: &Self, at: usize| r.b.get(at..at + 3) == Some(&[0xff, 0xfe, 0xff][..]);
+            if !str_at(self, q + d) && self.object_starts_at(q + 32, false) {
+                self.skip(q + 32 - self.p)?;
+                return Ok(());
+            }
             self.skip(q + d - self.p)?;
             // (an axis's line, in 2019: its points before the name)
             let name_at =
@@ -3091,8 +3100,13 @@ impl Reader<'_> {
             // edges); then a null and a tail: 14 bytes in all, fewer in a list of edges (where
             // the next edge follows)
             let mut more = Vec::new();
-            let rep = |r: &Self| r.class_at(r.p).is_some_and(|c| c.ends_with("IdRep_c"));
-            if !self.legacy && (9000..15000).contains(&self.version) {
+            let rep = |r: &Self| {
+                r.class_at(r.p).is_some_and(|c| c.ends_with("IdRep_c"))
+                    || r.unnamed_shifted().is_some()
+            };
+            // (also in a shifted trial read of a later file: a pattern's direction edge, named
+            // by both its faces)
+            if !self.legacy && ((9000..15000).contains(&self.version) || self.class_shift > 0) {
                 while rep(self) {
                     more.push(self.chain_object()?);
                 }
@@ -3192,8 +3206,41 @@ impl Reader<'_> {
     /// reads with plausible values and is followed by an object or a null is taken (and kept
     /// for the class).
     fn rep_object(&mut self) -> Res<Val> {
-        let Some(k) = self.unnamed_preloaded() else {
-            return self.object();
+        // (also an archive class no definition read names, in a shifted trial read: tried the
+        // same way, named in the reader's classes)
+        // (in a shifted trial read, one named as a class that isn't a representation also:
+        // the name came from a guess in a stretch stepped over)
+        let not_rep = || {
+            let t = self.peek_u16();
+            let k = self.shifted(u32::from(t & 0x7fff));
+            (self.class_shift > 0
+                && t & 0x8000 != 0
+                && t != 0xffff
+                && k >= self.start
+                && self.class_name(k).is_some_and(|c| !c.ends_with("IdRep_c")))
+            .then_some(k)
+        };
+        let (k, own) = match (
+            self.unnamed_preloaded(),
+            self.unnamed_shifted().or_else(not_rep),
+        ) {
+            (Some(k), _) => (k, false),
+            (None, Some(k)) => (k, true),
+            (None, None) => return self.object(),
+        };
+        let before = own.then(|| self.classes.get(&k).cloned()).flatten();
+        let name = |r: &mut Self, cand: &'static str| {
+            if own {
+                r.classes.insert(
+                    k,
+                    crate::archive::Class {
+                        name: cand.to_string(),
+                        index: k,
+                    },
+                );
+            } else {
+                r.pre.insert(k, cand);
+            }
         };
         const REPS: [&str; 6] = [
             "moFromSktEntSurfIdRep_c",
@@ -3209,7 +3256,7 @@ impl Reader<'_> {
         let mut best: Option<(usize, &str)> = None;
         for cand in REPS {
             let cp = self.checkpoint();
-            self.pre.insert(k, cand);
+            name(self, cand);
             if let Ok(v) = self.object() {
                 let o = v.index().and_then(|i| self.get(i));
                 // sketch entity ids start at 1; a cap is end 0 or 1, then 0; a side face's three
@@ -3219,6 +3266,10 @@ impl Reader<'_> {
                         && o.u("end").is_none_or(|e| e <= 1)
                         && o.u("b").is_none_or(|b| b == 0)
                         && o.u("a").is_none_or(|e| e < 100_000)
+                        // (an end face's third int is small: a class tag read as one isn't)
+                        && o.get("c")
+                            .and_then(Val::as_i64)
+                            .is_none_or(|c| c.abs() < 0x8000)
                         && o.list("ints")
                             .first()
                             .and_then(Val::as_i64)
@@ -3230,16 +3281,25 @@ impl Reader<'_> {
                 });
                 let next = self.peek_u16();
                 let ok = plausible
-                    && (next == 0 || self.object_starts_at(self.p, false) || next < 0x7fff);
+                    && (next == 0
+                        || self.object_starts_at(self.p, false)
+                        || self.unnamed_shifted().is_some()
+                        || next < 0x7fff);
                 if ok && best.is_none_or(|(end, _)| self.p > end) {
                     best = Some((self.p, cand));
                 }
             }
             self.rollback(cp);
             self.pending_child = None;
+            if own {
+                match &before {
+                    Some(c) => self.classes.insert(k, c.clone()),
+                    None => self.classes.remove(&k),
+                };
+            }
         }
         if let Some((_, cand)) = best {
-            self.pre.insert(k, cand);
+            name(self, cand);
             return self.object();
         }
         self.object()
