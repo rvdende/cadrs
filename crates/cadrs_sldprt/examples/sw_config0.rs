@@ -5,9 +5,10 @@ fn main() {
     let cfg = doc.active_config().unwrap_or(0);
     let c = doc.config_archive(cfg).unwrap();
     println!(
-        "version {:?} complete {} next {} error {:?}",
+        "version {:?} complete {} start {} next {} error {:?}",
         doc.version(),
         c.complete,
+        c.start,
         c.next,
         c.error
     );

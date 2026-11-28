@@ -25,12 +25,43 @@ pub struct Config0 {
     pub complete: bool,
     pub error: Option<ArchiveError>,
     pub legacy: bool,
+    /// The stream's first index.
+    pub start: u32,
 }
 
 /// Reads a `Config-N` stream.
+///
+/// The stream's first index isn't always the same: the archive that wrote it had sometimes
+/// given out an index or two before (2 in most parts, 3 or 4 in some, 1 in 2015–2017 ones),
+/// and nothing in the stream says which. Each is tried; a complete read wins, otherwise the
+/// one that read furthest.
 pub fn read_config0(b: &[u8], version: u32) -> Config0 {
     let legacy = crate::container::find(&b[..b.len().min(40)], b"moHeader_c", 0).is_some();
-    let mut r = Reader::new(b, if legacy { 1 } else { 2 }, HashMap::new(), legacy);
+    // (`CADRS_SW_C0_START=<n>` tries only that one, for tracing)
+    let forced = std::env::var("CADRS_SW_C0_START")
+        .ok()
+        .and_then(|s| s.parse::<u32>().ok());
+    let starts = match forced {
+        Some(s) => vec![s],
+        None if legacy => vec![1],
+        None => vec![2, 3, 4, 1],
+    };
+    let mut best: Option<(Config0, usize)> = None;
+    for start in starts {
+        let (c, at) = read_config0_from(b, version, legacy, start);
+        if c.complete {
+            return c;
+        }
+        if best.as_ref().is_none_or(|(_, a)| at > *a) {
+            best = Some((c, at));
+        }
+    }
+    best.map(|(c, _)| c)
+        .unwrap_or_else(|| read_config0_from(b, version, legacy, 2).0)
+}
+
+fn read_config0_from(b: &[u8], version: u32, legacy: bool, start: u32) -> (Config0, usize) {
+    let mut r = Reader::new(b, start, HashMap::new(), legacy);
     r.version = version;
     r.config0 = true;
     let res = r.object();
@@ -43,7 +74,16 @@ pub fn read_config0(b: &[u8], version: u32) -> Config0 {
         }),
         Ok(_) => None,
     };
-    Config0 {
+    let at = match &error {
+        Some(
+            ArchiveError::UnknownClass { at, .. }
+            | ArchiveError::TopRef { at, .. }
+            | ArchiveError::NoReader { at, .. }
+            | ArchiveError::Other { at, .. },
+        ) => *at,
+        None => r.p,
+    };
+    let c = Config0 {
         classes: r
             .classes
             .iter()
@@ -53,7 +93,9 @@ pub fn read_config0(b: &[u8], version: u32) -> Config0 {
         complete,
         error,
         legacy,
-    }
+        start,
+    };
+    (c, at)
 }
 
 const UNIT: &str = "u32 unit, u32 a, f64 round, u32 decimals, u32 b, f64 angle, u32*4 c, 22:b14";
@@ -62,15 +104,34 @@ const LIGHT: &str =
 const THREADS_HEAD: &str = "u32*3 b, u32 c, u32 d";
 const THREADS: &str = "f64 e, f64*3 f, f64*3 g, f64*3 h, f64 k, b16 l, u32 m, b16 n, f64 p, 22:b16 q, 22:str s1, \
                        22:str s2, 22:b28 t, 22:f64*9 rot, 22:u32 u, 22:u32 v, 22:u16 w";
-const VISUAL: &str = "u32 color, u32 a, u32 b, str s0, str material, f64*4 v, b20, u32*5 c, str s1, u32*4 d, \
+// (visual properties: up to `maps`, then a texture mapping per map, then the rest)
+const VISUAL: &str = "u32 color, u32 a, u32 b, str s0, str material, f64*4 v, f64*2 w, u32 maps";
+const TEXTURE_MAP: &str = "b104, str texture, b6, f64*2 scale, u32 t";
+// (the tail changes with the version: 2021 adds 104 bytes, 2022 a second u32, 2024 a
+// u32 at the end, 2025 drops the 104 bytes and adds a block of 192 bytes and strings)
+const VISUAL_REST: &str = "u32*5 c, str s1, u32*4 d, \
     str appearance, u8 e, u32 color2, f32*4 f0, f32 f1, f32*4 f2, f32 f3, u32 g, f32 h0, f32 h1, f32*3 h2, b12, \
     str texture, u32 color3, f32 k0, f32 k1, str s2, f32*2 k2, u32 m0, u32 m1, f32*11 m2, f32 angle, f32 n0, \
     11:f32 n1, 11:str s5, 11:u32*2 q0, 11:str s6, 11:u32*2 q1, \
-    22:f32*2 n1, 22:str s3, 22:u32 p0, 22:str*3 s4, 22:b92, 22:str s5, 22:u32*2 q0, 22:str s6, 22:u32*2 q1, \
-    22:str s7, 22:u32 q2, 22:u32 q3, 22:i32 q4, 22:u32*2 q5";
+    22:f32*2 n1, 22:str s3, 22:u32 p0, \
+    14000-19000:str*3 s4, 14000-19000:b92, 14000:str s5, -15000:u32 q0, 15000:u32*2 q0, \
+    22:str s6, 22:u32*2 q1, 22:str s7, 22:u32 q2, 22:u32 q3, 22:i32 q4, 22:u32*2 q5, 17000:u32 q6, \
+    19000:b192, 19000:str*5 s8, 19000:f32 r0, 19000:str*2 s9, 19000:u32*2 r1, 19000:f32*5 r2, \
+    19000:str*2 s10, 19000:f32*2 r3, 19000:str*3 s11";
 
 impl Reader<'_> {
     /// Reads fields by a field list (see the module doc). Named scalars are kept on the object.
+    fn visual(&mut self, id: usize) -> Res<()> {
+        self.seq(id, VISUAL)?;
+        let maps = self.objects[id].u("maps").unwrap_or(0);
+        if !self.legacy && maps <= 8 {
+            for _ in 0..maps {
+                self.seq(id, TEXTURE_MAP)?;
+            }
+        }
+        self.seq(id, VISUAL_REST)
+    }
+
     pub(crate) fn seq(&mut self, id: usize, spec: &str) -> Res<()> {
         for f in spec.split(',').map(str::trim).filter(|f| !f.is_empty()) {
             let (only, f) = match f.split_once(':') {
@@ -80,6 +141,16 @@ impl Reader<'_> {
             match only {
                 Some("11") if !self.legacy => continue,
                 Some("22") if self.legacy => continue,
+                // (`N:` from version N on, `-N:` before it, `N-M:` from N to before M; never
+                // in 2011 files)
+                Some(o) if o.len() > 2 => {
+                    let (from, to) = o.split_once('-').unwrap_or((o, ""));
+                    let from = from.parse::<u32>().unwrap_or(0);
+                    let to = to.parse::<u32>().unwrap_or(u32::MAX);
+                    if self.legacy || self.version < from || self.version >= to {
+                        continue;
+                    }
+                }
                 _ => {}
             }
             let (ty, name) = match f.split_once(' ') {
@@ -166,7 +237,18 @@ impl Reader<'_> {
                 Ok(())
             })(),
             "moStamp_c" => self.seq(id, "u32 a, u16 b, u32 time, str what"),
-            "moVisualProperties_c" => self.seq(id, VISUAL),
+            "moVisualProperties_c" => self.visual(id),
+            // (the part's list, 2018–2021: 4 bytes after its items)
+            "suObList"
+                if !self.legacy && (11000..15000).contains(&self.version) && self.depth == 2 =>
+            {
+                (|| {
+                    let n = self.count()?;
+                    let items = self.objects_n(n)?;
+                    self.put(id, "items", items);
+                    self.skip(4)
+                })()
+            }
             "moUnitsTable_c" => (|| {
                 let n = self.count()?;
                 for _ in 0..n {
@@ -207,7 +289,24 @@ impl Reader<'_> {
                 }
                 self.seq(id, "22:b6 f")
             })(),
-            "moUnitComponent_c" if self.config0 => self.seq(id, "u32 a, u32 b, u16 c"),
+            // (with display properties: u16 2, u8, u32, u32 1, then visual properties as the
+            // part's, its colour first)
+            // (a component inside a picked face or edge has the feature tree's layout)
+            "moUnitComponent_c"
+                if self.config0
+                    && !self.legacy
+                    && !self.inside("moCompFace_c")
+                    && !self.inside("moCompEdge_c")
+                    && self.peek_u32_at(self.p + 7) == 1 =>
+            {
+                self.seq(id, "u16 a, u8 b, u32 c, u32 n")
+                    .and_then(|_| self.visual(id))
+            }
+            "moUnitComponent_c"
+                if self.config0 && !self.inside("moCompFace_c") && !self.inside("moCompEdge_c") =>
+            {
+                self.seq(id, "u32 a, u32 b, u16 c")
+            }
             "gcCurvatureObject_c" => self.seq(id, "f64*5 v, b8 filetime"),
             "moTransRefPlaneData_c" => (|| {
                 self.seq(
@@ -248,13 +347,25 @@ impl Reader<'_> {
             })(),
             "uoModelData_c" => self.seq(id, "b28, 22:b4, u32 a, u32*2 b, u32 c, u32 d"),
             "moAtom_c" => (|| {
+                // (a named atom's name is a node name holding the fields an unnamed one has
+                // after its null)
+                let named =
+                    !self.legacy && self.class_at(self.p).is_some_and(|c| c == "moNodeName_c");
+                self.part_node = named;
                 self.object()?;
+                self.part_node = false;
+                if !named {
+                    self.seq(id, "u32 a, u32 flags, i32 id, u32 b, 22:str s, 22:u32 c0")?;
+                }
                 self.seq(
                     id,
-                    "u32 a, u32 flags, i32 id, u32 b, 22:str s, 22:u32 c0, u32*2 c, u32 kind, u32 d, u32 n1, u32 n2, \
+                    "u32*2 c, u32 kind, u32 d, u32 n1, u32 n2, \
                      u32*3 e, u32 f, i32 g, u32 h, u32 k, u32 m, u32 six",
                 )?;
-                if self.objects[id].u("kind") == Some(102) {
+                // (kind 102: an inner atom, when there is one, holds the rest)
+                if self.objects[id].u("kind") == Some(102)
+                    && (self.legacy || self.object_starts_at(self.p, true))
+                {
                     self.object()?;
                     return Ok(());
                 }
@@ -328,12 +439,20 @@ impl Reader<'_> {
         }
         self.seq(
             id,
-            "f64*3 t, f64 s, f64*3 t2, u16 a, f64 scale, b3 b, i32 c, f64 d, u32 e, u32 number, 22:b32",
+            "f64*3 t, f64 s, f64*3 t2, u16 a, f64 scale, b3 b, i32 c, f64 d, u32 e, u32 number, \
+             -10000:b8, 10000-15000:b28, 15000:b32",
         )
     }
 
     fn pmark_config(&mut self, id: usize) -> Res<()> {
-        self.seq(id, "u32 version, u32 b, u32 c, u32 n")?;
+        // (k records of an id and a u16, then n features)
+        self.seq(id, "u32 version, u32 b, u32 k")?;
+        let k = self.objects[id].u("k").unwrap_or(0);
+        if k > 10_000 {
+            return self.err(format!("{k} mark records"));
+        }
+        self.skip(6 * k as usize)?;
+        self.seq(id, "u32 n")?;
         let n = self.objects[id].u("n").unwrap_or(0);
         for _ in 0..n {
             self.feature(id)?;

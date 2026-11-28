@@ -285,6 +285,8 @@ pub struct Reader<'a> {
     jumps: Vec<usize>,
     /// Where each top-level slot read started (slot, byte).
     slot_starts: Vec<(usize, usize)>,
+    /// How many trial reads were kept ([`Self::read_kept`]).
+    kept: usize,
 }
 
 impl<'a> Reader<'a> {
@@ -329,6 +331,7 @@ impl<'a> Reader<'a> {
             forbid: Vec::new(),
             jumps: Vec::new(),
             slot_starts: Vec::new(),
+            kept: 0,
         }
     }
 
@@ -938,6 +941,45 @@ impl<'a> Reader<'a> {
         None
     }
 
+    /// Reads one object at `at` on trial and keeps what it read: the reader is put back as it
+    /// was, and the objects read are added under indices of their own (from `0x7e00_0000`, so
+    /// no later read can take them), references among them rewritten. Returns the object.
+    fn read_kept(&mut self, at: usize) -> Option<Val> {
+        let first = self.objects.len();
+        let next = self.next;
+        let (val, objects) = self.speculate(|r| {
+            r.p = at;
+            let v = r.object().ok()?;
+            Some((v, r.objects[first..].to_vec()))
+        })?;
+        let base = 0x7e00_0000 + self.kept as u32 * 0x1_0000;
+        self.kept += 1;
+        let remap = |v: &Val| -> Val {
+            fn walk(v: &Val, next: u32, base: u32) -> Val {
+                match v {
+                    Val::Obj(i) if *i >= next => Val::Obj(base + (i - next)),
+                    Val::Ref(i) if *i >= next => Val::Ref(base + (i - next)),
+                    Val::List(l) => Val::List(l.iter().map(|x| walk(x, next, base)).collect()),
+                    x => x.clone(),
+                }
+            }
+            walk(v, next, base)
+        };
+        for mut o in objects {
+            if o.index < next {
+                continue;
+            }
+            o.index = base + (o.index - next);
+            for f in &mut o.fields {
+                f.1 = remap(&f.1);
+            }
+            let id = self.objects.len();
+            self.by_index.insert(o.index, id);
+            self.objects.push(o);
+        }
+        Some(remap(&val))
+    }
+
     /// Runs `f` and then puts the reader back exactly as it was (position, objects, classes
     /// and every piece of reading context), so a trial read leaves no trace.
     fn speculate<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
@@ -1478,6 +1520,7 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                     pattern_features: Vec::new(),
                     pattern_count: None,
                     plane_ref: None,
+                    plane_obj: None,
                     revolve: None,
                 });
                 if r.skipped
@@ -1504,10 +1547,20 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                         .filter_map(|o| o.u("id").map(|x| x as u32))
                         .collect();
                     let plane = crate::sketch_scan::scan_plane_ref(&r.b[at..to], &planes);
+                    // a mirror's plane component: the first after its feature-data record
+                    let plane_obj = r.scan_mark_at(at, to).and_then(|(_, q, _)| {
+                        let start = (q..to).find(|&p| {
+                            r.class_at(p).is_some_and(|c| {
+                                matches!(c.as_str(), "moCompRefPlane_c" | "moCompFace_c")
+                            })
+                        })?;
+                        r.read_kept(start)
+                    });
                     if let Some(k) = r.skipped.last_mut() {
                         k.pattern_features = fs;
                         k.pattern_count = n;
                         k.plane_ref = plane;
+                        k.plane_obj = plane_obj;
                     }
                 }
                 if r.skipped.last().is_some_and(|k| k.class == "moRefAxis_c") {
@@ -1656,6 +1709,9 @@ pub struct Skip {
     /// For a mirror (or a feature whose class wasn't read): a plane it refers to, by signature
     /// (id, stamp).
     pub plane_ref: Option<(u32, u32)>,
+    /// For a mirror: its plane's component (a `moCompRefPlane_c` or `moCompFace_c`), read on
+    /// trial and kept.
+    pub plane_obj: Option<Val>,
     /// For a revolve: its axis and end condition, read on trial.
     pub revolve: Option<ScannedRevolve>,
 }

@@ -623,6 +623,23 @@ pub fn feature_tree_with(
         if let Some(o) = a.get(i) {
             let mut f = cx.feature(o);
             f.mark = f.mark.or_else(|| a.top_marks.get(&i).copied());
+            // a profile reusing another's sketch whose own read didn't type (a scanned one):
+            // the tree's copy of it, with this profile's contours
+            if o.class == "moProfileFeature_c"
+                && matches!(f.kind, FeatureKind::Unknown)
+                && let Some(src) = cx
+                    .obj(o.get("sketch"))
+                    .filter(|s| s.class == "moProfileFeature_c")
+                && let Some(id) = src.u("id")
+                && let Some(FeatureKind::Sketch(sk)) = features
+                    .iter()
+                    .find(|x: &&Feature| u64::from(x.id) == id)
+                    .map(|x| &x.kind)
+            {
+                let mut sk = sk.clone();
+                sk.contours = cx.contours_in(o);
+                f.kind = FeatureKind::Sketch(sk);
+            }
             // a pattern or mirror whose list of features doesn't resolve (indices drifted over
             // stretches stepped over): the last features before it that change the body, as
             // many as its list holds
@@ -852,9 +869,20 @@ pub fn feature_tree_with(
                                 features: pfeatures,
                                 faces: Vec::new(),
                                 bodies: Vec::new(),
-                                plane: k.plane_ref.map(|(id, stamp)| {
-                                    PlaneReference::Plane(FeatureRef { id, stamp })
-                                }),
+                                plane: k
+                                    .plane_obj
+                                    .as_ref()
+                                    .and_then(|v| cx.obj(Some(v)))
+                                    .and_then(|r| match r.class.as_str() {
+                                        "moCompRefPlane_c" => cx.fref(r).map(PlaneReference::Plane),
+                                        "moCompFace_c" => cx.comp_face(r).map(PlaneReference::Face),
+                                        _ => None,
+                                    })
+                                    .or_else(|| {
+                                        k.plane_ref.map(|(id, stamp)| {
+                                            PlaneReference::Plane(FeatureRef { id, stamp })
+                                        })
+                                    }),
                                 features_guessed: guessed,
                             });
                         }

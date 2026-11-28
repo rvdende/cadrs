@@ -1731,7 +1731,7 @@ impl Reader<'_> {
     }
 
     /// Whether an object of class `class` is still being read (an owner of the one being read).
-    fn inside(&self, class: &str) -> bool {
+    pub(crate) fn inside(&self, class: &str) -> bool {
         self.objects
             .iter()
             .rev()
@@ -1799,7 +1799,7 @@ impl Reader<'_> {
         }
     }
 
-    fn objects_n(&mut self, n: u32) -> Res<Vec<Val>> {
+    pub(crate) fn objects_n(&mut self, n: u32) -> Res<Vec<Val>> {
         let mut out = Vec::with_capacity(n.min(4096) as usize);
         for _ in 0..n {
             out.push(self.object()?);

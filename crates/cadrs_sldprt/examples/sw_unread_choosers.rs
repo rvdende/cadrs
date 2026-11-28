@@ -41,8 +41,20 @@ fn main() {
             };
             let span = &s[from..to.min(s.len())];
             let def = span.windows(18).any(|w| w == b"moContourChooser_c");
-            let _ = tag;
-            let tagged = false;
+            // by tag: the chooser's tag, a u16 count of contours (1..64), then a contour's
+            // definition or tag
+            let one = a
+                .classes
+                .iter()
+                .find(|(_, n)| n == "moOneContour_c")
+                .map(|(k, _)| [(*k & 0xff) as u8, 0x80 | (*k >> 8) as u8]);
+            let tagged = tag.is_some_and(|t| {
+                span.windows(6).any(|w| {
+                    w[..2] == t
+                        && (1..64).contains(&u16::from_le_bytes([w[2], w[3]]))
+                        && (w[4..6] == [0xff, 0xff] || one.is_some_and(|o| w[4..6] == o))
+                })
+            });
             if def || tagged {
                 with += 1;
                 if x.contours.is_empty() {
