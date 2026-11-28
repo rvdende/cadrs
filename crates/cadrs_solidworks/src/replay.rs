@@ -2218,11 +2218,27 @@ impl Replay<'_> {
                 !self.local_taken[i] && self.local_bodies[i].0.as_deref().is_some_and(named)
             })
             .collect();
-        if picked.is_empty() {
-            picked.extend(
-                (0..self.local_bodies.len())
-                    .find(|&i| !self.local_taken[i] && self.local_bodies[i].0.is_none()),
-            );
+        // The last imported body in the tree also takes the unnamed sections left (bodies of
+        // one import written without names: 2e6e140a has one named and seven unnamed).
+        let last_import = self
+            .tree
+            .features
+            .iter()
+            .rev()
+            .find(|x| matches!(x.kind, SwKind::ImportedBody | SwKind::ImportedSurface))
+            .is_some_and(|x| x.id == f.id);
+        let unnamed = |i: usize, taken: &[bool]| {
+            !taken[i] && self.local_bodies[i].0.as_deref().is_none_or(str::is_empty)
+        };
+        if picked.is_empty() || last_import {
+            let more: Vec<usize> = (0..self.local_bodies.len())
+                .filter(|&i| unnamed(i, &self.local_taken) && !picked.contains(&i))
+                .collect();
+            if last_import {
+                picked.extend(more);
+            } else {
+                picked.extend(more.first());
+            }
         }
         if picked.is_empty() {
             return Err("its body is not in the file (LocalBodies)".into());
