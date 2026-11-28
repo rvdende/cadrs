@@ -353,7 +353,22 @@ impl SwDocument {
             Some(v * unit?)
         };
         let mut t = features::feature_tree_with(&a, &lookup, &sketches);
-        for f in &mut t.features {
+        // each feature's predecessor that isn't a sketch: its id (an advanced hole's sketches
+        // are the KeyWords sketches between it and the hole)
+        let before: Vec<u32> = (0..t.features.len())
+            .map(|i| {
+                t.features[..i]
+                    .iter()
+                    .rev()
+                    .find(|g| {
+                        !matches!(g.kind, features::FeatureKind::Sketch(_))
+                            && g.class != "moProfileFeature_c"
+                            && g.id < t.features[i].id
+                    })
+                    .map_or(0, |g| g.id)
+            })
+            .collect();
+        for (fi, f) in t.features.iter_mut().enumerate() {
             // children not read: KeyWords' (its sketch)
             if f.children.is_empty()
                 && let Some(k) = kw
@@ -667,6 +682,44 @@ impl SwDocument {
                 && let Some(h) = hole_from_keywords(&kw, f.id, &f.name, unit)
             {
                 f.kind = features::FeatureKind::Hole(h);
+            }
+            // an advanced hole: KeyWords names no children; its profile and position sketches
+            // are the ones written inside it (made with it: ids below its own)
+            let advanced = f.class == "moAdvHoleWzd_c"
+                || kw
+                    .iter()
+                    .any(|k| k.name == f.name && k.kind == "AdvancedHole");
+            if advanced && matches!(f.kind, features::FeatureKind::Unknown) {
+                // (one with no inner sketches, as KeyWords' placeholder: KeyWords' sketches with
+                // ids between its predecessor's and its own)
+                let mut children: Vec<u32> = a
+                    .skipped
+                    .iter()
+                    .filter(|k| k.name == f.name)
+                    .flat_map(|k| &k.inner)
+                    .filter_map(|i| {
+                        kw.iter()
+                            .find(|x| x.name == i.name && x.element == "Sketch")
+                    })
+                    .filter(|x| x.id < f.id)
+                    .map(|x| x.id)
+                    .collect();
+                if children.is_empty() {
+                    children = kw
+                        .iter()
+                        .filter(|x| x.element == "Sketch" && x.id > before[fi] && x.id < f.id)
+                        .map(|x| x.id)
+                        .collect();
+                }
+                // (its elements, a stack, aren't decoded: kind Other, its sizes the profile
+                // sketch's, no head guessed from them)
+                if let Some(mut h) = hole_from_children(&kw, &children, unit) {
+                    h.kind = features::HoleKind::Other;
+                    h.head_diameter = None;
+                    h.head_depth = None;
+                    h.head_angle = None;
+                    f.kind = features::FeatureKind::Hole(h);
+                }
             }
         }
         // Insert Bends: a Process-Bends' bends are KeyWords' FlatBend entries (by id, after its
@@ -1162,7 +1215,6 @@ fn hole_from_keywords(
     name: &str,
     unit: Option<f64>,
 ) -> Option<features::Hole> {
-    use features::{Dimension, HoleKind};
     let h = kw
         .iter()
         .find(|k| k.element == "HoleWizard" && k.id == id)
@@ -1170,9 +1222,20 @@ fn hole_from_keywords(
             kw.iter()
                 .find(|k| k.element == "HoleWizard" && k.name == name)
         })?;
+    hole_from_children(kw, &h.children, unit)
+}
+
+/// A hole from its children's KeyWords: the profile sketch's dimensions (diameters, lengths,
+/// angles) tell its kind and sizes.
+fn hole_from_children(
+    kw: &[keywords::Keyword],
+    children: &[u32],
+    unit: Option<f64>,
+) -> Option<features::Hole> {
+    use features::{Dimension, HoleKind};
     // the profile: the child with diameters among its dimensions (else any with dimensions)
     let child = |diameters: bool| {
-        h.children.iter().find_map(|c| {
+        children.iter().find_map(|c| {
             let k = kw.iter().find(|k| {
                 k.id == *c
                     && !k.dimensions.is_empty()

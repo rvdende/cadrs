@@ -504,8 +504,13 @@ impl Reader<'_> {
                 }
             }
             // (a plane in an assembly's context, 2017: as a line's)
+            // (and an extrude's end at a vertex, 2020)
             "moSketchExtRef_w" | "moTempAxisRef_w" | "moLineRef_w" | "moPlaneRef_w"
-                if class != "moPlaneRef_w" || self.v2017() =>
+            | "moPointRef_w"
+                if (class != "moPlaneRef_w" || self.v2017())
+                    && (class != "moPointRef_w"
+                        || self.inside("moICE_c")
+                        || self.inside("moExtrusion_c")) =>
             {
                 let e = self.object()?;
                 let edge = self.class_of(&e) == Some("moCompEdge_c");
@@ -526,8 +531,24 @@ impl Reader<'_> {
                 // version at 34, the file's), and the entity's line or axis between the block
                 // and its name)
                 if in_context && class != "moLineRef_w" && !legacy && self.version != 0 {
+                    // (a plane's own context component, 2020, before the frames)
+                    if let Some(k) = (0..16).find(|&k| {
+                        self.class_at(self.p + k)
+                            .is_some_and(|c| c == "moContextChainComponent_c")
+                    }) {
+                        self.skip(k)?;
+                        let c = self.object()?;
+                        self.put(id, "context", c);
+                    }
                     let v = self.version.to_le_bytes();
-                    let window = &self.b[self.p..self.b.len().min(self.p + 200)];
+                    // (two frames before it, 2020: a silhouette vertex's, a plane's)
+                    let frames = self.version >= 13000
+                        && (0..48).any(|k| {
+                            let q = (self.p + k).saturating_sub(8);
+                            self.b.get(q..q + 4) == Some(&[0, 1, 0, 1][..])
+                        });
+                    let reach = if frames { 320 } else { 200 };
+                    let window = &self.b[self.p..self.b.len().min(self.p + reach)];
                     if let Some(q) = (34..window.len().saturating_sub(4))
                         .find(|&q| window[q..q + 4] == v)
                     {
@@ -547,6 +568,17 @@ impl Reader<'_> {
                             return Ok(());
                         }
                     }
+                }
+                // (a vertex: a version block, bytes, then the point, two doubles)
+                let v = self.version.to_le_bytes();
+                if class == "moPointRef_w"
+                    && let Some(q) =
+                        (34..80).find(|&q| self.b.get(self.p + q..self.p + q + 4) == Some(&v[..]))
+                {
+                    self.skip(q + 24)?;
+                    let pt = vec![Val::from(self.f64()?), Val::from(self.f64()?)];
+                    self.put(id, "point", pt);
+                    return Ok(());
                 }
                 if class != "moLineRef_w" {
                     self.ext_ref_tail(id)?;
@@ -633,8 +665,9 @@ impl Reader<'_> {
                 // (no name in a 2023 sketch's converted arc in Config-0: the next edge follows
                 // within a few bytes)
                 let named = self.b.get(self.p + 7..self.p + 10) == Some(&[0xff, 0xfe, 0xff][..]);
+                // (nor in a 2020 tree's: the sketch entity it became follows)
                 if !named
-                    && self.config0
+                    && (self.config0 || (13000..15000).contains(&self.version))
                     && let Some(k) = (0..=7).find(|&k| self.object_starts_at(self.p + k, false))
                 {
                     return self.skip(k);
@@ -644,7 +677,8 @@ impl Reader<'_> {
                 self.put(id, "name", s);
             }
             // ---- features that make or change a body ----
-            "moExtrusion_c" | "moICE_c" => {
+            // (a cut written as its own class: as an extrude)
+            "moExtrusion_c" | "moICE_c" | "moCut_c" if class != "moCut_c" || !legacy => {
                 self.feature(id)?;
                 self.body_header(id, false)?;
                 self.body_tail(id)?;
@@ -675,6 +709,11 @@ impl Reader<'_> {
                 }
                 let e = self.object()?;
                 self.put(id, "end_spec", e);
+                // (up to a vertex: the vertex)
+                if !legacy && self.class_at(self.p).is_some_and(|c| c == "moPointRef_w") {
+                    let v = self.object()?;
+                    self.put(id, "end_vertex", v);
+                }
                 // u8 flag; when set, u16, u32 1 and 36 bytes, or (an end at a face picked in
                 // an assembly's context, 2020) u16 and the face
                 let flag = self.u8()?;
@@ -899,16 +938,17 @@ impl Reader<'_> {
                 let face_at =
                     |r: &Self, k: usize| r.class_at(r.p + k).is_some_and(|c| c == "moFaceRef_c");
                 // (the vertex's tail can read 2 bytes into the first face)
-                if self.config0
-                    && class == "moCompSilhVertex_c"
+                // (and in the tree, a 2020 part's: then the faces' context in the assembly)
+                let silh = class == "moCompSilhVertex_c" && !legacy && (self.config0 || self.version >= 13000);
+                if silh
                     && !face_at(self, 0)
-                    && self.p >= 2
-                    && self.class_at(self.p - 2).is_some_and(|c| c == "moFaceRef_c")
+                    && let Some(d) = (1..=12).find(|&d| {
+                        self.p >= d && self.class_at(self.p - d).is_some_and(|c| c == "moFaceRef_c")
+                    })
                 {
-                    self.p -= 2;
+                    self.p -= d;
                 }
-                if self.config0
-                    && class == "moCompSilhVertex_c"
+                if silh
                     && let Some(k) = (0..=4).find(|&k| face_at(self, k))
                 {
                     self.skip(k)?;
@@ -922,6 +962,17 @@ impl Reader<'_> {
                         }
                     }
                     self.put(id, "faces", faces);
+                    let ctx = |r: &Self, k: usize| {
+                        r.class_at(r.p + k)
+                            .is_some_and(|c| c == "moContextChainComponent_c")
+                    };
+                    if !self.config0
+                        && let Some(k) = (0..64).find(|&k| ctx(self, k))
+                    {
+                        self.skip(k)?;
+                        let c = self.object()?;
+                        self.put(id, "comp", c);
+                    }
                     return Ok(());
                 }
                 // (a vertex in Config-0, 2022: no position; the reference's version block, three
@@ -1555,7 +1606,10 @@ impl Reader<'_> {
                 self.put(id, "axis", a);
                 let e = self.object()?;
                 self.put(id, "end_spec", e);
-                self.skip(4)?;
+                // (no bytes when the next feature follows its one direction's dimension, 2020)
+                if !self.next_is_feature(self.p) {
+                    self.skip(4)?;
+                }
             }
             "moRevEndSpec_c" => {
                 self.skip(4)?;
@@ -1566,6 +1620,9 @@ impl Reader<'_> {
                 self.skip(8)?;
                 let d = self.object()?;
                 self.put(id, "dim", d);
+                if self.version >= 13000 && self.next_is_feature(self.p) {
+                    return Ok(());
+                }
                 let d2 = self.object()?;
                 self.put(id, "dim2", d2);
             }
@@ -2645,7 +2702,42 @@ impl Reader<'_> {
             .or_else(|| {
                 (ext_at(self, 0) && self.p >= 4 && self.peek_u16_at(self.p - 4) == 1).then_some(0)
             });
-        if self.config0
+        // (in a 2020 tree: u16 n, u16 1, then per edge its reference, u32 i, u16 1, the
+        // sketch entity it became, 10 bytes, u32 5, a second reference, its two points, u16 1)
+        let tree20 = !self.config0 && (13000..15000).contains(&self.version);
+        if tree20
+            && let Some(k) = at
+            && k >= 4
+        {
+            let n = self.peek_u16_at(self.p + k - 4);
+            if n > 256 {
+                return self.err(format!("{n} converted edges"));
+            }
+            let mut edges = Vec::new();
+            let mut made = Vec::new();
+            for i in 0..n {
+                // (past the second reference's two points)
+                let reach = if i == 0 { 8 } else { 80 };
+                let Some(k) = (0..=reach).find(|&k| ext_at(self, k)) else {
+                    break;
+                };
+                self.skip(k)?;
+                edges.push(self.object()?);
+                let Some(k) = (0..=8).find(|&k| self.object_starts_at(self.p + k, false)) else {
+                    break;
+                };
+                self.skip(k)?;
+                made.push(self.object()?);
+                let Some(k) = (0..=24).find(|&k| ext_at(self, k)) else {
+                    break;
+                };
+                self.skip(k)?;
+                edges.push(self.object()?);
+            }
+            self.put(id, "converted", edges);
+            self.put(id, "converted_to", made);
+            converted = true;
+        } else if self.config0
             && let Some(k) = at
         {
             let n = if k == 0 {
@@ -3453,7 +3545,12 @@ impl Reader<'_> {
         } else if class == "moFaceRef_c" {
             let reps = self.null_list()?;
             self.put(id, "reps", reps);
-            if self.rep_chains {
+            // (in Config-0, where a representation follows the list: further chains too)
+            let rep_next = self.config0
+                && self
+                    .class_at(self.p)
+                    .is_some_and(|c| c.ends_with("IdRep_c"));
+            if self.rep_chains || rep_next {
                 // further chains, each null-terminated, ended by an empty one. Some files write
                 // none and no terminator: the tail (its version at offset 6) follows at once
                 let version_like = |v: u32| (4000..=40000).contains(&v);

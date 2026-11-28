@@ -146,6 +146,14 @@ impl Reader<'_> {
             for _ in 0..maps {
                 self.seq(id, TEXTURE_MAP)?;
             }
+            // (no u32 at the map's end in some 2020 parts: the string comes 4 bytes sooner)
+            if maps > 0
+                && self.version >= 9000
+                && !str_at(self, self.p + 20)
+                && str_at(self, self.p + 16)
+            {
+                self.p -= 4;
+            }
         }
         self.seq(id, "u32*5 c, str s1")?;
         // (a short form in some 2017 parts: no appearance; three u32, a string, two u32, a
@@ -647,6 +655,16 @@ impl Reader<'_> {
                     "u32*2 c, u32 kind, u32 d, u32 n1, u32 n2, \
                      u32*3 e, u32 f, i32 g, u32 h, u32 k, u32 m, u32 six",
                 )?;
+                // (no u32 before these in some 2020 atoms: the 6 came 4 bytes sooner, an inner
+                // atom after it)
+                if !self.legacy
+                    && !named
+                    && self.objects[id].u("six") != Some(6)
+                    && self.peek_u32_at(self.p - 8) == 6
+                    && self.class_at(self.p - 4).is_some_and(|c| c == "moAtom_c")
+                {
+                    self.p -= 4;
+                }
                 // (kind 102: an inner atom, when there is one, holds the rest)
                 if self.objects[id].u("kind") == Some(102)
                     && (self.legacy || self.object_starts_at(self.p, true))
