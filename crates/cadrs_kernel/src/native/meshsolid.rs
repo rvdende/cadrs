@@ -68,7 +68,7 @@ pub fn mesh_solid(triangles: &[[P3; 3]], tol: f64) -> Result<Body, String> {
     let tol = if tol.is_finite() && tol > 0.0 {
         tol
     } else {
-        tol::POINT
+        tol::point()
     };
     let mut weld = Weld {
         tol,
@@ -300,6 +300,9 @@ pub fn mesh_solid(triangles: &[[P3; 3]], tol: f64) -> Result<Body, String> {
             Body::reverse_face(f);
         }
     }
+    // A planar region's corners lie within `tol` of its plane, not on it (a file's coplanar
+    // triangles, written to 6 digits): the edges' and vertices' tolerances hold those gaps.
+    body.fit_tolerances_searched(tol);
     Ok(body)
 }
 
@@ -617,6 +620,30 @@ mod tests {
         assert!(mesh_solid(&tris[..20], 1e-6).is_err());
     }
 
+    /// A side whose triangles are a few µm out of plane (a tessellated STEP part's, NIST's
+    /// nist_ftc_08_asme1_ap242-e1-tg.stp): one face, its plane fitted through its loop, so a
+    /// corner lies off it. The tolerances take that gap, so the body checks clean.
+    #[test]
+    fn a_side_slightly_out_of_plane_is_one_face_within_its_tolerances() {
+        let raised = P3::new(10.0, 10.0, 10.0 + 2e-5);
+        let tris: Vec<[P3; 3]> = cube(P3::origin(), 10.0)
+            .into_iter()
+            .map(|t| {
+                t.map(|p| {
+                    if p == P3::new(10.0, 10.0, 10.0) {
+                        raised
+                    } else {
+                        p
+                    }
+                })
+            })
+            .collect();
+        let b = mesh_solid(&tris, 1e-4).unwrap();
+        assert_eq!(b.faces.len(), 6);
+        assert!(b.check().is_empty(), "{:?}", b.check());
+        assert!(b.edges.iter().any(|e| e.tol > tol::POINT));
+    }
+
     /// A cube's twelve outward triangles, of side `s` from corner `o`.
     fn cube(o: P3, s: f64) -> Vec<[P3; 3]> {
         let c = |x: f64, y: f64, z: f64| o + V3::new(x, y, z) * s;
@@ -640,7 +667,7 @@ mod tests {
     fn cubes_touching_along_an_edge() {
         let mut tris = cube(P3::origin(), 10.0);
         tris.extend(cube(P3::new(10.0, 10.0, 0.0), 10.0));
-        let b = mesh_solid(&tris, tol::POINT).unwrap();
+        let b = mesh_solid(&tris, tol::point()).unwrap();
         assert!(b.check().is_empty(), "{:?}", b.check());
         assert!((super::super::mass::body_volume(&b) - 2000.0).abs() < tol::ROUNDOFF);
         assert_eq!(b.faces.len(), 12);
@@ -659,12 +686,12 @@ mod tests {
         upper[0] = [c(0.0, 0.0), c(0.0, 10.0), c(10.0, 0.0)];
         upper[1] = [c(0.0, 10.0), c(10.0, 10.0), c(10.0, 0.0)];
         tris.extend(upper);
-        let b = mesh_solid(&tris, tol::POINT).unwrap();
+        let b = mesh_solid(&tris, tol::point()).unwrap();
         assert!(b.check().is_empty(), "{:?}", b.check());
         assert!((super::super::mass::body_volume(&b) - 2000.0).abs() < tol::ROUNDOFF);
         // Turned the other way about, it still comes out the same.
         let inv: Vec<[P3; 3]> = tris.iter().map(|t| [t[0], t[2], t[1]]).collect();
-        let b = mesh_solid(&inv, tol::POINT).unwrap();
+        let b = mesh_solid(&inv, tol::point()).unwrap();
         assert!((super::super::mass::body_volume(&b) - 2000.0).abs() < tol::ROUNDOFF);
     }
 
@@ -678,7 +705,7 @@ mod tests {
         let mut tris: Vec<[P3; 3]> = lower[..2].iter().chain(&lower[4..]).copied().collect();
         tris.extend_from_slice(&upper[2..]);
         tris.push(lower[2]);
-        let b = mesh_solid(&tris, tol::POINT).unwrap();
+        let b = mesh_solid(&tris, tol::point()).unwrap();
         assert!(b.check().is_empty(), "{:?}", b.check());
         assert!((super::super::mass::body_volume(&b) - 2000.0).abs() < tol::ROUNDOFF);
     }
@@ -698,10 +725,10 @@ mod tests {
         ];
         tris.push(fin);
         tris.push([fin[0], fin[2], fin[1]]);
-        let b = mesh_solid(&tris, tol::POINT).unwrap();
+        let b = mesh_solid(&tris, tol::point()).unwrap();
         assert!(b.check().is_empty(), "{:?}", b.check());
         assert!((super::super::mass::body_volume(&b) - 1000.0).abs() < tol::ROUNDOFF);
         // Still not a solid: open.
-        assert!(mesh_solid(&tris[..11], tol::POINT).is_err());
+        assert!(mesh_solid(&tris[..11], tol::point()).is_err());
     }
 }

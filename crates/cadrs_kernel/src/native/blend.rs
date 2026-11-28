@@ -49,7 +49,25 @@ impl Tracked {
 
     /// Combines with a tool whose faces carry `tool_src`.
     pub fn apply(&self, tool: &Body, tool_src: &[Vec<FaceSrc>], op: BoolOp) -> Result<Tracked> {
-        let r: BoolOut = match boolean_bodies_flush(&self.body, tool, op) {
+        self.apply_joined(tool, tool_src, op).map(|(t, _)| t)
+    }
+
+    /// [`Self::apply`], and whether the tool was a cavity joined to the body rather than cut
+    /// ([`super::boolean::flush_cavity`]): the result's volume is then the body's less the
+    /// tool's exactly.
+    pub fn apply_joined(
+        &self,
+        tool: &Body,
+        tool_src: &[Vec<FaceSrc>],
+        op: BoolOp,
+    ) -> Result<(Tracked, bool)> {
+        // (A cavity flush with a face of a convex body, open through it: joined, not cut.)
+        let flush = (op == BoolOp::Subtract)
+            .then(|| super::boolean::flush_cavity(&self.body, tool))
+            .flatten();
+        let joined = flush.is_some();
+        let r: BoolOut = match flush.map_or_else(|| boolean_bodies_flush(&self.body, tool, op), Ok)
+        {
             Ok(r) => r,
             Err(e) => {
                 super::kernel::dump("tracked-target", &self.body, &format!("{op:?}"));
@@ -73,7 +91,7 @@ impl Tracked {
                 out
             })
             .collect();
-        Ok(Tracked { body: r.body, src })
+        Ok((Tracked { body: r.body, src }, joined))
     }
 
     /// With no more solids than the input had (`n`): the largest kept. A blend never splits a
@@ -1351,6 +1369,7 @@ pub fn blend(
         }
     }
     let mut cur = Tracked::of((*b).clone());
+    let (mut cut_volume, mut fill_volume) = (0.0_f64, 0.0_f64);
     let mut radius_at: std::collections::HashMap<usize, f64> = Default::default();
     // Corner faces where a fill meets two cuts (by vertex): the plane, its normal towards the
     // material it cuts away. The cuts there stay above it.
@@ -1748,8 +1767,10 @@ pub fn blend(
             }
         }
         let op = if tool.convex {
+            cut_volume += super::mass::body_volume(&tb).abs();
             BoolOp::Subtract
         } else {
+            fill_volume += super::mass::body_volume(&tb).abs();
             BoolOp::Union
         };
         cur = cur.apply(&tb, &ts, op)?;
@@ -1765,8 +1786,29 @@ pub fn blend(
                 vertex: VertexId(vertex_index(&b, v) as u64),
             },
         )? {
+            cut_volume += super::mass::body_volume(&tool).abs();
             cur = cur.apply(&tool, &src, BoolOp::Subtract)?;
         }
+    }
+    // The tools cut away no more than they hold and fill no more: a result past that went
+    // wrong in a boolean (a chamfer of a louvered loft's every edge left a sixth of it). (Before
+    // the pieces the blend cuts off are dropped below, which takes their volume too.)
+    let (before, after) = (
+        super::mass::body_volume(&b),
+        super::mass::body_volume(&cur.body),
+    );
+    let slack = 1e-6 * (before.abs() + cut_volume + fill_volume) + tol::point();
+    if crate::native::env_flag!("CADRS_BLEND_DEBUG") {
+        eprintln!("blend: volume {before} -> {after}; tools cut {cut_volume}, fill {fill_volume}");
+    }
+    if after < before - cut_volume - slack || after > before + fill_volume + slack {
+        return Err(KernelError::InvalidResult {
+            op: "blend",
+            why: format!(
+                "the blend changed the volume by {:.3e}, more than its tools hold ({cut_volume:.3e} cut, {fill_volume:.3e} filled)",
+                after - before
+            ),
+        });
     }
     let cur = cur.with_solids_of_input(b.solids.len())?;
     // A solid must stay a solid (an open result means a tool went wrong).
@@ -1784,7 +1826,7 @@ pub fn blend(
         let ed = &b.edges[e];
         let left = [0.25, 0.5, 0.75].into_iter().all(|w| {
             let p = ed.curve.point(ed.t[0] + (ed.t[1] - ed.t[0]) * w);
-            after.classify(&p, tol::POINT) == crate::PointClass::OnBoundary
+            after.classify(&p, tol::point()) == crate::PointClass::OnBoundary
         });
         if left {
             return Err(KernelError::InvalidResult {
@@ -2093,6 +2135,11 @@ fn check_overlaps(b: &Body, edges: &[EdgeBlend]) -> Result<()> {
                                 .iter()
                                 .any(|p| in_strip(ei, fi, fwd_i, ai, p)))
                     {
+                        if crate::native::env_flag!("CADRS_BLEND_DEBUG") {
+                            eprintln!(
+                                "blend: edges {ei} and {ej} overlap on face {fi}: {d} apart, setbacks {ai} + {aj}"
+                            );
+                        }
                         return Err(KernelError::TooLarge { op: "blend", why: "the blends of two edges overlap: the size is too large for the face between them".into() });
                     }
                 }
@@ -2196,7 +2243,7 @@ fn consumed_face(b: &Body, edges: &[EdgeId], r: f64) -> Option<f64> {
 /// The width of face `f` when it is flat and two of `edges` bound it on opposite sides exactly
 /// two radii `r` apart.
 fn consumed_width(b: &Body, f: usize, edges: &[EdgeId], r: f64) -> Option<f64> {
-    let close = tol::POINT.max(tol::REL_POINT * r);
+    let close = tol::point().max(tol::REL_POINT * r);
     let line = |e: usize| -> Option<(P3, V3)> {
         let ed = &b.edges[e];
         let Curve::Line { .. } = ed.curve else {
@@ -2204,7 +2251,7 @@ fn consumed_width(b: &Body, f: usize, edges: &[EdgeId], r: f64) -> Option<f64> {
         };
         let (p, q) = (ed.point(ed.t[0]), ed.point(ed.t[1]));
         let d = q - p;
-        (d.norm() > tol::POINT).then(|| (p, d / d.norm()))
+        (d.norm() > tol::point()).then(|| (p, d / d.norm()))
     };
     let face = &b.faces[f];
     if !matches!(face.surf, Surface::Plane { .. }) {
@@ -2270,7 +2317,7 @@ pub(super) fn on_face(b: &Body, f: usize, p: &P3) -> bool {
 /// Face `f` as a [`RoundFace`] of the `picked` edges' fillets of radius `r`, when it is one
 /// (and its walls reach a radius under it all along, so the round cuts nothing beyond them).
 fn round_face(b: &Body, f: usize, picked: &[usize], r: f64) -> Option<RoundFace> {
-    let close = tol::POINT.max(tol::REL_POINT * r);
+    let close = tol::point().max(tol::REL_POINT * r);
     let (_, n) = face_plane(b, f)?;
     let [lp] = &b.faces[f].loops[..] else {
         return None;
@@ -2285,7 +2332,7 @@ fn round_face(b: &Body, f: usize, picked: &[usize], r: f64) -> Option<RoundFace>
         };
         let (p, q) = (ed.point(ed.t[0]), ed.point(ed.t[1]));
         let d = q - p;
-        (d.norm() > tol::POINT).then(|| (p, d / d.norm()))
+        (d.norm() > tol::point()).then(|| (p, d / d.norm()))
     };
     // The picked pair of opposite edges two radii apart (one pair only: a square face of
     // side 2r with all four edges picked has no direction).
@@ -2536,7 +2583,7 @@ fn full_round_corners(
     let rounds: Vec<RoundFace> = (0..b.faces.len())
         .filter_map(|f| round_face(&b, f, &picked, r))
         .collect();
-    let close = tol::POINT.max(tol::REL_POINT * r);
+    let close = tol::point().max(tol::REL_POINT * r);
     // Each round's tool's range along its axis, and the corners: (round, its end, the edge
     // there, the ball centre).
     let mut ranges: Vec<[f64; 2]> = Vec::new();
@@ -2882,17 +2929,21 @@ pub fn fillet(
     }) {
         // The result's edges merge where the trimming split them for nothing (as every blend's
         // do): it must stay valid.
-        let local =
-            super::fillet::fillet_edges_laws(&b, body, &laws, false).and_then(|(out, src)| {
-                // (The local result's edges are merged and its tolerances fitted already.)
-                match local_problem(&b, &out) {
-                    Some(e) => Err(KernelError::InvalidResult {
-                        op: "fillet",
-                        why: format!("the local fillet isn't valid: {e}"),
-                    }),
-                    None => Ok((out, src)),
-                }
-            });
+        // (Its input's volume as the caller measured it, for the closed forms' checks.)
+        let known = k.known_volume(body);
+        let local = super::mass::with_known_volume(&b, known, || {
+            super::fillet::fillet_edges_laws(&b, body, &laws, false)
+        })
+        .and_then(|(out, src)| {
+            // (The local result's edges are merged and its tolerances fitted already.)
+            match local_problem(&b, &out) {
+                Some(e) => Err(KernelError::InvalidResult {
+                    op: "fillet",
+                    why: format!("the local fillet isn't valid: {e}"),
+                }),
+                None => Ok((out, src)),
+            }
+        });
         match local {
             Ok((out, src)) => {
                 let res = Tracked { body: out, src }.into_result(k, body);
@@ -2902,7 +2953,11 @@ pub fn fillet(
                 return Ok(res);
             }
             Err(e) => {
-                if crate::native::env_flag!("CADRS_LOCAL_FILLET_ONLY") {
+                // (No ball touches both faces at an edge's middle: a round too large for a
+                // sliver, 2.5° between its faces. The tool built from such sections crosses
+                // itself and cut six like slivers four ways; OCCT refuses them.)
+                let no_ball = matches!(&e, KernelError::TooLarge { why, .. } if why == super::fillet::NO_BALL);
+                if no_ball || crate::native::env_flag!("CADRS_LOCAL_FILLET_ONLY") {
                     return Err(e);
                 }
                 if crate::native::env_flag!("CADRS_BLEND_DEBUG") {
@@ -2910,6 +2965,19 @@ pub fn fillet(
                 }
                 local_error = Some(e);
             }
+        }
+    }
+    // A prism's upright edges with a conic section of a setback: built directly
+    // ([`super::fillet_prism::prism_conic_uprights`]), each corner of the section a conic.
+    if let (FilletSize::Setback(sb), FilletProfile::Conic { rho }) = (spec.size, spec.profile) {
+        let es: Vec<usize> = all.iter().map(|e| e.0 as usize).collect();
+        if let Some((out, src)) = super::fillet_prism::prism_conic_uprights(&b, body, &es, sb, rho)
+        {
+            let res = Tracked { body: out, src }.into_result(k, body);
+            if !spec.allow_overflow {
+                check_overflow(k, body, &all, &res)?;
+            }
+            return Ok(res);
         }
     }
     // (A failure of the tool names the local fillet's too: the stage that gave up first.)
@@ -3028,6 +3096,18 @@ pub fn chamfer(
         && std::env::var_os("CADRS_NO_LOCAL_FILLET").is_none()
     {
         let sharp: Vec<usize> = sharp.iter().map(|e| e.0 as usize).collect();
+        // Rims (whole circles between faces turned about their axes): each contact `d` from
+        // the edge in a straight line, in closed form ([`super::rim_blend::rims_chamfer_at`]);
+        // exact on a face curving across the rim, where the local chamfer's ball isn't.
+        if !sharp.is_empty()
+            && std::env::var_os("CADRS_NO_RIM_BLEND").is_none()
+            && let Some((out, src)) = super::rim_blend::rims_chamfer_at(&b, body, &sharp, d)
+        {
+            if crate::native::env_flag!("CADRS_BLEND_DEBUG") {
+                eprintln!("chamfer: the rim's in closed form, {d} from the edge");
+            }
+            return Ok(Tracked { body: out, src }.into_result(k, body));
+        }
         if let Some(local) = super::fillet::chamfer_equal_edges(&b, body, &sharp, d) {
             let local = local.and_then(|(out, src)| {
                 // (The local result's edges are merged and its tolerances fitted already.)
@@ -3244,7 +3324,7 @@ pub fn flat_corners(
         .map(|e| e.0 as usize)
         .collect();
     // (The part's own size, however small: no floor at a millimetre.)
-    let size = b.bbox().diagonal().max(tol::POINT);
+    let size = b.bbox().diagonal().max(tol::point());
     let near = tol::REL_POINT * size;
     let mut tools: Vec<(Body, usize)> = Vec::new();
     for v in 0..b.verts.len() {
@@ -3305,16 +3385,15 @@ pub fn flat_corners(
         if beyond <= near || pts.iter().any(|q| (q - c).dot(&n).abs() > near) {
             continue;
         }
-        let reach = pts.iter().map(|q| (q - c).norm()).fold(0.0, f64::max);
-        let id = k.primitive(&Primitive::Cylinder {
-            base: c,
-            axis: nalgebra::Unit::new_normalize(n),
-            radius: 1.5 * reach,
-            height: 1.5 * beyond + d,
-        })?;
-        let tool = std::sync::Arc::clone(k.get(id.bodies[0])?);
-        k.release(id.bodies[0]);
-        tools.push(((*tool).clone(), v));
+        // The corner itself: the pyramid from the vertex (pushed half as far again out, past the
+        // solid) down to the points, cut off by their plane. (A disc on the plane, wider than
+        // the points, took the chamfers' flanks too where the corner is nearly flat: a seam of
+        // a polyline extruded and every edge chamfered, CADEvolve 5532, lost 0.65 mm³ a corner
+        // where Parasolid's chamfer, and the chamfers made one group at a time, lose nothing.)
+        let Some(tool) = corner_pyramid(p + (p - c) * 0.5, &pts, c, n, near) else {
+            continue;
+        };
+        tools.push((tool, v));
     }
     if tools.is_empty() {
         return Ok(r);
@@ -3342,10 +3421,54 @@ pub fn flat_corners(
             vertex: VertexId(vertex_index(&b, v) as u64),
         });
         let tool_src = vec![vec![mark]; tool.faces.len()];
+        let solids = cur.body.solids.len();
         cur = cur.apply(&tool, &tool_src, BoolOp::Subtract)?;
+        // A corner's cut takes the corner only: a disc that reaches through a thin wall beyond
+        // it (a louvered loft's every edge chamfered) cut the body into dozens of pieces.
+        if cur.body.solids.len() > solids {
+            k.release(*out);
+            return Err(KernelError::InvalidResult {
+                op: "chamfer",
+                why: "a flat corner's cut reaches past its corner and splits the solid".into(),
+            });
+        }
     }
     k.release(*out);
     Ok(cur.into_result(k, body))
+}
+
+/// The solid pyramid from `apex` to the polygon of `pts` (in the plane through `c` square to
+/// `n`, `n` toward the apex): the corner a flat corner's cut takes ([`flat_corners`]).
+fn corner_pyramid(apex: P3, pts: &[P3], c: P3, n: V3, eps: f64) -> Option<Body> {
+    let u = (pts[0] - c).try_normalize(tol::TINY)?;
+    let w = n.cross(&u);
+    let mut ring: Vec<P3> = pts.to_vec();
+    ring.sort_by(|a, b| {
+        let ang = |q: &P3| (q - c).dot(&w).atan2((q - c).dot(&u));
+        ang(a).total_cmp(&ang(b))
+    });
+    let mut bb = super::math::Bbox::empty();
+    bb.add(&apex);
+    for q in &ring {
+        bb.add(q);
+    }
+    let mut poly = super::polytope::Polytope::of_box(&bb.grow(1.0 + bb.diagonal()));
+    // keep the apex's side of the points' plane
+    if !poly.clip(c, -n, eps) {
+        return None;
+    }
+    let inside = P3::from((apex.coords + c.coords) * 0.5);
+    for i in 0..ring.len() {
+        let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+        let mut m = (a - apex).cross(&(b - apex)).try_normalize(tol::TINY)?;
+        if m.dot(&(inside - apex)) > 0.0 {
+            m = -m;
+        }
+        if !poly.clip(apex, m, eps) {
+            return None;
+        }
+    }
+    poly.body(eps)
 }
 
 /// `opts` with the first distance's side ([`ChamferSpec::TwoDistances`]) made explicit: the
@@ -3419,6 +3542,242 @@ fn chain_sides(b: &Body, edges: &[EdgeId], opts: &ChamferOpts) -> ChamferOpts {
         flipped,
         ..opts.clone()
     }
+}
+
+/// Each of `edges`' distances on its two faces (in [`edge_sides`]' order), as [`chamfer`] puts
+/// them for `opts`, measured along the faces. None for an angle's chamfer.
+pub(crate) fn chamfer_distances(
+    b: &Body,
+    edges: &[EdgeId],
+    opts: &ChamferOpts,
+) -> Option<Vec<(usize, [f64; 2])>> {
+    let (d1, d2) = match opts.spec {
+        ChamferSpec::EqualDistance(d) => {
+            return Some(edges.iter().map(|e| (e.0 as usize, [d, d])).collect());
+        }
+        ChamferSpec::TwoDistances(a, c) => (a, c),
+        ChamferSpec::DistanceAngle { .. } => return None,
+    };
+    let opts = first_on_named(b, edges, chain_sides(b, edges, opts));
+    Some(
+        edges
+            .iter()
+            .map(|&e| {
+                let first = usize::from(opts.flip != opts.flipped.contains(&e));
+                let mut d = [d2, d2];
+                d[first] = d1;
+                (e.0 as usize, d)
+            })
+            .collect(),
+    )
+}
+
+/// Face `fi` of `out`, a B-spline strip, with each of its edges that runs along its iso-line
+/// at either end of its range in u (both its ends on it, within a millionth of the range) made
+/// that iso-line exactly: its curve the strip's iso curve, its p-curve on the strip the line
+/// u = const, and on its other face the iso curve's mapped there.
+fn iso_ends(out: &mut Body, fi: usize) {
+    let Surface::Nurbs(n) = &out.faces[fi].surf else {
+        return;
+    };
+    let (du, dv) = (n.du, n.dv);
+    let (u0, u1) = (n.ku[du], n.ku[n.ku.len() - du - 1]);
+    let (v0, v1) = (n.kv[dv], n.kv[n.kv.len() - dv - 1]);
+    let span = (u1 - u0).abs().max(tol::TINY);
+    let surf = out.faces[fi].surf.clone();
+    let mut todo: Vec<(usize, f64)> = Vec::new();
+    for c in out.faces[fi].loops.iter().flatten() {
+        let e = &out.edges[c.edge];
+        let (ta, tb) = super::topo::co_range(e, c.fwd);
+        let (pa, pb) = (c.pc.point(ta), c.pc.point(tb));
+        for ub in [u0, u1] {
+            if (pa.x - ub).abs() <= 1e-6 * span && (pb.x - ub).abs() <= 1e-6 * span {
+                todo.push((c.edge, ub));
+            }
+        }
+    }
+    for (ei, ub) in todo {
+        let Some(iso) = surf.iso_u(ub) else {
+            continue;
+        };
+        let e = out.edges[ei].clone();
+        let (p0, p1) = (out.verts[e.v[0]].p, out.verts[e.v[1]].p);
+        let (s0, s1) = (iso.closest(&p0, v0, v1), iso.closest(&p1, v0, v1));
+        let size = (p1 - p0).norm().max(tol::point());
+        if (iso.point(s0) - p0).norm() > 1e-7 * size
+            || (iso.point(s1) - p1).norm() > 1e-7 * size
+            || (s1 - s0).abs() <= tol::TINY
+        {
+            continue;
+        }
+        // (Run as the iso-line runs: the edge's ends swapped, and its uses turned, where it ran
+        // the other way.)
+        let swapped = s1 < s0;
+        let edge = &mut out.edges[ei];
+        edge.curve = iso.clone();
+        edge.t = if swapped { [s1, s0] } else { [s0, s1] };
+        if swapped {
+            edge.v = [e.v[1], e.v[0]];
+        }
+        let t = edge.t;
+        for (gi, f) in out.faces.iter_mut().enumerate() {
+            let fsurf = f.surf.clone();
+            for c in f.loops.iter_mut().flatten() {
+                if c.edge != ei {
+                    continue;
+                }
+                if swapped {
+                    c.fwd = !c.fwd;
+                }
+                c.pc = if gi == fi {
+                    Curve::Line {
+                        o: P3::new(ub, 0.0, 0.0),
+                        d: V3::new(0.0, 1.0, 0.0),
+                    }
+                } else {
+                    super::pcurve::pcurve(&fsurf, &iso, t[0], t[1], None)
+                };
+            }
+        }
+    }
+}
+
+/// [`crate::Kernel::chamfer_variable`]: each law's distances along its edge, at each of its
+/// laws' points (and between, where the offsets' ratio changes), turned into the offsets from
+/// its two faces of the ball whose contacts lie those distances off the edge
+/// ([`super::fillet::chamfer_offsets`]: closed in form where the faces run straight across the
+/// edge and meet at one angle all along it), and the chamfer through those contacts made by
+/// local trimming ([`super::fillet::chamfer_edges_offsets_along`]).
+pub fn chamfer_variable(
+    k: &mut NativeKernel,
+    body: BodyId,
+    laws: &[crate::ChamferLaw],
+) -> Result<OpResult> {
+    let b = std::sync::Arc::clone(k.get(body)?);
+    if laws.is_empty() {
+        return Err(KernelError::InvalidParameter(
+            "Select edges to chamfer".into(),
+        ));
+    }
+    let bad = |why: &str| KernelError::InvalidParameter(why.to_string());
+    // The law's distance at fraction t, linear between its points (constant past its ends).
+    let at = |law: &[(f64, f64)], t: f64| -> Option<f64> {
+        let mut pts: Vec<(f64, f64)> = law.to_vec();
+        pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let first = *pts.first()?;
+        let last = *pts.last()?;
+        if t <= first.0 {
+            return Some(first.1);
+        }
+        if t >= last.0 {
+            return Some(last.1);
+        }
+        pts.windows(2)
+            .find(|w| t >= w[0].0 && t <= w[1].0)
+            .map(|w| {
+                let span = w[1].0 - w[0].0;
+                if span <= 0.0 {
+                    w[1].1
+                } else {
+                    w[0].1 + (w[1].1 - w[0].1) * (t - w[0].0) / span
+                }
+            })
+    };
+    let mut offsets: Vec<super::fillet::OffsetsAlong> = Vec::new();
+    for law in laws {
+        let [e] = real_edges(&b, &[law.edge])?[..] else {
+            return Err(bad("A chamfer's edge isn't one of the body's"));
+        };
+        let ei = e.0 as usize;
+        if law.first.is_empty()
+            || law.second.is_empty()
+            || law
+                .first
+                .iter()
+                .chain(&law.second)
+                .any(|&(t, d)| !(t.is_finite() && (-1e-12..=1.0 + 1e-12).contains(&t) && d > 0.0))
+        {
+            return Err(bad(
+                "A variable chamfer's distances must be positive, at fractions of its edge",
+            ));
+        }
+        let [(f0, _), (f1, _)] = edge_sides(&b, ei)?;
+        // Which side the first distances are on.
+        let first_side = match law.face {
+            None => 0,
+            Some(f) => {
+                let fi = f.0 as usize;
+                if fi == f0 {
+                    0
+                } else if fi == f1 {
+                    1
+                } else {
+                    return Err(bad("A variable chamfer's face isn't beside its edge"));
+                }
+            }
+        };
+        // The stations: every point of either law, and the edge's ends; between them where the
+        // offsets' ratio isn't constant, enough more that its linear interpolation holds.
+        let mut ts: Vec<f64> = law
+            .first
+            .iter()
+            .chain(&law.second)
+            .map(|p| p.0.clamp(0.0, 1.0))
+            .chain([0.0, 1.0])
+            .collect();
+        ts.sort_by(f64::total_cmp);
+        ts.dedup_by(|a, b| (*a - *b).abs() <= 1e-12);
+        let dist = |t: f64| -> Option<[f64; 2]> {
+            let (a, c) = (at(&law.first, t)?, at(&law.second, t)?);
+            Some(if first_side == 0 { [a, c] } else { [c, a] })
+        };
+        let offs = |t: f64| -> Result<[f64; 2]> {
+            let d = dist(t).ok_or_else(|| bad("A variable chamfer's law is empty"))?;
+            super::fillet::chamfer_offsets(&b, ei, d).ok_or(KernelError::Unsupported(
+                "a variable chamfer on an edge whose faces don't meet at one angle along it",
+            ))
+        };
+        if !super::fillet::straight_across(&b, ei) {
+            return Err(KernelError::Unsupported(
+                "a variable chamfer on an edge whose faces curve across it",
+            ));
+        }
+        let mut along: Vec<(f64, [f64; 2])> = Vec::new();
+        for w in ts.windows(2) {
+            let (k0, k1) = (offs(w[0])?, offs(w[1])?);
+            let ratio = |k: [f64; 2]| k[1] / k[0];
+            // (The ratio's change between the two: where one offset holds, linear exactly.)
+            let steady = (k0[0] - k1[0]).abs() <= 1e-12 * (1.0 + k0[0])
+                || (k0[1] - k1[1]).abs() <= 1e-12 * (1.0 + k0[1])
+                || (ratio(k0) - ratio(k1)).abs() <= 1e-12 * (1.0 + ratio(k0));
+            let n = if steady { 1 } else { 16 };
+            for i in 0..n {
+                let t = w[0] + (w[1] - w[0]) * i as f64 / n as f64;
+                along.push((t, offs(t)?));
+            }
+        }
+        along.push((1.0, offs(1.0)?));
+        offsets.push((ei, along));
+    }
+    let (mut out, src) = super::fillet::chamfer_edges_offsets_along(&b, body, &offsets)?;
+    // The chamfer's ends where it stops at a face square to its edge: its section there, the
+    // strip's iso-line at the end of its run along the edge, exactly (found as a crossing and
+    // fitted, it is a curve off the strip by thousandths).
+    for fi in 0..out.faces.len() {
+        if src
+            .get(fi)
+            .is_some_and(|s| s.iter().any(|x| matches!(x, FaceSrc::New(_))))
+        {
+            iso_ends(&mut out, fi);
+        }
+    }
+    if let Some(e) = local_problem(&b, &out) {
+        return Err(KernelError::InvalidResult {
+            op: "chamfer",
+            why: format!("the variable chamfer isn't valid: {e}"),
+        });
+    }
+    Ok(Tracked { body: out, src }.into_result(k, body))
 }
 
 /// `opts` (its sides explicit: [`chain_sides`]) with each edge that has one of its two faces
@@ -3601,6 +3960,9 @@ pub fn chamfer_tool(
             told,
         )
     {
+        if crate::native::env_flag!("CADRS_BLEND_DEBUG") {
+            eprintln!("chamfer: the rim's in closed form");
+        }
         return Ok(Tracked { body: out, src }.into_result(k, body));
     }
     blend(k, body, &list, false)
@@ -3709,7 +4071,7 @@ fn swallow_narrow_faces(b: &Body, edges: &[EdgeId], r: f64) -> Result<Option<(Bo
             .map(|x| (x, super::fillet::edge_distance(&nb, x, &m)))
             .min_by(|p, q| p.1.total_cmp(&q.1));
         match near {
-            Some((x, d)) if d <= tol::POINT * (1.0 + r) => {
+            Some((x, d)) if d <= tol::point() * (1.0 + r) => {
                 if !out.contains(&EdgeId(x as u64)) {
                     out.push(EdgeId(x as u64));
                 }
@@ -4436,7 +4798,7 @@ fn chain_tool_lofted(
         (starts[a.0] + a.1 * lens[a.0]).total_cmp(&(starts[c.0] + c.1 * lens[c.0]))
     });
     stations.dedup_by(|a, c| {
-        ((starts[a.0] + a.1 * lens[a.0]) - (starts[c.0] + c.1 * lens[c.0])).abs() < tol::POINT
+        ((starts[a.0] + a.1 * lens[a.0]) - (starts[c.0] + c.1 * lens[c.0])).abs() < tol::point()
     });
     let mut sections = Vec::new();
     for &(k, fr) in &stations {

@@ -144,6 +144,7 @@ ui-feature-dialog-cancel = 取消 (Esc)
 
 ## crates/cadrs_ui/src/file_picker.rs
 ui-file-picker-all-files = 所有文件
+ui-file-picker-all-supported = 所有支持的文件
 ui-file-picker-look-in = 查找范围
 ui-file-picker-up = 上一级文件夹
 ui-file-picker-folders-hint = 打开一个文件夹，然后点击“选择文件夹”
@@ -186,6 +187,8 @@ shell-app-menu = 菜单
 shell-preferences-ellipsis = 首选项…
 shell-app-menu-shortcuts = 键盘快捷键
 shell-app-menu-github = GitHub
+shell-app-menu-discord = Discord
+shell-app-menu-docs = 文档
 shell-app-menu-workspace-hint = 在“历史记录”中从某个版本创建分支
 shell-app-menu-workspace = 工作区
 shell-app-menu-all-documents = 所有文档
@@ -1030,6 +1033,7 @@ view-part-show-named = 显示 { $name }
 view-part-hide-named = 隐藏 { $name }
 view-part-fallback-name = 零件
 view-part-assign-material = 指定材料…
+view-ctx-find-in-parts-list = 在零件列表中查找
 view-part-edit-appearance = 编辑外观…
 view-part-add-to-folder = 添加到文件夹
 view-part-remove-from-folder = 从文件夹中移除
@@ -1639,6 +1643,7 @@ model-plane-type-tangent = 相切
 model-sweep-keep-orientation = 保持轮廓方向
 model-sweep-lock-direction = 锁定轮廓方向
 model-sweep-lock-faces = 锁定轮廓面
+model-sweep-lock-faces-field = 锁定到的面
 model-loft-normal-to-profile = 垂直于轮廓
 model-loft-tangent-to-profile = 与轮廓相切
 model-loft-match-tangent = 匹配相切
@@ -2275,6 +2280,9 @@ asm-mate-reorient-secondary-axis = 重新定向次轴
 asm-mate-animate-dof = 动画演示配合自由度
 asm-mate-solve = 求解
 asm-mate-solve-all = 求解所有配合
+asm-mate-cant-hold = 此配合无法与零件的其他配合同时满足：零件保持原位
+asm-mates-cant-all-hold = { $mates } 无法同时满足：零件保持原位
+asm-mates-the-mates = 这些配合
 
 ## crates/cadrs_app/src/assembly/mate_display.rs
 asm-show-mates-mode = 显示配合模式 (H)：悬停在实例上，单击以固定显示
@@ -2282,6 +2290,7 @@ asm-show-mates-mode = 显示配合模式 (H)：悬停在实例上，单击以固
 ## crates/cadrs_app/src/assembly/mates_list.rs
 asm-mates-an-instance = 某个实例
 asm-mates-missing-reference = 缺失参考：此配合所在的图元已从 { $part } 中消失（其源已更改）。请编辑该配合并重新选择。
+asm-mates-doesnt-hold = 此配合未满足：偏差 { $miss }，因为它无法与其他配合同时满足。请编辑、压缩或删除其中一个。
 asm-mates-group = 组
 asm-mates-type-mate = { $type }配合
 asm-mates-angle-about-axis = 绕 { $axis } { $angle }
@@ -2324,6 +2333,7 @@ asm-menu-linked-no-tab = 链接实例显示的是其源的冻结版本：没有�
 asm-menu-edit-standard-instance = 编辑标准件实例…
 asm-menu-select-same-config = 选择具有相同配置的实例
 asm-menu-select-same-part = 选择具有相同零件和相同配置的实例
+asm-menu-select-all-instances = 选择所有实例
 asm-menu-copy-items = 复制 { $count } 项
 asm-menu-copy-named = 复制 { $name }
 asm-menu-unfix = 解除固定
@@ -3754,8 +3764,9 @@ io-flat-export-nothing = 导出失败：没有可导出的展开图
 io-exported-files-to = 已将 { $count } 个文件导出到 { $folder }
 
 ## crates/cadrs_app/src/import_file.rs
-io-import-only-exchange = { $name }：只能导入 STEP、IGES 和 BREP 文件
+io-import-only-exchange = { $name }：只能导入 STEP、IGES、BREP 和其他 CAD 软件的文件
 io-import-reading = 正在读取 { $name }…
+io-import-converting = 正在将 { $name } 转换为 STEP…
 io-import-kernel-stopped = 内核线程已停止
 io-import-of-failed = 导入 { $name } 失败：{ $error }
 io-import-summary-assembly-1-1 = { $format } 文件：包含 1 个零件、1 个实例的装配体

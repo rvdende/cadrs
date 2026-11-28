@@ -1,8 +1,9 @@
 //! 2D polygons for walls and flat patterns, and the few operations the flat solver needs:
 //! point-in-polygon, clipping by a half-plane (trimming a wall back to a bend's tangent line),
-//! affine maps, and booleans (through `geo`) for the outline, the reliefs and the collision check.
+//! affine maps, and booleans (Clipper2, on integers of [`GRID`]) for the outline, the reliefs
+//! and the collision check.
 
-use geo::{Area, BooleanOps};
+use clipper2_rust::{ClipType, Clipper64, FillRule, Path64, Paths64, Point64, PolyTree64};
 use nalgebra::{Matrix2, Point2, Vector2};
 use serde::{Deserialize, Serialize};
 
@@ -107,40 +108,97 @@ impl Polygon {
         self.outer.len() < 3
     }
 
-    /// For the booleans: coordinates snapped to [`GRID`], so edges that should coincide but
-    /// came out of different computations a hair apart do coincide.
-    pub(crate) fn to_geo(&self) -> geo::Polygon<f64> {
-        let ring = |l: &[P2]| {
-            geo::LineString::from(l.iter().map(|p| (snap(p.x), snap(p.y))).collect::<Vec<_>>())
-        };
-        geo::Polygon::new(
-            ring(&self.outer),
-            self.holes.iter().map(|h| ring(h)).collect(),
-        )
+    /// For the booleans: the loops on [`GRID`]'s integers, so edges that should coincide but
+    /// came out of different computations a hair apart do coincide. The outer loop runs
+    /// counter-clockwise and the holes clockwise, as the non-zero fill rule reads them.
+    fn paths(&self) -> Paths64 {
+        std::iter::once(&self.outer)
+            .chain(&self.holes)
+            .filter(|l| l.len() >= 3)
+            .map(|l| {
+                l.iter()
+                    .map(|p| Point64 {
+                        x: (p.x / GRID).round() as i64,
+                        y: (p.y / GRID).round() as i64,
+                    })
+                    .collect::<Path64>()
+            })
+            .collect()
     }
+}
 
-    pub(crate) fn from_geo(g: &geo::Polygon<f64>) -> Polygon {
-        let ring = |l: &geo::LineString<f64>| {
-            let mut pts: Vec<P2> = l.coords().map(|c| P2::new(c.x, c.y)).collect();
-            if pts.len() > 1 && pts.first() == pts.last() {
-                pts.pop();
-            }
-            pts
-        };
-        Polygon {
-            outer: ring(g.exterior()),
-            holes: g.interiors().iter().map(ring).collect(),
+fn paths_of<'a>(polys: impl IntoIterator<Item = &'a Polygon>) -> Paths64 {
+    polys.into_iter().flat_map(Polygon::paths).collect()
+}
+
+fn from_path(p: &Path64) -> Vec<P2> {
+    p.iter()
+        .map(|q| P2::new(q.x as f64 * GRID, q.y as f64 * GRID))
+        .collect()
+}
+
+/// A boolean of `subjects` and `clips` (non-zero fill), as polygons with their holes. Vertices
+/// in the middle of a straight edge are dropped: where two pieces joined along a line, the
+/// result has one edge there, which a picked edge of the part must lie on.
+fn boolean(op: ClipType, subjects: &Paths64, clips: &Paths64) -> Vec<Polygon> {
+    let mut clipper = Clipper64::new();
+    clipper.set_preserve_collinear(false);
+    clipper.add_subject(subjects);
+    clipper.add_clip(clips);
+    let mut tree = PolyTree64::new();
+    clipper.execute_tree(op, FillRule::NonZero, &mut tree, &mut Paths64::new());
+    let mut out = Vec::new();
+    collect(&tree, 0, &mut out);
+    out
+}
+
+/// Turns a loop to start at its leftmost vertex: of several, the highest for an outer loop
+/// (`top`), the lowest for a hole. That is where the booleans' loops always started (with
+/// `geo`), and a part's edges are named in their walls' loops' order: a reference picked on a
+/// part must name the same edge when a boolean (a Tab's) rebuilds that wall's outline.
+fn start_left(l: &mut [P2], top: bool) {
+    let key = |p: &P2| (p.x, if top { -p.y } else { p.y });
+    if let Some((i, _)) = l
+        .iter()
+        .enumerate()
+        .min_by(|a, b| key(a.1).partial_cmp(&key(b.1)).unwrap())
+    {
+        l.rotate_left(i);
+    }
+}
+
+/// The polygons under `node` of a boolean's tree: each outer loop with the holes right below
+/// it, and the islands inside those holes in turn.
+fn collect(tree: &PolyTree64, node: usize, out: &mut Vec<Polygon>) {
+    for &child in tree.nodes[node].children() {
+        if tree.is_hole(child) {
+            collect(tree, child, out);
+            continue;
         }
-        .normalized()
+        let outer = from_path(tree.nodes[child].polygon());
+        let holes = tree.nodes[child]
+            .children()
+            .iter()
+            .filter(|&&h| tree.is_hole(h))
+            .map(|&h| from_path(tree.nodes[h].polygon()))
+            .filter(|h| h.len() >= 3)
+            .collect();
+        if outer.len() >= 3 {
+            let mut p = Polygon { outer, holes }.normalized();
+            start_left(&mut p.outer, true);
+            for h in &mut p.holes {
+                start_left(h, false);
+            }
+            out.push(p);
+        }
+        for &h in tree.nodes[child].children() {
+            collect(tree, h, out);
+        }
     }
 }
 
 /// The grid (mm) polygon booleans work on: 1 nm, far below any modelling tolerance.
 pub const GRID: f64 = 1e-6;
-
-fn snap(v: f64) -> f64 {
-    (v / GRID).round() * GRID
-}
 
 /// Twice-signed shoelace area / 2 (counter-clockwise positive).
 pub fn signed_area(l: &[P2]) -> f64 {
@@ -428,60 +486,25 @@ fn restored<'a>(out: Vec<Polygon>, inputs: impl IntoIterator<Item = &'a Polygon>
         .collect()
 }
 
-/// The union of polygons, as separate polygons with holes.
+/// The union of polygons, as separate polygons with holes. On the integer grid the boolean is
+/// exact, so pieces that only share an edge join whatever order they come in (P3I.6).
 pub fn union(polys: &[Polygon]) -> Vec<Polygon> {
-    let once = |polys: &[geo::Polygon<f64>]| {
-        let mut acc = geo::MultiPolygon::<f64>(Vec::new());
-        for p in polys {
-            acc = acc.union(&geo::MultiPolygon(vec![p.clone()]));
-            // Back onto the grid: the boolean's output drifts off it by an ulp or so, and a
-            // piece added later along that edge would then only nearly touch it.
-            acc = geo::MultiPolygon(
-                acc.0
-                    .iter()
-                    .map(|g| Polygon::from_geo(g).to_geo())
-                    .collect(),
-            );
-        }
-        acc.0
-    };
-    let mut out = once(
-        &polys
-            .iter()
-            .filter(|p| !p.is_empty())
-            .map(Polygon::to_geo)
-            .collect::<Vec<_>>(),
+    let out = boolean(
+        ClipType::Union,
+        &paths_of(polys.iter().filter(|p| !p.is_empty())),
+        &Paths64::new(),
     );
-    // P3I.6: adding a piece that joins two others only along their edges can leave them apart
-    // (the boolean's result depends on the order): union again until nothing more joins.
-    while out.len() > 1 {
-        // Back on the grid first: the boolean's output can be a hair off it.
-        let snapped: Vec<geo::Polygon<f64>> =
-            out.iter().map(|g| Polygon::from_geo(g).to_geo()).collect();
-        let again = once(&snapped);
-        if again.len() >= out.len() {
-            break;
-        }
-        out = again;
-    }
-    restored(out.iter().map(Polygon::from_geo).collect(), polys)
+    restored(out, polys)
 }
 
 /// `a` minus every polygon of `cuts`.
 pub fn difference(a: &[Polygon], cuts: &[Polygon]) -> Vec<Polygon> {
-    let mut acc = geo::MultiPolygon(
-        a.iter()
-            .filter(|p| !p.is_empty())
-            .map(Polygon::to_geo)
-            .collect(),
+    let out = boolean(
+        ClipType::Difference,
+        &paths_of(a.iter().filter(|p| !p.is_empty())),
+        &paths_of(cuts.iter().filter(|p| !p.is_empty())),
     );
-    for c in cuts.iter().filter(|p| !p.is_empty()) {
-        acc = acc.difference(&geo::MultiPolygon(vec![c.to_geo()]));
-    }
-    restored(
-        acc.0.iter().map(Polygon::from_geo).collect(),
-        a.iter().chain(cuts),
-    )
+    restored(out, a.iter().chain(cuts))
 }
 
 /// The region two polygons share.
@@ -490,11 +513,8 @@ pub fn intersection(a: &Polygon, b: &Polygon) -> Vec<Polygon> {
         return Vec::new();
     }
     restored(
-        a.to_geo()
-            .intersection(&b.to_geo())
-            .0
-            .iter()
-            .map(Polygon::from_geo)
+        boolean(ClipType::Intersection, &a.paths(), &b.paths())
+            .into_iter()
             .filter(|p| p.area() > 0.0)
             .collect(),
         [a, b],
@@ -524,7 +544,10 @@ pub fn overlap_area(a: &Polygon, b: &Polygon) -> f64 {
     {
         return 0.0;
     }
-    a.to_geo().intersection(&b.to_geo()).unsigned_area()
+    boolean(ClipType::Intersection, &a.paths(), &b.paths())
+        .iter()
+        .map(Polygon::area)
+        .sum()
 }
 
 #[cfg(test)]

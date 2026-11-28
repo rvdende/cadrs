@@ -144,6 +144,7 @@ ui-feature-dialog-cancel = Kanselleer (Esc)
 
 ## crates/cadrs_ui/src/file_picker.rs
 ui-file-picker-all-files = Alle lêers
+ui-file-picker-all-supported = Alle ondersteunde lêers
 ui-file-picker-look-in = Soek in
 ui-file-picker-up = Een vouer op
 ui-file-picker-folders-hint = Maak 'n vouer oop en klik dan Kies vouer
@@ -186,6 +187,8 @@ shell-app-menu = Kieslys
 shell-preferences-ellipsis = Voorkeure…
 shell-app-menu-shortcuts = Kortpadsleutels
 shell-app-menu-github = GitHub
+shell-app-menu-discord = Discord
+shell-app-menu-docs = Dokumentasie
 shell-app-menu-workspace-hint = Vertak vanaf 'n weergawe in Geskiedenis
 shell-app-menu-workspace = Werkruimte
 shell-app-menu-all-documents = Alle dokumente
@@ -1030,6 +1033,7 @@ view-part-show-named = Wys { $name }
 view-part-hide-named = Versteek { $name }
 view-part-fallback-name = onderdeel
 view-part-assign-material = Ken materiaal toe…
+view-ctx-find-in-parts-list = Vind in onderdelelys
 view-part-edit-appearance = Wysig voorkoms…
 view-part-add-to-folder = Voeg by vouer
 view-part-remove-from-folder = Verwyder uit vouer
@@ -1639,6 +1643,7 @@ model-plane-type-tangent = Raaklyn
 model-sweep-keep-orientation = Behou profieloriëntasie
 model-sweep-lock-direction = Sluit profielrigting
 model-sweep-lock-faces = Sluit profielvlakke
+model-sweep-lock-faces-field = Vlakke om aan te sluit
 model-loft-normal-to-profile = Loodreg op profiel
 model-loft-tangent-to-profile = Raaklyn aan profiel
 model-loft-match-tangent = Pas raaklyn
@@ -2275,6 +2280,9 @@ asm-mate-reorient-secondary-axis = Heroriënteer sekondêre as
 asm-mate-animate-dof = Animeer koppeling se vryheidsgraad
 asm-mate-solve = Los op
 asm-mate-solve-all = Los alle koppelings op
+asm-mate-cant-hold = Hierdie koppeling kan nie saam met die onderdeel se ander koppelings hou nie: die onderdele bly waar hulle is
+asm-mates-cant-all-hold = { $mates } kan nie almal saam hou nie: die onderdele bly waar hulle is
+asm-mates-the-mates = Die koppelings
 
 ## crates/cadrs_app/src/assembly/mate_display.rs
 asm-show-mates-mode = Wys-koppelings-modus (H): beweeg oor 'n instansie, klik om vas te pen
@@ -2282,6 +2290,7 @@ asm-show-mates-mode = Wys-koppelings-modus (H): beweeg oor 'n instansie, klik om
 ## crates/cadrs_app/src/assembly/mates_list.rs
 asm-mates-an-instance = 'n instansie
 asm-mates-missing-reference = Ontbrekende verwysing: die entiteit waarop hierdie koppeling was, is weg uit { $part } (sy bron het verander). Wysig die koppeling en kies dit weer.
+asm-mates-doesnt-hold = Hierdie koppeling hou nie: dit mis met { $miss }, want dit kan nie saam met die ander koppelings hou nie. Wysig, onderdruk of skrap een van hulle.
 asm-mates-group = Groep
 asm-mates-type-mate = { $type }-koppeling
 asm-mates-angle-about-axis = { $angle } om { $axis }
@@ -2324,6 +2333,7 @@ asm-menu-linked-no-tab = 'n Geskakelde instansie wys 'n bevrore weergawe van sy 
 asm-menu-edit-standard-instance = Wysig standaardinhoud-instansie…
 asm-menu-select-same-config = Kies instansies met dieselfde konfigurasie
 asm-menu-select-same-part = Kies instansies met dieselfde onderdeel en dieselfde konfigurasie
+asm-menu-select-all-instances = Kies alle instansies
 asm-menu-copy-items = Kopieer { $count } items
 asm-menu-copy-named = Kopieer { $name }
 asm-menu-unfix = Maak los
@@ -3754,8 +3764,9 @@ io-flat-export-nothing = Uitvoer het misluk: geen plat uitleg om uit te voer nie
 io-exported-files-to = { $count } lêers na { $folder } uitgevoer
 
 ## crates/cadrs_app/src/import_file.rs
-io-import-only-exchange = { $name }: slegs STEP-, IGES- en BREP-lêers kan ingevoer word
+io-import-only-exchange = { $name }: slegs STEP-, IGES-, BREP- en ander CAD-programme se lêers kan ingevoer word
 io-import-reading = Lees tans { $name }…
+io-import-converting = Skakel tans { $name } om na STEP…
 io-import-kernel-stopped = die kerndraad het gestop
 io-import-of-failed = Invoer van { $name } het misluk: { $error }
 io-import-summary-assembly-1-1 = { $format }-lêer: 'n samestelling van 1 onderdeel met 1 instansie

@@ -20,8 +20,6 @@
 //! only when it lies on both surfaces, so an intersection the engine got wrong can't make a
 //! valid body fail.
 
-use rayon::prelude::*;
-
 use super::bvh::Bvh;
 use super::classify::{
     InFace, PolyBoxes, face_polygons, in_face_boxed, periodic_candidates_boxed, poly_boxes,
@@ -85,7 +83,7 @@ pub(crate) fn face_crossings_in(
                     let e = &b.edges[c.edge];
                     e.tol.max(b.verts[e.v[0]].tol).max(b.verts[e.v[1]].tol)
                 })
-                .fold(super::tol::POINT, f64::max)
+                .fold(super::tol::point(), f64::max)
         })
         .collect();
     let edges: Vec<std::collections::BTreeSet<usize>> = b
@@ -112,7 +110,7 @@ pub(crate) fn face_crossings_in(
         })
         .collect();
     // (The part's own size, however small: no floor at a millimetre.)
-    let size = b.bbox().diagonal().max(tol::POINT);
+    let size = b.bbox().diagonal().max(tol::point());
     let bvh = Bvh::new(boxes.clone());
     let mut pairs: Vec<(usize, usize)> = bvh
         .pairs(&bvh)
@@ -138,17 +136,12 @@ pub(crate) fn face_crossings_in(
     }
     let polys: &[Option<Vec<Vec<P2>>>] = polys;
     // Their boxes, for the many points tested against each ([`in_face_boxed`]).
-    // (On the threads where there are pairs enough to be worth starting them.)
-    let threads = super::par::threads_for_some(pairs.len());
+    // (On the threads where the pairs take long enough to be worth them: see `par`.)
     let boxes_of = |fi: usize| match polys.get(fi).and_then(|p| p.as_deref()) {
         Some(p) if paired[fi] => poly_boxes(p, &b.faces[fi].surf),
         _ => Vec::new(),
     };
-    let pboxes: Vec<PolyBoxes> = if threads {
-        (0..n).into_par_iter().map(boxes_of).collect()
-    } else {
-        (0..n).map(boxes_of).collect()
-    };
+    let pboxes: Vec<PolyBoxes> = (0..n).map(boxes_of).collect();
     // Edge `e` against face `y`'s surface over [t0, t1] comes up from each of e's faces paired
     // with y: its roots once.
     let roots: Roots = std::sync::Mutex::new(std::collections::HashMap::new());
@@ -165,11 +158,7 @@ pub(crate) fn face_crossings_in(
             p.x, p.y, p.z
         ))
     };
-    if threads {
-        pairs.par_iter().filter_map(one).collect()
-    } else {
-        pairs.iter().filter_map(one).collect()
-    }
+    super::par::map(&pairs, one).into_iter().flatten().collect()
 }
 
 /// The uv box of a face's polygons.
@@ -378,14 +367,11 @@ fn crossing(
         }
     }
     let (ua, ub) = (uv_box(polys(i).0)?, uv_box(polys(j).0)?);
-    let ssi = super::ssi::surface_surface_full(&fa.surf, ua, &fb.surf, ub, ov);
-    for c in &ssi.curves {
-        if !(c.t1 > c.t0) {
-            continue;
-        }
-        for k in 0..SAMPLES {
-            let t = c.t0 + (c.t1 - c.t0) * (k as f64 + 0.5) / SAMPLES as f64;
-            let p = c.c.point(t);
+    // (The crossing's points, without curves fitted through them: a crossing anywhere is
+    // enough.)
+    for pts in super::ssi::crossing_points(&fa.surf, ua, &fb.surf, ub, ov, SAMPLES) {
+        let step = (pts.len() / SAMPLES).max(1);
+        for p in pts.into_iter().step_by(step) {
             if region.contains(&p)
                 && inside(b, polys(i), i, &p, margin)
                 && inside(b, polys(j), j, &p, margin)

@@ -286,6 +286,7 @@ fn joint_keys(
     session: Option<Res<ModifyJointSession>>,
     q_dialogs: Query<(), With<cadrs_ui::DialogRoot>>,
     focus: Res<bevy::input_focus::InputFocus>,
+    q_fields: Query<(), With<cadrs_ui::KeyboardField>>,
     mut commands: Commands,
 ) {
     if session.is_none() {
@@ -293,7 +294,10 @@ fn joint_keys(
         return;
     }
     for k in keys.read() {
-        if k.state != ButtonState::Pressed || !q_dialogs.is_empty() || focus.get().is_some() {
+        if k.state != ButtonState::Pressed
+            || !q_dialogs.is_empty()
+            || focus.get().is_some_and(|e| q_fields.contains(e))
+        {
             continue;
         }
         match k.shortcut_code() {
@@ -766,10 +770,9 @@ fn sync_dialog(
                             flex_grow: 1.0,
                             ..default()
                         });
-                        f.spawn((
-                            Name::new("modify-joint-dialog-help"),
-                            cadrs_ui::icon("help-filled", 14.0, Color::srgb_u8(0xa8, 0xa8, 0xa8)),
-                            Tooltip::new(tr("common-help")),
+                        f.spawn(crate::help::help_icon(
+                            "modify-joint-dialog-help",
+                            "modify-joint",
                         ));
                     })
                     .build(&theme),

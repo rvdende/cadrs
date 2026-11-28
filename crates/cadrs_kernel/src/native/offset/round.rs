@@ -96,7 +96,7 @@ pub(crate) fn edge_tube(b: &Body, e: usize, r: f64) -> Result<Body> {
         && let Some(Curve::Line { .. }) = crate::native::recognize::curve(n)
     {
         let (p0, p1) = (ed.point(ed.t[0]), ed.point(ed.t[1]));
-        if (p1 - p0).norm() > tol::POINT {
+        if (p1 - p0).norm() > tol::point() {
             let mut nb = b.clone();
             nb.edges[e].curve = Curve::Line { o: p0, d: p1 - p0 };
             nb.edges[e].t = [0.0, 1.0];
@@ -462,7 +462,8 @@ fn merged(b: &Body) -> Body {
             .and_then(|x| k.get(*x).ok())
             .map(|x| (**x).clone())
     }) {
-        Some(m) if m.check().is_empty() && m.faces.len() < b.faces.len() => m,
+        // (Checked only where it merged something: else the body as it was.)
+        Some(m) if m.faces.len() < b.faces.len() && m.check().is_empty() => m,
         _ => b.clone(),
     }
 }
@@ -477,6 +478,11 @@ pub fn offset_rounded(b: &Body, dist: &[f64]) -> Result<Body> {
     }
     // A solid of revolution: its section grown, revolved.
     if let Some(g) = crate::native::sweep_solid::grown_revolved(b, d) {
+        return Ok(g);
+    }
+    // A solid of revolution of any meridian from the axis back to it (a spheroid): its
+    // section's parallel curve revolved.
+    if let Some(g) = crate::native::sweep_solid::grown_meridian(b, d) {
         return Ok(g);
     }
     // Every edge between faces that meet tangentially (a body offset already, its rounds
@@ -499,12 +505,130 @@ pub fn offset_rounded(b: &Body, dist: &[f64]) -> Result<Body> {
     grown_except(&merged(b), d, &[], &[])
 }
 
+/// A body of planes, cylinders and tori (each a torus still offset) whose edges are all convex
+/// or smooth (besides point edges) grown by a ball of radius `d`: its sharp offset, each face moved `d` out, with every edge filleted by `d`. The ball
+/// that rounds an edge of the sharp offset touches both its faces, so its centre lies `d`
+/// inside both, on the edge they were moved from: the round is the tube about that edge, as the
+/// ball's sum makes it, and at a corner the ball about its vertex; faces meeting tangentially
+/// meet tangentially moved, needing nothing. None where the sharp offset
+/// changes the body's faces or edges (a hole the distance closes: a face lost), or the fillet
+/// fails or isn't sound.
+fn grown_filleted(b: &Body, dist: &[f64], d: f64) -> Option<Body> {
+    use crate::native::topo::CheckLevel;
+    let kinds_ok = |b: &Body| {
+        (0..b.edges.len()).all(|e| {
+            b.edges[e].degenerate
+                || match dihedral(b, e) {
+                    // (Smooth: a seam, or faces meeting tangentially, whose moves meet
+                    // tangentially again. Concave: the moved faces meet in the grown body's
+                    // edge, nothing to round, where no convex edge shares its ends.)
+                    Dihedral::Convex | Dihedral::Smooth | Dihedral::Concave => true,
+                    _ => false,
+                }
+        })
+    };
+    // Planes, cylinders, and tori whose move keeps them tori: a round's tube (material
+    // outside it) narrowed short of nothing, a ring's (material inside) widened short of its
+    // axis.
+    let simple = b.faces.iter().all(|f| match &f.surf {
+        Surface::Plane { .. } | Surface::Cylinder { .. } | Surface::Cone { .. } => true,
+        Surface::Torus { f: tf, rmaj, rmin } => {
+            let p = tf.o + tf.x * (rmaj + rmin);
+            let (u, v) = f.surf.project(&p, None);
+            let out = f.surf.normal(u, v) * if f.sense { 1.0 } else { -1.0 };
+            let ring = out.dot(&tf.x) > 0.0;
+            if ring {
+                rmin + d < rmaj * (1.0 - tol::REL)
+            } else {
+                rmin - d > tol::point() * (1.0 + rmin)
+            }
+        }
+        _ => false,
+    });
+    // (A concave edge's ends no convex edge's: the round of a convex edge running into a
+    // concave one isn't the moved faces' meeting.)
+    let apart = |b: &Body| {
+        let kinds: Vec<Dihedral> = (0..b.edges.len()).map(|e| dihedral(b, e)).collect();
+        let mut convex_at = vec![false; b.verts.len()];
+        for (e, k) in kinds.iter().enumerate() {
+            if matches!(k, Dihedral::Convex) && !b.edges[e].degenerate {
+                b.edges[e].v.iter().for_each(|&v| convex_at[v] = true);
+            }
+        }
+        (0..b.edges.len()).all(|e| {
+            !matches!(kinds[e], Dihedral::Concave) || b.edges[e].v.iter().all(|&v| !convex_at[v])
+        })
+    };
+    // (A cone's apex is a corner its edges' rounds never reach: the ball about it is the
+    // grown body's there.)
+    let apex = b.edges.iter().any(|e| e.degenerate);
+    if apex || !simple || b.solids.len() != 1 || b.edges.is_empty() || !kinds_ok(b) || !apart(b) {
+        return None;
+    }
+    let sharp = super::sharp::offset_sharp(b, dist).ok()?;
+    if sharp.faces.len() != b.faces.len() || sharp.edges.len() != b.edges.len() {
+        return None;
+    }
+    // A face whose sides move toward each other past one another (a groove the distance closes)
+    // keeps its edges in the sharp offset, its outer loop turned the other way round in (u, v):
+    // the fillet after would fail, so nothing is tried.
+    let turn = |b: &Body, fi: usize| -> f64 {
+        let polys = crate::native::classify::face_polygons(b, &b.faces[fi]);
+        polys.first().map_or(0.0, |p| {
+            (0..p.len())
+                .map(|i| {
+                    let (a, c) = (p[i], p[(i + 1) % p.len()]);
+                    a.x * c.y - c.x * a.y
+                })
+                .sum::<f64>()
+        })
+    };
+    if (0..b.faces.len()).any(|fi| {
+        let (was, now) = (turn(b, fi), turn(&sharp, fi));
+        was != 0.0 && !(was.signum() == now.signum())
+    }) {
+        return None;
+    }
+    if !kinds_ok(&sharp) || !sharp.check_with(CheckLevel::Fast).is_empty() {
+        return None;
+    }
+    let edges: Vec<EdgeId> = (0..sharp.edges.len())
+        .filter(|&e| !sharp.edges[e].degenerate && matches!(dihedral(&sharp, e), Dihedral::Convex))
+        .map(|e| EdgeId(e as u64))
+        .collect();
+    let mut k = NativeKernel::new();
+    let id = k.insert(sharp);
+    let r = crate::native::blend::fillet(&mut k, id, &edges, &FilletSpec::radius(d)).ok()?;
+    let out = k.get(r.first().ok()?).ok()?.as_ref().clone();
+    (out.solids.len() == 1 && out.check_with(CheckLevel::Fast).is_empty()).then_some(out)
+}
+
+/// The line from `a` to `z` as an edge's curve is made (about its middle, at unit speed) and
+/// its half length: the edge runs over [−h, h].
+fn straight(a: P3, z: P3) -> (Curve, f64) {
+    let h = 0.5 * (z - a).norm();
+    (
+        Curve::Line {
+            o: nalgebra::center(&a, &z),
+            d: (z - a) / (2.0 * h),
+        },
+        h,
+    )
+}
+
 /// A convex polyhedron grown by a ball of radius `d`, built face by face: each face moved out
 /// by `d`, a cylinder of radius `d` along each edge between its faces' moved copies, and a ball
 /// patch at each corner bounded by its edges' end arcs. The same solid the slabs', tubes' and
 /// balls' union makes, without the dozens of booleans. None unless every face is a plane with
 /// one loop and every edge a straight convex edge between two faces (then the result is checked).
-fn grown_convex(b: &Body, d: f64) -> Option<Body> {
+pub(crate) fn grown_convex(b: &Body, d: f64) -> Option<Body> {
+    grown_convex_with(b, d, true)
+}
+
+/// [`grown_convex`], each corner's ball with its pole on one of the corner's faces (`poles`:
+/// exact p-curves, a point edge there) or as a fillet's corner is (its x out through the
+/// corner's middle, its axis square to that: the patch about the equator, its three arcs).
+pub(crate) fn grown_convex_with(b: &Body, d: f64, poles: bool) -> Option<Body> {
     use crate::native::pcurve::pcurve;
     use crate::native::topo::{BodyBuilder, Coedge};
     use std::collections::HashMap;
@@ -559,9 +683,8 @@ fn grown_convex(b: &Body, d: f64) -> Option<Body> {
         let [v0, v1] = b.edges[e].v;
         for f in [sides[e].0, sides[e].1] {
             let (a, z) = (at(&mut out, f, v0), at(&mut out, f, v1));
-            let (pa, pz) = (b.verts[v0].p + normal[f] * d, b.verts[v1].p + normal[f] * d);
-            let c = Curve::Line { o: pa, d: pz - pa };
-            line.insert((f, e), out.edge(c, 0.0, 1.0, a, z));
+            let (c, h) = straight(b.verts[v0].p + normal[f] * d, b.verts[v1].p + normal[f] * d);
+            line.insert((f, e), out.edge(c, -h, h, a, z));
         }
     }
     // Each edge's end arcs, about its vertices from f1's side to f2's: (edge, vertex) -> new edge.
@@ -590,9 +713,7 @@ fn grown_convex(b: &Body, d: f64) -> Option<Body> {
     };
     let line_curve = |f: usize, e: usize| {
         let [v0, v1] = b.edges[e].v;
-        let pa = b.verts[v0].p + normal[f] * d;
-        let pz = b.verts[v1].p + normal[f] * d;
-        Curve::Line { o: pa, d: pz - pa }
+        straight(b.verts[v0].p + normal[f] * d, b.verts[v1].p + normal[f] * d)
     };
     let sensed = |surf: &Surface, p: P3, out_dir: V3| {
         let (u, v) = surf.project(&p, None);
@@ -615,15 +736,8 @@ fn grown_convex(b: &Body, d: f64) -> Option<Body> {
         let lp = f.loops[0]
             .iter()
             .map(|c| {
-                co(
-                    &surf,
-                    near,
-                    line[&(fi, c.edge)],
-                    &line_curve(fi, c.edge),
-                    0.0,
-                    1.0,
-                    c.fwd,
-                )
+                let (lc, h) = line_curve(fi, c.edge);
+                co(&surf, near, line[&(fi, c.edge)], &lc, -h, h, c.fwd)
             })
             .collect();
         faces.push(out.face(surf, f.sense, vec![lp]));
@@ -634,33 +748,24 @@ fn grown_convex(b: &Body, d: f64) -> Option<Body> {
         let [v0, v1] = b.edges[e].v;
         let (p0, p1) = (b.verts[v0].p, b.verts[v1].p);
         let mid_dir = (normal[f1] + normal[f2]).normalize();
-        let surf = Surface::Cylinder {
-            f: Frame::from_xz(p0, -mid_dir, p1 - p0),
-            r: d,
+        // (As a fillet's round: about the edge's middle, its angle from 0 at one face's touch
+        // line round to the other's.)
+        let mid = nalgebra::center(&p0, &p1);
+        let fr = Frame::from_xz(mid, normal[f1], p1 - p0);
+        let fr = if fr.y.dot(&normal[f2]) >= 0.0 {
+            fr
+        } else {
+            Frame::from_xz(mid, normal[f2], p1 - p0)
         };
+        let surf = Surface::Cylinder { f: fr, r: d };
         let (near, sense) = sensed(&surf, nalgebra::center(&p0, &p1) + mid_dir * d, mid_dir);
         let (a1, c1, t1) = &arc[&(e, v1)];
         let (a0, c0, t0) = &arc[&(e, v0)];
+        let ((l2, h2), (l1, h1)) = (line_curve(f2, e), line_curve(f1, e));
         let lp = vec![
-            co(
-                &surf,
-                near,
-                line[&(f2, e)],
-                &line_curve(f2, e),
-                0.0,
-                1.0,
-                true,
-            ),
+            co(&surf, near, line[&(f2, e)], &l2, -h2, h2, true),
             co(&surf, near, *a1, c1, 0.0, *t1, false),
-            co(
-                &surf,
-                near,
-                line[&(f1, e)],
-                &line_curve(f1, e),
-                0.0,
-                1.0,
-                false,
-            ),
+            co(&surf, near, line[&(f1, e)], &l1, -h1, h1, false),
             co(&surf, near, *a0, c0, 0.0, *t0, true),
         ];
         faces.push(out.face(surf, sense, vec![lp]));
@@ -722,6 +827,30 @@ fn grown_convex(b: &Body, d: f64) -> Option<Body> {
                 })
                 .count()
         };
+        if !poles {
+            // (Its axis from the corner's first face, not from where the corner stands: a moved
+            // body's corners stand in their balls' frames as before, and their p-curves are
+            // found kept.)
+            let n0 = normal[starts[0]];
+            let z = m
+                .cross(&n0)
+                .try_normalize(tol::ANGULAR)
+                .unwrap_or_else(|| any_perpendicular(&m));
+            let surf = Surface::Sphere {
+                f: Frame::from_xz(pw, m, z),
+                r: d,
+            };
+            let (near, sense) = sensed(&surf, pw + m * d, m);
+            let lp: Vec<Coedge> = order
+                .iter()
+                .map(|&(e, fwd)| {
+                    let (id, c, th) = &arc[&(e, w)];
+                    co(&surf, near, *id, c, 0.0, *th, fwd)
+                })
+                .collect();
+            faces.push(out.face(surf, sense, vec![lp]));
+            continue;
+        }
         let pole = *starts.iter().max_by_key(|&&p| exact(p))?;
         let surf = Surface::Sphere {
             f: Frame::from_xz(pw, m, normal[pole]),
@@ -762,8 +891,232 @@ fn grown_convex(b: &Body, d: f64) -> Option<Body> {
     }
     let shell = out.shell(faces, true);
     out.solid(vec![shell]);
-    let body = out.build().ok()?;
-    body.check().is_empty().then_some(body)
+    // (Building checks it, as `Body::check` would.)
+    out.build().ok()
+}
+
+/// A convex body of planes and cylinders, every edge a whole circle or ellipse between two of
+/// them (a cylinder cut aslant, a puck), grown by a ball of radius `d`, built face by face:
+/// each face moved out by `d`, and round each edge the tube of radius `d` about it, between
+/// the curves along which the tube touches the two moved faces. Those curves are known: the
+/// edge moved `d` along a plane's normal is the edge again, and moved `d` along a cylinder's
+/// it is a conic too (each point's part square to the axis scaled). The solid the slabs' and
+/// tubes' union makes, without intersecting a tube with the faces it only touches. None for
+/// any other body, or a result that doesn't pass the full check.
+fn grown_round(b: &Body, d: f64) -> Option<Body> {
+    use crate::native::topo::CheckLevel;
+    use crate::native::xbuild::{XBuilder, XFace};
+    use std::f64::consts::TAU;
+    if b.solids.len() != 1 || b.shells.len() != 1 || !b.shells[0].closed || d <= 0.0 {
+        return None;
+    }
+    if b.faces
+        .iter()
+        .any(|f| !matches!(f.surf, Surface::Plane { .. } | Surface::Cylinder { .. }))
+    {
+        return None;
+    }
+    // Each edge's uses: (face, forward).
+    let mut uses: Vec<Vec<(usize, bool)>> = vec![Vec::new(); b.edges.len()];
+    for (fi, f) in b.faces.iter().enumerate() {
+        for c in f.loops.iter().flatten() {
+            uses[c.edge].push((fi, c.fwd));
+        }
+    }
+    let seam = |e: usize| matches!(uses[e][..], [(f, _), (g, _)] if f == g);
+    // A conic as its centre and two conjugate radii: the point at t is c + A cos t + B sin t.
+    let radii = |c: &Curve| match c {
+        Curve::Circle { c, x, y, r } => Some((*c, x * *r, y * *r)),
+        Curve::Ellipse { c, x, y, a, b } => Some((*c, x * *a, y * *b)),
+        _ => None,
+    };
+    // The conic of a centre and two conjugate radii, run the same way round.
+    let conic = |c: P3, a: V3, b: V3| -> Option<Curve> {
+        let (aa, bb, ab) = (a.norm_squared(), b.norm_squared(), a.dot(&b));
+        if (aa - bb).abs() <= tol::REL_FINE * (aa + bb) && ab.abs() <= tol::REL_FINE * (aa + bb) {
+            let r = aa.sqrt();
+            return (r > tol::point()).then(|| Curve::Circle {
+                c,
+                x: a / r,
+                y: b / bb.sqrt(),
+                r,
+            });
+        }
+        // (The radii turned in the parameter until they are square to each other: the axes.)
+        let phi = 0.5 * (2.0 * ab).atan2(aa - bb);
+        let (major, minor) = (a * phi.cos() + b * phi.sin(), b * phi.cos() - a * phi.sin());
+        let (la, lb) = (major.norm(), minor.norm());
+        (la > tol::point() && lb > tol::point()).then(|| Curve::Ellipse {
+            c,
+            x: major / la,
+            y: minor / lb,
+            a: la,
+            b: lb,
+        })
+    };
+    // Edge `e` moved `d` along the outward normal of face `fi`, where that is a conic: its
+    // centre and conjugate radii, the point at t the edge's point at t moved.
+    let moved = |e: usize, fi: usize| -> Option<(P3, V3, V3)> {
+        let (c, a, bv) = radii(&b.edges[e].curve)?;
+        let f = &b.faces[fi];
+        match &f.surf {
+            Surface::Plane { f: fr } => {
+                let n = fr.x.cross(&fr.y).normalize() * if f.sense { d } else { -d };
+                Some((c + n, a, bv))
+            }
+            // (A cylinder pointing away from its axis: one pointing in is a hole's, and a
+            // body with a hole isn't convex.)
+            Surface::Cylinder { f: fr, r } if f.sense => {
+                let radial = |w: V3| w - fr.z * w.dot(&fr.z);
+                let k = d / r;
+                Some((
+                    c + radial(c - fr.o) * k,
+                    a + radial(a) * k,
+                    bv + radial(bv) * k,
+                ))
+            }
+            _ => None,
+        }
+    };
+    let mut out = XBuilder::new();
+    // The moved edges: (edge, face) -> the new edge.
+    let mut ring: std::collections::HashMap<(usize, usize), usize> = Default::default();
+    // Each edge's round: its surface and its loops.
+    let mut rounds: Vec<XFace> = Vec::new();
+    for (e, ed) in b.edges.iter().enumerate() {
+        if ed.degenerate {
+            return None;
+        }
+        if seam(e) {
+            continue;
+        }
+        // (The face running the edge backwards first: the round runs that side's curve
+        // forwards.)
+        let (back, fore) = match uses[e][..] {
+            [(f0, false), (f1, true)] => (f0, f1),
+            [(f0, true), (f1, false)] => (f1, f0),
+            _ => return None,
+        };
+        let whole = ed.v[0] == ed.v[1] && ((ed.t[1] - ed.t[0]).abs() - TAU).abs() < tol::ANGULAR;
+        if !whole || convex(b, e) != Some(true) {
+            return None;
+        }
+        let sides = [moved(e, back)?, moved(e, fore)?];
+        let at = |k: usize, t: f64| sides[k].0 + sides[k].1 * t.cos() + sides[k].2 * t.sin();
+        // The tube round the edge: the face of it both moved curves lie on.
+        let tube = edge_tube(b, e, d).ok()?;
+        let near = 1e-6 * (1.0 + d);
+        let on = |s: &Surface| {
+            (0..2).all(|k| {
+                (0..8).all(|i| {
+                    let p = at(k, TAU * (i as f64 + 0.37) / 8.0);
+                    let (u, v) = s.project(&p, None);
+                    (s.eval(u, v) - p).norm() < near
+                })
+            })
+        };
+        let surf = tube
+            .faces
+            .iter()
+            .map(|f| &f.surf)
+            .find(|s| !matches!(s, Surface::Plane { .. }) && on(s))?
+            .clone();
+        // A spline tube closes where its path starts, a seam the builder doesn't make: the
+        // round's own, the tube's section there from one moved curve to the other, the moved
+        // curves starting at its ends. (A torus's is made by the builder.)
+        let splined = !surf.u_periodic() && !surf.v_periodic();
+        let ts = if splined {
+            let ((u0, u1), (v0, v1)) = surf.param_box();
+            let (um, vm) = (0.5 * (u0 + u1), 0.5 * (v0 + v1));
+            let closes = |p: P3, q: P3| (p - q).norm() < near;
+            let p = if closes(surf.eval(u0, vm), surf.eval(u1, vm)) {
+                surf.eval(u0, vm)
+            } else if closes(surf.eval(um, v0), surf.eval(um, v1)) {
+                surf.eval(um, v0)
+            } else {
+                return None;
+            };
+            ed.curve.closest(&p, ed.t[0], ed.t[1])
+        } else {
+            ed.t[0]
+        };
+        let mut new = [0usize; 2];
+        let mut ends = [0usize; 2];
+        for (k, f) in [back, fore].into_iter().enumerate() {
+            let v = out.vertex(at(k, ts));
+            let c = conic(sides[k].0, sides[k].1, sides[k].2)?;
+            new[k] = out.edge(c, v, v)?;
+            ends[k] = v;
+            ring.insert((e, f), new[k]);
+        }
+        let loops = if splined {
+            let o = ed.point(ts);
+            let x = (at(0, ts) - o).try_normalize(tol::TINY)?;
+            let toward = at(1, ts) - o;
+            let y = (toward - x * toward.dot(&x)).try_normalize(tol::ANGULAR)?;
+            let arc = out.edge(Curve::Circle { c: o, x, y, r: d }, ends[0], ends[1])?;
+            vec![vec![
+                (new[0], true),
+                (arc, true),
+                (new[1], false),
+                (arc, false),
+            ]]
+        } else {
+            vec![vec![(new[0], true)], vec![(new[1], false)]]
+        };
+        if crate::native::env_flag!("CADRS_OFFSET_DEBUG") {
+            eprintln!(
+                "grown round: edge {e}: tube {:?} box {:?}, seam at {ts}",
+                surf.kind(),
+                surf.param_box(),
+            );
+        }
+        rounds.push(XFace {
+            surf,
+            sense: true,
+            loops,
+        });
+    }
+    let mut faces = Vec::new();
+    for (fi, f) in b.faces.iter().enumerate() {
+        // Each whole edge of the face a loop of its own (the seam between them is made anew).
+        let loops: Vec<Vec<(usize, bool)>> = f
+            .loops
+            .iter()
+            .flatten()
+            .filter(|c| !seam(c.edge))
+            .map(|c| Some(vec![(*ring.get(&(c.edge, fi))?, c.fwd)]))
+            .collect::<Option<_>>()?;
+        if loops.is_empty() {
+            return None;
+        }
+        faces.push(out.face(XFace {
+            surf: super::sharp::offset_surface(&f.surf, f.sense, d)?,
+            sense: f.sense,
+            loops,
+        }));
+    }
+    for round in rounds {
+        faces.push(out.face(round));
+    }
+    let shell = out.shell(faces, true);
+    out.solid(vec![shell]);
+    let (mut g, problems) = out.finish();
+    // (A spline tube is a fit: the curves it is trimmed along lie off it by the fit's error,
+    // which the edges record, as a union's would: up to a part in 10⁵ of the size.)
+    g.fit_tolerances_searched(1e-5 * g.bbox().diagonal());
+    let checked = g.check_with(CheckLevel::Full);
+    if crate::native::env_flag!("CADRS_OFFSET_DEBUG") {
+        eprintln!(
+            "grown round: {} faces, problems {problems:?}, check {checked:?}",
+            g.faces.len()
+        );
+    }
+    let sound = problems.is_empty()
+        && g.solids.len() == 1
+        && checked.is_empty()
+        && crate::native::mass::body_volume(&g) > crate::native::mass::body_volume(b);
+    sound.then_some(g)
 }
 
 /// A face's outward normal at a point on it.
@@ -787,6 +1140,32 @@ fn grown_except(b: &Body, d: f64, cut: &[(P3, V3)], skip: &[usize]) -> Result<Bo
     // here leave out, the callers cut away after).
     if skip.is_empty()
         && let Some(g) = grown_convex(b, d)
+    {
+        return Ok(g);
+    }
+    // A convex body of planes and cylinders whose edges are whole circles and ellipses:
+    // likewise, each face moved and a round along each edge.
+    if skip.is_empty()
+        && cut.is_empty()
+        && !crate::native::env_flag!("CADRS_NO_GROWN_ROUND")
+        && let Some(g) = grown_round(b, d)
+    {
+        return Ok(g);
+    }
+    // A convex polyhedron drilled through by round holes: the block grown whole, a dimple at
+    // each end of a hole the distance closes, a narrowed hole with rounded mouths otherwise.
+    if skip.is_empty()
+        && cut.is_empty()
+        && let Some(g) = grown_closed_holes(b, d)
+    {
+        return Ok(g);
+    }
+    // Every edge convex or smooth, of planes, cylinders and tori (a box drilled through, a
+    // boss with a root round): the sharp offset with every edge rounded by d (a few milliseconds, where the union
+    // of the slabs, tubes and balls takes dozens of booleans).
+    if skip.is_empty()
+        && cut.is_empty()
+        && let Some(g) = grown_filleted(b, &vec![d; b.faces.len()], d)
     {
         return Ok(g);
     }
@@ -1062,10 +1441,18 @@ pub fn shell(k: &mut NativeKernel, body: BodyId, spec: &ShellSpec) -> Result<OpR
         )
     };
     let cur = Tracked::of((*b).clone());
-    let v0 = crate::native::mass::body_volume(&b);
+    let v0 = k
+        .known_volume(body)
+        .unwrap_or_else(|| crate::native::mass::body_volume(&b));
     // Walls whose surfaces the whole body lies within (a box's sides, a bore, a ball's sphere):
     // the cavity is where the moved surfaces' insides meet in the body, as far as the openings.
-    let supported = if spec.outward || spec.hollow {
+    // A solid of revolution with a convex section: shelled in its section, revolved.
+    let by_section = if spec.outward || spec.hollow {
+        None
+    } else {
+        crate::native::sweep_solid::shelled_revolved(&b, &remove, t)
+    };
+    let supported = if spec.outward || spec.hollow || by_section.is_some() {
         None
     } else {
         cavity_of_supports(&b, &remove, t)
@@ -1078,13 +1465,15 @@ pub fn shell(k: &mut NativeKernel, body: BodyId, spec: &ShellSpec) -> Result<OpR
                 .map(|r| r.as_ref().map(|c| c.as_ref().map(|c| c.faces.len())))
         );
     }
-    let result = if let Some(Ok(cavity)) = supported {
+    let result = if let Some((body, src)) = by_section {
+        Tracked { body, src }
+    } else if let Some(Ok(cavity)) = supported {
         match cavity {
             // Every point of the body within t of a wall: nothing is hollowed. Walls that just
             // meet (a hair thinner would leave a cavity) leave the body itself; a shell thicker
             // than that is as thick as the part, and refused, as Onshape and OCCT do.
             None => {
-                let thinner = t - tol::POINT.max(1e-9 * size);
+                let thinner = t - tol::point().max(1e-9 * size);
                 let meeting =
                     || matches!(cavity_of_supports(&b, &remove, thinner), Some(Ok(Some(_))));
                 match spec.nothing_hollowed {
@@ -1150,9 +1539,14 @@ pub fn shell(k: &mut NativeKernel, body: BodyId, spec: &ShellSpec) -> Result<OpR
                 && convex(&b, e) == Some(false)
                 && ef[e].iter().all(|f| !remove.contains(f))
         });
+        // (Each cavity's volume, found for its sign: a cavity joined to the body takes exactly
+        // that from it.)
+        let cavity_volume = std::cell::Cell::new(None::<f64>);
         let sharp = |x: &Vec<f64>| {
             super::sharp::offset_sharp(&b, x).and_then(|c| {
-                if crate::native::mass::body_volume(&c) > 0.0 {
+                let vc = crate::native::mass::body_volume(&c);
+                cavity_volume.set(Some(vc));
+                if vc > 0.0 {
                     Ok(c)
                 } else {
                     Err(KernelError::TooLarge {
@@ -1166,14 +1560,33 @@ pub fn shell(k: &mut NativeKernel, body: BodyId, spec: &ShellSpec) -> Result<OpR
         // (The cavity flush with the openings, made once: for its volume below and as the
         // second way.)
         let flush_made: std::cell::OnceCell<Result<Body>> = std::cell::OnceCell::new();
-        let flush_cavity = || flush_made.get_or_init(|| sharp(&flush)).clone();
-        let ways: Vec<Box<dyn Fn() -> Result<Body>>> = if (concave || crossing) && !spec.sharp {
+        let flush_volume_made = std::cell::Cell::new(None::<f64>);
+        let flush_cavity = || {
+            let c = flush_made
+                .get_or_init(|| {
+                    let c = sharp(&flush);
+                    flush_volume_made.set(cavity_volume.get());
+                    c
+                })
+                .clone();
+            cavity_volume.set(flush_volume_made.get());
+            c
+        };
+        let mut ways: Vec<Box<dyn Fn() -> Result<Body>>> = if (concave || crossing) && !spec.sharp {
             // A prism opened at a cap, or hollowed: its outline's inset, rounded about the
             // reflex corners, extruded from the kept caps' insets to past the removed ones.
             match super::prism::curved_prism_inset(&b, &dist, true, false) {
                 Some(Ok(c)) => vec![Box::new(move || Ok(c.clone())), Box::new(regions)],
                 _ => vec![Box::new(regions)],
             }
+        } else if crate::native::classify::locally_convex(&b) {
+            // (A convex body: its cavity flush with the openings is joined to it, nothing cut
+            // ([`crate::native::boolean::flush_cavity`]), so that way first.)
+            vec![
+                Box::new(flush_cavity),
+                Box::new(|| sharp(&dist)),
+                Box::new(regions),
+            ]
         } else {
             vec![
                 Box::new(|| sharp(&dist)),
@@ -1181,6 +1594,15 @@ pub fn shell(k: &mut NativeKernel, body: BodyId, spec: &ShellSpec) -> Result<OpR
                 Box::new(regions),
             ]
         };
+        // A solid of revolution of any meridian (a spheroid) hollowed with no opening: the
+        // cavity is its inner parallel body, the meridian's inner parallel curve revolved.
+        if spec.hollow
+            && remove.is_empty()
+            && !spec.outward
+            && let Some(c) = crate::native::sweep_solid::offset_meridian(&b, -t)
+        {
+            ways.insert(0, Box::new(move || Ok(c.clone())));
+        }
         // The cavity with the removed faces moved out past the body reaches past them by the
         // walls' insets: where a kept face rises from the opening beyond its plane (an L opened
         // at its low step, issue #237), the corner of the moved face and that face's inset lies
@@ -1189,7 +1611,7 @@ pub fn shell(k: &mut NativeKernel, body: BodyId, spec: &ShellSpec) -> Result<OpR
         let moved = !((concave || crossing) && !spec.sharp);
         // (Only where some face reaches past a removed face's plane, by its box: else no wall
         // rises beyond an opening for the cavity past it to cut into.)
-        let size_tol = tol::POINT.max(tol::REL * size);
+        let size_tol = tol::point().max(tol::REL * size);
         let past_openings = remove.iter().any(|&f| {
             let Surface::Plane { f: fr } = &b.faces[f].surf else {
                 return true;
@@ -1215,8 +1637,10 @@ pub fn shell(k: &mut NativeKernel, body: BodyId, spec: &ShellSpec) -> Result<OpR
         let mut first: Option<KernelError> = None;
         let mut done = None;
         for (i, way) in ways.iter().enumerate() {
+            cavity_volume.set(None);
             let out = way().and_then(|cavity| {
-                let mut out = cur.apply(
+                let vc = cavity_volume.get();
+                let (mut out, joined) = cur.apply_joined(
                     &cavity,
                     &vec![Vec::new(); cavity.faces.len()],
                     BoolOp::Subtract,
@@ -1231,7 +1655,10 @@ pub fn shell(k: &mut NativeKernel, body: BodyId, spec: &ShellSpec) -> Result<OpR
                     }
                     out.body.solids[0].shells.sort();
                 }
-                let v1 = crate::native::mass::body_volume(&out.body);
+                let v1 = match vc {
+                    Some(vc) if joined && !spec.hollow => v0 - vc,
+                    _ => crate::native::mass::body_volume(&out.body),
+                };
                 if v1 <= tol::ROUNDOFF || v1 > v0 + tol::ROUNDOFF {
                     return Err(KernelError::InvalidResult {
                         op: "shell",
@@ -1351,7 +1778,7 @@ pub fn shell(k: &mut NativeKernel, body: BodyId, spec: &ShellSpec) -> Result<OpR
                     && mb
                         .verts
                         .iter()
-                        .all(|v| (v.p - fr.o).dot(&m) <= tol::POINT.max(tol::REL * size));
+                        .all(|v| (v.p - fr.o).dot(&m) <= tol::point().max(tol::REL * size));
                 let beyond = if behind {
                     None
                 } else {
@@ -1848,7 +2275,7 @@ fn walls_cross(b: &Body, remove: &[usize], t: f64) -> bool {
                 min: bb.min + across,
                 max: bb.max + across,
             };
-            if gap < 2.0 * t + tol::ROUNDOFF && ba.grow(tol::POINT).overlaps(&carried) {
+            if gap < 2.0 * t + tol::ROUNDOFF && ba.grow(tol::point()).overlaps(&carried) {
                 return true;
             }
         }
@@ -1979,7 +2406,24 @@ fn face_samples(b: &Body, sag: f64) -> Option<Vec<P3>> {
 fn cavity_of_supports(b: &Body, remove: &[usize], t: f64) -> Option<Result<Option<Body>>> {
     let bb = b.bbox();
     let size = bb.diagonal();
-    let close = tol::POINT.max(tol::REL * size);
+    let close = tol::point().max(tol::REL * size);
+    // A body that is itself where half-spaces meet (a box, a wedge): every face's plane bounds
+    // it, by its corners, so the cavity is its polygons cut by each wall's plane moved in,
+    // exactly and with no boolean, and nothing of it is sampled to find that out.
+    if let Some(mut cell) = crate::native::polytope::Polytope::of_body(b, close)
+        && remove.len() < b.faces.len()
+    {
+        let (planes, whole) = (cell.planes(), cell.volume());
+        let within = (0..b.faces.len())
+            .filter(|f| !remove.contains(f))
+            .all(|f| cell.clip(planes[f].0 - planes[f].1 * t, planes[f].1, close));
+        if !within || cell.volume() <= tol::REL * whole {
+            return Some(Ok(None));
+        }
+        if let Some(cavity) = cell.body(close) {
+            return Some(Ok(Some(cavity)));
+        }
+    }
     // Points of the body's faces, a chord's sag of a thousandth of its size apart at most:
     // sampled straight off its faces where they are planes, cylinders, cones, spheres and
     // tori (their loops' points and a grid inside them), else its mesh's.
@@ -2091,7 +2535,12 @@ fn cavity_of_supports(b: &Body, remove: &[usize], t: f64) -> Option<Result<Optio
         if hi - lo <= close {
             return Ok(None);
         }
-        let at = |h: f64| (r + h * tan).max(0.0);
+        // (A radius within the tolerance of none is none: at the apex, computed, it is a hair
+        // off zero, which the cone would draw as a line too short to be one.)
+        let at = |h: f64| {
+            let rad = (r + h * tan).max(0.0);
+            if rad <= close { 0.0 } else { rad }
+        };
         let mut k = NativeKernel::new();
         let made = k.primitive(&Primitive::Cone {
             base: o + z * lo,
@@ -2102,6 +2551,32 @@ fn cavity_of_supports(b: &Body, remove: &[usize], t: f64) -> Option<Result<Optio
         })?;
         Ok(Some((**k.get(made.first()?)?).clone()))
     };
+    // Flat walls only: the cavity is the body within the one solid behind every wall's plane
+    // moved in, where each plane in turn cost a boolean of its own.
+    if walls.iter().all(|w| matches!(w, Support::Plane(..))) {
+        let mut cell = crate::native::polytope::Polytope::of_box(&grown);
+        let within = walls.iter().all(|w| match *w {
+            Support::Plane(o, n) => cell.clip(o - n * t, n, close),
+            _ => unreachable!(),
+        });
+        if !within {
+            return Some(Ok(None));
+        }
+        // (A boolean with the one solid that fails leaves the walls to be taken one at a time,
+        // below, as before.)
+        if let Some(cell) = cell.body(close) {
+            match boolean_bodies(b, &cell, BoolOp::Intersect) {
+                Ok(r) if !r.body.faces.is_empty() => {
+                    let v = crate::native::mass::body_volume(&r.body);
+                    return Some(Ok(
+                        (v > tol::REL * crate::native::mass::body_volume(b)).then_some(r.body)
+                    ));
+                }
+                Ok(_) | Err(KernelError::EmptyResult(_)) => return Some(Ok(None)),
+                Err(_) => {}
+            }
+        }
+    }
     Some((|| {
         let mut cavity = b.clone();
         // The walls moved in: the regions the cavity is within, then those it is outside.
@@ -2562,6 +3037,478 @@ fn cylinder_domain(b: &Body, fi: usize) -> Option<(f64, f64, f64, f64)> {
     Some((lo, hi, u0, u1))
 }
 
+/// [`grown_closed_holes`]'s hole `h` that a distance `d` short of its radius narrows, cut into
+/// `g` (the block grown whole): each moved cap a circle of the hole's radius, from it a quarter
+/// of the ring torus about the rim (the ball rolled round it) down to the hole's wall moved in
+/// by d, which runs between the mouths. Returns the volume taken from `g`:
+/// π(r − d)²H through the block and, over each cap, the hole's radius's disc d high less the
+/// quarter of the tube (Pappus: πd²/4 round the circle of radius r − 4d/3π).
+fn narrowed_hole(g: &mut Body, keep: &[usize], h: &Hole, d: f64) -> Option<f64> {
+    use crate::native::topo::{Coedge, Edge, Face, TOL_MIN, Vertex};
+    use std::f64::consts::{FRAC_PI_2, PI, TAU};
+    let r = h.r;
+    let [(cap0, _, o0, n0), (cap1, _, o1, n1)] = h.ends[..] else {
+        return None;
+    };
+    // The ends: the one the axis leaves as "top".
+    let axis = n0;
+    if n1.dot(&axis) > -1.0 + tol::ANGULAR {
+        return None;
+    }
+    let len = (o0 - o1).dot(&axis);
+    if !(len > 0.0) {
+        return None;
+    }
+    let x_ref = {
+        let a = if axis.x.abs() < 0.9 { V3::x() } else { V3::y() };
+        (a - axis * a.dot(&axis)).normalize()
+    };
+    let line = |ox: f64, oy: f64, dx: f64, dy: f64| Curve::Line {
+        o: P3::new(ox, oy, 0.0),
+        d: V3::new(dx, dy, 0.0),
+    };
+    let push_v = |g: &mut Body, p: P3| {
+        g.verts.push(Vertex { p, tol: TOL_MIN });
+        g.verts.len() - 1
+    };
+    let push_e = |g: &mut Body, curve: Curve, t: [f64; 2], v: [usize; 2]| {
+        g.edges.push(Edge {
+            curve,
+            t,
+            v,
+            degenerate: false,
+            tol: TOL_MIN,
+        });
+        g.edges.len() - 1
+    };
+    let inner_r = r - d;
+    // Each mouth: the circle on the moved cap, the inner circle, the ring's quarter.
+    let mut inner: Vec<(usize, usize)> = Vec::new();
+    for (cap, o, n) in [(cap0, o0, n0), (cap1, o1, n1)] {
+        let gcap = keep.iter().position(|&k| k == cap)?;
+        let tf = Frame::from_xz(o, x_ref, n);
+        let (x, y) = (tf.x, tf.y);
+        let surf = Surface::Torus {
+            f: tf,
+            rmaj: r,
+            rmin: d,
+        };
+        let cv = push_v(g, o + x * r + n * d);
+        let iv = push_v(g, o + x * inner_r);
+        let capc = Curve::Circle {
+            c: o + n * d,
+            x,
+            y,
+            r,
+        };
+        let ec = push_e(g, capc.clone(), [0.0, TAU], [cv, cv]);
+        let ei = push_e(
+            g,
+            Curve::Circle {
+                c: o,
+                x,
+                y,
+                r: inner_r,
+            },
+            [0.0, TAU],
+            [iv, iv],
+        );
+        let em = push_e(
+            g,
+            Curve::Circle {
+                c: o + x * r,
+                x,
+                y: n,
+                r: d,
+            },
+            [FRAC_PI_2, PI],
+            [cv, iv],
+        );
+        let mut lp = vec![
+            Coedge {
+                edge: ec,
+                fwd: true,
+                pc: line(0.0, FRAC_PI_2, 1.0, 0.0),
+            },
+            Coedge {
+                edge: em,
+                fwd: true,
+                pc: line(TAU, 0.0, 0.0, 1.0),
+            },
+            Coedge {
+                edge: ei,
+                fwd: false,
+                pc: line(0.0, PI, 1.0, 0.0),
+            },
+            Coedge {
+                edge: em,
+                fwd: false,
+                pc: line(0.0, 0.0, 0.0, 1.0),
+            },
+        ];
+        // Out of the tube (the material is within d of the rim).
+        let (um, vm) = (PI, 0.75 * PI);
+        let pm = surf.eval(um, vm);
+        let core = o + (x * um.cos() + y * um.sin()) * r;
+        let sense = surf.normal(um, vm).dot(&(pm - core)) > 0.0;
+        if !sense {
+            lp.reverse();
+            for c in lp.iter_mut() {
+                c.fwd = !c.fwd;
+            }
+        }
+        let capc_fwd = lp.iter().find(|c| c.edge == ec)?.fwd;
+        let csurf = g.faces[gcap].surf.clone();
+        let pc = crate::native::pcurve::pcurve(&csurf, &capc, 0.0, TAU, None);
+        g.faces[gcap].loops.push(vec![Coedge {
+            edge: ec,
+            fwd: !capc_fwd,
+            pc,
+        }]);
+        g.faces.push(Face {
+            surf,
+            sense,
+            loops: vec![lp],
+        });
+        let fi = g.faces.len() - 1;
+        g.shells[0].faces.push(fi);
+        inner.push((ei, iv));
+    }
+    // The wall: a cylinder of radius r − d from the second mouth to the first, its seam
+    // along x_ref.
+    let (eit, ivt) = inner[0];
+    let (eib, ivb) = inner[1];
+    let cf = Frame::from_xz(o1, x_ref, axis);
+    let wall = Surface::Cylinder { f: cf, r: inner_r };
+    let seam = push_e(
+        g,
+        Curve::Line {
+            o: o1 + x_ref * inner_r,
+            d: axis,
+        },
+        [0.0, len],
+        [ivb, ivt],
+    );
+    // Each inner circle's parameter runs with the wall's u where its y is the wall's.
+    let along = |yc: V3| yc.dot(&cf.y) > 0.0;
+    // Counter-clockwise in (u, v): along the bottom circle, up the seam at u = 2π, back along
+    // the top circle, down the seam at u = 0; each circle's coedge by which way its t runs.
+    let (bot_with, top_with) = (along(g_circle_y(g, eib)?), along(g_circle_y(g, eit)?));
+    let mut lp = vec![
+        Coedge {
+            edge: eib,
+            fwd: bot_with,
+            pc: if bot_with {
+                line(0.0, 0.0, 1.0, 0.0)
+            } else {
+                line(TAU, 0.0, -1.0, 0.0)
+            },
+        },
+        Coedge {
+            edge: seam,
+            fwd: true,
+            pc: line(TAU, 0.0, 0.0, 1.0),
+        },
+        Coedge {
+            edge: eit,
+            fwd: !top_with,
+            pc: if top_with {
+                line(0.0, len, 1.0, 0.0)
+            } else {
+                line(TAU, len, -1.0, 0.0)
+            },
+        },
+        Coedge {
+            edge: seam,
+            fwd: false,
+            pc: line(0.0, 0.0, 0.0, 1.0),
+        },
+    ];
+    // The wall's outward normal toward the axis (the hole is empty).
+    let sense = false;
+    lp.reverse();
+    for c in lp.iter_mut() {
+        c.fwd = !c.fwd;
+    }
+    // Each inner circle run against the ring's use of it.
+    for (ei, _) in &inner {
+        let ring = g
+            .faces
+            .iter()
+            .rev()
+            .take(2)
+            .flat_map(|f| f.loops.iter().flatten())
+            .find(|c| c.edge == *ei)?
+            .fwd;
+        if lp.iter().find(|c| c.edge == *ei)?.fwd == ring {
+            return None;
+        }
+    }
+    g.faces.push(Face {
+        surf: wall,
+        sense,
+        loops: vec![lp],
+    });
+    let fi = g.faces.len() - 1;
+    g.shells[0].faces.push(fi);
+    let quarter = PI * d * d / 4.0 * TAU * (r - 4.0 * d / (3.0 * PI));
+    Some(PI * inner_r * inner_r * len + 2.0 * (PI * r * r * d - quarter))
+}
+
+/// The y axis of circle edge `e` of `g`.
+fn g_circle_y(g: &Body, e: usize) -> Option<V3> {
+    match g.edges[e].curve {
+        Curve::Circle { y, .. } => Some(y),
+        _ => None,
+    }
+}
+
+/// A hole of [`grown_closed_holes`]: its wall, and at each end the cap it opens in, that cap's
+/// loop round it, the rim's centre and the cap's outward normal.
+struct Hole {
+    wall: usize,
+    r: f64,
+    ends: Vec<(usize, usize, P3, V3)>,
+}
+
+/// A convex polyhedron drilled straight through by round holes, each between two planar caps
+/// square to its axis, grown by a ball of radius `d` at least each hole's radius: the hole
+/// fills, and where it opened in a cap the grown body has a dimple, the points within `d` of
+/// the cap's points but farther than `d` from the rim: under the moved cap a spindle torus
+/// about the axis (its tube the ball rolled round the rim, radius `d` about the rim circle),
+/// meeting the cap tangentially in a circle of the hole's radius and closing in a point on the
+/// axis. So the block filled ([`grown_convex`]) with that circle cut in each moved cap and the
+/// torus closing it, checked, its volume held to the block's grown less the dimples'
+/// `πdr² − 2π(r·I₀ − I₁)` (I₀ = ∫₀ʳ√(d² − s²) ds, I₁ = ∫₀ʳ s√(d² − s²) ds). None for any other
+/// body.
+fn grown_closed_holes(b: &Body, d: f64) -> Option<Body> {
+    use crate::native::topo::{CheckLevel, Coedge, Edge, Face, TOL_MIN, Vertex};
+    use std::f64::consts::{FRAC_PI_2, TAU};
+    if b.solids.len() != 1 || b.shells.len() != 1 {
+        return None;
+    }
+    let has = |fi: usize, e: usize| b.faces[fi].loops.iter().flatten().any(|c| c.edge == e);
+    let mut holes: Vec<Hole> = Vec::new();
+    for (fi, f) in b.faces.iter().enumerate() {
+        let Surface::Cylinder { f: cf, r } = &f.surf else {
+            if !matches!(f.surf, Surface::Plane { .. }) {
+                return None;
+            }
+            continue;
+        };
+        // A hole: the wall's outward normal toward the axis; the distance closes it.
+        let p = cf.o + cf.x * *r;
+        let (u, v) = f.surf.project(&p, None);
+        let out = f.surf.normal(u, v) * if f.sense { 1.0 } else { -1.0 };
+        // (Grown by just the hole's radius, the dimple's torus is a horn torus, its cusp on the
+        // axis in the cap's own plane: built the same way.)
+        if out.dot(&cf.x) >= 0.0 || f.loops.len() != 1 {
+            return None;
+        }
+        let mut ends = Vec::new();
+        for c in &f.loops[0] {
+            let e = &b.edges[c.edge];
+            let Curve::Circle { c: o, r: cr, .. } = e.curve else {
+                continue;
+            };
+            if !e.closed() || (cr - r).abs() > tol::REL * (1.0 + r) {
+                return None;
+            }
+            let cap = (0..b.faces.len()).find(|&g| g != fi && has(g, c.edge))?;
+            let Surface::Plane { f: pf } = &b.faces[cap].surf else {
+                return None;
+            };
+            let n = pf.x.cross(&pf.y).normalize() * if b.faces[cap].sense { 1.0 } else { -1.0 };
+            let li = b.faces[cap]
+                .loops
+                .iter()
+                .position(|l| l.len() == 1 && l[0].edge == c.edge)?;
+            if li == 0 || n.cross(&cf.z).norm() > tol::ANGULAR {
+                return None;
+            }
+            ends.push((cap, li, o, n));
+        }
+        if ends.len() != 2 {
+            return None;
+        }
+        holes.push(Hole {
+            wall: fi,
+            r: *r,
+            ends,
+        });
+    }
+    if holes.is_empty() {
+        return None;
+    }
+    // Each hole inside its caps' outlines and clear of the others. (A point over a hole's
+    // mouth is nearest that hole's rim among the cap's points (the triangle inequality, the
+    // holes apart), and a convex block has nothing over its cap: so each dimple is its rim's
+    // alone, whatever lies near.)
+    for (i, h) in holes.iter().enumerate() {
+        for &(cap, _, o, _) in &h.ends {
+            for c in &b.faces[cap].loops[0] {
+                let e = &b.edges[c.edge];
+                let Curve::Line { o: lo, d: ld } = e.curve else {
+                    return None;
+                };
+                // The segment's distance from the rim's centre.
+                let t = ((o - lo).dot(&ld) / ld.norm_squared()).clamp(e.t[0], e.t[1]);
+                if (lo + ld * t - o).norm() <= h.r + tol::point() {
+                    return None;
+                }
+            }
+        }
+        for g in &holes[i + 1..] {
+            let (a, c) = (h.ends[0].2, g.ends[0].2);
+            let axis = h.ends[0].3;
+            let off = (c - a) - axis * (c - a).dot(&axis);
+            if off.norm() <= h.r + g.r + tol::point() {
+                return None;
+            }
+        }
+    }
+    // The block: the holes' walls left out, their rims' loops off the caps.
+    let mut filled_src = b.clone();
+    let mut drop: Vec<(usize, usize)> = holes
+        .iter()
+        .flat_map(|h| h.ends.iter().map(|e| (e.0, e.1)))
+        .collect();
+    drop.sort_unstable_by(|x, y| y.cmp(x));
+    for (cap, li) in drop {
+        filled_src.faces[cap].loops.remove(li);
+    }
+    let keep: Vec<usize> = (0..b.faces.len())
+        .filter(|fi| holes.iter().all(|h| h.wall != *fi))
+        .collect();
+    let filled = crate::native::kernel::subset(&filled_src, &keep, true);
+    let mut g = grown_convex(&filled, d)?;
+    let whole = crate::native::mass::body_volume(&g);
+    let mut dimples = 0.0;
+    for h in &holes {
+        let r = h.r;
+        // A hole the distance only narrows: its wall moved in, a ring's quarter at each mouth.
+        if d < r {
+            let removed = narrowed_hole(&mut g, &keep, h, d)?;
+            dimples += removed;
+            continue;
+        }
+        let va = (-r / d).clamp(-1.0, 1.0).acos();
+        for &(cap, _, o, n) in &h.ends {
+            let gcap = keep.iter().position(|&k| k == cap)?;
+            let tf = Frame::from_z(o, n);
+            let surf = Surface::Torus {
+                f: tf,
+                rmaj: r,
+                rmin: d,
+            };
+            let (x, y, z) = (tf.x, tf.y, tf.z);
+            // The circle on the moved cap, the meridian at u = 0 down to the apex.
+            let cv = g.verts.len();
+            g.verts.push(Vertex {
+                p: o + x * r + z * d,
+                tol: TOL_MIN,
+            });
+            let av = g.verts.len();
+            g.verts.push(Vertex {
+                p: o + z * (d * va.sin()),
+                tol: TOL_MIN,
+            });
+            let circle = Curve::Circle {
+                c: o + z * d,
+                x,
+                y,
+                r,
+            };
+            let meridian = Curve::Circle {
+                c: o + x * r,
+                x,
+                y: z,
+                r: d,
+            };
+            let push =
+                |g: &mut Body, curve: Curve, t: [f64; 2], v: [usize; 2], degenerate: bool| {
+                    g.edges.push(Edge {
+                        curve,
+                        t,
+                        v,
+                        degenerate,
+                        tol: TOL_MIN,
+                    });
+                    g.edges.len() - 1
+                };
+            let ec = push(&mut g, circle.clone(), [0.0, TAU], [cv, cv], false);
+            let em = push(&mut g, meridian, [FRAC_PI_2, va], [cv, av], false);
+            let apex = Curve::Line {
+                o: o + z * (d * va.sin()),
+                d: V3::zeros(),
+            };
+            let ea = push(&mut g, apex, [0.0, TAU], [av, av], true);
+            let line = |ox: f64, oy: f64, dx: f64, dy: f64| Curve::Line {
+                o: P3::new(ox, oy, 0.0),
+                d: V3::new(dx, dy, 0.0),
+            };
+            // Counter-clockwise in (u, v): down the seam at u = 0, along the circle, up the
+            // seam at u = 2π, back along the apex.
+            let mut lp = vec![
+                Coedge {
+                    edge: em,
+                    fwd: false,
+                    pc: line(0.0, 0.0, 0.0, 1.0),
+                },
+                Coedge {
+                    edge: ec,
+                    fwd: true,
+                    pc: line(0.0, FRAC_PI_2, 1.0, 0.0),
+                },
+                Coedge {
+                    edge: em,
+                    fwd: true,
+                    pc: line(TAU, 0.0, 0.0, 1.0),
+                },
+                Coedge {
+                    edge: ea,
+                    fwd: false,
+                    pc: line(0.0, va, 1.0, 0.0),
+                },
+            ];
+            // Its outward normal out of the tube (the material is within d of the rim).
+            let (um, vm) = (std::f64::consts::PI, 0.5 * (FRAC_PI_2 + va));
+            let pm = surf.eval(um, vm);
+            let core = o + (x * um.cos() + y * um.sin()) * r;
+            let sense = surf.normal(um, vm).dot(&(pm - core)) > 0.0;
+            if !sense {
+                lp.reverse();
+                for c in lp.iter_mut() {
+                    c.fwd = !c.fwd;
+                }
+            }
+            let circle_fwd = lp.iter().find(|c| c.edge == ec)?.fwd;
+            let csurf = g.faces[gcap].surf.clone();
+            let pc = crate::native::pcurve::pcurve(&csurf, &circle, 0.0, TAU, None);
+            g.faces[gcap].loops.push(vec![Coedge {
+                edge: ec,
+                fwd: !circle_fwd,
+                pc,
+            }]);
+            g.faces.push(Face {
+                surf,
+                sense,
+                loops: vec![lp],
+            });
+            let fi = g.faces.len() - 1;
+            g.shells[0].faces.push(fi);
+            let i0 = 0.5 * r * (d * d - r * r).sqrt() + 0.5 * d * d * (r / d).asin();
+            let i1 = (d.powi(3) - (d * d - r * r).powf(1.5)) / 3.0;
+            dimples += std::f64::consts::PI * d * r * r - TAU * (r * i0 - i1);
+        }
+    }
+    if !g.check_with(CheckLevel::Fast).is_empty() {
+        return None;
+    }
+    let got = crate::native::mass::body_volume(&g);
+    ((whole - dimples - got).abs() <= 1e-9 * whole.abs().max(1.0)).then_some(g)
+}
+
 #[cfg(test)]
 mod tests {
     use crate::native::kernel::NativeKernel;
@@ -2601,6 +3548,71 @@ mod tests {
             "{} {area}",
             m.surface_area
         );
+    }
+
+    /// A cylinder cut aslant, grown: built directly (three moved faces, a torus round the base
+    /// circle and a spline round the ellipse), its volume Steiner's V + S d + M d² + 4πd³/3 for
+    /// a convex body (M the mean curvature's integral: the side's area over its diameter, and
+    /// along each edge half the angle between its faces' normals).
+    #[test]
+    fn a_cylinder_cut_aslant_grown_is_built_directly_and_measures_right() {
+        let (r, h, alpha) = (3.0f64, 10.0f64, 45f64.to_radians());
+        let mut k = NativeKernel::new();
+        let whole = k
+            .primitive(&Primitive::Cylinder {
+                base: Point3::new(0.0, 0.0, -h),
+                axis: nalgebra::Unit::new_normalize(nalgebra::Vector3::z()),
+                radius: r,
+                height: 3.0 * h,
+            })
+            .unwrap()
+            .bodies[0];
+        let t = alpha.tan();
+        let trace = Loop::polygon(&[
+            [-20.0, -20.0 * t],
+            [20.0, 20.0 * t],
+            [20.0, -40.0],
+            [-20.0, -40.0],
+        ]);
+        let profile = Profile::of(Plane::xz(0.0), vec![trace]);
+        let below = k
+            .extrude_with(
+                &profile,
+                &ExtrudeSpec::blind(profile.plane.normal, 40.0).both_ways(),
+            )
+            .unwrap()
+            .bodies[0];
+        let cut = k
+            .boolean(BoolOp::Intersect, whole, &[below])
+            .unwrap()
+            .bodies[0];
+        let b = (**k.get(cut).unwrap()).clone();
+        // The ellipse's part of M: half the angle between the side's normal and the cut's,
+        // along its length.
+        let n = 20000;
+        let along: f64 = (0..n)
+            .map(|i| {
+                let u = 2.0 * PI * (i as f64 + 0.5) / n as f64;
+                let angle = (-alpha.sin() * u.cos()).acos();
+                let speed = r * (u.sin().powi(2) / alpha.cos().powi(2) + u.cos().powi(2)).sqrt();
+                0.5 * angle * speed * 2.0 * PI / n as f64
+            })
+            .sum();
+        let v0 = PI * r * r * h;
+        let s0 = 2.0 * PI * r * h + PI * r * r + PI * r * r / alpha.cos();
+        let m0 = PI * h + PI * PI * r / 2.0 + along;
+        for d in [0.5, 1.0, 4.0] {
+            let g = super::grown_round(&b, d).expect("a convex body of planes and a cylinder");
+            assert_eq!(g.faces.len(), 5);
+            let gid = k.insert(g);
+            let m = k.mass_properties(gid).unwrap();
+            let volume = v0 + s0 * d + m0 * d * d + 4.0 * PI * d * d * d / 3.0;
+            assert!(
+                (m.volume - volume).abs() < 1e-6 * volume,
+                "grown by {d}: {} {volume}",
+                m.volume
+            );
+        }
     }
 
     /// A cylinder and a cone grown by revolving their grown sections agree with the general

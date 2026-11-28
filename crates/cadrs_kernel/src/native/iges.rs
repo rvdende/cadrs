@@ -48,7 +48,7 @@ use super::xbuild::{XBuilder, XFace};
 
 /// A real for IGES: shortest round-trip digits with a decimal point.
 fn real(x: f64) -> String {
-    super::step::real(x)
+    super::step::real(x).to_string()
 }
 
 fn hollerith(s: &str) -> String {
@@ -824,7 +824,7 @@ fn parse(bytes: &[u8]) -> R<File> {
         .get(18)
         .and_then(|t| t.f())
         .filter(|r| *r > 0.0)
-        .unwrap_or(tol::POINT)
+        .unwrap_or(tol::point())
         * scale;
     Ok(File {
         ents,

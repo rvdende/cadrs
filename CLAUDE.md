@@ -1,6 +1,6 @@
 # cadrs
 
-Onshape-style CAD in Rust + Bevy 0.20.1. Notes in `docs/` (tracked): the work list
+Onshape-style CAD in Rust + Bevy (main, 0.21-dev). Notes in `docs/` (tracked): the work list
 (`work-list.md`), user journeys, release plans. Kernel design: `crates/cadrs_kernel/README.md`.
 
 ## Commands
@@ -13,9 +13,16 @@ Onshape-style CAD in Rust + Bevy 0.20.1. Notes in `docs/` (tracked): the work li
   - `cargo test -r`: the fast tests of the crates without Bevy (about a minute).
   - `cargo test -r -- --ignored`: the slow core tests (each over 5 s).
   - `cargo test -r --workspace -F cadrs/app-tests`: also the UI crates and the app's own tests.
-  - `cargo test -r -p cadrs -F app-tests --test golden -- --ignored`: the golden screenshot tests
-    (slow, GPU; `CADRS_BLESS=1` records new baselines).
-- Headless scenario: `cargo run -r -- --headless --scenario <name>` → `target/scenarios/<name>/`.
+  - `cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored`: every scenario run
+    headless with no GPU (`--no-gpu`), checked by its steps (`ExpectValue("volume Part 1", …)`,
+    `ExpectText`) and the test's own checks, as CI's "Scenarios" job runs them. A few also
+    compare screenshots with local goldens (GPU; `CADRS_BLESS=1` records new baselines,
+    `CADRS_SKIP_IMAGES=1` skips them, `CADRS_IMAGES=1` compares every scenario's). Check what a
+    scenario does with `Expect…` steps rather than a screenshot. Steps name what they act on
+    (`ui("name")`, `ui_at(..)`, `world(..)`, `xyz(..)`, `flat(..)`), never pixel positions
+    (a test checks; `tools/name_targets.py` converts a recorded run's).
+- Headless scenario: `cargo run -r -- --headless --scenario <name>` → `target/scenarios/<name>/`
+  (`--no-gpu`: nothing drawn, no screenshots, runs anywhere).
 - Public documents seed peer: `cadrs --public-seed [--data-dir <dir>]` (no window; prints its
   cadrs ID, which goes in `cadrs_net::public::DEFAULT_SEEDS` or Preferences › Seed peers).
   Peers also check in at `peers.cadrs.net` (`tools/peers`, a Cloudflare Worker; see its README),
@@ -28,7 +35,7 @@ Onshape-style CAD in Rust + Bevy 0.20.1. Notes in `docs/` (tracked): the work li
 - Browser build: `tools/web/build.sh` → `target/web/` (WebAssembly, built twice: drawn with
   WebGPU, and with WebGL2 for browsers without it, `CADRS_WEB_ONLY=webgpu|webgl2` for one; serve
   the folder over HTTP). Needs wasm-bindgen-cli at Cargo.lock's version. Releases attach it as
-  `cadrs-v<version>-web.tar.gz`; main's is the whole site, https://cadrs.net (see "Project
+  `cadrs-v<version>-web.tar.gz`; main's is at https://cadrs.net/app/ (see "Project
   site" below). A page has one
   thread and no `std::fs` or `std` clock, so code it runs (everything but `cadrs_mcp`, the
   updater and the kernel's debug dumps) reads files through `cadrs_fs` (also `cadrs_fs::exists`,
@@ -52,6 +59,9 @@ Onshape-style CAD in Rust + Bevy 0.20.1. Notes in `docs/` (tracked): the work li
 - Input latency: windowed runs drop Bevy's pipelined rendering and queue one frame (so a
   sketch drag keeps up with the cursor); `CADRS_PIPELINED=1`, `CADRS_FRAME_LATENCY=2` restore
   Bevy's defaults to compare (`cadrs_harness::default_plugins`).
+- Crash reports: a person's runs log to `<data dir>/logs/` and keep crash reports in `crashes/`;
+  the next start offers to report one (`cadrs_app::crash`). `CADRS_CRASH=panic|abort` crashes
+  a run to try them.
 - App debugging: `CADRS_SLOW_FRAMES=<ms>` logs every frame slower than that with its slowest
   systems (`cadrs_app::debug_tools`; add further env-switched aids there). `CADRS_NO_VSYNC=1`
   shows a frame's real cost; `CADRS_UI_CHANGES=1` names the UI nodes that change every frame
@@ -62,21 +72,24 @@ Onshape-style CAD in Rust + Bevy 0.20.1. Notes in `docs/` (tracked): the work li
   (with `CADRS_TRACE_AT=<s>`) writes a quarter second of every system's span, by thread, as a
   Chrome trace; `CADRS_SINGLE_THREADED=Update,…` runs schedules on the main thread for `perf`.
 - Cold builds take 4+ minutes. Never run two cargo builds at once.
-- Project site: https://cadrs.net is the app itself, full screen: `.github/workflows/pages.yml`
-  builds the browser build of a push to main once its CI has passed and deploys it to GitHub
-  Pages (also by hand), so the site is the latest main whose checks all pass; a failing push
-  leaves it as it was. In a browser with
-  neither WebGPU nor WebGL2 the page offers the downloads instead; the app menu links to GitHub.
+- Project site: https://cadrs.net is `site/` (see its README): a page about cadrs in the app's
+  twelve languages (`python3 site/build.py target/site`), with the browser build at `/app/` and
+  the documentation at `/docs/`. `.github/workflows/pages.yml` builds and deploys it for a push
+  to main once its CI has passed (also by hand), so the site is the latest main whose checks all
+  pass; a failing push leaves it as it was. `site/screenshots.sh` retakes its screenshots.
 
 ## Layout
 - Crates in `crates/*`; shared versions in root `[workspace.dependencies]`.
 - `vendor/`: patched copies of dependencies (`[patch.crates-io]`), each with a `CADRS.md` saying
   what changed and why: gpu-allocator stages wgpu's uploads in system memory.
-- Bevy comes from our fork, https://github.com/rvdende/bevy, branch `cadrs-0.20.1` (the release
-  plus the fixes we need before Bevy ships them; the root `Cargo.toml`'s `[patch.crates-io]`
-  names every Bevy crate, so one copy of each is built). A fix goes on that branch and, off
-  Bevy's main, on a branch of its own for a pull request upstream; `cargo update -w` then moves
-  `Cargo.lock` to the branch's head.
+- Bevy comes from our fork, https://github.com/rvdende/bevy, branch `cadrs-main` (Bevy's main
+  branch, versioned `0.20.0-dev` until 0.21 is released, plus the fixes we need before Bevy
+  merges them; the root `Cargo.toml` asks for exactly `=0.20.0-dev`, or crates.io's 0.20.1 would
+  win, and its `[patch.crates-io]` names every Bevy crate, so one copy of each is built). A fix
+  goes on that branch and, off Bevy's main, on a branch of its own for a pull request upstream.
+  To follow Bevy, rebase `cadrs-main` onto upstream main; `cargo update -w` then moves
+  `Cargo.lock` to the branch's head. bevy_iroh comes from its `bevy-main` branch, which asks
+  for the same Bevy.
 - `cadrs_core` and `cadrs_sketch` don't depend on bevy.
 - The social side (accounts, shops, quotes; branch `social`) is Bevy- and kernel-free so the phone
   page can use it: `cadrs_social` (keys, devices, pairing, the signed log organizations live in,

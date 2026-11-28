@@ -5,7 +5,7 @@ members = ["crates/*"]
 exclude = ["vendor"]
 # `cargo build -r` / `cargo run -r` build and run the app (crates/cadrs); `cargo test -r` runs
 # the fast tests of the crates without Bevy. The app's own tests need the `app-tests` feature
-# (`cargo test -r -p cadrs -F app-tests`); the golden screenshot tests are also `#[ignore]`d.
+# (`cargo test -r -p cadrs -F app-tests`); the scenario tests are also `#[ignore]`d.
 # cadrs_onshape (the Onshape importer, a second binary) is left out so `cargo run` stays
 # unambiguous: `cargo test -r -p cadrs_onshape`.
 default-members = [
@@ -37,13 +37,19 @@ default-members = [
 ]
 
 [workspace.package]
-version = "0.2.9"
+version = "0.2.10"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/rvdende/cadrs"
 
 [workspace.dependencies]
-bevy = { version = "0.20.1", features = ["bevy_dev_tools", "system_clipboard"] }
+# Native CAD files (SolidWorks, Fusion, Inventor, CATIA, …) read by cadmpeg and turned into STEP
+# for Import (cadrs_cadmpeg). Cargo.lock pins the commit; `cargo update -p cadmpeg-registry` moves
+# it to cadmpeg's main.
+cadmpeg-registry = { git = "https://github.com/cadmpeg/cadmpeg", branch = "main" }
+cadmpeg-ir = { git = "https://github.com/cadmpeg/cadmpeg", branch = "main" }
+cadmpeg-core = { git = "https://github.com/cadmpeg/cadmpeg", branch = "main" }
+bevy = { version = "=0.20.0-dev", features = ["bevy_dev_tools", "system_clipboard"] }
 serde = { version = "1", features = ["derive", "rc"] }
 ron = "0.12"
 # The kernel process's messages (`cadrs_core::rebuild::process`): self-describing, so the
@@ -76,11 +82,9 @@ proptest = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "wasmbind"] }
 nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 ttf-parser = "0.25"
-# Sheet metal flat patterns (P3I.1): 2D polygon booleans for the flat outline, reliefs and the
-# collision check (MIT/Apache-2.0).
-geo = "0.32"
-# Electronics (cadrs_eda): Clipper2 polygon booleans and offsets on i64 (Boost licence) for zone
-# fill, clearances and DRC; gerber_parser checks our Gerber output in tests (MIT/Apache-2.0).
+# Clipper2 polygon booleans and offsets on i64 (Boost licence): zone fill, clearances and DRC in
+# electronics (cadrs_eda), CAM's regions, and sheet metal's flat outline, reliefs and collision
+# check; gerber_parser checks our Gerber output in tests (MIT/Apache-2.0).
 clipper2-rust = "1.2"
 gerber_parser = "0.5"
 tiny-skia = "0.11"
@@ -115,7 +119,7 @@ tokio-util = "0.7"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 # Sharing and collaboration (cadrs_net): peers over iroh, no server. Only the transport, rooms
 # and typed messages; the voice and video features stay off (MIT/Apache-2.0).
-bevy_iroh = { version = "0.5", default-features = false }
+bevy_iroh = { version = "0.6", default-features = false }
 # The phone app's connection (cadrs_social_net): iroh itself, the version bevy_iroh uses.
 iroh = "1.4"
 # Share links (cadrs_net): postcard, then base32 so a link survives a chat client.
@@ -126,6 +130,9 @@ data-encoding = "2"
 # Clocks that also run in the browser (`std::time::Instant::now` panics there); std's own
 # types on other targets, and the `Instant` Bevy uses.
 web-time = "1"
+# Bevy stops the app cleanly on Ctrl+C through ctrlc; `termination` makes SIGTERM and SIGHUP (a
+# logout, `kill`) do the same, so they are not taken for crashes (`cadrs_app::crash`).
+ctrlc = { version = "3.4", features = ["termination"] }
 # The browser build's glue (`cadrs_fs`, `cadrs`'s page): the versions Bevy and wgpu use.
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
@@ -169,6 +176,7 @@ cadrs_net = { path = "crates/cadrs_net" }
 cadrs_app = { path = "crates/cadrs_app" }
 cadrs_harness = { path = "crates/cadrs_harness" }
 cadrs_kernel = { path = "crates/cadrs_kernel" }
+cadrs_cadmpeg = { path = "crates/cadrs_cadmpeg" }
 cadrs_drawing = { path = "crates/cadrs_drawing" }
 cadrs_eda = { path = "crates/cadrs_eda" }
 cadrs_router = { path = "crates/cadrs_router" }
@@ -197,6 +205,175 @@ opt-level = 3
 [profile.dev.package.cadrs_render]
 opt-level = 3
 
+# cadmpeg (Import of other CAD programs' files, about 3M lines) builds light: at opt-level 3, as
+# every other dependency, it took CI's macOS build past its two hours. In dev (which only CI
+# builds, and only compiles cadmpeg in) unoptimized and without debug info; in release at
+# opt-level 1, as a file is read once, as it is imported, so the slower code costs little, and
+# with cadmpeg's own overflow checks back: its readers parse files from anywhere. Cargo has no wildcard for these,
+# so every cadmpeg crate in Cargo.lock is named (`grep '^name = "cadmpeg' Cargo.lock`).
+[profile.dev.package.cadmpeg-asm]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-asm]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-codec-catia]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-codec-catia]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-codec-creo]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-codec-creo]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-codec-edrawings]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-codec-edrawings]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-codec-f3d]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-codec-f3d]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-codec-freecad]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-codec-freecad]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-codec-iges]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-codec-iges]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-codec-inventor]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-codec-inventor]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-codec-ironcad]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-codec-ironcad]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-codec-nx]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-codec-nx]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-codec-onshape]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-codec-onshape]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-codec-pvz]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-codec-pvz]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-codec-rhino]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-codec-rhino]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-codec-sat]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-codec-sat]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-codec-sldprt]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-codec-sldprt]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-codec-solidedge]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-codec-solidedge]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-codec-step]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-codec-step]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-codec-usd]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-codec-usd]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-container]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-container]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-core]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-core]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-derive]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-derive]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-ir]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-ir]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-measure]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-measure]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-parasolid]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-parasolid]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-protein]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-protein]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-registry]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-registry]
+opt-level = 1
+overflow-checks = true
+[profile.dev.package.cadmpeg-tessellate]
+opt-level = 0
+debug = false
+[profile.release.package.cadmpeg-tessellate]
+opt-level = 1
+overflow-checks = true
+
 # Kernel iteration (`cargo test --profile kernel -p cadrs_kernel`): release-level optimisation for
 # the geometry tests, but incremental and with more codegen units, so an edit to one module
 # recompiles in seconds instead of rebuilding the crate.
@@ -209,76 +386,85 @@ codegen-units = 64
 # wgpu's upload staging in system memory, not the PCIe BAR (vendor/gpu-allocator/CADRS.md).
 gpu-allocator = { path = "vendor/gpu-allocator" }
 
-# Bevy from our fork (https://github.com/rvdende/bevy, branch `cadrs-0.20.1`): the 0.20.1 release
-# with the fixes cadrs needs before a Bevy release carries them. Every Bevy crate in the lock is
-# named, so that one copy of each is built. So far: Safari's WebGPU refuses a texture or sampler
-# in a `let` (bevyengine/bevy#26378, cadrs#218), which bevy_pbr's shaders did.
-bevy = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_a11y = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_android = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_animation = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_animation_macros = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_anti_alias = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_app = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_asset = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_asset_macros = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_audio = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_camera = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_clipboard = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_color = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_core_pipeline = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_curve = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_derive = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_dev_tools = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_diagnostic = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_dylib = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_ecs = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_ecs_macro_logic = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_ecs_macros = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_encase_derive = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_extract = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_extract_macros = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_feathers = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_gilrs = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_gizmos = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_gizmos_macros = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_gizmos_render = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_gltf = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_image = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_input = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_input_focus = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_internal = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_light = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_log = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_macro_utils = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_material = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_material_macros = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_math = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_mesh = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_picking = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_platform = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_post_process = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_ptr = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_reflect = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_reflect_derive = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_render = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_render_macros = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_scene = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_scene_macros = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_shader = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_shape = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_sprite = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_sprite_render = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_state = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_state_macros = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_tasks = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_text = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_time = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_transform = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_ui = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_ui_render = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_ui_widgets = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_utils = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_window = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_winit = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
-bevy_world_serialization = { git = "https://github.com/rvdende/bevy", branch = "cadrs-0.20.1" }
+# bevy_iroh on Bevy main (branch `bevy-main`): the release on crates.io needs Bevy 0.20.
+bevy_iroh = { git = "https://github.com/rvdende/bevy_iroh", branch = "bevy-main" }
+
+# Bevy from our fork (https://github.com/rvdende/bevy, branch `cadrs-main`): Bevy's main branch
+# (versioned 0.20.0-dev until 0.21 is released) with the fixes cadrs needs before Bevy merges
+# them. Every Bevy crate in the lock is named, so that one copy of each is built. So far:
+# Safari's WebGPU refuses a texture or sampler in a `let` (bevyengine/bevy#26378, cadrs#218),
+# which bevy_pbr's shaders did; `CornerRadius::resolve` panicked on a node laid out with a
+# negative size (cadrs#347); UI picking skipped a whole stack slice (a panel's every node)
+# when its first node had been despawned since the last layout (cadrs#351).
+bevy = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_a11y = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_android = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_animation = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_animation_macros = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_annotations = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_anti_alias = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_app = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_asset = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_asset_macros = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_audio = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_camera = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_clipboard = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_color = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_core_pipeline = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_curve = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_derive = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_dev_tools = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_diagnostic = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_dylib = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_ecs = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_ecs_macro_logic = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_ecs_macros = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_encase_derive = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_extract = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_extract_macros = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_feathers = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_fuzzy = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_gilrs = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_gizmos = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_gizmos_macros = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_gizmos_render = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_gltf = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_image = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_input = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_input_focus = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_internal = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_light = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_log = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_macro_utils = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_material = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_material_macros = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_math = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_mesh = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_pbr = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_picking = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_platform = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_post_process = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_ptr = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_reflect = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_reflect_derive = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_render = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_render_macros = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_scene = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_scene_macros = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_shader = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_shape = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_sprite = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_sprite_render = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_state = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_state_macros = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_tasks = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_text = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_time = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_transform = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_ui = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_ui_render = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_ui_widgets = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_utils = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_window = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_winit = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
+bevy_world_serialization = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }

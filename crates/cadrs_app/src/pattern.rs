@@ -235,6 +235,7 @@ pub(crate) fn axis_of(features: &[Feature], cache: &PartCache, pick: Pick) -> Op
             _ => None,
         },
         Pick::SketchCurve(sketch, curve) => Some(AxisRef::SketchCurve { sketch, curve }),
+        Pick::OriginAxis(o) => Some(AxisRef::Origin(o)),
         _ => None,
     }
 }
@@ -582,6 +583,7 @@ pub fn references(kind: &FeatureKind, cache: &PartCache) -> Vec<Pick> {
                     AxisRef::Edge(e) => edge(e),
                     AxisRef::Face(f) => face(f),
                     AxisRef::Connector(c) => connector_pick(c),
+                    AxisRef::Origin(o) => Some(Pick::OriginAxis(*o)),
                 })),
                 PatternKind::Curve => out.extend(x.path.iter().filter_map(|p| match p {
                     PathRef::Edge(e) => edge(e),
@@ -656,6 +658,7 @@ const CONNECTOR_PX: f32 = 13.0;
 fn connector_key(
     mut keys: MessageReader<KeyboardInput>,
     focus: Res<bevy::input_focus::InputFocus>,
+    q_fields: Query<(), With<cadrs_ui::KeyboardField>>,
     q_dialogs: Query<(), With<cadrs_ui::DialogRoot>>,
     kind: Res<crate::viewport::ActiveKind>,
     sketch: Option<Res<crate::sketch::SketchSession>>,
@@ -676,7 +679,11 @@ fn connector_key(
             KeyCode::AltRight,
         ]);
         let ctrl = buttons.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
-        if shift_alt || focus.get().is_some() || !q_dialogs.is_empty() || sketch.is_some() {
+        if shift_alt
+            || focus.get().is_some_and(|e| q_fields.contains(e))
+            || !q_dialogs.is_empty()
+            || sketch.is_some()
+        {
             continue;
         }
         let studio = *kind == crate::viewport::ActiveKind::PartStudio;

@@ -41,12 +41,101 @@ pub(crate) fn pc_from(s: &Surface, e: &Edge, fwd: bool, at: Option<P2>) -> Curve
     }
 }
 
+/// Coedge `c`'s own p-curve as its p-curve on `s`, moved by whole periods to start at `at`:
+/// where it puts `s` on its edge at nine points (within the edge's tolerance) and, so moved,
+/// starts at `at` (within that too, in the surface's metric: on a closed B-spline surface an
+/// edge along the seam has a p-curve at either end of the range, and only one continues the
+/// chain). None otherwise.
+fn own_pc(s: &Surface, e: &Edge, c: &Coedge, at: Option<P2>) -> Option<Curve> {
+    let allowed = e.tol.max(tol::point());
+    let on = (0..=8).all(|i| {
+        let t = e.t[0] + (e.t[1] - e.t[0]) * i as f64 / 8.0;
+        let uv = c.pc.point(t);
+        (s.eval(uv.x, uv.y) - e.point(t)).norm() <= allowed
+    });
+    if !on {
+        return None;
+    }
+    let Some(at) = at else {
+        return Some(c.pc.clone());
+    };
+    let (t0, _) = co_range(e, c.fwd);
+    let p = c.pc.point(t0);
+    let du = if s.u_periodic() {
+        ((at.x - p.x) / TAU).round() * TAU
+    } else {
+        0.0
+    };
+    let dv = if s.v_periodic() {
+        ((at.y - p.y) / TAU).round() * TAU
+    } else {
+        0.0
+    };
+    let (mu, mv) = s.metric();
+    if ((p.x + du - at.x) * mu).hypot((p.y + dv - at.y) * mv) > allowed {
+        return None;
+    }
+    Some(if du == 0.0 && dv == 0.0 {
+        c.pc.clone()
+    } else {
+        c.pc.transformed(&Affine::translation(V3::new(du, dv, 0.0)))
+    })
+}
+
+/// The p-curve on `s` of a chain's first coedge, in the chart round `center` (its start the
+/// nearest of the surface's periods to it): the coedge's own where it is a fitted one that
+/// still puts `s` on its edge ([`own_pc`]), else fitted anew.
+/// Whether coedge `c`'s own p-curve of `e` is worth keeping over a new one ([`own_pc`] then
+/// checks it still lies on the edge): a fitted one, or a line under a B-spline edge (a screw's
+/// path on a cylinder about its axis: its helix, exactly), which a new one would be a fit for.
+fn kept_pc(c: &Coedge, e: &Edge) -> bool {
+    matches!(c.pc, Curve::Nurbs(_))
+        || (matches!(c.pc, Curve::Line { .. }) && matches!(e.curve, Curve::Nurbs(_)))
+}
+
+fn first_pc(s: &Surface, b: &Body, c: &Coedge, center: P2) -> Curve {
+    let e = &b.edges[c.edge];
+    if kept_pc(c, e)
+        && !e.degenerate
+        && !super::env_flag!("CADRS_NO_PC_REUSE")
+        && let Some(pc) = own_pc(s, e, c, None)
+    {
+        let p = pc.point(e.t[0]);
+        let du = if s.u_periodic() {
+            ((center.x - p.x) / TAU).round() * TAU
+        } else {
+            0.0
+        };
+        let dv = if s.v_periodic() {
+            ((center.y - p.y) / TAU).round() * TAU
+        } else {
+            0.0
+        };
+        return if du == 0.0 && dv == 0.0 {
+            pc
+        } else {
+            pc.transformed(&Affine::translation(V3::new(du, dv, 0.0)))
+        };
+    }
+    pcurve::pcurve(s, &e.curve, e.t[0], e.t[1], Some(center))
+}
+
 /// The p-curve of coedge `c` on `s` continuing a chain at `at` (None: as it lies). A
 /// degenerate edge (a pole) keeps its own p-curve, moved to start at `at`: its 3D curve is a
 /// point, which says nothing about the parameter line it runs along.
 fn chain_pc(s: &Surface, b: &Body, c: &Coedge, at: Option<P2>) -> Curve {
     let e = &b.edges[c.edge];
     if !e.degenerate {
+        // The coedge's own p-curve, where it is a fitted one that still puts `s` on the edge
+        // and starts where the chain is: faces merged on one surface keep the p-curves
+        // their edges had on it, and fitting one again is a projection a point (an
+        // intersection curve on a cylinder: milliseconds a merge).
+        if kept_pc(c, e)
+            && !super::env_flag!("CADRS_NO_PC_REUSE")
+            && let Some(pc) = own_pc(s, e, c, at)
+        {
+            return pc;
+        }
         return pc_from(s, e, c.fwd, at);
     }
     let Some(at) = at else { return c.pc.clone() };
@@ -152,7 +241,7 @@ fn flat_on(b: &Body, f: usize, s: &Surface) -> bool {
         let e = &b.edges[c.edge];
         [e.t[0], e.t[1]].iter().all(|&t| {
             s.signed_distance(&e.point(t))
-                .is_none_or(|d| d.abs() <= tol::POINT)
+                .is_none_or(|d| d.abs() <= tol::point())
         })
     })
 }
@@ -188,9 +277,9 @@ fn coincident_lines(b: &Body) -> Option<Vec<usize>> {
                 let f = &b.edges[j];
                 let same = (0..=2).all(|k| {
                     let t = e.t[0] + (e.t[1] - e.t[0]) * k as f64 / 2.0;
-                    (f.point(t) - e.point(t)).norm() <= tol::POINT
-                }) && (f.t[0] - e.t[0]).abs() <= tol::POINT
-                    && (f.t[1] - e.t[1]).abs() <= tol::POINT;
+                    (f.point(t) - e.point(t)).norm() <= tol::point()
+                }) && (f.t[0] - e.t[0]).abs() <= tol::point()
+                    && (f.t[1] - e.t[1]).abs() <= tol::point();
                 if same {
                     to[i] = j;
                 }
@@ -265,7 +354,7 @@ fn merge_faces(
         let same = if a.surf == c.surf {
             Some(true)
         } else {
-            a.surf.same_domain(&c.surf, tol::POINT)
+            a.surf.same_domain(&c.surf, tol::point())
         };
         // Two planes a hair from parallel pass `same_domain` (its test is on the cosine of their
         // angle): they merge only when each face lies on the other's plane too (a cube's top and
@@ -666,8 +755,7 @@ fn merge_band(b: &Body, g: &[usize]) -> Option<Face> {
     let mut at: Option<P2> = None;
     for (k, c) in lp.iter_mut().enumerate() {
         c.pc = if k == 0 {
-            let e = &b.edges[c.edge];
-            pcurve::pcurve(&surf, &e.curve, e.t[0], e.t[1], Some(center))
+            first_pc(&surf, b, c, center)
         } else {
             chain_pc(&surf, b, c, at)
         };
@@ -906,8 +994,7 @@ fn merge_closed(b: &mut Body, g: &[usize]) -> Option<Face> {
         // placed, a period along).
         let k0 = lp.iter().position(|x| !b.edges[x.edge].degenerate)?;
         lp.rotate_left(k0);
-        let e0 = &b.edges[lp[0].edge];
-        lp[0].pc = pcurve::pcurve(&surf, &e0.curve, e0.t[0], e0.t[1], Some(center));
+        lp[0].pc = first_pc(&surf, b, &lp[0], center);
         let n = lp.len();
         let mut at = co_uv(b, &lp[0], true);
         for k in 1..n {
@@ -1093,13 +1180,7 @@ fn merge_group(b: &mut Body, g: &[usize]) -> Option<Face> {
             ch.rotate_left(k);
         }
         let first = &ch[0];
-        let pc0 = pcurve::pcurve(
-            &surf,
-            &b.edges[first.edge].curve,
-            b.edges[first.edge].t[0],
-            b.edges[first.edge].t[1],
-            Some(center),
-        );
+        let pc0 = first_pc(&surf, b, first, center);
         let (t0, _) = co_range(&b.edges[first.edge], first.fwd);
         let p0 = pc0.point(t0);
         let start = P2::new(p0.x, p0.y);
@@ -1197,7 +1278,7 @@ fn merge_group(b: &mut Body, g: &[usize]) -> Option<Face> {
             let e = &b.edges[c.edge];
             let (a, z) = (co_uv(b, c, false).x, co_uv(b, c, true).x);
             let m = c.pc.point(0.5 * (e.t[0] + e.t[1])).x;
-            !e.degenerate && (a - z).abs() * mu < tol::POINT && (a - m).abs() * mu < tol::POINT
+            !e.degenerate && (a - z).abs() * mu < tol::point() && (a - m).abs() * mu < tol::point()
         };
         // The holes' spans in u (their p-curves run on continuously): a seam at a u inside one
         // (or a whole turn from it) would run through that hole (Dr Browns cap: a window
@@ -1222,7 +1303,7 @@ fn merge_group(b: &mut Body, g: &[usize]) -> Option<Face> {
         // a turn bites through): every seam would cut it, so the pieces stay as they are.
         if spans
             .iter()
-            .any(|&(lo, hi)| (hi - lo) * mu >= TAU * mu - tol::POINT)
+            .any(|&(lo, hi)| (hi - lo) * mu >= TAU * mu - tol::point())
         {
             return None;
         }
@@ -1640,7 +1721,7 @@ pub fn straighten(b: &mut Body) -> bool {
         let (t0, t1) = (e.t[0], e.t[1]);
         let (p0, p1) = (n.point(t0), n.point(t1));
         let len = (p1 - p0).norm();
-        if !(t1 > t0 && len > tol::POINT) {
+        if !(t1 > t0 && len > tol::point()) {
             continue;
         }
         let d = (p1 - p0) / (t1 - t0);

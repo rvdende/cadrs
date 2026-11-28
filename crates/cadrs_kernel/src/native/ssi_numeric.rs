@@ -26,8 +26,6 @@
 //!    the surfaces meet and are tangent (a branch point, or where two loops touch); every curve
 //!    passing one is put through it and cut there, so curves meeting there share the point.
 
-use rayon::prelude::*;
-
 /// The sine of the angle between the normals below which the surfaces are tangent at a point:
 /// n_a × n_b gives no direction to march along.
 const TANGENT_SIN: f64 = 1e-7;
@@ -1056,7 +1054,7 @@ fn boundary_end(ctx: &Ctx, s: &Pt, out: &Pt) -> Option<Pt> {
     let mut best: Option<(f64, usize, f64)> = None;
     for (k, dom) in [(0usize, &ctx.a), (2usize, &ctx.bt)] {
         let (from, to) = if k == 0 { (s.a, out.a) } else { (s.b, out.b) };
-        let Some(off) = dom.locate(from, tol::POINT) else {
+        let Some(off) = dom.locate(from, tol::point()) else {
             continue;
         };
         for (axis, (x0, x1), lo, hi, free) in [
@@ -1532,7 +1530,7 @@ pub fn intersect_stats(
         return (Intersection::default(), stats);
     }
     let size = r.diagonal().max(tol::ROUNDOFF);
-    let tol = REL_TOL * size.max(tol::POINT);
+    let tol = REL_TOL * size.max(tol::point());
     let r = r.grow(tol::REL_POINT * size + tol);
     let ((pu0, pu1), (pv0, pv1)) = b.param_box();
     let bt = Dom::new(
@@ -1558,11 +1556,8 @@ pub fn intersect_stats(
         })
         .collect();
     let clock = web_time::Instant::now();
-    super::par::start();
-    let found: Vec<Found> = pairs
-        .into_par_iter()
-        .map(|(ca, cb)| search(&ctx, ca, cb))
-        .collect();
+    // (A pair of cells searched takes a good part of a millisecond: heavy, by `par`'s count.)
+    let found: Vec<Found> = super::par::map_heavy(&pairs, true, |&(ca, cb)| search(&ctx, ca, cb));
     let mut seeds = Vec::new();
     let mut touches = Vec::new();
     let mut coin: Vec<UvBox> = Vec::new();

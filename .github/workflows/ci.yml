@@ -18,6 +18,10 @@ env:
   CARGO_INCREMENTAL: 0
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
   CARGO_PROFILE_TEST_DEBUG: line-tables-only
+  # .cargo/config.toml's Linux flags without -Zthreads=8: an 8-thread front end per rustc, on a
+  # 4-core runner building 4 crates at once, takes more memory than it has (the build was
+  # killed, exit 143). The target's variable replaces the config's flags for Linux only.
+  CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=mold -Zshare-generics=y
 
 jobs:
   # Per push and pull request: every crate is rustfmt-clean (default style; run `cargo fmt --all`
@@ -34,6 +38,26 @@ jobs:
 
       - name: cargo fmt (workspace)
         run: cargo fmt --all --check
+
+  # Per push and pull request: the user documentation (docs/, https://cadrs.net/docs/) builds. Its
+  # reference pages made from the code are checked by cadrs_app's docs_reference tests.
+  docs:
+    name: Docs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: mdbook@0.5.4
+
+      - name: mdbook build
+        run: mdbook build docs
+
+      # The front page (site/): every language's page is made, with all its strings and images.
+      - name: Front page
+        run: python3 site/build.py "$RUNNER_TEMP/site"
 
   # Per push and pull request: the kernel's builds without the test feature, its clippy gate and
   # a fast subset of the gate (tools/kernel_gate.sh: the unit tests, conformance, smlib_booleans,
@@ -58,6 +82,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          cache-on-failure: true
           key: kernel
 
       # The library without the tests' `testkit` feature (every test enables it), and the
@@ -98,6 +123,18 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
 
+      # The whole workspace's debug build outgrew the runner's memory (16 GB) when the kernel
+      # grew: the runner was killed, or lost, mid-build. With swap it runs slower instead.
+      - name: Swap
+        run: |
+          sudo swapoff -a
+          sudo rm -f /mnt/swapfile /swapfile
+          sudo fallocate -l 16G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
+
       - name: System packages
         run: |
           sudo apt-get update
@@ -112,6 +149,8 @@ jobs:
 
       # OpenCASCADE is built from source on the first run (several minutes); the cache keeps it.
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
 
       - name: Build
         run: cargo build --workspace
@@ -122,9 +161,53 @@ jobs:
 
       # Unit tests only: each integration test (`crates/*/tests`) links Bevy and OpenCASCADE into
       # its own large binary, too much for a hosted runner's disk. Run them locally with
-      # `cargo test --workspace`.
+      # `cargo test --workspace`. Not cadrs_py, a Python extension with no Rust tests: built with
+      # pyo3's extension-module it doesn't link libpython, so its test binary can't link (and
+      # `--lib` would test it despite its `test = false`).
       - name: Test
-        run: cargo test --workspace --exclude cadrs --lib
+        run: cargo test --workspace --exclude cadrs --exclude cadrs_py --lib
+
+  # Per push and pull request: every app scenario (scenarios/*.ron) run headless with no GPU
+  # (`cadrs --headless --no-gpu`: nothing is drawn, the UI, input and the document run as usual),
+  # checked by its steps (ExpectValue on a part's volume and area, ExpectText, …) and the tests'
+  # own checks (crates/cadrs/tests/scenarios.rs). The few that compare screenshots need a GPU and
+  # are skipped here (CADRS_SKIP_IMAGES); run them locally. Release, as locally: debug apps are
+  # too slow for the scenarios' step timeouts. The scenarios test binary links no Bevy (the
+  # package has no library), so the disk holds the one app.
+  scenarios:
+    name: Scenarios (no GPU)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake g++ pkg-config clang mold \
+            libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+
+      - name: Rust toolchain
+        run: rustup toolchain install && rustc -V
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          key: scenarios
+
+      - name: Build
+        run: cargo test -r -p cadrs --no-default-features -F app-tests,gpu,profiler --test scenarios --no-run
+
+      - name: Scenarios
+        env:
+          CADRS_SKIP_IMAGES: 1
+        run: cargo test -r -p cadrs --no-default-features -F app-tests,gpu,profiler --test scenarios -- --ignored
 
   # Per push and pull request: brep-conformance's suite (springcraft-ai/brep-conformance, at the
   # commit tools/conformance pins) run on this kernel in process (tools/conformance's
@@ -147,12 +230,15 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          cache-on-failure: true
           key: conformance
           workspaces: tools/conformance -> target
 
       - name: The suite, on this kernel
         working-directory: tools/conformance
+        # pipefail: a failed build fails this step, not the next one's missing conformance.json.
         run: |
+          set -o pipefail
           cargo run --release --locked --example suite -- \
             --out "$GITHUB_WORKSPACE/conformance.json" | tee "$GITHUB_WORKSPACE/conformance.txt"
 
@@ -182,6 +268,9 @@ jobs:
     timeout-minutes: 150
     env:
       BREP_BENCH_REV: 4273a001e20fdac3667315eb03f2e73950452d88
+      # Built outside cadrs's tree, where .cargo/config.toml (clang, mold) doesn't reach: no
+      # flags, as before the workflow's Linux flags.
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: ""
     steps:
       - uses: actions/checkout@v4
         with:
@@ -211,6 +300,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          cache-on-failure: true
           key: brep-bench
           workspaces: brep-bench/kernels/cadrs -> target
 
@@ -258,6 +348,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          cache-on-failure: true
           key: web
 
       # With tools/web/build.sh's features: the WebGPU build, then the WebGL2 one.
@@ -270,7 +361,9 @@ jobs:
   macos:
     name: Build (macOS)
     runs-on: macos-26
-    timeout-minutes: 120
+    # A cold build every time (the repository's cache space goes to the Linux jobs' caches),
+    # which with cadmpeg comes close to two hours.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
 
@@ -281,6 +374,8 @@ jobs:
         run: rustup toolchain install && rustc -V
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
 
       # Build only: the tests run on Linux, and building them again here took the job past its
       # two hours on a cold cache.

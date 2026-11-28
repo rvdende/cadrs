@@ -26,6 +26,12 @@ macro_rules! env_flag {
 }
 pub(crate) use env_flag;
 
+/// Whether a switch of [`par`]'s (`CADRS_PAR_ALWAYS`, `CADRS_PAR_SITES`) is set: read once.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn any_par_switch() -> bool {
+    env_flag!("CADRS_PAR_ALWAYS") || env_flag!("CADRS_PAR_SITES")
+}
+
 // The kernel's internal modules: `pub(crate)`, or `pub` with the `testkit` feature.
 // Without it, what only the test kit reaches (the DRAW harness's commands: the OCCT BRep and
 // SMLib readers, 2D offsets, tails, faces from edges, ...) is unused; with it (the crate's
@@ -118,6 +124,11 @@ pub mod convex_chamfer;
 #[allow(dead_code, reason = "items only the test kit uses")]
 pub(crate) mod convex_chamfer;
 #[cfg(feature = "testkit")]
+pub mod copies;
+#[cfg(not(feature = "testkit"))]
+#[allow(dead_code, reason = "items only the test kit uses")]
+pub(crate) mod copies;
+#[cfg(feature = "testkit")]
 pub mod curve;
 #[cfg(not(feature = "testkit"))]
 #[allow(dead_code, reason = "items only the test kit uses")]
@@ -146,6 +157,7 @@ pub mod distance;
 #[cfg(not(feature = "testkit"))]
 #[allow(dead_code, reason = "items only the test kit uses")]
 pub(crate) mod distance;
+mod distance_mesh;
 #[cfg(feature = "testkit")]
 pub mod edge_bop;
 #[cfg(not(feature = "testkit"))]
@@ -196,6 +208,7 @@ pub mod fillet_geom;
 #[cfg(not(feature = "testkit"))]
 #[allow(dead_code, reason = "items only the test kit uses")]
 pub(crate) mod fillet_geom;
+pub(crate) mod fillet_prism;
 #[cfg(feature = "testkit")]
 pub mod fingerprint;
 #[cfg(not(feature = "testkit"))]
@@ -288,10 +301,16 @@ pub mod ops;
 pub(crate) mod ops;
 pub(crate) mod par;
 #[cfg(feature = "testkit")]
+pub mod pattern;
+#[cfg(not(feature = "testkit"))]
+#[allow(dead_code, reason = "items only the test kit uses")]
+pub(crate) mod pattern;
+#[cfg(feature = "testkit")]
 pub mod pcurve;
 #[cfg(not(feature = "testkit"))]
 #[allow(dead_code, reason = "items only the test kit uses")]
 pub(crate) mod pcurve;
+pub(crate) mod polytope;
 #[cfg(feature = "testkit")]
 pub mod profile;
 #[cfg(not(feature = "testkit"))]
@@ -302,6 +321,7 @@ pub mod recognize;
 #[cfg(not(feature = "testkit"))]
 #[allow(dead_code, reason = "items only the test kit uses")]
 pub(crate) mod recognize;
+pub(crate) mod region2;
 pub(crate) mod rim_blend;
 #[cfg(feature = "testkit")]
 pub mod silhouette;
@@ -444,3 +464,5 @@ pub use nurbs::{NurbsCurve, NurbsSurface};
 pub use surface::{D2, Surface};
 pub use tess::keep_meshes;
 pub use topo::{Body, BodyBuilder, CheckLevel, Coedge, Edge, Face, Shell, Solid, Vertex, Wire};
+
+pub use par::{clear_caches, run_on_this_thread};

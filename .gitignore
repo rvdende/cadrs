@@ -2,7 +2,7 @@
 /dist
 /.claude/
 
-# Binary test/reference images stay local (golden tests record a baseline on first run).
+# Binary test/reference images stay local (the image scenario tests record a baseline on first run).
 /tests/golden/
 /reference/**/*.png
 /reference/**/*.jpg
@@ -18,3 +18,9 @@ __pycache__/
 # Editors' own settings.
 /.vscode/
 
+
+# The user documentation built locally (mdbook build docs).
+/docs/book/
+
+# The AR4 mk2 robot's document, for the site's assembly picture (site/assembly.ron): local only.
+/fixtures/ar4_mk2.cadrs

@@ -144,6 +144,7 @@ ui-feature-dialog-cancel = Annuleren (Esc)
 
 ## crates/cadrs_ui/src/file_picker.rs
 ui-file-picker-all-files = Alle bestanden
+ui-file-picker-all-supported = Alle ondersteunde bestanden
 ui-file-picker-look-in = Zoeken in
 ui-file-picker-up = Eén map omhoog
 ui-file-picker-folders-hint = Open een map en kies dan Map selecteren
@@ -186,6 +187,8 @@ shell-app-menu = Menu
 shell-preferences-ellipsis = Voorkeuren…
 shell-app-menu-shortcuts = Sneltoetsen
 shell-app-menu-github = GitHub
+shell-app-menu-discord = Discord
+shell-app-menu-docs = Documentatie
 shell-app-menu-workspace-hint = Maak een vertakking vanuit een versie in Geschiedenis
 shell-app-menu-workspace = Werkruimte
 shell-app-menu-all-documents = Alle documenten
@@ -1030,6 +1033,7 @@ view-part-show-named = { $name } weergeven
 view-part-hide-named = { $name } verbergen
 view-part-fallback-name = onderdeel
 view-part-assign-material = Materiaal toewijzen…
+view-ctx-find-in-parts-list = Zoeken in onderdelenlijst
 view-part-edit-appearance = Uiterlijk bewerken…
 view-part-add-to-folder = Aan map toevoegen
 view-part-remove-from-folder = Uit map verwijderen
@@ -1639,6 +1643,7 @@ model-plane-type-tangent = Rakend
 model-sweep-keep-orientation = Profieloriëntatie behouden
 model-sweep-lock-direction = Profielrichting vergrendelen
 model-sweep-lock-faces = Profielvlakken vergrendelen
+model-sweep-lock-faces-field = Vlakken om aan te vergrendelen
 model-loft-normal-to-profile = Loodrecht op profiel
 model-loft-tangent-to-profile = Rakend aan profiel
 model-loft-match-tangent = Raaklijn aansluiten
@@ -2275,6 +2280,9 @@ asm-mate-reorient-secondary-axis = Secundaire as heroriënteren
 asm-mate-animate-dof = Vrijheidsgraad van koppeling animeren
 asm-mate-solve = Oplossen
 asm-mate-solve-all = Alle koppelingen oplossen
+asm-mate-cant-hold = Deze koppeling kan niet samen met de andere koppelingen van het onderdeel gelden: de onderdelen blijven waar ze zijn
+asm-mates-cant-all-hold = { $mates } kunnen niet allemaal tegelijk gelden: de onderdelen blijven waar ze zijn
+asm-mates-the-mates = De koppelingen
 
 ## crates/cadrs_app/src/assembly/mate_display.rs
 asm-show-mates-mode = Modus Koppelingen weergeven (H): beweeg over een instantie, klik om vast te zetten
@@ -2282,6 +2290,7 @@ asm-show-mates-mode = Modus Koppelingen weergeven (H): beweeg over een instantie
 ## crates/cadrs_app/src/assembly/mates_list.rs
 asm-mates-an-instance = een instantie
 asm-mates-missing-reference = Ontbrekende verwijzing: de entiteit waarop deze koppeling lag, bestaat niet meer in { $part } (de bron is gewijzigd). Bewerk de koppeling en kies de entiteit opnieuw.
+asm-mates-doesnt-hold = Deze koppeling geldt niet: ze mist { $miss }, omdat ze niet samen met de andere koppelingen kan gelden. Bewerk, onderdruk of verwijder er een.
 asm-mates-group = Groep
 asm-mates-type-mate = Koppeling: { $type }
 asm-mates-angle-about-axis = { $angle } om { $axis }
@@ -2324,6 +2333,7 @@ asm-menu-linked-no-tab = Een gelinkte instantie toont een bevroren versie van de
 asm-menu-edit-standard-instance = Instantie van standaardonderdeel bewerken…
 asm-menu-select-same-config = Instanties met dezelfde configuratie selecteren
 asm-menu-select-same-part = Instanties met hetzelfde onderdeel en dezelfde configuratie selecteren
+asm-menu-select-all-instances = Alle instanties selecteren
 asm-menu-copy-items = { $count } items kopiëren
 asm-menu-copy-named = { $name } kopiëren
 asm-menu-unfix = Losmaken
@@ -3754,8 +3764,9 @@ io-flat-export-nothing = Exporteren mislukt: geen uitslag om te exporteren
 io-exported-files-to = { $count } bestanden geëxporteerd naar { $folder }
 
 ## crates/cadrs_app/src/import_file.rs
-io-import-only-exchange = { $name }: alleen STEP-, IGES- en BREP-bestanden kunnen worden geïmporteerd
+io-import-only-exchange = { $name }: alleen STEP-, IGES-, BREP- en bestanden van andere CAD-programma's kunnen worden geïmporteerd
 io-import-reading = { $name } lezen…
+io-import-converting = { $name } omzetten naar STEP…
 io-import-kernel-stopped = de kernelthread is gestopt
 io-import-of-failed = Importeren van { $name } mislukt: { $error }
 io-import-summary-assembly-1-1 = { $format }-bestand: een samenstelling van 1 onderdeel met 1 instantie

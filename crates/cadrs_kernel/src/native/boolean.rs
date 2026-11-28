@@ -62,10 +62,10 @@ impl Prof {
             let parts: Vec<String> = self
                 .phases
                 .iter()
-                .map(|(n, d)| format!("{n} {:.1}ms", d.as_secs_f64() * 1e3))
+                .map(|(n, d)| format!("{n} {:.3}ms", d.as_secs_f64() * 1e3))
                 .collect();
             eprintln!(
-                "[profile] {what}: {:.1}ms = {}",
+                "[profile] {what}: {:.3}ms = {}",
                 total.as_secs_f64() * 1e3,
                 parts.join(", ")
             );
@@ -92,9 +92,11 @@ fn counts() -> [u64; 6] {
     ]
 }
 
-/// The default distance under which two points of a boolean are one (mm; [`tol::POINT`]; a
+/// The default distance under which two points of a boolean are one (mm; [`tol::point()`]; a
 /// run's is [`BoolOptions::tol`]'s).
-pub const VTOL: f64 = super::tol::POINT;
+pub fn vtol() -> f64 {
+    super::tol::point()
+}
 
 /// How a boolean runs: its tolerances, and which faces on one surface are merged afterwards.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -220,15 +222,17 @@ impl Work {
 }
 
 impl RunOpts {
-    /// Section and imprint runs: a boolean's defaults.
-    const PLAIN: RunOpts = RunOpts {
-        tol: VTOL,
-        flush: false,
-        merge_coplanar: true,
-        work_budget: DEFAULT_WORK_BUDGET,
-        check_crossings: false,
-        within: false,
-    };
+    /// Section and imprint runs: a boolean's defaults (at the process's merge distance).
+    fn plain() -> RunOpts {
+        RunOpts {
+            tol: vtol(),
+            flush: false,
+            merge_coplanar: true,
+            work_budget: DEFAULT_WORK_BUDGET,
+            check_crossings: false,
+            within: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -397,11 +401,11 @@ const PIECE_BOXES_KEPT: usize = 1 << 16;
 /// A B-spline curve (its address) and a range of it, and the curve itself, weakly: the address
 /// is that curve's for as long as this holds it.
 type PieceBoxes =
-    std::collections::HashMap<(usize, u64, u64), (std::sync::Weak<super::nurbs::NurbsCurve>, Bbox)>;
+    rustc_hash::FxHashMap<(usize, u64, u64), (std::sync::Weak<super::nurbs::NurbsCurve>, Bbox)>;
 
 thread_local! {
     /// The boxes of B-spline curves' pieces made on this thread ([`curve_bbox`]).
-    static PIECE_BOXES: std::cell::RefCell<PieceBoxes> = std::cell::RefCell::new(PieceBoxes::new());
+    static PIECE_BOXES: std::cell::RefCell<PieceBoxes> = std::cell::RefCell::default();
 }
 
 /// A box that holds the curve between t0 and t1: exact for lines, circles and ellipses (their
@@ -410,8 +414,12 @@ thread_local! {
 pub fn curve_bbox(c: &Curve, t0: f64, t1: f64) -> Bbox {
     let (lo, hi) = (t0.min(t1), t0.max(t1));
     let mut bb = Bbox::empty();
-    bb.add(&c.point(lo));
-    bb.add(&c.point(hi));
+    // (A B-spline's ends lie within its poles' box, and its box is kept: no point of it is
+    // made for one asked for again. A raster's every boolean asked for every edge's.)
+    if !matches!(c, Curve::Nurbs(_)) {
+        bb.add(&c.point(lo));
+        bb.add(&c.point(hi));
+    }
     match c {
         Curve::Line { .. } => {}
         Curve::Circle { c: o, x, y, r }
@@ -450,17 +458,11 @@ pub fn curve_bbox(c: &Curve, t0: f64, t1: f64) -> Bbox {
                 lo.to_bits(),
                 hi.to_bits(),
             );
-            if !all {
-                let kept = PIECE_BOXES.with(|m| {
-                    m.borrow().get(&key).and_then(|(of, bb)| {
-                        of.upgrade()
-                            .is_some_and(|of| std::sync::Arc::ptr_eq(&of, whole))
-                            .then_some(*bb)
-                    })
-                });
-                if let Some(kept) = kept {
-                    return kept;
-                }
+            // (An entry at this curve's address is this curve's: the entry's weak pointer
+            // keeps the address from any other.)
+            let kept = PIECE_BOXES.with(|m| m.borrow().get(&key).map(|(_, bb)| *bb));
+            if let Some(kept) = kept {
+                return kept;
             }
             let piece;
             let n: &super::nurbs::NurbsCurve = if all {
@@ -482,8 +484,7 @@ pub fn curve_bbox(c: &Curve, t0: f64, t1: f64) -> Bbox {
         }
     }
     if let Curve::Nurbs(whole) = c {
-        let (a0, a1) = whole.range();
-        if !(lo <= a0 + tol::ROUNDOFF_FINE && hi >= a1 - tol::ROUNDOFF_FINE) {
+        {
             PIECE_BOXES.with(|m| {
                 let mut m = m.borrow_mut();
                 if m.len() >= PIECE_BOXES_KEPT {
@@ -536,6 +537,10 @@ fn import(pool: &mut Pool, faces: &mut Vec<WFace>, b: &Body, owner: usize, merge
             pcs: None,
         });
     }
+    // (Each face's polygons, side by side where they are many and new: a tool of a hundred
+    // swept faces, each outline sampled the once, took a tenth of its cut.)
+    let mut all_polys =
+        super::par::map(&b.faces, |f| classify::face_polygons_kept(b, f)).into_iter();
     for (fi, f) in b.faces.iter().enumerate() {
         let mut loops: Vec<Vec<(usize, bool, Curve)>> = f
             .loops
@@ -547,7 +552,9 @@ fn import(pool: &mut Pool, faces: &mut Vec<WFace>, b: &Body, owner: usize, merge
             })
             .collect();
         loops.iter_mut().for_each(drop_slits);
-        let polys = classify::face_polygons_kept(b, f);
+        let polys = all_polys
+            .next()
+            .unwrap_or_else(|| classify::face_polygons_kept(b, f));
         let mut bb = Bbox::empty();
         // (The polygons' (u, v) box from each one's, kept with them.)
         let mut uvb = Bbox::empty();
@@ -891,6 +898,43 @@ fn point_in_face(f: &WFace, p: &P3, tol: f64) -> InFace {
     // (The polygons' range and boxes kept from the start: a face of hundreds of holes holds a
     // million polygon points, which every test went over.)
     let (polys, boxes) = &*f.polys;
+    if super::env_flag!("CADRS_INFACE_DEBUG") {
+        let (mut ul, mut uh, mut vl, mut vh) = (
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        );
+        for p in polys.iter().flatten() {
+            (ul, uh, vl, vh) = (ul.min(p.x), uh.max(p.x), vl.min(p.y), vh.max(p.y));
+        }
+        let c = classify::periodic_candidates_boxed(&f.surf, u, v, boxes);
+        let r: Vec<_> = c
+            .iter()
+            .map(|q| {
+                (
+                    q.x,
+                    q.y,
+                    classify::in_face_boxed(polys, boxes, &f.surf, *q, tol),
+                )
+            })
+            .collect();
+        if std::env::var("CADRS_INFACE_DEBUG").is_ok_and(|d| d == "2") {
+            for (k, pl) in polys.iter().enumerate() {
+                eprintln!(
+                    "  poly {k}: {:?}",
+                    pl.iter()
+                        .map(|q| ((q.x * 1e3).round() / 1e3, (q.y * 1e3).round() / 1e3))
+                        .collect::<Vec<_>>()
+                );
+            }
+        }
+        eprintln!(
+            "  in face? p {p:?} uv ({u:.4}, {v:.4}) polys u [{ul:.4}, {uh:.4}] v [{vl:.4}, {vh:.4}] ({} polys, {} points): {r:?}",
+            polys.len(),
+            polys.iter().map(|p| p.len()).sum::<usize>()
+        );
+    }
     for uv in classify::periodic_candidates_boxed(&f.surf, u, v, boxes) {
         match classify::in_face_boxed(polys, boxes, &f.surf, uv, tol) {
             InFace::Inside => return InFace::Inside,
@@ -903,7 +947,19 @@ fn point_in_face(f: &WFace, p: &P3, tol: f64) -> InFace {
 
 /// A point inside a face's domain (uv) given its loops as arcs.
 fn interior_point(loops: &[Vec<Arc>], on: Level) -> Option<P2> {
-    interior_points(loops, on).into_iter().next()
+    // (The first of [`interior_points`]: the candidate farthest from the boundary, each one's
+    // clearance measured only as far as it could still beat the best so far.)
+    let polys = arc_polys(loops);
+    let scan = Scan::new(&polys)?;
+    let mut best: Option<(f64, P2)> = None;
+    for q in scan_candidates(loops, &polys, &scan, on, 0.5) {
+        let floor = best.map_or(f64::NEG_INFINITY, |b| b.0);
+        let d = scan.clearance(&q, floor);
+        if best.is_none_or(|b| d > b.0) {
+            best = Some((d, q));
+        }
+    }
+    best.map(|b| b.1)
 }
 
 /// The p-curve `pc` of `curve` over `t` on the surface `from`, as its p-curve on `to`, where
@@ -1000,14 +1056,35 @@ fn level_crossing(surf: &Surface, curve: &Curve, y: f64, lo: f64, hi: f64) -> Op
     })
 }
 
-/// Points inside a face's domain given its loops as arcs, farthest from the boundary first.
-/// The scanlines cross the arcs themselves, not their polygons: a region thinner than a
-/// polygon's sagitta (a tube's end a thousandth wide) has its points inside it all the same.
-fn interior_points(loops: &[Vec<Arc>], on: Level) -> Vec<P2> {
+/// Points inside a face's domain given its loops as arcs, farthest from the boundary first,
+/// each a fraction `along` of the way across an inside interval of the scan lines (the middle
+/// at 0.5; off the middles for a face whose middle line lies on the other body's surface, a
+/// flat face touching a cylinder along a line through it). The scanlines cross the arcs
+/// themselves, not their polygons: a region thinner than a polygon's sagitta (a tube's end a
+/// thousandth wide) has its points inside it all the same.
+fn interior_points_along(loops: &[Vec<Arc>], on: Level, along: f64) -> Vec<P2> {
     let polys = arc_polys(loops);
     let Some(scan) = Scan::new(&polys) else {
         return Vec::new();
     };
+    let cands = scan_candidates(loops, &polys, &scan, on, along);
+    let mut cands: Vec<(f64, P2)> = cands
+        .into_iter()
+        .map(|q| (scan.clearance(&q, f64::NEG_INFINITY), q))
+        .collect();
+    cands.sort_by(|a, b| b.0.total_cmp(&a.0));
+    cands.into_iter().map(|(_, p)| p).collect()
+}
+
+/// [`interior_points`]' candidates in scan order: on each scanline, the middle of each inside
+/// interval between the loops' crossings.
+fn scan_candidates(
+    loops: &[Vec<Arc>],
+    polys: &[Vec<P2>],
+    scan: &Scan,
+    on: Level,
+    along: f64,
+) -> Vec<P2> {
     let mut cands = Vec::new();
     // (The arcs' points are the polygons' own, made once for all the scanlines: a fitted
     // p-curve's 64 points were made again for each of the eleven. One list of crossings too.)
@@ -1015,7 +1092,7 @@ fn interior_points(loops: &[Vec<Arc>], on: Level) -> Vec<P2> {
     for frac in SCAN_FRACTIONS {
         let y = scan.vb.0 + (scan.vb.1 - scan.vb.0) * frac;
         xs.clear();
-        for (l, poly) in loops.iter().zip(&polys) {
+        for (l, poly) in loops.iter().zip(polys) {
             let mut at = 0;
             for a in l {
                 let n = arc_steps(a);
@@ -1043,16 +1120,11 @@ fn interior_points(loops: &[Vec<Arc>], on: Level) -> Vec<P2> {
         xs.sort_by(f64::total_cmp);
         let mut k = 0;
         while k + 1 < xs.len() {
-            cands.push(P2::new((xs[k] + xs[k + 1]) * 0.5, y));
+            cands.push(P2::new(xs[k] + (xs[k + 1] - xs[k]) * along, y));
             k += 2;
         }
     }
-    let mut cands: Vec<(f64, P2)> = cands
-        .into_iter()
-        .map(|q| (scan.clearance(&q, f64::NEG_INFINITY), q))
-        .collect();
-    cands.sort_by(|a, b| b.0.total_cmp(&a.0));
-    cands.into_iter().map(|(_, p)| p).collect()
+    cands
 }
 
 /// The u where arc `a` crosses the height v = `y` between its fractions `s0` and `s1` (its ends
@@ -1311,6 +1383,11 @@ pub fn boolean_bodies_with(a: &Body, b: &Body, op: BoolOp, opts: BoolOptions) ->
 pub(crate) const SMALL_MODEL: f64 = 0.25;
 /// The size (mm) small bodies are scaled to for a boolean.
 pub(crate) const WORKING_SIZE: f64 = 64.0;
+/// Bodies larger than this (mm, as [`SMALL_MODEL`] measures) are scaled down for a boolean, to
+/// [`WORKING_SIZE`] or up to twice it: a part tens of metres across has its tangencies and
+/// coincidences decided by the same absolute tolerances as one of millimetres, a thousand
+/// times tighter for it.
+pub(crate) const LARGE_MODEL: f64 = 1024.0;
 
 /// The ball `a` is (one whole sphere's face and nothing else) with its poles turned onto the
 /// line `other` cuts it about, where they aren't there: the line through the two centres of
@@ -1409,14 +1486,15 @@ fn ball_turned_to(a: &Body, other: &Body, op: BoolOp) -> Option<Body> {
 
 /// [`boolean_bodies_with`] (counted with `CADRS_PROFILE`).
 fn boolean_bodies_counted(a: &Body, b: &Body, op: BoolOp, opts: BoolOptions) -> Result<BoolOut> {
-    // Small bodies are worked on larger: the merge tolerances are absolute ([`tol::POINT`] and
-    // the retries up to a hundred times it), so a part a few microns across would have its
-    // features taken for coincident. Scaled by a power of two, which changes no mantissa, the
+    // Small bodies are worked on larger, and very large ones smaller: the merge tolerances are
+    // absolute ([`tol::point()`] and the retries up to a hundred times it), so a part a few
+    // microns across would have its features taken for coincident, and one tens of metres
+    // across its tangencies missed. Scaled by a power of two, which changes no mantissa, the
     // boolean runs at an ordinary size and its result is scaled back exactly.
     // (The inputs' boxes, asked for by every stage below, made once.)
     let _boxes = super::topo::keep_boxes(&[a, b]);
     let size = a.bbox().diagonal().max(b.bbox().diagonal());
-    if size > 0.0 && size < SMALL_MODEL {
+    if size > 0.0 && (size < SMALL_MODEL || size > LARGE_MODEL) && size.is_finite() {
         let k = (WORKING_SIZE / size).log2().floor().exp2();
         let grow = Affine {
             m: nalgebra::Matrix3::identity() * k,
@@ -1426,13 +1504,51 @@ fn boolean_bodies_counted(a: &Body, b: &Body, op: BoolOp, opts: BoolOptions) -> 
             m: nalgebra::Matrix3::identity() / k,
             t: V3::zeros(),
         };
-        let mut out =
-            boolean_bodies_counted(&a.transformed(&grow), &b.transformed(&grow), op, opts)?;
-        out.body = out.body.transformed(&shrink);
-        return Ok(out);
+        let scaled = boolean_bodies_counted(&a.transformed(&grow), &b.transformed(&grow), op, opts)
+            .map(|mut out| {
+                out.body = out.body.transformed(&shrink);
+                out
+            });
+        // (A large model's result scaled back is checked, and the boolean done at its own size
+        // where it isn't sound: a shelled part half a metre across came back with an edge off
+        // its vertex.)
+        if size < SMALL_MODEL {
+            return scaled;
+        }
+        if let Ok(out) = scaled
+            && out.body.check().is_empty()
+        {
+            return Ok(out);
+        }
     }
+    boolean_bodies_unscaled(a, b, op, opts)
+}
+
+/// [`boolean_bodies_counted`] at the bodies' own size.
+fn boolean_bodies_unscaled(a: &Body, b: &Body, op: BoolOp, opts: BoolOptions) -> Result<BoolOut> {
     if let Some(r) = apart_set_aside(a, b, op, opts) {
         return r;
+    }
+    // Two convex polytopes (a box and a box, a wedge, a shell's cavity): their common part and
+    // the one less the other in closed form, polygons cut by planes, where that is plainly the
+    // answer ([`super::polytope::boolean`]). (Flush or not: faces of the two on one plane are
+    // one face of the common part, and the one less the other has none side by side.)
+    if matches!(op, BoolOp::Subtract | BoolOp::Intersect)
+        && opts.merge_coplanar
+        && opts.fuzzy.is_none()
+        && !opts.within
+        && !super::env_flag!("CADRS_NO_POLYTOPE")
+        && let Some(out) = super::polytope::boolean(a, b, op == BoolOp::Subtract, opts.tol.point)
+    {
+        if super::env_flag!("CADRS_BOOL_DEBUG") {
+            eprintln!(
+                "{op:?} of two polytopes ({} and {} faces) in closed form: {} faces",
+                a.faces.len(),
+                b.faces.len(),
+                out.body.faces.len()
+            );
+        }
+        return Ok(out);
     }
     // A whole ball is turned so that what cuts it cuts it along its latitudes.
     let (ta, tb) = (ball_turned_to(a, b, op), ball_turned_to(b, a, op));
@@ -1461,7 +1577,11 @@ fn recognized_against(x: &Body, y: &Body) -> Option<Body> {
     if !x.faces.iter().any(|f| matches!(f.surf, Surface::Nurbs(_))) {
         return None;
     }
-    let size = x.bbox().diagonal().max(y.bbox().diagonal()).max(tol::POINT);
+    let size = x
+        .bbox()
+        .diagonal()
+        .max(y.bbox().diagonal())
+        .max(tol::point());
     let tol = tol::REL * size;
     let mut surfs: Option<Vec<Surface>> = None;
     for (fi, f) in x.faces.iter().enumerate() {
@@ -2010,7 +2130,7 @@ pub(crate) fn union_falls_apart(a: &Body, b: &Body) -> bool {
             .iter()
             .map(|e| e.tol)
             .chain(x.verts.iter().map(|v| v.tol))
-            .fold(tol::POINT, f64::max);
+            .fold(tol::point(), f64::max);
         for s in 0..x.solids.len() {
             let mut bb = Bbox::empty();
             for f in x.solid_faces(s) {
@@ -2072,6 +2192,15 @@ fn near_coincident_tolerances(a: &Body, b: &Body, tol: f64, fuzzy: f64) -> Optio
                 continue;
             }
             let (sa, sb) = (&a.faces[fa].surf, &b.faces[fb].surf);
+            // (A boundary point of either face farther from the other's surface than the
+            // gap below may be rules the pair out, for one projection: whether two B-splines
+            // are one surface is asked by projecting a grid of each, and a hundred swept
+            // faces against a hundred, their boxes overlapping, spent a fifth of a cut on it.)
+            let far =
+                |s: &Surface, pts: &[P3]| pts.first().is_some_and(|p| s.distance(p) > ctol * 2.0);
+            if far(sa, pb) || far(sb, pa) {
+                continue;
+            }
             if sa.same_domain(sb, tol).is_some() || sa.same_domain(sb, ctol).is_none() {
                 continue;
             }
@@ -2788,6 +2917,325 @@ pub(crate) fn collapse_slivers(x: &mut Body, lim: f64, moved: &[usize]) -> Vec<u
     keep
 }
 
+/// `a` less a cavity `c` that lies within it but for one plane face flush with one of `a`'s
+/// (a shell's hollow, open through the face it removes): `a`'s faces, the cavity's mouth a new
+/// loop of the face it opens through, and the cavity's other faces turned inside out, joined
+/// along the mouth's edges, with nothing to intersect. Only where `a` is convex (its faces can't
+/// pass through it) and every sampled point of the cavity off that plane is strictly inside it;
+/// None otherwise (the boolean then), or where the result isn't sound.
+pub(crate) fn flush_cavity(a: &Body, c: &Body) -> Option<BoolOut> {
+    if a.solids.len() != 1
+        || c.solids.len() != 1
+        || a.shells.len() != 1
+        || c.shells.len() != 1
+        || !a.shells[0].closed
+        || !c.shells[0].closed
+    {
+        return None;
+    }
+    let outward = |b: &Body, f: usize| match &b.faces[f].surf {
+        Surface::Plane { f: fr } => Some((
+            fr.o,
+            fr.x.cross(&fr.y).normalize() * if b.faces[f].sense { 1.0 } else { -1.0 },
+        )),
+        _ => None,
+    };
+    let size = a.bbox().diagonal().max(tol::point());
+    let near = 1e-9 * (size + a.bbox().center().coords.norm());
+    // The one face pair on one plane, facing the same way.
+    let mut pair = None;
+    for fc in 0..c.faces.len() {
+        let Some((oc, nc)) = outward(c, fc) else {
+            continue;
+        };
+        for fa in 0..a.faces.len() {
+            let Some((oa, na)) = outward(a, fa) else {
+                continue;
+            };
+            if (na - nc).norm() <= 1e-12 && (oc - oa).dot(&na).abs() <= near {
+                if pair.is_some() {
+                    return None;
+                }
+                pair = Some((fa, fc, oa, na));
+            }
+        }
+    }
+    let (fa, fc, oa, na) = pair?;
+    if a.faces[fa].loops.len() != 1 || c.faces[fc].loops.len() != 1 {
+        return None;
+    }
+    // `a` convex, and every point of the cavity off the plane strictly inside it.
+    let polys: Vec<Vec<Vec<P2>>> = a
+        .faces
+        .iter()
+        .map(|f| super::classify::face_polygons(a, f))
+        .collect();
+    let cl = super::classify::Classifier::new(a, &polys);
+    if !super::classify::locally_convex(a) {
+        return None;
+    }
+    let tol = 1e-7 * (1.0 + size);
+    let off_plane = |p: &P3| (p - oa).dot(&na).abs() > tol;
+    let inside = |p: &P3| cl.classify(p, tol) == crate::PointClass::Inside;
+    if c.verts.iter().any(|v| off_plane(&v.p) && !inside(&v.p)) {
+        return None;
+    }
+    // A face of a plane, cylinder or cone is made of lines between its edges, so it lies in their
+    // hull, and `a` (convex) holds it where it holds its edges: points along each edge then; any
+    // other face by its loops' sampled points.
+    let ruled = c.faces.iter().all(|f| {
+        matches!(
+            f.surf,
+            Surface::Plane { .. } | Surface::Cylinder { .. } | Surface::Cone { .. }
+        )
+    });
+    if ruled {
+        for e in c.edges.iter().filter(|e| !e.degenerate) {
+            for i in 1..8 {
+                let p = e.point(e.t[0] + (e.t[1] - e.t[0]) * i as f64 / 8.0);
+                if off_plane(&p) && !inside(&p) {
+                    return None;
+                }
+            }
+        }
+    } else {
+        for (fi, f) in c.faces.iter().enumerate() {
+            if fi == fc {
+                continue;
+            }
+            for ring in super::classify::face_polygons(c, f) {
+                for q in ring {
+                    let p = f.surf.eval(q.x, q.y);
+                    if off_plane(&p) && !inside(&p) {
+                        return None;
+                    }
+                }
+            }
+        }
+    }
+    joined_cavity(a, c, &[(fa, fc)], None)
+}
+
+/// `a` with cavity `c` joined to it, each pair's face of `c` flush with its face of `a` (on one
+/// plane, facing the same way) opening the cavity there: `a`'s faces, each mouth (the cavity's
+/// face's loop run the other way) a new loop of its face of `a`, and the cavity's other faces
+/// turned inside out; the cavity's faces traced to `c_face(f)` of the tool where given, else to
+/// its own. None where the result isn't sound.
+fn joined_cavity(
+    a: &Body,
+    c: &Body,
+    pairs: &[(usize, usize)],
+    c_face: Option<&dyn Fn(usize) -> usize>,
+) -> Option<BoolOut> {
+    let mouth_of = |fi: usize| pairs.iter().find(|p| p.1 == fi).map(|p| p.0);
+    // The result: `a`, then the cavity's vertices, edges and faces after them.
+    let mut out = a.clone();
+    let (nv, ne) = (out.verts.len(), out.edges.len());
+    out.verts.extend(c.verts.iter().cloned());
+    for e in &c.edges {
+        let mut e = e.clone();
+        e.v = [e.v[0] + nv, e.v[1] + nv];
+        out.edges.push(e);
+    }
+    let mut from: Vec<Vec<(usize, usize)>> = (0..a.faces.len()).map(|f| vec![(0, f)]).collect();
+    for (fi, f) in c.faces.iter().enumerate() {
+        if mouth_of(fi).is_some() {
+            continue;
+        }
+        let mut f = f.clone();
+        for c in f.loops.iter_mut().flatten() {
+            c.edge += ne;
+        }
+        Body::reverse_face(&mut f);
+        out.faces.push(f);
+        from.push(vec![(1, c_face.map_or(fi, |m| m(fi)))]);
+    }
+    // Each mouth: the cavity's face's loop run the other way, a hole in `a`'s face, its p-curves
+    // on that face's plane.
+    for &(fa, fc) in pairs {
+        if c.faces[fc].loops.len() != 1 {
+            return None;
+        }
+        let mouth: Vec<Coedge> = c.faces[fc].loops[0]
+            .iter()
+            .rev()
+            .map(|co| {
+                let e = &out.edges[co.edge + ne];
+                Coedge {
+                    edge: co.edge + ne,
+                    fwd: !co.fwd,
+                    pc: super::pcurve::pcurve(&out.faces[fa].surf, &e.curve, e.t[0], e.t[1], None),
+                }
+            })
+            .collect();
+        if mouth.is_empty() {
+            return None;
+        }
+        out.faces[fa].loops.push(mouth);
+    }
+    let n = out.faces.len();
+    out.shells = vec![super::topo::Shell {
+        faces: (0..n).collect(),
+        closed: true,
+    }];
+    out.solids = vec![super::topo::Solid { shells: vec![0] }];
+    if !out.check().is_empty() {
+        return None;
+    }
+    Some(BoolOut { body: out, from })
+}
+
+/// Whether two boxes come within `tol` of each other.
+fn boxes_meet(a: &Bbox, b: &Bbox, tol: f64) -> bool {
+    (0..3).all(|k| a.min[k] <= b.max[k] + tol && b.min[k] <= a.max[k] + tol)
+}
+
+/// `a` less `c`, a solid cylinder bored through it: where the only faces of `a` near `c` (by
+/// their boxes) are two planes square to its axis, facing apart across `a`'s material, each
+/// holding the axis's crossing, and `c`'s ends lie beyond both, the cut is the bore between the
+/// two planes joined to `a` as a cavity open at both ([`joined_cavity`]): a hole in each plane,
+/// the cylinder's side between them turned inward, nothing to intersect. (Nothing else of `a`
+/// comes near `c`, so the bore crosses only those planes, its mouths lie within their faces, and
+/// what lies between them is `a`'s, as each plane's face has it behind it.) None otherwise.
+pub(crate) fn through_cut(a: &Body, c: &Body) -> Option<BoolOut> {
+    if a.solids.len() != 1
+        || c.solids.len() != 1
+        || a.shells.len() != 1
+        || c.shells.len() != 1
+        || !a.shells[0].closed
+        || c.faces.len() != 3
+    {
+        return None;
+    }
+    let ci = c
+        .faces
+        .iter()
+        .position(|f| matches!(f.surf, Surface::Cylinder { .. }))?;
+    let Surface::Cylinder { f: fr, r } = &c.faces[ci].surf else {
+        return None;
+    };
+    let r = *r;
+    if super::classify::outward_sign(&c.faces[ci]) != Some(1.0)
+        || c.faces
+            .iter()
+            .enumerate()
+            .any(|(i, f)| i != ci && !matches!(f.surf, Surface::Plane { .. }))
+    {
+        return None;
+    }
+    let (o, z) = (fr.o, fr.z.normalize());
+    let size = a
+        .bbox()
+        .diagonal()
+        .max(c.bbox().diagonal())
+        .max(tol::point());
+    let near = 1e-9 * (size + a.bbox().center().coords.norm());
+    // The faces of `a` near `c`: exactly two planes square to the axis.
+    let cb = c.bbox();
+    let close: Vec<usize> = (0..a.faces.len())
+        .filter(|&f| boxes_meet(&a.face_bbox(f), &cb, 1e-7 * size))
+        .collect();
+    let [f0, f1] = close[..] else {
+        return None;
+    };
+    let plane = |f: usize| -> Option<(P3, V3)> {
+        let Surface::Plane { f: pf } = &a.faces[f].surf else {
+            return None;
+        };
+        let n = pf.x.cross(&pf.y).normalize() * if a.faces[f].sense { 1.0 } else { -1.0 };
+        (n.dot(&z).abs() >= 1.0 - 1e-12).then_some((pf.o, n))
+    };
+    let ((p0, n0), (p1, n1)) = (plane(f0)?, plane(f1)?);
+    let cross = |p: P3, n: V3| (p - o).dot(&n) / z.dot(&n);
+    let (t0, t1) = (cross(p0, n0), cross(p1, n1));
+    // Lower and upper, facing apart: the lower one's outside below it, the upper one's above.
+    let ((lo, tl, nl), (hi, th, nh)) = if t0 < t1 {
+        ((f0, t0, n0), (f1, t1, n1))
+    } else {
+        ((f1, t1, n1), (f0, t0, n0))
+    };
+    let tc: Vec<f64> = c.verts.iter().map(|v| (v.p - o).dot(&z)).collect();
+    let (cmin, cmax) = tc
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &t| {
+            (a.min(t), b.max(t))
+        });
+    if !(nl.dot(&z) < 0.0 && nh.dot(&z) > 0.0)
+        || !(th - tl > 1e3 * near)
+        || !(cmin < tl - 1e3 * near && cmax > th + 1e3 * near)
+    {
+        return None;
+    }
+    // The axis crosses each within its face.
+    for (f, t) in [(lo, tl), (hi, th)] {
+        let p = o + z * t;
+        let polys = super::classify::face_polygons(a, &a.faces[f]);
+        let (u, v) = a.faces[f].surf.project(&p, None);
+        if super::classify::in_face(&polys, &a.faces[f].surf, P2::new(u, v), tol::point())
+            != InFace::Inside
+        {
+            return None;
+        }
+    }
+    // The bore: the circle at the lower plane extruded to the upper, its seam the tool's.
+    let x = (fr.x - z * fr.x.dot(&z)).try_normalize(tol::TINY)?;
+    let plane0 = Plane {
+        origin: o + z * tl,
+        x_dir: nalgebra::Unit::new_normalize(x),
+        normal: nalgebra::Unit::new_normalize(z),
+    };
+    let region = Region {
+        outer: Loop {
+            curves: vec![Curve2::Circle {
+                center: nalgebra::Point2::origin(),
+                radius: r,
+                source: None,
+            }],
+        },
+        holes: vec![],
+        source: None,
+    };
+    let regions = super::profile::regions(&Profile::new(plane0, vec![region])).ok()?;
+    let merged = super::profile::merge_regions(&regions).ok()?;
+    let bore = super::sweep::sweep_full(
+        &merged,
+        &[],
+        &super::sweep::Prism {
+            plane: plane0,
+            dir: z,
+        },
+        0.0,
+        th - tl,
+        false,
+        true,
+    )
+    .ok()?
+    .body;
+    // Its caps on the two planes, and its side the tool's.
+    let mut pairs = Vec::new();
+    let mut side = None;
+    for (fi, f) in bore.faces.iter().enumerate() {
+        match &f.surf {
+            Surface::Plane { f: pf } => {
+                let n = pf.x.cross(&pf.y).normalize() * if f.sense { 1.0 } else { -1.0 };
+                let fa = if n.dot(&z) > 0.0 { hi } else { lo };
+                let (pa, na) = if fa == f0 { (p0, n0) } else { (p1, n1) };
+                if (n - na).norm() > 1e-9 || (pf.o - pa).dot(&na).abs() > 1e3 * near {
+                    return None;
+                }
+                pairs.push((fa, fi));
+            }
+            Surface::Cylinder { .. } => side = Some(fi),
+            _ => return None,
+        }
+    }
+    side?;
+    if pairs.len() != 2 || pairs[0].0 == pairs[1].0 {
+        return None;
+    }
+    joined_cavity(a, &bore, &pairs, Some(&|_| ci))
+}
+
 /// [`boolean_bodies`], with faces of the two inputs on one surface merged whatever the
 /// operation (a blend's tool face flush with a face it ends against becomes part of it).
 pub fn boolean_bodies_flush(a: &Body, b: &Body, op: BoolOp) -> Result<BoolOut> {
@@ -2863,7 +3311,7 @@ fn uv_gap(b: &Body) -> Option<String> {
     None
 }
 
-/// Gives B-spline faces of `a` that lie (within 2 × [`VTOL`]) on a plane or cylinder face of
+/// Gives B-spline faces of `a` that lie (within 2 × [`vtol()`]) on a plane or cylinder face of
 /// `b` that surface, with their p-curves and sense recomputed. True when any changed.
 fn snap_to(a: &mut Body, b: &Body, tol: f64) -> bool {
     if super::env_flag!("CADRS_DEBUG_NO_SNAP") {
@@ -2985,11 +3433,11 @@ pub enum Mode {
 
 /// The section of two bodies: the edges where their faces meet (a body of edges, no faces).
 pub fn section(a: &Body, b: &Body) -> Result<Body> {
-    run(a, b, Mode::Section, RunOpts::PLAIN).map(|o| o.body)
+    run(a, b, Mode::Section, RunOpts::plain()).map(|o| o.body)
 }
 
 pub fn imprint(a: &Body, b: &Body, faces: Option<Vec<usize>>) -> Result<BoolOut> {
-    run(a, b, Mode::Imprint(faces), RunOpts::PLAIN)
+    run(a, b, Mode::Imprint(faces), RunOpts::plain())
 }
 
 /// One run of the boolean.
@@ -3382,11 +3830,7 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
         let m = meet(pr);
         (m, t.elapsed().as_secs_f64())
     };
-    let meets: Vec<(Meet, f64)> = if super::par::threads_for(near_pairs.len(), numeric) {
-        near_pairs.par_iter().map(meet_timed).collect()
-    } else {
-        near_pairs.iter().map(meet_timed).collect()
-    };
+    let meets: Vec<(Meet, f64)> = super::par::map_heavy(&near_pairs, numeric, meet_timed);
     if timed {
         let mut order: Vec<usize> = (0..meets.len()).collect();
         order.sort_by(|&a, &b| meets[b].1.total_cmp(&meets[a].1));
@@ -3750,11 +4194,7 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
             PairIs::Crossing
         }
     };
-    let told: Vec<PairIs> = if super::par::threads_for(near_pairs.len(), true) {
-        near_pairs.par_iter().map(tell).collect()
-    } else {
-        near_pairs.iter().map(tell).collect()
-    };
+    let told: Vec<PairIs> = super::par::map(&near_pairs, tell);
     let mut pairs: Vec<(usize, usize)> = Vec::new();
     for (&(fa, fb), is) in near_pairs.iter().zip(told) {
         match is {
@@ -3778,15 +4218,45 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
     );
     let mut ssis: Vec<Found> = Vec::with_capacity(pairs.len());
     PAIRS.fetch_add(pairs.len() as u64, std::sync::atomic::Ordering::Relaxed);
-    // (On the threads when the pairs are many or one is numeric: see `par`.)
-    let free = |f: usize| {
-        matches!(
-            faces[f].surf,
-            Surface::Nurbs(_) | Surface::Extrusion { .. } | Surface::Revolution { .. }
-        )
+    // (On the threads from the first where a pair's curve is not a conic found in closed form:
+    // a plane with a plane, a cylinder, a cone or a sphere is, and so are two surfaces turned
+    // about one axis, which meet in circles; a torus's other sections, two quadrics askew and
+    // free-form surfaces are traced. See `par`.)
+    let conic = |fa: usize, fb: usize| {
+        let quadric = |s: &Surface| {
+            matches!(
+                s,
+                Surface::Plane { .. }
+                    | Surface::Cylinder { .. }
+                    | Surface::Cone { .. }
+                    | Surface::Sphere { .. }
+            )
+        };
+        // A surface of revolution's axis (a sphere's any line through its centre).
+        let axis = |s: &Surface| match s {
+            Surface::Cylinder { f, .. } | Surface::Cone { f, .. } | Surface::Torus { f, .. } => {
+                Some((f.o, Some(f.z)))
+            }
+            Surface::Sphere { f, .. } => Some((f.o, None)),
+            _ => None,
+        };
+        let on = |p: &P3, (o, z): (&P3, &V3)| (p - o).cross(z).norm() <= run_tol * z.norm();
+        let (a, b) = (&faces[fa].surf, &faces[fb].surf);
+        match (a, b) {
+            (Surface::Plane { .. }, other) | (other, Surface::Plane { .. }) => quadric(other),
+            _ => match (axis(a), axis(b)) {
+                (Some((_, None)), Some((_, None))) => true,
+                (Some((c, None)), Some((o, Some(z)))) | (Some((o, Some(z))), Some((c, None))) => {
+                    on(&c, (&o, &z))
+                }
+                (Some((o, Some(z))), Some((p, Some(w)))) => {
+                    z.cross(&w).norm() <= tol::ANGULAR * z.norm() * w.norm() && on(&p, (&o, &z))
+                }
+                _ => false,
+            },
+        }
     };
-    let numeric = pairs.iter().any(|&(fa, fb)| free(fa) || free(fb));
-    let threads = super::par::threads_for(pairs.len(), numeric);
+    let numeric = pairs.iter().any(|&(fa, fb)| !conic(fa, fb));
     for chunk in pairs.chunks(64) {
         let one = |&(fa, fb): &(usize, usize)| {
             let t = web_time::Instant::now();
@@ -3802,11 +4272,7 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
             );
             ((r.curves, r.singular, t.elapsed(), r.coincident), r.work)
         };
-        let done: Vec<(Found, u64)> = if threads {
-            chunk.par_iter().map(one).collect()
-        } else {
-            chunk.iter().map(one).collect()
-        };
+        let done: Vec<(Found, u64)> = super::par::map_heavy(chunk, numeric, one);
         work.spend(done.iter().map(|d| d.1).sum(), "surface intersection")?;
         ssis.extend(done.into_iter().map(|(f, _)| f));
     }
@@ -3878,10 +4344,22 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
                     &overlap(fa, fb).grow(1e-3 * faces[fa].bbox.diagonal().max(1e-9)),
                     run_tol,
                 );
+                // (A trace that finds fewer curves lost one, not mended it: a patch's face cut
+                // by a plane where the face reaches the patch's end found none at all, and the
+                // plane's section came apart. The first is kept.)
+                let fewer = r.curves.len() < found.0.len();
                 if super::env_flag!("CADRS_BOOL_DEBUG") {
                     eprintln!(
-                        "ssi {fa}×{fb}: a curve's end dangled; traced again over wider boxes"
+                        "ssi {fa}×{fb}: a curve's end dangled; traced again over wider boxes{}",
+                        if fewer {
+                            ", fewer curves: the first kept"
+                        } else {
+                            ""
+                        }
                     );
+                }
+                if fewer {
+                    return found;
                 }
                 (r.curves, r.singular, found.2, r.coincident)
             })
@@ -3903,16 +4381,23 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
         // again, inexactly, goes.
         let near = (run_tol * 10.0).max(1e-7 * ob.diagonal());
         let along = |ic: &ssi::IntCurve| {
-            let pts: Vec<P3> = (0..=4)
-                .map(|k| ic.c.point(ic.t0 + (ic.t1 - ic.t0) * k as f64 / 4.0))
+            let pts: Vec<P3> = (0..=8)
+                .map(|k| ic.c.point(ic.t0 + (ic.t1 - ic.t0) * k as f64 / 8.0))
                 .collect();
+            // (And no longer than the edge: a whole circle's samples all fell on an arc of it
+            // round most of the turn, a ring of fins' edge on a cylinder, and the circle went,
+            // the next fin's arc with it.)
+            let reach = std::cell::OnceCell::new();
+            let reach = || *reach.get_or_init(|| ic.c.length(ic.t0, ic.t1) - 2.0 * near);
             let runs_on = |x: usize| {
                 let e = &pool.edges[x];
                 !e.degenerate
-                    && ebox[x].grow(near).contains(&pts[2])
+                    && ebox[x].grow(near).contains(&pts[4])
                     && pts
                         .iter()
                         .all(|p| on_curve(&e.curve, e.t[0], e.t[1], p, near).is_some())
+                    && e.curve
+                        .longer_than(e.t[0].min(e.t[1]), e.t[0].max(e.t[1]), reach())
             };
             face_edges[fa]
                 .iter()
@@ -3921,7 +4406,19 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
                     runs_on(x) && edge_on_surface(&pool.edges[x], &faces[fa].surf, run_tol)
                 })
         };
-        let curves: Vec<ssi::IntCurve> = curves.into_iter().filter(|ic| !along(ic)).collect();
+        let curves: Vec<ssi::IntCurve> = curves
+            .into_iter()
+            .filter(|ic| {
+                let on = along(ic);
+                if on && super::env_flag!("CADRS_BOOL_DEBUG") {
+                    eprintln!(
+                        "ssi {fa}×{fb}: a curve from {:?} runs along an edge already there: dropped",
+                        ic.c.point(ic.t0)
+                    );
+                }
+                !on
+            })
+            .collect();
         // Whether a boundary edge of either face lies on the other's surface.
         let edge_on_other = {
             let lies = |edges: &[usize], g: &WFace, bound: Option<&SurfaceBound>| {
@@ -4109,13 +4606,17 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
         }
         for ic in curves {
             let mut ps: Vec<(f64, usize)> = Vec::new();
+            let on = (run_tol * 2.0).max(ft);
+            // (A vertex outside the curve's own box by more than `on` isn't on it: no
+            // nearest point of the curve is looked for. A raster's pass meets the stock's
+            // top along a short curve, the top's hundreds of vertices in the faces' box.)
+            let near = curve_bbox(&ic.c, ic.t0, ic.t1).grow(on);
             for &v in &cand {
                 let p = pool.verts[v];
-                if !ob.grow(tf * 10.0).contains(&p) {
+                if !ob.grow(tf * 10.0).contains(&p) || !near.contains(&p) {
                     continue;
                 }
                 let mut t = param_on(&ic.c, ic.t0, ic.t1, &p);
-                let on = (run_tol * 2.0).max(ft);
                 if (ic.c.point(t) - p).norm() < on {
                     // A closed curve: the vertex at its start (within the tolerance, though
                     // its parameter may land a hair off where the curve runs along it) is
@@ -4228,6 +4729,7 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
                         // crossing refined onto it (the in-face test sees the face's sampled
                         // outline) and the edge split there, as the edge–face stage would.
                         let mut on_edge = None;
+                        let mut on_vertex = None;
                         if missed {
                             let span_n = span / n as f64;
                             let near = face_edges[fa]
@@ -4264,10 +4766,41 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
                                     pc = ed.curve.point(s);
                                     on_edge = Some((e, s));
                                 }
+                                // An end of the edge on the curve, within the stretch the
+                                // crossing was bracketed in, is the crossing: the curve runs
+                                // through the edge's vertex. (Where the curve and the edge
+                                // meet nearly tangent there, a corner the surfaces touch at, the
+                                // alternating projections above creep to it and stop short: a
+                                // box screwed along a helix met the start box's face 8e-6 up
+                                // its corner's helix, a sliver of edge and an open shell.)
+                                let reach = (ic.c.point(a1) - ic.c.point(a0)).norm();
+                                let at_end = ed.v.iter().copied().find_map(|v| {
+                                    let p = pool.verts[v];
+                                    if (p - pc).norm() > reach {
+                                        return None;
+                                    }
+                                    let tv = ic.c.closest(&p, a0, a1);
+                                    ((ic.c.point(tv) - p).norm() < tf * 10.0).then_some((v, tv))
+                                });
+                                if let Some((v, tv)) = at_end {
+                                    tc = tv;
+                                    pc = pool.verts[v];
+                                    on_edge = None;
+                                    on_vertex = Some(v);
+                                }
                             }
                         }
                         // (A boolean's crossing only where it meets a boundary edge.)
-                        if (sectioning || on_edge.is_some())
+                        if let Some(v) = on_vertex {
+                            if !ps.iter().any(|(_, w)| *w == v) {
+                                if super::env_flag!("CADRS_BOOL_DEBUG") {
+                                    eprintln!(
+                                        "missed crossing of faces {fa}×{fb} at vertex {v} {pc:?}"
+                                    );
+                                }
+                                ps.push((tc, v));
+                            }
+                        } else if (sectioning || on_edge.is_some())
                             && !ps.iter().any(|(pt, v)| {
                                 (pt - tc).abs() < tol::REL * (1.0 + span.abs())
                                     || (pool.verts[*v] - pc).norm() < tf * 10.0
@@ -4361,7 +4894,7 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
                 // A piece no longer than the tolerance is a point (two vertices of the inputs
                 // closer than it, both on the curve): no edge.
                 if (ic.c.point(ta) - ic.c.point(tb)).norm() <= tf
-                    && ic.c.length(ta.min(tb), ta.max(tb)) <= tf
+                    && !ic.c.longer_than(ta.min(tb), ta.max(tb), tf)
                 {
                     continue;
                 }
@@ -4697,7 +5230,28 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
         let fit = ce
             .pcs
             .as_ref()
-            .and_then(|p| ssi::pcurve_from(p, &f.surf, &ce.curve, ce.t[0], ce.t[1]));
+            .and_then(|p| ssi::pcurve_from(p, &f.surf, &ce.curve, ce.t[0], ce.t[1]))
+            // On a free-form surface, where a p-curve is fitted by projecting the curve a
+            // point at a time: the arc's own, carried from its edge to the one it is taken
+            // for (the same curve to within the run's tolerance).
+            .or_else(|| {
+                let ae = &pool.edges[a.edge];
+                let free = matches!(
+                    f.surf,
+                    Surface::Nurbs(_) | Surface::Extrusion { .. } | Surface::Revolution { .. }
+                );
+                if !free
+                    || ae.degenerate
+                    || ce.degenerate
+                    || super::env_flag!("CADRS_NO_PC_CARRIED")
+                {
+                    return None;
+                }
+                let allowed = 4.0 * run_tol.max(ae.tol).max(ce.tol).max(tol::point());
+                pcurve::carried(
+                    &f.surf, &ce.curve, ce.t[0], ce.t[1], &ae.curve, ae.t, &a.pc, allowed,
+                )
+            });
         let pc = pcurve::pcurve_or(&f.surf, &ce.curve, ce.t[0], ce.t[1], Some(near), fit);
         // On a B-spline surface closing on itself within a tolerance only (a ring glued at
         // its seam), the projection may land on the seam's other side: the copy a whole range
@@ -4829,7 +5383,7 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
                         let q = pc.point(*t);
                         let d = (f.surf.eval(q.x, q.y) - pool.verts[ed.v[k]]).norm();
                         let dc = (ed.curve.point(*t) - pool.verts[ed.v[k]]).norm();
-                        if d > tol::POINT || dc > tol::POINT {
+                        if d > tol::point() || dc > tol::point() {
                             eprintln!(
                                 "cut {c} end {k}: p-curve off by {d:e}, curve off by {dc:e}; {:?} t {:?} surf {:?}",
                                 ed.curve, ed.t, f.surf
@@ -4907,12 +5461,20 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
         }
         r
     };
-    let cut_faces = cuts.iter().filter(|c| !c.is_empty()).count();
-    let split: Vec<(Vec<Vec<Vec<Arc>>>, u64)> = if super::par::threads_for_some(cut_faces) {
-        (0..faces.len()).into_par_iter().map(timed_split).collect()
-    } else {
-        (0..faces.len()).map(timed_split).collect()
-    };
+    // (A free-form face's split, its cuts' p-curves fitted and its loops traced, takes long:
+    // a few of them are shared from the first. See `par`.)
+    let long_splits = (0..faces.len()).any(|fi| {
+        !cuts[fi].is_empty()
+            && matches!(
+                faces[fi].surf,
+                Surface::Nurbs(_) | Surface::Extrusion { .. } | Surface::Revolution { .. }
+            )
+    });
+    let split: Vec<(Vec<Vec<Vec<Arc>>>, u64)> = super::par::map_heavy(
+        &(0..faces.len()).collect::<Vec<usize>>(),
+        long_splits,
+        |&i| timed_split(i),
+    );
     for (fi, (made, spent)) in split.into_iter().enumerate() {
         work.spend(spent, "face splitting")?;
         for lps in made {
@@ -5072,11 +5634,8 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
             (true, Some(at), on_other(*fi, at))
         }
     };
-    let ready: Vec<Ready> = if super::par::threads_for(subs.len() / 16, true) {
-        (0..subs.len()).into_par_iter().map(ready_one).collect()
-    } else {
-        (0..subs.len()).map(ready_one).collect()
-    };
+    let ready: Vec<Ready> =
+        super::par::map(&(0..subs.len()).collect::<Vec<usize>>(), |&i| ready_one(i));
     for (sk, (fi, loops)) in subs.into_iter().enumerate() {
         let f = &faces[fi];
         if imprinting {
@@ -5121,18 +5680,23 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
             // the other body lying in it) decides nothing: try the face's other inside points.
             let mut pc = other.classify(&p, run_tol);
             if pc == PointClass::OnBoundary {
-                for q in interior_points(
-                    &loops,
-                    Some((&f.surf, &|e| pool.edges.get(e).map(|e| &e.curve))),
-                )
-                .into_iter()
-                .skip(1)
-                .take(12)
-                {
-                    let c = other.classify(&f.surf.eval(q.x, q.y), run_tol);
-                    if c != PointClass::OnBoundary {
-                        pc = c;
-                        break;
+                // (The middles first, then points off them: a face touching the other body
+                // along its middle line has every middle on the other's boundary.)
+                'retry: for along in [0.5, 0.25, 0.75] {
+                    for q in interior_points_along(
+                        &loops,
+                        Some((&f.surf, &|e| pool.edges.get(e).map(|e| &e.curve))),
+                        along,
+                    )
+                    .into_iter()
+                    .skip(if along == 0.5 { 1 } else { 0 })
+                    .take(12)
+                    {
+                        let c = other.classify(&f.surf.eval(q.x, q.y), run_tol);
+                        if c != PointClass::OnBoundary {
+                            pc = c;
+                            break 'retry;
+                        }
                     }
                 }
             }
@@ -5303,7 +5867,10 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
     // in 10⁵ of the result's size.
     let gaps = out.fit_tolerances_searched_gaps(run_tol * 10.0);
     prof.mark("fit");
-    let wide = 1e-5 * out.bbox().diagonal();
+    // (The result's boxes, made once: the crossings' test below asks for each face's again.
+    // Only tolerances change from here on.)
+    let out_boxes = out.boxes();
+    let wide = 1e-5 * out_boxes.all.diagonal();
     // (The gaps just measured: only tolerances changed since.)
     for (e, g) in gaps.into_iter().flatten() {
         if g <= wide && g * 1.01 > out.edges[e].tol {
@@ -5370,7 +5937,10 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
         .flat_map(|fa| coincident[fa].iter().map(move |&fb| (fa, fb)))
         .map(|(fa, fb)| (faces[fa].orig, faces[fb].orig))
         .collect();
-    let (dropped, volumes) = drop_empty_solids(&mut out, &mut from, &pairs);
+    let (dropped, volumes) =
+        drop_empty_solids(&mut out, &mut from, &pairs, out_boxes.all.diagonal());
+    // (Its faces are others once some are dropped.)
+    let out_boxes = (!dropped).then_some(out_boxes);
     prof.mark("empty solids");
     if dropped && out.faces.is_empty() {
         return Err(KernelError::EmptyResult("the result is empty".into()));
@@ -5442,6 +6012,9 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
         // [`ladder`] hands back this result after all, flagged.
         prof.mark("checks");
         if check_crossings {
+            let _kept = out_boxes
+                .as_ref()
+                .map(|made| super::topo::keep_boxes_made(&out, made));
             let whole_of = |f: usize| match from.get(f).map(|s| s.as_slice()) {
                 Some(&[(o, g)]) if whole.contains(&(o, g)) => Some(o),
                 _ => None,
@@ -5498,7 +6071,28 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
             why: format!("the boolean's result is invalid: {why}"),
         });
     }
+    order_solids_by_input(&mut out, &from);
     Ok(BoolOut { body: out, from })
+}
+
+/// The result's solids in the order of what they came from (as OCCT's booleans give them):
+/// the first input's first, each by the earliest input face it holds a piece of.
+fn order_solids_by_input(out: &mut Body, from: &[Vec<(usize, usize)>]) {
+    if out.solids.len() < 2 {
+        return;
+    }
+    let key = |s: &super::topo::Solid| {
+        s.shells
+            .iter()
+            .flat_map(|&sh| out.shells[sh].faces.iter())
+            .filter_map(|&f| from.get(f).and_then(|v| v.iter().min().copied()))
+            .min()
+            .unwrap_or((usize::MAX, usize::MAX))
+    };
+    let mut keyed: Vec<((usize, usize), super::topo::Solid)> =
+        out.solids.iter().map(|s| (key(s), s.clone())).collect();
+    keyed.sort_by_key(|(k, _)| *k);
+    out.solids = keyed.into_iter().map(|(_, s)| s).collect();
 }
 
 /// A void's vertices lying outside its solid's outer shell by no more than `tol` (a void
@@ -5519,6 +6113,8 @@ fn touch_voids(b: &mut Body, tol: f64) {
             .iter()
             .map(|f| classify::face_polygons(&out, f))
             .collect();
+        // (One classifier for all the voids' vertices.)
+        let classifier = classify::Classifier::new(&out, &polys);
         for &sh in voids {
             let mut vs: Vec<usize> = b.shells[sh]
                 .faces
@@ -5535,7 +6131,7 @@ fn touch_voids(b: &mut Body, tol: f64) {
             vs.dedup();
             for v in vs {
                 let vx = &b.verts[v];
-                if classify::classify_point(&out, &polys, &vx.p, vx.tol.max(super::tol::POINT))
+                if classifier.classify(&vx.p, vx.tol.max(super::tol::point()))
                     != PointClass::Outside
                 {
                     continue;
@@ -5637,8 +6233,8 @@ fn drop_empty_solids(
     b: &mut Body,
     from: &mut Vec<Vec<(usize, usize)>>,
     pairs: &HashSet<(usize, usize)>,
+    size: f64,
 ) -> (bool, Vec<Option<f64>>) {
-    let size = b.bbox().diagonal();
     let suspect = |si: usize| {
         let faces = b.solid_faces(si);
         // (Two faces closing on each other are a sliver too. A solid of more faces encloses
@@ -5666,10 +6262,27 @@ fn drop_empty_solids(
                     .any(|&(w, y)| w == 1 && pairs.contains(&(x, y)))
             })
     };
+    // A solid of two faces with a point of one a hundredth of the body's size off the other's
+    // surface has that much room between them (a ball cut by a plane, a lens of two balls): no
+    // sliver, and its integrals, a tenth of such a boolean's time, are not taken to say so.
+    let roomy = |si: usize| {
+        let faces = b.solid_faces(si);
+        let [x, y] = faces.as_slice() else {
+            return false;
+        };
+        [(*x, *y), (*y, *x)].iter().any(|&(of, off)| {
+            let f = &b.faces[of];
+            let polys = super::classify::face_polygons(b, f);
+            interior_points_of_polys(&polys)
+                .iter()
+                .take(3)
+                .any(|uv| b.faces[off].surf.distance(&f.surf.eval(uv.x, uv.y)) > 1e-2 * size)
+        })
+    };
     // (Each suspect's volume and area: a sliver is thin as well as small.)
     let measured: Vec<Option<(f64, f64)>> = (0..b.solids.len())
         .map(|si| {
-            suspect(si).then(|| {
+            (suspect(si) && !roomy(si)).then(|| {
                 let m = super::mass::body_mass(&super::kernel::subset(b, &b.solid_faces(si), true));
                 (m.volume, m.surface_area)
             })
@@ -5698,7 +6311,7 @@ fn drop_empty_solids(
                 // lens two parallel cylinders overlapping by 2 µm share runs their length, its
                 // volume nothing against that length cubed, and is a solid 3 µm thick.)
                 v.abs() <= tol::REL * size * size * size
-                    && (area <= 0.0 || 2.0 * v.abs() / area <= tol::POINT)
+                    && (area <= 0.0 || 2.0 * v.abs() / area <= tol::point())
             })
         })
         .collect();
@@ -5886,7 +6499,7 @@ fn join_twin_edges(b: &mut Body) {
     }
     // The same points: `y` passes within tolerance of `x`'s points along it.
     let same = |x: &Edge, y: &Edge| {
-        let tol = x.tol.max(y.tol).max(super::tol::POINT);
+        let tol = x.tol.max(y.tol).max(super::tol::point());
         [0.25, 0.5, 0.75].iter().all(|f| {
             let p = x.point(x.t[0] + (x.t[1] - x.t[0]) * f);
             let t = y.curve.closest(&p, y.t[0], y.t[1]);
@@ -6028,11 +6641,16 @@ pub(crate) fn assemble_shells_with(b: &mut Body, terms: Option<&[f64]>) -> Resul
     if outer.len() > 1 {
         // (The body's box and its faces' made once here, not once per shell.)
         let _boxes = super::topo::keep_boxes(&[&*b]);
-        let polys: Vec<Vec<Vec<P2>>> = b
-            .faces
-            .iter()
-            .map(|f| classify::face_polygons(b, f))
-            .collect();
+        // (Made only for a shell too large to orient by its volume.)
+        let polys = std::cell::OnceCell::<Vec<Vec<Vec<P2>>>>::new();
+        let polys = || {
+            polys.get_or_init(|| {
+                b.faces
+                    .iter()
+                    .map(|f| classify::face_polygons(b, f))
+                    .collect()
+            })
+        };
         let all: Vec<(usize, f64, bool)> = outer
             .iter()
             .map(|(si, _)| {
@@ -6062,7 +6680,7 @@ pub(crate) fn assemble_shells_with(b: &mut Body, terms: Option<&[f64]>) -> Resul
                 let out = if fs.len() <= 64 {
                     by_volume()
                 } else {
-                    shell_points_out(b, fs, &polys).unwrap_or_else(by_volume)
+                    shell_points_out(b, fs, polys()).unwrap_or_else(by_volume)
                 };
                 (*si, bb.diagonal(), out)
             })
@@ -6083,6 +6701,21 @@ pub(crate) fn assemble_shells_with(b: &mut Body, terms: Option<&[f64]>) -> Resul
         ));
     }
     let mut solids: Vec<Vec<usize>> = outer.iter().map(|(s, _)| vec![*s]).collect();
+    // Each outer shell as a body of its own with its faces' polygons, made once for all the
+    // voids (and only for one whose box holds a void's point).
+    let shell_boxes: Vec<Bbox> = outer
+        .iter()
+        .map(|(s, _)| {
+            let mut bb = Bbox::empty();
+            for &f in &b.shells[*s].faces {
+                bb.union(&b.face_bbox(f));
+            }
+            bb
+        })
+        .collect();
+    type ShellBody = (Body, Vec<Vec<Vec<P2>>>);
+    let shell_bodies: Vec<std::cell::OnceCell<ShellBody>> =
+        outer.iter().map(|_| std::cell::OnceCell::new()).collect();
     for (v, _) in voids {
         // The smallest outer shell containing a point of the void.
         let f = b.shells[v].faces[0];
@@ -6094,13 +6727,19 @@ pub(crate) fn assemble_shells_with(b: &mut Body, terms: Option<&[f64]>) -> Resul
         };
         let mut best: Option<(f64, usize)> = None;
         for (k, (s, vol)) in outer.iter().enumerate() {
-            let sub = super::kernel::subset(b, &b.shells[*s].faces, true);
-            let polys: Vec<Vec<Vec<P2>>> = sub
-                .faces
-                .iter()
-                .map(|f| classify::face_polygons(&sub, f))
-                .collect();
-            if classify::parity_inside(&sub, &polys, &p) && best.is_none_or(|(bv, _)| *vol < bv) {
+            if best.is_some_and(|(bv, _)| *vol >= bv) || !shell_boxes[k].contains(&p) {
+                continue;
+            }
+            let (sub, polys) = shell_bodies[k].get_or_init(|| {
+                let sub = super::kernel::subset(b, &b.shells[*s].faces, true);
+                let polys = sub
+                    .faces
+                    .iter()
+                    .map(|f| classify::face_polygons(&sub, f))
+                    .collect();
+                (sub, polys)
+            });
+            if classify::parity_inside(sub, polys, &p) {
                 best = Some((*vol, k));
             }
         }
@@ -6289,10 +6928,12 @@ fn finish(
     }
     let mut inputs = vec![target];
     inputs.extend_from_slice(tools);
+    // (Every input's faces against every origin is the faces squared, a boolean.)
+    let used: rustc_hash::FxHashSet<(BodyId, usize)> = origin.iter().flatten().copied().collect();
     for &ib in &inputs {
         let n = k.get(ib)?.faces.len();
         for f in 0..n {
-            if !origin.iter().flatten().any(|(b, g)| *b == ib && *g == f) {
+            if !used.contains(&(ib, f)) {
                 history.deleted.push(InputFace {
                     body: ib,
                     face: FaceId(f as u64),
@@ -6301,6 +6942,7 @@ fn finish(
         }
     }
     let id = k.insert(cur);
+    k.made_of(id, target);
     Ok(OpResult {
         bodies: vec![id],
         history,
@@ -6597,6 +7239,8 @@ fn boolean_opts(
         return r;
     }
     let mut cur = (**k.get(target)?).clone();
+    // (The target's boxes are its copy's, while the copy is as the target is.)
+    let target_boxes = k.entry(target)?.boxes().clone();
     // For each face of `cur`: where it came from (body, face).
     let mut origin: Vec<Vec<(BodyId, usize)>> =
         (0..cur.faces.len()).map(|i| vec![(target, i)]).collect();
@@ -6641,7 +7285,10 @@ fn boolean_opts(
                 }
             };
             if let Ok((tool, tool_from)) = made
-                && let Ok(r) = boolean_bodies_with(&cur, &tool, op, opts)
+                && let Ok(r) = {
+                    let _kept = super::topo::keep_boxes_made(&cur, &target_boxes);
+                    boolean_bodies_with(&cur, &tool, op, opts)
+                }
             {
                 origin = r
                     .from
@@ -6662,9 +7309,22 @@ fn boolean_opts(
                 return finish(k, target, tools, cur, origin);
             }
         }
-        for &t in tools {
+        for (i, &t) in tools.iter().enumerate() {
             let tb = std::sync::Arc::clone(k.get(t)?);
-            let r = boolean_bodies_with(&cur, &tb, op, opts)?;
+            // A cylinder bored through two planes facing apart, nothing else of the body near it:
+            // its holes and bore joined on, nothing to intersect.
+            let through = (op == BoolOp::Subtract
+                && !opts.within
+                && !crate::native::env_flag!("CADRS_NO_THROUGH_CUT"))
+            .then(|| through_cut(&cur, &tb))
+            .flatten();
+            let r = match through {
+                Some(r) => r,
+                None => {
+                    let _kept = (i == 0).then(|| super::topo::keep_boxes_made(&cur, &target_boxes));
+                    boolean_bodies_with(&cur, &tb, op, opts)?
+                }
+            };
             origin = r
                 .from
                 .iter()
@@ -6888,7 +7548,7 @@ mod tests {
             faces: vec![0],
             closed: false,
         });
-        assert!(cut_seams_at_holes(&mut b, tol::POINT));
+        assert!(cut_seams_at_holes(&mut b, tol::point()));
         let f = &b.faces[0];
         assert_eq!(f.loops.len(), 1);
         // The seam's two pieces (each up one side and down the other), the hole's six edges,
@@ -6966,7 +7626,7 @@ mod tests {
         assert!(uv_gap(&a).is_some());
         // (One run at the default tolerance: the retries at coarser ones would hide it.)
         let opts = RunOpts {
-            tol: tol::POINT,
+            tol: tol::point(),
             flush: false,
             merge_coplanar: true,
             work_budget: DEFAULT_WORK_BUDGET,
@@ -7022,7 +7682,7 @@ mod tests {
                 .count(),
             4
         );
-        let (glued, keep) = glue_touching_caps(&ring, tol::POINT).expect("the caps glue");
+        let (glued, keep) = glue_touching_caps(&ring, tol::point()).expect("the caps glue");
         assert_eq!(glued.faces.len(), ring.faces.len() - 2);
         assert_eq!(keep.len(), glued.faces.len());
         assert_eq!(
@@ -7040,7 +7700,7 @@ mod tests {
         };
         let mut two = cube(&mut k, 0.0);
         two.append(&cube(&mut k, 1.0));
-        assert!(glue_touching_caps(&two, tol::POINT).is_none());
+        assert!(glue_touching_caps(&two, tol::point()).is_none());
     }
 
     /// A tool carrying a closed profile gap of 7.1e-5 as its edges' tolerance (squish bottle

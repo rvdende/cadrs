@@ -94,7 +94,8 @@ impl SharedGrids {
 
     fn insert(&mut self, k: (GridAddress, usize), of: GridOf, g: Arc<[P3]>) {
         if self.new_points + g.len() > Self::KEPT {
-            self.old = std::mem::take(&mut self.new);
+            let new = std::mem::take(&mut self.new);
+            super::par::discard(std::mem::replace(&mut self.old, new));
             self.new_points = 0;
         }
         self.new_points += g.len();
@@ -103,7 +104,13 @@ impl SharedGrids {
 }
 
 static SHARED_GRIDS: std::sync::LazyLock<std::sync::Mutex<SharedGrids>> =
-    std::sync::LazyLock::new(Default::default);
+    std::sync::LazyLock::new(|| {
+        // (Emptied by [`crate::native::clear_caches`].)
+        super::par::kept_cache(|| {
+            *SHARED_GRIDS.lock().unwrap_or_else(|e| e.into_inner()) = Default::default();
+        });
+        Default::default()
+    });
 
 impl GridOf {
     fn address(&self) -> GridAddress {
@@ -1028,6 +1035,7 @@ impl Surface {
                 })
                 .collect();
             NurbsSurface {
+                screw: None,
                 du: arc.degree,
                 dv: m.degree,
                 ku: arc.knots.clone(),
@@ -1040,6 +1048,7 @@ impl Surface {
             Surface::Plane { .. } => {
                 let c = |a: f64, b: f64| h(self.eval(a, b), 1.0);
                 NurbsSurface {
+                    screw: None,
                     du: 1,
                     dv: 1,
                     ku: vec![u.0, u.0, u.1, u.1],
@@ -1090,6 +1099,7 @@ impl Surface {
                     })
                     .collect();
                 NurbsSurface {
+                    screw: None,
                     du: cn.degree,
                     dv: 1,
                     ku: cn.knots.clone(),
@@ -1420,7 +1430,7 @@ impl Surface {
                     return None;
                 }
                 // Their normals at a point of the first, off the apex.
-                let p = self.eval(0.0, if ra.abs() > tol::POINT { 0.0 } else { 1.0 });
+                let p = self.eval(0.0, if ra.abs() > tol::point() { 0.0 } else { 1.0 });
                 let (u, v) = o.project(&p, None);
                 let (ua, va) = self.project(&p, None);
                 Some(self.normal(ua, va).dot(&o.normal(u, v)) > 0.0)
@@ -1796,7 +1806,28 @@ fn project_off_plane(f: &Frame, m: &Curve, p: &P3, hint: Option<(f64, f64)>) -> 
                 starts.extend([(-qb - sq) / (2.0 * qa), (-qb + sq) / (2.0 * qa)]);
             }
         }
-        _ => starts.extend((0..=32).map(|i| a + (b - a) * i as f64 / 32.0)),
+        // From where the distance is least among its neighbours at 65 points of the meridian
+        // (each a point of it, no derivatives): the dips a Newton can fall into. (A Newton
+        // from each of 33 points before, nearly all of them into the same dip or two: thirty
+        // times the work for a ball's meridian.)
+        _ => {
+            const N: usize = 64;
+            let at_sample = |i: usize| a + (b - a) * i as f64 / N as f64;
+            let ds: Vec<f64> = (0..=N)
+                .map(|i| {
+                    let q = f.local(&m.point(at_sample(i)));
+                    let (dr, dh) = (q.x.hypot(q.y) - rho, q.z - h);
+                    dr * dr + dh * dh
+                })
+                .collect();
+            for i in 0..=N {
+                let before = if i == 0 { f64::INFINITY } else { ds[i - 1] };
+                let after = if i == N { f64::INFINITY } else { ds[i + 1] };
+                if ds[i] <= before && ds[i] <= after {
+                    starts.push(at_sample(i));
+                }
+            }
+        }
     }
     let mut best = (f64::INFINITY, starts[0].clamp(a, b));
     for s in starts {

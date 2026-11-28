@@ -30,6 +30,8 @@
 //!   [`cadrs_core::samples::gear_cover`], the document `fixtures/gear_cover_standin.cadrs`) in the
 //!   active document: named "Jackhammer (stand-in)", its Part Studio "Gear Cover", mm and kg, the
 //!   six base features in their closed "Base Features" folder, Aluminum - 380 on the part.
+//! - `crash-dialog`: opens the *cadrs closed unexpectedly* dialog (issue #319, [`crate::crash`])
+//!   on a sample report (scenarios keep no crash reports of their own).
 //! - `drawing-bracket`: builds the drawing-view bracket (P3C.2, [`cadrs_core::samples::drawing_bracket`]:
 //!   a plate with four holes and rounded corners and an upright with a hole) in the active Part
 //!   Studio; its part is "Bracket".
@@ -154,7 +156,76 @@ pub struct ScriptPlugin;
 
 impl Plugin for ScriptPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, run_script_commands);
+        app.add_systems(Update, run_script_commands)
+            .insert_resource(cadrs_ui::ScriptProbe(probe));
+    }
+}
+
+/// Answers a scenario's `ExpectValue` query from the shown Part Studio's rebuilt parts:
+/// - `parts`: how many parts it has; `errors`: how many features failed to rebuild;
+///   `features`: how many features it has;
+/// - `volume` (mm³), `area` (mm²): of all its parts together, or of one: `volume Part 1`;
+/// - `cx`, `cy`, `cz` (mm): the centre of mass of all its parts, or of one: `cz Part 1`.
+fn probe(world: &mut World, query: &str) -> Result<f64, String> {
+    let (what, part) = match query.trim().split_once(' ') {
+        Some((w, p)) => (w, Some(p.trim())),
+        None => (query.trim(), None),
+    };
+    if what == "features" {
+        return world
+            .get_resource::<ActiveDocument>()
+            .and_then(|d| d.active_element())
+            .map(|e| e.features().len() as f64)
+            .ok_or_else(|| "no Part Studio is shown".into());
+    }
+    let cache = world
+        .get_resource::<crate::parts::PartCache>()
+        .ok_or("no Part Studio is shown")?;
+    let parts: Vec<_> = match part {
+        Some(name) => {
+            let p = cache
+                .parts
+                .iter()
+                .find(|p| cache.part_name(p.id) == Some(name))
+                .ok_or_else(|| {
+                    let names: Vec<_> = cache
+                        .parts
+                        .iter()
+                        .filter_map(|p| cache.part_name(p.id))
+                        .collect();
+                    format!("no part named {name:?}; the parts are {names:?}")
+                })?;
+            vec![p]
+        }
+        None => cache.parts.iter().collect(),
+    };
+    let mass = |p: &cadrs_core::parts::Part| {
+        p.mass
+            .ok_or_else(|| format!("{} has no mass properties", p.name))
+    };
+    let sum = |f: &dyn Fn(&cadrs_kernel::MassProperties) -> f64| -> Result<f64, String> {
+        parts.iter().map(|p| mass(p).map(|m| f(&m))).sum()
+    };
+    match what {
+        "parts" if part.is_none() => Ok(cache.parts.len() as f64),
+        "errors" if part.is_none() => Ok(cache.errors.len() as f64),
+        "volume" => sum(&|m| m.volume),
+        "area" => sum(&|m| m.surface_area),
+        "cx" | "cy" | "cz" => {
+            let axis = match what {
+                "cx" => 0,
+                "cy" => 1,
+                _ => 2,
+            };
+            let v = sum(&|m| m.volume)?;
+            if v == 0.0 {
+                return Err("the parts have no volume".into());
+            }
+            Ok(sum(&|m| m.volume * m.center_of_mass[axis])? / v)
+        }
+        _ => Err(format!(
+            "unknown query {query:?} (parts, errors, features, volume, area, cx, cy, cz)"
+        )),
     }
 }
 
@@ -573,6 +644,14 @@ fn run_script_commands(mut msgs: MessageReader<ScriptCommand>, mut commands: Com
             });
             continue;
         }
+        // `pose <mate>=<value> …`: the assembly shown with those mates driven there.
+        if let Some(rest) = m.0.trim().strip_prefix("pose") {
+            let rest = rest.to_string();
+            commands.queue(move |world: &mut World| {
+                crate::assembly::animate::script_pose(world, &rest)
+            });
+            continue;
+        }
         // CAM Studio's own steps (`crate::cam::script`).
         if let Some(rest) = m.0.trim().strip_prefix("cam ") {
             let rest = rest.to_string();
@@ -608,6 +687,9 @@ fn run_script_commands(mut msgs: MessageReader<ScriptCommand>, mut commands: Com
             (Some("hypoid"), None) => {
                 commands.queue(hypoid);
             }
+            (Some("crash-dialog"), None) => {
+                commands.queue(crate::crash::open_sample);
+            }
             (Some("drawing-bracket"), None) => {
                 commands.queue(drawing_bracket);
             }
@@ -641,6 +723,11 @@ fn run_script_commands(mut msgs: MessageReader<ScriptCommand>, mut commands: Com
             // IR5.5: the plate whose hole `#withHole` switches (`cadrs_core::samples::with_hole`).
             (Some("with-hole"), None) => {
                 commands.queue(with_hole);
+            }
+            // Configurations: the plate with a Size List and an Assembly of both sizes
+            // (`cadrs_core::samples::with_hole::configured_in`).
+            (Some("configured-plate"), None) => {
+                commands.queue(configured_plate);
             }
             // P3I.8: exercise E4's rework after Finish (steps 3–9) on its stand-in.
             (Some("sm-e4-rework"), None) => {
@@ -1328,6 +1415,18 @@ fn with_hole(world: &mut World) {
     };
     if let Err(e) = cadrs_core::samples::with_hole::build_in(&mut *doc, element) {
         warn!("with-hole: {e}");
+    }
+}
+
+fn configured_plate(world: &mut World) {
+    let Some(mut doc) = world.get_resource_mut::<ActiveDocument>() else {
+        return;
+    };
+    let Some(element) = doc.active_element().map(|e| e.id) else {
+        return;
+    };
+    if let Err(e) = cadrs_core::samples::with_hole::configured_in(&mut *doc, element) {
+        warn!("configured-plate: {e}");
     }
 }
 

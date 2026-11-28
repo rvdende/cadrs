@@ -144,6 +144,7 @@ ui-feature-dialog-cancel = Cancelar (Esc)
 
 ## crates/cadrs_ui/src/file_picker.rs
 ui-file-picker-all-files = Todos os arquivos
+ui-file-picker-all-supported = Todos os arquivos compatíveis
 ui-file-picker-look-in = Examinar
 ui-file-picker-up = Subir um nível
 ui-file-picker-folders-hint = Abra uma pasta e clique em Selecionar pasta
@@ -186,6 +187,8 @@ shell-app-menu = Menu
 shell-preferences-ellipsis = Preferências…
 shell-app-menu-shortcuts = Atalhos de teclado
 shell-app-menu-github = GitHub
+shell-app-menu-discord = Discord
+shell-app-menu-docs = Documentação
 shell-app-menu-workspace-hint = Crie uma ramificação a partir de uma versão no Histórico
 shell-app-menu-workspace = Espaço de trabalho
 shell-app-menu-all-documents = Todos os documentos
@@ -1030,6 +1033,7 @@ view-part-show-named = Mostrar { $name }
 view-part-hide-named = Ocultar { $name }
 view-part-fallback-name = peça
 view-part-assign-material = Atribuir material…
+view-ctx-find-in-parts-list = Localizar na lista de peças
 view-part-edit-appearance = Editar aparência…
 view-part-add-to-folder = Adicionar à pasta
 view-part-remove-from-folder = Remover da pasta
@@ -1639,6 +1643,7 @@ model-plane-type-tangent = Tangente
 model-sweep-keep-orientation = Manter a orientação do perfil
 model-sweep-lock-direction = Travar a direção do perfil
 model-sweep-lock-faces = Travar as faces do perfil
+model-sweep-lock-faces-field = Faces para travar
 model-loft-normal-to-profile = Normal ao perfil
 model-loft-tangent-to-profile = Tangente ao perfil
 model-loft-match-tangent = Corresponder tangência
@@ -2275,6 +2280,9 @@ asm-mate-reorient-secondary-axis = Reorientar eixo secundário
 asm-mate-animate-dof = Animar GDL do posicionamento
 asm-mate-solve = Resolver
 asm-mate-solve-all = Resolver todos os posicionamentos
+asm-mate-cant-hold = Este posicionamento não pode valer junto com os outros posicionamentos da peça: as peças ficam onde estão
+asm-mates-cant-all-hold = { $mates } não podem valer todos juntos: as peças ficam onde estão
+asm-mates-the-mates = Os posicionamentos
 
 ## crates/cadrs_app/src/assembly/mate_display.rs
 asm-show-mates-mode = Modo mostrar posicionamentos (H): passe o mouse sobre uma instância, clique para fixar
@@ -2282,6 +2290,7 @@ asm-show-mates-mode = Modo mostrar posicionamentos (H): passe o mouse sobre uma 
 ## crates/cadrs_app/src/assembly/mates_list.rs
 asm-mates-an-instance = uma instância
 asm-mates-missing-reference = Referência ausente: a entidade em que este posicionamento estava não existe mais em { $part } (a origem dela mudou). Edite o posicionamento e escolha-a novamente.
+asm-mates-doesnt-hold = Este posicionamento não vale: erra por { $miss }, pois não pode valer junto com os outros posicionamentos. Edite, suprima ou exclua um deles.
 asm-mates-group = Grupo
 asm-mates-type-mate = Posicionamento: { $type }
 asm-mates-angle-about-axis = { $angle } em torno de { $axis }
@@ -2324,6 +2333,7 @@ asm-menu-linked-no-tab = Uma instância vinculada mostra uma versão congelada d
 asm-menu-edit-standard-instance = Editar instância de conteúdo padrão…
 asm-menu-select-same-config = Selecionar instâncias com a mesma configuração
 asm-menu-select-same-part = Selecionar instâncias com a mesma peça e a mesma configuração
+asm-menu-select-all-instances = Selecionar todas as instâncias
 asm-menu-copy-items = Copiar { $count } itens
 asm-menu-copy-named = Copiar { $name }
 asm-menu-unfix = Liberar
@@ -3754,8 +3764,9 @@ io-flat-export-nothing = Falha na exportação: nenhuma planificação para expo
 io-exported-files-to = { $count } arquivos exportados para { $folder }
 
 ## crates/cadrs_app/src/import_file.rs
-io-import-only-exchange = { $name }: só arquivos STEP, IGES e BREP podem ser importados
+io-import-only-exchange = { $name }: só arquivos STEP, IGES, BREP e de outros programas CAD podem ser importados
 io-import-reading = Lendo { $name }…
+io-import-converting = Convertendo { $name } para STEP…
 io-import-kernel-stopped = a thread do kernel parou
 io-import-of-failed = Falha na importação de { $name }: { $error }
 io-import-summary-assembly-1-1 = Arquivo { $format }: uma montagem de 1 peça com 1 instância

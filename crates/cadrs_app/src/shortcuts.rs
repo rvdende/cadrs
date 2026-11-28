@@ -60,6 +60,7 @@ pub const SHORTCUTS: &[(usize, &str, &str, u8)] = &[
     ),
     (0, "Shift+D", "view-shortcut-dihedral-analysis", OFF),
     (0, "Shift+/", "view-shortcuts-title", 0),
+    (0, "F1", "shell-app-menu-docs", LOCKED),
     (0, "[", "view-shortcut-measure", 0),
     (0, "Ctrl+V", "common-paste", LOCKED | OFF),
     (0, "Ctrl+Y / Ctrl+Shift+Z", "common-redo", LOCKED),
@@ -75,6 +76,7 @@ pub const SHORTCUTS: &[(usize, &str, &str, u8)] = &[
     (1, "Shift+F", "view-shortcut-fillet", 0),
     (1, "Shift+W", "view-shortcut-revolve", 0),
     (1, "Shift+H", "view-shortcut-toggle-sketches", OFF),
+    (1, "H", "view-shortcut-toggle-visibility", 0),
     (1, "Shift+S", "common-sketch", 0),
     (1, "K", "view-shortcut-toggle-mate-connectors", 0),
     (1, "Ctrl+M", "common-mate-connector", 0),
@@ -511,6 +513,41 @@ fn dialog_keycap(t: &Theme, key: String, off: bool) -> impl Bundle {
             }
         })),
     )
+}
+
+/// The documentation's keyboard shortcuts page ([`crate::docs_reference`]): a table per tab of
+/// the dialog, without the shortcuts cadrs doesn't have yet.
+#[cfg(test)]
+pub(crate) fn reference_markdown() -> String {
+    use crate::docs_reference::{GENERATED, escape, keycaps};
+    let mut out = String::from(GENERATED);
+    out.push_str(
+        "# Keyboard shortcuts\n\n\
+         In cadrs, **Shift+/** (or the app menu's **Keyboard shortcuts**) opens this list, \
+         with a search box. Letter keys act on the tab that is open: the same key \
+         can do one thing in a Part Studio and another in a sketch.\n",
+    );
+    for (tab, key) in TABS.iter().enumerate() {
+        let rows: Vec<_> = SHORTCUTS
+            .iter()
+            .filter(|(t, _, _, flags)| *t == tab && flags & OFF == 0)
+            .collect();
+        if rows.is_empty() {
+            continue;
+        }
+        out.push_str(&format!(
+            "\n## {}\n\n| Keys | Action |\n| --- | --- |\n",
+            escape(&tr(key))
+        ));
+        for (_, keys, action, _) in rows {
+            out.push_str(&format!(
+                "| {} | {} |\n",
+                keycaps(keys),
+                escape(&tr(action))
+            ));
+        }
+    }
+    out
 }
 
 #[cfg(test)]

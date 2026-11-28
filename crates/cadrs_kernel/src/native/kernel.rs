@@ -35,6 +35,26 @@ pub struct Entry {
     face_boxes: OnceLock<Vec<Bbox>>,
     /// Whether [`Body::check`] finds nothing ([`NativeKernel::sound`]).
     sound: OnceLock<bool>,
+    /// [`Body::boxes`]: a boolean asks for its inputs' boxes many times over, and the body a
+    /// pass cut is the next pass's target.
+    boxes: OnceLock<super::topo::Boxes>,
+    /// The body's [`Body::oriented_face_keys`], for the bodies booleans make of it.
+    oriented: OnceLock<Arc<rustc_hash::FxHashSet<u128>>>,
+    /// Those of the sound body a boolean made this one of ([`NativeKernel::made_of`]).
+    made_of: OnceLock<Arc<rustc_hash::FxHashSet<u128>>>,
+    /// The faces that are copies of others, as the operation that made the body knows them
+    /// (a pattern's: [`super::pattern`]): their mass properties and meshes are the others' moved.
+    pub(crate) copies: OnceLock<Arc<super::copies::FaceCopies>>,
+    /// [`crate::Kernel::mass_properties`], worked out once (asked for its volume, area,
+    /// centroid and inertia one at a time).
+    mass: OnceLock<MassProperties>,
+    /// Each parametric face's grid for rays ([`classify::ray_hits_kept`]), made at the first
+    /// ray that reaches the face.
+    ray_grids: OnceLock<Vec<OnceLock<classify::RayGrid>>>,
+    /// The body this one is an affine map of ([`crate::Kernel::transform_affine`]), with the
+    /// map back and how far it stretches at most: a point is inside this one where its image
+    /// back is inside that one, whose surfaces are still analytic (this one's are NURBS).
+    affine_of: OnceLock<(Arc<Entry>, Affine, f64)>,
 }
 
 impl Entry {
@@ -49,10 +69,22 @@ impl Entry {
             aabb: OnceLock::new(),
             face_boxes: OnceLock::new(),
             sound: OnceLock::new(),
+            boxes: OnceLock::new(),
+            oriented: OnceLock::new(),
+            made_of: OnceLock::new(),
+            copies: OnceLock::new(),
+            mass: OnceLock::new(),
+            ray_grids: OnceLock::new(),
+            affine_of: OnceLock::new(),
         }
     }
+    /// [`Body::boxes`], made once.
+    pub(crate) fn boxes(&self) -> &super::topo::Boxes {
+        self.boxes.get_or_init(|| self.body.boxes())
+    }
+
     /// Each face's box, grown by the largest of the body's edge and vertex tolerances and
-    /// [`tol::POINT`].
+    /// [`tol::point()`].
     pub fn face_boxes(&self) -> &Vec<Bbox> {
         self.face_boxes.get_or_init(|| {
             let b = &self.body;
@@ -61,7 +93,7 @@ impl Entry {
                 .iter()
                 .map(|e| e.tol)
                 .chain(b.verts.iter().map(|v| v.tol))
-                .fold(tol::POINT, f64::max);
+                .fold(tol::point(), f64::max);
             (0..b.faces.len())
                 .map(|f| b.face_bbox(f).grow(2.0 * reach))
                 .collect()
@@ -115,6 +147,10 @@ pub struct NativeKernel {
     pub(crate) swept: HashMap<u64, Vec<Arc<super::sweep_cache::Swept>>>,
     /// The unions of several tools kept ([`super::sweep_cache::united`]).
     pub(crate) united: Vec<Arc<super::sweep_cache::United>>,
+    /// Inside [`Self::union_by_parasolid_rules`]: its own unions run as cadrs's.
+    in_rules: bool,
+    /// Inside a boolean whose result [`parasolid_solids`] reshapes (its inner booleans not).
+    in_post: bool,
 }
 
 /// How many of [`Kernel::joins`]'s unions a session keeps for the union that may follow.
@@ -139,13 +175,210 @@ impl NativeKernel {
     }
 
     /// Sets the tolerances the session's operations run with from now on.
+    /// Follows `rules` from now on ([`super::tol::KernelRules`]): their tolerances too
+    /// ([`super::tol::Tolerances::parasolid`] for Parasolid's). One for the process, as the
+    /// merge distance.
+    pub fn set_rules(&mut self, rules: super::tol::KernelRules) -> Result<()> {
+        use super::tol::{KernelRules, Tolerances};
+        self.set_tolerances(match rules {
+            KernelRules::Cadrs => Tolerances::default(),
+            KernelRules::Parasolid => Tolerances::parasolid(),
+        })?;
+        super::tol::set_rules(rules);
+        Ok(())
+    }
+
+    /// The rules the operations follow ([`super::tol::KernelRules`]).
+    pub fn rules(&self) -> super::tol::KernelRules {
+        super::tol::rules()
+    }
+
+    /// A union by Parasolid's rules ([`super::tol::KernelRules::Parasolid`]): the bodies that
+    /// meet properly (share volume, or press a face together over more than the merge distance
+    /// times the smaller one's size) united, group by group, the groups left as separate parts
+    /// of one body (the target's group first). None where every body joins the target's group
+    /// (the ordinary union then).
+    fn union_by_parasolid_rules(
+        &mut self,
+        target: BodyId,
+        tools: &[BodyId],
+    ) -> Result<Option<OpResult>> {
+        let ids: Vec<BodyId> = std::iter::once(target)
+            .chain(tools.iter().copied())
+            .collect();
+        let n = ids.len();
+        let tol = self.tol.point;
+        let mut boxes = Vec::with_capacity(n);
+        let mut areas = Vec::with_capacity(n);
+        for id in &ids {
+            let b = self.get(*id)?;
+            if b.solids.is_empty() {
+                return Ok(None);
+            }
+            boxes.push(b.bbox());
+            areas.push(self.mass_properties(*id)?.surface_area);
+        }
+        let mut parent: Vec<usize> = (0..n).collect();
+        fn root(p: &mut [usize], mut i: usize) -> usize {
+            while p[i] != i {
+                p[i] = p[p[i]];
+                i = p[i];
+            }
+            i
+        }
+        self.in_rules = true;
+        let meet = |k: &mut Self, i: usize, j: usize| -> Result<bool> {
+            if !boxes[i].grow(tol).overlaps(&boxes[j]) {
+                return Ok(false);
+            }
+            // (A contact the kernel can't resolve at the merge distance is a graze by these
+            // rules: what is shared there is narrower than the precision.)
+            let graze = |why: &str| {
+                if crate::native::env_flag!("CADRS_BOOL_DEBUG") {
+                    eprintln!("parasolid rules: bodies {i} and {j} graze: {why}");
+                }
+                Ok(false)
+            };
+            let inter = match k.interference(ids[i], ids[j]) {
+                Ok(x) => x,
+                Err(e) => return graze(&e.to_string()),
+            };
+            if inter.volume > tol * tol * tol {
+                return Ok(true);
+            }
+            if inter.gap > tol {
+                return Ok(false);
+            }
+            // Touching: the area they press together, half what their union loses.
+            let u = match k.boolean(BoolOp::Union, ids[i], &[ids[j]]) {
+                Ok(u) => u,
+                Err(e) => return graze(&e.to_string()),
+            };
+            let lost = areas[i] + areas[j] - k.mass_properties(u.bodies[0])?.surface_area;
+            for b in u.bodies {
+                k.release(b);
+            }
+            let size = boxes[i].diagonal().min(boxes[j].diagonal());
+            Ok(lost / 2.0 > tol * size)
+        };
+        let mut result = Ok(());
+        for i in 0..n {
+            for j in i + 1..n {
+                if root(&mut parent, i) == root(&mut parent, j) {
+                    continue;
+                }
+                match meet(self, i, j) {
+                    Ok(true) => {
+                        let (a, b) = (root(&mut parent, i), root(&mut parent, j));
+                        parent[b] = a;
+                    }
+                    Ok(false) => {}
+                    Err(e) => {
+                        if crate::native::env_flag!("CADRS_BOOL_DEBUG") {
+                            eprintln!("parasolid rules: bodies {i} and {j}: {e}");
+                        }
+                        result = Err(e)
+                    }
+                }
+            }
+        }
+        let mut groups: Vec<Vec<usize>> = Vec::new();
+        for i in 0..n {
+            let r = root(&mut parent, i);
+            match groups.iter_mut().find(|g| root(&mut parent, g[0]) == r) {
+                Some(g) => g.push(i),
+                None => groups.push(vec![i]),
+            }
+        }
+        if result.is_err() || groups.len() == 1 {
+            self.in_rules = false;
+            return result.map(|_| None);
+        }
+        // Each group united, then laid side by side in one body.
+        let mut out: Option<Body> = None;
+        let mut history = crate::History::default();
+        for g in &groups {
+            let (part, h) = if g.len() == 1 {
+                let b = self.get(ids[g[0]])?.as_ref().clone();
+                let h = crate::History {
+                    modified: (0..b.faces.len())
+                        .map(|f| {
+                            (
+                                FaceId(f as u64),
+                                crate::InputFace {
+                                    body: ids[g[0]],
+                                    face: FaceId(f as u64),
+                                },
+                            )
+                        })
+                        .collect(),
+                    ..Default::default()
+                };
+                (b, h)
+            } else {
+                let rest: Vec<BodyId> = g[1..].iter().map(|&i| ids[i]).collect();
+                let r = match self.boolean(BoolOp::Union, ids[g[0]], &rest) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        self.in_rules = false;
+                        return Err(e);
+                    }
+                };
+                let b = self.get(r.bodies[0])?.as_ref().clone();
+                for x in r.bodies {
+                    self.release(x);
+                }
+                (b, r.history)
+            };
+            let fo = match &mut out {
+                None => {
+                    out = Some(part);
+                    0
+                }
+                Some(o) => o.append(&part).2,
+            };
+            let shift = |f: FaceId| FaceId(f.0 + fo as u64);
+            history
+                .modified
+                .extend(h.modified.into_iter().map(|(f, i)| (shift(f), i)));
+            history
+                .generated
+                .extend(h.generated.into_iter().map(|(f, o)| (shift(f), o)));
+            history.deleted.extend(h.deleted);
+        }
+        self.in_rules = false;
+        let id = self.insert(out.expect("a group"));
+        Ok(Some(OpResult {
+            bodies: vec![id],
+            history,
+        }))
+    }
+
+    /// The merge distance ([`super::tol::point`]) is one for the process: setting it here sets
+    /// it for every session.
     pub fn set_tolerances(&mut self, tol: super::tol::Tolerances) -> Result<()> {
         tol.validate()?;
         self.tol = tol;
+        super::tol::set_point(tol.point);
         Ok(())
     }
 
     /// The session's record of a body.
+    /// The volume of `id`'s solids where its mass properties are worked out already (a caller
+    /// measuring a body before an operation on it), else None: what an operation that checks
+    /// its result against its input's volume needn't integrate again.
+    pub(crate) fn known_volume(&self, id: BodyId) -> Option<f64> {
+        self.bodies.get(&id.0)?.mass.get().map(|m| m.volume)
+    }
+
+    /// [`Self::entry`] shared (kept by another body that refers to it).
+    pub(crate) fn entry_arc(&self, id: BodyId) -> Result<Arc<Entry>> {
+        self.bodies
+            .get(&id.0)
+            .cloned()
+            .ok_or(KernelError::UnknownBody(id))
+    }
+
     pub(crate) fn entry(&self, id: BodyId) -> Result<&Entry> {
         self.bodies
             .get(&id.0)
@@ -159,7 +392,9 @@ impl NativeKernel {
     }
 
     /// Adds a body to the session as it is (run [`Body::check`] first on one built by hand).
-    pub fn insert(&mut self, body: Body) -> BodyId {
+    pub fn insert(&mut self, mut body: Body) -> BodyId {
+        // (Every body's loops on periodic surfaces run on in (u, v): see the function.)
+        body.chain_periodic_pcurves();
         let id = self.next;
         self.next += 1;
         self.bodies.insert(id, Arc::new(Entry::new(body)));
@@ -185,8 +420,35 @@ impl NativeKernel {
     /// such body). Checked once: a body never changes, and a sweep's steps each ask of the
     /// body the step before handed on.
     pub(crate) fn sound(&self, id: BodyId) -> bool {
-        self.entry(id)
-            .is_ok_and(|e| *e.sound.get_or_init(|| e.body.check().is_empty()))
+        self.entry(id).is_ok_and(|e| {
+            *e.sound.get_or_init(|| match e.made_of.get() {
+                Some(from) => e.body.check_cut_from(from).is_empty(),
+                None => e.body.check().is_empty(),
+            })
+        })
+    }
+
+    /// [`seam_through_a_vertex`] of a body of the session, its boxes kept with it.
+    fn seam_through_a_vertex(&self, id: BodyId) -> bool {
+        self.entry(id).is_ok_and(|e| {
+            let _kept = super::topo::keep_boxes_made(&e.body, e.boxes());
+            seam_through_a_vertex(&e.body)
+        })
+    }
+
+    /// Notes that a boolean made body `id` of `target` (cut from it, added to it, or what it
+    /// shares with another): where `target` is known sound, `id`'s check takes the faces it
+    /// kept of it as pointing the right way ([`Body::check_cut_from`]).
+    pub(crate) fn made_of(&self, id: BodyId, target: BodyId) {
+        let (Ok(e), Ok(t)) = (self.entry(id), self.entry(target)) else {
+            return;
+        };
+        if t.sound.get() == Some(&true) {
+            let keys = t
+                .oriented
+                .get_or_init(|| Arc::new(t.body.oriented_face_keys().into_iter().collect()));
+            let _ = e.made_of.set(Arc::clone(keys));
+        }
     }
 
     /// Whether two solid bodies are sure to be apart, no boolean needed: no face of one comes
@@ -220,7 +482,7 @@ impl NativeKernel {
                     Some(x.body.verts[e.v[0]].p)
                 });
                 point.is_some_and(|p| {
-                    classify::classify_point(&y.body, y.polys(), &p, tol::POINT)
+                    classify::classify_point(&y.body, y.polys(), &p, tol::point())
                         == PointClass::Outside
                 })
             })
@@ -279,6 +541,8 @@ impl NativeKernel {
             placed: self.placed.clone(),
             swept: self.swept.clone(),
             united: self.united.clone(),
+            in_rules: self.in_rules,
+            in_post: self.in_post,
         }
     }
 
@@ -352,14 +616,153 @@ impl NativeKernel {
     /// scaled as much (`op`'s last argument), and the result is scaled back, its history
     /// naming the body given. The kernel's merge distances and many of its guards are lengths
     /// in mm: on a part a few microns across they are the part's own size, as in a boolean.
+    /// `op` on the body turned into the frame of its first analytic surface (where a model
+    /// moved by a rigid motion was likely drawn, its faces along the axes), the results turned
+    /// back: an operation that commutes with rigid motions, whose searches bound geometry by
+    /// axis-aligned boxes (loose round a tilted face). As given where that frame is already
+    /// along the axes.
+    fn in_own_frame(
+        &mut self,
+        body: BodyId,
+        op: impl FnOnce(&mut Self, BodyId) -> Result<OpResult>,
+    ) -> Result<OpResult> {
+        let b = Arc::clone(self.get(body)?);
+        let Some(f) = b.faces.iter().find_map(|f| f.surf.frame().copied()) else {
+            return op(self, body);
+        };
+        let aligned = |v: &V3| v.amax() > 1.0 - 1e-12;
+        if aligned(&f.x) && aligned(&f.y) && aligned(&f.z) {
+            return op(self, body);
+        }
+        let turn = Affine {
+            m: nalgebra::Matrix3::from_rows(&[f.x.transpose(), f.y.transpose(), f.z.transpose()]),
+            t: V3::zeros(),
+        };
+        let back = Affine {
+            m: turn.m.transpose(),
+            t: V3::zeros(),
+        };
+        let turned = self.insert(b.transformed(&turn));
+        if let Some(c) = self.colors.get(&body.0).cloned() {
+            self.colors.insert(turned.0, c);
+        }
+        let r = op(self, turned);
+        self.bodies.remove(&turned.0);
+        self.colors.remove(&turned.0);
+        let mut r = r?;
+        for id in &mut r.bodies {
+            let moved = self.get(*id)?.transformed(&back);
+            let colors = self.colors.remove(&id.0);
+            self.bodies.remove(&id.0);
+            *id = self.insert(moved);
+            if let Some(c) = colors {
+                self.colors.insert(id.0, c);
+            }
+        }
+        let given = |x: &mut BodyId| {
+            if *x == turned {
+                *x = body;
+            }
+        };
+        for (_, o) in &mut r.history.generated {
+            match o {
+                Origin::FromEdge { body, .. } | Origin::FromVertex { body, .. } => given(body),
+                _ => {}
+            }
+        }
+        for (_, from) in &mut r.history.modified {
+            given(&mut from.body);
+        }
+        for from in &mut r.history.deleted {
+            given(&mut from.body);
+        }
+        Ok(r)
+    }
+
+    /// `op` on copies of `bodies` mapped by `m` (a rotation scaled by a power of two, and a
+    /// shift), its results mapped back, its history naming the bodies given.
+    fn in_frame(
+        &mut self,
+        bodies: &[BodyId],
+        m: Affine,
+        op: impl FnOnce(&mut Self, &[BodyId]) -> Result<OpResult>,
+    ) -> Result<OpResult> {
+        let back = {
+            let inv =
+                m.m.try_inverse()
+                    .unwrap_or_else(nalgebra::Matrix3::identity);
+            Affine {
+                m: inv,
+                t: -(inv * m.t),
+            }
+        };
+        let mut copies = Vec::with_capacity(bodies.len());
+        for &b in bodies {
+            let moved = self.get(b)?.transformed(&m);
+            let id = self.insert(moved);
+            if let Some(c) = self.colors.get(&b.0).cloned() {
+                self.colors.insert(id.0, c);
+            }
+            copies.push(id);
+        }
+        let r = op(self, &copies);
+        for id in &copies {
+            self.bodies.remove(&id.0);
+            self.colors.remove(&id.0);
+        }
+        let mut r = r?;
+        for id in &mut r.bodies {
+            let mapped = self.get(*id)?.transformed(&back);
+            let colors = self.colors.remove(&id.0);
+            self.bodies.remove(&id.0);
+            *id = self.insert(mapped);
+            if let Some(c) = colors {
+                self.colors.insert(id.0, c);
+            }
+        }
+        let given = |x: &mut BodyId| {
+            if let Some(i) = copies.iter().position(|c| c == x) {
+                *x = bodies[i];
+            }
+        };
+        for (_, o) in &mut r.history.generated {
+            match o {
+                Origin::FromEdge { body, .. } | Origin::FromVertex { body, .. } => given(body),
+                _ => {}
+            }
+        }
+        for (_, from) in &mut r.history.modified {
+            given(&mut from.body);
+        }
+        for from in &mut r.history.deleted {
+            given(&mut from.body);
+        }
+        Ok(r)
+    }
+
     fn at_working_size(
         &mut self,
         body: BodyId,
         op: impl FnOnce(&mut Self, BodyId, f64) -> Result<OpResult>,
     ) -> Result<OpResult> {
+        self.at_size(body, false, op)
+    }
+
+    /// [`Self::at_working_size`], and with `large` a body larger than [`WORKED_LARGE`] scaled
+    /// down too (an offset's: a fillet's tuned on parts of a hundred millimetres and more are
+    /// left as they are).
+    fn at_size(
+        &mut self,
+        body: BodyId,
+        large: bool,
+        op: impl FnOnce(&mut Self, BodyId, f64) -> Result<OpResult>,
+    ) -> Result<OpResult> {
         let b = Arc::clone(self.get(body)?);
         let size = b.bbox().diagonal();
-        if !(size > 0.0 && size < super::boolean::SMALL_MODEL) {
+        if !(size > 0.0
+            && size.is_finite()
+            && (size < super::boolean::SMALL_MODEL || (large && size > WORKED_LARGE)))
+        {
             return op(self, body, 1.0);
         }
         let k = (super::boolean::WORKING_SIZE / size).log2().floor().exp2();
@@ -456,11 +859,34 @@ pub fn extent_along(b: &Body, o: &P3, d: &V3) -> (f64, f64) {
         lo.set(lo.get().min(x));
         hi.set(hi.get().max(x));
     };
-    for v in &b.verts {
-        add((v.p - o).dot(d));
+    // (Only what the faces use: an operation can leave an edge it replaced in the body's
+    // arrays, and a chamfered rim's old circle widened the box to it.)
+    let mut used = vec![false; b.edges.len()];
+    for f in &b.faces {
+        for c in f.loops.iter().flatten() {
+            if let Some(u) = used.get_mut(c.edge) {
+                *u = true;
+            }
+        }
     }
-    for e in &b.edges {
-        if e.degenerate {
+    let faced = !b.faces.is_empty();
+    for (ei, e) in b.edges.iter().enumerate() {
+        if faced && !used[ei] {
+            continue;
+        }
+        for &v in &e.v {
+            if let Some(v) = b.verts.get(v) {
+                add((v.p - o).dot(d));
+            }
+        }
+    }
+    if !faced || b.edges.is_empty() {
+        for v in &b.verts {
+            add((v.p - o).dot(d));
+        }
+    }
+    for (ei, e) in b.edges.iter().enumerate() {
+        if e.degenerate || (faced && !used[ei]) {
             continue;
         }
         match &e.curve {
@@ -1118,6 +1544,11 @@ impl Kernel for NativeKernel {
 
     fn sweep_solid(&mut self, body: BodyId, motion: &SolidMotion) -> Result<OpResult> {
         super::sweep_solid::clear_declined();
+        if let Some((m, moved)) = canonical_motion(self, &[body], motion) {
+            return self.in_frame(&[body], m, |k, ids| {
+                super::sweep_cache::sweep_solid(k, ids[0], &moved)
+            });
+        }
         super::sweep_cache::sweep_solid(self, body, motion)
     }
 
@@ -1128,6 +1559,11 @@ impl Kernel for NativeKernel {
         motion: &SolidMotion,
     ) -> Result<OpResult> {
         super::sweep_solid::clear_declined();
+        if let Some((m, moved)) = canonical_motion(self, &[target, tool], motion) {
+            return self.in_frame(&[target, tool], m, |k, ids| {
+                super::sweep_solid::cut_swept(k, ids[0], ids[1], &moved)
+            });
+        }
         super::sweep_solid::cut_swept(self, target, tool, motion)
     }
 
@@ -1149,6 +1585,16 @@ impl Kernel for NativeKernel {
         copies: usize,
     ) -> Result<OpResult> {
         super::sweep_solid::cut_swept_indexed(self, target, tool, motion, copies)
+    }
+
+    fn subtract_turned(
+        &mut self,
+        target: BodyId,
+        tool: BodyId,
+        axis: Axis,
+        count: usize,
+    ) -> Result<OpResult> {
+        super::sweep_generate::subtract_turned(self, target, tool, &axis, count)
     }
 
     fn primitive(&mut self, p: &Primitive) -> Result<OpResult> {
@@ -1362,6 +1808,34 @@ impl Kernel for NativeKernel {
     }
 
     fn boolean(&mut self, op: BoolOp, target: BodyId, tools: &[BodyId]) -> Result<OpResult> {
+        // Parasolid's rules: its solids hold together through faces ([`parasolid_solids`]).
+        if !self.in_post
+            && !self.in_rules
+            && super::tol::rules() == super::tol::KernelRules::Parasolid
+        {
+            self.in_post = true;
+            let r = self.boolean(op, target, tools);
+            self.in_post = false;
+            let mut r = r?;
+            for b in &mut r.bodies {
+                let body = self.get(*b)?.as_ref().clone();
+                if let Some(split) = parasolid_solids(&body)? {
+                    let old = *b;
+                    *b = self.insert(split);
+                    self.release(old);
+                }
+            }
+            return Ok(r);
+        }
+        // Parasolid's rules: bodies that only graze one another stay separate parts.
+        if op == BoolOp::Union
+            && !tools.is_empty()
+            && !self.in_rules
+            && super::tol::rules() == super::tol::KernelRules::Parasolid
+            && let Some(r) = self.union_by_parasolid_rules(target, tools)?
+        {
+            return Ok(r);
+        }
         // The union [`Kernel::joins`] just made of the same two bodies.
         if let (BoolOp::Union, [tool]) = (op, tools)
             && let Some(i) = self
@@ -1381,6 +1855,18 @@ impl Kernel for NativeKernel {
         {
             return self.colored(Ok(r));
         }
+        // The inputs' boxes, made once for all the operation asks of them.
+        let held: Vec<(Arc<Body>, super::topo::Boxes)> = std::iter::once(&target)
+            .chain(tools)
+            .filter_map(|id| {
+                let e = self.entry(*id).ok()?;
+                Some((Arc::clone(&e.body), e.boxes().clone()))
+            })
+            .collect();
+        let _kept: Vec<super::topo::KeptBoxes> = held
+            .iter()
+            .map(|(b, made)| super::topo::keep_boxes_made(b, made))
+            .collect();
         // With the tool's faces that lie a hair off the target's moved onto them, the history
         // naming the tool's own faces.
         let on_snapped = |k: &mut Self, snapped: Body| -> Result<OpResult> {
@@ -1432,10 +1918,7 @@ impl Kernel for NativeKernel {
         // turn, kept when that one is clear of it.
         if let (Ok(res), [tool]) = (&r, tools)
             && !crate::native::env_flag!("CADRS_NO_SEAM_TURN")
-            && res
-                .bodies
-                .iter()
-                .any(|id| self.get(*id).is_ok_and(|b| seam_through_a_vertex(b)))
+            && res.bodies.iter().any(|id| self.seam_through_a_vertex(*id))
         {
             for which in [*tool, target] {
                 let Some(turned) = self.get(which).ok().and_then(|b| cylinder_turned(b)) else {
@@ -1457,11 +1940,7 @@ impl Kernel for NativeKernel {
                 };
                 self.release(id);
                 let Ok(mut res2) = again else { continue };
-                if res2
-                    .bodies
-                    .iter()
-                    .any(|b| self.get(*b).is_ok_and(|b| seam_through_a_vertex(b)))
-                {
+                if res2.bodies.iter().any(|b| self.seam_through_a_vertex(*b)) {
                     for b in &res2.bodies {
                         self.release(*b);
                     }
@@ -1667,14 +2146,16 @@ impl Kernel for NativeKernel {
     }
 
     fn offset(&mut self, body: BodyId, spec: &OffsetSpec) -> Result<OpResult> {
-        self.at_working_size(body, |k, body, by| {
-            let spec = OffsetSpec {
-                distance: spec.distance * by,
-                faces: spec.faces.iter().map(|&(f, d)| (f, d * by)).collect(),
-                sharp: spec.sharp,
-            };
-            let r = super::offset::offset(k, body, &spec);
-            k.colored(r)
+        self.in_own_frame(body, |k, body| {
+            k.at_size(body, true, |k, body, by| {
+                let spec = OffsetSpec {
+                    distance: spec.distance * by,
+                    faces: spec.faces.iter().map(|&(f, d)| (f, d * by)).collect(),
+                    sharp: spec.sharp,
+                };
+                let r = super::offset::offset(k, body, &spec);
+                k.colored(r)
+            })
         })
     }
 
@@ -1779,6 +2260,25 @@ impl Kernel for NativeKernel {
         })
     }
 
+    fn chamfer_variable(&mut self, body: BodyId, laws: &[ChamferLaw]) -> Result<OpResult> {
+        dump("chamfer_variable", self.get(body)?, &format!("{laws:?}"));
+        self.at_working_size(body, |k, body, by| {
+            let scaled = |law: &[(f64, f64)]| law.iter().map(|&(t, d)| (t, d * by)).collect();
+            let laws: Vec<ChamferLaw> = laws
+                .iter()
+                .map(|l| ChamferLaw {
+                    edge: l.edge,
+                    face: l.face,
+                    first: scaled(&l.first),
+                    second: scaled(&l.second),
+                })
+                .collect();
+            let r = super::blend::chamfer_variable(k, body, &laws);
+            let r = k.dumped(&r);
+            k.colored(r)
+        })
+    }
+
     fn full_round(
         &mut self,
         body: BodyId,
@@ -1848,17 +2348,14 @@ impl Kernel for NativeKernel {
                 }
                 super::blend::chamfers_fit(&b, &sized)?;
             }
-            // A convex polyhedron's equal chamfers: its planes' polytope, built at once.
-            if let (ChamferSpec::EqualDistance(d), ChamferMeasure::Offset) =
-                (opts.spec, opts.measurement)
-            {
+            // A convex polyhedron's chamfers by distances: its planes' polytope, built at once.
+            if opts.measurement == ChamferMeasure::Offset {
                 let b = k.get(body)?.clone();
-                let ids: Vec<usize> = super::blend::real_edges(&b, edges)?
-                    .iter()
-                    .map(|e| e.0 as usize)
-                    .collect();
+                let real = super::blend::real_edges(&b, edges)?;
                 let flat = opts.corners == ChamferCorners::Flat;
-                if let Some(r) = super::convex_chamfer::chamfer(k, body, &ids, d, flat) {
+                if let Some(sized) = super::blend::chamfer_distances(&b, &real, opts)
+                    && let Some(r) = super::convex_chamfer::chamfer(k, body, &sized, flat)
+                {
                     let r = k.dumped(&r);
                     return k.colored(r);
                 }
@@ -2066,9 +2563,35 @@ impl Kernel for NativeKernel {
         m: nalgebra::Matrix3<f64>,
         t: nalgebra::Vector3<f64>,
     ) -> Result<OpResult> {
-        let b = super::affine::affine_body(self.get(body)?, &Affine { m, t })?;
+        let map = Affine { m, t };
+        let b = super::affine::affine_body(self.get(body)?, &map)?;
         let nf = b.faces.len();
+        let from = self.entry_arc(body)?;
         let id = self.insert(b);
+        // (A similarity keeps every surface's kind: nothing to gain by going back.)
+        if !super::affine::similarity(&map)
+            && let Some(inv) = m.try_inverse()
+        {
+            let back = Affine {
+                m: inv,
+                t: -(inv * t),
+            };
+            // (A map of a map goes back to the first body, the two maps back composed.)
+            let (from, back) = match from.affine_of.get() {
+                Some((first, b0, _)) => (
+                    first.clone(),
+                    Affine {
+                        m: b0.m * back.m,
+                        t: b0.m * back.t + b0.t,
+                    },
+                ),
+                None => (from, back),
+            };
+            let stretch = back.m.svd(false, false).singular_values.max();
+            if let Some(e) = self.bodies.get(&id.0) {
+                let _ = e.affine_of.set((from, back, stretch));
+            }
+        }
         let history = History {
             modified: (0..nf)
                 .map(|i| {
@@ -2163,6 +2686,21 @@ impl Kernel for NativeKernel {
                 ..Default::default()
             };
             let id = self.insert(nb);
+            // (Faces that were copies of others in it still are, among the piece's faces.)
+            if let Some(c) = self.entry(body)?.copies.get().cloned() {
+                let mut new_of = vec![None; c.len()];
+                for (i, &f) in faces.iter().enumerate() {
+                    new_of[f] = Some(i);
+                }
+                let carried: super::copies::FaceCopies = faces
+                    .iter()
+                    .map(|&f| {
+                        let (g, r) = c.get(f).copied().flatten()?;
+                        Some((new_of[g]?, r))
+                    })
+                    .collect();
+                let _ = self.entry(id)?.copies.set(Arc::new(carried));
+            }
             let r = OpResult {
                 bodies: vec![id],
                 history,
@@ -2183,6 +2721,14 @@ impl Kernel for NativeKernel {
 
     fn classify(&self, body: BodyId, point: Point3<f64>, tol: f64) -> Result<PointClass> {
         let e = self.entry(body)?;
+        if let Some((from, back, stretch)) = e.affine_of.get() {
+            return Ok(classify::classify_point(
+                &from.body,
+                from.polys(),
+                &back.point(&point),
+                tol * stretch,
+            ));
+        }
         Ok(classify::classify_point(&e.body, e.polys(), &point, tol))
     }
 
@@ -2194,6 +2740,18 @@ impl Kernel for NativeKernel {
     ) -> Result<Vec<PointClass>> {
         use rayon::prelude::*;
         let e = self.entry(body)?;
+        // An affine map of another body: the points mapped back, classified against it (its
+        // boundary's tolerance the map's most stretched back).
+        if let Some((from, back, stretch)) = e.affine_of.get() {
+            let back: Vec<Point3<f64>> = points.iter().map(|p| back.point(p)).collect();
+            let c = classify::Classifier::new(&from.body, from.polys());
+            let tol = tol * stretch;
+            return Ok(if super::par::threads_for(back.len(), false) {
+                back.par_iter().map(|p| c.classify(p, tol)).collect()
+            } else {
+                back.iter().map(|p| c.classify(p, tol)).collect()
+            });
+        }
         let c = classify::Classifier::new(&e.body, e.polys());
         Ok(if super::par::threads_for(points.len(), false) {
             points.par_iter().map(|p| c.classify(p, tol)).collect()
@@ -2301,7 +2859,7 @@ impl Kernel for NativeKernel {
             // face (a fitted curve swept) has its tolerance grown to cover the gap, up to
             // LOOP_GAP, as OCCT grows its edges'.
             let mut b = built.body.clone();
-            super::heal::refit_pcurves(&mut b, super::tol::POINT);
+            super::heal::refit_pcurves(&mut b, super::tol::point());
             if !b.check().is_empty() {
                 b.fit_tolerances_searched(super::tol::LOOP_GAP);
             }
@@ -2396,6 +2954,11 @@ impl Kernel for NativeKernel {
         Ok(e.faces
             .get_or_init(|| {
                 let n = e.body.faces.len();
+                // (Faces that are copies of one another integrated once a set: their areas
+                // then come from the face cache.)
+                if let Some(c) = e.copies.get() {
+                    super::mass::prime_copies(&e.body, c);
+                }
                 if super::par::threads_for(n, false) {
                     (0..n)
                         .into_par_iter()
@@ -2541,7 +3104,12 @@ impl Kernel for NativeKernel {
 
     fn mass_properties(&self, body: BodyId) -> Result<MassProperties> {
         let t = web_time::Instant::now();
-        let m = super::mass::body_mass(self.get(body)?);
+        let e = self.entry(body)?;
+        if let Some(m) = e.mass.get() {
+            return Ok(*m);
+        }
+        let m = super::mass::body_mass_with(&e.body, e.copies.get().map(|c| c.as_slice()));
+        let _ = e.mass.set(m);
         slow("mass_properties", t, self.get(body)?);
         if t.elapsed().as_millis() > 500 {
             dump("slow-mass", self.get(body)?, &format!("{:?}", t.elapsed()));
@@ -2550,8 +3118,18 @@ impl Kernel for NativeKernel {
     }
 
     fn tessellate(&self, body: BodyId, quality: Tessellation) -> Result<TriMesh> {
+        self.tessellate_quality(body, quality, TessQuality::Accurate)
+    }
+
+    fn tessellate_quality(
+        &self,
+        body: BodyId,
+        quality: Tessellation,
+        mode: TessQuality,
+    ) -> Result<TriMesh> {
         let t = web_time::Instant::now();
-        let m = self.tessellate_with(body, &tess::TessParams::try_from(quality)?)?;
+        let p = tess::TessParams::try_from(quality)?.with_quality(mode);
+        let m = self.tessellate_with(body, &p)?;
         slow("tessellate", t, self.get(body)?);
         Ok(m)
     }
@@ -2688,10 +3266,22 @@ impl Kernel for NativeKernel {
     ) -> Result<Vec<RayHit>> {
         let e = self.entry(body)?;
         let d = dir.normalize();
-        let mut hits = classify::ray_hits(&e.body, e.polys(), &origin, &d);
+        let all: Vec<usize> = (0..e.body.faces.len()).collect();
+        let grids = e
+            .ray_grids
+            .get_or_init(|| (0..e.body.faces.len()).map(|_| OnceLock::new()).collect());
+        let mut hits = classify::ray_hits_kept(
+            &e.body,
+            e.polys(),
+            &all,
+            Some(e.face_boxes()),
+            Some(grids),
+            &origin,
+            &d,
+        );
         // A line through an edge (or a vertex) meets each face there: one crossing, not one per
         // face (springrep's tests/rays.rs, a ray through an edge crosses there once).
-        hits.dedup_by(|a, b| (a.0 - b.0).abs() <= super::tol::POINT);
+        hits.dedup_by(|a, b| (a.0 - b.0).abs() <= super::tol::point());
         Ok(hits
             .into_iter()
             .map(|(t, f, p)| RayHit {
@@ -2862,6 +3452,11 @@ fn fillet_scaled(spec: &FilletSpec, by: f64) -> FilletSpec {
         profile: match spec.profile {
             FilletProfile::Thumbweight { center } => FilletProfile::Thumbweight {
                 center: center.map(|c| c * by),
+            },
+            // (The second distance is a length too.)
+            FilletProfile::Asymmetric { second, flip } => FilletProfile::Asymmetric {
+                second: second * by,
+                flip,
             },
             p => p,
         },
@@ -3045,6 +3640,291 @@ fn cylinder_turned(b: &Body) -> Option<(P3, nalgebra::Unit<V3>, f64, f64, V3)> {
         return None;
     }
     Some((base, axis, *r, height, -out.normalize()))
+}
+
+/// Bodies larger than this (mm, their box's diagonal) are offset scaled down by a power of two,
+/// as small ones are scaled up ([`NativeKernel::at_size`]): an offset's tolerances are
+/// absolute, and were tuned on parts of tens of millimetres.
+const WORKED_LARGE: f64 = 128.0;
+
+/// Bodies larger than this (mm, their boxes' longest diagonal) are swept about an axis scaled
+/// down by a power of two to under it ([`canonical_motion`]).
+const SWEPT_SIZE: f64 = 4.0;
+
+/// For a motion about one axis (a turn, a screw, a climb, or rigid turns about one axis with
+/// slides along it) whose axis isn't the z axis or whose bodies are larger than [`SWEPT_SIZE`]:
+/// the map that puts the axis on the z axis through the origin and scales them by a power of
+/// two to under that size, and the motion so mapped. The exact sweeps of a solid are made in
+/// the axis's own frame, and are sound where their parts are of an ordinary size: a ball
+/// screwed about a tilted axis, or ten times larger, was meshed where the same ball screwed
+/// about z at its own size was exact. None where the motion is already so placed.
+fn canonical_motion(
+    k: &NativeKernel,
+    bodies: &[BodyId],
+    motion: &SolidMotion,
+) -> Option<(Affine, SolidMotion)> {
+    let axis = match motion {
+        SolidMotion::Turn { axis }
+        | SolidMotion::Screw { axis, .. }
+        | SolidMotion::Climb { axis, .. } => *axis,
+        SolidMotion::Rigid { steps } => {
+            let mut axis: Option<Axis> = None;
+            for st in steps {
+                if let RigidStep::Turn { axis: a, .. } = st {
+                    match axis {
+                        None => axis = Some(*a),
+                        Some(b) => {
+                            let w = b.dir.into_inner();
+                            let off = a.origin - b.origin;
+                            if a.dir.cross(&b.dir).norm() > 1e-12
+                                || (off - w * off.dot(&w)).norm() > 1e-9 * (1.0 + off.norm())
+                            {
+                                return None;
+                            }
+                        }
+                    }
+                }
+            }
+            let axis = axis?;
+            let w = axis.dir.into_inner();
+            for st in steps {
+                if let RigidStep::Slide { from, to } = st {
+                    for v in [from, to] {
+                        if (v - w * v.dot(&w)).norm() > 1e-12 * (1.0 + v.norm()) {
+                            return None;
+                        }
+                    }
+                }
+            }
+            axis
+        }
+        _ => return None,
+    };
+    let size = bodies
+        .iter()
+        .filter_map(|b| k.get(*b).ok().map(|x| x.bbox().diagonal()))
+        .fold(0.0, f64::max);
+    if !(size > 0.0 && size.is_finite()) {
+        return None;
+    }
+    let z = V3::z();
+    let w = axis.dir.into_inner();
+    // (Turned onto z only where the motion slides along its axis, a screw's: a turn alone is
+    // exact about any axis, and a body turned onto z by a rotation in floating point loses the
+    // symmetries a turn about its own diagonal finds, a cube's spun to three faces.)
+    let slides = match motion {
+        SolidMotion::Screw { .. } | SolidMotion::Climb { .. } => true,
+        SolidMotion::Rigid { steps } => steps.iter().any(|s| matches!(s, RigidStep::Slide { .. })),
+        _ => false,
+    };
+    let tilted = slides && (w - z).norm() > 1e-15;
+    let scale = if size > SWEPT_SIZE {
+        (SWEPT_SIZE / size).log2().floor().exp2()
+    } else {
+        1.0
+    };
+    if !tilted && scale == 1.0 {
+        return None;
+    }
+    let q = if tilted {
+        nalgebra::Rotation3::rotation_between(&w, &z)
+            .unwrap_or_else(|| {
+                nalgebra::Rotation3::from_axis_angle(&V3::x_axis(), std::f64::consts::PI)
+            })
+            .into_inner()
+    } else {
+        nalgebra::Matrix3::identity()
+    };
+    // The axis's point nearest the origin goes to the origin (turned onto z), or the origin
+    // stays where it is (scaled about it).
+    let o = if tilted {
+        axis.origin - w * axis.origin.coords.dot(&w)
+    } else {
+        P3::origin()
+    };
+    let lin = q * scale;
+    let m = Affine {
+        m: lin,
+        t: -(lin * o.coords),
+    };
+    let along = |d: f64| d * scale;
+    // (A distance along the axis from its origin, mapped: the origin moved to `o`.)
+    let shift = if tilted {
+        axis.origin.coords.dot(&w)
+    } else {
+        0.0
+    };
+    let zaxis = if tilted {
+        Axis {
+            origin: P3::origin(),
+            dir: nalgebra::Unit::new_unchecked(z),
+        }
+    } else {
+        Axis {
+            origin: P3::from(axis.origin.coords * scale),
+            dir: axis.dir,
+        }
+    };
+    let moved = match motion {
+        SolidMotion::Turn { .. } => SolidMotion::Turn { axis: zaxis },
+        SolidMotion::Screw { rise, from, to, .. } => SolidMotion::Screw {
+            axis: zaxis,
+            rise: along(*rise),
+            from: along(from + shift),
+            to: along(to + shift),
+        },
+        SolidMotion::Climb { from, to, rise, .. } => {
+            // (Its rise is how far the body has moved along the axis: no position on it.)
+            let rise: Vec<f64> = rise.iter().map(|c| along(*c)).collect();
+            SolidMotion::Climb {
+                axis: zaxis,
+                from: *from,
+                to: *to,
+                rise,
+            }
+        }
+        SolidMotion::Rigid { steps } => SolidMotion::Rigid {
+            steps: steps
+                .iter()
+                .map(|st| match st {
+                    RigidStep::Turn { from, to, .. } => RigidStep::Turn {
+                        axis: zaxis,
+                        from: *from,
+                        to: *to,
+                    },
+                    RigidStep::Slide { from, to } => RigidStep::Slide {
+                        from: lin * from,
+                        to: lin * to,
+                    },
+                })
+                .collect(),
+        },
+        _ => return None,
+    };
+    Some((m, moved))
+}
+
+/// A body as Parasolid has its solids ([`super::tol::KernelRules::Parasolid`]): an edge between
+/// more than two faces refused (Parasolid's BOOLEAN_NON_MANIFOLD_RESULT), and a solid whose
+/// outer shell's faces fall into pieces that hold together through no edge (islands touching
+/// only at points) made one solid per piece, each void kept with the piece whose box holds it.
+/// Its faces stay as they were (so does a history of them). None where nothing changes.
+pub(crate) fn parasolid_solids(b: &Body) -> Result<Option<Body>> {
+    let mut uses = vec![0usize; b.edges.len()];
+    for f in &b.faces {
+        for l in &f.loops {
+            for c in l {
+                if let Some(u) = uses.get_mut(c.edge) {
+                    *u += 1;
+                }
+            }
+        }
+    }
+    if let Some(e) = uses.iter().position(|&u| u > 2) {
+        return Err(KernelError::InvalidResult {
+            op: "boolean",
+            why: format!(
+                "non-manifold result: edge {e} is used by {} faces (Parasolid's rules)",
+                uses[e]
+            ),
+        });
+    }
+    let mut out = b.clone();
+    let mut solids = Vec::new();
+    let mut changed = false;
+    for sol in &b.solids {
+        let Some(&outer) = sol.shells.first() else {
+            continue;
+        };
+        let faces = &b.shells[outer].faces;
+        // pieces of the outer shell: faces joined through the edges they share
+        let mut parent: Vec<usize> = (0..faces.len()).collect();
+        fn root(p: &mut [usize], mut i: usize) -> usize {
+            while p[i] != i {
+                p[i] = p[p[i]];
+                i = p[i];
+            }
+            i
+        }
+        let mut first_face_of_edge: std::collections::HashMap<usize, usize> =
+            std::collections::HashMap::new();
+        for (k, &f) in faces.iter().enumerate() {
+            for l in &b.faces[f].loops {
+                for c in l {
+                    match first_face_of_edge.get(&c.edge) {
+                        Some(&j) => {
+                            let (a, r) = (root(&mut parent, j), root(&mut parent, k));
+                            parent[r] = a;
+                        }
+                        None => {
+                            first_face_of_edge.insert(c.edge, k);
+                        }
+                    }
+                }
+            }
+        }
+        let mut pieces: Vec<Vec<usize>> = Vec::new();
+        let mut piece_of: std::collections::HashMap<usize, usize> =
+            std::collections::HashMap::new();
+        for (k, &f) in faces.iter().enumerate() {
+            let r = root(&mut parent, k);
+            let idx = *piece_of.entry(r).or_insert_with(|| {
+                pieces.push(Vec::new());
+                pieces.len() - 1
+            });
+            pieces[idx].push(f);
+        }
+        if pieces.len() < 2 {
+            solids.push(sol.clone());
+            continue;
+        }
+        changed = true;
+        let bbox_of = |fs: &[usize]| {
+            let mut bb = super::math::Bbox::empty();
+            for &f in fs {
+                for l in &b.faces[f].loops {
+                    for c in l {
+                        let e = &b.edges[c.edge];
+                        for v in e.v {
+                            bb.add(&b.verts[v].p);
+                        }
+                    }
+                }
+            }
+            bb
+        };
+        let boxes: Vec<_> = pieces.iter().map(|p| bbox_of(p)).collect();
+        let mut new_solids: Vec<super::topo::Solid> = Vec::new();
+        for (n, p) in pieces.iter().enumerate() {
+            let sh = if n == 0 {
+                out.shells[outer].faces = p.clone();
+                outer
+            } else {
+                out.shells.push(super::topo::Shell {
+                    faces: p.clone(),
+                    closed: true,
+                });
+                out.shells.len() - 1
+            };
+            new_solids.push(super::topo::Solid { shells: vec![sh] });
+        }
+        for &void in &sol.shells[1..] {
+            let vb = bbox_of(&b.shells[void].faces);
+            let home = (0..pieces.len())
+                .find(|&n| {
+                    let o = &boxes[n];
+                    (0..3).all(|a| o.min[a] <= vb.min[a] && vb.max[a] <= o.max[a])
+                })
+                .unwrap_or(0);
+            new_solids[home].shells.push(void);
+        }
+        solids.extend(new_solids);
+    }
+    if !changed {
+        return Ok(None);
+    }
+    out.solids = solids;
+    Ok(Some(out))
 }
 
 #[cfg(test)]

@@ -332,7 +332,17 @@ impl Rebuilder {
         state: &Arc<State>,
     ) -> Output {
         self.skipped_meshes.borrow_mut().clear();
+        let t0 = web_time::Instant::now();
         let mut o = self.compute(before, f, state);
+        // (`CADRS_FEATURE_TIMES=1`: each feature's name and how long it took to build.)
+        if std::env::var_os("CADRS_FEATURE_TIMES").is_some() {
+            eprintln!(
+                "[feature] {:>9.1?}  {} ({:?})",
+                t0.elapsed(),
+                f.name,
+                std::mem::discriminant(&f.kind)
+            );
+        }
         let skipped = std::mem::take(&mut *self.skipped_meshes.borrow_mut());
         if !skipped.is_empty() {
             let (one, names) = (skipped.len() == 1, skipped.join(", "));
@@ -1077,6 +1087,10 @@ pub struct Rebuilder {
     /// Set while a rebuild may be stopped early: it stops before the next feature it would
     /// compute once this is set ([`Pending::stop`]).
     stop: Option<Arc<AtomicBool>>,
+    /// A page's time slice ([`inline`]): once past it, a rebuild that has computed a feature
+    /// stops before the next it would compute, showing its parts as far as it got, and goes on
+    /// in the next frame from the cache.
+    deadline: Option<Instant>,
     entries: HashMap<u64, Entry>,
     generation: u64,
     /// The feature whose [`Stage`] is worth meshing (the last part feature).
@@ -1334,6 +1348,7 @@ impl Rebuilder {
             #[cfg(feature = "brep")]
             kernel: cadrs_kernel::DefaultKernel::new(),
             stop: None,
+            deadline: None,
             entries: HashMap::new(),
             generation: 0,
             stage_for: None,
@@ -1537,15 +1552,23 @@ impl Rebuilder {
             let computed = !self.entries.contains_key(&key);
             // Asked to stop (a newer request waits): before the next feature it would compute,
             // the parts as far as it got (those computed stay cached for the next one).
-            if computed
-                && self.depth == 0
-                && self
+            if computed && self.depth == 0 {
+                let asked = self
                     .stop
                     .as_ref()
-                    .is_some_and(|s| s.load(Ordering::Relaxed))
-            {
-                out.stopped = true;
-                break;
+                    .is_some_and(|s| s.load(Ordering::Relaxed));
+                // (A page's slice: past it once a feature is computed, so each slice gets on.)
+                let late = out.computed > 0 && self.deadline.is_some_and(|d| Instant::now() >= d);
+                if asked || late {
+                    if late && !asked && report {
+                        let parts = listed_parts(&state);
+                        if !process::send_partial(&parts) {
+                            keep_partial(parts);
+                        }
+                    }
+                    out.stopped = true;
+                    break;
+                }
             }
             if computed {
                 out.computed += 1;
@@ -4440,6 +4463,7 @@ mod kernel_ops {
                     let f = connector_frame(before, state, c)?;
                     make(f.origin, f.normal())
                 }
+                AxisRef::Origin(axis) => make([0.0; 3], axis.dir()),
                 AxisRef::Face(f) => {
                     let (part, ids) = face_ids(state, f).ok_or_else(lost)?;
                     let body = part.body.ok_or_else(lost)?;
@@ -5184,7 +5208,7 @@ fn submit(job: Job) -> bool {
         .map(|tx| tx.send(job).is_ok())
         .unwrap_or(false);
     #[cfg(target_arch = "wasm32")]
-    inline::drain();
+    inline::drain(true);
     sent
 }
 
@@ -5212,32 +5236,52 @@ fn run(rx: mpsc::Receiver<Job>) {
         };
         #[cfg(not(feature = "brep"))]
         let Ok(job) = rx.recv() else { break };
-        run_job(&mut rebuilder, job, &mut pending_save);
+        run_job(&mut rebuilder, job, &mut pending_save, &mut None);
     }
 }
 
-/// The kernel in a page: no thread to run on, so [`submit`] runs each job on the page's own
-/// thread before it returns. A job that queues another (a task that rebuilds) leaves it for
-/// the drain already running. The UI waits for each, and the session snapshots are not written
-/// (they only spare rebuilds in later runs).
+/// The kernel in a page: no thread to run on, so the page's own runs the jobs. [`submit`] runs
+/// them as they are sent, and [`tick`] at the start of each frame, but a rebuild only for a
+/// slice of the frame ([`SLICE`]): it stops once past it (after a feature at least), shows its
+/// parts as far as it got ([`Pending::partial`]) and goes on in the next frame from the cache,
+/// so a document opens at once and its parts come in as they are built. A wait for a result
+/// with no limit ([`build`], [`PendingJob::wait`]) runs everything to the end. A job that
+/// queues another (a task that rebuilds) leaves it for the drain already running. The session
+/// snapshots are not written (they only spare rebuilds in later runs).
 #[cfg(target_arch = "wasm32")]
 mod inline {
     use std::cell::{Cell, RefCell};
     use std::sync::mpsc;
+    use std::time::Duration;
+
+    use web_time::Instant;
 
     use super::{Job, Rebuilder};
+
+    /// How much of a frame the kernel may have: its rebuilds stop for the frame once past it.
+    pub(super) const SLICE: Duration = Duration::from_millis(30);
 
     thread_local! {
         static QUEUE: RefCell<Option<mpsc::Receiver<Job>>> = const { RefCell::new(None) };
         static REBUILDER: RefCell<Option<Rebuilder>> = const { RefCell::new(None) };
         static DRAINING: Cell<bool> = const { Cell::new(false) };
+        /// A rebuild that ran out of its slice: it goes on before the jobs queued after it.
+        static RESUME: RefCell<Option<Job>> = const { RefCell::new(None) };
+        /// When this frame's slice ends ([`super::tick`] starts one).
+        static SLICE_END: Cell<Option<Instant>> = const { Cell::new(None) };
     }
 
     pub(super) fn start(rx: mpsc::Receiver<Job>) {
         QUEUE.with(|q| *q.borrow_mut() = Some(rx));
     }
 
-    pub(super) fn drain() {
+    /// Starts a frame's slice.
+    pub(super) fn new_slice() {
+        SLICE_END.with(|e| e.set(Some(Instant::now() + SLICE)));
+    }
+
+    /// Runs the queued jobs: rebuilds within the frame's slice (`sliced`), or all to the end.
+    pub(super) fn drain(sliced: bool) {
         if DRAINING.with(|d| d.replace(true)) {
             return;
         }
@@ -5249,13 +5293,48 @@ mod inline {
         let mut pending_save = None;
         #[cfg(not(feature = "brep"))]
         let mut pending_save = ();
-        while let Some(job) = QUEUE.with(|q| q.borrow().as_ref().and_then(|rx| rx.try_recv().ok()))
-        {
-            super::run_job(&mut rebuilder, job, &mut pending_save);
+        // (No frame started one yet: a slice from now.)
+        let end = SLICE_END.with(|e| *e.get().get_or_insert_with(|| Instant::now() + SLICE));
+        loop {
+            let Some(job) = RESUME
+                .with(|r| r.borrow_mut().take())
+                .or_else(|| QUEUE.with(|q| q.borrow().as_ref().and_then(|rx| rx.try_recv().ok())))
+            else {
+                break;
+            };
+            // The frame's slice spent: a rebuild waits for the next (the jobs after it too).
+            if sliced && matches!(job, Job::Rebuild { .. }) && Instant::now() >= end {
+                RESUME.with(|r| *r.borrow_mut() = Some(job));
+                break;
+            }
+            rebuilder.deadline = sliced.then_some(end);
+            let mut resume = None;
+            super::run_job(&mut rebuilder, job, &mut pending_save, &mut resume);
+            rebuilder.deadline = None;
+            if resume.is_some() {
+                RESUME.with(|r| *r.borrow_mut() = resume);
+                break;
+            }
         }
         REBUILDER.with(|r| *r.borrow_mut() = Some(rebuilder));
         DRAINING.with(|d| d.set(false));
     }
+}
+
+/// The start of a frame: a page ([`inline`]) gives the kernel a slice of it, to go on with the
+/// rebuilds under way. Elsewhere the kernel has a thread (or a process) of its own: nothing.
+pub fn tick() {
+    #[cfg(target_arch = "wasm32")]
+    {
+        inline::new_slice();
+        inline::drain(true);
+    }
+}
+
+/// A page: runs every job queued, to the end, for a caller that waits with no limit.
+fn finish_inline() {
+    #[cfg(target_arch = "wasm32")]
+    inline::drain(false);
 }
 
 #[cfg(feature = "brep")]
@@ -5263,8 +5342,15 @@ type PendingSave = Option<session::PendingSave>;
 #[cfg(not(feature = "brep"))]
 type PendingSave = ();
 
-/// Runs one job on the kernel session, starting a fresh session after a panic.
-fn run_job(rebuilder: &mut Rebuilder, job: Job, pending_save: &mut PendingSave) {
+/// Runs one job on the kernel session, starting a fresh session after a panic. A rebuild that
+/// stopped at the session's [`Rebuilder::deadline`] (a page's slice) is left in `resume`, to go
+/// on later; it replies only when it is done.
+fn run_job(
+    rebuilder: &mut Rebuilder,
+    job: Job,
+    pending_save: &mut PendingSave,
+    resume: &mut Option<Job>,
+) {
     #[cfg(not(feature = "brep"))]
     let _ = pending_save;
     match job {
@@ -5282,7 +5368,10 @@ fn run_job(rebuilder: &mut Rebuilder, job: Job, pending_save: &mut PendingSave) 
                 }));
                 return;
             }
-            start_progress(ticket);
+            // (A page's rebuild going on in another slice keeps the parts it has shown.)
+            if PROGRESS_TICKET.load(Ordering::Relaxed) != ticket {
+                start_progress(ticket);
+            }
             // (Restored from the session snapshot once the rebuild has the final key.)
             #[cfg(feature = "brep")]
             {
@@ -5293,6 +5382,20 @@ fn run_job(rebuilder: &mut Rebuilder, job: Job, pending_save: &mut PendingSave) 
             rebuilder.stop = Some(cancelled.clone());
             let result = catch_unwind(AssertUnwindSafe(|| rebuilder.rebuild(&features)));
             rebuilder.stop = None;
+            // Out of time, not asked to stop: the rest in a later slice, from the cache.
+            if rebuilder.deadline.is_some()
+                && !cancelled.load(Ordering::Relaxed)
+                && result.as_ref().is_ok_and(|b| b.stopped)
+            {
+                *resume = Some(Job::Rebuild {
+                    features,
+                    ticket,
+                    reply,
+                    cancelled,
+                    persist: false,
+                });
+                return;
+            }
             let build = match result {
                 Ok(b) => b,
                 Err(_) => {
@@ -5378,26 +5481,73 @@ fn run_job(rebuilder: &mut Rebuilder, job: Job, pending_save: &mut PendingSave) 
     }
 }
 
+/// How many results of rebuilds and jobs ([`Pending`], [`PendingJob`]) are still to come: while
+/// any is, the app keeps drawing frames, so it sees the result as soon as it's there instead of
+/// at the next input (#298: the app sleeps while idle).
+static AWAITED: AtomicUsize = AtomicUsize::new(0);
+
+/// The number of results still to come ([`AWAITED`]).
+pub fn awaited() -> usize {
+    AWAITED.load(Ordering::Relaxed)
+}
+
+/// A result still to come, counted in [`AWAITED`] until it arrives or its handle is dropped.
+struct Awaited(AtomicBool);
+
+impl Awaited {
+    fn new() -> Self {
+        AWAITED.fetch_add(1, Ordering::Relaxed);
+        Awaited(AtomicBool::new(true))
+    }
+
+    /// The result arrived: no longer counted.
+    fn arrived(&self) {
+        if self.0.swap(false, Ordering::Relaxed) {
+            AWAITED.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+}
+
+impl Drop for Awaited {
+    fn drop(&mut self) {
+        self.arrived();
+    }
+}
+
 /// Work queued on the kernel thread (P3B.9, [`run_on_worker`]).
 pub struct PendingJob<T> {
     rx: Mutex<mpsc::Receiver<T>>,
+    awaited: Awaited,
 }
 
 impl<T> PendingJob<T> {
+    /// A job whose result comes on `rx`.
+    pub(crate) fn new(rx: mpsc::Receiver<T>) -> Self {
+        PendingJob {
+            rx: Mutex::new(rx),
+            awaited: Awaited::new(),
+        }
+    }
+
     /// The result, once it is done (`Some(None)`: the job failed or the worker stopped).
     pub fn poll(&self) -> Option<Option<T>> {
-        match self.rx.lock().ok()?.try_recv() {
+        let got = match self.rx.lock().ok()?.try_recv() {
             Ok(r) => Some(Some(r)),
             Err(mpsc::TryRecvError::Empty) => None,
             Err(mpsc::TryRecvError::Disconnected) => Some(None),
+        };
+        if got.is_some() {
+            self.awaited.arrived();
         }
+        got
     }
 
     /// Waits for the result (`None`: the job failed or the worker stopped).
     pub fn wait(self) -> Option<T> {
         let rx = self.rx.into_inner().ok()?;
-        // A page ran the job when it was sent ([`inline`]).
+        // A page runs it now, with the jobs before it ([`inline`]).
         if cfg!(target_arch = "wasm32") {
+            finish_inline();
             return rx.try_recv().ok();
         }
         rx.recv().ok()
@@ -5414,7 +5564,7 @@ pub fn run_on_worker<T: Send + 'static>(
         let _ = reply.send(f(r));
     }));
     submit(job);
-    PendingJob { rx: Mutex::new(rx) }
+    PendingJob::new(rx)
 }
 
 /// Runs `f` on a thread of its own, for work that only needs rebuilds ([`build`]) besides its own
@@ -5430,7 +5580,7 @@ pub fn run_in_background<T: Send + 'static>(
     std::thread::spawn(move || {
         let _ = reply.send(f());
     });
-    PendingJob { rx: Mutex::new(rx) }
+    PendingJob::new(rx)
 }
 
 /// Works out the stage of feature `id` (an Add's or a Remove's change, [`Rebuilder::stage_of`])
@@ -5539,7 +5689,10 @@ impl Rebuilder {
             ),
         };
         let r = nalgebra::Matrix3::from_row_slice(&rotation.concat());
-        let q = nalgebra::UnitQuaternion::from_matrix(&r);
+        // Exactly: `from_matrix` iterates from the identity, and stays there for a half turn.
+        let q = nalgebra::UnitQuaternion::from_rotation_matrix(
+            &nalgebra::Rotation3::from_matrix_unchecked(r),
+        );
         let iso = nalgebra::Isometry3::from_parts(
             nalgebra::Translation3::new(translation[0], translation[1], translation[2]),
             q,
@@ -5672,6 +5825,7 @@ pub struct Pending {
     cancelled: Arc<AtomicBool>,
     done: Option<Arc<Build>>,
     ticket: u64,
+    awaited: Awaited,
 }
 
 impl Pending {
@@ -5715,8 +5869,12 @@ impl Pending {
         if self.done.is_none() {
             let rx = self.rx.lock().ok()?;
             let got = match timeout {
-                // A page ran the rebuild when it was asked for ([`inline`]): it is there, or it
-                // won't come (and a page can't block, or tell the time the std way).
+                // A page builds it a slice per frame ([`inline`], [`tick`]), or now for a wait
+                // with no limit (it can't block, or tell the time the std way).
+                None if cfg!(target_arch = "wasm32") => {
+                    finish_inline();
+                    rx.try_recv().ok()
+                }
                 _ if cfg!(target_arch = "wasm32") => rx.try_recv().ok(),
                 None => rx.recv().ok(),
                 Some(d) if d.is_zero() => rx.try_recv().ok(),
@@ -5724,6 +5882,9 @@ impl Pending {
             };
             drop(rx);
             self.done = got;
+            if self.done.is_some() {
+                self.awaited.arrived();
+            }
         }
         self.done.clone()
     }
@@ -5770,9 +5931,11 @@ fn request_with(features: Arc<[Feature]>, persist: bool) -> Pending {
         cancelled,
         done: None,
         ticket,
+        awaited: Awaited::new(),
     };
     if !sent {
         pending.done = Some(Arc::new(Build::default()));
+        pending.awaited.arrived();
     }
     pending
 }
@@ -5809,6 +5972,8 @@ impl PendingExport {
             .rx
             .into_inner()
             .map_err(|_| "The rebuild thread stopped".to_string())?;
+        // A page runs it now, with the jobs before it ([`inline`]).
+        finish_inline();
         rx.recv()
             .unwrap_or_else(|_| Err("The rebuild thread stopped".into()))
     }
@@ -6481,5 +6646,36 @@ mod ahead_tests {
             assert_eq!(made(&again), made(&fresh));
             assert_eq!(r.taken, after - computed, "after {id:?}");
         }
+    }
+}
+
+#[cfg(all(test, feature = "brep"))]
+mod slice_tests {
+    use super::*;
+
+    /// A page's rebuild (`inline`) stops once past its slice, after a feature at least, and
+    /// goes on from the cache: run again and again, it gets to the same parts as one run.
+    #[test]
+    fn a_rebuild_past_its_slice_stops_and_goes_on_from_the_cache() {
+        let features = crate::samples::scale::studio_features(3, 1);
+        let whole = Rebuilder::new().rebuild(&features);
+        assert!(!whole.stopped);
+
+        let mut r = Rebuilder::new();
+        // (Always past it: one feature computed per run.)
+        r.deadline = Some(Instant::now());
+        let mut runs = 0;
+        let last = loop {
+            runs += 1;
+            let b = r.rebuild(&features);
+            if !b.stopped {
+                break b;
+            }
+            assert_eq!(b.computed, 1, "a stopped slice computes one feature");
+            assert!(runs < 100, "it never finished");
+        };
+        assert!(runs > 1, "the slice never stopped it");
+        let ids = |b: &Build| b.parts.iter().map(|p| p.id).collect::<Vec<_>>();
+        assert_eq!(ids(&last), ids(&whole));
     }
 }

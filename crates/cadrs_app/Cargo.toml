@@ -29,6 +29,7 @@ serde.workspace = true
 ron.workspace = true
 cadrs_eda.workspace = true
 cadrs_router.workspace = true
+cadrs_router_kernels.workspace = true
 # KiCad project import: a crutch that can be dropped (remove the feature and `pcb::kicad`).
 cadrs_kicad = { workspace = true, optional = true }
 cadrs_net.workspace = true
@@ -71,9 +72,6 @@ cadrs_icons.workspace = true
 wayland-client.workspace = true
 wayland-backend.workspace = true
 raw-window-handle.workspace = true
-# Pure Rust client for the FreeSpacenav daemon protocol (no system libspnav link dependency).
-spnav-rs = "0.1.1"
-tokio = { workspace = true, features = ["rt", "time"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 # Read 3Dconnexion devices directly: the 3DxWare SDK is not redistributable with CADrs and is

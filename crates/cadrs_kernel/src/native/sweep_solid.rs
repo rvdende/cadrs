@@ -349,7 +349,99 @@ impl Slicer<'_> {
                 }
             };
         }
-        // A helicoid: sign changes of key − q along the boundary, refined by bisection.
+        // A helicoid and a polygon's straight side: along the side the polar angle about the
+        // motion's axis turns one way only (its rate is a constant over the distance from the
+        // axis squared), so the key, that angle less k × height, has at most two turning
+        // points, the roots of a quadratic; between them it runs one way, and each slice it
+        // crosses there is one root, found by false position. No sampling of the side.
+        if let Section::Polygon(p) = &b.section {
+            let dir = b.e1 * w.cos() + b.e2 * w.sin();
+            let n = p.len();
+            let mut out = Vec::new();
+            for i in 0..n {
+                let ((r0, h0), (r1, h1)) = (p[i], p[(i + 1) % n]);
+                let a = b.o + dir * r0 + b.a * h0 - self.origin;
+                let d = dir * (r1 - r0) + b.a * (h1 - h0);
+                let (x0, y0, z0) = (a.dot(&self.x), a.dot(&self.y), a.dot(&self.z));
+                let (dx, dy, dz) = (d.dot(&self.x), d.dot(&self.y), d.dot(&self.z));
+                // The key along the side, continuous from its start (the side keeps off the
+                // axis: its angle turns by less than half a turn).
+                let t0 = y0.atan2(x0);
+                let key = |f: f64| {
+                    let (x, y) = (x0 + dx * f, y0 + dy * f);
+                    t0 + (x0 * y - y0 * x).atan2(x0 * x + y0 * y) - self.k * (z0 + dz * f)
+                };
+                // Where it turns: c / ρ² = k dz, ρ² the side's distance from the axis squared.
+                let c = x0 * dy - y0 * dx;
+                let mut at = vec![0.0, 1.0];
+                let rate = self.k * dz;
+                if rate != 0.0 && c / rate > 0.0 {
+                    let (qa, qb, qc) = (
+                        dx * dx + dy * dy,
+                        2.0 * (x0 * dx + y0 * dy),
+                        x0 * x0 + y0 * y0 - c / rate,
+                    );
+                    let disc = qb * qb - 4.0 * qa * qc;
+                    if qa > 0.0 && disc > 0.0 {
+                        for sign in [-1.0, 1.0] {
+                            let f = (-qb + sign * disc.sqrt()) / (2.0 * qa);
+                            if f > 0.0 && f < 1.0 {
+                                at.push(f);
+                            }
+                        }
+                        at.sort_by(f64::total_cmp);
+                    }
+                }
+                for piece in at.windows(2) {
+                    let (fa, fb) = (piece[0], piece[1]);
+                    let (ka, kb) = (key(fa), key(fb));
+                    // Each turn of the slice (q + a whole number of turns) the piece crosses.
+                    let (lo, hi) = (ka.min(kb), ka.max(kb));
+                    let mut m = ((lo - q) / TAU).ceil();
+                    while q + m * TAU <= hi {
+                        let target = q + m * TAU;
+                        m += 1.0;
+                        if target == kb && kb != ka {
+                            // (The piece's far end is the next piece's start.)
+                            continue;
+                        }
+                        let (mut lo, mut hi, mut flo, mut fhi) = (fa, fb, ka - target, kb - target);
+                        let mut side = 0i8;
+                        for _ in 0..60 {
+                            if flo == fhi || hi - lo <= 1e-15 {
+                                break;
+                            }
+                            let mid = lo + (hi - lo) * flo / (flo - fhi);
+                            let fm = key(mid) - target;
+                            if (fm <= 0.0) == (flo <= 0.0) {
+                                lo = mid;
+                                flo = fm;
+                                if side == -1 {
+                                    fhi *= 0.5;
+                                }
+                                side = -1;
+                            } else {
+                                hi = mid;
+                                fhi = fm;
+                                if side == 1 {
+                                    flo *= 0.5;
+                                }
+                                side = 1;
+                            }
+                            if fm.abs() < 1e-15 {
+                                lo = mid;
+                                hi = mid;
+                                break;
+                            }
+                        }
+                        out.push((i as f64 + 0.5 * (lo + hi)) / n as f64);
+                    }
+                }
+            }
+            return out;
+        }
+        // A helicoid and a disk: sign changes of key − q along the boundary, refined by
+        // bisection.
         let f = |s: f64| self.key(&b.point(s, w), q) - q;
         let n = 48;
         let mut out = Vec::new();
@@ -402,41 +494,69 @@ impl Slicer<'_> {
     /// it is: sampled all round and finely about `seed` (the slice before's, where a slice by an
     /// extreme one meets the body in a sliver), then refined (None when the slice misses it).
     fn extreme(&self, q: f64, far: bool, seed: f64) -> Option<(f64, f64)> {
-        let sign = if far { 1.0 } else { -1.0 };
-        let best_at = |w: f64| -> Option<f64> {
+        let [f, n] = self.extremes(q, [seed, seed], [far, !far]);
+        if far { f } else { n }
+    }
+
+    /// [`Self::extreme`] for the greatest distance and for the least at once (those of `want`
+    /// asked for), each with its own seed: the half planes all round are met with the slice
+    /// once for both.
+    fn extremes(&self, q: f64, seeds: [f64; 2], want: [bool; 2]) -> [Option<(f64, f64)>; 2] {
+        // The greatest and the least distance on the half plane at w.
+        let both_at = |w: f64| -> Option<(f64, f64)> {
             self.crossings(w, q)
                 .into_iter()
-                .map(|s| sign * self.radius(&self.body.point(s, w)))
-                .fold(None, |a: Option<f64>, x| Some(a.map_or(x, |a| a.max(x))))
+                .map(|s| self.radius(&self.body.point(s, w)))
+                .fold(None, |a: Option<(f64, f64)>, x| {
+                    Some(a.map_or((x, x), |(hi, lo)| (hi.max(x), lo.min(x))))
+                })
         };
         let n = 240;
         let h = TAU / n as f64;
-        let mut best: Option<(f64, f64)> = None;
-        let try_at = |w: f64, best: &mut Option<(f64, f64)>| {
-            if let Some(v) = best_at(w)
-                && best.is_none_or(|b| v > b.1)
-            {
-                *best = Some((w, v));
+        // (The best of each side so far: the turn and the signed distance, greater the better.)
+        let mut best: [Option<(f64, f64)>; 2] = [None, None];
+        let mut try_at = |w: f64, sides: [bool; 2]| {
+            if let Some((hi, lo)) = both_at(w) {
+                for (side, v) in [(0, hi), (1, -lo)] {
+                    if sides[side] && best[side].is_none_or(|b| v > b.1) {
+                        best[side] = Some((w, v));
+                    }
+                }
             }
         };
         for i in 0..n {
-            try_at(TAU * i as f64 / n as f64, &mut best);
+            try_at(TAU * i as f64 / n as f64, want);
         }
-        for i in -16..=16 {
-            try_at(seed + h * 2.0 * i as f64 / 16.0, &mut best);
+        for side in 0..2 {
+            if want[side] {
+                for i in -16..=16 {
+                    try_at(
+                        seeds[side] + h * 2.0 * i as f64 / 16.0,
+                        [side == 0, side == 1],
+                    );
+                }
+            }
         }
-        let (w0, v0) = best?;
-        let (w, v) = golden_max_in(
-            &|w| best_at(w).unwrap_or(f64::NEG_INFINITY),
-            w0 - h,
-            w0 + h,
-            40,
-        );
-        Some(if v > v0 {
-            (sign * v, w)
-        } else {
-            (sign * v0, w0)
-        })
+        let refined = |side: usize| -> Option<(f64, f64)> {
+            let sign = if side == 0 { 1.0 } else { -1.0 };
+            let (w0, v0) = best[side]?;
+            let one = |w: f64| {
+                both_at(w).map_or(
+                    f64::NEG_INFINITY,
+                    |(hi, lo)| if side == 0 { hi } else { -lo },
+                )
+            };
+            let (w, v) = golden_max_in(&one, w0 - h, w0 + h, 40);
+            Some(if v > v0 {
+                (sign * v, w)
+            } else {
+                (sign * v0, w0)
+            })
+        };
+        [
+            if want[0] { refined(0) } else { None },
+            if want[1] { refined(1) } else { None },
+        ]
     }
 }
 
@@ -453,7 +573,7 @@ struct Outline {
 fn outline(sl: &Slicer, lo: Extreme, hi: Extreme, n: usize) -> Option<Outline> {
     let (mid, half) = (0.5 * (lo.key + hi.key), 0.5 * (hi.key - lo.key));
     let span = hi.key - lo.key;
-    let scale = lo.r.abs().max(hi.r.abs()).max(span).max(tol::POINT);
+    let scale = lo.r.abs().max(hi.r.abs()).max(span).max(tol::point());
     // At each end: the two sides just inside it; one point when they close on it.
     let end = |q: f64, at: Extreme| -> ((f64, f64), (f64, f64)) {
         match (sl.extreme(q, true, at.w), sl.extreme(q, false, at.w)) {
@@ -464,35 +584,48 @@ fn outline(sl: &Slicer, lo: Extreme, hi: Extreme, n: usize) -> Option<Outline> {
     let eps = 1e-9 * span;
     let (lo_far, lo_near) = end(lo.key + eps, lo);
     let (hi_far, hi_near) = end(hi.key - eps, hi);
-    let side = |far: bool, a: (f64, f64), b: (f64, f64)| -> Option<Vec<(f64, f64)>> {
-        let mut out = vec![a];
-        let mut seed = lo.w;
-        for i in 1..n {
+    // The slices in runs, side by side (each slice's two sides found together, each from the
+    // slice before's turn; a run's first from the low end's: the same runs, and so the same
+    // points, whatever the threads).
+    const RUN: usize = 32;
+    let slices: Vec<usize> = (1..n).collect();
+    let runs: Vec<&[usize]> = slices.chunks(RUN).collect();
+    type Sides = Option<Vec<[Option<(f64, f64)>; 2]>>;
+    let found: Vec<Sides> = super::par::map_heavy(&runs, true, |run| {
+        let mut seeds = [lo.w, lo.w];
+        let mut out = Vec::with_capacity(run.len());
+        for &i in run.iter() {
             let th = -PI / 2.0 + PI * i as f64 / n as f64;
             let q = mid + half * th.sin();
+            let [far, near] = sl.extremes(q, seeds, [true, true]);
             // (A slice within a hair of an end, where the ends' own keys are only found to a
             // search's precision, may miss the body: the end's point stands for it.)
-            let Some((v, w)) = sl.extreme(q, far, seed) else {
-                if 1.0 - th.sin().abs() < 1e-4 {
-                    continue;
+            let close = 1.0 - th.sin().abs() < 1e-4;
+            let mut at = [None, None];
+            for (side, got) in [far, near].into_iter().enumerate() {
+                match got {
+                    Some((v, w)) => {
+                        seeds[side] = w;
+                        at[side] = Some((v, q));
+                    }
+                    None if close => {}
+                    None => return None,
                 }
-                return None;
-            };
-            seed = w;
-            out.push((v, q));
+            }
+            out.push(at);
         }
-        out.push(b);
         Some(out)
-    };
-    super::par::start();
-    let (far, near) = rayon::join(
-        || side(true, lo_far, hi_far),
-        || side(false, lo_near, hi_near),
-    );
-    Some(Outline {
-        far: far?,
-        near: near?,
-    })
+    });
+    let (mut far, mut near) = (vec![lo_far], vec![lo_near]);
+    for run in found {
+        for [f, nr] in run? {
+            far.extend(f);
+            near.extend(nr);
+        }
+    }
+    far.push(hi_far);
+    near.push(hi_near);
+    Some(Outline { far, near })
 }
 
 /// A stretch of the body's boundary with the outward normals along it, in the half plane of its
@@ -561,7 +694,7 @@ impl Section {
                 let size = cs
                     .iter()
                     .fold(0.0f64, |m, c| m.max(c.0.abs()).max(c.1.abs()))
-                    .max(tol::POINT);
+                    .max(tol::point());
                 let on_axis = |i: usize| cs[i % n].0.abs() <= 1e-9 * size;
                 // Edge i's outward normal (to the right of a counter-clockwise boundary).
                 let normal = |i: usize| -> Option<(f64, f64)> {
@@ -1537,7 +1670,7 @@ fn slid_torus(b: &Body, steps: &[RigidStep]) -> bool {
     let super::surface::Surface::Torus { f, .. } = &f.surf else {
         return false;
     };
-    let Some(d) = (to - from).try_normalize(tol::POINT) else {
+    let Some(d) = (to - from).try_normalize(tol::point()) else {
         return false;
     };
     let along = d.dot(&f.z).abs();
@@ -1584,9 +1717,29 @@ pub(crate) fn grown_revolved(b: &Body, d: f64) -> Option<Body> {
     let pt = |x: f64, y: f64| nalgebra::Point2::new(x, y);
     let curves: Vec<Curve2> = match &rev.section {
         Section::Disk { c, r } => {
-            // A ball's disc stays one about the axis; a torus's must stay off it.
-            if c.0 != 0.0 && c.0 <= r + d {
-                return None;
+            // A ball's disc stays one about the axis. A torus's grown to the axis or past it (a
+            // horn or spindle torus): every point beside the axis is nearest the section in its
+            // own half plane, so the grown disc as far as the axis, revolved; touching it, the
+            // whole circle; crossing it, the arc out from the axis and the axis between.
+            let s = r + d;
+            if c.0 > 0.0 && c.0 < s * (1.0 - 1e-12) {
+                let hh = (s * s - c.0 * c.0).sqrt();
+                let beta = hh.atan2(-c.0);
+                let curves = vec![
+                    Curve2::Arc {
+                        center: pt(c.0, c.1),
+                        radius: s,
+                        start_angle: -beta,
+                        sweep: 2.0 * beta,
+                        source: None,
+                    },
+                    Curve2::Line {
+                        a: pt(0.0, c.1 + hh),
+                        b: pt(0.0, c.1 - hh),
+                        source: None,
+                    },
+                ];
+                return revolved_section(&rev, curves);
             }
             if c.0 == 0.0 {
                 // The half disc against the axis.
@@ -1682,6 +1835,152 @@ pub(crate) fn grown_revolved(b: &Body, d: f64) -> Option<Body> {
             out
         }
     };
+    revolved_section(&rev, curves)
+}
+
+/// A solid of revolution of one face (its meridian any curve running from the axis back to it,
+/// meeting it square at both ends: a spheroid's half ellipse) grown by a ball of radius `d`:
+/// every point beside the axis is nearest the solid in its own half plane, so the solid of
+/// revolution of the section grown by `d`, its boundary the meridian's parallel curve (each
+/// point moved `d` along the surface's outward normal there), which ends on the axis too. The
+/// parallel curve, no conic, is interpolated by a cubic B-spline, its points doubled until it
+/// holds to 1e-10 of the size at every span's middle. None for any other body.
+pub(crate) fn grown_meridian(b: &Body, d: f64) -> Option<Body> {
+    (d > 0.0).then(|| offset_meridian(b, d)).flatten()
+}
+
+/// [`grown_meridian`] by a signed distance: shrunk where it is negative, the inner parallel
+/// body, which is the section's inner parallel curve revolved while the distance is less than
+/// the surface's least radius of curvature (in the meridian and about the axis): None past it
+/// (the parallel curve runs back on itself, or crosses the axis).
+pub(crate) fn offset_meridian(b: &Body, d: f64) -> Option<Body> {
+    if d == 0.0 || !d.is_finite() || b.solids.len() != 1 || b.shells.len() != 1 {
+        return None;
+    }
+    let [face] = b.faces.as_slice() else {
+        return None;
+    };
+    let Surface::Revolution { f, .. } = &face.surf else {
+        return None;
+    };
+    let ((u0, u1), (v0, v1)) = super::heal_split::face_uv_box(b, 0)?;
+    if (u1 - u0) < TAU * (1.0 - 1e-9) || !(v1 > v0) {
+        return None;
+    }
+    let size = b.bbox().diagonal();
+    let near = 1e-9 * size.max(tol::point());
+    let z = f.z.normalize();
+    let x = f.x.normalize();
+    let sense = if face.sense { 1.0 } else { -1.0 };
+    // The meridian at u = u0 in (ρ, h) about the frame, and its parallel curve's point.
+    let xu = x * u0.cos() + f.y.normalize() * u0.sin();
+    let section = |v: f64| -> Option<((f64, f64), (f64, f64))> {
+        let p = face.surf.eval(u0, v);
+        let n = face.surf.normal(u0, v).try_normalize(tol::TINY)? * sense;
+        let q = p - f.o;
+        let (rho, h) = (q.dot(&xu), q.dot(&z));
+        Some(((rho, h), (rho + d * n.dot(&xu), h + d * n.dot(&z))))
+    };
+    // Ends on the axis, square to it (just off them the meridian runs away from the axis
+    // straight across it): the parallel curve's ends d farther along the axis, away from the
+    // other end. (At the poles themselves the surface has no normal.)
+    let ((r0, h0), _) = section(v0).unwrap_or(((f64::NAN, f64::NAN), (0.0, 0.0)));
+    let ((r1, h1), _) = section(v1).unwrap_or(((f64::NAN, f64::NAN), (0.0, 0.0)));
+    let p0 = face.surf.eval(u0, v0) - f.o;
+    let p1 = face.surf.eval(u0, v1) - f.o;
+    let (r0, h0) = if r0.is_finite() {
+        (r0, h0)
+    } else {
+        (p0.dot(&xu), p0.dot(&z))
+    };
+    let (r1, h1) = if r1.is_finite() {
+        (r1, h1)
+    } else {
+        (p1.dot(&xu), p1.dot(&z))
+    };
+    if r0.abs() > near || r1.abs() > near || (h1 - h0).abs() <= near {
+        return None;
+    }
+    let up = (h1 - h0).signum();
+    let ends = [(0.0, h0 - up * d), (0.0, h1 + up * d)];
+    // Square to the axis: just inside each end the parallel curve is off the axis by about as
+    // much as the meridian, not more than the step.
+    let eps = 1e-6 * (v1 - v0);
+    for (v, h) in [(v0 + eps, ends[0].1), (v1 - eps, ends[1].1)] {
+        let (_, (qr, qh)) = section(v)?;
+        if (qh - h).abs() > 1e-3 * d.abs() || qr < -near {
+            return None;
+        }
+    }
+    let mut n = 32usize;
+    let curve = loop {
+        let vs: Vec<f64> = (0..=n)
+            .map(|i| v0 + (v1 - v0) * i as f64 / n as f64)
+            .collect();
+        let mut pts = Vec::with_capacity(n + 1);
+        for (i, &v) in vs.iter().enumerate() {
+            let (qr, qh) = if i == 0 {
+                ends[0]
+            } else if i == n {
+                ends[1]
+            } else {
+                section(v)?.1
+            };
+            if qr < -near {
+                return None;
+            }
+            pts.push(P3::new(qr, qh, 0.0));
+        }
+        // (Each step of the parallel curve runs the way the meridian's does: past a centre of
+        // curvature it would run back.)
+        for i in 1..vs.len() - 1 {
+            let (Some(((ra, ha), _)), Some(((rb, hb), _))) = (section(vs[i]), section(vs[i + 1]))
+            else {
+                continue;
+            };
+            let along = (pts[i + 1] - pts[i]).dot(&V3::new(rb - ra, hb - ha, 0.0));
+            if along <= 0.0 {
+                return None;
+            }
+        }
+        let c = super::nurbs::NurbsCurve::interpolate(&pts, &vs, 3, None, None);
+        let worst = (0..n)
+            .filter_map(|i| {
+                let v = v0 + (v1 - v0) * (i as f64 + 0.5) / n as f64;
+                let (_, (qr, qh)) = section(v)?;
+                Some((c.point(v) - P3::new(qr, qh, 0.0)).norm())
+            })
+            .fold(0.0, f64::max);
+        if worst <= 1e-10 * size {
+            break c;
+        }
+        if n >= 4096 {
+            return None;
+        }
+        n *= 2;
+    };
+    let (start, end) = (curve.point(v0), curve.point(v1));
+    let curves = vec![
+        super::region2::sketch_spline(&curve, None),
+        Curve2::Line {
+            a: nalgebra::Point2::new(0.0, end.y),
+            b: nalgebra::Point2::new(0.0, start.y),
+            source: None,
+        },
+    ];
+    let rev = Revolved {
+        o: f.o,
+        a: z,
+        e1: xu,
+        e2: z.cross(&xu),
+        section: Section::Polygon(Vec::new()),
+    };
+    revolved_section(&rev, curves)
+}
+
+/// The solid of revolution about `rev`'s axis of the section bounded by `curves` (in its half
+/// plane: x out from the axis, y along it), if it is sound.
+fn revolved_section(rev: &Revolved, curves: Vec<Curve2>) -> Option<Body> {
     let region = Region {
         outer: Loop { curves },
         holes: vec![],
@@ -1704,7 +2003,8 @@ pub(crate) fn grown_revolved(b: &Body, d: f64) -> Option<Body> {
         )
         .ok()?;
     let body = (**k.get(*r.bodies.first()?).ok()?).clone();
-    (body.check().is_empty() && super::mass::body_volume(&body) > 0.0).then_some(body)
+    // (The check finds each solid enclosing a positive volume.)
+    (!body.solids.is_empty() && body.check().is_empty()).then_some(body)
 }
 
 /// A torus or a ball turned a whole turn about an axis that misses it (a torus's own axis along
@@ -1740,7 +2040,7 @@ fn whole_turn_of_round(
     let radial = w - z * h;
     let d = radial.norm();
     // The axis must clear the body by a margin (else the shadow reaches it, or wraps it).
-    if !(d > rmaj + rmin + tol::POINT.max(1e-9 * d)) {
+    if !(d > rmaj + rmin + tol::point().max(1e-9 * d)) {
         return None;
     }
     let x = radial / d;
@@ -1828,7 +2128,7 @@ fn ellipsoid_of(b: &Body) -> Option<(P3, nalgebra::Matrix3<f64>)> {
     // Scaled about the points' middle for conditioning.
     let mid = P3::from(pts.iter().map(|p| p.coords).sum::<V3>() / pts.len() as f64);
     let size = pts.iter().map(|p| (p - mid).norm()).fold(0.0, f64::max);
-    if !(size > tol::POINT) {
+    if !(size > tol::point()) {
         return None;
     }
     let row = |p: &P3| {
@@ -1918,6 +2218,747 @@ fn slid_ellipsoid(k: &mut NativeKernel, b: &Body, steps: &[RigidStep]) -> Option
     }))
 }
 
+/// A convex polyhedron turned whole turns about an axis clear of it, in closed form: the solid
+/// of revolution of its shadow in (ρ, h), distance from the axis and height along it. At a
+/// height h the polyhedron is a convex polygon: its farthest point from the axis is on an edge
+/// of the polyhedron, and its nearest on an edge or at the foot of the axis's perpendicular to
+/// a face's line there. Along an edge ρ² is a quadratic in h, and along a face's feet too (a
+/// perfect square: the feet run along a line through the axis), so the shadow's outer side is
+/// the upper envelope of the edges' quadratics and its inner side the lower envelope of the
+/// edges' and the feet's, each found from the quadratics' crossings. Each piece of an envelope
+/// turns into a face about the axis, the hyperboloid, cone or cylinder its line sweeps, between
+/// the circles at its ends; a flat ring closes the top and the bottom where the polyhedron
+/// ends in a face. None for any other body, or one the axis reaches.
+fn polyhedron_turned(k: &mut NativeKernel, b: &Body, axis: Axis) -> Option<Result<OpResult>> {
+    use super::xbuild::{XBuilder, XFace};
+    if crate::native::env_flag!("CADRS_NO_POLYHEDRON_TURNED") {
+        return None;
+    }
+    let size = b.bbox().diagonal().max(tol::point());
+    let eps = 1e-9 * size;
+    let poly = super::polytope::Polytope::of_flat_body(b, eps)?;
+    let faces = poly.rings();
+    let o = axis.origin;
+    let z = axis.dir.into_inner().normalize();
+    let height = |p: &P3| (p - o).dot(&z);
+    let out = |p: &P3| {
+        let w = p - o;
+        w - z * w.dot(&z)
+    };
+    // ρ² = q₀ h² + q₁ h + q₂ along a line of the polyhedron, from the height `lo` to `hi`, the
+    // line's points there `ends`.
+    struct Along {
+        q: [f64; 3],
+        lo: f64,
+        hi: f64,
+        ends: [P3; 2],
+    }
+    let value = |q: &[f64; 3], h: f64| (q[0] * h + q[1]) * h + q[2];
+    // The edges, each once, from its lower end up (a level one is no side of the shadow).
+    let mut edges: Vec<Along> = Vec::new();
+    let mut seen: Vec<(P3, P3)> = Vec::new();
+    for (_, ring) in &faces {
+        for i in 0..ring.len() {
+            let (p, q) = (ring[i], ring[(i + 1) % ring.len()]);
+            let same = |a: &P3, c: &P3| (a - c).norm() < eps;
+            if seen
+                .iter()
+                .any(|(a, c)| (same(a, &p) && same(c, &q)) || (same(a, &q) && same(c, &p)))
+            {
+                continue;
+            }
+            seen.push((p, q));
+            let (p, q) = if height(&p) <= height(&q) {
+                (p, q)
+            } else {
+                (q, p)
+            };
+            let (h0, h1) = (height(&p), height(&q));
+            if h1 - h0 <= eps {
+                continue;
+            }
+            // Off the axis the edge's point at h is w₀ + (h − h₀) w′.
+            let (w0, dw) = (out(&p), (out(&q) - out(&p)) / (h1 - h0));
+            let a = dw.norm_squared();
+            let cross = w0.dot(&dw);
+            edges.push(Along {
+                q: [
+                    a,
+                    2.0 * cross - 2.0 * h0 * a,
+                    w0.norm_squared() - 2.0 * h0 * cross + h0 * h0 * a,
+                ],
+                lo: h0,
+                hi: h1,
+                ends: [p, q],
+            });
+        }
+    }
+    // The faces' feet: at h the face's line is n_r·w = c − n_z h, its foot n_r (c − n_z h) / n_r²,
+    // while that is on the face.
+    let mut feet: Vec<Along> = Vec::new();
+    // (And where the axis is inside every face's plane, it is inside the polyhedron.)
+    let (mut in_lo, mut in_hi) = (f64::NEG_INFINITY, f64::INFINITY);
+    for (n, ring) in &faces {
+        let nz = n.dot(&z);
+        let nr = n - z * nz;
+        let g2 = nr.norm_squared();
+        let c = n.dot(&(ring[0] - o));
+        if nz.abs() > 1e-12 {
+            if nz > 0.0 {
+                in_hi = in_hi.min(c / nz);
+            } else {
+                in_lo = in_lo.max(c / nz);
+            }
+        } else if c < 0.0 {
+            (in_lo, in_hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        }
+        if g2 < 1e-18 {
+            continue;
+        }
+        let (p0, d) = (o + nr * (c / g2), z - nr * (nz / g2));
+        let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
+        for i in 0..ring.len() {
+            let (a, e) = (ring[i], ring[(i + 1) % ring.len()]);
+            // (Inside the side a → e of a ring that runs counter-clockwise about n.)
+            let m = n.cross(&(e - a));
+            let (k0, k1) = ((p0 - a).dot(&m), d.dot(&m));
+            if k1.abs() <= 1e-14 * m.norm() {
+                if k0 < 0.0 {
+                    (lo, hi) = (f64::INFINITY, f64::NEG_INFINITY);
+                }
+            } else if k1 > 0.0 {
+                lo = lo.max(-k0 / k1);
+            } else {
+                hi = hi.min(-k0 / k1);
+            }
+        }
+        if hi - lo <= eps {
+            continue;
+        }
+        feet.push(Along {
+            q: [nz * nz / g2, -2.0 * c * nz / g2, c * c / g2],
+            lo,
+            hi,
+            ends: [p0 + d * lo, p0 + d * hi],
+        });
+    }
+    let heights = || faces.iter().flat_map(|(_, r)| r.iter()).map(height);
+    let (bottom, top) = (
+        heights().fold(f64::INFINITY, f64::min),
+        heights().fold(f64::NEG_INFINITY, f64::max),
+    );
+    if top - bottom <= 1e-6 * size {
+        return None;
+    }
+    // The upper or lower envelope of `lines` from the height `bottom` to `top`: (line, from, to).
+    let envelope = |lines: &[&Along],
+                    upper: bool,
+                    (bottom, top): (f64, f64)|
+     -> Option<Vec<(usize, f64, f64)>> {
+        let mut cuts = vec![bottom, top];
+        for a in lines {
+            cuts.extend([a.lo, a.hi]);
+        }
+        for (i, a) in lines.iter().enumerate() {
+            for c in &lines[i + 1..] {
+                let (l, h) = (a.lo.max(c.lo), a.hi.min(c.hi));
+                if h <= l {
+                    continue;
+                }
+                // Where the two are level: the difference's roots.
+                let d = [a.q[0] - c.q[0], a.q[1] - c.q[1], a.q[2] - c.q[2]];
+                let scale = d[0].abs() * h.abs().max(l.abs()).powi(2)
+                    + d[1].abs() * h.abs().max(l.abs())
+                    + d[2].abs();
+                if d[0].abs() * (h - l).powi(2) > 1e-12 * scale.max(f64::MIN_POSITIVE) {
+                    let disc = d[1] * d[1] - 4.0 * d[0] * d[2];
+                    if disc >= 0.0 {
+                        let s = disc.sqrt();
+                        // (The larger root by the stable sum, the other from the product.)
+                        let big = -0.5 * (d[1] + d[1].signum() * s);
+                        let big = if d[1] == 0.0 { 0.5 * s } else { big };
+                        cuts.push(big / d[0]);
+                        if big != 0.0 {
+                            cuts.push(d[2] / big);
+                        }
+                    }
+                } else if d[1].abs() > 0.0 {
+                    cuts.push(-d[2] / d[1]);
+                }
+            }
+        }
+        cuts.retain(|c| c.is_finite() && *c >= bottom && *c <= top);
+        cuts.sort_by(f64::total_cmp);
+        cuts.dedup_by(|a, c| (*a - *c).abs() <= eps);
+        *cuts.first_mut()? = bottom;
+        *cuts.last_mut()? = top;
+        let mut pieces: Vec<(usize, f64, f64)> = Vec::new();
+        for w in cuts.windows(2) {
+            let mid = 0.5 * (w[0] + w[1]);
+            let at = lines
+                .iter()
+                .enumerate()
+                .filter(|(_, a)| a.lo - eps <= w[0] && w[1] <= a.hi + eps)
+                .map(|(i, a)| (value(&a.q, mid), i));
+            let (_, i) = if upper {
+                at.max_by(|x, y| x.0.total_cmp(&y.0))?
+            } else {
+                at.min_by(|x, y| x.0.total_cmp(&y.0))?
+            };
+            match pieces.last_mut() {
+                Some(last) if last.0 == i => last.2 = w[1],
+                _ => pieces.push((i, w[0], w[1])),
+            }
+        }
+        Some(pieces)
+    };
+    let outer_lines: Vec<&Along> = edges.iter().collect();
+    let inner_lines: Vec<&Along> = edges.iter().chain(&feet).collect();
+    let outer = envelope(&outer_lines, true, (bottom, top))?;
+    // The inner side: where the axis is outside the polyhedron, all the way up when it misses
+    // it, else below where it goes in and above where it comes out (between, the shadow
+    // reaches the axis).
+    let through = in_hi - in_lo > eps;
+    if !through && in_hi >= in_lo - eps {
+        // (Only touching it: neither.)
+        return None;
+    }
+    let spans: Vec<(f64, f64)> = if through {
+        [(bottom, in_lo), (in_hi, top)]
+            .into_iter()
+            .filter(|(a, c)| c - a > 1e-6 * size)
+            .collect()
+    } else {
+        vec![(bottom, top)]
+    };
+    let inner: Vec<Vec<(usize, f64, f64)>> = spans
+        .iter()
+        .map(|&span| envelope(&inner_lines, false, span))
+        .collect::<Option<_>>()?;
+    let radius = |lines: &[&Along], piece: &(usize, f64, f64), h: f64| {
+        value(&lines[piece.0].q, h).max(0.0).sqrt()
+    };
+    let nil = 1e-7 * size;
+    // (Off the axis but at an end, where a piece may come to a point on it.)
+    let on_axis = |lines: &[&Along], p: &(usize, f64, f64)| {
+        (1..8).any(|i| radius(lines, p, p.1 + (p.2 - p.1) * i as f64 / 8.0) <= nil)
+    };
+    if outer.iter().any(|p| on_axis(&outer_lines, p))
+        || inner.iter().flatten().any(|p| on_axis(&inner_lines, p))
+    {
+        return None;
+    }
+    let frame = Frame::from_z(o, z);
+    let mut xb = XBuilder::new();
+    // The circle at a height (its edge and its vertex), none where it is a point of the axis.
+    type Ring = Option<(usize, usize)>;
+    let circle = |xb: &mut XBuilder, h: f64, r: f64| -> Option<Ring> {
+        if r <= nil {
+            return Some(None);
+        }
+        let c = o + z * h;
+        let v = xb.vertex(c + frame.x * r);
+        let e = xb.edge(
+            Curve::Circle {
+                c,
+                x: frame.x,
+                y: frame.y,
+                r,
+            },
+            v,
+            v,
+        )?;
+        Some(Some((e, v)))
+    };
+    // A side's circles, bottom to top; `shared` the outer side's where the two meet at an end.
+    let rings_of = |xb: &mut XBuilder,
+                    lines: &[&Along],
+                    pieces: &[(usize, f64, f64)],
+                    shared: [Option<Ring>; 2]|
+     -> Option<Vec<Ring>> {
+        let n = pieces.len();
+        (0..=n)
+            .map(|j| {
+                if j == 0 && shared[0].is_some() {
+                    return shared[0];
+                }
+                if j == n && shared[1].is_some() {
+                    return shared[1];
+                }
+                let (piece, h) = if j < n {
+                    (&pieces[j], pieces[j].1)
+                } else {
+                    (&pieces[n - 1], pieces[n - 1].2)
+                };
+                circle(xb, h, radius(lines, piece, h))
+            })
+            .collect()
+    };
+    let outer_rings = rings_of(&mut xb, &outer_lines, &outer, [None, None])?;
+    let (outer_bottom, outer_top) = (
+        radius(&outer_lines, &outer[0], bottom),
+        radius(&outer_lines, outer.last()?, top),
+    );
+    // The inner side's radius at the bottom and at the top: none where the shadow reaches the
+    // axis there.
+    let inner_at = |h: f64| -> Option<f64> {
+        spans.iter().zip(&inner).find_map(|(&(a, c), pieces)| {
+            if (h - a).abs() <= eps {
+                Some(radius(&inner_lines, pieces.first()?, a))
+            } else if (h - c).abs() <= eps {
+                Some(radius(&inner_lines, pieces.last()?, c))
+            } else {
+                None
+            }
+        })
+    };
+    let meets = |outer_r: f64, h: f64| inner_at(h).is_some_and(|r| outer_r - r <= nil);
+    let closed = [meets(outer_bottom, bottom), meets(outer_top, top)];
+    let mut inner_rings = Vec::new();
+    for (&(a, c), pieces) in spans.iter().zip(&inner) {
+        let shared = [
+            ((a - bottom).abs() <= eps && closed[0]).then_some(outer_rings[0]),
+            ((c - top).abs() <= eps && closed[1]).then_some(*outer_rings.last()?),
+        ];
+        inner_rings.push(rings_of(&mut xb, &inner_lines, pieces, shared)?);
+    }
+    let mut made = Vec::new();
+    let mut degenerate = false;
+    let mut side = |xb: &mut XBuilder,
+                    lines: &[&Along],
+                    pieces: &[(usize, f64, f64)],
+                    rings: &[Ring],
+                    outward: bool| {
+        for (j, &(i, lo, hi)) in pieces.iter().enumerate() {
+            let a = lines[i];
+            let at = |h: f64| a.ends[0] + (a.ends[1] - a.ends[0]) * ((h - a.lo) / (a.hi - a.lo));
+            let surf = Surface::Revolution {
+                f: frame,
+                m: Curve::Line {
+                    o: at(lo),
+                    d: at(hi) - at(lo),
+                },
+            };
+            let loops = match (rings[j], rings[j + 1]) {
+                (Some(low), Some(high)) => vec![vec![(low.0, outward)], vec![(high.0, !outward)]],
+                // A piece that comes to a point on the axis (a cone to its apex): its one
+                // circle, and the ruling from the circle's vertex to the point and back.
+                (Some(ring), None) | (None, Some(ring)) => {
+                    let (way, apex) = if rings[j].is_some() {
+                        (outward, hi)
+                    } else {
+                        (!outward, lo)
+                    };
+                    let from = xb.body.verts[ring.1].p;
+                    let tip = o + z * apex;
+                    let v = xb.vertex(tip);
+                    let ruling = Curve::Line {
+                        o: from,
+                        d: tip - from,
+                    };
+                    match xb.edge(ruling, ring.1, v) {
+                        Some(seam) => vec![vec![(ring.0, way), (seam, true), (seam, false)]],
+                        None => {
+                            degenerate = true;
+                            continue;
+                        }
+                    }
+                }
+                (None, None) => {
+                    degenerate = true;
+                    continue;
+                }
+            };
+            // (The turned line's surface points away from the axis: the inner side's faces
+            // the other way.)
+            made.push(xb.face(XFace {
+                surf,
+                sense: outward,
+                loops,
+            }));
+        }
+    };
+    side(&mut xb, &outer_lines, &outer, &outer_rings, true);
+    for (pieces, rings) in inner.iter().zip(&inner_rings) {
+        side(&mut xb, &inner_lines, pieces, rings, false);
+    }
+    if degenerate {
+        return None;
+    }
+    // A flat end: the ring between the sides there, a disc where the shadow reaches the axis.
+    for (end, h, up, outer_r) in [(0, bottom, false, outer_bottom), (1, top, true, outer_top)] {
+        if closed[end] || outer_r <= nil {
+            continue;
+        }
+        let ring = |rings: &[Ring]| {
+            if end == 0 {
+                rings[0]
+            } else {
+                rings[rings.len() - 1]
+            }
+        };
+        let mut loops = vec![vec![(ring(&outer_rings)?.0, up)]];
+        let at_end = spans.iter().position(|&(a, c)| {
+            if end == 0 {
+                (a - bottom).abs() <= eps
+            } else {
+                (c - top).abs() <= eps
+            }
+        });
+        if let Some(k) = at_end
+            && let Some(inner_ring) = ring(&inner_rings[k])
+        {
+            loops.push(vec![(inner_ring.0, !up)]);
+        }
+        made.push(xb.face(XFace {
+            surf: Surface::Plane {
+                f: Frame::from_z(o + z * h, z),
+            },
+            sense: up,
+            loops,
+        }));
+    }
+    let shell = xb.shell(made, true);
+    xb.solid(vec![shell]);
+    let (g, problems) = xb.finish();
+    let checked = g.check_with(super::topo::CheckLevel::Full);
+    if crate::native::env_flag!("CADRS_SWEEP_DEBUG") {
+        eprintln!(
+            "a polyhedron turned: {} faces ({} outside, {} inside), problems {problems:?}, check {checked:?}",
+            g.faces.len(),
+            outer.len(),
+            inner.iter().map(Vec::len).sum::<usize>()
+        );
+    }
+    if !problems.is_empty() || g.solids.len() != 1 || !checked.is_empty() {
+        return None;
+    }
+    Some(Ok(OpResult {
+        bodies: vec![k.insert(g)],
+        history: History::default(),
+    }))
+}
+
+/// A solid of revolution moved in the planes square to its axis (slid square to it, or turned
+/// about an axis parallel to it and clear of it), in closed form: a ring, a wheel, a drum.
+/// Each of those planes cuts the body in a ring or a disc about the axis, between the radii
+/// its section spans at that height, so what the body fills is, plane by plane, what the ring
+/// sweeps: the band its disc sweeps (straight, or bent round the turn's axis) less the lens
+/// the discs of its hole at both ends share (which the ring never crosses; nothing where the
+/// ends are farther apart than the hole is wide, or there is no hole). Put together from
+/// solids that meet on whole faces only: the body with its hole filled, its back half at the
+/// start and its fore half at the end (its outer meridian turned half a turn), the slot
+/// between them (the filled body's section through its axis) extruded along the slide or
+/// turned about the turn's axis, and, taken away, what both ends' holes share. The faces'
+/// sweeps of a ring overlap, so their gluing failed and a ladder of refused unions followed.
+/// None for any other body or motion, or where a step fails (the general sweep then).
+fn ring_moved_flat(
+    k: &mut NativeKernel,
+    b: &Body,
+    steps: &[RigidStep],
+) -> Option<Result<OpResult>> {
+    if crate::native::env_flag!("CADRS_NO_RING_FLAT") {
+        return None;
+    }
+    let [step] = steps else {
+        return None;
+    };
+    if b.solids.len() != 1 {
+        return None;
+    }
+    let rev = revolved(b)?;
+    let at = nalgebra::Point2::new;
+    let line = |a: P2, b: P2| Curve2::Line { a, b, source: None };
+    let size = b.bbox().diagonal().max(tol::point());
+    let nil = 1e-9 * size;
+    // The section's far side from its lowest point to its highest, and its near side from
+    // its highest back down, each as curves in (ρ, h) with its ends; the near side none
+    // where it lies along the axis (no hole).
+    type Chain = (Vec<Curve2>, P2, P2);
+    let (outer, inner): (Chain, Option<Chain>) = match &rev.section {
+        Section::Disk { c, r } => {
+            // (A ring's: a ball's reaches the axis, and is slid as a ball.)
+            if c.0 - r <= nil {
+                return None;
+            }
+            let (bottom, top) = (at(c.0, c.1 - r), at(c.0, c.1 + r));
+            (
+                (
+                    vec![Curve2::arc(at(c.0, c.1), *r, -FRAC_PI_2, PI)],
+                    bottom,
+                    top,
+                ),
+                Some((
+                    vec![Curve2::arc(at(c.0, c.1), *r, FRAC_PI_2, PI)],
+                    top,
+                    bottom,
+                )),
+            )
+        }
+        Section::Polygon(corners) => {
+            let n = corners.len();
+            if n < 3 {
+                return None;
+            }
+            let (low, high) = corners
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), c| {
+                    (l.min(c.1), h.max(c.1))
+                });
+            let level = 1e-9 * size;
+            let (at_low, at_high) = (
+                |i: usize| corners[i % n].1 <= low + level,
+                |i: usize| corners[i % n].1 >= high - level,
+            );
+            // From the lowest corner that the next one leaves, round to the first highest;
+            // and the other way round.
+            let walk = |forward: bool| -> Option<Vec<(f64, f64)>> {
+                let step = |i: usize| {
+                    if forward {
+                        (i + 1) % n
+                    } else {
+                        (i + n - 1) % n
+                    }
+                };
+                let start = (0..n).find(|&i| at_low(i) && !at_low(step(i)))?;
+                let mut chain = vec![corners[start]];
+                let mut i = start;
+                for _ in 0..n {
+                    i = step(i);
+                    chain.push(corners[i]);
+                    if at_high(i) {
+                        return Some(chain);
+                    }
+                }
+                None
+            };
+            let (one, other) = (walk(true)?, walk(false)?);
+            let reach = |c: &[(f64, f64)]| c.iter().map(|p| p.0).fold(0.0, f64::max);
+            let (far, near) = if reach(&one) >= reach(&other) {
+                (one, other)
+            } else {
+                (other, one)
+            };
+            let curves = |c: &[(f64, f64)]| -> Vec<Curve2> {
+                c.windows(2)
+                    .map(|w| line(at(w[0].0, w[0].1), at(w[1].0, w[1].1)))
+                    .collect()
+            };
+            let ends =
+                |c: &[(f64, f64)]| (at(c[0].0, c[0].1), at(c[c.len() - 1].0, c[c.len() - 1].1));
+            let (start, end) = ends(&far);
+            let hole = reach(&near) > nil;
+            // (A near side partly on the axis is neither a hole nor none.)
+            if hole && near.iter().any(|p| p.0 <= nil) {
+                return None;
+            }
+            let down: Vec<(f64, f64)> = near.iter().rev().copied().collect();
+            let (top, bottom) = ends(&down);
+            (
+                (curves(&far), start, end),
+                hole.then(|| (curves(&down), top, bottom)),
+            )
+        }
+    };
+    // The body's widest and its hole's.
+    let widest = |c: &Curve2| match c {
+        Curve2::Line { a, b, .. } => a.x.max(b.x),
+        Curve2::Arc { center, radius, .. } => center.x + radius,
+        _ => f64::INFINITY,
+    };
+    let big = outer.0.iter().map(widest).fold(0.0, f64::max);
+    // (A convex section's near side bends toward the axis: it is farthest from it at its ends.)
+    let hole = inner.as_ref().map(|(_, top, bottom)| top.x.max(bottom.x));
+    // A slanted side turned about the turn's axis is a cone that touches the body's own cone
+    // along a ruling, which no closed form finds yet: for a turn, upright and level sides (a
+    // drum's) and a ring's only.
+    let upright = outer
+        .0
+        .iter()
+        .chain(inner.iter().flat_map(|c| c.0.iter()))
+        .all(|c| match c {
+            Curve2::Line { a, b, .. } => (a.x - b.x).abs() <= nil || (a.y - b.y).abs() <= nil,
+            _ => matches!(rev.section, Section::Disk { .. }),
+        });
+    if !(big.is_finite() && big > tol::point()) {
+        return None;
+    }
+    let place = |t: f64| {
+        let (q, d) = rigid_at(steps, t);
+        P3::from(q * rev.o.coords + d)
+    };
+    let (c0, c1) = (place(0.0), place(1.0));
+    let z = {
+        let (q, _) = rigid_at(steps, 0.0);
+        (q * rev.a).normalize()
+    };
+    // The way the body moves at its start and at its end, and the turn's axis and angle
+    // (counter-clockwise about it) where it turns.
+    let (m0, m1, turn) = match *step {
+        RigidStep::Slide { from, to } => {
+            let d = to - from;
+            let len = d.norm();
+            if len <= 1e-6 * big || d.dot(&z).abs() > tol::ANGULAR * len {
+                return None;
+            }
+            (d / len, d / len, None)
+        }
+        RigidStep::Turn { axis, from, to } => {
+            let angle = (to - from).abs();
+            let a = axis.dir.into_inner() * (to - from).signum();
+            if z.cross(&a).norm() > tol::ANGULAR || angle <= 1e-6 || !upright {
+                return None;
+            }
+            let out = |c: P3| {
+                let w = c - axis.origin;
+                w - a * w.dot(&a)
+            };
+            let reach = out(c0).norm();
+            // (Clear of the axis, and its end clear of its start the long way round.)
+            if reach <= big * (1.0 + 1e-6) || TAU - angle <= 2.0 * (big / reach).asin() + 1e-3 {
+                return None;
+            }
+            let origin = axis.origin;
+            (
+                a.cross(&(out(c0) / reach)),
+                a.cross(&(out(c1) / reach)),
+                Some((
+                    Axis {
+                        origin,
+                        dir: nalgebra::Unit::new_normalize(a),
+                    },
+                    angle,
+                )),
+            )
+        }
+    };
+    let unit = nalgebra::Unit::new_normalize;
+    let region = |curves: Vec<Curve2>| Region {
+        outer: Loop { curves },
+        holes: vec![],
+        source: Some(0),
+    };
+    // The plane through `o` across the motion `m` there, its first axis to the motion's left
+    // (times `side`) and its second z.
+    let across = |o: P3, m: V3, side: f64| Plane {
+        origin: o,
+        x_dir: unit(z.cross(&m) * side),
+        normal: unit(m * side),
+    };
+    // A side, closed along the axis: from the axis out to its start, along it, and back.
+    let closed = |(curves, start, end): &Chain| -> Vec<Curve2> {
+        let mut all = Vec::new();
+        if start.x > nil {
+            all.push(line(at(0.0, start.y), *start));
+        }
+        all.extend(curves.iter().cloned());
+        if end.x > nil {
+            all.push(line(*end, at(0.0, end.y)));
+        }
+        all.push(line(at(0.0, end.y), at(0.0, start.y)));
+        all
+    };
+    // The filled body's section through its axis: its far side, and that mirrored back down.
+    let slot = {
+        let (curves, start, end) = &outer;
+        let mut all: Vec<Curve2> = curves.clone();
+        if end.x > nil {
+            all.push(line(*end, at(-end.x, end.y)));
+        }
+        for c in curves.iter().rev() {
+            all.push(match c {
+                Curve2::Line { a, b, .. } => line(at(-b.x, b.y), at(-a.x, a.y)),
+                Curve2::Arc {
+                    center,
+                    radius,
+                    start_angle,
+                    sweep,
+                    ..
+                } => Curve2::arc(
+                    at(-center.x, center.y),
+                    *radius,
+                    PI - (start_angle + sweep),
+                    *sweep,
+                ),
+                _ => return None,
+            });
+        }
+        if start.x > nil {
+            all.push(line(at(-start.x, start.y), *start));
+        }
+        all
+    };
+    let made = (|| -> Result<Body> {
+        let mut s = NativeKernel::new();
+        let first = |r: OpResult| -> Result<BodyId> {
+            r.bodies.first().copied().ok_or_else(|| {
+                KernelError::EmptyResult("a wheel moved flat: a piece is empty".into())
+            })
+        };
+        // (A meridian to the motion's left turns counter-clockwise about z through the way
+        // back: the back half; one to its right, the fore half.)
+        let half = |s: &mut NativeKernel, o: P3, m: V3, side: f64| -> Result<BodyId> {
+            let axis = Axis {
+                origin: o,
+                dir: unit(z),
+            };
+            first(s.revolve(
+                &Profile::new(across(o, m, side), vec![region(closed(&outer))]),
+                axis,
+                PI,
+            )?)
+        };
+        let back = half(&mut s, c0, m0, 1.0)?;
+        let fore = half(&mut s, c1, m1, -1.0)?;
+        let slot = Profile::new(across(c0, m0, 1.0), vec![region(slot.clone())]);
+        let between = match turn {
+            Some((axis, angle)) => first(s.revolve(&slot, axis, angle)?)?,
+            None => first(s.extrude_with(&slot, &ExtrudeSpec::blind(unit(m0), (c1 - c0).norm()))?)?,
+        };
+        let mut whole = first(s.boolean(BoolOp::Union, back, &[between, fore])?)?;
+        if let (Some(inner), Some(hole)) = (&inner, hole)
+            && (c1 - c0).norm() < 2.0 * hole * (1.0 - 1e-9)
+        {
+            // The hole: its meridian from the axis to the section's near side.
+            let spool = |s: &mut NativeKernel, o: P3| -> Result<BodyId> {
+                let axis = Axis {
+                    origin: o,
+                    dir: unit(z),
+                };
+                first(s.revolve(
+                    &Profile::new(across(o, m0, 1.0), vec![region(closed(inner))]),
+                    axis,
+                    TAU,
+                )?)
+            };
+            let (h0, h1) = (spool(&mut s, c0)?, spool(&mut s, c1)?);
+            let lens = first(s.boolean(BoolOp::Intersect, h0, &[h1])?)?;
+            whole = first(s.boolean(BoolOp::Subtract, whole, &[lens])?)?;
+        }
+        let body = (**s.get(whole)?).clone();
+        let problems = body.check();
+        if body.solids.len() != 1 || !problems.is_empty() {
+            return Err(KernelError::InvalidResult {
+                op: "a wheel moved flat",
+                why: problems
+                    .into_iter()
+                    .next()
+                    .unwrap_or_else(|| "not one solid".into()),
+            });
+        }
+        Ok(body)
+    })();
+    if crate::native::env_flag!("CADRS_SWEEP_DEBUG")
+        && let Err(e) = &made
+    {
+        eprintln!("a wheel moved flat: {e}");
+    }
+    Some(made.map(|body| OpResult {
+        bodies: vec![k.insert(body)],
+        history: History::default(),
+    }))
+}
+
 pub fn sweep_solid(k: &mut NativeKernel, body: BodyId, motion: &SolidMotion) -> Result<OpResult> {
     // An endless turn or screw of a revolved body: its outline as fine as [`FINE_SLICES`], and
     // where that builds nothing, as [`COARSE_SLICES`].
@@ -1986,7 +3027,7 @@ fn screwed_ball(k: &mut NativeKernel, b: &Body, steps: &[RigidStep]) -> Option<R
     };
     let same = |s: &Surface| {
         matches!(s, Surface::Sphere { f, r: q }
-            if (f.o - centre).norm() <= tol::POINT && (q - r).abs() <= tol::POINT)
+            if (f.o - centre).norm() <= tol::point() && (q - r).abs() <= tol::point())
     };
     if !b.faces.iter().all(|f| same(&f.surf)) {
         return None;
@@ -2004,7 +3045,7 @@ fn screwed_ball(k: &mut NativeKernel, b: &Body, steps: &[RigidStep]) -> Option<R
     };
     let z = axis.dir.into_inner();
     let rise = slide.dot(&z);
-    if turn <= 1e-9 || (slide - z * rise).norm() > tol::POINT {
+    if turn <= 1e-9 || (slide - z * rise).norm() > tol::point() {
         return None;
     }
     let pose = |t: f64| {
@@ -2027,32 +3068,70 @@ fn screwed_ball(k: &mut NativeKernel, b: &Body, steps: &[RigidStep]) -> Option<R
     let ahead = z.cross(&e);
     let tangent = (ahead * a + z * c).normalize();
     let helix_at = |w: f64| foot + (e * w.cos() + ahead * w.sin()) * a + z * (c * w);
-    // How far a point is from the arc: the least over its samples, then by Newton on the
-    // distance's derivative from each sample that is a least among its neighbours.
+    // How far a point is from the arc. About the axis the point is (ρ, φ, h) and the helix's
+    // point at w is (a, w, c w): the distance squared is a² + ρ² − 2aρ cos(w − φ) + (c w − h)²,
+    // and half its derivative g(w) = aρ sin(w − φ) + c (c w − h) turns where cos(w − φ) =
+    // −c²/aρ, twice a turn or never. Between two turns of g a least distance is its one
+    // root, where it rises through zero: found there, and the arc's ends taken with them.
+    // (The least of 1441 samples and a Newton from each low one, before: a fifth of a
+    // screwed ball's time.)
     let from_arc = |p: &P3| -> f64 {
-        const N: usize = 1440;
-        let d2 = |w: f64| (helix_at(w) - p).norm_squared();
-        let ds: Vec<f64> = (0..=N).map(|i| d2(turn * i as f64 / N as f64)).collect();
-        let mut best = ds[0].min(ds[N]);
-        for i in 0..=N {
-            let lo = if i == 0 { f64::INFINITY } else { ds[i - 1] };
-            let hi = if i == N { f64::INFINITY } else { ds[i + 1] };
-            if ds[i] <= lo && ds[i] <= hi {
-                let mut w = turn * i as f64 / N as f64;
-                for _ in 0..12 {
-                    let q = helix_at(w);
-                    let d1 = (-e * w.sin() + ahead * w.cos()) * a + z * c;
-                    let dd = -(e * w.cos() + ahead * w.sin()) * a;
-                    let (g, h) = ((q - p).dot(&d1), d1.norm_squared() + (q - p).dot(&dd));
-                    if h.abs() < 1e-14 {
-                        break;
+        let q = p - foot;
+        let h = q.dot(&z);
+        let (x, y) = (q.dot(&e), q.dot(&ahead));
+        let (rho, phi) = (x.hypot(y), y.atan2(x));
+        let d2 = |w: f64| a * a + rho * rho - 2.0 * a * rho * (w - phi).cos() + (c * w - h).powi(2);
+        let g = |w: f64| a * rho * (w - phi).sin() + c * (c * w - h);
+        let mut cuts = vec![0.0, turn];
+        let k = a * rho;
+        if k > c * c {
+            let s = (-c * c / k).acos();
+            for base in [phi + s, phi - s] {
+                let mut w = base - (base / TAU).floor() * TAU;
+                while w < turn {
+                    if w > 0.0 {
+                        cuts.push(w);
                     }
-                    w = (w - g / h).clamp(0.0, turn);
+                    w += TAU;
                 }
-                best = best.min(d2(w));
             }
+            cuts.sort_by(f64::total_cmp);
         }
-        best.sqrt()
+        let mut best = d2(0.0).min(d2(turn));
+        for pair in cuts.windows(2) {
+            let (mut lo, mut hi) = (pair[0], pair[1]);
+            if !(g(lo) <= 0.0 && g(hi) >= 0.0) || hi <= lo {
+                continue;
+            }
+            // Newton, kept between the ends that bracket the root.
+            let mut w = 0.5 * (lo + hi);
+            for _ in 0..60 {
+                let gw = g(w);
+                if gw > 0.0 {
+                    hi = w;
+                } else {
+                    lo = w;
+                }
+                let slope = k * (w - phi).cos() + c * c;
+                let next = if slope > 0.0 {
+                    w - gw / slope
+                } else {
+                    f64::NAN
+                };
+                let next = if next > lo && next < hi {
+                    next
+                } else {
+                    0.5 * (lo + hi)
+                };
+                if (next - w).abs() <= 1e-15 * (1.0 + w.abs()) {
+                    w = next;
+                    break;
+                }
+                w = next;
+            }
+            best = best.min(d2(w));
+        }
+        best.max(0.0).sqrt()
     };
     // The ball's great circle square to the helix at its start, in four arcs.
     let plane = Plane {
@@ -2157,7 +3236,10 @@ fn screwed_ball(k: &mut NativeKernel, b: &Body, steps: &[RigidStep]) -> Option<R
                 &ExtrudeSpec::blind(nalgebra::Unit::new_normalize(-tangent), 1.5 * r),
             )?;
             let behind = (**scratch.get(behind.bodies[0])?).clone();
-            let ball = b.transformed(&first);
+            // (The ball with its poles on the screw's axis, as a ball made about it has them:
+            // the plane behind it cuts it along a meridian, wherever the ball's own poles were.)
+            let ball = super::blend::ball_frame(first.point(&centre), r, z, e)
+                .unwrap_or_else(|_| b.transformed(&first));
             let opts = super::boolean::BoolOptions::default();
             let mut halves = Vec::new();
             for op in [BoolOp::Intersect, BoolOp::Subtract] {
@@ -2303,6 +3385,7 @@ fn screwed_ball(k: &mut NativeKernel, b: &Body, steps: &[RigidStep]) -> Option<R
                     super::nurbs::H::new(q.x, q.y, q.z, 1.0)
                 };
                 let surf = Surface::Nurbs(std::sync::Arc::new(super::nurbs::NurbsSurface {
+                    screw: None,
                     du: curve.degree,
                     dv: 1,
                     ku: curve.knots.clone(),
@@ -2394,10 +3477,11 @@ fn screwed_ball(k: &mut NativeKernel, b: &Body, steps: &[RigidStep]) -> Option<R
                 seen.iter().filter(|s| **s).count()
             );
         }
-        let mut kept: Vec<Body> = Vec::new();
-        for i in 0..sheets.len() {
+        // (Each sheet's cut is its own: side by side, where they were made one after another,
+        // seventy imprints of a few milliseconds each.)
+        let cut_one = |i: usize| -> Option<Body> {
             if !seen[i] {
-                continue;
+                return None;
             }
             // (By all the others it reaches at once: a crease crosses a face against two
             // stretches of the turn beside it, and a cut by one alone ends inside the face.)
@@ -2452,12 +3536,14 @@ fn screwed_ball(k: &mut NativeKernel, b: &Body, steps: &[RigidStep]) -> Option<R
                     on_it.len()
                 );
             }
-            if !on_it.is_empty() {
-                kept.push(super::kernel::subset(&cur, &on_it, false));
-            }
-        }
+            (!on_it.is_empty()).then(|| super::kernel::subset(&cur, &on_it, false))
+        };
+        let kept: Vec<Option<Body>> =
+            super::par::map_heavy(&(0..sheets.len()).collect::<Vec<usize>>(), true, |&i| {
+                cut_one(i)
+            });
         let mut whole = Body::default();
-        for x in &kept {
+        for x in kept.iter().flatten() {
             whole.append(x);
         }
         super::surfacing::sewn_solid(whole, 1e-5)
@@ -2489,6 +3575,16 @@ fn sweep_solid_at(k: &mut NativeKernel, body: BodyId, motion: &SolidMotion) -> R
         if let Some(r) = slid_ellipsoid(k, &b, steps) {
             return r;
         }
+        if let Some(Ok(r)) = ring_moved_flat(k, &b, steps) {
+            return Ok(r);
+        }
+        // A convex polyhedron turned a whole turn: the solid of revolution of its shadow.
+        if let [RigidStep::Turn { axis, from, to }] = steps.as_slice()
+            && (to - from).abs() >= TAU - 1e-9
+            && let Some(Ok(r)) = polyhedron_turned(k, &b, *axis)
+        {
+            return Ok(r);
+        }
         let mut exact = None;
         // A pipe slid: exactly, as everything within its radius of the strip its spine sweeps.
         if let [RigidStep::Slide { from, to }] = steps.as_slice()
@@ -2513,6 +3609,25 @@ fn sweep_solid_at(k: &mut NativeKernel, body: BodyId, motion: &SolidMotion) -> R
                 return Ok(r);
             }
         }
+        // A cylinder along a radius of the turn axis, turned: its shadow revolved and the pin,
+        // domed, at each end ([`radial_pin_turned`]).
+        match ball_turned_across_axis(k, &b, steps) {
+            Some(Ok(r)) => return Ok(r),
+            Some(Err(e)) => declined(format!("a ball across the axis, its section revolved: {e}")),
+            None => {}
+        }
+        match upright_cylinder_turned(k, &b, steps) {
+            Some(Ok(r)) => return Ok(r),
+            Some(Err(e)) => declined(format!(
+                "a cylinder along the axis, its section revolved: {e}"
+            )),
+            None => {}
+        }
+        match radial_pin_turned(k, &b, steps) {
+            Some(Ok(r)) => return Ok(r),
+            Some(Err(e)) => declined(format!("a radial pin's shadow revolved: {e}")),
+            None => {}
+        }
         if (1..=2).contains(&steps.len()) {
             match super::sweep_faces::by_faces(k, &b, steps) {
                 Ok(r) => return Ok(r),
@@ -2524,10 +3639,12 @@ fn sweep_solid_at(k: &mut NativeKernel, body: BodyId, motion: &SolidMotion) -> R
         }
         // A ball screwed: exactly, its tube and end balls trimmed where they pass through
         // one another.
-        if exact.is_some()
-            && let Some(Ok(r)) = screwed_ball(k, &b, steps)
-        {
-            return Ok(r);
+        if exact.is_some() {
+            match screwed_ball(k, &b, steps) {
+                Some(Ok(r)) => return Ok(r),
+                Some(Err(e)) => declined(format!("a ball screwed, its tube and end balls: {e}")),
+                None => {}
+            }
         }
         // A ball carried by any other motion: the pipe of its radius along its centre's path,
         // a ball at each end, where that path nowhere curves tighter than the ball.
@@ -2586,6 +3703,14 @@ fn sweep_solid_at(k: &mut NativeKernel, body: BodyId, motion: &SolidMotion) -> R
             None => meshed_body(k, &b, &place),
         };
     }
+    // A convex polyhedron turned whole turns about an axis clear of it: the solid of revolution
+    // of its shadow in (distance, height), in closed form.
+    if let SolidMotion::Turn { axis } = *motion
+        && revolved(&b).is_none()
+        && let Some(Ok(r)) = polyhedron_turned(k, &b, axis)
+    {
+        return Ok(r);
+    }
     let rev = revolved(&b).ok_or(KernelError::Unsupported(
         "sweeping solids other than a torus or a convex section revolved",
     ))?;
@@ -2603,7 +3728,7 @@ fn sweep_solid_at(k: &mut NativeKernel, body: BodyId, motion: &SolidMotion) -> R
             from,
             to,
         } => {
-            if !(rise.abs() > tol::POINT && to > from) {
+            if !(rise.abs() > tol::point() && to > from) {
                 return Err(KernelError::InvalidParameter(
                     "A screw needs a rise and a span along its axis".into(),
                 ));
@@ -2611,9 +3736,77 @@ fn sweep_solid_at(k: &mut NativeKernel, body: BodyId, motion: &SolidMotion) -> R
             (axis, TAU / rise, Some((from, to)))
         }
     };
+    let (curves, reach, x, y) = screw_outline(&b, &rev, axis, kk)?;
+    let z = axis.dir.into_inner();
+    let region = Region {
+        outer: Loop { curves },
+        holes: vec![],
+        source: Some(0),
+    };
+    match span {
+        None => {
+            // The half plane through the axis: sketch x out from it, y along it.
+            let plane = Plane {
+                origin: axis.origin,
+                x_dir: nalgebra::Unit::new_normalize(x),
+                normal: nalgebra::Unit::new_normalize(x.cross(&z)),
+            };
+            k.revolve_with(
+                &Profile::new(plane, vec![region]),
+                &RevolveSpec::solid(axis, None),
+            )
+        }
+        Some((from, to)) => {
+            // The plane square to the axis at `from`, its sketch axes x and y; the region turned
+            // to where the screw has it there, then swept up the helix to `to`.
+            let turn = kk * from;
+            let (c, s) = (turn.cos(), turn.sin());
+            let (xr, yr) = (x * c + y * s, y * c - x * s);
+            let plane = Plane {
+                origin: axis.origin + z * from,
+                x_dir: nalgebra::Unit::new_normalize(xr),
+                normal: nalgebra::Unit::new_normalize(xr.cross(&yr)),
+            };
+            // The helix through a point of the region (its first pole's distance, at angle 0
+            // of the plane), rising to `to`.
+            let r0 = reach.max(tol::point());
+            let turns = (to - from) * kk / TAU;
+            let path = helix_path(plane.origin, z, xr, yr, r0, TAU / kk, turns);
+            // Swept by the screw's own motion (a path this short is too little of a helix for
+            // the sweep to recognise one).
+            let prof = Profile::new(plane, vec![region]);
+            let regions = super::profile::regions(&prof)?;
+            let faces = super::profile::merge_regions(&regions)?;
+            let segs = super::sweep::path::path_segments(k, &path)?;
+            let helix =
+                super::sweep::frames::Helix::new(plane.origin, z, xr, yr, r0, TAU / kk / TAU, 0.0);
+            let (built, _) = super::sweep::frames::sweep_seg(
+                &faces,
+                &[],
+                plane,
+                &segs,
+                super::sweep::Frames::Control(SweepControl::None),
+                true,
+                Some(helix),
+            )?;
+            Ok(super::features::Tagged::from_built(built).into_result(k))
+        }
+    }
+}
+
+/// The outline of what solid of revolution `rev` (of body `b`) passes through turned about
+/// `axis` (`kk` the turn a unit along it: 0 for a turn alone), in the section's plane (for a
+/// screw, the plane square to the axis at height 0, polar), with its greatest distance from the
+/// axis and the plane's axes x and y: [`sweep_solid_at`]'s, exact where it can be had.
+fn screw_outline(
+    b: &Body,
+    rev: &Revolved,
+    axis: crate::Axis,
+    kk: f64,
+) -> Result<(Vec<Curve2>, f64, V3, V3)> {
     let z = axis.dir.into_inner();
     let sl = Slicer {
-        body: &rev,
+        body: rev,
         origin: axis.origin,
         z,
         k: kk,
@@ -2675,58 +3868,135 @@ fn sweep_solid_at(k: &mut NativeKernel, body: BodyId, motion: &SolidMotion) -> R
             sliced_outline(&sl, &ol, &p2)
         }
     };
+    Ok((curves, reach, x, y))
+}
+
+/// `target` less what `tool` passes through screwed by `motion` (an endless screw between planes
+/// past the target's ends), where the target is a rod about the screw's axis (a cylinder about it
+/// and two planes square to it): within the rod everything is screwed into itself, so the result
+/// is the rod's section (a disc) less the tool's outline in the plane square to the axis
+/// ([`screw_outline`]), screwed up the rod from its one end to the other. None for any other
+/// target or motion, or where the section's region can't be had or the result isn't sound (the
+/// solid sweep and its cut then).
+fn cut_screwed_rod(
+    k: &mut NativeKernel,
+    target: BodyId,
+    tool: &Body,
+    motion: &SolidMotion,
+) -> Option<OpResult> {
+    let SolidMotion::Screw {
+        axis,
+        rise,
+        from,
+        to,
+    } = *motion
+    else {
+        return None;
+    };
+    if !(rise.abs() > tol::point()) {
+        return None;
+    }
+    let kk = TAU / rise;
+    let z = axis.dir.into_inner().normalize();
+    let rod = std::sync::Arc::clone(k.get(target).ok()?);
+    let size = rod.bbox().diagonal().max(tol::point());
+    let near = 1e-9 * (1.0 + size + (axis.origin - P3::origin()).norm());
+    if rod.solids.len() != 1 {
+        return None;
+    }
+    let (mut radius, mut heights) = (None, Vec::new());
+    for f in &rod.faces {
+        match &f.surf {
+            Surface::Cylinder { f: fr, r } => {
+                let w = fr.o - axis.origin;
+                if fr.z.cross(&z).norm() > 1e-12
+                    || (w - z * w.dot(&z)).norm() > near
+                    || radius.is_some_and(|q: f64| (q - r).abs() > near)
+                {
+                    return None;
+                }
+                radius = Some(*r);
+            }
+            Surface::Plane { f: fr } => {
+                if fr.x.cross(&fr.y).normalize().cross(&z).norm() > 1e-12 {
+                    return None;
+                }
+                heights.push((fr.o - axis.origin).dot(&z));
+            }
+            _ => return None,
+        }
+    }
+    let r = radius?;
+    let [h0, h1] = heights[..] else { return None };
+    let (h0, h1) = (h0.min(h1), h0.max(h1));
+    if !(from < h0 - near && to > h1 + near && h1 - h0 > near) {
+        return None;
+    }
+    // (The whole rod, its side's pieces all of one cylinder: its volume the cylinder's.)
+    let want = std::f64::consts::PI * r * r * (h1 - h0);
+    let got = k.mass_properties(target).ok()?.volume;
+    if (got - want).abs() > 1e-9 * want {
+        return None;
+    }
+    let rev = revolved(tool)?;
+    // (In closed form, else traced finely: the result is the outline's own.)
+    let (curves, _, x, y) = with_slices(EXACT, || screw_outline(tool, &rev, axis, kk)).ok()?;
+    let loops = super::region2::disc_less(nalgebra::Point2::origin(), r, &curves)?;
+    let mut loops = loops.into_iter();
+    let outer = loops.next()?;
+    let holes: Vec<Loop> = loops.map(|curves| Loop { curves }).collect();
     let region = Region {
-        outer: Loop { curves },
-        holes: vec![],
+        outer: Loop { curves: outer },
+        holes,
         source: Some(0),
     };
-    match span {
-        None => {
-            // The half plane through the axis: sketch x out from it, y along it.
-            let plane = Plane {
-                origin: axis.origin,
-                x_dir: nalgebra::Unit::new_normalize(x),
-                normal: nalgebra::Unit::new_normalize(x.cross(&z)),
-            };
-            k.revolve_with(
-                &Profile::new(plane, vec![region]),
-                &RevolveSpec::solid(axis, None),
-            )
+    // The plane square to the axis at the rod's lower end, its axes turned to where the screw
+    // has the section there; the region swept up the helix to the upper end.
+    let turn = kk * h0;
+    let (c, s) = (turn.cos(), turn.sin());
+    let (xr, yr) = (x * c + y * s, y * c - x * s);
+    let plane = Plane {
+        origin: axis.origin + z * h0,
+        x_dir: nalgebra::Unit::new_normalize(xr),
+        normal: nalgebra::Unit::new_normalize(xr.cross(&yr)),
+    };
+    let turns = (h1 - h0) * kk / TAU;
+    let path = helix_path(plane.origin, z, xr, yr, r, TAU / kk, turns);
+    let prof = Profile::new(plane, vec![region]);
+    let made = (|| -> Result<OpResult> {
+        let regions = super::profile::regions(&prof)?;
+        let faces = super::profile::merge_regions(&regions)?;
+        let segs = super::sweep::path::path_segments(k, &path)?;
+        let helix =
+            super::sweep::frames::Helix::new(plane.origin, z, xr, yr, r, TAU / kk / TAU, 0.0);
+        let (built, _) = super::sweep::frames::sweep_seg(
+            &faces,
+            &[],
+            plane,
+            &segs,
+            super::sweep::Frames::Control(SweepControl::None),
+            true,
+            Some(helix),
+        )?;
+        Ok(super::features::Tagged::from_built(built).into_result(k))
+    })();
+    let debug = crate::native::env_flag!("CADRS_SWEEP_SOLID_DEBUG");
+    match made {
+        Ok(res) if res.bodies.len() == 1 && k.sound(res.bodies[0]) => Some(res),
+        Ok(res) => {
+            if debug {
+                eprintln!("screwed rod: not sound");
+            }
+            for id in res.bodies {
+                k.release(id);
+            }
+            None
         }
-        Some((from, to)) => {
-            // The plane square to the axis at `from`, its sketch axes x and y; the region turned
-            // to where the screw has it there, then swept up the helix to `to`.
-            let turn = kk * from;
-            let (c, s) = (turn.cos(), turn.sin());
-            let (xr, yr) = (x * c + y * s, y * c - x * s);
-            let plane = Plane {
-                origin: axis.origin + z * from,
-                x_dir: nalgebra::Unit::new_normalize(xr),
-                normal: nalgebra::Unit::new_normalize(xr.cross(&yr)),
-            };
-            // The helix through a point of the region (its first pole's distance, at angle 0
-            // of the plane), rising to `to`.
-            let r0 = reach.max(tol::POINT);
-            let turns = (to - from) * kk / TAU;
-            let path = helix_path(plane.origin, z, xr, yr, r0, TAU / kk, turns);
-            // Swept by the screw's own motion (a path this short is too little of a helix for
-            // the sweep to recognise one).
-            let prof = Profile::new(plane, vec![region]);
-            let regions = super::profile::regions(&prof)?;
-            let faces = super::profile::merge_regions(&regions)?;
-            let segs = super::sweep::path::path_segments(k, &path)?;
-            let helix =
-                super::sweep::frames::Helix::new(plane.origin, z, xr, yr, r0, TAU / kk / TAU, 0.0);
-            let (built, _) = super::sweep::frames::sweep_seg(
-                &faces,
-                &[],
-                plane,
-                &segs,
-                super::sweep::Frames::Control(SweepControl::None),
-                true,
-                Some(helix),
-            )?;
-            Ok(super::features::Tagged::from_built(built).into_result(k))
+        Err(e) => {
+            if debug {
+                eprintln!("screwed rod: {e}");
+            }
+            None
         }
     }
 }
@@ -3207,10 +4477,10 @@ pub fn offset_meshed(k: &mut NativeKernel, body: BodyId, distance: f64) -> Resul
     }
     let b = std::sync::Arc::clone(k.get(body)?);
     let md =
-        super::mesh_distance::MeshDistance::new(&b, 1e-3 * b.bbox().diagonal().max(tol::POINT))
+        super::mesh_distance::MeshDistance::new(&b, 1e-3 * b.bbox().diagonal().max(tol::point()))
             .ok_or(KernelError::Unsupported(
-                "offsetting a solid whose mesh doesn't close",
-            ))?;
+            "offsetting a solid whose mesh doesn't close",
+        ))?;
     let bb = b.bbox().grow(distance.max(0.0));
     let ext = bb.max - bb.min;
     let h = ext.max() / 100.0;
@@ -3256,7 +4526,7 @@ fn endless_within(target: &Body, tool: &Body, motion: &SolidMotion) -> Option<So
         .bbox()
         .diagonal()
         .max(tool.bbox().diagonal())
-        .max(tol::POINT);
+        .max(tol::point());
     let defl = 1e-3 * size;
     let points = |b: &Body| -> Vec<P3> {
         let (meshes, _) = super::tess::mesh_body(b, defl, 0.3);
@@ -3266,7 +4536,7 @@ fn endless_within(target: &Body, tool: &Body, motion: &SolidMotion) -> Option<So
             .chain(b.verts.iter().map(|v| v.p))
             .collect()
     };
-    let pad = 4.0 * defl + tol::POINT;
+    let pad = 4.0 * defl + tol::point();
     let height = |p: &P3| (p - o).dot(&z);
     let x = any_perpendicular(&z);
     let y = z.cross(&x);
@@ -3293,11 +4563,11 @@ fn endless_within(target: &Body, tool: &Body, motion: &SolidMotion) -> Option<So
         Some((s0, s1)) => {
             // A screw: the slide along the axis, through 0 at a turn of 0.
             let d = s1 - s0;
-            if d.cross(&z).norm() > tol::ANGULAR * d.norm().max(1.0) || d.norm() <= tol::POINT {
+            if d.cross(&z).norm() > tol::ANGULAR * d.norm().max(1.0) || d.norm() <= tol::point() {
                 return None;
             }
             let per = d.dot(&z) / (z_end - a);
-            if (s0.dot(&z) - per * a).abs() > tol::POINT || s0.cross(&z).norm() > tol::POINT {
+            if (s0.dot(&z) - per * a).abs() > tol::point() || s0.cross(&z).norm() > tol::point() {
                 return None;
             }
             let (h0, h1) = reach(target);
@@ -3357,7 +4627,7 @@ fn endless_within(target: &Body, tool: &Body, motion: &SolidMotion) -> Option<So
                         at = k;
                     }
                 }
-                let widen = 4.0 * defl / rmin.max(tol::POINT) + 1e-3;
+                let widen = 4.0 * defl / rmin.max(tol::point()) + 1e-3;
                 let len = TAU - gap + 2.0 * widen;
                 (len < TAU).then_some((angles[at] - widen, len))
             };
@@ -3617,7 +4887,7 @@ fn cut_by_leads(
     let clock = web_time::Instant::now();
     let (axis, angle, rise) = screw_of(steps)?;
     let travel = rise.norm();
-    if travel <= tol::POINT || angle.abs() < 2.0 * TAU {
+    if travel <= tol::point() || angle.abs() < 2.0 * TAU {
         return None;
     }
     // (Along the axis the way the screw advances.)
@@ -3626,7 +4896,7 @@ fn cut_by_leads(
     let o = axis.origin;
     let height = |p: &P3| (p - o).dot(&z);
     let t = std::sync::Arc::clone(k.get(target).ok()?);
-    let size = t.bbox().diagonal().max(tol::POINT);
+    let size = t.bbox().diagonal().max(tol::point());
     let near = 1e-9 * size;
     if t.solids.len() != 1 || t.verts.is_empty() {
         return None;
@@ -3995,7 +5265,7 @@ fn cut_plunges(
     let up = up.try_normalize(tol::TINY)?;
     let segs = super::sweep::path::path_segments(k, path).ok()?;
     let p0 = segs.first()?.start();
-    let near = tol::REL_POINT * b.bbox().diagonal().max(tol::POINT);
+    let near = tol::REL_POINT * b.bbox().diagonal().max(tol::point());
     let height = |p: &P3| p.coords.dot(&up);
     let corners = |bb: &Bbox| {
         let bb = *bb;
@@ -4112,7 +5382,7 @@ fn cut_end_mill_program(
     if b.faces.len() != 3 || b.solids.len() != 1 {
         return None;
     }
-    let size = b.bbox().diagonal().max(tol::POINT);
+    let size = b.bbox().diagonal().max(tol::point());
     let near = tol::REL_POINT * size;
     let along = |v: &V3| v.normalize().cross(&up).norm() < 1e-9;
     let (mut ends, mut radius) = (Vec::new(), None);
@@ -4376,7 +5646,7 @@ fn cut_ball_pass(
     let segs = super::sweep::path::path_segments(k, path).ok()?;
     let p0 = segs.first()?.start();
     let (centre, r, length) = super::sweep_ball_pass::ball_mill(b, &p0, &up)?;
-    let near = tol::REL_POINT * b.bbox().diagonal().max(tol::POINT);
+    let near = tol::REL_POINT * b.bbox().diagonal().max(tol::point());
     let mut centres = vec![p0 + up * centre];
     for s in &segs {
         let (a, z) = (s.start(), s.end());
@@ -4437,6 +5707,9 @@ thread_local! {
 
 /// Notes why an exact way declined the sweep or cut being made (the first few are kept).
 pub(crate) fn declined(why: impl std::fmt::Display) {
+    if crate::native::env_flag!("CADRS_SWEEP_DEBUG") {
+        eprintln!("sweep: declined: {why}");
+    }
     DECLINED.with(|d| {
         let mut d = d.borrow_mut();
         if d.len() < 6 {
@@ -4568,6 +5841,11 @@ fn cut_swept_in(
         return Ok(r);
     }
     if let Some(endless) = endless_within(&**k.get(target)?, &b, motion) {
+        // A rod about the screw's axis, square at its ends, that the screw passes wholly through:
+        // its section less what the tool covers of it, screwed up it (no solid sweep, no cut).
+        if let Some(r) = cut_screwed_rod(k, target, &b, &endless) {
+            return Ok(r);
+        }
         // (Its outline exact, then traced finely, then coarsely: a boolean may take the one and
         // not the other.)
         for n in OUTLINES {
@@ -4672,6 +5950,23 @@ fn cut_swept_in(
     {
         return Ok(r);
     }
+    // A ring moved in its own plane: what it fills, in closed form, cut from the target.
+    if let SolidMotion::Rigid { steps } = motion
+        && let Some(Ok(r)) = ring_moved_flat(k, &b, steps)
+    {
+        let cut = k.boolean(crate::BoolOp::Subtract, target, &r.bodies);
+        for s in &r.bodies {
+            k.release(*s);
+        }
+        if let Ok(c) = cut
+            && c.bodies.iter().all(|&id| k.sound(id))
+        {
+            return Ok(c);
+        }
+        if crate::native::env_flag!("CADRS_SWEEP_DEBUG") {
+            eprintln!("swept cut: the slid ring's sweep wouldn't cut from the target");
+        }
+    }
     // A torus slid: by its envelope first (its leading faces' sweeps cross one another where
     // its outline folds).
     let torus_first = matches!(motion, SolidMotion::Rigid { steps } if slid_torus(&b, steps));
@@ -4736,10 +6031,10 @@ fn cut_swept_in(
     meshing("a cut by a swept solid")?;
     let t = std::sync::Arc::clone(k.get(target)?);
     let tdist =
-        super::mesh_distance::MeshDistance::new(&t, 1e-3 * t.bbox().diagonal().max(tol::POINT))
+        super::mesh_distance::MeshDistance::new(&t, 1e-3 * t.bbox().diagonal().max(tol::point()))
             .ok_or(KernelError::Unsupported(
-                "cutting from a target whose mesh doesn't close",
-            ))?;
+            "cutting from a target whose mesh doesn't close",
+        ))?;
     let td = |p: &P3| -tdist.distance(p);
     let within = Some((t.bbox(), &td as &(dyn Fn(&P3) -> f64 + Sync)));
     let rev = revolved(&b);
@@ -4749,7 +6044,7 @@ fn cut_swept_in(
         None => {
             md = super::mesh_distance::MeshDistance::new(
                 &b,
-                1e-3 * b.bbox().diagonal().max(tol::POINT),
+                1e-3 * b.bbox().diagonal().max(tol::point()),
             )
             .ok_or(KernelError::Unsupported(
                 "sweeping a solid whose mesh doesn't close",
@@ -4797,7 +6092,7 @@ fn end_mill_along(
     let up = up.try_normalize(tol::TINY)?;
     let segs = super::sweep::path::path_segments(k, path).ok()?;
     let p0 = segs.first()?.start();
-    let size = b.bbox().diagonal().max(crate::native::tol::POINT);
+    let size = b.bbox().diagonal().max(crate::native::tol::point());
     let near = tol::REL_POINT * size.max((segs.last()?.end() - p0).norm());
     for s in &segs {
         for i in 0..=16 {
@@ -4968,10 +6263,11 @@ fn torus_along(
 /// [`meshed`] with the body's distance from its own mesh (closed, within a thousandth of its
 /// reach).
 fn meshed_body(k: &mut NativeKernel, b: &Body, place: &Place) -> Result<OpResult> {
-    let md = super::mesh_distance::MeshDistance::new(b, 1e-3 * b.bbox().diagonal().max(tol::POINT))
-        .ok_or(KernelError::Unsupported(
-            "sweeping a solid whose mesh doesn't close (for its distance)",
-        ))?;
+    let md =
+        super::mesh_distance::MeshDistance::new(b, 1e-3 * b.bbox().diagonal().max(tol::point()))
+            .ok_or(KernelError::Unsupported(
+                "sweeping a solid whose mesh doesn't close (for its distance)",
+            ))?;
     meshed(k, b, &|p| md.distance(p), place)
 }
 
@@ -4997,7 +6293,7 @@ fn upright_revolution_along(
     let segs = super::sweep::path::path_segments(k, path).ok()?;
     let (first, last) = (segs.first()?, segs.last()?);
     let p0 = first.start();
-    let size = b.bbox().diagonal().max(crate::native::tol::POINT);
+    let size = b.bbox().diagonal().max(crate::native::tol::point());
     let near = tol::REL_POINT * size.max((last.end() - p0).norm());
     // The path in the plane square to `up` through its start.
     for s in &segs {
@@ -5401,7 +6697,7 @@ impl PathFrames {
         let mut me = PathFrames {
             segs,
             table,
-            total: at.max(tol::POINT),
+            total: at.max(tol::point()),
             up,
             start: (nalgebra::Matrix3::identity(), P3::origin()),
         };
@@ -5563,7 +6859,7 @@ fn meshed_within(
     // The places sampled, and their inverses (world to body: x ↦ R x − e): 160, or more for a
     // motion that moves the body's box farther than a fiftieth of its reach between them.
     let bb0 = b.bbox();
-    let reach = bb0.diagonal().max(tol::POINT);
+    let reach = bb0.diagonal().max(tol::point());
     let mut nt = 160usize;
     let step_of = |nt: usize| {
         (0..nt)
@@ -5684,7 +6980,7 @@ fn ball_along(k: &mut NativeKernel, b: &Body, steps: &[RigidStep]) -> Option<Res
     };
     let same = |s: &Surface| {
         matches!(s, Surface::Sphere { f, r: q }
-            if (f.o - centre).norm() <= tol::POINT && (q - r).abs() <= tol::POINT)
+            if (f.o - centre).norm() <= tol::point() && (q - r).abs() <= tol::point())
     };
     if !b.faces.iter().all(|f| same(&f.surf)) || b.solids.len() != 1 {
         return None;
@@ -5799,4 +7095,663 @@ fn ball_along(k: &mut NativeKernel, b: &Body, steps: &[RigidStep]) -> Option<Res
         })
     };
     Some(run(k))
+}
+
+/// A whole ball reaching across a turn's axis (its centre nearer the axis than its radius),
+/// turned by one step: everything it passes through, exactly. About the axis, at distance ρ and
+/// height z, the ball covers the angles within w(ρ, z) of its centre's (|p − c|² ≤ r² is
+/// cos φ ≥ (ρ² + d² + z² − r²) / 2ρd, one interval about 0, or the whole circle), so turned from
+/// θ₀ to θ₁ it covers [θ₀ − w, θ₁ + w]: its section in the half plane through its centre (the
+/// disc cut off at the axis) revolved from θ₀ to θ₁, with the whole ball at each end. (A ball
+/// clear of the axis is [`ball_along`]'s.) None for any other body or motion.
+fn ball_turned_across_axis(
+    k: &mut NativeKernel,
+    b: &Body,
+    steps: &[RigidStep],
+) -> Option<Result<OpResult>> {
+    let [RigidStep::Turn { axis, from, to }] = steps else {
+        return None;
+    };
+    let (lo, hi) = (from.min(*to), from.max(*to));
+    let span = hi - lo;
+    let [f] = b.faces.as_slice() else {
+        return None;
+    };
+    let Surface::Sphere { f: fr, r } = &f.surf else {
+        return None;
+    };
+    let r = *r;
+    if b.solids.len() != 1
+        || b.shells.len() != 1
+        || !b.shells[0].closed
+        || super::classify::outward_sign(f) != Some(1.0)
+        || !(span > 0.0 && span < TAU * (1.0 - 1e-9))
+    {
+        return None;
+    }
+    let z = axis.dir.into_inner();
+    let foot = axis.origin + z * (fr.o - axis.origin).dot(&z);
+    let out = fr.o - foot;
+    let d = out.norm();
+    // Across the axis, by more than a sliver (on it, the ball turns into itself).
+    if !(d > 1e-6 * r && d < r * (1.0 - 1e-6)) {
+        return None;
+    }
+    let a = out / d;
+    let turned = |t: f64| a * t.cos() + z.cross(&a) * t.sin();
+    let hh = (r * r - d * d).sqrt();
+    let beta = hh.atan2(-d);
+    let p2 = |x: f64, y: f64| nalgebra::Point2::new(x, y);
+    let run = |k: &mut NativeKernel| -> Result<OpResult> {
+        let dir = turned(lo);
+        let plane = Plane {
+            origin: foot,
+            x_dir: nalgebra::Unit::new_normalize(dir),
+            normal: nalgebra::Unit::new_normalize(dir.cross(&z)),
+        };
+        // The disc about (d, 0) of radius r, out from the axis: its arc from where it leaves
+        // the axis below round to where it meets it above, then down the axis.
+        let section = Region {
+            outer: Loop {
+                curves: vec![
+                    Curve2::Arc {
+                        center: p2(d, 0.0),
+                        radius: r,
+                        start_angle: -beta,
+                        sweep: 2.0 * beta,
+                        source: None,
+                    },
+                    Curve2::Line {
+                        a: p2(0.0, hh),
+                        b: p2(0.0, -hh),
+                        source: None,
+                    },
+                ],
+            },
+            holes: vec![],
+            source: None,
+        };
+        let swept = k.revolve_with(
+            &Profile::new(plane, vec![section]),
+            &RevolveSpec::solid(
+                Axis {
+                    origin: foot,
+                    dir: axis.dir,
+                },
+                Some(span),
+            ),
+        )?;
+        let [swept] = swept.bodies[..] else {
+            return Err(KernelError::InvalidResult {
+                op: "sweep",
+                why: "a ball's revolved section isn't one body".into(),
+            });
+        };
+        let mut ends = Vec::new();
+        for t in [lo, hi] {
+            ends.extend(
+                k.primitive(&Primitive::ball(foot + turned(t) * d, r))?
+                    .bodies,
+            );
+        }
+        let joined = k.boolean(BoolOp::Union, swept, &ends);
+        k.release(swept);
+        for e in ends {
+            k.release(e);
+        }
+        let joined = joined?;
+        let [j] = joined.bodies[..] else {
+            return Err(KernelError::InvalidResult {
+                op: "sweep",
+                why: "a ball's revolved section and its end balls aren't one body".into(),
+            });
+        };
+        Ok(OpResult {
+            bodies: vec![j],
+            ..Default::default()
+        })
+    };
+    Some(run(k))
+}
+
+/// A solid cylinder standing parallel to a turn's axis (not about it), turned by one step:
+/// everything it passes through, exactly, as [`ball_turned_across_axis`] has a ball's. Each of
+/// its slices square to the axis is a disc, which covers the angles about the axis within some
+/// w(ρ) of its centre's (or the whole circle, where the disc holds the axis), so turned from θ₀
+/// to θ₁ the cylinder covers its section in the half plane through its axis (out from the axis,
+/// or from it where the cylinder reaches across it, to the far side) revolved from θ₀ to θ₁,
+/// and itself at each end. None for any other body or motion.
+fn upright_cylinder_turned(
+    k: &mut NativeKernel,
+    b: &Body,
+    steps: &[RigidStep],
+) -> Option<Result<OpResult>> {
+    let [RigidStep::Turn { axis, from, to }] = steps else {
+        return None;
+    };
+    let (lo, hi) = (from.min(*to), from.max(*to));
+    let span = hi - lo;
+    if b.solids.len() != 1 || b.faces.len() != 3 || !(span > 0.0 && span < TAU * (1.0 - 1e-9)) {
+        return None;
+    }
+    let rev = revolved(b)?;
+    let Section::Polygon(corners) = &rev.section else {
+        return None;
+    };
+    let r = corners.iter().map(|c| c.0).fold(0.0, f64::max);
+    let (h0, h1) = corners
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), c| {
+            (a.min(c.1), b.max(c.1))
+        });
+    let near = 1e-9 * (1.0 + (h1 - h0).max(r));
+    if corners.len() != 4
+        || !(r > near && h1 - h0 > near)
+        || !corners.iter().all(|c| {
+            (c.0.abs() <= near || (c.0 - r).abs() <= near)
+                && ((c.1 - h0).abs() <= near || (c.1 - h1).abs() <= near)
+        })
+    {
+        return None;
+    }
+    let z = axis.dir.into_inner();
+    let a = rev.a.normalize();
+    if a.cross(&z).norm() > 1e-12 {
+        return None;
+    }
+    // Its axis's foot on the turn axis, how far out it stands, and its ends' heights there.
+    let foot = axis.origin + z * (rev.o - axis.origin).dot(&z);
+    let out = rev.o - foot;
+    let d = out.norm();
+    if !(d > 1e-6 * r) {
+        return None;
+    }
+    let dir0 = out / d;
+    let s = a.dot(&z);
+    let (z0, z1) = ((h0 * s).min(h1 * s), (h0 * s).max(h1 * s));
+    let (rho0, rho1) = ((d - r).max(0.0), d + r);
+    let turned = |t: f64| dir0 * t.cos() + z.cross(&dir0) * t.sin();
+    let p2 = |x: f64, y: f64| nalgebra::Point2::new(x, y);
+    let line = |p: nalgebra::Point2<f64>, q: nalgebra::Point2<f64>| Curve2::Line {
+        a: p,
+        b: q,
+        source: None,
+    };
+    let run = |k: &mut NativeKernel| -> Result<OpResult> {
+        let dir = turned(lo);
+        let plane = Plane {
+            origin: foot,
+            x_dir: nalgebra::Unit::new_normalize(dir),
+            normal: nalgebra::Unit::new_normalize(dir.cross(&z)),
+        };
+        let section = Region {
+            outer: Loop {
+                curves: vec![
+                    line(p2(rho0, z0), p2(rho1, z0)),
+                    line(p2(rho1, z0), p2(rho1, z1)),
+                    line(p2(rho1, z1), p2(rho0, z1)),
+                    line(p2(rho0, z1), p2(rho0, z0)),
+                ],
+            },
+            holes: vec![],
+            source: None,
+        };
+        let swept = k.revolve_with(
+            &Profile::new(plane, vec![section]),
+            &RevolveSpec::solid(
+                Axis {
+                    origin: foot,
+                    dir: axis.dir,
+                },
+                Some(span),
+            ),
+        )?;
+        let [swept] = swept.bodies[..] else {
+            return Err(KernelError::InvalidResult {
+                op: "sweep",
+                why: "a cylinder's revolved section isn't one body".into(),
+            });
+        };
+        // The cylinder at each end of the turn.
+        let mut ends = Vec::new();
+        for t in [0.0, 1.0] {
+            let (q, d) = rigid_at(steps, t);
+            ends.push(k.insert(b.transformed(&Affine {
+                m: q.into_inner(),
+                t: d,
+            })));
+        }
+        let joined = k.boolean(BoolOp::Union, swept, &ends);
+        k.release(swept);
+        for e in ends {
+            k.release(e);
+        }
+        let joined = joined?;
+        let [j] = joined.bodies[..] else {
+            return Err(KernelError::InvalidResult {
+                op: "sweep",
+                why: "a cylinder's revolved section and its ends aren't one body".into(),
+            });
+        };
+        Ok(OpResult {
+            bodies: vec![j],
+            ..Default::default()
+        })
+    };
+    Some(run(k))
+}
+
+/// A solid cylinder lying along a radius of a turn's axis (its own axis meets the turn's square
+/// to it, the cylinder clear of it), turned by one step: everything it passes through, exactly.
+/// About the turn axis, at distance ρ and height z (measured from where the axes meet, along the
+/// turn axis), the cylinder of radius r from x₀ to x₁ out along its axis covers the angles within
+/// some w(ρ, z) of its own, with a gap about its own for ρ past x₁ (beyond its far end) that the
+/// turn fills; its shadow in (ρ, z) is |z| ≤ r, x₀ ≤ ρ ≤ √(x₁² + r² − z²). Turned from θ₀ to θ₁
+/// it covers [θ₀ − w, θ₁ + w] there: the shadow revolved from θ₀ to θ₁, with at each end the
+/// cylinder and the gap beyond it, which is the ball of radius √(x₁² + r²) about where the axes
+/// meet, cut off by the plane of its far end: the pin domed. (The turn must be at least the
+/// cylinder's angular width, 2·atan(r / x₀), so the gaps close.) The result's volume is held to
+/// the shadow's by Pappus and the domed pin's. None for any other body or motion.
+fn radial_pin_turned(
+    k: &mut NativeKernel,
+    b: &Body,
+    steps: &[RigidStep],
+) -> Option<Result<OpResult>> {
+    let [RigidStep::Turn { axis, from, to }] = steps else {
+        return None;
+    };
+    let (lo, hi) = (from.min(*to), from.max(*to));
+    let span = hi - lo;
+    if b.solids.len() != 1 || b.faces.len() != 3 || !(span > 0.0) {
+        return None;
+    }
+    let rev = revolved(b)?;
+    let Section::Polygon(corners) = &rev.section else {
+        return None;
+    };
+    // The section a rectangle against the axis: the cylinder's radius and its two ends.
+    let r = corners.iter().map(|c| c.0).fold(0.0, f64::max);
+    let (h0, h1) = corners
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), c| {
+            (a.min(c.1), b.max(c.1))
+        });
+    let size = (h1 - h0).max(r);
+    let near = 1e-9 * (1.0 + size);
+    if corners.len() != 4
+        || !(r > near && h1 - h0 > near)
+        || !corners.iter().all(|c| {
+            (c.0.abs() <= near || (c.0 - r).abs() <= near)
+                && ((c.1 - h0).abs() <= near || (c.1 - h1).abs() <= near)
+        })
+    {
+        return None;
+    }
+    let z = axis.dir.into_inner();
+    let mut a = rev.a.normalize();
+    if a.dot(&z).abs() > 1e-12 {
+        return None;
+    }
+    // Where the axes meet: the foot on the turn axis of the cylinder's axis, which must pass
+    // through it.
+    let c = axis.origin + z * (rev.o - axis.origin).dot(&z);
+    let off = rev.o - c;
+    if (off - a * off.dot(&a)).norm() > near {
+        return None;
+    }
+    let (mut x0, mut x1) = (off.dot(&a) + h0, off.dot(&a) + h1);
+    if x1 <= 0.0 {
+        a = -a;
+        (x0, x1) = (-x1, -x0);
+    }
+    let w = (r / x0).atan();
+    if !(x0 > near) || span < 2.0 * w * (1.0 + 1e-9) || span + 2.0 * w >= TAU * (1.0 - 1e-9) {
+        return None;
+    }
+    let rs = x1.hypot(r);
+    let turned = |t: f64| a * t.cos() + z.cross(&a) * t.sin();
+    let p2 = |x: f64, y: f64| nalgebra::Point2::new(x, y);
+    let line = |p: nalgebra::Point2<f64>, q: nalgebra::Point2<f64>| Curve2::Line {
+        a: p,
+        b: q,
+        source: None,
+    };
+    let arc = |t0: f64, sw: f64| Curve2::Arc {
+        center: p2(0.0, 0.0),
+        radius: rs,
+        start_angle: t0,
+        sweep: sw,
+        source: None,
+    };
+    let region = |curves: Vec<Curve2>| Region {
+        outer: Loop { curves },
+        holes: vec![],
+        source: None,
+    };
+    let tip = (r / x1).atan();
+    let run = |k: &mut NativeKernel| -> Result<OpResult> {
+        // The shadow, in the half plane at θ₀: out along the pin, up the turn axis.
+        let dir = turned(lo);
+        let plane = Plane {
+            origin: c,
+            x_dir: nalgebra::Unit::new_normalize(dir),
+            normal: nalgebra::Unit::new_normalize(dir.cross(&z)),
+        };
+        let shadow = region(vec![
+            line(p2(x0, -r), p2(x1, -r)),
+            arc(-tip, 2.0 * tip),
+            line(p2(x1, r), p2(x0, r)),
+            line(p2(x0, r), p2(x0, -r)),
+        ]);
+        let swept = k.revolve_with(
+            &Profile::new(plane, vec![shadow]),
+            &RevolveSpec::solid(
+                Axis {
+                    origin: c,
+                    dir: axis.dir,
+                },
+                Some(span),
+            ),
+        )?;
+        let [swept] = swept.bodies[..] else {
+            return Err(KernelError::InvalidResult {
+                op: "sweep",
+                why: "a pin's swept shadow isn't one body".into(),
+            });
+        };
+        // The pin domed, at each end of the turn, the half of it outside the turn: its half
+        // section (out along it, up the turn axis) revolved half a turn about its own axis,
+        // from up the turn axis away from the turn. (Its flat face, its section through both
+        // axes, is the shadow: it meets the shadow's revolve along that face, where a whole pin
+        // would also touch the slot's roof and floor along lines, tangent, which the union
+        // finds slowly.)
+        let mut ends = Vec::new();
+        for (t, back) in [(lo, 1.0), (hi, -1.0)] {
+            let dir = turned(t);
+            let plane = Plane {
+                origin: c,
+                x_dir: nalgebra::Unit::new_normalize(dir),
+                normal: nalgebra::Unit::new_normalize(dir.cross(&z)),
+            };
+            let half = region(vec![
+                line(p2(x0, 0.0), p2(rs, 0.0)),
+                arc(0.0, tip),
+                line(p2(x1, r), p2(x0, r)),
+                line(p2(x0, r), p2(x0, 0.0)),
+            ]);
+            // (Turned about +dir, up the turn axis goes to −(z × dir): back against the turn.)
+            let pin = k.revolve_with(
+                &Profile::new(plane, vec![half]),
+                &RevolveSpec::solid(
+                    Axis {
+                        origin: c,
+                        dir: nalgebra::Unit::new_normalize(dir * back),
+                    },
+                    Some(PI),
+                ),
+            )?;
+            ends.extend(pin.bodies);
+        }
+        let joined = k.boolean(BoolOp::Union, swept, &ends);
+        k.release(swept);
+        for e in ends {
+            k.release(e);
+        }
+        let joined = joined?;
+        let [j] = joined.bodies[..] else {
+            return Err(KernelError::InvalidResult {
+                op: "sweep",
+                why: "a pin's swept shadow and its ends aren't one body".into(),
+            });
+        };
+        // Pappus's shadow, and a half of a domed pin at each end.
+        let cap = rs - x1;
+        let want = span * r * (rs * rs - x0 * x0 - r * r / 3.0)
+            + std::f64::consts::PI * r * r * (x1 - x0)
+            + std::f64::consts::PI * cap * cap * (3.0 * rs - cap) / 3.0;
+        let got = super::mass::body_volume(k.get(j)?);
+        if (got - want).abs() > 1e-9 * want {
+            k.release(j);
+            return Err(KernelError::InvalidResult {
+                op: "sweep",
+                why: format!("a pin's swept volume {got}, not {want}"),
+            });
+        }
+        Ok(OpResult {
+            bodies: vec![j],
+            ..Default::default()
+        })
+    };
+    Some(run(k))
+}
+
+/// [`super::offset::round::shell`]'s inward shell `t` thick of a solid of revolution whose
+/// section is a convex polygon (its faces planes square to the axis, cylinders and cones about
+/// it), open at the `remove` faces, by its section: the cavity is the section with each kept
+/// face's edge moved in by t (the removed faces' and the axis's left where they are), the
+/// shell the section less that, revolved. Each face of the result on a face of the body's
+/// surface is traced to it; the walls moved in are left for the caller to trace. None for any
+/// other body, a cavity that meets the section's boundary in more than one stretch (a side
+/// removed between two caps), or a result whose volume isn't the sections' by Pappus.
+pub(crate) fn shelled_revolved(
+    b: &Body,
+    remove: &[usize],
+    t: f64,
+) -> Option<(Body, Vec<Vec<super::blend::FaceSrc>>)> {
+    type V2 = (f64, f64);
+    let rev = revolved(b)?;
+    let Section::Polygon(outer) = &rev.section else {
+        return None;
+    };
+    let n = outer.len();
+    let size = b.bbox().diagonal().max(t);
+    let near = 1e-9 * (1.0 + size);
+    let on_axis = |p: V2| p.0.abs() <= near;
+    let at = |p: V2| rev.o + rev.e1 * p.0 + rev.a * p.1;
+    // Each edge's face (None along the axis); every face some edge's.
+    let mut edge_face: Vec<Option<usize>> = Vec::with_capacity(n);
+    for i in 0..n {
+        let (p, q) = (outer[i], outer[(i + 1) % n]);
+        if on_axis(p) && on_axis(q) {
+            edge_face.push(None);
+            continue;
+        }
+        let m = at((0.5 * (p.0 + q.0), 0.5 * (p.1 + q.1)));
+        let on: Vec<usize> = (0..b.faces.len())
+            .filter(|&fi| b.faces[fi].surf.distance(&m) <= 1e-7 * (1.0 + size))
+            .collect();
+        let [f] = on[..] else { return None };
+        edge_face.push(Some(f));
+    }
+    if (0..b.faces.len()).any(|fi| !edge_face.contains(&Some(fi)))
+        || remove.iter().any(|f| !edge_face.contains(&Some(*f)))
+    {
+        return None;
+    }
+    // The cavity: the section clipped by each kept edge's line moved in by t (each vertex
+    // with whether the edge from it is such a line).
+    let mut cav: Vec<(V2, bool)> = outer.iter().map(|&p| (p, false)).collect();
+    for i in 0..n {
+        let Some(f) = edge_face[i] else { continue };
+        if remove.contains(&f) {
+            continue;
+        }
+        let (p, q) = (outer[i], outer[(i + 1) % n]);
+        let (dx, dy) = (q.0 - p.0, q.1 - p.1);
+        let l = dx.hypot(dy);
+        // Inward: to the left of the counter-clockwise boundary.
+        let (nx, ny) = (-dy / l, dx / l);
+        let off = nx * p.0 + ny * p.1 + t;
+        let h = |v: V2| nx * v.0 + ny * v.1 - off;
+        let m = cav.len();
+        let mut out: Vec<(V2, bool)> = Vec::with_capacity(m + 2);
+        for k in 0..m {
+            let ((a, fa), (bq, _)) = (cav[k], cav[(k + 1) % m]);
+            let (ha, hb) = (h(a), h(bq));
+            let cut = |s: f64| (a.0 + (bq.0 - a.0) * s, a.1 + (bq.1 - a.1) * s);
+            match (ha >= 0.0, hb >= 0.0) {
+                (true, true) => out.push((a, fa)),
+                (true, false) => {
+                    out.push((a, fa));
+                    out.push((cut(ha / (ha - hb)), true));
+                }
+                (false, true) => out.push((cut(ha / (ha - hb)), fa)),
+                (false, false) => {}
+            }
+        }
+        out.dedup_by(|x, y| (x.0.0 - y.0.0).hypot(x.0.1 - y.0.1) <= near);
+        if out.len() >= 2 && {
+            let (f0, fl) = (out[0].0, out[out.len() - 1].0);
+            (f0.0 - fl.0).hypot(f0.1 - fl.1) <= near
+        } {
+            out.pop();
+        }
+        if out.len() < 3 {
+            return None;
+        }
+        cav = out;
+    }
+    let area = |poly: &[V2]| {
+        let m = poly.len();
+        let (mut a, mut mo) = (0.0, 0.0);
+        for i in 0..m {
+            let (p, q) = (poly[i], poly[(i + 1) % m]);
+            let c = p.0 * q.1 - q.0 * p.1;
+            a += c;
+            mo += c * (p.0 + q.0);
+        }
+        (a / 2.0, std::f64::consts::TAU * mo / 6.0)
+    };
+    let cav_pts: Vec<V2> = cav.iter().map(|c| c.0).collect();
+    let (ca, cv) = area(&cav_pts);
+    if !(ca > near * size) {
+        return None;
+    }
+    // The moved lines one stretch of the cavity's boundary: from cs round to ce.
+    let m = cav.len();
+    let starts: Vec<usize> = (0..m)
+        .filter(|&k| cav[k].1 && !cav[(k + m - 1) % m].1)
+        .collect();
+    let [cs] = starts[..] else { return None };
+    let mut ce = cs;
+    while cav[ce].1 {
+        ce = (ce + 1) % m;
+        if ce == cs {
+            return None;
+        }
+    }
+    // The shell's section: from cs along the outer boundary to ce, back along the moved lines.
+    let param = |v: V2| -> Option<(usize, f64)> {
+        (0..n).find_map(|i| {
+            let (p, q) = (outer[i], outer[(i + 1) % n]);
+            let (dx, dy) = (q.0 - p.0, q.1 - p.1);
+            let l2 = dx * dx + dy * dy;
+            let s = ((v.0 - p.0) * dx + (v.1 - p.1) * dy) / l2;
+            let (fx, fy) = (p.0 + dx * s, p.1 + dy * s);
+            ((fx - v.0).hypot(fy - v.1) <= near && (-1e-12..=1.0 + 1e-12).contains(&s))
+                .then_some((i, s))
+        })
+    };
+    let (ps, pe) = (cav[cs].0, cav[ce].0);
+    let (is, ss) = param(ps)?;
+    let (ie, se) = param(pe)?;
+    let mut ring: Vec<V2> = vec![ps];
+    // The outer corners between: from is's end to ie's start (all round where both lie on
+    // one edge, ce before cs).
+    let mut steps = (ie + n - is) % n;
+    if steps == 0 && se < ss {
+        steps = n;
+    }
+    for k in 1..=steps {
+        ring.push(outer[(is + k) % n]);
+    }
+    ring.push(pe);
+    let mut k = ce;
+    while k != cs {
+        k = (k + m - 1) % m;
+        if k != cs {
+            ring.push(cav[k].0);
+        }
+    }
+    ring.dedup_by(|x, y| (x.0 - y.0).hypot(x.1 - y.1) <= near);
+    if ring.len() >= 2
+        && (ring[0].0 - ring[ring.len() - 1].0).hypot(ring[0].1 - ring[ring.len() - 1].1) <= near
+    {
+        ring.pop();
+    }
+    if ring.len() < 3 {
+        return None;
+    }
+    let (_, rv) = area(&ring);
+    let (_, ov) = area(outer);
+    if (rv - (ov - cv)).abs() > 1e-9 * ov.abs() {
+        return None;
+    }
+    let pt = |p: V2| nalgebra::Point2::new(p.0, p.1);
+    let curves: Vec<Curve2> = (0..ring.len())
+        .map(|i| Curve2::Line {
+            a: pt(ring[i]),
+            b: pt(ring[(i + 1) % ring.len()]),
+            source: None,
+        })
+        .collect();
+    let region = Region {
+        outer: Loop { curves },
+        holes: vec![],
+        source: Some(0),
+    };
+    let plane = Plane {
+        origin: rev.o,
+        x_dir: nalgebra::Unit::new_normalize(rev.e1),
+        normal: nalgebra::Unit::new_normalize(rev.e1.cross(&rev.a)),
+    };
+    let axis = Axis {
+        origin: rev.o,
+        dir: nalgebra::Unit::new_normalize(rev.a),
+    };
+    let mut k = NativeKernel::new();
+    let r = k
+        .revolve_with(
+            &Profile::new(plane, vec![region]),
+            &RevolveSpec::solid(axis, None),
+        )
+        .ok()?;
+    let body = (**k.get(*r.bodies.first()?).ok()?).clone();
+    let got = super::mass::body_volume(&body);
+    if !body.check().is_empty() || (got - rv).abs() > 1e-9 * rv.abs().max(1e-12) {
+        return None;
+    }
+    // Each face on a face of the body's surface, facing the same way: that face's.
+    let src = (0..body.faces.len())
+        .map(|fi| {
+            let f = &body.faces[fi];
+            let uvs: Vec<P2> = f
+                .loops
+                .iter()
+                .flatten()
+                .map(|c| {
+                    let e = &body.edges[c.edge];
+                    let q = c.pc.point(e.mid_t());
+                    P2::new(q.x, q.y)
+                })
+                .collect();
+            let (u, v) = uvs.iter().fold((0.0, 0.0), |s, q| (s.0 + q.x, s.1 + q.y));
+            let (u, v) = (u / uvs.len() as f64, v / uvs.len() as f64);
+            let p = f.surf.eval(u, v);
+            let nf = f.surf.normal(u, v).normalize() * if f.sense { 1.0 } else { -1.0 };
+            (0..b.faces.len())
+                .find(|&g| {
+                    let og = &b.faces[g];
+                    og.surf.distance(&p) <= 1e-7 * (1.0 + size) && {
+                        let (ou, ov) = og.surf.project(&p, None);
+                        let no =
+                            og.surf.normal(ou, ov).normalize() * if og.sense { 1.0 } else { -1.0 };
+                        no.dot(&nf) > 0.99
+                    }
+                })
+                .map(|g| vec![super::blend::FaceSrc::Input(g)])
+                .unwrap_or_default()
+        })
+        .collect();
+    Some((body, src))
 }

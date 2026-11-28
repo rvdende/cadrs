@@ -53,6 +53,7 @@ pub mod jog_slider;
 pub mod list;
 pub mod menu;
 pub mod name_popup;
+pub mod node_graph;
 pub mod path_field;
 pub mod progress;
 pub mod qr;
@@ -139,7 +140,8 @@ pub use feature_dialog::{
     FeatureDialog, FeatureDialogAccept, FeatureDialogCancel, FeatureDialogState,
 };
 pub use file_picker::{
-    FilePicked, FilePickerState, FilesPicked, open_file_picker, open_files_picker,
+    FileGroup, FilePicked, FilePickerState, FilesPicked, open_file_picker,
+    open_file_picker_grouped, open_files_picker,
 };
 pub use float_bar::FloatBar;
 pub use floating_panel::{FloatingPanel, FloatingPanelBody, FloatingPanelClose, panel_caption};
@@ -170,7 +172,7 @@ pub use quick_dim::{
 };
 pub use radio::{RadioChange, RadioGroup, RadioGroupState, RadioOption};
 pub use responsive::HideBelow;
-pub use scrollbar::{WheelScroll, horizontal_scrollbar, vertical_scrollbar};
+pub use scrollbar::{WheelScroll, WheelScrollX, horizontal_scrollbar, vertical_scrollbar};
 pub use search_select::{SearchSelect, SearchSelectPick, SearchSelectState};
 pub use segmented::{Segmented, SegmentedSelect, SegmentedState};
 pub use selectable_text::{
@@ -187,7 +189,9 @@ pub use selection_list::{
 pub use shortcut_key::ShortcutKey;
 pub use side_nav::{SideNav, SideNavSelect, SideNavState};
 pub use spinner::Spinner;
-pub use splitter::{HoverCursor, Splitter, SplitterMoved, horizontal_splitter};
+pub use splitter::{
+    HoverCursor, Splitter, SplitterMoved, horizontal_splitter, left_edge, top_edge,
+};
 pub use style::{ForceState, InheritFg, Selected, StateColors, VisualState, Visuals};
 pub use surface::RenderSurface;
 pub use switch::{Switch, SwitchChange, SwitchState};
@@ -220,6 +224,11 @@ pub use version_graph::{
 /// commands it knows; the text is `name arg arg…`.
 #[derive(Message, Debug, Clone, PartialEq, Eq)]
 pub struct ScriptCommand(pub String);
+
+/// Answers a scripted scenario's `ExpectValue` queries (`"volume Part 1"`, `"parts"`) with a
+/// number from the app's state. The app sets it: the harness can't see the document.
+#[derive(Resource, Clone, Copy)]
+pub struct ScriptProbe(pub fn(&mut World, &str) -> Result<f64, String>);
 
 /// Background work the screen is still waiting for (drawing views being projected, P3C.7, a
 /// rebuild, a view animation, a section's caps): scripted steps wait until it is done, so they
@@ -326,6 +335,7 @@ impl Plugin for CadrsUiPlugin {
             .add_plugins(progress::ProgressPlugin)
             .add_plugins(entry_list::EntryListPlugin)
             .add_plugins(name_popup::NamePopupPlugin)
+            .add_plugins(node_graph::NodeGraphPlugin)
             .add_plugins((
                 floating_panel::FloatingPanelPlugin,
                 segmented::SegmentedPlugin,

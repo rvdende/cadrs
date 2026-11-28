@@ -1,5 +1,6 @@
 # cadrs
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
+[![Discord](https://img.shields.io/badge/chat-Discord-5865f2.svg?logo=discord&logoColor=white)](https://discord.gg/AmmqETBTKg)
 
 <!-- Download buttons: the latest release's files under their names without the version (see
 .github/workflows/release.yml), the version on each badge read from GitHub by shields.io. macOS
@@ -10,6 +11,10 @@ build; then link it to https://github.com/rvdende/cadrs/releases/latest/download
   <a href="https://github.com/rvdende/cadrs/releases/latest/download/cadrs-universal-macos.dmg"><img alt="Download for macOS" src="https://img.shields.io/github/v/release/rvdende/cadrs?style=for-the-badge&include_prereleases&label=macOS&color=444444&logo=apple"></a>
   <a href="https://github.com/rvdende/cadrs/releases/latest/download/cadrs-x86_64-linux.tar.gz"><img alt="Download for Linux" src="https://img.shields.io/github/v/release/rvdende/cadrs?style=for-the-badge&label=Linux&color=e95420&logo=linux&logoColor=white"></a>
 </p>
+
+<a href="https://cadrs.net"><img alt="cadrs with a housing open in a Part Studio: the part turns round, is cut by a section view, and two of its sketches open" src="site/images/tour.gif"></a>
+
+[cadrs.net](https://cadrs.net) presents cadrs in twelve languages. You can [use cadrs in the browser](https://cadrs.net/app/) or read the [documentation](https://cadrs.net/docs/).
 
 **A parametric, feature-based CAD app written in Rust**, with a Bevy UI and its own pure-Rust
 B-rep modeling kernel. Its workflow is sketch on a plane, constrain and dimension,
@@ -41,6 +46,24 @@ it with `/mcp` the first time; `claude mcp list` shows whether it is connected).
 `claude mcp add --transport http cadrs http://127.0.0.1:7680/mcp` does the same, and other
 clients take the URL in their MCP settings.
 
+### Installing on Windows
+
+- **Installer**: download `cadrs-x86_64-windows-setup.exe` from the
+  [latest release](https://github.com/rvdende/cadrs/releases/latest) and run it. It installs for
+  your user only (no admin rights) and adds cadrs to the Start Menu. cadrs updates itself; uninstall
+  it from **Settings › Apps**. Your documents stay.
+- **Zip**: unpack `cadrs-x86_64-windows.zip` anywhere and run `cadrs.exe`. Nothing is installed.
+- The builds aren't signed yet, so the first time, Windows may say "Windows protected your PC":
+  click **More info**, then **Run anyway**.
+
+### Documentation
+
+The user documentation is at [cadrs.net/docs](https://cadrs.net/docs/): how cadrs is organized,
+the keyboard shortcuts and the preferences. It's built with [mdBook](https://rust-lang.github.io/mdBook/)
+from the Markdown in [docs/](docs/src/SUMMARY.md); `mdbook serve docs` shows it locally while
+you edit. The keyboard shortcuts and preferences pages are made from the code:
+`CADRS_BLESS=1 cargo test -p cadrs_app --lib docs_reference` writes them again.
+
 ### Codebase
 
 | Crate | What it is |
@@ -67,4 +90,4 @@ Thank you to:
 
 [Sponsor cadrs on GitHub](https://github.com/sponsors/rvdende). 
 
-<!-- sponsors --><a href="https://github.com/thomasfla"><img src="https:&#x2F;&#x2F;github.com&#x2F;thomasfla.png" width="60px" alt="User avatar: Thomas Flayols" /></a><a href="https://github.com/corsinone"><img src="https:&#x2F;&#x2F;github.com&#x2F;corsinone.png" width="60px" alt="User avatar: Gianluca Corsini" /></a><!-- sponsors -->
+<!-- sponsors --><a href="https://github.com/corsinone"><img src="https:&#x2F;&#x2F;github.com&#x2F;corsinone.png" width="60px" alt="User avatar: Gianluca Corsini" /></a><!-- sponsors -->

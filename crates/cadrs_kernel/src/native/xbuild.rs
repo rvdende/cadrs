@@ -35,7 +35,7 @@ use std::sync::Arc;
 
 use super::curve::Curve;
 use super::math::*;
-use super::nurbs::{NurbsCurve, NurbsSurface};
+use super::nurbs::{H, NurbsCurve, NurbsSurface};
 use super::pcurve;
 use super::surface::Surface;
 use super::tol;
@@ -542,7 +542,7 @@ fn snap_tiny(c: Curve) -> Curve {
             .map(|h| (h.x / h.w).abs().max((h.y / h.w).abs()))
             .fold(0.0, f64::max),
     };
-    let tiny = 1e-13 * size.max(crate::native::tol::POINT);
+    let tiny = 1e-13 * size.max(crate::native::tol::point());
     let z = |x: f64| if x.abs() < tiny { 0.0 } else { x };
     let p = |q: &P3| P3::new(z(q.x), z(q.y), z(q.z));
     let v = |q: &V3| V3::new(z(q.x), z(q.y), z(q.z));
@@ -665,7 +665,7 @@ fn pcurve_unsnapped_found(
         let on = |pc: &Curve| {
             samples(pc).iter().all(|&t| {
                 let q = pc.point(t);
-                (s.eval(q.x, q.y) - c.point(t)).norm() < tol::POINT
+                (s.eval(q.x, q.y) - c.point(t)).norm() < tol::point()
             })
         };
         if on(&pc) {
@@ -1210,7 +1210,7 @@ impl XBuilder {
     /// face's surface and the edge alone, so the same whatever the threads.
     fn fit_pcurves(&mut self, dropped: &[bool]) {
         use rayon::prelude::*;
-        let edges = &self.body.edges;
+        let (edges, verts) = (&self.body.edges, &self.body.verts);
         let one = |(fi, f): (usize, &XFace)| -> Vec<((usize, usize), Curve)> {
             let per = periods(&f.surf);
             let mut seen = std::collections::HashSet::new();
@@ -1220,11 +1220,12 @@ impl XBuilder {
                 .filter(|(e, _)| seen.insert(*e))
                 .map(|&(e, _)| {
                     let ed = &edges[e];
+                    let pc = snap_tiny(pcurve_unsnapped_on(
+                        &f.surf, &per, &ed.curve, ed.t[0], ed.t[1], ed.tol,
+                    ));
                     (
                         (fi, e),
-                        snap_tiny(pcurve_unsnapped_on(
-                            &f.surf, &per, &ed.curve, ed.t[0], ed.t[1], ed.tol,
-                        )),
+                        Self::ends_on_vertices(verts, &f.surf, &per, ed, pc),
                     )
                 })
                 .collect()
@@ -1251,7 +1252,49 @@ impl XBuilder {
     /// The p-curve of edge `e` on `s`.
     fn pc_raw(&self, s: &Surface, e: usize) -> Curve {
         let ed = &self.body.edges[e];
-        pcurve_checked_tol(s, &ed.curve, ed.t[0], ed.t[1], ed.tol)
+        let pc = pcurve_checked_tol(s, &ed.curve, ed.t[0], ed.t[1], ed.tol);
+        Self::ends_on_vertices(&self.body.verts, s, &periods(s), ed, pc)
+    }
+
+    /// A fitted p-curve with each end moved to its vertex, where the file's curve ends off the
+    /// vertex: the p-curves of a loop then meet in (u, v) at the vertices they share, as they
+    /// meet in space. (Where a surface's parameters run slowly, a gap of 0.02 mm at an end can be
+    /// 0.2 in v.) A move further than a quarter of the edge's chord is left out.
+    fn ends_on_vertices(
+        verts: &[Vertex],
+        s: &Surface,
+        per: &Periods,
+        ed: &Edge,
+        pc: Curve,
+    ) -> Curve {
+        let Curve::Nurbs(n) = &pc else {
+            return pc;
+        };
+        if ed.degenerate || !n.is_clamped() {
+            return pc;
+        }
+        let chord = (ed.curve.point(ed.t[1]) - ed.curve.point(ed.t[0])).norm();
+        let mut m = (**n).clone();
+        let last = m.cps.len() - 1;
+        let mut moved = false;
+        for (k, i) in [(0, 0), (1, last)] {
+            let Some(vx) = verts.get(ed.v[k]) else {
+                continue;
+            };
+            let d = (ed.curve.point(ed.t[k]) - vx.p).norm();
+            if d <= tol::POINT || d > chord / 4.0 {
+                continue;
+            }
+            let q = pc.point(ed.t[k]);
+            let (u, v) = project(s, per, &vx.p, Some((q.x, q.y)), d.max(5e-4));
+            if (s.eval(u, v) - vx.p).norm() > d {
+                continue;
+            }
+            let w = m.cps[i][3];
+            m.cps[i] = H::new(u * w, v * w, 0.0, w);
+            moved = true;
+        }
+        if moved { Curve::Nurbs(Arc::new(m)) } else { pc }
     }
 
     /// Whether moving along u at `uv` leaves the surface point in place (a pole or an apex):
@@ -1681,6 +1724,46 @@ impl XBuilder {
         v
     }
 
+    /// Edges running through a pole of a sphere they bound, split there: a rim along a great
+    /// circle through the sphere's axis (Parasolid's STEP of a half dome cut along its axis,
+    /// CADEvolve 744) jumps half a turn in u at each pole it passes, inside the edge, where no
+    /// p-curve follows it; split, each piece keeps to one meridian and the jump is a joint the
+    /// loop's trace resolves (as at a pole a file's loop reaches at a vertex).
+    fn split_at_poles(&mut self, dropped: &[bool]) {
+        for fi in 0..self.faces.len() {
+            if dropped[fi] {
+                continue;
+            }
+            let (poles, r) = match &self.faces[fi].surf {
+                Surface::Sphere { f, r } => ([f.o + f.z * *r, f.o - f.z * *r], *r),
+                _ => continue,
+            };
+            let mut work: Vec<usize> = self.faces[fi].loops.iter().flatten().map(|c| c.0).collect();
+            work.sort_unstable();
+            work.dedup();
+            while let Some(e) = work.pop() {
+                let ed = &self.body.edges[e];
+                if ed.degenerate {
+                    continue;
+                }
+                let near = (r * 1e-7).max(ed.tol);
+                let (t0, t1) = (ed.t[0].min(ed.t[1]), ed.t[0].max(ed.t[1]));
+                let at = poles.iter().find_map(|p| {
+                    let t = ed.curve.closest(p, t0, t1);
+                    let q = ed.curve.point(t);
+                    let inside = (q - ed.curve.point(t0)).norm() > 10.0 * near
+                        && (q - ed.curve.point(t1)).norm() > 10.0 * near;
+                    ((q - p).norm() <= near && inside).then_some(t)
+                });
+                if let Some(t) = at {
+                    self.split_edge(e, t);
+                    work.push(e);
+                    work.push(self.body.edges.len() - 1);
+                }
+            }
+        }
+    }
+
     /// A vertex at `p`: an existing one within the join distance, else a new one.
     fn vertex_at(&mut self, p: P3) -> usize {
         let verts = &self.body.verts;
@@ -1840,6 +1923,8 @@ impl XBuilder {
         };
         let per = periods(s);
         let mut n: NurbsSurface = (**n0).clone();
+        // (Its parameters moved: a screw's turn no longer v as it was.)
+        n.screw = None;
         let mut changed = false;
         for (dir, p) in [(0usize, per.pu), (1, per.pv)] {
             let Some(pd) = p else { continue };
@@ -1906,7 +1991,15 @@ impl XBuilder {
         let ta = &traces[0];
         let qa = ta.ends[0].0;
         let va = self.co_start(a_loop[0].0, a_loop[0].1);
-        let Some(seam) = iso_u(&s, qa.x) else {
+        // A closed spline surface's seam inside its own range: past its ends it is only its
+        // end spans run on (a trace's u may lie a period or two off).
+        let spline = !s.u_periodic() && !s.v_periodic();
+        let per = periods(&s);
+        let seam_u = match (spline, per.pu, per.domain) {
+            (true, Some(p), Some(((u0, _), _))) if p > 0.0 => u0 + (qa.x - u0).rem_euclid(p),
+            _ => qa.x,
+        };
+        let Some(seam) = iso_u(&s, seam_u) else {
             return false;
         };
         match wrapping.len() {
@@ -1919,6 +2012,12 @@ impl XBuilder {
                 let Some((k, inner)) = self.find_u(&self.faces[fi].loops[lb].clone(), tb, qa.x)
                 else {
                     return false;
+                };
+                // Where the second loop's trace meets the seam: its v there (projecting
+                // its vertex from the first loop's can land at a closed spline's other end).
+                let traced_v = match inner {
+                    None => tb.ends[k].0.y,
+                    Some(t) => tb.pcs[k].point(t).y,
                 };
                 let (kb, vbv) = match inner {
                     None => (
@@ -1935,8 +2034,17 @@ impl XBuilder {
                 };
                 let b_loop = self.faces[fi].loops[lb].clone();
                 let pb = self.body.verts[vbv].p;
-                let (_, vb_param) = s.project(&pb, Some((qa.x, qa.y)));
+                let (_, vb_param) = if spline {
+                    s.project(&pb, Some((seam_u, traced_v)))
+                } else {
+                    s.project(&pb, Some((qa.x, qa.y)))
+                };
                 let va_param = qa.y;
+                // (A seam from a loop to a point of the same v on a closed spline is no seam:
+                // the loops meet there, or the projection went to the surface's other end.)
+                if spline && (vb_param - va_param).abs() < tol::ROUNDOFF {
+                    return false;
+                }
                 let fwd_seam = self.iso_edge(seam, va, va_param, vbv, vb_param);
                 let mut nl: Vec<(usize, bool)> = a_loop.clone();
                 nl.push(fwd_seam);
@@ -2172,6 +2280,7 @@ impl XBuilder {
                 dropped[fi] = true;
             }
         }
+        self.split_at_poles(&dropped);
         prof.mark("loops and surfaces");
         self.fit_pcurves(&dropped);
         prof.mark("p-curves");
@@ -2218,6 +2327,40 @@ impl XBuilder {
             }
         }
         prof.mark("senses");
+        // A whole sphere or torus with holes and no outer bound (each loop runs clockwise about
+        // the face, none round the surface: Parasolid's STEP of a sphere with 506 spikes fused
+        // on, CADEvolve 2472, which was read as the one spike's base it took for the outer
+        // loop): bounded by its seam as well, as a face with no bounds is.
+        for fi in 0..nf {
+            if dropped[fi]
+                || self.faces[fi].loops.is_empty()
+                || !matches!(
+                    self.faces[fi].surf,
+                    Surface::Sphere { .. } | Surface::Torus { .. }
+                )
+            {
+                continue;
+            }
+            let s = self.faces[fi].surf.clone();
+            let sense = self.faces[fi].sense;
+            let all_holes = self.faces[fi].loops.iter().all(|l| {
+                let t = self.trace(fi, &s, l);
+                if t.wu != 0 || t.wv != 0 || t.free.iter().chain(&t.free_v).any(|&f| f) {
+                    return false;
+                }
+                let z = vec![0; l.len()];
+                let a = Self::trace_area(&s, &self.body, l, &t, &z, &z);
+                a.abs() > tol::DEGENERATE && (a > 0.0) != sense
+            });
+            if all_holes {
+                let holes = std::mem::take(&mut self.faces[fi].loops);
+                if self.close_whole(fi) {
+                    self.faces[fi].loops.extend(holes);
+                } else {
+                    self.faces[fi].loops = holes;
+                }
+            }
+        }
         // A whole sphere or torus bounded only by slits (a seam and a cut, each edge used both
         // ways: loops enclosing no area, as SMLib writes some spheres) is bounded by its seams
         // instead, as SMLib reads it; the slits' edges are dropped.
@@ -2259,10 +2402,11 @@ impl XBuilder {
         }
         prof.mark("slits");
         // Seams (they may split edges of other faces, so trace again after each).
+        let mut unseamed = vec![false; nf];
         for _round in 0..4 {
             let mut changed = false;
             for fi in 0..nf {
-                if dropped[fi] {
+                if dropped[fi] || unseamed[fi] {
                     continue;
                 }
                 let s = self.faces[fi].surf.clone();
@@ -2282,8 +2426,17 @@ impl XBuilder {
                 if wrapping.is_empty() {
                     continue;
                 }
+                // A closed spline surface (no period of its own) that takes no seam is left as
+                // the file gave it, as before such surfaces were given seams: whatever the try
+                // changed (an edge split for the seam's end) is undone.
+                let spline = !s.u_periodic() && !s.v_periodic();
+                let saved = spline.then(|| (self.body.clone(), self.faces[fi].clone()));
                 if self.add_seam(fi, &wrapping) {
                     changed = true;
+                } else if let Some((body, face)) = saved {
+                    self.body = body;
+                    self.faces[fi] = face;
+                    unseamed[fi] = true;
                 } else {
                     self.warnings.push(format!(
                         "face {fi}: loops wrap around the surface and no seam could be added"
@@ -2633,7 +2786,7 @@ pub fn orient_shells(b: &mut Body, always: bool) -> usize {
                 .then(|| super::mass::faces_volume(&super::kernel::subset(b, &faces, false)))
                 .filter(|v| v.is_finite() && *v != 0.0);
             let shift = bb.center().coords;
-            let defl = (bb.diagonal() * 1e-2).max(tol::POINT);
+            let defl = (bb.diagonal() * 1e-2).max(tol::point());
             let es = || super::tess::edge_samples(b, defl, 0.5);
             let vol: f64 = exact.unwrap_or_else(|| {
                 let es = es();
@@ -2860,6 +3013,43 @@ mod tests {
         assert!(j.validate().is_ok());
         assert!((j.point(2.0) - cubic.point(2.0)).norm() < 1e-9);
         assert!((j.point(5.0) - P3::new(5.0, (4f64.sin()) / 2.0, 0.0)).norm() < 1e-9);
+    }
+
+    /// A file's curve ending off its vertex, within the vertex's tolerance: the fitted p-curve
+    /// still ends at the vertex, so a loop's p-curves meet in (u, v) where its edges meet in
+    /// space. Here 1 unit of v is 100 mm, so the curve's 0.02 mm gap would be 2e-4 in v
+    /// (NIST's nist_ctc_05_asme1_rd.stp: 0.018 mm, 0.18 in v of a B-spline face).
+    #[test]
+    fn a_fitted_pcurve_ends_at_its_vertex_not_at_its_curves_end() {
+        // The plane z = 0 as a bilinear B-spline: x = 10 u, y = 100 v.
+        let h = |x: f64, y: f64| super::super::nurbs::hom(&P3::new(x, y, 0.0), 1.0);
+        let s = Surface::Nurbs(Arc::new(NurbsSurface {
+            du: 1,
+            dv: 1,
+            ku: vec![0.0, 0.0, 1.0, 1.0],
+            kv: vec![0.0, 0.0, 1.0, 1.0],
+            cps: vec![
+                vec![h(0.0, 0.0), h(0.0, 100.0)],
+                vec![h(10.0, 0.0), h(10.0, 100.0)],
+            ],
+            screw: None,
+        }));
+        let (p0, p1) = (P3::new(2.0, 20.0, 0.0), P3::new(8.0, 60.0, 0.0));
+        let mut xb = XBuilder::new();
+        let (a, b) = (xb.vertex(p0), xb.vertex(p1));
+        // The curve runs past p1 and 0.02 mm to its side: its end is off the vertex.
+        let off = P3::new(8.0 + 0.02, 60.0, 0.0);
+        let (c, _) = Curve::line(p0, off);
+        let e = xb.edge(c, a, b).expect("the edge");
+        let ed = xb.body.edges[e].clone();
+        assert!((ed.point(ed.t[1]) - p1).norm() > 0.01);
+        let pc = xb.pc_raw(&s, e);
+        let at = |t: f64| {
+            let q = pc.point(t);
+            s.eval(q.x, q.y)
+        };
+        assert!((at(ed.t[0]) - p0).norm() < 1e-9);
+        assert!((at(ed.t[1]) - p1).norm() < 1e-9, "{:?}", at(ed.t[1]));
     }
 
     /// An edge along a closed spline ending at the spline's start (its vertex projects to the

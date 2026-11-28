@@ -40,7 +40,6 @@ use super::surface::Surface;
 use super::tol;
 use super::topo::{Body, CheckLevel, Coedge, Face, Shell};
 use crate::*;
-use rayon::prelude::*;
 use std::collections::HashMap;
 
 mod fan;
@@ -114,13 +113,6 @@ impl Budget {
     }
 }
 
-/// Whether `n` independent pieces of fillet work (heavy each) go to rayon's threads: only with
-/// more than one piece and more than one thread (on one, the hand-over to its worker and back
-/// costs more than it saves on small fillets). See [`super::par`].
-pub(crate) fn parallel(n: usize) -> bool {
-    super::par::threads_for(n, true) && rayon::current_num_threads() > 1
-}
-
 fn unsupported(why: &'static str) -> KernelError {
     KernelError::Unsupported(why)
 }
@@ -133,6 +125,10 @@ fn failed(stage: &'static str, why: &str) -> KernelError {
         why: why.into(),
     }
 }
+
+/// Why a fillet fails that no ball touches both faces at its edge's middle: the blend tool
+/// can't build it either (its rails cross), so it isn't tried ([`super::blend::fillet`]).
+pub(crate) const NO_BALL: &str = "the fillet is too large for the faces at the edge";
 
 /// A radius too large for the faces at its edge.
 fn too_large(why: &str) -> KernelError {
@@ -833,9 +829,7 @@ fn edge_fillet(
         .filter_map(|i| wedge(b, &ef, ed.t[0] + (ed.t[1] - ed.t[0]) * i as f64 / 8.0).map(|w| w.2))
         .fold(std::f64::consts::PI, f64::min);
     ef.reach = ef.reach.max(2.0 * rr / (theta / 2.0).tan().max(1e-3) + rr);
-    ef.mid = ef
-        .ball(b, tm, None)
-        .ok_or_else(|| too_large("the fillet is too large for the faces at the edge"))?;
+    ef.mid = ef.ball(b, tm, None).ok_or_else(|| too_large(NO_BALL))?;
     // The centre on the side the faces' normals say (inside a convex edge, outside a concave
     // one), and the contacts on the faces' sides of the edge (not a far branch of a curved
     // surface).
@@ -6061,10 +6055,9 @@ fn plan(
         let pieces = pieces_of(b, e, law, flat, ratio, budget, &mut own)?;
         Ok((pieces, own))
     };
-    let each: Vec<Result<(Pieces, Vec<Ball>)>> = if parallel(edges.len()) {
-        edges.par_iter().zip(ratios).map(one).collect()
-    } else {
-        edges.iter().zip(ratios).map(one).collect()
+    let each: Vec<Result<(Pieces, Vec<Ball>)>> = {
+        let jobs: Vec<_> = edges.iter().zip(ratios).collect();
+        super::par::map_heavy(&jobs, true, |&job| one(job))
     };
     // An edge where the ball has no place (along a round as big as the fillet, which a chain
     // runs round: the round's own ball is the fillet's there) is left out, for its neighbours'
@@ -7402,6 +7395,11 @@ fn face_pcurve(s: &Surface, c: &Curve, t0: f64, t1: f64, near: Option<P2>) -> Cu
 /// many-span curves); a circle on a B-spline surface the same, as eight spans. `None`
 /// otherwise or for other curves.
 fn quick_pcurve(s: &Surface, c: &Curve, t0: f64, t1: f64) -> Option<Curve> {
+    // (On a plane the p-curve is the curve's own, mapped affinely: [`super::pcurve::pcurve`]
+    // has it exactly, without projecting.)
+    if matches!(s, Surface::Plane { .. }) {
+        return None;
+    }
     let pieces = match c {
         Curve::Nurbs(_) => c.pieces(t0, t1),
         // A circle on a B-spline surface (its p-curve a fitted one anyway): as eight spans.
@@ -7669,8 +7667,8 @@ fn split(b: &Body, f: &Face, cuts: &[usize], given: &dyn Fn(usize) -> Option<Cur
         let (p, q) = (a.uv_at(0.0), a.uv_at(1.0));
         a.v[0] == a.v[1]
             && (p - q).norm() <= tol::REL_POINT * (1.0 + p.coords.abs().max())
-            && (e.point(e.t[0]) - e.point(e.mid_t())).norm() <= e.tol.max(tol::POINT)
-            && (e.point(e.t[1]) - e.point(e.mid_t())).norm() <= e.tol.max(tol::POINT)
+            && (e.point(e.t[0]) - e.point(e.mid_t())).norm() <= e.tol.max(tol::point())
+            && (e.point(e.t[1]) - e.point(e.mid_t())).norm() <= e.tol.max(tol::point())
     };
     // So is a slit into the face: an arc out to a vertex and the next straight back along it (a
     // face a read or built model left with a crack), where no cut ends at its tip: the tracing
@@ -9042,7 +9040,7 @@ fn cliff(
         let xe = &b.edges[x];
         let tx = xe.curve.closest(&at.p, xe.t[0] - 1e6, xe.t[1] + 1e6);
         if tx >= xe.t[0] - tol::ROUNDOFF && tx <= xe.t[1] + tol::ROUNDOFF {
-            let xv = vertex_on_boundary(nb, g, &at.p, tol.max(tol::POINT)).ok_or_else(|| {
+            let xv = vertex_on_boundary(nb, g, &at.p, tol.max(tol::point())).ok_or_else(|| {
                 failed(
                     "corner",
                     "a fillet's cut round a corner isn't on the corner's edge",
@@ -10283,7 +10281,7 @@ impl FaceTest {
             .iter()
             .flatten()
             .map(|c| b.edges[c.edge].tol)
-            .fold(1e3 * tol::POINT, f64::max);
+            .fold(1e3 * tol::point(), f64::max);
         let make = || {
             let polys = super::classify::face_polygons(b, f);
             let boxes = super::classify::poly_boxes(&polys, &f.surf);
@@ -10560,7 +10558,7 @@ fn junction_point(b: &Body, ef: &EdgeFillet, ball: &Ball, k: usize) -> Option<(f
         }
         let t = x.curve.closest(&q, x.t[0], x.t[1]);
         let at = x.point(t);
-        if (at - q).norm() > reach || sd(g, &q) <= tol::POINT {
+        if (at - q).norm() > reach || sd(g, &q) <= tol::point() {
             continue;
         }
         // Across the edge from the face: against the way into the face there (its normal
@@ -11196,7 +11194,7 @@ fn ring_cut(
     let vs: Vec<usize> = corners
         .iter()
         .map(|(m, g)| {
-            vertex_on_boundary(nb, *g, &m.p, tol.max(tol::POINT)).ok_or_else(|| {
+            vertex_on_boundary(nb, *g, &m.p, tol.max(tol::point())).ok_or_else(|| {
                 failed(
                     "corner",
                     "a fillet's cut round a corner isn't on the corner's edge",
@@ -11489,7 +11487,7 @@ fn chamfer_offsets_angled_at(
         // The crossing nearest the edge: the other face's own, not its surface's far side.
         let sq = hits
             .into_iter()
-            .filter(|&x| x > tol::POINT)
+            .filter(|&x| x > tol::point())
             .min_by(|x, y| {
                 (line.point(*x) - p)
                     .norm()
@@ -12078,6 +12076,109 @@ pub(crate) fn fully_checked(b: &Body) -> bool {
     FULLY_CHECKED.with(|c| c.borrow().as_ref().is_some_and(|x| x == b))
 }
 
+/// The one radius of `edges`' laws, each a constant fillet (ratio 1); None where they vary.
+fn uniform_radius(edges: &[RadiusLaw], ratios: &[Ratio]) -> Option<f64> {
+    let r = edges.first()?.1.first()?.1;
+    let same = edges.iter().all(|(_, law)| {
+        law.iter()
+            .all(|x| (x.1 - r).abs() <= tol::REL_POINT * (1.0 + r))
+    });
+    let plain = ratios
+        .iter()
+        .all(|q| q.1.is_none() && (q.0 - 1.0).abs() <= tol::REL_POINT);
+    (same && plain && r > 0.0).then_some(r)
+}
+
+/// Every edge of convex polyhedron `b` (planes, one loop each, convex straight edges)
+/// filleted at one constant radius r: the set of points within r of `b` moved in by r, which is
+/// its sharp inset by r grown by a ball of radius r ([`grown_convex`]: each face moved back
+/// out, a cylinder about each edge, a ball at each corner). The ball rolling along an edge
+/// touches both faces with its centre on the inset's edge, so the round is that tube; at a
+/// corner the ball about the inset's vertex. None unless the inset keeps every face, edge and
+/// vertex in place (a face narrower than 2r vanishes).
+///
+/// [`grown_convex`]: super::offset::round::grown_convex
+fn convex_all_edges(
+    b: &Body,
+    input: BodyId,
+    edges: &[RadiusLaw],
+    ratios: &[Ratio],
+) -> Option<(Body, Vec<Vec<FaceSrc>>)> {
+    let r = edges.first()?.1.first()?.1;
+    let mut chosen = vec![false; b.edges.len()];
+    for (e, law) in edges {
+        if law
+            .iter()
+            .any(|x| (x.1 - r).abs() > tol::REL_POINT * (1.0 + r))
+        {
+            return None;
+        }
+        *chosen.get_mut(*e)? = true;
+    }
+    if !(r > 0.0)
+        || ratios
+            .iter()
+            .any(|q| q.1.is_some() || (q.0 - 1.0).abs() > tol::REL_POINT)
+        || b.edges.iter().zip(&chosen).any(|(e, c)| !c || e.degenerate)
+        || b.faces
+            .iter()
+            .any(|f| !matches!(f.surf, Surface::Plane { .. }) || f.loops.len() != 1)
+    {
+        return None;
+    }
+    let inset = super::offset::sharp::offset_sharp(b, &vec![-r; b.faces.len()]).ok()?;
+    if inset.faces.len() != b.faces.len()
+        || inset.edges.len() != b.edges.len()
+        || inset.verts.len() != b.verts.len()
+    {
+        return None;
+    }
+    // Face for face and edge for edge: the same normals and directions.
+    let normal = |b: &Body, f: usize| match &b.faces[f].surf {
+        Surface::Plane { f: fr } => {
+            Some(fr.x.cross(&fr.y).normalize() * if b.faces[f].sense { 1.0 } else { -1.0 })
+        }
+        _ => None,
+    };
+    for f in 0..b.faces.len() {
+        if (normal(b, f)? - normal(&inset, f)?).norm() > tol::ANGULAR {
+            return None;
+        }
+    }
+    for (e, ei) in b.edges.iter().zip(&inset.edges) {
+        let (a, c) = (e.curve.tangent(e.mid_t()), ei.curve.tangent(ei.mid_t()));
+        if a.normalize().cross(&c.normalize()).norm() > tol::ANGULAR || a.dot(&c) <= 0.0 {
+            return None;
+        }
+    }
+    if !inset.check().is_empty() {
+        return None;
+    }
+    let grown = super::offset::round::grown_convex_with(&inset, r, false)?;
+    let corners: Vec<usize> = (0..inset.verts.len())
+        .filter(|&v| inset.edges.iter().any(|e| e.v.contains(&v)))
+        .collect();
+    if grown.faces.len() != b.faces.len() + b.edges.len() + corners.len() {
+        return None;
+    }
+    let mut src: Vec<Vec<FaceSrc>> = (0..b.faces.len())
+        .map(|i| vec![FaceSrc::Input(i)])
+        .collect();
+    src.extend((0..b.edges.len()).map(|e| {
+        vec![FaceSrc::New(Origin::FromEdge {
+            body: input,
+            edge: EdgeId(e as u64),
+        })]
+    }));
+    src.extend(corners.into_iter().map(|v| {
+        vec![FaceSrc::New(Origin::FromVertex {
+            body: input,
+            vertex: VertexId(super::blend::vertex_index(b, v) as u64),
+        })]
+    }));
+    Some((grown, src))
+}
+
 /// [`fillet_edges_laws`] with each edge's [`EdgeFillet::ratio`].
 /// A blend's second offset over its first along one edge: the ratio (1 for a fillet), and
 /// where it varies along the edge its law, (fraction of the edge, ratio), linear between.
@@ -12125,6 +12226,29 @@ fn local_blend(
         debug(|| "the rim's chamfer in closed form".to_string());
         // (Sound as it is made: each face cut back along its own surface to a circle inside
         // it, the cone between the two circles; and checked there.)
+        FULLY_CHECKED.with(|c| *c.borrow_mut() = Some(made.0.clone()));
+        return Ok(made);
+    }
+    // Every edge of a convex polyhedron rounded by one radius: the polyhedron moved in by it
+    // and grown back by a ball, built directly ([`convex_all_edges`]).
+    if !flat && let Some(made) = convex_all_edges(b, input, edges, ratios) {
+        debug(|| "a convex polyhedron's every edge, built as its inset grown".to_string());
+        FULLY_CHECKED.with(|c| *c.borrow_mut() = Some(made.0.clone()));
+        return Ok(made);
+    }
+    // Every edge of a prism's smooth top loop, upright edges of a prism of planes, or rims
+    // (circles between a plane and a cylinder about one axis) rounded by one radius: in closed
+    // form.
+    if !flat
+        && let Some(r) = uniform_radius(edges, ratios)
+        && let Some(made) = {
+            let es: Vec<usize> = edges.iter().map(|x| x.0).collect();
+            super::fillet_prism::prism_rim(b, input, &es, r)
+                .or_else(|| super::fillet_prism::prism_uprights(b, input, &es, r))
+                .or_else(|| super::fillet_prism::rims(b, input, &es, r))
+        }
+    {
+        debug(|| "a prism's rim or uprights, in closed form".to_string());
         FULLY_CHECKED.with(|c| *c.borrow_mut() = Some(made.0.clone()));
         return Ok(made);
     }
@@ -12319,11 +12443,10 @@ fn prepare(b: &Body, p: &Plan, fit_tol: f64) -> Vec<Option<Result<Pre>>> {
         Ok((cover, pinned, marched, st))
     };
     let open = |(i, ef): (usize, &EdgeFillet)| (!p.inside[i] && !ef.closed).then(|| prep(i, ef));
-    if parallel(p.efs.len()) {
-        p.efs.par_iter().enumerate().map(open).collect()
-    } else {
-        p.efs.iter().enumerate().map(open).collect()
-    }
+    let ids: Vec<usize> = (0..p.efs.len()).collect();
+    super::par::map_heavy(&ids, true, |&i| open((i, &p.efs[i])))
+        .into_iter()
+        .collect()
 }
 
 /// The strips, ends and corners of plan `p` put into `b`'s faces (`cliffs`: rails running off
@@ -14958,11 +15081,7 @@ fn assemble(
                 })
             })
         };
-        if super::par::threads_for_some(out.cuts.len()) {
-            (0..nb.faces.len()).into_par_iter().map(one).collect()
-        } else {
-            (0..nb.faces.len()).map(one).collect()
-        }
+        super::par::map(&(0..nb.faces.len()).collect::<Vec<usize>>(), |&i| one(i))
     };
     for (fi, ps) in splits.into_iter().enumerate() {
         match out.cuts.get(&fi) {

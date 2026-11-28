@@ -144,6 +144,7 @@ ui-feature-dialog-cancel = Annuler (Esc)
 
 ## crates/cadrs_ui/src/file_picker.rs
 ui-file-picker-all-files = Tous les fichiers
+ui-file-picker-all-supported = Tous les fichiers pris en charge
 ui-file-picker-look-in = Rechercher dans
 ui-file-picker-up = Dossier parent
 ui-file-picker-folders-hint = Ouvrez un dossier, puis Sélectionner le dossier
@@ -186,6 +187,8 @@ shell-app-menu = Menu
 shell-preferences-ellipsis = Préférences…
 shell-app-menu-shortcuts = Raccourcis clavier
 shell-app-menu-github = GitHub
+shell-app-menu-discord = Discord
+shell-app-menu-docs = Documentation
 shell-app-menu-workspace-hint = Créez une branche depuis une version dans Historique
 shell-app-menu-workspace = Espace de travail
 shell-app-menu-all-documents = Tous les documents
@@ -1030,6 +1033,7 @@ view-part-show-named = Afficher { $name }
 view-part-hide-named = Masquer { $name }
 view-part-fallback-name = pièce
 view-part-assign-material = Affecter un matériau…
+view-ctx-find-in-parts-list = Trouver dans la liste des pièces
 view-part-edit-appearance = Modifier l'apparence…
 view-part-add-to-folder = Ajouter au dossier
 view-part-remove-from-folder = Retirer du dossier
@@ -1639,6 +1643,7 @@ model-plane-type-tangent = Tangent
 model-sweep-keep-orientation = Conserver l'orientation du profil
 model-sweep-lock-direction = Verrouiller la direction du profil
 model-sweep-lock-faces = Verrouiller les faces du profil
+model-sweep-lock-faces-field = Faces de verrouillage
 model-loft-normal-to-profile = Normal au profil
 model-loft-tangent-to-profile = Tangent au profil
 model-loft-match-tangent = Correspondance tangente
@@ -2275,6 +2280,9 @@ asm-mate-reorient-secondary-axis = Réorienter l'axe secondaire
 asm-mate-animate-dof = Animer le DDL de la liaison
 asm-mate-solve = Résoudre
 asm-mate-solve-all = Résoudre toutes les liaisons
+asm-mate-cant-hold = Cette liaison ne peut pas tenir avec les autres liaisons de la pièce : les pièces restent où elles sont
+asm-mates-cant-all-hold = { $mates } ne peuvent pas tenir ensemble : les pièces restent où elles sont
+asm-mates-the-mates = Les liaisons
 
 ## crates/cadrs_app/src/assembly/mate_display.rs
 asm-show-mates-mode = Mode d'affichage des liaisons (H) : survolez une instance, cliquez pour épingler
@@ -2282,6 +2290,7 @@ asm-show-mates-mode = Mode d'affichage des liaisons (H) : survolez une instance,
 ## crates/cadrs_app/src/assembly/mates_list.rs
 asm-mates-an-instance = une instance
 asm-mates-missing-reference = Référence manquante : l'entité portant cette liaison a disparu de { $part } (sa source a changé). Modifiez la liaison et choisissez-la à nouveau.
+asm-mates-doesnt-hold = Cette liaison ne tient pas : elle manque de { $miss }, car elle ne peut pas tenir avec les autres liaisons. Modifiez, désactivez ou supprimez l'une d'elles.
 asm-mates-group = Groupe
 asm-mates-type-mate = Liaison { $type }
 asm-mates-angle-about-axis = { $angle } autour de { $axis }
@@ -2324,6 +2333,7 @@ asm-menu-linked-no-tab = Une instance liée affiche une version figée de sa sou
 asm-menu-edit-standard-instance = Modifier l'instance de contenu standard…
 asm-menu-select-same-config = Sélectionner les instances de même configuration
 asm-menu-select-same-part = Sélectionner les instances de même pièce et de même configuration
+asm-menu-select-all-instances = Sélectionner toutes les instances
 asm-menu-copy-items = Copier { $count } éléments
 asm-menu-copy-named = Copier { $name }
 asm-menu-unfix = Libérer
@@ -3754,8 +3764,9 @@ io-flat-export-nothing = Échec de l'export : aucune mise à plat à exporter
 io-exported-files-to = { $count } fichiers exportés dans { $folder }
 
 ## crates/cadrs_app/src/import_file.rs
-io-import-only-exchange = { $name } : seuls les fichiers STEP, IGES et BREP peuvent être importés
+io-import-only-exchange = { $name } : seuls les fichiers STEP, IGES, BREP et d'autres logiciels de CAO peuvent être importés
 io-import-reading = Lecture de { $name }…
+io-import-converting = Conversion de { $name } en STEP…
 io-import-kernel-stopped = le thread du noyau s'est arrêté
 io-import-of-failed = Échec de l'import de { $name } : { $error }
 io-import-summary-assembly-1-1 = Fichier { $format } : un assemblage de 1 pièce avec 1 instance

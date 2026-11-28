@@ -34,7 +34,6 @@ use crate::GizmoGroups;
 use bevy::camera::ScalingMode;
 use bevy::camera::visibility::RenderLayers;
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
-use bevy::input::mouse::MouseScrollUnit;
 use bevy::picking::hover::HoverMap;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
@@ -617,12 +616,19 @@ pub(crate) fn navigate(
     mut inputs: MessageReader<bevy::picking::pointer::PointerInput>,
     mut keys_in: MessageReader<bevy::input::keyboard::KeyboardInput>,
     keys: Res<ButtonInput<KeyCode>>,
-    focus: Res<bevy::input_focus::InputFocus>,
+    (focus, q_fields): (
+        Res<bevy::input_focus::InputFocus>,
+        Query<(), With<cadrs_ui::KeyboardField>>,
+    ),
     q_dialogs: Query<(), With<cadrs_ui::DialogRoot>>,
     mut pointer: ResMut<EdaPointer>,
     mut clicks: MessageWriter<EdaClick>,
     (mut last_press, mut right_press): Presses,
-    (time, live): (Res<Time>, Option<Res<crate::collab::live::Live>>),
+    (time, live, prefs): (
+        Res<Time>,
+        Option<Res<crate::collab::live::Live>>,
+        Option<Res<crate::preferences_ui::LocalPreferences>>,
+    ),
     layout: Res<layout_tools::LayoutState>,
     mut ui: ResMut<EdaUi>,
     mut commands: Commands,
@@ -704,10 +710,7 @@ pub(crate) fn navigate(
                 PointerButton::Primary => {}
             },
             PointerAction::Scroll { unit, y, .. } if over => {
-                let lines = match unit {
-                    MouseScrollUnit::Line => y,
-                    MouseScrollUnit::Pixel => y / 40.0,
-                };
+                let lines = crate::preferences_ui::wheel_zoom_lines(prefs.as_deref(), unit, y);
                 if lines != 0.0 {
                     view.zoom_at(local(pos), 1.2f64.powf(lines as f64));
                     fitted = false;
@@ -721,7 +724,7 @@ pub(crate) fn navigate(
         pointer.over = over;
     }
     ui.views.insert(key, (view, fitted));
-    let typing = focus.get().is_some() || !q_dialogs.is_empty();
+    let typing = focus.get().is_some_and(|e| q_fields.contains(e)) || !q_dialogs.is_empty();
     for k in key_events {
         // In the Layout, F flips what is selected (`layout_tools`); with nothing, it fits.
         let flips = key.2 == Mode::Layout && !layout.selection.is_empty();

@@ -1,8 +1,8 @@
 // IR5.5: the feature menu's Dynamic suppression ▸ Suppress by variable…, on a 60 × 40 × 10 plate
 // with a Ø16 hole (Extrude 2, Remove) and a Number Variable #withHole = 1 (`with-hole`).
 // 01 the plate with its hole; #withHole = 1 in the feature list.
-// 02 right-click Extrude 2 ▸ Dynamic suppression: Suppress by variable… enabled (Suppress by
-//    configuration stays disabled: configurations are out of scope).
+// 02 right-click Extrude 2 ▸ Dynamic suppression: Suppress by variable… and Suppress by
+//    configuration… (`configurations`).
 // 03 Suppress by variable…: the dialog lists the variables above Extrude 2 (#withHole (1)), with
 //    "Suppress when true (not 0)" unchecked; the hint says Extrude 2 is suppressed while it is 0.
 // 03b the box ticked: the hint reads the inverted rule ("… while the variable is not 0 (true).");
@@ -26,7 +26,7 @@ Scenario(
         Custom("with-hole"),
         Key("Shift+7"),
         Key("F"),
-        MoveTo(1420, 900),
+        Hover(world(148, -18)),
         Wait(3),
         Screenshot("01-plate-with-hole"),
         RightClick(ui("feature-extrude-2")),
@@ -38,16 +38,16 @@ Scenario(
         Screenshot("02-dynamic-suppression"),
         Click(ui("feature-suppress-by-variable")),
         WaitFor("suppress-variable-dialog"),
-        MoveTo(1420, 900),
+        Hover(ui_at("suppress-variable-dialog", 0.8875, 0.9)),
         Wait(3),
         Screenshot("03-dialog"),
         Click(ui("suppress-variable-invert")),
-        MoveTo(1420, 900),
+        Hover(ui_at("suppress-variable-dialog", 0.8875, 0.9)),
         Wait(3),
         Screenshot("03b-dialog-inverted"),
         Click(ui("suppress-variable-invert")),
         Click(ui("suppress-variable-ok")),
-        MoveTo(1420, 900),
+        Hover(world(148, -18)),
         Wait(3),
         Screenshot("04-bound"),
         DoubleClick(ui("feature-withhole")),
@@ -57,7 +57,7 @@ Scenario(
         Type("0"),
         Click(ui("variable-dialog-title")),
         Click(ui("variable-dialog-accept")),
-        MoveTo(1420, 900),
+        Hover(world(148, -18)),
         Wait(3),
         Screenshot("05-with-hole-0"),
         Hover(ui("feature-extrude-2-suppression-variable")),
@@ -70,7 +70,7 @@ Scenario(
         Type("1"),
         Click(ui("variable-dialog-title")),
         Click(ui("variable-dialog-accept")),
-        MoveTo(1420, 900),
+        Hover(world(148, -18)),
         Wait(3),
         Screenshot("07-with-hole-1"),
         RightClick(ui("feature-extrude-2")),
@@ -93,11 +93,11 @@ Scenario(
         Hover(ui("feature-dynamic-suppression")),
         Wait(10),
         Click(ui("feature-remove-suppression-variable")),
-        MoveTo(1420, 900),
+        Hover(world(148, -18)),
         Wait(3),
         Screenshot("08-removed"),
         Key("Ctrl+Z"),
-        MoveTo(1420, 900),
+        Hover(world(148, -18)),
         Wait(3),
         Screenshot("09-undo-removal"),
         RightClick(ui("feature-extrude-2")),
@@ -106,7 +106,7 @@ Scenario(
         Key("Ctrl+A"),
         Type("Through hole for the mounting bolt"),
         Key("Enter"),
-        MoveTo(1420, 900),
+        Hover(world(148, -18)),
         Wait(3),
         Screenshot("10-long-name"),
     ],

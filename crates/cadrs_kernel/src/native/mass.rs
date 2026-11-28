@@ -353,6 +353,7 @@ fn inner<const ALL: bool>(
     acc: &mut QE,
     scratch: &mut Vec<f64>,
     table: Option<&super::nurbs::SpanRule>,
+    cells: Option<&super::nurbs::Cells>,
 ) {
     if (u - u0).abs() < tol::TINY {
         return;
@@ -366,6 +367,36 @@ fn inner<const ALL: bool>(
     }
     plan.pieces(u0, u, scratch);
     let g = gauss(plan.n);
+    // The surface's cells as polynomials: each piece (inside one cell) a row of them at this
+    // v, then a Horner sum a point.
+    if let Some(cells) = cells {
+        let col = cells.col(v);
+        let mut row: Option<super::nurbs::CellRow> = None;
+        let mut whole = true;
+        let mut part = [0.0; NE];
+        for k in 0..scratch.len() - 1 {
+            let (lo, hi) = (scratch[k], scratch[k + 1]);
+            if !row.as_ref().is_some_and(|r| r.holds(lo, hi)) {
+                row = cells.row(col, v, lo, hi);
+            }
+            let Some(r) = row.as_ref() else {
+                whole = false;
+                break;
+            };
+            let (m, h) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+            for (x, gw) in g.x.iter().zip(g.w) {
+                let (p, su, sv) = r.d1(m + h * x);
+                accumulate::<ALL>(&p, &su, &sv, shift, &mut part, w * gw * h);
+            }
+        }
+        if whole {
+            for (a, x) in acc.iter_mut().zip(part) {
+                *a += x;
+            }
+            return;
+        }
+        // (A piece across a knot after all: the integral the usual way.)
+    }
     // A B-spline surface along u at this v: its control net contracted along v once, then a
     // curve's evaluation per point.
     let iso = if let Surface::Nurbs(ns) = s {
@@ -535,6 +566,123 @@ fn inner_v<const ALL: bool>(
     }
 }
 
+/// A B-spline surface ruled along v: of degree 1 in v, its weights the same along v (a ruled
+/// loft's sides, between lines or between arcs), so that on each of its spans in v the point
+/// is linear in v, Sv constant and Su linear.
+fn ruled_nurbs(s: &Surface) -> Option<&NurbsSurface> {
+    let Surface::Nurbs(ns) = s else { return None };
+    let even = |row: &Vec<super::nurbs::H>| {
+        row.iter()
+            .all(|c| (c.w - row[0].w).abs() <= 1e-14 * row[0].w.abs())
+    };
+    (ns.dv == 1 && ns.cps.iter().all(even)).then_some(ns.as_ref())
+}
+
+/// [`inner_v`] on a [`ruled_nurbs`] surface: on each span in v between `v0` and `v`, x and N
+/// linear in v from the point and Su at its ends (two evaluations, not one a point). The
+/// moments are polynomials of degree 4 at most there (exact with 3 points, the volume's with
+/// 2); the area's |N| is the root of a quadratic, its points chosen by how near the quadratic's
+/// roots come ([`root_rule`]).
+#[allow(clippy::too_many_arguments)]
+fn inner_ruled<const ALL: bool>(
+    s: &Surface,
+    ns: &NurbsSurface,
+    u: f64,
+    v0: f64,
+    v: f64,
+    shift: &V3,
+    w: f64,
+    acc: &mut QE,
+) {
+    if (v - v0).abs() < tol::TINY {
+        return;
+    }
+    let (lo, hi, w) = if v > v0 { (v0, v, w) } else { (v, v0, -w) };
+    let mut at = lo;
+    let (mut pa, mut sua, _) = s.d1(u, lo);
+    let mut pieces: Vec<(f64, f64, usize)> = Vec::new();
+    let knots = ns
+        .kv
+        .iter()
+        .copied()
+        .filter(|k| *k > lo + 1e-14 && *k < hi - 1e-14);
+    for b in knots.chain(std::iter::once(hi)) {
+        if b <= at {
+            continue;
+        }
+        let (pb, sub, _) = s.d1(u, b);
+        let len = b - at;
+        let sv = (pb - pa) / len;
+        let (n0, n1) = (sua.cross(&sv), (sub - sua).cross(&sv));
+        pieces.clear();
+        if ALL {
+            let (qa, qb, qc) = (n1.dot(&n1), 2.0 * n0.dot(&n1), n0.dot(&n0));
+            root_rule(qa, qb, qc, 0.0, 1.0, 8, &mut pieces);
+        } else {
+            pieces.push((0.0, 1.0, 2));
+        }
+        for &(t0, t1, n) in &pieces {
+            let g = gauss(n);
+            let (m, r) = ((t0 + t1) * 0.5, (t1 - t0) * 0.5);
+            for (x, gw) in g.x.iter().zip(g.w) {
+                let t = m + r * x;
+                let p = pa + (pb - pa) * t;
+                let su = sua + (sub - sua) * t;
+                accumulate::<ALL>(&p, &su, &sv, shift, acc, w * gw * r * len);
+            }
+        }
+        (at, pa, sua) = (b, pb, sub);
+    }
+}
+
+/// Gauss rules over [t0, t1] for √(a t² + b t + c) (|N| along a ruling; the quadratic is never
+/// negative), times polynomials of degree 2 at most, into `out` as `(t0, t1, points)`: by the
+/// Bernstein ellipse through the quadratic's complex roots (the error falls as ρ^−2n), the
+/// interval halved where they come too near (toward a near double root, where |N| has a
+/// kink). At least 3 points, for the moments.
+fn root_rule(
+    a: f64,
+    b: f64,
+    c: f64,
+    t0: f64,
+    t1: f64,
+    depth: u32,
+    out: &mut Vec<(f64, f64, usize)>,
+) {
+    // |N| nearly constant along the ruling (or zero).
+    if a <= 1e-24 * c.max(f64::MIN_POSITIVE) || a == 0.0 {
+        out.push((t0, t1, 3));
+        return;
+    }
+    let (re, im) = (
+        -b / (2.0 * a),
+        (4.0 * a * c - b * b).max(0.0).sqrt() / (2.0 * a),
+    );
+    let (m, h) = ((t0 + t1) * 0.5, (t1 - t0) * 0.5);
+    let (x, y) = ((re - m) / h, im / h);
+    // A double root (|N| = √a |t − re|, piecewise linear) or nearly: its kink apart.
+    if y < 1e-7 {
+        if re > t0 + 1e-12 * h && re < t1 - 1e-12 * h {
+            out.push((t0, re, 3));
+            out.push((re, t1, 3));
+        } else {
+            out.push((t0, t1, 3));
+        }
+        return;
+    }
+    let semi = ((x - 1.0).hypot(y) + (x + 1.0).hypot(y)) * 0.5;
+    let rho = semi + (semi * semi - 1.0).max(0.0).sqrt();
+    let n = (17.3 / rho.ln()).ceil() as usize + 1;
+    if n <= 10 || depth == 0 {
+        out.push((t0, t1, n.clamp(3, MAX_GAUSS)));
+        return;
+    }
+    let mid = if re > t0 && re < t1 { re } else { m };
+    let mid = mid.clamp(t0 + 0.05 * h, t1 - 0.05 * h);
+    root_rule(a, b, c, t0, mid, depth - 1, out);
+    root_rule(a, b, c, mid, t1, depth - 1, out);
+}
+
 /// The outer rule along a p-curve: how finely its pieces are cut further (`extra` pieces per
 /// piece over a turn of `step`, none when infinite) and the points per piece (None: by the
 /// number of pieces, for p-curves the integrand is only smooth along).
@@ -665,6 +813,7 @@ fn smooth_rule<const ALL: bool>(pc: &Curve, pieces: usize) -> usize {
 /// Face integrals with the inner integral along v: ∫∫ h = −∮ G du.
 fn face_integrals_v<const ALL: bool>(body: &Body, f: &Face, shift: &V3) -> QE {
     let mut acc = [0.0; NE];
+    let ruled = ruled_nurbs(&f.surf);
     let mut v_ref = f64::INFINITY;
     for l in &f.loops {
         for c in l {
@@ -717,7 +866,13 @@ fn face_integrals_v<const ALL: bool>(body: &Body, f: &Face, shift: &V3) -> QE {
                     if duv.x == 0.0 {
                         continue;
                     }
-                    inner_v::<ALL>(&f.surf, uv.x, v_ref, uv.y, shift, -gw * r * duv.x, &mut acc);
+                    let w = -gw * r * duv.x;
+                    match ruled {
+                        Some(ns) => {
+                            inner_ruled::<ALL>(&f.surf, ns, uv.x, v_ref, uv.y, shift, w, &mut acc)
+                        }
+                        None => inner_v::<ALL>(&f.surf, uv.x, v_ref, uv.y, shift, w, &mut acc),
+                    }
                 }
             }
         }
@@ -1091,6 +1246,7 @@ fn transposed(f: &Face) -> Option<Face> {
     }
     let (nu, nv) = (ns.cps.len(), ns.cps.first()?.len());
     let swapped = super::nurbs::NurbsSurface {
+        screw: None,
         du: ns.dv,
         dv: ns.du,
         ku: ns.kv.clone(),
@@ -1150,6 +1306,10 @@ pub(crate) fn face_integrals_of<const ALL: bool>(body: &Body, f: &Face, shift: &
         }
         return acc;
     }
+    // A ruled B-spline (a ruled loft's sides) trimmed: the inner integral along its rulings.
+    if ruled_nurbs(&f.surf).is_some() {
+        return face_integrals_v::<ALL>(body, f, shift);
+    }
     // A smooth fit, which holds only where its face is: taken strictly inside the face.
     if let Surface::Nurbs(ns) = &f.surf
         && smooth_fit(ns)
@@ -1184,7 +1344,23 @@ pub(crate) fn face_integrals_of<const ALL: bool>(body: &Body, f: &Face, shift: &
         return acc;
     }
     let mut acc = [0.0; NE];
+    let Some((plan, jobs)) = boundary_jobs::<ALL>(body, f) else {
+        return acc;
+    };
     let mut scratch = Vec::with_capacity(64);
+    run_jobs::<ALL>(&f.surf, &plan, &jobs, shift, &mut acc, &mut scratch);
+    if !f.sense {
+        for q in acc.iter_mut().take(4) {
+            *q = -*q;
+        }
+    }
+    acc
+}
+
+/// The general rule's inner integrals of a face ([`face_integrals_of`]'s last way): its plan,
+/// and a job a Gauss point along its boundary's p-curves, `[u_ref, u, v, weight]` (the inner
+/// integral from `u_ref` to `u` at `v`). None for a face with no boundary.
+fn boundary_jobs<const ALL: bool>(body: &Body, f: &Face) -> Option<(Inner, Vec<[f64; 4]>)> {
     // The reference u: the smallest u on the boundary keeps H small.
     let mut u_ref = f64::INFINITY;
     for l in &f.loops {
@@ -1194,15 +1370,20 @@ pub(crate) fn face_integrals_of<const ALL: bool>(body: &Body, f: &Face, shift: &
         }
     }
     if !u_ref.is_finite() {
-        return acc;
+        return None;
     }
     let plan = Inner::of::<ALL>(&f.surf);
     let v_periodic = f.surf.v_periodic() || matches!(f.surf, Surface::Sphere { .. });
     // The inner integrals gathered as jobs (shared across the cores when there are many; a
     // B-spline face's run on the GPU when it is on).
-    let mut jobs: Option<Vec<[f64; 4]>> = Some(Vec::new());
+    let mut jobs: Vec<[f64; 4]> = Vec::new();
     for l in &f.loops {
         for c in l {
+            // A p-curve along which v stays put adds nothing (each job is weighted by dv): a
+            // swept face's ends, fitted to the profile's own parameter in u.
+            if constant_v(&c.pc) {
+                continue;
+            }
             let e = &body.edges[c.edge];
             let (t0, t1) = co_range(e, c.fwd);
             // Pieces along the p-curve.
@@ -1228,45 +1409,70 @@ pub(crate) fn face_integrals_of<const ALL: bool>(body: &Body, f: &Face, shift: &
                 rule.n
                     .unwrap_or_else(|| smooth_rule::<ALL>(&c.pc, ts.len())),
             );
+            // On a sphere, (u, v) and v' along the edge in closed form from its own curve (a
+            // fitted p-curve of a fillet's corner costs more to evaluate than the rest of the
+            // face), u followed on from the p-curve's at the coedge's start; the p-curve's
+            // within a hundredth of a radian of a pole, where u turns fast.
+            let sphere = match &f.surf {
+                Surface::Sphere { f: fr, r: rs } if !e.degenerate => Some((fr, *rs)),
+                _ => None,
+            };
+            let mut u_prev = sphere.and_then(|_| ts.first().map(|&t| c.pc.point(t).x));
             for w in ts.windows(2) {
                 let (a, b) = (w[0], w[1]);
                 let (m, r) = ((a + b) * 0.5, (b - a) * 0.5);
                 for (x, gw) in g.x.iter().zip(g.w) {
                     let t = m + r * x;
-                    let (uv, duv, _) = c.pc.d2(t);
-                    let dv = duv.y;
+                    let exact = sphere.and_then(|(fr, rs)| {
+                        let (p, dp, _) = e.curve.d2(t);
+                        let l = fr.local(&p);
+                        let cv = (rs * rs - l.z * l.z).max(0.0).sqrt();
+                        if cv <= 1e-2 * rs {
+                            return None;
+                        }
+                        let v = (l.z / rs).clamp(-1.0, 1.0).asin();
+                        let dv = dp.dot(&fr.z) / cv;
+                        let mut u = l.y.atan2(l.x);
+                        if let Some(up) = u_prev {
+                            u += ((up - u) / TAU).round() * TAU;
+                        }
+                        Some((u, v, dv))
+                    });
+                    let (u, v, dv) = match exact {
+                        Some(x) => x,
+                        None => {
+                            let (uv, duv, _) = c.pc.d2(t);
+                            (uv.x, uv.y, duv.y)
+                        }
+                    };
+                    if sphere.is_some() {
+                        u_prev = Some(u);
+                    }
                     if dv == 0.0 {
                         continue;
                     }
-                    if let Some(jobs) = jobs.as_mut() {
-                        jobs.push([u_ref, uv.x, uv.y, gw * r * dv]);
-                    } else {
-                        inner::<ALL>(
-                            &f.surf,
-                            &plan,
-                            u_ref,
-                            uv.x,
-                            uv.y,
-                            shift,
-                            gw * r * dv,
-                            &mut acc,
-                            &mut scratch,
-                            None,
-                        );
-                    }
+                    jobs.push([u_ref, u, v, gw * r * dv]);
                 }
             }
         }
     }
-    if let Some(jobs) = jobs {
-        run_jobs::<ALL>(&f.surf, &plan, &jobs, shift, &mut acc, &mut scratch);
-    }
-    if !f.sense {
-        for q in acc.iter_mut().take(4) {
-            *q = -*q;
+    Some((plan, jobs))
+}
+
+/// Whether p-curve `pc` keeps v constant: a line along u, or a B-spline whose poles all have
+/// one v (a convex combination of them, whatever the weights).
+fn constant_v(pc: &Curve) -> bool {
+    match pc {
+        Curve::Line { d, .. } => d.y == 0.0,
+        Curve::Nurbs(n) => {
+            let v = |h: &super::nurbs::H| h.y / h.w;
+            let v0 = v(&n.cps[0]);
+            // (Within rounding: a fitted end's poles carry its v to the last bit or so.)
+            let e = 1e-13 * (1.0 + v0.abs());
+            n.cps.iter().all(|h| (v(h) - v0).abs() <= e)
         }
+        _ => false,
     }
-    acc
 }
 
 /// No knots (a direction a surface is smooth along), for [`split_at_knots`].
@@ -1399,8 +1605,15 @@ fn run_jobs<const ALL: bool>(
     }
     // (Many in chunks across the cores, the chunks' sums added in order: the same sum however
     // they are shared out.)
+    // (Many points on few cells: the cells as polynomials, built once; else whole spans'
+    // bases kept.)
+    let cells = match s {
+        Surface::Nurbs(ns) if jobs.len() >= 256 => ns.cells(),
+        _ => None,
+    };
+    let cells = cells.as_ref();
     let table = match s {
-        Surface::Nurbs(ns) => plan.table(ns, jobs),
+        Surface::Nurbs(ns) if cells.is_none() => plan.table(ns, jobs),
         _ => None,
     };
     let table = table.as_ref();
@@ -1414,7 +1627,7 @@ fn run_jobs<const ALL: bool>(
             let mut sc = Vec::with_capacity(64);
             for j in c {
                 inner::<ALL>(
-                    s, plan, j[0], j[1], j[2], shift, j[3], &mut a, &mut sc, table,
+                    s, plan, j[0], j[1], j[2], shift, j[3], &mut a, &mut sc, table, cells,
                 );
             }
             a
@@ -1432,7 +1645,9 @@ fn run_jobs<const ALL: bool>(
         return;
     }
     for j in jobs {
-        inner::<ALL>(s, plan, j[0], j[1], j[2], shift, j[3], acc, scratch, table);
+        inner::<ALL>(
+            s, plan, j[0], j[1], j[2], shift, j[3], acc, scratch, table, cells,
+        );
     }
 }
 
@@ -1452,7 +1667,7 @@ pub fn body_volume(body: &Body) -> f64 {
 /// fine). None unless the two agree within a fifth, which a volume far from nothing among its
 /// faces' terms does; the caller then integrates.
 pub(crate) fn rough_volume(body: &Body) -> Option<f64> {
-    use super::classify::{InFace, face_polygons, in_face};
+    use super::classify::{InFace, face_polygons, in_face_boxed, poly_boxes};
     let bb = body.bbox();
     if bb.is_empty() {
         return None;
@@ -1460,6 +1675,9 @@ pub(crate) fn rough_volume(body: &Body) -> Option<f64> {
     let shift = bb.center().coords;
     let one = |f: &Face| -> Option<[f64; 2]> {
         let polys = face_polygons(body, f);
+        // (The 720 points against the polygons' sides by rows, not each against every side:
+        // a swept face's outline is thousands of points.)
+        let boxes = poly_boxes(&polys, &f.surf);
         let (mut lo, mut hi) = (
             P2::new(f64::INFINITY, f64::INFINITY),
             P2::new(f64::NEG_INFINITY, f64::NEG_INFINITY),
@@ -1478,7 +1696,7 @@ pub(crate) fn rough_volume(body: &Body) -> Option<f64> {
             for i in 0..n {
                 for j in 0..n {
                     let uv = P2::new(lo.x + (i as f64 + 0.5) * du, lo.y + (j as f64 + 0.5) * dv);
-                    if in_face(&polys, &f.surf, uv, 0.0) != InFace::Inside {
+                    if in_face_boxed(&polys, &boxes, &f.surf, uv, 0.0) != InFace::Inside {
                         continue;
                     }
                     let (p, su, sv) = f.surf.d1(uv.x, uv.y);
@@ -1489,11 +1707,8 @@ pub(crate) fn rough_volume(body: &Body) -> Option<f64> {
         };
         Some([at(12), at(24)])
     };
-    let terms: Vec<Option<[f64; 2]>> = if super::par::threads_for(body.faces.len(), true) {
-        body.faces.par_iter().map(one).collect()
-    } else {
-        body.faces.iter().map(one).collect()
-    };
+    let terms: Vec<Option<[f64; 2]>> =
+        super::par::map_heavy(&body.faces, body.faces.iter().any(long_integrals), one);
     let (mut coarse, mut fine) = (0.0, 0.0);
     for t in terms {
         let [c, f] = t?;
@@ -1526,6 +1741,29 @@ pub(crate) fn volume_for_sign(body: &Body) -> f64 {
     rough_volume(body).unwrap_or_else(|| faces_volume(body))
 }
 
+thread_local! {
+    /// The body (by address) whose volume a caller already knows, and that volume
+    /// ([`with_known_volume`]).
+    static KNOWN_VOLUME: std::cell::Cell<Option<(usize, f64)>> = const { std::cell::Cell::new(None) };
+}
+
+/// `f` with `b`'s volume known to be `v` (when Some): [`input_volume`] of `b` gives it then
+/// rather than integrating (an operation checking its result against its input's volume).
+pub(crate) fn with_known_volume<R>(b: &Body, v: Option<f64>, f: impl FnOnce() -> R) -> R {
+    let was = KNOWN_VOLUME.with(|k| k.replace(v.map(|v| (b as *const Body as usize, v))));
+    let r = f();
+    KNOWN_VOLUME.with(|k| k.set(was));
+    r
+}
+
+/// [`body_volume`] of an operation's input, the known one where [`with_known_volume`] gave it.
+pub(crate) fn input_volume(b: &Body) -> f64 {
+    match KNOWN_VOLUME.with(|k| k.get()) {
+        Some((at, v)) if at == b as *const Body as usize => v,
+        _ => body_volume(b),
+    }
+}
+
 /// The volume a body's faces bound, whether or not they are made up into shells and solids
 /// yet (closed and facing out taken on trust).
 pub(crate) fn faces_volume(body: &Body) -> f64 {
@@ -1544,16 +1782,20 @@ pub(crate) fn faces_volume(body: &Body) -> f64 {
 pub(crate) fn faces_volume_terms(body: &Body, shift: &V3) -> Vec<f64> {
     let faces: Vec<usize> = (0..body.faces.len()).collect();
     let one = |&i: &usize| face_integrals_of::<false>(body, &body.faces[i], shift)[4];
-    let heavy = body.faces.iter().any(costly);
-    if super::par::threads_for(faces.len(), heavy) {
-        faces.par_iter().map(one).collect()
-    } else {
-        faces.iter().map(one).collect()
-    }
+    super::par::map_heavy(&faces, body.faces.iter().any(long_integrals), one)
 }
 
 /// Mass properties of a body (solids; a body without solids is a sheet: area only).
 pub fn body_mass(body: &Body) -> crate::MassProperties {
+    body_mass_with(body, None)
+}
+
+/// [`body_mass`], each face that `copies` says is a copy of another weighed as that one's
+/// integrals moved ([`copies_integrals`]).
+pub fn body_mass_with(
+    body: &Body,
+    copies: Option<&[Option<(usize, super::copies::Rigid)>]>,
+) -> crate::MassProperties {
     let bb = body.bbox();
     let shift = if bb.is_empty() {
         V3::zeros()
@@ -1561,20 +1803,27 @@ pub fn body_mass(body: &Body) -> crate::MassProperties {
         bb.center().coords
     };
     let faces: Vec<usize> = (0..body.faces.len()).collect();
+    // Faces that are copies of one another (a gear's teeth): integrated once a set.
+    let mut copied: Vec<Option<(V3, QE)>> = vec![None; body.faces.len()];
+    if !gpu_active()
+        && let Some(copies) = copies
+    {
+        for (i, c, q) in copies_integrals(body, copies) {
+            copied[i] = Some((c, q));
+        }
+    }
     let one = |&i: &usize| {
         let f = &body.faces[i];
+        if let Some((center, q)) = &copied[i] {
+            return shifted(q, center, &shift);
+        }
         if gpu_active() || !costly(f) {
             return face_integrals(body, f, &shift);
         }
         let (center, q) = face_integrals_about_center(body, i);
         shifted(&q, &center, &shift)
     };
-    let heavy = body.faces.iter().any(costly);
-    let qs: Vec<Q> = if super::par::threads_for(faces.len(), heavy) {
-        faces.par_iter().map(one).collect()
-    } else {
-        faces.iter().map(one).collect()
-    };
+    let qs: Vec<Q> = super::par::map_heavy(&faces, body.faces.iter().any(costly), one);
     let mut q = [0.0; NQ];
     for f in &qs {
         for k in 0..NQ {
@@ -1723,6 +1972,31 @@ fn costly(f: &Face) -> bool {
         .any(|c| matches!(c.pc, Curve::Nurbs(_)))
 }
 
+/// Whether a face's integrals take long enough (a good part of a millisecond) that a few such
+/// faces are worth the threads from the first: a swept or revolved surface's, a B-spline's of
+/// several spans or with weights, or a boundary of B-spline p-curves of several spans. A single
+/// polynomial Bézier patch bounded by its own sides (a Coons patch, a ruled wall) is [`costly`]
+/// to no such degree: a handful of them is integrated in less time than the threads take to
+/// start.
+fn long_integrals(f: &Face) -> bool {
+    let spans = |k: &[f64]| k.windows(2).filter(|w| w[1] > w[0]).count();
+    match &f.surf {
+        Surface::Plane { .. }
+        | Surface::Cylinder { .. }
+        | Surface::Cone { .. }
+        | Surface::Sphere { .. }
+        | Surface::Torus { .. } => {}
+        Surface::Nurbs(n)
+            if spans(&n.ku) * spans(&n.kv) < 4
+                && n.cps.iter().flatten().all(|h| (h.w - 1.0).abs() < 1e-12) => {}
+        _ => return true,
+    }
+    f.loops
+        .iter()
+        .flatten()
+        .any(|c| matches!(&c.pc, Curve::Nurbs(n) if spans(&n.knots) >= 4))
+}
+
 /// What a face's integrals depend on, hashed to 128 bits ([`super::fingerprint`]): its
 /// surface, its sense and its boundary (each p-curve and its range).
 fn face_key(body: &Body, f: &Face) -> u128 {
@@ -1766,14 +2040,301 @@ impl FaceCache {
 
     fn insert(&mut self, k: u128, v: (V3, QE)) {
         if self.new.len() >= Self::KEPT {
-            self.old = std::mem::take(&mut self.new);
+            let new = std::mem::take(&mut self.new);
+            super::par::discard(std::mem::replace(&mut self.old, new));
         }
         self.new.insert(k, v);
     }
 }
 
 static FACE_CACHE: std::sync::LazyLock<std::sync::Mutex<FaceCache>> =
-    std::sync::LazyLock::new(Default::default);
+    std::sync::LazyLock::new(|| {
+        // (Emptied by [`crate::native::clear_caches`].)
+        super::par::kept_cache(|| {
+            *FACE_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Default::default();
+        });
+        Default::default()
+    });
+
+// ---------------------------------------------------------------------------------------------
+// Copies of a face: integrated once, moved to the others.
+
+/// A face's moments as tensors, about a point c (y = x − c, n = Su × Sv, a = |n|): the area
+/// `∫a`, `∫y a`, `∫n`, `∫y_i n_l`, `∫y_i y_j n_l`, `∫y_i y_j y_k n_l` (1 + 3 + 3 + 9 + 27 + 81). A
+/// rigid motion moves each by its rotation, and a shift by the lower ones ([`copy_integrals`]):
+/// every quantity of [`QE`] is a component of one of them (∫x³nₓ/3 is `T3[x][x][x][x]`/3), but not
+/// one that turns alone, so a copy's are made from the whole tensors.
+const NT: usize = 124;
+type FT = [f64; NT];
+const T1: usize = 7;
+const T2: usize = 16;
+const T3: usize = 43;
+
+/// [`accumulate`]'s point added to the tensors.
+#[inline]
+fn accumulate_tensors(p: &P3, su: &V3, sv: &V3, c: &V3, out: &mut FT, w: f64) {
+    let n = su.cross(sv) * w;
+    let y = [p.x - c.x, p.y - c.y, p.z - c.z];
+    let nn = [n.x, n.y, n.z];
+    let a = su.cross(sv).norm() * w;
+    out[0] += a;
+    for i in 0..3 {
+        out[1 + i] += y[i] * a;
+        out[4 + i] += nn[i];
+    }
+    for i in 0..3 {
+        for l in 0..3 {
+            out[T1 + i * 3 + l] += y[i] * nn[l];
+        }
+        for j in 0..3 {
+            let yy = y[i] * y[j];
+            for l in 0..3 {
+                out[T2 + (i * 3 + j) * 3 + l] += yy * nn[l];
+            }
+            for k in 0..3 {
+                let yyy = yy * y[k];
+                for l in 0..3 {
+                    out[T3 + ((i * 3 + j) * 3 + k) * 3 + l] += yyy * nn[l];
+                }
+            }
+        }
+    }
+}
+
+/// The face [`face_integrals_of`] integrates by its general rule (the boundary's jobs), or None
+/// where it takes another way: a face whose tensors ([`face_tensors`]) give its integrals as
+/// that rule does. (Its B-spline transposed where that rule would be.)
+fn general_face<'a>(body: &Body, f: &'a Face) -> Option<std::borrow::Cow<'a, Face>> {
+    let Surface::Nurbs(ns) = &f.surf else {
+        return None;
+    };
+    if ruled_in_v(&f.surf) || smooth_fit(ns) {
+        return None;
+    }
+    if ns.du <= 3 && ns.dv <= 3 && iso_rectangle(body, f).is_some() {
+        return None;
+    }
+    if let Some(t) = transposed(f) {
+        return general_face(body, &t).map(|g| std::borrow::Cow::Owned(g.into_owned()));
+    }
+    Some(std::borrow::Cow::Borrowed(f))
+}
+
+/// A face's tensors about `c` ([`FT`]) by [`face_integrals_of`]'s general rule: its boundary's
+/// jobs, each inner integral by the B-spline's cells as polynomials (or its iso-curve).
+fn face_tensors(body: &Body, f: &Face, c: &V3) -> FT {
+    let mut acc = [0.0; NT];
+    let Surface::Nurbs(ns) = &f.surf else {
+        return acc;
+    };
+    let Some((plan, jobs)) = boundary_jobs::<true>(body, f) else {
+        return acc;
+    };
+    let cells = ns.cells();
+    let g = gauss(plan.n);
+    let one = |j: &[f64; 4], acc: &mut FT, scratch: &mut Vec<f64>| {
+        let (u0, u, v, w) = (j[0], j[1], j[2], j[3]);
+        if (u - u0).abs() < tol::TINY {
+            return;
+        }
+        plan.pieces(u0, u, scratch);
+        let col = cells.as_ref().map(|c| c.col(v));
+        let mut row: Option<super::nurbs::CellRow> = None;
+        let iso = ns.iso_v(v, u0, u);
+        for k in 0..scratch.len() - 1 {
+            let (lo, hi) = (scratch[k], scratch[k + 1]);
+            if let (Some(cells), Some(col)) = (cells.as_ref(), col)
+                && !row.as_ref().is_some_and(|r| r.holds(lo, hi))
+            {
+                row = cells.row(col, v, lo, hi);
+            }
+            let (m, h) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+            for (x, gw) in g.x.iter().zip(g.w) {
+                let t = m + h * x;
+                let (p, su, sv) = match row.as_ref().filter(|r| r.holds(lo, hi)) {
+                    Some(r) => r.d1(t),
+                    None => iso.d1(t),
+                };
+                accumulate_tensors(&p, &su, &sv, c, acc, w * gw * h);
+            }
+        }
+    };
+    const CHUNK: usize = 32;
+    let chunk = |cs: &[[f64; 4]]| {
+        let mut a = [0.0; NT];
+        let mut sc = Vec::with_capacity(64);
+        for j in cs {
+            one(j, &mut a, &mut sc);
+        }
+        a
+    };
+    let parts: Vec<FT> = if super::par::threads_for(jobs.len() / CHUNK, false) {
+        jobs.par_chunks(CHUNK).map(chunk).collect()
+    } else {
+        jobs.chunks(CHUNK).map(chunk).collect()
+    };
+    for p in parts {
+        for (a, x) in acc.iter_mut().zip(p) {
+            *a += x;
+        }
+    }
+    if !f.sense {
+        for q in acc.iter_mut().take(4) {
+            *q = -*q;
+        }
+    }
+    acc
+}
+
+/// The integrals ([`QE`]) about `to` of the copy of a face that `r` moves it to, from the face's
+/// tensors `t` about `from`: each tensor turned by r's rotation, then shifted by d = r(from) − to.
+fn copy_integrals(t: &FT, r: &super::copies::Rigid, from: &V3, to: &V3) -> QE {
+    let m = &r.m;
+    let d = m * from + r.t - to;
+    let d = [d.x, d.y, d.z];
+    let rot1 = |v: &[f64]| -> [f64; 3] {
+        let mut o = [0.0; 3];
+        for (i, oi) in o.iter_mut().enumerate() {
+            *oi = (0..3).map(|a| m[(i, a)] * v[a]).sum();
+        }
+        o
+    };
+    let area = t[0];
+    let mom = rot1(&t[1..4]);
+    let nv = rot1(&t[4..7]);
+    // The rotated tensors, an index at a time.
+    let turn = |src: &[f64], rank: usize| -> Vec<f64> {
+        let mut cur = src.to_vec();
+        for axis in 0..rank {
+            let stride = 3usize.pow((rank - 1 - axis) as u32);
+            let mut next = vec![0.0; cur.len()];
+            for (idx, out) in next.iter_mut().enumerate() {
+                let i = (idx / stride) % 3;
+                let base = idx - i * stride;
+                *out = (0..3).map(|a| m[(i, a)] * cur[base + a * stride]).sum();
+            }
+            cur = next;
+        }
+        cur
+    };
+    let t1 = turn(&t[T1..T2], 2);
+    let t2 = turn(&t[T2..T3], 3);
+    let t3 = turn(&t[T3..NT], 4);
+    // The shifted moments: ∫ z_a n_l, ∫ z_a z_b n_l, ∫ z_a z_b z_c n_l with z = y + d.
+    let s1 = |a: usize, l: usize| t1[a * 3 + l] + d[a] * nv[l];
+    let s2 = |a: usize, b: usize, l: usize| {
+        t2[(a * 3 + b) * 3 + l] + d[a] * t1[b * 3 + l] + d[b] * t1[a * 3 + l] + d[a] * d[b] * nv[l]
+    };
+    let s3 = |a: usize, b: usize, c: usize, l: usize| {
+        t3[((a * 3 + b) * 3 + c) * 3 + l]
+            + d[a] * t2[(b * 3 + c) * 3 + l]
+            + d[b] * t2[(a * 3 + c) * 3 + l]
+            + d[c] * t2[(a * 3 + b) * 3 + l]
+            + d[a] * d[b] * t1[c * 3 + l]
+            + d[a] * d[c] * t1[b * 3 + l]
+            + d[b] * d[c] * t1[a * 3 + l]
+            + d[a] * d[b] * d[c] * nv[l]
+    };
+    let (x, y, z) = (0, 1, 2);
+    let mut q = [0.0; NE];
+    q[0] = area;
+    for i in 0..3 {
+        q[1 + i] = mom[i] + d[i] * area;
+    }
+    q[4] = (s1(x, x) + s1(y, y) + s1(z, z)) / 3.0;
+    q[5] = s2(x, x, x) * 0.5;
+    q[6] = s2(y, y, y) * 0.5;
+    q[7] = s2(z, z, z) * 0.5;
+    q[8] = s3(x, x, x, x) / 3.0;
+    q[9] = s3(y, y, y, y) / 3.0;
+    q[10] = s3(z, z, z, z) / 3.0;
+    q[11] = s3(x, x, y, x) * 0.5;
+    q[12] = s3(y, y, z, y) * 0.5;
+    q[13] = s3(z, z, x, z) * 0.5;
+    q[14] = nv[0];
+    q[15] = nv[1];
+    q[16] = nv[2];
+    q[17] = s1(x, x);
+    q[18] = s1(y, y);
+    q[19] = s1(z, z);
+    q[20] = s2(x, y, x);
+    q[21] = s2(y, z, y);
+    q[22] = s2(z, x, z);
+    q[23] = s1(y, x);
+    q[24] = s1(z, y);
+    q[25] = s1(x, z);
+    q
+}
+
+/// The integrals about their own centres ([`face_integrals_about_center`]) of the faces that
+/// `copies` says are copies of another (sets of at least [`COPIES_MIN`]): each set's first face's
+/// tensors integrated once and moved to every face of it, which is the same to rounding as
+/// integrating each. Kept in the face cache too, where the faces' areas are asked for next.
+fn copies_integrals(
+    body: &Body,
+    copies: &[Option<(usize, super::copies::Rigid)>],
+) -> Vec<(usize, V3, QE)> {
+    if copies.len() != body.faces.len() {
+        return Vec::new();
+    }
+    let sets: Vec<Vec<(usize, super::copies::Rigid)>> = super::copies::sets(copies)
+        .into_iter()
+        .filter(|s| {
+            s.len() >= COPIES_MIN
+                && costly(&body.faces[s[0].0])
+                && general_face(body, &body.faces[s[0].0]).is_some()
+        })
+        .collect();
+    let per_set = |set: &Vec<(usize, super::copies::Rigid)>| -> Vec<(usize, V3, QE)> {
+        let keys: Vec<u128> = set
+            .iter()
+            .map(|(i, _)| face_key(body, &body.faces[*i]))
+            .collect();
+        {
+            let mut cache = FACE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+            let hits: Vec<Option<(V3, QE)>> = keys.iter().map(|k| cache.get(*k)).collect();
+            if hits.iter().all(Option::is_some) {
+                return set
+                    .iter()
+                    .zip(hits)
+                    .filter_map(|((i, _), h)| h.map(|(c, q)| (*i, c, q)))
+                    .collect();
+            }
+        }
+        let first = &body.faces[set[0].0];
+        let Some(g) = general_face(body, first) else {
+            return Vec::new();
+        };
+        let c0 = face_center(body, first);
+        let t = face_tensors(body, &g, &c0);
+        let out: Vec<(usize, V3, QE)> = set
+            .iter()
+            .map(|(i, r)| {
+                let c = face_center(body, &body.faces[*i]);
+                (*i, c, copy_integrals(&t, r, &c0, &c))
+            })
+            .collect();
+        let mut cache = FACE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        for ((_, c, q), k) in out.iter().zip(keys) {
+            cache.insert(k, (*c, *q));
+        }
+        out
+    };
+    sets.iter().flat_map(per_set).collect()
+}
+
+/// Puts the integrals of a body's faces that are copies of one another in the face cache
+/// ([`copies_integrals`]), so that each face's measure ([`face_area`]) finds them there.
+pub(crate) fn prime_copies(body: &Body, copies: &[Option<(usize, super::copies::Rigid)>]) {
+    if gpu_active() {
+        return;
+    }
+    copies_integrals(body, copies);
+}
+
+/// The fewest copies of a face that are integrated once for all ([`copies_integrals`]): its
+/// tensors take a few times one face's work.
+const COPIES_MIN: usize = 4;
 
 #[cfg(test)]
 mod tests {
@@ -1811,6 +2372,45 @@ mod tests {
     /// apart, so its few points stay exact. The cone r = v, 0 ≤ v ≤ 2 (half-angle 45°), over a
     /// quarter turn, holds the area √2·π/4·(2² − 0)/2 on each side of v = 0 over [−2, 2].
     #[test]
+    fn root_rule_integrates_roots_of_quadratics() {
+        // ∫₀¹ √(a t² + b t + c) dt against a fine composite rule, for roots far, near and on
+        // the interval (a double root inside: |N| through zero at a collapsed edge).
+        for (a, b, c) in [
+            (1.0, 0.0, 4.0),
+            (1.0, -1.0, 0.25 + 1e-4),
+            (1.0, -1.0, 0.25),
+            (2.0, 0.0, 1e-6),
+            (0.0, 0.0, 3.0),
+            (1.0, 2.0, 1.0),
+        ] {
+            let f = |t: f64| (a * t * t + b * t + c).max(0.0).sqrt();
+            let mut pieces = Vec::new();
+            root_rule(a, b, c, 0.0, 1.0, 8, &mut pieces);
+            let mut got = 0.0;
+            for (t0, t1, n) in pieces {
+                let g = gauss(n);
+                let (m, r) = ((t0 + t1) * 0.5, (t1 - t0) * 0.5);
+                got +=
+                    g.x.iter()
+                        .zip(g.w)
+                        .map(|(x, w)| w * r * f(m + r * x))
+                        .sum::<f64>();
+            }
+            let n = 200_000;
+            let want: f64 = (0..n)
+                .map(|i| {
+                    let (t0, t1) = (i as f64 / n as f64, (i + 1) as f64 / n as f64);
+                    (f(t0) + 4.0 * f((t0 + t1) * 0.5) + f(t1)) * (t1 - t0) / 6.0
+                })
+                .sum();
+            assert!(
+                (got - want).abs() <= 1e-11 * want,
+                "{a} {b} {c}: {got} vs {want}"
+            );
+        }
+    }
+
+    #[test]
     fn rulings_through_a_cone_apex() {
         let s = Surface::Cone {
             f: Frame::world(),
@@ -1844,7 +2444,9 @@ mod tests {
         let crate::native::draw::Shape::Body(cube) = k.box_(10.0, 20.0, 30.0).unwrap() else {
             unreachable!()
         };
-        let edges: Vec<crate::EdgeId> = (0..k.edges(cube).unwrap().len() as u64)
+        // (All but one edge: every edge of a box rounded is built as its inset grown, its
+        // corners balls with exact p-curves, none of them costly.)
+        let edges: Vec<crate::EdgeId> = (0..k.edges(cube).unwrap().len() as u64 - 1)
             .map(crate::EdgeId)
             .collect();
         let round = k.fillet(cube, &edges, 2.0).unwrap().bodies[0];

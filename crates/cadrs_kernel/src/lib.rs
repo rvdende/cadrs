@@ -37,6 +37,8 @@
 
 /// Kernel backends by name (`backend::native::NativeKernel`, the only one).
 pub mod backend;
+#[cfg(feature = "cadquery")]
+pub mod cadquery;
 mod construct;
 pub mod exchange;
 pub mod loft;
@@ -371,7 +373,7 @@ pub enum HealOp {
 ///   `BudgetExhausted`, `InvalidResult` or `OperationFailed`) when the algorithm gives up, and
 ///   [`KernelError::OpenResult`] when faces didn't close into a solid. An operation never
 ///   returns a body it found invalid: results pass the native kernel's `Body::check`.
-/// - **Tolerance**: exact geometry is within `native::tol::POINT` (1e-6 mm); vertices and edges
+/// - **Tolerance**: exact geometry is within `native::tol::point()` (1e-6 mm); vertices and edges
 ///   carry their own tolerance when an operation had to merge within more (read files, healed
 ///   shapes). Models must fit in the size box `native::tol::SIZE` (±1e8 mm).
 /// - **History**: [`OpResult::history`] lists each result face as `generated` (with an
@@ -596,6 +598,31 @@ pub trait Kernel {
     ) -> Result<OpResult> {
         let _ = (target, tool, motion, copies);
         Err(KernelError::Unsupported("indexed cuts by swept solids"))
+    }
+
+    /// `target` less `tool` and its copies turned about `axis`, `count` of them a whole turn
+    /// apart (a gear's tooth spaces from its first). By default the copies are made and cut in
+    /// one boolean; the native kernel cuts one tooth's sector and turns it round the axis
+    /// where the target is turned about it.
+    fn subtract_turned(
+        &mut self,
+        target: BodyId,
+        tool: BodyId,
+        axis: Axis,
+        count: usize,
+    ) -> Result<OpResult> {
+        let mut tools = vec![tool];
+        for i in 1..count {
+            let a = std::f64::consts::TAU * i as f64 / count as f64;
+            let m = *nalgebra::Rotation3::from_axis_angle(&axis.dir, a).matrix();
+            let t = axis.origin.coords - m * axis.origin.coords;
+            tools.push(self.transform_affine(tool, m, t)?.bodies[0]);
+        }
+        let r = self.boolean(BoolOp::Subtract, target, &tools);
+        for t in &tools[1..] {
+            self.release(*t);
+        }
+        r
     }
 
     /// [`Kernel::sweep_with`], the profile twisting about the path and scaling about the path's
@@ -1165,6 +1192,13 @@ pub trait Kernel {
         allow_overflow: bool,
     ) -> Result<OpResult>;
 
+    /// A chamfer whose distances vary along each edge (a variable chamfer): each law's
+    /// distances across its two faces, measured square to the edge along them, the chamfer the
+    /// ruled surface between the two contact curves they give. Exact where the faces run
+    /// straight across the edge (planes; cylinders and extrusions crossed along their rulings)
+    /// and meet at one angle all along it.
+    fn chamfer_variable(&mut self, body: BodyId, laws: &[ChamferLaw]) -> Result<OpResult>;
+
     /// A partial fillet (P3.11, PS14.6): `spec`'s fillet on `edge` only between the fractions
     /// `from < to` of its length (in the direction the edge runs, 0 at its start). The fillet
     /// stops at a flat end face square to the edge at each bound, as Onshape's does; at a bound
@@ -1440,6 +1474,15 @@ pub trait Kernel {
     /// # Ok::<(), cadrs_kernel::KernelError>(())
     /// ```
     fn tessellate(&self, body: BodyId, quality: Tessellation) -> Result<TriMesh>;
+
+    /// [`Self::tessellate`] made `mode`'s way: [`TessQuality::Fast`] for the viewport,
+    /// [`TessQuality::Accurate`] (what `tessellate` makes) for exports and measurement.
+    fn tessellate_quality(
+        &self,
+        body: BodyId,
+        quality: Tessellation,
+        mode: TessQuality,
+    ) -> Result<TriMesh>;
 
     /// The number of solids in a body (0 for a surface body).
     fn solid_count(&self, body: BodyId) -> Result<usize>;

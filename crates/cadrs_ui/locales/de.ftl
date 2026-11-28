@@ -144,6 +144,7 @@ ui-feature-dialog-cancel = Abbrechen (Esc)
 
 ## crates/cadrs_ui/src/file_picker.rs
 ui-file-picker-all-files = Alle Dateien
+ui-file-picker-all-supported = Alle unterstützten Dateien
 ui-file-picker-look-in = Suchen in
 ui-file-picker-up = Einen Ordner nach oben
 ui-file-picker-folders-hint = Einen Ordner öffnen, dann „Ordner auswählen“
@@ -186,6 +187,8 @@ shell-app-menu = Menü
 shell-preferences-ellipsis = Einstellungen…
 shell-app-menu-shortcuts = Tastenkürzel
 shell-app-menu-github = GitHub
+shell-app-menu-discord = Discord
+shell-app-menu-docs = Dokumentation
 shell-app-menu-workspace-hint = Im Verlauf von einer Version verzweigen
 shell-app-menu-workspace = Arbeitsbereich
 shell-app-menu-all-documents = Alle Dokumente
@@ -1030,6 +1033,7 @@ view-part-show-named = { $name } einblenden
 view-part-hide-named = { $name } ausblenden
 view-part-fallback-name = Teil
 view-part-assign-material = Material zuweisen…
+view-ctx-find-in-parts-list = In Teileliste suchen
 view-part-edit-appearance = Darstellung bearbeiten…
 view-part-add-to-folder = Zu Ordner hinzufügen
 view-part-remove-from-folder = Aus Ordner entfernen
@@ -1639,6 +1643,7 @@ model-plane-type-tangent = Tangential
 model-sweep-keep-orientation = Profilausrichtung beibehalten
 model-sweep-lock-direction = Profilrichtung fixieren
 model-sweep-lock-faces = Profilflächen fixieren
+model-sweep-lock-faces-field = Flächen zum Fixieren
 model-loft-normal-to-profile = Normal zum Profil
 model-loft-tangent-to-profile = Tangential zum Profil
 model-loft-match-tangent = Tangente angleichen
@@ -2275,6 +2280,9 @@ asm-mate-reorient-secondary-axis = Sekundärachse neu ausrichten
 asm-mate-animate-dof = Freiheitsgrad animieren
 asm-mate-solve = Lösen
 asm-mate-solve-all = Alle Verknüpfungen lösen
+asm-mate-cant-hold = Diese Verknüpfung kann nicht zusammen mit den anderen Verknüpfungen des Teils gelten: Die Teile bleiben, wo sie sind
+asm-mates-cant-all-hold = { $mates } können nicht alle zugleich gelten: Die Teile bleiben, wo sie sind
+asm-mates-the-mates = Die Verknüpfungen
 
 ## crates/cadrs_app/src/assembly/mate_display.rs
 asm-show-mates-mode = Modus „Verknüpfungen anzeigen“ (H): Mauszeiger über eine Instanz bewegen, klicken zum Anheften
@@ -2282,6 +2290,7 @@ asm-show-mates-mode = Modus „Verknüpfungen anzeigen“ (H): Mauszeiger über 
 ## crates/cadrs_app/src/assembly/mates_list.rs
 asm-mates-an-instance = eine Instanz
 asm-mates-missing-reference = Fehlende Referenz: Das Element, an dem diese Verknüpfung lag, existiert in { $part } nicht mehr (seine Quelle hat sich geändert). Die Verknüpfung bearbeiten und es erneut auswählen.
+asm-mates-doesnt-hold = Diese Verknüpfung gilt nicht: Sie verfehlt um { $miss }, da sie nicht zusammen mit den anderen Verknüpfungen gelten kann. Eine davon bearbeiten, unterdrücken oder löschen.
 asm-mates-group = Gruppe
 asm-mates-type-mate = Verknüpfung: { $type }
 asm-mates-angle-about-axis = { $angle } um { $axis }
@@ -2324,6 +2333,7 @@ asm-menu-linked-no-tab = Eine verknüpfte Instanz zeigt eine eingefrorene Versio
 asm-menu-edit-standard-instance = Normteil-Instanz bearbeiten…
 asm-menu-select-same-config = Instanzen mit gleicher Konfiguration auswählen
 asm-menu-select-same-part = Instanzen mit gleichem Teil und gleicher Konfiguration auswählen
+asm-menu-select-all-instances = Alle Instanzen auswählen
 asm-menu-copy-items = { $count } Elemente kopieren
 asm-menu-copy-named = { $name } kopieren
 asm-menu-unfix = Fixierung aufheben
@@ -3754,8 +3764,9 @@ io-flat-export-nothing = Export fehlgeschlagen: keine Abwicklung zum Exportieren
 io-exported-files-to = { $count } Dateien nach { $folder } exportiert
 
 ## crates/cadrs_app/src/import_file.rs
-io-import-only-exchange = { $name }: Nur STEP-, IGES- und BREP-Dateien können importiert werden
+io-import-only-exchange = { $name }: Nur STEP-, IGES-, BREP- und Dateien anderer CAD-Programme können importiert werden
 io-import-reading = { $name } wird gelesen…
+io-import-converting = { $name } wird in STEP umgewandelt…
 io-import-kernel-stopped = der Kernel-Thread wurde beendet
 io-import-of-failed = Import von { $name } fehlgeschlagen: { $error }
 io-import-summary-assembly-1-1 = { $format }-Datei: eine Baugruppe aus 1 Teil mit 1 Instanz
