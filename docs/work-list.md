@@ -198,3 +198,29 @@ Seven of the ten journeys stop at "and pays". This is the first thing to build.
 
 - ☐ A guided first sketch; hints when a shape doesn't close or a dimension over-constrains. **M**
 - ☐ Export a sketch as DXF or SVG in one step; print at 1:1. **M**
+
+## 9. A public network that grows (search and downloads, 2026-11-28)
+
+The first public protocol (`cadrs/public/1`) has every peer hold the whole catalog, which stops
+working at tens of thousands of peers. A second protocol (`cadrs/public/2`,
+`cadrs_net::public::{search, blocks, wire}`) runs beside it; the first is unchanged and every
+peer still answers it.
+
+- ✔ A search that spreads peer to peer: signed by the asker, with an id (time and nonce), the
+  chain of peers it passed and a hop limit (4, at most 6); each peer answers from what it
+  knows and passes it on to four others; answers come back along the open connections.
+- ✔ Peers on the way check and keep the listings they pass, and an answer names who holds the
+  document's bytes.
+- ✔ A download in 256 kB blocks from every peer that holds the revision at once, each block
+  checked against the listing's hash, kept on disk so it is resumed; the first protocol's
+  whole-revision fetch when no peer speaks the second.
+- ✔ `cadrs --public-list`, `--public-search <text>` and `--public-download <id or name>`.
+- ☐ **Deploy: the seed** has to run this build to answer searches (the same update as 1a's).
+- ☐ The Public documents panel searches the network; today it shows the catalog. **M**
+- ☐ Keeping enough copies: each peer chooses to keep records only or whole documents; records
+  reach a set share of the network and a document a set number of holders, and peers are
+  asked to take more when there are too few. **L**
+- ☐ The seed fetches what it keeps in blocks too (`fetch_for_seed`). **S**
+- ☐ A test with a live peer that sends a true manifest and false bytes (unit-tested only). **S**
+- ☐ Stars and holders in an answer are what the answering peer says; check them or weigh them
+  by who said so. **M**

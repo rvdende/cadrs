@@ -73,6 +73,9 @@ impl Plugin for NetPlugin {
             .cloned()
             .unwrap_or_default();
         let public_handler = public::handler(public.clone());
+        // The second public protocol: searches that spread and revisions in blocks.
+        let node = public::Node::new(public.clone());
+        let node_handler = public::wire::handler(node.clone());
         let mailboxes = app
             .world()
             .get_resource::<social::Mailboxes>()
@@ -91,6 +94,9 @@ impl Plugin for NetPlugin {
             .with_protocol_factory(public::ALPN, move || {
                 Box::new(public_handler.clone()) as Box<dyn DynProtocolHandler>
             })
+            .with_protocol_factory(public::ALPN2, move || {
+                Box::new(node_handler.clone()) as Box<dyn DynProtocolHandler>
+            })
             .with_protocol_factory(social::ALPN, move || {
                 Box::new(social_handler.clone()) as Box<dyn DynProtocolHandler>
             });
@@ -101,6 +107,7 @@ impl Plugin for NetPlugin {
             .insert_resource(letters)
             .insert_resource(mailboxes)
             .insert_resource(public)
+            .insert_resource(node)
             .insert_resource(CanConnect);
         if let Some(id) = cadrs_id(app.world().get_resource::<Iroh>()) {
             info!("cadrs ID: {id}");
