@@ -6,14 +6,14 @@ SolidWorks (where cadrs builds an exact surface and SolidWorks a looser one, cad
 
 Branch: `solidworks` (was `solidworks-import`), merged with main at v0.2.10.
 
-## Status (2026-11-28)
+## Status (2026-11-29)
 
 | Set | Result |
 |---|---|
 | Controlled corpus (49 author-built parts, SW2011 + SW2022, `test files new/`) | 49/49 exact bodies, 49/49 histories rebuild the part |
 | Public corpus (137 third-party parts, 2007–2026) | 136/137 exact bodies; **83/137 rebuild from history**: 60 in full, 23 with SolidWorks' body standing in for features not replayed yet |
-| Feature trees read to the end (public) | 55–57 of 134 |
-| `Config-0` (the classes a tree inherits) read completely | 88 of 126 |
+| Feature trees read to the end (public) | 71 of 134 (49 with nothing stepped over); the reader is deterministic now (it used to vary run to run with the hash seed) |
+| `Config-0` (the classes a tree inherits) read completely | 120 of 126 |
 | VEX "angle" part, 5 configurations | 5/5 configurations rebuild their saved bodies |
 
 "Rebuilds" means the replayed cadrs history gives the same body as SolidWorks' saved one:
@@ -154,6 +154,19 @@ Gotchas learned the hard way:
 Counts are from the last public sweep: how many feature rows end that way across the 137 parts.
 
 ### Reader: feature trees that read only partly (the biggest lever)
+- Done 2026-11-29: 2012–2014 OLE2 layouts (version from `History`, node, folders, origin
+  sketch, slots past the count, `Config-0` header/looks/planes/atoms), 2022–2023 reference
+  surfaces, imported bodies' marks, saved bodies, reference points, 2025 configuration tables,
+  flat patterns, point lights, the spec's feature body head, converted-edge blocks; the reader
+  is deterministic. cadmpeg's `docs/formats/sldprt.md` (Apache-2.0) documents many classes:
+  check it before decoding one.
+- [ ] Remaining stops (63 parts): 42 end on "unknown class index", most after a step-over whose
+  index delta was guessed wrong. Fix the first step-over in each part: 27 are sketches
+  (`sgSketch` variants: a 2025 converted edge's point backup, bend-lines sketches), 10
+  extrusions, 5 cuts (`moICE_c`). `sw_stop <file>` lists them (`skip N: …`).
+- [ ] Step-overs that skip bytes holding new objects of known classes shift every later index
+  (`skip_to_next_feature` only refuses class definitions): a general inline fallback cost 5
+  trees, so it's per class (move face only as a 2018 stream's last feature).
 - [ ] **2023+ start condition `u32 −1`.** After a type-0 `moFromEndSpec_c`, from version 16000
   SolidWorks writes a u32 −1 that the 32-byte read leaves behind. It's the first break in
   d8206ed0, 951f2bc1, 2f121983, d77ec77a; 1759e569 and d2f7f9bd read whole with it.
