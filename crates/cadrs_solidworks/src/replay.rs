@@ -3218,7 +3218,7 @@ impl Replay<'_> {
         let make = |n: &FaceRef, flip: bool| {
             FeatureKind::Draft(DraftFeature {
                 draft_type: DraftType::NeutralPlane,
-                neutral: Some(MirrorPlane::Face(n.clone())),
+                neutral: Some(MirrorPlane::Face(*n)),
                 faces: faces.clone(),
                 angle,
                 angle_expr: format!("{} deg", fmt_num(angle)),
