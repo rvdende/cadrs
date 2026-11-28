@@ -775,7 +775,7 @@ pub fn feature_tree_with(
                 // end marked unknown (the body after it tells)
                 if matches!(o.class.as_str(), "moExtrusion_c" | "moICE_c" | "moCut_c")
                     && matches!(f.kind, FeatureKind::Unknown)
-                    && f.flags != 0
+                    && (f.flags != 0 || o.class == "moExtrusion_c")
                 {
                     let mut x = cx.extrude(o);
                     x.end = 0;
@@ -812,7 +812,9 @@ pub fn feature_tree_with(
                     _ => {}
                 }
                 // a revolve: its axis and angle read on trial, else the angle by KeyWords
-                if matches!(o.class.as_str(), "moRevolution_c" | "moRevCut_c") && f.flags != 0 {
+                if matches!(o.class.as_str(), "moRevolution_c" | "moRevCut_c")
+                    && (f.flags != 0 || o.class == "moRevolution_c")
+                {
                     let k = a
                         .skipped
                         .iter()
@@ -927,6 +929,12 @@ pub fn feature_tree_with(
                     }
                 }
                 match o.class.as_str() {
+                    "moShell_c" => {
+                        f.kind = FeatureKind::Shell(Shell {
+                            thickness: looked_up("D1"),
+                            faces: Vec::new(),
+                        })
+                    }
                     "moDeleteBody_c" => {
                         f.kind = FeatureKind::DeleteBody(DeleteBody { bodies: Vec::new() })
                     }
@@ -994,7 +1002,7 @@ pub fn feature_tree_with(
                     .iter()
                     .find(|s| s.index == i)
                     .and_then(|s| s.extrude_end.as_ref())
-                    && f.flags != 0
+                    && (f.flags != 0 || o.class == "moExtrusion_c")
                     && e.from_type.unwrap_or(0) == 0
                 {
                     let both = e.x0[2] == 0;

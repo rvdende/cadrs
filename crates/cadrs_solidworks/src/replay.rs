@@ -2082,7 +2082,20 @@ impl Replay<'_> {
                 }
                 let kinds: Vec<FeatureKind> = tries.into_iter().map(FeatureKind::Extrude).collect();
                 self.pick(f, id, &kinds, fr);
-                self.pick_regions(f, id, &map, &x.contours, fr);
+                // The extrude's own contours, else its sketch's (a profile can keep the pick).
+                let contours = if x.contours.is_empty() {
+                    x.sketch
+                        .or_else(|| f.children.first().copied())
+                        .and_then(|sid| self.tree.features.iter().find(|t| t.id == sid))
+                        .and_then(|t| match &t.kind {
+                            SwKind::Sketch(sk) => Some(sk.contours.clone()),
+                            _ => None,
+                        })
+                        .unwrap_or_default()
+                } else {
+                    x.contours.clone()
+                };
+                self.pick_regions(f, id, &map, &contours, fr);
                 return Ok(());
             }
             None => {}
@@ -3008,6 +3021,52 @@ impl Replay<'_> {
             .map(|_| ())
     }
 
+    /// The planar faces of the parts now that SolidWorks' body after `f` has less than half of
+    /// on their plane, facing the same way (a shell's open faces: a rim is left on the plane).
+    fn planar_faces_gone_after(&mut self, f: &sw::Feature) -> Vec<FaceRef> {
+        let Some((_, after)) = self.mark_after(f).and_then(|m| self.saved_at(m)) else {
+            return Vec::new();
+        };
+        let planes: Vec<(Vec3, f64, f64)> = after
+            .iter()
+            .flat_map(|p| p.solid.faces.iter())
+            .filter_map(|fc| {
+                let pf = fc.plane.as_ref()?;
+                let n = pf.normal();
+                Some((n, dot(pf.origin, n), fc.area.unwrap_or(0.0)))
+            })
+            .collect();
+        let mut out = Vec::new();
+        for part in &self.parts {
+            let sol = &part.solid;
+            for fc in &sol.faces {
+                let Some(pf) = &fc.plane else { continue };
+                let n = pf.normal();
+                let d = dot(pf.origin, n);
+                let left: f64 = planes
+                    .iter()
+                    .filter(|(m, e, _)| dot(*m, n) > 1.0 - 1e-9 && (e - d).abs() < 1e-4)
+                    .map(|(_, _, a)| a)
+                    .sum();
+                let Some(area) = fc.area else { continue };
+                if left >= 0.5 * area {
+                    continue;
+                }
+                let seed = fc.center.unwrap_or_else(|| {
+                    let i = 3 * fc.first_triangle;
+                    let t = [0, 1, 2].map(|k| sol.positions[sol.indices[i + k] as usize]);
+                    scale3(add(add(t[0], t[1]), t[2]), 1.0 / 3.0)
+                });
+                out.push(FaceRef {
+                    part: part.id,
+                    face: fc.name,
+                    seed,
+                });
+            }
+        }
+        out
+    }
+
     fn shell(
         &mut self,
         f: &sw::Feature,
@@ -3027,9 +3086,23 @@ impl Replay<'_> {
             .ok_or("its thickness is not read")?
             .value
             * 1000.0;
+        // Its open faces not read: the planar faces of the part that SolidWorks' body after it
+        // has nothing on (no face on that plane, facing the same way).
+        let mut hollow = x.faces.is_empty();
+        if faces.is_empty() {
+            let gone = self.planar_faces_gone_after(f);
+            if !gone.is_empty() {
+                fr.notes.push(format!(
+                    "its {} open faces found from SolidWorks' body after it",
+                    gone.len()
+                ));
+                faces = gone;
+                hollow = false;
+            }
+        }
         let kind = FeatureKind::Shell(ShellFeature {
             faces,
-            hollow: x.faces.is_empty(),
+            hollow,
             parts: self.parts.iter().map(|p| p.id).collect(),
             thickness: t,
             thickness_expr: format!("{} mm", fmt_num(t)),

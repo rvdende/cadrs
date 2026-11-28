@@ -310,9 +310,44 @@ impl Reader<'_> {
             "moSketchExtRef_w" | "moTempAxisRef_w" | "moLineRef_w" => {
                 let e = self.object()?;
                 let edge = self.class_of(&e) == Some("moCompEdge_c");
+                // (a face or edge met in an assembly's context: its own component is one of
+                // the assembly's)
+                let in_context = match &e {
+                    Val::Obj(i) | Val::Ref(i) => self
+                        .get(*i)
+                        .and_then(|o| o.get("comp").cloned())
+                        .is_some_and(|c| self.class_of(&c) == Some("moContextChainComponent_c")),
+                    _ => false,
+                };
                 self.put(id, "ent", e);
                 if edge {
                     self.skip(6)?;
+                }
+                // (then the geometry in the assembly: bytes before the version block (its
+                // version at 34, the file's), and the entity's line or axis between the block
+                // and its name)
+                if in_context && class != "moLineRef_w" && !legacy && self.version != 0 {
+                    let v = self.version.to_le_bytes();
+                    let window = &self.b[self.p..self.b.len().min(self.p + 200)];
+                    if let Some(q) = (34..window.len().saturating_sub(4))
+                        .find(|&q| window[q..q + 4] == v)
+                    {
+                        let at = self.p + q - 34;
+                        self.put(id, "version", self.version);
+                        self.skip(at + 52 - self.p)?;
+                        if self.class_at(self.p).is_some_and(|c| c.ends_with("BackedUpData_c")) {
+                            let b = self.object()?;
+                            self.put(id, "backup", b);
+                            return Ok(());
+                        }
+                        let names = &self.b[self.p..self.b.len().min(self.p + 160)];
+                        if let Some(k) = names.windows(3).position(|w| w == [0xff, 0xfe, 0xff]) {
+                            self.skip(k)?;
+                            let s = self.str()?;
+                            self.put(id, "name", s);
+                            return Ok(());
+                        }
+                    }
                 }
                 if class != "moLineRef_w" {
                     self.ext_ref_tail(id)?;
@@ -423,6 +458,18 @@ impl Reader<'_> {
                 self.put(id, "x7", x7);
                 // 4 bytes in 2011 and up to 2016, 8 from 2017
                 self.skip(if legacy || self.early_node() { 4 } else { 8 })?;
+                // (38 bytes more in a 2020 part, zeros and a 1: the start condition found by
+                // its class, past small bytes only)
+                let from_at = |r: &Self, k: usize| {
+                    r.class_at(r.p + k).is_some_and(|c| c == "moFromEndSpec_c")
+                };
+                if !legacy
+                    && !from_at(self, 0)
+                    && let Some(k) = (1..=64).find(|&k| from_at(self, k))
+                    && self.b[self.p..self.p + k].iter().all(|&x| x < 0x10)
+                {
+                    self.skip(k)?;
+                }
                 let from = self.object()?;
                 self.put(id, "from", from);
             }
@@ -691,8 +738,8 @@ impl Reader<'_> {
                 self.put(id, "s", s);
             }
             // a component met in the context of an assembly (a sketch's reference to geometry of
-            // another part there): u16 2, the chain of assemblies down to it, u32, the
-            // configuration's name, u32, u32, 10 bytes; then, for a face's or edge's own
+            // another part there): u16 2, the chain of assemblies down to it (or a reference
+            // to one read before), u32, 10 bytes; then, for a face's or edge's own
             // component, a component's fields up to its tail (16 × ff and the version's bytes)
             "moContextChainComponent_c" if !legacy && self.version >= 11000 => {
                 self.skip(2)?;
@@ -703,11 +750,12 @@ impl Reader<'_> {
                 {
                     chain.push(self.object()?);
                 }
+                // (or a reference to a chain already read)
+                if chain.is_empty() && !self.object_starts_at(self.p, true) {
+                    chain.push(self.object()?);
+                }
                 self.put(id, "chain", chain);
-                self.skip(4)?;
-                let config = self.str()?;
-                self.put(id, "config", config);
-                self.skip(4 + 4 + 10)?;
+                self.skip(4 + 10)?;
                 let ff = [0xffu8; 16];
                 let window = &self.b[self.p..self.b.len().min(self.p + 64)];
                 if let Some(k) = window.windows(16).position(|w| w == ff) {
@@ -716,12 +764,17 @@ impl Reader<'_> {
             }
             // u16 (0 in those seen)
             "moReferenceChain_c" => self.skip(2)?,
-            // u16 n, u16, then the n assemblies (or the part) of the chain, outermost first
+            // u16 n, u16, then the n assemblies (or the part) of the chain, outermost first;
+            // u32, the configuration's name, u32
             "moExtFeatureList_c" => {
                 let n = self.u16()?;
                 self.skip(2)?;
                 let items = self.objects_n(n.into())?;
                 self.put(id, "items", items);
+                self.skip(4)?;
+                let config = self.str()?;
+                self.put(id, "config", config);
+                self.skip(4)?;
             }
             // one link of the chain: its file, its name, 3 bytes, a stamp, four strings, i32 −1,
             // 5 bytes, the instance's name, u16, i32 −1
@@ -840,7 +893,18 @@ impl Reader<'_> {
                 self.skip(1)?;
                 let e = self.object_as("moEdgeRef_c")?;
                 self.put(id, "edge", e);
-                self.skip(62)?;
+                // (an edge met in an assembly's context: a component in that context follows,
+                // inside these 62 bytes)
+                let cc = |r: &Self, k: usize| {
+                    r.class_at(r.p + k).is_some_and(|c| c == "moContextChainComponent_c")
+                };
+                if let Some(k) = (0..62).find(|&k| cc(self, k)) {
+                    self.skip(k)?;
+                    let b = self.object()?;
+                    self.put(id, "edge2", b);
+                } else {
+                    self.skip(62)?;
+                }
             }
             "moFavoriteHandle_c" => self.skip(8)?,
             "moFeatureDimHandle_c" => {
@@ -2818,7 +2882,37 @@ impl Reader<'_> {
             }
             // 6 bytes in 2011, 18 in 2022, 20 in 2019 (2 fewer for a body's only face)
             let n = if self.legacy { 6 } else { 18 } - if kind == 1 { 2 } else { 0 };
-            self.skip_flex(n)?;
+            // (the length a file settled on can be too long for a face that another object
+            // follows at once, as in a 2020 part's lists: then up to 10 bytes shorter, where
+            // that object starts)
+            let fitted = self.legacy || matches!(self.version, 0 | 15000);
+            let settled = self.flex.get(&n).copied().unwrap_or(n);
+            let shorter = (!fitted)
+                .then_some(settled)
+                .filter(|&m| {
+                    !self.object_starts_at(self.p + m, false)
+                        && !(!self.flex.contains_key(&n)
+                            && [-2isize, 2, -4, 4, -6, 6, -8, 8]
+                                .iter()
+                                .filter_map(|d| n.checked_add_signed(*d))
+                                .any(|k| self.object_starts_at(self.p + k, false)))
+                })
+                .and_then(|m| {
+                    (1..=5)
+                        .map(|d| 2 * d)
+                        .filter_map(|d| m.checked_sub(d))
+                        .find(|&k| self.object_starts_at(self.p + k, false))
+                });
+            if std::env::var_os("DBG_FR").is_some() {
+                eprintln!(
+                    "FR tail at {} n {} settled {} shorter {:?}",
+                    self.p, n, settled, shorter
+                );
+            }
+            match shorter {
+                Some(k) => self.skip(k)?,
+                None => self.skip_flex(n)?,
+            }
         } else {
             let r = self.chain_object()?;
             self.put(id, "rep", r);

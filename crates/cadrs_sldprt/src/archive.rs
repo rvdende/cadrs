@@ -1173,7 +1173,8 @@ impl<'a> Reader<'a> {
         self.p = p;
         self.next = next;
         self.objects.truncate(n);
-        self.by_index.retain(|k, _| *k < next);
+        // (objects added under indices of their own, placeholders and kept trial reads, stay)
+        self.by_index.retain(|k, _| *k < next || *k >= 0x7e00_0000);
         self.classes.retain(|k, _| *k < next);
         self.pre = pre;
     }
@@ -1699,8 +1700,111 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                 if let Some(&(_, to, delta)) = r.plan.iter().find(|p| p.0 == slot)
                     && to > r.p
                 {
-                    let names = class_defs(&r.b[r.p..to]);
+                    let from = r.p;
+                    let names = class_defs(&r.b[from..to]);
                     r.skipped_defs.push((r.next, r.next + delta, names));
+                    // the nested feature (a class definition and its node's name at the
+                    // stretch's start): listed after the one it is written in, as a feature
+                    // stepped over, its class and name as written
+                    let class = (r.peek_u16_at(from) == 0xffff)
+                        .then(|| {
+                            let n = usize::from(r.peek_u16_at(from + 4));
+                            String::from_utf8(r.b.get(from + 6..from + 6 + n)?.to_vec()).ok()
+                        })
+                        .flatten();
+                    let name = crate::container::find_at(
+                        &r.b[from..to.min(from + 96)],
+                        &[0xff, 0xfe, 0xff],
+                        0,
+                    )
+                    .and_then(|h| crate::equations::counted_string(r.b, from + h))
+                    .map(|(n, _)| n)
+                    .filter(|n| !n.is_empty());
+                    if let (Some(class), Some(name)) = (class, name) {
+                        let index = 0x7f00_0000 + r.skipped.len() as u32;
+                        let id = r.objects.len();
+                        r.objects.push(Obj {
+                            class: class.clone(),
+                            index,
+                            at: from,
+                            end: to,
+                            fields: vec![("name", Val::S(name.clone()))],
+                        });
+                        r.by_index.insert(index, id);
+                        r.top.push(index);
+                        r.top_spans.insert(index, (from, to));
+                        let mark = r.scan_mark(from, to);
+                        r.skipped.push(Skip {
+                            slot,
+                            index,
+                            class,
+                            name,
+                            error: ArchiveError::Other {
+                                message: "written inside the feature before it".into(),
+                                at: from,
+                            },
+                            from,
+                            to,
+                            delta,
+                            resumed: r.next + delta,
+                            sketch: None,
+                            extrude_end: None,
+                            mark,
+                            plane: None,
+                            axis: None,
+                            pattern_features: Vec::new(),
+                            pattern_count: None,
+                            plane_ref: None,
+                            plane_obj: None,
+                            direction_obj: None,
+                            revolve: None,
+                            own_scan: None,
+                            inner: Vec::new(),
+                        });
+                        // what a stepped-over feature of its class gets: a sketch's scan, an
+                        // extrude's end condition, a revolve's axis and angle
+                        let class = r
+                            .skipped
+                            .last()
+                            .map(|k| k.class.clone())
+                            .unwrap_or_default();
+                        match class.as_str() {
+                            "moProfileFeature_c" => {
+                                let planes: Vec<u32> = r
+                                    .top
+                                    .iter()
+                                    .filter_map(|&i| r.get(i))
+                                    .filter(|o| o.class == "moRefPlane_c")
+                                    .filter_map(|o| o.u("id").map(|x| x as u32))
+                                    .collect();
+                                let tag = |n: &str| {
+                                    r.classes.values().find(|c| c.name == n).map(|c| c.index)
+                                };
+                                let tags = crate::sketch_scan::ClassTags {
+                                    comp_ref_plane: tag("moCompRefPlane_c"),
+                                    face_ref_pln_data: tag("moFaceRefPlnData_c"),
+                                };
+                                let sc =
+                                    crate::sketch_scan::scan_sketch(&r.b[from..to], &planes, &tags);
+                                if let Some(k) = r.skipped.last_mut() {
+                                    k.sketch = Some(sc);
+                                }
+                            }
+                            "moExtrusion_c" | "moICE_c" | "moCut_c" => {
+                                let e = r.scan_end_spec(from, to);
+                                if let Some(k) = r.skipped.last_mut() {
+                                    k.extrude_end = e;
+                                }
+                            }
+                            "moRevolution_c" | "moRevCut_c" => {
+                                let rv = r.scan_revolve(from, to);
+                                if let Some(k) = r.skipped.last_mut() {
+                                    k.revolve = rv;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
                     r.p = to;
                     r.next += delta;
                 }
