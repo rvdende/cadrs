@@ -890,7 +890,8 @@ impl Reader<'_> {
                     let x = self.bytes(32)?;
                     self.put(id, "x0", Val::Bytes(x));
                     // (from 2023 a u32 −1 after them: up to 2022 its 32 bytes end with it)
-                    if std::env::var_os("CADRS_SW_AB").is_some()
+                    // (on from 2025; 2023-2024 behind CADRS_SW_AB, which still costs two parts)
+                    if (self.version >= 18000 || std::env::var_os("CADRS_SW_AB").is_some())
                         && !legacy
                         && self.version >= 16000
                         && self.peek_u32_at(self.p) == u32::MAX
@@ -1284,7 +1285,8 @@ impl Reader<'_> {
                 // 12 bytes; 16 in a 2023 part's Config-0, where its face reference's stamp (as
                 // the file's own) comes 4 bytes later
                 let near = |v: u32| v != 0 && v >> 24 == s >> 24;
-                let k = if self.config0
+                // (and in a 2025 features stream)
+                let k = if (self.config0 || self.version >= 18000)
                     && !near(self.peek_u32_at(self.p + 16))
                     && near(self.peek_u32_at(self.p + 20))
                 {
