@@ -395,6 +395,7 @@ impl Replay<'_> {
             SwKind::Draft(x) => self.draft(f, x, &mut fr),
             SwKind::SplitBody(x) => self.split_body(f, x, &mut fr),
             SwKind::Dome(_) => Err("Dome is not replayed yet".into()),
+            SwKind::Sketch3D(_) => Err("a 3D sketch is not replayed yet".into()),
             SwKind::Unknown => Err(format!("{} is not read yet", f.class)),
         };
         if let Err(why) = result {

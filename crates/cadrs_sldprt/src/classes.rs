@@ -226,7 +226,18 @@ impl Reader<'_> {
                 self.feature(id)?;
                 self.skip(2 + 16)?;
                 // 10 more bytes; 6 up to 2016 and in 2018 (version 11000), 2 in 2017
-                if !legacy {
+                // (a 2024 part: u16 n and its n annotations, objects, in place of the bytes
+                // below)
+                let n = self.peek_u16();
+                if !legacy
+                    && self.version >= 15000
+                    && (1..256).contains(&n)
+                    && self.object_starts_at(self.p + 2, false)
+                {
+                    self.skip(2)?;
+                    let l = self.objects_n(n.into())?;
+                    self.put(id, "annotations", l);
+                } else if !legacy {
                     self.skip(if self.early_node() || (11000..12000).contains(&self.version) {
                         6
                     } else if self.v2017() {
@@ -528,12 +539,6 @@ impl Reader<'_> {
                 self.put(id, "factors", f);
                 self.skip_to_next_feature(4000)?;
             }
-            // a derived part's base body, or a mirrored part's: the node; the body is in
-            // `Config-N-StockBodies`
-            "moSavedExtBody_c" | "moMirrorStock_c" => {
-                self.feature(id)?;
-                self.skip_to_next_feature(200_000)?;
-            }
             "moFromEndSpec_c" => {
                 let t = self.peek_u32_at(self.p);
                 if t == 0 {
@@ -746,9 +751,12 @@ impl Reader<'_> {
                     self.str()?;
                     self.skip(16)?;
                 } else if self.early_node() {
-                    // up to 2016: the path, 17 bytes, the configuration's name, 12 bytes
-                    let path = self.str()?;
-                    self.put(id, "path", path);
+                    // up to 2016: the path, 17 bytes, the configuration's name, 12 bytes (no
+                    // path in 2015)
+                    if self.version >= 9000 {
+                        let path = self.str()?;
+                        self.put(id, "path", path);
+                    }
                     self.skip(17)?;
                     let c = self.str()?;
                     self.put(id, "config", c);
@@ -1538,6 +1546,7 @@ impl Reader<'_> {
             }
             // features whose layout after the node isn't decoded yet: their node is read (so a
             // feature the tree steps over keeps its name and class), then the read stops here
+            "moSavedExtBody_c" |
             "moRefSurface_c"
             | "moNativeConfigurationTableFeature_c"
 

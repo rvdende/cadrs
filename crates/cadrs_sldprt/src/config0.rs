@@ -109,7 +109,7 @@ const THREADS: &str = "f64 e, f64*3 f, f64*3 g, f64*3 h, f64 k, b16 l, u32 m, b1
                        22:str s2, 22:b28 t, 22:f64*9 rot, 22:u32 u, 22:u32 v, 22:u16 w";
 // (visual properties: up to `maps`, then a texture mapping per map, then the rest)
 const VISUAL: &str = "u32 color, u32 a, u32 b, str s0, str material, f64*4 v, f64*2 w, u32 maps";
-const TEXTURE_MAP: &str = "b104, str texture, b6, f64*2 scale, u32 t";
+const TEXTURE_MAP: &str = "b104, str texture, b6, f64*2 scale, 9000:u32 t";
 // (the tail changes with the version: 2021 adds 104 bytes, 2022 a second u32, 2024 a
 // u32 at the end, 2025 drops the 104 bytes and adds a block of 192 bytes and strings)
 const VISUAL_REST: &str = "u32*4 d, \
@@ -305,6 +305,11 @@ impl Reader<'_> {
                     None => self.skip(12),
                 }
             })(),
+            // (2015: no path string after the stamp; 17 bytes, the configuration's name, 12
+            // bytes)
+            "moExtObject_c" if !self.legacy && (8000..9000).contains(&self.version) => {
+                self.seq(id, "obj path, obj name, b3, u32 stamp, b17, str config, b12")
+            }
             // the files a 2017 part derives from: u16 n, the n external objects
             "moExtObjectList_c" => (|| {
                 let n = self.u16()?;

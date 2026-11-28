@@ -95,6 +95,8 @@ pub enum FeatureKind {
     Scale(Scale),
     /// Faces moved (`moMoveFace_c`, Move Face).
     MoveFace(MoveFace),
+    /// A 3D sketch (`mo3DProfileFeature_c`).
+    Sketch3D(Sketch3D),
     /// A draft (`moDraft_c`).
     Draft(Draft),
     /// An imported surface (`moRefSurface_c`, "Surface-Imported1"): a sheet body, stored like
@@ -378,6 +380,15 @@ pub struct DeleteBody {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scale {
     pub factors: [f64; 3],
+}
+
+/// A 3D sketch, found by record signature: its points (model space, metres) and the lines and
+/// arcs between them (indices into `points`; an arc's centre too). Its relations aren't read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sketch3D {
+    pub points: Vec<(u32, [f64; 3])>,
+    pub lines: Vec<SkLine>,
+    pub arcs: Vec<SkArc>,
 }
 
 /// Faces moved (Move Face): its value (KeyWords' D1), a distance (metres), or an angle (radians)
@@ -732,6 +743,51 @@ pub fn feature_tree_with(
                 f.mark = f
                     .mark
                     .or_else(|| a.skipped.iter().find(|s| s.index == i).and_then(|s| s.mark));
+                // a 3D sketch: its points and curves by record signature
+                if o.class == "mo3DProfileFeature_c"
+                    && let Some(sc) = a
+                        .skipped
+                        .iter()
+                        .find(|s| s.index == i)
+                        .and_then(|s| s.sketch.as_ref())
+                    && sc.points3d.len() > 1
+                {
+                    let n = sc.points3d.len();
+                    let mut lines = Vec::new();
+                    let mut arcs = Vec::new();
+                    for (k, &(start, end, construction, centre)) in sc.segments.iter().enumerate() {
+                        let (sid, curve) =
+                            sc.segment_ids.get(k).copied().unwrap_or((k as i32 + 1, 0));
+                        if start >= n || end >= n {
+                            continue;
+                        }
+                        match centre {
+                            Some(c) if c < n => arcs.push(SkArc {
+                                id: sid,
+                                curve,
+                                start,
+                                end,
+                                centre: c,
+                                construction,
+                                external: None,
+                            }),
+                            Some(_) => {}
+                            None => lines.push(SkLine {
+                                id: sid,
+                                curve,
+                                start,
+                                end,
+                                construction,
+                                external: None,
+                            }),
+                        }
+                    }
+                    f.kind = FeatureKind::Sketch3D(Sketch3D {
+                        points: sc.points3d.clone(),
+                        lines,
+                        arcs,
+                    });
+                }
                 // a sketch whose decode stopped: its geometry by record signature
                 if let Some(sc) = a
                     .skipped

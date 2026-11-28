@@ -25,6 +25,8 @@ pub struct ScannedSketch {
     pub segments: Vec<(usize, usize, bool, Option<usize>)>,
     /// Each segment's id and curve identifier (the u32s 4 and 8 bytes before its marker).
     pub segment_ids: Vec<(i32, u32)>,
+    /// A 3D sketch's points: (id, model-space position, metres); its segments index them.
+    pub points3d: Vec<(u32, [f64; 3])>,
     /// The plane feature (id, stamp) and the placement rotation, when found.
     pub plane: Option<(u32, u32)>,
     pub rotation: Option<[[f64; 3]; 3]>,
@@ -106,8 +108,9 @@ pub fn scan_sketch(b: &[u8], plane_ids: &[u32], tags: &ClassTags) -> ScannedSket
         // the bytes after the block: null object slot, else up to the tail's f64 1.0
         // the tail: 19 bytes in 2011 files, 27 later (also after the older marker, in 2022
         // parts): the one a point or segment record follows
-        let record_at =
-            |a: usize| matches!(u16_at(b, a), Some(0x1e | 0x1f)) || f64_at(b, a + 8) == Some(-1.0);
+        let record_at = |a: usize| {
+            matches!(u16_at(b, a), Some(0x1e | 0x1f | 0x0e)) || f64_at(b, a + 8) == Some(-1.0)
+        };
         // which tail: the one a record follows (2015 parts have the short one after the newer
         // marker too); a block with an object after it tells by what earlier blocks had
         let legacy = if u16_at(b, i + 35) == Some(0) {
@@ -151,6 +154,18 @@ pub fn scan_sketch(b: &[u8], plane_ids: &[u32], tags: &ClassTags) -> ScannedSket
                 {
                     let id = i.checked_sub(4).and_then(|p| u32_at(b, p)).unwrap_or(0);
                     out.points.push((id, x, y, k, ext));
+                }
+            }
+            // a 3D sketch's point: kind 0x0e, then x, y, z (model space)
+            Some(0x0e) => {
+                if let (Some(x), Some(y), Some(z)) = (
+                    f64_at(b, after + 2),
+                    f64_at(b, after + 10),
+                    f64_at(b, after + 18),
+                ) && [x, y, z].iter().all(|v| v.is_finite() && v.abs() < 100.0)
+                {
+                    let id = i.checked_sub(4).and_then(|p| u32_at(b, p)).unwrap_or(0);
+                    out.points3d.push((id, [x, y, z]));
                 }
             }
             _ if f64_at(b, after + 8) == Some(-1.0) => {

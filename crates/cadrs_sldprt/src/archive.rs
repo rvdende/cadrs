@@ -1657,10 +1657,9 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                         });
                     }
                     let own_end = starts.first().copied().unwrap_or(to);
-                    let profile = r
-                        .skipped
-                        .last()
-                        .is_some_and(|k| k.class == "moProfileFeature_c");
+                    let profile = r.skipped.last().is_some_and(|k| {
+                        k.class == "moProfileFeature_c" || k.class == "mo3DProfileFeature_c"
+                    });
                     let scanned = crate::sketch_scan::scan_sketch(
                         &r.b[at..if profile { to } else { own_end }],
                         &planes,
