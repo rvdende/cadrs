@@ -1,0 +1,245 @@
+# SolidWorks import: state and TODO
+
+Goal: open SolidWorks parts (`.sldprt`) and assemblies (`.sldasm`) in cadrs **with their feature
+history**, every feature replayed as a cadrs feature, and more accurate than blindly copying
+SolidWorks (where cadrs builds an exact surface and SolidWorks a looser one, cadrs's is kept).
+
+Branch: `solidworks` (was `solidworks-import`), merged with main at v0.2.10.
+
+## Status (2026-11-28)
+
+| Set | Result |
+|---|---|
+| Controlled corpus (49 author-built parts, SW2011 + SW2022, `test files new/`) | 49/49 exact bodies, 49/49 histories rebuild the part |
+| Public corpus (137 third-party parts, 2007–2026) | 136/137 exact bodies; **83/137 rebuild from history**: 60 in full, 23 with SolidWorks' body standing in for features not replayed yet |
+| Feature trees read to the end (public) | 55–57 of 134 |
+| `Config-0` (the classes a tree inherits) read completely | 88 of 126 |
+| VEX "angle" part, 5 configurations | 5/5 configurations rebuild their saved bodies |
+
+"Rebuilds" means the replayed cadrs history gives the same body as SolidWorks' saved one:
+volume within 0.1 %, bounding box within 0.05 mm and the same face count. Also accepted:
+- the same volume within a millionth whatever the face count (cadrs merges neighbouring faces on
+  one surface where SolidWorks keeps them split);
+- within 0.5 % when every feature was replayed in full (cadrs's exact construction kept).
+
+## How it fits together
+
+```
+.sldprt / .sldasm
+  └─ cadrs_sldprt      container (disguised ZIP / legacy OLE2), streams, MFC CArchive feature
+                       tree, Config-N archives (configurations, equations), KeyWords, appearance,
+                       design table, mates, sketch scanner
+  └─ cadrs_parasolid   Parasolid XT (text + binary) reader, partitions + deltas, rollback marks
+                       (SolidWorks' body after each feature), exact STEP writer, colours
+  └─ cadrs_solidworks  replay through cadrs_core's command layer: planes, sketches (geometry,
+                       relations, dimensions), features; configurations (List input + table rows),
+                       equations (variables + driven dimensions), appearance, assemblies + mates
+cadrs_core::import     ImportFormat::{Parasolid, SolidWorks}; Preferences › Import › SolidWorks
+                       importer (Auto = cadrs's own, cadmpeg where it finds no body; Builtin;
+                       Cadmpeg); cadmpeg behind the `native-import` feature (on in the app)
+cadrs_app              drag & drop / Import file → a new document with history
+                       (solidworks_import.rs); MCP tool `import_solidworks`
+```
+
+Coordinates: SolidWorks is +Y up; a SolidWorks point (x, y, z) in metres is cadrs (x, −z, y) in
+mm, which puts Front/Top/Right exactly on cadrs's default planes.
+
+Per-feature truth: `cadrs_parasolid::partition_at_mark` gives SolidWorks' own body after every
+feature that has a rollback mark. The replay checks each feature against it (`Replay::fit_after`,
+`Replay::pick`: exact before close, nearest otherwise). Where the tree doesn't say something, the
+replay **chooses against that body**:
+- extrude ends, including up-to ends at each face level, and start offsets between levels;
+- regions and contours;
+- revolve axes;
+- hole positions, from the new cylinders and cones;
+- fillet and chamfer edges, from the edges the body lost, as subsets;
+- draft faces and neutral planes;
+- split-line faces;
+- shell open faces;
+- face-sketch origins;
+- mirror-stock planes.
+
+A feature that can't be replayed, or isn't close to that body, gets SolidWorks' body in its place
+(`FeatureOutcome::StandIn`). The features before it are kept, suppressed, and what follows builds
+on the right body.
+
+## What works
+
+**Reader (cadrs_sldprt)**
+- Container: modern disguised ZIP (rotated names, raw DEFLATE, CRC-32) and legacy OLE2/CFB;
+  partition sections, embedded Parasolid sections, `LocalBodies`/`StockBodies` by name.
+- Feature tree for SolidWorks 2011 and 2015–2026, with version-gated layouts.
+  - A step-over planner reads what it can't decode: index deltas ranked by keeping the
+    top-level slot count, nested features, placeholders typed from KeyWords, and class-index
+    shifts for trial reads.
+  - A sketch scanner for stepped-over sketches.
+- Typed features:
+  - planes (default, offset, by frame), reference axes, sketches (2D, 3D);
+  - extrude/cut (boss vs cut, ends, from-face, contours), revolve/revolve cut;
+  - fillet (incl. variable), chamfer, shell, draft, dome, scale;
+  - loft, split line, mirror, linear and circular patterns;
+  - hole wizard and advanced holes;
+  - imported bodies and surfaces, split bodies, derived and mirrored stock bodies;
+  - body delete, move face (value only);
+  - sheet metal (Insert Bends: SheetMetal, FlattenBends, ProcessBends, Bend);
+  - sweeps (path, circle-profile edge).
+- Rollback marks for read and stepped-over features; KeyWords values (sizes, depths, angles,
+  in document units) as fallbacks.
+- Config-N: configuration names, configured dimensions and suppression, equations (global
+  variables, driven dimensions), sketches first written by an equation.
+- Appearance (body and face colours), design tables, mates, assemblies (instance tree, poses).
+
+**Replay (cadrs_solidworks)**
+- Sketches with relations and dimensions (conflicting ones dropped), contours by curve
+  identifier, face sketches on their face plane.
+- Every typed feature above.
+  - Not yet replayed: sweep, move face, wrap, boundary surface.
+  - Insert Bends bends build, but not exactly yet.
+- Configurations: a List input "Configuration" with one row per SolidWorks configuration
+  (dimensions and Boolean suppression columns), each row checked against that configuration's
+  saved body; from-face ambiguities resolved across configurations.
+- Equations as cadrs variables and expressions (units handled).
+- Materials (mapped to the library), colours on parts and faces, parts named after the file.
+- Assemblies: components as instances, poses, virtual components, mates replayed.
+
+**New cadrs features built for the import (exact geometry, own icons, dialogs, 12 locales,
+command/undo, tests)**
+- Variable-radius fillet with a real smooth transition (C1 cubic Hermite law along the chain).
+- Dome (sphere cap, half ellipsoid, continuous polygon patch, radial B-spline).
+- Transform › Scale by XYZ (exact; a cylinder becomes an elliptic cylinder).
+- 3D sketch (lines, arcs, circles, splines in model space; usable as a sweep path).
+- Wrap (emboss, deboss, scribe onto a plane or cylinder).
+- Sketch patterns (#346), Fixed planes, Boolean configuration columns, the node "Enabled" input
+  used for suppression, dashed node-graph wires, system font fallback (CJK names).
+
+## How to run and measure
+
+- One part: `cargo run -r -p cadrs_solidworks --bin cadrs-solidworks -- <file.sldprt>` prints the
+  exact body, the history's, and per feature ok / partial / stands in / SKIPPED with notes.
+- Tests: `cargo test -r -p cadrs_solidworks` (corpus, configurations, equations, assemblies,
+  edges from bodies) and `cargo test -r -p cadrs_sldprt` (feature trees; 9 slow ones).
+  - The corpus tests read `~/work/ext/sldprt-research-dump/test files new/`, and skip when it's
+    absent.
+  - **Never commit corpus files**: the online set is third-party, and the VEX files have no
+    licence.
+- Public sweep: run the CLI over `~/work/ext/sldprt-research-dump/test files online/*/*` with a
+  timeout per part. Count "the history builds the part" (full) and "…standing in…" lines, and
+  keep each run per commit to diff which parts were gained or lost.
+- Reader tools: `crates/cadrs_sldprt/examples/` (sw_stop, sw_status, sw_obj, sw_tree,
+  sw_features, sw_marks, sw_config0, sw_sweep, sw_contours, sw_planes, …).
+- Debug switches:
+  - `CADRS_SW_TRACE`: archive reads;
+  - `CADRS_SW_PLAN_DEBUG`: the planner's decisions;
+  - `CADRS_SW_DEBUG`: replay candidates, regions, face-sketch candidates;
+  - `CADRS_SW_NO_EDGE_NAMES`: fillet and chamfer edges from the body after only;
+  - `CADRS_SW_MATES_DEBUG`;
+  - `CADRS_SW_C0_START=n`: Config-0's first index;
+  - `CADRS_SW_AB`: opt-in to the 2023+ start-condition rules, see below.
+
+Gotchas learned the hard way:
+- **Bisecting:** `git archive | tar -x` keeps commit-time mtimes, so cargo doesn't rebuild. Use
+  `tar -m`.
+- **Version gates:** a layout fix measured on one version breaks others, so gate every rule by
+  `self.version` and A/B it over all parts with an env switch before keeping it.
+- **Don't trust names on imported bodies:** a face named only by simple reps (`SurfHow::Simple`)
+  is an imported body's, named in another model.
+  - Its name isn't this part's to resolve, so fall back to candidates.
+  - The VEX configurations test guards this.
+- **Flexible tail lengths:** they're settled once per file, so a feature read whole for the first
+  time can change how later dimensions read (save and restore the flex map, as
+  `face_ref_pln_data` does).
+
+## TODO
+
+Counts are from the last public sweep: how many feature rows end that way across the 137 parts.
+
+### Reader: feature trees that read only partly (the biggest lever)
+- [ ] **2023+ start condition `u32 −1`.** After a type-0 `moFromEndSpec_c`, from version 16000
+  SolidWorks writes a u32 −1 that the 32-byte read leaves behind. It's the first break in
+  d8206ed0, 951f2bc1, 2f121983, d77ec77a; 1759e569 and d2f7f9bd read whole with it.
+  - The rule and two downstream fixes are in, behind `CADRS_SW_AB` (off by default), because
+    they still cost 951f2bc1 (17 → 12 features) and d77ec77a (25 → 21).
+  - Still to fix: 951f2bc1's sketch on a model face (a `moFaceRefPlnData_c` inside its comp
+    face) and d77ec77a. Then turn it on.
+- [ ] Sketch planes not read: 31 "its plane (feature N) was not read", 19 "its plane is not read
+  yet". The rest of 12 untyped `moProfileFeature_c`, 225c13ed's plane id −1.
+- [ ] Placeholders whose class isn't read (17 SKIPPED, 10 stood in).
+- [ ] Direct-edit features: `moMoveFace_c` (faces, offset/translate/rotate), `moDelFace_c`,
+  `moMoveCopyBody_c` (incl. its `moMateCoincident` form), `moOffsetRefSurface_c`.
+  - Every sample sits after a step-over with a wrong index. Fix the earlier stops first (e.g.
+    51065319's chain, 0132519a/ca465363 inside `moStock_c`).
+- [ ] `moAPattern_c` (fill pattern), `moHelix_c` (3), `moSplit_c`, `moMirrorPattern_c` feature
+  lists (4), `moNetBlend_c` (boundary surface), `moTemplateSheetMetal_c` /
+  `moTemplateFlatPattern_c`, `moOneBend_c`'s direction and fixed side, `moDome_c`'s faces in 2019.
+- [ ] 2022 pattern-of-bodies layout after an op-code-279 body header (0d68d32d's LPattern2; one
+  sample). Move Face's op codes 138 and 205 are outside `body_header`'s 101–130 too.
+- [ ] Per part:
+  - d799e9a3 (2017) stops at class 1528 at 88226.
+  - 9494d959: Sketch2's converted-edge list item length.
+  - 0739c559 (2015): Boss-Extrude1's 0xc21 mark records and component faces.
+  - 4febfc67: a scanned point with id −1 placed 2 mm off the revolve axis; don't guess it.
+  - 636b653d: stops at `moTemplateFlatPattern_c`.
+  - 4803f393: `moSketchPatternSurfIdRep_c`.
+  - 51f01927: the cylinder-tangent plane is blocked by index drift.
+- [ ] Config-0: 38 of 126 still incomplete, mostly `uoModelData_c` variants and 2015 headers.
+  Only worth it where a tree stops on an unnamed preloaded class. Completing Config-0 for its own
+  sake hasn't moved trees.
+
+### Replay
+- [ ] 143 "stands in: differs from the body after it". Mostly extrudes and cuts (sketch geometry,
+  regions, ends) after a tree that reads only partly. Tally the first break per part again after
+  the reader work.
+- [ ] Sweep replay onto cadrs's Sweep: the path is read, the profile isn't. 2f121983's circle
+  profile edge isn't named, so try `circle_diameter`, or the edge found against the body after.
+- [ ] Move face, from the body after (which faces moved, by how much).
+- [ ] Insert Bends sheet metal (1e794aad, 7841a106).
+  - A later bend's face must be found after the earlier bends are built.
+  - The bend direction isn't settled: try per bend against the final body.
+  - The flat sketch has no plane; its coordinates are the plate sketch's.
+- [ ] Holes with no rollback mark when something builds after them (4 "where its holes are is not
+  read").
+- [ ] 22 + 5 "none of its edges was found": edges named in another model, or the body after not
+  read.
+- [ ] Up-to-surface ends at a non-planar or non-parallel surface: 118a3cb0 comes within 0.06 %
+  with another face count.
+- [ ] 72b08e3e Boss-Extrude2 adds nothing: its 4 read contours are strips Boss-Extrude1 already
+  extruded, extended 11 mm from the same plane. Check the kernel's union of a boss overlapping on
+  a shared start face.
+- [ ] 51f01927: its pentagon and circles meet only at points and tangents. cadrs's region builder
+  must handle degenerate regions.
+- [ ] Variable fillet in 2f121983: middle radii, or the radius-to-vertex order (stands in).
+- [ ] Draft faces on imported bodies (db8a97e2, 273a8d53's Dépouille1): there's no body after to
+  compare.
+- [ ] Wrap: type `moEmboss_c`/`moWrap_c` in the reader and replay onto cadrs's Wrap.
+
+### Kernel
+- [ ] 871e670c 圆角2: "the boolean built a face that doesn't close: p-curve gap" after a local
+  fillet.
+- [ ] 54b05886: "boolean left an open shell".
+- [ ] main's own `shell_opening_blends` tests (3) fail on main too: the shell step, "the boolean
+  left an open shell". It's main's kernel; its CI runs on those commits were cancelled.
+- [ ] head_face: comes in as a sheet. Its file is contradictory; SolidWorks' own export would
+  settle it.
+
+### cadrs features still missing for SolidWorks parts
+- [ ] Boundary surface (`moNetBlend_c`).
+- [ ] Non-planar wrap targets beyond cylinders; elliptical dome indents (zero-thickness rim).
+- [ ] A 3D sketch constraint solver (3D sketches import as fixed curves).
+- [ ] Help pages for the dome, wrap and 3D sketch dialogs (the app logs "no documentation page").
+
+### Assemblies and the app
+- [ ] Assemblies with parts that don't rebuild: each part keeps its exact body; mates are
+  replayed. Check large assemblies for speed.
+- [ ] A progress indicator for long imports: some parts take over 2 minutes; the CLI times out at
+  180–300 s.
+- [ ] The test documents created in the user's library during development (about a dozen): offer
+  cleanup.
+
+## Sources and licences
+- [solidworks-converters](https://github.com/blussyya/solidworks-converters) (Apache-2.0, JS:
+  container, XT reader, STEP writer), [sldprt-format-research](https://github.com/blussyya/sldprt-format-research)
+  and [sldprt-research-dump](https://github.com/blussyya/sldprt-research-dump) (Apache-2.0 code,
+  CC-BY-SA notes): ported and credited in each crate's `NOTICE`.
+- cadmpeg (Apache-2.0): an alternative importer, behind `native-import`.
+- next.BREP.io's SolidWorks code: ideas only, never copied (contribute-back licence).
+- brepkit (AGPL): ideas only.
