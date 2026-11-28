@@ -139,10 +139,7 @@ fn a_dome_on_a_circle_is_a_spherical_cap_or_half_an_ellipsoid() {
     let tall = k.dome(b, &spec(f, 15.0)).unwrap().bodies[0];
     valid(&k, tall);
     let r = (a * a + 225.0) / 30.0;
-    close(
-        volume(&k, tall) - v0,
-        PI * 225.0 * (3.0 * r - 15.0) / 3.0,
-    );
+    close(volume(&k, tall) - v0, PI * 225.0 * (3.0 * r - 15.0) / 3.0);
 }
 
 /// The radial dome on a square, a slot and a triangle adds (2/3)·area·h; sunk in, takes it.

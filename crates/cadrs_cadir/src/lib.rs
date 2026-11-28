@@ -393,7 +393,6 @@ struct Builder<'a> {
     /// mm per CADIR length unit.
     scale: f64,
     features: Vec<&'a Value>,
-    by_feature: HashMap<&'a str, &'a Value>,
     sketches: HashMap<&'a str, &'a Value>,
     /// Each sketch's entities.
     entities: HashMap<&'a str, Vec<&'a Value>>,
@@ -518,7 +517,6 @@ impl<'a> Builder<'a> {
             up,
             scale,
             features,
-            by_feature,
             sketches,
             entities,
             params,

@@ -163,7 +163,10 @@ fn a_smooth_variable_fillet_removes_its_sections() {
         radii: pts,
         slopes,
     };
-    let out = k.fillet_variable(b, std::slice::from_ref(&three), true).unwrap().bodies[0];
+    let out = k
+        .fillet_variable(b, std::slice::from_ref(&three), true)
+        .unwrap()
+        .bodies[0];
     valid(&k, out);
     let want = removed_straight(&|t| three.radius_at(t), L);
     let got = 6000.0 - volume(&k, out);
@@ -203,7 +206,10 @@ fn a_variable_fillet_round_a_closed_edge() {
         slopes: smooth_slopes(&pts, true),
         radii: pts,
     };
-    let out = k.fillet_variable(b, std::slice::from_ref(&law), true).unwrap().bodies[0];
+    let out = k
+        .fillet_variable(b, std::slice::from_ref(&law), true)
+        .unwrap()
+        .bodies[0];
     valid(&k, out);
     let want = removed_round(&|t| law.radius_at(t), 2.0 * PI * big, big);
     let got = v0 - volume(&k, out);
