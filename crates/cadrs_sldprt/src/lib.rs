@@ -581,8 +581,23 @@ impl SwDocument {
                     f.kind = kind;
                 }
             }
-            // a chamfer's or fillet's size its own objects didn't give: KeyWords'
+            // a chamfer's, fillet's or blind extrude's size its own objects didn't give: KeyWords'
             match &mut f.kind {
+                features::FeatureKind::Extrude(x)
+                    if x.depth.is_none() && matches!(x.end, 0 | 6) =>
+                {
+                    x.depth = lookup(f.id, &f.name, "D1").map(|value| features::Dimension {
+                        name: "D1".into(),
+                        value,
+                    });
+                    // a second direction's depth, when it goes both ways
+                    if x.depth2.is_none() && x.both_directions {
+                        x.depth2 = lookup(f.id, &f.name, "D2").map(|value| features::Dimension {
+                            name: "D2".into(),
+                            value,
+                        });
+                    }
+                }
                 features::FeatureKind::Chamfer(c) if c.distance.is_none() => {
                     c.distance = lookup(f.id, &f.name, "D1").map(|value| features::Dimension {
                         name: "D1".into(),

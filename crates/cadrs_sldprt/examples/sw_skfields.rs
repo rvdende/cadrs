@@ -22,6 +22,13 @@ fn main() {
         println!("{} {}..{}", sk.class, sk.at, sk.end);
         for (k, v) in &sk.fields {
             match v {
+                // (`SW_FULL=1`: every item)
+                cadrs_sldprt::archive::Val::List(l) if std::env::var_os("SW_FULL").is_some() => {
+                    println!("  {k}: list of {}", l.len());
+                    for x in l {
+                        println!("    {x:?}");
+                    }
+                }
                 cadrs_sldprt::archive::Val::List(l) => println!("  {k}: list of {}", l.len()),
                 _ => println!(
                     "  {k}: {}",
