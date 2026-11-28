@@ -1113,7 +1113,14 @@ impl Replay<'_> {
         };
         let regs = cadrs_sketch::region::regions(&g);
         let n = regs.len();
-        if !(2..=12).contains(&n) {
+        if std::env::var_os("CADRS_SW_DEBUG").is_some() {
+            eprintln!(
+                "regions of {}: {n} (contours read {})",
+                f.name,
+                contours.len()
+            );
+        }
+        if !(2..=64).contains(&n) {
             return;
         }
         let Some(FeatureKind::Extrude(cur)) = self
@@ -1408,16 +1415,37 @@ impl Replay<'_> {
                 })
             }
             sw::SketchPlane::Face => {
-                // Its placement; the offset's sign is not known for sure: the one that puts the
-                // sketch on a face of the part.
+                // Its placement. Which way the offset reads isn't known for sure: as the origin
+                // itself (either sign), or in the sketch's axes (−R·o where the placement maps
+                // model space into the sketch, as fb449daa's Sketch2 shows). The face plane the
+                // reader gives settles it; else the one that puts the sketch on a face of the
+                // part, in that order.
                 let o = sk.offset.unwrap_or([0.0; 3]);
-                let a = Frame::from_sw(o, sk.rotation);
-                let b = Frame::from_sw([-o[0], -o[1], -o[2]], sk.rotation);
-                Ok(if self.face_at(&a) || !self.face_at(&b) {
-                    a
-                } else {
-                    b
-                })
+                let r = sk.rotation;
+                let ro = |k: f64| -> [f64; 3] {
+                    match r {
+                        Some(m) => [0, 1, 2]
+                            .map(|i| k * (m[i][0] * o[0] + m[i][1] * o[1] + m[i][2] * o[2])),
+                        None => o.map(|v| k * v),
+                    }
+                };
+                let cands: Vec<Frame> = [o, o.map(|v| -v), ro(-1.0), ro(1.0)]
+                    .into_iter()
+                    .map(|c| Frame::from_sw(c, r))
+                    .collect();
+                if let (Some(po), Some(pn)) = (sk.origin, sk.normal) {
+                    let (po, pn) = (to_cadrs(po), dir_to_cadrs(pn));
+                    if let Some(c) = cands.iter().find(|c| {
+                        dot(sub(c.origin, po), pn).abs() < 1e-6 && norm3(cross(c.normal, pn)) < 1e-6
+                    }) {
+                        return Ok(*c);
+                    }
+                }
+                Ok(cands
+                    .iter()
+                    .find(|c| self.face_at(c))
+                    .copied()
+                    .unwrap_or(cands[0]))
             }
             // A plane the reader didn't name but whose frame it found (a scanned sketch): placed
             // by that frame. A normal alone doesn't fix the sketch's axes.

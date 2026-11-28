@@ -272,8 +272,9 @@ pub struct Sketch {
     /// For a profile that takes some contours (of its own sketch or another's, a contour
     /// chooser): each its boundary curves, by [`SkLine::curve`] / [`SkArc::curve`]. Empty: all.
     pub contours: Vec<Vec<u32>>,
-    /// For a scanned sketch on a face: the frame of its hidden plane (origin in metres, and
-    /// [`Self::rotation`] its axes; without a rotation, the normal alone).
+    /// For a sketch on a face: its hidden plane (SolidWorks model space, metres): a point of the
+    /// face's plane and its normal (decoded sketches: the `moFaceRefPlnData_c`'s; scanned ones:
+    /// as far as found).
     pub origin: Option<[f64; 3]>,
     pub normal: Option<[f64; 3]>,
     /// Found by record signature after the full decode stopped ([`crate::sketch_scan`]):
@@ -1863,6 +1864,18 @@ impl Cx<'_> {
                     .collect()
             })
             .unwrap_or_default();
+        // the hidden plane (a `moRefPlane_c` of id −1) and its data
+        let face_plane = (s.u("on_plane") == Some(0))
+            .then(|| self.obj(s.get("face_plane")))
+            .flatten()
+            .and_then(|f| {
+                if f.class == "moRefPlane_c" {
+                    self.obj(f.get("data"))
+                } else {
+                    Some(f)
+                }
+            })
+            .filter(|f| f.vec3("origin").is_some() && f.vec3("normal").is_some());
         let plane = if s.u("on_plane") == Some(0) {
             SketchPlane::Face
         } else {
@@ -1885,8 +1898,9 @@ impl Cx<'_> {
             face_parasolid: s.get("face_parasolid").map(|b| b.as_bytes().to_vec()),
             scanned: false,
             contours: Vec::new(),
-            origin: None,
-            normal: None,
+            // a sketch on a face: the face's plane as its hidden plane gives it (model space)
+            origin: face_plane.and_then(|f| f.vec3("origin")),
+            normal: face_plane.and_then(|f| f.vec3("normal")),
             patterns: s
                 .list("patterns")
                 .iter()
