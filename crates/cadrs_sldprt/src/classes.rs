@@ -493,6 +493,14 @@ impl Reader<'_> {
                 self.put(id, "version", v);
                 if legacy {
                     self.skip(58)?;
+                } else if self.early_node()
+                    && self.peek_u32_at(self.p + 44) > 10_000
+                    && self.peek_u32_at(self.p + 40) < 1000
+                {
+                    // (some 2016 records: 36 bytes, u32, u32 n and n × (u32, u32), 22 bytes)
+                    self.skip(36 + 4)?;
+                    let n = self.u32()?;
+                    self.skip(8 * n.min(10_000) as usize + 22)?;
                 } else {
                     // 44 bytes, u32 n and n entries (u32 kind, a string), 14 bytes. In an
                     // imported body the entries are objects (its faces' components)
@@ -999,6 +1007,53 @@ impl Reader<'_> {
                 self.put(id, "dim", d);
                 let d2 = self.object()?;
                 self.put(id, "dim2", d2);
+            }
+            // a plane through a line, perpendicular to a plane (2016): the frame, bytes, then
+            // the constraints (moConstraintRefplaneInterfaceData_c objects, each naming the line
+            // or plane), then data not decoded up to the next feature
+            "moConstraintCoincLinePerpPlaneRefplaneData_c" => {
+                self.plane_frame(id, "")?;
+                if let Some(k) = (0..160).find(|&k| {
+                    self.class_at(self.p + k)
+                        .is_some_and(|c| c == "moConstraintRefplaneInterfaceData_c")
+                }) {
+                    self.skip(k)?;
+                    let mut refs = Vec::new();
+                    while self
+                        .class_at(self.p)
+                        .is_some_and(|c| c == "moConstraintRefplaneInterfaceData_c")
+                    {
+                        refs.push(self.object()?);
+                        let next = (0..64).find(|&k| {
+                            self.class_at(self.p + k)
+                                .is_some_and(|c| c == "moConstraintRefplaneInterfaceData_c")
+                        });
+                        match next {
+                            Some(k) => self.skip(k)?,
+                            None => break,
+                        }
+                    }
+                    self.put(id, "constraints", refs);
+                }
+                self.skip_to_next_feature(64_000)?;
+            }
+            // a plane constraint: its geometry (a *Geom_c), which names a line or plane (a *_w
+            // reference). Only inside a plane data class that reads them (a class guessed for a
+            // stepped-over stretch could otherwise read here)
+            "moConstraintRefplaneInterfaceData_c" | "moRefPlaneCoincidentGeom_c"
+                if self.inside("moConstraintCoincLinePerpPlaneRefplaneData_c") =>
+            {
+                let o = self.object()?;
+                let ok = match class {
+                    "moConstraintRefplaneInterfaceData_c" => {
+                        self.class_of(&o).is_some_and(|c| c.ends_with("Geom_c"))
+                    }
+                    _ => self.class_of(&o).is_some_and(|c| c.ends_with("_w")),
+                };
+                if !ok {
+                    return self.err(format!("{class}: not a constraint's reference"));
+                }
+                self.put(id, "ref", o);
             }
             // planes made in other ways (fixed, absolute, through points or lines, mid plane,
             // at an angle): their data opens with the plane's frame, like the default plane's;
@@ -1628,6 +1683,15 @@ impl Reader<'_> {
             Some(0) => (f(at + 1 + 24) - 1.0).abs() < 1e-9,
             _ => false,
         }
+    }
+
+    /// Whether an object of class `class` is still being read (an owner of the one being read).
+    fn inside(&self, class: &str) -> bool {
+        self.objects
+            .iter()
+            .rev()
+            .take(400)
+            .any(|o| o.class == class && o.end == o.at)
     }
 
     /// Whether a partition mark (a new `moPMarkRecord_c`) starts at `at`: its class by name, or

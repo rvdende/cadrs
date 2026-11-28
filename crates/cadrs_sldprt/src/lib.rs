@@ -455,6 +455,7 @@ impl SwDocument {
                                 depth2: None,
                                 end_raw: Vec::new(),
                                 end_unknown: true,
+                                contours: Vec::new(),
                                 scope: Vec::new(),
                             })
                         })

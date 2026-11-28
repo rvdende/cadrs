@@ -263,6 +263,9 @@ pub struct Sketch {
     pub face_parasolid: Option<Vec<u8>>,
     /// The sketch's patterns (circular ones read; fitted on one part).
     pub patterns: Vec<SkPattern>,
+    /// For a profile that takes some contours (of its own sketch or another's, a contour
+    /// chooser): each the ids of its boundary curves. Empty: all.
+    pub contours: Vec<Vec<u32>>,
     /// For a scanned sketch on a face: the frame of its hidden plane (origin in metres, and
     /// [`Self::rotation`] its axes; without a rotation, the normal alone).
     pub origin: Option<[f64; 3]>,
@@ -324,6 +327,10 @@ pub struct Extrude {
     /// KeyWords' D1, and the end may as well be through all or mid plane (to tell by the body
     /// after the feature, [`Feature::mark`]).
     pub end_unknown: bool,
+    /// The contours it extrudes, where it picks some of its sketch's (a contour chooser in its
+    /// bytes): each the ids of its boundary curves, as the sketch's lines and arcs carry them
+    /// ([`SkLine::id`], [`SkArc::id`]). Empty: the whole sketch, or not read.
+    pub contours: Vec<Vec<u32>>,
     /// The bodies a cut acts on, each named by one of its faces.
     pub scope: Vec<TopoName>,
 }
@@ -1076,6 +1083,7 @@ fn scanned_sketch(sc: &crate::sketch_scan::ScannedSketch) -> Sketch {
         face_parasolid: None,
         patterns: Vec::new(),
         scanned: true,
+        contours: Vec::new(),
     }
 }
 
@@ -1117,7 +1125,11 @@ impl Cx<'_> {
                 .unwrap_or(FeatureKind::Unknown),
             "moOriginProfileFeature_c" => FeatureKind::Origin,
             "moProfileFeature_c" => match self.obj(o.get("sketch")) {
-                Some(s) => FeatureKind::Sketch(self.sketch(s)),
+                Some(s) => {
+                    let mut sk = self.sketch(s);
+                    sk.contours = self.contours_in(o);
+                    FeatureKind::Sketch(sk)
+                }
                 None => FeatureKind::Unknown,
             },
             "moExtrusion_c" | "moICE_c" => FeatureKind::Extrude(self.extrude(o)),
@@ -1624,6 +1636,53 @@ impl Cx<'_> {
         })
     }
 
+    /// The contours a contour chooser written in `o`'s bytes picks: each contour's edges, by
+    /// the sketch curve they trim (`moSegm…EdgeIdRep_c`'s entity), else the first "from sketch
+    /// entity" of their name.
+    fn contours_in(&self, o: &Obj) -> Vec<Vec<u32>> {
+        let Some(c) = self
+            .a
+            .objects
+            .iter()
+            .find(|c| c.class == "moContourChooser_c" && o.at <= c.at && c.at < o.end)
+        else {
+            return Vec::new();
+        };
+        c.list("contours")
+            .iter()
+            .filter_map(|k| self.obj(Some(k)))
+            .map(|k| {
+                k.list("edges")
+                    .iter()
+                    .filter_map(|e| self.obj(Some(e)))
+                    .filter_map(|e| {
+                        // a sketch segment's edge: its trimmed-segment rep names the curve
+                        e.list("more_reps")
+                            .iter()
+                            .filter_map(|r| self.obj(Some(r)))
+                            .find(|r| {
+                                r.class.starts_with("moSegm") && r.class.ends_with("EdgeIdRep_c")
+                            })
+                            .and_then(|r| r.u("entity"))
+                            .map(|x| x as u32)
+                            .or_else(|| {
+                                self.comp_face(e)?.chains.iter().flatten().find_map(|s| {
+                                    match &s.how {
+                                        SurfHow::FromSketchEntity { entity } => Some(*entity),
+                                        SurfHow::FromSketchEntity3 { ints } if ints[0] >= 0 => {
+                                            Some(ints[0] as u32)
+                                        }
+                                        _ => None,
+                                    }
+                                })
+                            })
+                    })
+                    .collect::<Vec<u32>>()
+            })
+            .filter(|c| !c.is_empty())
+            .collect()
+    }
+
     fn sketch(&self, s: &Obj) -> Sketch {
         let points = s
             .list("points")
@@ -1740,6 +1799,7 @@ impl Cx<'_> {
             axis: s.get("axis").and_then(|h| self.handle(h)),
             face_parasolid: s.get("face_parasolid").map(|b| b.as_bytes().to_vec()),
             scanned: false,
+            contours: Vec::new(),
             origin: None,
             normal: None,
             patterns: s
@@ -1798,6 +1858,7 @@ impl Cx<'_> {
                 .collect(),
             end_raw: raw,
             end_unknown: false,
+            contours: self.contours_in(o),
         }
     }
 
