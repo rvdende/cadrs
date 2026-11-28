@@ -636,6 +636,15 @@ impl Reader<'_> {
                 self.skip(1)?;
                 let v = self.object_as("moVertexRef_c")?;
                 self.put(id, "vertex", v);
+                // (a 2019 sketch's reference to a model vertex: u16, then the reference's
+                // version block at once, its two i32 −12345 18 bytes on; no position)
+                const TWO: [u8; 8] = [0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff];
+                if (9000..13000).contains(&self.version)
+                    && self.b.get(self.p + 20..self.p + 28) == Some(&TWO[..])
+                {
+                    self.skip(2)?;
+                    return Ok(());
+                }
                 self.skip(4)?;
                 let p = self.vec3()?;
                 self.put(id, "position", p);
@@ -755,6 +764,13 @@ impl Reader<'_> {
             "moCStringHandle_c" => {
                 let s = self.str()?;
                 self.put(id, "s", s);
+            }
+            // a spline relation's helper: two f64, u16
+            "sgDimEntityHelpData_c" => {
+                let a = self.f64()?;
+                let b = self.f64()?;
+                self.put(id, "t", vec![Val::from(a), Val::from(b)]);
+                self.skip(2)?;
             }
             // a component met in the context of an assembly (a sketch's reference to geometry of
             // another part there): u16 2, the chain of assemblies down to it (or a reference
@@ -2424,9 +2440,17 @@ impl Reader<'_> {
             let fitted = self.legacy || matches!(self.version, 0 | 15000);
             let early = self.version != 0 && self.version < 11000;
             let k: isize = if (12000..13000).contains(&self.version) {
-                [4isize, 2, 6]
+                // (a placement with a rotation first: one with none can fit by chance; 0
+                // bytes in some 2019 parts)
+                let rotated = |r: &Self, at: usize| r.b.get(at) == Some(&1) && r.placement_at(at);
+                [4isize, 2, 6, 0]
                     .into_iter()
-                    .find(|&k| self.placement_at(self.p + k as usize))
+                    .find(|&k| rotated(self, self.p + k as usize))
+                    .or_else(|| {
+                        [4isize, 2, 6]
+                            .into_iter()
+                            .find(|&k| self.placement_at(self.p + k as usize))
+                    })
                     .unwrap_or(4)
             } else if !fitted && (early || (13000..15000).contains(&self.version)) {
                 // both placements (the second 3 bytes after the first), else the first alone
@@ -2463,7 +2487,15 @@ impl Reader<'_> {
             let s = self.f64()?;
             self.put(id, "scale", s);
             // a second placement: 3 bytes, has-rotation, the rotation, offset, scale; then u8,
-            // u32 (41 bytes without the rotation)
+            // u32 (41 bytes without the rotation). (Or none, in some 2019 parts: 3 bytes and
+            // u32 4)
+            if (12000..13000).contains(&self.version)
+                && self.b.get(self.p + 3) == Some(&4)
+                && self.peek_u32_at(self.p + 3) == 4
+            {
+                self.skip(3 + 4)?;
+                return Ok(());
+            }
             self.skip(3)?;
             if self.u8()? != 0 {
                 let rot = vec![
@@ -2596,6 +2628,7 @@ impl Reader<'_> {
                 v if v >= 18000 => 17,
                 _ => 16,
             };
+            // (u16 2 and a u16: 1 in some 2019 relations)
             let fits = |m: usize| self.peek_u32_at(self.p + m + 4) == 2;
             let mid = if fits(own) {
                 own
@@ -2617,7 +2650,18 @@ impl Reader<'_> {
             for _ in 0..k {
                 v.push(self.object()?);
             }
+            // (a relation to a spline, 2019: u16, u16 1 and an array of its helper data
+            // (sgDimEntityHelpData_c or nulls), then a tail of 34 bytes)
+            let spline = k == 2
+                && (12000..13000).contains(&self.version)
+                && (1..=4).contains(&self.peek_u16())
+                && self.class_at(self.p + 4).is_some_and(|c| c == "suObArray");
+            if spline {
+                self.skip(4)?;
+                v.push(self.object()?);
+            }
             match k {
+                2 if spline => self.skip(34)?,
                 2 => self.skip(8 + 8 + 24)?,
                 3 => self.skip(6)?,
                 _ => {}
@@ -2710,6 +2754,16 @@ impl Reader<'_> {
                 _ => 38,
             };
             self.skip(q + d - self.p)?;
+            // (an axis's line, in 2019: its points before the name)
+            let name_at =
+                |r: &Self, at: usize| r.b.get(at..at + 3) == Some(&[0xff, 0xfe, 0xff][..]);
+            if (12000..13000).contains(&self.version)
+                && !name_at(self, self.p)
+                && let Some(k) = (1..120).find(|&k| name_at(self, self.p + k))
+                && crate::archive::class_defs_in(&self.b[self.p..self.p + k]).is_empty()
+            {
+                self.skip(k)?;
+            }
             let s = self.str()?;
             self.put(id, "name", s);
             return Ok(());
