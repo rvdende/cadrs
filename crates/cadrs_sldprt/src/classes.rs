@@ -1617,7 +1617,8 @@ impl Reader<'_> {
                 self.put(id, "sketch", s);
             }
             // a dimension's value: the short node form (name, id −1), then metres or radians
-            "moLengthParameter_c" | "moAngleParameter_c" => {
+            // (and a plain number's, an attribute's)
+            "moLengthParameter_c" | "moAngleParameter_c" | "moScalerParameter_c" => {
                 let n = self.object()?;
                 self.put(id, "node", n);
                 let v = self.f64()?;
@@ -2529,6 +2530,69 @@ impl Reader<'_> {
                 }
                 let b = self.objects_n(n.into())?;
                 self.put(id, "bodies", b);
+            }
+            // an attribute (a part's own data, "BSIDef1-1"): its node, then its parameters and
+            // its definition, up to the next feature
+            "moAttribute_c" => {
+                // (its node has no state; then u16 n and the objects)
+                self.node_no_state = true;
+                self.feature(id)?;
+                self.node_no_state = false;
+                // (its node reads a byte long, a 2021 part's: the count a byte back)
+                if !(1..64).contains(&self.peek_u16())
+                    && (1..64).contains(&self.peek_u16_at(self.p - 1))
+                    && self.object_starts_at(self.p + 1, false)
+                {
+                    self.p -= 1;
+                }
+                if (1..64).contains(&self.peek_u16()) && self.object_starts_at(self.p + 2, false) {
+                    self.skip(2)?;
+                }
+                let mut objs = Vec::new();
+                for _ in 0..64 {
+                    // (its parameter reads a byte short: the next object a byte on)
+                    if self.peek_u16() != 0xffff
+                        && let Some(k) = (1..=4).find(|&k| {
+                            self.peek_u16_at(self.p + k) == 0xffff
+                                && self.class_at(self.p + k).is_some()
+                                && self.b[self.p..self.p + k].iter().all(|&x| x == 0)
+                        })
+                    {
+                        self.skip(k)?;
+                    }
+                    let own = self
+                        .class_at(self.p)
+                        .is_some_and(|c| c.ends_with("Parameter_c") || c == "moAttributeDef_c");
+                    if !self.object_starts_at(self.p, false) || (!own && self.next_is_feature(self.p)) {
+                        break;
+                    }
+                    objs.push(self.object()?);
+                }
+                self.put(id, "objs", objs);
+                // (then a few bytes of its own, up to 32)
+                if let Some(k) = (0..=32).find(|&k| self.next_is_feature(self.p + k) || self.p + k >= self.b.len()) {
+                    self.skip(k.min(self.b.len() - self.p))?;
+                } else {
+                    return self.err("attribute: no next feature");
+                }
+            }
+            // an attribute's definition: its node, u16 n and the n parameters
+            "moAttributeDef_c" => {
+                self.feature(id)?;
+                // (its node has id −1 but the full form: its parameters' count found by the
+                // parameter after it, within 300 bytes)
+                if let Some(k) = (0..300).find(|&k| {
+                    (1..16).contains(&self.peek_u16_at(self.p + k))
+                        && self.class_at(self.p + k + 2).is_some_and(|c| c.ends_with("Parameter_c"))
+                }) {
+                    self.skip(k)?;
+                }
+                let n = self.u16()?;
+                if n > 256 {
+                    return self.err("attribute definition: count");
+                }
+                let p = self.objects_n(n.into())?;
+                self.put(id, "params", p);
             }
             "moSplitBody_c" => {
                 self.feature(id)?;
