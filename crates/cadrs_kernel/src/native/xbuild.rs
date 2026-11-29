@@ -1944,14 +1944,38 @@ impl XBuilder {
             return self.add_seam_v(fi, wrapping, &traces);
         }
         let la = wrapping[0].0;
-        let a_loop = self.faces[fi].loops[la].clone();
+        let mut a_loop = self.faces[fi].loops[la].clone();
         let ta = &traces[0];
-        let qa = ta.ends[0].0;
-        let va = self.co_start(a_loop[0].0, a_loop[0].1);
+        let mut qa = ta.ends[0].0;
+        let mut va = self.co_start(a_loop[0].0, a_loop[0].1);
         // A closed spline surface's seam inside its own range: past its ends it is only its
         // end spans run on (a trace's u may lie a period or two off).
         let spline = !s.u_periodic() && !s.v_periodic();
         let per = periods(&s);
+        // (and at its range's end, u0: a seam elsewhere leaves the face running past u1, where a
+        // closed but unclamped B-spline is extrapolated, not wrapped; the first loop then starts
+        // where it crosses u0, split there)
+        if spline
+            && let (Some(p), Some(((u0, _), _))) = (per.pu, per.domain)
+            && p > 0.0
+            && wrap(qa.x - u0, -p / 2.0, p).abs() > tol::ROUNDOFF
+            && let Some((k, inner)) = self.find_u(&a_loop, ta, u0)
+        {
+            let (start, v) = match inner {
+                None => (k, ta.ends[k].0.y),
+                Some(t) => {
+                    let v = ta.pcs[k].point(t).y;
+                    let (e, _) = a_loop[k];
+                    self.split_edge(e, t);
+                    (k + 1, v)
+                }
+            };
+            a_loop = self.faces[fi].loops[la].clone();
+            let n = a_loop.len();
+            a_loop.rotate_left(start % n);
+            va = self.co_start(a_loop[0].0, a_loop[0].1);
+            qa = P2::new(u0, v);
+        }
         let seam_u = match (spline, per.pu, per.domain) {
             (true, Some(p), Some(((u0, _), _))) if p > 0.0 => u0 + (qa.x - u0).rem_euclid(p),
             _ => qa.x,

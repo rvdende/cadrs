@@ -4992,3 +4992,59 @@ fn debug_gears() {
         }
     }
 }
+
+/// Checks a dumped body (CADRS_DUMP_DIR): CADRS_REPRO=<file.body>; prints `Body::check`'s
+/// problems and each face's surface kind.
+#[test]
+fn debug_check_body() {
+    let Ok(path) = std::env::var("CADRS_REPRO") else {
+        return;
+    };
+    let b = cadrs_kernel::native::bodyio::read(&std::fs::read(path).unwrap()).unwrap();
+    for (i, f) in b.faces.iter().enumerate() {
+        let d = format!("{:?}", f.surf);
+        eprintln!("face {i}: {}", &d[..d.len().min(60)]);
+    }
+    eprintln!("check: {:?}", b.check());
+}
+
+/// Imports a STEP file and checks its bodies: CADRS_REPRO_STEP=<file.step>.
+#[test]
+fn debug_check_step() {
+    let Ok(path) = std::env::var("CADRS_REPRO_STEP") else {
+        return;
+    };
+    let mut k = NativeKernel::new();
+    let ids =
+        cadrs_kernel::native::exchange::import_step(&mut k, &std::fs::read(path).unwrap()).unwrap();
+    for id in ids {
+        let b = k.get(id).unwrap();
+        let bad = b.check();
+        eprintln!(
+            "body {id:?}: {} faces, {} problems: {:?}",
+            b.faces.len(),
+            bad.len(),
+            bad.iter().take(4).collect::<Vec<_>>()
+        );
+        if std::env::var_os("CADRS_REPRO_FACES").is_some() {
+            for (fi, f) in b.faces.iter().enumerate() {
+                if !bad.iter().any(|x| x.starts_with(&format!("face {fi} "))) {
+                    continue;
+                }
+                if let cadrs_kernel::native::surface::Surface::Nurbs(n) = &f.surf {
+                    eprintln!("face {fi} range {:?}", n.range());
+                }
+                for (li, l) in f.loops.iter().enumerate() {
+                    for (ci, c) in l.iter().enumerate() {
+                        let e = &b.edges[c.edge];
+                        let (a, z) = (c.pc.point(e.t[0]), c.pc.point(e.t[1]));
+                        eprintln!(
+                            "  loop {li} co {ci} edge {} fwd {} pc ({:.4},{:.4}) -> ({:.4},{:.4}) deg {}",
+                            c.edge, c.fwd, a.x, a.y, z.x, z.y, e.degenerate
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

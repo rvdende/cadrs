@@ -942,6 +942,13 @@ impl Replay<'_> {
         if step.bodies == 0 {
             return false;
         }
+        // (debugging: each stand-in's STEP, by its mark, to see what the import makes of it)
+        if let Some(dir) = std::env::var_os("CADRS_SW_STEP_DIR") {
+            let _ = std::fs::write(
+                std::path::Path::new(&dir).join(format!("{mark}.step")),
+                &step.step,
+            );
+        }
         let earlier: Vec<FeatureId> = self
             .s
             .doc
