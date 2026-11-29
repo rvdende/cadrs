@@ -5,10 +5,12 @@
 
 use std::collections::HashMap;
 
+use cadrs_core::commands::AddSketch;
 use cadrs_core::document::{BooleanOp, EndCondition, EndType, ExtrudeFeature, FeatureKind};
+use cadrs_sketch::{SketchOp, Vec2};
 use serde_json::Value;
 
-use crate::{Builder, Outcome, arr, fmt_num, st};
+use crate::{Builder, Frame, Outcome, arr, cross, fmt_num, st};
 
 /// A FreeCAD object: its type and its properties by name.
 pub(crate) struct NativeObject<'a> {
@@ -76,6 +78,12 @@ impl Builder<'_> {
             "PartDesign::Pad" | "PartDesign::Pocket" => {
                 self.pad(f, name, obj, t == "PartDesign::Pocket")
             }
+            "PartDesign::AdditiveBox"
+            | "PartDesign::SubtractiveBox"
+            | "Part::Box"
+            | "PartDesign::AdditiveCylinder"
+            | "PartDesign::SubtractiveCylinder"
+            | "Part::Cylinder" => self.primitive(f, name, obj),
             _ => Err(format!("{t} is not imported yet")),
         }
     }
@@ -185,6 +193,125 @@ impl Builder<'_> {
                 self.set_kind(id, FeatureKind::Extrude(x));
             }
         }
+        Ok(self.outcome(id, partial))
+    }
+}
+
+impl NativeObject<'_> {
+    /// Its `Placement`: the position and the rotation's local x and y axes (FreeCAD's
+    /// quaternion Q0..Q3 is x, y, z, w).
+    fn placement(&self) -> Option<([f64; 3], [f64; 3], [f64; 3])> {
+        let g = |k: &str| -> Option<f64> { self.attr("Placement", k)?.parse().ok() };
+        let p = [g("Px")?, g("Py")?, g("Pz")?];
+        let (x, y, z, w) = (g("Q0")?, g("Q1")?, g("Q2")?, g("Q3")?);
+        let ax = [
+            1.0 - 2.0 * (y * y + z * z),
+            2.0 * (x * y + z * w),
+            2.0 * (x * z - y * w),
+        ];
+        let ay = [
+            2.0 * (x * y - z * w),
+            1.0 - 2.0 * (x * x + z * z),
+            2.0 * (y * z + x * w),
+        ];
+        Some((p, ax, ay))
+    }
+}
+
+impl Builder<'_> {
+    /// FreeCAD's coordinates (mm, Z up) in cadrs's model space.
+    fn fc_point(&self, p: [f64; 3]) -> [f64; 3] {
+        if self.up { [p[0], -p[2], p[1]] } else { p }
+    }
+
+    /// A box (Length × Width at its placement, Height along its z) or a cylinder (Radius at
+    /// its placement, Height along its z): its base drawn in a sketch on the placement's plane
+    /// and extruded; PartDesign's additive ones join the body, subtractive ones cut it, Part's
+    /// make a part of their own.
+    fn primitive(&mut self, f: &Value, name: &str, obj: &str) -> Result<Outcome, String> {
+        let o = &self.native[obj];
+        let t = o.type_name;
+        let (p, ax, ay) = o.placement().ok_or("its placement is not read")?;
+        let height = o.f64("Height").ok_or("its height is not read")?;
+        let cylinder = t.ends_with("Cylinder");
+        let (length, width, radius) = (
+            o.f64("Length").unwrap_or(0.0),
+            o.f64("Width").unwrap_or(0.0),
+            o.f64("Radius").unwrap_or(0.0),
+        );
+        let angle = o.f64("Angle").unwrap_or(360.0);
+        let mut partial = None;
+        if cylinder && (angle - 360.0).abs() > 1e-9 {
+            partial = Some(format!(
+                "a {} deg sector taken as the whole cylinder",
+                fmt_num(angle)
+            ));
+        }
+        if cylinder && o.f64("FirstAngle").is_some_and(|a| a.abs() > 1e-9) {
+            partial = Some("its tilted ends are not imported yet".into());
+        }
+        let frame = Frame {
+            origin: self.fc_point(p),
+            x: self.fc_point(ax),
+            y: self.fc_point(ay),
+        };
+        let sketch_name = format!("{name} base");
+        let plane = self.plane_for(&frame, &sketch_name)?;
+        let sketch = cadrs_core::ids::FeatureId::new();
+        crate::run(
+            self.s,
+            &AddSketch {
+                element: self.el,
+                feature: sketch,
+                plane: Some(plane),
+            },
+        )?;
+        self.rename(sketch, &sketch_name);
+        let pf = plane.frame();
+        let to2 = |u: f64, v: f64| -> Vec2 {
+            let w = crate::sub(frame.world(u, v), pf.origin);
+            Vec2::new(crate::dot(w, pf.u), crate::dot(w, pf.v))
+        };
+        let op = if cylinder {
+            SketchOp::AddCircle {
+                center: to2(0.0, 0.0),
+                radius: radius,
+                construction: false,
+            }
+        } else {
+            SketchOp::AddPolyline {
+                points: vec![
+                    to2(0.0, 0.0),
+                    to2(length, 0.0),
+                    to2(length, width),
+                    to2(0.0, width),
+                ],
+                closed: true,
+                construction: false,
+                label: "Add rectangle",
+            }
+        };
+        self.add_curve(sketch, op)?;
+        // (the plane can face the other way from the placement's z)
+        let along = crate::dot(cross(pf.u, pf.v), frame.normal()) < 0.0;
+        let op = if t.contains("Subtractive") {
+            BooleanOp::Remove
+        } else if t.starts_with("Part::") || self.s.parts(self.el).is_empty() {
+            BooleanOp::New
+        } else {
+            BooleanOp::Add
+        };
+        let x = ExtrudeFeature {
+            sketches: vec![sketch],
+            op,
+            end: EndType::Blind,
+            depth: height,
+            depth_expr: format!("{} mm", fmt_num(height)),
+            flip: along,
+            ..ExtrudeFeature::default()
+        };
+        let base = if cylinder { "Cylinder" } else { "Box" };
+        let id = self.add(f, name, base, FeatureKind::Extrude(x))?;
         Ok(self.outcome(id, partial))
     }
 }
