@@ -403,7 +403,13 @@ impl Reader<'_> {
                     ents.push(Val::from(self.u32()?));
                 }
                 self.put(id, "ents", ents);
-                self.skip(2 + 4 + 4 + 4 + 8)?;
+                // u16 m and m u32 (2 in most), then u32 6, −1, 0
+                let m = self.peek_u16_at(self.p) as usize;
+                if (1..=64).contains(&m) && m != 2 && self.peek_u32_at(self.p + 2 + 4 * m) == 6 {
+                    self.skip(2 + 4 * m + 12)?;
+                } else {
+                    self.skip(2 + 4 + 4 + 4 + 8)?;
+                }
             }
             // a constraint's cylinder or plane (2023): the face or plane, its version block
             // (three i32 −12345), then the geometry (axis, radius; or the plane's frame) up to
@@ -3779,9 +3785,27 @@ impl Reader<'_> {
         let nc = self.u32()?;
         self.skip(4)?;
         let mut chains = Vec::new();
-        for _ in 0..nc {
+        for i in 0..nc {
+            // (a count one more than the chains written, 2019: the next isn't a chain)
+            if i > 0
+                && !self.legacy
+                && !self
+                    .class_at(self.p)
+                    .is_some_and(|c| c == "moSketchChain_c")
+                && self.peek_u16_at(self.p) != 0
+            {
+                break;
+            }
             chains.push(self.object()?);
-            self.skip(4 + 4 + 4 + 2 + 4 + 20)?;
+            // (in some 2019–2021 sketches a string after the first 12 bytes: an empty one is
+            // ff fe ff 00)
+            if self.b.get(self.p + 12..self.p + 15) == Some(&[0xff, 0xfe, 0xff][..]) {
+                self.skip(12)?;
+                self.str()?;
+                self.skip(2 + 4 + 20)?;
+            } else {
+                self.skip(4 + 4 + 4 + 2 + 4 + 20)?;
+            }
         }
         self.put(id, "chains", chains);
         self.skip(4)?;
@@ -3930,6 +3954,20 @@ impl Reader<'_> {
             // sketch follows at once)
             return Ok(());
         } else {
+            // (the plane a reference to an earlier one, 2019: a null, u32 −1, 0 and the sketch's
+            // own copy of the plane, then the placement)
+            if !self.legacy
+                && self.peek_u16_at(self.p) == 0
+                && self.peek_u32_at(self.p + 2) == u32::MAX
+                && self.peek_u32_at(self.p + 6) == 0
+                && self
+                    .class_at(self.p + 10)
+                    .is_some_and(|c| c == "moCompRefPlane_c" || c == "moCompFace_c")
+            {
+                self.skip(10)?;
+                let h = self.object()?;
+                self.put(id, "own_plane", h);
+            }
             self.skip(6)?;
             self.rotation(id)?;
             self.skip(24)?;
