@@ -6,7 +6,10 @@
 use std::collections::HashMap;
 
 use cadrs_core::commands::AddSketch;
-use cadrs_core::document::{BooleanOp, EndCondition, EndType, ExtrudeFeature, FeatureKind};
+use cadrs_core::document::{
+    AxisRef, BooleanOp, EndCondition, EndType, ExtrudeFeature, FeatureKind, OriginAxis,
+    RevolveFeature, RevolveType,
+};
 use cadrs_sketch::{SketchOp, Vec2};
 use serde_json::Value;
 
@@ -84,6 +87,9 @@ impl Builder<'_> {
             | "PartDesign::AdditiveCylinder"
             | "PartDesign::SubtractiveCylinder"
             | "Part::Cylinder" => self.primitive(f, name, obj),
+            "PartDesign::Revolution" | "PartDesign::Groove" => {
+                self.revolution(f, name, obj, t == "PartDesign::Groove")
+            }
             _ => Err(format!("{t} is not imported yet")),
         }
     }
@@ -275,7 +281,7 @@ impl Builder<'_> {
         let op = if cylinder {
             SketchOp::AddCircle {
                 center: to2(0.0, 0.0),
-                radius: radius,
+                radius,
                 construction: false,
             }
         } else {
@@ -312,6 +318,129 @@ impl Builder<'_> {
         };
         let base = if cylinder { "Cylinder" } else { "Box" };
         let id = self.add(f, name, base, FeatureKind::Extrude(x))?;
+        Ok(self.outcome(id, partial))
+    }
+}
+
+impl NativeObject<'_> {
+    fn vector(&self, prop: &str) -> Option<[f64; 3]> {
+        let g = |k: &str| -> Option<f64> { self.attr(prop, k)?.parse().ok() };
+        Some([g("valueX")?, g("valueY")?, g("valueZ")?])
+    }
+}
+
+impl Builder<'_> {
+    /// A Revolution (adds) or Groove (removes): its profile sketch about its axis (`Base`,
+    /// `Axis`, FreeCAD's resolved line: an origin axis, else a construction line drawn along it in
+    /// the profile's sketch), by `Type` (0 an angle, 4 two angles), `Midplane` both ways.
+    fn revolution(
+        &mut self,
+        f: &Value,
+        name: &str,
+        obj: &str,
+        groove: bool,
+    ) -> Result<Outcome, String> {
+        let o = &self.native[obj];
+        let profile = o
+            .link("Profile")
+            .ok_or("its profile is not linked")?
+            .to_string();
+        let ty = o.int("Type").unwrap_or(0);
+        let angle = o.f64("Angle").unwrap_or(360.0);
+        let angle2 = o.f64("Angle2").unwrap_or(0.0);
+        let midplane = o.bool("Midplane");
+        let reversed = o.bool("Reversed");
+        let base = o.vector("Base").ok_or("its axis is not read")?;
+        let dir = o.vector("Axis").ok_or("its axis is not read")?;
+        let sketch = self.native_sketch(&profile)?;
+        let (base, dir) = (self.fc_point(base), self.fc_point(dir));
+        let on_origin = base.iter().all(|c| c.abs() < 1e-9);
+        let k = (0..3).find(|&k| dir[k].abs() > 1.0 - 1e-9);
+        let axis = match (on_origin, k) {
+            (true, Some(0)) => AxisRef::Origin(OriginAxis::X),
+            (true, Some(1)) => AxisRef::Origin(OriginAxis::Y),
+            (true, Some(2)) => AxisRef::Origin(OriginAxis::Z),
+            _ => {
+                let plane = self
+                    .s
+                    .doc
+                    .element(self.el)
+                    .and_then(|e| e.feature(sketch))
+                    .and_then(|x| x.sketch())
+                    .and_then(|x| x.plane)
+                    .ok_or("its sketch has no plane")?;
+                let pf = plane.frame();
+                let to2 = |p: [f64; 3]| {
+                    let w = crate::sub(p, pf.origin);
+                    Vec2::new(crate::dot(w, pf.u), crate::dot(w, pf.v))
+                };
+                let a = to2(base);
+                let b = to2([
+                    base[0] + dir[0] * 10.0,
+                    base[1] + dir[1] * 10.0,
+                    base[2] + dir[2] * 10.0,
+                ]);
+                let curve = self
+                    .add_curve(
+                        sketch,
+                        SketchOp::AddPolyline {
+                            points: vec![a, b],
+                            closed: false,
+                            construction: true,
+                            label: "Add line",
+                        },
+                    )?
+                    .ok_or("its axis line was not drawn")?;
+                AxisRef::SketchCurve { sketch, curve }
+            }
+        };
+        let partial = None;
+        let (kind, a, second) = match ty {
+            0 if midplane => (RevolveType::Symmetric, angle, None),
+            0 if (angle - 360.0).abs() < 1e-9 => (RevolveType::Full, 360.0, None),
+            0 => (RevolveType::Blind, angle, None),
+            4 => (RevolveType::Blind, angle, Some(angle2)),
+            t => return Err(format!("a revolution of Type {t} is not imported yet")),
+        };
+        // (the second angle the other way from the profile)
+        let second = second.filter(|a2| a2.abs() > 1e-9).map(|a2| EndCondition {
+            end: EndType::Blind,
+            depth: a2,
+            depth_expr: format!("{} deg", fmt_num(a2)),
+            ..EndCondition::default()
+        });
+        let op = if groove {
+            BooleanOp::Remove
+        } else if self.s.parts(self.el).is_empty() {
+            BooleanOp::New
+        } else {
+            BooleanOp::Add
+        };
+        let x = RevolveFeature {
+            sketches: vec![sketch],
+            op,
+            axis: Some(axis),
+            kind,
+            angle: a,
+            angle_expr: format!("{} deg", fmt_num(a)),
+            flip: reversed,
+            second,
+            ..RevolveFeature::default()
+        };
+        let id = self.add(
+            f,
+            name,
+            if groove { "Groove" } else { "Revolve" },
+            FeatureKind::Revolve(x.clone()),
+        )?;
+        if self.error(id).is_some() && kind == RevolveType::Blind {
+            let mut y = x.clone();
+            y.flip = !y.flip;
+            self.set_kind(id, FeatureKind::Revolve(y));
+            if self.error(id).is_some() {
+                self.set_kind(id, FeatureKind::Revolve(x));
+            }
+        }
         Ok(self.outcome(id, partial))
     }
 }
