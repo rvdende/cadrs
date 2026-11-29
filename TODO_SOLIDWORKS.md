@@ -264,7 +264,15 @@ new documents with history (checked headless with `drop-file`).
   revolves (no axis in their records yet), components (NewComponent), Reverse Normal.
 - [ ] FreeCAD: datum planes and points, Part::Extrusion, Part::Thickness, stored shapes.
 - [ ] Patterns: circular, and a body pattern's seeds where there is more than one body.
-- [ ] Move our SolidWorks reader into the fork, so CADIR carries what `cadrs_sldprt` reads.
+- [ ] Our SolidWorks reader in the fork, so CADIR carries what `cadrs_sldprt` reads (through
+  CADIR today: 1 of 60 public parts' histories rebuild; `cadrs_solidworks`: 142 import, 66 full).
+  Done: the reader is in the fork as `crates/cadmpeg-sldprt-tree` (lib `cadrs_sldprt`, a copy;
+  changes go to cadrs first), branch `cadrs` a64e818e1. Next: cadmpeg leaves extrudes (75 of 40
+  parts), fillets (74), chamfers (31), patterns (28) `Unresolved` because its decoder makes no v10
+  record for them (`ir.model.features`), so `design_v11`'s projections never see them. The seam:
+  in `decode.rs`, before `design_v11::project`, a v10 `FeatureDefinition` for each such feature
+  from our tree (matched by name; cadmpeg's ids are `sldprt:model:feature#<stream>:<n>`), which
+  the existing projections then type. Then `cargo update -p cadmpeg-registry` here.
 
 ### Kernel
 - [ ] `cadrs_core/tests/shell_opening_blends.rs` (3 tests) fails on main too (checked at
