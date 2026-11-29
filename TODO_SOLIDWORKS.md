@@ -344,7 +344,15 @@ with history (checked headless with `drop-file`).
   before the shells are assembled); the slow sweep in that file passes too. Why some earlier
   builds passed (the note that it followed the machine's state) was not found.
 - [ ] 871e670c 圆角2: "the boolean built a face that doesn't close: p-curve gap" after a local
-  fillet.
+  fillet (no longer reached: its tree reads differently since the 2024 reader fixes).
+- [ ] 4803f393: a fillet of radius 11 (and a chamfer) fail in their subtraction: "p-curve off the
+  edge by 1.707e1" on face 15, a surface of kind Other, with others off by 5e3 and 7e3 (a
+  p-curve in another parametrization, not a tolerance). Reproduced with `debug_repro_boolean`
+  from a `CADRS_DUMP_DIR` dump of the part (target 1.79e8 mm³, tool 9062 mm³).
+- [ ] The other kernel failures in the latest sweep: 0739c559 (draft corners, fillet gaps and
+  overlaps), 2f121983 (a fillet's p-curve gap, a chamfer's self-crossing loop), 361e7dbb (a
+  draft's p-curve gap, a fillet too large), e8c40c25 (fillets along tangent faces). Several are
+  the replay's own trials on edge sets SolidWorks didn't pick.
 - [x] 54b05886: "boolean left an open shell" (a 5e-8 mm sliver edge one side only): dd809c88
   (`drop_open_slivers`).
 - [ ] head_face: comes in as a sheet. Its file is contradictory; SolidWorks' own export would
