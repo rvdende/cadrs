@@ -13,9 +13,10 @@ rustflags = ["-C", "link-arg=-fuse-ld=mold", "-Zshare-generics=y", "-Zthreads=8"
 #
 # And without LTO: rustc's default ThinLTO across a crate's codegen units is redone in full after
 # any edit (about 50 s of a minute's rebuild of cadrs_app for a one-line change; 13 s without).
-# Tagged releases (release.yml, tools/release/build.sh) and the kernel benchmark
-# (tools/kernel_perf.py) set CARGO_PROFILE_RELEASE_LTO=fat for the fastest code; the site's build
-# of main (pages.yml) keeps rustc's default.
+# Tagged releases (release.yml, tools/release/build.sh) set CARGO_PROFILE_RELEASE_LTO=thin,
+# ThinLTO across the crates (fat LTO's link of the whole app outgrew the runners' memory), and
+# the kernel benchmark (tools/kernel_perf.py), which links no app, sets it to fat for the
+# fastest code; the site's build of main (pages.yml) keeps rustc's default.
 [profile.release]
 incremental = true
 lto = "off"

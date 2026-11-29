@@ -6,8 +6,9 @@ Onshape-style CAD in Rust + Bevy (main, 0.21-dev). Local notes in `docs/` (git-i
 ## Commands
 - Build in release everywhere so nothing builds twice: `cargo build -r`,
   `cargo clippy --workspace --all-targets`. Local release builds are incremental and without LTO
-  (`.cargo/config.toml`), for quick rebuilds; tagged releases and `tools/kernel_perf.py` set
-  `CARGO_PROFILE_RELEASE_LTO=fat` for the fastest code (kernel_perf in `target/bench`).
+  (`.cargo/config.toml`), for quick rebuilds; tagged releases set
+  `CARGO_PROFILE_RELEASE_LTO=thin` (fat LTO's link of the app outgrew the runners' memory) and
+  `tools/kernel_perf.py` sets it to `fat` for the fastest code (in `target/bench`).
 - Format before committing: `cargo fmt --all`; CI's "Format" job checks it.
 - Tests:
   - `cargo test -r`: the fast tests of the crates without Bevy (about a minute).
