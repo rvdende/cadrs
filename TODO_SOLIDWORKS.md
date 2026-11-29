@@ -165,9 +165,12 @@ Counts are from the last public sweep: how many feature rows end that way across
   delta is at least 47 and moRevolution_c, defined right after, isn't 1714. Widening the range
   to +60 picks 47 here (and then Config-0's moFavoriteHandle_c is needed: `skip_to_favorite`
   looks in `pre` only before 2022) but makes 3 other parts read less, the lookup 1 more; both
-  reverted. What's missing is a check of a delta against the stream: a class defined right after
-  the stretch whose tag later comes before another class's data (here `b286` before an
-  AngleDim's) means the delta is short. In 03afebf4 (2024) the same early end: its sketch's
+  reverted. Done since: `delta_fits` checks a delta against the stream (the feature class
+  defined right after the stretch: its tag used 4+ times, never before a node and mostly before
+  the same 4 bytes, means the delta is short; then the few deltas above are tried, and past the
+  usual range when it held only such), and Config-0's moFavoriteHandle_c is looked up in 2022-2024
+  streams that define none. 0d68d32d now reads 48 features (27 read, 21 stepped; was 27, 25
+  read), its rebuild unchanged, nothing else moved. In 03afebf4 (2024) the same early end: its sketch's
   sgSketch stops at 23750, before a section of about 1500 bytes (empty strings in runs: 24041,
   24045, 24049, …; the sketch has a moDisplayRevolveDim_c) and its chains (moSketchChain_c
   defined at 25287); the planner then steps 23774..25645 as a slot of its own. That section's
