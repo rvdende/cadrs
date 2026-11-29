@@ -2608,6 +2608,15 @@ impl Reader<'_> {
                 self.feature(id)?;
                 self.skip(4 - self.cut2017())?;
             }
+            // (other edges named through features, a split's (2013-2026): as the derived
+            // ones, read the same way)
+            c if c.ends_with("EdgeIdRep_c")
+                && (self.mid() || (!legacy && self.version >= 18000)) =>
+            {
+                self.rep_head(id)?;
+                self.ints_to_object(id, 4)?;
+                self.child(id)?;
+            }
             _ => match self.read_config0_class(class, id) {
                 Some(r) => r?,
                 None => {
@@ -4442,7 +4451,8 @@ impl Reader<'_> {
     /// From 2025, up to `max` u32 (`ints`) before a rep's child: read while no object starts
     /// (a null child is a u16 0, so only non-null starts end them).
     fn ints_to_object(&mut self, id: usize, max: usize) -> Res<()> {
-        if self.legacy || self.version < 18000 {
+        // (and 2012-2014)
+        if !self.mid() && (self.legacy || self.version < 18000) {
             return Ok(());
         }
         let mut ints = Vec::new();
