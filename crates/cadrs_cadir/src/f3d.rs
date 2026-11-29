@@ -92,6 +92,7 @@ impl Builder<'_> {
             Some("Mirror") => self.f3d_mirror(f, name, sc),
             Some("RemoveBody") => self.f3d_remove_body(f, name),
             Some("Revolve") => self.f3d_revolve(f, name, sc),
+            Some("Loft") => self.f3d_loft(f, name, sc),
             Some(k) => Err(format!("Fusion {k} is not imported yet")),
             None => Err("its Fusion record has no kind".into()),
         }
@@ -904,10 +905,7 @@ impl Builder<'_> {
         if let Some(g) = self.geometry(sketch) {
             for (id, cv) in &g.curves {
                 if matches!(cv.kind, cadrs_sketch::CurveKind::Line { .. }) {
-                    axes.push(AxisRef::SketchCurve {
-                        sketch,
-                        curve: id,
-                    });
+                    axes.push(AxisRef::SketchCurve { sketch, curve: id });
                 }
             }
         }
@@ -919,7 +917,7 @@ impl Builder<'_> {
                 BodyType::Surface
             },
             op,
-            axis: Some(axes[0].clone()),
+            axis: Some(axes[0]),
             kind,
             angle,
             angle_expr: format!("{} deg", fmt_num(angle)),
@@ -930,7 +928,7 @@ impl Builder<'_> {
             for axis in &axes {
                 for flip in [false, true] {
                     let mut y = x.clone();
-                    y.axis = Some(axis.clone());
+                    y.axis = Some(*axis);
                     y.flip = flip;
                     self.set_kind(id, FeatureKind::Revolve(y));
                     if self.error(id).is_none()
@@ -949,7 +947,7 @@ impl Builder<'_> {
             for axis in &axes {
                 for flip in [false, true] {
                     let mut y = x.clone();
-                    y.axis = Some(axis.clone());
+                    y.axis = Some(*axis);
                     y.flip = flip;
                     self.set_kind(id, FeatureKind::Revolve(y));
                     if self.error(id).is_some() {
@@ -965,7 +963,7 @@ impl Builder<'_> {
                         && g.area <= want.area * 1.001
                         && best.as_ref().is_none_or(|b| g.area > b.0)
                     {
-                        best = Some((g.area, axis.clone(), flip));
+                        best = Some((g.area, *axis, flip));
                     }
                 }
             }
@@ -985,5 +983,67 @@ impl Builder<'_> {
             id,
             Some("its axis is not in the record: the model's Z taken".into()),
         ))
+    }
+}
+
+impl Builder<'_> {
+    /// A loft through its sections (the record numbers them, not mapped yet: the latest that
+    /// many sketches, in order), no rails; solid or surface (not read) the one that builds the
+    /// saved body, else solid.
+    fn f3d_loft(&mut self, f: &Value, name: &str, sc: &Value) -> Result<Outcome, String> {
+        use cadrs_core::advanced::{LoftFeature, LoftProfile};
+        use cadrs_core::document::BodyType;
+        let c = s(sc, &["path_feature_construction"]).ok_or("its loft data is not read")?;
+        if !arr(c, &["rail_groups"]).is_empty() {
+            return Err("its rails are not imported yet".into());
+        }
+        let n = arr(c, &["section_records"]).len();
+        if n < 2 {
+            return Err("its sections are not read".into());
+        }
+        let sketches: Vec<cadrs_core::ids::FeatureId> = self
+            .s
+            .doc
+            .element(self.el)
+            .map(|e| {
+                e.features()
+                    .iter()
+                    .filter(|y| y.sketch().is_some())
+                    .map(|y| y.id)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if sketches.len() < n {
+            return Err("fewer sketches before it than its sections".into());
+        }
+        let op = match st(c, &["operation"]) {
+            Some("join") => BooleanOp::Add,
+            Some("cut") => BooleanOp::Remove,
+            Some("intersect") => BooleanOp::Intersect,
+            _ => BooleanOp::New,
+        };
+        let x = LoftFeature {
+            profiles: sketches[sketches.len() - n..]
+                .iter()
+                .map(|&k| LoftProfile::Sketch(k))
+                .collect(),
+            op,
+            ..LoftFeature::default()
+        };
+        let id = self.add(f, name, "Loft", FeatureKind::Loft(x.clone()))?;
+        if let Some(want) = self.exact {
+            for body in [BodyType::Solid, BodyType::Surface] {
+                let mut y = x.clone();
+                y.body = body;
+                self.set_kind(id, FeatureKind::Loft(y));
+                if self.error(id).is_none()
+                    && crate::Shape::of(&self.s.parts(self.el)).is_some_and(|g| want.matches(&g))
+                {
+                    return Ok(self.outcome(id, Some("its sections the latest sketches; solid or surface chosen against the saved body".into())));
+                }
+            }
+            self.set_kind(id, FeatureKind::Loft(x));
+        }
+        Ok(self.outcome(id, Some("its sections taken as the latest sketches".into())))
     }
 }
