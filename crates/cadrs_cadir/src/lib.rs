@@ -16,6 +16,7 @@
 //!   up, cadrs +Z up: their `(x, y, z)` is cadrs's `(x, −z, y)`, which puts their Front, Top
 //!   and Right planes on cadrs's (as the SolidWorks import does).
 
+mod f3d;
 mod fcstd;
 
 use std::collections::HashMap;
@@ -487,6 +488,8 @@ struct Builder<'a> {
     native: HashMap<&'a str, fcstd::NativeObject<'a>>,
     /// Each native sketch object's CADIR sketch.
     native_sketches: HashMap<&'a str, &'a str>,
+    /// Fusion's parameter scopes (CADIR's native layer).
+    f3d: f3d::Scopes<'a>,
 }
 
 fn s<'v>(v: &'v Value, path: &[&str]) -> Option<&'v Value> {
@@ -622,6 +625,7 @@ impl<'a> Builder<'a> {
             built: HashMap::new(),
             native: fcstd::objects(ir),
             native_sketches,
+            f3d: f3d::scopes(ir),
         }
     }
 
@@ -689,6 +693,10 @@ impl<'a> Builder<'a> {
                 Some(n) if n.starts_with("fcstd:native:object#") => {
                     let n = n.to_string();
                     self.fcstd(f, name, &n)
+                }
+                Some(n) if n.starts_with("f3d:") && n.contains(":design-parameter-scope#") => {
+                    let n = n.to_string();
+                    self.f3d(f, name, &n)
                 }
                 _ => Err("not typed by cadmpeg".into()),
             },
