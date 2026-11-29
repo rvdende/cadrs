@@ -88,6 +88,7 @@ impl Builder<'_> {
             Some("WorkPlane") => self.f3d_work_plane(f, name, sc),
             Some("Fillet") => self.f3d_fillet(f, name),
             Some("R-Pattern") => self.f3d_rect_pattern(f, name, sc),
+            Some("C-Pattern") => self.f3d_circ_pattern(f, name, sc),
             Some(k) => Err(format!("Fusion {k} is not imported yet")),
             None => Err("its Fusion record has no kind".into()),
         }
@@ -569,5 +570,155 @@ impl Builder<'_> {
             .filter_map(|p| num(p, &["value", "value"]))
             .map(|v| v * self.scale)
             .collect()
+    }
+}
+
+impl Builder<'_> {
+    /// A circular pattern of features: its axis (inline in the record: an origin axis, else a
+    /// construction line drawn along it), its count and angle (the instances spread evenly over
+    /// a whole turn); the feature it patterns, and any suppressed instances, chosen against the
+    /// saved body (Fusion's numbers for them aren't decoded), else the last extrude or revolve.
+    fn f3d_circ_pattern(&mut self, f: &Value, name: &str, sc: &Value) -> Result<Outcome, String> {
+        use cadrs_core::document::{AxisRef, OriginAxis};
+        use cadrs_core::pattern::{LinearDirection, PatternFeature, PatternKind, PatternType};
+        use cadrs_sketch::{SketchOp, Vec2};
+        let c = s(sc, &["circular_pattern_construction"]).ok_or("its pattern data is not read")?;
+        let count = s(c, &["count"])
+            .and_then(|v| v.as_u64())
+            .ok_or("its count is not read")? as u32;
+        let angle = num(c, &["angle"])
+            .ok_or("its angle is not read")?
+            .to_degrees();
+        let v3 = |k: &str| -> Option<[f64; 3]> {
+            let a: Vec<f64> = arr(c, &["axis", k])
+                .iter()
+                .filter_map(|x| x.as_f64())
+                .collect();
+            (a.len() == 3).then(|| [a[0], a[1], a[2]])
+        };
+        let (o, d) = (
+            v3("origin").ok_or("its axis is not read")?,
+            v3("direction").ok_or("its axis is not read")?,
+        );
+        let (o, d) = (
+            self.f3d_vec(o, true).ok_or("bad axis")?,
+            self.f3d_vec(d, false).ok_or("bad axis")?,
+        );
+        let on_origin = o.iter().all(|x| x.abs() < 1e-9);
+        let k = (0..3).find(|&k| d[k].abs() > 1.0 - 1e-9);
+        let axis = match (on_origin, k) {
+            (true, Some(0)) if d[0] > 0.0 => AxisRef::Origin(OriginAxis::X),
+            (true, Some(1)) if d[1] > 0.0 => AxisRef::Origin(OriginAxis::Y),
+            (true, Some(2)) if d[2] > 0.0 => AxisRef::Origin(OriginAxis::Z),
+            _ => {
+                // a plane through the axis, the axis its x
+                let t = if d[2].abs() < 0.9 {
+                    [0.0, 0.0, 1.0]
+                } else {
+                    [1.0, 0.0, 0.0]
+                };
+                let y = crate::cross(t, d);
+                let n = crate::dot(y, y).sqrt();
+                let y = [y[0] / n, y[1] / n, y[2] / n];
+                let frame = crate::Frame { origin: o, x: d, y };
+                let sk_name = format!("{name} axis");
+                let plane = self.plane_for(&frame, &sk_name)?;
+                let sketch = cadrs_core::ids::FeatureId::new();
+                crate::run(
+                    self.s,
+                    &cadrs_core::commands::AddSketch {
+                        element: self.el,
+                        feature: sketch,
+                        plane: Some(plane),
+                    },
+                )?;
+                self.rename(sketch, &sk_name);
+                let pf = plane.frame();
+                let to2 = |p: [f64; 3]| {
+                    let w = crate::sub(p, pf.origin);
+                    Vec2::new(crate::dot(w, pf.u), crate::dot(w, pf.v))
+                };
+                let b = [o[0] + d[0] * 10.0, o[1] + d[1] * 10.0, o[2] + d[2] * 10.0];
+                let curve = self
+                    .add_curve(
+                        sketch,
+                        SketchOp::AddPolyline {
+                            points: vec![to2(o), to2(b)],
+                            closed: false,
+                            construction: true,
+                            label: "Add line",
+                        },
+                    )?
+                    .ok_or("its axis line was not drawn")?;
+                AxisRef::SketchCurve { sketch, curve }
+            }
+        };
+        let solids: Vec<cadrs_core::ids::FeatureId> = self
+            .order
+            .iter()
+            .rev()
+            .filter(|f| {
+                self.s
+                    .doc
+                    .element(self.el)
+                    .and_then(|e| e.feature(**f))
+                    .is_some_and(|y| {
+                        matches!(y.kind, FeatureKind::Extrude(_) | FeatureKind::Revolve(_))
+                    })
+            })
+            .copied()
+            .collect();
+        let seed = *solids.first().ok_or("no feature before it to pattern")?;
+        let symmetric = s(c, &["symmetric", "value"]).and_then(|b| b.as_bool()) == Some(true);
+        let full = (angle - 360.0).abs() < 1e-6;
+        let x = PatternFeature {
+            kind: PatternKind::Circular,
+            pattern_type: PatternType::Feature,
+            features: vec![seed],
+            axis: Some(axis),
+            angle,
+            angle_expr: format!("{} deg", fmt_num(angle)),
+            equal_spacing: full,
+            first: LinearDirection {
+                count,
+                centered: symmetric,
+                ..LinearDirection::default()
+            },
+            ..PatternFeature::default()
+        };
+        let id = self.add(f, name, "Pattern", FeatureKind::Pattern(x.clone()))?;
+        let mut partial =
+            Some("the feature it patterns taken as the last one before it".to_string());
+        if let Some(want) = self.exact {
+            let suppressed = arr(c, &["suppressed", "value"]).len();
+            let skips: Vec<Vec<[u32; 2]>> = match suppressed {
+                0 => vec![Vec::new()],
+                1 => (1..count).map(|i| vec![[i, 0]]).collect(),
+                2 => (1..count)
+                    .flat_map(|i| (i + 1..count).map(move |j| vec![[i, 0], [j, 0]]))
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let mut found = false;
+            'seeds: for &sd in &solids {
+                for set in &skips {
+                    let mut y = x.clone();
+                    y.features = vec![sd];
+                    y.skip_on = !set.is_empty();
+                    y.skipped = set.clone();
+                    self.set_kind(id, FeatureKind::Pattern(y));
+                    if crate::Shape::of(&self.s.parts(self.el)).is_some_and(|g| want.matches(&g)) {
+                        found = true;
+                        break 'seeds;
+                    }
+                }
+            }
+            if found {
+                partial = Some("the feature it patterns and its suppressed instances chosen against the saved body".into());
+            } else {
+                self.set_kind(id, FeatureKind::Pattern(x));
+            }
+        }
+        Ok(self.outcome(id, partial))
     }
 }
