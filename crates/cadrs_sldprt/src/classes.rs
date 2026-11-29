@@ -1320,6 +1320,10 @@ impl Reader<'_> {
                 self.rep_head(id)?;
                 let a = self.u32()?;
                 self.put(id, "a", a);
+                // (a 2024 fillet face's: then the chain, as the other reps)
+                if class == "moFilletSurfIdRep_c" && !self.legacy && (17000..18000).contains(&self.version) {
+                    self.child(id)?;
+                }
             }
             "moFR_c" => {
                 let e = self.object_as("moExtObject_c")?;
@@ -1375,7 +1379,12 @@ impl Reader<'_> {
                 // (or, 2025, where the face reference's two u32 after 16 bytes end where an
                 // object starts and after 12 don't)
                 let obj_after = |r: &Self, k: usize| r.object_starts_at(r.p + k + 8, false);
-                let k = if (self.config0 || self.version >= 18000)
+                // (and a 2023-2024 part's features stream, where the 16 are zeros)
+                let zeros16 = self
+                    .b
+                    .get(self.p..self.p + 16)
+                    .is_some_and(|z| z.iter().all(|&x| x == 0));
+                let k = if (self.config0 || self.version >= 18000 || (self.version >= 16000 && zeros16))
                     && !near(self.peek_u32_at(self.p + 16))
                     && near(self.peek_u32_at(self.p + 20))
                 {
