@@ -2663,8 +2663,13 @@ fn plan_reads(
             }
             starts.push(t);
         }
+        // (no feature after it: the last feature's rest runs to the stream's end)
         if starts.is_empty() {
-            break;
+            if best.stopped_at < b.len() {
+                starts.push(b.len());
+            } else {
+                break;
+            }
         }
         // a sketch holds no feature of its own: its stretch ends at the next feature start (a
         // later one would step over a top-level feature, as an extrude after a sketch whose

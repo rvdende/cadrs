@@ -382,8 +382,21 @@ pub fn replay(
         .exact
         .zip(Shape::of(&r.parts))
         .is_some_and(|(e, g)| e.close(&g));
-    let last_skipped =
-        last_skipped || (last_built && r.last_unmatched && !(all_full && final_close));
+    // (or the last body feature replayed only in part (a feature the tree's read stepped over,
+    // 2f121983's last cut) and the part isn't close to the saved one)
+    let last_partial = report
+        .features
+        .iter()
+        .rev()
+        .find(|x| {
+            !matches!(x.outcome, FeatureOutcome::Ignored)
+                && !x.kind.contains("ProfileFeature")
+                && !x.kind.starts_with("moRef")
+        })
+        .is_some_and(|x| x.outcome == FeatureOutcome::Partial);
+    let last_skipped = last_skipped
+        || (last_built && r.last_unmatched && !(all_full && final_close))
+        || (last_partial && !final_close);
     if tree.error.is_none() && last_skipped && r.final_step.is_none() {
         r.final_step = cadrs_core::import::solidworks_document_step(sw)
             .ok()
