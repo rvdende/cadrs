@@ -252,12 +252,14 @@ Counts are from the last public sweep: how many feature rows end that way across
 - [ ] Wrap: type `moEmboss_c`/`moWrap_c` in the reader and replay onto cadrs's Wrap.
 
 ### Other formats through CADIR (`cadrs_cadir`)
-State 2026-11-29 (cadmpeg's corpus): FreeCAD 40 of 53 histories rebuild their saved body (9
+State 2026-11-29 (cadmpeg's corpus): FreeCAD 44 of 53 histories rebuild their saved body (9
 before), Fusion 26 of 77 (none before). cadmpeg types sketches, datums, extrudes and revolves;
 what it leaves `unresolved` is built from CADIR's native layer: FreeCAD's objects and properties
-(`fcstd.rs`: Pad, Pocket, Revolution, Groove, boxes and cylinders), Fusion's parameter scopes
+(`fcstd.rs`: Pad, Pocket, Revolution, Groove, boxes and cylinders, Part's Cut/Fuse/Common, a
+stored shape that is the only body), Fusion's parameter scopes
 (`f3d.rs`: extrudes with their regions, combines). Shared: B-spline sketch curves as Bézier
-pieces, linear patterns. The app opens `.f3d` and `.FCStd` as new documents with history.
+pieces, linear patterns. The app imports `.f3d` and `.FCStd` dropped on the documents page as
+new documents with history (checked headless with `drop-file`).
 - [ ] Fusion: R-/C-Patterns cadmpeg doesn't type, WorkPlane/WorkAxis, fillets, chamfers,
   revolves (no axis in their records yet), components (NewComponent), Reverse Normal.
 - [ ] FreeCAD: datum planes and points, Part::Extrusion, Part::Thickness, stored shapes.
@@ -265,6 +267,8 @@ pieces, linear patterns. The app opens `.f3d` and `.FCStd` as new documents with
 - [ ] Move our SolidWorks reader into the fork, so CADIR carries what `cadrs_sldprt` reads.
 
 ### Kernel
+- [ ] `cadrs_core/tests/shell_opening_blends.rs` (3 tests) fails on main too (checked at
+  a8eafb84): Shell 1 "the boolean left an open shell". CI runs `--lib` only, so it isn't seen.
 - [ ] 871e670c 圆角2: "the boolean built a face that doesn't close: p-curve gap" after a local
   fillet.
 - [ ] 54b05886: "boolean left an open shell".
