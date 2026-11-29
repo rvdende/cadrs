@@ -11,8 +11,8 @@ Branch: `solidworks` (was `solidworks-import`), merged with main at v0.2.10.
 | Set | Result |
 |---|---|
 | Controlled corpus (49 author-built parts, SW2011 + SW2022, `test files new/`) | 49/49 exact bodies, 49/49 histories rebuild the part |
-| Public corpus (137 third-party parts, 2007–2026, and 5 of them re-saved by SolidWorks 2026) | **91/142 rebuild from history** (2026-11-29; 86/137 before the reader work of that day), the rest with SolidWorks' body kept beside the history |
-| Feature trees read to the end (public) | 72 of 134 (50 with nothing stepped over); the reader is deterministic now (it used to vary run to run with the hash seed) |
+| Public corpus (137 third-party parts, 2007–2026, and 5 of them re-saved by SolidWorks 2026) | **93/142 rebuild from history** (2026-11-29; 86/137 before the reader work of that day), the rest with SolidWorks' body kept beside the history |
+| Feature trees read to the end (public) | 74 of 134 (54 with nothing stepped over); the reader is deterministic now (it used to vary run to run with the hash seed) |
 | `Config-0` (the classes a tree inherits) read completely | 120 of 126 |
 | VEX "angle" part, 5 configurations | 5/5 configurations rebuild their saved bodies |
 
