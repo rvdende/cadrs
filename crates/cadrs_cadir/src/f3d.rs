@@ -178,7 +178,43 @@ impl Builder<'_> {
         } else if !arr(sc, &["extrude_profile", "region_selection", "regions"]).is_empty() {
             partial = Some("the regions it picks were not found: the whole sketch".into());
         }
+        let regions_unfound =
+            partial.as_deref() == Some("the regions it picks were not found: the whole sketch");
         let id = self.add(f, name, "Extrude", FeatureKind::Extrude(x.clone()))?;
+        // (the regions it picks not found: each region alone, then all but one, the set that
+        // builds the saved body)
+        if regions_unfound
+            && let Some(want) = self.exact
+            && let Some(g) = self.geometry(sketch)
+        {
+            let regs = cadrs_sketch::region::regions(&g);
+            let n = regs.len();
+            if (2..=12).contains(&n) {
+                let mut sets: Vec<Vec<usize>> = (0..n).map(|i| vec![i]).collect();
+                sets.extend((0..n).map(|k| (0..n).filter(|&i| i != k).collect()));
+                for set in sets {
+                    let mut y = x.clone();
+                    y.sketches.clear();
+                    y.regions = set
+                        .iter()
+                        .map(|&i| cadrs_core::document::RegionRef::new(sketch, &regs[i]))
+                        .collect();
+                    self.set_kind(id, FeatureKind::Extrude(y.clone()));
+                    if self.error(id).is_none()
+                        && crate::Shape::of(&self.s.parts(self.el))
+                            .is_some_and(|g| want.matches(&g))
+                    {
+                        x = y;
+                        partial = Some(format!(
+                            "{} of its sketch's {n} regions, chosen against the saved body",
+                            set.len()
+                        ));
+                        break;
+                    }
+                }
+                self.set_kind(id, FeatureKind::Extrude(x.clone()));
+            }
+        }
         if self.error(id).is_some() && !x.symmetric {
             let mut y = x.clone();
             y.flip = !y.flip;
