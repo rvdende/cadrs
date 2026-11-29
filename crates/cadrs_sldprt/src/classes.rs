@@ -1150,6 +1150,13 @@ impl Reader<'_> {
                 self.put(id, "entity", e);
                 self.child(id)?;
             }
+            // edges named through other features (a split's bodies, 2013-2026): the head, a
+            // few u32 (none in a derived one), then the chain
+            "moDerivedEdgeIdRep_c" | "moBottomEdgeIdRep_c" | "moSegmEdgeIdRep_c" => {
+                self.rep_head(id)?;
+                self.ints_to_object(id, 4)?;
+                self.child(id)?;
+            }
             // a sheet-metal feature's face offset by the thickness (2019 sheet metal: a base
             // flange's, a cut's): the feature, which of its faces, then the chain
             // a hole wizard's face (a 2023 part's): the hole feature, which of its faces, u32,
@@ -1184,9 +1191,21 @@ impl Reader<'_> {
                 self.child(id)?;
             }
             // a face of a mirror's copy: context, the mirror, the seed face's chain
-            "moMirPatternSurfIdRep_c" => {
+            // (and a copied face's, 2025: the same)
+            "moMirPatternSurfIdRep_c" | "moCopySurfIdRep_c" => {
                 self.rep_head(id)?;
                 self.child(id)?;
+            }
+            // a derived one (cadmpeg's sldprt.md §2): one child, then a u32 (so the child is
+            // read here, not by the chain reader)
+            "moDerivedSurfIdRep_c" => {
+                self.rep_head(id)?;
+                let saved = self.chain_depth.take();
+                let c = self.rep_object();
+                self.chain_depth = saved;
+                self.put(id, "child", c?);
+                let a = self.u32()?;
+                self.put(id, "a", a);
             }
             // an indirect one (cadmpeg's sldprt.md §2: one child), with a u32 before its
             // child in a 2025 part
@@ -1286,9 +1305,18 @@ impl Reader<'_> {
                 // the file's own) comes 4 bytes later
                 let near = |v: u32| v != 0 && v >> 24 == s >> 24;
                 // (and in a 2025 features stream)
+                // (or, 2025, where the face reference's two u32 after 16 bytes end where an
+                // object starts and after 12 don't)
+                let obj_after = |r: &Self, k: usize| r.object_starts_at(r.p + k + 8, false);
                 let k = if (self.config0 || self.version >= 18000)
                     && !near(self.peek_u32_at(self.p + 16))
                     && near(self.peek_u32_at(self.p + 20))
+                {
+                    16
+                } else if !self.config0
+                    && self.version >= 18000
+                    && !obj_after(self, 12)
+                    && obj_after(self, 16)
                 {
                     16
                 } else {
@@ -4391,6 +4419,26 @@ impl Reader<'_> {
                 v => out.push(v),
             }
         }
+    }
+
+    /// From 2025, up to `max` u32 (`ints`) before a rep's child: read while no object starts
+    /// (a null child is a u16 0, so only non-null starts end them).
+    fn ints_to_object(&mut self, id: usize, max: usize) -> Res<()> {
+        if self.legacy || self.version < 18000 {
+            return Ok(());
+        }
+        let mut ints = Vec::new();
+        while ints.len() < max && !self.object_starts_at(self.p, false) {
+            // (a null child, then the next object)
+            if self.peek_u16() == 0 && self.object_starts_at(self.p + 2, false) {
+                break;
+            }
+            ints.push(Val::from(self.u32()?));
+        }
+        if !ints.is_empty() {
+            self.put(id, "ints2", ints);
+        }
+        Ok(())
     }
 
     fn rep_head(&mut self, id: usize) -> Res<()> {
