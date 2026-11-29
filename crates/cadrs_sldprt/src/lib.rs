@@ -292,10 +292,20 @@ impl SwDocument {
     /// Configuration `config`'s feature tree (`Config-N-ResolvedFeatures`), read as far as the
     /// reader knows its classes ([`archive::Archive::error`] says where it stopped).
     pub fn feature_archive(&self, config: u32) -> Option<archive::Archive> {
-        let b = self
-            .streams
-            .get(&format!("Config-{config}-ResolvedFeatures"))?;
         let version = self.version().unwrap_or(0);
+        let Some(b) = self
+            .streams
+            .get(&format!("Config-{config}-ResolvedFeatures"))
+        else {
+            // (before 2011 there's no such stream: the tree is in `Config-N` itself, from its
+            // comments folder on, read as a 2011 tree is, with a slot count put first)
+            let c = self.streams.get(&format!("Config-{config}"))?;
+            let def = b"\xff\xff\x01\x00\x12\x00moCommentsFolder_c";
+            let at = c.windows(def.len()).position(|w| w == def)?;
+            let mut buf = vec![0xff, 0x7f];
+            buf.extend_from_slice(&c[at..]);
+            return Some(archive::read_resolved_features_with(&buf, version, None));
+        };
         let c0 = self.config_archive(config);
         Some(archive::read_resolved_features_with(
             b,

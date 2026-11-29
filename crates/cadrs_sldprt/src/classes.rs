@@ -286,6 +286,15 @@ impl Reader<'_> {
             }
             "moDetailCabinet_c" => {
                 self.feature(id)?;
+                // (10 bytes in a pre-2011 part's: the next object after them)
+                if legacy
+                    && self.version == 0
+                    && !self.object_starts_at(self.p + 18, false)
+                    && self.peek_u16_at(self.p + 10) == 0xffff
+                {
+                    self.skip(10)?;
+                    return Ok(());
+                }
                 self.skip(2 + 16)?;
                 // 10 more bytes; 6 up to 2016 and in 2018 (version 11000), 2 in 2017
                 // (a 2024 part: u16 n and its n annotations, objects, in place of the bytes
@@ -3215,6 +3224,22 @@ impl Reader<'_> {
         self.put(id, "modified_version", mv);
         self.skip(if mid { 6 } else { 8 + 4 + 2 })?;
         self.str()?;
+        // (before 2011: no FILETIME and u16 after the tail's i32 −1 at 42, a u32 0 there: 46
+        // bytes, then the state)
+        // (2011 has the FILETIME and u16 2 at 54; a light's node has no state either)
+        if self.legacy
+            && self.version == 0
+            && self.peek_u32_at(self.p + 42) == u32::MAX
+            && self.peek_u16_at(self.p + 54) != 2
+        {
+            let tail = self.bytes(46)?;
+            self.put(id, "tail", Val::Bytes(tail));
+            if self.peek_u32_at(self.p) <= 16 {
+                let state = self.u32()?;
+                self.put(id, "state", state);
+            }
+            return Ok(());
+        }
         let tail = self.bytes(54)?;
         self.put(id, "tail", Val::Bytes(tail));
         self.skip(2)?;
