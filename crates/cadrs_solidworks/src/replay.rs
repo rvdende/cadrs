@@ -372,7 +372,18 @@ pub fn replay(
                 && !x.kind.starts_with("moRef")
         })
         .is_some_and(|x| matches!(x.outcome, FeatureOutcome::Full | FeatureOutcome::Partial));
-    let last_skipped = last_skipped || (last_built && r.last_unmatched);
+    // (not where every feature replayed in full and the part is close to the saved one: cadrs's
+    // exact construction kept, as the report accepts it)
+    let all_full = report
+        .features
+        .iter()
+        .all(|x| matches!(x.outcome, FeatureOutcome::Full | FeatureOutcome::Ignored));
+    let final_close = r
+        .exact
+        .zip(Shape::of(&r.parts))
+        .is_some_and(|(e, g)| e.close(&g));
+    let last_skipped =
+        last_skipped || (last_built && r.last_unmatched && !(all_full && final_close));
     if tree.error.is_none() && last_skipped && r.final_step.is_none() {
         r.final_step = cadrs_core::import::solidworks_document_step(sw)
             .ok()
@@ -537,9 +548,18 @@ impl Replay<'_> {
             // (checked against the part as saved: the tree's last feature)
             // (whether the part as saved isn't this feature's body: for the tree's last
             // feature, something after it, not in the tree, changed the body)
-            self.last_unmatched = self.exact.is_some_and(|e| {
-                !Shape::of(&self.parts).is_some_and(|g| e.matches(&g) || e.same_but_faces(&g))
-            });
+            // (only where it was checked at its own mark)
+            let got = Shape::of(&self.parts);
+            let at_mark = self
+                .mark_after(f)
+                .and_then(|m| self.saved_shape_at(m))
+                .is_some_and(|m| got.is_some_and(|g| m.close(&g)));
+            self.last_unmatched = at_mark
+                && self.exact.is_some_and(|e| {
+                    !got.is_some_and(|g| e.matches(&g) || e.close(&g))
+                        || e.faces != got.map_or(0, |g| g.faces)
+                        || (e.volume - got.map_or(0.0, |g| g.volume)).abs() > 1e-6 * e.volume.abs()
+                });
             self.checked.0 += 1;
             match Shape::of(&self.parts) {
                 Some(got) if want.close(&got) => self.checked.1 += 1,
@@ -662,7 +682,8 @@ impl Replay<'_> {
         {
             return Some(sh);
         }
-        if self.tree.error.is_some() {
+        // (not for a suppressed feature: the part as saved doesn't hold it)
+        if self.tree.error.is_some() || f.is_suppressed() {
             return None;
         }
         let i = self.tree.features.iter().position(|x| x.id == f.id)?;
@@ -712,7 +733,8 @@ impl Replay<'_> {
             }
         }
         // Only a tree read to its end says nothing builds after it.
-        if self.tree.error.is_some() {
+        // (not for a suppressed feature: the part as saved doesn't hold it)
+        if self.tree.error.is_some() || f.is_suppressed() {
             return None;
         }
         let i = self.tree.features.iter().position(|x| x.id == f.id)?;

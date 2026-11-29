@@ -55,6 +55,7 @@ fn configurations_rebuild_their_saved_bodies() {
         .report
         .notes
         .iter()
+        .filter(|n| n.contains("configurations rebuild") || n.starts_with("every configuration"))
         .find_map(|n| {
             if n.starts_with("every configuration") {
                 Some(rows.len())
