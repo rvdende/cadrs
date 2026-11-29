@@ -1640,7 +1640,16 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
         if r.p >= r.b.len() {
             break;
         }
-        if slot >= n as usize && !(mid && r.object_starts_at(r.p, false)) {
+        // (past the count, also where a feature plainly starts next: a slot a step-over took
+        // for a nested feature's left the count one short)
+        let feature_next = r
+            .pre
+            .iter()
+            .filter(|(_, v)| **v == "@node")
+            .map(|(k, _)| *k)
+            .min()
+            .is_some_and(|node| next_feature_start(r.b, r.p, node) == Some(r.p));
+        if slot >= n as usize && !(mid && r.object_starts_at(r.p, false)) && !feature_next {
             break;
         }
         let at = r.p;
@@ -2614,7 +2623,18 @@ fn plan_reads(
         if plan_debug() {
             eprintln!("plan: error {:?} slot {:?}", best.error, best.failed_slot);
         }
-        let Some(slot) = best.failed_slot else { break };
+        // (the slots ran out with the stream's rest unread: the last slot's undecoded tail runs
+        // to the next feature's start, else (none) to the stream's end)
+        let slot = match best.failed_slot {
+            Some(s) => s,
+            None if ran_out(&best)
+                && let Some(&(s, _)) = best.slot_starts.last()
+                && !plan.iter().any(|p| p.0 == s) =>
+            {
+                s
+            }
+            None => break,
+        };
         // where the stretch ends: the next feature start; but one nested in the feature that
         // stopped (written where it is first referred to) is no top-level slot, and the read
         // taking it as one runs out of slots, leaving the stream's rest unread: then the next
