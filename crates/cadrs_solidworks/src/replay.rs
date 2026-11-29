@@ -1863,13 +1863,92 @@ impl Replay<'_> {
                         );
                     }
                 }
+                // (none on a face, no rotation or offset read (the face's plane at most): where
+                // its points land on a face, d49566bc's Sketch3)
                 cands
                     .iter()
                     .find(|c| self.face_at(c))
                     .copied()
+                    .or_else(|| {
+                        (sk.rotation.is_none() && sk.offset.is_none())
+                            .then(|| self.unplaced_face_frame(sk))
+                            .flatten()
+                    })
                     .unwrap_or(cands[0])
             }
         }
+    }
+
+    /// A face sketch whose placement isn't read: on the planar face of the parts built so far
+    /// where most of its points land, its axes one of the 24 along the model's, its origin the
+    /// model's projected onto the face (SolidWorks' for a sketch on a face). `None` where no
+    /// point lands on any face.
+    fn unplaced_face_frame(&self, sk: &sw::Sketch) -> Option<Frame> {
+        if sk.points.is_empty() {
+            return None;
+        }
+        let axes: [Vec3; 6] = [
+            [1.0, 0.0, 0.0],
+            [-1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, -1.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [0.0, 0.0, -1.0],
+        ];
+        // (on the face's plane where the reader gives it)
+        let known = sk
+            .origin
+            .zip(sk.normal)
+            .map(|(o, n)| (to_cadrs(o), dir_to_cadrs(n)));
+        let mut best: Option<(usize, Frame)> = None;
+        for part in &self.parts {
+            let s = &part.solid;
+            for face in &s.faces {
+                let Some(pf) = face.plane else { continue };
+                let n = pf.normal();
+                if let Some((po, pn)) = known
+                    && (dot(n, pn).abs() < 1.0 - 1e-9 || dot(sub(pf.origin, po), pn).abs() > 1e-6)
+                {
+                    continue;
+                }
+                let tris: Vec<[Vec3; 3]> = (face.first_triangle
+                    ..face.first_triangle + face.triangle_count)
+                    .map(|t| {
+                        let i = |k: usize| s.positions[s.indices[3 * t + k] as usize];
+                        [i(0), i(1), i(2)]
+                    })
+                    .collect();
+                let on_face = |p: Vec3| tris.iter().any(|t| crate::replay::point_in_triangle(p, t));
+                let d = dot(pf.origin, n);
+                let origin = [n[0] * d, n[1] * d, n[2] * d];
+                for x in axes {
+                    for y in axes {
+                        if dot(x, y).abs() > 1e-9 {
+                            continue;
+                        }
+                        let normal = cross(x, y);
+                        if dot(normal, n).abs() < 1.0 - 1e-9 {
+                            continue;
+                        }
+                        let f = Frame {
+                            origin,
+                            x,
+                            y,
+                            normal,
+                        };
+                        let hits = sk
+                            .points
+                            .iter()
+                            .filter(|p| on_face(f.world(p.x, p.y)))
+                            .count();
+                        if hits > 0 && best.as_ref().is_none_or(|(h, _)| hits > *h) {
+                            best = Some((hits, f));
+                        }
+                    }
+                }
+            }
+        }
+        best.map(|(_, f)| f)
     }
 
     /// Whether a planar face of the parts built so far lies in `frame`'s plane.
@@ -4831,4 +4910,20 @@ const FINAL: u32 = u32::MAX;
 fn fmt_mm(v: f64) -> String {
     let s = format!("{v:.4}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// Whether `p` lies in triangle `t` (in its plane, within 1e-4 mm).
+pub(crate) fn point_in_triangle(p: Vec3, t: &[Vec3; 3]) -> bool {
+    let [a, b, c] = *t;
+    let n = cross(sub(b, a), sub(c, a));
+    let nn = dot(n, n);
+    if nn < 1e-18 {
+        return false;
+    }
+    let w = sub(p, a);
+    if dot(w, n).abs() / nn.sqrt() > 1e-4 {
+        return false;
+    }
+    let side = |u: Vec3, v: Vec3| dot(cross(sub(v, u), sub(p, u)), n) >= -1e-9 * nn;
+    side(a, b) && side(b, c) && side(c, a)
 }
