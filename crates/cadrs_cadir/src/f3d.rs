@@ -103,23 +103,39 @@ impl Builder<'_> {
     /// distance, its direction.
     fn f3d_extrude(&mut self, f: &Value, name: &str, sc: &Value) -> Result<Outcome, String> {
         let p = s(sc, &["extrude_prologue"]).ok_or("its extrude data is not read")?;
-        let entity = st(sc, &["extrude_profile", "entity_id"]).ok_or("its profile is not read")?;
-        let sketch_scope = *self
-            .f3d
-            .sketch_by_entity
-            .get(entity)
-            .ok_or("its profile is not a sketch")?;
-        let sketch_id = self
-            .native_sketches
-            .get(sketch_scope)
-            .ok_or("its profile sketch is not in the design")?
-            .to_string();
-        self.sketch(&sketch_id, "")?;
-        let sketch = self
-            .drawn
-            .get(&sketch_id)
-            .ok_or("its sketch was not drawn")?
-            .feature;
+        // (its profile's sketch, else (no profile recorded: an open profile's) the latest)
+        let mut sketch_id = String::new();
+        let sketch = match st(sc, &["extrude_profile", "entity_id"]) {
+            Some(entity) => {
+                let sketch_scope = *self
+                    .f3d
+                    .sketch_by_entity
+                    .get(entity)
+                    .ok_or("its profile is not a sketch")?;
+                sketch_id = self
+                    .native_sketches
+                    .get(sketch_scope)
+                    .ok_or("its profile sketch is not in the design")?
+                    .to_string();
+                self.sketch(&sketch_id, "")?;
+                self.drawn
+                    .get(&sketch_id)
+                    .ok_or("its sketch was not drawn")?
+                    .feature
+            }
+            None => self
+                .s
+                .doc
+                .element(self.el)
+                .and_then(|e| {
+                    e.features()
+                        .iter()
+                        .rev()
+                        .find(|y| y.sketch().is_some())
+                        .map(|y| y.id)
+                })
+                .ok_or("its profile is not read")?,
+        };
         let fixed = s(sc, &["fixed_extrude_parameters"]).unwrap_or(&Value::Null);
         // (cm; a parameter's scalar, or the value itself)
         let cm = |key: &str| {
@@ -145,6 +161,11 @@ impl Builder<'_> {
         };
         let mut x = ExtrudeFeature {
             sketches: vec![sketch],
+            body: if s(p, &["solid_operation"]).and_then(|b| b.as_bool()) == Some(false) {
+                cadrs_core::document::BodyType::Surface
+            } else {
+                cadrs_core::document::BodyType::Solid
+            },
             op,
             flip: s(p, &["direction_reversed"]).and_then(|b| b.as_bool()) == Some(true),
             end: EndType::Blind,

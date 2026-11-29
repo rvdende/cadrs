@@ -1017,6 +1017,10 @@ impl<'a> Builder<'a> {
             "pattern" => self.pattern(f, name, v),
             "stored" => self.stored(f, name),
             // (a surface's normals turned: nothing changes in cadrs' geometry)
+            // (a component begun: its features follow, placed by its occurrence)
+            "native" if st(v, &["kind"]) == Some("f3d:NewComponent") => Ok(Outcome::Partial(
+                "a component begun: its features follow, placed by its occurrence".into(),
+            )),
             "native" if st(v, &["kind"]) == Some("f3d:reverse_shape") => Ok(Outcome::Partial(
                 "it turns a surface's normals, which changes nothing in cadrs".into(),
             )),
