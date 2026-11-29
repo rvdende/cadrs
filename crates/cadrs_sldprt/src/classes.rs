@@ -2401,6 +2401,43 @@ impl Reader<'_> {
                 self.put(id, "table", s);
                 self.skip(12 + 4)?;
             }
+            // a sheet-metal feature (cadmpeg's sldprt.md §2, versions 15000-17000): the node,
+            // 122 bytes, the bend radius's display object, 15 bytes, the bend table's path,
+            // u32 1, a byte, the K-factor's and thickness's display objects, u32 1, u32 0, four
+            // strings, then 46 bytes and 4, each followed by a display object
+            "moTemplateSheetMetal_c" | "moSheetMetal_c" if !legacy && (12000..19000).contains(&self.version) => {
+                self.feature(id)?;
+                let from = self.p;
+                let cp = self.checkpoint();
+                let read = (|| -> Res<()> {
+                    self.skip(122)?;
+                    let r = self.object()?;
+                    self.put(id, "radius", r);
+                    self.skip(15)?;
+                    let t = self.str()?;
+                    self.put(id, "bend_table", t);
+                    self.skip(4 + 1)?;
+                    let k = self.object()?;
+                    self.put(id, "k_factor", k);
+                    let th = self.object()?;
+                    self.put(id, "thickness", th);
+                    self.skip(8)?;
+                    for _ in 0..4 {
+                        self.str()?;
+                    }
+                    self.skip(46)?;
+                    let a = self.object()?;
+                    self.skip(4)?;
+                    let b = self.object()?;
+                    self.put(id, "dims", vec![a, b]);
+                    Ok(())
+                })();
+                if read.is_err() {
+                    self.rollback(cp);
+                    self.p = from;
+                    return Err(ArchiveError::NoReader { class: format!("{class} (after its node)"), at });
+                }
+            }
             "moSplitBody_c" => {
                 self.feature(id)?;
                 // (the split's edges first, where it lists them: u16 n and n edge ids)
