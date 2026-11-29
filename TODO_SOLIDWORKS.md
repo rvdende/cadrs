@@ -11,7 +11,7 @@ Branch: `solidworks` (was `solidworks-import`), merged with main at v0.2.10.
 | Set | Result |
 |---|---|
 | Controlled corpus (49 author-built parts, SW2011 + SW2022, `test files new/`) | 49/49 exact bodies, 49/49 histories rebuild the part |
-| Public corpus (137 third-party parts, 2007–2026, and 5 of them re-saved by SolidWorks 2026) | 2026-11-29: **130/142 import with their history**: 63 rebuild in full, 67 with SolidWorks' body standing in for features not replayed (where the tree reads only partly, for the features after where it stopped); 86/137 rebuilt at the day's start |
+| Public corpus (137 third-party parts, 2007–2026, and 5 of them re-saved by SolidWorks 2026) | 2026-11-29: **137/142 import with their history**: 63 rebuild in full, the rest with SolidWorks' body standing in for features not replayed (where the tree reads only partly, for the features after where it stopped); 86/137 rebuilt at the day's start. Not yet: 05187d94 (2007: no tree stream), 4df87793 (its imported body isn't in the file), 361e7dbb (0.3 % off), 4febfc67 (a sketch point off its axis), 118a3cb0 (25 configurations: no stand-in for the shown one) |
 | Feature trees read to the end (public) | 74 of 134 (54 with nothing stepped over); the reader is deterministic now (it used to vary run to run with the hash seed) |
 | `Config-0` (the classes a tree inherits) read completely | 120 of 126 |
 | VEX "angle" part, 5 configurations | 5/5 configurations rebuild their saved bodies |
@@ -154,10 +154,10 @@ Gotchas learned the hard way:
 Counts are from the last public sweep: how many feature rows end that way across the 137 parts.
 
 ### Reader: feature trees that read only partly (the biggest lever)
-- [ ] **Before 2011** (3 public parts, 2007 and 2010): no `ResolvedFeatures` stream; the tree is
-  in `Config-0`'s `moPart_c` after the header, units and material (moCommentsFolder_c onward;
-  2010), and the 2007 file has only `CnfgObjs` per configuration. `Config-0` of 2010 stops in its
-  header first.
+- [x] **2010** (2 public parts): no `ResolvedFeatures` stream; the tree is read from `Config-0`'s
+  comments folder on (`feature_archive`), with the shorter pre-2011 node tail. Its lights and
+  default planes still step over.
+- [ ] **2007** (05187d94): only `CnfgObjs` per configuration, no `Config-0`: not read.
 - Done 2026-11-29: 2012–2014 OLE2 layouts (version from `History`, node, folders, origin
   sketch, slots past the count, `Config-0` header/looks/planes/atoms), 2022–2023 reference
   surfaces, imported bodies' marks, saved bodies, reference points, 2025 configuration tables,
