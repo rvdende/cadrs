@@ -1533,6 +1533,17 @@ impl Replay<'_> {
                 ..cur.clone()
             })
         }));
+        // (and each region alone the other way: a boss partly inside the body one way)
+        if n <= 16 {
+            kinds.extend((0..n).map(|i| {
+                FeatureKind::Extrude(ExtrudeFeature {
+                    sketches: Vec::new(),
+                    regions: vec![RegionRef::new(sketch, &regs[i])],
+                    flip: !cur.flip,
+                    ..cur.clone()
+                })
+            }));
+        }
         if self.pick(f, id, &kinds, fr) == Some(true)
             && let Some(FeatureKind::Extrude(x)) = self
                 .s
