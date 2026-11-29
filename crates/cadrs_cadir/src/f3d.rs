@@ -85,6 +85,8 @@ impl Builder<'_> {
         match st(sc, &["kind"]) {
             Some("Extrude") => self.f3d_extrude(f, name, sc),
             Some("Combine") => self.f3d_combine(f, name, sc),
+            Some("WorkPlane") => self.f3d_work_plane(f, name, sc),
+            Some("R-Pattern") => self.f3d_rect_pattern(f, name, sc),
             Some(k) => Err(format!("Fusion {k} is not imported yet")),
             None => Err("its Fusion record has no kind".into()),
         }
@@ -297,5 +299,170 @@ impl Builder<'_> {
         };
         let id = self.add(f, name, "Boolean", FeatureKind::Boolean(x))?;
         Ok(self.outcome(id, None))
+    }
+}
+
+impl Builder<'_> {
+    /// A Fusion point or direction (cm, Fusion's axes) in cadrs's model space (mm).
+    fn f3d_vec(&self, v: [f64; 3], point: bool) -> Option<[f64; 3]> {
+        let k = if point { 10.0 / self.scale } else { 1.0 };
+        let j = serde_json::json!({"x": v[0] * k, "y": v[1] * k, "z": v[2] * k});
+        if point { self.point(&j) } else { self.dir(&j) }
+    }
+
+    /// A construction plane: its transform's origin and x, y axes, as a fixed plane.
+    fn f3d_work_plane(&mut self, f: &Value, name: &str, sc: &Value) -> Result<Outcome, String> {
+        use cadrs_core::plane::{PlaneFeature, PlaneType};
+        let t = arr(sc, &["work_plane_transform"]);
+        let row = |i: usize| -> Option<[f64; 4]> {
+            let r = t.get(i)?.as_array()?;
+            Some([
+                r.first()?.as_f64()?,
+                r.get(1)?.as_f64()?,
+                r.get(2)?.as_f64()?,
+                r.get(3)?.as_f64()?,
+            ])
+        };
+        let (r0, r1, r2) = (
+            row(0).ok_or("its transform is not read")?,
+            row(1).ok_or("its transform is not read")?,
+            row(2).ok_or("its transform is not read")?,
+        );
+        let origin = self
+            .f3d_vec([r0[3], r1[3], r2[3]], true)
+            .ok_or("bad origin")?;
+        let u = self
+            .f3d_vec([r0[0], r1[0], r2[0]], false)
+            .ok_or("bad axis")?;
+        let v = self
+            .f3d_vec([r0[1], r1[1], r2[1]], false)
+            .ok_or("bad axis")?;
+        let id = self.add(
+            f,
+            name,
+            "Plane",
+            FeatureKind::Plane(PlaneFeature {
+                kind: PlaneType::Fixed,
+                fixed: Some(cadrs_sketch::PlaneFrame { origin, u, v }),
+                ..PlaneFeature::default()
+            }),
+        )?;
+        Ok(self.outcome(id, None))
+    }
+
+    /// A rectangular pattern cadmpeg didn't type: each direction's displacement (its length
+    /// the spacing), the counts; the seed the only body there is.
+    fn f3d_rect_pattern(&mut self, f: &Value, name: &str, sc: &Value) -> Result<Outcome, String> {
+        use cadrs_core::document::DirectionRef;
+        use cadrs_core::pattern::{LinearDirection, PatternFeature, PatternKind, PatternType};
+        use cadrs_sketch::PlaneRef;
+        let c =
+            s(sc, &["rectangular_pattern_construction"]).ok_or("its pattern data is not read")?;
+        // (seed kind 2: bodies, the only one there is; 1: features, taken as the last extrude or
+        // revolve before it, as Fusion's selection isn't mapped yet)
+        let dist = s(c, &["distribution"]).unwrap_or(&Value::Null);
+        let features = num(dist, &["seed_kind", "value"]) != Some(2.0);
+        let mut partial = None;
+        let (parts_seed, feature_seed) = if features {
+            let last = self
+                .order
+                .iter()
+                .rev()
+                .find(|id| {
+                    self.s
+                        .doc
+                        .element(self.el)
+                        .and_then(|e| e.feature(**id))
+                        .is_some_and(|x| {
+                            matches!(x.kind, FeatureKind::Extrude(_) | FeatureKind::Revolve(_))
+                        })
+                })
+                .copied()
+                .ok_or("no feature before it to pattern")?;
+            partial = Some("the feature it patterns taken as the last one before it".into());
+            (Vec::new(), vec![last])
+        } else {
+            let parts = self.s.parts(self.el);
+            let [seed] = parts.as_slice() else {
+                return Err(format!("its seeds are not named ({} bodies)", parts.len()));
+            };
+            (vec![seed.id], Vec::new())
+        };
+        let centered = s(dist, &["symmetric", "value"]).and_then(|b| b.as_bool()) == Some(true);
+        let dirs = arr(c, &["directions"]);
+        let dir_of = |b: &Self, d: &Value| -> Option<(DirectionRef, bool, f64)> {
+            let v: Vec<f64> = arr(d, &["displacement"])
+                .iter()
+                .filter_map(|x| x.as_f64())
+                .collect();
+            let [x, y, z] = v.as_slice() else { return None };
+            let len = (x * x + y * y + z * z).sqrt();
+            if len < 1e-12 {
+                return None;
+            }
+            let r = b.f3d_vec([x / len, y / len, z / len], false)?;
+            let k = (0..3).find(|&k| r[k].abs() > 1.0 - 1e-9)?;
+            let plane = [PlaneRef::Right, PlaneRef::Front, PlaneRef::Top][k];
+            let n = plane.frame().normal();
+            Some((
+                DirectionRef::PlaneNormal(plane),
+                crate::dot(n, r) < 0.0,
+                len * 10.0,
+            ))
+        };
+        let count = |key: &str| s(c, &[key]).and_then(|v| v.as_u64()).unwrap_or(1) as u32;
+        // (the spacing: the extent, cm, between instances, or from the first to the last)
+        let total = s(c, &["distribution", "total_extent", "value"]).and_then(|b| b.as_bool())
+            == Some(true);
+        let spacing = |key: &str, n: u32| {
+            num(c, &[key]).map(|e| {
+                let e = e * 10.0;
+                if total && n > 1 {
+                    e / f64::from(n - 1)
+                } else {
+                    e
+                }
+            })
+        };
+        let first = dirs.first().ok_or("its direction is not read")?;
+        let (d1, f1, _) = dir_of(self, first).ok_or("its direction is not an axis")?;
+        let p1 = spacing("u_extent", count("u_count")).ok_or("its spacing is not read")?;
+        let mut x = PatternFeature {
+            kind: PatternKind::Linear,
+            pattern_type: if features {
+                PatternType::Feature
+            } else {
+                PatternType::Part
+            },
+            parts: parts_seed,
+            features: feature_seed,
+            first: LinearDirection {
+                direction: Some(d1),
+                distance: p1,
+                distance_expr: format!("{} mm", fmt_num(p1)),
+                count: count("u_count"),
+                flip: f1,
+                centered,
+                ..LinearDirection::default()
+            },
+            ..PatternFeature::default()
+        };
+        if count("v_count") > 1
+            && let Some(second) = dirs.get(1)
+        {
+            let (d2, f2, _) = dir_of(self, second).ok_or("its second direction is not an axis")?;
+            let p2 = spacing("v_extent", count("v_count")).ok_or("its spacing is not read")?;
+            x.second_on = true;
+            x.second = LinearDirection {
+                direction: Some(d2),
+                distance: p2,
+                distance_expr: format!("{} mm", fmt_num(p2)),
+                count: count("v_count"),
+                flip: f2,
+                ..LinearDirection::default()
+            };
+        }
+        let id = self.add(f, name, "Pattern", FeatureKind::Pattern(x))?;
+        Ok(self.outcome(id, partial))
     }
 }

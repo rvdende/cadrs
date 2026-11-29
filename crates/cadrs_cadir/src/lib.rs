@@ -490,6 +490,8 @@ struct Builder<'a> {
     native_sketches: HashMap<&'a str, &'a str>,
     /// Fusion's parameter scopes (CADIR's native layer).
     f3d: f3d::Scopes<'a>,
+    /// The cadrs features added, in order.
+    order: Vec<FeatureId>,
 }
 
 fn s<'v>(v: &'v Value, path: &[&str]) -> Option<&'v Value> {
@@ -626,6 +628,7 @@ impl<'a> Builder<'a> {
             native: fcstd::objects(ir),
             native_sketches,
             f3d: f3d::scopes(ir),
+            order: Vec::new(),
         }
     }
 
@@ -1043,6 +1046,7 @@ impl<'a> Builder<'a> {
         if let Some(fid) = st(f, &["id"]) {
             self.built.insert(fid.to_string(), id);
         }
+        self.order.push(id);
         Ok(id)
     }
 
