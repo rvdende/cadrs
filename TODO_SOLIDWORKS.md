@@ -177,7 +177,11 @@ Counts are from the last public sweep: how many feature rows end that way across
   and replays no better (6ff6c243 one stand-in more): not done. 0739c559 and 4803f393 stop on an
   unknown class index deep in (744347, 841961), after 63 and 62 features stepped over.
 - [ ] c613782b now reads 41+ features and takes 8 min 22 s (40 min CPU) to replay alone; in the
-  sweep's 4 at a time it was killed (rc 137, memory). Find what in it is slow.
+  sweep's 4 at a time it was killed once (rc 137, memory). `CADRS_PROFILE=1`: tessellate 563 s
+  over 809 calls, meshes and mass properties 343 s, apply 234 s; booleans seconds. The part is
+  small (3 × 16.5 × 91.5 mm, 13 faces) yet a 10-face body tessellates in 0.46 s and larger ones
+  in about 1 s: why so slow, and whether the replay's trial fits (`pick`) need a full mesh for
+  each try (809 of them), are the two leads.
 - [ ] Index drift after a step-over (most "unknown class index" stops): look for the read
   that ended a feature too early or late before the step-over, not at the step-over's delta. In
   096d0504 (2019, now whole) a sketch's last edge ref took a 14-byte tail where 6 zero bytes come
