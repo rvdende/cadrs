@@ -1489,7 +1489,13 @@ impl<'a> Builder<'a> {
             // (a pitch between instances, or the span from the first to the last)
             let pitch = match st(sp, &["kind"])? {
                 "pitch" => b.amount(s(sp, &["value", "pitch"])?)?,
-                "span" if count > 1 => b.amount(s(sp, &["value", "span"])?)? / f64::from(count - 1),
+                // (a symmetric run's span given per side: the whole is twice it)
+                "span" if count > 1 => {
+                    let per_side = st(d, &["run", "sides", "kind"]) == Some("symmetric")
+                        && st(d, &["run", "sides", "value", "extent"]) == Some("per_side");
+                    let span = b.amount(s(sp, &["value", "span"])?)?;
+                    (if per_side { 2.0 * span } else { span }) / f64::from(count - 1)
+                }
                 "span" => 0.0,
                 _ => return None,
             } * b.scale;
