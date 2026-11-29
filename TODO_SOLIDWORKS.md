@@ -12,7 +12,7 @@ Branch: `solidworks` (was `solidworks-import`), merged with main at v0.2.10.
 |---|---|
 | Controlled corpus (49 author-built parts, SW2011 + SW2022, `test files new/`) | 49/49 exact bodies, 49/49 histories rebuild the part |
 | Public corpus (137 third-party parts, 2007–2026, and 5 of them re-saved by SolidWorks 2026) | 2026-11-29: **142/142 import with their history**: 68 rebuild in full, all 142 build (3c4752f1 had counted on a volume measured as 0; d49566bc since by its face sketch placed, 9aeafb66 by its last feature stepped over), the rest with SolidWorks' body standing in for features not replayed (where the tree reads only partly, for the features after where it stopped; for a last feature not replayed); 86/137 rebuilt at the day's start |
-| Feature trees read to the end (public) | 108 of 137 (58 with nothing stepped over; a last feature not read is stepped to the stream's end where no feature starts after it); the reader is deterministic now (it used to vary run to run with the hash seed) |
+| Feature trees read to the end (public) | 128 of 137 (58 with nothing stepped over; a last feature not read is stepped to the stream's end where no feature starts after it, and the slots read on where the count runs out short); the reader is deterministic now (it used to vary run to run with the hash seed) |
 | `Config-0` (the classes a tree inherits) read completely | 120 of 126 |
 | VEX "angle" part, 5 configurations | 5/5 configurations rebuild their saved bodies |
 
@@ -171,6 +171,8 @@ Counts are from the last public sweep: how many feature rows end that way across
   replayed.
 
 ### Reader: feature trees that read only partly (the biggest lever)
+- [ ] c613782b now reads 41+ features and takes 8 min 22 s (40 min CPU) to replay alone; in the
+  sweep's 4 at a time it was killed (rc 137, memory). Find what in it is slow.
 - [ ] Index drift after a step-over (most "unknown class index" stops): look for the read
   that ended a feature too early or late before the step-over, not at the step-over's delta. In
   096d0504 (2019, now whole) a sketch's last edge ref took a 14-byte tail where 6 zero bytes come
