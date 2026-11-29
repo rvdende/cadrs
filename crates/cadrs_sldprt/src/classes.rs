@@ -4066,12 +4066,14 @@ impl Reader<'_> {
         {
             self.skip(k + 4)?;
         }
-        // (a read that ran on through a class definition overran the sketch, a 2025 one's
+        // (a read that ran on through the next feature's class definition overran the sketch, a 2025 one's
         // placement among them: back to the end mark before that definition)
         if !legacy
             && !ended
             && let Some(def) = (self.p.saturating_sub(120)..self.p).find(|&q| {
-                self.b.get(q..q + 2) == Some(&[0xff, 0xff][..]) && self.object_starts_at(q, false)
+                self.b.get(q..q + 2) == Some(&[0xff, 0xff][..])
+                    && self.object_starts_at(q, false)
+                    && self.next_is_feature(q)
             })
             && let Some(q) = (def.saturating_sub(80)..def)
                 .rev()
