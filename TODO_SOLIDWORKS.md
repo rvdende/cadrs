@@ -207,6 +207,14 @@ Counts are from the last public sweep: how many feature rows end that way across
   - 636b653d: a cut list's properties end with a count and `moCompFeature_c`s, then a second
     cut list; reading the first exposes the second, and fewer features read.
   - 300f9732 (2014, v7000): the solid-bodies folder's node ends early (a node remainder follows).
+  - 31596c7e (2023): Config-0 stops in `moUnitComponent_c`'s face looks (a look's trailer 9 bytes
+    on, after zero bytes); taking it there completes Config-0 (49 classes), and with a mark
+    record holding component objects after 40 bytes (not 44) Boss.-Extru.1 reads, but the tree
+    then steps over 8 features (3 before), and 03764871's Config-0 completes the same way and
+    its tree no longer reads whole. A 2021-on Config-0 "completes" as soon as no object follows
+    the part's last one, so completeness there is weak evidence; check the classes it gives
+    against the tree's own definitions before trusting it. Its Boss.-Extru.3/4 are missing from
+    the tree (swallowed by a step-over).
   - 0739c559 (2015): Boss-Extrude1's 0xc21 mark records and component faces.
   - 4febfc67: a scanned point with id −1 placed 2 mm off the revolve axis; don't guess it (the saved body stands in for its revolve).
   - 636b653d: stops at `moTemplateFlatPattern_c`.
