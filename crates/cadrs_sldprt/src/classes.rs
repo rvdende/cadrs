@@ -143,7 +143,8 @@ impl Reader<'_> {
                     self.skip(4)?;
                 }
             }
-            "moRefPlane_c" => {
+            // (a reference axis writes the same bytes, cadmpeg's sldprt.md §2)
+            "moRefPlane_c" | "moRefAxis_c" => {
                 self.feature(id)?;
                 // 140 bytes in 2011, 146 in 2019, 150 in 2022
                 let lens: &[usize] = if legacy {
@@ -530,6 +531,26 @@ impl Reader<'_> {
                 if let Some(k) = (0..240).find(|&k| self.object_starts_at(self.p + k, false)) {
                     self.skip(k)?;
                 }
+            }
+            // (an axis's plane or point, 2025: the entity, then a block, the version and the
+            // geometry up to the next object, no class defined on the way)
+            "moPlaneRef_w" | "moPointRef_w" | "moLineRef_w"
+                if !legacy
+                    && self.version >= 18000
+                    && self
+                        .objects
+                        .iter()
+                        .rev()
+                        .take(400)
+                        .any(|o| o.class.ends_with("AxisData_c") && o.end == o.at) =>
+            {
+                let e = self.object()?;
+                self.put(id, "ent", e);
+                let k = (0..400)
+                    .find(|&k| self.object_starts_at(self.p + k, false))
+                    .filter(|&k| crate::archive::class_defs_in(&self.b[self.p..self.p + k]).is_empty())
+                    .ok_or(ArchiveError::Other { message: "axis reference: no next object".into(), at: self.p })?;
+                self.skip(k)?;
             }
             // (a plane in an assembly's context, 2017: as a line's)
             // (and an extrude's end at a vertex, 2020)
@@ -2282,14 +2303,12 @@ impl Reader<'_> {
             | "moHoleWzd_c"
             | "moAdvHoleWzd_c"
             | "moDraft_c"
-            | "moRefAxis_c"
             | "moCut_c"
             | "moSheetMetal_c"
             | "moOneBend_c"
             | "moFlatPattern_c"
             | "moHelix_c"
             | "moMoveCopyBody_c"
-            | "moDeleteBody_c"
             | "moBossThin_c"
             | "moDelFace_c"
             | "mo3DProfileFeature_c"
@@ -2437,6 +2456,77 @@ impl Reader<'_> {
                     self.p = from;
                     return Err(ArchiveError::NoReader { class: format!("{class} (after its node)"), at });
                 }
+            }
+            // a body delete/keep (cadmpeg's sldprt.md §2): after the node, bytes up to its
+            // end, u32 11000, two zero u32, u32 n and n body ids, i32 −1, three zero u32 (the
+            // bytes before not split yet: taken only where no class is defined in them)
+            "moDeleteBody_c" => {
+                self.feature(id)?;
+                // (11000, or the version that last changed it: 13000 in a 2025 part)
+                let end_at = |r: &Self, q: usize| -> Option<usize> {
+                    let v = r.peek_u32_at(q);
+                    if v % 1000 != 0 || !(9000..=40_000).contains(&v) || r.peek_u32_at(q + 4) != 0 || r.peek_u32_at(q + 8) != 0 {
+                        return None;
+                    }
+                    let n = r.peek_u32_at(q + 12) as usize;
+                    if n == 0 || n > 1000 {
+                        return None;
+                    }
+                    let t = q + 16 + 4 * n;
+                    (r.peek_u32_at(t) == u32::MAX
+                        && (0..3).all(|i| r.peek_u32_at(t + 4 + 4 * i) == 0))
+                        .then_some(t + 16)
+                };
+                let found = (self.p..self.b.len().min(self.p + 4000)).find_map(|q| end_at(self, q));
+                match found {
+                    Some(e) if crate::archive::class_defs_in(&self.b[self.p..e]).is_empty() => {
+                        self.p = e;
+                    }
+                    // (its data objects first: read in order, up to its end)
+                    Some(e) => {
+                        let from = self.p;
+                        let cp = self.checkpoint();
+                        let q0 = (self.p..e).find(|&q| end_at(self, q) == Some(e)).unwrap_or(e);
+                        let walked = (|| -> Res<()> {
+                            let mut data = Vec::new();
+                            while self.p < q0 {
+                                let k = (0..=64)
+                                    .find(|&k| self.p + k >= q0 || self.object_starts_at(self.p + k, false))
+                                    .ok_or(ArchiveError::Other { message: "delete body: no object".into(), at: self.p })?;
+                                if self.p + k >= q0 {
+                                    break;
+                                }
+                                self.skip(k)?;
+                                data.push(self.object()?);
+                            }
+                            self.put(id, "data", data);
+                            Ok(())
+                        })();
+                        // (its last face's read can run into the end: the end is sure)
+                        let ok = walked.is_ok()
+                            && self.p <= e
+                            && crate::archive::class_defs_in(&self.b[self.p..e]).is_empty();
+                        if ok {
+                            self.p = e;
+                        } else {
+                            self.rollback(cp);
+                            self.p = from;
+                            return Err(ArchiveError::NoReader { class: format!("{class} (after its node)"), at });
+                        }
+                    }
+                    None => {
+                        return Err(ArchiveError::NoReader { class: format!("{class} (after its node)"), at });
+                    }
+                }
+            }
+            // the bodies a delete/keep names: u16 n and the n bodies
+            "moDeleteBodyData_c" => {
+                let n = self.u16()?;
+                if n > 1000 {
+                    return self.err("delete body data: count");
+                }
+                let b = self.objects_n(n.into())?;
+                self.put(id, "bodies", b);
             }
             "moSplitBody_c" => {
                 self.feature(id)?;
@@ -2644,6 +2734,46 @@ impl Reader<'_> {
             {
                 self.feature(id)?;
                 self.skip(4 - self.cut2017())?;
+            }
+            // a reference axis's data (cadmpeg's sldprt.md §2): the 88-byte axis frame (two
+            // points, two f64, the direction), then its references and bytes up to the next
+            // feature (each object within 64 bytes of the last; undone where that doesn't
+            // reach one)
+            c if c.ends_with("AxisData_c") && !legacy => {
+                let mut frame = Vec::new();
+                for _ in 0..11 {
+                    frame.push(Val::from(self.f64()?));
+                }
+                self.put(id, "frame", frame);
+                let cp = self.checkpoint();
+                let walked = (|| -> Res<Vec<Val>> {
+                    let mut refs = Vec::new();
+                    for _ in 0..64 {
+                        if self.b.len().saturating_sub(self.p) <= 64
+                            && self.b[self.p..].iter().all(|&x| x == 0 || x == 0xff)
+                        {
+                            self.p = self.b.len();
+                            return Ok(refs);
+                        }
+                        let k = (0..=64)
+                            .find(|&k| self.object_starts_at(self.p + k, false))
+                            .ok_or(ArchiveError::Other { message: "axis data: no object".into(), at: self.p })?;
+                        if self.next_is_feature(self.p + k) {
+                            self.skip(k)?;
+                            return Ok(refs);
+                        }
+                        self.skip(k)?;
+                        refs.push(self.object()?);
+                    }
+                    self.err("axis data: too many objects")
+                })();
+                match walked {
+                    Ok(r) => self.put(id, "refs", r),
+                    Err(e) => {
+                        self.rollback(cp);
+                        return Err(e);
+                    }
+                }
             }
             // (other edges named through features, a split's (2013-2026): as the derived
             // ones, read the same way)
