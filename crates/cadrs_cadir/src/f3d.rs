@@ -560,7 +560,15 @@ impl Builder<'_> {
         };
         let first = dirs.first().ok_or("its direction is not read")?;
         let (d1, f1, _) = dir_of(self, first).ok_or("its direction is not an axis")?;
-        let p1 = spacing("u_extent", count("u_count")).ok_or("its spacing is not read")?;
+        // (one instance along the first, one direction recorded: that direction the second's,
+        // its count and extent)
+        let along_second = count("u_count") <= 1 && count("v_count") > 1 && dirs.len() == 1;
+        let (uc, ue) = if along_second {
+            ("v_count", "v_extent")
+        } else {
+            ("u_count", "u_extent")
+        };
+        let p1 = spacing(ue, count(uc)).ok_or("its spacing is not read")?;
         let mut x = PatternFeature {
             kind: PatternKind::Linear,
             pattern_type: if features {
@@ -574,7 +582,7 @@ impl Builder<'_> {
                 direction: Some(d1),
                 distance: p1,
                 distance_expr: format!("{} mm", fmt_num(p1)),
-                count: count("u_count"),
+                count: count(uc),
                 flip: f1,
                 centered,
                 ..LinearDirection::default()
@@ -609,15 +617,15 @@ impl Builder<'_> {
                 .filter(|c| *c != [0, 0])
                 .collect();
             let mut sets: Vec<Vec<[u32; 2]>> = Vec::new();
+            // (that many, then (an index Fusion numbers past the grid) fewer)
             for (a, &ca) in cells.iter().enumerate() {
-                if suppressed == 1 {
-                    sets.push(vec![ca]);
-                } else {
+                if suppressed == 2 {
                     for &cb in &cells[a + 1..] {
                         sets.push(vec![ca, cb]);
                     }
                 }
             }
+            sets.extend(cells.iter().map(|&c| vec![c]));
             let mut found = false;
             for set in sets {
                 let mut y = x.clone();
