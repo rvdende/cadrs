@@ -12,7 +12,7 @@ Branch: `solidworks` (was `solidworks-import`), merged with main at v0.2.10.
 |---|---|
 | Controlled corpus (49 author-built parts, SW2011 + SW2022, `test files new/`) | 49/49 exact bodies, 49/49 histories rebuild the part |
 | Public corpus (137 third-party parts, 2007–2026, and 5 of them re-saved by SolidWorks 2026) | 2026-11-29: **142/142 import with their history**: 66 rebuild in full (3c4752f1 had counted on a volume measured as 0), the rest with SolidWorks' body standing in for features not replayed (where the tree reads only partly, for the features after where it stopped; for a last feature not replayed); 86/137 rebuilt at the day's start |
-| Feature trees read to the end (public) | 77 of 137 (57 with nothing stepped over); the reader is deterministic now (it used to vary run to run with the hash seed) |
+| Feature trees read to the end (public) | 78 of 137 (58 with nothing stepped over); the reader is deterministic now (it used to vary run to run with the hash seed) |
 | `Config-0` (the classes a tree inherits) read completely | 120 of 126 |
 | VEX "angle" part, 5 configurations | 5/5 configurations rebuild their saved bodies |
 
@@ -154,19 +154,13 @@ Gotchas learned the hard way:
 Counts are from the last public sweep: how many feature rows end that way across the 137 parts.
 
 ### Reader: feature trees that read only partly (the biggest lever)
-- [ ] Index drift after a step-over (most "unknown class index" stops). Worked through in
-  096d0504 (2019): slot 24's stretch 20102..22367 is stepped with delta 3, which the slot table
-  confirms (the sketch after it is 1250), yet sketch 1250's plane data has class index 1251
-  (tag 0x84e3 at 26263), whose definition (moFaceRefPlnData_c at 20326) lies before 22367,
-  while 1251 is by MFC's count the sketch's own first object (its name node, `7383 0480` then
-  "Sketch2" at 22367). Not an earlier sketch start: the objects at 19942 and 26410
-  (`7083 2d80 0200`, `6a82 2d80 0200`) are another class with an @node. So either class tags
-  count apart from objects here, or the slot table's 1250 is off; unresolved. Tried and reverted: reading an unknown class tag at a plane's usual length
-  (the planner then stepped over more), widening the sketch overrun recovery to a known-class
-  start (nothing there is a feature start by `next_is_feature`), naming an unknown index from a
-  step-over's definitions when only one fits (2 parts worse). Next: count the indices of a
-  part that reads whole (class tags against object numbers) to settle how they're numbered. In 0d68d32d (2022) the same drift makes class 0x253 read as
-  moRevolution_c where it is a parameter (`5382 0480`, named "D1").
+- [ ] Index drift after a step-over (most "unknown class index" stops): look for the read
+  that ended a feature too early or late before the step-over, not at the step-over's delta. In
+  096d0504 (2019, now whole) a sketch's last edge ref took a 14-byte tail where 6 zero bytes come
+  before the list's end; the sketch then ended 1000 bytes short, the planner stepped over its
+  rest (a plane whose data class was defined there) as a slot of its own, and every index after
+  it was off. In 0d68d32d (2022) class 0x253 reads as moRevolution_c where it is a parameter
+  (`5382 0480`, named "D1"): the same kind of drift, its cause not found yet.
 - [x] **2010** (2 public parts): no `ResolvedFeatures` stream; the tree is read from `Config-0`'s
   comments folder on (`feature_archive`), with the shorter pre-2011 node tail. Its lights and
   default planes still step over.
