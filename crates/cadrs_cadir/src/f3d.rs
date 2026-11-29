@@ -17,6 +17,9 @@ pub(crate) struct Scopes<'a> {
     pub by_id: HashMap<&'a str, &'a Value>,
     pub sketch_by_entity: HashMap<&'a str, &'a str>,
     pub entity_by_curve: HashMap<i64, Vec<&'a str>>,
+    /// Each scope's CADIR feature by the scope's record index (how a Combine names the feature
+    /// that made a body).
+    pub feature_by_record: HashMap<i64, &'a str>,
 }
 
 pub(crate) fn scopes(ir: &Value) -> Scopes<'_> {
@@ -48,10 +51,26 @@ pub(crate) fn scopes(ir: &Value) -> Scopes<'_> {
             entity_by_curve.entry(p).or_default().push(id);
         }
     }
+    let mut feature_of_scope: HashMap<&str, &str> = HashMap::new();
+    for f in arr(ir, &["design", "features"]) {
+        if let (Some(id), Some(n)) = (st(f, &["id"]), st(f, &["native_ref"])) {
+            feature_of_scope.insert(n, id);
+        }
+    }
+    let mut feature_by_record = HashMap::new();
+    for (id, sc) in &by_id {
+        if let (Some(r), Some(f)) = (
+            s(sc, &["record_index"]).and_then(|v| v.as_i64()),
+            feature_of_scope.get(id),
+        ) {
+            feature_by_record.insert(r, *f);
+        }
+    }
     Scopes {
         by_id,
         sketch_by_entity,
         entity_by_curve,
+        feature_by_record,
     }
 }
 
@@ -65,6 +84,7 @@ impl Builder<'_> {
             .ok_or("its Fusion record is not in the file")?;
         match st(sc, &["kind"]) {
             Some("Extrude") => self.f3d_extrude(f, name, sc),
+            Some("Combine") => self.f3d_combine(f, name, sc),
             Some(k) => Err(format!("Fusion {k} is not imported yet")),
             None => Err("its Fusion record has no kind".into()),
         }
@@ -216,5 +236,66 @@ impl Builder<'_> {
             }
         }
         out
+    }
+}
+
+impl Builder<'_> {
+    /// The part the Fusion feature recorded at `record` made (the first of its parts now).
+    fn f3d_body(&self, record: i64) -> Option<cadrs_core::ids::PartId> {
+        let f = self.f3d.feature_by_record.get(&record)?;
+        let fid = *self.built.get(*f)?;
+        self.s
+            .parts(self.el)
+            .iter()
+            .map(|p| p.id)
+            .find(|p| p.feature == fid)
+    }
+
+    /// A Combine: its target body joined with, cut by or intersected with its tools (each body
+    /// named by the feature that made it), the tools kept where it says.
+    fn f3d_combine(&mut self, f: &Value, name: &str, sc: &Value) -> Result<Outcome, String> {
+        use cadrs_core::document::{BooleanFeature, BooleanKind};
+        let c = s(sc, &["combine_operation"]).ok_or("its combine data is not read")?;
+        let body = |b: &Value| {
+            s(b, &["body_node", "creating_scope_record_index"]).and_then(|v| v.as_i64())
+        };
+        let target = s(c, &["target"])
+            .and_then(body)
+            .and_then(|r| self.f3d_body(r))
+            .ok_or("its target body was not built")?;
+        let tools: Vec<cadrs_core::ids::PartId> = arr(c, &["tools"])
+            .iter()
+            .map(|t| body(t).and_then(|r| self.f3d_body(r)))
+            .collect::<Option<_>>()
+            .ok_or("a tool body was not built")?;
+        if tools.is_empty() {
+            return Err("it has no tools".into());
+        }
+        let keep_tools = s(c, &["keep_tools"]).and_then(|b| b.as_bool()) == Some(true);
+        let x = match st(c, &["operation"]) {
+            Some("join") => BooleanFeature {
+                op: BooleanKind::Union,
+                tools: std::iter::once(target).chain(tools).collect(),
+                keep_tools,
+                ..BooleanFeature::default()
+            },
+            Some("cut") => BooleanFeature {
+                op: BooleanKind::Subtract,
+                targets: vec![target],
+                tools,
+                keep_tools,
+                ..BooleanFeature::default()
+            },
+            Some("intersect") => BooleanFeature {
+                op: BooleanKind::Intersect,
+                targets: vec![target],
+                tools,
+                keep_tools,
+                ..BooleanFeature::default()
+            },
+            o => return Err(format!("a combine {o:?} is not imported yet")),
+        };
+        let id = self.add(f, name, "Boolean", FeatureKind::Boolean(x))?;
+        Ok(self.outcome(id, None))
     }
 }
