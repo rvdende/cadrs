@@ -1548,7 +1548,8 @@ impl<'a> Builder<'a> {
             (_, many) if many.len() > 1 && many.len() <= 8 && self.exact.is_some() => {
                 seed_sets = many.iter().map(|p| vec![p.id]).collect();
                 seed_sets.push(many.iter().map(|p| p.id).collect());
-                Some(many[0].id)
+                // (else the latest body, as Fusion's selection would have it)
+                Some(many[many.len() - 1].id)
             }
             _ => {
                 return Err(format!(
@@ -1670,7 +1671,7 @@ impl<'a> Builder<'a> {
                 partial = Some("the bodies it patterns chosen against the saved body".into());
             } else {
                 self.set_kind(id, FeatureKind::Pattern(x));
-                partial = Some("the bodies it patterns are not named: the first taken".into());
+                partial = Some("the bodies it patterns are not named: the latest taken".into());
             }
         }
         Ok(self.outcome(id, partial))
