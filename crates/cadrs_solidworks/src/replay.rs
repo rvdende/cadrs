@@ -3030,7 +3030,6 @@ impl Replay<'_> {
                 faces: fs,
                 distance: dist,
                 distance_expr: format!("{} mm", fmt_num(dist)),
-                ..DirectEditFeature::default()
             })
         };
         let mut kinds = vec![make(faces.clone(), d), make(faces.clone(), -d)];
