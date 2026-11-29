@@ -2540,7 +2540,9 @@ fn plan_reads(
                 // further on, isn't taken: 16 bytes at least, unless it completes the read)
                 let beats = |x: &Archive, y: &Archive| {
                     rank(x, past) > rank(y, past)
-                        && (x.complete() || x.stopped_at >= y.stopped_at + 16)
+                        && (std::env::var_os("CADRS_SW_AB").is_none()
+                            || x.complete()
+                            || x.stopped_at >= y.stopped_at + 16)
                 };
                 if beats(&a, better.as_ref().map(|b| &b.0).unwrap_or(&best)) {
                     better = Some((a, d));

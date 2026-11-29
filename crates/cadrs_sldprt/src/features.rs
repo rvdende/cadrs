@@ -1453,6 +1453,25 @@ impl Cx<'_> {
                 .map(|d| FeatureKind::Plane(self.plane(d)))
                 .unwrap_or(FeatureKind::Unknown),
             "moOriginProfileFeature_c" => FeatureKind::Origin,
+            // (read as objects now, typed as when stepped over)
+            "moDeleteBody_c" => FeatureKind::DeleteBody(DeleteBody { bodies: Vec::new() }),
+            // an axis: its data's frame (start, end, two f64, the direction)
+            "moRefAxis_c" => match self.obj(o.get("data")) {
+                Some(d) if d.list("frame").len() == 11 => {
+                    let v: Vec<f64> = d.list("frame").iter().filter_map(Val::as_f64).collect();
+                    if v.len() == 11 {
+                        FeatureKind::RefAxis(RefAxis {
+                            start: [v[0], v[1], v[2]],
+                            end: [v[3], v[4], v[5]],
+                            direction: [v[8], v[9], v[10]],
+                            how: d.class.clone(),
+                        })
+                    } else {
+                        FeatureKind::Unknown
+                    }
+                }
+                _ => FeatureKind::Unknown,
+            },
             "moProfileFeature_c" => match self
                 .obj(o.get("sketch"))
                 // a profile reusing another's sketch (`Sketch2<3>`): that profile's sketch
