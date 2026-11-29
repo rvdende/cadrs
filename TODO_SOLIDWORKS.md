@@ -334,7 +334,10 @@ patterns. The app imports `.f3d` and `.FCStd` dropped on the documents page as n
 with history (checked headless with `drop-file`).
 - [ ] Fusion, the 5 left: `extrude_two_sided_signs` (Extrude5/6's distances are not decoded by
   cadmpeg; Extrude7's taper), `strip_cut` (a cut's regions not found, and it isn't the last
-  feature, so the saved body can't choose them), `1WireRGBWController` (the kernel's fillets).
+  feature, so the saved body can't choose them: its record has 3 `atomic_regions` (loops of
+  curves 138/121/129/132/118/126, 141/126/138/132/118, 138/135/132/121/129) and one `regions`
+  entry (132, 138, 135, 141) matching none of them exactly; `f3d_regions` reads `regions` only,
+  and how a pick relates to the atomic regions isn't settled from this one file), `1WireRGBWController` (the kernel's fillets).
   `compute_identical`/`compute_optimized` save Fusion's "identical"/"optimized" pattern
   shortcuts (instances not recomputed against the part): cadrs computes each instance, the
   accurate result, and does not copy the shortcut.
