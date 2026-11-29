@@ -1026,11 +1026,19 @@ impl<'a> Builder<'a> {
             "revolve" => self.revolve(f, name, v),
             "pattern" => self.pattern(f, name, v),
             "stored" => self.stored(f, name),
-            // (a surface's normals turned: nothing changes in cadrs' geometry)
             // (a component begun: its features follow, placed by its occurrence)
             "native" if st(v, &["kind"]) == Some("f3d:NewComponent") => Ok(Outcome::Partial(
                 "a component begun: its features follow, placed by its occurrence".into(),
             )),
+            // (Fusion records cadmpeg leaves untyped, read from the record itself)
+            "native"
+                if matches!(st(v, &["kind"]), Some("f3d:Extrude" | "f3d:MeshTessellate"))
+                    && st(f, &["native_ref"]).is_some_and(|n| self.f3d.by_id.contains_key(n)) =>
+            {
+                let n = st(f, &["native_ref"]).unwrap_or_default().to_string();
+                self.f3d(f, name, &n)
+            }
+            // (a surface's normals turned: nothing changes in cadrs' geometry)
             "native" if st(v, &["kind"]) == Some("f3d:reverse_shape") => Ok(Outcome::Partial(
                 "it turns a surface's normals, which changes nothing in cadrs".into(),
             )),

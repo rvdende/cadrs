@@ -93,6 +93,11 @@ impl Builder<'_> {
             Some("RemoveBody") => self.f3d_remove_body(f, name),
             Some("Revolve") => self.f3d_revolve(f, name, sc),
             Some("Loft") => self.f3d_loft(f, name, sc),
+            Some("MeshTessellate") => self.f3d_mesh_copy(f, name),
+            // (the mesh turned back into a solid: its copy is one already)
+            Some("Convert Mesh") => Ok(Outcome::Partial(
+                "the mesh turned back into a solid, which its copy is already".into(),
+            )),
             Some(k) => Err(format!("Fusion {k} is not imported yet")),
             None => Err("its Fusion record has no kind".into()),
         }
@@ -1097,5 +1102,32 @@ impl Builder<'_> {
             self.set_kind(id, FeatureKind::Loft(x));
         }
         Ok(self.outcome(id, Some("its sections taken as the latest sketches".into())))
+    }
+}
+
+impl Builder<'_> {
+    /// A body tessellated into a mesh beside it: the mesh made as an exact copy of each body
+    /// (cadrs keeps no mesh bodies; the copy is the more accurate).
+    fn f3d_mesh_copy(&mut self, f: &Value, name: &str) -> Result<Outcome, String> {
+        use cadrs_core::transform::{TransformFeature, TransformType};
+        let parts: Vec<cadrs_core::ids::PartId> =
+            self.s.parts(self.el).iter().map(|p| p.id).collect();
+        if parts.is_empty() {
+            return Err("no body to tessellate".into());
+        }
+        let x = TransformFeature {
+            transform_type: TransformType::TranslateXyz,
+            parts,
+            copy: true,
+            dx_expr: "0 mm".into(),
+            dy_expr: "0 mm".into(),
+            dz_expr: "0 mm".into(),
+            ..TransformFeature::default()
+        };
+        let id = self.add(f, name, "Transform", FeatureKind::Transform(x))?;
+        Ok(self.outcome(
+            id,
+            Some("its mesh made as an exact copy of the body".into()),
+        ))
     }
 }
