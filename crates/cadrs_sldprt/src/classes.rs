@@ -4487,9 +4487,18 @@ impl Reader<'_> {
             self.p = q;
         }
         self.put(id, "codes", codes);
+        // u32 k and k op codes (1; 2 in a 2019 extrude's), then u32 3
+        let k = self.peek_u32_at(self.p) as usize;
+        let ops = |r: &Self| {
+            (2..=4).contains(&k)
+                && (0..k).all(|i| (101..=130).contains(&r.peek_u32_at(r.p + 4 + 4 * i)))
+                && r.peek_u32_at(r.p + 4 + 4 * k) == 3
+        };
+        let more = if ops(self) { k - 1 } else { 0 };
         self.skip(4)?;
         let op = self.u32()?;
         self.put(id, "op", op);
+        self.skip(4 * more)?;
         self.skip(4)?;
         let n = self.u32()?;
         let mut scope = Vec::new();
