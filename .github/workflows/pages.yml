@@ -81,7 +81,7 @@ jobs:
 
       - name: Build
         # rustc's default LTO (.cargo/config.toml turns it off for local builds; tagged releases
-        # build with fat LTO).
+        # build with ThinLTO across the crates).
         env:
           CARGO_PROFILE_RELEASE_LTO: "false"
         run: tools/web/build.sh _site/app
