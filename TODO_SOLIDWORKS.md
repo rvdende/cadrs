@@ -188,7 +188,11 @@ Counts are from the last public sweep: how many feature rows end that way across
   rows for a face straight along v are kept within 64 column spacings and half the face's width
   apart (against Delaunay bridging a narrow strip), so a thin long cylinder gets 4 300 rows of
   145 columns. Fixes: rows by need for a closed straight face (display meshes change: check the
-  goldens), and/or no trial body far past SolidWorks' body's extent.
+  goldens), and/or no trial body far past SolidWorks' body's extent. The 6000 mm is real:
+  Boss-Extrude1's D1 (KeyWords "6000"), another configuration's length; the one shown
+  (скоба-стыковочная, 91 mm) configures it (9 configured parameters). The replay builds with the
+  tree's value and applies the configuration's after, so every trial fit runs on the 6 m body:
+  the shown configuration's dimension values from the start would be the replay-side fix.
 - [ ] Index drift after a step-over (most "unknown class index" stops): look for the read
   that ended a feature too early or late before the step-over, not at the step-over's delta. In
   096d0504 (2019, now whole) a sketch's last edge ref took a 14-byte tail where 6 zero bytes come
