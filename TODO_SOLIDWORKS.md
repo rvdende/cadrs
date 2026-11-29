@@ -282,6 +282,11 @@ new documents with history (checked headless with `drop-file`).
   → `operation::operation`), every extrude `Unresolved`. Our tree has to reach both paths.
 
 ### Kernel
+- [ ] Some bodies' exact volume integrates to 0 (543861c9's saved body, 3c4752f1's): the kernel's
+  mass gives no volume to a body with no solid (`body.is_solid()`), and these come in with shells
+  only though they close (their mesh has a volume; the import now falls back on it). Making a
+  closed free shell a solid in `split_into_solids_mapped` (the STEP import) didn't change them, so
+  they likely come through the Parasolid reader: make it give a closed shell its solid.
 - [ ] `cadrs_core/tests/shell_opening_blends.rs` (3 tests) fails on main too (checked at
   a8eafb84): Shell 1 "the boolean left an open shell". CI runs `--lib` only, so it isn't seen.
   Not the code: one commit (69fdf40d) built and run twice passed (1.5 s) and, rebuilt and run
