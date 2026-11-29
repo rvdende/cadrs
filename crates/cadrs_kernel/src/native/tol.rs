@@ -239,10 +239,15 @@ impl Tolerances {
 mod tests {
     use super::*;
 
+    /// The process's merge distance is one for every session: a test that sets it holds this,
+    /// and so does one that reads it (else one test's value shows in the other).
+    static GLOBAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// The defaults are the documented levels, and the constants the kernel used before
     /// (`topo::TOL_MIN`, `boolean::vtol()`, the boolean's retries) are these.
     #[test]
     fn defaults_are_the_model() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
         let t = Tolerances::default();
         assert_eq!(
             (t.confusion, t.point, t.retries),
@@ -283,6 +288,7 @@ mod tests {
     /// The session holds its tolerances, refusing unusable ones.
     #[test]
     fn session_tolerances() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
         let mut k = super::super::NativeKernel::new();
         assert_eq!(k.tolerances(), Tolerances::default());
         assert!(
@@ -299,5 +305,7 @@ mod tests {
         })
         .unwrap();
         assert_eq!(k.tolerances().point, 2e-6);
+        // (the process's default again for the other tests)
+        k.set_tolerances(Tolerances::default()).unwrap();
     }
 }
