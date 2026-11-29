@@ -281,18 +281,16 @@ new documents with history (checked headless with `drop-file`).
 ### Kernel
 - [ ] `cadrs_core/tests/shell_opening_blends.rs` (3 tests) fails on main too (checked at
   a8eafb84): Shell 1 "the boolean left an open shell". CI runs `--lib` only, so it isn't seen.
-  Bisected on main: it passes at 73a7cb3e and fails from 066602cb ("Release v0.2.10"), which
-  changes only the version number. So the shell's result depends on the build, not the code
-  (every run of one build agrees): something in it is ordered by what the version changes
-  (addresses, a layout). The pointer-keyed caches (`PIECE_BOXES`, fingerprints' kept keys,
-  `KNOWN_VOLUME`) hold weak pointers or borrow, so they aren't it. Within one build it fails
-  every run, whatever the environment size, thread count or stack; with the version set back to
-  0.2.9 on today's code it still fails. `CADRS_BOOL_DEBUG=1` on the failing run: the shell's
-  boolean meets coplanar faces boundary on boundary (every interval "in a Boundary, in b
-  Boundary", coordinates such as −15.000000000000009 against −15.000000000000005), so the
-  likeliest cause is a decision that tips on round-off there, which any change to the code can
-  move. Compare that run's trace with a passing build's (73a7cb3e) to find the first decision
-  that differs.
+  Not the code: one commit (69fdf40d) built and run twice passed (1.5 s) and, rebuilt and run
+  later the same day, failed (0.07 s), as every build fails now (73a7cb3e and HEAD too, in any
+  working folder, with 0.2.9 as the version, any thread count or environment size). So the
+  earlier bisect to 066602cb was wrong: the result follows something about the machine's state
+  that changed between those runs. Not ruled in or out: memory pressure (swap was full when it
+  failed). Ruled out: environment variables (none set), the session snapshot store (tests set
+  none), the kernel's address-keyed caches, clock deadlines (the kernel has none), disk files
+  (only debug dumps are written). `CADRS_BOOL_DEBUG=1` on a failing run: the shell's boolean
+  meets coplanar faces boundary on boundary (coordinates such as −15.000000000000009 against
+  −15.000000000000005). Next: catch a passing run again and diff its trace with a failing one.
 - [ ] 871e670c 圆角2: "the boolean built a face that doesn't close: p-curve gap" after a local
   fillet.
 - [ ] 54b05886: "boolean left an open shell".
