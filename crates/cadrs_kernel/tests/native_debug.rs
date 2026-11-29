@@ -5019,6 +5019,15 @@ fn debug_check_step() {
         cadrs_kernel::native::exchange::import_step(&mut k, &std::fs::read(path).unwrap()).unwrap();
     for id in ids {
         let b = k.get(id).unwrap();
+        let healed;
+        let b = if std::env::var_os("CADRS_REPRO_HEAL").is_some() {
+            let mut h = (**b).clone();
+            cadrs_kernel::native::heal::same_parameter(&mut h, 1e-6);
+            healed = h;
+            &healed
+        } else {
+            &**b
+        };
         let bad = b.check();
         eprintln!(
             "body {id:?}: {} faces, {} problems: {:?}",

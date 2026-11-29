@@ -37,7 +37,20 @@ fn read(format: ExchangeFormat, bytes: &[u8]) -> Result<ReadModel> {
         ExchangeFormat::Brep => read_brep(bytes),
     };
     let what = format!("{} import", format.label());
-    let m = r.map_err(|e| failed(&what, e))?;
+    let mut m = r.map_err(|e| failed(&what, e))?;
+    // (a part that comes in invalid, its edges' ends a little off their vertices or p-curves
+    // off their edges (tolerant geometry, a Parasolid model's): the tolerances fitted to the
+    // gaps and the p-curves refitted, kept where that leaves fewer problems)
+    for p in &mut m.parts {
+        let bad = p.body.check().len();
+        if bad > 0 {
+            let mut h = p.body.clone();
+            super::heal::same_parameter(&mut h, super::tol::point());
+            if h.check().len() < bad {
+                p.body = h;
+            }
+        }
+    }
     // Numbers no geometry can have, or a model too large for the kernel's tolerances.
     for p in &m.parts {
         if let Some(why) = p
