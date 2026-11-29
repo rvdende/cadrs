@@ -159,8 +159,15 @@ Counts are from the last public sweep: how many feature rows end that way across
   096d0504 (2019, now whole) a sketch's last edge ref took a 14-byte tail where 6 zero bytes come
   before the list's end; the sketch then ended 1000 bytes short, the planner stepped over its
   rest (a plane whose data class was defined there) as a slot of its own, and every index after
-  it was off. In 0d68d32d (2022) class 0x253 reads as moRevolution_c where it is a parameter
-  (`5382 0480`, named "D1"): the same kind of drift, its cause not found yet.
+  it was off. In 0d68d32d (2022) the step over Cut-Revolve1 (12360..15553) gets delta 46 (43 from
+  the search's range defs..defs+40, then re-tuned), but AngleDim_c, defined at 14008 inside it,
+  is index 1714 (tag `b286`, used 11 times later, each before `0100 0000 5382 0480`), so the
+  delta is at least 47 and moRevolution_c, defined right after, isn't 1714. Widening the range
+  to +60 picks 47 here (and then Config-0's moFavoriteHandle_c is needed: `skip_to_favorite`
+  looks in `pre` only before 2022) but makes 3 other parts read less, the lookup 1 more; both
+  reverted. What's missing is a check of a delta against the stream: a class defined right after
+  the stretch whose tag later comes before another class's data (here `b286` before an
+  AngleDim's) means the delta is short.
 - [x] **2010** (2 public parts): no `ResolvedFeatures` stream; the tree is read from `Config-0`'s
   comments folder on (`feature_archive`), with the shorter pre-2011 node tail. Its lights and
   default planes still step over.
