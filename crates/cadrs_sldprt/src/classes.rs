@@ -1665,7 +1665,19 @@ impl Reader<'_> {
                     self.object()?;
                 }
                 self.skip(12)?;
-                let r = self.object()?;
+                let mut r = self.object()?;
+                // (an empty list, 2 bytes, then the radii's, in a 2018 part)
+                let empty = self
+                    .get(r.index().unwrap_or(u32::MAX))
+                    .is_some_and(|o| o.class == "@oblist" && o.list("items").is_empty());
+                if empty
+                    && self.class_at(self.p + 2).is_some_and(|c| c == "@oblist")
+                    && self.peek_u16_at(self.p + 4) > 0
+                    && self.class_at(self.p + 6).is_some_and(|c| c == "edgeRadiusObject_c")
+                {
+                    self.skip(2)?;
+                    r = self.object()?;
+                }
                 self.put(id, "radii", r);
                 // 5 bytes, then an object list; further on in 2016 and 2020 (found by its tag)
                 let fitted = legacy || matches!(self.version, 0 | 15000);
