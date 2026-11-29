@@ -319,6 +319,7 @@ pub fn import(file_name: &str, bytes: &[u8]) -> Result<Imported, String> {
         },
     )?;
     let mut b = Builder::new(&mut s, el, &ir, up);
+    b.saved_step = &d.step;
     b.run(&mut report);
     report.replayed = Shape::of(&s.parts(el));
     Ok(Imported { doc: s.doc, report })
@@ -492,6 +493,8 @@ struct Builder<'a> {
     f3d: f3d::Scopes<'a>,
     /// The cadrs features added, in order.
     order: Vec<FeatureId>,
+    /// The saved body (STEP), for a stored shape that is the part's only body.
+    saved_step: &'a [u8],
 }
 
 fn s<'v>(v: &'v Value, path: &[&str]) -> Option<&'v Value> {
@@ -602,6 +605,9 @@ impl<'a> Builder<'a> {
                 features.push(f);
             }
         }
+        // (FreeCAD's objects outside a body come in the file's order: each after the objects it
+        // depends on)
+        let features = fcstd::dependency_order(ir, features);
         // (a sketch feature's native object, for the features that name it natively)
         let mut native_sketches = HashMap::new();
         for f in arr(design, &["features"]) {
@@ -629,6 +635,7 @@ impl<'a> Builder<'a> {
             native_sketches,
             f3d: f3d::scopes(ir),
             order: Vec::new(),
+            saved_step: &[],
         }
     }
 
@@ -689,6 +696,7 @@ impl<'a> Builder<'a> {
             "extrude" => self.extrude(f, name, v),
             "revolve" => self.revolve(f, name, v),
             "pattern" => self.pattern(f, name, v),
+            "stored" => self.stored(f, name),
             "native" => Err(format!(
                 "{} (not typed by cadmpeg)",
                 st(v, &["kind"]).unwrap_or("a native feature")
@@ -1249,6 +1257,42 @@ impl<'a> Builder<'a> {
         }
         let id = self.add(f, name, "Pattern", FeatureKind::Pattern(x))?;
         Ok(self.outcome(id, None))
+    }
+
+    /// A shape stored as it is (no history of its own): where it's the part's only feature that
+    /// makes a body, the saved body (an Import).
+    fn stored(&mut self, f: &Value, name: &str) -> Result<Outcome, String> {
+        let n = self
+            .features
+            .iter()
+            .filter(|x| {
+                !matches!(
+                    st(x, &["definition", "operation", "kind"]),
+                    Some("sketch" | "datum" | "spreadsheet" | "place")
+                )
+            })
+            .count();
+        if n != 1 || self.saved_step.is_empty() {
+            return Err("a stored shape among other features is not imported yet".into());
+        }
+        let id = FeatureId::new();
+        run(
+            self.s,
+            &AddImport {
+                element: self.el,
+                feature: id,
+                file_name: format!("{name}.step"),
+                bytes: Arc::new(self.saved_step.to_vec()),
+                y_axis_up: self.up,
+                units: None,
+            },
+        )?;
+        self.rename(id, name);
+        if let Some(fid) = st(f, &["id"]) {
+            self.built.insert(fid.to_string(), id);
+        }
+        self.order.push(id);
+        Ok(self.outcome(id, Some("a stored shape: the saved body".into())))
     }
 
     fn set_kind(&mut self, id: FeatureId, kind: FeatureKind) {

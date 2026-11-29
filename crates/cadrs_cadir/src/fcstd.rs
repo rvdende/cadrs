@@ -45,6 +45,58 @@ pub(crate) fn objects(ir: &Value) -> HashMap<&str, NativeObject<'_>> {
     out
 }
 
+/// `features` with each FreeCAD one after the features whose objects its object depends on
+/// (a stable order otherwise).
+pub(crate) fn dependency_order<'a>(ir: &'a Value, features: Vec<&'a Value>) -> Vec<&'a Value> {
+    let deps: HashMap<&str, Vec<&str>> = arr(ir, &["native", "fcstd", "objects"])
+        .iter()
+        .filter_map(|o| {
+            Some((
+                st(o, &["id"])?,
+                arr(o, &["dependencies"])
+                    .iter()
+                    .filter_map(|d| d.as_str())
+                    .collect(),
+            ))
+        })
+        .collect();
+    if deps.is_empty() {
+        return features;
+    }
+    let by_native: HashMap<&str, usize> = features
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (st(f, &["native_ref"]).unwrap_or(""), i))
+        .collect();
+    let mut out = Vec::with_capacity(features.len());
+    let mut state = vec![0u8; features.len()];
+    fn visit<'a>(
+        i: usize,
+        features: &[&'a Value],
+        deps: &HashMap<&str, Vec<&str>>,
+        by_native: &HashMap<&str, usize>,
+        state: &mut [u8],
+        out: &mut Vec<&'a Value>,
+    ) {
+        if state[i] != 0 {
+            return;
+        }
+        state[i] = 1;
+        let n = st(features[i], &["native_ref"]).unwrap_or("");
+        for d in deps.get(n).map(Vec::as_slice).unwrap_or(&[]) {
+            if let Some(&j) = by_native.get(d) {
+                visit(j, features, deps, by_native, state, out);
+            }
+        }
+        state[i] = 2;
+        out.push(features[i]);
+    }
+    for i in 0..features.len() {
+        visit(i, &features, &deps, &by_native, &mut state, &mut out);
+    }
+    out
+}
+
 impl NativeObject<'_> {
     /// A property's first value attribute (`value` of `<Float value="…"/>`, …).
     fn attr(&self, prop: &str, key: &str) -> Option<&str> {
@@ -87,6 +139,8 @@ impl Builder<'_> {
             | "PartDesign::AdditiveCylinder"
             | "PartDesign::SubtractiveCylinder"
             | "Part::Cylinder" => self.primitive(f, name, obj),
+            "Part::Cut" | "Part::Fuse" | "Part::MultiFuse" | "Part::Common"
+            | "Part::MultiCommon" => self.part_boolean(f, name, obj),
             "PartDesign::Revolution" | "PartDesign::Groove" => {
                 self.revolution(f, name, obj, t == "PartDesign::Groove")
             }
@@ -442,5 +496,78 @@ impl Builder<'_> {
             }
         }
         Ok(self.outcome(id, partial))
+    }
+}
+
+impl NativeObject<'_> {
+    /// The objects a link or link-list property names.
+    fn links(&self, prop: &str) -> Vec<&str> {
+        self.props
+            .get(prop)
+            .map(|p| {
+                arr(p, &["links"])
+                    .iter()
+                    .filter_map(|l| st(l, &["object"]))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+}
+
+impl Builder<'_> {
+    /// The part the feature of FreeCAD object `obj` made (the first of its parts now).
+    fn part_of_object(&self, obj: &str) -> Option<cadrs_core::ids::PartId> {
+        let f = self
+            .features
+            .iter()
+            .find(|f| st(f, &["native_ref"]) == Some(obj))?;
+        let fid = *self.built.get(st(f, &["id"])?)?;
+        self.s
+            .parts(self.el)
+            .iter()
+            .map(|p| p.id)
+            .find(|p| p.feature == fid)
+    }
+
+    /// Part's Cut (`Base` less `Tool`), Fuse and Common (of `Base` and `Tool`, or the `Shapes`
+    /// list) as a Boolean; the inputs used up, as FreeCAD hides them.
+    fn part_boolean(&mut self, f: &Value, name: &str, obj: &str) -> Result<Outcome, String> {
+        use cadrs_core::document::{BooleanFeature, BooleanKind};
+        let o = &self.native[obj];
+        let t = o.type_name;
+        let mut inputs: Vec<&str> = o.links("Base");
+        inputs.extend(o.links("Tool"));
+        if inputs.is_empty() {
+            inputs = o.links("Shapes");
+        }
+        let inputs: Vec<String> = inputs.into_iter().map(str::to_string).collect();
+        let parts: Vec<cadrs_core::ids::PartId> = inputs
+            .iter()
+            .map(|i| self.part_of_object(i))
+            .collect::<Option<_>>()
+            .ok_or("a body it combines was not built")?;
+        if parts.len() < 2 {
+            return Err("it combines fewer than two bodies".into());
+        }
+        let x = match t {
+            "Part::Cut" => BooleanFeature {
+                op: BooleanKind::Subtract,
+                targets: vec![parts[0]],
+                tools: parts[1..].to_vec(),
+                ..BooleanFeature::default()
+            },
+            "Part::Common" | "Part::MultiCommon" => BooleanFeature {
+                op: BooleanKind::Intersect,
+                tools: parts,
+                ..BooleanFeature::default()
+            },
+            _ => BooleanFeature {
+                op: BooleanKind::Union,
+                tools: parts,
+                ..BooleanFeature::default()
+            },
+        };
+        let id = self.add(f, name, "Boolean", FeatureKind::Boolean(x))?;
+        Ok(self.outcome(id, None))
     }
 }
