@@ -269,6 +269,11 @@ new documents with history (checked headless with `drop-file`).
 ### Kernel
 - [ ] `cadrs_core/tests/shell_opening_blends.rs` (3 tests) fails on main too (checked at
   a8eafb84): Shell 1 "the boolean left an open shell". CI runs `--lib` only, so it isn't seen.
+  Bisected on main: it passes at 73a7cb3e and fails from 066602cb ("Release v0.2.10"), which
+  changes only the version number. So the shell's result depends on the build, not the code
+  (every run of one build agrees): something in it is ordered by what the version changes
+  (addresses, a layout). The pointer-keyed caches (`PIECE_BOXES`, fingerprints' kept keys,
+  `KNOWN_VOLUME`) hold weak pointers or borrow, so they aren't it.
 - [ ] 871e670c 圆角2: "the boolean built a face that doesn't close: p-curve gap" after a local
   fillet.
 - [ ] 54b05886: "boolean left an open shell".
