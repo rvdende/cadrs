@@ -198,7 +198,10 @@ Counts are from the last public sweep: how many feature rows end that way across
     dimensions' list, with f64 data before) that only the 2020 layout reads; past it the name
     isn't where `name_fits` looks. This is what blocks the 2023–2024 start-condition −1 rule (the
     −1 itself is right in all four parts tried: the next sketch follows it).
-  - 822f5572: Boss-Extrude2's class indices are off by some count from the sketch before it.
+  - 822f5572: Boss-Extrude2 reads now (the profile's objects after its contour chooser were
+    stepped over as bytes, 13 indices lost); Boss-Extrude3 fails on class 653, never defined.
+    The kept read's objects (`sw_objs`) hold nothing between 18948 and 33414, where the sketch
+    before it lies, though `sw_stop` lists no step-over there: find how the planner carries it.
   - 09d353a9: a bounding box after an extrude's per-body chooser with a different tail (u16 n
     and n codes 1000xx).
   - e1f38af5, 6ff6c243 (2011 and before): circle dimensions with an entity handle (10 bytes of
