@@ -348,7 +348,12 @@ with history (checked headless with `drop-file`).
 - [ ] 4803f393: a fillet of radius 11 (and a chamfer) fail in their subtraction: "p-curve off the
   edge by 1.707e1" on face 15, a surface of kind Other, with others off by 5e3 and 7e3 (a
   p-curve in another parametrization, not a tolerance). Reproduced with `debug_repro_boolean`
-  from a `CADRS_DUMP_DIR` dump of the part (target 1.79e8 mm³, tool 9062 mm³).
+  from a `CADRS_DUMP_DIR` dump of the part (target 1.79e8 mm³, tool 9062 mm³). The target is
+  already invalid (`Body::check`) before the fillet: it is SolidWorks' saved body standing in for
+  the loft cut before it, and face 15 (a NURBS, du 3, dv 1, closed in u) comes in with p-curves
+  off its edges, hence the 1.79e8 mm³. `heal::refit_pcurves` puts them back on (volume 901329
+  mm³) but leaves gaps of exactly 1.0 in u: the p-curves on the wrong side of the face's seam.
+  So the fix is in the saved body's import (a closed NURBS face's p-curves), then the refit.
 - [ ] The other kernel failures in the latest sweep: 0739c559 (draft corners, fillet gaps and
   overlaps), 2f121983 (a fillet's p-curve gap, a chamfer's self-crossing loop), 361e7dbb (a
   draft's p-curve gap, a fillet too large), e8c40c25 (fillets along tangent faces). Several are
