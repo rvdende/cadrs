@@ -56,6 +56,16 @@ clients take the URL in their MCP settings.
 - The builds aren't signed yet, so the first time, Windows may say "Windows protected your PC":
   click **More info**, then **Run anyway**.
 
+### Installing on Linux
+
+- **AppImage**: download `cadrs-x86_64.AppImage` from the
+  [latest release](https://github.com/rvdende/cadrs/releases/latest), make it executable
+  (`chmod +x cadrs-x86_64.AppImage`) and run it. cadrs updates the AppImage itself.
+- **Archive**: unpack `cadrs-x86_64-linux.tar.gz` anywhere and run `cadrs`, keeping `libraries/`
+  next to it.
+- Both need x86_64 with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or newer) and a
+  Vulkan driver.
+
 ### Documentation
 
 The user documentation is at [cadrs.net/docs](https://cadrs.net/docs/): how cadrs is organized,
