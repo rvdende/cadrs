@@ -2492,8 +2492,40 @@ impl Replay<'_> {
                 );
             }
         } else if read.is_none() {
-            fr.notes
-                .push("its axis is not read: its sketch's first line is taken".into());
+            // (no body after it to check: the first axis tried that keeps the part inside
+            // SolidWorks' saved one; a wrong axis sweeps far outside it)
+            let mut inside = self.inside_exact();
+            if !inside {
+                'axes: for &a in axes.iter().skip(1) {
+                    for fl in [false, true] {
+                        if fl && full {
+                            continue;
+                        }
+                        self.set_kind(id, make(a, fl), fr);
+                        if self.inside_exact() {
+                            inside = true;
+                            break 'axes;
+                        }
+                    }
+                }
+            }
+            if inside {
+                fr.notes.push(
+                    "its axis is not read: the first of its sketch's lines that keeps the part inside SolidWorks' is taken".into(),
+                );
+            } else {
+                let _ = self.s.run(&cadrs_core::commands::DeleteFeature {
+                    element: self.el,
+                    feature: id,
+                    label: "Delete".into(),
+                });
+                self.features.remove(&f.id);
+                self.rebuild(id, fr);
+                return Err(
+                    "its axis is not read, and no axis tried keeps the part inside SolidWorks'"
+                        .into(),
+                );
+            }
         } else if !full && !self.plausible(before, x.cut) {
             self.set_kind(id, make(axes[0], true), fr);
         }
