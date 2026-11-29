@@ -89,6 +89,8 @@ impl Builder<'_> {
             Some("Fillet") => self.f3d_fillet(f, name),
             Some("R-Pattern") => self.f3d_rect_pattern(f, name, sc),
             Some("C-Pattern") => self.f3d_circ_pattern(f, name, sc),
+            Some("Mirror") => self.f3d_mirror(f, name, sc),
+            Some("RemoveBody") => self.f3d_remove_body(f, name),
             Some(k) => Err(format!("Fusion {k} is not imported yet")),
             None => Err("its Fusion record has no kind".into()),
         }
@@ -756,5 +758,97 @@ impl Builder<'_> {
             }
         }
         Ok(self.outcome(id, partial))
+    }
+}
+
+impl Builder<'_> {
+    /// A mirror of bodies about its plane (origin and normal in the record; a plane through the
+    /// origin along an axis as that default plane, else a fixed plane), each body there now
+    /// mirrored as a new one (its seeds are named natively).
+    fn f3d_mirror(&mut self, f: &Value, name: &str, sc: &Value) -> Result<Outcome, String> {
+        use cadrs_core::pattern::{MirrorFeature, MirrorPlane, PatternType};
+        let m = s(sc, &["mirror_construction"]).ok_or("its mirror data is not read")?;
+        let n = self
+            .dir(s(m, &["plane_normal"]).ok_or("its plane is not read")?)
+            .ok_or("bad plane")?;
+        let o = s(m, &["plane_origin"])
+            .and_then(|p| {
+                let k = 10.0 / self.scale;
+                let j = serde_json::json!({"x": num(p, &["x"])? * k, "y": num(p, &["y"])? * k, "z": num(p, &["z"])? * k});
+                self.point(&j)
+            })
+            .ok_or("its plane is not read")?;
+        let t = if n[2].abs() < 0.9 {
+            [0.0, 0.0, 1.0]
+        } else {
+            [1.0, 0.0, 0.0]
+        };
+        let u = crate::cross(t, n);
+        let l = crate::dot(u, u).sqrt();
+        let u = [u[0] / l, u[1] / l, u[2] / l];
+        let v = crate::cross(n, u);
+        let plane = self.plane_for(
+            &crate::Frame {
+                origin: o,
+                x: u,
+                y: v,
+            },
+            &format!("{name} plane"),
+        )?;
+        let parts: Vec<cadrs_core::ids::PartId> =
+            self.s.parts(self.el).iter().map(|p| p.id).collect();
+        if parts.is_empty() {
+            return Err("no body to mirror".into());
+        }
+        let x = MirrorFeature {
+            mirror_type: PatternType::Part,
+            parts,
+            plane: Some(MirrorPlane::Plane(plane)),
+            op: cadrs_core::document::BooleanOp::New,
+            ..MirrorFeature::default()
+        };
+        let id = self.add(f, name, "Mirror", FeatureKind::Mirror(x))?;
+        Ok(self.outcome(
+            id,
+            Some("the bodies it mirrors taken as every body there".into()),
+        ))
+    }
+
+    /// A body removed (Fusion names it only as "Body1" and the like): the body whose removal
+    /// builds the saved body, else none.
+    fn f3d_remove_body(&mut self, f: &Value, name: &str) -> Result<Outcome, String> {
+        use cadrs_core::document::DeletePartFeature;
+        let want = self
+            .exact
+            .ok_or("no saved body to choose the body it removes by")?;
+        let parts: Vec<cadrs_core::ids::PartId> =
+            self.s.parts(self.el).iter().map(|p| p.id).collect();
+        let first = *parts.first().ok_or("no body to remove")?;
+        let id = self.add(
+            f,
+            name,
+            "Delete part",
+            FeatureKind::DeletePart(DeletePartFeature { parts: vec![first] }),
+        )?;
+        for p in &parts {
+            self.set_kind(
+                id,
+                FeatureKind::DeletePart(DeletePartFeature { parts: vec![*p] }),
+            );
+            if crate::Shape::of(&self.s.parts(self.el)).is_some_and(|g| want.matches(&g)) {
+                return Ok(self.outcome(
+                    id,
+                    Some("the body it removes chosen against the saved body".into()),
+                ));
+            }
+        }
+        self.set_kind(
+            id,
+            FeatureKind::DeletePart(DeletePartFeature { parts: vec![first] }),
+        );
+        Ok(self.outcome(
+            id,
+            Some("the body it removes is not named: the first taken".into()),
+        ))
     }
 }
