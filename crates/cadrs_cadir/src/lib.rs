@@ -1495,9 +1495,23 @@ impl<'a> Builder<'a> {
             } * b.scale;
             Some((count, pitch))
         };
+        // (spread both ways from the seed: the count the total, else each side's)
+        let centered = |d: &Value| -> (bool, bool) {
+            let sym = st(d, &["run", "sides", "kind"]) == Some("symmetric");
+            let total = st(d, &["run", "sides", "value", "count"]) != Some("per_side");
+            (sym, total)
+        };
+        let both = |count: u32, d: &Value| -> (u32, bool) {
+            match centered(d) {
+                (true, true) => (count, true),
+                (true, false) => (2 * count - 1, true),
+                _ => (count, false),
+            }
+        };
         let first = s(lay, &["first"]).ok_or("its first direction is not read")?;
         let (dir, flip) = dir_of(self, first).ok_or("its direction is not an axis")?;
         let (count, pitch) = run_of(self, first).ok_or("its spacing is not read")?;
+        let (count, centered1) = both(count, first);
         let mut x = PatternFeature {
             kind: PatternKind::Linear,
             pattern_type: if seed.is_some() {
@@ -1513,6 +1527,7 @@ impl<'a> Builder<'a> {
                 distance_expr: format!("{} mm", fmt_num(pitch)),
                 count,
                 flip,
+                centered: centered1,
                 ..LinearDirection::default()
             },
             ..PatternFeature::default()
@@ -1522,6 +1537,7 @@ impl<'a> Builder<'a> {
             && c2 > 1
         {
             let (d2, f2) = dir_of(self, second).ok_or("its second direction is not an axis")?;
+            let (c2, centered2) = both(c2, second);
             x.second_on = true;
             x.second = LinearDirection {
                 direction: Some(d2),
@@ -1529,6 +1545,7 @@ impl<'a> Builder<'a> {
                 distance_expr: format!("{} mm", fmt_num(p2)),
                 count: c2,
                 flip: f2,
+                centered: centered2,
                 ..LinearDirection::default()
             };
         }
