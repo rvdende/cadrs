@@ -154,6 +154,10 @@ Gotchas learned the hard way:
 Counts are from the last public sweep: how many feature rows end that way across the 137 parts.
 
 ### Reader: feature trees that read only partly (the biggest lever)
+- [ ] **Before 2011** (3 public parts, 2007 and 2010): no `ResolvedFeatures` stream; the tree is
+  in `Config-0`'s `moPart_c` after the header, units and material (moCommentsFolder_c onward;
+  2010), and the 2007 file has only `CnfgObjs` per configuration. `Config-0` of 2010 stops in its
+  header first.
 - Done 2026-11-29: 2012–2014 OLE2 layouts (version from `History`, node, folders, origin
   sketch, slots past the count, `Config-0` header/looks/planes/atoms), 2022–2023 reference
   surfaces, imported bodies' marks, saved bodies, reference points, 2025 configuration tables,
