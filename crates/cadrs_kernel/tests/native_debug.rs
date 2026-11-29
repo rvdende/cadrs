@@ -5003,7 +5003,7 @@ fn debug_check_body() {
     let b = cadrs_kernel::native::bodyio::read(&std::fs::read(path).unwrap()).unwrap();
     for (i, f) in b.faces.iter().enumerate() {
         let d = format!("{:?}", f.surf);
-        eprintln!("face {i}: {}", &d[..d.len().min(60)]);
+        eprintln!("face {i}: {}", &d[..d.len().min(400)]);
     }
     eprintln!("check: {:?}", b.check());
 }
@@ -5055,5 +5055,42 @@ fn debug_check_step() {
                 }
             }
         }
+    }
+}
+
+/// Times the tessellation of a dumped body (CADRS_DUMP_DIR's `slow-tess-*.body`):
+/// CADRS_REPRO_TESS=<file.body>, at the display's fast quality and 0.05 mm.
+#[test]
+fn debug_repro_tess() {
+    let Ok(path) = std::env::var("CADRS_REPRO_TESS") else {
+        return;
+    };
+    let mut k = NativeKernel::new();
+    let b = k.insert(cadrs_kernel::native::bodyio::read(&std::fs::read(path).unwrap()).unwrap());
+    for (what, mode) in [
+        ("fast", cadrs_kernel::TessQuality::Fast),
+        ("accurate", cadrs_kernel::TessQuality::Accurate),
+    ] {
+        let t = std::time::Instant::now();
+        let m = k
+            .tessellate_quality(
+                b,
+                cadrs_kernel::Tessellation {
+                    deflection: 0.05,
+                    ..Default::default()
+                },
+                mode,
+            )
+            .unwrap();
+        eprintln!(
+            "{what}: {:?}, {} triangles",
+            t.elapsed(),
+            m.indices.len() / 3
+        );
+        let mut per = std::collections::BTreeMap::<u64, usize>::new();
+        for f in &m.triangle_faces {
+            *per.entry(f.0).or_default() += 1;
+        }
+        eprintln!("  per face: {per:?}");
     }
 }

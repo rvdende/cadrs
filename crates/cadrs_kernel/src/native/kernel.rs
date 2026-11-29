@@ -3149,6 +3149,14 @@ impl Kernel for NativeKernel {
         let p = tess::TessParams::try_from(quality)?.with_quality(mode);
         let m = self.tessellate_with(body, &p)?;
         slow("tessellate", t, self.get(body)?);
+        // (with CADRS_DUMP_DIR, a slow one's body, as a slow mass integration's)
+        if t.elapsed().as_millis() > 300 {
+            dump(
+                "slow-tess",
+                self.get(body)?,
+                &format!("{:?} {quality:?} {mode:?}", t.elapsed()),
+            );
+        }
         Ok(m)
     }
 

@@ -181,7 +181,14 @@ Counts are from the last public sweep: how many feature rows end that way across
   over 809 calls, meshes and mass properties 343 s, apply 234 s; booleans seconds. The part is
   small (3 × 16.5 × 91.5 mm, 13 faces) yet a 10-face body tessellates in 0.46 s and larger ones
   in about 1 s: why so slow, and whether the replay's trial fits (`pick`) need a full mesh for
-  each try (809 of them), are the two leads.
+  each try (809 of them), are the two leads. Found (`CADRS_DUMP_DIR` now dumps a tessellation
+  over 300 ms as `slow-tess-*`; `debug_repro_tess` times one): the slow bodies are the replay's
+  trial bodies, 6000 mm long (a through-all or level candidate on a 91 mm part). One of 6 faces,
+  a cylinder r 0.5 mm along those 6000 mm, takes 700 000 triangles (3.2 s alone): `seed_grid`'s
+  rows for a face straight along v are kept within 64 column spacings and half the face's width
+  apart (against Delaunay bridging a narrow strip), so a thin long cylinder gets 4 300 rows of
+  145 columns. Fixes: rows by need for a closed straight face (display meshes change: check the
+  goldens), and/or no trial body far past SolidWorks' body's extent.
 - [ ] Index drift after a step-over (most "unknown class index" stops): look for the read
   that ended a feature too early or late before the step-over, not at the step-over's delta. In
   096d0504 (2019, now whole) a sketch's last edge ref took a 14-byte tail where 6 zero bytes come
