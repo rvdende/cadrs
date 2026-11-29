@@ -276,6 +276,28 @@ pub fn import_part_into(
     let replayed = Shape::of(&s.parts(history_el));
     report.replayed = replayed;
     report.matches = matches!((exact, replayed), (Some(a), Some(b)) if a.matches(&b));
+    // (a part of sketches alone, a master sketch: no solid saved and none built, every feature
+    // replayed: its history is the part)
+    if exact.is_none()
+        && replayed.is_none()
+        && !report.features.is_empty()
+        && report
+            .features
+            .iter()
+            .any(|f| !matches!(f.outcome, FeatureOutcome::Ignored))
+        && report.features.iter().all(|f| {
+            matches!(
+                f.outcome,
+                FeatureOutcome::Full | FeatureOutcome::Partial | FeatureOutcome::Ignored
+            )
+        })
+        && s.parts(history_el).is_empty()
+    {
+        report.matches = true;
+        report
+            .notes
+            .push("no solid: the part is its sketches, all replayed".into());
+    }
     // Every feature replayed in full and the part the same design: the history is the part,
     // cadrs's construction of it kept (with a note of the difference).
     let all_full = report
