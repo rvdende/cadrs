@@ -6561,6 +6561,7 @@ pub fn assemble_shells(b: &mut Body) -> Result<()> {
 /// void, is then their sum and not integrated again.
 pub(crate) fn assemble_shells_with(b: &mut Body, terms: Option<&[f64]>) -> Result<()> {
     join_twin_edges(b);
+    drop_open_slivers(b);
     split_nonmanifold(b);
     let ef = b.edge_faces();
     let nf = b.faces.len();
@@ -7344,6 +7345,43 @@ fn boolean_opts(
         }
     }
     finish(k, target, tools, cur, origin)
+}
+
+/// Takes out of the face loops an edge used by one side only whose ends (and middle) are
+/// within a millionth of a millimetre: a sliver a split leaves at a near-tangent crossing,
+/// which the faces either side don't share, and no gap. (Its neighbours in the loop then meet
+/// within that distance.)
+fn drop_open_slivers(b: &mut Body) {
+    let mut uses: HashMap<usize, i32> = HashMap::default();
+    for f in &b.faces {
+        for l in &f.loops {
+            for c in l {
+                *uses.entry(c.edge).or_default() += if c.fwd { 1 } else { -1 };
+            }
+        }
+    }
+    let slivers: Vec<usize> = uses
+        .iter()
+        .filter(|&(&e, &u)| {
+            let ed = &b.edges[e];
+            u != 0
+                && !ed.degenerate
+                && (ed.curve.point(ed.t[0]) - ed.curve.point(ed.t[1])).norm() < 1e-6
+                && (ed.curve.point(0.5 * (ed.t[0] + ed.t[1])) - ed.curve.point(ed.t[0])).norm()
+                    < 1e-6
+        })
+        .map(|(&e, _)| e)
+        .collect();
+    if slivers.is_empty() {
+        return;
+    }
+    for f in &mut b.faces {
+        for l in &mut f.loops {
+            if l.len() > 2 {
+                l.retain(|c| !slivers.contains(&c.edge));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
