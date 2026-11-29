@@ -469,7 +469,9 @@ fn triangles(parts: &[Part]) -> Vec<[Vec3; 3]> {
         .flat_map(|p| {
             let s = &p.solid;
             s.indices
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .map(|t| {
                     [
                         s.positions[t[0] as usize],
