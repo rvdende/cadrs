@@ -326,6 +326,7 @@ pub fn import(file_name: &str, bytes: &[u8]) -> Result<Imported, String> {
     let mut b = Builder::new(&mut s, el, &ir, up);
     b.saved_step = &d.step;
     b.saved_tris = saved_tris;
+    b.exact = report.exact;
     b.run(&mut report);
     report.replayed = Shape::of(&s.parts(el));
     Ok(Imported { doc: s.doc, report })
@@ -575,6 +576,8 @@ struct Builder<'a> {
     saved_step: &'a [u8],
     /// The CADIR document.
     ir: &'a Value,
+    /// The saved body's shape, to choose among readings of what the records don't settle.
+    exact: Option<Shape>,
     /// The saved body's triangles, to find the edges a feature rounded off it.
     saved_tris: Vec<[Vec3; 3]>,
     /// Each cadrs feature's component (CADIR's `component` of the feature it was built for).
@@ -724,6 +727,7 @@ impl<'a> Builder<'a> {
             saved_step: &[],
             saved_tris: Vec::new(),
             ir,
+            exact: None,
             component_of: HashMap::new(),
             occurrences: arr(ir, &["model", "occurrences"])
                 .iter()

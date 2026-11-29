@@ -463,7 +463,48 @@ impl Builder<'_> {
                 ..LinearDirection::default()
             };
         }
-        let id = self.add(f, name, "Pattern", FeatureKind::Pattern(x))?;
+        let (u_count, v_count) = (x.first.count, if x.second_on { x.second.count } else { 1 });
+        let id = self.add(f, name, "Pattern", FeatureKind::Pattern(x.clone()))?;
+        // (its suppressed instances: Fusion's numbers for them aren't decoded, so the instances
+        // left out that build the saved body, where one set of that many does)
+        let suppressed = arr(dist, &["suppressed", "value"]).len();
+        if (1..=2).contains(&suppressed)
+            && let Some(want) = self.exact
+        {
+            let cells: Vec<[u32; 2]> = (0..u_count)
+                .flat_map(|i| (0..v_count).map(move |j| [i, j]))
+                .filter(|c| *c != [0, 0])
+                .collect();
+            let mut sets: Vec<Vec<[u32; 2]>> = Vec::new();
+            for (a, &ca) in cells.iter().enumerate() {
+                if suppressed == 1 {
+                    sets.push(vec![ca]);
+                } else {
+                    for &cb in &cells[a + 1..] {
+                        sets.push(vec![ca, cb]);
+                    }
+                }
+            }
+            let mut found = false;
+            for set in sets {
+                let mut y = x.clone();
+                y.skip_on = true;
+                y.skipped = set;
+                self.set_kind(id, FeatureKind::Pattern(y));
+                if crate::Shape::of(&self.s.parts(self.el)).is_some_and(|g| want.matches(&g)) {
+                    found = true;
+                    break;
+                }
+            }
+            if found {
+                partial = Some("its suppressed instances chosen against the saved body".into());
+            } else {
+                self.set_kind(id, FeatureKind::Pattern(x));
+                partial = Some(format!(
+                    "its {suppressed} suppressed instances are not read (no set builds the saved body)"
+                ));
+            }
+        }
         Ok(self.outcome(id, partial))
     }
 }
