@@ -285,7 +285,14 @@ new documents with history (checked headless with `drop-file`).
   changes only the version number. So the shell's result depends on the build, not the code
   (every run of one build agrees): something in it is ordered by what the version changes
   (addresses, a layout). The pointer-keyed caches (`PIECE_BOXES`, fingerprints' kept keys,
-  `KNOWN_VOLUME`) hold weak pointers or borrow, so they aren't it.
+  `KNOWN_VOLUME`) hold weak pointers or borrow, so they aren't it. Within one build it fails
+  every run, whatever the environment size, thread count or stack; with the version set back to
+  0.2.9 on today's code it still fails. `CADRS_BOOL_DEBUG=1` on the failing run: the shell's
+  boolean meets coplanar faces boundary on boundary (every interval "in a Boundary, in b
+  Boundary", coordinates such as −15.000000000000009 against −15.000000000000005), so the
+  likeliest cause is a decision that tips on round-off there, which any change to the code can
+  move. Compare that run's trace with a passing build's (73a7cb3e) to find the first decision
+  that differs.
 - [ ] 871e670c 圆角2: "the boolean built a face that doesn't close: p-curve gap" after a local
   fillet.
 - [ ] 54b05886: "boolean left an open shell".
