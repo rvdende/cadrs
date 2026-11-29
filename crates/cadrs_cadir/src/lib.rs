@@ -16,6 +16,8 @@
 //!   up, cadrs +Z up: their `(x, y, z)` is cadrs's `(x, −z, y)`, which puts their Front, Top
 //!   and Right planes on cadrs's (as the SolidWorks import does).
 
+mod fcstd;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -372,6 +374,86 @@ impl Frame {
     }
 }
 
+/// A polynomial B-spline (degree 1 to 3, `knots` of length `pts.len() + deg + 1`, clamped or
+/// not, a periodic one written out) as cubic Bézier pieces: each knot in its domain inserted up
+/// to the degree (Boehm), each span then a Bézier, raised to cubic.
+fn bezier_pieces(deg: usize, knots: &[f64], pts: &[Vec2]) -> Option<Vec<[Vec2; 4]>> {
+    let n = pts.len();
+    if !(1..=3).contains(&deg) || n <= deg || knots.len() != n + deg + 1 {
+        return None;
+    }
+    if knots.windows(2).any(|w| w[1] < w[0]) {
+        return None;
+    }
+    let (a, b) = (knots[deg], knots[n]);
+    let eps = 1e-12 * (b - a).abs().max(1.0);
+    let mut t = knots.to_vec();
+    let mut c = pts.to_vec();
+    let mut distinct: Vec<f64> = Vec::new();
+    for &u in &knots[deg..=n] {
+        if distinct.last().is_none_or(|&l| (u - l).abs() > eps) {
+            distinct.push(u);
+        }
+    }
+    for &u in &distinct {
+        let m = t.iter().filter(|&&x| (x - u).abs() <= eps).count();
+        for _ in m..deg {
+            // the span holding u: t[k] <= u < t[k+1]
+            // (at the domain's end, the span before it: t[k] < u <= t[k+1])
+            let last = c.len() - 1;
+            let k = (0..t.len() - 1)
+                .rev()
+                .find(|&k| k <= last && t[k] <= u + eps && u + eps < t[k + 1])
+                .or_else(|| {
+                    (0..t.len() - 1)
+                        .rev()
+                        .find(|&k| k <= last && t[k] < u - eps && u <= t[k + 1] + eps)
+                })?;
+            if k < deg {
+                return None;
+            }
+            let mut q = Vec::with_capacity(deg);
+            for i in k + 1 - deg..=k {
+                let d = t[i + deg] - t[i];
+                let al = if d.abs() < eps { 0.0 } else { (u - t[i]) / d };
+                q.push(Vec2::new(
+                    (1.0 - al) * c[i - 1].x + al * c[i].x,
+                    (1.0 - al) * c[i - 1].y + al * c[i].y,
+                ));
+            }
+            let mut nc = c[..=k - deg].to_vec();
+            nc.extend(q);
+            nc.extend_from_slice(&c[k..]);
+            c = nc;
+            t.insert(k + 1, u);
+        }
+    }
+    let lerp = |p: Vec2, q: Vec2, s: f64| Vec2::new(p.x + (q.x - p.x) * s, p.y + (q.y - p.y) * s);
+    let mut out = Vec::new();
+    for j in deg..t.len() - deg - 1 {
+        if t[j] + eps < a || t[j + 1] > b + eps || t[j + 1] - t[j] <= eps {
+            continue;
+        }
+        let s = &c[j - deg..=j];
+        out.push(match deg {
+            1 => [
+                s[0],
+                lerp(s[0], s[1], 1.0 / 3.0),
+                lerp(s[0], s[1], 2.0 / 3.0),
+                s[1],
+            ],
+            2 => [
+                s[0],
+                lerp(s[0], s[1], 2.0 / 3.0),
+                lerp(s[2], s[1], 2.0 / 3.0),
+                s[2],
+            ],
+            _ => [s[0], s[1], s[2], s[3]],
+        });
+    }
+    Some(out)
+}
+
 fn fmt_num(x: f64) -> String {
     let r = (x * 1e9).round() / 1e9;
     let s = format!("{r}");
@@ -401,6 +483,10 @@ struct Builder<'a> {
     drawn: HashMap<String, Drawn>,
     /// Each built CADIR feature's cadrs feature.
     built: HashMap<String, FeatureId>,
+    /// FreeCAD's objects (CADIR's native layer), by id.
+    native: HashMap<&'a str, fcstd::NativeObject<'a>>,
+    /// Each native sketch object's CADIR sketch.
+    native_sketches: HashMap<&'a str, &'a str>,
 }
 
 fn s<'v>(v: &'v Value, path: &[&str]) -> Option<&'v Value> {
@@ -511,6 +597,18 @@ impl<'a> Builder<'a> {
                 features.push(f);
             }
         }
+        // (a sketch feature's native object, for the features that name it natively)
+        let mut native_sketches = HashMap::new();
+        for f in arr(design, &["features"]) {
+            if st(f, &["definition", "operation", "kind"]) == Some("sketch")
+                && let (Some(n), Some(k)) = (
+                    st(f, &["native_ref"]),
+                    st(f, &["definition", "operation", "value"]),
+                )
+            {
+                native_sketches.insert(n, k);
+            }
+        }
         Self {
             s,
             el,
@@ -522,6 +620,8 @@ impl<'a> Builder<'a> {
             params,
             drawn: HashMap::new(),
             built: HashMap::new(),
+            native: fcstd::objects(ir),
+            native_sketches,
         }
     }
 
@@ -585,7 +685,13 @@ impl<'a> Builder<'a> {
                 "{} (not typed by cadmpeg)",
                 st(v, &["kind"]).unwrap_or("a native feature")
             )),
-            "unresolved" => Err("not typed by cadmpeg".into()),
+            "unresolved" => match st(f, &["native_ref"]) {
+                Some(n) if n.starts_with("fcstd:native:object#") => {
+                    let n = n.to_string();
+                    self.fcstd(f, name, &n)
+                }
+                _ => Err("not typed by cadmpeg".into()),
+            },
             k => Err(format!("{k} is not imported yet")),
         }
     }
@@ -801,22 +907,45 @@ impl<'a> Builder<'a> {
                     let weights_one = poles
                         .iter()
                         .all(|p| num(p, &["weight"]).is_none_or(|w| (w - 1.0).abs() < 1e-12));
-                    if deg == 3 && poles.len() == 4 && weights_one {
-                        let pts: Vec<Vec2> = poles
-                            .iter()
-                            .filter_map(|p| s(p, &["point"]).or(Some(p)).and_then(uv))
-                            .collect();
-                        if pts.len() != 4 {
-                            left += 1;
-                            continue;
-                        }
-                        SketchOp::AddBezier {
-                            points: [pts[0], pts[1], pts[2], pts[3]],
-                            construction,
-                        }
+                    let pts: Vec<Vec2> = poles
+                        .iter()
+                        .filter_map(|p| s(p, &["point"]).or(Some(p)).and_then(uv))
+                        .collect();
+                    let knots: Vec<f64> = arr(gv, &["knots"])
+                        .iter()
+                        .filter_map(|k| k.as_f64())
+                        .collect();
+                    // (one cubic Bézier as it is; any polynomial B-spline up to cubic as its
+                    // Bézier pieces, an affine map keeping it the same curve)
+                    let pieces = if deg == 3 && pts.len() == 4 && knots.is_empty() {
+                        Some(vec![[pts[0], pts[1], pts[2], pts[3]]])
+                    } else if weights_one && pts.len() == poles.len() {
+                        bezier_pieces(deg, &knots, &pts)
                     } else {
+                        None
+                    };
+                    let Some(mut pieces) = pieces.filter(|v| !v.is_empty()) else {
                         left += 1;
                         continue;
+                    };
+                    let last = pieces.pop().unwrap();
+                    for points in pieces {
+                        if self
+                            .add_curve(
+                                feature,
+                                SketchOp::AddBezier {
+                                    points,
+                                    construction,
+                                },
+                            )
+                            .is_err()
+                        {
+                            left += 1;
+                        }
+                    }
+                    SketchOp::AddBezier {
+                        points: last,
+                        construction,
                     }
                 }
                 _ => {
@@ -1133,4 +1262,58 @@ fn is_principal(el: &Value) -> bool {
         && picks
             .iter()
             .all(|p| st(p, &["target", "kind"]) == Some("principal"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn eval_bezier(b: &[Vec2; 4], t: f64) -> Vec2 {
+        let m = 1.0 - t;
+        let w = [m * m * m, 3.0 * m * m * t, 3.0 * m * t * t, t * t * t];
+        Vec2::new(
+            (0..4).map(|i| w[i] * b[i].x).sum(),
+            (0..4).map(|i| w[i] * b[i].y).sum(),
+        )
+    }
+
+    /// A periodic quadratic B-spline (FreeCAD's, written out) becomes four Bézier pieces that
+    /// join end to end, each from one edge's middle to the next's.
+    #[test]
+    fn periodic_quadratic_bspline_as_bezier_pieces() {
+        let p = |x: f64, y: f64| Vec2::new(x, y);
+        let pts = [
+            p(-10., -10.),
+            p(10., -10.),
+            p(10., 10.),
+            p(-10., 10.),
+            p(-10., -10.),
+            p(10., -10.),
+        ];
+        let knots = [-2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+        let pieces = bezier_pieces(2, &knots, &pts).unwrap();
+        assert_eq!(pieces.len(), 4);
+        for w in pieces.windows(2) {
+            assert!((w[0][3].x - w[1][0].x).abs() < 1e-9 && (w[0][3].y - w[1][0].y).abs() < 1e-9);
+        }
+        assert!((pieces[0][0].x - 0.0).abs() < 1e-9 && (pieces[0][0].y + 10.0).abs() < 1e-9);
+        // (a quadratic piece's middle: a quarter of each end and half its control point)
+        let mid = eval_bezier(&pieces[0], 0.5);
+        assert!(
+            (mid.x - 7.5).abs() < 1e-9 && (mid.y + 7.5).abs() < 1e-9,
+            "{mid:?}"
+        );
+    }
+
+    /// A clamped cubic with one interior knot: two pieces through the same ends.
+    #[test]
+    fn clamped_cubic_bspline_as_bezier_pieces() {
+        let p = |x: f64, y: f64| Vec2::new(x, y);
+        let pts = [p(0., 0.), p(1., 2.), p(3., 2.), p(4., 0.), p(6., -1.)];
+        let knots = [0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0];
+        let pieces = bezier_pieces(3, &knots, &pts).unwrap();
+        assert_eq!(pieces.len(), 2);
+        assert_eq!(pieces[0][0], pts[0]);
+        assert_eq!(pieces[1][3], pts[4]);
+    }
 }
