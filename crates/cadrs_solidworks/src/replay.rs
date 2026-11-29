@@ -280,7 +280,11 @@ pub fn replay(
         })
         .count()
         == 1
-        && imports;
+        && (imports
+            || tree
+                .features
+                .iter()
+                .any(|f| matches!(f.kind, SwKind::SplitBody(_))));
     let final_step = (tree.error.is_some() || single_import)
         .then(|| cadrs_core::import::solidworks_document_step(sw).ok())
         .flatten()
@@ -2707,38 +2711,11 @@ impl Replay<'_> {
             }
         }
         if picked.is_empty() {
-            // (the part's only body-making feature: its body is the part as saved)
-            let only = self
-                .tree
-                .features
-                .iter()
-                .filter(|x| {
-                    !builds_nothing(&x.class)
-                        && !matches!(
-                            x.kind,
-                            SwKind::Sketch(_) | SwKind::Plane(_) | SwKind::RefAxis(_)
-                        )
-                })
-                .count()
-                == 1;
-            if only && let Some(step) = self.final_step.clone() {
-                let id = FeatureId::new();
-                self.s
-                    .run(&cadrs_core::import::AddImport {
-                        element: self.el,
-                        feature: id,
-                        file_name: format!("{}.step", f.name),
-                        bytes: std::sync::Arc::new(step.into_bytes()),
-                        y_axis_up: true,
-                        units: None,
-                    })
-                    .map_err(|e| e.to_string())?;
-                self.rename(id, &f.name);
-                self.features.insert(f.id, id);
-                self.rebuild(id, fr);
-                fr.notes.push(
-                    "its body isn't in the file (LocalBodies): the part's, as saved (nothing else builds one)".into(),
-                );
+            if self.saved_as_only_body(
+                f,
+                fr,
+                "its body isn't in the file (LocalBodies): the part's, as saved (nothing else builds one)",
+            )? {
                 return Ok(());
             }
             return Err("its body is not in the file (LocalBodies)".into());
@@ -2847,6 +2824,48 @@ impl Replay<'_> {
             .push("no plane of it mirrors the body to SolidWorks' place".into());
     }
 
+    /// For the part's only body-making feature, whose body isn't in the file: SolidWorks' saved
+    /// body as it (an Import), noted `why`. Whether it was.
+    fn saved_as_only_body(
+        &mut self,
+        f: &sw::Feature,
+        fr: &mut FeatureReport,
+        why: &str,
+    ) -> Result<bool, String> {
+        let only = self
+            .tree
+            .features
+            .iter()
+            .filter(|x| {
+                !builds_nothing(&x.class)
+                    && !matches!(
+                        x.kind,
+                        SwKind::Sketch(_) | SwKind::Plane(_) | SwKind::RefAxis(_)
+                    )
+            })
+            .count()
+            == 1;
+        let Some(step) = self.final_step.clone().filter(|_| only) else {
+            return Ok(false);
+        };
+        let id = FeatureId::new();
+        self.s
+            .run(&cadrs_core::import::AddImport {
+                element: self.el,
+                feature: id,
+                file_name: format!("{}.step", f.name),
+                bytes: std::sync::Arc::new(step.into_bytes()),
+                y_axis_up: true,
+                units: None,
+            })
+            .map_err(|e| e.to_string())?;
+        self.rename(id, &f.name);
+        self.features.insert(f.id, id);
+        self.rebuild(id, fr);
+        fr.notes.push(why.into());
+        Ok(true)
+    }
+
     /// A body a split saved from another part: its Parasolid transmit, kept in the tree, as an
     /// Import (the other part's history isn't in this file).
     fn split_body(
@@ -2855,7 +2874,16 @@ impl Replay<'_> {
         x: &sw::SplitBody,
         fr: &mut FeatureReport,
     ) -> Result<(), String> {
-        let body = x.body.clone().ok_or("its body is not read")?;
+        let Some(body) = x.body.clone() else {
+            if self.saved_as_only_body(
+                f,
+                fr,
+                "the body of a part it was derived from, not in the file: the part's, as saved (nothing else builds one)",
+            )? {
+                return Ok(());
+            }
+            return Err("its body is not read".into());
+        };
         self.import_transmit(f, body, fr)?;
         fr.notes.push(match &x.configuration {
             Some(c) => format!("the body of a split in another part (configuration {c})"),
