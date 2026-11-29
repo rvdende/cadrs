@@ -170,6 +170,9 @@ pub struct ReplayMap {
     /// feature and the ways it could be, the one replayed first. The configurations' saved
     /// bodies choose ([`crate::configurations::check_rows`]).
     pub alternatives: Vec<(FeatureId, Vec<FeatureKind>)>,
+    /// Features suppressed because SolidWorks' body stands in for them: they stay suppressed
+    /// in every configuration.
+    pub stood_in: std::collections::HashSet<FeatureId>,
 }
 
 /// A feature's own dimensions (not its sketch's), with whether each is an angle.
@@ -330,13 +333,49 @@ pub fn replay(
     }
     // The tree read only partly: the features after where it stopped aren't replayed, so
     // SolidWorks' saved body stands in for them (the history up to there kept, suppressed).
-    if tree.error.is_some() && r.tail_stand_in() {
+    // (Or the tree's last feature that changes the body wasn't replayed, or didn't build
+    // SolidWorks' body: the saved body for it too.)
+    let last_skipped = report
+        .features
+        .iter()
+        .rev()
+        .find(|x| {
+            !matches!(x.outcome, FeatureOutcome::Ignored)
+                && !x.kind.contains("ProfileFeature")
+                && !x.kind.starts_with("moRef")
+        })
+        .is_some_and(|x| {
+            // (or replayed but not SolidWorks' body, where its own stand-in didn't take)
+            matches!(x.outcome, FeatureOutcome::Skipped(_))
+                || (x.outcome == FeatureOutcome::Partial
+                    && x.notes
+                        .iter()
+                        .any(|n| n.starts_with("differs from SolidWorks' body after it")))
+        });
+    if tree.error.is_none() && last_skipped && r.final_step.is_none() {
+        r.final_step = cadrs_core::import::solidworks_document_step(sw)
+            .ok()
+            .filter(|o| o.bodies > 0)
+            .map(|o| o.step);
+    }
+    if (tree.error.is_some() || last_skipped) && r.tail_stand_in() {
+        let (name, kind, why) = if tree.error.is_some() {
+            (
+                "(the features not read)",
+                "the feature tree reads only partly",
+                "the features after where the tree's read stopped aren't replayed",
+            )
+        } else {
+            (
+                "(the last features)",
+                "the last features weren't replayed",
+                "SolidWorks' saved body stands in for the last features, which weren't replayed",
+            )
+        };
         report.features.push(FeatureReport {
-            name: "(the features not read)".into(),
-            kind: "the feature tree reads only partly".into(),
-            outcome: FeatureOutcome::StandIn(
-                "the features after where the tree's read stopped aren't replayed".into(),
-            ),
+            name: name.into(),
+            kind: kind.into(),
+            outcome: FeatureOutcome::StandIn(why.into()),
             notes: Vec::new(),
         });
     }
@@ -350,6 +389,7 @@ pub fn replay(
         features: r.features,
         links: r.links,
         alternatives: r.alternatives,
+        stood_in: r.stood_in,
     }
 }
 

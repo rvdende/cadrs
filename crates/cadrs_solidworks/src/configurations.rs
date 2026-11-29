@@ -133,6 +133,9 @@ pub fn configure(
     let mut features: Vec<(&u32, &cadrs_core::ids::FeatureId)> = map.features.iter().collect();
     features.sort();
     for (sw_id, fid) in features {
+        if map.stood_in.contains(fid) {
+            continue;
+        }
         let states: Vec<Option<bool>> = trees
             .iter()
             .map(|t| t.as_ref().and_then(|t| suppressed_in(t, *sw_id)))
