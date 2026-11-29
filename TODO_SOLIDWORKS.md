@@ -257,17 +257,25 @@ Counts are from the last public sweep: how many feature rows end that way across
 
 ### Other formats through CADIR (`cadrs_cadir`)
 State 2026-11-29 (cadmpeg's corpus): FreeCAD 44 of 53 histories rebuild their saved body (9
-before), Fusion 72 of 77 (none before; surface extrudes, components, lofts, revolves and surfaces, mirrors, circular patterns, symmetric patterns, rolled-back features left out, copied components, fillets, suppressed pattern instances chosen against the saved body). cadmpeg types sketches, datums, extrudes and revolves;
+before), Fusion 72 of 77 (none before). cadmpeg types sketches, datums, extrudes and revolves;
 what it leaves `unresolved` is built from CADIR's native layer: FreeCAD's objects and properties
 (`fcstd.rs`: Pad, Pocket, Revolution, Groove, boxes and cylinders, Part's Cut/Fuse/Common, a
 stored shape that is the only body), Fusion's parameter scopes
-(`f3d.rs`: extrudes with their regions, combines). Shared: B-spline sketch curves as Bézier
-pieces, linear patterns. The app imports `.f3d` and `.FCStd` dropped on the documents page as
-new documents with history (checked headless with `drop-file`).
-- [ ] Fusion: R-/C-Patterns cadmpeg doesn't type, WorkPlane/WorkAxis, fillets, chamfers,
-  revolves (no axis in their records yet), components (NewComponent), Reverse Normal.
+(`f3d.rs`: extrudes with their regions, solid or surface; combines, also into a new component;
+work planes; fillets; rectangular and circular patterns; mirrors; body removals; revolves and
+lofts, solid or surface; copy-paste keeping the bodies' place; mesh conversion as an exact copy).
+What a Fusion record doesn't settle (a revolve's axis, a pattern's seed and suppressed instances,
+regions it names by curve ids not found, a loft's sections) is chosen against the saved body;
+a sheet result is compared by area. Shared: B-spline sketch curves as Bézier pieces, linear
+patterns. The app imports `.f3d` and `.FCStd` dropped on the documents page as new documents
+with history (checked headless with `drop-file`).
+- [ ] Fusion, the 5 left: `extrude_two_sided_signs` (Extrude5/6's distances are not decoded by
+  cadmpeg; Extrude7's taper), `strip_cut` (a cut's regions not found, and it isn't the last
+  feature, so the saved body can't choose them), `1WireRGBWController` (the kernel's fillets).
+  `compute_identical`/`compute_optimized` save Fusion's "identical"/"optimized" pattern
+  shortcuts (instances not recomputed against the part): cadrs computes each instance, the
+  accurate result, and does not copy the shortcut.
 - [ ] FreeCAD: datum planes and points, Part::Extrusion, Part::Thickness, stored shapes.
-- [ ] Patterns: circular, and a body pattern's seeds where there is more than one body.
 - [ ] Our SolidWorks reader in the fork, so CADIR carries what `cadrs_sldprt` reads (through
   CADIR today: 1 of 60 public parts' histories rebuild; `cadrs_solidworks`: 142 import, 66 full).
   Done: the reader is in the fork as `crates/cadmpeg-sldprt-tree` (lib `cadrs_sldprt`, a copy;
