@@ -3014,25 +3014,45 @@ impl Reader<'_> {
             let mut boxes = Vec::new();
             for i in 0..n {
                 contours.push(self.object()?);
-                if self
-                    .class_at(self.p + 2)
-                    .is_some_and(|c| c == "moBBoxCenterData_c")
+                // (its box's centre 2 bytes on; 10 in a 2024 sketch's)
+                let bbox = |r: &Self, k: usize| {
+                    r.class_at(r.p + k)
+                        .is_some_and(|c| c == "moBBoxCenterData_c")
+                };
+                if let Some(k) = [2, 10]
+                    .into_iter()
+                    .find(|&k| bbox(self, k) && (k == 2 || (!self.legacy && self.version >= 16000)))
                 {
-                    self.skip(2)?;
+                    self.skip(k)?;
                     boxes.push(self.object()?);
                 }
                 if i + 1 < n {
-                    self.skip(2 + 4)?;
+                    // (each later contour after its own u32 100000 + a code, 2024: found
+                    // within a few bytes)
+                    match (0..16).find(|&k| {
+                        (100_000..100_100).contains(&self.peek_u32_at(self.p + k))
+                            && self.object_starts_at(self.p + k + 4, false)
+                    }) {
+                        Some(k) if !self.legacy && self.version >= 16000 && k != 2 => {
+                            self.skip(k + 4)?
+                        }
+                        _ => self.skip(2 + 4)?,
+                    }
                 }
             }
             self.put(id, "contours", contours);
             self.put(id, "box_centres", boxes);
             // …then u16, u32 100000, a null axis and the plane: read on as below, 2 bytes
             // early
+            // (100000 + a code in a 2024 sketch's)
+            let end_mark = |v: u32| {
+                v == 100_000
+                    || (!self.legacy && self.version >= 16000 && (100_001..100_100).contains(&v))
+            };
             if self.peek_u32_at(self.p + 2) == 100_000 {
                 // (the u16 takes the place of the axis slot)
             } else if let Some(k) = (2..128).find(|&k| {
-                self.peek_u32_at(self.p + k) == 100_000
+                end_mark(self.peek_u32_at(self.p + k))
                     && self.object_starts_at(self.p + k + 6, false)
             }) {
                 self.skip(k - 2)?;
@@ -4791,10 +4811,19 @@ impl Reader<'_> {
             }
             // (2022 on: further chains of a trimmed edge's representations)
             if !self.legacy && self.version >= 15000 && more.is_empty() {
-                while self
-                    .class_at(self.p)
-                    .is_some_and(|c| c.ends_with("EdgeIdRep_c"))
-                {
+                // (after up to 6 zero bytes, 2024)
+                let next = |r: &Self| {
+                    [0, 2, 4, 6].into_iter().find(|&k| {
+                        r.b.get(r.p..r.p + k)
+                            .is_some_and(|z| z.iter().all(|&x| x == 0))
+                            && r.class_at(r.p + k).is_some_and(|c| {
+                                c.ends_with("TrimEdgeIdRep_c")
+                                    || (k == 0 && c.ends_with("EdgeIdRep_c"))
+                            })
+                    })
+                };
+                while let Some(k) = next(self) {
+                    self.skip(k)?;
                     more.push(self.chain_object()?);
                 }
             }
