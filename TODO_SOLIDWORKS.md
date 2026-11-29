@@ -338,23 +338,15 @@ with history (checked headless with `drop-file`).
   saved them open: their Parasolid regions aren't solid, and sewing their faces
   (`surfacing::sewn_solid`) doesn't close them at any tolerance up to 0.05 mm. The import compares
   such a body by its mesh's volume.
-- [ ] `cadrs_core/tests/shell_opening_blends.rs` (3 tests) fails on main too (checked at
-  a8eafb84): Shell 1 "the boolean left an open shell". CI runs `--lib` only, so it isn't seen.
-  Not the code: one commit (69fdf40d) built and run twice passed (1.5 s) and, rebuilt and run
-  later the same day, failed (0.07 s), as every build fails now (73a7cb3e and HEAD too, in any
-  working folder, with 0.2.9 as the version, any thread count or environment size). So the
-  earlier bisect to 066602cb was wrong: the result follows something about the machine's state
-  that changed between those runs. Not ruled in or out: memory pressure (swap was full when it
-  failed). Ruled out: environment variables (none set), the session snapshot store (tests set
-  none), the kernel's address-keyed caches, clock deadlines (the kernel has none), disk files
-  (only debug dumps are written). `CADRS_BOOL_DEBUG=1` on a failing run: the shell's boolean
-  meets coplanar faces boundary on boundary (coordinates such as −15.000000000000009 against
-  −15.000000000000005). Next: catch a passing run again and diff its trace with a failing one.
+- [x] `cadrs_core/tests/shell_opening_blends.rs` (3 tests, "the boolean left an open shell"):
+  a rounded corner's sphere had its seam edges unsplit where the cylinders and planes beside it
+  had them split at a point, so they didn't pair. Fixed in 99a74b7e (`split_at_open_vertices`,
+  before the shells are assembled); the slow sweep in that file passes too. (The earlier note
+  that it followed the machine's state was wrong: the boolean's order of work made it vary.)
 - [ ] 871e670c 圆角2: "the boolean built a face that doesn't close: p-curve gap" after a local
   fillet.
-- [ ] 54b05886: "boolean left an open shell".
-- [ ] main's own `shell_opening_blends` tests (3) fail on main too: the shell step, "the boolean
-  left an open shell". It's main's kernel; its CI runs on those commits were cancelled.
+- [x] 54b05886: "boolean left an open shell" (a 5e-8 mm sliver edge one side only): dd809c88
+  (`drop_open_slivers`).
 - [ ] head_face: comes in as a sheet. Its file is contradictory; SolidWorks' own export would
   settle it.
 
