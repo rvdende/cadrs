@@ -352,10 +352,15 @@ with history (checked headless with `drop-file`).
   u = 1, where such a B-spline is extrapolated. Fixed in 0002d98d: the seam at the range's end,
   the loop split where it crosses u0. Its stand-ins' STEP all import valid (`debug_check_step`);
   its fillets and chamfer build (no full rebuild yet: 16 stand-ins, as before).
-- [ ] The other kernel failures in the latest sweep: 0739c559 (draft corners, fillet gaps and
-  overlaps), 2f121983 (a fillet's p-curve gap, a chamfer's self-crossing loop), 361e7dbb (a
-  draft's p-curve gap, a fillet too large), e8c40c25 (fillets along tangent faces). Several are
-  the replay's own trials on edge sets SolidWorks didn't pick.
+- [x] 0739c559 and 2f121983's stand-ins came in invalid (edge ends 0.03 mm off their vertices, a
+  loop crossing itself in uv: Parasolid's tolerant geometry through STEP): an imported part that
+  fails `Body::check` is healed with `heal::same_parameter` (3045ecdc), kept where that leaves
+  fewer problems. Stand-ins 22 -> 15 and 15 -> 13; the sweep's kernel failures 19 -> 16.
+- [ ] The other kernel failures in the latest sweep (16): 0739c559 (draft corners, fillet
+  overlaps), 2f121983, 361e7dbb (a draft's p-curve gap, a fillet too large), e8c40c25 (fillets
+  along tangent faces). Their stand-ins import valid now (`debug_check_step` on
+  `CADRS_SW_STEP_DIR`'s files), so these are the operations' own; several are the replay's trials
+  on edge sets SolidWorks didn't pick.
 - [x] 54b05886: "boolean left an open shell" (a 5e-8 mm sliver edge one side only): dd809c88
   (`drop_open_slivers`).
 - [ ] head_face: comes in as a sheet. Its file is contradictory; SolidWorks' own export would
