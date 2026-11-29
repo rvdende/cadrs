@@ -852,7 +852,7 @@ impl Reader<'_> {
                         r.class_at(q).is_some_and(|c| c == "moFromEndSpec_c")
                     };
                     if !legacy
-                        && (self.version >= 18000 || std::env::var_os("CADRS_SW_AB").is_some())
+                        && (self.version >= 16000 || std::env::var_os("CADRS_SW_AB").is_some())
                         && !self.object_starts_at(self.p + 2, false)
                         && self.peek_u16_at(self.p + 2) & 0x8000 != 0
                         && let Some(q) = (self.p + 44..self.b.len().min(self.p + 4000))
@@ -939,7 +939,7 @@ impl Reader<'_> {
                     // (on from 2025; for 2023-2024 behind CADRS_SW_AB: it reads 1759e569 and
                     // d2f7f9bd whole, but 951f2bc1 and 2f121983 then stop sooner on later
                     // misreads and no longer rebuild, and no part gains a rebuild)
-                    if (self.version >= 18000 || std::env::var_os("CADRS_SW_AB").is_some())
+                    if (self.version >= 16000 || std::env::var_os("CADRS_SW_AB").is_some())
                         && !legacy
                         && self.version >= 16000
                         && self.peek_u32_at(self.p) == u32::MAX
