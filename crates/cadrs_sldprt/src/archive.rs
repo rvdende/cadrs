@@ -2495,6 +2495,44 @@ fn rank(a: &Archive, past: usize) -> (bool, bool, bool, usize) {
     )
 }
 
+/// Whether a step over slot `slot` up to `to` with the index delta read `a` took fits the
+/// stream: where a feature's class is defined at `to`, it takes the index the read resumed at,
+/// and the later uses of that class's tag are features of it, each followed by its node. Most
+/// of them followed by something else (another class's data) means the stretch held more
+/// indices than the delta gives.
+fn delta_fits(b: &[u8], a: &Archive, slot: usize, to: usize, node: u32) -> bool {
+    if b.get(to..to + 2) != Some(&[0xff, 0xff][..]) {
+        return true;
+    }
+    let Some(k) = a.skipped.iter().find(|k| k.slot == slot) else {
+        return true;
+    };
+    let i = k.resumed;
+    if i >= 0x7fff {
+        return true;
+    }
+    let tag = [(i & 0xff) as u8, 0x80 | (i >> 8) as u8];
+    let node_tag = [(node & 0xff) as u8, 0x80 | (node >> 8) as u8];
+    // (each use's next 4 bytes: the same ones after most is another class's object, not
+    // chance bytes in data)
+    let mut after: HashMap<[u8; 4], usize> = HashMap::default();
+    let mut features = 0;
+    let mut uses = 0;
+    for q in to + 2..b.len().saturating_sub(6) {
+        if b[q] == tag[0] && b[q + 1] == tag[1] {
+            uses += 1;
+            if b[q + 2] == node_tag[0] && b[q + 3] == node_tag[1] {
+                features += 1;
+            }
+            *after
+                .entry([b[q + 2], b[q + 3], b[q + 4], b[q + 5]])
+                .or_default() += 1;
+        }
+    }
+    let same = after.values().copied().max().unwrap_or(0);
+    !(uses >= 4 && features == 0 && 4 * same >= 3 * uses)
+}
+
 fn plan_reads(
     b: &[u8],
     start: u32,
@@ -2531,10 +2569,23 @@ fn plan_reads(
             cands.sort_unstable();
             cands.dedup();
             let mut better: Option<(Archive, u32)> = None;
-            for d in cands.into_iter().take(80) {
+            let mut queue: Vec<u32> = cands.into_iter().take(80).collect();
+            let mut qi = 0;
+            while qi < queue.len() {
+                let d = queue[qi];
+                qi += 1;
                 let mut p = plan.clone();
                 *p.last_mut().unwrap() = (entry.0, entry.1, d);
                 let (a, _) = run_plan_forbid(b, start, pre, legacy, version, &p, forbid);
+                // (one the stream contradicts: passed over, the few after it tried instead)
+                if !delta_fits(b, &a, entry.0, entry.1, node) {
+                    for e in d + 1..=d + 3 {
+                        if !queue.contains(&e) {
+                            queue.push(e);
+                        }
+                    }
+                    continue;
+                }
                 let past = best.stopped_at;
                 // (a delta that only moves the stop a few bytes, the same failure a little
                 // further on, isn't taken: 16 bytes at least, unless it completes the read)
@@ -2630,10 +2681,20 @@ fn plan_reads(
             let mut here: Option<(Archive, usize, u32)> = None;
             // the stretch holds at least an index per class it defines
             let defs = class_defs(&b[best.stopped_at.min(to)..to]).len() as u32;
-            for delta in defs..=defs + 40 {
+            // (deltas the stream contradicts are passed over; when the usual range holds only
+            // those, further ones are tried)
+            let mut rejected = false;
+            for delta in defs..=defs + 80 {
+                if delta > defs + 40 && !(rejected && here.is_none()) {
+                    break;
+                }
                 let mut p = plan.clone();
                 p.push((slot, to, delta));
                 let (a, _) = run_plan_forbid(b, start, pre, legacy, version, &p, forbid);
+                if !delta_fits(b, &a, slot, to, node) {
+                    rejected = true;
+                    continue;
+                }
                 if here.as_ref().is_none_or(|f| better(&a, &f.0)) {
                     here = Some((a, to, delta));
                 }

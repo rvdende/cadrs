@@ -5184,14 +5184,21 @@ impl Reader<'_> {
     /// class is one Config-0 defined (then only its new-object tag is in the tree).
     fn skip_to_favorite(&mut self) -> Res<()> {
         const NAME: &str = "moFavoriteHandle_c";
-        let pre = (self.version < 15000 && !self.classes.values().any(|c| c.name == NAME))
-            .then(|| {
-                self.pre
-                    .iter()
-                    .find(|(k, v)| **v == NAME && **k < self.start)
-                    .map(|(k, _)| *k)
-            })
-            .flatten();
+        // (also in 2022-2024, where the stream defines none)
+        let defined_here = || {
+            let mut def = vec![0xff, 0xff, 1, 0, NAME.len() as u8, 0];
+            def.extend_from_slice(NAME.as_bytes());
+            self.b.windows(def.len()).any(|w| w == def.as_slice())
+        };
+        let pre = ((self.version < 15000 || (self.version < 18000 && !defined_here()))
+            && !self.classes.values().any(|c| c.name == NAME))
+        .then(|| {
+            self.pre
+                .iter()
+                .find(|(k, v)| **v == NAME && **k < self.start)
+                .map(|(k, _)| *k)
+        })
+        .flatten();
         let Some(k) = pre else {
             return self.skip_to_object(NAME, &FAV_SIG);
         };
