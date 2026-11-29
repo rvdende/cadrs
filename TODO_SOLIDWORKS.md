@@ -171,6 +171,11 @@ Counts are from the last public sweep: how many feature rows end that way across
   replayed.
 
 ### Reader: feature trees that read only partly (the biggest lever)
+- [ ] The 6 left: 4 version-0 files stop on a top-level reference (05187d94, 065f38b0,
+  6ff6c243, 7192bb05; the legacy start search runs and they still meet one). Accepting the
+  reference there as in modern streams reads them to the end, but stepping over 12-14 features,
+  and replays no better (6ff6c243 one stand-in more): not done. 0739c559 and 4803f393 stop on an
+  unknown class index deep in (744347, 841961), after 63 and 62 features stepped over.
 - [ ] c613782b now reads 41+ features and takes 8 min 22 s (40 min CPU) to replay alone; in the
   sweep's 4 at a time it was killed (rc 137, memory). Find what in it is slow.
 - [ ] Index drift after a step-over (most "unknown class index" stops): look for the read
