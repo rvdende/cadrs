@@ -256,8 +256,8 @@ Counts are from the last public sweep: how many feature rows end that way across
 - [ ] Wrap: type `moEmboss_c`/`moWrap_c` in the reader and replay onto cadrs's Wrap.
 
 ### Other formats through CADIR (`cadrs_cadir`)
-State 2026-11-29 (cadmpeg's corpus): FreeCAD 44 of 53 histories rebuild their saved body (9
-before), Fusion 72 of 77 (none before). cadmpeg types sketches, datums, extrudes and revolves;
+State 2026-11-29 (cadmpeg's corpus): FreeCAD 46 of 53 histories rebuild their saved body (9
+before; 4 of the 7 left have no body: sketches, drawings), Fusion 72 of 77 (none before). cadmpeg types sketches, datums, extrudes and revolves;
 what it leaves `unresolved` is built from CADIR's native layer: FreeCAD's objects and properties
 (`fcstd.rs`: Pad, Pocket, Revolution, Groove, boxes and cylinders, Part's Cut/Fuse/Common, a
 stored shape that is the only body), Fusion's parameter scopes
@@ -275,7 +275,12 @@ with history (checked headless with `drop-file`).
   `compute_identical`/`compute_optimized` save Fusion's "identical"/"optimized" pattern
   shortcuts (instances not recomputed against the part): cadrs computes each instance, the
   accurate result, and does not copy the shortcut.
-- [ ] FreeCAD: datum planes and points, Part::Extrusion, Part::Thickness, stored shapes.
+- [ ] FreeCAD, the 3 with a body left: `core_operations` (PartDesign datums, Draft, Hole,
+  LinearPattern; Part's Extrusion, Revolution, Loft, Sweep, Mirroring, Fillet, Chamfer,
+  Thickness), `product_assembly` (an assembly: rotated, nested, external and arrayed
+  occurrences, a joint), `core_design_product` (an occurrence and a spreadsheet; the saved
+  body's volume doesn't add up from its objects yet). Done: fillets and chamfers (edges off the
+  saved body), stored shapes from their own `.brp`.
 - [ ] Our SolidWorks reader in the fork, so CADIR carries what `cadrs_sldprt` reads (through
   CADIR today: 1 of 60 public parts' histories rebuild; `cadrs_solidworks`: 142 import, 66 full).
   Done: the reader is in the fork as `crates/cadmpeg-sldprt-tree` (lib `cadrs_sldprt`, a copy;
