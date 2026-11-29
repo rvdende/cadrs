@@ -2330,6 +2330,21 @@ impl Reader<'_> {
                     }
                 }
             }
+            // a hole wizard (cadmpeg's sldprt.md §2): its node (the placement and profile
+            // sketches as children), then its objects walked up to the next feature (2022 on)
+            "moHoleWzd_c" if !legacy && self.version >= 15000 => {
+                self.feature(id)?;
+                let from = self.p;
+                let cp = self.checkpoint();
+                match self.walk_to_next_feature(200) {
+                    Ok(objs) => self.put(id, "objs", objs),
+                    Err(_) => {
+                        self.rollback(cp);
+                        self.p = from;
+                        return Err(ArchiveError::NoReader { class: format!("{class} (after its node)"), at });
+                    }
+                }
+            }
             // features whose layout after the node isn't decoded yet: their node is read (so a
             // feature the tree steps over keeps its name and class), then the read stops here
             "moRefSurface_c"
@@ -3212,7 +3227,13 @@ impl Reader<'_> {
                     self.put(id, "comment", c);
                 }
             }
-            if short {
+            // (id −1 but the full form, a node inside a feature (a hole's profile, 2022): its
+            // remainder's string and tail where a full node with no children has them)
+            let full_anyway = short
+                && self.b.get(self.p + 55..self.p + 63)
+                    == Some(&[0xff, 0xfe, 0xff, 0x00, 0x00, 0xff, 0xff, 0x00][..])
+                && self.peek_u16_at(self.p + 6) == 0;
+            if short && !full_anyway {
                 self.skip(2)?;
                 return Ok(());
             }
@@ -3889,14 +3910,24 @@ impl Reader<'_> {
             let s = self.f64()?;
             self.put(id, "scale2", s);
             self.skip(5)?;
-        } else if (11000..12000).contains(&self.version)
+        } else if !self.legacy
+            && (11000..12000).contains(&self.version) | (self.version >= 15000)
             && self.class_at(self.p).is_some_and(|c| c == "moRefPlane_c")
             && self.peek_u16_at(self.p + 2) == 0
         {
+            // (and a hole's sketch, 2022: its plane written inside it)
             // (on an assembly's plane, 2018: the sketch's copy of it, a plane feature written
             // inside it, no placement)
             let h = self.object()?;
             self.put(id, "own_plane", h);
+            return Ok(());
+        } else if !self.legacy
+            && self
+                .class_at(self.p)
+                .is_some_and(|c| c.ends_with("ProfileFeature_c"))
+        {
+            // (a sketch inside its feature (a hole's, 2022): no placement, the feature's next
+            // sketch follows at once)
             return Ok(());
         } else {
             self.skip(6)?;
