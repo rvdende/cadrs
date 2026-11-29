@@ -1,4 +1,5 @@
-//! A SolidWorks part as a new document, with its feature history (`cadrs_solidworks`).
+//! A SolidWorks part as a new document, with its feature history (`cadrs_solidworks`); and
+//! a Fusion or FreeCAD part the same way, from the design history cadmpeg reads (`cadrs_cadir`).
 //!
 //! The import replays the part's features and rebuilds them, which takes a while: it runs on
 //! its own thread, and [`poll_imports`] stores the document when it is done. Into an open
@@ -26,7 +27,13 @@ pub fn is_part(path: &std::path::Path) -> bool {
         != cadrs_core::import::SolidWorksImporter::Cadmpeg;
     path.extension().is_some_and(|e| {
         (ours && e.eq_ignore_ascii_case("sldprt")) || e.eq_ignore_ascii_case("sldasm")
-    })
+    }) || is_cadir_part(path)
+}
+
+/// Whether `path` is a Fusion or FreeCAD part, whose history comes through CADIR.
+pub fn is_cadir_part(path: &std::path::Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("f3d") || e.eq_ignore_ascii_case("fcstd"))
 }
 
 /// Whether `path` is a SolidWorks assembly.
@@ -35,7 +42,15 @@ pub fn is_assembly(path: &std::path::Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("sldasm"))
 }
 
-type Outcome = Result<cadrs_solidworks::Imported, String>;
+/// An imported document, its report and whether its history rebuilds the saved body.
+struct Done {
+    doc: cadrs_core::document::Document,
+    meta: cadrs_core::library::DocumentMeta,
+    report: String,
+    matches: bool,
+}
+
+type Outcome = Result<Done, String>;
 
 /// An import running on its own thread.
 #[derive(Component)]
@@ -69,12 +84,26 @@ pub fn import_document(world: &mut World, path: &std::path::Path) {
     let (tx, rx) = std::sync::mpsc::channel();
     let name = file_name.clone();
     let assembly = is_assembly(path);
+    let cadir = is_cadir_part(path);
     let dir = path
         .parent()
         .map(std::path::Path::to_path_buf)
         .unwrap_or_default();
     let _ = cadrs_core::background::spawn("solidworks-import", move || {
-        let out = if assembly {
+        let sw = |i: cadrs_solidworks::Imported| Done {
+            report: i.report.to_string(),
+            matches: i.report.matches,
+            doc: i.doc,
+            meta: i.meta,
+        };
+        let out = if cadir {
+            cadrs_cadir::import(&name, &bytes).map(|i| Done {
+                report: i.report.text(),
+                matches: i.report.matches(),
+                doc: i.doc,
+                meta: cadrs_core::library::DocumentMeta::new(&user, now),
+            })
+        } else if assembly {
             // The parts' files beside the assembly.
             let resolve = |n: &str| {
                 let p = dir.join(n);
@@ -88,9 +117,9 @@ pub fn import_document(world: &mut World, path: &std::path::Path) {
                     })
                 })
             };
-            cadrs_solidworks::assembly::import_assembly(&bytes, &name, &resolve, &user, now)
+            cadrs_solidworks::assembly::import_assembly(&bytes, &name, &resolve, &user, now).map(sw)
         } else {
-            cadrs_solidworks::import_part(&bytes, &name, &user, now)
+            cadrs_solidworks::import_part(&bytes, &name, &user, now).map(sw)
         };
         let _ = tx.send(out);
     });
@@ -127,10 +156,10 @@ fn poll_imports(world: &mut World) {
         world.despawn(e);
         match outcome {
             Ok(imported) => {
-                for line in imported.report.to_string().lines() {
+                for line in imported.report.lines() {
                     info!("{line}");
                 }
-                let partial = !imported.report.matches;
+                let partial = !imported.matches;
                 crate::landing::add_imported_document(
                     world,
                     imported.doc,
@@ -144,7 +173,11 @@ fn poll_imports(world: &mut World) {
                         &mut commands,
                         &theme,
                         Notification::info(tr_with(
-                            "io-import-solidworks-partial",
+                            if is_cadir_part(std::path::Path::new(&file_name)) {
+                                "io-import-history-partial"
+                            } else {
+                                "io-import-solidworks-partial"
+                            },
                             &[("name", &file_name)],
                         ))
                         .seconds(8.0)

@@ -2731,6 +2731,7 @@ version = "0.2.10"
 dependencies = [
  "bevy",
  "blake3",
+ "cadrs_cadir",
  "cadrs_core",
  "cadrs_drawing",
  "cadrs_easyeda",

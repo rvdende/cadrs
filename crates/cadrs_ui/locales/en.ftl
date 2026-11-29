@@ -5707,6 +5707,8 @@ io-import-kernel-stopped = the kernel thread stopped
 # { $name } is the file's name, { $error } why its import failed.
 io-import-of-failed = Import of { $name } failed: { $error }
 io-import-solidworks-partial = { $name }: not every feature could be rebuilt, so the part as SolidWorks saved it is in its own tab beside the history
+# A Fusion or FreeCAD part imported with its history, where not every feature rebuilt.
+io-import-history-partial = { $name }: not every feature could be rebuilt, so the part as it was saved is in its own tab beside the history
 # What the file holds: { $format } is its format (STEP, IGES…); one part, used once.
 io-import-summary-assembly-1-1 = { $format } file: an assembly of 1 part with 1 instance
 # What the file holds: { $format } is its format (STEP, IGES…), { $instances } how many times its one part is used.
