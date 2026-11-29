@@ -305,6 +305,18 @@ pub fn replay(
     for f in &tree.features {
         r.feature(f, report);
     }
+    // The tree read only partly: the features after where it stopped aren't replayed, so
+    // SolidWorks' saved body stands in for them (the history up to there kept, suppressed).
+    if tree.error.is_some() && r.tail_stand_in() {
+        report.features.push(FeatureReport {
+            name: "(the features not read)".into(),
+            kind: "the feature tree reads only partly".into(),
+            outcome: FeatureOutcome::StandIn(
+                "the features after where the tree's read stopped aren't replayed".into(),
+            ),
+            notes: Vec::new(),
+        });
+    }
     if r.checked.0 > 0 {
         report.notes.push(format!(
             "{} of {} features checked build SolidWorks' body after them",
@@ -708,6 +720,71 @@ impl Replay<'_> {
     /// Puts SolidWorks' body after feature `f` (which wasn't replayed) in its place: an Import
     /// of it, the part features before it suppressed (kept, as the history they are). The replay
     /// goes on from that body.
+    /// SolidWorks' saved body in place of everything replayed so far (suppressed), when the
+    /// parts the replay has aren't it: for the features after a partly read tree.
+    fn tail_stand_in(&mut self) -> bool {
+        let Some((partition, _)) = self.partition.as_ref() else {
+            return false;
+        };
+        let (Some(want), got) = (self.exact, Shape::of(&self.parts)) else {
+            return false;
+        };
+        if got.is_some_and(|g| want.matches(&g) || want.same_but_faces(&g)) {
+            return false;
+        }
+        let Ok(step) = cadrs_parasolid::transmit_to_step(partition) else {
+            return false;
+        };
+        if step.bodies == 0 {
+            return false;
+        }
+        let earlier: Vec<FeatureId> = self
+            .s
+            .doc
+            .element(self.el)
+            .map(|e| {
+                e.features()
+                    .iter()
+                    .filter(|x| x.is_part_feature())
+                    .map(|x| x.id)
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.stood_in.extend(earlier.iter().copied());
+        if !earlier.is_empty() {
+            let _ = self.s.run(&cadrs_core::commands::SetSuppressed {
+                element: self.el,
+                features: earlier,
+                suppressed: true,
+                label: "Suppress".into(),
+            });
+        }
+        let id = FeatureId::new();
+        if self
+            .s
+            .run(&cadrs_core::import::AddImport {
+                element: self.el,
+                feature: id,
+                file_name: "Saved body.step".into(),
+                bytes: std::sync::Arc::new(step.step.into_bytes()),
+                y_axis_up: true,
+                units: None,
+            })
+            .is_err()
+        {
+            return false;
+        }
+        self.rename(id, "Features not read (SolidWorks body)");
+        let mut scratch = FeatureReport {
+            name: String::new(),
+            kind: String::new(),
+            outcome: FeatureOutcome::Full,
+            notes: Vec::new(),
+        };
+        self.rebuild(id, &mut scratch);
+        true
+    }
+
     fn stand_in(&mut self, f: &sw::Feature) -> bool {
         let Some(mark) = f.mark else { return false };
         // Only for a feature that changed the body (not a sketch, a plane): the body after it
