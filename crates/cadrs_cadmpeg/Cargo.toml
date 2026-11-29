@@ -4,12 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Native CAD files (SolidWorks, Fusion, Inventor, CATIA, …) turned into STEP by cadmpeg, for Import"
+description = "Native CAD files (SolidWorks, Fusion, Inventor, CATIA, …) turned into STEP by the cadmpeg program, for Import"
 
 [dependencies]
-cadmpeg-registry.workspace = true
-cadmpeg-ir.workspace = true
-cadmpeg-core.workspace = true
+cadrs_fs.workspace = true
 
 [dev-dependencies]
 cadrs_kernel.workspace = true

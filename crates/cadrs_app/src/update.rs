@@ -10,8 +10,10 @@
 //! - The upgrade replaces this install in place: the release archive for this platform
 //!   (`cadrs-v<version>-x86_64-linux.tar.gz` or `…-windows.zip`, see `tools/release/package.sh`)
 //!   is downloaded and unpacked beside the executable, then the executable and `libraries/` are
-//!   swapped for the new ones and the app restarts. The running executable is renamed rather
-//!   than overwritten (Windows can't delete it while it runs); the next start removes it.
+//!   swapped for the new ones, and cadmpeg (the program Import reads other CAD programs' files
+//!   with, `cadrs_cadmpeg`) for its new one, and the app restarts. The running executable is
+//!   renamed rather than overwritten (Windows can't delete it while it runs); the next start
+//!   removes it.
 //! - A build that isn't an install (run from a checkout's `target/`, with no `libraries/` beside
 //!   it), or a platform with no release archive, gets a link to the release page instead. macOS
 //!   is one for now: its release is a disk image of a signed app bundle (#103), and swapping files
@@ -959,12 +961,21 @@ fn old_exe(exe: &Path) -> PathBuf {
     exe.with_extension("old")
 }
 
-/// Removes what the last update left: the executable it replaced (still running then).
+/// cadmpeg's executable, beside cadrs's in an install (`cadrs_cadmpeg::program`).
+const CADMPEG: &str = if cfg!(windows) {
+    "cadmpeg.exe"
+} else {
+    "cadmpeg"
+};
+
+/// Removes what the last update left: the executables it replaced (still running then).
 fn remove_old_executable() {
     if let Ok(exe) = std::env::current_exe() {
-        let old = old_exe(&exe);
-        if cadrs_fs::is_file(&old) {
-            let _ = cadrs_fs::remove_file(old);
+        let cadmpeg = exe.with_file_name(CADMPEG);
+        for old in [old_exe(&exe), old_exe(&cadmpeg)] {
+            if cadrs_fs::is_file(&old) {
+                let _ = cadrs_fs::remove_file(old);
+            }
         }
     }
 }
@@ -1016,11 +1027,42 @@ fn download_and_swap(
         &dir.join("libraries"),
         &new_libraries,
     )?;
+    // cadmpeg after them: without the new one, Import reads native files with the old.
+    let new_cadmpeg = root.join(CADMPEG);
+    if cadrs_fs::is_file(&new_cadmpeg)
+        && let Err(e) = replace_program(&dir.join(CADMPEG), &new_cadmpeg)
+    {
+        warn!("update: cadmpeg stays as it was: {e}");
+    }
     // The rest (README.md, the licenses) is nice to have.
     for f in ["README.md", "LICENSE-APACHE", "LICENSE-MIT"] {
         if cadrs_fs::is_file(root.join(f)) {
             let _ = cadrs_fs::copy(root.join(f), dir.join(f));
         }
+    }
+    Ok(())
+}
+
+/// Puts the program `new` in place of `program`, which is moved aside first: Windows can't
+/// replace one that is running (an Import reading a file), only rename it; the next start
+/// removes it.
+fn replace_program(program: &Path, new: &Path) -> Result<(), String> {
+    let old = old_exe(program);
+    if cadrs_fs::exists(&old) {
+        cadrs_fs::remove_file(&old).map_err(|e| err("remove", &old, e))?;
+    }
+    let had = cadrs_fs::exists(program);
+    if had {
+        cadrs_fs::rename(program, &old).map_err(|e| err("move", program, e))?;
+    }
+    if let Err(e) = cadrs_fs::rename(new, program) {
+        if had {
+            let _ = cadrs_fs::rename(&old, program);
+        }
+        return Err(err("move", new, e));
+    }
+    if had && !cfg!(windows) {
+        let _ = cadrs_fs::remove_file(&old);
     }
     Ok(())
 }
@@ -1230,6 +1272,24 @@ mod tests {
         assert!(dir.join("libraries/b").is_file());
         assert!(!dir.join("libraries/a").exists());
         assert!(!dir.join("libraries.old").exists());
+        let _ = cadrs_fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cadmpeg_is_replaced_or_put_in_place() {
+        let dir = std::env::temp_dir().join(format!("cadrs-update-cadmpeg-{}", std::process::id()));
+        let _ = cadrs_fs::remove_dir_all(&dir);
+        cadrs_fs::create_dir_all(&dir).unwrap();
+        let program = dir.join(CADMPEG);
+        // An install from before cadmpeg was a program of its own has none.
+        cadrs_fs::write(dir.join("new"), "1").unwrap();
+        replace_program(&program, &dir.join("new")).unwrap();
+        assert_eq!(cadrs_fs::read_to_string(&program).unwrap(), "1");
+        cadrs_fs::write(dir.join("new"), "2").unwrap();
+        replace_program(&program, &dir.join("new")).unwrap();
+        assert_eq!(cadrs_fs::read_to_string(&program).unwrap(), "2");
+        assert!(!dir.join("new").exists());
+        assert_eq!(cadrs_fs::exists(old_exe(&program)), cfg!(windows));
         let _ = cadrs_fs::remove_dir_all(&dir);
     }
 }

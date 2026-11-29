@@ -3,8 +3,10 @@
 //! `.cargo/config.toml`) builds in release and runs it.
 //!
 //! The executable is copied with the built-in `libraries/` beside it (the app reads them there),
-//! so rebuilding the checkout never pulls the executable from under a running install. The new
-//! install is assembled beside the old one and then swapped in.
+//! and cadmpeg, the program Import reads other CAD programs' files with, when it is beside the
+//! executable (`tools/cadmpeg/install.sh` puts it in `target/release/`), so rebuilding the
+//! checkout never pulls the executable from under a running install. The new install is
+//! assembled beside the old one and then swapped in.
 //!
 //! - **Linux**: `~/.local/opt/cadrs/` (the executable stripped: the debug symbols are a third of
 //!   it), `~/.local/bin/cadrs` linked to it, and `~/.local/share/applications/cadrs.desktop` with
@@ -84,6 +86,16 @@ fn assemble(dir: &Path, exe: &Path, libraries: &Path) -> Result<(), String> {
     std::fs::copy(exe, &installed).map_err(|e| err("copy", exe, e))?;
     #[cfg(target_os = "linux")]
     let _ = std::process::Command::new("strip").arg(&installed).status();
+    // cadmpeg beside cadrs, where it looks for it (`cadrs_cadmpeg::program`); in a bundle,
+    // `Contents/MacOS/` too, which is for code.
+    let cadmpeg = format!("cadmpeg{}", std::env::consts::EXE_SUFFIX);
+    if let Some(from) = exe
+        .parent()
+        .map(|d| d.join(&cadmpeg))
+        .filter(|p| p.is_file())
+    {
+        std::fs::copy(&from, bin.join(&cadmpeg)).map_err(|e| err("copy", &from, e))?;
+    }
     let resources = dir.join(resources_dir());
     copy_dir(libraries, &resources.join("libraries")).map_err(|e| err("copy", libraries, e))?;
     #[cfg(target_os = "macos")]

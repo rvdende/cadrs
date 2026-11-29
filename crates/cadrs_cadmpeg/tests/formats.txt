@@ -1,0 +1,21 @@
+FORMAT     READ   WRITE  EXTENSIONS
+fcstd      yes    yes    fcstd
+f3d        yes    yes    f3d, f3z
+inventor   yes    no     ipt, iam
+solidedge  yes    no     par, psm, asm
+ironcad    yes    no     ics
+sldprt     yes    yes    sldprt
+catia      yes    no     catpart
+creo       yes    no     prt
+nx         yes    no     prt
+rhino      yes    yes    3dm
+step       yes    yes    step, stp
+iges       yes    yes    iges, igs
+sat        yes    no     sat, sab, smt, smb
+pvz        yes    no     pvz
+edrawings  yes    no     easm, eprt
+usd        yes    yes    usd, usda, usdc, usdz
+onshape    yes    no     onshape-bundle
+cadir      yes    yes    cadir, json
+
+`cadmpeg dialects [FORMAT]` lists the dialects of each format.

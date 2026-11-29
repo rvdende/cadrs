@@ -80,6 +80,20 @@ jobs:
       - name: Build
         run: cargo build --release --locked -p cadrs
 
+      # cadmpeg, the program Import reads other CAD programs' files with, at tools/cadmpeg/REV,
+      # beside cadrs for package.sh. Cached by tools/cadmpeg's files, outside target/.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/cadmpeg
+          key: cadmpeg-release-linux-${{ hashFiles('tools/cadmpeg/*') }}
+
+      - name: Build cadmpeg
+        env:
+          CADMPEG_DIR: ${{ runner.temp }}/cadmpeg
+        run: |
+          tools/cadmpeg/install.sh --out target/release
+          rm -rf "$RUNNER_TEMP/cadmpeg/build"
+
       - name: Package
         run: tools/release/package.sh linux target/release/cadrs
 
@@ -142,6 +156,20 @@ jobs:
       - name: Build
         run: cargo build --release --locked --target x86_64-pc-windows-gnu -p cadrs
 
+      # cadmpeg, the program Import reads other CAD programs' files with, at tools/cadmpeg/REV,
+      # beside cadrs for package.sh. Cached by tools/cadmpeg's files, outside target/.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/cadmpeg
+          key: cadmpeg-release-windows-${{ hashFiles('tools/cadmpeg/*') }}
+
+      - name: Build cadmpeg
+        env:
+          CADMPEG_DIR: ${{ runner.temp }}/cadmpeg
+        run: |
+          tools/cadmpeg/install.sh --target x86_64-pc-windows-gnu --out target/x86_64-pc-windows-gnu/release
+          rm -rf "$RUNNER_TEMP/cadmpeg/build"
+
       - name: Package
         run: tools/release/package.sh windows target/x86_64-pc-windows-gnu/release/cadrs.exe
 
@@ -194,7 +222,7 @@ jobs:
           $setup = (Get-Item dist\*-setup.exe).FullName
           Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
           $app = "$env:LOCALAPPDATA\Programs\cadrs"
-          foreach ($f in "$app\cadrs.exe", "$app\libraries", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\cadrs.lnk") {
+          foreach ($f in "$app\cadrs.exe", "$app\cadmpeg.exe", "$app\libraries", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\cadrs.lnk") {
             if (-not (Test-Path $f)) { throw "not installed: $f" }
           }
           & "$app\cadrs.exe" --help | Out-Null
@@ -245,12 +273,31 @@ jobs:
       - name: Build (Intel)
         run: cargo build --release --locked -p cadrs --target x86_64-apple-darwin
 
-      - name: Universal executable
+      # cadmpeg, the program Import reads other CAD programs' files with, at tools/cadmpeg/REV,
+      # for both, as cadrs. Cached by tools/cadmpeg's files, outside target/.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/cadmpeg/aarch64-apple-darwin
+            ${{ runner.temp }}/cadmpeg/x86_64-apple-darwin
+          key: cadmpeg-release-macos-${{ hashFiles('tools/cadmpeg/*') }}
+
+      - name: Build cadmpeg
+        env:
+          CADMPEG_DIR: ${{ runner.temp }}/cadmpeg
+        run: |
+          tools/cadmpeg/install.sh --target aarch64-apple-darwin
+          tools/cadmpeg/install.sh --target x86_64-apple-darwin
+          rm -rf "$RUNNER_TEMP/cadmpeg/build"
+
+      - name: Universal executables
         run: |
           mkdir -p target/universal
-          lipo -create -output target/universal/cadrs \
-            target/aarch64-apple-darwin/release/cadrs target/x86_64-apple-darwin/release/cadrs
-          lipo -info target/universal/cadrs
+          for exe in cadrs cadmpeg; do
+            lipo -create -output target/universal/$exe \
+              target/aarch64-apple-darwin/release/$exe target/x86_64-apple-darwin/release/$exe
+            lipo -info target/universal/$exe
+          done
 
       - name: Package
         run: tools/release/package.sh macos target/universal/cadrs

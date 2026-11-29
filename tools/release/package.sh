@@ -6,8 +6,10 @@
 #                                    universal Apple silicon and Intel executable)
 #   package.sh web <dir>           → dist/cadrs-v<version>-web.tar.gz (the browser build's folder,
 #                                    tools/web/build.sh; the site at https://cadrs.net)
-# Each holds the stripped executable, the built-in libraries/, README.md and the licenses; the
-# macOS one holds them as the app bundle cadrs.app (`cadrs --bundle`, as `cadrs --install` makes
+# Each holds the stripped executable, the built-in libraries/, README.md and the licenses, and
+# cadmpeg (the program Import reads other CAD programs' files with, tools/cadmpeg), which has to
+# be beside the executable given, as tools/cadmpeg/install.sh puts it, with its license as
+# LICENSE-cadmpeg; the macOS one holds them as the app bundle cadrs.app (`cadrs --bundle`, as `cadrs --install` makes
 # it), ad-hoc signed, beside a link to /Applications to drag it to. Used by
 # tools/release/build.sh and .github/workflows/release.yml.
 set -euo pipefail
@@ -35,6 +37,15 @@ case "$platform" in
         ;;
     linux) exe_name=cadrs strip=strip ;;
     windows) exe_name=cadrs.exe strip=x86_64-w64-mingw32-strip ;;
+esac
+case "$platform" in
+    windows) cadmpeg="$(dirname "$exe")/cadmpeg.exe" ;;
+    *) cadmpeg="$(dirname "$exe")/cadmpeg" ;;
+esac
+[[ -f "$cadmpeg" ]] || { echo "no $cadmpeg: tools/cadmpeg/install.sh builds it" >&2; exit 1; }
+
+case "$platform" in
+    linux | windows) ;;
     macos)
         name="cadrs-v$version-universal-macos"
         dir="$dist/$name"
@@ -46,13 +57,19 @@ case "$platform" in
         cp "$exe" "$tmp"
         strip -x "$tmp"
         codesign --force --sign - "$tmp"
+        # cadmpeg beside it, where `--bundle` takes it from into Contents/MacOS, signed as
+        # nested code has to be before the bundle is.
+        cp "$cadmpeg" "$dist/cadmpeg"
+        codesign --force --sign - "$dist/cadmpeg"
         "$tmp" --bundle "$dir/cadrs.app" --libraries "$root/libraries"
-        rm -f "$tmp"
-        # The executable is the bundle's only code (`libraries/` is in Contents/Resources), so
+        rm -f "$tmp" "$dist/cadmpeg"
+        [[ -f "$dir/cadrs.app/Contents/MacOS/cadmpeg" ]] || { echo "no cadmpeg in cadrs.app" >&2; exit 1; }
+        # The executables are the bundle's only code (`libraries/` is in Contents/Resources), so
         # no --deep: that signs whatever looks like nested code.
         codesign --force --sign - "$dir/cadrs.app"
         codesign --verify --deep --strict "$dir/cadrs.app"
         cp README.md LICENSE-APACHE LICENSE-MIT "$dir/"
+        cp tools/cadmpeg/LICENSE "$dir/LICENSE-cadmpeg"
         ln -s /Applications "$dir/Applications"
         hdiutil create -volname "cadrs $version" -srcfolder "$dir" -ov -format UDZO "$dist/$name.dmg"
         ls -l "$dist/$name.dmg"
@@ -65,7 +82,9 @@ rm -rf "$dir"
 mkdir -p "$dir"
 cp "$exe" "$dir/$exe_name"
 "$strip" "$dir/$exe_name"
+cp "$cadmpeg" "$dir/"
 cp README.md LICENSE-APACHE LICENSE-MIT "$dir/"
+cp tools/cadmpeg/LICENSE "$dir/LICENSE-cadmpeg"
 # The built-in symbols, footprints and 3D models: the app reads them from `libraries/` beside
 # the executable.
 cp -r libraries "$dir/"

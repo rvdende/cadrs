@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the release archives for Linux and Windows into dist/:
 #   cadrs-v<version>-x86_64-linux.tar.gz, cadrs-v<version>-x86_64-windows.zip, SHA256SUMS.txt
-# (each archive: the stripped executable, the built-in libraries/, README.md and the licenses).
+# (each archive: the stripped executable, cadmpeg beside it (tools/cadmpeg), the built-in
+# libraries/, README.md and the licenses).
 #
 # - Linux is built in the `cadrs-linux-build` container (Ubuntu 22.04, see the Dockerfile here),
 #   so the binary needs only glibc 2.35. Its build output stays in target/linux-release and it
@@ -52,9 +53,11 @@ docker run --rm \
     -e CARGO_INCREMENTAL=0 \
     -e CARGO_PROFILE_RELEASE_LTO=thin \
     -e RUSTUP_TOOLCHAIN="$toolchain" \
-    "$image" cargo build --release --locked -p cadrs
+    "$image" bash -c "cargo build --release --locked -p cadrs && \
+        CADMPEG_DIR=/src/target/linux-release/cadmpeg tools/cadmpeg/install.sh --out target/linux-release/release"
 
 cargo build --release --locked --target x86_64-pc-windows-gnu -p cadrs
+tools/cadmpeg/install.sh --target x86_64-pc-windows-gnu
 
 rm -rf "$dist"
 tools/release/package.sh linux target/linux-release/release/cadrs

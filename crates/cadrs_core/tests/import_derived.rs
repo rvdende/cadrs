@@ -996,11 +996,20 @@ fn bracket_fixture_volume() {
 }
 
 #[test]
-#[cfg(feature = "native-import")]
 fn import_a_solidworks_part_through_cadmpeg() {
     // Another CAD program's file (cadmpeg's CC0 corpus: a 20 × 10 mm rectangle extruded 10 mm in
     // SolidWorks): cadmpeg turns it into STEP as it is picked, and the Import keeps that STEP,
-    // under the file's own name, so it rebuilds as a STEP import does.
+    // under the file's own name, so it rebuilds as a STEP import does. Skipped without the
+    // cadmpeg program (tools/cadmpeg/install.sh), except where CADRS_REQUIRE_CADMPEG says it is
+    // there (CI).
+    if !cadrs_cadmpeg::available() {
+        assert!(
+            std::env::var_os("CADRS_REQUIRE_CADMPEG").is_none(),
+            "no cadmpeg: tools/cadmpeg/install.sh"
+        );
+        eprintln!("no cadmpeg: skipped");
+        return;
+    }
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../fixtures/cadmpeg/plane_front_blind.SLDPRT"

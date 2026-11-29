@@ -1,7 +1,7 @@
 # cadmpeg test files
 
 Native CAD files from [cadmpeg](https://github.com/cadmpeg/cadmpeg)'s public corpus, for the tests
-of Import through cadmpeg (`crates/cadrs_core/tests/import_derived.rs`).
+of Import through cadmpeg (`crates/cadrs_core/tests/import_derived.rs`, `crates/cadrs_cadmpeg`).
 
 | File | From | Author | Licence | What it is |
 |---|---|---|---|---|

@@ -1,6 +1,7 @@
 //! cadmpeg's own public test files (its `corpus/`, beside this checkout), turned into STEP and
 //! read by cadrs's STEP import: the whole way an Import of a native file goes. Skipped when the
-//! corpus isn't there (`CADMPEG_CORPUS` names another folder).
+//! corpus isn't there (`CADMPEG_CORPUS` names another folder), or there is no cadmpeg program
+//! (`tools/cadmpeg/install.sh`).
 
 use cadrs_kernel::Kernel;
 
@@ -19,6 +20,10 @@ fn native_files_import_as_solids() {
         eprintln!("no cadmpeg corpus: skipped");
         return;
     };
+    if !cadrs_cadmpeg::available() {
+        eprintln!("no cadmpeg: skipped");
+        return;
+    }
     for name in [
         "sldprt/Pair1/plane_front_blind.SLDPRT",
         "f3d/region_A.f3d",

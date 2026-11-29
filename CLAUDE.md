@@ -92,6 +92,10 @@ Onshape-style CAD in Rust + Bevy (main, 0.21-dev). Local notes in `docs/` (git-i
   `Cargo.lock` to the branch's head. bevy_iroh comes from its `bevy-main` branch, which asks
   for the same Bevy.
 - `cadrs_core` and `cadrs_sketch` don't depend on bevy.
+- Import of other CAD programs' files (SolidWorks, Fusion, …) runs cadmpeg, a program of its own
+  beside cadrs (`cadrs_cadmpeg`), not a library of it: `tools/cadmpeg/install.sh` builds it at the
+  commit in `tools/cadmpeg/REV` into `target/release/` (`CADRS_CADMPEG=<path>` names another).
+  Without it the app offers no native formats; the releases carry it and CI's "cadmpeg" job tests it.
 - Library parts are data, never code: `libraries/<Library>/<name>.symbol.ron|.footprint.ron`,
   read at runtime. `cargo run -r -p cadrs_libgen -- libraries` rewrites the built-in ones from
   their generators. The library browser's JLCPCB parts tab (`cadrs_easyeda`) downloads parts
