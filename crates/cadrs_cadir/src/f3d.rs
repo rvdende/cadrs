@@ -93,11 +93,14 @@ impl Builder<'_> {
             Some("RemoveBody") => self.f3d_remove_body(f, name),
             Some("Revolve") => self.f3d_revolve(f, name, sc),
             Some("Loft") => self.f3d_loft(f, name, sc),
-            Some("MeshTessellate") => self.f3d_mesh_copy(f, name),
-            // (the mesh turned back into a solid: its copy is one already)
-            Some("Convert Mesh") => Ok(Outcome::Partial(
-                "the mesh turned back into a solid, which its copy is already".into(),
-            )),
+            // (a mesh beside each body: no body in cadrs or in the saved body, until converted)
+            Some("MeshTessellate") => {
+                self.meshed = self.s.parts(self.el).iter().map(|p| p.id).collect();
+                Ok(Outcome::Partial(
+                    "a mesh of each body, which is no body until it is converted".into(),
+                ))
+            }
+            Some("Convert Mesh") => self.f3d_mesh_copy(f, name),
             Some(k) => Err(format!("Fusion {k} is not imported yet")),
             None => Err("its Fusion record has no kind".into()),
         }
@@ -1106,14 +1109,13 @@ impl Builder<'_> {
 }
 
 impl Builder<'_> {
-    /// A body tessellated into a mesh beside it: the mesh made as an exact copy of each body
-    /// (cadrs keeps no mesh bodies; the copy is the more accurate).
+    /// Meshes converted into solids: an exact copy of each body tessellated (the converted
+    /// mesh's faces are its triangles; the copy is the more accurate).
     fn f3d_mesh_copy(&mut self, f: &Value, name: &str) -> Result<Outcome, String> {
         use cadrs_core::transform::{TransformFeature, TransformType};
-        let parts: Vec<cadrs_core::ids::PartId> =
-            self.s.parts(self.el).iter().map(|p| p.id).collect();
+        let parts = std::mem::take(&mut self.meshed);
         if parts.is_empty() {
-            return Err("no body to tessellate".into());
+            return Err("no mesh to convert".into());
         }
         let x = TransformFeature {
             transform_type: TransformType::TranslateXyz,
@@ -1127,7 +1129,7 @@ impl Builder<'_> {
         let id = self.add(f, name, "Transform", FeatureKind::Transform(x))?;
         Ok(self.outcome(
             id,
-            Some("its mesh made as an exact copy of the body".into()),
+            Some("each mesh made as an exact copy of its body".into()),
         ))
     }
 }

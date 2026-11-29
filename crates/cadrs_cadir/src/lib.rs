@@ -634,6 +634,9 @@ struct Builder<'a> {
     ir: &'a Value,
     /// The saved body's shape, to choose among readings of what the records don't settle.
     exact: Option<Shape>,
+    /// The bodies tessellated into meshes (none in cadrs, nor in the saved body) until a
+    /// conversion makes them solids.
+    meshed: Vec<cadrs_core::ids::PartId>,
     /// The saved body's triangles, to find the edges a feature rounded off it.
     saved_tris: Vec<[Vec3; 3]>,
     /// Each cadrs feature's component (CADIR's `component` of the feature it was built for).
@@ -784,6 +787,7 @@ impl<'a> Builder<'a> {
             saved_tris: Vec::new(),
             ir,
             exact: None,
+            meshed: Vec::new(),
             component_of: HashMap::new(),
             occurrences: arr(ir, &["model", "occurrences"])
                 .iter()
