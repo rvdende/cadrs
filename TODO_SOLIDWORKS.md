@@ -273,6 +273,10 @@ new documents with history (checked headless with `drop-file`).
   in `decode.rs`, before `design_v11::project`, a v10 `FeatureDefinition` for each such feature
   from our tree (matched by name; cadmpeg's ids are `sldprt:model:feature#<stream>:<n>`), which
   the existing projections then type. Then `cargo update -p cadmpeg-registry` here.
+  Traced: `design_v11::project` (and so its extrude projection) runs only where the part has
+  both a rollback and equation managers (`decode.rs`, the two `project_design` calls); in other
+  parts (4803f393) the design layer is the timeline's classification alone (`design_v11::tree`
+  → `operation::operation`), every extrude `Unresolved`. Our tree has to reach both paths.
 
 ### Kernel
 - [ ] `cadrs_core/tests/shell_opening_blends.rs` (3 tests) fails on main too (checked at
