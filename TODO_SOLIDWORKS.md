@@ -257,7 +257,7 @@ Counts are from the last public sweep: how many feature rows end that way across
 
 ### Other formats through CADIR (`cadrs_cadir`)
 State 2026-11-29 (cadmpeg's corpus): FreeCAD 44 of 53 histories rebuild their saved body (9
-before), Fusion 41 of 77 (none before; rolled-back features left out, copied components, fillets, suppressed pattern instances chosen against the saved body). cadmpeg types sketches, datums, extrudes and revolves;
+before), Fusion 45 of 77 (none before; symmetric patterns, rolled-back features left out, copied components, fillets, suppressed pattern instances chosen against the saved body). cadmpeg types sketches, datums, extrudes and revolves;
 what it leaves `unresolved` is built from CADIR's native layer: FreeCAD's objects and properties
 (`fcstd.rs`: Pad, Pocket, Revolution, Groove, boxes and cylinders, Part's Cut/Fuse/Common, a
 stored shape that is the only body), Fusion's parameter scopes
