@@ -4339,12 +4339,12 @@ impl Replay<'_> {
                 None => fr.notes.push("a removed face was not found".into()),
             }
         }
-        let t = x
-            .thickness
-            .as_ref()
-            .ok_or("its thickness is not read")?
-            .value
-            * 1000.0;
+        // (its thickness not read: the one that builds SolidWorks' body after it, below)
+        let read_t = x.thickness.as_ref().map(|d| d.value * 1000.0);
+        if read_t.is_none() && self.mark_after(f).is_none() {
+            return Err("its thickness is not read".into());
+        }
+        let t = read_t.unwrap_or(1.0);
         // Its open faces not read: the planar faces of the part that SolidWorks' body after it
         // has nothing on (no face on that plane, facing the same way).
         let mut hollow = x.faces.is_empty();
@@ -4359,15 +4359,71 @@ impl Replay<'_> {
                 hollow = false;
             }
         }
-        let kind = FeatureKind::Shell(ShellFeature {
-            faces,
-            hollow,
-            parts: self.parts.iter().map(|p| p.id).collect(),
-            thickness: t,
-            thickness_expr: format!("{} mm", fmt_num(t)),
-            ..ShellFeature::default()
-        });
-        self.add(f, "Shell", kind, fr).map(|_| ())
+        let parts: Vec<_> = self.parts.iter().map(|p| p.id).collect();
+        let make = |t: f64| {
+            FeatureKind::Shell(ShellFeature {
+                faces: faces.clone(),
+                hollow,
+                parts: parts.clone(),
+                thickness: t,
+                thickness_expr: format!("{} mm", fmt_num(t)),
+                ..ShellFeature::default()
+            })
+        };
+        let id = self.add(f, "Shell", make(t), fr)?;
+        if read_t.is_none() {
+            // The body grows with the wall: the thickness whose volume is SolidWorks' body's
+            // after it, by bisection (within half the part's smallest extent), then rounded to
+            // 0.01 mm.
+            let want = self
+                .mark_after(f)
+                .and_then(|m| self.saved_at(m))
+                .map(|(s, _)| s);
+            let Some(want) = want else {
+                return Err("its thickness is not read".into());
+            };
+            let max = self
+                .exact
+                .map(|x| {
+                    (0..3)
+                        .map(|k| x.bbox[k + 3] - x.bbox[k])
+                        .fold(f64::INFINITY, f64::min)
+                        / 2.0
+                })
+                .unwrap_or(10.0)
+                .max(0.1);
+            let vol = |r: &mut Self, t: f64, fr: &mut FeatureReport| -> Option<f64> {
+                r.set_kind(id, make(t), fr);
+                if r.s.error(r.el, id).is_some() {
+                    return None;
+                }
+                Shape::of(&r.parts).map(|s| s.volume)
+            };
+            let (mut lo, mut hi) = (0.001_f64, max);
+            for _ in 0..30 {
+                let mid = (lo + hi) / 2.0;
+                match vol(self, mid, fr) {
+                    Some(v) if v < want.volume => lo = mid,
+                    Some(_) => hi = mid,
+                    None => hi = mid,
+                }
+            }
+            let t = ((lo + hi) / 2.0 * 100.0).round() / 100.0;
+            self.set_kind(id, make(t), fr);
+            fr.notes.retain(|n| !n.starts_with("rebuild error"));
+            if self.fit_after(f).is_some_and(|k| k > 0) {
+                fr.notes.push(format!(
+                    "its thickness, {} mm, found from SolidWorks' body after it",
+                    fmt_num(t)
+                ));
+            } else {
+                return Err(
+                    "its thickness is not read (none tried builds SolidWorks' body after it)"
+                        .into(),
+                );
+            }
+        }
+        Ok(())
     }
 }
 
