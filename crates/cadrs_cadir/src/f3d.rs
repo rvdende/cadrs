@@ -152,12 +152,10 @@ impl Builder<'_> {
                 .map(|v| v * 10.0)
         };
         let mut partial = None;
-        if num(fixed, &["taper_angle", "value"])
+        // (its taper as the extrude's draft, its sign which way the sides lean)
+        let taper = num(fixed, &["taper_angle", "value"])
             .or_else(|| num(fixed, &["taper_angle", "scalar", "value"]))
-            .is_some_and(|a| a.abs() > 1e-12)
-        {
-            partial = Some("its taper is not imported yet".into());
-        }
+            .filter(|a| a.abs() > 1e-12);
         if fixed.get("side_one_offset").is_some() {
             partial = Some("its start offset is not imported yet".into());
         }
@@ -179,7 +177,30 @@ impl Builder<'_> {
             end: EndType::Blind,
             ..ExtrudeFeature::default()
         };
-        let d = cm("along_distance").ok_or("its distance is not read")?;
+        if let Some(a) = taper {
+            let deg = a.abs().to_degrees();
+            x.draft = Some(cadrs_core::draft::ExtrudeDraft {
+                angle: deg,
+                expr: format!("{} deg", fmt_num(deg)),
+                flip: a < 0.0,
+            });
+        }
+        // (no fixed distances: parameter-driven ones; the last two lengths the feature owns are
+        // its along and against distances, as a fixed one's parameters come)
+        let owned = st(f, &["id"])
+            .map(|fid| self.owned_lengths(fid))
+            .unwrap_or_default();
+        let from_params = cm("along_distance").is_none() && owned.len() >= 2;
+        let (along, against) = if from_params {
+            (Some(owned[owned.len() - 2]), Some(owned[owned.len() - 1]))
+        } else {
+            (cm("along_distance"), cm("against_distance"))
+        };
+        if from_params {
+            partial = Some("its distances taken from the parameters it owns".into());
+        }
+        let d = along.ok_or("its distance is not read")?;
+        let base_flip = x.flip;
         x.flip ^= d < 0.0;
         x.depth = d.abs();
         x.depth_expr = format!("{} mm", fmt_num(d.abs()));
@@ -192,13 +213,34 @@ impl Builder<'_> {
                 x.depth_expr = format!("{} mm", fmt_num(x.depth));
             }
             Some("two_sided_distance") => {
-                let d2 = cm("against_distance").ok_or("its second distance is not read")?;
-                x.second = Some(EndCondition {
-                    end: EndType::Blind,
-                    depth: d2.abs(),
-                    depth_expr: format!("{} mm", fmt_num(d2.abs())),
-                    ..EndCondition::default()
-                });
+                // (signed: it runs from −against to along on the normal; both on one side, a
+                // start offset and a depth, the far way flipped)
+                let d2 = against.ok_or("its second distance is not read")?;
+                let (a, b) = ((-d2).min(d), (-d2).max(d));
+                let mm = |v: f64| format!("{} mm", fmt_num(v));
+                x.flip = base_flip;
+                if a < 0.0 && b > 0.0 {
+                    x.depth = b;
+                    x.depth_expr = mm(b);
+                    x.second = Some(EndCondition {
+                        end: EndType::Blind,
+                        depth: -a,
+                        depth_expr: mm(-a),
+                        ..EndCondition::default()
+                    });
+                } else {
+                    let (start, far) = if a >= 0.0 { (a, b) } else { (-b, -a) };
+                    x.flip ^= a < 0.0;
+                    x.depth = far - start;
+                    x.depth_expr = mm(far - start);
+                    if start > 1e-9 {
+                        x.start_offset = Some(cadrs_core::document::Offset {
+                            value: start,
+                            expr: mm(start),
+                            flip: false,
+                        });
+                    }
+                }
             }
             Some(e) => return Err(format!("an extent {e} is not imported yet")),
             None => return Err("its extent is not read".into()),
