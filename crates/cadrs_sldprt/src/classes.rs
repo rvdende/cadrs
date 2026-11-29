@@ -155,6 +155,15 @@ impl Reader<'_> {
                 self.skip_before_object(lens, false)?;
                 let first = self.objects.len();
                 match self.object() {
+                    // (a null slot, then the data, in 2012-2014)
+                    Ok(Val::Null)
+                        if self
+                            .class_at(self.p)
+                            .is_some_and(|c| c.ends_with("RefPlnData_c") || c.ends_with("AxisData_c")) =>
+                    {
+                        let d = self.object()?;
+                        self.put(id, "data", d);
+                    }
                     Ok(d) => self.put(id, "data", d),
                     Err(e) => {
                         // the frame read before the rest stopped still places the plane
