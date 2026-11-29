@@ -663,8 +663,16 @@ impl<'a> Builder<'a> {
             let op = s(f, &["definition", "operation"]).unwrap_or(&Value::Null);
             let kind = st(op, &["kind"]).unwrap_or("?").to_string();
             let suppressed = s(f, &["suppressed", "value"]).and_then(|v| v.as_bool()) == Some(true);
+            // (a Fusion feature after the timeline marker: not in the saved state)
+            let rolled_back = st(f, &["native_ref"])
+                .and_then(|n| self.f3d.by_id.get(n))
+                .and_then(|sc| s(sc, &["tail_flags", "rolled_back"]))
+                .and_then(|b| b.as_bool())
+                == Some(true);
             let outcome = if suppressed {
                 Outcome::Skipped("suppressed".into())
+            } else if rolled_back {
+                Outcome::Skipped("rolled back (after the timeline marker)".into())
             } else {
                 match self.feature(f, &name, &kind, op) {
                     Ok(o) => o,
