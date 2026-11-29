@@ -685,6 +685,7 @@ impl<'a> Builder<'a> {
             "datum" => self.datum(f, name, v),
             "extrude" => self.extrude(f, name, v),
             "revolve" => self.revolve(f, name, v),
+            "pattern" => self.pattern(f, name, v),
             "native" => Err(format!(
                 "{} (not typed by cadmpeg)",
                 st(v, &["kind"]).unwrap_or("a native feature")
@@ -1140,6 +1141,110 @@ impl<'a> Builder<'a> {
             }
         }
         Ok(self.outcome(id, partial))
+    }
+
+    /// A linear pattern of bodies: each direction (its resolved vector, as the default plane
+    /// facing that way), count and pitch. The seed bodies a format names natively (Fusion's
+    /// operand groups) are taken as the only body there is.
+    fn pattern(&mut self, f: &Value, name: &str, v: &Value) -> Result<Outcome, String> {
+        use cadrs_core::document::DirectionRef;
+        use cadrs_core::pattern::{LinearDirection, PatternFeature, PatternKind, PatternType};
+        let seeds_kind = st(v, &["seeds", "kind"]);
+        if !matches!(seeds_kind, Some("bodies" | "features")) {
+            return Err(format!(
+                "a pattern of {} is not imported yet",
+                seeds_kind.unwrap_or("?")
+            ));
+        }
+        // (features: the cadrs features of those picked)
+        let seed_features: Vec<FeatureId> = arr(v, &["seeds", "features", "picks", "value"])
+            .iter()
+            .filter_map(|p| st(p, &["target", "value"]))
+            .filter_map(|id| self.built.get(id).copied())
+            .collect();
+        if seeds_kind == Some("features") && seed_features.is_empty() {
+            return Err("the features it patterns were not built".into());
+        }
+        if st(v, &["layout", "kind"]) != Some("linear") {
+            return Err(format!(
+                "a {} pattern is not imported yet",
+                st(v, &["layout", "kind"]).unwrap_or("?")
+            ));
+        }
+        let parts = self.s.parts(self.el);
+        let seed = match (seeds_kind, parts.as_slice()) {
+            (Some("features"), _) => None,
+            (_, [seed]) => Some(seed.id),
+            _ => {
+                return Err(format!(
+                    "its seed bodies are not named ({} bodies)",
+                    parts.len()
+                ));
+            }
+        };
+        let lay = s(v, &["layout", "value"]).unwrap_or(&Value::Null);
+        let dir_of = |b: &Self, d: &Value| -> Option<(DirectionRef, bool)> {
+            let r = b.dir(s(d, &["direction", "resolved"])?)?;
+            let k = (0..3).find(|&k| r[k].abs() > 1.0 - 1e-9)?;
+            let plane = match k {
+                0 => PlaneRef::Right,
+                1 => PlaneRef::Front,
+                _ => PlaneRef::Top,
+            };
+            let n = plane.frame().normal();
+            Some((DirectionRef::PlaneNormal(plane), dot(n, r) < 0.0))
+        };
+        let run_of = |b: &Self, d: &Value| -> Option<(u32, f64)> {
+            let sp = s(d, &["run", "spacing"])?;
+            let count = b.amount(s(sp, &["value", "count"])?)? as u32;
+            // (a pitch between instances, or the span from the first to the last)
+            let pitch = match st(sp, &["kind"])? {
+                "pitch" => b.amount(s(sp, &["value", "pitch"])?)?,
+                "span" if count > 1 => b.amount(s(sp, &["value", "span"])?)? / f64::from(count - 1),
+                "span" => 0.0,
+                _ => return None,
+            } * b.scale;
+            Some((count, pitch))
+        };
+        let first = s(lay, &["first"]).ok_or("its first direction is not read")?;
+        let (dir, flip) = dir_of(self, first).ok_or("its direction is not an axis")?;
+        let (count, pitch) = run_of(self, first).ok_or("its spacing is not read")?;
+        let mut x = PatternFeature {
+            kind: PatternKind::Linear,
+            pattern_type: if seed.is_some() {
+                PatternType::Part
+            } else {
+                PatternType::Feature
+            },
+            parts: seed.into_iter().collect(),
+            features: seed_features,
+            first: LinearDirection {
+                direction: Some(dir),
+                distance: pitch,
+                distance_expr: format!("{} mm", fmt_num(pitch)),
+                count,
+                flip,
+                ..LinearDirection::default()
+            },
+            ..PatternFeature::default()
+        };
+        if let Some(second) = s(lay, &["second"])
+            && let Some((c2, p2)) = run_of(self, second)
+            && c2 > 1
+        {
+            let (d2, f2) = dir_of(self, second).ok_or("its second direction is not an axis")?;
+            x.second_on = true;
+            x.second = LinearDirection {
+                direction: Some(d2),
+                distance: p2,
+                distance_expr: format!("{} mm", fmt_num(p2)),
+                count: c2,
+                flip: f2,
+                ..LinearDirection::default()
+            };
+        }
+        let id = self.add(f, name, "Pattern", FeatureKind::Pattern(x))?;
+        Ok(self.outcome(id, None))
     }
 
     fn set_kind(&mut self, id: FeatureId, kind: FeatureKind) {
