@@ -167,7 +167,11 @@ Counts are from the last public sweep: how many feature rows end that way across
   looks in `pre` only before 2022) but makes 3 other parts read less, the lookup 1 more; both
   reverted. What's missing is a check of a delta against the stream: a class defined right after
   the stretch whose tag later comes before another class's data (here `b286` before an
-  AngleDim's) means the delta is short.
+  AngleDim's) means the delta is short. In 03afebf4 (2024) the same early end: its sketch's
+  sgSketch stops at 23750, before a section of about 1500 bytes (empty strings in runs: 24041,
+  24045, 24049, …; the sketch has a moDisplayRevolveDim_c) and its chains (moSketchChain_c
+  defined at 25287); the planner then steps 23774..25645 as a slot of its own. That section's
+  layout is not known yet.
 - [x] **2010** (2 public parts): no `ResolvedFeatures` stream; the tree is read from `Config-0`'s
   comments folder on (`feature_archive`), with the shorter pre-2011 node tail. Its lights and
   default planes still step over.
