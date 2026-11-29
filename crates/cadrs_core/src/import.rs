@@ -349,6 +349,14 @@ impl ImportFeature {
 /// there), another configuration's; else the first body any other stream holds.
 fn solidworks_step(bytes: &[u8]) -> Result<cadrs_parasolid::StepOut, String> {
     let doc = cadrs_sldprt::SwDocument::read(bytes)?;
+    solidworks_document_step(&doc)
+}
+
+/// A SolidWorks document's saved body as STEP: the active configuration's partition with its
+/// local bodies (else another configuration's, else any embedded body).
+pub fn solidworks_document_step(
+    doc: &cadrs_sldprt::SwDocument,
+) -> Result<cadrs_parasolid::StepOut, String> {
     let mut configs: Vec<u32> = doc.partition_streams().iter().map(|p| p.0).collect();
     if let Some(a) = doc.active_config() {
         configs.retain(|&c| c != a);

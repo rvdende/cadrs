@@ -206,9 +206,8 @@ struct Replay<'a> {
     /// The saved configuration's partition and its deltas (the bodies after each feature),
     /// when the part has no imported bodies (those are outside the deltas).
     partition: Option<(Vec<u8>, Vec<Vec<u8>>)>,
-    /// The active configuration's partition as saved (its first section), whatever the tree
-    /// holds.
-    final_partition: Option<Vec<u8>>,
+    /// SolidWorks' saved body as STEP, where the tree reads only partly.
+    final_step: Option<String>,
     /// The body SolidWorks had after each rollback mark, as imported (cached).
     saved_at: HashMap<u32, Option<(Shape, Vec<Part>)>>,
     /// Features checked against SolidWorks' body after them, and how many matched.
@@ -265,19 +264,13 @@ pub fn replay(
             )
     });
     // (the saved body as a whole, whatever the tree holds: for a stand-in of its unread end)
-    let final_partition = (|| {
-        let n = sw.active_config()?;
-        let name = sw
-            .partition_streams()
-            .into_iter()
-            .find(|p| p.0 == n)?
-            .1
-            .to_string();
-        let stream = sw.streams.streams.get(&name)?;
-        cadrs_sldprt::container::sections(stream, 0)
-            .into_iter()
-            .next()
-    })();
+    let final_step = tree
+        .error
+        .is_some()
+        .then(|| cadrs_core::import::solidworks_document_step(sw).ok())
+        .flatten()
+        .filter(|o| o.bodies > 0)
+        .map(|o| o.step);
     let partition = (!imports)
         .then(|| {
             let n = sw.active_config()?;
@@ -304,7 +297,7 @@ pub fn replay(
         sketch_order: Vec::new(),
         consumed: std::collections::HashSet::new(),
         partition,
-        final_partition,
+        final_step,
         saved_at: HashMap::new(),
         checked: (0, 0),
         links: Vec::new(),
@@ -741,19 +734,13 @@ impl Replay<'_> {
     /// SolidWorks' saved body in place of everything replayed so far (suppressed), when the
     /// parts the replay has aren't it: for the features after a partly read tree.
     fn tail_stand_in(&mut self) -> bool {
-        let Some(partition) = self.final_partition.as_ref() else {
+        let Some(step) = self.final_step.clone() else {
             return false;
         };
         let (Some(want), got) = (self.exact, Shape::of(&self.parts)) else {
             return false;
         };
         if got.is_some_and(|g| want.matches(&g) || want.same_but_faces(&g)) {
-            return false;
-        }
-        let Ok(step) = cadrs_parasolid::transmit_to_step(partition) else {
-            return false;
-        };
-        if step.bodies == 0 {
             return false;
         }
         let earlier: Vec<FeatureId> = self
@@ -784,7 +771,7 @@ impl Replay<'_> {
                 element: self.el,
                 feature: id,
                 file_name: "Saved body.step".into(),
-                bytes: std::sync::Arc::new(step.step.into_bytes()),
+                bytes: std::sync::Arc::new(step.into_bytes()),
                 y_axis_up: true,
                 units: None,
             })
