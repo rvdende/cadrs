@@ -100,9 +100,13 @@ impl Shape {
         let volume = solids
             .iter()
             .map(|p| {
+                // (the exact volume, unless its integration gave none for a solid that has
+                // one: then the mesh's)
                 p.mass
                     .as_ref()
-                    .map_or_else(|| p.solid.volume(), |m| m.volume)
+                    .map(|m| m.volume)
+                    .filter(|&v| v > 0.0)
+                    .unwrap_or_else(|| p.solid.volume())
             })
             .sum();
         let mut bbox = [
