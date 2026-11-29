@@ -225,25 +225,57 @@ impl Builder<'_> {
             if (2..=12).contains(&n) {
                 let mut sets: Vec<Vec<usize>> = (0..n).map(|i| vec![i]).collect();
                 sets.extend((0..n).map(|k| (0..n).filter(|&i| i != k).collect()));
-                for set in sets {
-                    let mut y = x.clone();
-                    y.sketches.clear();
-                    y.regions = set
+                // (then, adding material, the regions whose own result lies within the saved
+                // body's extent: together, then every few of them)
+                let mut inside: Vec<usize> = Vec::new();
+                let mut chosen = None;
+                let mut k = 0;
+                while k < sets.len() {
+                    let set = sets[k].clone();
+                    k += 1;
+                    let (ok, shape) = self.f3d_try_regions(id, &x, sketch, &regs, &set, &want);
+                    if ok {
+                        chosen = Some(set);
+                        break;
+                    }
+                    if set.len() == 1
+                        && x.op != BooleanOp::Remove
+                        && shape.is_some_and(|g| {
+                            (0..3).all(|j| {
+                                g.bbox[j] >= want.bbox[j] - 0.05
+                                    && g.bbox[j + 3] <= want.bbox[j + 3] + 0.05
+                            })
+                        })
+                    {
+                        inside.push(set[0]);
+                    }
+                    if k == n && inside.len() >= 2 && inside.len() <= 8 {
+                        let m = inside.len();
+                        let mut subsets: Vec<Vec<usize>> = (1u32..(1 << m))
+                            .filter(|b| b.count_ones() >= 2)
+                            .map(|b| {
+                                (0..m)
+                                    .filter(|&i| b & (1 << i) != 0)
+                                    .map(|i| inside[i])
+                                    .collect()
+                            })
+                            .collect();
+                        subsets.sort_by_key(|v: &Vec<usize>| std::cmp::Reverse(v.len()));
+                        for (j, sub) in subsets.into_iter().enumerate() {
+                            sets.insert(k + j, sub);
+                        }
+                    }
+                }
+                if let Some(set) = chosen {
+                    x.sketches.clear();
+                    x.regions = set
                         .iter()
                         .map(|&i| cadrs_core::document::RegionRef::new(sketch, &regs[i]))
                         .collect();
-                    self.set_kind(id, FeatureKind::Extrude(y.clone()));
-                    if self.error(id).is_none()
-                        && crate::Shape::of(&self.s.parts(self.el))
-                            .is_some_and(|g| want.matches(&g))
-                    {
-                        x = y;
-                        partial = Some(format!(
-                            "{} of its sketch's {n} regions, chosen against the saved body",
-                            set.len()
-                        ));
-                        break;
-                    }
+                    partial = Some(format!(
+                        "{} of its sketch's {n} regions, chosen against the saved body",
+                        set.len()
+                    ));
                 }
                 self.set_kind(id, FeatureKind::Extrude(x.clone()));
             }
@@ -1131,5 +1163,32 @@ impl Builder<'_> {
             id,
             Some("each mesh made as an exact copy of its body".into()),
         ))
+    }
+}
+
+impl Builder<'_> {
+    /// Extrude `id` (`x`) of `set` of `regs` instead: whether it builds `want`, and what it
+    /// builds.
+    fn f3d_try_regions(
+        &mut self,
+        id: cadrs_core::ids::FeatureId,
+        x: &ExtrudeFeature,
+        sketch: cadrs_core::ids::FeatureId,
+        regs: &[cadrs_sketch::region::Region],
+        set: &[usize],
+        want: &crate::Shape,
+    ) -> (bool, Option<crate::Shape>) {
+        let mut y = x.clone();
+        y.sketches.clear();
+        y.regions = set
+            .iter()
+            .map(|&i| cadrs_core::document::RegionRef::new(sketch, &regs[i]))
+            .collect();
+        self.set_kind(id, FeatureKind::Extrude(y));
+        if self.error(id).is_some() {
+            return (false, None);
+        }
+        let g = crate::Shape::of(&self.s.parts(self.el));
+        (g.is_some_and(|g| want.matches(&g)), g)
     }
 }
