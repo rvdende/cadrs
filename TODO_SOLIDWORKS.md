@@ -165,6 +165,11 @@ Counts are from the last public sweep: how many feature rows end that way across
   than anything a chamfer makes; the difference starts in an earlier feature.
 - [ ] 6ccc1814's chamfer follows a hole wizard that isn't replayed (its sketch's plane not read).
 
+- [ ] 54b05886/d381ebab's Boss-Extrude3 (up to surface, 4 replayed as blind): the kernel's "open
+  shell" failure there (a 5e-8 mm sliver edge one side only) is fixed (`drop_open_slivers`), but no
+  candidate builds SolidWorks' body after it yet; its Cut-Extrude4's sketch (feature 10) is not
+  replayed.
+
 ### Reader: feature trees that read only partly (the biggest lever)
 - [ ] Index drift after a step-over (most "unknown class index" stops): look for the read
   that ended a feature too early or late before the step-over, not at the step-over's delta. In
