@@ -251,6 +251,19 @@ Counts are from the last public sweep: how many feature rows end that way across
   compare.
 - [ ] Wrap: type `moEmboss_c`/`moWrap_c` in the reader and replay onto cadrs's Wrap.
 
+### Other formats through CADIR (`cadrs_cadir`)
+State 2026-11-29 (cadmpeg's corpus): FreeCAD 40 of 53 histories rebuild their saved body (9
+before), Fusion 26 of 77 (none before). cadmpeg types sketches, datums, extrudes and revolves;
+what it leaves `unresolved` is built from CADIR's native layer: FreeCAD's objects and properties
+(`fcstd.rs`: Pad, Pocket, Revolution, Groove, boxes and cylinders), Fusion's parameter scopes
+(`f3d.rs`: extrudes with their regions, combines). Shared: B-spline sketch curves as Bézier
+pieces, linear patterns. The app opens `.f3d` and `.FCStd` as new documents with history.
+- [ ] Fusion: R-/C-Patterns cadmpeg doesn't type, WorkPlane/WorkAxis, fillets, chamfers,
+  revolves (no axis in their records yet), components (NewComponent), Reverse Normal.
+- [ ] FreeCAD: datum planes and points, Part::Extrusion, Part::Thickness, stored shapes.
+- [ ] Patterns: circular, and a body pattern's seeds where there is more than one body.
+- [ ] Move our SolidWorks reader into the fork, so CADIR carries what `cadrs_sldprt` reads.
+
 ### Kernel
 - [ ] 871e670c 圆角2: "the boolean built a face that doesn't close: p-curve gap" after a local
   fillet.
