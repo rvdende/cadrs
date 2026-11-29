@@ -162,7 +162,10 @@ Counts are from the last public sweep: how many feature rows end that way across
   sketch, slots past the count, `Config-0` header/looks/planes/atoms), 2022–2023 reference
   surfaces, imported bodies' marks, saved bodies, reference points, 2025 configuration tables,
   flat patterns, point lights, the spec's feature body head, converted-edge blocks; the reader
-  is deterministic. cadmpeg's `docs/formats/sldprt.md` (Apache-2.0) documents many classes:
+  is deterministic. Also (later 2026-11-29): 2022-on hole wizards (their sketches' own planes, a
+  full node with id −1), sketch chains (a tail of m indices, a string, a count one more than the
+  chains), body headers with several op codes, edges named by trimmed segments, 2024 offset
+  contours (each after 100000 + a code, the box 10 bytes on). cadmpeg's `docs/formats/sldprt.md` (Apache-2.0) documents many classes:
   check it before decoding one.
 - [ ] Remaining stops (63 parts): 42 end on "unknown class index", most after a step-over whose
   index delta was guessed wrong. Fix the first step-over in each part: 27 are sketches
@@ -189,7 +192,21 @@ Counts are from the last public sweep: how many feature rows end that way across
   sample). Move Face's op codes 138 and 205 are outside `body_header`'s 101–130 too.
 - [ ] Per part:
   - d799e9a3 (2017) stops at class 1528 at 88226.
-  - 9494d959: Sketch2's converted-edge list item length.
+  - 9494d959: Sketch2's converted-edge list item length (a second reference that is a face or a
+    `*Ref_w`, 10 bytes before the entity: reading them reads one feature fewer).
+  - 951f2bc1 (2023): a converted-edge block (`u16 4` and edge references after the display
+    dimensions' list, with f64 data before) that only the 2020 layout reads; past it the name
+    isn't where `name_fits` looks. This is what blocks the 2023–2024 start-condition −1 rule (the
+    −1 itself is right in all four parts tried: the next sketch follows it).
+  - 822f5572: Boss-Extrude2's class indices are off by some count from the sketch before it.
+  - 09d353a9: a bounding box after an extrude's per-body chooser with a different tail (u16 n
+    and n codes 1000xx).
+  - e1f38af5, 6ff6c243 (2011 and before): circle dimensions with an entity handle (10 bytes of
+    data); a second dimension follows the first with no tail, and what follows the second
+    isn't a dimension's tail. Not settled.
+  - 636b653d: a cut list's properties end with a count and `moCompFeature_c`s, then a second
+    cut list; reading the first exposes the second, and fewer features read.
+  - 300f9732 (2014, v7000): the solid-bodies folder's node ends early (a node remainder follows).
   - 0739c559 (2015): Boss-Extrude1's 0xc21 mark records and component faces.
   - 4febfc67: a scanned point with id −1 placed 2 mm off the revolve axis; don't guess it (the saved body stands in for its revolve).
   - 636b653d: stops at `moTemplateFlatPattern_c`.
