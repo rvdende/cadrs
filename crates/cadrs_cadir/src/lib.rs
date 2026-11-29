@@ -495,6 +495,10 @@ struct Builder<'a> {
     order: Vec<FeatureId>,
     /// The saved body (STEP), for a stored shape that is the part's only body.
     saved_step: &'a [u8],
+    /// Each cadrs feature's component (CADIR's `component` of the feature it was built for).
+    component_of: HashMap<FeatureId, String>,
+    /// The occurrences: their component and transform (3 rows of rotation and translation).
+    occurrences: Vec<(&'a str, &'a Value)>,
 }
 
 fn s<'v>(v: &'v Value, path: &[&str]) -> Option<&'v Value> {
@@ -636,6 +640,11 @@ impl<'a> Builder<'a> {
             f3d: f3d::scopes(ir),
             order: Vec::new(),
             saved_step: &[],
+            component_of: HashMap::new(),
+            occurrences: arr(ir, &["model", "occurrences"])
+                .iter()
+                .filter_map(|o| Some((st(o, &["prototype"])?, o.get("transform")?)))
+                .collect(),
         }
     }
 
@@ -657,6 +666,164 @@ impl<'a> Builder<'a> {
     }
 
     fn run(&mut self, report: &mut Report) {
+        self.run_features(report);
+        // (where the parts already are the saved body, its occurrences hold them in place)
+        let now = Shape::of(&self.s.parts(self.el));
+        let in_place = report
+            .exact
+            .zip(now)
+            .is_some_and(|(e, g)| e.matches(&g) || e.same_but_faces(&g));
+        if in_place {
+            if !self.occurrences.is_empty() {
+                report.notes.push(
+                    "the components' occurrence placements left out: the saved body has their bodies in place"
+                        .into(),
+                );
+            }
+        } else {
+            self.place_occurrences(report);
+        }
+    }
+
+    /// The parts the features of component `c` made.
+    fn parts_of(&self, c: &str) -> Vec<cadrs_core::ids::PartId> {
+        self.s
+            .parts(self.el)
+            .iter()
+            .map(|p| p.id)
+            .filter(|p| self.component_of.get(&p.feature).is_some_and(|x| x == c))
+            .collect()
+    }
+
+    /// A translation (mm, cadrs's axes) of `t`'s 3×4 transform, when it doesn't rotate.
+    fn translation(&self, t: &Value) -> Option<Vec3> {
+        let rows: Vec<Vec<f64>> = t
+            .as_array()?
+            .iter()
+            .map(|r| {
+                r.as_array()
+                    .map(|r| r.iter().filter_map(|x| x.as_f64()).collect())
+                    .unwrap_or_default()
+            })
+            .collect();
+        if rows.len() != 3 || rows.iter().any(|r| r.len() != 4) {
+            return None;
+        }
+        let identity =
+            (0..3).all(|i| (0..3).all(|j| (rows[i][j] - f64::from(u8::from(i == j))).abs() < 1e-9));
+        if !identity {
+            return None;
+        }
+        self.point(&serde_json::json!({"x": rows[0][3], "y": rows[1][3], "z": rows[2][3]}))
+    }
+
+    /// Each component's bodies placed as its occurrences place it: moved by the first one's
+    /// translation, copied for each further one (Fusion's components, made in their own space).
+    fn place_occurrences(&mut self, report: &mut Report) {
+        use cadrs_core::transform::{TransformFeature, TransformType};
+        let mut by_component: Vec<(&str, Vec<&Value>)> = Vec::new();
+        for (c, t) in &self.occurrences {
+            match by_component.iter_mut().find(|(x, _)| x == c) {
+                Some((_, v)) => v.push(*t),
+                None => by_component.push((*c, vec![*t])),
+            }
+        }
+        for (c, ts) in by_component {
+            let parts = self.parts_of(c);
+            if parts.is_empty() {
+                continue;
+            }
+            let Some(moves) = ts
+                .iter()
+                .map(|t| self.translation(t))
+                .collect::<Option<Vec<Vec3>>>()
+            else {
+                report.rows.push(Row {
+                    name: "(component placement)".into(),
+                    kind: "occurrence".into(),
+                    outcome: Outcome::Skipped("a rotated occurrence is not imported yet".into()),
+                });
+                continue;
+            };
+            let first = moves[0];
+            let step =
+                |d: Vec3, copy: bool, parts: Vec<cadrs_core::ids::PartId>| TransformFeature {
+                    transform_type: TransformType::TranslateXyz,
+                    parts,
+                    copy,
+                    dx: d[0],
+                    dx_expr: format!("{} mm", fmt_num(d[0])),
+                    dy: d[1],
+                    dy_expr: format!("{} mm", fmt_num(d[1])),
+                    dz: d[2],
+                    dz_expr: format!("{} mm", fmt_num(d[2])),
+                    ..TransformFeature::default()
+                };
+            let mut rows = Vec::new();
+            if first.iter().any(|v| v.abs() > 1e-9) {
+                rows.push(step(first, false, parts.clone()));
+            }
+            for m in &moves[1..] {
+                rows.push(step(sub(*m, first), true, parts.clone()));
+            }
+            for (k, t) in rows.into_iter().enumerate() {
+                let id = FeatureId::new();
+                let name = format!("Occurrence {}", k + 1);
+                if run(
+                    self.s,
+                    &AddFeature {
+                        element: self.el,
+                        feature: id,
+                        base_name: "Transform".into(),
+                        kind: FeatureKind::Transform(t),
+                    },
+                )
+                .is_ok()
+                {
+                    self.rename(id, &name);
+                    let outcome = self.outcome(id, None);
+                    report.rows.push(Row {
+                        name,
+                        kind: "occurrence".into(),
+                        outcome,
+                    });
+                }
+            }
+        }
+    }
+
+    /// Fusion's copy of bodies into a component (Copy/Paste, a Base Feature): the bodies the
+    /// other components' features made, copied in place, now this feature's component's.
+    fn insert_bodies(&mut self, f: &Value, name: &str) -> Result<Outcome, String> {
+        use cadrs_core::transform::{TransformFeature, TransformType};
+        let here = st(f, &["component"]).ok_or("its component is not named")?;
+        let parts: Vec<cadrs_core::ids::PartId> = self
+            .s
+            .parts(self.el)
+            .iter()
+            .map(|p| p.id)
+            .filter(|p| self.component_of.get(&p.feature).is_some_and(|c| c != here))
+            .collect();
+        if parts.is_empty() {
+            return Err("no bodies to copy".into());
+        }
+        let x = TransformFeature {
+            transform_type: TransformType::TranslateXyz,
+            parts,
+            copy: true,
+            dx_expr: "0 mm".into(),
+            dy_expr: "0 mm".into(),
+            dz_expr: "0 mm".into(),
+            ..TransformFeature::default()
+        };
+        let id = self.add(f, name, "Transform", FeatureKind::Transform(x))?;
+        Ok(self.outcome(
+            id,
+            Some("the bodies of the other components taken as those it copies".into()),
+        ))
+    }
+
+    fn run_features(&mut self, report: &mut Report) {
         let features = self.features.clone();
         for f in features {
             let name = st(f, &["name"]).unwrap_or("").to_string();
@@ -705,6 +872,9 @@ impl<'a> Builder<'a> {
             "revolve" => self.revolve(f, name, v),
             "pattern" => self.pattern(f, name, v),
             "stored" => self.stored(f, name),
+            "native" if st(v, &["kind"]) == Some("f3d:insert_bodies") => {
+                self.insert_bodies(f, name)
+            }
             "native" => Err(format!(
                 "{} (not typed by cadmpeg)",
                 st(v, &["kind"]).unwrap_or("a native feature")
@@ -1063,6 +1233,9 @@ impl<'a> Builder<'a> {
             self.built.insert(fid.to_string(), id);
         }
         self.order.push(id);
+        if let Some(c) = st(f, &["component"]) {
+            self.component_of.insert(id, c.to_string());
+        }
         Ok(id)
     }
 
