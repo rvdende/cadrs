@@ -979,6 +979,24 @@ impl Reader<'_> {
                 self.put(id, "centre", c);
                 let d = self.f64()?;
                 self.put(id, "diagonal", d);
+                // (2024 on, a feature's profile box: 6 or 8 zero bytes, u16 n and n codes
+                // 1000xx, 4 bytes, then its owner)
+                let short = |r: &Self, z: usize| {
+                    let n = usize::from(r.peek_u16_at(r.p + z));
+                    ((1..=8).contains(&n)
+                        && (100_000..100_100).contains(&r.peek_u32_at(r.p + z + 2))
+                        && r.b.get(r.p..r.p + z).is_some_and(|b| b.iter().all(|&x| x == 0)))
+                    .then_some(n)
+                };
+                if !legacy
+                    && self.version >= 17000
+                    && let Some((z, n16)) = [8, 6].into_iter().find_map(|z| short(self, z).map(|n| (z, n)))
+                {
+                    self.skip(z + 2 + 4 * n16 + 4)?;
+                    let o = self.object()?;
+                    self.put(id, "owner", o);
+                    return Ok(());
+                }
                 self.skip(8)?;
                 let n = self.u32()?;
                 self.skip(4 * n as usize)?;
@@ -3391,7 +3409,10 @@ impl Reader<'_> {
             let n = self.u16()?;
             let c = self.objects_n(n.into())?;
             self.put(id, "chooser", c);
-            if self.skip_to_next_feature(400).is_ok() {
+            // (2025: the objects after the chooser walked first: stepping over them as bytes
+            // loses their indices)
+            let walk_first = !self.legacy && self.version >= 18000;
+            if !walk_first && self.skip_to_next_feature(400).is_ok() {
                 return Ok(());
             }
             // (2020: then the sketch's chains, an array object, and its contour edges as a
