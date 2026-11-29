@@ -200,8 +200,11 @@ Counts are from the last public sweep: how many feature rows end that way across
     −1 itself is right in all four parts tried: the next sketch follows it).
   - 822f5572: Boss-Extrude2 reads now (the profile's objects after its contour chooser were
     stepped over as bytes, 13 indices lost); Boss-Extrude3 fails on class 653, never defined.
-    The kept read's objects (`sw_objs`) hold nothing between 18948 and 33414, where the sketch
-    before it lies, though `sw_stop` lists no step-over there: find how the planner carries it.
+    `sw_slots`: the profile feature (class 223, `moProfileFeature_c`) whose tag is at 18948 is in
+    no slot, no object and no step-over: slot 404 (the extrude) ends at 18948 and the next, the
+    cut, starts at 33414. A trial read of it was rolled back without being logged, so the sketch
+    is missing from the tree and every later index drifts. Find which of the planner's trials
+    (`read_top`'s nested-feature and step-over logic) drops it.
   - 09d353a9: a bounding box after an extrude's per-body chooser with a different tail (u16 n
     and n codes 1000xx).
   - e1f38af5, 6ff6c243 (2011 and before): circle dimensions with an entity handle (10 bytes of
