@@ -91,6 +91,7 @@ impl Builder<'_> {
             Some("C-Pattern") => self.f3d_circ_pattern(f, name, sc),
             Some("Mirror") => self.f3d_mirror(f, name, sc),
             Some("RemoveBody") => self.f3d_remove_body(f, name),
+            Some("Revolve") => self.f3d_revolve(f, name, sc),
             Some(k) => Err(format!("Fusion {k} is not imported yet")),
             None => Err("its Fusion record has no kind".into()),
         }
@@ -849,6 +850,140 @@ impl Builder<'_> {
         Ok(self.outcome(
             id,
             Some("the body it removes is not named: the first taken".into()),
+        ))
+    }
+}
+
+impl Builder<'_> {
+    /// A revolve: the latest sketch before it (the record names no profile), its angles (one
+    /// side, or symmetric), solid or surface; its axis (not in the record) the one of the
+    /// model's axes or the sketch's lines that builds the saved body, else the model's Z.
+    fn f3d_revolve(&mut self, f: &Value, name: &str, sc: &Value) -> Result<Outcome, String> {
+        use cadrs_core::document::{AxisRef, BodyType, OriginAxis, RevolveFeature, RevolveType};
+        let c = s(sc, &["path_feature_construction"]).ok_or("its revolve data is not read")?;
+        let sketch = self
+            .s
+            .doc
+            .element(self.el)
+            .and_then(|e| {
+                e.features()
+                    .iter()
+                    .rev()
+                    .find(|y| y.sketch().is_some())
+                    .map(|y| y.id)
+            })
+            .ok_or("no sketch before it")?;
+        let a1 = num(c, &["angle"])
+            .ok_or("its angle is not read")?
+            .to_degrees();
+        let second = s(c, &["second_side"]);
+        let symmetric = second
+            .and_then(|x| s(x, &["symmetric"]))
+            .and_then(|b| b.as_bool())
+            == Some(true);
+        let a2 = second.and_then(|x| num(x, &["angle"])).map(f64::to_degrees);
+        let (kind, angle) = if symmetric {
+            (RevolveType::Symmetric, a1 + a2.unwrap_or(a1))
+        } else if (a1.abs() - 360.0).abs() < 1e-6 {
+            (RevolveType::Full, 360.0)
+        } else {
+            (RevolveType::Blind, a1.abs())
+        };
+        let op = match st(c, &["operation"]) {
+            Some("join") => BooleanOp::Add,
+            Some("cut") => BooleanOp::Remove,
+            Some("intersect") => BooleanOp::Intersect,
+            _ => BooleanOp::New,
+        };
+        let solid = s(c, &["solid"]).and_then(|b| b.as_bool()) != Some(false);
+        let mut axes = vec![
+            AxisRef::Origin(OriginAxis::Z),
+            AxisRef::Origin(OriginAxis::X),
+            AxisRef::Origin(OriginAxis::Y),
+        ];
+        if let Some(g) = self.geometry(sketch) {
+            for (id, cv) in &g.curves {
+                if matches!(cv.kind, cadrs_sketch::CurveKind::Line { .. }) {
+                    axes.push(AxisRef::SketchCurve {
+                        sketch,
+                        curve: id,
+                    });
+                }
+            }
+        }
+        let x = RevolveFeature {
+            sketches: vec![sketch],
+            body: if solid {
+                BodyType::Solid
+            } else {
+                BodyType::Surface
+            },
+            op,
+            axis: Some(axes[0].clone()),
+            kind,
+            angle,
+            angle_expr: format!("{} deg", fmt_num(angle)),
+            ..RevolveFeature::default()
+        };
+        let id = self.add(f, name, "Revolve", FeatureKind::Revolve(x.clone()))?;
+        if let Some(want) = self.exact {
+            for axis in &axes {
+                for flip in [false, true] {
+                    let mut y = x.clone();
+                    y.axis = Some(axis.clone());
+                    y.flip = flip;
+                    self.set_kind(id, FeatureKind::Revolve(y));
+                    if self.error(id).is_none()
+                        && crate::Shape::of(&self.s.parts(self.el))
+                            .is_some_and(|g| want.matches(&g))
+                    {
+                        return Ok(
+                            self.outcome(id, Some("its axis chosen against the saved body".into()))
+                        );
+                    }
+                }
+            }
+            // (none builds it, other features to come: the axis whose result lies within the
+            // saved body's extent, the most of its area without passing it)
+            let mut best: Option<(f64, AxisRef, bool)> = None;
+            for axis in &axes {
+                for flip in [false, true] {
+                    let mut y = x.clone();
+                    y.axis = Some(axis.clone());
+                    y.flip = flip;
+                    self.set_kind(id, FeatureKind::Revolve(y));
+                    if self.error(id).is_some() {
+                        continue;
+                    }
+                    let Some(g) = crate::Shape::of(&self.s.parts(self.el)) else {
+                        continue;
+                    };
+                    let inside = (0..3).all(|k| {
+                        g.bbox[k] >= want.bbox[k] - 0.05 && g.bbox[k + 3] <= want.bbox[k + 3] + 0.05
+                    });
+                    if inside
+                        && g.area <= want.area * 1.001
+                        && best.as_ref().is_none_or(|b| g.area > b.0)
+                    {
+                        best = Some((g.area, axis.clone(), flip));
+                    }
+                }
+            }
+            if let Some((_, axis, flip)) = best {
+                let mut y = x;
+                y.axis = Some(axis);
+                y.flip = flip;
+                self.set_kind(id, FeatureKind::Revolve(y));
+                return Ok(self.outcome(
+                    id,
+                    Some("its axis the one whose result fits within the saved body".into()),
+                ));
+            }
+            self.set_kind(id, FeatureKind::Revolve(x));
+        }
+        Ok(self.outcome(
+            id,
+            Some("its axis is not in the record: the model's Z taken".into()),
         ))
     }
 }

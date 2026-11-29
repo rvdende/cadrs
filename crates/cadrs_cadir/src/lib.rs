@@ -83,7 +83,12 @@ impl Studio {
 /// body.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shape {
+    /// The solids' volume (mm³), or (`sheet`) the sheets' area (mm²).
     pub volume: f64,
+    /// No solid, only sheets: `volume` is their area.
+    pub sheet: bool,
+    /// The mesh's area (mm²): what a sheet and a closed shell are compared by.
+    pub area: f64,
     /// The solids' faces, together.
     pub faces: usize,
     /// min x, y, z, max x, y, z (mm).
@@ -92,9 +97,12 @@ pub struct Shape {
 
 impl Shape {
     pub fn of(parts: &[Part]) -> Option<Self> {
-        let solids: Vec<&Part> = parts.iter().filter(|p| p.solid.volume() > 0.0).collect();
+        let solids: Vec<&Part> = parts
+            .iter()
+            .filter(|p| p.kind == cadrs_core::parts::PartKind::Solid && p.solid.volume() > 0.0)
+            .collect();
         if solids.is_empty() {
-            return None;
+            return Self::of_sheets(parts);
         }
         let volume = solids
             .iter()
@@ -125,15 +133,62 @@ impl Shape {
             }
         }
         let faces = solids.iter().map(|p| p.solid.faces.len()).sum();
+        let area = Self::of_sheets(parts).map_or(0.0, |s| s.area);
         Some(Self {
             volume,
+            sheet: false,
+            area,
             faces,
             bbox,
         })
     }
 
+    /// Sheets alone (no solid): their mesh's area, faces and extent.
+    fn of_sheets(parts: &[Part]) -> Option<Self> {
+        let tris = triangles(parts);
+        if tris.is_empty() {
+            return None;
+        }
+        let area = tris
+            .iter()
+            .map(|[a, b, c]| {
+                let n = cross(sub(*b, *a), sub(*c, *a));
+                0.5 * dot(n, n).sqrt()
+            })
+            .sum();
+        let mut bbox = [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::INFINITY,
+            -f64::INFINITY,
+            -f64::INFINITY,
+            -f64::INFINITY,
+        ];
+        for t in &tris {
+            for p in t {
+                for k in 0..3 {
+                    bbox[k] = bbox[k].min(p[k]);
+                    bbox[k + 3] = bbox[k + 3].max(p[k]);
+                }
+            }
+        }
+        Some(Self {
+            volume: area,
+            sheet: true,
+            area,
+            faces: parts.iter().map(|p| p.solid.faces.len()).sum(),
+            bbox,
+        })
+    }
+
     fn dv_db(&self, other: &Shape) -> (f64, f64) {
-        let dv = (self.volume - other.volume).abs() / self.volume.abs().max(1e-9);
+        // (a sheet against anything: by area)
+        let (a, b) = if self.sheet || other.sheet {
+            (self.area, other.area)
+        } else {
+            (self.volume, other.volume)
+        };
+        let dv = (a - b).abs() / a.abs().max(1e-9);
         let db = self
             .bbox
             .iter()
@@ -224,6 +279,7 @@ impl Report {
             s += &format!("  note: {n}\n");
         }
         let shape = |x: &Option<Shape>| match x {
+            Some(x) if x.sheet => format!("sheets of {:.3} mm², {} faces", x.volume, x.faces),
             Some(x) => format!("{:.3} mm³, {} faces", x.volume, x.faces),
             None => "none".into(),
         };
@@ -960,6 +1016,10 @@ impl<'a> Builder<'a> {
             "revolve" => self.revolve(f, name, v),
             "pattern" => self.pattern(f, name, v),
             "stored" => self.stored(f, name),
+            // (a surface's normals turned: nothing changes in cadrs' geometry)
+            "native" if st(v, &["kind"]) == Some("f3d:reverse_shape") => Ok(Outcome::Partial(
+                "it turns a surface's normals, which changes nothing in cadrs".into(),
+            )),
             "native" if st(v, &["kind"]) == Some("f3d:insert_bodies") => {
                 self.insert_bodies(f, name)
             }
