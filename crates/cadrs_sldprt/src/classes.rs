@@ -2425,7 +2425,7 @@ impl Reader<'_> {
             // 122 bytes, the bend radius's display object, 15 bytes, the bend table's path,
             // u32 1, a byte, the K-factor's and thickness's display objects, u32 1, u32 0, four
             // strings, then 46 bytes and 4, each followed by a display object
-            "moTemplateSheetMetal_c" | "moSheetMetal_c" if !legacy && (12000..19000).contains(&self.version) => {
+            "moTemplateSheetMetal_c" if !legacy && (12000..19000).contains(&self.version) => {
                 self.feature(id)?;
                 let from = self.p;
                 let cp = self.checkpoint();

@@ -1500,8 +1500,10 @@ pub fn read_resolved_features_with(
 ) -> Archive {
     let modern = b.len() >= 4 && u16::from_le_bytes([b[2], b[3]]) != 0xffff;
     let mut pre: HashMap<u32, &'static str> = HashMap::default();
-    // only a configuration archive read to the end: after a misread its indices drift
-    if let Some(c) = config.filter(|c| c.complete) {
+    // only a configuration archive read to the end (or stopping late, its classes defined
+    // before: modern streams only, whose own first index is stated): after a misread its
+    // indices drift
+    if let Some(c) = config.filter(|c| c.complete || (c.reliable && modern)) {
         for (k, name) in &c.classes {
             pre.insert(*k, crate::config0::class_name(name));
         }

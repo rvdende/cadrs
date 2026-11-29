@@ -23,6 +23,9 @@ pub struct Config0 {
     pub next: u32,
     /// Whether it read to the last byte.
     pub complete: bool,
+    /// Whether its classes can be taken although it didn't read to the end: 60 classes or more
+    /// defined before it stopped.
+    pub reliable: bool,
     pub error: Option<ArchiveError>,
     pub legacy: bool,
     /// The stream's first index.
@@ -51,7 +54,17 @@ pub fn read_config0(b: &[u8], version: u32) -> Config0 {
     };
     let mut best: Option<(Config0, usize)> = None;
     for start in starts {
-        let (c, at) = read_config0_from(b, version, legacy, start);
+        let (mut c, at) = read_config0_from(b, version, legacy, start);
+        // (a read that "completes" defining a handful of classes ran a misread to the end:
+        // a 2025 part's from the wrong start)
+        if c.complete && c.classes.len() < 12 && b.len() > 4000 {
+            c.complete = false;
+            c.error = Some(ArchiveError::Other {
+                message: "a read to the end with too few classes".into(),
+                at: 0,
+            });
+            continue;
+        }
         if c.complete {
             return c;
         }
@@ -86,6 +99,7 @@ fn read_config0_from(b: &[u8], version: u32, legacy: bool, start: u32) -> (Confi
         ) => *at,
         None => r.p,
     };
+    let reliable = !complete && r.classes.len() >= 60;
     let c = Config0 {
         classes: r
             .classes
@@ -94,6 +108,7 @@ fn read_config0_from(b: &[u8], version: u32, legacy: bool, start: u32) -> (Confi
             .collect(),
         next: r.next,
         complete,
+        reliable,
         error,
         legacy,
         start,
