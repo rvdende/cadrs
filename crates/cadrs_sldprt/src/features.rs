@@ -2238,7 +2238,10 @@ impl Cx<'_> {
         Sketch {
             plane,
             rotation: mat(s.list("rot")),
-            offset: s.vec3("offset"),
+            // (a placement read from the wrong bytes is no position a part has: not read)
+            offset: s
+                .vec3("offset")
+                .filter(|o| o.iter().all(|v| v.is_finite() && v.abs() < 100.0)),
             points,
             lines,
             arcs,
