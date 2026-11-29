@@ -169,7 +169,12 @@ impl Shape {
             .zip(&other.bbox)
             .map(|(a, b)| (a - b).abs())
             .fold(0.0, f64::max);
-        db < 0.05 && ((dv < 5e-3 && self.faces == other.faces) || dv < 1e-6)
+        // (or one face more or fewer within a ten-thousandth: a blend's face SolidWorks splits
+        // or merges)
+        db < 0.05
+            && ((dv < 5e-3 && self.faces == other.faces)
+                || dv < 1e-6
+                || (dv < 1e-4 && self.faces.abs_diff(other.faces) <= 1))
     }
 }
 
