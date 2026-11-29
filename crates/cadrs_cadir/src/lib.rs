@@ -1453,9 +1453,17 @@ impl<'a> Builder<'a> {
             ));
         }
         let parts = self.s.parts(self.el);
+        // (bodies named natively: the only one there is, else (several) each alone and then all,
+        // the set that builds the saved body chosen once the pattern is in)
+        let mut seed_sets: Vec<Vec<cadrs_core::ids::PartId>> = Vec::new();
         let seed = match (seeds_kind, parts.as_slice()) {
             (Some("features"), _) => None,
             (_, [seed]) => Some(seed.id),
+            (_, many) if many.len() > 1 && many.len() <= 8 && self.exact.is_some() => {
+                seed_sets = many.iter().map(|p| vec![p.id]).collect();
+                seed_sets.push(many.iter().map(|p| p.id).collect());
+                Some(many[0].id)
+            }
             _ => {
                 return Err(format!(
                     "its seed bodies are not named ({} bodies)",
@@ -1524,8 +1532,29 @@ impl<'a> Builder<'a> {
                 ..LinearDirection::default()
             };
         }
-        let id = self.add(f, name, "Pattern", FeatureKind::Pattern(x))?;
-        Ok(self.outcome(id, None))
+        let id = self.add(f, name, "Pattern", FeatureKind::Pattern(x.clone()))?;
+        let mut partial = None;
+        if !seed_sets.is_empty()
+            && let Some(want) = self.exact
+        {
+            let mut found = false;
+            for set in &seed_sets {
+                let mut y = x.clone();
+                y.parts = set.clone();
+                self.set_kind(id, FeatureKind::Pattern(y));
+                if Shape::of(&self.s.parts(self.el)).is_some_and(|g| want.matches(&g)) {
+                    found = true;
+                    break;
+                }
+            }
+            if found {
+                partial = Some("the bodies it patterns chosen against the saved body".into());
+            } else {
+                self.set_kind(id, FeatureKind::Pattern(x));
+                partial = Some("the bodies it patterns are not named: the first taken".into());
+            }
+        }
+        Ok(self.outcome(id, partial))
     }
 
     /// A shape stored as it is (no history of its own): where it's the part's only feature that
