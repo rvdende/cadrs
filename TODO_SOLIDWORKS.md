@@ -356,6 +356,16 @@ with history (checked headless with `drop-file`).
   in `decode.rs`, before `design_v11::project`, a v10 `FeatureDefinition` for each such feature
   from our tree (matched by name; cadmpeg's ids are `sldprt:model:feature#<stream>:<n>`), which
   the existing projections then type. Then `cargo update -p cadmpeg-registry` here.
+  Plan, from a read of the fork (2026-11-29): the codec's own typed features come from
+  `cadmpeg-codec-sldprt/src/resolved_features/operations.rs` (with `profile_data.rs`,
+  `extrusion_start.rs`, `dimensions.rs`), as v10 `FeatureOperation::Extrude { profile:
+  ProfileRef, direction, start, extent: ExtrudeExtent, op, .. }` in `cadmpeg-ir/src/features.rs`;
+  `design_v11::extrude` then projects those (`swept.rs`, `profile_check.rs`). For each feature it
+  leaves `Unresolved`: find ours by name (`cadmpeg-sldprt-tree`), map its sketch to the codec's
+  sketch id (`ProfileRef::Sketch` of the codec's `ir.model.sketches`, matched by name), its depths
+  to the codec's `ParameterId`s (the KeyWords dimension names, `D1`…), its end condition to
+  `ExtrudeExtent`/`LinearTermination`, and build the record; extrudes first (the largest group),
+  then revolves, fillets and chamfers (their edges: the codec's topology names, the hard part).
   Traced: `design_v11::project` (and so its extrude projection) runs only where the part has
   both a rollback and equation managers (`decode.rs`, the two `project_design` calls); in other
   parts (4803f393) the design layer is the timeline's classification alone (`design_v11::tree`
