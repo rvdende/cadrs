@@ -654,13 +654,33 @@ impl Builder<'_> {
     /// A constant fillet: its radius the length parameter it owns; its edges those of the parts
     /// now that the saved body no longer has (Fusion names them by faces of the saved body).
     fn f3d_fillet(&mut self, f: &Value, name: &str) -> Result<Outcome, String> {
-        use cadrs_core::applied::{EdgeOrFace, FilletFeature};
+        use cadrs_core::applied::FilletFeature;
         let fid = st(f, &["id"]).ok_or("no id")?;
         let r = self
             .owned_lengths(fid)
             .first()
             .copied()
             .ok_or("its radius is not read")?;
+        let entities = self.edges_off_saved(r)?;
+        let n = entities.len();
+        let x = FilletFeature {
+            entities,
+            size: r,
+            size_expr: format!("{} mm", fmt_num(r)),
+            tangent_propagation: true,
+            ..FilletFeature::default()
+        };
+        let id = self.add(f, name, "Fillet", FeatureKind::Fillet(x))?;
+        Ok(self.outcome(id, Some(format!("its {n} edges found from the saved body"))))
+    }
+
+    /// The edges of the bodies there now that lie off the saved body (a blend of `r` takes
+    /// them away): what a fillet or chamfer the file names by its own topology rounds.
+    pub(crate) fn edges_off_saved(
+        &self,
+        r: f64,
+    ) -> Result<Vec<cadrs_core::applied::EdgeOrFace>, String> {
+        use cadrs_core::applied::EdgeOrFace;
         if self.saved_tris.is_empty() {
             return Err("no saved body to find its edges on".into());
         }
@@ -689,16 +709,7 @@ impl Builder<'_> {
         if entities.is_empty() {
             return Err("none of its edges was found off the saved body".into());
         }
-        let n = entities.len();
-        let x = FilletFeature {
-            entities,
-            size: r,
-            size_expr: format!("{} mm", fmt_num(r)),
-            tangent_propagation: true,
-            ..FilletFeature::default()
-        };
-        let id = self.add(f, name, "Fillet", FeatureKind::Fillet(x))?;
-        Ok(self.outcome(id, Some(format!("its {n} edges found from the saved body"))))
+        Ok(entities)
     }
 
     /// The length parameters (mm) feature `fid` owns, in order.

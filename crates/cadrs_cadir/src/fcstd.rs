@@ -144,6 +144,9 @@ impl Builder<'_> {
             "PartDesign::Revolution" | "PartDesign::Groove" => {
                 self.revolution(f, name, obj, t == "PartDesign::Groove")
             }
+            "PartDesign::Fillet" | "PartDesign::Chamfer" => {
+                self.blend(f, name, obj, t == "PartDesign::Chamfer")
+            }
             _ => Err(format!("{t} is not imported yet")),
         }
     }
@@ -569,5 +572,97 @@ impl Builder<'_> {
         };
         let id = self.add(f, name, "Boolean", FeatureKind::Boolean(x))?;
         Ok(self.outcome(id, None))
+    }
+}
+
+impl Builder<'_> {
+    /// A fillet (`Radius`) or chamfer (`Size`, equal distances): FreeCAD names its edges by its
+    /// own topology ("Edge5"), so they are the edges of the body there that lie off the saved
+    /// body.
+    fn blend(
+        &mut self,
+        f: &Value,
+        name: &str,
+        obj: &str,
+        chamfer: bool,
+    ) -> Result<Outcome, String> {
+        use cadrs_core::applied::{ChamferFeature, FilletFeature};
+        let o = self
+            .native
+            .get(obj)
+            .ok_or("its FreeCAD object is not in the file")?;
+        let r = o
+            .f64(if chamfer { "Size" } else { "Radius" })
+            .ok_or("its size is not read")?;
+        let entities = self.edges_off_saved(r)?;
+        let n = entities.len();
+        let kind = if chamfer {
+            FeatureKind::Chamfer(ChamferFeature {
+                entities,
+                distance: r,
+                distance_expr: format!("{} mm", fmt_num(r)),
+                tangent_propagation: true,
+                ..ChamferFeature::default()
+            })
+        } else {
+            FeatureKind::Fillet(FilletFeature {
+                entities,
+                size: r,
+                size_expr: format!("{} mm", fmt_num(r)),
+                tangent_propagation: true,
+                ..FilletFeature::default()
+            })
+        };
+        let id = self.add(f, name, if chamfer { "Chamfer" } else { "Fillet" }, kind)?;
+        Ok(self.outcome(id, Some(format!("its {n} edges found from the saved body"))))
+    }
+}
+
+impl Builder<'_> {
+    /// A FreeCAD object's stored shape: its `.brp` in the archive (OpenCASCADE's text format,
+    /// placed already), imported as it is.
+    pub(crate) fn stored_brp(
+        &mut self,
+        f: &Value,
+        name: &str,
+        obj: &str,
+    ) -> Result<Outcome, String> {
+        use std::io::Read;
+        let o = self
+            .native
+            .get(obj)
+            .ok_or("its FreeCAD object is not in the file")?;
+        let file = o
+            .attr("Shape", "file")
+            .ok_or("its stored shape is not named")?
+            .to_string();
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(self.archive))
+            .map_err(|e| format!("the archive: {e}"))?;
+        let mut bytes = Vec::new();
+        z.by_name(&file)
+            .map_err(|e| format!("{file}: {e}"))?
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("{file}: {e}"))?;
+        let id = cadrs_core::ids::FeatureId::new();
+        crate::run(
+            self.s,
+            &crate::AddImport {
+                element: self.el,
+                feature: id,
+                file_name: format!("{name}.brp"),
+                bytes: std::sync::Arc::new(bytes),
+                y_axis_up: self.up,
+                units: None,
+            },
+        )?;
+        self.rename(id, name);
+        if let Some(fid) = st(f, &["id"]) {
+            self.built.insert(fid.to_string(), id);
+        }
+        self.order.push(id);
+        Ok(self.outcome(
+            id,
+            Some("its stored shape imported (no history in the file)".into()),
+        ))
     }
 }

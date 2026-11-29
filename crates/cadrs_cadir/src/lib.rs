@@ -292,6 +292,8 @@ impl Report {
             shape(&self.replayed),
             if self.matches() {
                 "the history builds the part"
+            } else if self.exact.is_none() && self.replayed.is_none() {
+                "no body saved or built"
             } else {
                 "the history does not build the part"
             }
@@ -383,6 +385,7 @@ pub fn import(file_name: &str, bytes: &[u8]) -> Result<Imported, String> {
     b.saved_step = &d.step;
     b.saved_tris = saved_tris;
     b.exact = report.exact;
+    b.archive = bytes;
     b.run(&mut report);
     report.replayed = Shape::of(&s.parts(el));
     Ok(Imported { doc: s.doc, report })
@@ -634,6 +637,8 @@ struct Builder<'a> {
     ir: &'a Value,
     /// The saved body's shape, to choose among readings of what the records don't settle.
     exact: Option<Shape>,
+    /// The file itself (a FreeCAD archive's stored shapes are read from it).
+    archive: &'a [u8],
     /// The bodies tessellated into meshes (none in cadrs, nor in the saved body) until a
     /// conversion makes them solids.
     meshed: Vec<cadrs_core::ids::PartId>,
@@ -787,6 +792,7 @@ impl<'a> Builder<'a> {
             saved_tris: Vec::new(),
             ir,
             exact: None,
+            archive: &[],
             meshed: Vec::new(),
             component_of: HashMap::new(),
             occurrences: arr(ir, &["model", "occurrences"])
@@ -1691,6 +1697,10 @@ impl<'a> Builder<'a> {
             })
             .count();
         if n != 1 || self.saved_step.is_empty() {
+            // (a FreeCAD object's own shape, stored beside the document)
+            if let Some(obj) = st(f, &["native_ref"]).filter(|o| self.native.contains_key(o)) {
+                return self.stored_brp(f, name, obj);
+            }
             return Err("a stored shape among other features is not imported yet".into());
         }
         let id = FeatureId::new();

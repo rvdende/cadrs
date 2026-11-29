@@ -2787,6 +2787,7 @@ dependencies = [
  "cadrs_core",
  "cadrs_sketch",
  "serde_json",
+ "zip",
 ]
 
 [[package]]
