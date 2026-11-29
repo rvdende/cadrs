@@ -941,28 +941,38 @@ impl<'a> Builder<'a> {
     fn insert_bodies(&mut self, f: &Value, name: &str) -> Result<Outcome, String> {
         use cadrs_core::transform::{TransformFeature, TransformType};
         let here = st(f, &["component"]).ok_or("its component is not named")?;
-        let parts: Vec<cadrs_core::ids::PartId> = self
-            .s
-            .parts(self.el)
-            .iter()
-            .map(|p| p.id)
-            .filter(|p| self.component_of.get(&p.feature).is_some_and(|c| c != here))
-            .collect();
-        if parts.is_empty() {
+        // (the copies keep their bodies' place in the assembly: each source component's copied
+        // as one of its own features, so its placement moves them with it)
+        let mut by_source: Vec<(String, Vec<cadrs_core::ids::PartId>)> = Vec::new();
+        for p in self.s.parts(self.el) {
+            let Some(c) = self.component_of.get(&p.feature).filter(|c| *c != here) else {
+                continue;
+            };
+            match by_source.iter_mut().find(|(x, _)| x == c) {
+                Some((_, v)) => v.push(p.id),
+                None => by_source.push((c.clone(), vec![p.id])),
+            }
+        }
+        if by_source.is_empty() {
             return Err("no bodies to copy".into());
         }
-        let x = TransformFeature {
-            transform_type: TransformType::TranslateXyz,
-            parts,
-            copy: true,
-            dx_expr: "0 mm".into(),
-            dy_expr: "0 mm".into(),
-            dz_expr: "0 mm".into(),
-            ..TransformFeature::default()
-        };
-        let id = self.add(f, name, "Transform", FeatureKind::Transform(x))?;
+        let mut last = None;
+        for (c, parts) in by_source {
+            let x = TransformFeature {
+                transform_type: TransformType::TranslateXyz,
+                parts,
+                copy: true,
+                dx_expr: "0 mm".into(),
+                dy_expr: "0 mm".into(),
+                dz_expr: "0 mm".into(),
+                ..TransformFeature::default()
+            };
+            let id = self.add(f, name, "Transform", FeatureKind::Transform(x))?;
+            self.component_of.insert(id, c);
+            last = Some(id);
+        }
         Ok(self.outcome(
-            id,
+            last.expect("one copy at least"),
             Some("the bodies of the other components taken as those it copies".into()),
         ))
     }

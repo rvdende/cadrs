@@ -336,7 +336,38 @@ impl Builder<'_> {
         if tools.is_empty() {
             return Err("it has no tools".into());
         }
+        // (into a new component: the result made there, the target left as it was)
+        let new_component = st(c, &["destination", "kind"]) == Some("new_component");
         let keep_tools = s(c, &["keep_tools"]).and_then(|b| b.as_bool()) == Some(true);
+        let target = if new_component {
+            // (a copy of the target combined, the target itself left)
+            use cadrs_core::transform::{TransformFeature, TransformType};
+            let before: Vec<cadrs_core::ids::PartId> =
+                self.s.parts(self.el).iter().map(|p| p.id).collect();
+            let copy = TransformFeature {
+                transform_type: TransformType::TranslateXyz,
+                parts: vec![target],
+                copy: true,
+                dx_expr: "0 mm".into(),
+                dy_expr: "0 mm".into(),
+                dz_expr: "0 mm".into(),
+                ..TransformFeature::default()
+            };
+            self.add(
+                f,
+                &format!("{name} (copy)"),
+                "Transform",
+                FeatureKind::Transform(copy),
+            )?;
+            self.s
+                .parts(self.el)
+                .iter()
+                .map(|p| p.id)
+                .find(|p| !before.contains(p))
+                .ok_or("the target's copy was not made")?
+        } else {
+            target
+        };
         let x = match st(c, &["operation"]) {
             Some("join") => BooleanFeature {
                 op: BooleanKind::Union,
