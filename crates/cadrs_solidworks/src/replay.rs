@@ -3885,6 +3885,13 @@ impl Replay<'_> {
         let gone = self.edges_gone_after(f, away);
         let mut out: Vec<Vec<EdgeOrFace>> = Vec::new();
         if !gone.is_empty() && gone != first {
+            // (with the feature built, the edges still to go are those its names missed: with
+            // the named ones, first)
+            if !first.is_empty() {
+                let mut both = first.to_vec();
+                both.extend(gone.iter().filter(|e| !first.contains(e)).copied());
+                out.push(both);
+            }
             out.push(gone.clone());
         }
         for set in [first.to_vec(), gone] {
