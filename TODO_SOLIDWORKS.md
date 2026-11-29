@@ -332,8 +332,10 @@ regions it names by curve ids not found, a loft's sections) is chosen against th
 a sheet result is compared by area. Shared: B-spline sketch curves as Bézier pieces, linear
 patterns. The app imports `.f3d` and `.FCStd` dropped on the documents page as new documents
 with history (checked headless with `drop-file`).
-- [ ] Fusion, the 5 left: `extrude_two_sided_signs` (Extrude5/6's distances are not decoded by
-  cadmpeg; Extrude7's taper), `strip_cut` (a cut's regions not found, and it isn't the last
+- [ ] Fusion, the 5 left: `extrude_two_sided_signs` (Extrude5/6's distances now from the
+  parameters they own, Extrude7's taper as a draft, two-sided sides signed: all 9 build, but
+  56886 mm³ and 42 faces against 48683 and 50; neither −against..along, |against|, nor
+  against..along on the normal gives it, so something else differs too), `strip_cut` (a cut's regions not found, and it isn't the last
   feature, so the saved body can't choose them: its record has 3 `atomic_regions` (loops of
   curves 138/121/129/132/118/126, 141/126/138/132/118, 138/135/132/121/129) and one `regions`
   entry (132, 138, 135, 141) matching none of them exactly; `f3d_regions` reads `regions` only,
