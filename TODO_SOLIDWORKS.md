@@ -341,8 +341,8 @@ with history (checked headless with `drop-file`).
 - [x] `cadrs_core/tests/shell_opening_blends.rs` (3 tests, "the boolean left an open shell"):
   a rounded corner's sphere had its seam edges unsplit where the cylinders and planes beside it
   had them split at a point, so they didn't pair. Fixed in 99a74b7e (`split_at_open_vertices`,
-  before the shells are assembled); the slow sweep in that file passes too. (The earlier note
-  that it followed the machine's state was wrong: the boolean's order of work made it vary.)
+  before the shells are assembled); the slow sweep in that file passes too. Why some earlier
+  builds passed (the note that it followed the machine's state) was not found.
 - [ ] 871e670c 圆角2: "the boolean built a face that doesn't close: p-curve gap" after a local
   fillet.
 - [x] 54b05886: "boolean left an open shell" (a 5e-8 mm sliver edge one side only): dd809c88
