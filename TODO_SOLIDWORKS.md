@@ -287,9 +287,9 @@ new documents with history (checked headless with `drop-file`).
   only though they close (their mesh has a volume; the import now falls back on it). Making a
   closed free shell a solid in `split_into_solids_mapped` and in `exchange::import_model` didn't
   change them, nor writing a general body's solid regions as solids (`cadrs_parasolid` STEP
-  writer): their Parasolid regions aren't solid and their shells aren't marked closed. A fix has
-  to decide from the geometry that the shell closes (every edge with two faces) before making it
-  a solid.
+  writer): their Parasolid regions aren't solid and their shells aren't marked closed; nor did a
+  check that every edge has two faces (`import_model`), so after the STEP round trip their faces
+  don't even share edges: the saved body has to be sewn before it can be a solid.
 - [ ] `cadrs_core/tests/shell_opening_blends.rs` (3 tests) fails on main too (checked at
   a8eafb84): Shell 1 "the boolean left an open shell". CI runs `--lib` only, so it isn't seen.
   Not the code: one commit (69fdf40d) built and run twice passed (1.5 s) and, rebuilt and run
