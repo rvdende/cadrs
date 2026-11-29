@@ -191,8 +191,11 @@ Counts are from the last public sweep: how many feature rows end that way across
   goldens), and/or no trial body far past SolidWorks' body's extent. The 6000 mm is real:
   Boss-Extrude1's D1 (KeyWords "6000"). The replay reads the active configuration's tree
   (configurations.rs), so it is likely the part's own: a 6 m bar later cut to 91 mm. Not
-  checked which. If so the history really meshes 6 m bodies, and the mesher (rows by need on a
-  closed straight face) or a cheaper shape for trial fits than a full display mesh is the fix.
+  checked which. If so the history really meshes 6 m bodies, and the mesher or a cheaper shape
+  for trial fits than a full display mesh is the fix. The slow face is a quarter-round fillet
+  strip (r 0.5, span π/2) along the 6 m edge, not a whole cylinder: the half-width rule it meets
+  is the one against Delaunay bridging a narrow curved strip, so relaxing it needs care (tried
+  only for whole turns, which this isn't: reverted).
 - [ ] Index drift after a step-over (most "unknown class index" stops): look for the read
   that ended a feature too early or late before the step-over, not at the step-over's delta. In
   096d0504 (2019, now whole) a sketch's last edge ref took a 14-byte tail where 6 zero bytes come
