@@ -264,9 +264,21 @@ pub fn replay(
             )
     });
     // (the saved body as a whole, whatever the tree holds: for a stand-in of its unread end)
-    let final_step = tree
-        .error
-        .is_some()
+    // (and for an imported body whose own isn't in the file, the part's only body)
+    let single_import = tree
+        .features
+        .iter()
+        .filter(|f| {
+            !builds_nothing(&f.class)
+                && !matches!(
+                    f.kind,
+                    SwKind::Sketch(_) | SwKind::Plane(_) | SwKind::RefAxis(_)
+                )
+        })
+        .count()
+        == 1
+        && imports;
+    let final_step = (tree.error.is_some() || single_import)
         .then(|| cadrs_core::import::solidworks_document_step(sw).ok())
         .flatten()
         .filter(|o| o.bodies > 0)
@@ -2644,6 +2656,40 @@ impl Replay<'_> {
             }
         }
         if picked.is_empty() {
+            // (the part's only body-making feature: its body is the part as saved)
+            let only = self
+                .tree
+                .features
+                .iter()
+                .filter(|x| {
+                    !builds_nothing(&x.class)
+                        && !matches!(
+                            x.kind,
+                            SwKind::Sketch(_) | SwKind::Plane(_) | SwKind::RefAxis(_)
+                        )
+                })
+                .count()
+                == 1;
+            if only && let Some(step) = self.final_step.clone() {
+                let id = FeatureId::new();
+                self.s
+                    .run(&cadrs_core::import::AddImport {
+                        element: self.el,
+                        feature: id,
+                        file_name: format!("{}.step", f.name),
+                        bytes: std::sync::Arc::new(step.into_bytes()),
+                        y_axis_up: true,
+                        units: None,
+                    })
+                    .map_err(|e| e.to_string())?;
+                self.rename(id, &f.name);
+                self.features.insert(f.id, id);
+                self.rebuild(id, fr);
+                fr.notes.push(
+                    "its body isn't in the file (LocalBodies): the part's, as saved (nothing else builds one)".into(),
+                );
+                return Ok(());
+            }
             return Err("its body is not in the file (LocalBodies)".into());
         }
         let n = picked.len();
