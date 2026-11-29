@@ -558,6 +558,7 @@ impl Reader<'_> {
             | "moPointRef_w"
                 if (class != "moPlaneRef_w"
                     || self.v2017()
+                    || self.inside("moDirectionSpec_c")
                     || ((11000..12000).contains(&self.version)
                         && (self.inside("moICE_c") || self.inside("moExtrusion_c"))))
                     && (class != "moPointRef_w"
@@ -2305,7 +2306,6 @@ impl Reader<'_> {
 
             | "moHoleWzd_c"
             | "moAdvHoleWzd_c"
-            | "moDraft_c"
             | "moCut_c"
             | "moSheetMetal_c"
             | "moOneBend_c"
@@ -2593,6 +2593,40 @@ impl Reader<'_> {
                 }
                 let p = self.objects_n(n.into())?;
                 self.put(id, "params", p);
+            }
+            // a draft: its node, then its objects (the body head's, the angle's display, the pull
+            // direction, the faces) read in order with what lies between not split yet, up to
+            // the next feature; undone (stepped over) where that doesn't reach one (2022 on: a 2018
+            // part's walk reads on wrongly)
+            "moDraft_c" if !legacy && self.version >= 15000 => {
+                self.feature(id)?;
+                let from = self.p;
+                let cp = self.checkpoint();
+                if let Ok(objs) = self.walk_to_next_feature(200) {
+                    self.put(id, "objs", objs);
+                } else {
+                    self.rollback(cp);
+                    self.p = from;
+                    return Err(ArchiveError::NoReader { class: format!("{class} (after its node)"), at });
+                }
+            }
+            // (other versions: its node, then a step over)
+            "moDraft_c" => {
+                self.feature(id)?;
+                return Err(ArchiveError::NoReader {
+                    class: format!("{class} (after its node)"),
+                    at,
+                });
+            }
+            // a direction (a draft's pull, a move's): a few bytes, then what gives it (a plane,
+            // a line)
+            "moDirectionSpec_c" => {
+                let k = (0..=16)
+                    .find(|&k| self.object_starts_at(self.p + k, false))
+                    .ok_or(ArchiveError::NoReader { class: class.to_string(), at })?;
+                self.skip(k)?;
+                let r = self.object()?;
+                self.put(id, "ref", r);
             }
             "moSplitBody_c" => {
                 self.feature(id)?;
@@ -4679,6 +4713,35 @@ impl Reader<'_> {
                 v => out.push(v),
             }
         }
+    }
+
+    /// Objects read in order, each within `gap` bytes of the last (bytes not split yet), up to
+    /// the next feature or the stream's end; an error where none follows within reach.
+    fn walk_to_next_feature(&mut self, gap: usize) -> Res<Vec<Val>> {
+        let mut out = Vec::new();
+        for _ in 0..4096 {
+            if self.b.len().saturating_sub(self.p) <= 64
+                && self.b[self.p..].iter().all(|&x| x == 0 || x == 0xff)
+            {
+                self.p = self.b.len();
+                return Ok(out);
+            }
+            // (an object of a class known here: in the bytes between, a number can look like a
+            // reference)
+            let k = (0..=gap)
+                .find(|&k| self.class_at(self.p + k).is_some())
+                .ok_or(ArchiveError::Other {
+                    message: "walk: no object".into(),
+                    at: self.p,
+                })?;
+            if self.next_is_feature(self.p + k) {
+                self.skip(k)?;
+                return Ok(out);
+            }
+            self.skip(k)?;
+            out.push(self.object()?);
+        }
+        self.err("walk: too many objects")
     }
 
     /// From 2025, up to `max` u32 (`ints`) before a rep's child: read while no object starts
