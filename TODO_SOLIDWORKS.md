@@ -153,6 +153,16 @@ Gotchas learned the hard way:
 
 Counts are from the last public sweep: how many feature rows end that way across the 137 parts.
 
+### Replay: trees that read whole but don't rebuild in full
+- [ ] A face sketch with no placement read (d49566bc's Sketch3: `plane: Face`, no rotation, no
+  offset): `face_frame` then has only the identity frame, the sketch lands off the part and the
+  cut after it reaches nothing. Needs the sketch's plane chosen with the feature that uses it:
+  each planar face of the part, in the orientations SolidWorks gives a sketch on a plane of that
+  normal, kept where the feature after builds SolidWorks' body.
+- [ ] 40e79d45's Chamfer2: SolidWorks' body after it is 0.09 mm narrower in x and 0.19 mm in y
+  than anything a chamfer makes; the difference starts in an earlier feature.
+- [ ] 6ccc1814's chamfer follows a hole wizard that isn't replayed (its sketch's plane not read).
+
 ### Reader: feature trees that read only partly (the biggest lever)
 - [ ] Index drift after a step-over (most "unknown class index" stops): look for the read
   that ended a feature too early or late before the step-over, not at the step-over's delta. In
