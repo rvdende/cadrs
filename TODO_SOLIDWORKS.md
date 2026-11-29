@@ -167,13 +167,9 @@ Counts are from the last public sweep: how many feature rows end that way across
 - [ ] Step-overs that skip bytes holding new objects of known classes shift every later index
   (`skip_to_next_feature` only refuses class definitions): a general inline fallback cost 5
   trees, so it's per class (move face only as a 2018 stream's last feature).
-- [ ] **2023+ start condition `u32 −1`.** After a type-0 `moFromEndSpec_c`, from version 16000
-  SolidWorks writes a u32 −1 that the 32-byte read leaves behind. It's the first break in
-  d8206ed0, 951f2bc1, 2f121983, d77ec77a; 1759e569 and d2f7f9bd read whole with it.
-  - The rule and two downstream fixes are in, behind `CADRS_SW_AB` (off by default), because
-    they still cost 951f2bc1 (17 → 12 features) and d77ec77a (25 → 21).
-  - Still to fix: 951f2bc1's sketch on a model face (a `moFaceRefPlnData_c` inside its comp
-    face) and d77ec77a. Then turn it on.
+- [x] **2023+ start condition `u32 −1`** is on (2026-11-29): 1759e569 and d2f7f9bd read whole.
+  - [ ] 951f2bc1, d77ec77a and 2f121983 now stop sooner (later misreads it exposes): 951f2bc1's
+    sketch on a model face (a `moFaceRefPlnData_c` inside its comp face) first.
 - [ ] Sketch planes not read: 31 "its plane (feature N) was not read", 19 "its plane is not read
   yet". The rest of 12 untyped `moProfileFeature_c`, 225c13ed's plane id −1.
 - [ ] Placeholders whose class isn't read (17 SKIPPED, 10 stood in).

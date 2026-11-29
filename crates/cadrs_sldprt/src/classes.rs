@@ -911,8 +911,9 @@ impl Reader<'_> {
                     let x = self.bytes(32)?;
                     self.put(id, "x0", Val::Bytes(x));
                     // (from 2023 a u32 −1 after them: up to 2022 its 32 bytes end with it)
-                    // (on from 2025; 2023-2024 behind CADRS_SW_AB, which still costs two parts)
-                    if (self.version >= 18000 || std::env::var_os("CADRS_SW_AB").is_some())
+                    // (on from 2023: 1759e569 and d2f7f9bd read whole with it; 951f2bc1, d77ec77a
+                    // and 2f121983 then stop sooner, on later misreads)
+                    if (self.version >= 16000 || std::env::var_os("CADRS_SW_AB").is_some())
                         && !legacy
                         && self.version >= 16000
                         && self.peek_u32_at(self.p) == u32::MAX
