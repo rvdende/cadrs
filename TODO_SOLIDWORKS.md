@@ -11,7 +11,7 @@ Branch: `solidworks` (was `solidworks-import`), merged with main at v0.2.10.
 | Set | Result |
 |---|---|
 | Controlled corpus (49 author-built parts, SW2011 + SW2022, `test files new/`) | 49/49 exact bodies, 49/49 histories rebuild the part |
-| Public corpus (137 third-party parts, 2007–2026, and 5 of them re-saved by SolidWorks 2026) | 2026-11-29: **142/142 import with their history**: 66 rebuild in full (3c4752f1 had counted on a volume measured as 0), the rest with SolidWorks' body standing in for features not replayed (where the tree reads only partly, for the features after where it stopped; for a last feature not replayed); 86/137 rebuilt at the day's start |
+| Public corpus (137 third-party parts, 2007–2026, and 5 of them re-saved by SolidWorks 2026) | 2026-11-29: **142/142 import with their history**: 67 rebuild in full (3c4752f1 had counted on a volume measured as 0; d49566bc since by its face sketch placed), the rest with SolidWorks' body standing in for features not replayed (where the tree reads only partly, for the features after where it stopped; for a last feature not replayed); 86/137 rebuilt at the day's start |
 | Feature trees read to the end (public) | 78 of 137 (58 with nothing stepped over); the reader is deterministic now (it used to vary run to run with the hash seed) |
 | `Config-0` (the classes a tree inherits) read completely | 120 of 126 |
 | VEX "angle" part, 5 configurations | 5/5 configurations rebuild their saved bodies |
@@ -154,11 +154,13 @@ Gotchas learned the hard way:
 Counts are from the last public sweep: how many feature rows end that way across the 137 parts.
 
 ### Replay: trees that read whole but don't rebuild in full
-- [ ] A face sketch with no placement read (d49566bc's Sketch3: `plane: Face`, no rotation, no
-  offset): `face_frame` then has only the identity frame, the sketch lands off the part and the
-  cut after it reaches nothing. Needs the sketch's plane chosen with the feature that uses it:
-  each planar face of the part, in the orientations SolidWorks gives a sketch on a plane of that
-  normal, kept where the feature after builds SolidWorks' body.
+- [x] A face sketch with no rotation or offset read (d49566bc's Sketch3): where no candidate
+  frame is on a face, `unplaced_face_frame` puts it on the planar face (on the face's plane where
+  that is read) where most of its points land, axis-aligned, origin the model's projected. d49566bc
+  rebuilds in full (67).
+- [ ] 7fa6934e (2024): the 16-zero external-reference rule (25d4a4f6) drops Shell1 from its tree
+  (one stand-in more), at bytes the same as 871e670c's, where 16 is right; the misread is after
+  it, not found yet.
 - [ ] 40e79d45's Chamfer2: SolidWorks' body after it is 0.09 mm narrower in x and 0.19 mm in y
   than anything a chamfer makes; the difference starts in an earlier feature.
 - [ ] 6ccc1814's chamfer follows a hole wizard that isn't replayed (its sketch's plane not read).
@@ -313,7 +315,7 @@ with history (checked headless with `drop-file`).
   body's volume doesn't add up from its objects yet). Done: fillets and chamfers (edges off the
   saved body), stored shapes from their own `.brp`.
 - [ ] Our SolidWorks reader in the fork, so CADIR carries what `cadrs_sldprt` reads (through
-  CADIR today: 1 of 60 public parts' histories rebuild; `cadrs_solidworks`: 142 import, 66 full).
+  CADIR today: 1 of 60 public parts' histories rebuild; `cadrs_solidworks`: 142 import, 67 full).
   Done: the reader is in the fork as `crates/cadmpeg-sldprt-tree` (lib `cadrs_sldprt`, a copy;
   changes go to cadrs first), branch `cadrs` a64e818e1. Next: cadmpeg leaves extrudes (75 of 40
   parts), fillets (74), chamfers (31), patterns (28) `Unresolved` because its decoder makes no v10
