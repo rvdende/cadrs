@@ -85,19 +85,38 @@ jobs:
           SH
           chmod +x "$RUNNER_TEMP/probe/sample.sh"
 
-      - name: Build (two jobs)
+      # The build and the tests with the same features (PR #371), two jobs.
+      - name: Build (two jobs, the kernel's testkit)
         run: |
           export RUSTC_WRAPPER="$RUNNER_TEMP/probe/wrap.py" PROBE_LOG="$RUNNER_TEMP/probe/build.log"
           "$RUNNER_TEMP/probe/sample.sh" & S=$!
-          cargo build --workspace -j 2
+          cargo build --workspace -F cadrs_kernel/testkit -j 2
           kill $S
           "$RUNNER_TEMP/probe/table.sh" "$PROBE_LOG"
 
-      - name: Test build (two jobs)
+      - name: Test build (two jobs, cadrs kept in)
         run: |
           export RUSTC_WRAPPER="$RUNNER_TEMP/probe/wrap.py" PROBE_LOG="$RUNNER_TEMP/probe/test.log"
           "$RUNNER_TEMP/probe/sample.sh" & S=$!
-          cargo test --workspace --exclude cadrs --exclude cadrs_py --lib --no-run -j 2
+          cargo test --workspace --exclude cadrs_py --lib --no-run -F cadrs_kernel/cadquery -j 2
+          kill $S
+          "$RUNNER_TEMP/probe/table.sh" "$PROBE_LOG"
+
+      # Which of the app's features makes cadrs_app's build so large: without the profiler
+      # (Bevy's trace and debug), then also without the import of other programs' files.
+      - name: The app without the profiler
+        run: |
+          export RUSTC_WRAPPER="$RUNNER_TEMP/probe/wrap.py" PROBE_LOG="$RUNNER_TEMP/probe/noprofiler.log"
+          "$RUNNER_TEMP/probe/sample.sh" & S=$!
+          cargo build -p cadrs --no-default-features -F gpu,native-import -j 2
+          kill $S
+          "$RUNNER_TEMP/probe/table.sh" "$PROBE_LOG"
+
+      - name: The app without the profiler or the import
+        run: |
+          export RUSTC_WRAPPER="$RUNNER_TEMP/probe/wrap.py" PROBE_LOG="$RUNNER_TEMP/probe/noimport.log"
+          "$RUNNER_TEMP/probe/sample.sh" & S=$!
+          cargo build -p cadrs --no-default-features -F gpu -j 2
           kill $S
           "$RUNNER_TEMP/probe/table.sh" "$PROBE_LOG"
 
