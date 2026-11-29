@@ -6561,6 +6561,9 @@ pub fn assemble_shells(b: &mut Body) -> Result<()> {
 /// void, is then their sum and not integrated again.
 pub(crate) fn assemble_shells_with(b: &mut Body, terms: Option<&[f64]>) -> Result<()> {
     join_twin_edges(b);
+    if split_at_open_vertices(b) {
+        join_twin_edges(b);
+    }
     drop_open_slivers(b);
     split_nonmanifold(b);
     let ef = b.edge_faces();
@@ -7345,6 +7348,60 @@ fn boolean_opts(
         }
     }
     finish(k, target, tools, cur, origin)
+}
+
+/// Splits each edge used by one face only at the vertices of other such edges that lie on it
+/// (within its other ends): where one side of a seam was cut at a point and the other wasn't
+/// (a rounded corner's sphere against the cylinders and planes beside it), so the pieces pair
+/// with the other side's edges. Whether any was split.
+fn split_at_open_vertices(b: &mut Body) -> bool {
+    let mut count = vec![0usize; b.edges.len()];
+    for f in &b.faces {
+        for l in &f.loops {
+            for c in l {
+                if let Some(n) = count.get_mut(c.edge) {
+                    *n += 1;
+                }
+            }
+        }
+    }
+    let open: Vec<usize> = (0..b.edges.len())
+        .filter(|&e| count[e] == 1 && !b.edges[e].degenerate && b.edges[e].v[0] != b.edges[e].v[1])
+        .collect();
+    if open.len() < 3 {
+        return false;
+    }
+    let mut verts: Vec<usize> = open.iter().flat_map(|&e| b.edges[e].v).collect();
+    verts.sort_unstable();
+    verts.dedup();
+    let mut splits: Vec<(usize, f64, usize)> = Vec::new();
+    for &e in &open {
+        let ed = &b.edges[e];
+        let span = ed.t[1] - ed.t[0];
+        for &w in &verts {
+            if ed.v.contains(&w) {
+                continue;
+            }
+            let p = b.verts[w].p;
+            let tol = ed.tol.max(b.verts[w].tol).max(super::tol::point());
+            let t = ed.curve.closest(&p, ed.t[0], ed.t[1]);
+            if t > ed.t[0] + 1e-6 * span
+                && t < ed.t[1] - 1e-6 * span
+                && (ed.point(t) - p).norm() <= tol
+            {
+                splits.push((e, t, w));
+            }
+        }
+    }
+    if splits.is_empty() {
+        return false;
+    }
+    // (an edge's highest point first: each split keeps the edge as the part before it)
+    splits.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
+    for (e, t, w) in splits {
+        super::surfacing::split_edge_at(b, e, t, w);
+    }
+    true
 }
 
 /// Takes out of the face loops an edge used by one side only whose ends (and middle) are
