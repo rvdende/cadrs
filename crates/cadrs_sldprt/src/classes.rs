@@ -1384,20 +1384,16 @@ impl Reader<'_> {
                     .b
                     .get(self.p..self.p + 16)
                     .is_some_and(|z| z.iter().all(|&x| x == 0));
-                let k = if (self.config0 || self.version >= 18000 || (self.version >= 16000 && zeros16))
+                let stamp_at_20 = (self.config0
+                    || self.version >= 18000
+                    || (self.version >= 16000 && zeros16))
                     && !near(self.peek_u32_at(self.p + 16))
-                    && near(self.peek_u32_at(self.p + 20))
-                {
-                    16
-                } else if !self.config0
+                    && near(self.peek_u32_at(self.p + 20));
+                let object_at_16 = !self.config0
                     && self.version >= 18000
                     && !obj_after(self, 12)
-                    && obj_after(self, 16)
-                {
-                    16
-                } else {
-                    12
-                };
+                    && obj_after(self, 16);
+                let k = if stamp_at_20 || object_at_16 { 16 } else { 12 };
                 self.skip(k)?;
             }
             "moCStringHandle_c" => {
@@ -4909,9 +4905,12 @@ impl Reader<'_> {
                         8
                     }
                 } else {
+                    // (no object after any: the zeros, where 6 or 8 of them come before data
+                    // (a 2019 sketch's last edge, the list's end after it))
                     [6, 8, 14]
                         .into_iter()
                         .find(|&k| self.object_starts_at(self.p + k, false))
+                        .or_else(|| Some(self.zero_run(14)).filter(|z| matches!(z, 6 | 8)))
                         .unwrap_or(14)
                 };
                 self.skip(k)?;
@@ -5247,6 +5246,15 @@ impl Reader<'_> {
     /// Skips `own` bytes, the length fitted on SolidWorks 2011 and 2022 files. In files of
     /// other versions, when no object starts after `own` bytes, a nearby length after which one
     /// does is taken instead.
+    /// How many zero bytes start here, up to `max + 1`.
+    fn zero_run(&self, max: usize) -> usize {
+        self.b[self.p.min(self.b.len())..]
+            .iter()
+            .take(max + 1)
+            .take_while(|&&x| x == 0)
+            .count()
+    }
+
     pub(crate) fn skip_flex(&mut self, own: usize) -> Res<()> {
         let fitted = self.legacy || matches!(self.version, 0 | 15000);
         if fitted {
