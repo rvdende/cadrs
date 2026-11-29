@@ -366,6 +366,12 @@ with history (checked headless with `drop-file`).
   to the codec's `ParameterId`s (the KeyWords dimension names, `D1`…), its end condition to
   `ExtrudeExtent`/`LinearTermination`, and build the record; extrudes first (the largest group),
   then revolves, fillets and chamfers (their edges: the codec's topology names, the hard part).
+  Measured 2026-11-29 (`cadrs-cadir` over the public corpus, the fork at a64e818e1): 3 of 141
+  histories rebuild through CADIR. Its rows: 469 "not typed by cadmpeg" (the port's work), 443
+  datum planes not imported (cadrs_cadir's, but sketches place themselves by their own frames,
+  so only the history's look), 205 sketches with entities not drawn, 123 default points, 115+48+16
+  imported bodies untyped (`Importée`, `Surface-Imported`, `Imported`), 60 cuts that reach no
+  part, 22 sketch regions gone, 21 through-alls with no part ahead.
   Traced: `design_v11::project` (and so its extrude projection) runs only where the part has
   both a rollback and equation managers (`decode.rs`, the two `project_design` calls); in other
   parts (4803f393) the design layer is the timeline's classification alone (`design_v11::tree`
