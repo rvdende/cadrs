@@ -12,7 +12,7 @@ Branch: `solidworks` (was `solidworks-import`), merged with main at v0.2.10.
 |---|---|
 | Controlled corpus (49 author-built parts, SW2011 + SW2022, `test files new/`) | 49/49 exact bodies, 49/49 histories rebuild the part |
 | Public corpus (137 third-party parts, 2007–2026, and 5 of them re-saved by SolidWorks 2026) | 2026-11-29: **142/142 import with their history**: 66 rebuild in full (3c4752f1 had counted on a volume measured as 0), the rest with SolidWorks' body standing in for features not replayed (where the tree reads only partly, for the features after where it stopped; for a last feature not replayed); 86/137 rebuilt at the day's start |
-| Feature trees read to the end (public) | 74 of 134 (54 with nothing stepped over); the reader is deterministic now (it used to vary run to run with the hash seed) |
+| Feature trees read to the end (public) | 76 of 137 (54 with nothing stepped over); the reader is deterministic now (it used to vary run to run with the hash seed) |
 | `Config-0` (the classes a tree inherits) read completely | 120 of 126 |
 | VEX "angle" part, 5 configurations | 5/5 configurations rebuild their saved bodies |
 
@@ -174,10 +174,8 @@ Counts are from the last public sweep: how many feature rows end that way across
 - [ ] Step-overs that skip bytes holding new objects of known classes shift every later index
   (`skip_to_next_feature` only refuses class definitions): a general inline fallback cost 5
   trees, so it's per class (move face only as a 2018 stream's last feature).
-- [ ] **2023+ start condition `u32 −1`**: on from 2025; for 2023-2024 still behind
-  `CADRS_SW_AB` (2026-11-29): it reads 1759e569 and d2f7f9bd whole, but 951f2bc1 and 2f121983
-  then stop sooner on later misreads and no longer rebuild (no part gains one). Fix 951f2bc1's
-  sketch on a model face (a `moFaceRefPlnData_c` inside its comp face) first, then turn it on.
+- [x] **2023+ start condition `u32 −1`**: on from 2023 (2026-11-29), once the sketch overrun fix
+  removed the two rebuilds it cost: 1759e569 and d2f7f9bd read whole, 7 fewer stand-ins.
 - [ ] Sketch planes not read: 31 "its plane (feature N) was not read", 19 "its plane is not read
   yet". The rest of 12 untyped `moProfileFeature_c`, 225c13ed's plane id −1.
 - [ ] Placeholders whose class isn't read (17 SKIPPED, 10 stood in).
