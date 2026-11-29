@@ -360,7 +360,11 @@ with history (checked headless with `drop-file`).
   overlaps), 2f121983, 361e7dbb (a draft's p-curve gap, a fillet too large), e8c40c25 (fillets
   along tangent faces). Their stand-ins import valid now (`debug_check_step` on
   `CADRS_SW_STEP_DIR`'s files), so these are the operations' own; several are the replay's trials
-  on edge sets SolidWorks didn't pick.
+  on edge sets SolidWorks didn't pick. e8c40c25's Fillet1 (r 1.25, 20 edges found off SolidWorks'
+  body after it): each edge alone fillets but edge 260 ("a fillet's rail doesn't split its
+  face"), and the 19 others together remove 252.1 mm³ where SolidWorks' fillet removes 216.8: the
+  edge set is too large, and no one edge's share (0.8 to 41.9 mm³ alone) makes up the difference.
+  (`debug_repro_fillet` on a `CADRS_DUMP_DIR` dump, `CADRS_REPRO_EDGES` one at a time.)
 - [x] 54b05886: "boolean left an open shell" (a 5e-8 mm sliver edge one side only): dd809c88
   (`drop_open_slivers`).
 - [ ] head_face: comes in as a sheet. Its file is contradictory; SolidWorks' own export would
