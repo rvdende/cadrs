@@ -364,7 +364,10 @@ with history (checked headless with `drop-file`).
   body after it): each edge alone fillets but edge 260 ("a fillet's rail doesn't split its
   face"), and the 19 others together remove 252.1 mm³ where SolidWorks' fillet removes 216.8: the
   edge set is too large, and no one edge's share (0.8 to 41.9 mm³ alone) makes up the difference.
-  (`debug_repro_fillet` on a `CADRS_DUMP_DIR` dump, `CADRS_REPRO_EDGES` one at a time.)
+  (`debug_repro_fillet` on a `CADRS_DUMP_DIR` dump, `CADRS_REPRO_EDGES` one at a time.) All 20
+  are off SolidWorks' body along their length (at a quarter, half, three quarters: a stricter
+  `edges_gone_after` keeps them all), so they are rounded there: likely a multiple-radius fillet
+  (a radius per edge set) whose other radii the reader doesn't read.
 - [x] 54b05886: "boolean left an open shell" (a 5e-8 mm sliver edge one side only): dd809c88
   (`drop_open_slivers`).
 - [ ] head_face: comes in as a sheet. Its file is contradictory; SolidWorks' own export would
