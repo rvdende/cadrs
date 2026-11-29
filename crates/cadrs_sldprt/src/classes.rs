@@ -4789,6 +4789,15 @@ impl Reader<'_> {
                     more.push(self.chain_object()?);
                 }
             }
+            // (2022 on: further chains of a trimmed edge's representations)
+            if !self.legacy && self.version >= 15000 && more.is_empty() {
+                while self
+                    .class_at(self.p)
+                    .is_some_and(|c| c.ends_with("EdgeIdRep_c"))
+                {
+                    more.push(self.chain_object()?);
+                }
+            }
             if more.is_empty() && self.early_node() {
                 // (4 bytes up to 2016: taken where the next object starts after them, else the
                 // length settled in the file)
@@ -4816,7 +4825,14 @@ impl Reader<'_> {
                         [2, 6].into_iter().find(|&k| at(k)).unwrap_or(4)
                     }
                 } else if trims {
-                    8
+                    // (16 in a 2025 sketch's: where the next edge starts)
+                    if !self.object_starts_at(self.p + 8, false)
+                        && self.object_starts_at(self.p + 16, false)
+                    {
+                        16
+                    } else {
+                        8
+                    }
                 } else {
                     [6, 8, 14]
                         .into_iter()
