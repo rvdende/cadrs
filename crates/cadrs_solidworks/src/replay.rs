@@ -211,6 +211,9 @@ struct Replay<'a> {
     partition: Option<(Vec<u8>, Vec<Vec<u8>>)>,
     /// SolidWorks' saved body as STEP, where the tree reads only partly.
     final_step: Option<String>,
+    /// The last feature checked doesn't leave the part as saved (as it must, when it's the
+    /// tree's last that changes the body).
+    last_unmatched: bool,
     /// The body SolidWorks had after each rollback mark, as imported (cached).
     saved_at: HashMap<u32, Option<(Shape, Vec<Part>)>>,
     /// Features checked against SolidWorks' body after them, and how many matched.
@@ -317,6 +320,7 @@ pub fn replay(
         consumed: std::collections::HashSet::new(),
         partition,
         final_step,
+        last_unmatched: false,
         saved_at: HashMap::new(),
         checked: (0, 0),
         links: Vec::new(),
@@ -356,6 +360,19 @@ pub fn replay(
                         .iter()
                         .any(|n| n.starts_with("differs from SolidWorks' body after it")))
         });
+    // (or the last feature built SolidWorks' body after it, and the part as saved is still
+    // another: something after it the tree doesn't hold)
+    let last_built = report
+        .features
+        .iter()
+        .rev()
+        .find(|x| {
+            !matches!(x.outcome, FeatureOutcome::Ignored)
+                && !x.kind.contains("ProfileFeature")
+                && !x.kind.starts_with("moRef")
+        })
+        .is_some_and(|x| matches!(x.outcome, FeatureOutcome::Full | FeatureOutcome::Partial));
+    let last_skipped = last_skipped || (last_built && r.last_unmatched);
     if tree.error.is_none() && last_skipped && r.final_step.is_none() {
         r.final_step = cadrs_core::import::solidworks_document_step(sw)
             .ok()
@@ -515,9 +532,14 @@ impl Replay<'_> {
         }
         // Checked against the body SolidWorks had after this feature.
         if matches!(fr.outcome, FeatureOutcome::Full | FeatureOutcome::Partial)
-            && let Some(mark) = self.mark_after(f)
-            && let Some(want) = self.saved_shape_at(mark)
+            && let Some(want) = self.shape_after(f)
         {
+            // (checked against the part as saved: the tree's last feature)
+            // (whether the part as saved isn't this feature's body: for the tree's last
+            // feature, something after it, not in the tree, changed the body)
+            self.last_unmatched = self.exact.is_some_and(|e| {
+                !Shape::of(&self.parts).is_some_and(|g| e.matches(&g) || e.same_but_faces(&g))
+            });
             self.checked.0 += 1;
             match Shape::of(&self.parts) {
                 Some(got) if want.close(&got) => self.checked.1 += 1,
@@ -632,6 +654,36 @@ impl Replay<'_> {
     /// into a scratch Part Studio; `None` when the part's deltas don't give it.
     /// The rollback mark of SolidWorks' body after feature `f`: its own, or (one the reader
     /// didn't find) [`FINAL`], the part as saved, when no feature after it builds anything.
+    /// SolidWorks' body after `f`: at its mark, or for the tree's last feature that changes the
+    /// body (with no mark after it), the part as saved.
+    fn shape_after(&mut self, f: &sw::Feature) -> Option<Shape> {
+        if let Some(m) = self.mark_after(f)
+            && let Some(sh) = self.saved_shape_at(m)
+        {
+            return Some(sh);
+        }
+        if self.tree.error.is_some() {
+            return None;
+        }
+        let i = self.tree.features.iter().position(|x| x.id == f.id)?;
+        let last = self.tree.features[i + 1..].iter().all(|x| {
+            x.is_suppressed()
+                || builds_nothing(&x.class)
+                || matches!(
+                    x.kind,
+                    SwKind::Folder
+                        | SwKind::Origin
+                        | SwKind::Material { .. }
+                        | SwKind::Plane(_)
+                        | SwKind::Sketch(_)
+                        | SwKind::RefAxis(_)
+                )
+        });
+        (last && !builds_nothing(&f.class))
+            .then_some(self.exact)
+            .flatten()
+    }
+
     fn mark_after(&self, f: &sw::Feature) -> Option<u32> {
         if f.mark.is_some() {
             return f.mark;
@@ -1200,7 +1252,7 @@ impl Replay<'_> {
     /// How well the parts now fit SolidWorks' body after `f`: 2 the same, 1 close (the same
     /// design built another way), 0 neither; `None` not known.
     fn fit_after(&mut self, f: &sw::Feature) -> Option<u8> {
-        let want = self.saved_shape_at(self.mark_after(f)?)?;
+        let want = self.shape_after(f)?;
         Some(match Shape::of(&self.parts) {
             Some(got) if want.matches(&got) => 2,
             Some(got) if want.close(&got) => 1,
@@ -1219,7 +1271,7 @@ impl Replay<'_> {
         fr: &mut FeatureReport,
     ) -> Option<bool> {
         // Ranked by fit, then (all off) by how near: the volume, then the face count.
-        let want = self.mark_after(f).and_then(|m| self.saved_shape_at(m));
+        let want = self.shape_after(f);
         let mut best: Option<(u8, f64, usize, usize)> = None;
         for (i, k) in kinds.iter().enumerate() {
             if i > 0 {
@@ -1234,7 +1286,7 @@ impl Replay<'_> {
                         .find(|(x, _)| *x == id)
                         .map(|(_, e)| e.clone())
                 });
-                let want = self.mark_after(f).and_then(|m| self.saved_shape_at(m));
+                let want = self.shape_after(f);
                 eprintln!(
                     "pick {} #{i}: fit {fit}, {:?} {:?}\n    got box {:?}\n   want box {:?}",
                     f.name,
@@ -1565,7 +1617,7 @@ impl Replay<'_> {
     }
 
     fn as_saved_after(&mut self, f: &sw::Feature) -> Option<bool> {
-        let want = self.saved_shape_at(self.mark_after(f)?)?;
+        let want = self.shape_after(f)?;
         Some(Shape::of(&self.parts).is_some_and(|got| want.close(&got)))
     }
 

@@ -8,7 +8,10 @@ fn main() {
         let Some(c) = doc.config_archive(cfg) else {
             continue;
         };
-        let name = std::path::Path::new(&path).file_name().unwrap().to_string_lossy();
+        let name = std::path::Path::new(&path)
+            .file_name()
+            .unwrap()
+            .to_string_lossy();
         println!(
             "{:<40} complete {} reliable {} classes {} start {} error {:?}",
             name.chars().take(40).collect::<String>(),

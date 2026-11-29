@@ -1489,7 +1489,7 @@ impl Cx<'_> {
                 }
                 None => FeatureKind::Unknown,
             },
-            "moExtrusion_c" | "moICE_c" => FeatureKind::Extrude(self.extrude(o)),
+            "moExtrusion_c" | "moICE_c" | "moCut_c" => FeatureKind::Extrude(self.extrude(o)),
             "moRevolution_c" | "moRevCut_c" => FeatureKind::Revolve(self.revolve(o)),
             "Fillet_c" => FeatureKind::Fillet(Fillet {
                 radius: o.f("radius").unwrap_or(0.0),
