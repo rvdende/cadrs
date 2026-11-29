@@ -683,9 +683,13 @@ impl SwDocument {
                 }
             }
             // a chamfer's, fillet's or blind extrude's size its own objects didn't give: KeyWords'
+            // (or where the feature was stepped over: what was read of it is a guess)
+            let stepped = a.skipped.iter().any(|k| k.name == f.name);
             match &mut f.kind {
                 features::FeatureKind::Extrude(x)
-                    if x.depth.is_none() && matches!(x.end, 0 | 6) =>
+                    if (x.depth.is_none()
+                        || (stepped && lookup(f.id, &f.name, "D1").is_some()))
+                        && matches!(x.end, 0 | 6) =>
                 {
                     x.depth = lookup(f.id, &f.name, "D1").map(|value| features::Dimension {
                         name: "D1".into(),
