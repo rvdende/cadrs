@@ -2,7 +2,7 @@ name: Release
 
 # Pushing a version tag (`git tag v0.1.6 && git push origin v0.1.6`) builds the Linux and Windows
 # archives, as tools/release/build.sh does locally, the Windows installer (tools/windows/cadrs.iss),
-# the macOS disk image (#103) and the browser build (tools/web), and publishes them as a GitHub release with SHA256SUMS.txt. The release notes are
+# the macOS disk images (#103; Apple silicon and Intel, one each) and the browser build (tools/web), and publishes them as a GitHub release with SHA256SUMS.txt. The release notes are
 # tools/release/notes/<tag>.md (GitHub's generated notes when there is none); a tag with a `-` in
 # it (v0.1.7-beta.1) is a pre-release. (The site, https://cadrs.net, with the app at /app/, is main's, deployed for every
 # push to main: .github/workflows/pages.yml.) Running it by hand with a tag (Actions › Release › Run workflow) releases the
@@ -244,16 +244,27 @@ jobs:
           path: dist/*-setup.exe
           if-no-files-found: error
 
-  # On Apple silicon, for Apple silicon and Intel: both built (Apple's toolchain cross-builds
-  # Intel) on the nightly pinned in rust-toolchain.toml, joined into one universal executable, and
-  # packed as cadrs.app in a disk image, for macOS 11 and later. Signed ad hoc (no Apple
-  # Developer ID yet), so macOS asks once before it opens it (the release notes say how).
+  # A disk image for each: Apple silicon (cadrs-v<version>-aarch64-macos.dmg) and Intel
+  # (…-x86_64-macos.dmg), each half the size a universal app of both was. Both built on Apple
+  # silicon (Apple's toolchain cross-builds Intel), side by side, on the nightly pinned in
+  # rust-toolchain.toml, and packed as cadrs.app in a disk image, for macOS 11 and later. Signed
+  # ad hoc (no Apple Developer ID yet), so macOS asks once before it opens it (the release notes
+  # say how).
   macos:
-    name: Build (macOS)
+    name: Build (macOS, ${{ matrix.name }})
     runs-on: macos-26
-    timeout-minutes: 300
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Apple silicon
+            arch: aarch64
+          - name: Intel
+            arch: x86_64
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
+      TARGET: ${{ matrix.arch }}-apple-darwin
     steps:
       - uses: actions/checkout@v4
 
@@ -263,28 +274,23 @@ jobs:
       - name: Rust toolchain
         run: |
           rustup toolchain install
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          rustup target add "$TARGET"
           rustc -V
 
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-          key: release-macos
+          key: release-macos-${{ matrix.arch }}
 
-      - name: Build (Apple silicon)
-        run: cargo build --release --locked -p cadrs --target aarch64-apple-darwin
-
-      - name: Build (Intel)
-        run: cargo build --release --locked -p cadrs --target x86_64-apple-darwin
+      - name: Build
+        run: cargo build --release --locked -p cadrs --target "$TARGET"
 
       # cadmpeg, the program Import reads other CAD programs' files with, at tools/cadmpeg/REV,
-      # for both, as cadrs. Cached by tools/cadmpeg's files, outside target/.
+      # beside cadrs for package.sh. Cached by tools/cadmpeg's files, outside target/.
       - uses: actions/cache@v4
         with:
-          path: |
-            ${{ runner.temp }}/cadmpeg/aarch64-apple-darwin
-            ${{ runner.temp }}/cadmpeg/x86_64-apple-darwin
-          key: cadmpeg-release-macos-${{ hashFiles('tools/cadmpeg/*') }}
+          path: ${{ runner.temp }}/cadmpeg/${{ matrix.arch }}-apple-darwin
+          key: cadmpeg-release-macos-${{ matrix.arch }}-${{ hashFiles('tools/cadmpeg/*') }}
 
       - name: Build cadmpeg
         env:
@@ -292,25 +298,20 @@ jobs:
           # Two compilers at a time: some of cadmpeg's crates take 7–9 GB each (ci.yml's jobs).
           CARGO_BUILD_JOBS: 2
         run: |
-          tools/cadmpeg/install.sh --target aarch64-apple-darwin
-          tools/cadmpeg/install.sh --target x86_64-apple-darwin
+          tools/cadmpeg/install.sh --target "$TARGET"
           rm -rf "$RUNNER_TEMP/cadmpeg/build"
 
-      - name: Universal executables
-        run: |
-          mkdir -p target/universal
-          for exe in cadrs cadmpeg; do
-            lipo -create -output target/universal/$exe \
-              target/aarch64-apple-darwin/release/$exe target/x86_64-apple-darwin/release/$exe
-            lipo -info target/universal/$exe
-          done
+      # package.sh runs the executable (`cadrs --bundle`), an Intel one through Rosetta here.
+      - name: Rosetta
+        if: matrix.arch == 'x86_64'
+        run: /usr/sbin/softwareupdate --install-rosetta --agree-to-license || arch -x86_64 /usr/bin/true
 
       - name: Package
-        run: tools/release/package.sh macos target/universal/cadrs
+        run: tools/release/package.sh macos-${{ matrix.arch }} "target/$TARGET/release/cadrs"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: macos
+          name: macos-${{ matrix.arch }}
           path: dist/*.dmg
           if-no-files-found: error
 

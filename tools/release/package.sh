@@ -2,8 +2,9 @@
 # Packages a built executable into dist/ as a release archive:
 #   package.sh linux <cadrs>       → dist/cadrs-v<version>-x86_64-linux.tar.gz
 #   package.sh windows <cadrs.exe> → dist/cadrs-v<version>-x86_64-windows.zip
-#   package.sh macos <cadrs>       → dist/cadrs-v<version>-universal-macos.dmg (on macOS, from a
-#                                    universal Apple silicon and Intel executable)
+#   package.sh macos-aarch64 <cadrs> → dist/cadrs-v<version>-aarch64-macos.dmg (on macOS, from
+#   package.sh macos-x86_64 <cadrs>  → dist/cadrs-v<version>-x86_64-macos.dmg   an executable for
+#                                      Apple silicon or Intel)
 #   package.sh web <dir>           → dist/cadrs-v<version>-web.tar.gz (the browser build's folder,
 #                                    tools/web/build.sh; the site at https://cadrs.net)
 # Each holds the stripped executable, the built-in libraries/, README.md and the licenses, and
@@ -46,8 +47,8 @@ esac
 
 case "$platform" in
     linux | windows) ;;
-    macos)
-        name="cadrs-v$version-universal-macos"
+    macos-aarch64 | macos-x86_64)
+        name="cadrs-v$version-${platform#macos-}-macos"
         dir="$dist/$name"
         rm -rf "$dir" "$dist/$name.dmg"
         mkdir -p "$dir"

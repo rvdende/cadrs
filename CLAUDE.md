@@ -45,7 +45,7 @@ Onshape-style CAD in Rust + Bevy (main, 0.21-dev). Local notes in `docs/` (git-i
   "Check (browser)" job compiles it.
 - Release: bump `version` in the root `Cargo.toml`, write `tools/release/notes/v<version>.md`,
   then push the tag `v<version>`; `.github/workflows/release.yml` builds the Linux and Windows
-  archives and the macOS disk image (universal, ad-hoc signed; only on GitHub's macOS runner),
+  archives and the macOS disk images (Apple silicon and Intel, one each, ad-hoc signed; only on GitHub's macOS runner),
   publishes the GitHub release and redeploys the site. `tools/release/build.sh` builds the Linux
   and Windows archives locally. Actions › Release › Run workflow with "Only build" builds them all
   as the run's artifacts without releasing.
