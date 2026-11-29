@@ -2407,7 +2407,9 @@ impl Replay<'_> {
                 // (Up to next too: cadrs's finds nothing where SolidWorks stops at the next face.)
                 // Its start face not found (in another model): from each level of SolidWorks'
                 // body after it to another, the sketch plane among them.
-                if x.from_face.is_some() && from.is_none() {
+                // (and where the end isn't read: its start offset can be off as well, a 2018
+                // part's up-to-surface extrude starting 1 mm off its sketch)
+                if (x.from_face.is_some() && from.is_none()) || !matches!(x.end, 0 | 1 | 6 | 9) {
                     tries.extend(self.level_pairs(f, plane, &base));
                 }
                 if !matches!(x.end, 0 | 1 | 6 | 9) || x.end_unknown {
