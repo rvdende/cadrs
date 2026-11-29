@@ -1152,7 +1152,8 @@ impl Reader<'_> {
             }
             // edges named through other features (a split's bodies, 2013-2026): the head, a
             // few u32 (none in a derived one), then the chain
-            "moDerivedEdgeIdRep_c" | "moBottomEdgeIdRep_c" | "moSegmEdgeIdRep_c" => {
+            "moDerivedEdgeIdRep_c" | "moBottomEdgeIdRep_c" | "moSegmEdgeIdRep_c"
+            | "moRadiateEdgeIdRep_c" => {
                 self.rep_head(id)?;
                 self.ints_to_object(id, 4)?;
                 self.child(id)?;
@@ -2402,6 +2403,23 @@ impl Reader<'_> {
             }
             "moSplitBody_c" => {
                 self.feature(id)?;
+                // (the split's edges first, where it lists them: u16 n and n edge ids)
+                if let Some(k) = (0..80).find(|&k| {
+                    (1..64).contains(&self.peek_u16_at(self.p + k))
+                        && self.class_at(self.p + k + 2).is_some_and(|c| c.ends_with("EdgeIdRep_c"))
+                }) {
+                    let from = self.p;
+                    let cp = self.checkpoint();
+                    self.skip(k)?;
+                    let n = self.u16()?;
+                    match self.objects_n(n.into()) {
+                        Ok(e) => self.put(id, "edges", e),
+                        Err(_) => {
+                            self.rollback(cp);
+                            self.p = from;
+                        }
+                    }
+                }
                 let mark = (0..200)
                     .find(|&n| self.mark_at(self.p + n))
                     .or_else(|| (0..200).find(|&n| self.unnamed_mark_at(self.p + n)));
