@@ -271,6 +271,7 @@ pub fn import(file_name: &str, bytes: &[u8]) -> Result<Imported, String> {
         ..Default::default()
     };
     let up = y_up(&d.format);
+    let mut saved_tris: Vec<[Vec3; 3]> = Vec::new();
 
     // The saved body, in a Part Studio of its own.
     if !d.step.is_empty() {
@@ -305,6 +306,7 @@ pub fn import(file_name: &str, bytes: &[u8]) -> Result<Imported, String> {
             },
         )?;
         report.exact = Shape::of(&s.parts(el));
+        saved_tris = triangles(&s.parts(el));
         if let Some(e) = s.error(el, id) {
             report.notes.push(format!("the saved body: {e}"));
         }
@@ -323,6 +325,7 @@ pub fn import(file_name: &str, bytes: &[u8]) -> Result<Imported, String> {
     )?;
     let mut b = Builder::new(&mut s, el, &ir, up);
     b.saved_step = &d.step;
+    b.saved_tris = saved_tris;
     b.run(&mut report);
     report.replayed = Shape::of(&s.parts(el));
     Ok(Imported { doc: s.doc, report })
@@ -459,6 +462,76 @@ fn bezier_pieces(deg: usize, knots: &[f64], pts: &[Vec2]) -> Option<Vec<[Vec2; 4
     Some(out)
 }
 
+/// The triangles of `parts`' meshes.
+fn triangles(parts: &[Part]) -> Vec<[Vec3; 3]> {
+    parts
+        .iter()
+        .flat_map(|p| {
+            let s = &p.solid;
+            s.indices
+                .chunks_exact(3)
+                .map(|t| {
+                    [
+                        s.positions[t[0] as usize],
+                        s.positions[t[1] as usize],
+                        s.positions[t[2] as usize],
+                    ]
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+pub(crate) fn point_triangle_distance(p: Vec3, t: &[Vec3; 3]) -> f64 {
+    let [a, b, c] = *t;
+    let (ab, ac, ap) = (sub(b, a), sub(c, a), sub(p, a));
+    let (d1, d2) = (dot(ab, ap), dot(ac, ap));
+    let closest = |q: Vec3| norm3(sub(p, q));
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return closest(a);
+    }
+    let bp = sub(p, b);
+    let (d3, d4) = (dot(ab, bp), dot(ac, bp));
+    if d3 >= 0.0 && d4 <= d3 {
+        return closest(b);
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        let v = d1 / (d1 - d3);
+        return closest(add(a, scale3(ab, v)));
+    }
+    let cp = sub(p, c);
+    let (d5, d6) = (dot(ab, cp), dot(ac, cp));
+    if d6 >= 0.0 && d5 <= d6 {
+        return closest(c);
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        let w = d2 / (d2 - d6);
+        return closest(add(a, scale3(ac, w)));
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
+        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return closest(add(b, scale3(sub(c, b), w)));
+    }
+    let denom = 1.0 / (va + vb + vc);
+    let (v, w) = (vb * denom, vc * denom);
+    closest(add(a, add(scale3(ab, v), scale3(ac, w))))
+}
+
+fn add(a: Vec3, b: Vec3) -> Vec3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+fn scale3(a: Vec3, k: f64) -> Vec3 {
+    [a[0] * k, a[1] * k, a[2] * k]
+}
+
+fn norm3(a: Vec3) -> f64 {
+    dot(a, a).sqrt()
+}
+
 fn fmt_num(x: f64) -> String {
     let r = (x * 1e9).round() / 1e9;
     let s = format!("{r}");
@@ -498,6 +571,10 @@ struct Builder<'a> {
     order: Vec<FeatureId>,
     /// The saved body (STEP), for a stored shape that is the part's only body.
     saved_step: &'a [u8],
+    /// The CADIR document.
+    ir: &'a Value,
+    /// The saved body's triangles, to find the edges a feature rounded off it.
+    saved_tris: Vec<[Vec3; 3]>,
     /// Each cadrs feature's component (CADIR's `component` of the feature it was built for).
     component_of: HashMap<FeatureId, String>,
     /// The occurrences: their component and transform (3 rows of rotation and translation).
@@ -643,6 +720,8 @@ impl<'a> Builder<'a> {
             f3d: f3d::scopes(ir),
             order: Vec::new(),
             saved_step: &[],
+            saved_tris: Vec::new(),
+            ir,
             component_of: HashMap::new(),
             occurrences: arr(ir, &["model", "occurrences"])
                 .iter()

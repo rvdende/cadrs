@@ -86,6 +86,7 @@ impl Builder<'_> {
             Some("Extrude") => self.f3d_extrude(f, name, sc),
             Some("Combine") => self.f3d_combine(f, name, sc),
             Some("WorkPlane") => self.f3d_work_plane(f, name, sc),
+            Some("Fillet") => self.f3d_fillet(f, name),
             Some("R-Pattern") => self.f3d_rect_pattern(f, name, sc),
             Some(k) => Err(format!("Fusion {k} is not imported yet")),
             None => Err("its Fusion record has no kind".into()),
@@ -464,5 +465,68 @@ impl Builder<'_> {
         }
         let id = self.add(f, name, "Pattern", FeatureKind::Pattern(x))?;
         Ok(self.outcome(id, partial))
+    }
+}
+
+impl Builder<'_> {
+    /// A constant fillet: its radius the length parameter it owns; its edges those of the parts
+    /// now that the saved body no longer has (Fusion names them by faces of the saved body).
+    fn f3d_fillet(&mut self, f: &Value, name: &str) -> Result<Outcome, String> {
+        use cadrs_core::applied::{EdgeOrFace, FilletFeature};
+        let fid = st(f, &["id"]).ok_or("no id")?;
+        let r = self
+            .owned_lengths(fid)
+            .first()
+            .copied()
+            .ok_or("its radius is not read")?;
+        if self.saved_tris.is_empty() {
+            return Err("no saved body to find its edges on".into());
+        }
+        let away = (0.1 * r).max(1e-3);
+        let mut entities = Vec::new();
+        for part in self.s.parts(self.el) {
+            for e in &part.solid.edges {
+                if e.points.is_empty() {
+                    continue;
+                }
+                let m = e.midpoint();
+                let d = self
+                    .saved_tris
+                    .iter()
+                    .map(|t| crate::point_triangle_distance(m, t))
+                    .fold(f64::INFINITY, f64::min);
+                if d > away {
+                    entities.push(EdgeOrFace::Edge(cadrs_core::document::EdgeRef {
+                        part: part.id,
+                        edge: e.name,
+                        seed: m,
+                    }));
+                }
+            }
+        }
+        if entities.is_empty() {
+            return Err("none of its edges was found off the saved body".into());
+        }
+        let n = entities.len();
+        let x = FilletFeature {
+            entities,
+            size: r,
+            size_expr: format!("{} mm", fmt_num(r)),
+            tangent_propagation: true,
+            ..FilletFeature::default()
+        };
+        let id = self.add(f, name, "Fillet", FeatureKind::Fillet(x))?;
+        Ok(self.outcome(id, Some(format!("its {n} edges found from the saved body"))))
+    }
+
+    /// The length parameters (mm) feature `fid` owns, in order.
+    fn owned_lengths(&self, fid: &str) -> Vec<f64> {
+        arr(self.ir, &["design", "parameters"])
+            .iter()
+            .filter(|p| st(p, &["owner", "value"]) == Some(fid))
+            .filter(|p| num(p, &["kind", "value", "length"]) == Some(1.0))
+            .filter_map(|p| num(p, &["value", "value"]))
+            .map(|v| v * self.scale)
+            .collect()
     }
 }
