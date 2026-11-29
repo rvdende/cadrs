@@ -90,6 +90,8 @@ jobs:
       - name: Build cadmpeg
         env:
           CADMPEG_DIR: ${{ runner.temp }}/cadmpeg
+          # Two compilers at a time: some of cadmpeg's crates take 7–9 GB each (ci.yml's jobs).
+          CARGO_BUILD_JOBS: 2
         run: |
           tools/cadmpeg/install.sh --out target/release
           rm -rf "$RUNNER_TEMP/cadmpeg/build"
@@ -166,6 +168,8 @@ jobs:
       - name: Build cadmpeg
         env:
           CADMPEG_DIR: ${{ runner.temp }}/cadmpeg
+          # Two compilers at a time: some of cadmpeg's crates take 7–9 GB each (ci.yml's jobs).
+          CARGO_BUILD_JOBS: 2
         run: |
           tools/cadmpeg/install.sh --target x86_64-pc-windows-gnu --out target/x86_64-pc-windows-gnu/release
           rm -rf "$RUNNER_TEMP/cadmpeg/build"
@@ -285,6 +289,8 @@ jobs:
       - name: Build cadmpeg
         env:
           CADMPEG_DIR: ${{ runner.temp }}/cadmpeg
+          # Two compilers at a time: some of cadmpeg's crates take 7–9 GB each (ci.yml's jobs).
+          CARGO_BUILD_JOBS: 2
         run: |
           tools/cadmpeg/install.sh --target aarch64-apple-darwin
           tools/cadmpeg/install.sh --target x86_64-apple-darwin

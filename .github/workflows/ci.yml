@@ -189,8 +189,22 @@ jobs:
     name: cadmpeg (Import of native files)
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      # Two compilers at a time, with swap, as the Linux job: rustc takes 8.7 GB for cadmpeg-ir
+      # and 6.7 for cadmpeg-codec-f3d (measured there), and four at once lost the runner.
+      CARGO_BUILD_JOBS: 2
     steps:
       - uses: actions/checkout@v4
+
+      - name: Swap
+        run: |
+          sudo swapoff -a
+          sudo rm -f /mnt/swapfile /swapfile
+          sudo fallocate -l 16G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
 
       - name: System packages
         run: |
