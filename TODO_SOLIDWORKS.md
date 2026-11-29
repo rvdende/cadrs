@@ -11,7 +11,7 @@ Branch: `solidworks` (was `solidworks-import`), merged with main at v0.2.10.
 | Set | Result |
 |---|---|
 | Controlled corpus (49 author-built parts, SW2011 + SW2022, `test files new/`) | 49/49 exact bodies, 49/49 histories rebuild the part |
-| Public corpus (137 third-party parts, 2007–2026, and 5 of them re-saved by SolidWorks 2026) | 2026-11-29: **138/142 import with their history**: 63 rebuild in full, the rest with SolidWorks' body standing in for features not replayed (where the tree reads only partly, for the features after where it stopped); 86/137 rebuilt at the day's start. Not yet: 4df87793 (its imported body isn't in the file), 361e7dbb (0.3 % off), 4febfc67 (a sketch point off its axis), 118a3cb0 (25 configurations: no stand-in for the shown one) |
+| Public corpus (137 third-party parts, 2007–2026, and 5 of them re-saved by SolidWorks 2026) | 2026-11-29: **142/142 import with their history**: 64 rebuild in full, the rest with SolidWorks' body standing in for features not replayed (where the tree reads only partly, for the features after where it stopped; for a last feature not replayed); 86/137 rebuilt at the day's start |
 | Feature trees read to the end (public) | 74 of 134 (54 with nothing stepped over); the reader is deterministic now (it used to vary run to run with the hash seed) |
 | `Config-0` (the classes a tree inherits) read completely | 120 of 126 |
 | VEX "angle" part, 5 configurations | 5/5 configurations rebuild their saved bodies |
@@ -191,7 +191,7 @@ Counts are from the last public sweep: how many feature rows end that way across
   - d799e9a3 (2017) stops at class 1528 at 88226.
   - 9494d959: Sketch2's converted-edge list item length.
   - 0739c559 (2015): Boss-Extrude1's 0xc21 mark records and component faces.
-  - 4febfc67: a scanned point with id −1 placed 2 mm off the revolve axis; don't guess it.
+  - 4febfc67: a scanned point with id −1 placed 2 mm off the revolve axis; don't guess it (the saved body stands in for its revolve).
   - 636b653d: stops at `moTemplateFlatPattern_c`.
   - 4803f393: `moSketchPatternSurfIdRep_c`.
   - 51f01927: the cylinder-tangent plane is blocked by index drift.
@@ -200,7 +200,7 @@ Counts are from the last public sweep: how many feature rows end that way across
   sake hasn't moved trees.
 
 ### Replay
-- [ ] 143 "stands in: differs from the body after it". Mostly extrudes and cuts (sketch geometry,
+- [ ] 153 "stands in: differs from the body after it". Parts where it's the only stand-in (the cheapest full rebuilds): d49566bc's Cut-Extrude2 (its sketch has no regions), 50af9019's bottom-stopper (no sketch read: a region subset of over 64), chamfers in 40e79d45 (removes twice what any edge set does: a distance-angle on faces not square?), 300d7f07, 6ccc1814 (one edge found), 871e670c's fillet. Mostly extrudes and cuts (sketch geometry,
   regions, ends) after a tree that reads only partly. Tally the first break per part again after
   the reader work.
 - [ ] Sweep replay onto cadrs's Sweep: the path is read, the profile isn't. 2f121983's circle
