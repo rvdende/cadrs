@@ -154,6 +154,18 @@ Gotchas learned the hard way:
 Counts are from the last public sweep: how many feature rows end that way across the 137 parts.
 
 ### Reader: feature trees that read only partly (the biggest lever)
+- [ ] Index drift after a step-over (most "unknown class index" stops). Worked through in
+  096d0504 (2019): slot 24's stretch 20102..22367 is stepped with delta 3, which the slot table
+  confirms (the sketch after it is 1250), yet sketch 1250's plane data has class index 1251
+  (tag 0x84e3 at 26263), whose definition (moFaceRefPlnData_c at 20326) lies before 22367. So
+  that sketch really starts earlier, near 19942 (`7083 2d80 0200`: a node with no name string,
+  which `next_feature_start` doesn't take for a feature), and the sketch before it (slot 1153)
+  overruns into it. Tried and reverted: reading an unknown class tag at a plane's usual length
+  (the planner then stepped over more), widening the sketch overrun recovery to a known-class
+  start (nothing there is a feature start by `next_is_feature`), naming an unknown index from a
+  step-over's definitions when only one fits (2 parts worse). Next: learn that unnamed node
+  layout as a feature start. In 0d68d32d (2022) the same drift makes class 0x253 read as
+  moRevolution_c where it is a parameter (`5382 0480`, named "D1").
 - [x] **2010** (2 public parts): no `ResolvedFeatures` stream; the tree is read from `Config-0`'s
   comments folder on (`feature_archive`), with the shorter pre-2011 node tail. Its lights and
   default planes still step over.
