@@ -1514,7 +1514,17 @@ impl<'a> Builder<'a> {
                 _ => (count, false),
             }
         };
-        let first = s(lay, &["first"]).ok_or("its first direction is not read")?;
+        let mut first = s(lay, &["first"]).ok_or("its first direction is not read")?;
+        let mut second_dir = s(lay, &["second"]);
+        // (a first direction of one instance, the pattern all along the second: the second
+        // taken as the first)
+        if run_of(self, first).is_some_and(|(c, _)| c <= 1)
+            && let Some(sd) = second_dir
+            && run_of(self, sd).is_some_and(|(c, _)| c > 1)
+        {
+            first = sd;
+            second_dir = None;
+        }
         let (dir, flip) = dir_of(self, first).ok_or("its direction is not an axis")?;
         let (count, pitch) = run_of(self, first).ok_or("its spacing is not read")?;
         let (count, centered1) = both(count, first);
@@ -1538,7 +1548,7 @@ impl<'a> Builder<'a> {
             },
             ..PatternFeature::default()
         };
-        if let Some(second) = s(lay, &["second"])
+        if let Some(second) = second_dir
             && let Some((c2, p2)) = run_of(self, second)
             && c2 > 1
         {
