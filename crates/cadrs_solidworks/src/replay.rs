@@ -2283,14 +2283,28 @@ impl Replay<'_> {
         // Not named (the tree didn't read the link): the last sketch replayed that no feature
         // has used yet, as SolidWorks puts a feature's sketch just before it. The body after
         // the feature checks it.
-        let id = match id {
+        // (the same where the link read names something that is no sketch: a field misread,
+        // 70477058's Rotation2 naming feature 2, a plane)
+        let named_sketch = id.filter(|i| {
+            self.sketches.contains_key(i)
+                || self
+                    .tree
+                    .features
+                    .iter()
+                    .any(|t| t.id == *i && matches!(t.kind, SwKind::Sketch(_)))
+        });
+        let id = match named_sketch {
             Some(id) => id,
             None => *self
                 .sketch_order
                 .iter()
                 .rev()
                 .find(|s| !self.consumed.contains(*s))
-                .ok_or("its sketch is not read")?,
+                .ok_or(if id.is_some() {
+                    "its sketch link names no sketch"
+                } else {
+                    "its sketch is not read"
+                })?,
         };
         self.consumed.insert(id);
         self.sketches

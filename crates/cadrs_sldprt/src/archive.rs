@@ -1627,6 +1627,32 @@ fn mark_class(b: &[u8], start: u32, pre: &HashMap<u32, &'static str>) -> Option<
         .map(|(k, _)| k)
 }
 
+impl Reader<'_> {
+    /// Steps over the stretch a plan gives after slot `slot` (its end past where the read is),
+    /// its indices counted, its class definitions noted.
+    fn step_planned(&mut self, slot: usize) {
+        // (never over a feature: where one starts in the stretch, the read goes on to it)
+        let node = self
+            .pre
+            .iter()
+            .filter(|(_, v)| **v == "@node")
+            .map(|(k, _)| *k)
+            .min();
+        if let Some(&(_, to, delta)) = self.plan.iter().find(|p| p.0 == slot)
+            && to > self.p
+            && !node.is_some_and(|n| {
+                self.p >= 2 && next_feature_start(self.b, self.p - 2, n).is_some_and(|q| q < to)
+            })
+        {
+            let names = class_defs(&self.b[self.p..to]);
+            self.skipped_defs
+                .push((self.next, self.next + delta, names));
+            self.p = to;
+            self.next += delta;
+        }
+    }
+}
+
 fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
     if modern {
         r.p = 4;
@@ -2053,11 +2079,16 @@ fn read_top(r: &mut Reader, modern: bool) -> Res<()> {
                     r.next += delta;
                 }
             }
-            Val::Null => {}
+            // (a null slot or a reference with a planned step after it: the stream's rest up to
+            // the plan's end, the last slot's undecoded tail)
+            Val::Null => r.step_planned(slot),
             // An object written earlier (a feature inside a user folder) comes back as a
             // reference; SolidWorks 2011 streams never have one, so there it means the first
             // index is wrong.
-            Val::Ref(index) if modern => r.top_refs.push(index),
+            Val::Ref(index) if modern => {
+                r.top_refs.push(index);
+                r.step_planned(slot);
+            }
             Val::Ref(index) => return Err(ArchiveError::TopRef { index, at }),
             v => return r.err(format!("top-level slot is {v:?}")),
         }
