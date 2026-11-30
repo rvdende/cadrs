@@ -416,11 +416,33 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
             .sum()
     };
     let mut scale = vec![f64::INFINITY; nodes.len()];
-    for (k, a) in arcs.iter().enumerate() {
+    let lengths: Vec<f64> = arcs.iter().map(length).collect();
+    for (k, &l) in lengths.iter().enumerate() {
         if alive[k] {
-            let l = length(a);
             for n in ends[k] {
                 scale[n] = scale[n].min(l);
+            }
+        }
+    }
+    // The scale the ties are told apart at: the shortest arc at the node but for tiny ones (under
+    // a thousandth of the longest), which are taken whole (their chords). A cusp where a curve
+    // meets a line tangentially, its last piece 1.7e-5 long, was measured 1e-6 along both, where
+    // they part by 1e-13; the tiny piece's chord parts from the line by 1e-5 rad.
+    let mut longest = vec![0.0f64; nodes.len()];
+    for (k, &l) in lengths.iter().enumerate() {
+        if alive[k] {
+            for n in ends[k] {
+                longest[n] = longest[n].max(l);
+            }
+        }
+    }
+    let mut tie_scale = vec![f64::INFINITY; nodes.len()];
+    for (k, &l) in lengths.iter().enumerate() {
+        if alive[k] {
+            for n in ends[k] {
+                if l >= 1e-3 * longest[n] {
+                    tie_scale[n] = tie_scale[n].min(l);
+                }
             }
         }
     }
@@ -451,7 +473,7 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
         let m = 0.5 * (lo + hi);
         if back { 1.0 - m } else { m }
     };
-    let dir_at = |a: &Arc, s: f64, node: usize, frac: f64| -> V2 {
+    let dir_at_by = |a: &Arc, s: f64, node_scale: f64, frac: f64| -> V2 {
         // A straight p-curve leaves along its chord at any distance: no bisection (a few
         // hundred points an arc, the most of a boolean's split of planar faces).
         if matches!(a.pc, Curve::Line { .. }) {
@@ -461,7 +483,7 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
             return if l > 0.0 { d / l } else { d };
         }
         let p0 = o(a.uv_at(s));
-        let d = scale[node] * frac;
+        let d = node_scale * frac;
         let s1 = if d.is_finite() && d > ntol {
             at_dist(a, s > 0.5, d)
         } else if s < 0.5 {
@@ -474,6 +496,7 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
         let l = d.norm();
         if l > 0.0 { d / l } else { d }
     };
+    let dir_at = |a: &Arc, s: f64, node: usize, frac: f64| dir_at_by(a, s, scale[node], frac);
     let dep: Vec<V2> = arcs
         .iter()
         .enumerate()
@@ -491,12 +514,12 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
     let dep2: Vec<V2> = arcs
         .iter()
         .enumerate()
-        .map(|(k, a)| dir_at(a, 0.0, ends[k][0], 0.05))
+        .map(|(k, a)| dir_at_by(a, 0.0, tie_scale[ends[k][0]], 0.05))
         .collect();
     let arr2: Vec<V2> = arcs
         .iter()
         .enumerate()
-        .map(|(k, a)| -dir_at(a, 1.0, ends[k][1], 0.05))
+        .map(|(k, a)| -dir_at_by(a, 1.0, tie_scale[ends[k][1]], 0.05))
         .collect();
     let mut out_at: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
     for k in 0..arcs.len() {

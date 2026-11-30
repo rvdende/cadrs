@@ -428,7 +428,6 @@ fn a_round_ended_bar_shells_alike_however_its_end_was_made() {
 /// corners, the face opposite the round removed. The sharp shell of it builds; the rounded one
 /// leaves its boolean an open shell, whether the round was a full round or a sketched arc.
 #[test]
-#[ignore = "the face split can't order two ways out of a cusp past a tiny arc: the rounded offset's back face outline (an ellipse, the round end cut by x = 0) meets the bottom line tangentially at (10, −0.8), its last piece there 1.7e-5 long; directions are measured a fraction of the shortest arc at the node along (1e-6), where the ellipse and the line part by 1e-13, so the box face cutting the back open doesn't close (an open shell). Needs the split to look past a short arc into the arcs it runs on into"]
 fn a_rounded_outward_shell_of_a_leaning_round_bar_opens_at_its_back() {
     let (_, w, _) = BAR;
     for lean in [0.1, 0.25] {
