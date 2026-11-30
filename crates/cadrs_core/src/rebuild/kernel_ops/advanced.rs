@@ -493,6 +493,21 @@ impl Rebuilder {
         for (plane, input) in faces {
             sweeps.push((cadrs_kernel::Profile::new(plane, vec![]), vec![input]));
         }
+        // Twist and scale: the kernel's law, the twist over the path's whole length.
+        let mut law = cadrs_kernel::SweepLaw::default();
+        if let Some(k) = &x.scale {
+            law.scale = k.factor;
+        }
+        if let Some(t) = &x.twist {
+            let length = if t.kind == crate::advanced::TwistType::Pitch {
+                self.kernel
+                    .path_length(&path)
+                    .map_err(|err| format!("Sweep failed: {err}"))?
+            } else {
+                0.0
+            };
+            law.twist = t.radians(length);
+        }
         let mut made: Vec<(BodyId, BodyNames)> = Vec::new();
         for (profile, inputs) in &sweeps {
             let spec = SweepSpec {
@@ -504,7 +519,7 @@ impl Rebuilder {
             };
             match self
                 .kernel
-                .sweep_with(profile, &spec)
+                .sweep_with_law(profile, &spec, &law)
                 .and_then(|r| self.name_new(state, op, &r))
             {
                 Ok(b) => made.push(b),

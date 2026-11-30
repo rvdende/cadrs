@@ -625,6 +625,12 @@ pub trait Kernel {
         r
     }
 
+    /// The length of a sweep's path (mm): what a twist given by its pitch turns over.
+    fn path_length(&mut self, path: &[PathCurve]) -> Result<f64> {
+        let _ = path;
+        Err(KernelError::Unsupported("the length of a path"))
+    }
+
     /// [`Kernel::sweep_with`], the profile twisting about the path and scaling about the path's
     /// point as it goes (`law`, in proportion to the length travelled). The path must run on
     /// from the profile without a corner.
