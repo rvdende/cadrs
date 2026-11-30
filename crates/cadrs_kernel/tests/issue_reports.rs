@@ -428,7 +428,7 @@ fn a_round_ended_bar_shells_alike_however_its_end_was_made() {
 /// corners, the face opposite the round removed. The sharp shell of it builds; the rounded one
 /// leaves its boolean an open shell, whether the round was a full round or a sketched arc.
 #[test]
-#[ignore = "a rounded outward shell of a tapered bar with a round end, opened opposite the round, leaves an open shell"]
+#[ignore = "the rounded offset body the shell cuts open at its back has a back face whose outline spikes at both bottom corners (on to (10, −0.8), then 1.8e-5 back along the bottom edge's own line, overlapping it): the face split there meets two ways out in one direction and the section face doesn't close (an open shell). The offset leaves the spike"]
 fn a_rounded_outward_shell_of_a_leaning_round_bar_opens_at_its_back() {
     let (_, w, _) = BAR;
     for lean in [0.1, 0.25] {
