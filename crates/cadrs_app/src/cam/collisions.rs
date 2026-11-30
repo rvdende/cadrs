@@ -71,7 +71,9 @@ pub fn check(world: &mut World) {
         }
         None => {}
     }
-    let Some((element, cam)) = super::active_cam_owned(world) else {
+    // (The studio is copied for the worker only once there is something to check: this runs
+    // every frame.)
+    let Some(element) = super::active_cam_id(world) else {
         return;
     };
     let computed = world.resource::<Computed>();
@@ -82,6 +84,9 @@ pub fn check(world: &mut World) {
     if world.resource::<Collisions>().checked == Some(key) {
         return;
     }
+    let Some((_, cam)) = super::active_cam_owned(world) else {
+        return;
+    };
     let paths = computed.paths();
     let Some(parts) = super::compute::studio_parts(world, element) else {
         return;
