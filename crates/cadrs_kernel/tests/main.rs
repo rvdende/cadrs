@@ -93,7 +93,6 @@ mod swept_cut_corpus;
 mod swept_exact;
 mod tess_quality;
 mod thicken_parity;
-mod tmp_probe;
 mod usd_brep_files;
 mod validity;
 mod variable_fillet;
