@@ -2998,9 +2998,20 @@ fn free_end(b: &Body, ef: &EdgeFillet, j: usize) -> Result<[Exit; 2]> {
                 None => {
                     let away = crossing(k, false)?.map(|x| first_contact(b, ef, k, x));
                     let dist = |x: &Exit| (x.ball.c - end_ball.c).norm();
+                    // (Also, reached before the rail leaves its face and on that face, near
+                    // or not: the end face's surface cuts the strip there, whatever stands
+                    // beyond on the face running on, as a web over a ledge narrower than a
+                    // chamfer under it. Off the face, in a slot down a step, it isn't one.)
+                    // (Strictly inside: a rail meeting the face's corner there leaves it.)
+                    let on_face = |y: &Exit| {
+                        let (fk, q) = (ef.faces[k], &y.ball.q[k].p);
+                        point_in_face(b, fk, q)
+                            && !on_boundary(b, fk, q, tol::REL_POINT * (1.0 + ef.r()))
+                    };
                     match on_extension(k, x.into, true).filter(|y| {
-                        away.as_ref()
-                            .is_none_or(|a| dist(a) > 4.0 * ef.r() && dist(y) < dist(a))
+                        away.as_ref().is_none_or(|a| {
+                            dist(y) < dist(a) && (dist(a) > 4.0 * ef.r() || on_face(y))
+                        })
                     }) {
                         Some(y) => y,
                         None => {

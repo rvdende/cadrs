@@ -588,7 +588,6 @@ fn chamfers_meeting_at_corners_are_mitred() {
 }
 
 #[test]
-#[ignore = "cadrs's fillet or chamfer end against a face it meets at a glancing angle, or past a short edge, is off"]
 fn a_chamfer_ending_under_an_overhang_stops_at_its_end_face() {
     // A bar 14 × 20 × 40 with a web 14 × 19 × 10 on top, flush with it at x = 0, x = 14 and
     // y = 0, which leaves a strip of the bar's top 1 wide along y = 20. A chamfer of 4 on the bar's
