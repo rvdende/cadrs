@@ -297,7 +297,7 @@ fn a_solid_minus_itself_is_empty() {
 /// line, one solid round an edge four faces use. Just past it the hole cuts a slot, its cap's
 /// sliver outside the wall decided by the exact side.
 #[test]
-#[ignore = "cadrs keeps solids that only touch apart and makes no edge where faces are tangent (springrep: one non-manifold solid)"]
+#[ignore = "known failure: needs springrep's rules (one solid, KernelRules::Springrep) and an edge along the line where the hole's wall is tangent to the block's face (a line contact), which the boolean doesn't make yet"]
 fn holes_at_the_tolerance_from_tangent_touch_or_cut() {
     let mut k = NativeKernel::new();
     let a = block(&mut k, [0.0, 0.0, 0.0], [20.0, 20.0, 10.0]);
@@ -465,7 +465,7 @@ fn a_tube_a_hair_off_the_axis_of_its_pocket_meets_the_wall_in_a_crescent() {
 }
 
 #[test]
-#[ignore = "cadrs does not snap faces within a micron of each other to one"]
+#[ignore = "springrep snaps faces within a micron of each other onto one (a union of 128 exactly); cadrs keeps the faces where they are (128.00000096), by design: more accurate, not a fault"]
 fn faces_within_a_micron_of_each_other_all_over_only_touch() {
     // A is the cube 0..4; B starts `o` inside A's face x = 4. Where o is under the micron the two
     // only touch; past it, the sliver o × 4 × 3 is kept.
