@@ -10,7 +10,9 @@
 //!   UI changes under a pointer that stays still (a toolbar rebuilt after a click).
 //! - [`Tooltip::detail`] says more for a pointer that stays ([`Theme::tooltip_detail_delay`]):
 //!   the label grows into a card with the tool's name, its shortcut and a few lines about it
-//!   (a toolbar button's, from the documentation: [`TooltipDetails`]).
+//!   (a toolbar button's, from the documentation: [`crate::TooltipDetails`]). The card is a
+//!   panel with a notch pointing at its element; it stays while the pointer is on it, and for
+//!   a moment after the pointer left the element, so it can be reached and read.
 //! - [`Tooltip::error`] explains why something failed (a feature-list row in error): white,
 //!   with a red accent and dark text, left-aligned under its element and wrapped to the
 //!   element's width, so it stays inside the panel the element is in.
@@ -36,7 +38,9 @@ impl Plugin for TooltipPlugin {
             )
             .add_systems(
                 PostUpdate,
-                keep_on_screen.after(bevy::ui::UiSystems::Layout),
+                (keep_on_screen, place_notch)
+                    .chain()
+                    .after(bevy::ui::UiSystems::Layout),
             );
     }
 }
@@ -243,7 +247,13 @@ struct TooltipState {
     shown_at: Option<Duration>,
     /// The bubble on screen is the card with the element's detail.
     detailed: bool,
+    /// How long the pointer has been off the card's element (and off the card).
+    left_for: Duration,
 }
+
+/// A detail card stays this long after the pointer left its element: time to cross to the
+/// card, which stays while the pointer is on it.
+const LINGER: Duration = Duration::from_millis(350);
 
 /// After a tooltip showed, the next element hovered within this long shows its own without the
 /// delay (#377): reading along a toolbar doesn't wait at every button.
@@ -266,6 +276,7 @@ fn update_tooltips(
     )>,
     q_menus: Query<(), With<crate::menu::MenuDismissLayer>>,
     q_menu_items: Query<(), With<crate::menu::MenuItemState>>,
+    q_cards: Query<&Hovered, With<TooltipBubble>>,
 ) {
     let menus_open = !q_menus.is_empty();
     let hovered = q_owners
@@ -283,10 +294,27 @@ fn update_tooltips(
     if state.bubble.is_some() {
         state.shown_at = Some(time.elapsed());
     }
+    // A detail card is something to read: it stays while the pointer is on it, and for a
+    // moment after the pointer left its element for nothing else (the way to the card).
+    if owner == state.owner {
+        state.left_for = Duration::ZERO;
+    } else if state.detailed
+        && let Some(card) = state.bubble
+    {
+        if q_cards.get(card).is_ok_and(|h| h.get()) {
+            state.left_for = Duration::ZERO;
+            return;
+        }
+        state.left_for += time.delta();
+        if owner.is_none() && state.left_for < LINGER {
+            return;
+        }
+    }
     if owner != state.owner {
         if let Some(b) = state.bubble.take() {
             commands.entity(b).try_despawn();
         }
+        state.left_for = Duration::ZERO;
         state.owner = owner;
         state.hovered_for = Duration::ZERO;
         state.suppressed = None;
@@ -537,19 +565,27 @@ fn update_tooltips(
                 TooltipBubble,
                 TooltipOwnerLeft(center.x - size.x / 2.0),
                 TooltipOwnerTop(center.y - size.y / 2.0),
+                NotchOwner {
+                    center: center.x,
+                    top: center.y - size.y / 2.0,
+                },
+                // A panel of its own, not the labels' grey: white (dark in the dark scheme),
+                // with a notch that points at its element.
                 Node {
                     position_type: PositionType::Absolute,
                     left: Val::Px(center.x),
-                    top: Val::Px(center.y + size.y / 2.0 + 6.0),
+                    top: Val::Px(center.y + size.y / 2.0 + NOTCH_REACH + 3.0),
                     width: Val::Px(DETAIL_WIDTH),
                     flex_direction: FlexDirection::Column,
                     row_gap: Val::Px(5.0),
-                    padding: UiRect::new(Val::Px(10.0), Val::Px(10.0), Val::Px(7.0), Val::Px(9.0)),
-                    border_radius: BorderRadius::all(Val::Px(t.radius_sm + 2.0)),
+                    padding: UiRect::new(Val::Px(10.0), Val::Px(10.0), Val::Px(8.0), Val::Px(9.0)),
+                    border: UiRect::all(Val::Px(1.0)),
+                    border_radius: BorderRadius::all(Val::Px(t.radius_sm + 3.0)),
                     ..default()
                 },
                 UiTransform::from_translation(Val2::new(Val::Percent(-50.0), Val::Px(0.0))),
-                BackgroundColor(t.tooltip_background),
+                BackgroundColor(t.popover),
+                BorderColor::all(t.border),
                 BoxShadow::new(
                     Color::srgba(0.0, 0.0, 0.0, 0.22),
                     Val::Px(0.0),
@@ -558,9 +594,37 @@ fn update_tooltips(
                     Val::Px(8.0),
                 ),
                 GlobalZIndex(z::TOOLTIP),
-                Pickable::IGNORE,
+                // (The pointer may rest on it: it stays while it does.)
+                Hovered::default(),
             ))
             .with_children(|b| {
+                // The notch: a square on its corner, half of it out over the panel's edge
+                // ([`place_notch`] keeps it under the element).
+                b.spawn((
+                    Name::new("tooltip-notch"),
+                    TooltipNotch,
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px((DETAIL_WIDTH - NOTCH) / 2.0 - 1.0),
+                        top: Val::Px(-NOTCH / 2.0 - 1.0),
+                        width: Val::Px(NOTCH),
+                        height: Val::Px(NOTCH),
+                        // (Its two edges outside the panel.)
+                        border: UiRect {
+                            left: Val::Px(1.0),
+                            top: Val::Px(1.0),
+                            ..default()
+                        },
+                        ..default()
+                    },
+                    UiTransform {
+                        rotation: Rot2::degrees(45.0),
+                        ..default()
+                    },
+                    BackgroundColor(t.popover),
+                    BorderColor::all(t.border),
+                    Pickable::IGNORE,
+                ));
                 b.spawn((
                     Name::new("tooltip-title"),
                     Node {
@@ -711,6 +775,62 @@ fn update_tooltips(
 
 /// How wide a tooltip's detail card is (logical px).
 pub const DETAIL_WIDTH: f32 = 330.0;
+
+/// The side of the square a detail card's notch is the corner of, and how far that corner
+/// reaches out of the card (half the square's diagonal), logical px.
+const NOTCH: f32 = 11.0;
+const NOTCH_REACH: f32 = NOTCH * std::f32::consts::FRAC_1_SQRT_2;
+
+/// The notch of a detail card: it points at the card's element.
+#[derive(Component)]
+struct TooltipNotch;
+
+/// On a detail card: where the element it is of is (the middle of it across, and its top edge;
+/// logical px), for the card's notch.
+#[derive(Component, Clone, Copy)]
+struct NotchOwner {
+    center: f32,
+    top: f32,
+}
+
+/// Keeps a detail card's notch pointing at its element: under the element's middle wherever
+/// the card ended up sideways ([`keep_on_screen`] moves one off the window's edge), on the
+/// card's top edge, or on its bottom edge when the card went above the element.
+fn place_notch(
+    q_cards: Query<(&ComputedNode, &UiGlobalTransform, &NotchOwner), With<TooltipBubble>>,
+    mut q_notch: Query<(&mut Node, &mut UiTransform, &ChildOf), With<TooltipNotch>>,
+) {
+    for (mut node, mut turn, of) in &mut q_notch {
+        let Ok((card, at, owner)) = q_cards.get(of.parent()) else {
+            continue;
+        };
+        let s = card.inverse_scale_factor();
+        let size = card.size() * s;
+        if size.x <= 0.0 {
+            continue;
+        }
+        let corner = at.translation * s - size / 2.0;
+        // Clear of the card's rounded corners.
+        let left = (owner.center - corner.x - NOTCH / 2.0 - 1.0)
+            .clamp(8.0, (size.x - NOTCH - 10.0).max(8.0));
+        let above = corner.y + size.y / 2.0 < owner.top;
+        let (top, degrees) = if above {
+            (size.y - NOTCH / 2.0 - 2.0, 225.0)
+        } else {
+            (-NOTCH / 2.0 - 1.0, 45.0)
+        };
+        if node.left != Val::Px(left) {
+            node.left = Val::Px(left);
+        }
+        if node.top != Val::Px(top) {
+            node.top = Val::Px(top);
+        }
+        let want = Rot2::degrees(degrees);
+        if turn.rotation != want {
+            turn.rotation = want;
+        }
+    }
+}
 
 /// How wide the inside of a detail card is (logical px): what a [`TooltipFigure`] has.
 pub const FIGURE_WIDTH: f32 = DETAIL_WIDTH - 20.0;
