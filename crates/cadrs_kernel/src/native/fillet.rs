@@ -15739,6 +15739,9 @@ fn assemble(
     nb.faces = faces;
     nb.shells = shells;
     super::build::fix_senses(&mut nb, first_new..nf);
+    // A strip built as a B-spline (its radius law tapering, welded into a corner, only past where
+    // its face was cut back) that is a cylinder over its face: the cylinder.
+    super::unify::cylindrize_faces(&mut nb, &(first_new..nf).collect::<Vec<usize>>());
     super::xbuild::drop_unused(&mut nb);
     // Edges the trimming split for nothing join again here (as every blend's result's do),
     // before the tolerances are fitted to what's left.

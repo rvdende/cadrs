@@ -277,7 +277,6 @@ fn rounded_then_filleted(k: &mut K, small: f64, big: f64, top: bool) -> BodyId {
 }
 
 #[test]
-#[ignore = "cadrs has no corner patch for a fillet over a smaller round it crosses"]
 fn a_fillet_round_large_and_small_rounds_rolls_round_one_and_patches_the_other() {
     // The R1.5 top fillet runs round two R6 upright rounds, which it rolls round in tori, and two
     // R0.5 ones, which it closes with patches. Above z = 8.5 the section at height z, with
@@ -326,7 +325,6 @@ fn upright_edges_after(k: &K, b: BodyId, corners: &[(f64, f64)]) -> Vec<EdgeId> 
 }
 
 #[test]
-#[ignore = "cadrs has no corner patch for a fillet over a smaller round it crosses"]
 fn a_fillet_over_a_smaller_round_closes_each_corner_with_an_exact_patch() {
     // The R1.5 top fillet runs over R0.5 upright rounds. Each corner's ball sits r = 1.5 from the
     // top and both walls, at c = (±8.5, ±8.5, 8.5), and every horizontal section above z = 8.5 is
@@ -527,7 +525,6 @@ fn concave_fillets_meeting_at_a_boss_s_sharp_corner_cross_in_a_crease() {
 }
 
 #[test]
-#[ignore = "cadrs has no corner patch for a fillet over a smaller round it crosses"]
 fn a_larger_fillet_into_a_smaller_one_at_a_corner_closes_with_a_patch() {
     // A block corner's top +x edge rounded ρ, then its top +y edge r > ρ: that edge runs on
     // tangentially round the first round's end arc and down the vertical edge, so the arc is a
