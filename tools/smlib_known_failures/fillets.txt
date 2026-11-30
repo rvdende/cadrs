@@ -1,38 +1,37 @@
 # SMLib fillet cases (tests/smlib_fillets.rs, from tools/smlib/fillets.py) that fail: `name`, or
 # `name slow` when it takes over a minute (run only with --ignored).
 case_002_cyl_cyl_2191
-case_012_extrusion1002 slow
 case_102_ext_w_hole
 case_103_bolt
-case_110_nurb_box slow
+case_110_nurb_box
 case_111_box_on_box
 case_112_letter_g
 case_116_filleted_box
 case_121_6_sided_corner
 case_127_extrusion0206
-case_201_test1 slow
-case_202_fillet0114 slow
-case_203_torii_unioned slow
+case_201_test1
+case_202_fillet0114
+case_203_torii_unioned
 case_205_test5
 case_206_test6
 case_207_test7
 case_208_test8 slow
-case_211_cyl_cyl_shell slow
+case_211_cyl_cyl_shell
 case_213_bague slow
 case_214_cap1
 case_215_cap1 slow
 case_216_caps_coons slow
-case_217_caps_nside slow
-case_219_fillet0227 slow
+case_217_caps_nside
+case_219_fillet0227
 case_221_vase1
-case_223_vase3 slow
+case_223_vase3
 case_224_0311
-case_226_blade_hub slow
+case_226_blade_hub
 case_229_loft_brick
-case_231_box_extrusion2 slow
+case_231_box_extrusion2
 case_234_nurb_cone
 case_235_cube_sphere2
-case_237_knife slow
+case_237_knife
 case_304_box
 case_306_extrusion0210
 case_401_extrusion_old

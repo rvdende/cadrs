@@ -313,26 +313,22 @@ fn case_011_box1x1x2() {
 
 /// SMLib fillet test 12: `extrusion1002.smb`, radius 1.0, edges all but [(1, 1)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_012_extrusion1002() {
-    known_failure(
-        blend(
-            "extrusion1002.smb",
-            &[(1, 1)],
-            false,
-            Op::Fillet(1.0),
-            &Expect {
-                volume: Some(4500.50786704),
-                area: Some(1748.00573132),
-                faces: Some(7),
-                edges: Some(13),
-                solid: Some(true),
-                ..Expect::default()
-            },
-        ),
-        "fillets",
-        "case_012_extrusion1002",
-    );
+    blend(
+        "extrusion1002.smb",
+        &[(1, 1)],
+        false,
+        Op::Fillet(1.0),
+        &Expect {
+            volume: Some(4500.50786704),
+            area: Some(1748.00573132),
+            faces: Some(7),
+            edges: Some(13),
+            solid: Some(true),
+            ..Expect::default()
+        },
+    )
+    .unwrap();
 }
 
 /// SMLib fillet test 102: `ext_w_hole.smb`, chamfer 0.5, edges all but [].
@@ -398,7 +394,6 @@ fn case_105_extrusion_old() {
 
 /// SMLib fillet test 110: `nurb_box.smb`, radius 1.0, edges all but [].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_110_nurb_box() {
     known_failure(
         blend(
@@ -824,7 +819,6 @@ fn case_128_shell_fillet2() {
 
 /// SMLib fillet test 201: `test1.smb`, radius 0.5, edges all but [(0, 1)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_201_test1() {
     known_failure(
         blend(
@@ -848,7 +842,6 @@ fn case_201_test1() {
 
 /// SMLib fillet test 202: `fillet0114.smb`, radius 1.0, edges [(2, 2)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_202_fillet0114() {
     known_failure(
         blend(
@@ -872,7 +865,6 @@ fn case_202_fillet0114() {
 
 /// SMLib fillet test 203: `torii_unioned.smb`, radius 1.0, edges [(2, 2)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_203_torii_unioned() {
     known_failure(
         blend(
@@ -1047,7 +1039,6 @@ fn case_210_sphere_dif_box() {
 
 /// SMLib fillet test 211: `cyl_cyl_shell.smb`, radius 1.0, edges [(2, 2), (5, 5)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_211_cyl_cyl_shell() {
     known_failure(
         blend(
@@ -1178,7 +1169,6 @@ fn case_216_caps_coons() {
 
 /// SMLib fillet test 217: `caps_nside.smb`, radius 0.5, edges [(2, 5), (8, 9), (11, 12), (14, 15)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_217_caps_nside() {
     known_failure(
         blend(
@@ -1222,7 +1212,6 @@ fn case_218_fillet1010() {
 /// SMLib fillet test 219: `fillet0227.smb`, radius 400.0, edges [(2, 2), (4, 4)].
 /// SMLib (the oracle) fails: fillet failed (1001).
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_219_fillet0227() {
     known_failure(
         blend(
@@ -1324,7 +1313,6 @@ fn case_222_vase2() {
 /// SMLib fillet test 223: `vase3.smb`, radius 7.62, edges all but [].
 /// SMLib (the oracle) fails: fillet failed (1007).
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_223_vase3() {
     known_failure(
         blend(
@@ -1387,7 +1375,6 @@ fn case_225_box_diff_cyl() {
 
 /// SMLib fillet test 226: `blade_hub.smb`, radius 0.1, edges [(5, 5), (7, 8), (10, 12), (14, 17)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_226_blade_hub() {
     known_failure(
         blend(
@@ -1506,7 +1493,6 @@ fn case_230_box_extrusion1() {
 /// SMLib fillet test 231: `box_extrusion2.smb`, radius 0.5, edges [(13, 17)].
 /// SMLib (the oracle) fails: fillet failed (1001).
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_231_box_extrusion2() {
     known_failure(
         blend(
@@ -1635,7 +1621,6 @@ fn case_236_heart() {
 /// SMLib fillet test 237: `knife.smb`, radius 0.25, edges [(2, 3)].
 /// SMLib's test asserts 11 edges, the oracle gives 12.
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_237_knife() {
     known_failure(
         blend(
