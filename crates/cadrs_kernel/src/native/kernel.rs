@@ -2345,8 +2345,9 @@ impl Kernel for NativeKernel {
         opts: &ChamferOpts,
     ) -> Result<OpResult> {
         no_edges(edges, "chamfer")?;
-        // A face named for the first distance must be one beside a chamfered edge (or an edge
-        // of its tangent chain, which the chamfer runs along too).
+        // The faces named for the first distance are a set (an edge with one of its faces among
+        // them takes it there): it must take on some chamfered edge (or an edge of its tangent
+        // chain, which the chamfer runs along too), else it names nothing the chamfer has.
         if !opts.first_on.is_empty() {
             let mut chained: Vec<EdgeId> = Vec::new();
             for &e in edges {
@@ -2362,9 +2363,10 @@ impl Kernel for NativeKernel {
                 .filter_map(|e| super::blend::edge_sides(b, e.0 as usize).ok())
                 .flat_map(|s| s.map(|(f, _)| FaceId(f as u64)))
                 .collect();
-            if opts.first_on.iter().any(|f| !beside.contains(f)) {
+            if !opts.first_on.iter().any(|f| beside.contains(f)) {
                 return Err(KernelError::InvalidParameter(
-                    "The face for the chamfer's first distance is beside none of its edges".into(),
+                    "No face named for the chamfer's first distance is beside any of its edges"
+                        .into(),
                 ));
             }
         }
