@@ -246,7 +246,6 @@ fn four_pins_from_the_axis_cut_a_ring() {
 /// and the T as a tool leaves the boolean an open shell, for Remove, Add and Intersect alike.
 /// (The same pins as three tools cut it, which is how a part pattern's Remove has them.)
 #[test]
-#[ignore = "a T of three equal rods meeting at the axis, as one tool on a ring, leaves an open shell"]
 fn three_of_four_pins_from_the_axis_cut_a_ring() {
     pins_cut_the_ring(4, 0.0, 4.0, Some(0));
     pins_cut_the_ring(4, 0.0, 3.0, Some(0));

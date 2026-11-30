@@ -147,10 +147,26 @@ fn one_chart(surf: &Surface, boundary: &[Vec<Arc>], cuts: &[Arc]) -> (Vec<Vec<Ar
                     }
                 }
             }
+            // Between shifts that meet as many vertices, the one keeping the cut in the outer
+            // loop's range: a cut with one end on a seam's vertex meets it on either side of the
+            // seam, and only one side has the face (a cylinder band's ring cut at its seam: the
+            // piece from the seam a period off ran outside it, apart from its other piece).
+            let m = c.uv_at(0.5);
+            let inside = |d: V2| {
+                let q = m + d;
+                let within = |x: f64, a: f64, b: f64, on: bool| {
+                    !on || (x >= a - tol::ROUNDOFF && x <= b + tol::ROUNDOFF)
+                };
+                within(q.x, lo.x, hi.x, periods[0].is_some())
+                    && within(q.y, lo.y, hi.y, periods[1].is_some())
+            };
+            let mut best_in = false;
             for d in shifts {
                 let n = usize::from(meets(c.v[0], s + d)) + usize::from(meets(c.v[1], e + d));
-                if best.is_none_or(|(bn, _, _)| n > bn) {
+                let i = inside(d);
+                if best.is_none_or(|(bn, _, _)| n > bn || (n == bn && i && !best_in)) {
                     best = Some((n, d.x, d.y));
+                    best_in = i;
                 }
             }
             match best {
