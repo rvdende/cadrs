@@ -186,6 +186,7 @@ pub const TOOLS: &[&str] = &[
     "rack-pinion",
     "screw-relation",
     "linear-relation",
+    "explode",
 ];
 
 pub mod drawn;
@@ -228,7 +229,7 @@ pub fn example(tool: &str) -> Option<Example> {
         "plane" => plane_example(),
         "mate-fastened" | "mate-revolute" | "mate-slider" | "mate-planar" | "mate-cylindrical"
         | "mate-pin-slot" | "mate-ball" | "mate-parallel" | "mate-tangent" | "mate-width"
-        | "gear-relation" | "rack-pinion" | "screw-relation" | "linear-relation" => {
+        | "gear-relation" | "rack-pinion" | "screw-relation" | "linear-relation" | "explode" => {
             mate_example(tool)
         }
         _ => return drawn::example(tool),
@@ -1716,6 +1717,63 @@ fn mate_example(tool: &str) -> Example {
                 [0.0, 0.0, 14.0],
             )
         }
+        // Explode: an assembly's parts moved apart along a line, and back together.
+        "explode" => (
+            [
+                plate().to_vec(),
+                part(
+                    SKETCH_2,
+                    EXTRUDE_2,
+                    &[rect(0.0, 0.0, 22.0, 16.0)],
+                    6.0,
+                    false,
+                )
+                .to_vec(),
+                vec![
+                    // (The knob stands on the block: its sketch is on a plane at the block's
+                    // top.)
+                    Feature::new(
+                        PLANE_1,
+                        "Plane",
+                        FeatureKind::Plane(PlaneFeature {
+                            kind: PlaneType::Offset,
+                            entities: vec![PlaneEntity::Plane(PlaneRef::Top)],
+                            offset: 6.0,
+                            offset_expr: mm(6.0),
+                            ..Default::default()
+                        }),
+                    ),
+                    sketch(
+                        SKETCH_3,
+                        "Sketch",
+                        PlaneRef::Feature(cadrs_sketch::FeaturePlane {
+                            feature: PLANE_1.0,
+                            origin: [0.0, 0.0, 6.0],
+                            u: [1.0, 0.0, 0.0],
+                            v: [0.0, 1.0, 0.0],
+                        }),
+                        &[circle(0.0, 0.0, 5.0)],
+                    ),
+                    extrude(EXTRUDE_3, "Extrude", SKETCH_3, 6.0, false, BooleanOp::New),
+                ],
+            ]
+            .concat(),
+            Box::new(|t| {
+                // Apart, held, together, held.
+                let x = t.rem_euclid(4.0);
+                let apart = if x < 2.0 {
+                    (x / 1.2).min(1.0)
+                } else {
+                    1.0 - ((x - 2.0) / 1.2).min(1.0)
+                };
+                let apart = apart * apart * (3.0 - 2.0 * apart);
+                vec![
+                    Pose::of(PART_2).shift([0.0, 0.0, 7.0 * apart]),
+                    Pose::of(PART_3).shift([0.0, 0.0, 15.0 * apart]),
+                ]
+            }),
+            [0.0, 0.0, 10.0],
+        ),
         // Two sliders: one's travel is the other's, times a ratio (here 2).
         _ => (
             [
