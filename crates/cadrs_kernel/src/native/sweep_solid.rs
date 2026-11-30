@@ -4799,6 +4799,11 @@ fn cut_in_pieces_where(
                 _ => {
                     let r =
                         super::sweep_faces::by_faces_or_pieces(k, b, &part(i), Some(&mut pieces))
+                            .inspect_err(|e| {
+                                if crate::native::env_flag!("CADRS_SWEEP_DEBUG") {
+                                    eprintln!("cut in pieces: piece {i}: its sweep: {e}");
+                                }
+                            })
                             .ok()
                             .map(|r| r.bodies);
                     if onward.is_some() {
@@ -4812,11 +4817,29 @@ fn cut_in_pieces_where(
                 }
             };
             let t_swept = web_time::Instant::now();
+            if crate::native::env_flag!("CADRS_SWEEP_DEBUG") {
+                eprintln!(
+                    "cut in pieces: piece {i} of {n} (checked {checked}): swept {:?} bodies, {} pieces, from {} bodies",
+                    swept.as_ref().map(|s| s.len()),
+                    pieces.len(),
+                    acc.len()
+                );
+            }
             let cut = match swept.as_deref() {
                 Some([s]) if acc.len() == 1 => {
                     let cut = k.boolean(crate::BoolOp::Subtract, acc[0], &[*s]);
                     k.release(*s);
                     let t_cut = web_time::Instant::now();
+                    if crate::native::env_flag!("CADRS_SWEEP_DEBUG") {
+                        match &cut {
+                            Err(e) => eprintln!("cut in pieces: piece {i}: its cut: {e}"),
+                            Ok(c) => eprintln!(
+                                "cut in pieces: piece {i}: cut into {} bodies, sound {:?}",
+                                c.bodies.len(),
+                                c.bodies.iter().map(|&id| k.sound(id)).collect::<Vec<_>>()
+                            ),
+                        }
+                    }
                     let r = cut
                         .ok()
                         .filter(|c| c.bodies.len() == 1 && (!checked || k.sound(c.bodies[0])))
@@ -4841,6 +4864,9 @@ fn cut_in_pieces_where(
                 }
             });
             let Some(c) = cut else {
+                if crate::native::env_flag!("CADRS_SWEEP_DEBUG") {
+                    eprintln!("cut in pieces: piece {i}: not cut, whole or by its pieces");
+                }
                 release_unless(k, &acc, target);
                 if checked {
                     return None;
@@ -4859,6 +4885,9 @@ fn cut_in_pieces_where(
                 bodies: acc,
                 history: History::default(),
             });
+        }
+        if crate::native::env_flag!("CADRS_SWEEP_DEBUG") {
+            eprintln!("cut in pieces: every piece cut, the result not sound");
         }
         release_unless(k, &acc, target);
     }

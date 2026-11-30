@@ -417,6 +417,43 @@ impl PieceGrid {
     }
 }
 
+/// Whether the curve `c` runs along edges of face `fi` all its way: each of its points within
+/// an edge's own tolerance of it (the gap its fit left, [`Body::fit_tolerances`]), or the
+/// session's merge distance ([`tol::point`]) where that is larger.
+fn along_boundary(b: &Body, fi: usize, c: &Curve) -> bool {
+    let Curve::Nurbs(n) = c else { return false };
+    let (t0, t1) = n.range();
+    (0..=16).all(|i| {
+        let p = c.point(t0 + (t1 - t0) * i as f64 / 16.0);
+        b.faces[fi].loops.iter().flatten().any(|co| {
+            let e = &b.edges[co.edge];
+            !e.degenerate
+                && (e.point(e.curve.closest(&p, e.t[0], e.t[1])) - p).norm()
+                    <= e.tol.max(tol::point())
+        })
+    })
+}
+
+/// The way a face mostly goes, of leading and trailing: by the larger of the most it does each.
+fn mostly(points: &[(P3, V3)], mv: &Move) -> Stand {
+    let (mut lead, mut trail) = (0.0f64, 0.0f64);
+    for (p, n) in points {
+        let v = mv.velocity(p);
+        let s = v.norm() * n.norm();
+        if s <= tol::TINY {
+            continue;
+        }
+        let c = n.dot(&v) / s;
+        lead = lead.max(c);
+        trail = trail.max(-c);
+    }
+    if lead >= trail {
+        Stand::Leads
+    } else {
+        Stand::Trails
+    }
+}
+
 fn stand(points: &[(P3, V3)], mv: &Move) -> Stand {
     // The most the face leads and trails by (cosines).
     let (mut lead, mut trail) = (0.0f64, 0.0f64);
@@ -1117,6 +1154,8 @@ fn prepared_rising(
         }
     };
     let mut stands: Vec<Stand> = Vec::new();
+    // Faces whose contact is their own edge (see below), with the way they go.
+    let mut settled: std::collections::HashMap<usize, Stand> = std::collections::HashMap::new();
     for _ in 0..4 * start.faces.len() + 12 {
         if over() {
             return Err(KernelError::Unsupported(
@@ -1131,7 +1170,12 @@ fn prepared_rising(
             let have = stands.len();
             let more: Vec<Stand> = (have..b.faces.len())
                 .into_par_iter()
-                .map(|fi| face_stand(b, fi, size, &mv))
+                .map(|fi| {
+                    settled
+                        .get(&fi)
+                        .copied()
+                        .unwrap_or_else(|| face_stand(b, fi, size, &mv))
+                })
                 .collect();
             stands.extend(more);
         }
@@ -1247,6 +1291,25 @@ fn prepared_rising(
                     break;
                 }
             }
+            // A contact that runs along the face's own edge: the face is a piece split off
+            // along that contact already (a sliver between it and an earlier cut, each of its
+            // points within the fit's error of the contact reading either way), and goes the
+            // way it mostly does. It can't be split along its edge again; refused, the whole
+            // sweep was (a worm's thread cut as it plays, cadrs_core's cnc_machines).
+            if next.is_none()
+                && !curves.is_empty()
+                && curves.iter().all(|c| along_boundary(&body, fi, c))
+            {
+                let side = mostly(&face_points(&body, fi, size), &mv);
+                if debug {
+                    eprintln!(
+                        "sweep by faces: face {fi}'s contact is its own edge: taken as {side:?}"
+                    );
+                }
+                settled.insert(fi, side);
+                stands[fi] = side;
+                continue;
+            }
         }
         // A contact closed round the face's seam (an ellipsoid's, a ring's) meets its boundary
         // at one point only: the face halved along an iso-line first, then traced again.
@@ -1283,7 +1346,10 @@ fn prepared_rising(
         if by_curve {
             // (The split face measured again, and the faces appended at the end.)
             if fi < stands.len() {
-                stands[fi] = face_stand(&body, fi, size, &mv);
+                stands[fi] = settled
+                    .get(&fi)
+                    .copied()
+                    .unwrap_or_else(|| face_stand(&body, fi, size, &mv));
             }
         } else {
             traced.clear();
@@ -1331,7 +1397,12 @@ fn prepared_rising(
         }
         // (The outline's smooth edges: between a face's leading and its trailing piece.)
         let all: Vec<Stand> = (0..body.faces.len())
-            .map(|fi| face_stand(&body, fi, size, &mv))
+            .map(|fi| {
+                settled
+                    .get(&fi)
+                    .copied()
+                    .unwrap_or_else(|| face_stand(&body, fi, size, &mv))
+            })
             .collect();
         let ef = body.edge_faces();
         for fi in 0..body.faces.len() {
@@ -1454,9 +1525,25 @@ fn prepared_rising(
     {
         AS_ONE.with(|f| f.set(true));
         let stands: Vec<Stand> = (0..body.faces.len())
-            .map(|fi| face_stand(&body, fi, size, &mv))
+            .map(|fi| {
+                settled
+                    .get(&fi)
+                    .copied()
+                    .unwrap_or_else(|| face_stand(&body, fi, size, &mv))
+            })
             .collect();
         if stands.contains(&Stand::Both) {
+            if crate::native::env_flag!("CADRS_SWEEP_DEBUG") {
+                for (fi, st) in stands.iter().enumerate() {
+                    if *st == Stand::Both {
+                        eprintln!(
+                            "sweep by faces: face {fi} {:?} of {} still leads and trails after the splits",
+                            body.faces[fi].surf.kind(),
+                            body.faces.len()
+                        );
+                    }
+                }
+            }
             return Err(KernelError::Unsupported(
                 "sweeping a solid whose face meets the motion along a curve it can't be split along",
             ));
@@ -1520,7 +1607,10 @@ fn prepared_rising(
         });
     }
     for fi in 0..body.faces.len() {
-        let st = face_stand(&body, fi, size, &mv);
+        let st = settled
+            .get(&fi)
+            .copied()
+            .unwrap_or_else(|| face_stand(&body, fi, size, &mv));
         if debug {
             eprintln!(
                 "sweep by faces: face {fi} {:?} {st:?}",
