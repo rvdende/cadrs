@@ -113,18 +113,18 @@ impl Appearance {
     }
 }
 
-/// The 8 colours new parts and surfaces take in turn (PS9.1). The first is the light blue-grey
-/// parts have always had (`screens/24`); the others are soft tints of distinct hues, light enough
-/// for black edges and the selection's amber to read on them.
+/// The 8 colours new parts and surfaces take in turn (PS9.1). The first is a neutral grey, a
+/// part as bare metal (#377; it was a light blue, now the last); the others are soft tints of
+/// distinct hues, light enough for black edges and the selection's amber to read on them.
 pub const PALETTE: [Appearance; 8] = [
-    Appearance::rgb(155, 193, 216), // light blue
+    Appearance::rgb(176, 179, 184), // grey
     Appearance::rgb(168, 207, 154), // green
     Appearance::rgb(216, 167, 167), // rose
     Appearance::rgb(198, 179, 222), // lavender
     Appearance::rgb(230, 211, 143), // sand
     Appearance::rgb(143, 207, 200), // teal
     Appearance::rgb(217, 179, 140), // tan
-    Appearance::rgb(176, 184, 192), // grey
+    Appearance::rgb(155, 193, 216), // light blue
 ];
 
 /// The preset swatches of the Edit appearance dialog (PS9.2): the palette, then a row of
