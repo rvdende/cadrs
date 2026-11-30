@@ -328,7 +328,9 @@ fn main() -> AppExit {
     if scripted {
         let user = UserProfile {
             id: "user".into(),
-            display_name: "Alex Designer".into(),
+            // `CADRS_SCENARIO_USER` names someone else (the site's screenshots).
+            display_name: std::env::var("CADRS_SCENARIO_USER")
+                .unwrap_or_else(|_| "Alex Designer".into()),
         };
         if seed > 0
             && let Some(store) = app.world().get_resource::<DocumentStore>()

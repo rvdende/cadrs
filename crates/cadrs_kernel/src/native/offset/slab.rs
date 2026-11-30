@@ -638,16 +638,34 @@ pub fn face_slab(b: &Body, fi: usize, d: f64) -> Result<Body> {
             .filter(|l: &Vec<(usize, bool)>| !l.is_empty())
             .collect()
     };
+    // The end that faces the other way round runs its loops the other way round too: on a
+    // closed surface (a sphere's corner patch, a torus's) a loop run backwards bounds the
+    // rest of the surface, and the end would be built as all of it but the face.
+    let turned = |loops: Vec<Vec<(usize, bool)>>| -> Vec<Vec<(usize, bool)>> {
+        loops
+            .into_iter()
+            .map(|l| l.into_iter().rev().map(|(e, fwd)| (e, !fwd)).collect())
+            .collect()
+    };
+    let (base_loops, top_loops) = (map_loops(&eb), map_loops(&et));
     let mut faces = vec![
         XFace {
             surf: surf.clone(),
             sense: if d > 0.0 { !sense } else { sense },
-            loops: map_loops(&eb),
+            loops: if d > 0.0 {
+                turned(base_loops)
+            } else {
+                base_loops
+            },
         },
         XFace {
             surf: top_surf,
             sense: if d > 0.0 { sense } else { !sense },
-            loops: map_loops(&et),
+            loops: if d > 0.0 {
+                top_loops
+            } else {
+                turned(top_loops)
+            },
         },
     ];
     faces.extend(sides);

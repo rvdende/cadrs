@@ -2111,6 +2111,22 @@ fn scenario_readme_screenshots() {
     run_scenario("readme_screenshots");
 }
 
+/// The site's pictures of a Part Studio (`site/screenshots.sh`): the benchcad case 1 part turned
+/// round, a section view through it, and two of its sketches open.
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_site_screenshots() {
+    run_scenario("site_screenshots");
+}
+
+/// The site's moving picture of CAM: the 5-axis mill of the "CNC machines" sample cutting the
+/// dome in the simulation.
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_site_cam() {
+    run_scenario("site_cam");
+}
+
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_section_view_menu() {

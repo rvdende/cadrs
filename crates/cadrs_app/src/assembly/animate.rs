@@ -130,6 +130,92 @@ pub fn stop(world: &mut World) {
     world.resource_mut::<super::AssemblyParts>().preview = restore;
 }
 
+/// A scripted step (`Custom("pose J1=40 J2=-30")`): shows the active assembly with the named
+/// mates at those values (degrees, or mm along a sliding mate), each along its first degree of
+/// freedom, as the Animate dialog's preview does: nothing is written. `pose` alone shows the
+/// assembly as the document has it.
+pub fn script_pose(world: &mut World, arg: &str) {
+    let Some((model, solids)) = super::mate_dialog::model_and_solids(world) else {
+        warn!("pose {arg}: the active tab is not an assembly");
+        return;
+    };
+    let mut drives = Vec::new();
+    let mut movers = Vec::new();
+    for word in arg.split_whitespace() {
+        let Some((name, value)) = word.split_once('=') else {
+            warn!("pose {arg}: {word} is not <mate>=<value>");
+            return;
+        };
+        let Ok(value) = value.parse::<f64>() else {
+            warn!("pose {arg}: {value} is not a number");
+            return;
+        };
+        let Some(feature) = model.mates.iter().find(|m| m.name == name) else {
+            warn!("pose {arg}: no mate {name}");
+            return;
+        };
+        let Some(&dof) = feature.mate().and_then(|m| m.mate_type.dof().first()) else {
+            warn!("pose {arg}: {name} does not move");
+            return;
+        };
+        drives.push(Drive {
+            mate: feature.id,
+            dof,
+            value: if dof.is_angle() {
+                value.to_radians()
+            } else {
+                value
+            },
+        });
+        movers.extend(first_mover(&model, feature.id));
+    }
+    // In steps of at most five degrees (or millimetres), each going on from the last, as a
+    // played animation does: the solver follows a mate round, where one far jump can leave a
+    // part behind.
+    let far = drives
+        .iter()
+        .map(|d| {
+            if d.dof.is_angle() {
+                d.value.to_degrees().abs()
+            } else {
+                d.value.abs()
+            }
+        })
+        .fold(0.0, f64::max);
+    let steps = (far / 5.0).ceil().max(1.0) as usize;
+    let mut posed = model.clone();
+    for k in 1..=steps {
+        let opts = SolveOptions {
+            movers: movers.clone(),
+            snap: None,
+            drives: drives
+                .iter()
+                .map(|d| Drive {
+                    mate: d.mate,
+                    dof: d.dof,
+                    value: d.value * k as f64 / steps as f64,
+                })
+                .collect(),
+            snap_only: false,
+            hold_free: true,
+            keep_sides: true,
+        };
+        let sol = cadrs_core::assembly::solve(&posed, &solids, &opts);
+        for (id, p) in &sol.poses {
+            if let Some(i) = posed.instance_mut(*id) {
+                i.pose = *p;
+            }
+        }
+    }
+    let preview: HashMap<InstanceId, cadrs_core::assembly::Pose> = posed
+        .instances
+        .iter()
+        .filter(|i| model.instance(i.id).is_none_or(|was| was.pose != i.pose))
+        .map(|i| (i.id, i.pose))
+        .collect();
+    world.resource_mut::<super::AssemblyParts>().preview = preview;
+}
+
 fn first_mover(model: &Assembly, mate: MateId) -> Option<InstanceId> {
     let ground = cadrs_core::assembly::solver::grounded(model);
     model

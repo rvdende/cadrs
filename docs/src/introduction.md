@@ -2,7 +2,7 @@
 
 cadrs is an open-source parametric CAD program written in Rust, with its own geometry kernel. It
 runs on Linux, Windows and macOS, and the same app runs in a browser at
-[cadrs.net](https://cadrs.net/). People can edit a document together, peer to peer, without a
+[cadrs.net/app](https://cadrs.net/app/). People can edit a document together, peer to peer, without a
 server in between.
 
 Its way of working follows Onshape's. If you come from a file-based CAD program such as

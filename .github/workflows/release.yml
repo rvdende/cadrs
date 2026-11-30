@@ -4,8 +4,8 @@ name: Release
 # archives, as tools/release/build.sh does locally, the Windows installer (tools/windows/cadrs.iss),
 # the macOS disk image (#103) and the browser build (tools/web), and publishes them as a GitHub release with SHA256SUMS.txt. The release notes are
 # tools/release/notes/<tag>.md (GitHub's generated notes when there is none); a tag with a `-` in
-# it (v0.1.7-beta.1) is a pre-release. (The site, https://cadrs.net, is main's, deployed once CI
-# passes on a push to main: .github/workflows/pages.yml.) Running it by hand with a tag (Actions › Release › Run workflow) releases the
+# it (v0.1.7-beta.1) is a pre-release. (The site, https://cadrs.net, with the app at /app/, is main's, deployed for every
+# push to main: .github/workflows/pages.yml.) Running it by hand with a tag (Actions › Release › Run workflow) releases the
 # chosen branch's head and creates the tag; with "Only build" ticked it publishes nothing, and the
 # archives are the run's artifacts (to try a build before releasing it).
 on:
@@ -30,8 +30,12 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
-  # Fat LTO for the fastest code (.cargo/config.toml turns LTO off for local builds).
-  CARGO_PROFILE_RELEASE_LTO: fat
+  # ThinLTO across the crates (.cargo/config.toml turns LTO off for local builds). Not fat LTO:
+  # since the app reads other CAD programs' files (#353), its link as one module takes more than
+  # 28 GB, on runners with 16 (v0.2.10: they swapped for over an hour and were lost). Measured
+  # on the Linux runner, a build from nothing: thin peaks at 10.8 GB and takes an hour, half of
+  # it the link; rustc's default (no LTO across crates) peaks at 12 GB and takes 54 minutes.
+  CARGO_PROFILE_RELEASE_LTO: thin
 
 jobs:
   # On Ubuntu 22.04, so the binary needs only glibc 2.35, on the nightly pinned in
@@ -47,8 +51,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The app's release build with fat LTO outgrew the runner's memory (16 GB) when the kernel
-      # grew: the runner was lost mid-build (v0.2.10). With swap it runs slower instead.
+      # Compiling cadrs_app alone takes about 11 GB of the runner's 16 (measured on the Linux
+      # build): with swap, a build that peaks over them runs slower, and the runner isn't lost.
       - name: Swap
         run: |
           sudo swapoff -a
@@ -63,7 +67,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+            pkg-config libwayland-dev libxkbcommon-dev
 
       - name: Rust toolchain
         run: rustup toolchain install --profile minimal && rustc -V
@@ -95,8 +99,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The app's release build with fat LTO outgrew the runner's memory (16 GB) when the kernel
-      # grew: the runner was lost mid-build (v0.2.10). With swap it runs slower instead.
+      # Compiling cadrs_app alone takes about 11 GB of the runner's 16 (measured on the Linux
+      # build): with swap, a build that peaks over them runs slower, and the runner isn't lost.
       - name: Swap
         run: |
           sudo swapoff -a
@@ -266,8 +270,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The app's release build with fat LTO outgrew the runner's memory (16 GB) when the kernel
-      # grew: the runner was lost mid-build (v0.2.10). With swap it runs slower instead.
+      # Compiling cadrs_app alone takes about 11 GB of the runner's 16 (measured on the Linux
+      # build): with swap, a build that peaks over them runs slower, and the runner isn't lost.
       - name: Swap
         run: |
           sudo swapoff -a
@@ -305,8 +309,8 @@ jobs:
           cache-on-failure: true
           key: release-web
 
-      # rustc's default LTO, as the site's build (pages.yml): with fat LTO the two WebAssembly
-      # builds starved the runner of memory even with swap, and it was lost (v0.2.10).
+      # rustc's default LTO, as the site's build (pages.yml): two WebAssembly builds, and LTO
+      # across the crates of each starved the runner of memory even with swap (v0.2.10, fat).
       - name: Build
         env:
           CARGO_PROFILE_RELEASE_LTO: "false"
@@ -385,6 +389,6 @@ jobs:
           kind="cadrs $TAG is out"
           if [[ "$TAG" == *-* ]]; then kind="cadrs $TAG (pre-release) is out"; fi
           url="https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
-          content="$(printf '**%s**\n%s\n\nDownloads and notes: <%s>\nIn the browser: <https://cadrs.net>' "$kind" "$summary" "$url")"
+          content="$(printf '**%s**\n%s\n\nDownloads and notes: <%s>\nIn the browser: <https://cadrs.net/app/>' "$kind" "$summary" "$url")"
           jq -n --arg c "$content" '{content: $c, allowed_mentions: {parse: []}}' \
             | curl -fsS -H 'Content-Type: application/json' --data-binary @- "$WEBHOOK"

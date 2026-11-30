@@ -1,0 +1,179 @@
+{
+ "updated": "2026-11-28",
+ "brep_bench": {
+  "cases": 581,
+  "kernels": [
+   {
+    "name": "cadrs",
+    "version": "cadrs_kernel 0.2.10 (commit 066602c) (brep-bench runner 0.2.0)",
+    "run": "2026-11-28",
+    "pass": 556,
+    "cases": 581,
+    "ms": 2.62
+   },
+   {
+    "name": "kentron",
+    "version": "kentron 0.21.1 (brep-bench runner 0.1.0)",
+    "run": "2026-11-26",
+    "pass": 494,
+    "cases": 538,
+    "ms": 11.3
+   },
+   {
+    "name": "springrep",
+    "version": "springrep 2.0.0 (brep-bench runner 0.1.0)",
+    "run": "2026-11-21",
+    "pass": 480,
+    "cases": 522,
+    "ms": 6.45
+   },
+   {
+    "name": "solidcraft",
+    "version": "solidcraft-kernel 0.51.2 (23e6bdd82ca0) (runner 0.1.0)",
+    "run": "2026-11-28",
+    "pass": 422,
+    "cases": 581,
+    "ms": 84.5
+   },
+   {
+    "name": "geomsolver",
+    "version": "geomsolver v0.1.28 09ae9af9b49b (solventc)",
+    "run": "2026-11-21",
+    "pass": 352,
+    "cases": 533,
+    "ms": 63.3
+   },
+   {
+    "name": "popkern",
+    "version": "popkern f5f0a356d5ea (runner 0.1.0)",
+    "run": "2026-11-15",
+    "pass": 262,
+    "cases": 379
+   },
+   {
+    "name": "anvilcad",
+    "version": "anvil-brep 0.2.0 at 392a498 (brep-bench runner 0.1.0)",
+    "run": "2026-11-27",
+    "pass": 236,
+    "cases": 581
+   },
+   {
+    "name": "cad-kernel",
+    "version": "cad-kernel 0.5.0 (brep-bench runner 0.3.0)",
+    "run": "2026-11-07",
+    "pass": 230,
+    "cases": 248
+   },
+   {
+    "name": "next.BREP",
+    "version": "next.BREP BREP_kernel 0.11.0 (runner 0.1.0)",
+    "run": "2026-11-01",
+    "pass": 152,
+    "cases": 192
+   },
+   {
+    "name": "brepkit",
+    "version": "brepkit 4.6.20 (runner 0.1.0)",
+    "run": "2026-11-02",
+    "pass": 118,
+    "cases": 217
+   },
+   {
+    "name": "occt",
+    "version": "OCCT via cadquery-ocp 8.0.1.1.0",
+    "run": "2026-11-03",
+    "pass": 90,
+    "cases": 108
+   },
+   {
+    "name": "arris",
+    "version": "arris 0.9.1 (runner 0.1.0)",
+    "run": "2026-10-30",
+    "pass": 75,
+    "cases": 98
+   },
+   {
+    "name": "vcad",
+    "version": "vcad-kernel 0.10.0 (runner 0.1.0)",
+    "run": "2026-10-30",
+    "pass": 44,
+    "cases": 98
+   },
+   {
+    "name": "aetheris",
+    "version": "Aetheris 2.0.0 at 4feb05276b93 (runner 0.1.0)",
+    "run": "2026-10-30",
+    "pass": 25,
+    "cases": 98
+   }
+  ]
+ },
+ "brep_conformance": {
+  "suite": "2.0.2",
+  "cases": 3650,
+  "kernels": [
+   {
+    "name": "cadrs",
+    "version": "0.2.10",
+    "pass": 3650,
+    "cases": 3650,
+    "ms": 5.57
+   },
+   {
+    "name": "next.BREP",
+    "version": "0.32.2",
+    "pass": 3650,
+    "cases": 3650,
+    "ms": 78.3
+   },
+   {
+    "name": "springrep",
+    "version": "2.1.1",
+    "pass": 3650,
+    "cases": 3650,
+    "ms": 18.7
+   },
+   {
+    "name": "kentron",
+    "version": "0.21.1",
+    "pass": 3539,
+    "cases": 3650,
+    "ms": 26.9
+   },
+   {
+    "name": "opencascade",
+    "version": "8.0.2",
+    "pass": 2933,
+    "cases": 3650,
+    "ms": 55.0
+   },
+   {
+    "name": "solidcraft",
+    "version": "0.51.2",
+    "pass": 2755,
+    "cases": 3650,
+    "ms": 1100.0
+   },
+   {
+    "name": "arris",
+    "version": "0.12.0",
+    "pass": 2317,
+    "cases": 3650,
+    "ms": 127.0
+   },
+   {
+    "name": "cad-kernel",
+    "version": "0.26.0",
+    "pass": 2204,
+    "cases": 3650,
+    "ms": 231.0
+   },
+   {
+    "name": "anvil-brep",
+    "version": "0.2.0",
+    "pass": 1346,
+    "cases": 3650
+   }
+  ]
+ }
+}
