@@ -512,6 +512,12 @@ fn scenario_cursors_tooltips() {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_tooltip_details() {
+    run_scenario("tooltip_details");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_extrude_rectangle() {
     run_scenario_images("extrude_rectangle");
 }

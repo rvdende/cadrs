@@ -309,11 +309,31 @@ fn on_button_tooltip(
     else {
         return;
     };
-    world
-        .commands()
-        .entity(ctx.entity)
-        .insert(Tooltip::new(text));
+    // A tool's button says more about the tool once the pointer has stayed on it.
+    let detail = world
+        .get::<ToolTooltip>(ctx.entity)
+        .and(world.get_resource::<TooltipDetails>())
+        .and_then(|d| {
+            let name = world.get::<Name>(ctx.entity)?;
+            (d.0)(name.as_str(), &text)
+        });
+    let mut tooltip = Tooltip::new(text);
+    if let Some(detail) = detail {
+        tooltip = tooltip.detail(detail);
+    }
+    world.commands().entity(ctx.entity).insert(tooltip);
 }
+
+/// What the app knows about its tools, for their buttons' tooltips: given a button's name and
+/// its tooltip's text, the detail to show under it ([`Tooltip::detail`]'s text), if it has
+/// any. cadrs takes it from its documentation. Without this resource buttons have no detail.
+#[derive(Resource, Clone, Copy)]
+pub struct TooltipDetails(pub fn(name: &str, tooltip: &str) -> Option<String>);
+
+/// On a button that starts a tool (a [`crate::ToolButton`]): its tooltip gets the tool's
+/// detail from [`TooltipDetails`].
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct ToolTooltip;
 
 /// An icon-only button, like gpui-component's `Button::new(..).icon(..)` with no label: square,
 /// ghost by default, usually with a tooltip.

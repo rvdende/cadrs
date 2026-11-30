@@ -149,6 +149,7 @@ pub mod tab_preview;
 pub mod thread_ui;
 pub mod threads_ui;
 pub mod thumbnail;
+pub mod tool_details;
 pub mod tool_input;
 pub mod top_bar;
 pub mod transform_ui;

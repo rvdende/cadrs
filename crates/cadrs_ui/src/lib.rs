@@ -93,7 +93,7 @@ use bevy::prelude::*;
 pub use action_row::{ActionRow, ActionRowAction};
 pub use anim::{FadeIn, FinishAnimations};
 pub use avatar::Avatar;
-pub use button::{Button, ButtonSize, ButtonVariant, IconButton};
+pub use button::{Button, ButtonSize, ButtonVariant, IconButton, ToolTooltip, TooltipDetails};
 pub use checkbox::{Checkbox, CheckboxChange, CheckboxState};
 pub use collapsible::{Collapsible, CollapsibleState, CollapsibleToggled};
 pub use color_editor::{

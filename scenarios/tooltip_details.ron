@@ -1,0 +1,32 @@
+// #377: a toolbar button's tooltip says more once the pointer has stayed on it: under the
+// tool's name and shortcut, what the documentation says about the tool
+// (`cadrs_app::tool_details`, from `docs/src/features/`).
+// 01 Extrude: its section's first paragraph and the start of its list of options.
+// 02 Line, in a sketch: its row of the Drawing table ("How it draws").
+// 03 the constraints' button (Coincident): what the constraint takes.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Hover(ui("extrude")),
+        // The label first, as before.
+        ExpectText("tooltip", "Extrude"),
+        // Then the card.
+        WaitFor("tooltip-detail"),
+        ExpectText("tooltip", "straight out of their plane"),
+        ExpectText("tooltip", "Faces and sketch regions to extrude"),
+        Screenshot("01-extrude-detail"),
+        Click(ui("sketch")),
+        WaitFor("sketch-dialog"),
+        Click(ui("feature-top")),
+        Hover(ui("sketch-line")),
+        WaitFor("tooltip-detail"),
+        ExpectText("tooltip", "How it draws"),
+        ExpectText("tooltip", "Click, click, click"),
+        Screenshot("02-line-detail"),
+        Hover(ui("sketch-constraints")),
+        WaitFor("tooltip-detail"),
+        ExpectText("tooltip", "Two points (they become one)"),
+        Screenshot("03-coincident-detail"),
+    ],
+)

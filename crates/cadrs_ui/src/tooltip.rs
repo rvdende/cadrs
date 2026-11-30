@@ -8,6 +8,9 @@
 //! - Pressing the element hides its tooltip until the pointer leaves it (as in GPUI).
 //! - The delay starts over whenever the element under the pointer changes, including when the
 //!   UI changes under a pointer that stays still (a toolbar rebuilt after a click).
+//! - [`Tooltip::detail`] says more for a pointer that stays ([`Theme::tooltip_detail_delay`]):
+//!   the label grows into a card with the tool's name, its shortcut and a few lines about it
+//!   (a toolbar button's, from the documentation: [`TooltipDetails`]).
 //! - [`Tooltip::error`] explains why something failed (a feature-list row in error): white,
 //!   with a red accent and dark text, left-aligned under its element and wrapped to the
 //!   element's width, so it stays inside the panel the element is in.
@@ -46,6 +49,9 @@ pub struct Tooltip {
     /// Keys like `Ctrl+Z` or `Shift+S`, shown as keycaps.
     pub shortcut: Option<String>,
     pub style: TooltipStyle,
+    /// More about the element, shown under its label once the pointer has stayed on it
+    /// ([`Tooltip::detail`]); a [`TooltipStyle::Label`]'s only.
+    pub detail: Option<String>,
 }
 
 /// How a tooltip looks and where it goes.
@@ -82,11 +88,13 @@ impl Tooltip {
                 text: t.to_string(),
                 shortcut: Some(k.to_string()),
                 style: TooltipStyle::Label,
+                detail: None,
             },
             None => Self {
                 text,
                 shortcut: None,
                 style: TooltipStyle::Label,
+                detail: None,
             },
         }
     }
@@ -97,6 +105,7 @@ impl Tooltip {
             text: text.into(),
             shortcut: None,
             style: TooltipStyle::Error,
+            detail: None,
         }
     }
 
@@ -106,6 +115,7 @@ impl Tooltip {
             text: text.into(),
             shortcut: None,
             style: TooltipStyle::ErrorBeside,
+            detail: None,
         }
     }
 
@@ -115,6 +125,7 @@ impl Tooltip {
             text: text.into(),
             shortcut: None,
             style: TooltipStyle::Card,
+            detail: None,
         }
     }
 
@@ -124,6 +135,7 @@ impl Tooltip {
             text: text.into(),
             shortcut: None,
             style: TooltipStyle::Beside,
+            detail: None,
         }
     }
 
@@ -133,7 +145,17 @@ impl Tooltip {
             text: text.into(),
             shortcut: None,
             style: TooltipStyle::Help,
+            detail: None,
         }
+    }
+
+    /// More about the element, for a pointer that stays on it: paragraphs (a blank line between
+    /// them) and `- ` list items, with `**bold**` terms, as the documentation writes them
+    /// ([`detail_blocks`]). The label then grows into a card.
+    pub fn detail(mut self, text: impl Into<String>) -> Self {
+        let text = text.into();
+        self.detail = (!text.trim().is_empty()).then_some(text);
+        self
     }
 
     /// Sets the shortcut explicitly.
@@ -219,6 +241,8 @@ struct TooltipState {
     /// When a bubble was last on screen ([`Time::elapsed`]): for [`WARM`] after it, the next
     /// element's shows at once.
     shown_at: Option<Duration>,
+    /// The bubble on screen is the card with the element's detail.
+    detailed: bool,
 }
 
 /// After a tooltip showed, the next element hovered within this long shows its own without the
@@ -266,6 +290,7 @@ fn update_tooltips(
         state.owner = owner;
         state.hovered_for = Duration::ZERO;
         state.suppressed = None;
+        state.detailed = false;
     }
     let Some((e, tooltip, _, _, pressed, node, transform)) = hovered else {
         return;
@@ -283,7 +308,17 @@ fn update_tooltips(
     let warm = state
         .shown_at
         .is_some_and(|at| time.elapsed().saturating_sub(at) < WARM);
-    if state.bubble.is_some() || (!warm && state.hovered_for < theme.tooltip_delay) {
+    // The label first; its detail once the pointer has stayed (the label's bubble then makes
+    // way for the card).
+    let detail = (tooltip.style == TooltipStyle::Label
+        && state.hovered_for >= theme.tooltip_detail_delay)
+        .then_some(tooltip.detail.as_deref())
+        .flatten();
+    if state.bubble.is_some() && detail.is_some() && !state.detailed {
+        if let Some(b) = state.bubble.take() {
+            commands.entity(b).try_despawn();
+        }
+    } else if state.bubble.is_some() || (!warm && state.hovered_for < theme.tooltip_delay) {
         return;
     }
 
@@ -493,6 +528,124 @@ fn update_tooltips(
         state.bubble = Some(bubble);
         return;
     }
+    if let Some(detail) = detail {
+        // The card: under the element, centred on it like the label it grew from.
+        let blocks = detail_blocks(detail);
+        let bubble = commands
+            .spawn((
+                Name::new("tooltip"),
+                TooltipBubble,
+                TooltipOwnerLeft(center.x - size.x / 2.0),
+                TooltipOwnerTop(center.y - size.y / 2.0),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(center.x),
+                    top: Val::Px(center.y + size.y / 2.0 + 6.0),
+                    width: Val::Px(DETAIL_WIDTH),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Px(5.0),
+                    padding: UiRect::new(Val::Px(10.0), Val::Px(10.0), Val::Px(7.0), Val::Px(9.0)),
+                    border_radius: BorderRadius::all(Val::Px(t.radius_sm + 2.0)),
+                    ..default()
+                },
+                UiTransform::from_translation(Val2::new(Val::Percent(-50.0), Val::Px(0.0))),
+                BackgroundColor(t.tooltip_background),
+                BoxShadow::new(
+                    Color::srgba(0.0, 0.0, 0.0, 0.22),
+                    Val::Px(0.0),
+                    Val::Px(2.0),
+                    Val::Px(0.0),
+                    Val::Px(8.0),
+                ),
+                GlobalZIndex(z::TOOLTIP),
+                Pickable::IGNORE,
+            ))
+            .with_children(|b| {
+                b.spawn((
+                    Name::new("tooltip-title"),
+                    Node {
+                        align_items: AlignItems::Center,
+                        column_gap: Val::Px(3.0),
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                ))
+                .with_children(|r| {
+                    r.spawn((
+                        t.text(text, t.font_base, FontWeight::BOLD, t.tooltip_foreground),
+                        Node {
+                            margin: UiRect::right(Val::Px(if caps.is_empty() { 0.0 } else { 4.0 })),
+                            ..default()
+                        },
+                        Pickable::IGNORE,
+                    ));
+                    for cap in caps {
+                        r.spawn((tooltip_keycap(t, cap), Pickable::IGNORE));
+                    }
+                });
+                for block in blocks {
+                    let mut row = b.spawn((
+                        Name::new("tooltip-detail"),
+                        Node {
+                            width: Val::Percent(100.0),
+                            column_gap: Val::Px(5.0),
+                            ..default()
+                        },
+                        Pickable::IGNORE,
+                    ));
+                    row.with_children(|r| {
+                        if block.item {
+                            r.spawn((
+                                t.text("•", t.font_sm, FontWeight::NORMAL, t.tooltip_foreground),
+                                Pickable::IGNORE,
+                            ));
+                        }
+                        // One text of several runs (the bold terms), wrapped to the card: the
+                        // first run is the text's own, the others its spans.
+                        let weight = |bold| {
+                            if bold {
+                                FontWeight::BOLD
+                            } else {
+                                FontWeight::NORMAL
+                            }
+                        };
+                        let mut runs = block.runs.into_iter();
+                        let (first, first_bold) = runs.next().unwrap_or_default();
+                        r.spawn((
+                            Text::new(first),
+                            t.font(t.font_sm, weight(first_bold)),
+                            TextColor(t.tooltip_foreground),
+                            TextLayout::new(
+                                bevy::text::Justify::Left,
+                                bevy::text::LineBreak::WordBoundary,
+                            ),
+                            // What the row has left beside the bullet (a text of no width
+                            // of its own would wrap at every letter).
+                            Node {
+                                flex_grow: 1.0,
+                                flex_basis: Val::Px(0.0),
+                                min_width: Val::Px(0.0),
+                                ..default()
+                            },
+                            Pickable::IGNORE,
+                        ))
+                        .with_children(|spans| {
+                            for (run, bold) in runs {
+                                spans.spawn((
+                                    TextSpan(run),
+                                    t.font(t.font_sm, weight(bold)),
+                                    TextColor(t.tooltip_foreground),
+                                ));
+                            }
+                        });
+                    });
+                }
+            })
+            .id();
+        state.bubble = Some(bubble);
+        state.detailed = true;
+        return;
+    }
     // Below the element, centred; or beside it, centred on its height.
     let beside = tooltip.style == TooltipStyle::Beside;
     let (left, top, shift) = if beside {
@@ -544,6 +697,84 @@ fn update_tooltips(
         })
         .id();
     state.bubble = Some(bubble);
+}
+
+/// How wide a tooltip's detail card is (logical px).
+const DETAIL_WIDTH: f32 = 330.0;
+
+/// A block of a tooltip's detail: a paragraph, or a list item, as runs of text that are bold
+/// or not.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DetailBlock {
+    /// A list item (drawn after a bullet).
+    pub item: bool,
+    pub runs: Vec<(String, bool)>,
+}
+
+/// A detail text ([`Tooltip::detail`]) as blocks: its paragraphs (lines up to a blank one, joined)
+/// and its `- ` list items (with their continuation lines), each split at `**` into bold and
+/// plain runs. The markup the documentation uses besides is taken off: a key in `<kbd>` is
+/// bold, `` `code` `` plain, a `[link](to)` its text.
+pub fn detail_blocks(text: &str) -> Vec<DetailBlock> {
+    let mut blocks: Vec<(bool, String)> = Vec::new();
+    let mut open = false;
+    for line in text.lines() {
+        let l = line.trim();
+        if l.is_empty() {
+            open = false;
+        } else if let Some(item) = l.strip_prefix("- ") {
+            blocks.push((true, item.to_string()));
+            open = true;
+        } else if open && let Some((_, last)) = blocks.last_mut() {
+            last.push(' ');
+            last.push_str(l);
+        } else {
+            blocks.push((false, l.to_string()));
+            open = true;
+        }
+    }
+    blocks
+        .into_iter()
+        .map(|(item, text)| DetailBlock {
+            item,
+            runs: runs(&plain(&text)),
+        })
+        .collect()
+}
+
+/// Documentation markup down to `**bold**`: keys bold, code and links their text.
+fn plain(text: &str) -> String {
+    let mut s = text
+        .replace("<kbd>", "**")
+        .replace("</kbd>", "**")
+        .replace('`', "");
+    // Keys joined by + read as one bold run ("**Shift**+**E**" → "**Shift+E**").
+    s = s.replace("**+**", "+");
+    // [text](to) → text.
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s.as_str();
+    while let Some(open) = rest.find('[') {
+        let Some(mid) = rest[open..].find("](") else {
+            break;
+        };
+        let Some(close) = rest[open + mid..].find(')') else {
+            break;
+        };
+        out.push_str(&rest[..open]);
+        out.push_str(&rest[open + 1..open + mid]);
+        rest = &rest[open + mid + close + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A text split at its `**` marks into (run, bold).
+fn runs(text: &str) -> Vec<(String, bool)> {
+    text.split("**")
+        .enumerate()
+        .filter(|(_, run)| !run.is_empty())
+        .map(|(i, run)| (run.to_string(), i % 2 == 1))
+        .collect()
 }
 
 /// A card tooltip's element's left edge (where it goes when there is no room on the right).
@@ -674,5 +905,40 @@ mod tests {
                 .keycaps(),
             ["shift", "/"]
         );
+    }
+
+    #[test]
+    fn a_detail_is_paragraphs_and_items_of_bold_and_plain_runs() {
+        let blocks = detail_blocks(
+            "Extrude sweeps regions\nout of their **plane**.\n\n- **Depth**: how far\n  (press <kbd>Shift</kbd>+<kbd>E</kbd>).\n- See [the book](features/x.html) or `#width`.",
+        );
+        let run = |s: &str, bold| (s.to_string(), bold);
+        assert_eq!(
+            blocks,
+            [
+                DetailBlock {
+                    item: false,
+                    runs: vec![
+                        run("Extrude sweeps regions out of their ", false),
+                        run("plane", true),
+                        run(".", false)
+                    ],
+                },
+                DetailBlock {
+                    item: true,
+                    runs: vec![
+                        run("Depth", true),
+                        run(": how far (press ", false),
+                        run("Shift+E", true),
+                        run(").", false)
+                    ],
+                },
+                DetailBlock {
+                    item: true,
+                    runs: vec![run("See the book or #width.", false)],
+                },
+            ]
+        );
+        assert!(Tooltip::new("Line (L)").detail("  ").detail.is_none());
     }
 }
