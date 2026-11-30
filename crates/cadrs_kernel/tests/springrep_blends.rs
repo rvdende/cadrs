@@ -392,7 +392,6 @@ fn a_fillet_ending_on_a_hub_it_meets_at_a_glancing_angle_dies_into_it() {
 }
 
 #[test]
-#[ignore = "cadrs's fillet or chamfer end against a face it meets at a glancing angle, or past a short edge, is off"]
 fn a_fillet_end_whose_rim_bows_out_behind_its_edge_runs_no_further() {
     // A plate 4 thick whose side y = 0 runs from x = 0 to 60. At x = 0 its rim turns onto an arc
     // about (−1, 50) through the origin, which bows out below y = 0 and comes back to it short of

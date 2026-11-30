@@ -260,7 +260,6 @@ fn keyed_bore(k: &mut K, chamfered: bool) -> BodyId {
 }
 
 #[test]
-#[ignore = "cadrs's fillet or chamfer end against a face it meets at a glancing angle, or past a short edge, is off"]
 fn a_chamfer_round_most_of_a_bore_stops_at_the_keyway_walls() {
     // The bore's edge runs from one keyway wall (y = 1) round to the other (y = −1), 331°. The
     // chamfer's triangle, 0.5 mm each way, turns everywhere the keyway leaves material: at radius

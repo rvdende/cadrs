@@ -7097,9 +7097,9 @@ fn march_on(b: &Body, ef: &EdgeFillet, a: &Mark, z: &Mark, g: &Face) -> Result<V
         let len: f64 = out.windows(2).map(|x| (x[1].3 - x[0].3).norm()).sum();
         let mut i = 0;
         let mut added = false;
-        while i + 1 < out.len() && out.len() < 200 {
+        while i + 1 < out.len() && out.len() < 400 {
             let (p, q) = (&out[i], &out[i + 1]);
-            if (q.3 - p.3).norm() > len / 32.0 {
+            if (q.3 - p.3).norm() > len / 128.0 {
                 let w = 0.5 * (p.0 + q.0);
                 let (t0, b0) = (p.1, p.2);
                 // (Where the solve fails, the points as they are.)
@@ -8140,8 +8140,9 @@ fn exact_end_curve(
     let cs = super::ssi::surface_surface_closed(s, box_of(s), g, box_of(g), &bb)?;
     let tol = tol::REL_POINT * (1.0 + bb.diagonal());
     for ic in cs {
-        // Only closed-form curves (a fitted one is no better than the marched end).
-        if matches!(ic.c, Curve::Nurbs(_)) {
+        // Only closed-form curves (a fitted one is no better than the marched end); a rational
+        // quadratic is an exact conic (a plane along a cone's axis cuts it in a hyperbola).
+        if matches!(&ic.c, Curve::Nurbs(n) if n.degree != 2) {
             continue;
         }
         let (lo, hi) = if ic.closed {
