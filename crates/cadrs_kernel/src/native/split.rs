@@ -484,11 +484,19 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
         .enumerate()
         .map(|(k, a)| -dir_at(a, 1.0, ends[k][1], 1e-3))
         .collect();
-    // Secondary directions (further along) for ties.
+    // Secondary directions (further along) for ties, the way in measured as far along as the
+    // ways out: compared with the way in at its first step, a way out further along turns by
+    // the curve's own bend over the difference (a circle's 0.08 rad), which swamps the angle
+    // two arcs tangent at the node part by (5e-6 between two circles 1e-5 apart).
     let dep2: Vec<V2> = arcs
         .iter()
         .enumerate()
         .map(|(k, a)| dir_at(a, 0.0, ends[k][0], 0.05))
+        .collect();
+    let arr2: Vec<V2> = arcs
+        .iter()
+        .enumerate()
+        .map(|(k, a)| -dir_at(a, 1.0, ends[k][1], 0.05))
         .collect();
     let mut out_at: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
     for k in 0..arcs.len() {
@@ -507,8 +515,8 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
             let d = dep[c];
             // Turning angle from the incoming direction, in (−π, π]; the reverse is π.
             let mut ang = cross2(&din, &d).atan2(din.dot(&d));
-            let d2 = dep2[c];
-            let ang2 = cross2(&din, &d2).atan2(din.dot(&d2));
+            let (d2, din2) = (dep2[c], arr2[k]);
+            let ang2 = cross2(&din2, &d2).atan2(din2.dot(&d2));
             // Leaving back along the way in (a cut tangent to the arc it meets): the side it
             // turns to is the one further along.
             if ang.abs() > PI - TANGENT {

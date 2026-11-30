@@ -40,7 +40,6 @@ fn two_flanks_that_graze_share_the_same_sliver_whichever_is_first() {
 }
 
 #[test]
-#[ignore = "cadrs leaves an open shell where cylinders lie 1e-5 off each other's axis: they stay within the point tolerance of each other over a fiftieth of a radian round each crossing, the bore circle's seam vertex (2.5e-11 off both circles) is taken as the crossing 5e-6 from the true one, and the top cap's cut doesn't close"]
 fn a_shaft_a_hair_off_its_bores_axis_shares_the_crescent_between_them() {
     let mut k = NativeKernel::new();
     let shaft = cylinder(
