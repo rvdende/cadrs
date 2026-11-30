@@ -418,7 +418,7 @@ fn a_bevel_gear_cut_by_its_pinion_has_the_flanks_its_tooth_generates() {
 /// three-sided face. Its volume agrees with the tooth's places sampled one by one
 /// (11791.7 ± 0.7); the tooth swept as a mesh of flat facets gave 11717.3.
 #[test]
-#[ignore = "known failure: a link face of the space (a three-sided B-spline under the roof) strays up to 6e-4 off its edge near the space's end (its parametrization wrinkles there), past the edge's 2e-6"]
+#[ignore = "known failure: a link face of the space (a three-sided B-spline under the roof) strays up to 3.2e-3 off its edge near the space's end (its parametrization wrinkles there), past the edge's 2e-6"]
 fn a_hypoid_gear_cut_by_its_pinion_has_a_space_whose_outline_changes_along_it() {
     let mut k = NativeKernel::new();
     let (blank, tooth) = bevel_blank_and_tooth(&mut k);
