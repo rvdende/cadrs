@@ -1219,8 +1219,17 @@ fn prepared_rising(
         let plane = contact_plane(&body, fi, &mv, size);
         let t_plane = tick.elapsed();
         if debug {
+            let (mut lead, mut trail) = (0.0f64, 0.0f64);
+            for (p, n) in &face_points(&body, fi, size) {
+                let v = mv.velocity(p);
+                let l = v.norm() * n.norm();
+                if l > tol::TINY {
+                    lead = lead.max(n.dot(&v) / l);
+                    trail = trail.max(-n.dot(&v) / l);
+                }
+            }
             eprintln!(
-                "sweep by faces: face {fi} {:?} leads and trails; contact plane {:?}",
+                "sweep by faces: face {fi} {:?} leads (by {lead:.3e}) and trails (by {trail:.3e}); contact plane {:?}",
                 body.faces[fi].surf.kind(),
                 plane.map(|p| (p.origin, p.normal.into_inner()))
             );

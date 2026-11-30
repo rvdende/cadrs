@@ -1755,7 +1755,8 @@ impl NurbsSurface {
     pub fn restricted(&self, u: (f64, f64), v: (f64, f64)) -> Self {
         let (ku, kv, cps) = self.cut_net(u, v);
         Self {
-            screw: None,
+            // (The same surface over less of its parameters: the same screw swept it.)
+            screw: self.screw,
             du: self.du,
             dv: self.dv,
             ku,
