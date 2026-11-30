@@ -15,12 +15,12 @@ case_203_torii_unioned
 case_205_test5
 case_206_test6
 case_207_test7
-case_208_test8 slow
+case_208_test8
 case_211_cyl_cyl_shell
 case_213_bague slow
 case_214_cap1
-case_215_cap1 slow
-case_216_caps_coons slow
+case_215_cap1
+case_216_caps_coons
 case_217_caps_nside
 case_219_fillet0227
 case_221_vase1

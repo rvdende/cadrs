@@ -975,7 +975,6 @@ fn case_207_test7() {
 
 /// SMLib fillet test 208: `test8.smb`, radius 1.0, edges [(3, 3)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_208_test8() {
     known_failure(
         blend(
@@ -1123,7 +1122,6 @@ fn case_214_cap1() {
 
 /// SMLib fillet test 215: `cap1.smb`, radius 0.2, edges [(3, 3)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_215_cap1() {
     known_failure(
         blend(
@@ -1146,7 +1144,6 @@ fn case_215_cap1() {
 
 /// SMLib fillet test 216: `caps_coons.smb`, radius 1.0, edges all but [(0, 1)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_216_caps_coons() {
     known_failure(
         blend(
