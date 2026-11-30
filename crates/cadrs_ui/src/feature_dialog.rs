@@ -30,7 +30,7 @@ impl Plugin for FeatureDialogPlugin {
             .add_observer(on_plain_mark)
             .add_systems(
                 PostUpdate,
-                sync_feature_dialogs.before(bevy::ui::UiSystems::Prepare),
+                (sync_feature_dialogs, fit_feature_dialogs).before(bevy::ui::UiSystems::Prepare),
             );
     }
 }
@@ -206,16 +206,17 @@ impl FeatureDialog {
         self
     }
 
-    /// Only the ✕ in the header, no ✓ (a panel that acts through its own buttons, such as
-    /// Create selection, `ex4-step15.png`).
-    /// No taller than its parent (the view it floats in): its body shrinks to fit, so a
-    /// scrolling part of the body (a node with `flex_shrink: 1.0`, `min_height: 0` and
-    /// `overflow: scroll_y`) takes up what doesn't fit, the header and footer staying in view.
+    /// The body has scrolling parts of its own: nodes with `flex_shrink: 1.0`, `min_height: 0`
+    /// and `overflow: scroll_y` take up what the view it floats in can't show, the rest of the
+    /// body staying in view. Without this the whole body scrolls (#342). Either way the dialog
+    /// is no taller than its parent, and its header and footer stay in view.
     pub fn fit_height(mut self) -> Self {
         self.fit_height = true;
         self
     }
 
+    /// Only the ✕ in the header, no ✓ (a panel that acts through its own buttons, such as
+    /// Create selection, `ex4-step15.png`).
     pub fn no_accept(mut self) -> Self {
         self.no_accept = true;
         self
@@ -286,6 +287,7 @@ impl FeatureDialog {
         let accept_name = format!("{name}-accept");
         let cancel_name = format!("{name}-cancel");
         let title_name = format!("{name}-title");
+        let scrollbar_name = format!("{name}-scrollbar");
         (
             Name::new(name.into_owned()),
             FeatureDialogState {
@@ -449,18 +451,65 @@ impl FeatureDialog {
                     ));
                 });
                 // Body.
-                p.spawn(Node {
-                    flex_direction: FlexDirection::Column,
-                    flex_shrink: if fit_height { 1.0 } else { 0.0 },
-                    min_height: if fit_height { Val::Px(0.0) } else { Val::Auto },
-                    padding: body_padding,
-                    ..default()
-                })
-                .with_children(|b| {
-                    if let Some(f) = body {
-                        f(b);
-                    }
-                });
+                if fit_height {
+                    // Its own scrolling parts take up what doesn't fit.
+                    p.spawn(Node {
+                        flex_direction: FlexDirection::Column,
+                        flex_shrink: 1.0,
+                        min_height: Val::Px(0.0),
+                        padding: body_padding,
+                        ..default()
+                    })
+                    .with_children(|b| {
+                        if let Some(f) = body {
+                            f(b);
+                        }
+                    });
+                } else {
+                    // #342: a body taller than the view scrolls, by the wheel or the scrollbar
+                    // over its frame's right edge ([`fit_feature_dialogs`] caps the dialog).
+                    p.spawn(Node {
+                        flex_direction: FlexDirection::Column,
+                        flex_shrink: 1.0,
+                        min_height: Val::Px(0.0),
+                        ..default()
+                    })
+                    .with_children(|frame| {
+                        let scroll = frame
+                            .spawn((
+                                FeatureDialogScroll(dialog),
+                                crate::scrollbar::ScrollGutter(8.0),
+                                ScrollPosition::default(),
+                                Node {
+                                    flex_direction: FlexDirection::Column,
+                                    flex_shrink: 1.0,
+                                    min_height: Val::Px(0.0),
+                                    overflow: Overflow::scroll_y(),
+                                    ..default()
+                                },
+                            ))
+                            .with_children(|s| {
+                                // At its full height (its rows would shrink to fit, not scroll).
+                                s.spawn(Node {
+                                    flex_direction: FlexDirection::Column,
+                                    flex_shrink: 0.0,
+                                    padding: body_padding,
+                                    ..default()
+                                })
+                                .with_children(|b| {
+                                    if let Some(f) = body {
+                                        f(b);
+                                    }
+                                });
+                            })
+                            .id();
+                        frame.spawn(crate::scrollbar::vertical_scrollbar(
+                            &t,
+                            &scrollbar_name,
+                            scroll,
+                        ));
+                    });
+                }
                 // Footer.
                 p.spawn(Node {
                     height: Val::Px(26.0),
@@ -478,6 +527,55 @@ impl FeatureDialog {
                 });
             })),
         )
+    }
+}
+
+/// The scrolling body of a feature dialog (the dialog's entity).
+#[derive(Component, Debug, Clone, Copy)]
+struct FeatureDialogScroll(Entity);
+
+/// A dialog's header (30) and footer (26) with a few rows of body: a parent shorter than this
+/// isn't the view a dialog floats in, and doesn't cap it.
+const LEAST_VIEW: f32 = 120.0;
+
+/// #342: a floating dialog is no taller than the view it floats in (its parent), so a body
+/// that doesn't fit scrolls instead of running past the view's bottom edge, where its last
+/// rows and the footer couldn't be reached. An embedded one (a node graph's node) is laid out
+/// at its full height, and the wheel over it goes on to the graph.
+fn fit_feature_dialogs(
+    q_scroll: Query<(Entity, &FeatureDialogScroll, Has<crate::WheelScroll>)>,
+    mut q_dialog: Query<(&mut Node, &ChildOf), With<FeatureDialogState>>,
+    q_parent: Query<&ComputedNode>,
+    mut commands: Commands,
+) {
+    for (scroll, of, wheel) in &q_scroll {
+        let Ok((mut node, parent)) = q_dialog.get_mut(of.0) else {
+            continue;
+        };
+        let floating = node.position_type == PositionType::Absolute;
+        let view = q_parent
+            .get(parent.parent())
+            .map_or(0.0, |c| c.size().y * c.inverse_scale_factor());
+        let top = match node.top {
+            Val::Px(y) => y,
+            _ => 0.0,
+        };
+        let want = if floating && view - top >= LEAST_VIEW {
+            Val::Px((view - top).floor())
+        } else {
+            Val::Auto
+        };
+        if node.max_height != want {
+            node.max_height = want;
+        }
+        if floating != wheel {
+            let mut e = commands.entity(scroll);
+            if floating {
+                e.insert(crate::WheelScroll);
+            } else {
+                e.remove::<crate::WheelScroll>();
+            }
+        }
     }
 }
 

@@ -107,6 +107,7 @@ pub mod rebuild_indicator;
 pub mod rebuild_rows;
 pub mod reference_manager;
 pub mod region_select;
+pub mod rename_key;
 pub mod render_ui;
 pub mod repair;
 pub mod replace_reference;
@@ -1097,6 +1098,7 @@ impl Plugin for CadrsAppPlugin {
                 variables_ui::VariablesPlugin,
                 node_view::NodeViewPlugin,
                 hide_key::HideKeyPlugin,
+                rename_key::RenameKeyPlugin,
                 variable_studio_ui::VariableStudioUiPlugin,
                 scale_ui::ScalePlugin,
                 threads_ui::ThreadsPlugin,

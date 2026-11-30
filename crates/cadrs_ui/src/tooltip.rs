@@ -216,7 +216,14 @@ struct TooltipState {
     bubble: Option<Entity>,
     /// Pressed while hovered: no tooltip until the pointer leaves.
     suppressed: Option<Entity>,
+    /// When a bubble was last on screen ([`Time::elapsed`]): for [`WARM`] after it, the next
+    /// element's shows at once.
+    shown_at: Option<Duration>,
 }
+
+/// After a tooltip showed, the next element hovered within this long shows its own without the
+/// delay (#377): reading along a toolbar doesn't wait at every button.
+const WARM: Duration = Duration::from_millis(700);
 
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn update_tooltips(
@@ -249,6 +256,9 @@ fn update_tooltips(
         });
 
     let owner = hovered.as_ref().map(|h| h.0);
+    if state.bubble.is_some() {
+        state.shown_at = Some(time.elapsed());
+    }
     if owner != state.owner {
         if let Some(b) = state.bubble.take() {
             commands.entity(b).try_despawn();
@@ -270,7 +280,10 @@ fn update_tooltips(
         return;
     }
     state.hovered_for += time.delta();
-    if state.bubble.is_some() || state.hovered_for < theme.tooltip_delay {
+    let warm = state
+        .shown_at
+        .is_some_and(|at| time.elapsed().saturating_sub(at) < WARM);
+    if state.bubble.is_some() || (!warm && state.hovered_for < theme.tooltip_delay) {
         return;
     }
 

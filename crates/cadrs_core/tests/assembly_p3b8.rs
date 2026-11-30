@@ -1072,6 +1072,12 @@ fn items_are_rows_of_the_bom() {
         ),
         "Liter"
     );
+    // #274: its part number is in use, so Generate never gives it to a part.
+    assert!(
+        cadrs_core::properties::part_numbers_in_use(&doc)
+            .iter()
+            .any(|n| n == "TL-242")
+    );
     // A BOM edit writes the item's property (two-way).
     h.execute(
         &mut doc,
