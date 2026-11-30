@@ -168,7 +168,6 @@ fn the_equal_area_g2_section_takes_off_what_the_round_does() {
 }
 
 #[test]
-#[ignore = "the blend tool's boolean leaves an open shell on edges 0 and 7 at this centre radius"]
 fn g2_fillets_with_a_sharp_middle_on_neighbouring_edges() {
     // brep-conformance fillet-g2-f693f060e35c38af: five edges of an octagonal prism, offset
     // 1.213 and a centre radius of 0.193 (a sharp middle).

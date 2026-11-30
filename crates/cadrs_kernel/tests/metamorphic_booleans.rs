@@ -743,7 +743,6 @@ fn sequences_all(cases: &[Vec<Step>]) {
 
 /// Soak: 3 extrude sequences where a step fails at the boolean's validity stage: an edge used by three or more faces.
 #[test]
-#[ignore = "known failure: a step fails at the boolean's validity stage: an edge used by three or more faces"]
 fn soak_sequence_edge_three_faces() {
     sequences_all(&[
         vec![
@@ -987,7 +986,6 @@ fn soak_sequence_edge_three_faces() {
 
 /// Soak: 2 extrude sequences where a step leaves an open shell.
 #[test]
-#[ignore = "known failure: a step leaves an open shell"]
 fn soak_sequence_open_shell() {
     sequences_all(&[
         vec![
