@@ -516,7 +516,10 @@ impl PartStudio<'_> {
     /// `symmetric`. A full revolve still carries an `angle`, the dialog's 30 degrees, that
     /// means nothing.
     fn revolve_kind(f: &Value) -> RevolveType {
-        match () {
+        match Self::text(f, "revolveType").as_str() {
+            "FULL" => RevolveType::Full,
+            "SYMMETRIC" => RevolveType::Symmetric,
+            "ONE_DIRECTION" | "TWO_DIRECTIONS" => RevolveType::Blind,
             _ if Self::flag(f, "fullRevolve") => RevolveType::Full,
             _ if Self::flag(f, "symmetric") => RevolveType::Symmetric,
             _ => RevolveType::Blind,
