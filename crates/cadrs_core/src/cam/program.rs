@@ -1155,6 +1155,47 @@ pub fn simulate_solid(
     ))
 }
 
+/// What a run does that it mustn't, found by simulating it as Verify does: each operation's
+/// index in `run.ops` with the kind of collision (a message's key: the tool or its holder in
+/// the workholding, a rapid into the stock, the holder meeting the stock), once for each kind
+/// an operation has. A program that does any of these isn't one to send to a machine: the
+/// post asks before it writes one ([`travel_warnings`], likewise).
+pub fn collision_problems(
+    cam: &CamStudio,
+    job: &Job,
+    setup: &Setup,
+    run: &SetupRun,
+    parts: &[Part],
+    paths: &HashMap<CamId, Toolpath>,
+) -> Vec<(usize, &'static str)> {
+    type Hits = Vec<(usize, P3)>;
+    let (rapid, holder, fixture): (Hits, Hits, Hits) = if run_needs_solid(run) {
+        match simulate_solid(cam, job, setup, run, parts, paths, None, 0.3) {
+            Ok(r) => (r.rapid_hits, r.holder_hits, r.fixture_hits),
+            Err(_) => return Vec::new(),
+        }
+    } else {
+        match simulate(cam, job, setup, run, parts, paths, None, 0.3) {
+            Ok(SimResult::Mill(r)) => (r.rapid_hits, r.holder_hits, r.fixture_hits),
+            _ => return Vec::new(),
+        }
+    };
+    let mut out: Vec<(usize, &'static str)> = Vec::new();
+    for (hits, what) in [
+        (&fixture, "cam-collision-tool-into-workholding"),
+        (&rapid, "cam-collision-rapid-into-stock"),
+        (&holder, "cam-collision-holder-meets-stock"),
+    ] {
+        for (k, _) in hits {
+            if !out.contains(&(*k, what)) {
+                out.push((*k, what));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
 /// What a solid simulation of a setup starts from ([`solid_start`]), in the setup's
 /// coordinates.
 pub struct SolidStart {

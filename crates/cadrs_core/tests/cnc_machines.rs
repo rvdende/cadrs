@@ -1454,3 +1454,52 @@ fn the_4_axis_tool_goes_round_the_rotary_axis_between_flats() {
         }
     }
 }
+
+/// No run of the sample goes into its workholding, rapids into its stock or brings a holder
+/// down on it: what the post asks about before it writes a program, and what the CAM tree
+/// marks a toolpath red for ([`program::collision_problems`]). (The 4-axis setup's move from
+/// one flat to the next once went through the chuck, and nothing here said so.) And a
+/// toolpath sent through the chuck is found: the first flat's, with a rapid into the chuck's
+/// middle put in it.
+#[test]
+fn the_runs_collide_with_nothing_and_a_rapid_through_the_chuck_is_found() {
+    let doc = cnc::document().unwrap();
+    for (studio, setup_id, ops) in [
+        (cam3::STUDIO, cam3::SETUP, cam3::TOOLPATHS.to_vec()),
+        (cam4::STUDIO, cam4::SETUP, cam4::TOOLPATHS[..3].to_vec()),
+        (cam5::STUDIO, cam5::SETUP, cam5::TOOLPATHS.to_vec()),
+    ] {
+        let mut paths: HashMap<CamId, cadrs_cam::Toolpath> = ops
+            .iter()
+            .map(|&op| (op, toolpath(&doc, studio, op)))
+            .collect();
+        let cam = doc.element(studio).unwrap().cam().unwrap();
+        let parts = cadrs_core::rebuild::build(cam.part_features())
+            .parts
+            .clone();
+        let (job, setup) = cam.setup(setup_id).unwrap();
+        let run = program::setup_run(cam, job, setup, &parts, &paths, None).unwrap();
+        let found = program::collision_problems(cam, job, setup, &run, &parts, &paths);
+        assert!(found.is_empty(), "{studio:?}: {found:?}");
+        if studio != cam4::STUDIO {
+            continue;
+        }
+        // The chuck holds the piece's end: x from -132.5 to -62.5 about the rotary axis.
+        let held = program::workholding_triangles(job, &parts, &run.frame);
+        let b = cadrs_cam::Aabb::of(held.iter().flatten().copied());
+        let middle = [(b.min[0] + b.max[0]) / 2.0, 0.0, 10.0];
+        let face = paths.get_mut(&cam4::FACE).unwrap();
+        let at = face
+            .steps
+            .iter()
+            .position(|s| matches!(s, cadrs_cam::Step::Rapid(_)))
+            .unwrap();
+        face.steps.insert(at + 1, cadrs_cam::Step::Rapid(middle));
+        let run = program::setup_run(cam, job, setup, &parts, &paths, None).unwrap();
+        let found = program::collision_problems(cam, job, setup, &run, &parts, &paths);
+        assert!(
+            found.contains(&(0, "cam-collision-tool-into-workholding")),
+            "{found:?}"
+        );
+    }
+}
