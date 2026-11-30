@@ -277,6 +277,8 @@ fn update_tooltips(
     q_menus: Query<(), With<crate::menu::MenuDismissLayer>>,
     q_menu_items: Query<(), With<crate::menu::MenuItemState>>,
     q_cards: Query<&Hovered, With<TooltipBubble>>,
+    // (Not there in an app without a window: a test's.)
+    mut redraw: Option<ResMut<Messages<bevy::window::RequestRedraw>>>,
 ) {
     let menus_open = !q_menus.is_empty();
     let hovered = q_owners
@@ -293,6 +295,20 @@ fn update_tooltips(
     let owner = hovered.as_ref().map(|h| h.0);
     if state.bubble.is_some() {
         state.shown_at = Some(time.elapsed());
+    }
+    // A tooltip's times run on frames, and an app that sleeps while nothing happens gives few:
+    // it asks for the next one while a label or a card is still to come for the element under
+    // the pointer, and while a card the pointer left is still to go.
+    let coming = hovered.as_ref().is_some_and(|h| {
+        state.suppressed != Some(h.0)
+            && (state.bubble.is_none()
+                || (h.1.detail.is_some() && h.1.style == TooltipStyle::Label && !state.detailed))
+    });
+    let going = state.detailed && state.bubble.is_some() && owner != state.owner;
+    if (coming || going)
+        && let Some(redraw) = redraw.as_mut()
+    {
+        redraw.write(bevy::window::RequestRedraw);
     }
     // A detail card is something to read: it stays while the pointer is on it, and for a
     // moment after the pointer left its element for nothing else (the way to the card).

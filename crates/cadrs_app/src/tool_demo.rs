@@ -14,6 +14,7 @@
 //!   halve as the rest arrive.
 //! - **It turns a little with the pointer**: the view leans toward where the pointer is on the
 //!   button, so the solids read as solids.
+//! - **It keeps the app awake while it shows** (the app sleeps while idle, `crate::awake`).
 //! - **It costs nothing until asked for, and the app never waits for it.** The frames are
 //!   asked of the kernel from the moment the pointer is on the button, a depth's three views at
 //!   a time, and taken as they arrive (the kernel works on its own thread, in the app in its
@@ -587,7 +588,14 @@ fn play(
     windows: Query<&Window>,
     mut gizmos: Gizmos<DemoGizmos>,
     mut was: Local<[Option<usize>; 3]>,
+    mut redraw: MessageWriter<bevy::window::RequestRedraw>,
 ) {
+    // It moves on its own: with a window the app sleeps while nothing happens
+    // (`cadrs_harness::idle`, a frame every 250 ms), so it asks for each next frame while a
+    // card shows it, or it would play at four frames a second under a pointer at rest.
+    if demo.shown {
+        redraw.write(bevy::window::RequestRedraw);
+    }
     let on = demo.shown && demo.ready > 0;
     for (mut cam, _) in &mut q_cam {
         if cam.is_active != on {
