@@ -101,9 +101,14 @@ fn caption(keys: &[&str]) -> String {
 /// and at the end, then the last for [`HOLD`].
 fn frame_at(t: f32, steps: usize) -> usize {
     let last = steps.saturating_sub(1);
+    ((run_at(t) * last as f32).round() as usize).min(last)
+}
+
+/// How far a round is `t` seconds in (0 to 1): running for [`GROW`], slowly at first and at
+/// the end, then at its end for [`HOLD`].
+fn run_at(t: f32) -> f32 {
     let x = (t.rem_euclid(GROW + HOLD) / GROW).min(1.0);
-    let eased = x * x * (3.0 - 2.0 * x);
-    ((eased * last as f32).round() as usize).min(last)
+    x * x * (3.0 - 2.0 * x)
 }
 
 /// Where step `k` of `steps` is in the motion (0 to 1).
@@ -139,10 +144,20 @@ fn build_order(steps: usize) -> Vec<usize> {
 /// The view an example is seen from: the isometric view at its scale, turned by `sway`
 /// (degrees about the vertical, and up).
 fn view(example: &Example, sway: Vec2) -> ViewState {
-    let mut v = ViewState::standard(StandardView::Isometric);
+    // A sketch tool's is seen from above, and leans half as much (a drawing, not a solid):
+    // off the vertical whichever way the pointer is, as nothing is above straight above.
+    let mut v = if example.flat {
+        let mut v = ViewState::standard(StandardView::Top);
+        v.azimuth += sway.x * 0.5;
+        v.elevation -= sway.y.abs() * 0.5;
+        v
+    } else {
+        let mut v = ViewState::standard(StandardView::Isometric);
+        v.azimuth += sway.x;
+        v.elevation += sway.y;
+        v
+    };
     v.scale = scale_of(example);
-    v.azimuth += sway.x;
-    v.elevation += sway.y;
     v.focus = Vec3::new(
         example.focus[0] as f32,
         example.focus[1] as f32,
@@ -209,14 +224,23 @@ impl Tool {
         let panes = example
             .panes
             .iter()
-            .map(|p| PaneState {
-                base: None,
-                base_asked: false,
-                ghost: Vec::new(),
-                frames: (0..p.steps).map(|_| Frame::default()).collect(),
-                order: build_order(p.steps),
-                asked: 0,
-                was: None,
+            .map(|p| {
+                // A drawn pane has nothing to build: it is ready as it is.
+                let drawn = p.base.is_empty() && p.steps == 1 && p.motion.is_none();
+                PaneState {
+                    base: drawn.then(Vec::new),
+                    base_asked: drawn,
+                    ghost: Vec::new(),
+                    frames: (0..p.steps)
+                        .map(|_| Frame {
+                            built: drawn,
+                            ..Default::default()
+                        })
+                        .collect(),
+                    order: build_order(p.steps),
+                    asked: if drawn { p.steps } else { 0 },
+                    was: None,
+                }
             })
             .collect();
         Self {
@@ -280,7 +304,11 @@ struct DemoCamera;
 
 /// The picture in a card (the button the card is of).
 #[derive(Component)]
-struct DemoFigure(Entity);
+struct DemoFigure {
+    button: Entity,
+    /// Its example ([`tool_examples::key`]).
+    key: String,
+}
 
 fn setup(
     mut commands: Commands,
@@ -332,31 +360,36 @@ fn setup(
 /// example's steps are wanted as soon as the pointer is on the button, before the card.
 fn fill_figures(
     q_new: Query<(Entity, &cadrs_ui::TooltipFigure), Added<cadrs_ui::TooltipFigure>>,
-    q_names: Query<&Name>,
     q_shown: Query<&DemoFigure>,
-    q_buttons: Query<(&Name, &Hovered), With<cadrs_ui::ToolTooltip>>,
+    q_buttons: Query<(&Name, &Hovered, &cadrs_ui::Tooltip), With<cadrs_ui::ToolTooltip>>,
     theme: Res<Theme>,
     mut demo: ResMut<Demo>,
     mut commands: Commands,
 ) {
     let mut gone = Vec::new();
-    if let Some((name, _)) = q_buttons
+    // A button's example: its own, or the one of the tool its tooltip names.
+    let key_of = |name: &Name, tooltip: &cadrs_ui::Tooltip| {
+        tool_examples::key(name.as_str(), &cadrs_ui::i18n::english_of(&tooltip.text))
+    };
+    if let Some(key) = q_buttons
         .iter()
-        .find(|(n, h)| h.get() && tool_examples::TOOLS.contains(&n.as_str()))
-        && demo.wanted.as_deref() != Some(name.as_str())
+        .filter(|(_, h, _)| h.get())
+        .find_map(|(n, _, t)| key_of(n, t))
+        && demo.wanted.as_deref() != Some(key.as_str())
     {
-        gone.extend(demo.want(name.as_str()));
+        gone.extend(demo.want(&key));
     }
     let mut filled = None;
     for (slot, figure) in &q_new {
-        let Ok(name) = q_names.get(figure.0) else {
+        let Some(key) = q_buttons
+            .get(figure.0)
+            .ok()
+            .and_then(|(n, _, t)| key_of(n, t))
+        else {
             continue;
         };
-        if !tool_examples::TOOLS.contains(&name.as_str()) {
-            continue;
-        }
-        gone.extend(demo.want(name.as_str()));
-        let Some(tool) = demo.tool(name.as_str()) else {
+        gone.extend(demo.want(&key));
+        let Some(tool) = demo.tool(&key) else {
             continue;
         };
         let t = &*theme;
@@ -371,7 +404,10 @@ fn fill_figures(
         let width = cadrs_ui::tooltip::FIGURE_WIDTH;
         commands
             .entity(slot)
-            .insert(DemoFigure(figure.0))
+            .insert(DemoFigure {
+                button: figure.0,
+                key: key.clone(),
+            })
             .with_children(|c| {
                 c.spawn((
                     Name::new("tool-demo-image"),
@@ -414,17 +450,13 @@ fn fill_figures(
                     }
                 });
             });
-        filled = Some(name.to_string());
+        filled = Some(key);
     }
     for e in gone {
         commands.entity(e).try_despawn();
     }
     // (A card filled this frame has its mark from the next.)
-    let shown = filled.clone().or_else(|| {
-        q_shown
-            .iter()
-            .find_map(|f| q_names.get(f.0).ok().map(|n| n.to_string()))
-    });
+    let shown = filled.or_else(|| q_shown.iter().next().map(|f| f.key.clone()));
     if demo.shown != shown {
         // Each showing starts from the beginning.
         if shown.is_some() {
@@ -686,7 +718,7 @@ fn play(
     let pointer = q_figure
         .iter()
         .next()
-        .and_then(|f| q_nodes.get(f.0).ok())
+        .and_then(|f| q_nodes.get(f.button).ok())
         .zip(windows.iter().find_map(|w| w.cursor_position()))
         .map(|((node, at), cursor)| {
             let s = node.inverse_scale_factor();
@@ -715,8 +747,18 @@ fn play(
     // A little toward the viewer, clear of the faces they lie on.
     let lift = v.back() * 0.4;
     let edge = Color::srgb_u8(0x14, 0x14, 0x14);
-    let sketch = Color::srgb_u8(0x1f, 0x5f, 0xc8);
+    // The lines drawn over a pane, light on the dark scheme's card.
+    let by = cadrs_ui::color_scheme::by_scheme;
+    let sketch = by(
+        Color::srgb_u8(0x1f, 0x5f, 0xc8),
+        Color::srgb_u8(0x6c, 0xa6, 0xff),
+    );
     let construction = Color::srgb_u8(0x8a, 0x93, 0xa0);
+    let accent = by(
+        Color::srgb_u8(0xe8, 0x6a, 0x10),
+        Color::srgb_u8(0xff, 0x9a, 0x4a),
+    );
+    let dark = by(edge, Color::srgb_u8(0xe4, 0xe7, 0xec));
     let n = tool.example.panes.len();
     let show =
         |e: Entity,
@@ -781,15 +823,22 @@ fn play(
             }
         }
         // What the tool takes (a sketch, in blue) and what it is told by (a plane, an axis).
-        for line in (pane.lines)(x_of(k, pane.steps)) {
+        // (A drawn pane runs with the time itself, not in built steps.)
+        let x = if pane.steps > 1 {
+            x_of(k, pane.steps)
+        } else {
+            frozen.0.unwrap_or(run_at(t)) as f64
+        };
+        for line in (pane.lines)(x) {
             gizmos.linestrip(
                 line.points
                     .iter()
                     .map(|p| Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32) + at + lift * 2.0),
-                if line.construction {
-                    construction
-                } else {
-                    sketch
+                match line.ink {
+                    tool_examples::Ink::Sketch => sketch,
+                    tool_examples::Ink::Construction => construction,
+                    tool_examples::Ink::Accent => accent,
+                    tool_examples::Ink::Pointer => dark,
                 },
             );
         }
@@ -837,7 +886,10 @@ mod tests {
     /// The captions are in the catalog (a missing key shows as the key).
     #[test]
     fn every_caption_is_in_the_catalog() {
-        for tool in tool_examples::TOOLS {
+        for tool in tool_examples::TOOLS
+            .iter()
+            .chain(tool_examples::drawn::TOOLS)
+        {
             let example = tool_examples::example(tool).unwrap();
             for pane in &example.panes {
                 for key in pane.caption {

@@ -43,12 +43,24 @@ use crate::transform::{TransformFeature, TransformType};
 /// How many steps a value is run through: one a frame at 60 a second where it moves fastest.
 pub const STEPS: usize = 96;
 
-/// A line drawn over a pane: a sketch's curve (blue), or a construction (a plane's outline, an
-/// axis: grey, dashed by the app).
+/// A line drawn over a pane, or in a drawn one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line {
     pub points: Vec<[f64; 3]>,
-    pub construction: bool,
+    pub ink: Ink,
+}
+
+/// What a [`Line`] is, which says how it is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ink {
+    /// A sketch's curve (blue).
+    Sketch,
+    /// Construction: a plane's outline, an axis, a sketch's construction geometry (grey).
+    Construction,
+    /// What the tool has picked or is making (orange).
+    Accent,
+    /// The pointer, a dimension, a part's edge in a drawn example (dark).
+    Pointer,
 }
 
 /// The whole feature list of a pane at `x` (0 to 1) of its motion, given the base's parts as
@@ -134,6 +146,8 @@ pub struct Example {
     /// The middle of what a pane shows (mm), and how many mm a pane's width shows.
     pub focus: [f64; 3],
     pub span: f64,
+    /// Seen from straight above (a sketch tool's, drawn in the Top plane), not from a corner.
+    pub flat: bool,
 }
 
 /// The toolbar buttons that have an example (their `Name`s), for the tests and the app.
@@ -174,7 +188,24 @@ pub const TOOLS: &[&str] = &[
     "linear-relation",
 ];
 
-/// The example of the tool whose toolbar button is named `tool`.
+pub mod drawn;
+
+/// The example a toolbar button shows: the one named as the button, or for a button that holds
+/// several tools under one name (the sketch's constraints) the one of the tool its tooltip
+/// names (`label`, in English); `None` for a button with none.
+pub fn key(button: &str, label: &str) -> Option<String> {
+    let key = if button == "sketch-constraints" {
+        format!(
+            "sketch-constraint-{}",
+            label.trim().to_lowercase().replace(' ', "-")
+        )
+    } else {
+        button.to_string()
+    };
+    (TOOLS.contains(&key.as_str()) || drawn::TOOLS.contains(&key.as_str())).then_some(key)
+}
+
+/// The example named `tool` ([`key`]).
 pub fn example(tool: &str) -> Option<Example> {
     Some(match tool {
         "extrude" => extrude_example(),
@@ -200,7 +231,7 @@ pub fn example(tool: &str) -> Option<Example> {
         | "gear-relation" | "rack-pinion" | "screw-relation" | "linear-relation" => {
             mate_example(tool)
         }
-        _ => return None,
+        _ => return drawn::example(tool),
     })
 }
 
@@ -366,7 +397,7 @@ fn ring(cx: f64, cy: f64, r: f64, z: f64) -> Line {
                 [cx + r * a.cos(), cy + r * a.sin(), z]
             })
             .collect(),
-        construction: false,
+        ink: Ink::Sketch,
     }
 }
 
@@ -378,7 +409,11 @@ fn outline(points: &[[f64; 3]], construction: bool) -> Line {
     }
     Line {
         points,
-        construction,
+        ink: if construction {
+            Ink::Construction
+        } else {
+            Ink::Sketch
+        },
     }
 }
 
@@ -479,6 +514,7 @@ fn extrude_example() -> Example {
         ],
         focus: [0.0, 0.0, -2.0],
         span: 68.0,
+        flat: false,
     }
 }
 
@@ -513,7 +549,7 @@ fn revolve_example() -> Example {
     let front = |p: &[[f64; 2]]| -> Vec<[f64; 3]> { p.iter().map(|q| [q[0], 0.0, q[1]]).collect() };
     let axis = Line {
         points: vec![[0.0, 0.0, -3.0], [0.0, 0.0, 22.0]],
-        construction: true,
+        ink: Ink::Construction,
     };
     let mut new = pane(
         &["model-op-new"],
@@ -556,6 +592,7 @@ fn revolve_example() -> Example {
         panes: vec![new, remove],
         focus: [0.0, 0.0, 8.0],
         span: 62.0,
+        flat: false,
     }
 }
 
@@ -597,7 +634,7 @@ fn sweep_example() -> Example {
                         [R - R * a.cos(), 0.0, R * a.sin()]
                     })
                     .collect(),
-                construction: false,
+                ink: Ink::Sketch,
             },
         ]
     };
@@ -623,6 +660,7 @@ fn sweep_example() -> Example {
         }],
         focus: [14.0, 0.0, 10.0],
         span: 70.0,
+        flat: false,
     }
 }
 
@@ -700,6 +738,7 @@ fn loft_example() -> Example {
         }],
         focus: [0.0, 0.0, 9.0],
         span: 62.0,
+        flat: false,
     }
 }
 
@@ -738,6 +777,7 @@ fn thicken_example() -> Example {
         panes: vec![p],
         focus: [0.0, 0.0, 3.0],
         span: 62.0,
+        flat: false,
     }
 }
 
@@ -768,6 +808,7 @@ fn fillet_example() -> Example {
         })],
         focus: [0.0, 0.0, 6.0],
         span: 66.0,
+        flat: false,
     }
 }
 
@@ -785,6 +826,7 @@ fn chamfer_example() -> Example {
         })],
         focus: [0.0, 0.0, 6.0],
         span: 66.0,
+        flat: false,
     }
 }
 
@@ -818,6 +860,7 @@ fn draft_example() -> Example {
         panes: vec![p],
         focus: [0.0, 0.0, 6.0],
         span: 66.0,
+        flat: false,
     }
 }
 
@@ -835,6 +878,7 @@ fn shell_example() -> Example {
         })],
         focus: [0.0, 0.0, 6.0],
         span: 66.0,
+        flat: false,
     }
 }
 
@@ -905,6 +949,7 @@ fn hole_example() -> Example {
         ],
         focus: [0.0, 6.0, -7.0],
         span: 56.0,
+        flat: false,
     }
 }
 
@@ -944,6 +989,7 @@ fn linear_pattern_example() -> Example {
         )],
         focus: [0.0, 0.0, 0.0],
         span: 70.0,
+        flat: false,
     }
 }
 
@@ -986,6 +1032,7 @@ fn circular_pattern_example() -> Example {
         })],
         focus: [0.0, 0.0, 0.0],
         span: 62.0,
+        flat: false,
     }
 }
 
@@ -1040,6 +1087,7 @@ fn mirror_example() -> Example {
         }],
         focus: [0.0, 0.0, 4.0],
         span: 62.0,
+        flat: false,
     }
 }
 
@@ -1118,6 +1166,7 @@ fn boolean_example() -> Example {
         ],
         focus: [3.0, 0.0, 5.0],
         span: 62.0,
+        flat: false,
     }
 }
 
@@ -1159,6 +1208,7 @@ fn split_example() -> Example {
         }],
         focus: [0.0, 0.0, 6.0],
         span: 66.0,
+        flat: false,
     }
 }
 
@@ -1212,6 +1262,7 @@ fn transform_example() -> Example {
         panes: vec![translate, rotate],
         focus: [0.0, 0.0, 3.0],
         span: 60.0,
+        flat: false,
     }
 }
 
@@ -1231,6 +1282,7 @@ fn move_face_example() -> Example {
         panes: vec![p],
         focus: [0.0, 0.0, 8.0],
         span: 70.0,
+        flat: false,
     }
 }
 
@@ -1274,6 +1326,7 @@ fn plane_example() -> Example {
         }],
         focus: [0.0, 0.0, 10.0],
         span: 74.0,
+        flat: false,
     }
 }
 
@@ -1701,6 +1754,7 @@ fn mate_example(tool: &str) -> Example {
         }],
         focus,
         span: 64.0,
+        flat: false,
     }
 }
 
@@ -1765,6 +1819,22 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_button_names_its_example() {
+        assert_eq!(key("extrude", "Extrude").as_deref(), Some("extrude"));
+        assert_eq!(key("sketch-line", "Line").as_deref(), Some("sketch-line"));
+        // The constraints' button holds the one last used.
+        assert_eq!(
+            key("sketch-constraints", "Coincident").as_deref(),
+            Some("sketch-constraint-coincident")
+        );
+        assert_eq!(key("sketch-constraints", "Pierce"), None);
+        assert_eq!(key("document-share", "Share"), None);
+        for tool in TOOLS.iter().chain(drawn::TOOLS) {
+            assert!(example(tool).is_some(), "{tool}");
         }
     }
 
