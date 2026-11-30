@@ -8,6 +8,9 @@
 //!   joined.
 //! - #297: a shell of a body whose end is a full round.
 //! - #299: a fillet beside a chamfer, smaller than it, its size and larger.
+//! - #380: a surface's walls with rounded corners, a Fill across them, the two joined and the
+//!   rim between them rounded.
+//! - #379: that surface thickened, inwards and outwards, however it was built.
 //!
 //! A test that fails today is `#[ignore]`d with the gap it waits on, as the springrep suites'.
 
@@ -593,5 +596,313 @@ fn fillets_either_side_of_a_chamfers_end_share_their_overlap() {
         };
         let alone = fillet_removes(upright.mid, c, r) + fillet_removes(top.mid, c, r);
         close(v0 - volume(&k, f), alone - shared, 1e-6, &what);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// #380
+
+/// The walls of a tray: the rectangle `w` × `d` about the origin on Top, extruded `h` as a
+/// surface (four faces, open above and below).
+fn tray_walls(k: &mut NativeKernel, w: f64, d: f64, h: f64) -> BodyId {
+    let c = [
+        Point2::new(-w / 2.0, -d / 2.0),
+        Point2::new(w / 2.0, -d / 2.0),
+        Point2::new(w / 2.0, d / 2.0),
+        Point2::new(-w / 2.0, d / 2.0),
+    ];
+    let region = Region {
+        outer: Loop {
+            curves: (0..4).map(|i| line(c[i], c[(i + 1) % 4])).collect(),
+        },
+        holes: vec![],
+        source: None,
+    };
+    let profile = Profile::new(Plane::top(), vec![region]);
+    let spec = ExtrudeSpec {
+        body: BodyKind::Surface,
+        ..ExtrudeSpec::blind(Vector3::z_axis(), h)
+    };
+    k.extrude_with(&profile, &spec).unwrap().bodies[0]
+}
+
+/// Issue #380: "Fillet fails on surface geometry". A rectangle extruded as a surface, its four
+/// upright edges rounded (R), a Fill across the walls' top edges, the two surfaces joined, and
+/// the rim between the lid and the walls rounded (r): the last fillet said "Only edges between
+/// two faces can be blended", for the join had left the lid beside the walls, not on them. The
+/// first fillet's faces ended on curves fitted through points of their arcs, which the lid
+/// took for its boundary and the join then found crossing the walls' true circles.
+///
+/// Over sizes of the tray and both rounds: the corner rounds end on exact arcs, the join leaves
+/// no free edge round the lid, and the rim's round builds, sound, with its closed-form area:
+/// the walls up to the round (their rounded outline's length by h − r), the round (a quarter
+/// tube along the straights, a quarter of a torus's outer half round the corners) and the lid
+/// inside it.
+#[test]
+fn a_lid_filled_across_rounded_walls_joins_them_and_its_rim_rounds() {
+    for (w, d, h, big, small) in [
+        (150.0, 75.0, 20.0, 20.0, 6.0),
+        (150.0, 75.0, 20.0, 20.0, 1.0),
+        (40.0, 40.0, 10.0, 5.0, 2.0),
+        (60.0, 30.0, 25.0, 12.0, 8.0),
+    ] {
+        let what = format!("{w} × {d} × {h}, corners R{big}, rim R{small}");
+        let mut k = NativeKernel::new();
+        let walls = tray_walls(&mut k, w, d, h);
+        let upright: Vec<EdgeId> = k
+            .edges(walls)
+            .unwrap()
+            .iter()
+            .filter(|e| e.start_tangent.z.abs() > 0.5)
+            .map(|e| e.id)
+            .collect();
+        assert_eq!(upright.len(), 4, "{what}");
+        let walls = k
+            .fillet_with(walls, &upright, &FilletSpec::radius(big))
+            .unwrap_or_else(|e| panic!("{what}: the corners: {e}"))
+            .bodies[0];
+        // The rounds' ends are arcs of their cylinders' circles, not curves near them.
+        let edges = k.edges(walls).unwrap();
+        for e in &edges {
+            assert!(
+                matches!(e.curve, CurveKind::Line | CurveKind::Circle),
+                "{what}: the edge at {:.3?} is {:?}",
+                e.mid.coords,
+                e.curve
+            );
+        }
+        let top: Vec<FillCurve> = edges
+            .iter()
+            .filter(|e| (e.start.z - h).abs() < 1e-9 && (e.end.z - h).abs() < 1e-9)
+            .map(|e| FillCurve::Edge {
+                body: walls,
+                edge: e.id,
+            })
+            .collect();
+        assert_eq!(top.len(), 8, "{what}");
+        let lid = k
+            .fill(&FillSpec {
+                curves: top,
+                source: 2,
+            })
+            .unwrap_or_else(|e| panic!("{what}: the fill: {e}"))
+            .bodies[0];
+        let outline = 2.0 * (w - 2.0 * big) + 2.0 * (d - 2.0 * big) + 2.0 * PI * big;
+        let plan = w * d - (4.0 - PI) * big * big;
+        close(area(&k, lid), plan, 1e-6, &what);
+        let tray = k
+            .boolean(BoolOp::Union, walls, &[lid])
+            .unwrap_or_else(|e| panic!("{what}: the join: {e}"))
+            .bodies[0];
+        sound(&k, tray, &what);
+        close(area(&k, tray), outline * h + plan, 1e-6, &what);
+        // The lid is sewn to the walls all round: the only free edges left are the walls' feet.
+        let edges = k.edges(tray).unwrap();
+        let rim: Vec<&EdgeInfo> = edges
+            .iter()
+            .filter(|e| (e.mid.z - h).abs() < 1e-9)
+            .collect();
+        assert_eq!(rim.len(), 8, "{what}: the edges round the lid");
+        for e in &edges {
+            let free = e.faces.iter().any(|f| f.is_none());
+            assert_eq!(
+                free,
+                e.mid.z.abs() < 1e-9,
+                "{what}: the edge at {:.3?} has faces {:?}",
+                e.mid.coords,
+                e.faces
+            );
+        }
+        // One straight edge of the rim picked, as in the report: the round runs on round it.
+        let pick = rim
+            .iter()
+            .find(|e| e.curve == CurveKind::Line && (e.mid.y + d / 2.0).abs() < 1e-9)
+            .expect("the rim's front edge");
+        let round = k
+            .fillet_with(tray, &[pick.id], &FilletSpec::radius(small))
+            .unwrap_or_else(|e| panic!("{what}: the rim: {e}"))
+            .bodies[0];
+        sound(&k, round, &what);
+        let straights = 2.0 * (w - 2.0 * big) + 2.0 * (d - 2.0 * big);
+        let inner = big - small;
+        let want = outline * (h - small)
+            + PI / 2.0 * small * straights
+            + 2.0 * PI * small * (inner * PI / 2.0 + small)
+            + ((w - 2.0 * small) * (d - 2.0 * small) - (4.0 - PI) * inner * inner);
+        close(area(&k, round), want, 1e-6, &what);
+        assert_eq!(k.faces(round).unwrap().len(), 17, "{what}");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// #379
+
+/// The upright edges of `b` that lie between two faces.
+fn upright_edges(k: &NativeKernel, b: BodyId) -> Vec<EdgeId> {
+    k.edges(b)
+        .unwrap()
+        .iter()
+        .filter(|e| {
+            e.curve == CurveKind::Line
+                && e.start_tangent.z.abs() > 0.5
+                && e.faces.iter().all(|f| f.is_some())
+        })
+        .map(|e| e.id)
+        .collect()
+}
+
+/// How a rounded tray's surface is put together.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum TrayOrder {
+    /// The walls' corners rounded, then the lid filled and joined to them (#380's document).
+    CornersThenLid,
+    /// The lid filled and joined to the walls, then the corners rounded (#379's document, with
+    /// the walls the join's first surface).
+    LidThenCorners,
+    /// As `LidThenCorners`, the lid the join's first surface: the tray faces the other way.
+    LidAsTarget,
+}
+
+/// The surface of a tray `w` × `d` × `h`, open below: its corners rounded `big` and the rim
+/// between its lid and walls `small`.
+fn rounded_tray(k: &mut NativeKernel, order: TrayOrder, [w, d, h, big, small]: [f64; 5]) -> BodyId {
+    let mut walls = tray_walls(k, w, d, h);
+    if order == TrayOrder::CornersThenLid {
+        let upright = upright_edges(k, walls);
+        walls = k
+            .fillet_with(walls, &upright, &FilletSpec::radius(big))
+            .unwrap()
+            .bodies[0];
+    }
+    let top: Vec<FillCurve> = k
+        .edges(walls)
+        .unwrap()
+        .iter()
+        .filter(|e| (e.start.z - h).abs() < 1e-9 && (e.end.z - h).abs() < 1e-9)
+        .map(|e| FillCurve::Edge {
+            body: walls,
+            edge: e.id,
+        })
+        .collect();
+    let lid = k
+        .fill(&FillSpec {
+            curves: top,
+            source: 2,
+        })
+        .unwrap()
+        .bodies[0];
+    let joined = match order {
+        TrayOrder::LidAsTarget => k.boolean(BoolOp::Union, lid, &[walls]),
+        _ => k.boolean(BoolOp::Union, walls, &[lid]),
+    };
+    let mut tray = joined.unwrap().bodies[0];
+    if order != TrayOrder::CornersThenLid {
+        let upright = upright_edges(k, tray);
+        assert_eq!(upright.len(), 4, "{order:?}");
+        tray = k
+            .fillet_with(tray, &upright, &FilletSpec::radius(big))
+            .unwrap()
+            .bodies[0];
+    }
+    let edges = k.edges(tray).unwrap();
+    let pick = edges
+        .iter()
+        .find(|e| {
+            e.curve == CurveKind::Line
+                && (e.mid.z - h).abs() < 1e-9
+                && (e.mid.y + d / 2.0).abs() < 1e-9
+        })
+        .expect("the rim's front edge");
+    k.fillet_with(tray, &[pick.id], &FilletSpec::radius(small))
+        .unwrap()
+        .bodies[0]
+}
+
+/// The volume of the solid tray `w` × `d` × `h` (corners `big`, rim `small`): its plan by its
+/// height, less what the rim's round takes off, the gap between a square corner and its
+/// quarter circle along the straights and (by Pappus) round the corners.
+fn solid_tray_volume([w, d, h, big, small]: [f64; 5]) -> f64 {
+    let plan = w * d - (4.0 - PI) * big * big;
+    let straights = 2.0 * (w - 2.0 * big) + 2.0 * (d - 2.0 * big);
+    let gap = (1.0 - PI / 4.0) * small * small;
+    plan * h - straights * gap - 2.0 * PI * ((big - small) * gap + small.powi(3) / 6.0)
+}
+
+/// The tray `t` outside (or, negative, inside) the tray `dims`.
+fn tray_beside([w, d, h, big, small]: [f64; 5], t: f64) -> [f64; 5] {
+    [w + 2.0 * t, d + 2.0 * t, h + t, big + t, small + t]
+}
+
+/// Issue #379: "Thicken surface produces incorrect geometry". The rounded tray's surface
+/// thickened inwards came out with a whole ring at each corner of the inner rim. Moved in,
+/// the faces' new edges are found where their surfaces meet, and a corner's torus only
+/// touches the rounds it runs on into: the curve found between two tangent surfaces was open,
+/// and its long way round taken for the arc, so the exact inset failed and the solid was made
+/// up face by face, wrongly. The arcs of tangent pairs are now moved with their faces.
+///
+/// Over the three ways of building the surface and sizes of it, thickened each way: one
+/// sound solid of 35 faces, its volume the difference of the tray's and the tray `t` inside
+/// or outside it, as the solid tray shelled without its foot has it.
+#[test]
+fn a_rounded_tray_thickens_alike_however_it_was_built() {
+    for (dims, t) in [
+        ([150.0, 75.0, 20.0, 20.0, 6.0], 5.0),
+        ([150.0, 75.0, 20.0, 20.0, 6.0], 2.0),
+        ([60.0, 40.0, 25.0, 12.0, 4.0], 3.0),
+        ([60.0, 40.0, 25.0, 12.0, 6.0], 3.0),
+    ] {
+        trays_thicken(dims, t);
+    }
+}
+
+/// Beside #379: a rim's round larger than what the corner's leaves inside it (R8 on corners of
+/// R12: the corner's torus is a spindle, its tube wider than its ring). The exact inset doesn't
+/// apply and the solid is made up face by face, from each face's slab: a slab's end on a closed
+/// surface was once built as all of that surface but the face (its loops run the wrong way
+/// round for the way it faced).
+#[test]
+fn a_tray_with_spindle_corners_thickens_alike_however_it_was_built() {
+    trays_thicken([60.0, 40.0, 25.0, 12.0, 8.0], 3.0);
+    trays_thicken([60.0, 40.0, 25.0, 12.0, 8.0], 1.0);
+}
+
+/// The tray `dims` built each way and thickened `t` each way: see
+/// [`a_rounded_tray_thickens_alike_however_it_was_built`].
+fn trays_thicken(dims: [f64; 5], t: f64) {
+    {
+        let inside = solid_tray_volume(dims) - solid_tray_volume(tray_beside(dims, -t));
+        let outside = solid_tray_volume(tray_beside(dims, t)) - solid_tray_volume(dims);
+        for order in [
+            TrayOrder::CornersThenLid,
+            TrayOrder::LidThenCorners,
+            TrayOrder::LidAsTarget,
+        ] {
+            let mut k = NativeKernel::new();
+            let tray = rounded_tray(&mut k, order, dims);
+            let mut got = Vec::new();
+            for (along, against) in [(t, 0.0), (0.0, t)] {
+                let what = format!("{dims:?} {order:?}, {along} along and {against} against");
+                let spec = ThickenSpec {
+                    bodies: vec![tray],
+                    faces: vec![],
+                    profiles: vec![],
+                    along,
+                    against,
+                    sharp: false,
+                    source: 9,
+                };
+                let solid = k
+                    .thicken_surfaces(&spec)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"))
+                    .bodies[0];
+                sound(&k, solid, &what);
+                assert_eq!(k.faces(solid).unwrap().len(), 35, "{what}");
+                got.push((volume(&k, solid), what));
+            }
+            // (Which side a surface's normals point to follows from how it was joined.)
+            got.sort_by(|a, b| a.0.total_cmp(&b.0));
+            close(got[0].0, inside, 1e-6 * inside, &got[0].1);
+            close(got[1].0, outside, 1e-6 * outside, &got[1].1);
+        }
     }
 }

@@ -1,0 +1,9 @@
+{
+  "issue": "https://github.com/rvdende/cadrs/issues/379",
+  "source": "analytic",
+  "description": "The report's document: a 150 x 75 rectangle extruded 20 mm as a surface, a Fill across its top, the two joined by a Boolean, the four upright edges filleted R20 and the rim R6, and the surface thickened 5 mm (flipped: inwards here, the joined surface facing as its lid). The tray of 380-rim-fillet-of-a-filled-surface, its corners rounded after the join rather than before, as a solid: the rounded tray (150 x 75 x 20, corners R20, rim R6) less the tray 5 mm inside it (140 x 65 x 15, corners R15, rim R1), each its plan by its height less what its rim's round takes off (the gap (1 - pi/4) r^2 along the straights and, by Pappus, round the corners); its area the two trays' surfaces and the ring between their feet: 35 faces (17 each and the ring). It once came out with a whole ring at each corner of the inner rim, where a quarter of one turns it.",
+  "body_count": 1,
+  "volume_mm3": 81465.80218557853,
+  "area_mm2": 34638.45946616944,
+  "faces": 35
+}

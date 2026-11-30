@@ -111,6 +111,51 @@ jobs:
             kernel_gate/summary.txt
             kernel_gate/stderr.log
 
+  # Per push and pull request: cadrs_core's integration tests (crates/cadrs_core/tests: the
+  # reference parts, the documents from issues, the fixtures' rebuilds), as `cargo test -r -p
+  # cadrs_core` runs them locally, but for the slow ones (`#[ignore]`d, over 5 s each). They
+  # were left to local runs while each linked Bevy and OpenCASCADE; cadrs_core has neither now,
+  # and main went red in three of them unnoticed. A test binary each, about a hundred: without
+  # debug info and stripped, so they fit the runner's disk. Every failure is reported, not the
+  # first test binary's alone (--no-fail-fast).
+  core-tests:
+    name: Core integration tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      # As "Build and test (Linux)": rustc takes about 8 GB for cadrs_core and for its tests.
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_RELEASE_DEBUG: 0
+      CARGO_PROFILE_RELEASE_STRIP: debuginfo
+      CARGO_PROFILE_RELEASE_INCREMENTAL: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake g++ pkg-config clang mold
+
+      - name: Rust toolchain
+        run: rustup toolchain install && rustc -V
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          key: core-tests
+
+      - name: Test (cadrs_core, integration)
+        run: cargo test -r -p cadrs_core --tests --no-fail-fast
+
+      - name: Disk used
+        if: always()
+        run: df -h / && du -sh target
+
   test:
     name: Build and test (Linux)
     runs-on: ubuntu-24.04
@@ -169,9 +214,10 @@ jobs:
       - name: Icons up to date
         run: cargo run -q -p cadrs_icons_gen -- --check
 
-      # Unit tests only: each integration test (`crates/*/tests`) links Bevy and OpenCASCADE into
-      # its own large binary, too much for a hosted runner's disk. Run them locally with
-      # `cargo test --workspace`. Not cadrs_py, a Python extension with no Rust tests: built with
+      # Unit tests only: each integration test (`crates/*/tests`) of the UI crates links Bevy
+      # into its own large binary, too much for a hosted runner's disk. Run them locally with
+      # `cargo test --workspace`. (cadrs_core's run in "Core integration tests", the kernel's
+      # in its gate.) Not cadrs_py, a Python extension with no Rust tests: built with
       # pyo3's extension-module it doesn't link libpython, so its test binary can't link (and
       # `--lib` would test it despite its `test = false`). The features are the build's above, so
       # the tests reuse it: `cadrs` stays in (it has no library to test, and without it Bevy

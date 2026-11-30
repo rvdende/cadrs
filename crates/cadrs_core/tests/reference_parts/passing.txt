@@ -91,5 +91,8 @@
 156-wall-as-thick-as-chamfer
 237-shell-keeps-a-wall-rising-past-its-opening
 237-shell-outward-keeps-the-walls-past-its-opening
+379-thicken-a-filleted-surface
+380-filleted-surface-thickened
+380-rim-fillet-of-a-filled-surface
 race-car-surfaces
 slanted-cut-cylinder-foot
