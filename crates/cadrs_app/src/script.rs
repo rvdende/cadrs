@@ -164,6 +164,8 @@ impl Plugin for ScriptPlugin {
 /// Answers a scenario's `ExpectValue` query from the shown Part Studio's rebuilt parts:
 /// - `parts`: how many parts it has; `errors`: how many features failed to rebuild;
 ///   `features`: how many features it has;
+/// - `hover-look <name>`: 1 while the UI element of that name is drawn as hovered (the pointer
+///   is on it, or on its tooltip's card), else 0;
 /// - `volume` (mm³), `area` (mm²): of all its parts together, or of one: `volume Part 1`;
 /// - `cx`, `cy`, `cz` (mm): the centre of mass of all its parts, or of one: `cz Part 1`.
 fn probe(world: &mut World, query: &str) -> Result<f64, String> {
@@ -171,6 +173,19 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
         Some((w, p)) => (w, Some(p.trim())),
         None => (query.trim(), None),
     };
+    if what == "hover-look" {
+        let name = part.ok_or("hover-look takes a UI element's name")?;
+        let mut q = world.query::<(
+            &Name,
+            Option<&bevy::picking::hover::Hovered>,
+            Has<cadrs_ui::KeepHover>,
+        )>();
+        return q
+            .iter(world)
+            .find(|(n, ..)| n.as_str() == name)
+            .map(|(_, hovered, kept)| f64::from(kept || hovered.is_some_and(|h| h.get())))
+            .ok_or_else(|| format!("no UI element named {name:?}"));
+    }
     if what == "features" {
         return world
             .get_resource::<ActiveDocument>()

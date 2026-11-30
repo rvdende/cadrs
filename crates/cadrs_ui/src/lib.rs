@@ -186,7 +186,7 @@ pub use spinner::Spinner;
 pub use splitter::{
     HoverCursor, Splitter, SplitterMoved, horizontal_splitter, left_edge, top_edge,
 };
-pub use style::{ForceState, InheritFg, Selected, StateColors, VisualState, Visuals};
+pub use style::{ForceState, InheritFg, KeepHover, Selected, StateColors, VisualState, Visuals};
 pub use surface::RenderSurface;
 pub use switch::{Switch, SwitchChange, SwitchState};
 pub use tab_strip::{TabStrip, TabStripSelect, TabStripState, select_tab};

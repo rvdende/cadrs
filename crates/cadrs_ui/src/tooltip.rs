@@ -24,6 +24,7 @@ use bevy::prelude::*;
 use bevy::text::FontWeight;
 use bevy::ui::{InteractionDisabled, Pressed, UiGlobalTransform, UiTransform, Val2};
 
+use crate::style::KeepHover;
 use crate::theme::Theme;
 use crate::z;
 
@@ -249,6 +250,8 @@ struct TooltipState {
     detailed: bool,
     /// How long the pointer has been off the card's element (and off the card).
     left_for: Duration,
+    /// The element kept looking hovered ([`KeepHover`]) while the pointer is away at its card.
+    held: Option<Entity>,
 }
 
 /// A detail card stays this long after the pointer left its element: time to cross to the
@@ -312,6 +315,7 @@ fn update_tooltips(
     }
     // A detail card is something to read: it stays while the pointer is on it, and for a
     // moment after the pointer left its element for nothing else (the way to the card).
+    let mut stays = false;
     if owner == state.owner {
         state.left_for = Duration::ZERO;
     } else if state.detailed
@@ -319,12 +323,25 @@ fn update_tooltips(
     {
         if q_cards.get(card).is_ok_and(|h| h.get()) {
             state.left_for = Duration::ZERO;
-            return;
+            stays = true;
+        } else {
+            state.left_for += time.delta();
+            stays = owner.is_none() && state.left_for < LINGER;
         }
-        state.left_for += time.delta();
-        if owner.is_none() && state.left_for < LINGER {
-            return;
+    }
+    // The card's element looks hovered for as long: the card is still its own.
+    let held = state.owner.filter(|_| stays);
+    if held != state.held {
+        if let Some(e) = state.held {
+            commands.entity(e).try_remove::<KeepHover>();
         }
+        if let Some(e) = held {
+            commands.entity(e).try_insert(KeepHover);
+        }
+        state.held = held;
+    }
+    if stays {
+        return;
     }
     if owner != state.owner {
         if let Some(b) = state.bubble.take() {
