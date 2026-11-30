@@ -1414,3 +1414,43 @@ fn the_4_axis_flats_are_faced_from_the_side() {
         "Face 2: {cut} cut, {ramp} ramped"
     );
 }
+
+/// Between the 4-axis setup's operations the tool's axis turns about the rotary axis (120°
+/// from one flat to the next): the rapids that take it there go round that axis and stay
+/// where they are along it, between where the tool was and where it is going. (Round a ball
+/// the shortest way, the move from the first flat to the second went 85 mm past where either
+/// was along the axis, beyond the end of the stock and through the chuck.)
+#[test]
+fn the_4_axis_tool_goes_round_the_rotary_axis_between_flats() {
+    let doc = cnc::document().unwrap();
+    let ops = cam4::TOOLPATHS[..3].to_vec();
+    let paths: HashMap<CamId, cadrs_cam::Toolpath> = ops
+        .iter()
+        .map(|&op| (op, toolpath(&doc, cam4::STUDIO, op)))
+        .collect();
+    let cam = doc.element(cam4::STUDIO).unwrap().cam().unwrap();
+    let parts = cadrs_core::rebuild::build(cam.part_features())
+        .parts
+        .clone();
+    let (job, setup) = cam.setup(cam4::SETUP).unwrap();
+    let run = program::setup_run(cam, job, setup, &parts, &paths, None).unwrap();
+    let shape = program::stock_shape(cam, job, &parts).unwrap();
+    let stock = program::stock_in(&shape, &run.frame);
+    let above = [0.0, 0.0, stock.bounds.max[2] + 30.0];
+    let motions = program::run_motions(setup, job, &run, above);
+    assert_eq!(motions.len(), 3);
+    for (k, m) in motions.iter().enumerate().skip(1) {
+        let lead: Vec<_> = m.iter().take_while(|s| s.is_rapid()).collect();
+        assert!(lead.len() > 3, "operation {k}: {} rapids", lead.len());
+        // (Along X, the rotary axis: between its ends, with a millimetre's room.)
+        let (from, to) = (lead[0].from[0], lead[lead.len() - 1].to[0]);
+        let (lo, hi) = (from.min(to) - 1.0, from.max(to) + 1.0);
+        for s in &lead {
+            assert!(
+                s.to[0] >= lo && s.to[0] <= hi,
+                "operation {k}: a rapid to {:?}, from x = {from} to x = {to}",
+                s.to
+            );
+        }
+    }
+}
