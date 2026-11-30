@@ -751,7 +751,6 @@ fn a_chamfer_as_wide_as_its_corner_arcs_narrows_them_to_points() {
 }
 
 #[test]
-#[ignore = "cadrs's two-distance chamfer is 1.5e-9 off in volume, and refusing a first face beside no chosen edge is unchecked"]
 fn a_chamfer_of_two_distances_sets_the_first_back_on_the_face_named() {
     // A block 10 by 8 by 6; its edge along y where the top meets the side x = 10. Set back 2 on
     // the top and 1 on the side, the top keeps 8 of its 10 across and the side 5 of its 6.

@@ -2345,6 +2345,29 @@ impl Kernel for NativeKernel {
         opts: &ChamferOpts,
     ) -> Result<OpResult> {
         no_edges(edges, "chamfer")?;
+        // A face named for the first distance must be one beside a chamfered edge (or an edge
+        // of its tangent chain, which the chamfer runs along too).
+        if !opts.first_on.is_empty() {
+            let mut chained: Vec<EdgeId> = Vec::new();
+            for &e in edges {
+                for c in self.tangent_chain(body, e).unwrap_or_else(|_| vec![e]) {
+                    if !chained.contains(&c) {
+                        chained.push(c);
+                    }
+                }
+            }
+            let b = self.get(body)?;
+            let beside: Vec<FaceId> = chained
+                .iter()
+                .filter_map(|e| super::blend::edge_sides(b, e.0 as usize).ok())
+                .flat_map(|s| s.map(|(f, _)| FaceId(f as u64)))
+                .collect();
+            if opts.first_on.iter().any(|f| !beside.contains(f)) {
+                return Err(KernelError::InvalidParameter(
+                    "The face for the chamfer's first distance is beside none of its edges".into(),
+                ));
+            }
+        }
         dump(
             "chamfer",
             self.get(body)?,
