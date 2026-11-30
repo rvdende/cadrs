@@ -5499,12 +5499,15 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
                     let ed = &pool.edges[a.edge];
                     let at = |f: f64| ed.curve.point(ed.t[0] + (ed.t[1] - ed.t[0]) * f);
                     format!(
-                        "  edge {} cut {} {:?} → {:?} → {:?}",
+                        "  edge {} cut {} {:?} → {:?} → {:?} (vertices {:?}, uv {:?} → {:?})",
                         a.edge,
                         a.cut,
                         at(0.0),
                         at(0.5),
-                        at(1.0)
+                        at(1.0),
+                        ed.v,
+                        a.uv_at(0.0),
+                        a.uv_at(1.0)
                     )
                 };
                 for l in &boundary {
