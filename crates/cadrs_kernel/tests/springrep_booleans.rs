@@ -407,7 +407,6 @@ fn pocketed_wall(k: &mut NativeKernel) -> BodyId {
 }
 
 #[test]
-#[ignore = "cadrs leaves an open shell or loses volume where cylinders lie a micron off each other's axis"]
 fn a_tube_a_hair_off_the_axis_of_its_pocket_meets_the_wall_in_a_crescent() {
     // A tube of outer radius 2.4 in a pocket of the same radius, its axis 0.38 µm off the
     // pocket's: it meets the wall only in the crescent of its circle outside the pocket's, along

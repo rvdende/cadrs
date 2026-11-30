@@ -209,7 +209,6 @@ fn an_insert_turned_a_hair_off_its_holes_axis_shares_the_crescent_between_them()
 }
 
 #[test]
-#[ignore = "cadrs leaves an open shell or loses volume where cylinders lie a micron off each other's axis"]
 fn an_insert_a_hair_off_its_holes_axis_with_its_end_a_hair_into_the_chamfer_is_valid() {
     let mut k = NativeKernel::new();
     let holed = mouthed(&mut k);

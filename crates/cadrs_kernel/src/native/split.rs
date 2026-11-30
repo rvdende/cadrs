@@ -604,13 +604,38 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
         }
         pts
     };
+    // A loop's signed area in oriented uv: its polygon's, and for a thin loop (its area under a
+    // tenth of its perimeter squared) its polygon of 1024 points an arc's. The polygon of 48 points
+    // an arc is off by its chords' sag (1.3e-3 on a circle of 2.4), a hundredth in area round
+    // the loop, which turns the sign of a crescent 4e-4 thick between two near-tangent circles
+    // (it went as a hole, and was lost).
+    let loop_area = |lp: &[usize], pts: &[P2]| -> f64 {
+        let a = polygon_area(pts);
+        let perimeter: f64 = (0..pts.len())
+            .map(|i| (pts[(i + 1) % pts.len()] - pts[i]).norm())
+            .sum();
+        if a.abs() >= 0.1 * perimeter * perimeter {
+            return a;
+        }
+        let mut fine = Vec::new();
+        for &k in lp {
+            let n = match arcs[k].pc {
+                Curve::Line { .. } => 1,
+                _ => 1024,
+            };
+            for i in 0..n {
+                fine.push(o(arcs[k].uv_at(i as f64 / n as f64)));
+            }
+        }
+        polygon_area(&fine)
+    };
     let mut outers: Vec<(Vec<usize>, Vec<P2>, f64)> = Vec::new();
     let mut holes: Vec<(Vec<usize>, Vec<P2>)> = Vec::new();
     for lp in loops {
         // Drop loops made only of a cut and its twin (slivers); by springrep's rules such a
         // loop is a slit in the face it lies in, a hole of no area.
         let pts = poly(&lp);
-        let a = polygon_area(&pts);
+        let a = loop_area(&lp, &pts);
         if a.abs() < size * size * 1e-14 {
             if slits && lp.iter().all(|&k| arcs[k].cut) {
                 holes.push((lp, pts));
