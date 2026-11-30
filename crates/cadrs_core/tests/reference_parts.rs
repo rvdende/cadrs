@@ -3076,6 +3076,8 @@ cases! {
     issue_156_wall_as_thick_as_chamfer
     issue_237_shell_keeps_a_wall_rising_past_its_opening
     issue_237_shell_outward_keeps_the_walls_past_its_opening
+    issue_380_filleted_surface_thickened
+    issue_380_rim_fillet_of_a_filled_surface
     issue_race_car_surfaces
     issue_slanted_cut_cylinder_foot
 }
