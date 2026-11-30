@@ -1375,8 +1375,8 @@ fn tmp_exact_run() {
 /// the part lets them, across the flat rather than along the shaft, so the tool comes down
 /// beside the stock and cuts sideways. (Kept over the flat, every pass ramped down onto it:
 /// more of each path was ramp than cut, over twice as much on the second.) The top flat has no
-/// ramp at all; the next one round, the stock's edge too far from most of its passes to run
-/// off to, still ramps, less than it cuts.
+/// ramp at all; the next one round, with the part beside a few of its passes, ramps a small
+/// part of the way it cuts.
 #[test]
 fn the_4_axis_flats_are_faced_from_the_side() {
     let doc = cnc::document().unwrap();
@@ -1410,7 +1410,7 @@ fn the_4_axis_flats_are_faced_from_the_side() {
     );
     let (cut, ramp) = lengths(cam4::FACE_ROUND);
     assert!(
-        cut > 100.0 && ramp < cut,
+        cut > 100.0 && ramp < 0.25 * cut,
         "Face 2: {cut} cut, {ramp} ramped"
     );
 }

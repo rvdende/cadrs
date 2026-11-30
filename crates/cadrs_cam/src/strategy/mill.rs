@@ -326,11 +326,7 @@ pub fn face(input: &Input) -> Result<Toolpath, String> {
                 let mut far = 0.0;
                 while region::contains(&over_stock, [from[0] + d[0] * far, from[1] + d[1] * far]) {
                     far += step;
-                    // (No further than three and a half of the tool's widths: beyond that the pass
-                    // would cut a good deal of stock it wasn't asked to face, and start
-                    // far from the work: the second flat of the 4-axis sample, reached from
-                    // 50 mm off, took the mill out of its travel on the way round to it.)
-                    if far > 7.0 * r {
+                    if far > 1e4 {
                         return None;
                     }
                 }
