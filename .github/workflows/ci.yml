@@ -268,42 +268,91 @@ jobs:
           CADRS_SKIP_IMAGES: 1
         run: cargo test -r -p cadrs --no-default-features -F app-tests,gpu,profiler --test scenarios -- --ignored
 
-  # Per push and pull request: brep-conformance's suite (springcraft-ai/brep-conformance, at the
-  # commit tools/conformance pins) run on this kernel in process (tools/conformance's
-  # `examples/suite.rs`), and no case that passes in tools/ci/conformance.baseline.json fails
-  # (tools/ci/regressions.py; gains are listed: move the baseline with `--update` and commit it).
+  # Per push and pull request: brep-conformance's suite (springcraft-ai/brep-conformance, at
+  # BREP_CONFORMANCE_REV) run on this kernel through the suite's own cadrs adapter
+  # (springcraft-ai/brep-conformance-cadrs, at CADRS_ADAPTER_REV, the commit its registry
+  # names), built against this checkout's cadrs_kernel (a [patch] of the release it pins), with
+  # NIST's STEP files as the official runs read them; no case that passes in
+  # tools/ci/conformance.baseline.json fails (tools/ci/regressions.py; gains are listed: move the
+  # baseline with `--update` and commit it). The three are checked out side by side, outside
+  # cadrs's tree. Moving either pin can add or change cases: run it and move the baseline with
+  # the same commit.
   conformance:
     name: Conformance (no regressions)
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      BREP_CONFORMANCE_REV: 86738e4fe09c4bd91d856a5df057a0b24980119a
+      CADRS_ADAPTER_REV: 6ad447e64d711723e2ddab2c39bebc8208add5de
+      # Built outside cadrs's tree, where .cargo/config.toml (clang, mold) doesn't reach.
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: ""
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: cadrs
 
-      - name: System packages
+      - uses: actions/checkout@v4
+        with:
+          repository: springcraft-ai/brep-conformance
+          ref: ${{ env.BREP_CONFORMANCE_REV }}
+          path: brep-conformance
+
+      - uses: actions/checkout@v4
+        with:
+          repository: springcraft-ai/brep-conformance-cadrs
+          ref: ${{ env.CADRS_ADAPTER_REV }}
+          path: adapter
+
+      # Each with the toolchain its own rust-toolchain.toml names (the adapter's builds
+      # cadrs_kernel too, as its official runs do).
+      - name: Rust toolchains
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang mold
+          (cd adapter && rustup toolchain install && rustc -V)
+          (cd brep-conformance && rustup toolchain install && rustc -V)
 
-      - name: Rust toolchain
-        run: rustup toolchain install && rustc -V
+      - name: The adapter on this kernel
+        run: |
+          cat >> adapter/Cargo.toml <<EOF
+
+          [patch."https://github.com/rvdende/cadrs"]
+          cadrs_kernel = { path = "$GITHUB_WORKSPACE/cadrs/crates/cadrs_kernel" }
+          EOF
 
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
           key: conformance
-          workspaces: tools/conformance -> target
+          workspaces: |
+            adapter -> target
+            brep-conformance -> target
+
+      # (Not --locked: the [patch] moves the adapter's lock file to this checkout's kernel.)
+      - name: Build the adapter and the runner
+        run: |
+          (cd adapter && cargo build --release)
+          (cd brep-conformance && cargo build --release --locked -p brep-conformance)
+          test -x adapter/target/release/cadrs-adapter
+
+      - uses: actions/cache@v4
+        with:
+          path: brep-conformance/nist
+          key: nist-${{ env.BREP_CONFORMANCE_REV }}
+
+      - name: NIST's STEP files
+        working-directory: brep-conformance
+        run: ls nist/*.stp > /dev/null 2>&1 || python3 nist/fetch.py
 
       - name: The suite, on this kernel
-        working-directory: tools/conformance
-        # pipefail: a failed build fails this step, not the next one's missing conformance.json.
+        working-directory: brep-conformance
+        # pipefail: a failed run fails this step, not the next one's missing conformance.json.
         run: |
           set -o pipefail
-          cargo run --release --locked --example suite -- \
-            --out "$GITHUB_WORKSPACE/conformance.json" | tee "$GITHUB_WORKSPACE/conformance.txt"
+          target/release/brep-conformance --adapter "$GITHUB_WORKSPACE/adapter/target/release/cadrs-adapter" \
+            --nist nist --out "$GITHUB_WORKSPACE/conformance.json" | tee "$GITHUB_WORKSPACE/conformance.txt"
 
       - name: No regressions
         run: |
-          python3 tools/ci/regressions.py conformance.json tools/ci/conformance.baseline.json \
+          python3 cadrs/tools/ci/regressions.py conformance.json cadrs/tools/ci/conformance.baseline.json \
             --name brep-conformance
 
       - uses: actions/upload-artifact@v4
@@ -326,7 +375,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
-      BREP_BENCH_REV: 4273a001e20fdac3667315eb03f2e73950452d88
+      BREP_BENCH_REV: 11986241f4b33d0622550e82fda0368803e75b9e
       # Built outside cadrs's tree, where .cargo/config.toml (clang, mold) doesn't reach: no
       # flags, as before the workflow's Linux flags.
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: ""

@@ -4,8 +4,8 @@
     regressions.py RESULTS BASELINE [--update] [--name NAME]
 
 RESULTS is a suite's results (JSON with `cases`, each with an id under `id` or `case` and an
-`outcome`): brep-bench's `results/cadrs.json`, or brep-conformance's run (tools/conformance's
-`examples/suite.rs --out`). BASELINE is `{"outcomes": {id: outcome}}`, committed beside the job
+`outcome`): brep-bench's `results/cadrs.json`, or brep-conformance's `--out` (its runner
+driving the suite's cadrs adapter, as CI's Conformance job builds them). BASELINE is `{"outcomes": {id: outcome}}`, committed beside the job
 that runs the suite (tools/ci/*.baseline.json).
 
 Prints the cases that stopped passing (regressions: a pass in the baseline, anything else now,
