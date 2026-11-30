@@ -711,7 +711,10 @@ fn edge_seeds(
                 let (u, v) = at(m);
                 let (gm, fm) = sdist(o, &s.eval(u, v), h);
                 h = fm;
-                if gm.abs() < ctx.tol || (b - a).abs() < 1e-14 * (1.0 + a.abs()) {
+                // (Near enough for the exact solve that follows (`edge_newton`, quadratic from
+                // here): each step projects onto the other surface, and narrowing the bracket
+                // down to the tolerance took a fifth of a blend tool's boolean.)
+                if gm.abs() < 100.0 * ctx.tol || (b - a).abs() < 1e-14 * (1.0 + a.abs()) {
                     a = m;
                     b = m;
                     break;
