@@ -11,7 +11,7 @@
 //! - test_planar_path_sweep_open_profile_stays_sheet_with_both_caps: an open profile swept with caps: the kernel sweeps closed profiles into solids, open ones into sheets without caps
 #![allow(clippy::all)]
 
-mod smlib_common;
+use crate::smlib_common;
 #[allow(unused_imports)]
 use smlib_common::*;
 

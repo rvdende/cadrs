@@ -5,6 +5,12 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Reads SolidWorks files: the container, the Parasolid bodies and the feature tree"
+# tests/main.rs gathers every test file as a module (one test program).
+autotests = false
 
 [dependencies]
 flate2.workspace = true
+
+[[test]]
+name = "sldprt"
+path = "tests/main.rs"

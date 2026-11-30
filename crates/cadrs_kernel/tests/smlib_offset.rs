@@ -8,7 +8,7 @@
 //! - my_shell_demo lCount 0, 12–15: compiled out (`#if 0`, `if (0 && ...)`)
 #![allow(clippy::all)]
 
-mod smlib_common;
+use crate::smlib_common;
 #[allow(unused_imports)]
 use smlib_common::*;
 

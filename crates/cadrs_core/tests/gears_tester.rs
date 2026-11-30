@@ -3,7 +3,7 @@
 //! takes, how many faces its members have, whether they mesh (how far each member's display
 //! mesh reaches into the other's), and how long its Fast preview takes.
 //!
-//! `cargo gears-tester` (the alias for `cargo test -r -p cadrs_core --test gears_tester --
+//! `cargo gears-tester` (the alias for `cargo test -r -p cadrs_core --test core gears_tester:: --
 //! --ignored --nocapture`): the Fast preview of every pair (seconds for the whole grid).
 //! `MODE=exact` builds the exact members instead (minutes); `GEARS=hypoid,worm,bevel` picks the
 //! families; `ONLY=text` the cases whose description has it; `JOBS=n` runs n cases at once (the rebuilds share one kernel thread, so more only
@@ -11,8 +11,7 @@
 
 #![cfg(feature = "brep")]
 
-#[path = "support_reach.rs"]
-mod support_reach;
+use crate::support_reach;
 
 use cadrs_core::commands::AddFeature;
 use cadrs_core::document::{Document, FeatureKind};

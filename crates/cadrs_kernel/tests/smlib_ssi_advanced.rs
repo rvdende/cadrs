@@ -7,7 +7,7 @@
 //! - ssi_bumppy_plane.smp (84 curves): `if (FALSE)` in SMLib's test: "extremely slow and missing one segment"
 #![allow(clippy::all)]
 
-mod smlib_common;
+use crate::smlib_common;
 #[allow(unused_imports)]
 use smlib_common::*;
 

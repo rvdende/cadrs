@@ -632,7 +632,7 @@ fn the_bevel_pair_meshes_at_any_shaft_angle() {
 fn the_gears_fixture_is_current() {
     // `fixtures/gears.cadrs` is the sample document as `samples::gears::document()` builds it
     // (open it with `cadrs fixtures/gears.cadrs`). Regenerate it with
-    // `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test gear the_gears_fixture`.
+    // `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test core gear::the_gears_fixture`.
     use cadrs_core::samples::gears;
     let doc = gears::document().unwrap();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/gears.cadrs");
@@ -679,8 +679,7 @@ fn the_gears_fixture_rebuilds_quickly() {
     assert!(took.as_secs_f64() < 60.0, "the fixture took {took:?}");
 }
 
-#[path = "support_reach.rs"]
-mod support_reach;
+use crate::support_reach;
 use support_reach::reach_of;
 
 /// How deep the gears' meshes reach into each other, the two set in mesh as the sample sets

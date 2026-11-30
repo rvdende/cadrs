@@ -3,7 +3,7 @@
 //! at its own angle, are one face round the cylinder whose seam jogs where they meet. Its outline
 //! in the parameter plane spans more than one period, and a hole in it lies in one of them.
 
-mod springrep_port;
+use crate::springrep_port;
 
 use std::f64::consts::PI;
 

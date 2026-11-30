@@ -12,7 +12,7 @@
 //! - ProjectAndTrim, DropCurveToSrf, LiftUVCurve, curve offsets, knot removal, ruled/linear skins, swung primitives, surface fillets, bevel corners, non-uniform scale, curvature, third derivatives: feature gaps (research/SMLIB_COVERAGE.md)
 #![allow(clippy::all)]
 
-mod smlib_common;
+use crate::smlib_common;
 #[allow(unused_imports)]
 use smlib_common::*;
 

@@ -1202,7 +1202,7 @@ fn rounded_floats(text: &str) -> String {
 
 #[test]
 fn the_p3b8_fixtures_are_current() {
-    // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test assembly_p3b8`.
+    // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test core assembly_p3b8::`.
     fixture_current("flange_standin", fl::document().unwrap());
     fixture_current("step_stool_hinged", ss::hinged_document().unwrap());
 }

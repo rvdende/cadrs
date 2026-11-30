@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+# tests/main.rs gathers every test file as a module (one test program).
+autotests = false
 
 [features]
 # Rebuild parts through the B-rep kernel (the native pure-Rust one). Without it, extrudes fall
@@ -70,3 +72,7 @@ serde_json.workspace = true
 [[test]]
 name = "kernel_process"
 harness = false
+
+[[test]]
+name = "core"
+path = "tests/main.rs"

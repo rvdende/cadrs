@@ -14,7 +14,7 @@
 //! - my_test_drop_curve, my_test_bsplinesurface(_nlib), my_test_surf_methods, my_test_surface_interface: DropCurve/LiftCurve with trimming, knot and degree editing, Gordon and swung surfaces, approximation: not kernel operations
 #![allow(clippy::all)]
 
-mod smlib_common;
+use crate::smlib_common;
 #[allow(unused_imports)]
 use smlib_common::*;
 

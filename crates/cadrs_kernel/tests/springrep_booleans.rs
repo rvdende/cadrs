@@ -3,7 +3,7 @@
 //! and watertight. springrep's face names following history have no counterpart here (cadrs
 //! names faces through `History`), so those assertions are left out where they occur.
 
-mod springrep_port;
+use crate::springrep_port;
 
 use std::f64::consts::{PI, TAU};
 

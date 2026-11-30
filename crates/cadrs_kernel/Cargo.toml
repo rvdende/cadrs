@@ -5,6 +5,8 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Solid-modeling layer for cadrs: a pure-Rust B-rep kernel behind our own API"
+# tests/main.rs gathers every test file as a module (one test program).
+autotests = false
 
 [dependencies]
 nalgebra = { workspace = true, features = ["serde-serialize"] }
@@ -44,3 +46,11 @@ gpu = ["dep:cadrs_gpu"]
 # native kernel, for running CadQuery programs (crates/cadrs_py exposes it to Python).
 cadquery = ["dep:ttf-parser"]
 
+[[test]]
+name = "kernel"
+path = "tests/main.rs"
+
+# Its own program: it switches mass properties to the GPU for the whole process
+# (`mass::set_gpu`), which would change the other tests' results.
+[[test]]
+name = "gpu"

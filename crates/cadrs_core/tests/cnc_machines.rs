@@ -37,7 +37,7 @@ fn the_fixture_is_current() {
     // `fixtures/cnc_machines.cadrs` is the sample as `samples::cnc_machines::document()` builds
     // it (open it with `cadrs fixtures/cnc_machines.cadrs`, or the scenario command
     // `fixture cnc_machines`). Regenerate it with
-    // `CADRS_WRITE_FIXTURES=1 cargo test -r -p cadrs_core --test cnc_machines the_fixture`.
+    // `CADRS_WRITE_FIXTURES=1 cargo test -r -p cadrs_core --test core cnc_machines::the_fixture`.
     let doc = cnc::document().unwrap();
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/cnc_machines.cadrs");

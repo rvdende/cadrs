@@ -7,7 +7,7 @@
 //! - lCount 0, 2, 4, 6: only read and draw a model
 #![allow(clippy::all)]
 
-mod smlib_common;
+use crate::smlib_common;
 #[allow(unused_imports)]
 use smlib_common::*;
 

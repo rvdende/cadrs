@@ -8,7 +8,7 @@
 //! its edges four faces use (radial edges) are counted here by geometry: edges along one curve,
 //! their face uses added up.
 
-mod springrep_port;
+use crate::springrep_port;
 
 use std::f64::consts::PI;
 

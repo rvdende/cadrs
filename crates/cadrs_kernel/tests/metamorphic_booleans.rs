@@ -15,7 +15,7 @@
 //! a failure the kernel has today is pinned below as its own `#[ignore = "known failure…"]` test
 //! and skipped by the random run (`KNOWN`).
 
-mod meta_common;
+use crate::meta_common;
 
 use cadrs_kernel::native::NativeKernel;
 use cadrs_kernel::*;

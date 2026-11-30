@@ -40,7 +40,7 @@ fn toolpath(doc: &Document, studio: ElementId, op: CamId) -> cadrs_cam::Toolpath
 fn the_fixture_is_current() {
     // `fixtures/cnc/bull-nose-profile.cadrs` is the sample as `bull_nose_profile::document()`
     // builds it. Regenerate it with
-    // `CADRS_WRITE_FIXTURES=1 cargo test -r -p cadrs_core --test bull_nose the_fixture`.
+    // `CADRS_WRITE_FIXTURES=1 cargo test -r -p cadrs_core --test core bull_nose::the_fixture`.
     let doc = document();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/cnc/bull-nose-profile.cadrs");

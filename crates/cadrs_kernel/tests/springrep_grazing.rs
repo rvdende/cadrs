@@ -4,7 +4,7 @@
 //! The STEP fixtures `fixtures/springrep/grazing-tooth-{a,b}.step` are springrep's
 //! (tests/fixtures, MIT).
 
-mod springrep_port;
+use crate::springrep_port;
 
 use std::f64::consts::PI;
 

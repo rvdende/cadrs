@@ -4,7 +4,7 @@
 //! line, along the unit direction) kept to the range; the normal at a hit is
 //! `Kernel::face_normals_at` there.
 
-mod springrep_port;
+use crate::springrep_port;
 
 use std::f64::consts::{PI, TAU};
 
