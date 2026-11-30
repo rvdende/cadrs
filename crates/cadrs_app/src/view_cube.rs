@@ -8,6 +8,13 @@
 //! has nudge arrows (15°) and, top left and right, roll arrows (15° about the view direction).
 //! Hovering names what a click does, beside the ball.
 //!
+//! The ball is one of three looks of this navigation gizmo ([`GizmoStyle`], Preferences ›
+//! Interface › Navigation gizmo). The other two are cubes with their faces named: one with solid
+//! faces and an axis triad at its corner (Onshape's), one see-through and drawn by its glowing
+//! edges, a light at its centre. A cube's face turns to its standard view and its corner to the
+//! trimetric view from there, as the ball's knobs and dots do; the ring, its arrows, the caption
+//! and the drag are the same for all three.
+//!
 //! The ball is a tiny 3D scene on render layer 1, drawn by its own camera into an image that a
 //! UI node shows, so it composes with the UI like any other widget. The Repair panel's view and
 //! the Sheet metal table's flat view have balls of their own, cameras on the same scene.
@@ -28,11 +35,13 @@ use bevy::text::FontWeight;
 use bevy::ui_render::prelude::{MaterialNode, UiMaterial, UiMaterialKey, UiMaterialPlugin};
 use bevy::ui_widgets::Activate;
 use bevy::ui_widgets::popover::PopoverSide;
+use cadrs_core::preferences::GizmoStyle;
 use cadrs_ui::i18n::tr;
 use cadrs_ui::{Theme, by_scheme};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use crate::AppState;
-use crate::camera::{StandardView, ViewState};
+use crate::camera::{StandardView, ViewState, ray_square};
 use crate::viewport::ViewportView;
 
 pub struct ViewCubePlugin;
@@ -49,13 +58,18 @@ impl Plugin for ViewCubePlugin {
         .gizmo_group::<RollGizmos>()
         .init_resource::<BallHover>()
         .init_resource::<BallDrag>()
-        .add_systems(Startup, setup_cube)
+        .init_resource::<GizmoShown>()
+        .init_resource::<LabelAtlasFrames>()
+        .add_systems(Startup, (setup_cube, setup_cube_scene))
         .add_systems(
             Update,
             (
+                follow_gizmo_preference,
                 sync_cube_camera,
                 cube_hover,
                 style_ball,
+                style_cube,
+                write_face_labels,
                 draw_cube,
                 show_caption,
                 render_cube_when_changed,
@@ -126,6 +140,72 @@ pub(crate) const CUBE_ARC_LAYER: usize = 3;
 /// The Repair view ball's ring ([`crate::repair`]).
 pub(crate) const REPAIR_CUBE_ARC_LAYER: usize = 4;
 
+/// Half the width of the cube styles' cube, in ball units.
+const CUBE_H: f32 = 0.66;
+/// How far a corner reaches along each edge of the cube from the corner: a click there turns to
+/// the corner's view.
+const CORNER_SIZE: f32 = 0.42 * CUBE_H;
+/// The Onshape cube's axis triad: where it starts (just off the cube's front-bottom-left
+/// corner, on each axis), how long its axes are, and the radius of the knobs at their ends.
+const TRIAD_ORIGIN: f32 = -(CUBE_H + 0.04);
+const TRIAD_LEN: f32 = 2.0 * CUBE_H + 0.12;
+const TRIAD_KNOB_R: f32 = 0.16;
+/// A face label's cell in the labels' atlas (px): about 2.5 times the label's size on screen,
+/// so the (foreshortened) labels are sampled down, never up.
+const ATLAS_CELL: u32 = 128;
+
+/// The gizmo's look in force: the preference's ([`follow_gizmo_preference`]).
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GizmoShown(pub GizmoStyle);
+
+/// [`GizmoShown`] for the code without the world at hand (what a click on the Repair view's and
+/// the flat view's gizmos picks, where their axis letters go).
+static STYLE: AtomicU8 = AtomicU8::new(0);
+
+fn style_in_force() -> GizmoStyle {
+    GizmoStyle::ALL
+        .get(STYLE.load(Ordering::Relaxed) as usize)
+        .copied()
+        .unwrap_or_default()
+}
+
+/// The style in force as its place in [`GizmoStyle::ALL`] (scenarios' `ExpectValue("gizmo", …)`).
+pub(crate) fn shown_style(world: &World) -> usize {
+    let shown = world.get_resource::<GizmoShown>().map(|s| s.0);
+    GizmoStyle::ALL
+        .iter()
+        .position(|s| Some(*s) == shown)
+        .unwrap_or(0)
+}
+
+/// How many parts of the ball and of the cubes are shown (scenarios: one look at a time).
+pub(crate) fn shown_parts(world: &mut World) -> (usize, usize) {
+    let shown = |v: &Visibility| *v != Visibility::Hidden;
+    let ball = world
+        .query_filtered::<&Visibility, With<BallPart>>()
+        .iter(world)
+        .filter(|v| shown(v))
+        .count();
+    let cube = world
+        .query_filtered::<&Visibility, With<CubePart>>()
+        .iter(world)
+        .filter(|v| shown(v))
+        .count();
+    (ball, cube)
+}
+
+fn follow_gizmo_preference(
+    prefs: Res<crate::preferences_ui::LocalPreferences>,
+    mut shown: ResMut<GizmoShown>,
+) {
+    let want = prefs.0.gizmo;
+    if shown.0 != want {
+        shown.0 = want;
+    }
+    let i = GizmoStyle::ALL.iter().position(|s| *s == want).unwrap_or(0);
+    STYLE.store(i as u8, Ordering::Relaxed);
+}
+
 /// The ring round the ball.
 #[derive(Default, Reflect, GizmoConfigGroup)]
 pub struct CubeArcGizmos;
@@ -177,6 +257,18 @@ impl CubeFace {
         }
     }
 
+    /// A cube face's label: its reading direction and its up direction on the face.
+    fn frame(self) -> (Vec3, Vec3) {
+        match self {
+            CubeFace::Front => (Vec3::X, Vec3::Z),
+            CubeFace::Back => (-Vec3::X, Vec3::Z),
+            CubeFace::Left => (-Vec3::Y, Vec3::Z),
+            CubeFace::Right => (Vec3::Y, Vec3::Z),
+            CubeFace::Top => (Vec3::X, Vec3::Y),
+            CubeFace::Bottom => (Vec3::X, -Vec3::Y),
+        }
+    }
+
     fn label(self) -> &'static str {
         match self {
             CubeFace::Front => "Front",
@@ -212,10 +304,10 @@ impl CubeFace {
     }
 }
 
-/// What the pointer is over on the ball.
+/// What the pointer is over on the ball (or on a cube: a face is its knob).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BallSpot {
-    /// A knob: its standard view.
+    /// A knob, or a cube's face: its standard view.
     Knob(CubeFace),
     /// A corner's dot (P6.4): the signs of its x, y and z; its trimetric view.
     Corner(IVec3),
@@ -342,6 +434,464 @@ impl BallPart {
             _ => 1.0,
         }
     }
+}
+
+/// A part of the cube styles' scene, styled and shown by [`style_cube`].
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+enum CubePart {
+    /// A whole side: the Onshape cube's frame, the wire cube's glass.
+    Side(CubeFace),
+    /// The face inset in a side (the Onshape cube's).
+    Inset(CubeFace),
+    /// A face's name.
+    Label(CubeFace),
+    /// One of the three squares that light up a hovered corner.
+    Corner(IVec3),
+    Edge,
+    /// The wire cube's edges' glow, its light at the centre and that light's glow.
+    EdgeGlow,
+    Light,
+    LightGlow,
+    /// The Onshape cube's X, Y or Z axis, and the knob at its end (its letter is on it).
+    Axis(usize),
+    AxisKnob(usize),
+}
+
+/// How a cube part is drawn: its colour, how it blends, the radius of an edge or an axis, and
+/// how much nearer than it is it sorts among the see-through parts.
+struct Look {
+    color: Color,
+    blend: AlphaMode,
+    radius: f32,
+    bias: f32,
+}
+
+/// A face's name's opacity: fully shown when the face is within about 67° of the view
+/// direction, gone beyond 75°, where the text would be squashed into noise.
+pub fn face_label_alpha(facing: f32) -> f32 {
+    ((facing - 0.26) / 0.12).clamp(0.0, 1.0)
+}
+
+impl CubePart {
+    /// How it is drawn in `style`, seen from `back`; `None`: not at all.
+    fn look(
+        self,
+        style: GizmoStyle,
+        theme: &Theme,
+        hover: Option<BallSpot>,
+        back: Vec3,
+    ) -> Option<Look> {
+        let wire = match style {
+            GizmoStyle::SphereXyz => return None,
+            GizmoStyle::Onshape => false,
+            GizmoStyle::WireCube => true,
+        };
+        let solid = |color: Color| Look {
+            color,
+            blend: AlphaMode::Opaque,
+            radius: 0.0,
+            bias: 0.0,
+        };
+        let glass = |color: Color, bias: f32| Look {
+            color,
+            blend: AlphaMode::Blend,
+            radius: 0.0,
+            bias,
+        };
+        let hot = |f: CubeFace| hover == Some(BallSpot::Knob(f));
+        // The Onshape cube's colours.
+        let frame = by_scheme(
+            Color::srgb_u8(0xe6, 0xeb, 0xef),
+            Color::srgb_u8(0x3a, 0x3e, 0x45),
+        );
+        let face = by_scheme(Color::WHITE, Color::srgb_u8(0x4c, 0x51, 0x59));
+        let lit = by_scheme(
+            Color::srgb_u8(0xcf, 0xe3, 0xf7),
+            Color::srgb_u8(0x3e, 0x62, 0x8a),
+        );
+        // The wire cube's: its edges' blue and its light's orange.
+        let blue = by_scheme(Color::srgb(0.16, 0.45, 0.96), Color::srgb(0.36, 0.64, 1.0));
+        let orange = Color::srgb(1.0, 0.60, 0.14);
+        let axis = |i: usize| [theme.axis_x, theme.axis_y, theme.axis_z][i];
+        Some(match self {
+            CubePart::Side(f) if wire => glass(
+                if hot(f) {
+                    blue.with_alpha(0.45)
+                } else {
+                    by_scheme(
+                        Color::srgba(0.30, 0.45, 0.72, 0.16),
+                        Color::srgba(0.07, 0.11, 0.22, 0.62),
+                    )
+                },
+                0.0,
+            ),
+            CubePart::Side(_) => solid(frame),
+            CubePart::Inset(_) if wire => return None,
+            CubePart::Inset(f) => solid(if hot(f) { lit } else { face }),
+            CubePart::Label(f) => {
+                let a = face_label_alpha(f.normal().dot(back));
+                if a <= 0.0 {
+                    return None;
+                }
+                let c = if wire {
+                    by_scheme(Color::srgb(0.10, 0.20, 0.42), Color::srgb(0.90, 0.94, 1.0))
+                } else {
+                    by_scheme(
+                        Color::srgb_u8(0x3f, 0x46, 0x4f),
+                        Color::srgb_u8(0xe4, 0xe7, 0xeb),
+                    )
+                }
+                .to_linear();
+                // Premultiplied, as the labels' atlas is.
+                Look {
+                    color: Color::LinearRgba(LinearRgba::new(
+                        c.red * a,
+                        c.green * a,
+                        c.blue * a,
+                        a,
+                    )),
+                    blend: AlphaMode::Premultiplied,
+                    radius: 0.0,
+                    bias: 2.0,
+                }
+            }
+            CubePart::Corner(c) if hover != Some(BallSpot::Corner(c)) => return None,
+            CubePart::Corner(_) if wire => glass(blue.with_alpha(0.75), 3.0),
+            CubePart::Corner(_) => solid(lit),
+            CubePart::Edge => Look {
+                radius: if wire { 0.03 } else { 0.014 },
+                ..solid(if wire {
+                    blue
+                } else {
+                    by_scheme(
+                        Color::srgb_u8(0xd0, 0xd6, 0xdb),
+                        Color::srgb_u8(0x62, 0x68, 0x71),
+                    )
+                })
+            },
+            CubePart::EdgeGlow if wire => Look {
+                radius: 0.085,
+                ..glass(blue.with_alpha(0.2), 1.0)
+            },
+            // Drawn after the glass, so the light shines through it undimmed.
+            CubePart::LightGlow if wire => glass(orange.with_alpha(0.32), 4.0),
+            CubePart::Light if wire => glass(orange, 5.0),
+            CubePart::EdgeGlow | CubePart::LightGlow | CubePart::Light => return None,
+            CubePart::Axis(_) | CubePart::AxisKnob(_) if wire => return None,
+            CubePart::Axis(i) => Look {
+                radius: 0.022,
+                ..solid(axis(i))
+            },
+            CubePart::AxisKnob(i) => solid(axis(i)),
+        })
+    }
+}
+
+/// A cell of the face labels' atlas: its face's name is written in it ([`write_face_labels`]).
+#[derive(Component, Clone, Copy)]
+struct AtlasCell(CubeFace);
+
+/// Renders the face labels into the atlas the cube's label quads are textured with.
+#[derive(Component)]
+struct LabelAtlasCamera;
+
+/// How many more frames the labels' atlas renders: while its texts are new.
+#[derive(Resource)]
+struct LabelAtlasFrames(u16);
+
+impl Default for LabelAtlasFrames {
+    fn default() -> Self {
+        // (Long at first, so the text is laid out and its font loaded before the atlas keeps
+        // its last render.)
+        Self(CUBE_FIRST_FRAMES)
+    }
+}
+
+/// The cube styles' scene: the sides, their insets and names, the corners' hover squares, the
+/// edges with their glow, the wire cube's light and the Onshape cube's axis triad. All hidden
+/// until [`style_cube`] shows the ones of the style in force.
+fn setup_cube_scene(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    // The face names: white text in a row of cells, rendered by a UI camera into an atlas the
+    // label quads are textured with (and tinted by their materials).
+    let n = CubeFace::ALL.len() as u32;
+    let mut atlas = Image::new_target_texture(
+        ATLAS_CELL * n,
+        ATLAS_CELL,
+        TextureFormat::Rgba8UnormSrgb,
+        None,
+    );
+    atlas.asset_usage = RenderAssetUsages::default();
+    let atlas = images.add(atlas);
+    let atlas_cam = commands
+        .spawn((
+            Name::new("view-cube-label-camera"),
+            LabelAtlasCamera,
+            Camera2d,
+            RenderTarget::Image(atlas.clone().into()),
+            Camera {
+                order: -3,
+                is_active: false,
+                clear_color: ClearColorConfig::Custom(Color::NONE),
+                ..default()
+            },
+            Tonemapping::None,
+            DebandDither::Disabled,
+            RenderLayers::layer(31),
+        ))
+        .id();
+    commands
+        .spawn((
+            Name::new("view-cube-label-atlas"),
+            bevy::ui::UiTargetCamera(atlas_cam),
+            Node {
+                width: Val::Px((ATLAS_CELL * n) as f32),
+                height: Val::Px(ATLAS_CELL as f32),
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .with_children(|row| {
+            for face in CubeFace::ALL {
+                row.spawn((
+                    AtlasCell(face),
+                    Node {
+                        width: Val::Px(ATLAS_CELL as f32),
+                        height: Val::Px(ATLAS_CELL as f32),
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                ));
+            }
+        });
+
+    let mut part = |name: String,
+                    part: CubePart,
+                    mesh: Handle<Mesh>,
+                    at: Transform,
+                    texture: Option<Handle<Image>>| {
+        let material = materials.add(StandardMaterial {
+            base_color: Color::NONE,
+            base_color_texture: texture,
+            unlit: true,
+            alpha_mode: AlphaMode::Blend,
+            ..default()
+        });
+        commands.spawn((
+            Name::new(name),
+            part,
+            Mesh3d(mesh),
+            MeshMaterial3d(material),
+            at,
+            Visibility::Hidden,
+            RenderLayers::layer(CUBE_LAYER),
+        ));
+    };
+    let h = CUBE_H;
+    let side = meshes.add(Rectangle::new(2.0 * h, 2.0 * h));
+    let inset = meshes.add(Rectangle::new(1.56 * h, 1.56 * h));
+    let patch = meshes.add(Rectangle::new(CORNER_SIZE, CORNER_SIZE));
+    for (i, face) in CubeFace::ALL.into_iter().enumerate() {
+        let name = face.label().to_lowercase();
+        let (u, v) = face.frame();
+        let nrm = face.normal();
+        let rot = Quat::from_mat3(&Mat3::from_cols(u, v, nrm));
+        part(
+            format!("view-cube-side-{name}"),
+            CubePart::Side(face),
+            side.clone(),
+            Transform::from_translation(nrm * h).with_rotation(rot),
+            None,
+        );
+        part(
+            format!("view-cube-face-{name}"),
+            CubePart::Inset(face),
+            inset.clone(),
+            Transform::from_translation(nrm * (h + 0.004)).with_rotation(rot),
+            None,
+        );
+        // This face's cell of the labels' atlas.
+        let mut mesh = Mesh::from(Rectangle::new(1.7 * h, 1.7 * h));
+        if let Some(bevy::mesh::VertexAttributeValues::Float32x2(uvs)) =
+            mesh.attribute_mut(Mesh::ATTRIBUTE_UV_0)
+        {
+            for uv in uvs.iter_mut() {
+                uv[0] = (i as f32 + uv[0]) / n as f32;
+            }
+        }
+        part(
+            format!("view-cube-label-{name}"),
+            CubePart::Label(face),
+            meshes.add(mesh),
+            Transform::from_translation(nrm * (h + 0.01)).with_rotation(rot),
+            Some(atlas.clone()),
+        );
+        // The squares of the four corners this face has.
+        for c in corners().filter(|c| nrm.dot(c.as_vec3()) > 0.5) {
+            let cf = c.as_vec3();
+            let reach = h - CORNER_SIZE / 2.0;
+            let at = nrm * (h + 0.012) + u * (u.dot(cf) * reach) + v * (v.dot(cf) * reach);
+            part(
+                format!(
+                    "view-cube-corner-{}{}{}-{name}",
+                    sign(c.x),
+                    sign(c.y),
+                    sign(c.z)
+                ),
+                CubePart::Corner(c),
+                patch.clone(),
+                Transform::from_translation(at).with_rotation(rot),
+                None,
+            );
+        }
+    }
+    // The twelve edges, and their glow: unit cylinders, their radius set by the style.
+    let edge = meshes.add(Cylinder::new(1.0, 2.0 * h));
+    for (a, axis) in [Vec3::X, Vec3::Y, Vec3::Z].into_iter().enumerate() {
+        let (b, c) = (
+            [Vec3::Y, Vec3::Z, Vec3::X][a],
+            [Vec3::Z, Vec3::X, Vec3::Y][a],
+        );
+        for (sb, sc) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            let at = Transform::from_translation((b * sb + c * sc) * h)
+                .with_rotation(Quat::from_rotation_arc(Vec3::Y, axis));
+            part(
+                "view-cube-edge".into(),
+                CubePart::Edge,
+                edge.clone(),
+                at,
+                None,
+            );
+            part(
+                "view-cube-edge-glow".into(),
+                CubePart::EdgeGlow,
+                edge.clone(),
+                at,
+                None,
+            );
+        }
+    }
+    part(
+        "view-cube-light".into(),
+        CubePart::Light,
+        meshes.add(Sphere::new(0.085).mesh().uv(16, 10)),
+        Transform::default(),
+        None,
+    );
+    part(
+        "view-cube-light-glow".into(),
+        CubePart::LightGlow,
+        meshes.add(Sphere::new(0.2).mesh().uv(24, 12)),
+        Transform::default(),
+        None,
+    );
+    // The axis triad, from just off the front-bottom-left corner.
+    let o = Vec3::splat(TRIAD_ORIGIN);
+    let line = meshes.add(Cylinder::new(1.0, TRIAD_LEN));
+    let knob = meshes.add(Sphere::new(TRIAD_KNOB_R).mesh().uv(24, 12));
+    for (i, (axis, letter)) in [(Vec3::X, "x"), (Vec3::Y, "y"), (Vec3::Z, "z")]
+        .into_iter()
+        .enumerate()
+    {
+        part(
+            format!("view-cube-axis-line-{letter}"),
+            CubePart::Axis(i),
+            line.clone(),
+            Transform::from_translation(o + axis * TRIAD_LEN / 2.0)
+                .with_rotation(Quat::from_rotation_arc(Vec3::Y, axis)),
+            None,
+        );
+        part(
+            format!("view-cube-axis-knob-{letter}"),
+            CubePart::AxisKnob(i),
+            knob.clone(),
+            Transform::from_translation(o + axis * TRIAD_LEN),
+            None,
+        );
+    }
+}
+
+/// Shows the cube parts of the style in force, coloured for the scheme and what is hovered, a
+/// face's name fading as the face turns away.
+fn style_cube(
+    shown: Res<GizmoShown>,
+    hover: Res<BallHover>,
+    active: Res<cadrs_ui::ActiveTheme>,
+    view: Res<ViewportView>,
+    mut q: Query<(
+        Ref<CubePart>,
+        &MeshMaterial3d<StandardMaterial>,
+        &mut Transform,
+        &mut Visibility,
+    )>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let all = shown.is_changed() || hover.is_changed() || active.is_changed() || view.is_changed();
+    let back = view.view.back();
+    for (part, mat, mut at, mut visibility) in &mut q {
+        if !all && !part.is_added() {
+            continue;
+        }
+        let Some(look) = part.look(shown.0, &active, hover.0, back) else {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        visibility.set_if_neq(Visibility::Visible);
+        let differs = |m: &StandardMaterial| {
+            m.base_color != look.color || m.alpha_mode != look.blend || m.depth_bias != look.bias
+        };
+        if materials.get(&mat.0).is_some_and(differs)
+            && let Some(mut m) = materials.get_mut(&mat.0)
+        {
+            m.base_color = look.color;
+            m.alpha_mode = look.blend;
+            m.depth_bias = look.bias;
+        }
+        if look.radius > 0.0 {
+            let scale = Vec3::new(look.radius, 1.0, look.radius);
+            if at.scale != scale {
+                at.scale = scale;
+            }
+        }
+    }
+}
+
+/// Writes the faces' names into the labels' atlas, in the interface's language: capitals on the
+/// wire cube, and smaller the longer a name is, so it fits its face.
+fn write_face_labels(
+    shown: Res<GizmoShown>,
+    theme: Res<Theme>,
+    cells: Query<(Entity, &AtlasCell)>,
+    mut frames: ResMut<LabelAtlasFrames>,
+    mut written: Local<Option<(GizmoStyle, &'static str)>>,
+    mut commands: Commands,
+) {
+    let now = (shown.0, cadrs_ui::i18n::language());
+    if *written == Some(now) || shown.0 == GizmoStyle::SphereXyz {
+        return;
+    }
+    *written = Some(now);
+    for (cell, face) in &cells {
+        let mut name = tr(face.0.caption_key());
+        if shown.0 == GizmoStyle::WireCube {
+            name = name.to_uppercase();
+        }
+        let size = (ATLAS_CELL as f32 * 1.5 / name.chars().count().max(1) as f32).clamp(15.0, 31.0);
+        commands.entity(cell).despawn_children().with_child((
+            theme.text(name, size, FontWeight::SEMIBOLD, Color::WHITE),
+            // White in every scheme: the label quads tint it.
+            cadrs_ui::KeepColors,
+            Pickable::IGNORE,
+        ));
+    }
+    frames.0 = frames.0.max(30);
 }
 
 /// The ball's parts' material (`view_ball.wesl`): unlit, the far side faded.
@@ -597,12 +1147,24 @@ fn render_cube_when_changed(
     view: Res<ViewportView>,
     hover: Res<BallHover>,
     (theme, active): (Res<Theme>, Res<cadrs_ui::ActiveTheme>),
+    (shown, mut atlas_frames): (Res<GizmoShown>, ResMut<LabelAtlasFrames>),
     parts: Query<(), (With<BallPart>, Changed<Transform>)>,
     rolls: Query<(), (With<RollArrow>, Changed<Hovered>)>,
     mut material_events: MessageReader<AssetEvent<BallMaterial>>,
-    mut cameras: Query<&mut Camera, With<CubeCamera>>,
+    mut cameras: Query<&mut Camera, (With<CubeCamera>, Without<LabelAtlasCamera>)>,
+    mut atlas_cameras: Query<&mut Camera, With<LabelAtlasCamera>>,
     mut left: Local<Option<u16>>,
 ) {
+    // The labels' atlas renders while its texts are new, and the cube shows it once it has.
+    let atlas_on = atlas_frames.0 > 0 && shown.0 != GizmoStyle::SphereXyz;
+    for mut c in &mut atlas_cameras {
+        if c.is_active != atlas_on {
+            c.is_active = atlas_on;
+        }
+    }
+    if atlas_on {
+        atlas_frames.0 -= 1;
+    }
     let restyled = material_events
         .read()
         .any(|e| matches!(e, AssetEvent::Modified { .. }));
@@ -611,6 +1173,8 @@ fn render_cube_when_changed(
         || active.is_changed()
         || view.is_changed()
         || hover.is_changed()
+        || shown.is_changed()
+        || atlas_on
         || !parts.is_empty()
         || !rolls.is_empty()
         || restyled
@@ -625,9 +1189,16 @@ fn render_cube_when_changed(
     *left = left.saturating_sub(1);
 }
 
-fn activate_cube_camera<const ON: bool>(mut q: Query<&mut Camera, With<CubeCamera>>) {
-    for mut c in &mut q {
-        c.is_active = ON;
+#[allow(clippy::type_complexity)]
+fn activate_cube_camera<const ON: bool>(
+    mut q: Query<
+        (&mut Camera, Has<LabelAtlasCamera>),
+        Or<(With<CubeCamera>, With<LabelAtlasCamera>)>,
+    >,
+) {
+    for (mut c, atlas) in &mut q {
+        // (The labels' atlas renders only when [`render_cube_when_changed`] says so.)
+        c.is_active = ON && !atlas;
     }
 }
 
@@ -656,14 +1227,26 @@ impl CubeColors for Theme {
 fn style_ball(
     hover: Res<BallHover>,
     active: Res<cadrs_ui::ActiveTheme>,
-    mut q: Query<(Ref<BallPart>, &MeshMaterial3d<BallMaterial>, &mut Transform)>,
+    shown: Res<GizmoShown>,
+    mut q: Query<(
+        Ref<BallPart>,
+        &MeshMaterial3d<BallMaterial>,
+        &mut Transform,
+        &mut Visibility,
+    )>,
     mut materials: ResMut<Assets<BallMaterial>>,
 ) {
-    let all = hover.is_changed() || active.is_changed();
-    for (part, mat, mut at) in &mut q {
+    let all = hover.is_changed() || active.is_changed() || shown.is_changed();
+    for (part, mat, mut at, mut visibility) in &mut q {
         if !all && !part.is_added() {
             continue;
         }
+        // The ball is one of the gizmo's looks.
+        visibility.set_if_neq(if shown.0 == GizmoStyle::SphereXyz {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        });
         let hovered = part.spot().is_some() && part.spot() == hover.0;
         let params = part.params(&active, hovered);
         if materials.get(&mat.0).is_some_and(|m| m.params != params)
@@ -1166,7 +1749,11 @@ pub(crate) fn cube_projection() -> Projection {
 /// turns to: a knob's standard view or a corner's trimetric one (P3D.4: the Repair panel's
 /// ball).
 pub(crate) fn view_at_spot(view: &ViewState, widget_pos: Vec2) -> Option<ViewState> {
-    match spot_at(view, widget_pos)? {
+    view_at_spot_in(style_in_force(), view, widget_pos)
+}
+
+fn view_at_spot_in(style: GizmoStyle, view: &ViewState, widget_pos: Vec2) -> Option<ViewState> {
+    match spot_at_in(style, view, widget_pos)? {
         BallSpot::Knob(face) => Some(view.oriented(face.view())),
         BallSpot::Corner(c) => {
             let (azimuth, elevation) = corner_view(c);
@@ -1204,6 +1791,31 @@ fn sync_cube_camera(view: Res<ViewportView>, mut q: Query<&mut Transform, With<C
 /// The knob, dot or glass under a point of the widget (px from its top-left): of the knobs
 /// and dots within reach, the nearest the viewer.
 fn spot_at(view: &ViewState, widget_pos: Vec2) -> Option<BallSpot> {
+    spot_at_in(style_in_force(), view, widget_pos)
+}
+
+/// [`spot_at`] on the gizmo drawn in `style`: a cube's face is its knob, and a point within
+/// [`CORNER_SIZE`] of two of a face's edges is on the corner there.
+fn spot_at_in(style: GizmoStyle, view: &ViewState, widget_pos: Vec2) -> Option<BallSpot> {
+    if style != GizmoStyle::SphereXyz {
+        let (o, d) = cube_view(view).ray(widget_pos - CUBE_CENTER);
+        let (t, f) = CubeFace::ALL
+            .into_iter()
+            .filter_map(|f| {
+                let (u, w) = f.frame();
+                ray_square(o, d, f.normal() * CUBE_H, u, w, CUBE_H).map(|t| (t, f))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))?;
+        let p = o + d * t;
+        let (u, w) = f.frame();
+        let (a, b) = (p.dot(u), p.dot(w));
+        let edge = CUBE_H - CORNER_SIZE;
+        if a.abs() > edge && b.abs() > edge {
+            let c = f.normal() + u * a.signum() + w * b.signum();
+            return Some(BallSpot::Corner(c.round().as_ivec3()));
+        }
+        return Some(BallSpot::Knob(f));
+    }
     let v = cube_view(view);
     let at = widget_pos - CUBE_CENTER;
     let back = v.back();
@@ -1409,7 +2021,28 @@ fn place_cube_labels(
 /// of `size`: centred on its knob) and its opacity: shown while the knob is on the near side
 /// (the main ball's and the flat view's).
 pub(crate) fn axis_label_spot(view: &ViewState, axis: Vec3, size: Vec2) -> (Vec2, f32) {
+    axis_label_spot_in(style_in_force(), view, axis, size)
+}
+
+/// [`axis_label_spot`] on the gizmo drawn in `style`: on the Onshape cube the letters sit on the
+/// knobs at its triad's ends, and the wire cube has none.
+fn axis_label_spot_in(style: GizmoStyle, view: &ViewState, axis: Vec3, size: Vec2) -> (Vec2, f32) {
     let v = cube_view(view);
+    match style {
+        GizmoStyle::SphereXyz => {}
+        GizmoStyle::Onshape => {
+            let tip = Vec3::splat(TRIAD_ORIGIN) + axis * TRIAD_LEN;
+            // (A knob behind the cube is hidden by it, and its letter with it.)
+            let (o, d) = (tip + v.back() * 10.0, -v.back());
+            let hidden = CubeFace::ALL.into_iter().any(|f| {
+                let (u, w) = f.frame();
+                ray_square(o, d, f.normal() * CUBE_H, u, w, CUBE_H).is_some_and(|t| t < 10.0)
+            });
+            let p = CUBE_CENTER + v.project(tip);
+            return (p - size / 2.0, if hidden { 0.0 } else { 1.0 });
+        }
+        GizmoStyle::WireCube => return (CUBE_CENTER - size / 2.0, 0.0),
+    }
     let along = axis.dot(v.back());
     let a = ((along + 0.1) / 0.2).clamp(0.0, 1.0);
     let p = CUBE_CENTER + v.project(axis);
@@ -1570,6 +2203,127 @@ mod tests {
             view_at_spot(&d, CUBE_CENTER + Vec2::new(-0.3, 0.6) * CUBE_PX),
             None
         );
+    }
+
+    #[test]
+    fn a_cube_face_picks_its_view_and_a_corner_the_view_from_it() {
+        for style in [GizmoStyle::Onshape, GizmoStyle::WireCube] {
+            let front = ViewState::standard(StandardView::Front);
+            assert_eq!(
+                spot_at_in(style, &front, CUBE_CENTER),
+                Some(BallSpot::Knob(CubeFace::Front))
+            );
+            // In the default view the Top, Right and Front faces are seen: a click at a face's
+            // middle turns to its view.
+            let d = ViewState::default();
+            for f in [CubeFace::Top, CubeFace::Right, CubeFace::Front] {
+                let middle = at(&d, f.normal() * CUBE_H);
+                assert_eq!(spot_at_in(style, &d, middle), Some(BallSpot::Knob(f)));
+                assert_eq!(
+                    view_at_spot_in(style, &d, middle).map(|v| (v.azimuth, v.elevation)),
+                    Some(f.view().angles())
+                );
+            }
+            // Near a face's corner the click is the corner's: seen from the front, the
+            // front-right-top one is up and to the right.
+            let k = (CUBE_H - CORNER_SIZE / 2.0) * CUBE_PX;
+            assert_eq!(
+                spot_at_in(style, &front, CUBE_CENTER + Vec2::new(k, -k)),
+                Some(BallSpot::Corner(IVec3::new(1, -1, 1)))
+            );
+            assert_eq!(
+                view_at_spot_in(style, &front, CUBE_CENTER + Vec2::new(k, -k))
+                    .map(|v| (v.azimuth, v.elevation)),
+                Some(corner_view(IVec3::new(1, -1, 1)))
+            );
+            // Beside the cube there is nothing (the ball's glass reaches further).
+            let beside = CUBE_CENTER + Vec2::new(CUBE_H + 0.1, 0.3) * CUBE_PX;
+            assert_eq!(spot_at_in(style, &front, beside), None);
+            assert_eq!(
+                spot_at_in(GizmoStyle::SphereXyz, &front, beside),
+                Some(BallSpot::Glass)
+            );
+        }
+    }
+
+    #[test]
+    fn each_look_shows_only_its_own_parts() {
+        let theme = Theme::default();
+        let back = ViewState::default().back();
+        let shown = |style: GizmoStyle, part: CubePart, hover: Option<BallSpot>| {
+            part.look(style, &theme, hover, back).is_some()
+        };
+        let corner = IVec3::new(1, -1, 1);
+        for part in [
+            CubePart::Side(CubeFace::Top),
+            CubePart::Inset(CubeFace::Top),
+            CubePart::Label(CubeFace::Top),
+            CubePart::Corner(corner),
+            CubePart::Edge,
+            CubePart::EdgeGlow,
+            CubePart::Light,
+            CubePart::LightGlow,
+            CubePart::Axis(0),
+            CubePart::AxisKnob(0),
+        ] {
+            assert!(!shown(GizmoStyle::SphereXyz, part, None), "{part:?}");
+        }
+        // The Onshape cube has insets and an axis triad, the wire cube a glow and a light.
+        for (part, onshape, wire) in [
+            (CubePart::Side(CubeFace::Top), true, true),
+            (CubePart::Edge, true, true),
+            (CubePart::Inset(CubeFace::Top), true, false),
+            (CubePart::Axis(2), true, false),
+            (CubePart::AxisKnob(2), true, false),
+            (CubePart::EdgeGlow, false, true),
+            (CubePart::Light, false, true),
+            (CubePart::LightGlow, false, true),
+        ] {
+            assert_eq!(shown(GizmoStyle::Onshape, part, None), onshape, "{part:?}");
+            assert_eq!(shown(GizmoStyle::WireCube, part, None), wire, "{part:?}");
+        }
+        for style in [GizmoStyle::Onshape, GizmoStyle::WireCube] {
+            // A face's name shows while the face is seen; the Bottom's is turned away.
+            assert!(shown(style, CubePart::Label(CubeFace::Top), None));
+            assert!(!shown(style, CubePart::Label(CubeFace::Bottom), None));
+            // A corner lights up only while it is hovered.
+            assert!(!shown(style, CubePart::Corner(corner), None));
+            assert!(shown(
+                style,
+                CubePart::Corner(corner),
+                Some(BallSpot::Corner(corner))
+            ));
+        }
+        assert_eq!(face_label_alpha(1.0), 1.0);
+        assert_eq!(face_label_alpha(0.2), 0.0);
+    }
+
+    #[test]
+    fn the_cubes_axis_letters() {
+        let d = ViewState::default();
+        let size = Vec2::new(8.0, 12.0);
+        // On the Onshape cube X and Z sit on the knobs at the triad's ends; Y's knob is behind
+        // the cube in the default view, and its letter hidden with it.
+        for axis in [Vec3::X, Vec3::Z] {
+            let (p, a) = axis_label_spot_in(GizmoStyle::Onshape, &d, axis, size);
+            let knob = Vec3::splat(TRIAD_ORIGIN) + axis * TRIAD_LEN;
+            assert!((p + size / 2.0).distance(at(&d, knob)) < 1e-3);
+            assert_eq!(a, 1.0, "{axis}");
+        }
+        assert_eq!(
+            axis_label_spot_in(GizmoStyle::Onshape, &d, Vec3::Y, size).1,
+            0.0
+        );
+        // The wire cube has no letters.
+        for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
+            assert_eq!(
+                axis_label_spot_in(GizmoStyle::WireCube, &d, axis, size).1,
+                0.0
+            );
+        }
+        // The triad stays inside the ring round the gizmo.
+        let tip = Vec3::splat(TRIAD_ORIGIN) + Vec3::X * TRIAD_LEN;
+        assert!(tip.length() + TRIAD_KNOB_R < RING_R);
     }
 
     #[test]

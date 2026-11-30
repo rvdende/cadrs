@@ -377,6 +377,42 @@ coded_choice!(OriginStyle {
     Axes => "axes",
 });
 
+/// What the navigation gizmo at the 3D view's bottom right looks like (Preferences › Interface ›
+/// Navigation gizmo). Every style turns the view the same way: a click on a face, knob or
+/// corner, a drag, and the arrows on the ring round it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum GizmoStyle {
+    /// A glass ball with the X, Y and Z axes running to knobs on its surface.
+    #[default]
+    SphereXyz,
+    /// A cube with its faces named (Front, Top, Right…) and an axis triad at its corner, as
+    /// Onshape's.
+    Onshape,
+    /// A see-through cube drawn by its glowing edges, its faces named.
+    WireCube,
+}
+
+coded_choice!(GizmoStyle {
+    SphereXyz => "sphere-xyz",
+    Onshape => "onshape",
+    WireCube => "wire-cube",
+});
+
+/// How the icons of tools and features are drawn (Preferences › Interface › Icons).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum IconStyle {
+    /// Shaded drawings in several colours, a tool family's own colour on what it makes.
+    #[default]
+    Coloured,
+    /// Plain line drawings in one colour.
+    Mono,
+}
+
+coded_choice!(IconStyle {
+    Coloured => "coloured",
+    Mono => "mono",
+});
+
 /// What the frame-stats panel at the 3D view's bottom left shows (Preferences › Interface).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum FrameStatsMode {
@@ -478,6 +514,12 @@ pub struct Preferences {
     /// [`SPACE_MOUSE_SPEEDS`]).
     #[serde(default = "default_space_mouse_speed")]
     pub space_mouse_speed: u16,
+    /// What the navigation gizmo looks like ([`GizmoStyle`]).
+    #[serde(default)]
+    pub gizmo: GizmoStyle,
+    /// How tool and feature icons are drawn ([`IconStyle`]).
+    #[serde(default)]
+    pub icons: IconStyle,
 }
 
 /// A language cadrs's interface has a catalog for (`cadrs_ui::i18n::LANGUAGES`, in the same
@@ -598,6 +640,8 @@ impl Default for Preferences {
             origin: OriginStyle::default(),
             space_mouse_zoom: SpaceMouseZoom::default(),
             space_mouse_speed: default_space_mouse_speed(),
+            gizmo: GizmoStyle::default(),
+            icons: IconStyle::default(),
         }
     }
 }
@@ -834,6 +878,8 @@ mod tests {
             origin: OriginStyle::Axes,
             space_mouse_zoom: SpaceMouseZoom::ForwardBackward,
             space_mouse_speed: 150,
+            gizmo: GizmoStyle::WireCube,
+            icons: IconStyle::Mono,
         };
         p.save(&dir).unwrap();
         assert_eq!(Preferences::load(&dir), p);

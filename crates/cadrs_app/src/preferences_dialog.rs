@@ -18,8 +18,8 @@ use bevy::text::{EditableText, FontWeight};
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::{Activate, observe};
 use cadrs_core::preferences::{
-    ColorScheme, FrameStatsMode, GridStyle, Language, MousePreset, OriginStyle, Preferences,
-    SPACE_MOUSE_SPEEDS, SpaceMouseZoom, UI_SCALES, ViewAction,
+    ColorScheme, FrameStatsMode, GizmoStyle, GridStyle, IconStyle, Language, MousePreset,
+    OriginStyle, Preferences, SPACE_MOUSE_SPEEDS, SpaceMouseZoom, UI_SCALES, ViewAction,
 };
 use cadrs_ui::i18n::{tr, tr_with};
 use cadrs_ui::{
@@ -558,6 +558,12 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
                             ),
                         ),
                         Row::new(
+                            "pref-icons",
+                            tr("preferences-icons"),
+                            "icons style coloured colored mono monochrome black white line",
+                            options(IconStyle::ALL, icon_style_label, p.icons),
+                        ),
+                        Row::new(
                             "pref-ui-scale",
                             tr("preferences-ui-scale"),
                             "size zoom",
@@ -586,6 +592,12 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
                             tr("preferences-origin"),
                             "origin axes dot triad",
                             options(OriginStyle::ALL, origin_label, p.origin),
+                        ),
+                        Row::new(
+                            "pref-gizmo",
+                            tr("preferences-gizmo"),
+                            "navigation gizmo view cube ball sphere wire onshape orientation",
+                            options(GizmoStyle::ALL, gizmo_label, p.gizmo),
                         ),
                     ],
                 },
@@ -880,6 +892,21 @@ fn origin_label(o: OriginStyle) -> String {
         OriginStyle::Hidden => "preferences-origin-hidden",
         OriginStyle::Dot => "preferences-origin-dot",
         OriginStyle::Axes => "preferences-origin-axes",
+    })
+}
+
+fn gizmo_label(g: GizmoStyle) -> String {
+    tr(match g {
+        GizmoStyle::SphereXyz => "preferences-gizmo-sphere",
+        GizmoStyle::Onshape => "preferences-gizmo-onshape",
+        GizmoStyle::WireCube => "preferences-gizmo-wire-cube",
+    })
+}
+
+fn icon_style_label(s: IconStyle) -> String {
+    tr(match s {
+        IconStyle::Coloured => "preferences-icons-coloured",
+        IconStyle::Mono => "preferences-icons-mono",
     })
 }
 
@@ -1224,6 +1251,14 @@ fn on_select(
         },
         "pref-origin" => match OriginStyle::ALL.get(i) {
             Some(&o) => Box::new(move |s| s.draft.origin = o),
+            None => return,
+        },
+        "pref-gizmo" => match GizmoStyle::ALL.get(i) {
+            Some(&g) => Box::new(move |s| s.draft.gizmo = g),
+            None => return,
+        },
+        "pref-icons" => match IconStyle::ALL.get(i) {
+            Some(&v) => Box::new(move |s| s.draft.icons = v),
             None => return,
         },
         "pref-frame-stats" => match FrameStatsMode::ALL.get(i) {

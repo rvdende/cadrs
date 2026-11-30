@@ -11,6 +11,7 @@ How cadrs looks, and what the 3D view shows.
 ### Appearance
 
 - **Color scheme:** System · Light · Dark. Default: System.
+- **Icons:** Coloured · Mono (one colour). Default: Coloured.
 - **UI scale:** 75% · 90% · 100% (display default) · 110% · 125% · 150% · 175% · 200%. Default: 100% (display default).
 - **Language:** Afrikaans · Deutsch · English · Español · Français · Italiano · Nederlands · Português (Brasil) · Русский. Default: English.
 
@@ -20,6 +21,7 @@ How cadrs looks, and what the 3D view shows.
 
 - **Grid:** Off · Crossed · Lines. Default: Lines.
 - **Origin:** Hidden · Dot · Axes (X, Y, Z). Default: Dot.
+- **Navigation gizmo:** Ball (X, Y, Z) · Cube with named faces (Onshape's) · Wire cube. Default: Ball (X, Y, Z).
 
 ### Display
 

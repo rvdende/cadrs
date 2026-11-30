@@ -154,6 +154,16 @@ preferences-origin = Origin
 preferences-origin-hidden = Hidden
 preferences-origin-dot = Dot
 preferences-origin-axes = Axes (X, Y, Z)
+# What the navigation gizmo at the 3D view's bottom right looks like: a glass ball with axis
+# knobs, a cube with its faces named, or a see-through cube drawn by its edges.
+preferences-gizmo = Navigation gizmo
+preferences-gizmo-sphere = Ball (X, Y, Z)
+preferences-gizmo-onshape = Cube with named faces (Onshape's)
+preferences-gizmo-wire-cube = Wire cube
+# How tool and feature icons are drawn: shaded in several colours, or as line drawings in one.
+preferences-icons = Icons
+preferences-icons-coloured = Coloured
+preferences-icons-mono = Mono (one colour)
 # The panel at the 3D view's bottom left with the frame rate.
 preferences-frame-stats = Frame stats
 preferences-frame-stats-off = Off

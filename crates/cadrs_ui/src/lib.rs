@@ -142,7 +142,7 @@ pub use file_picker::{
 pub use float_bar::FloatBar;
 pub use floating_panel::{FloatingPanel, FloatingPanelBody, FloatingPanelClose, panel_caption};
 pub use grid_cell::{GridCell, GridCellCommit, GridCellEdit, GridCellState, focus_cell};
-pub use icon::{Icon, IconAtlas, icon};
+pub use icon::{Icon, IconAtlas, IconStyle, icon};
 pub use inline_edit::{
     DoubleClick, DoubleClickable, InlineEdit, InlineEditCancel, InlineEditCommit, InlineEditLabel,
     InlineEditOptions, begin_inline_edit,

@@ -178,6 +178,21 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
             .map(|e| e.features().len() as f64)
             .ok_or_else(|| "no Part Studio is shown".into());
     }
+    // The interface's looks: the navigation gizmo's style in force (0 the ball, 1 the Onshape
+    // cube, 2 the wire cube), how many parts of the ball and of the cubes are shown, and how
+    // icons are drawn (0 coloured, 1 mono).
+    match what {
+        "gizmo" => return Ok(crate::view_cube::shown_style(world) as f64),
+        "gizmo-ball-parts" => return Ok(crate::view_cube::shown_parts(world).0 as f64),
+        "gizmo-cube-parts" => return Ok(crate::view_cube::shown_parts(world).1 as f64),
+        "icons" => {
+            return Ok(match world.get_resource::<cadrs_ui::IconStyle>() {
+                Some(cadrs_ui::IconStyle::Mono) => 1.0,
+                _ => 0.0,
+            });
+        }
+        _ => {}
+    }
     let cache = world
         .get_resource::<crate::parts::PartCache>()
         .ok_or("no Part Studio is shown")?;
@@ -561,6 +576,26 @@ fn run_script_commands(mut msgs: MessageReader<ScriptCommand>, mut commands: Com
                 match cadrs_core::preferences::FrameStatsMode::from_code(&code) {
                     Some(f) => crate::preferences_ui::set_frame_stats(world, f),
                     None => warn!("frame-stats: no mode {code:?}"),
+                }
+            });
+            continue;
+        }
+        if let Some(code) = m.0.strip_prefix("gizmo ") {
+            let code = code.trim().to_string();
+            commands.queue(move |world: &mut World| {
+                match cadrs_core::preferences::GizmoStyle::from_code(&code) {
+                    Some(g) => crate::preferences_ui::set_gizmo(world, g),
+                    None => warn!("gizmo: no style {code:?}"),
+                }
+            });
+            continue;
+        }
+        if let Some(code) = m.0.strip_prefix("icons ") {
+            let code = code.trim().to_string();
+            commands.queue(move |world: &mut World| {
+                match cadrs_core::preferences::IconStyle::from_code(&code) {
+                    Some(i) => crate::preferences_ui::set_icons(world, i),
+                    None => warn!("icons: no style {code:?}"),
                 }
             });
             continue;

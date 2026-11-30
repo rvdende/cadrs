@@ -2703,3 +2703,11 @@ fn scenario_configurations_properties() {
 fn scenario_configurations_render() {
     run_scenario("configurations_render");
 }
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_gizmo_and_icon_styles() {
+    // #377: the navigation gizmo's three looks and the mono icons; its `ExpectValue` steps
+    // check that only the look in force is shown.
+    run_scenario("gizmo_and_icon_styles");
+}
