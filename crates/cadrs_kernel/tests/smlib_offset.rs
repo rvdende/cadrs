@@ -180,7 +180,6 @@ fn offset_03_offsetboxsphoncorner() {
 
 /// SMLib offset demo 4 (smOffsetTest.cpp:823, `my_test_offset`): `off_extrusion.smb` offset by 0.3.
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/offset.txt)"]
 fn offset_04_off_extrusion() {
     known_failure(
         offset(
@@ -234,7 +233,6 @@ fn offset_06_off_extrusion() {
 
 /// SMLib offset demo 7 (smOffsetTest.cpp:874, `my_test_offset`): `off_extrusion.smb` offset by 1.0.
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/offset.txt)"]
 fn offset_07_off_extrusion() {
     known_failure(
         offset(

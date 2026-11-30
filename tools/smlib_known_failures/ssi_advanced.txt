@@ -14,7 +14,7 @@ ssi_01_ext_ext_coin
 ssi_41_coincident_spheres2
 ssi_42_coincident_torii
 ssi_16_rev_rev_coin
-ssi_17_rev_rev_coin_touch slow
+ssi_17_rev_rev_coin_touch
 
 # Touching at points or along curves: no point contacts or tangent curves found.
 ssi_15_rev_rev_180_pts
