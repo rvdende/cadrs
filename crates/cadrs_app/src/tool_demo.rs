@@ -5,18 +5,26 @@
 //!
 //! - **It is the Part Studio's own picture.** Each frame is a real rebuild of a small feature
 //!   list (a sketch and an extrude of a block, a second sketch and the extrude shown, at one
-//!   depth) by the kernel, drawn as the viewport draws parts ([`crate::parts::part_mesh`], the
-//!   same material, the same edges), by a camera of its own on [`DEMO_LAYER`] into an image the
-//!   card shows ([`cadrs_ui::TooltipFigure`]). Nothing is recorded, so it follows the kernel
-//!   and the look of the app, and has no words to translate but its captions.
-//! - **It costs nothing until asked for.** The frames are built the first time the card shows,
-//!   a couple a frame so the app never waits for them (a page in a browser has one thread), and
-//!   kept; the camera draws only while a card shows the picture.
+//!   depth) by the kernel, drawn as the viewport draws parts ([`crate::parts::part_base_mesh`]
+//!   lit by [`PartShading`], the same edges), by a camera of its own on [`DEMO_LAYER`] into an
+//!   image the card shows ([`cadrs_ui::TooltipFigure`]). Nothing is recorded, so it follows
+//!   the kernel and the look of the app, and has no words to translate but its captions.
+//! - **It moves smoothly.** An extrude is shown at [`FRAMES`] depths, eased in and out. They
+//!   are built coarse to fine ([`build_order`]), so it plays from the first few, in steps that
+//!   halve as the rest arrive.
+//! - **It turns a little with the pointer**: the view leans toward where the pointer is on the
+//!   button, so the solids read as solids.
+//! - **It costs nothing until asked for, and the app never waits for it.** The frames are
+//!   asked of the kernel from the moment the pointer is on the button, a depth's three views at
+//!   a time, and taken as they arrive (the kernel works on its own thread, in the app in its
+//!   own process: waiting for each on the main thread held every frame up for three round
+//!   trips), then kept; the camera draws only while a card shows the picture.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{RenderTarget, ScalingMode};
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::text::FontWeight;
@@ -29,6 +37,7 @@ use cadrs_ui::i18n::tr;
 
 use crate::GizmoGroups;
 use crate::camera::{StandardView, ViewState};
+use crate::part_shading::PartShading;
 
 pub struct ToolDemoPlugin;
 
@@ -54,15 +63,17 @@ const HEIGHT: f32 = 96.0;
 /// World mm per logical px.
 const SCALE: f32 = 0.62;
 
-/// How many depths an extrude is shown at.
-const FRAMES: usize = 16;
+/// How many depths an extrude is shown at: one a frame at 60 a second, where it moves fastest.
+const FRAMES: usize = 96;
 
 /// Seconds an extrude takes to grow, and stays at its full depth before it starts over.
-const GROW: f32 = 1.5;
-const HOLD: f32 = 0.9;
+const GROW: f32 = 1.8;
+const HOLD: f32 = 1.0;
 
-/// The frames built per app frame, the first time.
-const BUILDS_PER_FRAME: usize = 2;
+/// How far the view turns to the pointer at the button's edge (degrees about the vertical, and
+/// up or down), and how fast it follows (per second).
+const SWAY: Vec2 = Vec2::new(9.0, 6.0);
+const SWAY_RATE: f32 = 7.0;
 
 /// The block: 40 × 30, 12 thick, its top face in the Top plane.
 const BLOCK: (f64, f64, f64) = (40.0, 30.0, 12.0);
@@ -234,53 +245,90 @@ fn depth_at(pane: Pane, k: usize) -> f64 {
     pane.depth() * (k + 1) as f64 / FRAMES as f64
 }
 
-/// The frame shown `t` seconds into a round: growing for [`GROW`], then the last for [`HOLD`].
+/// The frame shown `t` seconds into a round: growing for [`GROW`], slowly at first and at the
+/// end, then the last for [`HOLD`].
 fn frame_at(t: f32) -> usize {
-    let t = t.rem_euclid(GROW + HOLD);
-    (((t / GROW) * FRAMES as f32) as usize).min(FRAMES - 1)
+    let x = (t.rem_euclid(GROW + HOLD) / GROW).min(1.0);
+    let eased = x * x * (3.0 - 2.0 * x);
+    ((eased * (FRAMES - 1) as f32).round() as usize).min(FRAMES - 1)
 }
 
-/// The view all three are seen from: the isometric view, at the picture's scale.
-fn view() -> ViewState {
+/// The order the frames are built in: the last and the first, then the ones halfway between
+/// those built, and so on, so what is built is always spread over the whole motion.
+fn build_order() -> Vec<usize> {
+    let mut order = vec![FRAMES - 1, 0];
+    let mut step = FRAMES / 2;
+    loop {
+        for k in (0..FRAMES).step_by(step.max(1)) {
+            if !order.contains(&k) {
+                order.push(k);
+            }
+        }
+        if step <= 1 {
+            return order;
+        }
+        step /= 2;
+    }
+}
+
+/// The view all three are seen from: the isometric view at the picture's scale, turned by
+/// `sway` (degrees about the vertical, and up).
+fn view(sway: Vec2) -> ViewState {
     let mut v = ViewState::standard(StandardView::Isometric);
     v.scale = SCALE;
+    v.azimuth += sway.x;
+    v.elevation += sway.y;
     // (The middle of what a pane shows: a little under the block's top.)
     v.focus = Vec3::new(0.0, 0.0, -2.0);
     v
 }
 
-/// One depth of one pane, built: its parts' meshes (hidden but for the frame shown) and their
-/// edges.
+/// One depth of one pane, built: its parts (for their edges, which depend on the view) and
+/// their meshes (hidden but for the frame shown).
 struct Frame {
+    parts: Vec<Part>,
     meshes: Vec<Entity>,
-    lines: Vec<Vec<Vec3>>,
 }
 
 #[derive(Resource, Default)]
 struct Demo {
     image: Handle<Image>,
-    /// Each pane's frames built so far, in order.
-    frames: [Vec<Frame>; 3],
+    /// Each pane's frames, by depth; `None` until built.
+    frames: [Vec<Option<Frame>>; 3],
+    /// How many of [`build_order`] the kernel has been asked for (for every pane), and how
+    /// many frames have arrived.
+    built: usize,
+    ready: usize,
     /// The block as Intersect's view shows it behind what is kept: see-through.
     ghost: Option<Entity>,
+    /// The pointer has been on the button: the frames are wanted.
+    wanted: bool,
     /// A card shows the picture.
     shown: bool,
     /// Seconds since it was last shown from the start.
     t: f32,
+    /// How far the view is turned to the pointer ([`SWAY`]).
+    sway: Vec2,
 }
 
 impl Demo {
-    fn built(&self) -> bool {
-        self.frames.iter().all(|f| f.len() == FRAMES)
+    /// The frame of `pane` to show for depth `at`: that one, else the nearest built below it,
+    /// else above.
+    fn frame(&self, pane: Pane, at: usize) -> Option<(usize, &Frame)> {
+        let frames = &self.frames[pane as usize];
+        (0..=at.min(frames.len().saturating_sub(1)))
+            .rev()
+            .chain(at + 1..frames.len())
+            .find_map(|k| Some((k, frames[k].as_ref()?)))
     }
 }
 
 #[derive(Component)]
 struct DemoCamera;
 
-/// The picture in a card.
+/// The picture in a card (the button the card is of).
 #[derive(Component)]
-struct DemoFigure;
+struct DemoFigure(Entity);
 
 fn setup(
     mut commands: Commands,
@@ -302,7 +350,7 @@ fn setup(
     config.render_layers = RenderLayers::layer(DEMO_LAYER);
     config.line.width = 1.1 * SS as f32;
 
-    let v = view();
+    let v = view(Vec2::ZERO);
     commands.spawn((
         Name::new("tool-demo-camera"),
         DemoCamera,
@@ -328,63 +376,75 @@ fn setup(
     ));
 }
 
-/// The card of a button whose tool has an example gets the picture and its captions.
+/// The card of a button whose tool has an example gets the picture and its captions. The
+/// example's frames are wanted as soon as the pointer is on the button, before the card.
 fn fill_figures(
     q_new: Query<(Entity, &cadrs_ui::TooltipFigure), Added<cadrs_ui::TooltipFigure>>,
     q_names: Query<&Name>,
     q_shown: Query<(), With<DemoFigure>>,
+    q_buttons: Query<(&Name, &Hovered), With<cadrs_ui::ToolTooltip>>,
     theme: Res<Theme>,
     mut demo: ResMut<Demo>,
     mut commands: Commands,
 ) {
+    if !demo.wanted
+        && q_buttons
+            .iter()
+            .any(|(n, h)| h.get() && n.as_str() == "extrude")
+    {
+        demo.wanted = true;
+    }
     let mut filled = false;
     for (slot, figure) in &q_new {
         if q_names.get(figure.0).is_ok_and(|n| n.as_str() == "extrude") {
             let t = &*theme;
             let image = demo.image.clone();
-            commands.entity(slot).insert(DemoFigure).with_children(|c| {
-                c.spawn((
-                    Name::new("tool-demo-image"),
-                    ImageNode::new(image),
-                    Node {
-                        width: Val::Px(cadrs_ui::tooltip::FIGURE_WIDTH),
-                        height: Val::Px(HEIGHT),
-                        ..default()
-                    },
-                    Pickable::IGNORE,
-                ));
-                c.spawn((
-                    Name::new("tool-demo-captions"),
-                    Node {
-                        width: Val::Px(cadrs_ui::tooltip::FIGURE_WIDTH),
-                        ..default()
-                    },
-                    Pickable::IGNORE,
-                ))
-                .with_children(|r| {
-                    for pane in Pane::ALL {
-                        r.spawn((
-                            Node {
-                                width: Val::Px(pane_width()),
-                                justify_content: JustifyContent::Center,
-                                ..default()
-                            },
-                            Pickable::IGNORE,
-                        ))
-                        .with_children(|cell| {
-                            cell.spawn((
-                                t.text(
-                                    pane.caption(),
-                                    t.font_sm,
-                                    FontWeight::MEDIUM,
-                                    t.tooltip_foreground,
-                                ),
+            commands
+                .entity(slot)
+                .insert(DemoFigure(figure.0))
+                .with_children(|c| {
+                    c.spawn((
+                        Name::new("tool-demo-image"),
+                        ImageNode::new(image),
+                        Node {
+                            width: Val::Px(cadrs_ui::tooltip::FIGURE_WIDTH),
+                            height: Val::Px(HEIGHT),
+                            ..default()
+                        },
+                        Pickable::IGNORE,
+                    ));
+                    c.spawn((
+                        Name::new("tool-demo-captions"),
+                        Node {
+                            width: Val::Px(cadrs_ui::tooltip::FIGURE_WIDTH),
+                            ..default()
+                        },
+                        Pickable::IGNORE,
+                    ))
+                    .with_children(|r| {
+                        for pane in Pane::ALL {
+                            r.spawn((
+                                Node {
+                                    width: Val::Px(pane_width()),
+                                    justify_content: JustifyContent::Center,
+                                    ..default()
+                                },
                                 Pickable::IGNORE,
-                            ));
-                        });
-                    }
+                            ))
+                            .with_children(|cell| {
+                                cell.spawn((
+                                    t.text(
+                                        pane.caption(),
+                                        t.font_sm,
+                                        FontWeight::MEDIUM,
+                                        t.tooltip_foreground,
+                                    ),
+                                    Pickable::IGNORE,
+                                ));
+                            });
+                        }
+                    });
                 });
-            });
             // Each showing starts from the beginning.
             demo.t = 0.0;
             filled = true;
@@ -395,154 +455,214 @@ fn fill_figures(
     if demo.shown != shown {
         demo.shown = shown;
     }
+    if shown && !demo.wanted {
+        demo.wanted = true;
+    }
 }
 
-/// Builds the frames still missing, a few a frame, while the picture shows.
+/// A frame (or the ghost block, `None`) the kernel is building.
+struct Asked {
+    frame: Option<(Pane, usize)>,
+    build: cadrs_core::rebuild::Pending,
+}
+
+/// Has the kernel build the frames still missing, coarse to fine, and takes them as they
+/// arrive. Nothing here waits for it: the kernel works on its own thread (in the app, in its
+/// own process), a depth's three views at a time so a rebuild of the document open is never
+/// far back in its queue.
 fn build_frames(
     mut demo: ResMut<Demo>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut solid: Local<Option<Handle<StandardMaterial>>>,
+    mut materials: ResMut<Assets<PartShading>>,
+    mut shared: Local<Option<(Handle<PartShading>, Handle<PartShading>)>>,
+    mut order: Local<Vec<usize>>,
+    mut asked: Local<Vec<Asked>>,
     mut commands: Commands,
 ) {
-    if !demo.shown || demo.built() {
+    if order.is_empty() {
+        *order = build_order();
+    }
+    if !demo.wanted || (demo.built >= order.len() && asked.is_empty()) {
         return;
     }
-    let v = view();
-    let material = solid
-        .get_or_insert_with(|| materials.add(crate::parts::part_material(false)))
+    if demo.frames[0].is_empty() {
+        for frames in &mut demo.frames {
+            frames.resize_with(FRAMES, || None);
+        }
+        // What Intersect keeps is seen inside the block it was: the block as a ghost (its
+        // features without the last, the extrude shown).
+        let all = features(Pane::Intersect, 1.0);
+        asked.push(Asked {
+            frame: None,
+            build: cadrs_core::rebuild::request(all[..all.len().saturating_sub(1)].to_vec()),
+        });
+    }
+    // The viewport's part materials: opaque, and blended for the ghost.
+    let (solid, ghostly) = shared
+        .get_or_insert_with(|| {
+            (
+                materials.add(PartShading::new(false, false)),
+                materials.add(PartShading::new(true, true)),
+            )
+        })
         .clone();
-    let spawn = |part: &Part,
-                 pane: Pane,
-                 ghost: bool,
-                 meshes: &mut Assets<Mesh>,
-                 materials: &mut Assets<StandardMaterial>,
-                 commands: &mut Commands| {
+    let spawn = |part: &Part, ghost: bool, meshes: &mut Assets<Mesh>, commands: &mut Commands| {
         let bases: Vec<crate::parts::FaceBase> = crate::parts::face_bases(part, &[], &[])
             .into_iter()
             .map(|b| crate::parts::FaceBase {
-                alpha: if ghost { 0.22 } else { 1.0 },
+                alpha: if ghost { 0.2 } else { 1.0 },
                 ..b
             })
             .collect();
-        let mesh = meshes.add(crate::parts::part_mesh(part, &v, ghost, &bases));
-        let material = if ghost {
-            materials.add(crate::parts::part_material(true))
-        } else {
-            material.clone()
-        };
+        let mesh = meshes.add(crate::parts::part_base_mesh(part, ghost, &bases));
         commands
             .spawn((
                 Name::new("tool-demo-part"),
                 Mesh3d(mesh),
-                MeshMaterial3d(material),
-                Transform::from_translation(pane.offset(&v)),
+                MeshMaterial3d(if ghost {
+                    ghostly.clone()
+                } else {
+                    solid.clone()
+                }),
+                Transform::IDENTITY,
                 Visibility::Hidden,
                 RenderLayers::layer(DEMO_LAYER),
             ))
             .id()
     };
-    for _ in 0..BUILDS_PER_FRAME {
-        let Some(k) = Pane::ALL
-            .iter()
-            .position(|p| demo.frames[*p as usize].len() < FRAMES)
-        else {
-            break;
+    // What has arrived.
+    let mut waiting = Vec::new();
+    for mut a in asked.drain(..) {
+        let Some(build) = a.build.poll() else {
+            waiting.push(a);
+            continue;
         };
-        let pane = Pane::ALL[k];
-        // What Intersect keeps is seen inside the block it was: the block as a ghost.
-        if pane == Pane::Intersect && demo.ghost.is_none() {
-            let all = features(pane, 1.0);
-            // (Its features without the last, the extrude shown.)
-            let block = cadrs_core::rebuild::build(&all[..all.len().saturating_sub(1)]);
-            if let Some(part) = block.parts.first() {
-                let e = spawn(part, pane, true, &mut meshes, &mut materials, &mut commands);
-                demo.ghost = Some(e);
+        if !build.errors.is_empty() {
+            warn!("the Extrude example ({:?}): {:?}", a.frame, build.errors);
+        }
+        match a.frame {
+            None => {
+                if let Some(part) = build.parts.first() {
+                    demo.ghost = Some(spawn(part, true, &mut meshes, &mut commands));
+                }
+            }
+            Some((pane, at)) => {
+                let frame = Frame {
+                    meshes: build
+                        .parts
+                        .iter()
+                        .map(|p| spawn(p, false, &mut meshes, &mut commands))
+                        .collect(),
+                    parts: build.parts.clone(),
+                };
+                demo.frames[pane as usize][at] = Some(frame);
+                demo.ready += 1;
             }
         }
-        let at = demo.frames[k].len();
-        let build = cadrs_core::rebuild::build(&features(pane, depth_at(pane, at)));
-        if !build.errors.is_empty() {
-            warn!("the Extrude example's {pane:?} view: {:?}", build.errors);
+    }
+    *asked = waiting;
+    // The next depth, once the last has come.
+    if asked.is_empty() && demo.built < order.len() {
+        let at = order[demo.built];
+        for pane in Pane::ALL {
+            asked.push(Asked {
+                frame: Some((pane, at)),
+                build: cadrs_core::rebuild::request(features(pane, depth_at(pane, at))),
+            });
         }
-        let mut frame = Frame {
-            meshes: Vec::new(),
-            lines: Vec::new(),
-        };
-        for part in &build.parts {
-            frame.meshes.push(spawn(
-                part,
-                pane,
-                false,
-                &mut meshes,
-                &mut materials,
-                &mut commands,
-            ));
-            frame.lines.extend(crate::parts::part_lines(part, &v));
-        }
-        demo.frames[k].push(frame);
+        demo.built += 1;
     }
 }
 
-/// Shows each pane's frame for the time, draws its edges and the circle, and runs the camera
-/// only while a card shows the picture.
+/// Shows each pane's frame for the time, turns the view to the pointer, draws the edges and
+/// the circle, and runs the camera only while a card shows the picture.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn play(
     time: Res<Time>,
     mut demo: ResMut<Demo>,
-    mut q_cam: Query<&mut Camera, With<DemoCamera>>,
-    mut q_vis: Query<&mut Visibility>,
+    mut q_cam: Query<(&mut Camera, &mut Transform), With<DemoCamera>>,
+    mut q_parts: Query<(&mut Visibility, &mut Transform), Without<DemoCamera>>,
+    q_figure: Query<&DemoFigure>,
+    q_nodes: Query<(&ComputedNode, &bevy::ui::UiGlobalTransform)>,
+    windows: Query<&Window>,
     mut gizmos: Gizmos<DemoGizmos>,
-    mut was: Local<Option<usize>>,
+    mut was: Local<[Option<usize>; 3]>,
 ) {
-    let on = demo.shown && demo.frames.iter().all(|f| !f.is_empty());
-    for mut cam in &mut q_cam {
+    let on = demo.shown && demo.ready > 0;
+    for (mut cam, _) in &mut q_cam {
         if cam.is_active != on {
             cam.is_active = on;
         }
     }
     if !on {
-        *was = None;
         return;
     }
-    // (It waits at the first frame until every frame is built, then plays.)
-    if demo.built() {
-        demo.t += time.delta_secs();
+    let dt = time.delta_secs();
+    demo.t += dt;
+    // Where the pointer is on the button, -1 to 1 across it each way: the view leans there.
+    let pointer = q_figure
+        .iter()
+        .next()
+        .and_then(|f| q_nodes.get(f.0).ok())
+        .zip(windows.iter().find_map(|w| w.cursor_position()))
+        .map(|((node, at), cursor)| {
+            let s = node.inverse_scale_factor();
+            let half = (node.size() * s / 2.0).max(Vec2::splat(1.0));
+            ((cursor - at.translation * s) / half).clamp(Vec2::splat(-1.0), Vec2::splat(1.0))
+        })
+        .unwrap_or(Vec2::ZERO);
+    let target = Vec2::new(pointer.x, -pointer.y) * SWAY;
+    let sway = demo.sway.lerp(target, 1.0 - (-SWAY_RATE * dt).exp());
+    demo.sway = sway;
+    let v = view(sway);
+    for (_, mut at) in &mut q_cam {
+        *at = Transform::from_translation(v.camera_position()).with_rotation(v.rotation());
     }
-    let at = if demo.built() { frame_at(demo.t) } else { 0 };
-    if *was != Some(at) {
-        *was = Some(at);
-        for frames in &demo.frames {
-            for (k, frame) in frames.iter().enumerate() {
-                let want = if k == at {
-                    Visibility::Visible
-                } else {
-                    Visibility::Hidden
-                };
-                for e in &frame.meshes {
-                    if let Ok(mut vis) = q_vis.get_mut(*e)
-                        && *vis != want
-                    {
-                        *vis = want;
-                    }
-                }
-            }
-        }
-        if let Some(mut vis) = demo.ghost.and_then(|e| q_vis.get_mut(e).ok())
-            && *vis != Visibility::Visible
-        {
-            *vis = Visibility::Visible;
-        }
-    }
-    let v = view();
+
+    let at = frame_at(demo.t);
     // A little toward the viewer, clear of the faces they lie on.
     let lift = v.back() * 0.4;
     let edge = Color::srgb_u8(0x14, 0x14, 0x14);
     let sketch = Color::srgb_u8(0x1f, 0x5f, 0xc8);
     for pane in Pane::ALL {
-        let offset = pane.offset(&v) + lift;
-        if let Some(frame) = demo.frames[pane as usize].get(at) {
-            for line in &frame.lines {
-                gizmos.linestrip(line.iter().map(|p| *p + offset), edge);
+        // Each stands at its place on the picture, however the view is turned.
+        let offset = pane.offset(&v);
+        let p = pane as usize;
+        let Some((k, _)) = demo.frame(pane, at) else {
+            continue;
+        };
+        if was[p] != Some(k) {
+            if let Some(old) = was[p].and_then(|o| demo.frames[p][o].as_ref()) {
+                for e in &old.meshes {
+                    if let Ok((mut vis, _)) = q_parts.get_mut(*e) {
+                        *vis = Visibility::Hidden;
+                    }
+                }
+            }
+            was[p] = Some(k);
+        }
+        let Some(frame) = demo.frames[p][k].as_ref() else {
+            continue;
+        };
+        for e in &frame.meshes {
+            if let Ok((mut vis, mut t)) = q_parts.get_mut(*e) {
+                if *vis != Visibility::Visible {
+                    *vis = Visibility::Visible;
+                }
+                t.translation = offset;
+            }
+        }
+        if pane == Pane::Intersect
+            && let Some((mut vis, mut t)) = demo.ghost.and_then(|e| q_parts.get_mut(e).ok())
+        {
+            if *vis != Visibility::Visible {
+                *vis = Visibility::Visible;
+            }
+            t.translation = offset;
+        }
+        for part in &frame.parts {
+            for line in crate::parts::part_lines(part, &v) {
+                gizmos.linestrip(line.into_iter().map(|q| q + offset + lift), edge);
             }
         }
         // The circle that is extruded, on the block's top.
@@ -555,7 +675,7 @@ fn play(
                     cy as f32 + r as f32 * a.sin(),
                     0.0,
                 ) + offset
-                    + lift
+                    + lift * 2.0
             }),
             sketch,
         );
@@ -606,8 +726,26 @@ mod tests {
     #[test]
     fn a_round_grows_then_holds() {
         assert_eq!(frame_at(0.0), 0);
-        assert_eq!(frame_at(GROW / 2.0), FRAMES / 2);
+        // Eased: half way at half time, slower than that at the ends.
+        assert_eq!(frame_at(GROW / 2.0), (FRAMES - 1).div_ceil(2));
+        assert!(frame_at(GROW / 10.0) < FRAMES / 20);
         assert_eq!(frame_at(GROW + HOLD / 2.0), FRAMES - 1);
-        assert_eq!(frame_at(GROW + HOLD + 0.01), 0);
+        assert_eq!(frame_at(GROW + HOLD + 0.001), 0);
+    }
+
+    /// Every frame is built once, the ends first and the rest spread out: after the first
+    /// few, no gap is more than twice another.
+    #[test]
+    fn the_frames_are_built_coarse_to_fine() {
+        let order = build_order();
+        let mut sorted = order.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, (0..FRAMES).collect::<Vec<_>>());
+        assert_eq!(order[..2], [FRAMES - 1, 0]);
+        let mut first: Vec<usize> = order[..9].to_vec();
+        first.sort_unstable();
+        let gaps: Vec<usize> = first.windows(2).map(|w| w[1] - w[0]).collect();
+        let (least, most) = (gaps.iter().min().unwrap(), gaps.iter().max().unwrap());
+        assert!(most <= &(2 * least), "{first:?}");
     }
 }
