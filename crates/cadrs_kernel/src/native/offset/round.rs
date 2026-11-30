@@ -1744,7 +1744,11 @@ pub fn shell(k: &mut NativeKernel, body: BodyId, spec: &ShellSpec) -> Result<OpR
                     _ => None,
                 })
                 .collect();
-            let grown = grown_except(&mb, t, &cut, &curved)?;
+            let grown = grown_except(&mb, t, &cut, &curved).inspect_err(|e| {
+                if crate::native::env_flag!("CADRS_SHELL_DEBUG") {
+                    eprintln!("shell: the body grown: {e}");
+                }
+            })?;
             let mut walls = Tracked {
                 src: vec![Vec::new(); grown.faces.len()],
                 body: grown,
@@ -1754,11 +1758,13 @@ pub fn shell(k: &mut NativeKernel, body: BodyId, spec: &ShellSpec) -> Result<OpR
                 let Surface::Plane { f: fr } = &face.surf else {
                     // Its slab, past the walls (whatever else reaches over it).
                     let slab = face_slab(&mb, f, 2.0 * t)?;
-                    walls = walls.apply(
-                        &slab,
-                        &vec![Vec::new(); slab.faces.len()],
-                        BoolOp::Subtract,
-                    )?;
+                    walls = walls
+                        .apply(&slab, &vec![Vec::new(); slab.faces.len()], BoolOp::Subtract)
+                        .inspect_err(|e| {
+                            if crate::native::env_flag!("CADRS_SHELL_DEBUG") {
+                                eprintln!("shell: the walls less removed face {f}'s slab: {e}");
+                            }
+                        })?;
                     continue;
                 };
                 let n = fr.x.cross(&fr.y) * if face.sense { 1.0 } else { -1.0 };
@@ -1801,10 +1807,20 @@ pub fn shell(k: &mut NativeKernel, body: BodyId, spec: &ShellSpec) -> Result<OpR
                         format!("the walls beyond removed face {f}")
                     })?;
                 }
-                walls = walls.apply(&hs, &vec![Vec::new(); hs.faces.len()], BoolOp::Subtract)?;
+                walls = walls
+                    .apply(&hs, &vec![Vec::new(); hs.faces.len()], BoolOp::Subtract)
+                    .inspect_err(|e| {
+                        if crate::native::env_flag!("CADRS_SHELL_DEBUG") {
+                            eprintln!("shell: the walls cut at removed face {f}: {e}");
+                        }
+                    })?;
             }
             // walls − body: the body's faces bound the inside.
-            let r = boolean_bodies(&walls.body, &b, BoolOp::Subtract)?;
+            let r = boolean_bodies(&walls.body, &b, BoolOp::Subtract).inspect_err(|e| {
+                if crate::native::env_flag!("CADRS_SHELL_DEBUG") {
+                    eprintln!("shell: the walls less the body: {e}");
+                }
+            })?;
             let src = r
                 .from
                 .iter()
@@ -1864,7 +1880,12 @@ pub fn shell(k: &mut NativeKernel, body: BodyId, spec: &ShellSpec) -> Result<OpR
                     if crate::native::env_flag!("CADRS_SHELL_DEBUG") {
                         eprintln!("shell: rounded outward walls failed ({e}); sharp");
                     }
-                    sharp().map_err(|_| e)?
+                    sharp().map_err(|s| {
+                        if crate::native::env_flag!("CADRS_SHELL_DEBUG") {
+                            eprintln!("shell: sharp outward walls failed too ({s})");
+                        }
+                        e
+                    })?
                 }
                 Err(e) => return Err(e),
             }

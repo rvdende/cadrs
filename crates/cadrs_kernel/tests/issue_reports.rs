@@ -856,9 +856,11 @@ fn a_rounded_tray_thickens_alike_however_it_was_built() {
 }
 
 /// Beside #379: a rim's round larger than what the corner's leaves inside it (R8 on corners of
-/// R12: the corner's torus is a spindle, its tube wider than its ring).
+/// R12: the corner's torus is a spindle, its tube wider than its ring). The exact inset doesn't
+/// apply and the solid is made up face by face, from each face's slab: a slab's end on a closed
+/// surface was once built as all of that surface but the face (its loops run the wrong way
+/// round for the way it faced).
 #[test]
-#[ignore = "a tray whose corner torus is a spindle: thickened, some of the ways of building it fail (the solid tray shells)"]
 fn a_tray_with_spindle_corners_thickens_alike_however_it_was_built() {
     trays_thicken([60.0, 40.0, 25.0, 12.0, 8.0], 3.0);
     trays_thicken([60.0, 40.0, 25.0, 12.0, 8.0], 1.0);
