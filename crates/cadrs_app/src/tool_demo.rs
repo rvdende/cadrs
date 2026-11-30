@@ -439,6 +439,20 @@ fn fill_figures(
     }
 }
 
+/// A pose as a transform: its turns in order, then its shift.
+fn matrix(pose: &tool_examples::Pose) -> Mat4 {
+    let v = |p: [f64; 3]| Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32);
+    let mut m = Mat4::IDENTITY;
+    for turn in &pose.turns {
+        let (through, axis) = (v(turn.through), v(turn.axis).normalize_or_zero());
+        m = Mat4::from_translation(through)
+            * Mat4::from_axis_angle(axis, (turn.angle as f32).to_radians())
+            * Mat4::from_translation(-through)
+            * m;
+    }
+    Mat4::from_translation(v(pose.shift)) * m
+}
+
 /// What the kernel was asked for.
 #[derive(Clone, Copy, PartialEq)]
 enum What {
@@ -706,13 +720,13 @@ fn play(
     let n = tool.example.panes.len();
     let show =
         |e: Entity,
-         at: Vec3,
+         to: Transform,
          q: &mut Query<(&mut Visibility, &mut Transform), Without<DemoCamera>>| {
             if let Ok((mut vis, mut t)) = q.get_mut(e) {
                 if *vis != Visibility::Visible {
                     *vis = Visibility::Visible;
                 }
-                t.translation = at;
+                *t = to;
             }
         };
     for (i, (pane, state)) in tool.example.panes.iter().zip(&mut tool.panes).enumerate() {
@@ -736,12 +750,34 @@ fn play(
             state.was = Some(k);
         }
         let frame = &state.frames[k];
-        for e in frame.meshes.iter().chain(&frame.ghosts).chain(&state.ghost) {
-            show(*e, at, &mut q_parts);
+        let still = Transform::from_translation(at);
+        for e in frame.ghosts.iter().chain(&state.ghost) {
+            show(*e, still, &mut q_parts);
         }
-        for part in &frame.parts {
-            for line in crate::parts::part_lines(part, &v) {
-                gizmos.linestrip(line.into_iter().map(|q| q + at + lift), edge);
+        // Where a mate's parts are now (a part it doesn't name: where it was built).
+        let poses = pane
+            .motion
+            .as_ref()
+            .map(|m| m(frozen.0.map_or(t, |x| x * 3.0) as f64))
+            .unwrap_or_default();
+        for (j, part) in frame.parts.iter().enumerate() {
+            let moved = poses.iter().find(|p| p.part == part.id).map(matrix);
+            let to = moved.unwrap_or(Mat4::IDENTITY);
+            if let Some(e) = frame.meshes.get(j) {
+                show(
+                    *e,
+                    Transform::from_matrix(Mat4::from_translation(at) * to),
+                    &mut q_parts,
+                );
+            }
+            // Its edges as seen from the view, which a part that is turned sees turned back.
+            let (_, turned, _) = to.to_scale_rotation_translation();
+            let back = turned.inverse() * v.back();
+            for line in crate::parts::part_lines_from(part, back, v.scale, false) {
+                gizmos.linestrip(
+                    line.into_iter().map(|q| to.transform_point3(q) + at + lift),
+                    edge,
+                );
             }
         }
         // What the tool takes (a sketch, in blue) and what it is told by (a plane, an axis).
@@ -811,6 +847,23 @@ mod tests {
             // Its views fit the picture.
             assert!(example.panes.len() <= 3, "{tool}");
         }
+    }
+
+    #[test]
+    fn a_pose_turns_then_shifts() {
+        use tool_examples::{Pose, Turn};
+        let pose = Pose {
+            part: cadrs_core::PartId::new(cadrs_core::FeatureId::new(), 0),
+            turns: vec![Turn {
+                through: [1.0, 0.0, 0.0],
+                axis: [0.0, 0.0, 1.0],
+                angle: 90.0,
+            }],
+            shift: [0.0, 0.0, 5.0],
+        };
+        // (2, 0, 0) a quarter turn about the vertical through (1, 0, 0), then up 5.
+        let p = matrix(&pose).transform_point3(Vec3::new(2.0, 0.0, 0.0));
+        assert!((p - Vec3::new(1.0, 1.0, 5.0)).length() < 1e-5, "{p}");
     }
 
     /// The tools kept are the last looked at.

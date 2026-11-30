@@ -2787,7 +2787,7 @@ pub fn part_lines_culled(part: &Part, view: &ViewState, cull: bool) -> Vec<Vec<V
 /// [`part_lines_culled`] seen from the direction `back` (toward the viewer) at `scale` mm per
 /// pixel: a part drawn turned ([`PartCache::moved`]) is seen from the view's direction turned
 /// back into its solid's frame.
-fn part_lines_from(part: &Part, back: Vec3, scale: f32, cull: bool) -> Vec<Vec<Vec3>> {
+pub(crate) fn part_lines_from(part: &Part, back: Vec3, scale: f32, cull: bool) -> Vec<Vec<Vec3>> {
     let mut out = part_edge_lines(part, back, cull, None);
     out.extend(part_silhouettes(part, back, scale));
     out

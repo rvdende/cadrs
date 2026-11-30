@@ -69,6 +69,52 @@ pub struct Pane {
     pub lines: Box<dyn Fn(f64) -> Vec<Line> + Send + Sync>,
     /// What is shown see-through behind the tool's result.
     pub ghost: Ghost,
+    /// How its parts move, for a tool that says how parts may move (a mate): where each is
+    /// `t` seconds into the showing. Such a pane has one step (its parts, built once).
+    pub motion: Option<Motion>,
+}
+
+/// Where a pane's parts are at a time (seconds); a part not named stays where it was built.
+pub type Motion = Box<dyn Fn(f64) -> Vec<Pose> + Send + Sync>;
+
+/// A part moved from where it was built: turned about each axis in order, then shifted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pose {
+    pub part: PartId,
+    pub turns: Vec<Turn>,
+    pub shift: [f64; 3],
+}
+
+/// A turn of `angle` degrees about the axis through `through` along `axis`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Turn {
+    pub through: [f64; 3],
+    pub axis: [f64; 3],
+    pub angle: f64,
+}
+
+impl Pose {
+    fn of(part: PartId) -> Self {
+        Self {
+            part,
+            turns: Vec::new(),
+            shift: [0.0; 3],
+        }
+    }
+
+    fn turn(mut self, through: [f64; 3], axis: [f64; 3], angle: f64) -> Self {
+        self.turns.push(Turn {
+            through,
+            axis,
+            angle,
+        });
+        self
+    }
+
+    fn shift(mut self, by: [f64; 3]) -> Self {
+        self.shift = by;
+        self
+    }
 }
 
 /// What a pane shows see-through behind its tool's result: what was there, for a tool that
@@ -112,6 +158,20 @@ pub const TOOLS: &[&str] = &[
     "move-face",
     "direct-edit",
     "plane",
+    "mate-fastened",
+    "mate-revolute",
+    "mate-slider",
+    "mate-planar",
+    "mate-cylindrical",
+    "mate-pin-slot",
+    "mate-ball",
+    "mate-parallel",
+    "mate-tangent",
+    "mate-width",
+    "gear-relation",
+    "rack-pinion",
+    "screw-relation",
+    "linear-relation",
 ];
 
 /// The example of the tool whose toolbar button is named `tool`.
@@ -135,6 +195,11 @@ pub fn example(tool: &str) -> Option<Example> {
         "transform" => transform_example(),
         "move-face" | "direct-edit" => move_face_example(),
         "plane" => plane_example(),
+        "mate-fastened" | "mate-revolute" | "mate-slider" | "mate-planar" | "mate-cylindrical"
+        | "mate-pin-slot" | "mate-ball" | "mate-parallel" | "mate-tangent" | "mate-width"
+        | "gear-relation" | "rack-pinion" | "screw-relation" | "linear-relation" => {
+            mate_example(tool)
+        }
         _ => return None,
     })
 }
@@ -151,12 +216,15 @@ const EXTRUDE_1: FeatureId = fid(2);
 const SKETCH_2: FeatureId = fid(3);
 const EXTRUDE_2: FeatureId = fid(4);
 const PLANE_1: FeatureId = fid(6);
+const SKETCH_3: FeatureId = fid(7);
+const EXTRUDE_3: FeatureId = fid(8);
 /// The tool's own feature.
 const TOOL: FeatureId = fid(9);
 
 /// The first part (Extrude 1's) and the second (Extrude 2's, when it makes one).
 const PART_1: PartId = PartId::new(EXTRUDE_1, 0);
 const PART_2: PartId = PartId::new(EXTRUDE_2, 0);
+const PART_3: PartId = PartId::new(EXTRUDE_3, 0);
 
 fn mm(v: f64) -> String {
     format!("{v} mm")
@@ -337,6 +405,7 @@ fn pane(
         at: Box::new(move |_, x| Some(with(&list, name, kind(x)))),
         lines: no_lines(),
         ghost: Ghost::None,
+        motion: None,
     }
 }
 
@@ -355,6 +424,7 @@ fn picking(
         at: Box::new(move |parts, x| Some(with(&list, name, kind(parts, x)?))),
         lines: no_lines(),
         ghost: Ghost::None,
+        motion: None,
     }
 }
 
@@ -549,6 +619,7 @@ fn sweep_example() -> Example {
             }),
             lines: Box::new(lines),
             ghost: Ghost::None,
+            motion: None,
         }],
         focus: [14.0, 0.0, 10.0],
         span: 70.0,
@@ -625,6 +696,7 @@ fn loft_example() -> Example {
             }),
             lines: Box::new(lines),
             ghost: Ghost::None,
+            motion: None,
         }],
         focus: [0.0, 0.0, 9.0],
         span: 62.0,
@@ -822,6 +894,7 @@ fn hole_example() -> Example {
             }),
             lines: no_lines(),
             ghost: Ghost::None,
+            motion: None,
         }
     };
     Example {
@@ -963,6 +1036,7 @@ fn mirror_example() -> Example {
             }),
             lines: fixed(vec![plane]),
             ghost: Ghost::None,
+            motion: None,
         }],
         focus: [0.0, 0.0, 4.0],
         span: 62.0,
@@ -1033,6 +1107,7 @@ fn boolean_example() -> Example {
             } else {
                 Ghost::Before
             },
+            motion: None,
         }
     };
     Example {
@@ -1080,6 +1155,7 @@ fn split_example() -> Example {
             }),
             lines: fixed(vec![plane]),
             ghost: Ghost::None,
+            motion: None,
         }],
         focus: [0.0, 0.0, 6.0],
         span: 66.0,
@@ -1194,9 +1270,437 @@ fn plane_example() -> Example {
                 )]
             }),
             ghost: Ghost::None,
+            motion: None,
         }],
         focus: [0.0, 0.0, 10.0],
         span: 74.0,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Mates and relations: parts that move as the mate lets them
+
+/// A gear's outline: `teeth` teeth about (`cx`, 0), between the radii `inner` and `outer`.
+fn gear(cx: f64, teeth: usize, inner: f64, outer: f64) -> SketchOp {
+    let n = teeth * 4;
+    let points: Vec<[f64; 2]> = (0..n)
+        .map(|i| {
+            let a = std::f64::consts::TAU * (i as f64 + 0.5) / n as f64;
+            // Two points out, two in.
+            let r = if i % 4 < 2 { outer } else { inner };
+            [cx + r * a.cos(), r * a.sin()]
+        })
+        .collect();
+    polygon(&points)
+}
+
+/// A new part: `shape` on the Top plane from z = 0, `height` high (down if `flip`).
+fn part(
+    sketch_id: FeatureId,
+    extrude_id: FeatureId,
+    shape: &[SketchOp],
+    height: f64,
+    flip: bool,
+) -> [Feature; 2] {
+    [
+        sketch(sketch_id, "Sketch", PlaneRef::Top, shape),
+        extrude(
+            extrude_id,
+            "Extrude",
+            sketch_id,
+            height,
+            flip,
+            BooleanOp::New,
+        ),
+    ]
+}
+
+/// The plate the mates' moving part sits on: 38 × 26, its top in the Top plane.
+fn plate() -> [Feature; 2] {
+    part(
+        SKETCH_1,
+        EXTRUDE_1,
+        &[rect(0.0, 0.0, 38.0, 26.0)],
+        5.0,
+        true,
+    )
+}
+
+const Z: [f64; 3] = [0.0, 0.0, 1.0];
+const O: [f64; 3] = [0.0; 3];
+
+/// A mate's or relation's example: a part on a plate (or two parts) moving every way the
+/// mate lets it, and no other.
+fn mate_example(tool: &str) -> Example {
+    use std::f64::consts::PI;
+    let wave = |t: f64, rate: f64| (t * rate).sin();
+    // A shaft with a flat, so its turning shows: an arc about (`cx`, `cy`) closed by a chord.
+    let shaft = |cx: f64, cy: f64, r: f64| {
+        let (x, y) = (r * 0.82, r * (1.0f64 - 0.82 * 0.82).sqrt());
+        vec![
+            SketchOp::AddArc {
+                center: Vec2::new(cx, cy),
+                start: Vec2::new(cx + x, cy + y),
+                end: Vec2::new(cx + x, cy - y),
+                construction: false,
+            },
+            SketchOp::AddPolyline {
+                points: vec![Vec2::new(cx + x, cy - y), Vec2::new(cx + x, cy + y)],
+                closed: false,
+                construction: false,
+                label: "Add line",
+            },
+        ]
+    };
+    let (list, motion, focus): (Vec<Feature>, Motion, [f64; 3]) = match tool {
+        // No freedom: the part comes to its place and stays.
+        "mate-fastened" => (
+            [
+                plate(),
+                part(
+                    SKETCH_2,
+                    EXTRUDE_2,
+                    &[rect(0.0, 0.0, 14.0, 12.0)],
+                    8.0,
+                    false,
+                ),
+            ]
+            .concat(),
+            Box::new(|t| {
+                let x = (t.rem_euclid(3.0) / 1.3).min(1.0);
+                let left = 1.0 - x * x * (3.0 - 2.0 * x);
+                vec![Pose::of(PART_2).shift([9.0 * left, -4.0 * left, 13.0 * left])]
+            }),
+            [0.0, 0.0, 3.0],
+        ),
+        // Turning about Z.
+        "mate-revolute" => (
+            [
+                plate(),
+                part(
+                    SKETCH_2,
+                    EXTRUDE_2,
+                    &[rect(8.0, 0.0, 26.0, 8.0)],
+                    4.0,
+                    false,
+                ),
+            ]
+            .concat(),
+            Box::new(move |t| vec![Pose::of(PART_2).turn(O, Z, 80.0 + 55.0 * wave(t, 1.5))]),
+            [0.0, 0.0, 2.0],
+        ),
+        // Sliding along one line.
+        "mate-slider" => (
+            [
+                plate(),
+                part(
+                    SKETCH_2,
+                    EXTRUDE_2,
+                    &[rect(0.0, 0.0, 10.0, 10.0)],
+                    8.0,
+                    false,
+                ),
+            ]
+            .concat(),
+            Box::new(move |t| vec![Pose::of(PART_2).shift([12.0 * wave(t, 1.6), 0.0, 0.0])]),
+            [0.0, 0.0, 3.0],
+        ),
+        // Sliding in the plane and turning about its normal.
+        "mate-planar" => (
+            [
+                plate(),
+                part(
+                    SKETCH_2,
+                    EXTRUDE_2,
+                    &[rect(0.0, 0.0, 11.0, 8.0)],
+                    6.0,
+                    false,
+                ),
+            ]
+            .concat(),
+            Box::new(move |t| {
+                vec![Pose::of(PART_2).turn(O, Z, 45.0 * wave(t, 0.9)).shift([
+                    10.0 * wave(t, 1.3),
+                    6.0 * wave(t, 2.1),
+                    0.0,
+                ])]
+            }),
+            [0.0, 0.0, 3.0],
+        ),
+        // Turning about an axis and sliding along it.
+        "mate-cylindrical" => (
+            [
+                plate(),
+                part(SKETCH_2, EXTRUDE_2, &shaft(0.0, 0.0, 5.0), 18.0, false),
+            ]
+            .concat(),
+            Box::new(move |t| {
+                vec![Pose::of(PART_2).turn(O, Z, 70.0 * wave(t, 1.4)).shift([
+                    0.0,
+                    0.0,
+                    4.0 + 4.0 * wave(t, 0.9),
+                ])]
+            }),
+            [0.0, 0.0, 8.0],
+        ),
+        // Turning about an axis and sliding across it.
+        "mate-pin-slot" => (
+            [
+                plate(),
+                part(SKETCH_2, EXTRUDE_2, &shaft(0.0, 0.0, 4.0), 9.0, false),
+            ]
+            .concat(),
+            Box::new(move |t| {
+                vec![Pose::of(PART_2).turn(O, Z, 80.0 * wave(t, 1.9)).shift([
+                    11.0 * wave(t, 1.1),
+                    0.0,
+                    0.0,
+                ])]
+            }),
+            [0.0, 0.0, 3.0],
+        ),
+        // Turning every way about a point.
+        "mate-ball" => (
+            [
+                plate(),
+                part(
+                    SKETCH_2,
+                    EXTRUDE_2,
+                    &[rect(0.0, 0.0, 12.0, 12.0)],
+                    16.0,
+                    false,
+                ),
+            ]
+            .concat(),
+            Box::new(move |t| {
+                let pivot = [0.0, 0.0, 0.0];
+                vec![
+                    Pose::of(PART_2)
+                        .turn(pivot, Z, 50.0 * wave(t, 0.7))
+                        .turn(pivot, [1.0, 0.0, 0.0], 22.0 * wave(t, 1.7))
+                        .turn(pivot, [0.0, 1.0, 0.0], 22.0 * wave(t, 1.1)),
+                ]
+            }),
+            [0.0, 0.0, 6.0],
+        ),
+        // Every way that keeps its axis along the plate's normal.
+        "mate-parallel" => (
+            [
+                plate(),
+                part(
+                    SKETCH_2,
+                    EXTRUDE_2,
+                    &[rect(0.0, 0.0, 14.0, 9.0)],
+                    5.0,
+                    false,
+                ),
+            ]
+            .concat(),
+            Box::new(move |t| {
+                vec![Pose::of(PART_2).turn(O, Z, 35.0 * wave(t, 0.8)).shift([
+                    8.0 * wave(t, 1.2),
+                    4.0 * wave(t, 1.9),
+                    6.0 + 5.0 * wave(t, 1.5),
+                ])]
+            }),
+            [0.0, 0.0, 5.0],
+        ),
+        // A cylinder kept touching the plate: it rolls and slides on it.
+        "mate-tangent" => {
+            const R: f64 = 6.0;
+            let roller = vec![
+                sketch(SKETCH_2, "Sketch", PlaneRef::Front, &shaft(0.0, R, R)),
+                Feature::new(
+                    EXTRUDE_2,
+                    "Extrude",
+                    FeatureKind::Extrude(ExtrudeFeature {
+                        sketches: vec![SKETCH_2],
+                        depth: 14.0,
+                        depth_expr: mm(14.0),
+                        symmetric: true,
+                        ..Default::default()
+                    }),
+                ),
+            ];
+            (
+                [plate().to_vec(), roller].concat(),
+                Box::new(move |t| {
+                    let x = 11.0 * wave(t, 1.3);
+                    vec![
+                        Pose::of(PART_2)
+                            .turn([0.0, 0.0, R], [0.0, 1.0, 0.0], (x / R).to_degrees())
+                            .shift([x, 0.0, 0.0]),
+                    ]
+                }),
+                [0.0, 0.0, 4.0],
+            )
+        }
+        // A tab kept midway between a slot's walls: it slides along the slot.
+        "mate-width" => {
+            let channel: [[f64; 2]; 8] = [
+                [-17.0, -5.0],
+                [17.0, -5.0],
+                [17.0, 9.0],
+                [9.0, 9.0],
+                [9.0, 0.0],
+                [-9.0, 0.0],
+                [-9.0, 9.0],
+                [-17.0, 9.0],
+            ];
+            let slot = vec![
+                sketch(SKETCH_1, "Sketch", PlaneRef::Front, &[polygon(&channel)]),
+                Feature::new(
+                    EXTRUDE_1,
+                    "Extrude",
+                    FeatureKind::Extrude(ExtrudeFeature {
+                        sketches: vec![SKETCH_1],
+                        depth: 26.0,
+                        depth_expr: mm(26.0),
+                        symmetric: true,
+                        ..Default::default()
+                    }),
+                ),
+            ];
+            (
+                [
+                    slot,
+                    part(
+                        SKETCH_2,
+                        EXTRUDE_2,
+                        &[rect(0.0, 0.0, 10.0, 9.0)],
+                        12.0,
+                        false,
+                    )
+                    .to_vec(),
+                ]
+                .concat(),
+                Box::new(move |t| vec![Pose::of(PART_2).shift([0.0, 8.0 * wave(t, 1.5), 0.0])]),
+                [0.0, 0.0, 4.0],
+            )
+        }
+        // Two gears: one turns the other, the other way.
+        "gear-relation" => (
+            [
+                part(
+                    SKETCH_1,
+                    EXTRUDE_1,
+                    &[gear(-10.0, 10, 8.4, 11.0)],
+                    5.0,
+                    false,
+                ),
+                part(
+                    SKETCH_2,
+                    EXTRUDE_2,
+                    &[gear(10.0, 10, 8.4, 11.0)],
+                    5.0,
+                    false,
+                ),
+            ]
+            .concat(),
+            Box::new(move |t| {
+                let a = 40.0 * t;
+                vec![
+                    Pose::of(PART_1).turn([-10.0, 0.0, 0.0], Z, a),
+                    // (Half a tooth on: its teeth are in the other's gaps.)
+                    Pose::of(PART_2).turn([10.0, 0.0, 0.0], Z, 18.0 - a),
+                ]
+            }),
+            [0.0, 0.0, 2.0],
+        ),
+        // A gear on a rack: the gear's turn is the rack's travel.
+        "rack-pinion" => {
+            const R: f64 = 8.0;
+            (
+                [
+                    part(
+                        SKETCH_1,
+                        EXTRUDE_1,
+                        &[rect(0.0, -R - 3.0, 44.0, 5.0)],
+                        5.0,
+                        false,
+                    ),
+                    part(
+                        SKETCH_2,
+                        EXTRUDE_2,
+                        &[gear(0.0, 10, R - 1.3, R + 1.3)],
+                        5.0,
+                        false,
+                    ),
+                ]
+                .concat(),
+                Box::new(move |t| {
+                    let a = 0.9 * wave(t, 1.2);
+                    vec![
+                        Pose::of(PART_2).turn(O, Z, a.to_degrees()),
+                        Pose::of(PART_1).shift([R * a, 0.0, 0.0]),
+                    ]
+                }),
+                [0.0, -3.0, 2.0],
+            )
+        }
+        // A nut on a screw: a turn moves it one lead along.
+        "screw-relation" => {
+            let hex: Vec<[f64; 2]> = (0..6)
+                .map(|i| {
+                    let a = PI / 3.0 * i as f64;
+                    [9.0 * a.cos(), 9.0 * a.sin()]
+                })
+                .collect();
+            (
+                [
+                    part(SKETCH_1, EXTRUDE_1, &[circle(0.0, 0.0, 4.0)], 30.0, false),
+                    part(SKETCH_2, EXTRUDE_2, &[polygon(&hex)], 6.0, false),
+                ]
+                .concat(),
+                Box::new(move |t| {
+                    let turns = 0.75 + 0.75 * wave(t, 1.0);
+                    vec![Pose::of(PART_2).turn(O, Z, 360.0 * turns).shift([
+                        0.0,
+                        0.0,
+                        3.0 + 12.0 * turns,
+                    ])]
+                }),
+                [0.0, 0.0, 14.0],
+            )
+        }
+        // Two sliders: one's travel is the other's, times a ratio (here 2).
+        _ => (
+            [
+                plate().to_vec(),
+                part(
+                    SKETCH_2,
+                    EXTRUDE_2,
+                    &[rect(0.0, -6.0, 8.0, 8.0)],
+                    7.0,
+                    false,
+                )
+                .to_vec(),
+                part(SKETCH_3, EXTRUDE_3, &[rect(0.0, 6.0, 8.0, 8.0)], 7.0, false).to_vec(),
+            ]
+            .concat(),
+            Box::new(move |t| {
+                let x = 6.0 * wave(t, 1.4);
+                vec![
+                    Pose::of(PART_2).shift([x, 0.0, 0.0]),
+                    Pose::of(PART_3).shift([2.0 * x, 0.0, 0.0]),
+                ]
+            }),
+            [0.0, 0.0, 3.0],
+        ),
+    };
+    let base = list.clone();
+    Example {
+        panes: vec![Pane {
+            caption: &[],
+            base,
+            steps: 1,
+            at: Box::new(move |_, _| Some(list.clone())),
+            lines: no_lines(),
+            ghost: Ghost::None,
+            motion: Some(motion),
+        }],
+        focus,
+        span: 64.0,
     }
 }
 
@@ -1238,7 +1742,19 @@ mod tests {
                     volumes.push(volume(&built.parts));
                 }
                 println!("{tool} {k}: {volumes:.0?}");
-                if *tool != "plane" {
+                if let Some(motion) = &pane.motion {
+                    // Its parts move instead: every one it moves is there, and it does move.
+                    assert_eq!(pane.steps, 1, "{tool}");
+                    let (a, b) = (motion(0.4), motion(1.1));
+                    assert_ne!(a, b, "{tool}: nothing moves");
+                    for pose in a {
+                        assert!(
+                            base.parts.iter().any(|p| p.id == pose.part),
+                            "{tool}: no part {:?}",
+                            pose.part
+                        );
+                    }
+                } else if *tool != "plane" {
                     assert!(
                         (volumes[0] - volumes[2]).abs() > 1.0
                             || matches!(
