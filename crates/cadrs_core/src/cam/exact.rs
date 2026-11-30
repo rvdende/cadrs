@@ -37,13 +37,20 @@ use super::program::{SetupRun, StockShape};
 
 type V3 = Vector3<f64>;
 
+/// The simulation's accuracy (mm): a micron. What the stock shown may differ by from the stock
+/// the machine's motion cuts: the tool is never taken further than this from where the
+/// machine has it ([`STRAY`], [`MERGE`]), and faces no wider are welded away
+/// ([`ExactStock::without_slivers`]).
+pub const ACCURACY: f64 = 0.001;
+
 /// How far the tool may stray from the screw a move is cut by before the move is taken in
 /// pieces (mm, at the tool's tip and at its top).
-pub const STRAY: f64 = 0.002;
+pub const STRAY: f64 = ACCURACY;
 
 /// How far the tool may be, at the end of any move of a cut, from where the cut's one screw
-/// has it then (mm, at its tip and its top): moves on one screw within this are one cut.
-pub const MERGE: f64 = 0.002;
+/// has it then (mm, at its tip and its top): moves on one screw within this are one cut. (The
+/// worm's run is 5134 cuts at a micron, 5100 at two.)
+pub const MERGE: f64 = ACCURACY;
 
 /// [`MERGE`], or `CADRS_EXACT_MERGE` (mm) to try others.
 fn merge() -> f64 {
@@ -1585,6 +1592,16 @@ impl ExactStock {
             },
             edges,
         ))
+    }
+
+    /// How much geometry the stock shown is made of: its solids, faces and edges (what every
+    /// later cut has to work through).
+    pub fn counts(&self) -> (usize, usize, usize) {
+        (
+            self.k.solid_count(self.shown).unwrap_or(0),
+            self.k.faces(self.shown).map_or(0, |f| f.len()),
+            self.k.edges_light(self.shown).map_or(0, |e| e.len()),
+        )
     }
 
     /// The stock's volume as shown (mm³).

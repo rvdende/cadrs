@@ -1201,10 +1201,11 @@ fn the_worm_is_cut_exactly_as_it_plays() {
         let t = Instant::now();
         exact.cut_to(first_pass * i / 10, 0.5);
         println!(
-            "  to move {}: cut {:.3} s, {:.1} mm³",
+            "  to move {}: cut {:.3} s, {:.1} mm³, solids, faces, edges {:?}",
             first_pass * i / 10,
             t.elapsed().as_secs_f64(),
-            exact.volume()
+            exact.volume(),
+            exact.counts()
         );
         seen.push(exact.volume());
     }
