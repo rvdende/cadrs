@@ -204,6 +204,49 @@ impl Screw {
     }
 }
 
+/// The motion of a tool at `start` by `f` of `screw` as a path its tip is carried along,
+/// upright: for a turn about a line along the tool's axis with no rise, the arc. None for
+/// any other motion.
+fn arc_path(screw: &Screw, start: &Pose, f: f64) -> Option<SolidMotion> {
+    let Screw::Turn {
+        at,
+        dir,
+        angle,
+        rise,
+    } = *screw
+    else {
+        return None;
+    };
+    let z = start.rot.column(2).into_owned();
+    if rise.abs() > 1e-9 || dir.cross(&z).norm() > 1e-9 {
+        return None;
+    }
+    let centre = at + dir * (start.tip - at).dot(&dir);
+    let w = start.tip - centre;
+    let radius = w.norm();
+    if radius < 1e-9 {
+        return None;
+    }
+    let plane = Plane {
+        origin: Point3::from(centre),
+        x_dir: nalgebra::Unit::new_normalize(w),
+        normal: nalgebra::Unit::new_normalize(z),
+    };
+    Some(SolidMotion::Path {
+        path: vec![cadrs_kernel::PathCurve::Sketch {
+            plane,
+            curve: Curve2::Arc {
+                center: nalgebra::Point2::origin(),
+                radius,
+                start_angle: 0.0,
+                sweep: angle * f * dir.dot(&z).signum(),
+                source: None,
+            },
+        }],
+        up: nalgebra::Unit::new_normalize(z),
+    })
+}
+
 /// One cut: a stretch of the run (by places along it: a move's index and how far along it,
 /// `n + f`) of the operation `op`, made by one motion from the pose `start`.
 #[derive(Debug, Clone)]
@@ -536,6 +579,46 @@ fn arc_screw(a: &Pose, b: &Pose, centre: [f64; 2]) -> Option<Screw> {
     })
 }
 
+/// The centre of the arc the move `i` of `moves` is a chord of (`centre`, as the toolpath
+/// gives it), moved to where the arc leaves the move before it and meets the move after it
+/// exactly along them, where that is within the simulation's accuracy ([`ACCURACY`]) of the
+/// centre given. A toolpath's arcs come with centres a part in 10⁵ off (a pocket's corner of
+/// the tool's own radius 0.07 µm out, its turn 5e-5 rad over a quarter): about its own centre
+/// such an arc isn't tangent to the moves either side, and what it cuts meets what they cut in
+/// edges of that size, which a cut can't be made along (each corner of the 3-axis pocket was
+/// refused). None where the moves either side aren't straight feeds the arc joins smoothly.
+fn tangent_centre(moves: &[Segment], i: usize, centre: [f64; 2]) -> Option<[f64; 2]> {
+    type V2 = nalgebra::Vector2<f64>;
+    let same = |s: &Segment| s.about == Some(centre);
+    let (mut first, mut last) = (i, i);
+    while first > 0 && same(&moves[first - 1]) {
+        first -= 1;
+    }
+    while last + 1 < moves.len() && same(&moves[last + 1]) {
+        last += 1;
+    }
+    let (before, after) = (moves.get(first.checked_sub(1)?)?, moves.get(last + 1)?);
+    let straight = |s: &Segment| -> Option<V2> {
+        let d = V2::new(s.to[0] - s.from[0], s.to[1] - s.from[1]);
+        (s.about.is_none() && !s.is_rapid() && d.norm() > 1e-6).then(|| d / d.norm())
+    };
+    let (d0, d1) = (straight(before)?, straight(after)?);
+    let (a, b) = (
+        V2::new(moves[first].from[0], moves[first].from[1]),
+        V2::new(moves[last].to[0], moves[last].to[1]),
+    );
+    // Where the lines square to the moves through the arc's ends cross.
+    let (n0, n1) = (V2::new(-d0.y, d0.x), V2::new(-d1.y, d1.x));
+    let det = n0.perp(&n1);
+    if det.abs() < 1e-6 {
+        return None;
+    }
+    let c = a + n0 * ((b - a).perp(&n1) / det);
+    let given = V2::new(centre[0], centre[1]);
+    ((c - given).norm() <= ACCURACY && ((c - a).norm() - (c - b).norm()).abs() <= 1e-6)
+        .then_some([c.x, c.y])
+}
+
 /// The pose `held` with the tool's turn about its own axis on an arc ([`arc_screw`]) undone:
 /// as the machine holds it at `machine`, the tip where `held` has it. (A tool is round about
 /// its axis: only the moves after it would turn it back.)
@@ -567,7 +650,7 @@ fn cuts_of(
     for (k, (moves, o)) in motions.iter().zip(&run.ops).enumerate() {
         let length = o.tool.gauge_length();
         let pose = |q: &[f64]| pose_at(&chain, &run.work, q, length);
-        for s in moves {
+        for (at_move, s) in moves.iter().enumerate() {
             let (Some(q0), Some(q1)) = (rows.get(g), rows.get(g + 1)) else {
                 break;
             };
@@ -610,6 +693,7 @@ fn cuts_of(
                 let arc = s
                     .about
                     .filter(|_| pieces == 1)
+                    .map(|c| tangent_centre(moves, at_move, c).unwrap_or(c))
                     .and_then(|c| arc_screw(&a, &b, c));
                 let exact = arc.or_else(|| {
                     machine_screw(&a, &b, &mid, &fitted, &lines, o.tool.cutting_length)
@@ -1234,7 +1318,27 @@ impl ExactStock {
             .and_then(|r| r.first())
             .map_err(|e| e.to_string())?;
         let started = web_time::Instant::now();
-        let result = self.k.cut_swept_exact(body, placed, &motion);
+        // A turn about a line along the tool's own axis (an arc of a 3-axis toolpath): the
+        // tool, a solid of revolution, is carried along the arc as if upright and unturned,
+        // and what it fills is what lies within its radius of the arc, which the kernel
+        // makes whole (as it does a path of level moves). As a turn, an arc of the tool's own
+        // radius (the inside corner of a pocket the tool just fits) is about a line on the
+        // tool's own side, which no sweep of its faces takes. As a turn where the path isn't
+        // taken.
+        let along_arc = arc_path(&cut.screw, &start, f1 - f0).and_then(|path| {
+            self.k
+                .cut_swept_exact(body, placed, &path)
+                .inspect_err(|e| {
+                    if std::env::var_os("CADRS_EXACT_DEBUG").is_some() {
+                        eprintln!("exact cut {c}: along its arc: {e}");
+                    }
+                })
+                .ok()
+        });
+        let result = match along_arc {
+            Some(r) => Ok(r),
+            None => self.k.cut_swept_exact(body, placed, &motion),
+        };
         // (`CADRS_EXACT_DUMP=<dir>`: a failing cut's target and placed tool, as the kernel
         // writes bodies, and its motion as text (`turn ox oy oz dx dy dz from to` and
         // `slide x0 y0 z0 x1 y1 z1`, a step a line), replayed by the kernel's tests.)
