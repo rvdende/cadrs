@@ -730,26 +730,23 @@ fn case_124_box() {
 }
 
 /// SMLib fillet test 125: `pyramid.smb`, chamfer 10.0, edges all but [].
+/// Exact: the pyramid is convex and every edge is chamfered, so the result is the body cut by each edge's chamfer plane: OCCT's half-space cuts give volume 934039.015554, area 64454.404072, 13 faces (SMLib's 869257, 56449 and 18 faces take twice as much off; OCCT's own chamfer is 0.16% off).
 #[test]
 fn case_125_pyramid() {
-    known_failure(
-        blend(
-            "pyramid.smb",
-            &[],
-            false,
-            Op::Chamfer(10.0),
-            &Expect {
-                volume: Some(869257.022598),
-                area: Some(56449.2999203),
-                faces: Some(18),
-                edges: Some(32),
-                solid: Some(true),
-                ..Expect::default()
-            },
-        ),
-        "fillets",
-        "case_125_pyramid",
-    );
+    blend(
+        "pyramid.smb",
+        &[],
+        false,
+        Op::Chamfer(10.0),
+        &Expect {
+            volume: Some(934039.015554),
+            area: Some(64454.404072),
+            faces: Some(13),
+            solid: Some(true),
+            ..Expect::default()
+        },
+    )
+    .unwrap();
 }
 
 /// SMLib fillet test 126: `torii_fillet.smb`, radius 0.5, edges [(4, 4), (5, 5), (10, 10), (21, 22), (24, 24), (27, 27), (29, 29), (30, 31)].

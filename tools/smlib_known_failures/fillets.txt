@@ -9,7 +9,6 @@ case_111_box_on_box
 case_112_letter_g
 case_116_filleted_box
 case_121_6_sided_corner
-case_125_pyramid
 case_127_extrusion0206
 case_201_test1 slow
 case_202_fillet0114 slow

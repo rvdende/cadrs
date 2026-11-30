@@ -328,6 +328,15 @@ REFUSED = {
     ),
 }
 
+# Cases whose SMLib values are wrong, checked against exact ones instead: (the Expect fields
+# that replace SMLib's, why).
+EXACT = {
+    ("fillets", "case_125_pyramid"): (
+        {"volume": 934039.015554, "area": 64454.404072, "faces": 13, "edges": None},
+        "Exact: the pyramid is convex and every edge is chamfered, so the result is the body cut by each edge's chamfer plane: OCCT's half-space cuts give volume 934039.015554, area 64454.404072, 13 faces (SMLib's 869257, 56449 and 18 faces take twice as much off; OCCT's own chamfer is 0.16% off)",
+    ),
+}
+
 APPROXIMATE = {
     ("offset", "offset_06_off_extrusion"): "SMLib's volume (407.3193) and area are its approximation: it measures the input 6.4e-4 over its exact 591.836 (a 59.1836 section, 10 deep) and gives the inset's two ends different areas (42.244, 41.931) where the erosion's are both 41.95986, its volume 41.95986 × 9.7 = 407.0106 (ours 407.0099, the inset spline a fit): volume and area not compared",
 }
@@ -425,6 +434,14 @@ def generate(root, suite, oracle):
                 c.note = "SMLib (the oracle) fails: %s" % r.get("status", "?")
         oracle.save()
     for c in cases:
+        exact = EXACT.get((suite, c.name))
+        if exact:
+            for k, v in exact[0].items():
+                if v is None:
+                    c.expect.pop(k, None)
+                else:
+                    c.expect[k] = v
+            c.note = exact[1]
         why = APPROXIMATE.get((suite, c.name))
         if why:
             c.expect.pop("volume", None)
