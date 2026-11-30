@@ -282,7 +282,7 @@ fn run_calls(world: &mut World) {
     }
 }
 
-fn run(world: &mut World, call: &Call) -> Result<Value, String> {
+pub(crate) fn run(world: &mut World, call: &Call) -> Result<Value, String> {
     match call {
         Call::CreateDocument(p) => create_document(world, &p.name),
         Call::OpenDocument(p) => open_document(world, &p.name),
@@ -370,6 +370,11 @@ fn run(world: &mut World, call: &Call) -> Result<Value, String> {
         Call::ImportFile(p) => import_file(world, p),
         Call::AddMate(p) => add_mate(world, p),
         Call::SetMateValues(p) => set_mate_values(world, p),
+        Call::MoveInstance(p) => crate::mcp_assembly::move_instance(world, p),
+        Call::DeleteInstances(p) => crate::mcp_assembly::delete_instances(world, p),
+        Call::SetInstances(p) => crate::mcp_assembly::set_instances(world, p),
+        Call::DeleteMates(p) => crate::mcp_assembly::delete_mates(world, p),
+        Call::SetMate(p) => crate::mcp_assembly::set_mate(world, p),
         Call::GetMachine(p) => crate::mcp_machine::get_machine(world, p),
         Call::SetMachine(p) => crate::mcp_machine::set_machine(world, p),
         Call::JogMachine(p) => crate::mcp_machine::jog_machine(world, p),
@@ -948,6 +953,33 @@ pub(crate) fn describe_assembly(d: &ActiveDocument, element: ElementId) -> Resul
     let values = cadrs_core::assembly::positions::mate_values(&flat, &solids, &own);
     // #193: the mates that don't hold where the parts are, with how far each misses.
     let misses = cadrs_core::assembly::unsatisfied_mates(&flat, &solids);
+    // #378: each mate's connectors, by the top-level instance an occurrence belongs to.
+    let occ = cadrs_core::assembly::structure::occurrences(&d.doc, asm);
+    let connector = |c: &cadrs_core::assembly::connector::MateConnector| {
+        use cadrs_core::assembly::connector::ConnectorAnchor;
+        let top = occ
+            .iter()
+            .find(|o| o.id == c.instance)
+            .map_or(c.instance, |o| o.top);
+        let name = if c.is_origin() {
+            json!("Origin")
+        } else {
+            instances
+                .iter()
+                .find(|i| i["id"] == json!(top.to_string()))
+                .map_or(Value::Null, |i| i["name"].clone())
+        };
+        let mut v = json!({ "instance": name });
+        // A frame is the connector; one picked on geometry follows its part.
+        if matches!(c.anchor, ConnectorAnchor::Frame) {
+            v["origin"] = json!(c.frame.origin.map(round));
+            v["z"] = json!(c.frame.z.map(|x| (x * 1e6).round() / 1e6));
+            v["x"] = json!(c.frame.x.map(|x| (x * 1e6).round() / 1e6));
+        } else {
+            v["on"] = json!("geometry");
+        }
+        v
+    };
     let mates: Vec<Value> = asm
         .mates
         .iter()
@@ -955,6 +987,23 @@ pub(crate) fn describe_assembly(d: &ActiveDocument, element: ElementId) -> Resul
             let mut v = json!({ "name": m.name, "type": m.type_label() });
             if m.suppressed {
                 v["suppressed"] = json!(true);
+            }
+            if let Some(mate) = m.mate() {
+                v["a"] = connector(&mate.connectors[0]);
+                v["b"] = connector(&mate.connectors[1]);
+                for dof in mate.mate_type.limit_dofs() {
+                    if let Some((lo, hi)) = mate.limit(*dof) {
+                        let (key, k) = match dof {
+                            cadrs_core::assembly::mate::Dof::Angle => {
+                                ("angle_deg", 180.0 / std::f64::consts::PI)
+                            }
+                            cadrs_core::assembly::mate::Dof::X => ("x_mm", 1.0),
+                            cadrs_core::assembly::mate::Dof::Y => ("y_mm", 1.0),
+                            cadrs_core::assembly::mate::Dof::Z => ("z_mm", 1.0),
+                        };
+                        v["limits"][key] = json!([round(lo * k), round(hi * k)]);
+                    }
+                }
             }
             for x in values.iter().filter(|x| x.mate == m.id) {
                 let (key, value) = match x.dof {
@@ -984,10 +1033,10 @@ fn insert_instance(world: &mut World, p: &tools::InsertInstance) -> Result<Value
     let tab = part_studio(doc(world)?, Some(&p.part_studio))?;
     // (A configured Part Studio's parts are the same in every configuration: its configuration
     // is given below, its copy made by the insert.)
-    let (studio, features) = {
+    let (studio, features, props) = {
         let d = doc(world)?;
         let el = d.doc.element(tab).ok_or("the Part Studio is gone")?;
-        (tab, el.active_features())
+        (tab, el.active_features(), el.part_props().to_vec())
     };
     let p = p.clone();
     after_build_mut(world, features, move |world, b| {
@@ -1003,14 +1052,22 @@ fn insert_instance(world: &mut World, p: &tools::InsertInstance) -> Result<Value
         let mut instance = match &p.part {
             None => Instance::studio(id, studio, parts.iter().map(|q| q.id).collect(), pose),
             Some(name) => {
-                let part = parts.iter().find(|q| q.name == *name).ok_or_else(|| {
-                    let names: Vec<&str> = parts.iter().map(|q| q.name.as_str()).collect();
-                    format!(
-                        "no part named {name:?} in {:?}; its parts are {}",
-                        p.part_studio,
-                        names.join(", ")
-                    )
-                })?;
+                // #378: by the name the Parts list shows (a renamed part's), or its first name.
+                let part = parts
+                    .iter()
+                    .find(|q| cadrs_core::parts::display_name(q, &props) == name.as_str())
+                    .or_else(|| parts.iter().find(|q| q.name == *name))
+                    .ok_or_else(|| {
+                        let names: Vec<&str> = parts
+                            .iter()
+                            .map(|q| cadrs_core::parts::display_name(q, &props))
+                            .collect();
+                        format!(
+                            "no part named {name:?} in {:?}; its parts are {}",
+                            p.part_studio,
+                            names.join(", ")
+                        )
+                    })?;
                 Instance::new(
                     id,
                     InstanceSource::Part {
@@ -1036,7 +1093,7 @@ fn insert_instance(world: &mut World, p: &tools::InsertInstance) -> Result<Value
 
 /// The source solids the mates of `flat` need for their connectors: none when every connector
 /// is a fixed frame (no Part Studio is rebuilt), else every occurrence's.
-fn mate_solids(
+pub(crate) fn mate_solids(
     doc: &cadrs_core::Document,
     element: ElementId,
     flat: &cadrs_core::assembly::Assembly,
@@ -1058,7 +1115,7 @@ fn mate_solids(
 }
 
 /// An instance of an assembly by its name ("link_1 <1>") or id.
-fn instance_named(
+pub(crate) fn instance_named(
     d: &ActiveDocument,
     asm: &cadrs_core::assembly::Assembly,
     name: &str,
@@ -1089,6 +1146,37 @@ fn instance_named(
     Err(format!(
         "no instance named {name:?}; the instances are {}",
         names.join(", ")
+    ))
+}
+
+/// A tool's [`tools::MateFrame`] as a connector: the top-level instance it names, and the
+/// connector at that frame. The solver sees a Part Studio instance as one occurrence per part
+/// (moving as one), so the connector is on its first part's, as a pick on the part would be.
+pub(crate) fn frame_connector(
+    d: &ActiveDocument,
+    asm: &cadrs_core::assembly::Assembly,
+    occ: &[cadrs_core::assembly::structure::Occurrence],
+    f: &tools::MateFrame,
+) -> Result<
+    (
+        cadrs_core::assembly::InstanceId,
+        cadrs_core::assembly::connector::MateConnector,
+    ),
+    String,
+> {
+    use cadrs_core::assembly::connector::{ConnectorFrame, MateConnector};
+    let top = instance_named(d, asm, &f.instance)?;
+    let on = occ
+        .iter()
+        .find(|o| o.top == top)
+        .map(|o| o.id)
+        .ok_or_else(|| format!("{:?} has no parts", f.instance))?;
+    let z = f.z.unwrap_or([0.0, 0.0, 1.0]);
+    let x =
+        f.x.unwrap_or_else(|| cadrs_core::assembly::connector::x_for(z));
+    Ok((
+        top,
+        MateConnector::at(on, ConnectorFrame::new(f.origin, z, x)),
     ))
 }
 
@@ -1172,7 +1260,6 @@ fn mate_type(name: &str) -> Result<cadrs_core::assembly::mate::MateType, String>
 fn add_mate(world: &mut World, p: &tools::AddMate) -> Result<Value, String> {
     use cadrs_core::assembly::InstanceId;
     use cadrs_core::assembly::commands::AddMateFeature;
-    use cadrs_core::assembly::connector::{ConnectorFrame, MateConnector};
     use cadrs_core::assembly::mate::{Mate, MateFeature, MateId, MateKind, MateLimits};
     use cadrs_core::assembly::solver::SolveOptions;
     let d = doc(world)?;
@@ -1184,25 +1271,11 @@ fn add_mate(world: &mut World, p: &tools::AddMate) -> Result<Value, String> {
         .ok_or("not an Assembly")?
         .clone();
     let ty = mate_type(&p.mate_type)?;
-    // The solver sees a Part Studio instance as one occurrence per part (moving as one): a
-    // connector is on its first part's, as a pick on the part would be.
     let occ = cadrs_core::assembly::structure::occurrences(&d.doc, &asm);
-    let connector = |f: &tools::MateFrame| -> Result<(InstanceId, MateConnector), String> {
-        let top = instance_named(d, &asm, &f.instance)?;
-        let on = occ
-            .iter()
-            .find(|o| o.top == top)
-            .map(|o| o.id)
-            .ok_or_else(|| format!("{:?} has no parts", f.instance))?;
-        let z = f.z.unwrap_or([0.0, 0.0, 1.0]);
-        let x =
-            f.x.unwrap_or_else(|| cadrs_core::assembly::connector::x_for(z));
-        Ok((
-            top,
-            MateConnector::at(on, ConnectorFrame::new(f.origin, z, x)),
-        ))
-    };
-    let ((a_top, a), (b_top, b)) = (connector(&p.a)?, connector(&p.b)?);
+    let ((a_top, a), (b_top, b)) = (
+        frame_connector(d, &asm, &occ, &p.a)?,
+        frame_connector(d, &asm, &occ, &p.b)?,
+    );
     if a_top == b_top {
         return Err("a mate needs two instances".into());
     }
