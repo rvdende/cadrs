@@ -426,7 +426,7 @@ fn a_fillet_end_whose_rim_bows_out_behind_its_edge_runs_no_further() {
 }
 
 #[test]
-#[ignore = "cadrs's fillet or chamfer end against a face it meets at a glancing angle, or past a short edge, is off"]
+#[ignore = "a convention: springrep ends a fillet wider than its ledge on the disc's side (a cliff); cadrs grows the ledge out to the rail under it (blend::grows_over, as Breville's tube needed), 3.64 more, a lip past the disc; and the ring path wants two faces round the ledge"]
 fn a_boss_fillet_wider_than_its_ledge_ends_on_the_ledge_side() {
     // A disc of radius 10 and height 4 with a boss of radius 8 and height 6 on it: the ledge is 2
     // wide and a fillet of 3 at the boss's foot runs over its rim, ending on the disc's side.
