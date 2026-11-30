@@ -99,13 +99,23 @@ pub fn wheel_zoom_lines(
     prefs.map_or(lines, |p| p.0.wheel_zoom(lines))
 }
 
+/// In a scripted or headless run the MCP server starts off whatever the preferences say (it is
+/// on by default): such runs start alike on every machine, several at a time, and one port
+/// can't be all of theirs. A scenario may still turn it on.
+#[derive(Resource, Debug, Clone, Copy, Default)]
+pub struct McpStartsOff;
+
 fn load_preferences(
     store: Option<Res<DocumentStore>>,
+    mcp_off: Option<Res<McpStartsOff>>,
     mut prefs: ResMut<LocalPreferences>,
     mut appearance: ResMut<cadrs_ui::Appearance>,
 ) {
     if let Some(store) = store {
         prefs.0 = Preferences::load(store.0.root());
+    }
+    if mcp_off.is_some() {
+        prefs.0.mcp.enabled = false;
     }
     // Before the first window is made (a document opened at start builds it in Startup).
     cadrs_ui::i18n::set_language(prefs.0.language.code());

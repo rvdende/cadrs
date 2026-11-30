@@ -302,6 +302,8 @@ fn main() -> AppExit {
         app.insert_resource(cadrs_ui::Appearance::without_system());
         // Everything drawn where it rests, so steps never act on a moving button.
         app.insert_resource(cadrs_ui::spring::MotionSettings { enabled: false });
+        // No MCP server unless the scenario turns it on (several runs share the machine).
+        app.insert_resource(cadrs_app::preferences_ui::McpStartsOff);
         app.insert_resource(cadrs_app::ExportDirOverride(Some(
             opts.resolved_out_dir().join("exports"),
         )));
