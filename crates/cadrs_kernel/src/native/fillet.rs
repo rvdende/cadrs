@@ -12668,7 +12668,20 @@ fn trim(
                     let last = xs.len() - 1;
                     xs[0] = nb.verts[rv[j][0]].p;
                     xs[last] = nb.verts[rv[j][1]].p;
-                    let (c, c0, c1) = fit_cut(&xs, None, [None, None]);
+                    // Both rails leaving at one section (free edges square to the spine, as a
+                    // surface extruded from its sketch has): the end is that section's arc
+                    // itself, an exact circle, which a face built on it later (a Fill) shares
+                    // with this one; a curve fitted through its points would only lie near it.
+                    let section = Some(&exits[0].ball)
+                        .filter(|a| {
+                            let z = &exits[1].ball;
+                            (a.c - z.c).norm() <= tol::CONFUSION
+                                && (a.q[0].p - xs[0]).norm() <= tol::CONFUSION
+                                && (z.q[1].p - xs[last]).norm() <= tol::CONFUSION
+                                && (a.q[1].p - z.q[1].p).norm() <= tol::CONFUSION
+                        })
+                        .and_then(|a| a.arc());
+                    let (c, c0, c1) = section.unwrap_or_else(|| fit_cut(&xs, None, [None, None]));
                     across.push(add_edge(&mut nb, c, c0, c1, rv[j][0], rv[j][1]));
                 }
                 End::Chain { exits, links } => {
