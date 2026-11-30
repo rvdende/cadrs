@@ -1,6 +1,6 @@
 /target
 /dist
-/.claude/
+/.claude/*
 
 # Binary test/reference images stay local (the image scenario tests record a baseline on first run).
 /tests/golden/
@@ -24,3 +24,6 @@ __pycache__/
 
 # The AR4 mk2 robot's document, for the site's assembly picture (site/assembly.ron): local only.
 /fixtures/ar4_mk2.cadrs
+
+# The project's own slash commands are shared.
+!/.claude/commands/
