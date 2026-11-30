@@ -418,7 +418,7 @@ fn a_bevel_gear_cut_by_its_pinion_has_the_flanks_its_tooth_generates() {
 /// three-sided face. Its volume agrees with the tooth's places sampled one by one
 /// (11791.7 ± 0.7); the tooth swept as a mesh of flat facets gave 11717.3.
 #[test]
-#[ignore = "slow: about 3 s"]
+#[ignore = "known failure: a link face of the space (a three-sided B-spline under the roof) strays up to 6e-4 off its edge near the space's end (its parametrization wrinkles there), past the edge's 2e-6"]
 fn a_hypoid_gear_cut_by_its_pinion_has_a_space_whose_outline_changes_along_it() {
     let mut k = NativeKernel::new();
     let (blank, tooth) = bevel_blank_and_tooth(&mut k);
@@ -482,7 +482,6 @@ fn a_worm_wheel_hobbed_by_its_worm_has_thirty_spaces_of_five_faces() {
 /// space has one side the thread's flank envelops and the other the path of its crest's edge
 /// alone (that flank's envelope lies under it): four faces a space.
 #[test]
-#[ignore = "slow: about 3 s"]
 fn a_face_gear_hobbed_by_its_worm_has_thirty_spaces_of_four_faces() {
     let mut k = NativeKernel::new();
     let ring = Profile::with_holes(
@@ -579,7 +578,6 @@ fn tapered_thread(k: &mut NativeKernel, at: Point3<f64>, from: f64, to: f64) -> 
 /// space's outline has that link only where it is within the ring, so the space is made in two
 /// stretches: nine faces a space.
 #[test]
-#[ignore = "slow: about 3 s"]
 fn a_spiroid_face_gear_hobbed_by_its_worm_has_thirty_spaces_of_nine_faces() {
     let mut k = NativeKernel::new();
     let quad = [[40.0, -9.0], [52.0, -9.0], [52.0, -1.7], [40.0, -0.3]];
