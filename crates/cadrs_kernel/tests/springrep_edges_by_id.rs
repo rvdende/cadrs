@@ -225,7 +225,6 @@ fn a_shaped_blend_names_what_it_makes_under_its_feature() {
     let law = FilletLaw {
         edge: edges[0],
         radii: vec![(0.0, 2.0), (1.0, 2.0)],
-        slopes: Vec::new(),
     };
     let radii = k.fillet_variable(b, &[law], true).unwrap().bodies[0];
     assert_eq!(k.face_count(radii).unwrap(), 7);

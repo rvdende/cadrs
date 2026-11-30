@@ -4412,6 +4412,7 @@ pub fn fillet_laws_local(
     k: &mut NativeKernel,
     body: BodyId,
     laws: &[FilletLaw],
+    slopes: &[Vec<f64>],
 ) -> Result<OpResult> {
     let b = std::sync::Arc::clone(k.get(body)?);
     if !laws
@@ -4430,13 +4431,15 @@ pub fn fillet_laws_local(
     // (Each law's points in order, its slopes with them.)
     let (edges, slopes): (Vec<super::fillet::RadiusLaw>, Vec<super::fillet::Slopes>) = laws
         .iter()
-        .map(|l| {
-            let smooth = l.slopes.len() == l.radii.len();
+        .enumerate()
+        .map(|(j, l)| {
+            let d: &[f64] = slopes.get(j).map_or(&[], |s| &s[..]);
+            let smooth = d.len() == l.radii.len();
             let mut pts: Vec<(f64, f64, f64)> = l
                 .radii
                 .iter()
                 .enumerate()
-                .map(|(i, &(t, r))| (t, r, if smooth { l.slopes[i] } else { 0.0 }))
+                .map(|(i, &(t, r))| (t, r, if smooth { d[i] } else { 0.0 }))
                 .collect();
             pts.sort_by(|a, c| a.0.total_cmp(&c.0));
             (
@@ -4486,23 +4489,26 @@ pub fn fillet_variable(
     k: &mut NativeKernel,
     body: BodyId,
     laws: &[FilletLaw],
+    slopes: &[Vec<f64>],
     _allow_overflow: bool,
 ) -> Result<OpResult> {
     let b = std::sync::Arc::clone(k.get(body)?);
     let real = real_edges(&b, &laws.iter().map(|l| l.edge).collect::<Vec<_>>())?;
-    let laws: Vec<FilletLaw> = laws
+    // (Each law's slopes with it, none where `slopes` runs out.)
+    let (laws, slopes): (Vec<FilletLaw>, Vec<Vec<f64>>) = laws
         .iter()
-        .filter(|l| real.contains(&l.edge))
-        .cloned()
-        .collect();
-    let laws = &laws[..];
+        .enumerate()
+        .filter(|(_, l)| real.contains(&l.edge))
+        .map(|(i, l)| (l.clone(), slopes.get(i).cloned().unwrap_or_default()))
+        .unzip();
+    let (laws, slopes) = (&laws[..], &slopes[..]);
     // Each ball must fit the faces where the law sets its radius.
     for l in laws {
         law_fits(&b, l)?;
     }
     // By local trimming first (any edge and faces), then the tool for straight edges between
     // flat faces.
-    let first = match fillet_laws_local(k, body, laws) {
+    let first = match fillet_laws_local(k, body, laws, slopes) {
         Ok(r) => return Ok(r),
         Err(e) => {
             if crate::native::env_flag!("CADRS_LOCAL_FILLET_ONLY") {
@@ -4515,7 +4521,7 @@ pub fn fillet_variable(
         }
     };
     // (A failure of the tool names the local fillet's too: the stage that gave up first.)
-    fillet_variable_tool(k, body, &b, laws).map_err(|e| e.after("the local fillet", &first))
+    fillet_variable_tool(k, body, &b, laws, slopes).map_err(|e| e.after("the local fillet", &first))
 }
 
 /// [`fillet_variable`] by a lofted tool: straight edges between flat faces.
@@ -4524,9 +4530,11 @@ fn fillet_variable_tool(
     body: BodyId,
     b: &Body,
     laws: &[FilletLaw],
+    slopes: &[Vec<f64>],
 ) -> Result<OpResult> {
     let mut cur = Tracked::of(b.clone());
-    for law in laws {
+    for (li, law) in laws.iter().enumerate() {
+        let dr: &[f64] = slopes.get(li).map_or(&[], |s| &s[..]);
         let e = law.edge.0 as usize;
         if e >= b.edges.len() || law.radii.is_empty() {
             return Err(KernelError::InvalidParameter(
@@ -4570,12 +4578,12 @@ fn fillet_variable_tool(
             pts.push((1.0, r));
         }
         // A smooth law: its spline sampled finely (the loft passes through the sections).
-        if law.slopes.len() == law.radii.len() && law.radii.len() > 1 {
+        if dr.len() == law.radii.len() && law.radii.len() > 1 {
             let n = 16 * (pts.len() - 1);
             pts = (0..=n)
                 .map(|i| {
                     let f = i as f64 / n as f64;
-                    (f, law.radius_at(f))
+                    (f, law.radius_at_smooth(dr, f))
                 })
                 .collect();
         }

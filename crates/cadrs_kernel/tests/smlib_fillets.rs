@@ -80,7 +80,6 @@ fn blend_laws(file: &str, laws: &[(usize, f64, f64)], e: &Expect) -> Result<(), 
                 FilletLaw {
                     edge: *id,
                     radii: vec![(0.0, a), (1.0, c)],
-                    slopes: Vec::new(),
                 }
             })
             .collect();

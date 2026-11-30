@@ -78,7 +78,6 @@ fn three_radii_at_a_corner_close_with_a_ball_and_cones() {
         .map(|(p, r)| FilletLaw {
             edge: edge_at(&k, b, *p),
             radii: vec![(0.0, r), (1.0, r)],
-            slopes: Vec::new(),
         })
         .collect();
     let out = k.fillet_variable(b, &laws, true).unwrap().bodies[0];

@@ -2018,14 +2018,9 @@ pub struct ChamferLaw {
 pub struct FilletLaw {
     /// The edge.
     pub edge: EdgeId,
-    /// `(t, r)` pairs: radius `r` (mm) at fraction `t` of the edge, interpolated between.
+    /// `(t, r)` pairs: radius `r` (mm) at fraction `t` of the edge, interpolated between
+    /// (linearly; smoothly with slopes, [`crate::Kernel::fillet_variable_smooth`]).
     pub radii: Vec<(f64, f64)>,
-    /// The radius's slope dr/dt (mm per unit of fraction) at each of `radii`'s points, one each:
-    /// the radius is then the cubic Hermite spline through them (a smooth transition, C1; a
-    /// chain's edges given the same slope at the vertex they share, per unit of length, meet
-    /// smoothly). Empty: the radius runs linearly between the points (a straight transition).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub slopes: Vec<f64>,
 }
 
 /// The slopes dr/ds of a smooth transition through `stations` (s, r): distance along a chain
@@ -2079,20 +2074,25 @@ pub fn smooth_slopes(stations: &[(f64, f64)], closed: bool) -> Vec<f64> {
 impl FilletLaw {
     /// The law of `radii` on `edge`, linear between them.
     pub fn linear(edge: EdgeId, radii: Vec<(f64, f64)>) -> Self {
-        Self {
-            edge,
-            radii,
-            slopes: Vec::new(),
-        }
+        Self { edge, radii }
     }
 
-    /// The radius at fraction `t` of the edge (the end values past the ends).
+    /// The radius at fraction `t` of the edge (the end values past the ends), linear between
+    /// the points.
     pub fn radius_at(&self, t: f64) -> f64 {
+        self.radius_at_smooth(&[], t)
+    }
+
+    /// [`Self::radius_at`] with `slopes`: the radius's slope dr/dt (mm per unit of fraction) at
+    /// each of `radii`'s points, one each, the radius then the cubic Hermite spline through them
+    /// (a smooth transition, C1; a chain's edges given the same slope at the vertex they share,
+    /// per unit of length, meet smoothly). Empty (or not one a point): linear.
+    pub fn radius_at_smooth(&self, slopes: &[f64], t: f64) -> f64 {
         let mut pts: Vec<(f64, f64, f64)> = self
             .radii
             .iter()
             .enumerate()
-            .map(|(i, &(f, r))| (f, r, self.slopes.get(i).copied().unwrap_or(f64::NAN)))
+            .map(|(i, &(f, r))| (f, r, slopes.get(i).copied().unwrap_or(f64::NAN)))
             .collect();
         pts.sort_by(|a, c| a.0.total_cmp(&c.0));
         let Some(first) = pts.first() else {
@@ -2109,7 +2109,7 @@ impl FilletLaw {
         let (a, c) = (pts[i - 1], pts[i]);
         let h = (c.0 - a.0).max(1e-300);
         let f = (t - a.0) / h;
-        if self.slopes.len() != self.radii.len() {
+        if slopes.len() != self.radii.len() {
             return a.1 + (c.1 - a.1) * f;
         }
         let (f2, f3) = (f * f, f * f * f);

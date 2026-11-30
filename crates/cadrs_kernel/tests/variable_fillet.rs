@@ -146,11 +146,14 @@ fn a_smooth_variable_fillet_removes_its_sections() {
     let level = FilletLaw {
         edge,
         radii: vec![(0.0, 2.0), (1.0, 4.0)],
-        slopes: vec![0.0, 0.0],
     };
+    let flat = vec![0.0, 0.0];
     let r = |t: f64| 2.0 + 2.0 * (3.0 * t * t - 2.0 * t * t * t);
-    assert!((level.radius_at(0.3) - r(0.3)).abs() < 1e-12);
-    let out = k.fillet_variable(b, &[level], true).unwrap().bodies[0];
+    assert!((level.radius_at_smooth(&flat, 0.3) - r(0.3)).abs() < 1e-12);
+    let out = k
+        .fillet_variable_smooth(b, &[level], &[flat], true)
+        .unwrap()
+        .bodies[0];
     valid(&k, out);
     let want = removed_straight(&r, L);
     let got = 6000.0 - volume(&k, out);
@@ -158,17 +161,18 @@ fn a_smooth_variable_fillet_removes_its_sections() {
 
     let pts = vec![(0.0, 2.0), (0.4, 3.5), (1.0, 2.5)];
     let slopes = smooth_slopes(&pts, false);
-    let three = FilletLaw {
-        edge,
-        radii: pts,
-        slopes,
-    };
+    let three = FilletLaw { edge, radii: pts };
     let out = k
-        .fillet_variable(b, std::slice::from_ref(&three), true)
+        .fillet_variable_smooth(
+            b,
+            std::slice::from_ref(&three),
+            std::slice::from_ref(&slopes),
+            true,
+        )
         .unwrap()
         .bodies[0];
     valid(&k, out);
-    let want = removed_straight(&|t| three.radius_at(t), L);
+    let want = removed_straight(&|t| three.radius_at_smooth(&slopes, t), L);
     let got = 6000.0 - volume(&k, out);
     assert!((got - want).abs() < 1e-6 * want, "{got} vs {want}");
     // Smooth through its points, and more than the straight transition removes there (the
@@ -201,17 +205,22 @@ fn a_variable_fillet_round_a_closed_edge() {
         .find(|e| e.mid.z > 9.0)
         .expect("the top edge");
     let pts = vec![(0.0, 2.0), (0.5, 3.0), (1.0, 2.0)];
+    let slopes = smooth_slopes(&pts, true);
     let law = FilletLaw {
         edge: top.id,
-        slopes: smooth_slopes(&pts, true),
         radii: pts,
     };
     let out = k
-        .fillet_variable(b, std::slice::from_ref(&law), true)
+        .fillet_variable_smooth(
+            b,
+            std::slice::from_ref(&law),
+            std::slice::from_ref(&slopes),
+            true,
+        )
         .unwrap()
         .bodies[0];
     valid(&k, out);
-    let want = removed_round(&|t| law.radius_at(t), 2.0 * PI * big, big);
+    let want = removed_round(&|t| law.radius_at_smooth(&slopes, t), 2.0 * PI * big, big);
     let got = v0 - volume(&k, out);
     assert!((got - want).abs() < 1e-6 * want, "{got} vs {want}");
 }
@@ -271,32 +280,41 @@ fn a_smooth_variable_fillet_along_a_tangent_chain() {
     }
     let slopes = smooth_slopes(&stations, true);
     let mut laws = Vec::new();
+    let mut law_slopes = Vec::new();
     let mut want = 0.0;
     for (i, (e, forward)) in order.iter().enumerate() {
         let (ra, rc) = (stations[i].1, stations[i + 1].1);
         let (ma, mc) = (slopes[i] * e.length, slopes[i + 1] * e.length);
-        let law = if *forward {
-            FilletLaw {
-                edge: e.id,
-                radii: vec![(0.0, ra), (1.0, rc)],
-                slopes: vec![ma, mc],
-            }
+        let (law, d) = if *forward {
+            (
+                FilletLaw {
+                    edge: e.id,
+                    radii: vec![(0.0, ra), (1.0, rc)],
+                },
+                vec![ma, mc],
+            )
         } else {
-            FilletLaw {
-                edge: e.id,
-                radii: vec![(0.0, rc), (1.0, ra)],
-                slopes: vec![-mc, -ma],
-            }
+            (
+                FilletLaw {
+                    edge: e.id,
+                    radii: vec![(0.0, rc), (1.0, ra)],
+                },
+                vec![-mc, -ma],
+            )
         };
-        let r = |t: f64| law.radius_at(t);
+        let r = |t: f64| law.radius_at_smooth(&d, t);
         want += if i % 2 == 0 {
             removed_round(&r, e.length, big)
         } else {
             removed_straight(&r, e.length)
         };
         laws.push(law);
+        law_slopes.push(d);
     }
-    let out = k.fillet_variable(b, &laws, true).unwrap().bodies[0];
+    let out = k
+        .fillet_variable_smooth(b, &laws, &law_slopes, true)
+        .unwrap()
+        .bodies[0];
     valid(&k, out);
     let got = v0 - volume(&k, out);
     // (A changing radius's strips are B-splines fitted to 1e-6 of the size round the half

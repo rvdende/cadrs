@@ -409,7 +409,8 @@ impl Rebuilder {
             Some((Point3::new(point[0], point[1], point[2]), v.radius))
         };
         let vertices: Vec<(Point3<f64>, f64)> = x.vertices.iter().filter_map(vertex_at).collect();
-        let mut laws: Vec<Vec<cadrs_kernel::FilletLaw>> = Vec::new();
+        // (Each group's laws, and their slopes for a smooth transition.)
+        let mut laws: Vec<(Vec<cadrs_kernel::FilletLaw>, Vec<Vec<f64>>)> = Vec::new();
         for g in &groups {
             let mut all: Vec<EdgeId> = Vec::new();
             // Each edge's chain (its index in `chains`): a smooth law runs on across a vertex
@@ -470,22 +471,21 @@ impl Rebuilder {
             } else {
                 vec![Vec::new(); edges.len()]
             };
-            laws.push(
+            laws.push((
                 edges
                     .into_iter()
-                    .zip(slopes)
-                    .map(|(l, slopes)| cadrs_kernel::FilletLaw {
+                    .map(|l| cadrs_kernel::FilletLaw {
                         edge: l.edge,
                         radii: l.radii,
-                        slopes,
                     })
-                    .collect(),
-            );
+                    .collect::<Vec<_>>(),
+                slopes,
+            ));
         }
         let bodies = groups.iter().map(|g| (g.part, g.body)).collect();
         let overflow = x.allow_overflow;
         self.per_part(id, "Fillet", state, bodies, |k, i, body| {
-            k.fillet_variable(body, &laws[i], overflow)
+            k.fillet_variable_smooth(body, &laws[i].0, &laws[i].1, overflow)
         })
     }
 

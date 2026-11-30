@@ -2241,10 +2241,20 @@ impl Kernel for NativeKernel {
         laws: &[FilletLaw],
         allow_overflow: bool,
     ) -> Result<OpResult> {
+        self.fillet_variable_smooth(body, laws, &[], allow_overflow)
+    }
+
+    fn fillet_variable_smooth(
+        &mut self,
+        body: BodyId,
+        laws: &[FilletLaw],
+        slopes: &[Vec<f64>],
+        allow_overflow: bool,
+    ) -> Result<OpResult> {
         dump(
             "fillet_variable",
             self.get(body)?,
-            &format!("{laws:?} overflow {allow_overflow}"),
+            &format!("{laws:?} slopes {slopes:?} overflow {allow_overflow}"),
         );
         self.at_working_size(body, |k, body, by| {
             let laws: Vec<FilletLaw> = laws
@@ -2252,10 +2262,13 @@ impl Kernel for NativeKernel {
                 .map(|l| FilletLaw {
                     edge: l.edge,
                     radii: l.radii.iter().map(|&(s, r)| (s, r * by)).collect(),
-                    slopes: l.slopes.iter().map(|d| d * by).collect(),
                 })
                 .collect();
-            let r = super::blend::fillet_variable(k, body, &laws, allow_overflow);
+            let slopes: Vec<Vec<f64>> = slopes
+                .iter()
+                .map(|s| s.iter().map(|d| d * by).collect())
+                .collect();
+            let r = super::blend::fillet_variable(k, body, &laws, &slopes, allow_overflow);
             let r = k.dumped(&r);
             k.colored(r)
         })

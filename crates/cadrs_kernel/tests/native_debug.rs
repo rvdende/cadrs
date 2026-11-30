@@ -1733,7 +1733,6 @@ fn debug_variable_nine() {
         &[FilletLaw {
             edge: edge.id,
             radii,
-            slopes: Vec::new(),
         }],
         true,
     );

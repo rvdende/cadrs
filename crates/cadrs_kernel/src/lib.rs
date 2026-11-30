@@ -1215,6 +1215,24 @@ pub trait Kernel {
         allow_overflow: bool,
     ) -> Result<OpResult>;
 
+    /// [`Self::fillet_variable`] with a smooth transition: `slopes[i]` is the radius's slope
+    /// dr/dt (mm per unit of fraction) at each of `laws[i]`'s points, one each, its radius the
+    /// cubic Hermite spline through them (C1; a chain's edges given the same slope at the vertex
+    /// they share, per unit of length, meet smoothly). A law with no slopes (or `slopes`
+    /// shorter than `laws`) is linear.
+    fn fillet_variable_smooth(
+        &mut self,
+        body: BodyId,
+        laws: &[FilletLaw],
+        slopes: &[Vec<f64>],
+        allow_overflow: bool,
+    ) -> Result<OpResult> {
+        if slopes.iter().all(|s| s.is_empty()) {
+            return self.fillet_variable(body, laws, allow_overflow);
+        }
+        Err(KernelError::Unsupported("smooth variable fillets"))
+    }
+
     /// A chamfer whose distances vary along each edge (a variable chamfer): each law's
     /// distances across its two faces, measured square to the edge along them, the chamfer the
     /// ruled surface between the two contact curves they give. Exact where the faces run
