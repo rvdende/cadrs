@@ -204,7 +204,7 @@ pub use toast::{
     show_toast_for, toast_action,
 };
 pub use toolbar::{Kbd, ToolButton, toolbar_separator};
-pub use tooltip::{Tooltip, TooltipStyle};
+pub use tooltip::{Tooltip, TooltipFigure, TooltipStyle};
 pub use tree::{TreeItem, TreeRowToggle, TreeRowToggled, TreeToggle, tree_guide};
 pub use variable_list::{
     ListedVariable, NewVariable, VariableList, VariableListNode, complete_variable, list_key,

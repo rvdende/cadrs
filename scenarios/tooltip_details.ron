@@ -1,7 +1,8 @@
 // #377: a toolbar button's tooltip says more once the pointer has stayed on it: under the
 // tool's name and shortcut, what the documentation says about the tool
 // (`cadrs_app::tool_details`, from `docs/src/features/`).
-// 01 Extrude: its section's first paragraph and the start of its list of options.
+// 01 Extrude: its example (New / Add, Remove, Intersect, each extruding a circle on a block,
+//    over and over), then its section's first paragraph and the start of its list of options.
 // 02 Line, in a sketch: its row of the Drawing table ("How it draws").
 // 03 the constraints' button (Coincident): what the constraint takes.
 Scenario(
@@ -15,7 +16,14 @@ Scenario(
         WaitFor("tooltip-detail"),
         ExpectText("tooltip", "straight out of their plane"),
         ExpectText("tooltip", "Faces and sketch regions to extrude"),
+        // Its example, in three small views (`cadrs_app::tool_demo`).
+        WaitFor("tool-demo-image"),
+        ExpectText("tool-demo-captions", "Remove"),
+        ExpectText("tool-demo-captions", "Intersect"),
+        Wait(40),
         Screenshot("01-extrude-detail"),
+        Wait(70),
+        Screenshot("01b-extrude-detail-grown"),
         Click(ui("sketch")),
         WaitFor("sketch-dialog"),
         Click(ui("feature-top")),

@@ -583,6 +583,16 @@ fn update_tooltips(
                         r.spawn((tooltip_keycap(t, cap), Pickable::IGNORE));
                     }
                 });
+                // Where the app may show the tool at work ([`TooltipFigure`]); empty otherwise.
+                b.spawn((
+                    Name::new("tooltip-figure"),
+                    TooltipFigure(e),
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                ));
                 for block in blocks {
                     let mut row = b.spawn((
                         Name::new("tooltip-detail"),
@@ -700,7 +710,17 @@ fn update_tooltips(
 }
 
 /// How wide a tooltip's detail card is (logical px).
-const DETAIL_WIDTH: f32 = 330.0;
+pub const DETAIL_WIDTH: f32 = 330.0;
+
+/// How wide the inside of a detail card is (logical px): what a [`TooltipFigure`] has.
+pub const FIGURE_WIDTH: f32 = DETAIL_WIDTH - 20.0;
+
+/// The place in a detail card, between the tool's name and what is written about it, for a
+/// picture of the tool at work: an empty column the app fills (cadrs: a small view of the
+/// tool's example, `cadrs_app::tool_demo`) when it has one for the element the card is of
+/// (this entity, by its `Name`). It goes with the card.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct TooltipFigure(pub Entity);
 
 /// A block of a tooltip's detail: a paragraph, or a list item, as runs of text that are bold
 /// or not.
