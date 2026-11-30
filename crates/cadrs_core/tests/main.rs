@@ -28,7 +28,6 @@ mod course_linked;
 mod course_pneumatic;
 mod course_test_drive;
 mod debug_document;
-mod deferred_regeneration;
 mod derived;
 mod derived_board;
 mod direct_edit;

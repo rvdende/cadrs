@@ -76,3 +76,8 @@ harness = false
 [[test]]
 name = "core"
 path = "tests/main.rs"
+
+# Its own program: it turns deferred regeneration on for the whole process
+# (`parts::defer_regeneration`), which would defer the other tests' sketches too.
+[[test]]
+name = "deferred_regeneration"

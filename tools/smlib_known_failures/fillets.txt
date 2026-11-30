@@ -11,7 +11,6 @@ case_116_filleted_box
 case_119_l_shaped_box
 case_120_shell_fillet
 case_121_6_sided_corner
-case_122_cyl_sphere
 case_125_pyramid
 case_127_extrusion0206
 case_128_shell_fillet2

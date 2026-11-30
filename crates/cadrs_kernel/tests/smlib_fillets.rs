@@ -679,20 +679,17 @@ fn case_121_6_sided_corner() {
 /// SMLib (the oracle) fails: fillet failed (1007).
 #[test]
 fn case_122_cyl_sphere() {
-    known_failure(
-        blend(
-            "cyl_sphere.smb",
-            &[],
-            false,
-            Op::Fillet(0.5),
-            &Expect {
-                edges: Some(8),
-                ..Expect::default()
-            },
-        ),
-        "fillets",
-        "case_122_cyl_sphere",
-    );
+    blend(
+        "cyl_sphere.smb",
+        &[],
+        false,
+        Op::Fillet(0.5),
+        &Expect {
+            edges: Some(8),
+            ..Expect::default()
+        },
+    )
+    .unwrap();
 }
 
 /// SMLib fillet test 123: `corner_box.smb`, radius 1.0, edges all but [].

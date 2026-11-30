@@ -1188,14 +1188,27 @@ fn sharp_edges(b: &Body, edges: &[EdgeId]) -> Result<Vec<EdgeId>> {
 /// The picked edges less degenerate ones (a pole's, an apex's): OCCT's blends pass over them
 /// (`BRepFilletAPI` adds no contour for one), and there's nothing to round there.
 pub(crate) fn real_edges(b: &Body, edges: &[EdgeId]) -> Result<Vec<EdgeId>> {
+    // (Nor a seam: one face's own edge on both sides, smooth, nothing there to blend; a pick of
+    // every edge of a part has its cylinders' and spheres' seams.)
+    let seam = |e: usize| {
+        let mut on = b.faces.iter().filter_map(|f| {
+            let n = f.loops.iter().flatten().filter(|c| c.edge == e).count();
+            (n > 0).then_some(n)
+        });
+        matches!((on.next(), on.next()), (Some(2), None))
+    };
     let kept: Vec<EdgeId> = edges
         .iter()
         .copied()
-        .filter(|e| b.edges.get(e.0 as usize).is_none_or(|ed| !ed.degenerate))
+        .filter(|e| {
+            b.edges
+                .get(e.0 as usize)
+                .is_none_or(|ed| !ed.degenerate && !seam(e.0 as usize))
+        })
         .collect();
     if kept.is_empty() && !edges.is_empty() {
         return Err(KernelError::InvalidParameter(
-            "A degenerate edge can't be blended".into(),
+            "A degenerate edge or a seam can't be blended".into(),
         ));
     }
     Ok(kept)
