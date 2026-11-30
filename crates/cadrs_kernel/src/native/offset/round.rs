@@ -1687,6 +1687,9 @@ pub fn shell(k: &mut NativeKernel, body: BodyId, spec: &ShellSpec) -> Result<OpR
                     break;
                 }
                 Err(e) => {
+                    if crate::native::env_flag!("CADRS_SHELL_DEBUG") {
+                        eprintln!("shell: way {i} of making the cavity: {e}");
+                    }
                     first.get_or_insert(e);
                 }
             }
