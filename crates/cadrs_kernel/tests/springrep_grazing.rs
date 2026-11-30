@@ -177,7 +177,7 @@ fn mouthed(k: &mut NativeKernel) -> BodyId {
 }
 
 #[test]
-#[ignore = "cadrs leaves an open shell or loses volume where cylinders lie a micron off each other's axis"]
+#[ignore = "cadrs drops a sliver face 1e-6 wide, ten times its point tolerance: lowered 4.2e-6 into the mouth's cone, the insert's end cap meets the body only in a crescent 1e-6 wide (its circle outside the cone's, 5.2e-6 off its axis); that face is left out and the shell closed over it, 1% of the volume lost"]
 fn an_insert_turned_a_hair_off_its_holes_axis_shares_the_crescent_between_them() {
     let mut k = NativeKernel::new();
     let holed = mouthed(&mut k);
