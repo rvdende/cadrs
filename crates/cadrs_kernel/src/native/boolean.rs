@@ -6624,7 +6624,12 @@ pub(crate) fn assemble_shells_with(b: &mut Body, terms: Option<&[f64]>) -> Resul
         join_twin_edges(b);
     }
     drop_open_slivers(b);
-    split_nonmanifold(b);
+    // (By springrep's rules a contact stays: the pieces touching along an edge are one shell
+    // through it, the edge used by four faces, and those touching at a vertex are joined below.)
+    let springrep = super::tol::rules() == super::tol::KernelRules::Springrep;
+    if !springrep {
+        split_nonmanifold(b);
+    }
     let ef = b.edge_faces();
     let nf = b.faces.len();
     let mut comp = vec![usize::MAX; nf];
@@ -6652,6 +6657,45 @@ pub(crate) fn assemble_shells_with(b: &mut Body, terms: Option<&[f64]>) -> Resul
         }
         fs.sort();
         shells.push(fs);
+    }
+    // By springrep's rules, shells that share a vertex (pieces touching at a point) are one.
+    if springrep && shells.len() > 1 {
+        let mut root: Vec<usize> = (0..shells.len()).collect();
+        fn find(r: &mut [usize], mut i: usize) -> usize {
+            while r[i] != i {
+                r[i] = r[r[i]];
+                i = r[i];
+            }
+            i
+        }
+        let mut by_vertex: HashMap<usize, usize> = HashMap::default();
+        for (si, fs) in shells.iter().enumerate() {
+            for &f in fs {
+                for c in b.faces[f].loops.iter().flatten() {
+                    for v in b.edges[c.edge].v {
+                        let s0 = *by_vertex.entry(v).or_insert(si);
+                        let (a, z) = (find(&mut root, s0), find(&mut root, si));
+                        if a != z {
+                            root[a.max(z)] = a.min(z);
+                        }
+                    }
+                }
+            }
+        }
+        let mut merged: Vec<Vec<usize>> = Vec::new();
+        let mut at: HashMap<usize, usize> = HashMap::default();
+        for (si, fs) in shells.iter().enumerate() {
+            let r = find(&mut root, si);
+            let k = *at.entry(r).or_insert_with(|| {
+                merged.push(Vec::new());
+                merged.len() - 1
+            });
+            merged[k].extend(fs.iter().copied());
+        }
+        for fs in &mut merged {
+            fs.sort();
+        }
+        shells = merged;
     }
     // Closed shells: every non-degenerate edge used twice.
     b.shells.clear();

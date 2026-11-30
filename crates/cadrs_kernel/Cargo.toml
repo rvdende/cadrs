@@ -54,3 +54,8 @@ path = "tests/main.rs"
 # (`mass::set_gpu`), which would change the other tests' results.
 [[test]]
 name = "gpu"
+
+# Its own program: it follows springrep's rules (`KernelRules::Springrep`), which are the whole
+# process's.
+[[test]]
+name = "springrep_touching"

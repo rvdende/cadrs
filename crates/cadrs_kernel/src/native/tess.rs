@@ -2712,14 +2712,23 @@ pub struct MeshCheck {
     pub edges: usize,
     /// Sides with one triangle (a hole, or a sheet's border).
     pub open: usize,
-    /// Sides with more than two triangles, or two the same way round.
+    /// Sides with more than two triangles, or two the same way round (not radial ones).
     pub bad: usize,
+    /// Sides with as many triangles each way, more than one (a solid touching itself along an
+    /// edge: four faces there, by springrep's rules).
+    pub radial: usize,
 }
 
 impl MeshCheck {
     /// Every side shared by exactly two triangles, once each way: a closed, consistently
     /// oriented surface.
     pub fn is_watertight(&self) -> bool {
+        self.open == 0 && self.bad == 0 && self.radial == 0
+    }
+
+    /// Closed and consistently oriented, sides where the solid touches itself (radial: as many
+    /// triangles each way) allowed: a non-manifold solid's mesh.
+    pub fn is_closed_radial(&self) -> bool {
         self.open == 0 && self.bad == 0
     }
 }
@@ -2770,6 +2779,7 @@ pub fn check_triangles(tris: impl IntoIterator<Item = [P3; 3]>) -> MeshCheck {
         match (f, b) {
             (1, 1) => {}
             (1, 0) | (0, 1) => c.open += 1,
+            (f, b) if f == b => c.radial += 1,
             _ => c.bad += 1,
         }
     }

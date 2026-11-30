@@ -181,7 +181,7 @@ impl NativeKernel {
     pub fn set_rules(&mut self, rules: super::tol::KernelRules) -> Result<()> {
         use super::tol::{KernelRules, Tolerances};
         self.set_tolerances(match rules {
-            KernelRules::Cadrs => Tolerances::default(),
+            KernelRules::Cadrs | KernelRules::Springrep => Tolerances::default(),
             KernelRules::Parasolid => Tolerances::parasolid(),
         })?;
         super::tol::set_rules(rules);

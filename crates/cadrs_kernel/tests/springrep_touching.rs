@@ -8,13 +8,22 @@
 //! its edges four faces use (radial edges) are counted here by geometry: edges along one curve,
 //! their face uses added up.
 
-use crate::springrep_port;
+mod springrep_port;
 
 use std::f64::consts::PI;
 
 use cadrs_kernel::native::NativeKernel;
 use cadrs_kernel::*;
 use springrep_port::*;
+
+/// A kernel following springrep's rules (touching pieces one solid): for the whole process,
+/// which is why these tests are a program of their own.
+fn springrep_kernel() -> NativeKernel {
+    let mut k = NativeKernel::new();
+    k.set_rules(cadrs_kernel::native::tol::KernelRules::Springrep)
+        .unwrap();
+    k
+}
 
 /// springrep's test `cone`: base radius `r`, height `h`, standing on its apex at `apex`, opening
 /// along `up` (±1): the meridian (0,0), (r, up·h), (0, up·h) on (apex, z = −Y, x = X) about Z.
@@ -64,18 +73,16 @@ fn edge_pair(k: &mut NativeKernel) -> BodyId {
 }
 
 #[test]
-#[ignore = "cadrs keeps solids that only touch apart and makes no edge where faces are tangent (springrep: one non-manifold solid)"]
 fn blocks_touching_along_an_edge_unite_round_it() {
-    let mut k = NativeKernel::new();
+    let mut k = springrep_kernel();
     let u = edge_pair(&mut k);
     assert_touching(&mut k, u, 2000.0, 1200.0);
     assert_eq!(four_face_edges(&k, u), 1);
 }
 
 #[test]
-#[ignore = "cadrs keeps solids that only touch apart and makes no edge where faces are tangent (springrep: one non-manifold solid)"]
 fn blocks_touching_at_a_corner_unite_there() {
-    let mut k = NativeKernel::new();
+    let mut k = springrep_kernel();
     let a = block(&mut k, [0.0, 0.0, 0.0], [10.0, 10.0, 10.0]);
     let b = block(&mut k, [10.0, 10.0, 10.0], [20.0, 20.0, 20.0]);
     let u = union(&mut k, a, b);
@@ -84,9 +91,9 @@ fn blocks_touching_at_a_corner_unite_there() {
 }
 
 #[test]
-#[ignore = "cadrs keeps solids that only touch apart and makes no edge where faces are tangent (springrep: one non-manifold solid)"]
+#[ignore = "known failure: the boolean makes no edge along a line where faces are tangent (a line contact)"]
 fn a_rod_lying_on_a_box_face_unites_along_the_line() {
-    let mut k = NativeKernel::new();
+    let mut k = springrep_kernel();
     let a = block(&mut k, [0.0, 0.0, 0.0], [20.0, 10.0, 10.0]);
     let c = rod(&mut k, [5.0, 5.0, 12.0], [1.0, 0.0, 0.0], 2.0, 10.0);
     let u = union(&mut k, a, c);
@@ -96,9 +103,9 @@ fn a_rod_lying_on_a_box_face_unites_along_the_line() {
 }
 
 #[test]
-#[ignore = "cadrs keeps solids that only touch apart and makes no edge where faces are tangent (springrep: one non-manifold solid)"]
+#[ignore = "known failure: the boolean makes no edge along a line where faces are tangent (a line contact)"]
 fn a_box_less_an_inscribed_cylinder_is_four_corners_in_a_ring() {
-    let mut k = NativeKernel::new();
+    let mut k = springrep_kernel();
     let a = block(&mut k, [0.0, 0.0, 0.0], [10.0, 10.0, 8.0]);
     let c = rod(&mut k, [5.0, 5.0, -1.0], [0.0, 0.0, 1.0], 5.0, 10.0);
     let d = difference(&mut k, a, c);
@@ -108,9 +115,9 @@ fn a_box_less_an_inscribed_cylinder_is_four_corners_in_a_ring() {
 }
 
 #[test]
-#[ignore = "cadrs keeps solids that only touch apart and makes no edge where faces are tangent (springrep: one non-manifold solid)"]
+#[ignore = "known failure: the boolean makes no edge along a line where faces are tangent (a line contact)"]
 fn a_block_less_a_bore_flush_to_its_top_touches_itself_along_a_line() {
-    let mut k = NativeKernel::new();
+    let mut k = springrep_kernel();
     let a = block(&mut k, [0.0, 0.0, 0.0], [12.0, 10.0, 8.0]);
     let c = rod(&mut k, [-1.0, 5.0, 5.0], [1.0, 0.0, 0.0], 3.0, 14.0);
     let d = difference(&mut k, a, c);
@@ -120,9 +127,9 @@ fn a_block_less_a_bore_flush_to_its_top_touches_itself_along_a_line() {
 }
 
 #[test]
-#[ignore = "cadrs keeps solids that only touch apart and makes no edge where faces are tangent (springrep: one non-manifold solid)"]
+#[ignore = "known failure: the boolean makes no edge along a line where faces are tangent (a line contact)"]
 fn a_rod_inside_a_box_against_a_wall_leaves_a_void_touching_it() {
-    let mut k = NativeKernel::new();
+    let mut k = springrep_kernel();
     let a = block(&mut k, [0.0, 0.0, 0.0], [10.0, 10.0, 10.0]);
     let c = rod(&mut k, [2.0, 5.0, 2.0], [0.0, 0.0, 1.0], 2.0, 6.0);
     let d = difference(&mut k, a, c);
@@ -133,7 +140,7 @@ fn a_rod_inside_a_box_against_a_wall_leaves_a_void_touching_it() {
 
 #[test]
 fn a_cube_less_a_ball_touching_its_six_faces_keeps_the_void() {
-    let mut k = NativeKernel::new();
+    let mut k = springrep_kernel();
     let a = block(&mut k, [0.0, 0.0, 0.0], [10.0, 10.0, 10.0]);
     let s = ball(&mut k, [5.0, 5.0, 5.0], 5.0);
     let d = difference(&mut k, a, s);
@@ -146,9 +153,8 @@ fn a_cube_less_a_ball_touching_its_six_faces_keeps_the_void() {
 }
 
 #[test]
-#[ignore = "cadrs keeps solids that only touch apart and makes no edge where faces are tangent (springrep: one non-manifold solid)"]
 fn a_touching_result_combined_with_itself_keeps_its_contact() {
-    let mut k = NativeKernel::new();
+    let mut k = springrep_kernel();
     let u = edge_pair(&mut k);
     for op in [BoolOp::Intersect, BoolOp::Union] {
         let u2 = moved(&mut k, u, &Transform::identity());
@@ -159,9 +165,9 @@ fn a_touching_result_combined_with_itself_keeps_its_contact() {
 }
 
 #[test]
-#[ignore = "cadrs keeps solids that only touch apart and makes no edge where faces are tangent (springrep: one non-manifold solid)"]
+#[ignore = "known failure: the boolean makes no vertex inside a face where a surface touches it at a point"]
 fn balls_touching_at_a_point_unite_there() {
-    let mut k = NativeKernel::new();
+    let mut k = springrep_kernel();
     let a = ball(&mut k, [5.0, 0.0, 0.0], 5.0);
     let b = ball(&mut k, [15.0, 0.0, 0.0], 5.0);
     let u = union(&mut k, a, b);
@@ -171,9 +177,9 @@ fn balls_touching_at_a_point_unite_there() {
 }
 
 #[test]
-#[ignore = "cadrs keeps solids that only touch apart and makes no edge where faces are tangent (springrep: one non-manifold solid)"]
+#[ignore = "known failure: the boolean makes no vertex inside a face where a surface touches it at a point"]
 fn a_ball_on_a_box_face_unites_at_a_point() {
-    let mut k = NativeKernel::new();
+    let mut k = springrep_kernel();
     let a = block(&mut k, [0.0, 0.0, 0.0], [10.0, 10.0, 10.0]);
     let s = ball(&mut k, [5.0, 5.0, 13.0], 3.0);
     let u = union(&mut k, a, s);
@@ -182,9 +188,9 @@ fn a_ball_on_a_box_face_unites_at_a_point() {
 }
 
 #[test]
-#[ignore = "cadrs keeps solids that only touch apart and makes no edge where faces are tangent (springrep: one non-manifold solid)"]
+#[ignore = "known failure: the boolean makes no vertex inside a face where a surface touches it at a point"]
 fn balls_touching_at_a_point_combine_as_inputs() {
-    let mut k = NativeKernel::new();
+    let mut k = springrep_kernel();
     let a = ball(&mut k, [5.0, 0.0, 0.0], 5.0);
     let b = ball(&mut k, [15.0, 0.0, 0.0], 5.0);
     let u = union(&mut k, a, b);
@@ -215,9 +221,9 @@ fn balls_touching_at_a_point_combine_as_inputs() {
 }
 
 #[test]
-#[ignore = "cadrs keeps solids that only touch apart and makes no edge where faces are tangent (springrep: one non-manifold solid)"]
+#[ignore = "known failure: the boolean makes no vertex inside a face where a surface touches it at a point"]
 fn a_cone_standing_on_its_apex_unites_with_the_face_under_it() {
-    let mut k = NativeKernel::new();
+    let mut k = springrep_kernel();
     let a = block(&mut k, [-10.0, -10.0, -10.0], [10.0, 10.0, 0.0]);
     let c = cone_at(&mut k, [0.0, 0.0, 0.0], 1.0, 3.0, 6.0);
     let u = union(&mut k, a, c);
@@ -226,9 +232,8 @@ fn a_cone_standing_on_its_apex_unites_with_the_face_under_it() {
 }
 
 #[test]
-#[ignore = "cadrs keeps solids that only touch apart and makes no edge where faces are tangent (springrep: one non-manifold solid)"]
 fn cones_touching_apex_to_apex_unite_there() {
-    let mut k = NativeKernel::new();
+    let mut k = springrep_kernel();
     let a = cone_at(&mut k, [0.0, 0.0, 0.0], 1.0, 3.0, 6.0);
     let b = cone_at(&mut k, [0.0, 0.0, 0.0], -1.0, 2.0, 5.0);
     let u = union(&mut k, a, b);
@@ -238,9 +243,8 @@ fn cones_touching_apex_to_apex_unite_there() {
 }
 
 #[test]
-#[ignore = "cadrs keeps solids that only touch apart and makes no edge where faces are tangent (springrep: one non-manifold solid)"]
 fn a_cone_on_a_ball_unites_at_its_apex() {
-    let mut k = NativeKernel::new();
+    let mut k = springrep_kernel();
     let a = ball(&mut k, [0.0, 0.0, -4.0], 4.0);
     let c = cone_at(&mut k, [0.0, 0.0, 0.0], 1.0, 3.0, 6.0);
     let u = union(&mut k, a, c);
@@ -250,7 +254,7 @@ fn a_cone_on_a_ball_unites_at_its_apex() {
 
 #[test]
 fn filling_the_corner_between_touching_blocks_makes_one_manifold_piece() {
-    let mut k = NativeKernel::new();
+    let mut k = springrep_kernel();
     let u = edge_pair(&mut k);
     let c = block(&mut k, [5.0, 5.0, 0.0], [15.0, 15.0, 10.0]);
     let filled = union(&mut k, u, c);
@@ -261,7 +265,7 @@ fn filling_the_corner_between_touching_blocks_makes_one_manifold_piece() {
 
 #[test]
 fn cutting_the_contact_away_parts_the_pieces() {
-    let mut k = NativeKernel::new();
+    let mut k = springrep_kernel();
     let u = edge_pair(&mut k);
     let c = block(&mut k, [8.0, 8.0, -1.0], [12.0, 12.0, 11.0]);
     let d = difference(&mut k, u, c);
@@ -273,9 +277,8 @@ fn cutting_the_contact_away_parts_the_pieces() {
 }
 
 #[test]
-#[ignore = "cadrs keeps solids that only touch apart and makes no edge where faces are tangent (springrep: one non-manifold solid)"]
 fn cutting_across_the_contact_keeps_it_where_it_is_left() {
-    let mut k = NativeKernel::new();
+    let mut k = springrep_kernel();
     let u = edge_pair(&mut k);
     let c = block(&mut k, [-1.0, -1.0, 5.0], [21.0, 21.0, 11.0]);
     let d = difference(&mut k, u, c);
@@ -284,9 +287,9 @@ fn cutting_across_the_contact_keeps_it_where_it_is_left() {
 }
 
 #[test]
-#[ignore = "cadrs keeps solids that only touch apart and makes no edge where faces are tangent (springrep: one non-manifold solid)"]
+#[ignore = "known failure: the boolean makes no edge along a line where faces are tangent (a line contact)"]
 fn a_touching_result_with_its_contact_cut_into() {
-    let mut k = NativeKernel::new();
+    let mut k = springrep_kernel();
     let a = block(&mut k, [0.0, 0.0, 0.0], [10.0, 10.0, 8.0]);
     let c = rod(&mut k, [5.0, 5.0, -1.0], [0.0, 0.0, 1.0], 5.0, 10.0);
     let ring = difference(&mut k, a, c);
@@ -320,10 +323,9 @@ fn refused(r: Result<OpResult>, k: &NativeKernel) {
 }
 
 #[test]
-#[ignore = "cadrs keeps solids that only touch apart and makes no edge where faces are tangent (springrep: one non-manifold solid)"]
 fn a_blend_along_a_contact_is_refused() {
     // The edge the cubes share is the contact: a round there would cut into the other cube.
-    let mut k = NativeKernel::new();
+    let mut k = springrep_kernel();
     let u = edge_pair(&mut k);
     let contact = edge_at(&k, u, P3::new(10.0, 10.0, 5.0));
     let r = k.fillet(u, &[contact], 1.0);
@@ -337,10 +339,9 @@ fn a_blend_along_a_contact_is_refused() {
 }
 
 #[test]
-#[ignore = "cadrs keeps solids that only touch apart and makes no edge where faces are tangent (springrep: one non-manifold solid)"]
 fn moving_a_face_at_a_contact_is_refused() {
     // a's face x = 10 (outward +x) ends at the contact: moving it opens or overlaps it.
-    let mut k = NativeKernel::new();
+    let mut k = springrep_kernel();
     let u = edge_pair(&mut k);
     let face = |k: &NativeKernel, n: V3, x: f64| {
         k.faces(u)
@@ -370,9 +371,8 @@ fn moving_a_face_at_a_contact_is_refused() {
 }
 
 #[test]
-#[ignore = "cadrs keeps solids that only touch apart and makes no edge where faces are tangent (springrep: one non-manifold solid)"]
 fn a_face_a_rod_touches_through_a_hole_splits_round_the_hole() {
-    let mut k = NativeKernel::new();
+    let mut k = springrep_kernel();
     let blk = block(&mut k, [0.0, 0.0, 0.0], [40.0, 20.0, 20.0]);
     let hole = rod(&mut k, [20.0, -1.0, 10.0], [0.0, 1.0, 0.0], 2.0, 22.0);
     let holed = difference(&mut k, blk, hole);

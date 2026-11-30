@@ -67,11 +67,12 @@ fn set_rules(name: &str) -> PyResult<()> {
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
 }
 
-/// `rules()`: `"parasolid"` or `"cadrs"`.
+/// `rules()`: `"parasolid"`, `"springrep"` or `"cadrs"`.
 #[pyfunction]
 fn rules() -> &'static str {
     match cadrs_kernel::cadquery::rules() {
         cadrs_kernel::native::tol::KernelRules::Parasolid => "parasolid",
+        cadrs_kernel::native::tol::KernelRules::Springrep => "springrep",
         cadrs_kernel::native::tol::KernelRules::Cadrs => "cadrs",
     }
 }

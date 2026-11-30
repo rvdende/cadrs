@@ -145,6 +145,11 @@ pub enum KernelRules {
     /// separate parts, as Onshape's union leaves ribs whose fillets meet a wall in a strip
     /// narrower than that.
     Parasolid,
+    /// springrep's: the regularized set operation's result as it is, a manifold or not. Pieces
+    /// that touch (at a point, along an edge) are one solid, its shell joined through the edge
+    /// (used by four faces) or the vertex (by two fans of them) the contact makes, as Parasolid's
+    /// general bodies have them. Tolerances as cadrs's.
+    Springrep,
 }
 
 static RULES: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
@@ -153,6 +158,7 @@ static RULES: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 pub fn rules() -> KernelRules {
     match RULES.load(std::sync::atomic::Ordering::Relaxed) {
         1 => KernelRules::Parasolid,
+        2 => KernelRules::Springrep,
         _ => KernelRules::Cadrs,
     }
 }
@@ -161,6 +167,7 @@ pub(crate) fn set_rules(r: KernelRules) {
     let v = match r {
         KernelRules::Cadrs => 0,
         KernelRules::Parasolid => 1,
+        KernelRules::Springrep => 2,
     };
     RULES.store(v, std::sync::atomic::Ordering::Relaxed);
 }
