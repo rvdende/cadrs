@@ -161,7 +161,6 @@ fn a_touching_result_combined_with_itself_keeps_its_contact() {
 }
 
 #[test]
-#[ignore = "known failure: the boolean makes no vertex inside a face where a surface touches it at a point"]
 fn balls_touching_at_a_point_unite_there() {
     let mut k = springrep_kernel();
     let a = ball(&mut k, [5.0, 0.0, 0.0], 5.0);
@@ -173,7 +172,6 @@ fn balls_touching_at_a_point_unite_there() {
 }
 
 #[test]
-#[ignore = "known failure: the boolean makes no vertex inside a face where a surface touches it at a point"]
 fn a_ball_on_a_box_face_unites_at_a_point() {
     let mut k = springrep_kernel();
     let a = block(&mut k, [0.0, 0.0, 0.0], [10.0, 10.0, 10.0]);
@@ -184,7 +182,6 @@ fn a_ball_on_a_box_face_unites_at_a_point() {
 }
 
 #[test]
-#[ignore = "known failure: the boolean makes no vertex inside a face where a surface touches it at a point"]
 fn balls_touching_at_a_point_combine_as_inputs() {
     let mut k = springrep_kernel();
     let a = ball(&mut k, [5.0, 0.0, 0.0], 5.0);
@@ -217,7 +214,6 @@ fn balls_touching_at_a_point_combine_as_inputs() {
 }
 
 #[test]
-#[ignore = "known failure: the boolean makes no vertex inside a face where a surface touches it at a point"]
 fn a_cone_standing_on_its_apex_unites_with_the_face_under_it() {
     let mut k = springrep_kernel();
     let a = block(&mut k, [-10.0, -10.0, -10.0], [10.0, 10.0, 0.0]);

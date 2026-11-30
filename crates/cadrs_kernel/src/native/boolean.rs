@@ -6610,6 +6610,185 @@ fn join_twin_edges(b: &mut Body) {
     }
 }
 
+/// By springrep's rules ([`super::tol::KernelRules::Springrep`]), where the pieces of a result
+/// (faces joined by edges or vertices) touch at a point, the point made a vertex of both, so
+/// they are one shell through it: a vertex of one piece on a face of another (a cone's apex, a
+/// ball's pole), or a sphere's point of tangency with another piece's plane or sphere (two balls
+/// side by side). On the other's face the vertex is a point loop (one degenerate edge), on an
+/// edge of it the edge is split there, at a vertex of it the two are one. Whether any was made.
+fn springrep_point_contacts(b: &mut Body) -> bool {
+    let nf = b.faces.len();
+    if nf < 2 {
+        return false;
+    }
+    // The pieces: faces joined by edges or vertices.
+    let mut root: Vec<usize> = (0..nf).collect();
+    fn find(r: &mut [usize], mut i: usize) -> usize {
+        while r[i] != i {
+            r[i] = r[r[i]];
+            i = r[i];
+        }
+        i
+    }
+    let mut by_vertex: HashMap<usize, usize> = HashMap::default();
+    for fi in 0..nf {
+        for c in b.faces[fi].loops.iter().flatten() {
+            for v in b.edges[c.edge].v {
+                let f0 = *by_vertex.entry(v).or_insert(fi);
+                let (a, z) = (find(&mut root, f0), find(&mut root, fi));
+                if a != z {
+                    root[a.max(z)] = a.min(z);
+                }
+            }
+        }
+    }
+    let piece: Vec<usize> = (0..nf).map(|f| find(&mut root, f)).collect();
+    if piece.iter().all(|&p| p == piece[0]) {
+        return false;
+    }
+    let tol = tol::point();
+    let polys: Vec<Vec<Vec<P2>>> = b
+        .faces
+        .iter()
+        .map(|f| classify::face_polygons(b, f))
+        .collect();
+    // Where p lies on face fi (on its surface, in its domain).
+    let on_face = |b: &Body, fi: usize, p: &P3| -> Option<InFace> {
+        let f = &b.faces[fi];
+        let (u, v) = f.surf.project(p, None);
+        if (f.surf.eval(u, v) - p).norm() > tol {
+            return None;
+        }
+        match classify::in_face(&polys[fi], &f.surf, P2::new(u, v), tol) {
+            InFace::Outside => None,
+            x => Some(x),
+        }
+    };
+    // (point, the vertex it is already in one piece, the faces it goes on)
+    let mut contacts: Vec<(P3, Option<usize>, Vec<usize>)> = Vec::new();
+    let verts_of = |fi: usize| -> Vec<usize> {
+        b.faces[fi]
+            .loops
+            .iter()
+            .flatten()
+            .flat_map(|c| b.edges[c.edge].v)
+            .collect()
+    };
+    for fa in 0..nf {
+        for v in verts_of(fa) {
+            if contacts.iter().any(|c| c.1 == Some(v)) {
+                continue;
+            }
+            let p = b.verts[v].p;
+            let on: Vec<usize> = (0..nf)
+                .filter(|&g| piece[g] != piece[fa] && on_face(b, g, &p).is_some())
+                .collect();
+            if !on.is_empty() {
+                contacts.push((p, Some(v), on));
+            }
+        }
+    }
+    // A sphere's point of tangency with a plane or a sphere of another piece.
+    for fa in 0..nf {
+        let Surface::Sphere { f: sf, r } = &b.faces[fa].surf else {
+            continue;
+        };
+        for g in 0..nf {
+            if piece[g] == piece[fa] {
+                continue;
+            }
+            let p = match &b.faces[g].surf {
+                Surface::Plane { f: pf } => {
+                    let n = pf.x.cross(&pf.y).normalize();
+                    let d = (sf.o - pf.o).dot(&n);
+                    ((d.abs() - r).abs() <= tol).then(|| sf.o - n * d)
+                }
+                Surface::Sphere { f: of, r: or } => {
+                    let d = of.o - sf.o;
+                    let l = d.norm();
+                    ((l - (r + or)).abs() <= tol && l > 0.0).then(|| sf.o + d * (r / l))
+                }
+                _ => None,
+            };
+            let Some(p) = p else { continue };
+            if on_face(b, fa, &p).is_none() || on_face(b, g, &p).is_none() {
+                continue;
+            }
+            if contacts.iter().any(|c| (c.0 - p).norm() <= tol) {
+                continue;
+            }
+            contacts.push((p, None, vec![fa, g]));
+        }
+    }
+    if contacts.is_empty() {
+        return false;
+    }
+    for (p, v, faces) in contacts {
+        let v = v.unwrap_or_else(|| b.add_vertex(p));
+        for fi in faces {
+            put_vertex_on_face(b, fi, v, tol);
+        }
+    }
+    true
+}
+
+/// Makes vertex `v` (at a point on face `fi`) one of the face's: where the face has a vertex
+/// there the two are one, where an edge of it passes there it is split at `v`, else `v` is a
+/// point loop of the face (a degenerate edge, a hole of no extent).
+fn put_vertex_on_face(b: &mut Body, fi: usize, v: usize, tol: f64) {
+    let p = b.verts[v].p;
+    let edges: Vec<usize> = b.faces[fi].loops.iter().flatten().map(|c| c.edge).collect();
+    // A vertex of the face there: one with v.
+    for &e in &edges {
+        for w in b.edges[e].v {
+            if w != v && (b.verts[w].p - p).norm() <= tol {
+                for ed in &mut b.edges {
+                    for x in ed.v.iter_mut() {
+                        if *x == w {
+                            *x = v;
+                        }
+                    }
+                }
+                return;
+            }
+            if w == v {
+                return;
+            }
+        }
+    }
+    // An edge of the face through it: split there.
+    for &e in &edges {
+        let ed = &b.edges[e];
+        if ed.degenerate {
+            continue;
+        }
+        let t = ed.curve.closest(&p, ed.t[0], ed.t[1]);
+        if (ed.point(t) - p).norm() <= tol && t > ed.t[0] && t < ed.t[1] {
+            let nv = super::unify::split_edge(b, e, t);
+            for ed in &mut b.edges {
+                for x in ed.v.iter_mut() {
+                    if *x == nv {
+                        *x = v;
+                    }
+                }
+            }
+            return;
+        }
+    }
+    // Inside it: a point loop.
+    let (line, _) = Curve::line(p, p + V3::x());
+    let e = b.add_edge(line, 0.0, 0.0, v, v);
+    b.edges[e].degenerate = true;
+    let f = &b.faces[fi];
+    let (u, w) = f.surf.project(&p, None);
+    let (pc, _) = Curve::line(P3::new(u, w, 0.0), P3::new(u + 1.0, w, 0.0));
+    b.faces[fi].loops.push(vec![Coedge {
+        edge: e,
+        fwd: true,
+        pc,
+    }]);
+}
+
 /// Groups faces into shells by shared edges and shells into solids (outer shells and voids).
 pub fn assemble_shells(b: &mut Body) -> Result<()> {
     assemble_shells_with(b, None)
@@ -6629,6 +6808,8 @@ pub(crate) fn assemble_shells_with(b: &mut Body, terms: Option<&[f64]>) -> Resul
     let springrep = super::tol::rules() == super::tol::KernelRules::Springrep;
     if !springrep {
         split_nonmanifold(b);
+    } else {
+        springrep_point_contacts(b);
     }
     let ef = b.edge_faces();
     let nf = b.faces.len();

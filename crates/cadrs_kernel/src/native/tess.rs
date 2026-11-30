@@ -1613,6 +1613,25 @@ fn mesh_face_split(
     p: &TessParams,
     split: &[[P3; 2]],
 ) -> FaceMesh {
+    // (A point loop, a hole of one degenerate edge where a solid touches itself at a point
+    // inside the face, bounds nothing: the face meshed without it.)
+    let point_loop = |l: &Vec<super::topo::Coedge>| l.iter().all(|c| body.edges[c.edge].degenerate);
+    let stripped;
+    let f = if f.loops.len() > 1 && f.loops[1..].iter().any(point_loop) {
+        stripped = Face {
+            loops: f
+                .loops
+                .iter()
+                .enumerate()
+                .filter(|(i, l)| *i == 0 || !point_loop(l))
+                .map(|(_, l)| l.clone())
+                .collect(),
+            ..f.clone()
+        };
+        &stripped
+    } else {
+        f
+    };
     let t_start = web_time::Instant::now();
     let prof = std::env::var("CADRS_TESS_PROFILE").is_ok();
     // The face's size, for its tolerances.
