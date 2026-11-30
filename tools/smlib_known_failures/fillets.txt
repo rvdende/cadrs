@@ -6,7 +6,6 @@ case_009_case_ext
 case_012_extrusion1002 slow
 case_102_ext_w_hole
 case_103_bolt
-case_105_extrusion_old slow
 case_110_nurb_box slow
 case_111_box_on_box
 case_112_letter_g

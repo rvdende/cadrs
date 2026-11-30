@@ -2956,7 +2956,9 @@ pub fn fillet(
                 // (No ball touches both faces at an edge's middle: a round too large for a
                 // sliver, 2.5° between its faces. The tool built from such sections crosses
                 // itself and cut six like slivers four ways; OCCT refuses them.)
-                let no_ball = matches!(&e, KernelError::TooLarge { why, .. } if why == super::fillet::NO_BALL);
+                // (Nor where the ball's centre runs back along the edge: the tool folds too.)
+                let no_ball = matches!(&e, KernelError::TooLarge { why, .. }
+                    if why == super::fillet::NO_BALL || why == super::fillet::FOLDED);
                 if no_ball || crate::native::env_flag!("CADRS_LOCAL_FILLET_ONLY") {
                     return Err(e);
                 }

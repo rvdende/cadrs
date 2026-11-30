@@ -130,6 +130,12 @@ fn failed(stage: &'static str, why: &str) -> KernelError {
 /// can't build it either (its rails cross), so it isn't tried ([`super::blend::fillet`]).
 pub(crate) const NO_BALL: &str = "the fillet is too large for the faces at the edge";
 
+/// Why a fillet fails whose ball's centre runs back along its edge ([`folded_centres`]): the
+/// rolling ball's surface folds through itself, and the blend tool, built from the same
+/// sections, would too (minutes of intersecting the fold), so it isn't tried either.
+pub(crate) const FOLDED: &str = "the fillet's radius is larger than the edge's curve where it \
+     bends toward the ball: its surface would fold through itself";
+
 /// A radius too large for the faces at its edge.
 fn too_large(why: &str) -> KernelError {
     KernelError::TooLarge {
@@ -894,7 +900,79 @@ fn edge_fillet(
             ));
         }
     }
+    // (A round's ball: a chamfer's flat section sweeps no tube to fold. Its balls solved on a
+    // budget of their own, so the fillet's work after is as it was.)
+    let shared = std::mem::replace(&mut ef.budget, Budget::new(256));
+    let folded = if ef.flat {
+        None
+    } else {
+        folded_centres(b, &ef)
+    };
+    ef.budget = shared;
+    if let Some(at) = folded {
+        debug(|| format!("edge {e}: the ball's centre runs back along the edge at {at:?}"));
+        return Err(too_large(FOLDED));
+    }
     Ok(ef)
+}
+
+/// Where the ball's centre runs back against the edge's direction as it rolls (a point of it),
+/// if anywhere: the centres are the edge's curve offset towards the ball, and where the edge
+/// bends towards the ball tighter than the radius the offset turns back on itself (a
+/// swallowtail), so the rolling ball's surface folds through itself and no fillet is there to
+/// build. (The balls rolled from the middle each way, each from the last one's contacts.)
+fn folded_centres(b: &Body, ef: &EdgeFillet) -> Option<P3> {
+    let ed = &b.edges[ef.e];
+    let (t0, t1) = (ed.t[0], ed.t[1]);
+    let n = 64usize;
+    let at = |i: usize| t0 + (t1 - t0) * i as f64 / n as f64;
+    // The station nearest the middle, then outwards each way.
+    let mid = ((ef.tm - t0) / (t1 - t0) * n as f64)
+        .round()
+        .clamp(0.0, n as f64) as usize;
+    let mut centres: Vec<Option<(f64, P3)>> = vec![None; n + 1];
+    for dir in [-1i64, 1] {
+        let mut last = ef.mid;
+        let mut i = mid as i64;
+        while (0..=n as i64).contains(&i) {
+            let t = at(i as usize);
+            let Some(ball) = ef.ball(b, t, Some([last.q[0].uv, last.q[1].uv])) else {
+                break;
+            };
+            centres[i as usize] = Some((t, ball.c));
+            last = ball;
+            i += dir;
+        }
+    }
+    let len = ef.spine_len(t0, t1).max(tol::ROUNDOFF);
+    debug(|| {
+        let worst = centres
+            .windows(2)
+            .filter_map(|w| {
+                let ((ta, ca), (tb, cb)) = (w[0]?, w[1]?);
+                let s = cb - ca;
+                Some(s.dot(&ed.curve.tangent(0.5 * (ta + tb)).normalize()) / s.norm().max(1e-300))
+            })
+            .fold(f64::INFINITY, f64::min);
+        format!(
+            "edge {}: {} of {} balls along it, the centres' least step along it {worst:.3}",
+            ef.e,
+            centres.iter().flatten().count(),
+            n + 1
+        )
+    });
+    for w in centres.windows(2) {
+        let (Some((ta, ca)), Some((tb, cb))) = (w[0], w[1]) else {
+            continue;
+        };
+        let along = ed.curve.tangent(0.5 * (ta + tb)).normalize();
+        let step = cb - ca;
+        // Backwards by more than round-off of the step's size.
+        if step.dot(&along) < -1e-9 * (len + step.norm()) {
+            return Some(ca + step * 0.5);
+        }
+    }
+    None
 }
 
 fn dummy_ball() -> Ball {

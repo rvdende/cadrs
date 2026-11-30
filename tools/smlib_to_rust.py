@@ -301,6 +301,17 @@ class Oracle:
 # Cases whose SMLib volume and area are SMLib's own approximations, off by more than the 1e-4
 # they are compared to: compared on the counts, solidity and validity only. Why, with the exact
 # values ours are checked against elsewhere (tests/offset_local.rs), in each note.
+# Cases whose right result is a refusal (cadrs's error must name `why`): SMLib refuses them too,
+# and for a reason in the geometry, not a limit of SMLib's (a refusal SMLib makes that cadrs
+# needn't is a known failure, or a case cadrs passes).
+REFUSED = {
+    ("fillets", "case_105_extrusion_old"): (
+        "fold through itself",
+        "the edge bends towards the ball tighter than its 1.3 radius (a 0.8 radius), so the "
+        "rolling ball's centre runs back along it and the fillet's surface would fold through itself",
+    ),
+}
+
 APPROXIMATE = {
     ("offset", "offset_06_off_extrusion"): "SMLib's volume (407.3193) and area are its approximation: it measures the input 6.4e-4 over its exact 591.836 (a 59.1836 section, 10 deep) and gives the inset's two ends different areas (42.244, 41.931) where the erosion's are both 41.95986, its volume 41.95986 × 9.7 = 407.0106 (ours 407.0099, the inset spline a fit): volume and area not compared",
 }
@@ -416,7 +427,8 @@ def generate(root, suite, oracle):
         out.append("//! Not converted:")
         for block, why in mod.NOT_CONVERTED:
             out.append("//! - %s: %s" % (block, why))
-    out += ["#![allow(clippy::all)]", "", "mod smlib_common;", "#[allow(unused_imports)]", "use smlib_common::*;", ""]
+    # (A module of the crate's one test program, tests/main.rs, which declares smlib_common.)
+    out += ["#![allow(clippy::all)]", "", "use crate::smlib_common;", "#[allow(unused_imports)]", "use smlib_common::*;", ""]
     out += [l.rstrip() for l in mod.PRELUDE.strip("\n").split("\n")]
     nknown = 0
     for c in cases:
@@ -426,7 +438,12 @@ def generate(root, suite, oracle):
         if c.note:
             out.append("/// %s." % c.note)
         out.append("#[test]")
-        if c.name in known:
+        refused = REFUSED.get((suite, c.name))
+        if refused:
+            out.append("/// Refused: %s." % refused[1])
+            out.append("fn %s() {" % c.name)
+            out.append('    refused(%s, "%s");' % (call, refused[0]))
+        elif c.name in known:
             nknown += 1
             if known[c.name]:
                 out.append('#[ignore = "known failure, slow (tools/smlib_known_failures/%s.txt)"]' % suite)

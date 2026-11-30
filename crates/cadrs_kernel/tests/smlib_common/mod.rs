@@ -261,6 +261,14 @@ pub fn check_result(input: &Body, out: &Body, e: &Expect) -> Result<(), String> 
 }
 
 /// A known failure (listed in `tools/smlib_known_failures/<suite>.txt`) must still fail.
+/// A case whose right result is a refusal: it fails, saying `why`.
+pub fn refused(r: Result<(), String>, why: &str) {
+    match r {
+        Ok(()) => panic!("built a result where it should refuse ({why})"),
+        Err(e) => assert!(e.contains(why), "refused, but not for {why:?}: {e}"),
+    }
+}
+
 pub fn known_failure(r: Result<(), String>, suite: &str, name: &str) {
     assert!(
         r.is_err(),

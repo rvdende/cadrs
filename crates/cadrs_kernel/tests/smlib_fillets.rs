@@ -389,9 +389,9 @@ fn case_103_bolt() {
 /// SMLib fillet test 105: `self_intersection_blend2.fdf` (`extrusion_old.smb`), edge 17 radius 1.3.
 /// SMLib (the oracle) fails: fillet failed (1006).
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
+/// Refused: the edge bends towards the ball tighter than its 1.3 radius (a 0.8 radius), so the rolling ball's centre runs back along it and the fillet's surface would fold through itself.
 fn case_105_extrusion_old() {
-    known_failure(
+    refused(
         blend_laws(
             "extrusion_old.smb",
             &[(17, 1.3, 1.3)],
@@ -400,8 +400,7 @@ fn case_105_extrusion_old() {
                 ..Expect::default()
             },
         ),
-        "fillets",
-        "case_105_extrusion_old",
+        "fold through itself",
     );
 }
 
