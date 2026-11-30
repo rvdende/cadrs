@@ -1389,14 +1389,29 @@ impl ExactStock {
         // made.
         let mut tags = vec![tag; self.k.faces(new).map_or(0, |f| f.len())];
         let old = self.tags.get(&body);
+        let mut traced = false;
         for (face, from) in &made.history.modified {
             if from.body == body
                 && let Some(t) = tags.get_mut(face.0 as usize)
             {
+                traced = true;
                 *t = old
                     .and_then(|o| o.get(from.face.0 as usize))
                     .copied()
                     .unwrap_or(0);
+            }
+        }
+        // A cut the kernel made without saying which faces it kept (in pieces, one after
+        // another, or by another way after the first was refused): each face on a surface
+        // the stock had keeps that face's operation. Else every face of the stock was taken
+        // for the tool's and drawn in its colour: one colour all over, the edges left with no
+        // face to be seen either side of them.
+        if !traced && let (Ok(was), Ok(now)) = (self.k.get(body), self.k.get(new)) {
+            let (was, now) = (was.faces(), now.faces());
+            for (t, f) in tags.iter_mut().zip(now) {
+                if let Some(i) = was.iter().position(|g| g.surf == f.surf) {
+                    *t = old.and_then(|o| o.get(i)).copied().unwrap_or(0);
+                }
             }
         }
         self.tags.insert(new, tags);

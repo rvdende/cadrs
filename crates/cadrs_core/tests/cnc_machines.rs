@@ -1206,8 +1206,17 @@ fn the_worm_is_cut_exactly_as_it_plays() {
         );
         seen.push(exact.volume());
     }
-    let (mesh, _) = exact.mesh(0.01).unwrap();
+    let (mesh, tags) = exact.mesh(0.01).unwrap();
     println!("{} triangles", mesh.indices.len());
+    // The bar's own faces are still its own, the groove the operation's: a cut made in
+    // pieces, as a thread's pass is, once left every face marked as cut, the whole stock
+    // drawn in the operation's colour with no face to tell from another.
+    assert!(
+        tags.contains(&0) && tags.iter().any(|t| *t != 0),
+        "{} of {} triangles the stock's own",
+        tags.iter().filter(|t| **t == 0).count(),
+        tags.len()
+    );
     assert!(exact.failed.is_empty(), "{:?}", exact.failed);
     assert!(full - seen[seen.len() - 1] > 400.0, "{seen:?}");
     assert!(seen.windows(2).all(|w| w[1] <= w[0] + 1e-6), "{seen:?}");
