@@ -511,6 +511,18 @@ impl PartStudio<'_> {
         self.add(f, fid, "Chamfer", FeatureKind::Chamfer(x), fr)
     }
 
+    /// How far a revolve turns. Onshape has stored it two ways: as `revolveType` (`FULL`,
+    /// `ONE_DIRECTION`, `SYMMETRIC`, `TWO_DIRECTIONS`), and as the flags `fullRevolve` and
+    /// `symmetric`. A full revolve still carries an `angle`, the dialog's 30 degrees, that
+    /// means nothing.
+    fn revolve_kind(f: &Value) -> RevolveType {
+        match () {
+            _ if Self::flag(f, "fullRevolve") => RevolveType::Full,
+            _ if Self::flag(f, "symmetric") => RevolveType::Symmetric,
+            _ => RevolveType::Blind,
+        }
+    }
+
     pub(crate) fn revolve(
         &mut self,
         f: &Value,
@@ -558,14 +570,8 @@ impl PartStudio<'_> {
                 .ok_or_else(|| CommandError::Invalid("its axis could not be translated".into()))?,
         );
         x.flip = Self::flag(f, "oppositeDirection");
-        if Self::flag(f, "fullRevolve") {
-            x.kind = RevolveType::Full;
-        } else {
-            x.kind = if Self::flag(f, "symmetric") {
-                RevolveType::Symmetric
-            } else {
-                RevolveType::Blind
-            };
+        x.kind = Self::revolve_kind(f);
+        if x.kind != RevolveType::Full {
             (x.angle, x.angle_expr) = self.quantity(f, "angle", Quantity::Angle)?;
         }
         if x.op != BooleanOp::New {
@@ -2653,5 +2659,49 @@ impl PartStudio<'_> {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// A revolve whose dialog says Full is a whole turn however Onshape stored that: issue 355's
+    /// came across as the 30 degrees its unused `angle` holds, a twelfth of the part.
+    #[test]
+    fn a_full_revolve_is_full_however_it_is_stored() {
+        let revolve = |ps: Value| json!({"featureType": "revolve", "parameters": ps});
+        let angle = json!({"parameterId": "angle", "expression": "30 deg"});
+        for (ps, want) in [
+            (
+                json!([{"parameterId": "revolveType", "value": "FULL"}, angle]),
+                RevolveType::Full,
+            ),
+            (
+                json!([{"parameterId": "revolveType", "value": "ONE_DIRECTION"}, angle]),
+                RevolveType::Blind,
+            ),
+            (
+                json!([{"parameterId": "revolveType", "value": "SYMMETRIC"}, angle]),
+                RevolveType::Symmetric,
+            ),
+            (
+                json!([{"parameterId": "fullRevolve", "value": true},
+                       {"parameterId": "endBound", "value": "BLIND"}, angle]),
+                RevolveType::Full,
+            ),
+            (
+                json!([{"parameterId": "fullRevolve", "value": false},
+                       {"parameterId": "symmetric", "value": true}, angle]),
+                RevolveType::Symmetric,
+            ),
+            (
+                json!([{"parameterId": "fullRevolve", "value": false}, angle]),
+                RevolveType::Blind,
+            ),
+        ] {
+            assert_eq!(PartStudio::revolve_kind(&revolve(ps.clone())), want, "{ps}");
+        }
     }
 }
