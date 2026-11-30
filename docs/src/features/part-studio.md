@@ -157,6 +157,11 @@ Draft tilts faces by an angle, for parts that are moulded or cast.
 The **Parting line** tab and **Reference entity propagation** are shown but not available yet:
 use **Neutral plane**.
 
+## Rib
+
+Rib is on the toolbar but not available yet: its button stays greyed out. Until then, sketch the
+rib's outline as a closed region and extrude it with **Add**.
+
 ## Hole
 
 Hole drills standard holes at sketch points. The feature's name follows the hole's callout.
@@ -350,3 +355,27 @@ such as Revolve, Hole and Transform can use as a point, an axis or a plane.
 - **Owner entity**: the part it belongs to and goes with into assemblies. Otherwise the origin
   entity's part owns it.
 - **Flip primary axis** reverses Z; **Reorient secondary axis** turns X by 90° about Z.
+
+## Import
+
+Import brings the parts of a STEP, IGES, BREP, STL or GLB file into the Part Studio as an Import
+feature, which the features after it can build on. The file is stored with the document.
+
+- Click **Import** and choose the file; other CAD programs' files are converted to STEP first.
+- It comes in as "Import 1" and its dialog opens, with the file's name and the number of parts.
+- **Choose file** replaces the file with another.
+- **Y axis is up** turns a file whose Y axis points up so that Z is up.
+- **Specify units** (STL and GLB) sets the unit of the file's numbers.
+
+**Y axis is up** starts on for a GLB file. Without **Specify units**, an STL file is read in mm
+and a GLB file in metres.
+
+Dropping a file on the Part Studio does the same as choosing it. Double-click the Import in the
+feature list to change its file or options later. To make a new document or new tabs from a
+file, or keep a STEP assembly's structure, see
+[Importing and exporting](../concepts/import-export.md).
+
+## Add custom features
+
+Add custom features is on the toolbar but not available yet: cadrs has no custom features, and
+the button stays greyed out.
