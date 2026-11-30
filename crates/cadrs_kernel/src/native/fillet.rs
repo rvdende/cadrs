@@ -14568,12 +14568,21 @@ fn tri_face(
         let rr = add_edge(nb, arc, 0.0, th, m0, m1);
         out.cuts.entry(tc.shared).or_default().push(rr);
         let deg = nb.add_degenerate(nb.verts[sv].p, 0.0, 1.0, sv);
+        // (v is the first section's parameter, shifted and maybe reversed where the surface
+        // is a torus.)
+        let e0 = &nb.edges[sec[0]];
+        let (t_apex, t_rim) = if e0.v[0] == sv {
+            (e0.t[0], e0.t[1])
+        } else {
+            (e0.t[1], e0.t[0])
+        };
+        let sg = ((v_rim - v_apex) / (t_rim - t_apex)).signum();
         let pcs = vec![
             (
                 sec[0],
                 Curve::Line {
-                    o: P3::origin(),
-                    d: V3::new(0.0, 1.0, 0.0),
+                    o: P3::new(0.0, v_apex - sg * t_apex, 0.0),
+                    d: V3::new(0.0, sg, 0.0),
                 },
             ),
             (sec[1], pc1),
@@ -14742,10 +14751,64 @@ fn revolved_corner(
     if !on_first {
         return None;
     }
-    let surf = Surface::Revolution {
-        f: Frame { o: c, x, y, z },
-        m: e.curve.clone(),
+    // The section a circle in the axis's plane, turned the frame's way (from x toward z): the
+    // torus it sweeps, its tube angle the section's shifted by where the section starts.
+    let (surf, shift) = match &e.curve {
+        Curve::Circle {
+            c: mc,
+            x: mx,
+            y: my,
+            r: rmin,
+        } => {
+            let d = mc - c;
+            let (a, h) = (d.dot(&x), d.dot(&z));
+            let in_plane = (d - x * a - z * h).norm() <= tol::REL_POINT * (1.0 + r)
+                && mx.dot(&y).abs() <= tol::ANGULAR_POINT
+                && my.dot(&y).abs() <= tol::ANGULAR_POINT;
+            let alpha = mx.dot(&z).atan2(mx.dot(&x));
+            // The section's sense: my is mx turned a quarter toward z (v = α + t) or away from
+            // it (v = α − t).
+            let quarter = z * alpha.cos() - x * alpha.sin();
+            let sense = if (my - quarter).norm() <= tol::ANGULAR_POINT {
+                Some(1.0)
+            } else if (my + quarter).norm() <= tol::ANGULAR_POINT {
+                Some(-1.0)
+            } else {
+                None
+            };
+            if let (true, Some(sg)) = (in_plane && a > tol::DEGENERATE, sense) {
+                (
+                    Surface::Torus {
+                        f: Frame {
+                            o: c + z * h,
+                            x,
+                            y,
+                            z,
+                        },
+                        rmaj: a,
+                        rmin: *rmin,
+                    },
+                    (alpha, sg),
+                )
+            } else {
+                (
+                    Surface::Revolution {
+                        f: Frame { o: c, x, y, z },
+                        m: e.curve.clone(),
+                    },
+                    (0.0, 1.0),
+                )
+            }
+        }
+        _ => (
+            Surface::Revolution {
+                f: Frame { o: c, x, y, z },
+                m: e.curve.clone(),
+            },
+            (0.0, 1.0),
+        ),
     };
+    let (v_apex, v_rim) = (shift.0 + shift.1 * v_apex, shift.0 + shift.1 * v_rim);
     // The second section at u = θ, its parameter (an angle, as the first's) taken linearly
     // to the first's.
     let (w_apex, w_rim) = if e1.v[0] == sv {
@@ -16772,7 +16835,7 @@ mod tests {
         assert!(
             out.faces
                 .iter()
-                .any(|f| matches!(f.surf, Surface::Revolution { .. }))
+                .any(|f| matches!(f.surf, Surface::Revolution { .. } | Surface::Torus { .. }))
         );
         assert_eq!(out.faces.len(), 11);
         let m = crate::native::mass::body_mass(&out);

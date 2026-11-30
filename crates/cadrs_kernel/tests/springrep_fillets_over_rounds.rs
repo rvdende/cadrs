@@ -450,7 +450,6 @@ fn l_block(k: &mut K) -> BodyId {
 }
 
 #[test]
-#[ignore = "cadrs has no corner patch for a fillet over a smaller round it crosses"]
 fn convex_fillets_meeting_at_an_inner_corner_swing_round_it() {
     // The L's top edges along its inner walls meet at the inner corner, whose vertical edge stays
     // sharp. Each fillet runs its edge's full 10; were they to run on past the corner into each
@@ -477,7 +476,6 @@ fn convex_fillets_meeting_at_an_inner_corner_swing_round_it() {
 }
 
 #[test]
-#[ignore = "cadrs has no corner patch for a fillet over a smaller round it crosses"]
 fn a_mixed_corner_fillets_its_concave_edge_first_and_rolls_the_rim_round_it() {
     // All three edges of the L's inner corner at R1.5: the concave vertical edge's fillet adds
     // 10 × the section; the top rim then runs tangentially from one wall round that fillet's top
@@ -501,7 +499,7 @@ fn a_mixed_corner_fillets_its_concave_edge_first_and_rolls_the_rim_round_it() {
 }
 
 #[test]
-#[ignore = "cadrs has no corner patch for a fillet over a smaller round it crosses"]
+#[ignore = "a convention, not a fault: springrep crosses the coves in a crease; cadrs rolls the ball round the sharp edge (a horn torus, as at an inner corner), keeping (1 − π/4)·r³(5/3 − π/2) less, 0.0694"]
 fn concave_fillets_meeting_at_a_boss_s_sharp_corner_cross_in_a_crease() {
     // Base fillets on two sides of a sharp 10 × 10 × 4 boss meet at its convex vertical edge,
     // which stays sharp. Each run is 10 long; past the corner the material goes only where both

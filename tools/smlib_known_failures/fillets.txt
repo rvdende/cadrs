@@ -8,7 +8,6 @@ case_110_nurb_box slow
 case_111_box_on_box
 case_112_letter_g
 case_116_filleted_box
-case_119_l_shaped_box
 case_120_shell_fillet
 case_121_6_sided_corner
 case_125_pyramid

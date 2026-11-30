@@ -611,24 +611,21 @@ fn case_118_l_shaped_box() {
 /// SMLib fillet test 119: `l_shaped_box.smb`, radius 1.0, edges [(3, 4), (13, 13)].
 #[test]
 fn case_119_l_shaped_box() {
-    known_failure(
-        blend(
-            "l_shaped_box.smb",
-            &[(3, 4), (13, 13)],
-            true,
-            Op::Fillet(1.0),
-            &Expect {
-                volume: Some(373.943804074),
-                area: Some(343.857387491),
-                faces: Some(12),
-                edges: Some(28),
-                solid: Some(true),
-                ..Expect::default()
-            },
-        ),
-        "fillets",
-        "case_119_l_shaped_box",
-    );
+    blend(
+        "l_shaped_box.smb",
+        &[(3, 4), (13, 13)],
+        true,
+        Op::Fillet(1.0),
+        &Expect {
+            volume: Some(373.943804074),
+            area: Some(343.857387491),
+            faces: Some(12),
+            edges: Some(28),
+            solid: Some(true),
+            ..Expect::default()
+        },
+    )
+    .unwrap();
 }
 
 /// SMLib fillet test 120: `shell_fillet.smb`, radius 1.0, edges all but [].
