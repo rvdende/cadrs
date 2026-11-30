@@ -5788,6 +5788,12 @@ fn meshing(what: &str) -> Result<()> {
     Ok(())
 }
 
+/// Whether a cut is being made by the exact ways alone ([`exact_only`]): a simulation's, one
+/// of thousands, which a boolean then gives fewer tries ([`super::boolean`]'s ladder).
+pub(crate) fn exact_only_now() -> bool {
+    EXACT_ONLY.with(|e| e.get())
+}
+
 /// Runs `f` with [`cut_swept`]'s meshed fallback off: a cut none of the exact ways takes
 /// fails instead ([`crate::Kernel::cut_swept_exact`]).
 pub fn exact_only<T>(f: impl FnOnce() -> T) -> T {

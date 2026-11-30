@@ -1808,6 +1808,19 @@ fn ladder(a: &Body, b: &Body, op: BoolOp, mut opts: BoolOptions) -> Result<BoolO
             return Ok(r);
         }
     }
+    // How many of the larger merge distances a failed run is made again at: both, and the
+    // near-coincident faces' merging after; for a simulation's cut by a swept tool
+    // ([`super::sweep_solid::exact_only`]) the first alone. Such a cut is one of thousands, and
+    // one refused at a micron and at ten was refused at a hundred and by the merging too, each
+    // time a boolean of the whole stock: three of every four of a refused cut's runs.
+    // (`CADRS_EXACT_LADDER=1`: all of them there too, to compare.)
+    let rungs = if super::sweep_solid::exact_only_now()
+        && std::env::var_os("CADRS_EXACT_LADDER").is_none()
+    {
+        1
+    } else {
+        2
+    };
     // A ring whose start and end caps touch (a blend swept all the way round): closed up, and
     // run again at each tolerance.
     let (ga, gb) = (
@@ -1823,6 +1836,7 @@ fn ladder(a: &Body, b: &Body, op: BoolOp, mut opts: BoolOptions) -> Result<BoolO
             .tol
             .retries
             .into_iter()
+            .take(rungs)
             .filter(|_| !super::env_flag!("CADRS_DEBUG_NO_RETRY"));
         for t in std::iter::once(opts.tol.point).chain(retries) {
             if let Ok((mut r, clean)) = attempt(run(a2, b2, Mode::Bool(op), at(t))) {
@@ -1848,6 +1862,7 @@ fn ladder(a: &Body, b: &Body, op: BoolOp, mut opts: BoolOptions) -> Result<BoolO
         .tol
         .retries
         .into_iter()
+        .take(rungs)
         .filter(|_| !super::env_flag!("CADRS_DEBUG_NO_RETRY"))
     {
         if let Ok((mut r, clean)) = attempt(run(a, b, Mode::Bool(op), at(t))) {
@@ -1864,7 +1879,7 @@ fn ladder(a: &Body, b: &Body, op: BoolOp, mut opts: BoolOptions) -> Result<BoolO
     // surface of its own kind within the largest, its edges given the distance as tolerance,
     // and run again.
     for wide in [opts.tol.retries[1], 10.0 * opts.tol.retries[1]] {
-        if wide <= fuzzy || super::env_flag!("CADRS_DEBUG_NO_RETRY") {
+        if wide <= fuzzy || rungs < 2 || super::env_flag!("CADRS_DEBUG_NO_RETRY") {
             continue;
         }
         let Some((fa, fb, keep_a, keep_b)) = fuzzy_merge(a, b, wide, opts.tol.point, true) else {
@@ -5994,6 +6009,11 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
                         what.join("; ")
                     );
                 }
+            }
+            if super::env_flag!("CADRS_BOOL_DEBUG") {
+                eprintln!(
+                    "refused as invalid at a merge distance of {run_tol:.1e}, gaps recorded up to {wide:.3e}: {why}"
+                );
             }
             prof.mark("checks");
             prof.report(&format!(
