@@ -1370,3 +1370,47 @@ fn tmp_exact_run() {
             .collect::<Vec<_>>()
     );
 }
+
+/// The 4-axis setup's two flats are faced from the side: their passes run off the stock where
+/// the part lets them, across the flat rather than along the shaft, so the tool comes down
+/// beside the stock and cuts sideways. (Kept over the flat, every pass ramped down onto it:
+/// more of each path was ramp than cut, over twice as much on the second.) The top flat has no
+/// ramp at all; the next one round, the stock's edge too far from most of its passes to run
+/// off to, still ramps, less than it cuts.
+#[test]
+fn the_4_axis_flats_are_faced_from_the_side() {
+    let doc = cnc::document().unwrap();
+    let lengths = |op: CamId| -> (f64, f64) {
+        let tp = toolpath(&doc, cam4::STUDIO, op);
+        let (mut cut, mut ramp) = (0.0, 0.0);
+        let mut at: Option<[f64; 3]> = None;
+        for s in &tp.steps {
+            match s {
+                cadrs_cam::Step::Feed { to, kind, .. } => {
+                    if let Some(a) = at {
+                        let l = (0..3).map(|k| (to[k] - a[k]).powi(2)).sum::<f64>().sqrt();
+                        match kind {
+                            cadrs_cam::toolpath::FeedKind::Cut => cut += l,
+                            cadrs_cam::toolpath::FeedKind::Ramp => ramp += l,
+                            _ => {}
+                        }
+                    }
+                    at = Some(*to);
+                }
+                cadrs_cam::Step::Rapid(p) => at = Some(*p),
+                _ => {}
+            }
+        }
+        (cut, ramp)
+    };
+    let (cut, ramp) = lengths(cam4::FACE);
+    assert!(
+        cut > 100.0 && ramp == 0.0,
+        "Face 1: {cut} cut, {ramp} ramped"
+    );
+    let (cut, ramp) = lengths(cam4::FACE_ROUND);
+    assert!(
+        cut > 100.0 && ramp < cut,
+        "Face 2: {cut} cut, {ramp} ramped"
+    );
+}

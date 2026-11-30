@@ -278,8 +278,10 @@ fn selected_faces(input: &Input) -> Vec<(Region, f64)> {
 }
 
 /// Face: flat passes over the stock's top (or the selected faces), down to the bottom height.
-/// Each level's passes keep to where the tool's centre is clear of the part there; over the
-/// whole stock they run off its edges (plunging outside it), over picked faces they ramp in.
+/// Each level's passes keep to where the tool's centre is clear of the part there, and run on
+/// and off past their ends where they are: a pass that starts off the stock comes down
+/// beside it and cuts into it sideways; one that can't (a picked face walled in by the part,
+/// or with stock beyond it) ramps in.
 pub fn face(input: &Input) -> Result<Toolpath, String> {
     let p = input.params;
     let r = input.tool.radius();
@@ -296,43 +298,93 @@ pub fn face(input: &Input) -> Result<Toolpath, String> {
     let zig = p.cutting_method == CuttingMethod::Zigzag;
     let mut b = Builder::new(input);
     let covered = region::offset(&areas, (r - p.step_over * 0.5).max(0.0));
-    // Over the whole stock, run on and off by the radius plus a little so the face is cut
-    // clean; over picked faces, stay over them.
-    let ext = if picked { 0.0 } else { r + 2.0 };
+    // Run on and off by the radius plus a little, so the face is cut clean and the tool comes
+    // down clear of the stock where it can: over picked faces too (a flat on a round part
+    // was faced in passes that each plunged onto it, the tool cutting downwards at the
+    // start of every one).
+    let ext = r + 2.0;
+    // Where the tool's centre is over the stock, or near enough to touch it.
+    let over_stock = region::offset(&input.stock.footprint(), r);
     let zs: Vec<f64> = levels.iter().map(|z| keep_out_z(input, *z)).collect();
     let solids = materials_above(input, &zs);
     let mut material_top = top;
     for (z, solid) in levels.into_iter().zip(&solids) {
-        let free = free_centres_in(input, z, solid, &region::offset(&covered, ext));
-        let lines = hatch(
-            &region::intersection(&free, &covered),
-            p.angle,
-            p.step_over,
-            zig,
+        // (Clear of the part anywhere over the stock and a little past it: a pass may run
+        // off the stock from a face in the middle of it.)
+        let reach = region::union(
+            &region::offset(&covered, ext),
+            &region::offset(&over_stock, 3.0),
         );
-        let mut first = true;
-        for mut l in lines {
-            if ext > 0.0 && l.len() >= 2 {
+        let free = free_centres_in(input, z, solid, &reach);
+        let to_cut = region::intersection(&free, &covered);
+        // The passes at an angle, each end run on off the stock where the way there is clear
+        // of the part (the tool then comes down beside the stock and cuts in sideways), else
+        // by the radius and a little, where that is; and how many of them start off it.
+        let passes = |angle: f64| -> (Vec<Vec<P2>>, usize) {
+            let off_stock = |from: P2, d: P2| -> Option<P2> {
+                let step = (r * 0.5).max(0.25);
+                let mut far = 0.0;
+                while region::contains(&over_stock, [from[0] + d[0] * far, from[1] + d[1] * far]) {
+                    far += step;
+                    // (No further than three and a half of the tool's widths: beyond that the pass
+                    // would cut a good deal of stock it wasn't asked to face, and start
+                    // far from the work: the second flat of the 4-axis sample, reached from
+                    // 50 mm off, took the mill out of its travel on the way round to it.)
+                    if far > 7.0 * r {
+                        return None;
+                    }
+                }
+                let to = [from[0] + d[0] * (far + 2.0), from[1] + d[1] * (far + 2.0)];
+                region::segment_inside(&free, to, from).then_some(to)
+            };
+            let near = |from: P2, d: P2| -> Option<P2> {
+                let to = [from[0] + d[0] * ext, from[1] + d[1] * ext];
+                region::segment_inside(&free, to, from).then_some(to)
+            };
+            let mut lines = hatch(&to_cut, angle, p.step_over, zig);
+            let mut outside = 0;
+            for l in lines.iter_mut().filter(|l| l.len() >= 2) {
                 let n = l.len();
                 let (a, e) = (l[0], l[n - 1]);
                 let d = super::path::unit([e[0] - a[0], e[1] - a[1]]);
-                let a2 = [a[0] - d[0] * ext, a[1] - d[1] * ext];
-                let e2 = [e[0] + d[0] * ext, e[1] + d[1] * ext];
-                if region::segment_inside(&free, a2, a) {
+                let back = [-d[0], -d[1]];
+                if let Some(a2) = off_stock(a, back).or_else(|| near(a, back)) {
                     l[0] = a2;
                 }
-                if region::segment_inside(&free, e, e2) {
+                if let Some(e2) = off_stock(e, d).or_else(|| near(e, d)) {
                     l[n - 1] = e2;
                 }
+                // One way, a pass that only runs off the stock at its far end is cut from
+                // there: in from the side rather than down onto the face.
+                let off = |q: &P2| !region::contains(&over_stock, *q);
+                if !zig && !off(&l[0]) && off(&l[n - 1]) {
+                    l.reverse();
+                }
+                outside += off(&l[0]) as usize;
             }
+            (lines, outside)
+        };
+        // Over picked faces, across them where more passes start off the stock that way (a
+        // flat on a shaft, the part beyond both its ends: its passes along the shaft all came
+        // down onto it).
+        let (mut lines, outside) = passes(p.angle);
+        if picked && outside < lines.len() {
+            let (across, more) = passes(p.angle + 90.0);
+            if more * lines.len() > outside * across.len().max(1) {
+                lines = across;
+            }
+        }
+        let mut first = true;
+        for l in lines {
             let cut = Cut {
                 material_top,
                 direct_ok: zig && !first,
                 free: Some(&free),
                 free_side: None,
                 tabs: None,
-                // Entries off the stock plunge; over picked faces they ramp.
-                ramp: picked,
+                // Entries off the stock plunge; over it (a picked face's pass that couldn't
+                // run off) they ramp.
+                ramp: picked && l.first().is_some_and(|a| region::contains(&over_stock, *a)),
                 clear: None,
             };
             b.cut(&Contour::open(l), z, &cut);
