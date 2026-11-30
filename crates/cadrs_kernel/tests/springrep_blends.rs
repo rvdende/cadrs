@@ -457,7 +457,7 @@ fn a_boss_fillet_wider_than_its_ledge_ends_on_the_ledge_side() {
 }
 
 #[test]
-#[ignore = "cadrs's fillet or chamfer end against a face it meets at a glancing angle, or past a short edge, is off"]
+#[ignore = "cadrs has no cliff for an open strip whose rail is off its face along the whole edge (the ledge 2 wide under a fillet of 3): the ledge's top should go and its front face rise to meet the fillet; refused"]
 fn a_concave_fillet_wider_than_its_ledge_ends_on_the_ledge_face() {
     // A ledge 10 deep (u), 4 high (v) and 30 long (z), and on it a wall 4 thick and 6 high standing
     // 2 back from the ledge's front (u = 0), running 20 of its length. A fillet of 3 where the
