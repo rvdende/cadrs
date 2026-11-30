@@ -236,47 +236,40 @@ fn case_007_cyl_on_box() {
 
 /// SMLib fillet test 8: `case_int.smb`, radius 1.0, edges [(0, 0)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_008_case_int() {
-    known_failure(
-        blend(
-            "case_int.smb",
-            &[(0, 0)],
-            true,
-            Op::Fillet(1.0),
-            &Expect {
-                area: Some(379.26173053),
-                faces: Some(4),
-                edges: Some(8),
-                solid: Some(false),
-                ..Expect::default()
-            },
-        ),
-        "fillets",
-        "case_008_case_int",
-    );
+    blend(
+        "case_int.smb",
+        &[(0, 0)],
+        true,
+        Op::Fillet(1.0),
+        &Expect {
+            area: Some(379.26173053),
+            faces: Some(4),
+            edges: Some(8),
+            solid: Some(false),
+            ..Expect::default()
+        },
+    )
+    .unwrap();
 }
 
 /// SMLib fillet test 9: `case_ext.smb`, radius 1.0, edges [(0, 0)].
 #[test]
 fn case_009_case_ext() {
-    known_failure(
-        blend(
-            "case_ext.smb",
-            &[(0, 0)],
-            true,
-            Op::Fillet(1.0),
-            &Expect {
-                area: Some(771.537884337),
-                faces: Some(4),
-                edges: Some(12),
-                solid: Some(false),
-                ..Expect::default()
-            },
-        ),
-        "fillets",
-        "case_009_case_ext",
-    );
+    blend(
+        "case_ext.smb",
+        &[(0, 0)],
+        true,
+        Op::Fillet(1.0),
+        &Expect {
+            area: Some(771.537884337),
+            faces: Some(4),
+            edges: Some(12),
+            solid: Some(false),
+            ..Expect::default()
+        },
+    )
+    .unwrap();
 }
 
 /// SMLib fillet test 10: `tilt_cyl_on_box.smb`, radius 10.0, edges [(12, 12)].
@@ -1427,9 +1420,9 @@ fn case_226_blade_hub() {
 
 /// SMLib fillet test 227: `fillet1018.smb`, radius 3.0, edges [(0, 1), (7, 7), (10, 10), (13, 13), (16, 16), (19, 19), (25, 25), (22, 22)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
+/// Refused: the rounded corner of the wall's profile at edge 16 turns at a 1.67 radius towards the ball, under the fillet's 3, so the rolling ball's centre runs back along it and the fillet's surface would fold through itself.
 fn case_227_fillet1018() {
-    known_failure(
+    refused(
         blend(
             "fillet1018.smb",
             &[
@@ -1453,8 +1446,7 @@ fn case_227_fillet1018() {
                 ..Expect::default()
             },
         ),
-        "fillets",
-        "case_227_fillet1018",
+        "fold through itself",
     );
 }
 

@@ -165,6 +165,23 @@ fn sides(b: &Body, e: usize) -> Result<[(usize, bool); 2]> {
     super::blend::edge_sides(b, e)
 }
 
+/// The faces edge `e` bounds, one per coedge (a face twice where the edge runs between two
+/// parts of its boundary, as the upright edge at a sharp corner of an extruded outline whose wall
+/// is one face).
+fn faces_on(b: &Body, e: usize) -> Vec<usize> {
+    b.faces
+        .iter()
+        .enumerate()
+        .flat_map(|(fi, f)| {
+            f.loops
+                .iter()
+                .flatten()
+                .filter(move |c| c.edge == e)
+                .map(move |_| fi)
+        })
+        .collect()
+}
+
 /// What a rail leaving its face across a free edge (a sheet's boundary) runs into.
 const OPEN: usize = usize::MAX;
 
@@ -967,8 +984,28 @@ fn folded_centres(b: &Body, ef: &EdgeFillet) -> Option<P3> {
         };
         let along = ed.curve.tangent(0.5 * (ta + tb)).normalize();
         let step = cb - ca;
-        // Backwards by more than round-off of the step's size.
-        if step.dot(&along) < -1e-9 * (len + step.norm()) {
+        // Backwards by more than round-off of the step's size, and for the edge's bending: an
+        // offset p + D of a curve turns back where its curvature κ and principal normal N have
+        // κ (D · N) > 1. (Not at a corner of the edge, where the centres jump back too: that's
+        // where the strips either side meet and are trimmed, as round any convex corner.)
+        if step.dot(&along) >= -1e-9 * (len + step.norm()) {
+            continue;
+        }
+        let d = [ca - ed.point(ta), cb - ed.point(tb)];
+        let tight = (1..8).any(|k| {
+            let s = ta + (tb - ta) * k as f64 / 8.0;
+            let (_, d1, d2) = ed.curve.d2(s);
+            let speed = d1.norm();
+            if speed <= tol::TINY {
+                return false;
+            }
+            let t = d1 / speed;
+            // The curvature vector κN.
+            let kn = (d2 - t * d2.dot(&t)) / (speed * speed);
+            let off = if k < 4 { d[0] } else { d[1] };
+            kn.dot(&off) > 1.0
+        });
+        if tight {
             return Some(ca + step * 0.5);
         }
     }
@@ -3442,6 +3479,29 @@ fn mitre(
         .copied()
         .filter(|f| s2.faces.contains(f))
         .collect();
+    let e3 = all
+        .iter()
+        .copied()
+        .find(|&e| e != s1.e && e != s2.e)
+        .ok_or_else(|| unsupported("a mitre without a third edge"))?;
+    // (Its faces, one face on both sides allowed: the upright edge at a corner of an extruded
+    // outline whose wall is one face all round.)
+    let [x, y] = match faces_on(b, e3)[..] {
+        [x, y] => [x, y],
+        _ => {
+            return Err(unsupported(
+                "a mitre whose third edge isn't between two faces",
+            ));
+        }
+    };
+    // (The two ends of one closed edge at a corner of it share both its faces: the common one
+    // is the one the third edge doesn't bound, the other face running round the corner on
+    // both sides of the third edge.)
+    let shared: Vec<usize> = if shared.len() == 2 && s1.e == s2.e {
+        shared.into_iter().filter(|&f| f != x && f != y).collect()
+    } else {
+        shared
+    };
     if shared.len() != 1 {
         return Err(unsupported(
             "two fillets meeting at an angle without one common face",
@@ -3452,12 +3512,6 @@ fn mitre(
     let k2s = if s2.faces[0] == fs { 0 } else { 1 };
     let (k1o, k2o) = (1 - k1s, 1 - k2s);
     let (fa, fb) = (s1.faces[k1o], s2.faces[k2o]);
-    let e3 = all
-        .iter()
-        .copied()
-        .find(|&e| e != s1.e && e != s2.e)
-        .ok_or_else(|| unsupported("a mitre without a third edge"))?;
-    let [(x, _), (y, _)] = sides(b, e3)?;
     if !((x == fa && y == fb) || (x == fb && y == fa)) {
         return Err(unsupported(
             "a mitre whose third edge isn't between the strips' other faces",
@@ -5798,6 +5852,25 @@ fn pieces_of(
             closed: false,
             ..clone_fillet(&base)
         };
+        // A closed edge whose vertex is a corner of it (its curve leaving and arriving there in
+        // different directions, as an extruded outline with one sharp corner): opened there too,
+        // the strip's two ends meeting at the corner as two edges' do (a mitre round a convex
+        // one); rolled on round it, the strip's rails would cross themselves there.
+        let (d0, d1) = (
+            ed.curve.tangent(ed.t[0]).normalize(),
+            ed.curve.tangent(ed.t[1]).normalize(),
+        );
+        if d0.dot(&d1) < 1.0 - 1e-7 && base.law.is_none() {
+            debug(|| format!("edge {e}: closed with a corner at its vertex: opened there"));
+            // (Its spine open too: running straight on past the corner each way, not round.)
+            return Ok(vec![(
+                EdgeFillet {
+                    spine: Spine::new(ed.curve.clone(), ed.t, false),
+                    ..open
+                },
+                [None, None],
+            )]);
+        }
         if !smooth
             || base.law.is_some()
             || ed.t.iter().all(|&te| {
@@ -6310,6 +6383,11 @@ fn plan(
         let here = &at[&v];
         debug(|| format!("vertex {v}: {} picked ends", here.len()));
         let all = vertex_edges(b, v);
+        // The edges' ends at the vertex (a closed edge through it has two).
+        let ends_here: usize = all
+            .iter()
+            .map(|&x| if b.edges[x].v == [v, v] { 2 } else { 1 })
+            .sum();
         match here.len() {
             // (Or as good as 0: its contacts within the vertices' tolerance of the vertex.)
             1 if efs[here[0].0].radius_at(b.edges[efs[here[0].0].e].t[here[0].1])
@@ -6456,7 +6534,7 @@ fn plan(
                     continue;
                 }
                 if da.dot(&-db) < 1.0 - 1e-7 {
-                    if all.len() != 3 {
+                    if ends_here != 3 {
                         debug(|| {
                             format!(
                                 "vertex {v}: edges {:?}, picked {} and {} meet at an angle",
@@ -7446,6 +7524,39 @@ fn rail_pcurve(st: &Strip, k: usize, from: f64, to: f64) -> Option<Curve> {
 /// length: where the fit strays from the curve (a B-spline surface whose projection the fit's
 /// samples missed), the curve's points projected densely in turn, interpolated at their
 /// parameters.
+/// The p-curve of `c` on [t[0], t[1]] on `s` marched from (u, v) `from` at the end the coedge
+/// starts at (t[0] when `fwd`): each sample projected from the last one's (u, v), where the
+/// surface passes through the curve more than once and the nearest point could be either (a
+/// strip meeting itself in a mitre, its surface running on past both its ends). `None` where a
+/// sample doesn't land on the surface.
+fn guided_pcurve(s: &Surface, c: &Curve, t: [f64; 2], fwd: bool, from: P2) -> Option<Curve> {
+    let n = 32usize;
+    let mut uv = (from.x, from.y);
+    let mut out: Vec<(f64, P3)> = Vec::with_capacity(n + 1);
+    for k in 0..=n {
+        let f = k as f64 / n as f64;
+        let tk = if fwd {
+            t[0] + (t[1] - t[0]) * f
+        } else {
+            t[1] + (t[0] - t[1]) * f
+        };
+        let p = c.point(tk);
+        uv = s.project(&p, Some(uv));
+        // (Within the strip's fit of its balls.)
+        if (s.eval(uv.0, uv.1) - p).norm() > 1e-4 * (1.0 + p.coords.norm()) {
+            return None;
+        }
+        out.push((tk, P3::new(uv.0, uv.1, 0.0)));
+    }
+    if !fwd {
+        out.reverse();
+    }
+    let (params, pts): (Vec<f64>, Vec<P3>) = out.into_iter().unzip();
+    Some(Curve::Nurbs(std::sync::Arc::new(NurbsCurve::interpolate(
+        &pts, &params, 3, None, None,
+    ))))
+}
+
 fn face_pcurve(s: &Surface, c: &Curve, t0: f64, t1: f64, near: Option<P2>) -> Curve {
     if let Some(pc) = quick_pcurve(s, c, t0, t1) {
         return super::pcurve::shift_into(s, pc, 0.5 * (t0 + t1), near);
@@ -13046,7 +13157,9 @@ fn trim(
                         Some(&x) => x,
                         None => {
                             let x = if mi.q_on_edge {
-                                let [(fa, _), _] = sides(b, mi.e3)?;
+                                let fa = *faces_on(b, mi.e3).first().ok_or_else(|| {
+                                    failed("corner", "a mitre's third edge is on no face")
+                                })?;
                                 vertex_on_boundary(&mut nb, fa, &mi.q, vtol).ok_or_else(|| {
                                     failed("corner", "a mitre's end isn't on its edge")
                                 })?
@@ -15468,6 +15581,31 @@ fn assemble(
                 Coedge { edge: ei, fwd, pc }
             })
             .collect();
+        // An edge the face uses twice that has no given p-curve (the mitre where a closed
+        // edge's strip meets itself at a corner of the edge, at the strip's start and at its
+        // end, the strip's surface running past both): each use projected near where the loop
+        // reaches it, the coedge before's end.
+        {
+            let n = coedges.len();
+            for i in 0..n {
+                let ei = coedges[i].edge;
+                if nf.pcurves.iter().any(|x| x.0 == ei)
+                    || coedges.iter().filter(|c| c.edge == ei).count() < 2
+                {
+                    continue;
+                }
+                let prev = &coedges[(i + n - 1) % n];
+                let q = prev
+                    .pc
+                    .point(super::topo::co_range(&nb.edges[prev.edge], prev.fwd).1);
+                let ee = &nb.edges[ei];
+                if let Some(pc) =
+                    guided_pcurve(&nf.surf, &ee.curve, ee.t, coedges[i].fwd, P2::new(q.x, q.y))
+                {
+                    coedges[i].pc = pc;
+                }
+            }
+        }
         // A given p-curve of a degenerate edge runs the way that continues the loop.
         let n = coedges.len();
         for i in 0..n {

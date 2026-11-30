@@ -310,6 +310,10 @@ REFUSED = {
         "the edge bends towards the ball tighter than its 1.3 radius (a 0.8 radius), so the "
         "rolling ball's centre runs back along it and the fillet's surface would fold through itself",
     ),
+    ("fillets", "case_227_fillet1018"): (
+        "fold through itself",
+        "the rounded corner of the wall's profile at edge 16 turns at a 1.67 radius towards the ball, under the fillet's 3, so the rolling ball's centre runs back along it and the fillet's surface would fold through itself",
+    ),
 }
 
 APPROXIMATE = {

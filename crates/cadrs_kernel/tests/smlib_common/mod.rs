@@ -270,6 +270,12 @@ pub fn refused(r: Result<(), String>, why: &str) {
 }
 
 pub fn known_failure(r: Result<(), String>, suite: &str, name: &str) {
+    // (SMLIB_WHY=1 says why it still fails.)
+    if std::env::var_os("SMLIB_WHY").is_some()
+        && let Err(e) = &r
+    {
+        eprintln!("{name}: {e}");
+    }
     assert!(
         r.is_err(),
         "a known failure now passes: remove `{name}` from tools/smlib_known_failures/{suite}.txt"
