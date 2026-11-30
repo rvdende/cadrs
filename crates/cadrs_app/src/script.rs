@@ -164,6 +164,9 @@ impl Plugin for ScriptPlugin {
 /// Answers a scenario's `ExpectValue` query from the shown Part Studio's rebuilt parts:
 /// - `parts`: how many parts it has; `errors`: how many features failed to rebuild;
 ///   `features`: how many features it has;
+/// - `tools-without-detail`: how many of the toolbar buttons on screen have no detail for their
+///   tooltip's card (`cadrs_app::tool_details`); it logs their names, and with
+///   `CADRS_TOOL_DUMP` set prints every button with its tooltip;
 /// - `hover-look <name>`: 1 while the UI element of that name is drawn as hovered (the pointer
 ///   is on it, or on its tooltip's card), else 0;
 /// - `volume` (mm³), `area` (mm²): of all its parts together, or of one: `volume Part 1`;
@@ -185,6 +188,38 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
             .find(|(n, ..)| n.as_str() == name)
             .map(|(_, hovered, kept)| f64::from(kept || hovered.is_some_and(|h| h.get())))
             .ok_or_else(|| format!("no UI element named {name:?}"));
+    }
+    if what == "tools-without-detail" {
+        // (Of the buttons on screen: the other tabs' toolbars are there too, hidden.)
+        let mut q = world.query_filtered::<(
+            &Name,
+            Option<&cadrs_ui::Tooltip>,
+            &InheritedVisibility,
+            &ComputedNode,
+        ), With<cadrs_ui::ToolTooltip>>();
+        let mut without = Vec::new();
+        let dump = std::env::var_os("CADRS_TOOL_DUMP").is_some();
+        for (name, tooltip, visible, node) in q.iter(world) {
+            if !visible.get() || node.size().min_element() <= 0.0 {
+                continue;
+            }
+            let has = tooltip.is_some_and(|t| t.detail.is_some());
+            if dump {
+                eprintln!(
+                    "TOOL\t{}\t{}\t{}",
+                    name,
+                    tooltip.map(|t| t.text.as_str()).unwrap_or("-"),
+                    if has { "yes" } else { "NO" }
+                );
+            }
+            if !has {
+                without.push(name.to_string());
+            }
+        }
+        if !without.is_empty() {
+            warn!("toolbar buttons with no detail: {}", without.join(", "));
+        }
+        return Ok(without.len() as f64);
     }
     if what == "features" {
         return world

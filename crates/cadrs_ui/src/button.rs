@@ -319,16 +319,28 @@ fn on_button_tooltip(
         });
     let mut tooltip = Tooltip::new(text);
     if let Some(detail) = detail {
-        tooltip = tooltip.detail(detail);
+        tooltip = tooltip.detail(detail.text);
+        if let Some(link) = detail.link {
+            tooltip = tooltip.link(link);
+        }
     }
     world.commands().entity(ctx.entity).insert(tooltip);
 }
 
 /// What the app knows about its tools, for their buttons' tooltips: given a button's name and
-/// its tooltip's text, the detail to show under it ([`Tooltip::detail`]'s text), if it has
-/// any. cadrs takes it from its documentation. Without this resource buttons have no detail.
+/// its tooltip's text, the detail to show under it, if it has any. cadrs takes it from its
+/// documentation. Without this resource buttons have no detail.
 #[derive(Resource, Clone, Copy)]
-pub struct TooltipDetails(pub fn(name: &str, tooltip: &str) -> Option<String>);
+pub struct TooltipDetails(pub fn(name: &str, tooltip: &str) -> Option<ToolDetail>);
+
+/// What [`TooltipDetails`] says about a tool.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolDetail {
+    /// [`Tooltip::detail`]'s text.
+    pub text: String,
+    /// Where the rest is ([`Tooltip::link`]): the tool's section of the documentation.
+    pub link: Option<String>,
+}
 
 /// On a button that starts a tool (a [`crate::ToolButton`]): its tooltip gets the tool's
 /// detail from [`TooltipDetails`].

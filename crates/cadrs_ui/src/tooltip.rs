@@ -23,6 +23,7 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::text::FontWeight;
 use bevy::ui::{InteractionDisabled, Pressed, UiGlobalTransform, UiTransform, Val2};
+use bevy::ui_widgets::{Activate, Button as WidgetButton, observe};
 
 use crate::style::KeepHover;
 use crate::theme::Theme;
@@ -35,7 +36,9 @@ impl Plugin for TooltipPlugin {
         app.init_resource::<TooltipState>()
             .add_systems(
                 PostUpdate,
-                update_tooltips.before(bevy::ui::UiSystems::Prepare),
+                (detail_new_tool_tooltips, update_tooltips)
+                    .chain()
+                    .before(bevy::ui::UiSystems::Prepare),
             )
             .add_systems(
                 PostUpdate,
@@ -43,6 +46,29 @@ impl Plugin for TooltipPlugin {
                     .chain()
                     .after(bevy::ui::UiSystems::Layout),
             );
+    }
+}
+
+/// A tool button whose tooltip was replaced (a button that holds several tools names the last
+/// used; a drawing's Update says whether it is out of date) gets the new tool's detail, as its
+/// first tooltip did ([`crate::button::TooltipDetails`]).
+#[allow(clippy::type_complexity)]
+fn detail_new_tool_tooltips(
+    mut q: Query<(&Name, &mut Tooltip), (Changed<Tooltip>, With<crate::button::ToolTooltip>)>,
+    details: Option<Res<crate::button::TooltipDetails>>,
+) {
+    let Some(details) = details else {
+        return;
+    };
+    for (name, mut tooltip) in &mut q {
+        if tooltip.detail.is_some() || tooltip.style != TooltipStyle::Label {
+            continue;
+        }
+        // (Only written where there is something to add: a write is a change.)
+        if let Some(detail) = (details.0)(name.as_str(), &tooltip.text) {
+            tooltip.detail = Some(detail.text);
+            tooltip.link = detail.link;
+        }
     }
 }
 
@@ -57,7 +83,14 @@ pub struct Tooltip {
     /// More about the element, shown under its label once the pointer has stayed on it
     /// ([`Tooltip::detail`]); a [`TooltipStyle::Label`]'s only.
     pub detail: Option<String>,
+    /// Where more about the element is ([`Tooltip::link`]): the detail card's "?" opens it.
+    pub link: Option<String>,
 }
+
+/// The "?" of a tooltip's detail card was clicked: open this address (the app does, in the
+/// user's browser).
+#[derive(Event, Clone, Debug, PartialEq, Eq)]
+pub struct TooltipLink(pub String);
 
 /// How a tooltip looks and where it goes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -94,12 +127,14 @@ impl Tooltip {
                 shortcut: Some(k.to_string()),
                 style: TooltipStyle::Label,
                 detail: None,
+                link: None,
             },
             None => Self {
                 text,
                 shortcut: None,
                 style: TooltipStyle::Label,
                 detail: None,
+                link: None,
             },
         }
     }
@@ -111,6 +146,7 @@ impl Tooltip {
             shortcut: None,
             style: TooltipStyle::Error,
             detail: None,
+            link: None,
         }
     }
 
@@ -121,6 +157,7 @@ impl Tooltip {
             shortcut: None,
             style: TooltipStyle::ErrorBeside,
             detail: None,
+            link: None,
         }
     }
 
@@ -131,6 +168,7 @@ impl Tooltip {
             shortcut: None,
             style: TooltipStyle::Card,
             detail: None,
+            link: None,
         }
     }
 
@@ -141,6 +179,7 @@ impl Tooltip {
             shortcut: None,
             style: TooltipStyle::Beside,
             detail: None,
+            link: None,
         }
     }
 
@@ -151,6 +190,7 @@ impl Tooltip {
             shortcut: None,
             style: TooltipStyle::Help,
             detail: None,
+            link: None,
         }
     }
 
@@ -161,6 +201,20 @@ impl Tooltip {
         let text = text.into();
         self.detail = (!text.trim().is_empty()).then_some(text);
         self
+    }
+
+    /// Where more about the element is (an address): the detail card gets a "?" that opens
+    /// it ([`TooltipLink`]).
+    pub fn link(mut self, url: impl Into<String>) -> Self {
+        self.link = Some(url.into());
+        self
+    }
+
+    /// Whether `other` says the same on its label: the same text, keys and style. (A tool
+    /// button's tooltip gets its detail after it is made, so a tooltip made anew to compare
+    /// with the one in place never equals it.)
+    pub fn says_the_same(&self, other: &Tooltip) -> bool {
+        self.text == other.text && self.shortcut == other.shortcut && self.style == other.style
     }
 
     /// Sets the shortcut explicitly.
@@ -389,6 +443,7 @@ fn update_tooltips(
     let t = &*theme;
     let text = tooltip.text.clone();
     let caps = tooltip.keycaps();
+    let link = tooltip.link.clone();
     if tooltip.style == TooltipStyle::Card {
         let bubble = commands
             .spawn((
@@ -661,6 +716,7 @@ fn update_tooltips(
                 b.spawn((
                     Name::new("tooltip-title"),
                     Node {
+                        width: Val::Percent(100.0),
                         align_items: AlignItems::Center,
                         column_gap: Val::Px(3.0),
                         ..default()
@@ -678,6 +734,26 @@ fn update_tooltips(
                     ));
                     for cap in caps {
                         r.spawn((tooltip_keycap(t, cap), Pickable::IGNORE));
+                    }
+                    // The way to the rest of what the documentation says: a blue "?" at the
+                    // card's corner.
+                    if let Some(url) = link {
+                        r.spawn((
+                            Node {
+                                flex_grow: 1.0,
+                                ..default()
+                            },
+                            Pickable::IGNORE,
+                        ));
+                        r.spawn((
+                            Name::new("tooltip-help"),
+                            crate::icon("help-filled", 17.0, t.link),
+                            WidgetButton,
+                            Hovered::default(),
+                            observe(move |_: On<Activate>, mut commands: Commands| {
+                                commands.trigger(TooltipLink(url.clone()));
+                            }),
+                        ));
                     }
                 });
                 // Where the app may show the tool at work ([`TooltipFigure`]); empty otherwise.

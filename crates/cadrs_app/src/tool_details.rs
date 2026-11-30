@@ -45,8 +45,61 @@ const BOOKS: &[(&str, &[Page])] = &[(
             "features/assembly",
             include_str!("../../../docs/src/features/assembly.md"),
         ),
+        (
+            "features/drawing",
+            include_str!("../../../docs/src/features/drawing.md"),
+        ),
+        (
+            "features/pcb-studio",
+            include_str!("../../../docs/src/features/pcb-studio.md"),
+        ),
+        (
+            "features/cam-studio",
+            include_str!("../../../docs/src/features/cam-studio.md"),
+        ),
+        (
+            "features/variable-studio",
+            include_str!("../../../docs/src/features/variable-studio.md"),
+        ),
+        (
+            "features/render-studio",
+            include_str!("../../../docs/src/features/render-studio.md"),
+        ),
+        (
+            "concepts/window",
+            include_str!("../../../docs/src/concepts/window.md"),
+        ),
     ],
 )];
+
+/// The buttons whose section isn't named as their tooltip is: (the button's name, its page and
+/// anchor). A button that holds several tools shows the first's; one whose tooltip is a
+/// sentence, the section about what it does.
+const BUTTONS: &[(&str, &str)] = &[
+    ("pattern", "features/part-studio#linear-pattern"),
+    ("variable", "features/variable-studio#variable"),
+    ("asm-variable", "features/variable-studio#variable"),
+    (
+        "display-states",
+        "features/assembly#create-part-studio-in-context",
+    ),
+    (
+        "variable-studio-insert",
+        "features/variable-studio#insert-variable-studio",
+    ),
+    (
+        "drawing-update",
+        "features/drawing#update-from-this-workspace",
+    ),
+    ("document-share", "concepts/window#share"),
+    ("feature-list-toggle", "concepts/window#feature-list"),
+    (
+        "update-all-references",
+        "concepts/window#update-all-references",
+    ),
+    ("view-cube-roll-left", "concepts/window#view-ball"),
+    ("view-cube-roll-right", "concepts/window#view-ball"),
+];
 
 /// About this much of a section is shown (characters of its source): its first paragraph
 /// always, then what follows while it fits.
@@ -246,11 +299,28 @@ fn page_in<'a>(books: &'a Books, code: &str, page: &str) -> Option<&'a [Entry]> 
 }
 
 /// The pages a button's tool is described in, in the order to look: a sketch tool's
-/// (`sketch-…`) only in Sketches, where **Mirror** and **Offset** are the sketch's; a mate's and
-/// the assembly toolbar's in Assemblies first; the rest in the Part Studio's pages first.
+/// (`sketch-…`) only in Sketches, where **Mirror** and **Offset** are the sketch's; each
+/// studio's toolbar in its studio's page; the window's own buttons in The document window; a
+/// mate's and the assembly toolbar's in Assemblies first; the rest in the Part Studio's pages
+/// first.
 fn pages_for(button: &str) -> &'static [&'static str] {
+    let starts = |prefixes: &[&str]| prefixes.iter().any(|p| button.starts_with(p));
     if button.starts_with("sketch-") {
         &["features/sketch"]
+    } else if button.starts_with("drawing-") {
+        &["features/drawing", "concepts/window"]
+    } else if starts(&["pcb-", "sch-", "sym-", "fp-", "eda-"]) {
+        &["features/pcb-studio", "concepts/window"]
+    } else if button.starts_with("cam-") {
+        &["features/cam-studio"]
+    } else if button.starts_with("variable-studio-") {
+        &["features/variable-studio"]
+    } else if button.starts_with("render-toolbar-") {
+        &["features/render-studio"]
+    } else if starts(&["panel-", "view-", "document-", "feature-", "instance-"])
+        || button == "render-mode"
+    {
+        &["concepts/window", "features/cam-studio"]
     } else if button.starts_with("mate-")
         || button.starts_with("assembly-")
         || button.ends_with("-relation")
@@ -266,6 +336,7 @@ fn pages_for(button: &str) -> &'static [&'static str] {
             "features/more-part-studio",
             "features/sheet-metal",
             "features/assembly",
+            "concepts/window",
         ]
     }
 }
@@ -281,8 +352,9 @@ fn label(tooltip: &str) -> String {
 /// Where a button's entry is in the English book: (page, index in the page).
 fn find(button: &str, tooltip: &str) -> Option<(&'static str, usize)> {
     let all = books();
-    // Its dialog's section, where the "?" of the dialog leads.
-    if let Some(link) = crate::help::page_of(button) {
+    // Its own section ([`BUTTONS`]), else its dialog's, where the "?" of the dialog leads.
+    let own = BUTTONS.iter().find(|(b, _)| *b == button).map(|(_, p)| *p);
+    if let Some(link) = own.or_else(|| crate::help::page_of(button)) {
         let (page, anchor) = link.split_once('#').unwrap_or((link, ""));
         let page = page.trim_end_matches(".html");
         if let Some((path, entries)) = all
@@ -347,9 +419,9 @@ fn called(name: &str) -> Vec<String> {
 
 /// The detail for the tooltip of the toolbar button `button` whose tooltip reads `tooltip`
 /// ([`cadrs_ui::TooltipDetails`]): its entry in the interface's language where that book has
-/// the page with the same entries, else in English; `None` for a button the book doesn't
-/// describe.
-pub fn detail(button: &str, tooltip: &str) -> Option<String> {
+/// the page with the same entries, else in English, and where the entry is in the book on
+/// the site (the card's "?"); `None` for a button the book doesn't describe.
+pub fn detail(button: &str, tooltip: &str) -> Option<cadrs_ui::ToolDetail> {
     let (page, at) = find(button, tooltip)?;
     let all = books();
     let english = page_in(all, "en", page)?;
@@ -359,7 +431,25 @@ pub fn detail(button: &str, tooltip: &str) -> Option<String> {
         .map(|own| &own[at].text)
         .filter(|t| !t.is_empty())
         .unwrap_or(&english[at].text);
-    (!text.is_empty()).then(|| text.clone())
+    (!text.is_empty()).then(|| cadrs_ui::ToolDetail {
+        text: text.clone(),
+        link: Some(link(page, english, at)),
+    })
+}
+
+/// The address of entry `at` of `page` in the book on the site: its heading's anchor, or for a
+/// table's row the heading the table is under.
+fn link(page: &str, entries: &[Entry], at: usize) -> String {
+    let anchor = entries[..=at]
+        .iter()
+        .rev()
+        .find_map(|e| e.anchor.as_deref());
+    // (A page's title is its top: no anchor needed.)
+    let first = entries.iter().find_map(|e| e.anchor.as_deref());
+    match anchor.filter(|a| Some(*a) != first) {
+        Some(a) => format!("{}{page}.html#{a}", crate::help::DOCS),
+        None => format!("{}{page}.html", crate::help::DOCS),
+    }
 }
 
 /// Whether a translated page has the English page's entries: as many, headings where it has
@@ -375,6 +465,31 @@ fn same_shape(own: &[Entry], english: &[Entry]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A button's text.
+    fn detail(button: &str, tooltip: &str) -> Option<String> {
+        super::detail(button, tooltip).map(|d| d.text)
+    }
+
+    #[test]
+    fn a_detail_links_to_its_section_of_the_book() {
+        let link = |b, t| super::detail(b, t).and_then(|d| d.link).unwrap();
+        assert_eq!(
+            link("extrude", "Extrude (Shift+E)"),
+            "https://cadrs.net/docs/features/part-studio.html#extrude"
+        );
+        // A table's row: the section the table is in.
+        let line = link("sketch-line", "Line (L)");
+        assert!(
+            line.starts_with("https://cadrs.net/docs/features/sketch.html#"),
+            "{line}"
+        );
+        // The page itself.
+        assert_eq!(
+            link("sketch", "Sketch (Shift+S)"),
+            "https://cadrs.net/docs/features/sketch.html"
+        );
+    }
 
     #[test]
     fn a_feature_is_its_section_and_a_sketch_tool_its_row() {
@@ -424,7 +539,66 @@ mod tests {
             )
             .is_some()
         );
-        assert_eq!(detail("document-share", "Share"), None);
+        assert_eq!(detail("no-such-button", "No such tool"), None);
+    }
+
+    /// Every button given a section by name has it, with something to show.
+    #[test]
+    fn every_named_section_is_in_the_book() {
+        for (button, link) in BUTTONS {
+            let d = super::detail(button, "")
+                .unwrap_or_else(|| panic!("{button}: {link} isn't in the book, or is empty"));
+            let anchor = link.split_once('#').map(|(_, a)| a).unwrap_or("");
+            assert!(
+                d.link.as_deref().is_some_and(|l| l.ends_with(anchor)),
+                "{button}: {:?}",
+                d.link
+            );
+        }
+    }
+
+    /// The other studios' toolbars and the window's own buttons, by what their tooltips say.
+    #[test]
+    fn every_studio_has_its_page() {
+        for (button, tooltip, page) in [
+            ("drawing-dimension", "Dimension (D)", "features/drawing"),
+            ("drawing-line", "Line", "features/drawing"),
+            ("cam-tb-toolpath", "Create toolpath", "features/cam-studio"),
+            (
+                "cam-tb-preview",
+                "Preview operation: back plot, verify and simulate",
+                "features/cam-studio",
+            ),
+            (
+                "panel-machine-builder",
+                "Machine Builder: set this assembly up as a machine for CAM",
+                "features/cam-studio",
+            ),
+            ("pcb-route", "Route tracks (X)", "features/pcb-studio"),
+            ("sch-wire", "Add a wire (W)", "features/pcb-studio"),
+            ("view-measure", "Measure", "concepts/window"),
+            ("document-history", "History", "concepts/window"),
+            ("panel-cut-list", "Cut list", "concepts/window"),
+            (
+                "insert",
+                "Insert parts and assemblies (I)",
+                "features/assembly",
+            ),
+            ("explode", "Explode", "features/assembly"),
+            ("variable", "Variable", "features/variable-studio"),
+            (
+                "render-toolbar-capture",
+                "Use the model's current view as the camera",
+                "features/render-studio",
+            ),
+        ] {
+            let d = super::detail(button, tooltip).unwrap_or_else(|| panic!("{button}: no detail"));
+            assert!(
+                d.link.as_deref().is_some_and(|l| l.contains(page)),
+                "{button}: {:?}",
+                d.link
+            );
+        }
     }
 
     /// The sketch's Mirror and the Part Studio's are two tools with one name: each button gets

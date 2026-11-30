@@ -198,6 +198,7 @@ fn ellipsize(
                         shortcut: None,
                         style: TooltipStyle::Label,
                         detail: None,
+                        link: None,
                     });
                 }
                 None => {
