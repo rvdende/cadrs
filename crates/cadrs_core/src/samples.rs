@@ -295,6 +295,7 @@ pub mod sheetmetal_legacy;
 pub mod sheetmetal_topdown;
 pub mod simulation;
 pub mod step_stool;
+pub mod tool_examples;
 pub mod ujoint;
 pub mod ujoint_assembly;
 pub mod ujoint_drawing;
