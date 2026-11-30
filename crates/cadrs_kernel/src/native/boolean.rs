@@ -167,6 +167,12 @@ struct RunOpts {
     check_crossings: bool,
     /// [`BoolOptions::within`].
     within: bool,
+    /// How far past the two faces' boxes a pair's intersection is traced (`None`: ten times the
+    /// run's tolerance, as the faces' boxes are grown). The ladder's runs keep their first's,
+    /// so a retry at a coarser tolerance traces each pair over the same box and finds it traced
+    /// already (`ssi::traced` keeps them by their inputs): a blend tool's boolean of B-spline
+    /// faces retried twice traced all its pairs three times.
+    trace_margin: Option<f64>,
 }
 
 /// The stage of a run's refusal of a result whose new faces cross.
@@ -231,6 +237,7 @@ impl RunOpts {
             work_budget: DEFAULT_WORK_BUDGET,
             check_crossings: false,
             within: false,
+            trace_margin: None,
         }
     }
 }
@@ -259,6 +266,8 @@ struct WFace {
     /// Its polygons and their boxes and rows, to cull them by ([`classify::poly_boxes`]).
     polys: classify::KeptPolygons,
     bbox: Bbox,
+    /// Its box before the run's tolerance grew it ([`RunOpts::trace_margin`]).
+    raw: Bbox,
     uv_center: P2,
     /// The face's own tolerance (0: exact, the run's applies).
     tol: f64,
@@ -594,6 +603,7 @@ fn import(pool: &mut Pool, faces: &mut Vec<WFace>, b: &Body, owner: usize, merge
             orig: fi,
             polys,
             bbox: bb.grow(pool.tol * 10.0 + ftol),
+            raw: bb,
             uv_center: P2::new(center.x, center.y),
             tol: ftol,
         });
@@ -1741,6 +1751,8 @@ fn ladder(a: &Body, b: &Body, op: BoolOp, mut opts: BoolOptions) -> Result<BoolO
         work_budget: opts.work_budget,
         check_crossings: true,
         within: opts.within,
+        // (The first run's, as its faces' boxes are grown: it traces as before.)
+        trace_margin: Some(opts.tol.point * 10.0),
     };
     let first = match attempt(run(a, b, Mode::Bool(op), at(opts.tol.point))) {
         Ok((r, true)) => Ok(r),
@@ -3465,6 +3477,7 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
         work_budget,
         check_crossings,
         within,
+        trace_margin,
     } = opts;
     // The work done so far, against the budget: the default one grows with the inputs (a
     // meshed solid's thousands of faces each cost their share), a smaller one stands.
@@ -4116,6 +4129,17 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
         ob.max = ob.max.inf(&faces[fb].bbox.max);
         ob
     };
+    // The box a pair is traced over: [`overlap`]'s, its faces' boxes grown by the trace margin.
+    let trace_box = |fa: usize, fb: usize| match trace_margin {
+        None => overlap(fa, fb),
+        Some(m) => {
+            let (x, y) = (faces[fa].raw.grow(m), faces[fb].raw.grow(m));
+            let mut ob = x;
+            ob.min = ob.min.sup(&y.min);
+            ob.max = ob.max.inf(&y.max);
+            ob
+        }
+    };
     // The pairs of faces to intersect, in a fixed order: of the pairs whose boxes meet, those
     // neither coincident nor tangent along an edge they share (each pair told apart by the two
     // faces alone: in parallel, applied in order).
@@ -4282,7 +4306,7 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
                 uvbox(&faces[fa]),
                 &faces[fb].surf,
                 uvbox(&faces[fb]),
-                &overlap(fa, fb),
+                &trace_box(fa, fb),
                 run_tol,
             );
             ((r.curves, r.singular, t.elapsed(), r.coincident), r.work)
@@ -4362,7 +4386,7 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
                 grown(fa),
                 &faces[fb].surf,
                 grown(fb),
-                &overlap(fa, fb).grow(1e-3 * faces[fa].bbox.diagonal().max(1e-9)),
+                &trace_box(fa, fb).grow(1e-3 * faces[fa].bbox.diagonal().max(1e-9)),
                 run_tol,
             );
             // (A trace that finds fewer curves lost one, not mended it: a patch's face cut
@@ -8011,6 +8035,7 @@ mod tests {
             work_budget: DEFAULT_WORK_BUDGET,
             check_crossings: false,
             within: false,
+            trace_margin: None,
         };
         let r = run(&a, &b, Mode::Bool(BoolOp::Union), opts).unwrap();
         assert_eq!(r.body.solids.len(), 1);

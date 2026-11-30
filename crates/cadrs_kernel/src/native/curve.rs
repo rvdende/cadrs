@@ -10,6 +10,54 @@ use super::tol;
 /// How many pieces [`Curve::closest`] samples its range in before Newton.
 pub const CLOSEST_SAMPLES: usize = 64;
 
+/// Spline samples ([`Curve::spline_samples`]) a thread made last, by curve and range: a traced
+/// intersection curve of thousands of spans is asked for one closest point after another (each
+/// point of a boolean's classification, each vertex put on it), and its samples, four or more to
+/// a span, took most of a blend tool's boolean when made again for each.
+type SampleCache = Vec<(std::sync::Weak<NurbsCurve>, u64, u64, Arc<Vec<(f64, P3)>>)>;
+
+/// Entries [`cached_samples`] keeps on each thread.
+const SAMPLE_CACHE: usize = 32;
+
+thread_local! {
+    static SAMPLES: std::cell::RefCell<SampleCache> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// `make()`, the samples of `n` over [lo, hi], from this thread's cache where it made them
+/// before: the same samples, to the bit. (Each entry holds its curve weakly: while it does, no
+/// other curve can be allocated where it was, so the address names the curve.)
+fn cached_samples(
+    n: &Arc<NurbsCurve>,
+    lo: f64,
+    hi: f64,
+    make: impl FnOnce() -> Vec<(f64, P3)>,
+) -> Arc<Vec<(f64, P3)>> {
+    let (lb, hb) = (lo.to_bits(), hi.to_bits());
+    let ptr = Arc::as_ptr(n);
+    if let Some(hit) = SAMPLES.with(|c| {
+        let mut c = c.borrow_mut();
+        let i = c
+            .iter()
+            .position(|(w, a, b, _)| *a == lb && *b == hb && std::ptr::eq(w.as_ptr(), ptr))?;
+        // (Most recent last.)
+        let e = c.remove(i);
+        let s = Arc::clone(&e.3);
+        c.push(e);
+        Some(s)
+    }) {
+        return hit;
+    }
+    let s = Arc::new(make());
+    SAMPLES.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.len() >= SAMPLE_CACHE {
+            c.remove(0);
+        }
+        c.push((Arc::downgrade(n), lb, hb, Arc::clone(&s)));
+    });
+    s
+}
+
 /// An exact curve with its parametrization `t ↦ point`; an edge uses it over `[t0, t1]`.
 #[derive(Debug, Clone, PartialEq)]
 #[allow(
@@ -137,13 +185,7 @@ impl Curve {
                     out.push(t0 + (t1 - t0) * i as f64 / n as f64);
                 }
             }
-            Curve::Nurbs(c) => {
-                for b in c.breaks() {
-                    if b > t0 + tol::ROUNDOFF_FINE && b < t1 - tol::ROUNDOFF_FINE {
-                        out.push(b);
-                    }
-                }
-            }
+            Curve::Nurbs(c) => out.extend(c.breaks_in(t0, t1, tol::ROUNDOFF_FINE)),
         }
         out.push(t1);
         out
@@ -207,6 +249,7 @@ impl Curve {
 
     /// The parameter of the point of the curve nearest `p`, in [t0, t1] (periodic curves:
     /// unwrapped into the range when possible).
+    #[track_caller]
     pub fn closest(&self, p: &P3, t0: f64, t1: f64) -> f64 {
         match self {
             Curve::Line { o, d } => {
@@ -260,9 +303,10 @@ impl Curve {
             // its degree, and two), fewer where there are many spans, never under four. (Not
             // sixty-five over the range whatever the curve: too many for a span or two, and
             // under one a span for a curve of more spans than that.)
-            Curve::Nurbs(_) => {
+            Curve::Nurbs(n) => {
                 let (lo, hi) = (t0.min(t1), t0.max(t1));
-                self.closest_spline(p, lo, hi, &self.spline_samples(lo, hi))
+                let samples = cached_samples(n, lo, hi, || self.spline_samples(lo, hi));
+                self.closest_spline(p, lo, hi, &samples)
             }
         }
     }
@@ -275,7 +319,7 @@ impl Curve {
         let Curve::Nurbs(n) = self else {
             return Vec::new();
         };
-        let spans = 1 + n.breaks().iter().filter(|b| **b > lo && **b < hi).count();
+        let spans = 1 + n.breaks_in(lo, hi, 0.0).len();
         let each = (2 * n.degree + 2).min(CLOSEST_SAMPLES / spans).max(4);
         let mut samples: Vec<(f64, P3)> = Vec::new();
         let knots = self.pieces(lo, hi);
