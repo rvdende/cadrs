@@ -76,6 +76,8 @@ pub mod material_dialog;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod mcp_assembly;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod mcp_board;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp_button;
