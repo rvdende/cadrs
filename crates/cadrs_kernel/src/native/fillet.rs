@@ -1553,6 +1553,9 @@ struct RimCorner {
     o: P3,
     rho: f64,
     n: [V3; 2],
+    /// 1 for a convex rim (the ball inside the plate and walls), −1 for a concave one (a pocket's
+    /// floor filleted past its corner rounds: the ball in the pocket, outside them).
+    s: f64,
 }
 
 /// The rims ([`RimCorner`]) among the picked edges `edges`: a circular edge between a flat plate
@@ -1579,9 +1582,14 @@ fn rim_corners(b: &Body, edges: &[RadiusLaw]) -> Vec<RimCorner> {
         let (Curve::Circle { .. }, Some(r)) = (&ed.curve, constant(law)) else {
             continue;
         };
-        if ed.v[0] == ed.v[1] || edge_convexity(b, e) != Some(true) {
+        if ed.v[0] == ed.v[1] {
             continue;
         }
+        let sg = match edge_convexity(b, e) {
+            Some(true) => 1.0,
+            Some(false) => -1.0,
+            None => continue,
+        };
         let Ok([(f1, _), (f2, _)]) = sides(b, e) else {
             continue;
         };
@@ -1618,7 +1626,7 @@ fn rim_corners(b: &Body, edges: &[RadiusLaw]) -> Vec<RimCorner> {
                 // Tangent to the round: square to the plate, the axis ρ behind it.
                 let axis_off = n.dot(&(cf.o - wo));
                 (n.dot(&up).abs() <= tol::ANGULAR
-                    && (axis_off + rho).abs() <= tol::REL_POINT * (1.0 + r))
+                    && (axis_off + sg * rho).abs() <= tol::REL_POINT * (1.0 + r))
                     .then_some((*x, wall, wo, n))
             });
         }
@@ -1628,10 +1636,10 @@ fn rim_corners(b: &Body, edges: &[RadiusLaw]) -> Vec<RimCorner> {
         if w1 == w2 || n1.dot(&n2) > 1.0 - tol::ANGULAR {
             continue;
         }
-        // The centre: r inside the plate and both walls.
+        // The centre: r inside the plate and both walls (outside them, concave).
         let rows = [(n1, o1), (n2, o2), (up, po)];
         let m = nalgebra::Matrix3::from_fn(|i, j| rows[i].0[j]);
-        let rhs = nalgebra::Vector3::from_fn(|i, _| rows[i].0.dot(&rows[i].1.coords) - r);
+        let rhs = nalgebra::Vector3::from_fn(|i, _| rows[i].0.dot(&rows[i].1.coords) - sg * r);
         let Some(x) = m.lu().solve(&rhs) else {
             continue;
         };
@@ -1642,7 +1650,7 @@ fn rim_corners(b: &Body, edges: &[RadiusLaw]) -> Vec<RimCorner> {
         let ok = [(e1, n1, ed.v[0]), (e2, n2, ed.v[1])]
             .iter()
             .all(|&(x, n, v)| {
-                let (q, b0) = (c + n * r, o + n * rho);
+                let (q, b0) = (c + n * (sg * r), o + n * (sg * rho));
                 let xe = &b.edges[x];
                 let far = b.verts[if xe.v[0] == v { xe.v[1] } else { xe.v[0] }].p;
                 let along = far - b.verts[v].p;
@@ -1669,6 +1677,7 @@ fn rim_corners(b: &Body, edges: &[RadiusLaw]) -> Vec<RimCorner> {
             o,
             rho,
             n: [n1, n2],
+            s: sg,
         });
     }
     out
@@ -1683,7 +1692,7 @@ fn rim_ends(
     ends: &mut [[Option<End>; 2]],
     skip_verts: &mut Vec<usize>,
 ) -> Result<()> {
-    let tip = rc.c + rc.up * rc.r;
+    let tip = rc.c + rc.up * (rc.s * rc.r);
     for k in 0..2 {
         let (e, v) = (rc.edges[k], rc.v[k]);
         let (i, j) = (0..efs.len())
@@ -1696,7 +1705,7 @@ fn rim_ends(
             let p = if ef.faces[s] == rc.plate {
                 tip
             } else {
-                rc.c + rc.n[k] * rc.r
+                rc.c + rc.n[k] * (rc.s * rc.r)
             };
             geom::contact(f, geom::foot(f, &p, None))
         });
@@ -1748,7 +1757,7 @@ fn rim_face(
     // Where each wall meets the round, r under the plate (on the edge between them).
     let b0: Vec<usize> = (0..2)
         .map(|k| {
-            vertex_on_boundary(nb, rc.walls[k], &(rc.o + rc.n[k] * rc.rho), vtol)
+            vertex_on_boundary(nb, rc.walls[k], &(rc.o + rc.n[k] * (rc.s * rc.rho)), vtol)
                 .ok_or_else(|| failed("corner", "a rim corner's round doesn't meet its wall"))
         })
         .collect::<Result<_>>()?;
@@ -1799,7 +1808,7 @@ fn rim_face(
     let total: f64 = lens.iter().sum();
     let (k1, k2) = (lens[0] / total, (lens[0] + lens[1]) / total);
     let kv = vec![0.0, 0.0, 0.0, k1, k1, k2, k2, 1.0, 1.0, 1.0];
-    let lift = rc.up * rc.r;
+    let lift = rc.up * (rc.s * rc.r);
     let t = pt(tip);
     let s = std::f64::consts::FRAC_1_SQRT_2;
     // u from T (u = 0) to the base (u = 1); v along the base from the first wall's contact.

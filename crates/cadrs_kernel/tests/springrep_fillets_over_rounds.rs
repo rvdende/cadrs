@@ -379,7 +379,6 @@ fn rounded_pocket(k: &mut K) -> BodyId {
 }
 
 #[test]
-#[ignore = "cadrs has no corner patch for a fillet over a smaller round it crosses"]
 fn a_pocket_floor_fillet_over_smaller_corner_rounds_closes_each_corner_with_a_patch() {
     // The R1.5 floor fillet is concave and the R0.5 corner rounds bend the same way, so the ball
     // sits in each corner, 1.5 from the floor and both walls. At height h above the floor, with
