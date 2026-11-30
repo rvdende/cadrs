@@ -1397,6 +1397,35 @@ pub fn fit_arcs(steps: &[Step], tol: f64) -> Vec<Step> {
                 n -= 1;
             }
             if let Some((n, c, cw)) = best {
+                // Between straight feeds it joins smoothly (a contour's rounded corner): about
+                // the centre that makes it leave the one and meet the other exactly along
+                // them, where that is within the fit of the circle through its points. Those
+                // points are a polygon's, on the arc only to its rounding, and the circle
+                // through three of them is a part in 10⁵ off (a corner of radius 3 came out
+                // 2.99993 about a centre 0.1 µm away, turning 5e-5 rad over a quarter): the
+                // G2/G3 then met the lines either side at a kink.
+                // (The way the feed before arrives: from where it started, the place two
+                // back.)
+                let places = |s: &Step| match s {
+                    Step::Rapid(p) | Step::Feed { to: p, .. } | Step::Arc { to: p, .. } => Some(*p),
+                    _ => None,
+                };
+                let into = matches!(out.last(), Some(Step::Feed { .. }))
+                    .then(|| out.iter().rev().filter_map(places).nth(1))
+                    .flatten()
+                    .map(|from| [start[0] - from[0], start[1] - from[1]]);
+                let end = pts[n - 1];
+                let out_of = match steps.get(i + n - 1) {
+                    Some(Step::Feed { to, .. }) => Some([to[0] - end[0], to[1] - end[1]]),
+                    _ => None,
+                };
+                let c = into
+                    .zip(out_of)
+                    .and_then(|(d0, d1)| {
+                        tangent_center([start[0], start[1]], d0, [end[0], end[1]], d1)
+                    })
+                    .filter(|t| (t[0] - c[0]).hypot(t[1] - c[1]) <= tol)
+                    .unwrap_or(c);
                 out.push(Step::Arc {
                     to: pts[n - 1],
                     center: c,
@@ -1463,6 +1492,31 @@ fn fits_circle(pts: &[P3], tol: f64) -> Option<(P2, bool)> {
         turn += da;
     }
     (turn.abs() < std::f64::consts::TAU - 0.05).then_some((center, sign < 0.0))
+}
+
+/// The centre of the arc from `a` to `b` that leaves `a` along `d0` and arrives at `b` along
+/// `d1`: where the lines square to them through its ends cross. None where they don't cross
+/// (the two ways parallel) or the crossing isn't as far from one end as from the other (to
+/// a nanometre: no one arc does both).
+fn tangent_center(a: P2, d0: P2, b: P2, d1: P2) -> Option<P2> {
+    let unit = |d: P2| {
+        let l = d[0].hypot(d[1]);
+        (l > 1e-9).then(|| [d[0] / l, d[1] / l])
+    };
+    let (d0, d1) = (unit(d0)?, unit(d1)?);
+    let (n0, n1) = ([-d0[1], d0[0]], [-d1[1], d1[0]]);
+    let det = n0[0] * n1[1] - n0[1] * n1[0];
+    if det.abs() < 1e-6 {
+        return None;
+    }
+    let w = [b[0] - a[0], b[1] - a[1]];
+    let s = (w[0] * n1[1] - w[1] * n1[0]) / det;
+    let c = [a[0] + n0[0] * s, a[1] + n0[1] * s];
+    let (ra, rb) = (
+        (c[0] - a[0]).hypot(c[1] - a[1]),
+        (c[0] - b[0]).hypot(c[1] - b[1]),
+    );
+    ((ra - rb).abs() <= 1e-6).then_some(c)
 }
 
 fn circumcenter(a: P2, b: P2, c: P2) -> Option<P2> {

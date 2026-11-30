@@ -785,7 +785,6 @@ fn the_3_axis_toolpaths_compute() {
 }
 
 #[test]
-#[ignore = "slow (over 5 s): run with cargo test -r -- --ignored"]
 fn the_4_axis_toolpaths_compute() {
     let doc = cnc::document().unwrap();
     // The flat that faces +Z is faced at its height, between its ends.
@@ -1002,7 +1001,6 @@ fn from_axis_of_worm(p: [f64; 3]) -> f64 {
 }
 
 #[test]
-#[ignore = "slow (over 5 s): run with cargo test -r -- --ignored"]
 fn the_5_axis_toolpaths_compute() {
     let doc = cnc::document().unwrap();
     // The ball mill goes over the dome with its axis square to it, up to 60° over.
@@ -1150,7 +1148,6 @@ fn the_machine_key_follows_the_machines_parts() {
 /// whole pass of 27 turns one screw about the machine's A axis). The first pass, played a
 /// tenth at a time: every cut exact, the stock less and less.
 #[test]
-#[ignore = "slow (over 5 s): run with cargo test -r -- --ignored"]
 fn the_worm_is_cut_exactly_as_it_plays() {
     use std::time::Instant;
     let doc = cnc::document().unwrap();
@@ -1214,6 +1211,55 @@ fn the_worm_is_cut_exactly_as_it_plays() {
     assert!(exact.failed.is_empty(), "{:?}", exact.failed);
     assert!(full - seen[seen.len() - 1] > 400.0, "{seen:?}");
     assert!(seen.windows(2).all(|w| w[1] <= w[0] + 1e-6), "{seen:?}");
+}
+
+/// The 3-axis setup's whole run cut exactly, as Simulate plays it: every cut made (none the
+/// kernel refuses), the stock less at every step, and what is removed in all what the lattice
+/// (the height map Verify uses, 0.3 mm cells) finds to within its cells. (The 4-axis and
+/// 5-axis runs aren't here yet: their rotary passes are refused in places, and take minutes:
+/// `tmp_exact_run` with `CAM=4`, `CAM=5`.)
+#[test]
+fn the_3_axis_run_is_cut_exactly() {
+    let doc = cnc::document().unwrap();
+    let paths: HashMap<CamId, cadrs_cam::Toolpath> = cam3::TOOLPATHS
+        .iter()
+        .map(|&op| (op, toolpath(&doc, cam3::STUDIO, op)))
+        .collect();
+    let cam = doc.element(cam3::STUDIO).unwrap().cam().unwrap();
+    let parts = cadrs_core::rebuild::build(cam.part_features())
+        .parts
+        .clone();
+    let (job, setup) = cam.setup(cam3::SETUP).unwrap();
+    let run = program::setup_run(cam, job, setup, &parts, &paths, None).unwrap();
+    let machine = job.machine.as_ref().unwrap();
+    let shape = program::stock_shape(cam, job, &parts).unwrap();
+    let stock = program::stock_in(&shape, &run.frame);
+    let above = [0.0, 0.0, stock.bounds.max[2] + 30.0];
+    let motions = program::run_motions(setup, job, &run, above);
+    let track = program::axis_track(machine, &run, &motions);
+    let moves: usize = motions.iter().map(|m| m.len()).sum();
+    let mut exact =
+        cadrs_core::cam::exact::ExactStock::new(machine, &run, &shape, &motions, &track.rows)
+            .unwrap();
+    let full = exact.volume();
+    let mut seen = vec![full];
+    for i in 1..=10 {
+        exact.cut_to(
+            (i * moves / 10).min(moves - 1),
+            if i == 10 { 1.0 } else { 0.5 },
+        );
+        seen.push(exact.volume());
+    }
+    assert!(exact.failed.is_empty(), "{:?}", exact.failed);
+    assert!(seen.windows(2).all(|w| w[1] <= w[0] + 1e-6), "{seen:?}");
+    let removed = full - exact.volume();
+    let lattice = program::simulate_solid(cam, job, setup, &run, &parts, &paths, None, 0.3)
+        .unwrap()
+        .removed;
+    assert!(
+        (removed - lattice).abs() < 0.03 * removed,
+        "removed exactly {removed}, on the lattice {lattice}"
+    );
 }
 
 /// Scratch: a setup's whole run cut exactly as Simulate would (`CAM=3|4|5`), reporting time and
