@@ -375,7 +375,7 @@ fn assert_dies_into(
 }
 
 #[test]
-#[ignore = "cadrs's fillet or chamfer end against a face it meets at a glancing angle, or past a short edge, is off"]
+#[ignore = "known failure: the strip should die into the hub's wall between x = 1 and 9.845, but its top rail stays on the top face (merged with the hub's) on to x = -9.84, the mirror crossing: no end trims a strip where it enters another wall while its rail stays on its face"]
 fn a_fillet_ending_on_a_hub_it_meets_at_a_glancing_angle_dies_into_it() {
     // A hub of radius 25 and a bar out to x = 60, both 4 thick, the bar's side on the line y = −d
     // with d = √624: the side leaves the hub at x = 1, at 1/25 of a right angle from its tangent.
