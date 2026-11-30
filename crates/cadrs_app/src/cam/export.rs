@@ -44,8 +44,12 @@ pub struct ExportSession {
     pub inch: bool,
     /// Write the setup sheet beside the program.
     pub sheet: bool,
-    /// Post although it runs beyond the machine's travel (the operator ticked it).
+    /// Post although it runs beyond the machine's travel, or into something (the operator
+    /// ticked it).
     pub beyond_travel: bool,
+    /// What the run collides with, found by simulating it when the dialog opened: listed with
+    /// what is beyond the travel, and posted only when the operator says so.
+    pub collisions: Vec<String>,
 }
 
 #[derive(Component)]
@@ -127,7 +131,14 @@ pub fn open_for_selection(world: &mut World) {
         inch,
         sheet: true,
         beyond_travel: false,
+        collisions: Vec::new(),
     });
+    // The run simulated before any of it is posted: a tool through the workholding, a rapid
+    // into the stock. (Once, here: the dialog asks for the program again at every change.)
+    let found = collisions_of(world);
+    if let Some(mut s) = world.get_resource_mut::<ExportSession>() {
+        s.collisions = found;
+    }
     open_dialog(world);
 }
 
@@ -146,6 +157,33 @@ struct Program {
     notes: Vec<String>,
     /// Where it runs beyond the machine's travel: posted only when the operator says so.
     travel: Vec<String>,
+}
+
+/// What the session's run collides with ([`program::collision_problems`]), as lines for the
+/// dialog: "Face 2: the tool goes into the workholding".
+fn collisions_of(world: &World) -> Vec<String> {
+    let Some(s) = world.get_resource::<ExportSession>() else {
+        return Vec::new();
+    };
+    let doc = world.resource::<ActiveDocument>();
+    let Some((element, cam)) = super::active_cam(doc) else {
+        return Vec::new();
+    };
+    let (Some(job), Some(parts)) = (cam.job(s.job), super::compute::studio_parts(world, element))
+    else {
+        return Vec::new();
+    };
+    let Some(setup) = job.setups.iter().find(|x| x.id == s.setup) else {
+        return Vec::new();
+    };
+    let paths = world.resource::<Computed>().paths();
+    let Ok(run) = program::setup_run(cam, job, setup, &parts, &paths, s.ops.as_deref()) else {
+        return Vec::new();
+    };
+    program::collision_problems(cam, job, setup, &run, &parts, &paths)
+        .into_iter()
+        .filter_map(|(k, what)| Some(tr_with(what, &[("operation", &run.ops.get(k)?.name)])))
+        .collect()
 }
 
 fn program_text(world: &World, s: &ExportSession) -> Result<Program, String> {
@@ -194,6 +232,8 @@ fn program_text(world: &World, s: &ExportSession) -> Result<Program, String> {
             program::travel_warnings(job, setup, &run, &stock)
         })
         .unwrap_or_default();
+    // (With what the run collides with: both are asked about before a program is written.)
+    let travel: Vec<String> = s.collisions.iter().cloned().chain(travel).collect();
     let mut tools: Vec<(u32, &cadrs_core::cam::cadrs_cam::Tool)> = Vec::new();
     for o in &run.ops {
         if !tools

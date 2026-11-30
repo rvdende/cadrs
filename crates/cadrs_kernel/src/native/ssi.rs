@@ -264,6 +264,9 @@ fn closed_forms(
     if let Some(r) = shared_circle(a, ua, b, bb).or_else(|| shared_circle(b, ub, a, bb)) {
         return Some(closed(r));
     }
+    if let Some(r) = screw_screw(a, b, bb) {
+        return Some(closed(r));
+    }
     if let Some(r) = screw_cylinder(a, b, bb) {
         return Some(closed(r));
     }
@@ -346,6 +349,243 @@ fn screw_cylinder(a: &Surface, b: &Surface, bb: &Bbox) -> Option<Vec<IntCurve>> 
                 Some(line(theta0 - k * v0, h0 - rise * v0, k, rise)),
             ])),
         });
+    }
+    Some(out)
+}
+
+/// Two B-spline surfaces swept by one steady screw ([`super::nurbs::ScrewSheet`]: the same
+/// axis and lead, a thread's passes cut one beside another): the screw carries each onto
+/// itself, so a point they share stays shared along it, and they meet in the screw's paths of
+/// the points where their first curves meet once both are carried round the axis onto one
+/// half-plane, a point of either there its distance from the axis and its height less the
+/// lead times its angle (the same for every point of its path, whole leads apart). Each
+/// path is a curve of constant u on both, as far as both turn. None for any other pair, or
+/// where the two curves touch or run along one another there (the pair is traced).
+fn screw_screw(a: &Surface, b: &Surface, bb: &Bbox) -> Option<Vec<IntCurve>> {
+    let (Surface::Nurbs(na), Surface::Nurbs(nb)) = (a, b) else {
+        return None;
+    };
+    if crate::native::env_flag!("CADRS_SSI_DEBUG") {
+        eprintln!(
+            "screw × screw: tags {:?} and {:?}",
+            na.screw.is_some(),
+            nb.screw.is_some()
+        );
+    }
+    let (wa, wb) = (na.screw?, nb.screw?);
+    let size = bb.diagonal().max(tol::point());
+    let z = wa.z.normalize();
+    let sigma = if z.dot(&wb.z) > 0.0 { 1.0 } else { -1.0 };
+    let off = wb.o - wa.o;
+    let ((ua0, ua1), (va0, va1)) = na.range();
+    let ((ub0, ub1), (vb0, vb1)) = nb.range();
+    // (How far each turns, about `z`.)
+    let (ta, tb) = (wa.rate * (va1 - va0), sigma * wb.rate * (vb1 - vb0));
+    let lift = wa.lift;
+    let near = 1e-9 * size;
+    if z.cross(&wb.z).norm() > tol::ANGULAR
+        || (off - z * off.dot(&z)).norm() > near
+        || lift.abs() < tol::DEGENERATE
+        || (lift - wb.lift).abs() * ta.abs().max(tb.abs()) > near
+    {
+        return None;
+    }
+    let x = Frame::from_z(wa.o, z).x.normalize();
+    let y = z.cross(&x);
+    let ca = Curve::Nurbs(Arc::new(na.iso_v_curve(va0)));
+    let cb = Curve::Nurbs(Arc::new(nb.iso_v_curve(vb0)));
+    // A point's distance from the axis, its angle about it and its height along it.
+    let polar = |p: P3| {
+        let q = p - wa.o;
+        let (px, py) = (q.dot(&x), q.dot(&y));
+        (px.hypot(py), py.atan2(px), q.dot(&z))
+    };
+    // A curve in the half-plane: its points' distances and heights less the lead times their
+    // angles, the angle followed along the curve.
+    const N: usize = 96;
+    let trace = |c: &Curve, u0: f64, u1: f64| -> Option<Vec<(f64, f64, f64)>> {
+        let mut out = Vec::with_capacity(N + 1);
+        let mut last: Option<f64> = None;
+        for i in 0..=N {
+            let u = u0 + (u1 - u0) * i as f64 / N as f64;
+            let (rho, mut phi, h) = polar(c.point(u));
+            if rho < 1e-6 * size {
+                return None;
+            }
+            if let Some(l) = last {
+                phi += ((l - phi) / TAU).round() * TAU;
+            }
+            last = Some(phi);
+            out.push((u, rho, h - lift * phi));
+        }
+        Some(out)
+    };
+    let (pa, pb) = (trace(&ca, ua0, ua1)?, trace(&cb, ub0, ub1)?);
+    let period = TAU * lift.abs();
+    let span = |p: &[(f64, f64, f64)]| {
+        p.iter()
+            .fold((f64::MAX, f64::MIN), |m, q| (m.0.min(q.2), m.1.max(q.2)))
+    };
+    let (ga, gb) = (span(&pa), span(&pb));
+    let (k0, k1) = (
+        ((ga.0 - gb.1) / period).floor() as i64,
+        ((ga.1 - gb.0) / period).ceil() as i64,
+    );
+    if k1 - k0 > 64 {
+        return None;
+    }
+    // The point of a curve at u, as (distance, height less lead × angle near `g`).
+    let at = |c: &Curve, u: f64, g: f64| {
+        let (rho, phi, h) = polar(c.point(u));
+        let raw = h - lift * phi;
+        (rho, raw + ((g - raw) / period).round() * period)
+    };
+    let line = |ox: f64, oy: f64, dx: f64, dy: f64| Curve::Line {
+        o: P3::new(ox, oy, 0.0),
+        d: V3::new(dx, dy, 0.0),
+    };
+    let mut out = Vec::new();
+    let mut found: Vec<(f64, f64)> = Vec::new();
+    for k in k0..=k1 {
+        let shift = k as f64 * period;
+        for i in 0..N {
+            let (a0, a1) = (pa[i], pa[i + 1]);
+            for j in 0..N {
+                let (b0, b1) = (
+                    (pb[j].1, pb[j].2 + shift),
+                    (pb[j + 1].1, pb[j + 1].2 + shift),
+                );
+                // The two chords' crossing.
+                let (dax, day) = (a1.1 - a0.1, a1.2 - a0.2);
+                let (dbx, dby) = (b1.0 - b0.0, b1.1 - b0.1);
+                let den = dax * dby - day * dbx;
+                let (ex, ey) = (b0.0 - a0.1, b0.1 - a0.2);
+                let reach = 0.05;
+                if den.abs() < tol::TINY {
+                    continue;
+                }
+                let (p, q) = ((ex * dby - ey * dbx) / den, (ex * day - ey * dax) / den);
+                if !(-reach..=1.0 + reach).contains(&p) || !(-reach..=1.0 + reach).contains(&q) {
+                    continue;
+                }
+                // Refined on the curves themselves (Newton, in the two parameters).
+                let mut s = a0.0 + (a1.0 - a0.0) * p;
+                let mut t = pb[j].0 + (pb[j + 1].0 - pb[j].0) * q;
+                let g = a0.2 + day * p;
+                let f = |s: f64, t: f64| {
+                    let (ra, ha) = at(&ca, s, g);
+                    let (rb, hb) = at(&cb, t, g);
+                    (ra - rb, ha - hb)
+                };
+                let mut ok = false;
+                for _ in 0..30 {
+                    let (f0, f1) = f(s, t);
+                    if f0.hypot(f1) < 1e-13 * size {
+                        ok = true;
+                        break;
+                    }
+                    let (hs, ht) = (1e-6 * (ua1 - ua0), 1e-6 * (ub1 - ub0));
+                    let (fs0, fs1) = f(s + hs, t);
+                    let (ft0, ft1) = f(s, t + ht);
+                    let (j00, j10) = ((fs0 - f0) / hs, (fs1 - f1) / hs);
+                    let (j01, j11) = ((ft0 - f0) / ht, (ft1 - f1) / ht);
+                    let det = j00 * j11 - j01 * j10;
+                    if det.abs() < tol::TINY {
+                        break;
+                    }
+                    s -= (f0 * j11 - f1 * j01) / det;
+                    t -= (f1 * j00 - f0 * j10) / det;
+                }
+                let inside = |v: f64, lo: f64, hi: f64| {
+                    v >= lo - 1e-9 * (hi - lo) && v <= hi + 1e-9 * (hi - lo)
+                };
+                if !ok || !inside(s, ua0, ua1) || !inside(t, ub0, ub1) {
+                    continue;
+                }
+                let (s, t) = (s.clamp(ua0, ua1), t.clamp(ub0, ub1));
+                if found.iter().any(|(fs, ft)| {
+                    (fs - s).abs() < 1e-7 * (ua1 - ua0) && (ft - t).abs() < 1e-7 * (ub1 - ub0)
+                }) {
+                    continue;
+                }
+                // Crossing, not touching: the curves' tangents there aren't parallel.
+                let h = 1e-5;
+                let tangent = |c: &Curve, u: f64, u0: f64, u1: f64| {
+                    let d = h * (u1 - u0);
+                    let (lo, hi) = ((u - d).max(u0), (u + d).min(u1));
+                    let (p, q) = (at(c, lo, g), at(c, hi, g));
+                    ((q.0 - p.0) / (hi - lo), (q.1 - p.1) / (hi - lo))
+                };
+                let (da, db) = (tangent(&ca, s, ua0, ua1), tangent(&cb, t, ub0, ub1));
+                let (la, lb) = (da.0.hypot(da.1), db.0.hypot(db.1));
+                if la < tol::TINY
+                    || lb < tol::TINY
+                    || (da.0 * db.1 - da.1 * db.0).abs() < 1e-6 * la * lb
+                {
+                    return None;
+                }
+                found.push((s, t));
+                // b's point there is a's turned on by `delta` (the heights then agree).
+                let (ha, hb) = (polar(ca.point(s)).2, polar(cb.point(t)).2);
+                let delta = (ha - hb) / lift;
+                // a's turn where both are: a's own [0, ta], and b's [0, tb] less delta.
+                let order = |p: f64, q: f64| (p.min(q), p.max(q));
+                let (a_lo, a_hi) = order(0.0, ta);
+                let (b_lo, b_hi) = order(-delta, tb - delta);
+                let (lo, hi) = (a_lo.max(b_lo), a_hi.min(b_hi));
+                if hi - lo <= 1e-12 * (1.0 + ta.abs()) {
+                    continue;
+                }
+                // (As a's v: `rate` radians a unit of it.)
+                let (v_lo, v_hi) = order(va0 + lo / wa.rate, va0 + hi / wa.rate);
+                let rb = sigma * wb.rate;
+                out.push(IntCurve {
+                    c: Curve::Nurbs(Arc::new(na.iso_u_curve(s))),
+                    t0: v_lo,
+                    t1: v_hi,
+                    closed: false,
+                    pcs: Some(Arc::new([
+                        Some(line(s, 0.0, 0.0, 1.0)),
+                        Some(line(
+                            t,
+                            vb0 + (delta - wa.rate * va0) / rb,
+                            0.0,
+                            wa.rate / rb,
+                        )),
+                    ])),
+                });
+            }
+        }
+    }
+    if crate::native::env_flag!("CADRS_SSI_DEBUG") {
+        eprintln!("screw × screw: {} crossings, leads {k0}..{k1}", out.len());
+    }
+    // Curves that come within a hair of one another where no crossing was found touch, or run
+    // along one another (two passes at one depth, their floors one surface): traced.
+    let touch = 1e-7 * size;
+    for k in k0..=k1 {
+        let shift = k as f64 * period;
+        for (i, a0) in pa.iter().enumerate() {
+            let close = pb.windows(2).any(|w| {
+                let (b0, b1) = ((w[0].1, w[0].2 + shift), (w[1].1, w[1].2 + shift));
+                let (dx, dy) = (b1.0 - b0.0, b1.1 - b0.1);
+                let l2 = dx * dx + dy * dy;
+                let f = if l2 > 0.0 {
+                    (((a0.1 - b0.0) * dx + (a0.2 - b0.1) * dy) / l2).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                (a0.1 - b0.0 - dx * f).hypot(a0.2 - b0.1 - dy * f) <= touch
+            });
+            let _ = i;
+            if close
+                && !found
+                    .iter()
+                    .any(|(s, _)| (s - a0.0).abs() <= 1.5 * (ua1 - ua0) / N as f64)
+            {
+                return None;
+            }
+        }
     }
     Some(out)
 }

@@ -4785,6 +4785,8 @@ fn cut_in_pieces_where(
     for checked in [false, true] {
         let mut acc = vec![target];
         let mut made = true;
+        // (Pieces cut so far this time round.)
+        let mut cut_so_far = 0;
         for i in 0..n {
             if only.is_some_and(|wanted| !wanted(i)) {
                 continue;
@@ -4867,8 +4869,15 @@ fn cut_in_pieces_where(
                 if crate::native::env_flag!("CADRS_SWEEP_DEBUG") {
                     eprintln!("cut in pieces: piece {i}: not cut, whole or by its pieces");
                 }
+                // (The first piece, from the target as it is: checked after each cut it is
+                // the same cut again, and fails the same way. A thread's pass beside the
+                // last, refused, was swept and cut four times over.)
+                // (Nor after pieces that left the body sound: checked after each, they are
+                // made the same again, and this one fails on the same body. A pass of
+                // fourteen half turns whose last failed cut the thirteen before it twice.)
+                let again = !checked && cut_so_far > 0 && !acc.iter().all(|&id| k.sound(id));
                 release_unless(k, &acc, target);
-                if checked {
+                if !again {
                     return None;
                 }
                 made = false;
@@ -4876,6 +4885,7 @@ fn cut_in_pieces_where(
             };
             release_unless(k, &acc, target);
             acc = c;
+            cut_so_far += 1;
         }
         if !made {
             continue;
@@ -5776,6 +5786,12 @@ fn meshing(what: &str) -> Result<()> {
     }
     eprintln!("cadrs_kernel: {what} meshed, not exact: {}", reasons());
     Ok(())
+}
+
+/// Whether a cut is being made by the exact ways alone ([`exact_only`]): a simulation's, one
+/// of thousands, which a boolean then gives fewer tries ([`super::boolean`]'s ladder).
+pub(crate) fn exact_only_now() -> bool {
+    EXACT_ONLY.with(|e| e.get())
 }
 
 /// Runs `f` with [`cut_swept`]'s meshed fallback off: a cut none of the exact ways takes
