@@ -177,7 +177,7 @@ fn mouthed(k: &mut NativeKernel) -> BodyId {
 }
 
 #[test]
-#[ignore = "cadrs drops a sliver face 1e-6 wide, ten times its point tolerance: lowered 4.2e-6 into the mouth's cone, the insert's end cap meets the body only in a crescent 1e-6 wide (its circle outside the cone's, 5.2e-6 off its axis); that face is left out and the shell closed over it, 1% of the volume lost"]
+#[ignore = "below cadrs's merge distance: lowered 4.2e-6 into the mouth's cone, the insert's end cap meets the body only in a crescent at most 1.0e-6 wide (its circle outside the cone's, 5.2e-6 off its axis), the point tolerance (1e-6) itself; that cap is taken as its edge, the shell closed over it, and the volume integral of a solid 5.2e-6 thick is 1% off. springrep resolves it (a finer tolerance)"]
 fn an_insert_turned_a_hair_off_its_holes_axis_shares_the_crescent_between_them() {
     let mut k = NativeKernel::new();
     let holed = mouthed(&mut k);
