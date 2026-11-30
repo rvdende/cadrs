@@ -1536,6 +1536,41 @@ fn uneven_faces(
 /// and in the half planes square to the walls it is the strips' sections, so it continues them
 /// exactly. The base runs from each strip's contact on its wall along the wall to the round, and
 /// round the round between the walls.
+/// A rim corner's wall ([`RimCorner`]): a plane square to the plate, or a cylinder whose axis is
+/// square to it (the arc of a D's back filleted round its corner rounds).
+#[derive(Clone, Copy, Debug)]
+enum RimWall {
+    /// A point of it and its outward normal.
+    Plane { o: P3, n: V3 },
+    /// Its axis (a point and the plate's normal), radius, and which way it faces out (1: away
+    /// from its axis, a boss's; −1: toward it, a pocket's).
+    Cylinder { a: P3, z: V3, rad: f64, w: f64 },
+}
+
+impl RimWall {
+    /// The signed distance of `x` from the wall (outward positive).
+    fn dist(&self, x: &P3) -> f64 {
+        match *self {
+            RimWall::Plane { o, n } => n.dot(&(x - o)),
+            RimWall::Cylinder { a, z, rad, w } => {
+                let d = x - a;
+                w * ((d - z * d.dot(&z)).norm() - rad)
+            }
+        }
+    }
+
+    /// Its outward normal at the point of it nearest `x`.
+    fn normal(&self, x: &P3) -> V3 {
+        match *self {
+            RimWall::Plane { n, .. } => n,
+            RimWall::Cylinder { a, z, w, .. } => {
+                let d = x - a;
+                (d - z * d.dot(&z)).normalize() * w
+            }
+        }
+    }
+}
+
 struct RimCorner {
     /// The round's edge along the plate (no strip), its vertices, and the straight edge on
     /// each wall at them.
@@ -1552,7 +1587,7 @@ struct RimCorner {
     /// The round's axis point level with `c`, its radius, the walls' outward normals.
     o: P3,
     rho: f64,
-    n: [V3; 2],
+    n: [RimWall; 2],
     /// 1 for a convex rim (the ball inside the plate and walls), −1 for a concave one (a pocket's
     /// floor filleted past its corner rounds: the ball in the pocket, outside them).
     s: f64,
@@ -1603,12 +1638,14 @@ fn rim_corners(b: &Body, edges: &[RadiusLaw]) -> Vec<RimCorner> {
         if cf.z.normalize().cross(&up).norm() > tol::ANGULAR || rho >= r - tol::REL * (1.0 + r) {
             continue;
         }
-        // The straight picked edge on a wall at each end, at the same radius.
-        let mut found = [None, None];
+        // The picked edge on a wall at each end, at the same radius: a line on a flat wall
+        // square to the plate, or an arc on a cylinder about an axis square to it, the wall
+        // tangent to the round.
+        let mut found: [Option<(usize, usize, RimWall)>; 2] = [None, None];
         for (k, &v) in ed.v.iter().enumerate() {
             found[k] = edges.iter().find_map(|(x, xl)| {
                 let xe = &b.edges[*x];
-                if *x == e || !xe.v.contains(&v) || !matches!(xe.curve, Curve::Line { .. }) {
+                if *x == e || !xe.v.contains(&v) {
                     return None;
                 }
                 if constant(xl).is_none_or(|xr| (xr - r).abs() > tol::REL * (1.0 + r)) {
@@ -1622,40 +1659,93 @@ fn rim_corners(b: &Body, edges: &[RadiusLaw]) -> Vec<RimCorner> {
                 } else {
                     return None;
                 };
-                let (wo, n) = plane(wall)?;
-                // Tangent to the round: square to the plate, the axis ρ behind it.
-                let axis_off = n.dot(&(cf.o - wo));
-                (n.dot(&up).abs() <= tol::ANGULAR
-                    && (axis_off + sg * rho).abs() <= tol::REL_POINT * (1.0 + r))
-                    .then_some((*x, wall, wo, n))
+                let near = tol::REL_POINT * (1.0 + r);
+                match (&xe.curve, &b.faces[wall].surf) {
+                    (Curve::Line { .. }, Surface::Plane { .. }) => {
+                        let (wo, n) = plane(wall)?;
+                        // Tangent to the round: square to the plate, the axis ρ behind it.
+                        let axis_off = n.dot(&(cf.o - wo));
+                        (n.dot(&up).abs() <= tol::ANGULAR && (axis_off + sg * rho).abs() <= near)
+                            .then_some((*x, wall, RimWall::Plane { o: wo, n }))
+                    }
+                    (Curve::Circle { .. }, Surface::Cylinder { f: wf, r: rad }) => {
+                        let z = wf.z.normalize();
+                        if z.cross(&up).norm() > tol::ANGULAR {
+                            return None;
+                        }
+                        let w = if b.faces[wall].sense { 1.0 } else { -1.0 }
+                            * if wf.right_handed() { 1.0 } else { -1.0 };
+                        let geo = RimWall::Cylinder {
+                            a: wf.o,
+                            z,
+                            rad: *rad,
+                            w,
+                        };
+                        // Tangent to the round: the round's axis ρ behind the wall.
+                        (geo.dist(&cf.o) + sg * rho)
+                            .abs()
+                            .le(&near)
+                            .then_some((*x, wall, geo))
+                    }
+                    _ => None,
+                }
             });
         }
-        let [Some((e1, w1, o1, n1)), Some((e2, w2, o2, n2))] = found else {
+        let [Some((e1, w1, g1)), Some((e2, w2, g2))] = found else {
             continue;
         };
-        if w1 == w2 || n1.dot(&n2) > 1.0 - tol::ANGULAR {
+        if w1 == w2 {
             continue;
         }
-        // The centre: r inside the plate and both walls (outside them, concave).
-        let rows = [(n1, o1), (n2, o2), (up, po)];
-        let m = nalgebra::Matrix3::from_fn(|i, j| rows[i].0[j]);
-        let rhs = nalgebra::Vector3::from_fn(|i, _| rows[i].0.dot(&rows[i].1.coords) - sg * r);
-        let Some(x) = m.lu().solve(&rhs) else {
-            continue;
-        };
-        let c = P3::from(x);
+        // The centre: r inside the plate and both walls (outside them, concave). On the plane r
+        // from the plate, the point r from both walls, by Newton's method from the round's axis.
         let az = cf.z.normalize();
+        let level = |x: P3| x + up * (up.dot(&(po - x)) - sg * r);
+        let mut c = level(cf.o);
+        let mut solved = false;
+        for _ in 0..50 {
+            let f = [g1.dist(&c) + sg * r, g2.dist(&c) + sg * r];
+            if f[0].abs().max(f[1].abs()) <= 1e-13 * (1.0 + r + c.coords.abs().max()) {
+                solved = true;
+                break;
+            }
+            let (n1, n2) = (g1.normal(&c), g2.normal(&c));
+            // In the plane square to `up`: solve [n1; n2] dx = -f.
+            let (e_x, e_y) = {
+                let fr = Frame::from_z(c, up);
+                (fr.x, fr.y)
+            };
+            let m = nalgebra::Matrix2::new(n1.dot(&e_x), n1.dot(&e_y), n2.dot(&e_x), n2.dot(&e_y));
+            let Some(d) = m.lu().solve(&nalgebra::Vector2::new(-f[0], -f[1])) else {
+                break;
+            };
+            c += e_x * d.x + e_y * d.y;
+        }
+        if !solved {
+            continue;
+        }
         let o = cf.o + az * az.dot(&(c - cf.o));
+        if g1.normal(&c).dot(&g2.normal(&c)) > 1.0 - tol::ANGULAR {
+            continue;
+        }
         // Each strip's contact on its wall lies past the round, within its edge.
-        let ok = [(e1, n1, ed.v[0]), (e2, n2, ed.v[1])]
+        let ok = [(e1, g1, ed.v[0]), (e2, g2, ed.v[1])]
             .iter()
-            .all(|&(x, n, v)| {
-                let (q, b0) = (c + n * (sg * r), o + n * (sg * rho));
+            .all(|&(x, g, v)| {
+                let (q, b0) = (c + g.normal(&c) * (sg * r), o + g.normal(&o) * (sg * rho));
                 let xe = &b.edges[x];
-                let far = b.verts[if xe.v[0] == v { xe.v[1] } else { xe.v[0] }].p;
-                let along = far - b.verts[v].p;
-                let d = (q - b0).dot(&along) / along.norm();
-                d > tol::REL_POINT * (1.0 + r) && d < along.norm()
+                let at_v = if xe.v[0] == v { xe.t[0] } else { xe.t[1] };
+                let far_t = if xe.v[0] == v { xe.t[1] } else { xe.t[0] };
+                let along = |p: &P3| {
+                    let t = xe
+                        .curve
+                        .closest(p, xe.t[0].min(xe.t[1]), xe.t[0].max(xe.t[1]));
+                    (t - at_v) / (far_t - at_v)
+                };
+                // (The contact level with the edge, as the base's points are.)
+                let lev = |p: P3| p + up * up.dot(&(b.verts[v].p - p));
+                let (fq, fb) = (along(&lev(q)), along(&lev(b0)));
+                fq > fb + tol::REL_POINT && fq < 1.0
             });
         if !ok {
             debug(|| format!("edge {e}: a round under the fillet, its contacts off its walls"));
@@ -1676,7 +1766,7 @@ fn rim_corners(b: &Body, edges: &[RadiusLaw]) -> Vec<RimCorner> {
             r,
             o,
             rho,
-            n: [n1, n2],
+            n: [g1, g2],
             s: sg,
         });
     }
@@ -1705,7 +1795,7 @@ fn rim_ends(
             let p = if ef.faces[s] == rc.plate {
                 tip
             } else {
-                rc.c + rc.n[k] * (rc.s * rc.r)
+                rc.c + rc.n[k].normal(&rc.c) * (rc.s * rc.r)
             };
             geom::contact(f, geom::foot(f, &p, None))
         });
@@ -1757,18 +1847,59 @@ fn rim_face(
     // Where each wall meets the round, r under the plate (on the edge between them).
     let b0: Vec<usize> = (0..2)
         .map(|k| {
-            vertex_on_boundary(nb, rc.walls[k], &(rc.o + rc.n[k] * (rc.s * rc.rho)), vtol)
-                .ok_or_else(|| failed("corner", "a rim corner's round doesn't meet its wall"))
+            vertex_on_boundary(
+                nb,
+                rc.walls[k],
+                &(rc.o + rc.n[k].normal(&rc.o) * (rc.s * rc.rho)),
+                vtol,
+            )
+            .ok_or_else(|| failed("corner", "a rim corner's round doesn't meet its wall"))
         })
         .collect::<Result<_>>()?;
-    let mut line = |nb: &mut Body, a: usize, z: usize, f: usize| {
-        let (c, l) = Curve::line(nb.verts[a].p, nb.verts[z].p);
-        let x = nb.add_edge(c, 0.0, l, a, z);
-        out.cuts.entry(f).or_default().push(x);
-        x
+    // A wall's piece of the base, from vertex `a` to `z` level with the corner centre: a line on
+    // a flat wall, an arc about a cylinder's axis on a round one, with its middle control point
+    // and weight for the base (and its length).
+    let wall_piece = |nb: &Body, k: usize, a: usize, z: usize| -> (Curve, f64, f64, P3, f64, f64) {
+        let (pa, pz) = (nb.verts[a].p, nb.verts[z].p);
+        match rc.n[k] {
+            RimWall::Cylinder { a: ax, z: az, .. } => {
+                let ctr = ax + az * az.dot(&(pa - ax));
+                let (da, dz) = (pa - ctr, pz - ctr);
+                let rad = da.norm();
+                let x = da / rad;
+                let y = (dz - x * dz.dot(&x)).normalize();
+                let th = dz.dot(&y).atan2(dz.dot(&x));
+                let half = th / 2.0;
+                let w = half.cos();
+                let mid = ctr + (x * half.cos() + y * half.sin()) * (rad / w);
+                (
+                    Curve::Circle {
+                        c: ctr,
+                        x,
+                        y,
+                        r: rad,
+                    },
+                    0.0,
+                    th,
+                    mid,
+                    w,
+                    rad * th.abs(),
+                )
+            }
+            RimWall::Plane { .. } => {
+                let (c, l) = Curve::line(pa, pz);
+                (c, 0.0, l, P3::from((pa.coords + pz.coords) * 0.5), 1.0, l)
+            }
+        }
     };
-    let l0 = line(nb, q[0], b0[0], rc.walls[0]);
-    let l1 = line(nb, b0[1], q[1], rc.walls[1]);
+    let mut cut_on = |nb: &mut Body, k: usize, a: usize, z: usize| -> (usize, P3, f64, f64) {
+        let (c, t0, t1, mid, w, len) = wall_piece(nb, k, a, z);
+        let x = add_edge(nb, c, t0, t1, a, z);
+        out.cuts.entry(rc.walls[k]).or_default().push(x);
+        (x, mid, w, len)
+    };
+    let (l0, mid0, w0, len0) = cut_on(nb, 0, q[0], b0[0]);
+    let (l1, mid1, w1, len1) = cut_on(nb, 1, b0[1], q[1]);
     // The round's arc between the walls, r under the plate.
     let (p0, p1) = (nb.verts[b0[0]].p - rc.o, nb.verts[b0[1]].p - rc.o);
     let x = p0 / p0.norm();
@@ -1797,14 +1928,14 @@ fn rim_face(
     let mid = rc.o + (x * half.cos() + y * half.sin()) * (rc.rho / w);
     let base: [(P3, f64); 7] = [
         (qa, 1.0),
-        (P3::from((qa.coords + ba.coords) * 0.5), 1.0),
+        (mid0, w0),
         (ba, 1.0),
         (mid, w),
         (bb, 1.0),
-        (P3::from((bb.coords + qb.coords) * 0.5), 1.0),
+        (mid1, w1),
         (qb, 1.0),
     ];
-    let lens = [(ba - qa).norm(), rc.rho * th.abs(), (qb - bb).norm()];
+    let lens = [len0, rc.rho * th.abs(), len1];
     let total: f64 = lens.iter().sum();
     let (k1, k2) = (lens[0] / total, (lens[0] + lens[1]) / total);
     let kv = vec![0.0, 0.0, 0.0, k1, k1, k2, k2, 1.0, 1.0, 1.0];
@@ -2277,7 +2408,9 @@ fn weld_law(b: &Body, ef: &EdgeFillet, wall: usize) -> Result<Option<WeldLaw>> {
 }
 
 /// The welds between `efs`' strips ([`Weld`]), their laws set to them.
-fn welds(b: &Body, efs: &mut [EdgeFillet]) -> Result<Vec<Weld>> {
+/// `rim_verts`: the vertices of rim corners ([`RimCorner`]), where a strip ends at the corner's
+/// section: no weld there.
+fn welds(b: &Body, efs: &mut [EdgeFillet], rim_verts: &[usize]) -> Result<Vec<Weld>> {
     let mut out = Vec::new();
     for i in 0..efs.len() {
         for i2 in i + 1..efs.len() {
@@ -2321,6 +2454,15 @@ fn welds(b: &Body, efs: &mut [EdgeFillet]) -> Result<Vec<Weld>> {
             let Some((law_c, end_c, tm_c)) = law(c, wc) else {
                 continue;
             };
+            // A strip welded at its end at a rim corner ends there at the corner's section: the
+            // two run on either side of the corner's round, never meeting.
+            let at_rim = |e: usize, end: Option<usize>| {
+                end.is_some_and(|j| rim_verts.contains(&b.edges[e].v[j]))
+            };
+            if at_rim(a.e, end_a) || at_rim(c.e, end_c) {
+                debug(|| format!("edges {} and {}: not welded past a rim corner", a.e, c.e));
+                continue;
+            }
             // Welded only where the welded stretch's contacts (where the strips meet) are on the
             // shared face: else the rails leave it first, the strips never meet (each keeps its
             // own, exact, strip).
@@ -3729,6 +3871,57 @@ fn mitre(
         t1q
     } else {
         s1.spine.param_of(&qp, t1q)
+    };
+    // Ending on the third edge, where both far rails cross it: found again as where strip 1's far
+    // rail crosses it, which it does at an angle (the section's fraction, which reaches 1 square
+    // to the far face, places it only to the root of its resolution: 2e-6 off for 1e-12).
+    let (qp, t1q, bl1, t2q, bl2) = 'edge: {
+        let keep = (qp, t1q, bl1, t2q, bl2);
+        if !near_edge(&qp) {
+            break 'edge keep;
+        }
+        let ed = &b.edges[e3];
+        let (lo, hi) = (ed.t[0].min(ed.t[1]), ed.t[0].max(ed.t[1]));
+        let off = |p: &P3| p - ed.point(ed.curve.closest(p, lo, hi));
+        let contact = |t: f64| s1.ball_from(b, &bl1, t1q, t);
+        let (mut t, mut bl) = (t1q, bl1);
+        let scale = 1.0 + r;
+        let mut done = false;
+        for _ in 0..12 {
+            let p0 = bl.q[k1o].p;
+            let d0 = off(&p0);
+            // (The ball's contacts are on their faces to about 1e-12, which no step along the
+            // rail removes.)
+            if d0.norm() <= 1e-10 * scale {
+                done = true;
+                break;
+            }
+            let h = 1e-6 * (1.0 + t.abs() + (t1e - t1s).abs());
+            let Some(bh) = s1.ball_from(b, &bl, t, t + h) else {
+                break;
+            };
+            let dir = (bh.q[k1o].p - p0) / h;
+            // The rail's step that cancels the offset across it (the edge crossed at an angle).
+            let et = ed.curve.tangent(ed.curve.closest(&p0, lo, hi)).normalize();
+            let along = dir - et * dir.dot(&et);
+            if along.norm_squared() <= 1e-12 * dir.norm_squared() {
+                break;
+            }
+            let dt = -d0.dot(&along) / along.norm_squared();
+            let Some(nb1) = contact(t + dt) else {
+                break;
+            };
+            (t, bl) = (t + dt, nb1);
+        }
+        if !done || (bl.q[k1o].p - qp).norm() > tol::REL_POINT * scale {
+            break 'edge keep;
+        }
+        let q = bl.q[k1o].p;
+        let mut st = (t2q, bl2);
+        if on2(&q, &mut st).is_none() {
+            break 'edge keep;
+        }
+        (q, t, bl, st.0, st.1)
     };
     // The mitre's points again along strip 1 up to its far end, closer where the mitre turns
     // or runs fast (it meets the far end's face square).
@@ -6288,7 +6481,8 @@ fn plan(
             efs.push(f);
         }
     }
-    let welds = welds(b, &mut efs)?;
+    let rim_verts: Vec<usize> = rims.iter().flat_map(|rc| rc.v).collect();
+    let welds = welds(b, &mut efs, &rim_verts)?;
     let mut ends: Vec<[Option<End>; 2]> = vec![[None, None]; efs.len()];
     let mut inside = vec![false; efs.len()];
     let mut skip_verts: Vec<usize> = Vec::new();
@@ -13188,7 +13382,31 @@ fn trim(
                             let last = xs.len() - 1;
                             xs[0] = nb.verts[ps].p;
                             xs[last] = nb.verts[qv].p;
-                            let (c, c0, c1) = fit_cut(&xs, None, [None, None]);
+                            // Two exact strips (a box's rim cylinders) meet in their closed-form
+                            // curve (an ellipse in the plane between them), through every point.
+                            let other = (0..p.efs.len()).find(|&i2| {
+                                i2 != i
+                                    && p.ends[i2].iter().any(
+                                        |x| matches!(x, Some(End::Mitre { m: m2, .. }) if m2 == m),
+                                    )
+                            });
+                            let exact = other
+                                .and_then(|i2| pre.get(i2)?.as_ref()?.as_ref().ok())
+                                .and_then(|(_, _, _, o)| {
+                                    let towards = xs[last / 2];
+                                    let (c, c0, c1) = exact_end_curve(
+                                        &st.surf, &o.surf, &xs[0], &xs[last], &towards,
+                                    )?;
+                                    let tol = tol::REL_POINT * (1.0 + ef.r());
+                                    xs.iter()
+                                        .all(|x| {
+                                            let t = c.closest(x, c0.min(c1), c0.max(c1));
+                                            (c.point(t) - x).norm() <= tol
+                                        })
+                                        .then_some((c, c0, c1))
+                                });
+                            let (c, c0, c1) =
+                                exact.unwrap_or_else(|| fit_cut(&xs, None, [None, None]));
                             let x = add_edge(&mut nb, c, c0, c1, ps, qv);
                             out.section_edges.insert(key, x);
                             x

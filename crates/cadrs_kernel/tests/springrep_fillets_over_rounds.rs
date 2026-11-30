@@ -593,7 +593,6 @@ fn d_on_block(k: &mut K, cut: bool) -> BodyId {
 }
 
 #[test]
-#[ignore = "cadrs has no corner patch for a fillet over a smaller round it crosses"]
 fn a_fillet_over_a_smaller_round_beside_a_curved_wall_closes_with_an_exact_patch() {
     // The R1.5 top fillet of the R5 half disc runs round its R0.5 corner rounds. At each corner
     // the ball sits at c, 1.5 from the back and from the arc: (−1.5, ±√10). The torus along the
@@ -695,7 +694,6 @@ fn lens_boss(k: &mut K) -> BodyId {
 }
 
 #[test]
-#[ignore = "cadrs has no corner patch for a fillet over a smaller round it crosses"]
 fn a_fillet_over_smaller_rounds_between_two_curved_walls_closes_with_exact_patches() {
     // The lens's two walls are the discs' cylinders, and the R1.5 top fillet runs round its R0.5
     // tips. At each tip the ball sits at c = (0, ±√(3.5² − 3²)), 3.5 from both discs' axes; each
@@ -797,7 +795,6 @@ fn bitten(k: &mut K, cut: bool) -> BodyId {
 }
 
 #[test]
-#[ignore = "cadrs has no corner patch for a fillet over a smaller round it crosses"]
 fn a_fillet_over_smaller_rounds_beside_a_concave_wall_closes_with_exact_patches() {
     // The rim of the bitten square, filleted R1.5, runs along its flat sides, round the R0.5
     // rounds and along the bite, a concave wall whose torus has the ball 6.5 from the bite's axis.
