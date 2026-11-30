@@ -4419,12 +4419,28 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
                     && e.curve
                         .longer_than(e.t[0].min(e.t[1]), e.t[0].max(e.t[1]), reach())
             };
-            face_edges[fa]
-                .iter()
-                .any(|&x| runs_on(x) && edge_on_surface(&pool.edges[x], &faces[fb].surf, run_tol))
-                || face_edges[fb].iter().any(|&x| {
-                    runs_on(x) && edge_on_surface(&pool.edges[x], &faces[fa].surf, run_tol)
-                })
+            // (Not a seam, the face's own edge on both sides: nothing imprints it, the faces
+            // don't cross there. Two equal cylinders a hair off each other's axis meet in a
+            // line within the tolerance of one's seam, which lies on the other to 1e-11 there:
+            // that crossing went, and the shell stayed open.)
+            let seam = |f: usize, x: usize| {
+                faces[f]
+                    .loops
+                    .iter()
+                    .flatten()
+                    .filter(|(e, _, _)| *e == x)
+                    .count()
+                    > 1
+            };
+            face_edges[fa].iter().any(|&x| {
+                !seam(fa, x)
+                    && runs_on(x)
+                    && edge_on_surface(&pool.edges[x], &faces[fb].surf, run_tol)
+            }) || face_edges[fb].iter().any(|&x| {
+                !seam(fb, x)
+                    && runs_on(x)
+                    && edge_on_surface(&pool.edges[x], &faces[fa].surf, run_tol)
+            })
         };
         let curves: Vec<ssi::IntCurve> = curves
             .into_iter()
