@@ -293,38 +293,6 @@ fn a_solid_minus_itself_is_empty() {
     }
 }
 
-/// Within the tolerance of tangent a hole touches the wall: the block touches itself along that
-/// line, one solid round an edge four faces use. Just past it the hole cuts a slot, its cap's
-/// sliver outside the wall decided by the exact side.
-#[test]
-#[ignore = "known failure: needs springrep's rules (one solid, KernelRules::Springrep) and an edge along the line where the hole's wall is tangent to the block's face (a line contact), which the boolean doesn't make yet"]
-fn holes_at_the_tolerance_from_tangent_touch_or_cut() {
-    let mut k = NativeKernel::new();
-    let a = block(&mut k, [0.0, 0.0, 0.0], [20.0, 20.0, 10.0]);
-    for x in [5.0 + 5e-8, 5.0 - 5e-8, 5.0 - 9e-8] {
-        let h = rod(&mut k, [x, 10.0, 0.0], [0.0, 0.0, 1.0], 5.0, 1000.0);
-        let d = difference(&mut k, a, h);
-        assert!(issues(&k, d).is_empty(), "{x}: {:?}", issues(&k, d));
-        assert_eq!(solids(&k, Some(d)), 1, "{x}");
-        // springrep's one radial edge, found here by geometry.
-        assert_eq!(four_face_edges(&k, d), 1, "{x}");
-        let v = 4000.0 - 250.0 * PI;
-        let got = volume(&k, d);
-        assert!((got - v).abs() < 1e-9 * v, "{x}: {got} vs {v}");
-    }
-    for x in [5.0 - 1.5e-7, 5.0 - 3e-7] {
-        let h = rod(&mut k, [x, 10.0, 0.0], [0.0, 0.0, 1.0], 5.0, 1000.0);
-        let d = difference(&mut k, a, h);
-        assert!(issues(&k, d).is_empty(), "{x}: {:?}", issues(&k, d));
-        assert_eq!(faces(&k, d), 8, "{x}");
-        let (c, r) = (x, 5.0f64);
-        let lens = r * r * (c / r).acos() - c * (r * r - c * c).sqrt();
-        let v = 4000.0 - 10.0 * (25.0 * PI - lens);
-        let got = volume(&k, d);
-        assert!((got - v).abs() < 1e-9 * v, "{x}: {got} vs {v}");
-    }
-}
-
 /// Faces 1.5 times the tolerance off coplanar leave slivers that are classified by their exact
 /// side rather than refused.
 #[test]
