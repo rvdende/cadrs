@@ -91,7 +91,6 @@ fn blocks_touching_at_a_corner_unite_there() {
 }
 
 #[test]
-#[ignore = "known failure: the boolean makes no edge along a line where faces are tangent (a line contact)"]
 fn a_rod_lying_on_a_box_face_unites_along_the_line() {
     let mut k = springrep_kernel();
     let a = block(&mut k, [0.0, 0.0, 0.0], [20.0, 10.0, 10.0]);
@@ -103,7 +102,6 @@ fn a_rod_lying_on_a_box_face_unites_along_the_line() {
 }
 
 #[test]
-#[ignore = "known failure: the boolean makes no edge along a line where faces are tangent (a line contact)"]
 fn a_box_less_an_inscribed_cylinder_is_four_corners_in_a_ring() {
     let mut k = springrep_kernel();
     let a = block(&mut k, [0.0, 0.0, 0.0], [10.0, 10.0, 8.0]);
@@ -115,7 +113,6 @@ fn a_box_less_an_inscribed_cylinder_is_four_corners_in_a_ring() {
 }
 
 #[test]
-#[ignore = "known failure: the boolean makes no edge along a line where faces are tangent (a line contact)"]
 fn a_block_less_a_bore_flush_to_its_top_touches_itself_along_a_line() {
     let mut k = springrep_kernel();
     let a = block(&mut k, [0.0, 0.0, 0.0], [12.0, 10.0, 8.0]);
@@ -127,7 +124,6 @@ fn a_block_less_a_bore_flush_to_its_top_touches_itself_along_a_line() {
 }
 
 #[test]
-#[ignore = "known failure: the boolean makes no edge along a line where faces are tangent (a line contact)"]
 fn a_rod_inside_a_box_against_a_wall_leaves_a_void_touching_it() {
     let mut k = springrep_kernel();
     let a = block(&mut k, [0.0, 0.0, 0.0], [10.0, 10.0, 10.0]);
@@ -287,7 +283,6 @@ fn cutting_across_the_contact_keeps_it_where_it_is_left() {
 }
 
 #[test]
-#[ignore = "known failure: the boolean makes no edge along a line where faces are tangent (a line contact)"]
 fn a_touching_result_with_its_contact_cut_into() {
     let mut k = springrep_kernel();
     let a = block(&mut k, [0.0, 0.0, 0.0], [10.0, 10.0, 8.0]);

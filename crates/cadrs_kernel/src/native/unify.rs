@@ -369,10 +369,21 @@ fn merge_faces(
                 || a.surf == c.surf
                 || (boundary_on(b, f, &c.surf) && boundary_on(b, g, &a.surf)))
     };
+    // By springrep's rules, two faces that also share an edge other faces use (a line where the
+    // solid touches itself) stay apart: joined, the edge would be inside the one face, gone.
+    let springrep = super::tol::rules() == super::tol::KernelRules::Springrep;
+    let radial_between = |f: usize, g: usize| {
+        springrep
+            && b.faces[f].loops.iter().flatten().any(|c| {
+                ef[c.edge].len() > 2
+                    && ef[c.edge].contains(&g)
+                    && b.faces[g].loops.iter().flatten().any(|x| x.edge == c.edge)
+            })
+    };
     for (e, fs) in ef.iter().enumerate() {
         match fs.len() {
             2 => {
-                if mergeable(fs[0], fs[1], e) {
+                if mergeable(fs[0], fs[1], e) && !radial_between(fs[0], fs[1]) {
                     dsu.join(fs[0], fs[1]);
                 }
             }
@@ -380,7 +391,8 @@ fn merge_faces(
             // between them worn to nothing), each split there: each surface's two pieces
             // merge, and the surfaces just touch, as OCCT leaves them (issue #104).
             // (Or one surface's seam, a face on both sides, that another touches along.)
-            4 => {
+            // By springrep's rules the edge stays, the solid touching itself along it.
+            4 if super::tol::rules() != super::tol::KernelRules::Springrep => {
                 let fits = |f: usize, g: usize| f == g || mergeable(f, g, e);
                 let pairs = (1..4).find_map(|k| {
                     let o: Vec<usize> = (1..4).filter(|&i| i != k).collect();

@@ -356,9 +356,15 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
     for e in &mut ends {
         *e = [find(&mut root, e[0]), find(&mut root, e[1])];
     }
-    // Prune dangling cut arcs (a cut end touching nothing else) repeatedly.
+    // Prune dangling cut arcs (a cut end touching nothing else) repeatedly. (By springrep's
+    // rules not: a curve along which the surfaces only touch, inside the face, stays in it as a
+    // slit, the edge where the solid touches itself.)
+    let slits = super::tol::rules() == super::tol::KernelRules::Springrep;
     let mut alive = vec![true; arcs.len()];
     loop {
+        if slits {
+            break;
+        }
         let mut deg = vec![0usize; nodes.len()];
         for (k, e) in ends.iter().enumerate() {
             if alive[k] {
@@ -593,10 +599,14 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
     let mut outers: Vec<(Vec<usize>, Vec<P2>, f64)> = Vec::new();
     let mut holes: Vec<(Vec<usize>, Vec<P2>)> = Vec::new();
     for lp in loops {
-        // Drop loops made only of a cut and its twin (slivers).
+        // Drop loops made only of a cut and its twin (slivers); by springrep's rules such a
+        // loop is a slit in the face it lies in, a hole of no area.
         let pts = poly(&lp);
         let a = polygon_area(&pts);
         if a.abs() < size * size * 1e-14 {
+            if slits && lp.iter().all(|&k| arcs[k].cut) {
+                holes.push((lp, pts));
+            }
             continue;
         }
         if a > 0.0 {
