@@ -631,8 +631,9 @@ fn case_119_l_shaped_box() {
 /// SMLib fillet test 120: `shell_fillet.smb`, radius 1.0, edges all but [].
 /// SMLib (the oracle) fails: fillet failed (1007).
 #[test]
+/// Refused: free edges of a sheet were picked (all its edges): only an edge between two faces can be filleted, as SMLib refuses too.
 fn case_120_shell_fillet() {
-    known_failure(
+    refused(
         blend(
             "shell_fillet.smb",
             &[],
@@ -644,8 +645,7 @@ fn case_120_shell_fillet() {
                 ..Expect::default()
             },
         ),
-        "fillets",
-        "case_120_shell_fillet",
+        "Only edges between two faces",
     );
 }
 
@@ -807,8 +807,9 @@ fn case_127_extrusion0206() {
 /// SMLib fillet test 128: `shell_fillet2.smb`, radius 0.5, edges all but [].
 /// SMLib (the oracle) fails: fillet failed (1007).
 #[test]
+/// Refused: free edges of a sheet were picked (all its edges): only an edge between two faces can be filleted, as SMLib refuses too.
 fn case_128_shell_fillet2() {
-    known_failure(
+    refused(
         blend(
             "shell_fillet2.smb",
             &[],
@@ -820,8 +821,7 @@ fn case_128_shell_fillet2() {
                 ..Expect::default()
             },
         ),
-        "fillets",
-        "case_128_shell_fillet2",
+        "Only edges between two faces",
     );
 }
 
@@ -1030,8 +1030,9 @@ fn case_209_test9() {
 /// SMLib fillet test 210: `sphere_dif_box.smb`, radius 1.0, edges all but [].
 /// SMLib (the oracle) fails: fillet failed (1007).
 #[test]
+/// Refused: free edges of a sheet were picked (all its edges): only an edge between two faces can be filleted, as SMLib refuses too.
 fn case_210_sphere_dif_box() {
-    known_failure(
+    refused(
         blend(
             "sphere_dif_box.smb",
             &[],
@@ -1043,8 +1044,7 @@ fn case_210_sphere_dif_box() {
                 ..Expect::default()
             },
         ),
-        "fillets",
-        "case_210_sphere_dif_box",
+        "Only edges between two faces",
     );
 }
 

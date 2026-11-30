@@ -8,11 +8,9 @@ case_110_nurb_box slow
 case_111_box_on_box
 case_112_letter_g
 case_116_filleted_box
-case_120_shell_fillet
 case_121_6_sided_corner
 case_125_pyramid
 case_127_extrusion0206
-case_128_shell_fillet2
 case_201_test1 slow
 case_202_fillet0114 slow
 case_203_torii_unioned slow
@@ -20,7 +18,6 @@ case_205_test5
 case_206_test6
 case_207_test7
 case_208_test8 slow
-case_210_sphere_dif_box
 case_211_cyl_cyl_shell slow
 case_213_bague slow
 case_214_cap1

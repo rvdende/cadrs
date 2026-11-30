@@ -305,6 +305,18 @@ class Oracle:
 # and for a reason in the geometry, not a limit of SMLib's (a refusal SMLib makes that cadrs
 # needn't is a known failure, or a case cadrs passes).
 REFUSED = {
+    ("fillets", "case_120_shell_fillet"): (
+        "Only edges between two faces",
+        "free edges of a sheet were picked (all its edges): only an edge between two faces can be filleted, as SMLib refuses too",
+    ),
+    ("fillets", "case_128_shell_fillet2"): (
+        "Only edges between two faces",
+        "free edges of a sheet were picked (all its edges): only an edge between two faces can be filleted, as SMLib refuses too",
+    ),
+    ("fillets", "case_210_sphere_dif_box"): (
+        "Only edges between two faces",
+        "free edges of a sheet were picked (all its edges): only an edge between two faces can be filleted, as SMLib refuses too",
+    ),
     ("fillets", "case_105_extrusion_old"): (
         "fold through itself",
         "the edge bends towards the ball tighter than its 1.3 radius (a 0.8 radius), so the "
