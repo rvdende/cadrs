@@ -4341,44 +4341,49 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
             let (du, dv) = (0.02 * (u1 - u0), 0.02 * (v1 - v0));
             ((u0 - du, u1 + du), (v0 - dv, v1 + dv))
         };
-        pairs
-            .iter()
-            .zip(ssis)
-            .map(|(&(fa, fb), found)| {
-                if !(free(fa) || free(fb))
-                    || super::env_flag!("CADRS_NO_RETRACE")
-                    || !dangling(fa, fb, &found.0)
-                {
-                    return found;
-                }
-                let r = ssi::surface_surface_tol(
-                    &faces[fa].surf,
-                    grown(fa),
-                    &faces[fb].surf,
-                    grown(fb),
-                    &overlap(fa, fb).grow(1e-3 * faces[fa].bbox.diagonal().max(1e-9)),
-                    run_tol,
+        // (The pairs traced again on the threads, as the first traces were: each a numeric
+        // intersection of free-form faces, often heavy; one after another they took most of a
+        // blend tool's boolean.)
+        let items: Vec<((usize, usize), Found)> = pairs.iter().copied().zip(ssis).collect();
+        let again = |(fa, fb): (usize, usize), found: &Found| {
+            (free(fa) || free(fb))
+                && !super::env_flag!("CADRS_NO_RETRACE")
+                && dangling(fa, fb, &found.0)
+        };
+        let heavy = items.iter().any(|(p, f)| again(*p, f));
+        super::par::map_heavy(&items, heavy, |((fa, fb), found)| {
+            let (fa, fb) = (*fa, *fb);
+            let found = found.clone();
+            if !again((fa, fb), &found) {
+                return found;
+            }
+            let r = ssi::surface_surface_tol(
+                &faces[fa].surf,
+                grown(fa),
+                &faces[fb].surf,
+                grown(fb),
+                &overlap(fa, fb).grow(1e-3 * faces[fa].bbox.diagonal().max(1e-9)),
+                run_tol,
+            );
+            // (A trace that finds fewer curves lost one, not mended it: a patch's face cut
+            // by a plane where the face reaches the patch's end found none at all, and the
+            // plane's section came apart. The first is kept.)
+            let fewer = r.curves.len() < found.0.len();
+            if super::env_flag!("CADRS_BOOL_DEBUG") {
+                eprintln!(
+                    "ssi {fa}×{fb}: a curve's end dangled; traced again over wider boxes{}",
+                    if fewer {
+                        ", fewer curves: the first kept"
+                    } else {
+                        ""
+                    }
                 );
-                // (A trace that finds fewer curves lost one, not mended it: a patch's face cut
-                // by a plane where the face reaches the patch's end found none at all, and the
-                // plane's section came apart. The first is kept.)
-                let fewer = r.curves.len() < found.0.len();
-                if super::env_flag!("CADRS_BOOL_DEBUG") {
-                    eprintln!(
-                        "ssi {fa}×{fb}: a curve's end dangled; traced again over wider boxes{}",
-                        if fewer {
-                            ", fewer curves: the first kept"
-                        } else {
-                            ""
-                        }
-                    );
-                }
-                if fewer {
-                    return found;
-                }
-                (r.curves, r.singular, found.2, r.coincident)
-            })
-            .collect()
+            }
+            if fewer {
+                return found;
+            }
+            (r.curves, r.singular, found.2, r.coincident)
+        })
     };
     for (&(fa, fb), (mut curves, singular, el, shared)) in pairs.iter().zip(ssis) {
         // The shared region's boundary cuts both faces, as a crossing does.
@@ -4597,24 +4602,29 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
             .iter()
             .map(|ic| curve_bbox(&ic.c, ic.t0, ic.t1).grow(tf))
             .collect();
-        for i in 0..curves.len() {
-            for j in i + 1..curves.len() {
-                if !cboxes[i].overlaps(&cboxes[j]) {
-                    continue;
-                }
-                let (ci, cj) = (&curves[i], &curves[j]);
-                for t in overlap_runs(
-                    &ci.c,
-                    &cj.c,
-                    ssi::curve_curve(&ci.c, ci.t0, ci.t1, &cj.c, cj.t0, cj.t1, tf),
-                    tf,
-                ) {
-                    let p = ci.c.point(t);
-                    if ob.grow(tf * 10.0).contains(&p) {
-                        let v = pool.vertex_tol(p, ft);
-                        if !cand.contains(&v) {
-                            cand.push(v);
-                        }
+        // (The pairs of curves intersected on the threads, each a numeric search on fitted
+        // curves: a blend tool's face pair has a dozen curves, and these took most of its
+        // boolean. Their crossings taken in the same order after.)
+        let cc: Vec<(usize, usize)> = (0..curves.len())
+            .flat_map(|i| (i + 1..curves.len()).map(move |j| (i, j)))
+            .filter(|&(i, j)| cboxes[i].overlaps(&cboxes[j]))
+            .collect();
+        let crossings: Vec<Vec<f64>> = super::par::map_heavy(&cc, cc.len() > 1, |&(i, j)| {
+            let (ci, cj) = (&curves[i], &curves[j]);
+            overlap_runs(
+                &ci.c,
+                &cj.c,
+                ssi::curve_curve(&ci.c, ci.t0, ci.t1, &cj.c, cj.t0, cj.t1, tf),
+                tf,
+            )
+        });
+        for (&(i, _), ts) in cc.iter().zip(&crossings) {
+            for &t in ts {
+                let p = curves[i].c.point(t);
+                if ob.grow(tf * 10.0).contains(&p) {
+                    let v = pool.vertex_tol(p, ft);
+                    if !cand.contains(&v) {
+                        cand.push(v);
                     }
                 }
             }
@@ -4626,12 +4636,25 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
             // nearest point of the curve is looked for. A raster's pass meets the stock's
             // top along a short curve, the top's hundreds of vertices in the faces' box.)
             let near = curve_bbox(&ic.c, ic.t0, ic.t1).grow(on);
+            // (A spline's samples for the nearest point taken once for all the vertices: a
+            // traced curve has thousands of spans, tens of thousands of samples a vertex.)
+            let (lo, hi) = (ic.t0.min(ic.t1), ic.t0.max(ic.t1));
+            let samples = std::cell::OnceCell::new();
+            let param = |p: &P3| match &ic.c {
+                Curve::Nurbs(_) => ic.c.closest_spline(
+                    p,
+                    lo,
+                    hi,
+                    samples.get_or_init(|| ic.c.spline_samples(lo, hi)),
+                ),
+                _ => param_on(&ic.c, ic.t0, ic.t1, p),
+            };
             for &v in &cand {
                 let p = pool.verts[v];
                 if !ob.grow(tf * 10.0).contains(&p) || !near.contains(&p) {
                     continue;
                 }
-                let mut t = param_on(&ic.c, ic.t0, ic.t1, &p);
+                let mut t = param(&p);
                 if (ic.c.point(t) - p).norm() < on {
                     // A closed curve: the vertex at its start (within the tolerance, though
                     // its parameter may land a hair off where the curve runs along it) is

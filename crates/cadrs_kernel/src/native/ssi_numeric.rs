@@ -209,6 +209,40 @@ struct Cell {
     sag: f64,
     /// How far a point of the cell may be from the nearest sample.
     reach: f64,
+    /// The samples, row by row along u (what [`split`] hands on to the halves).
+    smp: [[Sample; 3]; 3],
+}
+
+/// What a cell takes from the surface at one of its samples.
+#[derive(Debug, Clone, Copy)]
+struct Sample {
+    p: P3,
+    /// The unit normal (a limit at a pole or an apex).
+    n: V3,
+    /// |S_uu| and |S_vv| there.
+    suu: f64,
+    svv: f64,
+    /// At a pole or an apex: no normal of its own, the cone wide.
+    degenerate: bool,
+}
+
+/// The sample of `s` at (u, v).
+fn sample(s: &Surface, u: f64, v: f64) -> Sample {
+    let d = s.d2(u, v);
+    let c = d[1].cross(&d[2]);
+    let l = c.norm();
+    let (n, degenerate) = if l > tol::REL_FINE * (d[1].norm() * d[2].norm()).max(tol::TINY) {
+        (c / l, false)
+    } else {
+        (s.normal(u, v), true)
+    };
+    Sample {
+        p: P3::from(d[0]),
+        n,
+        suu: d[3].norm(),
+        svv: d[5].norm(),
+        degenerate,
+    }
 }
 
 fn angle(a: &V3, b: &V3) -> f64 {
@@ -220,30 +254,30 @@ fn angle(a: &V3, b: &V3) -> f64 {
 /// samples), and the samples' normals in a cone widened by three quarters of the largest angle
 /// between neighbouring samples (the most a normal can stray between them).
 fn cell(s: &Surface, uv: UvBox) -> Cell {
+    // (At the box's ends and its middle exactly, so that a half's samples are its whole's.)
+    let (mu, mv) = uv.mid();
+    let us = [uv.u.0, mu, uv.u.1];
+    let vs = [uv.v.0, mv, uv.v.1];
+    cell_from(uv, us.map(|u| vs.map(|v| sample(s, u, v))))
+}
+
+/// The cell over `uv` from its samples at its ends and middle each way.
+fn cell_from(uv: UvBox, smp: [[Sample; 3]; 3]) -> Cell {
     const N: usize = 3;
     let mut bb = Bbox::empty();
     let mut ns = [[V3::zeros(); N]; N];
     let mut ps = [[P3::origin(); N]; N];
     let (mut muu, mut mvv) = (0.0f64, 0.0f64);
     let mut degenerate = false;
-    for (i, (prow, nrow)) in ps.iter_mut().zip(ns.iter_mut()).enumerate() {
-        for (j, (p, n)) in prow.iter_mut().zip(nrow.iter_mut()).enumerate() {
-            let u = uv.u.0 + uv.du() * i as f64 / (N - 1) as f64;
-            let v = uv.v.0 + uv.dv() * j as f64 / (N - 1) as f64;
-            let d = s.d2(u, v);
-            *p = P3::from(d[0]);
-            bb.add(p);
-            muu = muu.max(d[3].norm());
-            mvv = mvv.max(d[5].norm());
-            let c = d[1].cross(&d[2]);
-            let l = c.norm();
-            if l > tol::REL_FINE * (d[1].norm() * d[2].norm()).max(tol::TINY) {
-                *n = c / l;
-            } else {
-                // A pole or an apex: the normal there is a limit, and the cone is wide.
-                degenerate = true;
-                *n = s.normal(u, v);
-            }
+    for i in 0..N {
+        for j in 0..N {
+            let x = &smp[i][j];
+            ps[i][j] = x.p;
+            bb.add(&x.p);
+            muu = muu.max(x.suu);
+            mvv = mvv.max(x.svv);
+            ns[i][j] = x.n;
+            degenerate |= x.degenerate;
         }
     }
     let (hu, hv) = (uv.du() / (N - 1) as f64, uv.dv() / (N - 1) as f64);
@@ -304,6 +338,7 @@ fn cell(s: &Surface, uv: UvBox) -> Cell {
         pts,
         sag,
         reach: reach + sag,
+        smp,
     }
 }
 
@@ -401,17 +436,34 @@ fn kink_clearance(s: &Surface, p: &P3) -> f64 {
 }
 
 /// The two halves of a cell, cut across its longer side.
+/// (Each half's samples at its ends are the whole's, so only its middle row is new: the cells
+/// [`cell`] would make, from a third of the evaluations.)
 fn split(s: &Surface, c: &Cell) -> [Cell; 2] {
     let (m0, m1) = c.uv.mid();
+    let w = &c.smp;
     if c.long_u {
+        let (lo, hi) = (
+            UvBox::new((c.uv.u.0, m0), c.uv.v),
+            UvBox::new((m0, c.uv.u.1), c.uv.v),
+        );
+        let vs = [c.uv.v.0, m1, c.uv.v.1];
+        let row = |u: f64| vs.map(|v| sample(s, u, v));
         [
-            cell(s, UvBox::new((c.uv.u.0, m0), c.uv.v)),
-            cell(s, UvBox::new((m0, c.uv.u.1), c.uv.v)),
+            cell_from(lo, [w[0], row(lo.mid().0), w[1]]),
+            cell_from(hi, [w[1], row(hi.mid().0), w[2]]),
         ]
     } else {
+        let (lo, hi) = (
+            UvBox::new(c.uv.u, (c.uv.v.0, m1)),
+            UvBox::new(c.uv.u, (m1, c.uv.v.1)),
+        );
+        let us = [c.uv.u.0, m0, c.uv.u.1];
+        let col = |v: f64| us.map(|u| sample(s, u, v));
+        let (ml, mh) = (col(lo.mid().1), col(hi.mid().1));
+        let pick = |i: usize, a: usize, m: &[Sample; 3], b: usize| [w[i][a], m[i], w[i][b]];
         [
-            cell(s, UvBox::new(c.uv.u, (c.uv.v.0, m1))),
-            cell(s, UvBox::new(c.uv.u, (m1, c.uv.v.1))),
+            cell_from(lo, [0, 1, 2].map(|i| pick(i, 0, &ml, 1))),
+            cell_from(hi, [0, 1, 2].map(|i| pick(i, 1, &mh, 2))),
         ]
     }
 }

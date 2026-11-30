@@ -220,11 +220,28 @@ pub fn curve_curve(
     let small = (tol::REL_POINT * size).max(tol * 0.1);
     // (Only the pairs whose boxes come within the tolerance, in the order they were all pushed
     // before: two fitted curves of 450 pieces each made 200 000 pairs, nearly all apart.)
+    // (A fitted curve has a piece per knot span, thousands: b's pieces in runs of 32 under one
+    // box each, a run passed over whole where its box is apart from the piece of a, the pairs
+    // pushed in the same order. Every pair tested made 45 million for two traced curves.)
+    const RUN: usize = 32;
+    let runs: Vec<Bbox> = pb
+        .chunks(RUN)
+        .map(|r| {
+            let mut bb = Bbox::empty();
+            r.iter().for_each(|y| bb.union(&y.bb));
+            bb.grow(tol)
+        })
+        .collect();
     let mut stack: Vec<(Piece, Piece)> = Vec::new();
     for x in &pa {
-        for y in &pb {
-            if x.near(y, tol) {
-                stack.push((*x, *y));
+        for (k, run) in pb.chunks(RUN).enumerate() {
+            if !runs[k].overlaps(&x.bb) {
+                continue;
+            }
+            for y in run {
+                if x.near(y, tol) {
+                    stack.push((*x, *y));
+                }
             }
         }
     }
