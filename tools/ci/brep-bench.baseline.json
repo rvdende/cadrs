@@ -373,7 +373,7 @@
   "swept/bar-plunged-aslant-into-plate": "pass",
   "swept/bar-swung-partway-into-ring-sector": "pass",
   "swept/bar-turned-facing-the-axis": "pass",
-  "swept/box-screwed-inside-a-rod": "wrong",
+  "swept/box-screwed-inside-a-rod": "pass",
   "swept/box-slid-aslant": "pass",
   "swept/bull-nose-along-a-looping-spline": "built",
   "swept/bull-nose-along-line-arc-line": "pass",
