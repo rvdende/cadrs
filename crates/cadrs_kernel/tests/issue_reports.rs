@@ -755,19 +755,19 @@ fn upright_edges(k: &NativeKernel, b: BodyId) -> Vec<EdgeId> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum TrayOrder {
     /// The walls' corners rounded, then the lid filled and joined to them (#380's document).
-    CornersFirst,
+    CornersThenLid,
     /// The lid filled and joined to the walls, then the corners rounded (#379's document, with
     /// the walls the join's first surface).
-    JoinFirst,
-    /// As `JoinFirst`, the lid the join's first surface: the tray faces the other way.
-    LidFirst,
+    LidThenCorners,
+    /// As `LidThenCorners`, the lid the join's first surface: the tray faces the other way.
+    LidAsTarget,
 }
 
 /// The surface of a tray `w` × `d` × `h`, open below: its corners rounded `big` and the rim
 /// between its lid and walls `small`.
 fn rounded_tray(k: &mut NativeKernel, order: TrayOrder, [w, d, h, big, small]: [f64; 5]) -> BodyId {
     let mut walls = tray_walls(k, w, d, h);
-    if order == TrayOrder::CornersFirst {
+    if order == TrayOrder::CornersThenLid {
         let upright = upright_edges(k, walls);
         walls = k
             .fillet_with(walls, &upright, &FilletSpec::radius(big))
@@ -792,11 +792,11 @@ fn rounded_tray(k: &mut NativeKernel, order: TrayOrder, [w, d, h, big, small]: [
         .unwrap()
         .bodies[0];
     let joined = match order {
-        TrayOrder::LidFirst => k.boolean(BoolOp::Union, lid, &[walls]),
+        TrayOrder::LidAsTarget => k.boolean(BoolOp::Union, lid, &[walls]),
         _ => k.boolean(BoolOp::Union, walls, &[lid]),
     };
     let mut tray = joined.unwrap().bodies[0];
-    if order != TrayOrder::CornersFirst {
+    if order != TrayOrder::CornersThenLid {
         let upright = upright_edges(k, tray);
         assert_eq!(upright.len(), 4, "{order:?}");
         tray = k
@@ -871,9 +871,9 @@ fn trays_thicken(dims: [f64; 5], t: f64) {
         let inside = solid_tray_volume(dims) - solid_tray_volume(tray_beside(dims, -t));
         let outside = solid_tray_volume(tray_beside(dims, t)) - solid_tray_volume(dims);
         for order in [
-            TrayOrder::CornersFirst,
-            TrayOrder::JoinFirst,
-            TrayOrder::LidFirst,
+            TrayOrder::CornersThenLid,
+            TrayOrder::LidThenCorners,
+            TrayOrder::LidAsTarget,
         ] {
             let mut k = NativeKernel::new();
             let tray = rounded_tray(&mut k, order, dims);
