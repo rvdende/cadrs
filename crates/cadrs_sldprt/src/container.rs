@@ -368,7 +368,8 @@ fn ole_streams(b: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
             name: String::from_utf16_lossy(&units),
             kind,
             start: u32_at(d, 116).unwrap(),
-            size: (hi << 32) | lo,
+            // `usize` is 32 bits in a page: a size past it can't be read there anyway.
+            size: usize::try_from(((hi as u64) << 32) | lo as u64).unwrap_or(usize::MAX),
         });
     }
     let root = entries

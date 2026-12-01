@@ -16,7 +16,7 @@ Scenario(
         Click(xyz(30, 20, 0)),
         Click(ui("sheet-metal-model-dialog-accept")),
         Click(ui("sheet-metal-model-caret")),
-        Hover(ui_at("menu-dismiss-layer", 0.8875, 0.9)),
+        Hover(ui("sheet-metal-menu-flange")),
         Wait(3),
         Screenshot("01-sheet-metal-menu"),
         Click(ui("sheet-metal-menu-flange")),
