@@ -24,6 +24,10 @@ env:
   CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=mold -Zshare-generics=y
 
 jobs:
+  # Pull requests run the cargo tests and the format check only (Format, Kernel, Core integration
+  # tests, Build and test (Linux)); the jobs marked `if: github.event_name != 'pull_request'`
+  # (docs, scenarios, conformance, brep-bench, the browser check and macOS) run on pushes to main
+  # and kernel-* branches, the merge queue and by hand.
   # Per push and pull request: every crate is rustfmt-clean (default style; run `cargo fmt --all`
   # before committing). Mark "Format" as a required status check too.
   fmt:
@@ -43,6 +47,7 @@ jobs:
   # reference pages made from the code are checked by cadrs_app's docs_reference tests.
   docs:
     name: Docs
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -207,7 +212,9 @@ jobs:
 
       # With the kernel's `testkit`, which the tests' dev-dependencies turn on: the kernel and
       # what is built on it are then the same build for the tests below, not built twice.
+      # Not on pull requests: the tests below build what they need, without the app's binary.
       - name: Build
+        if: github.event_name != 'pull_request'
         run: cargo build --workspace -F cadrs_kernel/testkit
 
       # The committed icons (crates/cadrs_icons) match their drawing functions in cadrs_icons_gen.
@@ -235,6 +242,7 @@ jobs:
   # package has no library), so the disk holds the one app.
   scenarios:
     name: Scenarios (no GPU)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -279,6 +287,7 @@ jobs:
   # the same commit.
   conformance:
     name: Conformance (no regressions)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -372,6 +381,7 @@ jobs:
   # and move the baseline with the same commit.
   brep-bench:
     name: brep-bench (no regressions)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
@@ -440,6 +450,7 @@ jobs:
   # can't check.
   web:
     name: Check (browser)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -467,6 +478,7 @@ jobs:
 
   macos:
     name: Build (macOS)
+    if: github.event_name != 'pull_request'
     runs-on: macos-26
     # A cold build every time (the repository's cache space goes to the Linux jobs' caches),
     # which with cadmpeg comes close to two hours.
