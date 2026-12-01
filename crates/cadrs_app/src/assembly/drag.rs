@@ -462,7 +462,13 @@ fn update_drag(
         else {
             return;
         };
-        let model = cadrs_core::assembly::structure::solver_model(&doc.doc, &el_model);
+        // Only what the dragged instances are tied to is kept for the drag: the rest of the
+        // assembly can't move with them, and solving it (and comparing it, every frame) was
+        // what a drag cost (issue 400).
+        let whole = cadrs_core::assembly::structure::solver_model(&doc.doc, &el_model);
+        let mut dragged = p.targets.clone();
+        dragged.push(p.instance);
+        let model = cadrs_core::assembly::solver::coupled(&whole, &dragged);
         let solids = cadrs_core::assembly::occurrence_solids(&doc.doc, &el_model, |e| {
             parts.build(&doc.doc, e)
         });
@@ -527,12 +533,14 @@ fn update_drag(
             i.pose = *p;
         }
     }
+    // (The model and its base hold the same instances in the same order.)
     parts.preview = a
         .model
         .instances
         .iter()
-        .filter(|i| a.base.instance(i.id).is_some_and(|b| b.pose != i.pose))
-        .map(|i| (i.id, i.pose))
+        .zip(&a.base.instances)
+        .filter(|(i, b)| i.id == b.id && b.pose != i.pose)
+        .map(|(i, _)| (i.id, i.pose))
         .collect();
 }
 

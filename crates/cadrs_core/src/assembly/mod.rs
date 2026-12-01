@@ -998,10 +998,23 @@ pub fn drag(
     solids: &std::collections::HashMap<InstanceId, Arc<Solid>>,
     pulls: &[solver::Pull],
 ) -> solver::Solution {
-    let asm = resolve_local_connectors(asm, solids);
-    let asm = propagate_tangents(&asm, solids);
+    // Only what the pulled instances are tied to is solved ([`solver::coupled`]); the others
+    // keep their placements.
+    let pulled: Vec<InstanceId> = pulls.iter().map(|p| p.instance).collect();
+    let part = solver::coupled(asm, &pulled);
+    let part = resolve_local_connectors(&part, solids);
+    let part = propagate_tangents(&part, solids);
     let frame = |c: &connector::MateConnector| c.local_frame(solids.get(&c.instance).map(|s| &**s));
-    solver::drag(&asm, &frame, pulls)
+    let mut solution = solver::drag(&part, &frame, pulls);
+    // Every instance's placement, in the assembly's order, as a solve of the whole gives.
+    let solved: std::collections::HashMap<InstanceId, Pose> =
+        solution.poses.iter().copied().collect();
+    solution.poses = asm
+        .instances
+        .iter()
+        .map(|i| (i.id, solved.get(&i.id).copied().unwrap_or(i.pose)))
+        .collect();
+    solution
 }
 
 /// **Tangent propagation** (A11.2): each Tangent mate with propagation on is solved against the

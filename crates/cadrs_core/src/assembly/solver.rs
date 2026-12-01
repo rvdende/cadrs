@@ -211,6 +211,23 @@ pub struct Solution {
 impl Solution {
     /// Only the placements that differ from the assembly's.
     pub fn changed(&self, asm: &Assembly) -> Vec<(InstanceId, Pose)> {
+        // The placements are in the assembly's order: side by side, not each one looked for
+        // among all the instances (the square of their number on every frame of a drag).
+        if self.poses.len() == asm.instances.len()
+            && self
+                .poses
+                .iter()
+                .zip(&asm.instances)
+                .all(|((id, _), i)| *id == i.id)
+        {
+            return self
+                .poses
+                .iter()
+                .zip(&asm.instances)
+                .filter(|((_, p), i)| !same_pose(&i.pose, p))
+                .map(|(pose, _)| *pose)
+                .collect();
+        }
         self.poses
             .iter()
             .filter(|(id, p)| asm.instance(*id).is_some_and(|i| !same_pose(&i.pose, p)))
@@ -1398,6 +1415,86 @@ pub struct Pull {
     /// A direction the distance to the target isn't measured along (the view direction, for a
     /// drag under the pointer: the point goes where it looks nearest the pointer).
     pub view: Option<Vec3>,
+}
+
+/// The part of an assembly that moving `seeds` can move: the instances that mates, groups and
+/// replicates tie to them, directly or through others, and those of the mates a relation
+/// couples to one of theirs, with the features among them. Everything else is left out: an
+/// instance no mate reaches from the seeds stays where it is whatever they do.
+///
+/// A drag solved every instance of the assembly, with matrices of six columns for each: a
+/// second a frame at a few hundred instances, never finishing at a thousand (issue 400).
+pub fn coupled(asm: &Assembly, seeds: &[InstanceId]) -> Assembly {
+    let index: HashMap<InstanceId, usize> = asm
+        .instances
+        .iter()
+        .enumerate()
+        .map(|(k, i)| (i.id, k))
+        .collect();
+    let mut parent: Vec<usize> = (0..asm.instances.len()).collect();
+    fn find(p: &mut [usize], mut i: usize) -> usize {
+        while p[i] != i {
+            p[i] = p[p[i]];
+            i = p[i];
+        }
+        i
+    }
+    // What each feature ties together: its own instances; a relation, those of its mates.
+    let tied = |f: &MateFeature| -> Vec<InstanceId> {
+        match &f.kind {
+            MateKind::Relation(r) => r
+                .mates
+                .iter()
+                .filter_map(|m| asm.mates.iter().find(|x| x.id == *m))
+                .flat_map(|m| m.instances())
+                .collect(),
+            _ => f.instances(),
+        }
+    };
+    for f in &asm.mates {
+        let members: Vec<usize> = tied(f)
+            .iter()
+            .filter_map(|i| index.get(i).copied())
+            .collect();
+        for w in members.windows(2) {
+            let (a, b) = (find(&mut parent, w[0]), find(&mut parent, w[1]));
+            if a != b {
+                parent[b.max(a)] = a.min(b);
+            }
+        }
+    }
+    let roots: std::collections::HashSet<usize> = seeds
+        .iter()
+        .filter_map(|i| index.get(i).copied())
+        .map(|k| find(&mut parent, k))
+        .collect();
+    let kept: std::collections::HashSet<InstanceId> = asm
+        .instances
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| roots.contains(&find(&mut parent, *k)))
+        .map(|(_, i)| i.id)
+        .collect();
+    Assembly {
+        instances: asm
+            .instances
+            .iter()
+            .filter(|i| kept.contains(&i.id))
+            .cloned()
+            .collect(),
+        mates: asm
+            .mates
+            .iter()
+            .filter(|f| match &f.kind {
+                // (The mates below it may use it.)
+                MateKind::Variable(_) => true,
+                _ => tied(f).iter().any(|i| kept.contains(i)),
+            })
+            .cloned()
+            .collect(),
+        connectors: asm.connectors.clone(),
+        ..Default::default()
+    }
 }
 
 /// How much more a turn weighs than a move while dragging (so a free instance slides).
