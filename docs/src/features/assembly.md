@@ -30,6 +30,44 @@ Double-click one to edit it, or right-click it for **Edit…**, **Reset** (back 
 was made), **Apply limit position**, **Suppress**, **Animate…** and more. The Instances list
 shows how many degrees of freedom each instance has left.
 
+## Insert parts and assemblies
+
+Insert parts and assemblies (<kbd>I</kbd>) adds instances to the assembly: parts and whole Part
+Studios, other assemblies as subassemblies, boards, and standard parts such as screws and nuts.
+
+- The tabs choose the source: **Current document** (**Part Studios**, **Assemblies** or
+  **Boards**), **Other documents** or **Standard content**.
+- Click a part, or a Part Studio's row for all of its parts.
+- Click in the view to drop an instance there; each click drops another.
+- ✓ keeps the instances, and ✕ removes every one the dialog inserted.
+
+The search field narrows the list. An item you clicked but didn't drop in the view goes in where
+it is in its Part Studio when you click ✓ or another item. **Inserted:** counts the instances
+the dialog has added, and **Undo to remove instances** takes the last one out again. Each insert
+is an undo step of its own.
+
+Beside the document's name, the first button makes a Part Studio's row insert all its parts as
+one rigid instance. The last button opens the version graph, to insert from a version instead
+of the document as it is now (see
+[Using one document in another](../concepts/linking.md)). Under the search field, two buttons
+show or hide parts and surfaces.
+
+On the **Assemblies** tab, an assembly comes in as a subassembly instance. Assemblies that
+contain this one aren't listed. On the **Boards** tab, a PCB Studio board comes in as one rigid
+instance, with its components.
+
+### Standard content
+
+The **Standard content** tab makes standard parts. Choose the **Standard**, **Category**,
+**Class** and **Component**, then its **Size** and other options. The button beside **Size**
+sizes the part to a hole or shaft you pick.
+
+**Insert** puts one part on every hole selected, each held by a Fastened mate. With nothing
+selected it waits for you to click hole edges one at a time: <kbd>A</kbd> flips the part and
+<kbd>Esc</kbd> stops. Where standard parts are already stacked on a hole, **Insert closest to
+selection** puts the new one against the face and moves the others out, and **Insert furthest
+from selection** puts it on top of them.
+
 ## Mate
 
 A mate joins two instances and sets how they may still move relative to each other. The toolbar
@@ -132,6 +170,38 @@ Features.
 
 A group isn't fixed in space: it still needs **Fix** or a mate, like a single instance.
 
+## Replicate
+
+Replicate copies an instance onto the matching places of the part it is mated to, each copy held
+by a copy of the instance's mate. A screw mated into one hole becomes a screw in every hole like
+it.
+
+- **Instance to replicate**: click the instance to copy. The mate that will be copied is named
+  under the field.
+- **Select matching holes**: click the rims or faces of the other holes on the part the instance
+  is mated to.
+- **All matching on the part** takes every matching place at once.
+- The copies are previewed, translucent, where they will go. ✓ adds them as one feature,
+  "Replicate 1".
+
+A place matches a hole's rim when it is a circular edge of the same size, on a parallel axis and
+at the same height along it. It matches a cylinder when it is a cylinder of the same radius on a
+parallel axis. An instance with no mate to another instance can't be replicated.
+
+"Replicate 1" is listed under Mate Features, and its copies under a row of their own in the
+Instances list. To change it, right-click it and choose **Edit…**: click a copy to take it out
+(it is drawn as a ghost), click the ghost to bring it back, or pick more holes.
+
+## Linear pattern
+
+Linear pattern is on the assembly toolbar but not available yet: its button stays greyed out. To
+put an instance in each of a row of holes, use **Replicate**.
+
+## Circular pattern
+
+Circular pattern is on the assembly toolbar but not available yet: its button stays greyed out.
+To put an instance in each of a ring of holes, use **Replicate**.
+
 ## Animate
 
 Animate plays a mate's motion. Right-click a mate that can move in Mate Features and choose
@@ -155,3 +225,114 @@ The dialog's choices:
 
 Each step moves the mate and solves the whole assembly, so mated instances and relations follow.
 Animating changes nothing in the document: closing the dialog puts the assembly back as it was.
+
+## Named positions
+
+Named positions keeps the positions of the assembly's mates under names, so the assembly can go
+back to each one later: a lid open and closed, a slide in and out.
+
+- Click **Named positions** to open its panel beside the view.
+- Move the assembly to the position to keep, click **Add position** and type its name.
+- **Apply** on a row, or a double-click on the row, moves the assembly to that position.
+- Each motion of a mate has a column with the value kept for it. Click a value, type another
+  and press <kbd>Enter</kbd> to change it.
+- Right-click a row for **Apply**, **Update to current position**, **Rename** and **Delete**.
+
+A check marks the position the assembly is in now. Applying a position solves the assembly to
+the values it holds, as one undo step. A mate deleted since the position was added is skipped.
+
+A subassembly can show one of its named positions in the assembly it is inserted in: right-click
+its instance and choose **Lock / follow position to**, then **Current position** or a named
+position. The subassembly's own tab stays as it is.
+
+## Explode
+
+Explode opens the **Exploded views** panel, for views that show the assembly with its instances
+moved apart in steps. Mates and positions stay as they are.
+
+- **Add exploded view** makes "Exploded view 1" and opens it for editing.
+- For a step, select instances, choose move or rotate and **X**, **Y** or **Z**, type the
+  **Distance** or **Angle** and click **Add step**.
+- Or drag an arrow of the triad at the selected instances.
+- **Done** ends the editing; click a view's row to show it, and again to put the assembly back.
+- The slider plays the steps from **Assembled** to **Exploded**, and **Trail lines** draws each
+  moved instance's path.
+
+An exploded view only changes what is shown. X, Y and Z are the assembly's axes, and releasing
+a dragged arrow adds the step. The steps play one after another, each starting where the steps
+before it left its instances. In the step list, the arrows reorder the steps, ✕ deletes one, and
+a click on a step loads it into the editor, where **Update step** saves the change.
+
+**Edit steps** opens a view for editing again. Right-click a view's row for **Edit…**,
+**Rename** and **Delete**. **Export image…** saves a picture of the view as shown.
+
+## Display states
+
+Display states is in the toolbar button's menu but not available yet: cadrs has no named display
+states. The menu's other item, **Create Part Studio in context**, works.
+
+## Create Part Studio in context
+
+Create Part Studio in context makes a new Part Studio tab with the whole assembly shown around
+it, to design a part where it has to fit. It is in the **Display states** button's menu.
+
+- The **Origin of new Part Studio** dialog takes the new origin: the assembly's **Origin**, or a
+  mate connector or a point of an instance that you click.
+- ✓ makes the Part Studio and switches to it, with the assembly drawn translucent around it.
+- Sketch on the context's faces and **Use** its edges as you would a part's.
+- **Go to assembly** in the bar above the view goes back; its **Insert and go to assembly**
+  also inserts the parts you pick.
+
+The translucent assembly is the Part Studio's context. **Go to assembly** opens a menu:
+**Go to assembly** switches back, and **Insert and go to assembly** lists the parts you pick in
+the Part Studio and, with ✓, inserts them into the assembly where the Part Studio has them.
+
+The context is the assembly as it was when the Part Studio was made. When the assembly changes,
+the bar says **Assembly changed**, and **Update context** takes the assembly as it is now. The
+features that use the context follow. **Done** in the bar leaves the context, to edit the Part
+Studio without it.
+
+## Assembly properties
+
+Assembly properties opens the properties of the assembly itself: its name, part number and the
+other values that describe it, in a bill of materials or when it is used as a subassembly.
+
+- **Name**, **Part number**, **Description**, **Revision**, **Vendor**, **Unit of measure** and
+  **Category** describe the assembly.
+- The button beside **Part number** fills in the document's next part number.
+- **Mass** is computed; tick **Override the computed mass** to type one.
+- **Subassembly BOM behavior** sets how it is listed in the bill of materials of an assembly
+  that uses it.
+- **Add property** adds a custom property: a name and a kind.
+
+**Subassembly BOM behavior** is **Show assembly and components** (the assembly's row with its
+parts under it), **Show assembly only** (one row, as for a bought assembly) or **Show components
+only** (its parts listed as if they were inserted in the assembly that uses it). A custom
+property's kind is **Text**, **Number** or **Boolean**, and every part and assembly of the
+document gets the property.
+
+**Save** writes every changed value as one undo step. Parts have the same dialog: right-click an
+instance and choose **Properties…**.
+
+## Bill of materials
+
+Bill of materials opens a table of the assembly's parts with their quantities and properties,
+in a panel beside the view. It follows the assembly and the parts' properties as they change.
+
+- **Structured** lists a subassembly with its parts under it; **Flattened** lists every part
+  once, with its total quantity.
+- Hover a row to highlight its instances in the view; click it to select them.
+- Double-click a cell to edit it: the value is saved as the part's property.
+- **Add column** adds a property as a column; double-click a header to sort by it.
+- The ⋯ menu has **Copy table**, **Export to CSV** and **Save as template…**.
+
+The table starts with the item number, the quantity, **Part number**, **Name**, **Description**
+and **Material**. In the structured view, double-click a subassembly's item number to open or
+close it. Double-clicking a Material cell opens the material picker. Right-click a column's
+header for **Remove column**, **Move left** and **Move right**. **Apply template** uses a saved
+template's columns.
+
+Right-click a row for **Suppress from this BOM** (the row gets no item number and counts in no
+total), **Properties…**, **Assign material…** and **Generate next part number**. The ⋯ menu
+also has **Show excluded/suppressed**, **Show top-level assembly row** (the assembly itself, with
+the total quantity and mass), **Reset sort** and **Generate missing part numbers**.

@@ -154,6 +154,8 @@ pub mod tab_preview;
 pub mod thread_ui;
 pub mod threads_ui;
 pub mod thumbnail;
+pub mod tool_demo;
+pub mod tool_details;
 pub mod tool_input;
 pub mod top_bar;
 pub mod transform_ui;
@@ -1105,6 +1107,7 @@ impl Plugin for CadrsAppPlugin {
                 node_view::NodeViewPlugin,
                 hide_key::HideKeyPlugin,
                 rename_key::RenameKeyPlugin,
+                tool_demo::ToolDemoPlugin,
                 variable_studio_ui::VariableStudioUiPlugin,
                 scale_ui::ScalePlugin,
                 threads_ui::ThreadsPlugin,

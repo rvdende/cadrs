@@ -1,10 +1,11 @@
 //! Parts in the viewport (M9): the solids extrudes make, shaded like Onshape's
 //! (`reference/onshape/screens/24`, `24a`), with black edges, face hover and picking.
 //!
-//! - **Shading:** light blue-grey, lit from the viewer's upper right: faces turned up toward
-//!   the viewer are light blue (`#9bc1d8`), faces turned to the right slate blue (`#88a9bc`),
-//!   to the left darker slate (`#687e8c`), as measured in `screens/24` in the isometric view.
-//!   The colours are computed on the GPU from the face normal in camera space (a head light,
+//! - **Shading:** the part's colour (a new part's is grey, as bare metal), lit from the
+//!   viewer's upper right: in the isometric view faces turned up toward the viewer have the
+//!   colour itself, faces turned to the right 0.875 of it and to the left 0.655, as measured
+//!   in `screens/24`; with a highlight where a face mirrors the light. The colours are
+//!   computed on the GPU from the face normal in camera space (a head light,
 //!   [`crate::part_shading`]), so they follow the view as it turns.
 //! - **Edges:** black lines, hidden behind the part; cylinders also get their silhouette
 //!   lines. Every edge is drawn alike (round joints, so the short segments of an arc don't
@@ -1949,9 +1950,12 @@ fn update_part_cache(
 // ---------------------------------------------------------------------------------------------
 // Shading
 
-/// The top face colour of `screens/24` (sRGB), which the head light scales: the first colour of
-/// the part palette ([`cadrs_core::appearance::PALETTE`]).
-const PART_BASE: [f32; 3] = [155.0, 193.0, 216.0];
+/// A part's top face colour in the isometric view (sRGB), which the head light scales: the
+/// first colour of the part palette ([`cadrs_core::appearance::PALETTE`]).
+const PART_BASE: [f32; 3] = {
+    let [r, g, b] = cadrs_core::appearance::PALETTE[0].rgb;
+    [r as f32, g as f32, b as f32]
+};
 /// A part made transparent from the Parts list (Make transparent…).
 const TRANSPARENT_ALPHA: f32 = 0.3;
 /// The Add/New preview's opacity: the body in its part's colour, only slightly translucent, so
@@ -2792,7 +2796,7 @@ pub fn part_lines_culled(part: &Part, view: &ViewState, cull: bool) -> Vec<Vec<V
 /// [`part_lines_culled`] seen from the direction `back` (toward the viewer) at `scale` mm per
 /// pixel: a part drawn turned ([`PartCache::moved`]) is seen from the view's direction turned
 /// back into its solid's frame.
-fn part_lines_from(part: &Part, back: Vec3, scale: f32, cull: bool) -> Vec<Vec<Vec3>> {
+pub(crate) fn part_lines_from(part: &Part, back: Vec3, scale: f32, cull: bool) -> Vec<Vec<Vec3>> {
     let mut out = part_edge_lines(part, back, cull, None);
     out.extend(part_silhouettes(part, back, scale));
     out
@@ -5554,18 +5558,21 @@ mod tests {
         [s.red, s.green, s.blue].map(|v| (v * 255.0).round() as u8)
     }
 
-    /// The isometric view's three faces match the colours measured in `screens/24`.
+    /// The isometric view's three faces are lit as the reference's (`screens/24`, measured on
+    /// its light blue part: the top the part's colour, the right face 0.875 of it, the front
+    /// 0.655), on the first palette colour.
     #[test]
     fn isometric_shading_matches_the_reference() {
         let v = ViewState::standard(StandardView::Isometric);
         // Within 6 levels (the reference is a JPEG).
         let close = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 6);
+        let lit = |k: f32| PART_BASE.map(|c| (c * k).round() as u8);
         let top = srgb(face_color(&v, Vec3::Z, false));
-        assert!(close(top, [155, 193, 216]), "top {top:?}");
+        assert!(close(top, lit(1.0)), "top {top:?}");
         let right = srgb(face_color(&v, Vec3::X, false));
-        assert!(close(right, [136, 169, 188]), "right {right:?}");
+        assert!(close(right, lit(0.875)), "right {right:?}");
         let front = srgb(face_color(&v, -Vec3::Y, false));
-        assert!(close(front, [104, 126, 140]), "front {front:?}");
+        assert!(close(front, lit(0.655)), "front {front:?}");
     }
 
     /// A selected part is the saturated orange sampled from `ex1-step6.png`: top about
