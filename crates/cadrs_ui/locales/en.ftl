@@ -2866,6 +2866,8 @@ shell-mcp-enable = Enable MCP server
 # { $port } is the port in use; the item opens a box to type another.
 shell-mcp-port = Port: { $port }…
 shell-mcp-port-tooltip = The port on this computer AI assistants connect to
+# The AI assistants menu's item for who may call the server; { $who } is the choice in force.
+shell-mcp-access = Access: { $who }
 # { $port } is the default port (7680).
 shell-mcp-port-reset = Reset port to default ({ $port })
 shell-mcp-copy-endpoint = Copy endpoint

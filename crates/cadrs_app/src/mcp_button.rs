@@ -12,7 +12,7 @@
 
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
-use cadrs_core::preferences::DEFAULT_MCP_PORT;
+use cadrs_core::preferences::{DEFAULT_MCP_PORT, McpAccess};
 use cadrs_ui::button::visuals_for;
 use cadrs_ui::i18n::{tr, tr_with};
 use cadrs_ui::icon::SolidTint;
@@ -162,6 +162,15 @@ pub fn endpoint(port: u16) -> String {
     )))
 }
 
+/// An access's name, as the preferences have it.
+fn access_label(a: McpAccess) -> String {
+    tr(match a {
+        McpAccess::Local => "shell-prefs-mcp-access-local",
+        McpAccess::Allowed => "shell-prefs-mcp-access-allowed",
+        McpAccess::Open => "shell-prefs-mcp-access-open",
+    })
+}
+
 /// Opens the AI assistants menu under `anchor`: the button, or the account button while the
 /// button is folded into its menu (`crate::top_bar`). Its picks come to `anchor`, for
 /// [`mcp_menu_action`].
@@ -179,6 +188,16 @@ pub(crate) fn open_mcp_menu(commands: &mut Commands, anchor: Entity) {
         };
         let port = mcp.port.to_string();
         let default = DEFAULT_MCP_PORT.to_string();
+        // Who may call the server: the choice in force, its three ways in a submenu.
+        let access = McpAccess::ALL
+            .iter()
+            .map(|a| {
+                cadrs_ui::MenuEntry::Item(
+                    MenuItem::new(format!("mcp-access-{}", a.code()), access_label(*a))
+                        .checked(*a == mcp.access),
+                )
+            })
+            .collect();
         let menu = cadrs_ui::Menu::new("mcp-menu")
             .align_end()
             .min_width(280.0)
@@ -201,6 +220,15 @@ pub(crate) fn open_mcp_menu(commands: &mut Commands, anchor: Entity) {
                 )
                 .icon("undo")
                 .disabled(mcp.port == DEFAULT_MCP_PORT),
+            )
+            .item(
+                MenuItem::new(
+                    "mcp-access",
+                    tr_with("shell-mcp-access", &[("who", &access_label(mcp.access))]),
+                )
+                .icon("lock-filled")
+                .tooltip(tr("shell-prefs-mcp-access-note"))
+                .submenu(access),
             )
             .item(
                 MenuItem::new("mcp-copy-endpoint", tr("shell-mcp-copy-endpoint"))
@@ -244,6 +272,30 @@ pub(crate) fn mcp_menu_action(commands: &mut Commands, anchor: Entity, item: &st
             }
             crate::linked::toast(w, tr_with("shell-mcp-copied", &[("url", &url)]));
         }),
+        item if item.starts_with("mcp-access-") => {
+            let Some(access) = McpAccess::from_code(&item["mcp-access-".len()..]) else {
+                return;
+            };
+            commands.queue(move |w: &mut World| {
+                crate::preferences_ui::set_mcp_access(w, access);
+                // The addresses to let in are typed in the preferences: shown, while there
+                // are none.
+                let none = w
+                    .resource::<LocalPreferences>()
+                    .0
+                    .mcp
+                    .allowed
+                    .iter()
+                    .next()
+                    .is_none();
+                if access == McpAccess::Allowed && none {
+                    crate::preferences_ui::open_preferences_at(
+                        w,
+                        crate::preferences_ui::Section::Assistants,
+                    );
+                }
+            });
+        }
         "mcp-preferences" => commands.queue(|w: &mut World| {
             crate::preferences_ui::open_preferences_at(
                 w,

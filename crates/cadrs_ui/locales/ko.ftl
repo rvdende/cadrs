@@ -4542,3 +4542,4 @@ shell-prefs-mcp-access-note = 서버에는 암호가 없습니다. "이 컴퓨�
 shell-prefs-mcp-allowed = 허용된 주소
 shell-prefs-mcp-allowed-note = 쉼표로 구분한 IP 주소 (최대 16개).
 shell-mcp-allowed-invalid = IP 주소가 아닙니다: { $text }
+shell-mcp-access = 접근: { $who }

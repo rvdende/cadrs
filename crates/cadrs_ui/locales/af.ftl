@@ -4542,3 +4542,4 @@ shell-prefs-mcp-access-note = Die bediener het geen wagwoord nie. "Net hierdie r
 shell-prefs-mcp-allowed = Toegelate adresse
 shell-prefs-mcp-allowed-note = IP-adresse, geskei deur kommas (tot 16).
 shell-mcp-allowed-invalid = Nie 'n IP-adres nie: { $text }
+shell-mcp-access = Toegang: { $who }

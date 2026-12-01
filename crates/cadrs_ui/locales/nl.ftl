@@ -4542,3 +4542,4 @@ shell-prefs-mcp-access-note = De server heeft geen wachtwoord. "Alleen deze comp
 shell-prefs-mcp-allowed = Toegestane adressen
 shell-prefs-mcp-allowed-note = IP-adressen, gescheiden door komma's (maximaal 16).
 shell-mcp-allowed-invalid = Geen IP-adres: { $text }
+shell-mcp-access = Toegang: { $who }

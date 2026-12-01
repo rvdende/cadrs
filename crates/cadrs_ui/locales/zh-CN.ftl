@@ -4542,3 +4542,4 @@ shell-prefs-mcp-access-note = 服务器没有密码。“仅此计算机”还�
 shell-prefs-mcp-allowed = 允许的地址
 shell-prefs-mcp-allowed-note = IP 地址，用逗号分隔（最多 16 个）。用于“此计算机和允许的地址”。
 shell-mcp-allowed-invalid = 不是 IP 地址：{ $text }
+shell-mcp-access = 访问：{ $who }

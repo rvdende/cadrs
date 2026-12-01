@@ -4542,3 +4542,4 @@ shell-prefs-mcp-access-note = Le serveur n'a pas de mot de passe. « Cet ordinat
 shell-prefs-mcp-allowed = Adresses autorisées
 shell-prefs-mcp-allowed-note = Adresses IP, séparées par des virgules (16 au plus).
 shell-mcp-allowed-invalid = Pas une adresse IP : { $text }
+shell-mcp-access = Accès : { $who }

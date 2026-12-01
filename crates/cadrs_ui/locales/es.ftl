@@ -4542,3 +4542,4 @@ shell-prefs-mcp-access-note = El servidor no tiene contraseña. «Solo este equi
 shell-prefs-mcp-allowed = Direcciones permitidas
 shell-prefs-mcp-allowed-note = Direcciones IP, separadas por comas (hasta 16).
 shell-mcp-allowed-invalid = No es una dirección IP: { $text }
+shell-mcp-access = Acceso: { $who }

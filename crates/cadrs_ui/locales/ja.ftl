@@ -4542,3 +4542,4 @@ shell-prefs-mcp-access-note = サーバーにパスワードはありません�
 shell-prefs-mcp-allowed = 許可するアドレス
 shell-prefs-mcp-allowed-note = IP アドレスをカンマで区切って入力 (最大 16)。
 shell-mcp-allowed-invalid = IP アドレスではありません: { $text }
+shell-mcp-access = アクセス: { $who }

@@ -4542,3 +4542,4 @@ shell-prefs-mcp-access-note = У сервера нет пароля. «Толь�
 shell-prefs-mcp-allowed = Разрешённые адреса
 shell-prefs-mcp-allowed-note = IP-адреса через запятую (до 16).
 shell-mcp-allowed-invalid = Не IP-адрес: { $text }
+shell-mcp-access = Доступ: { $who }
