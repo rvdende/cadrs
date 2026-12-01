@@ -4,7 +4,7 @@
 //! counts, and every SMLib model in `tests/data` meshed without a fold (timed: the largest are
 //! reported on stderr).
 
-mod smlib_common;
+use crate::smlib_common;
 
 use std::f64::consts::{PI, TAU};
 use std::path::Path;

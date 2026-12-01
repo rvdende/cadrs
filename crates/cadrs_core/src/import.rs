@@ -57,6 +57,12 @@ pub enum ImportFormat {
     /// glTF binary (`.glb`): its meshes, a part per closed piece of each (else a surface),
     /// in metres and +Y up unless told otherwise ([`crate::glb`]).
     Glb,
+    /// A Parasolid transmit file (`.x_t` text, `.x_b` binary): translated to STEP
+    /// ([`ImportFormat::kernel_bytes`]) and read as one.
+    Parasolid,
+    /// A SolidWorks part (`.sldprt`): the saved configuration's Parasolid body, as
+    /// [`Self::Parasolid`]. (Its feature history is `cadrs_solidworks`'s.)
+    SolidWorks,
 }
 
 impl ImportFormat {
@@ -72,7 +78,12 @@ impl ImportFormat {
             "iges" | "igs" => Some(Self::Iges),
             "brep" | "brp" => Some(Self::Brep),
             "glb" => Some(Self::Glb),
-            // A native CAD file: read as the STEP cadmpeg makes of it ([`readable`]).
+            // Parasolid and SolidWorks: cadrs's own readers ([`SolidWorksImporter`]).
+            "x_t" | "x_b" | "xmt_txt" | "xmt_bin" => Some(Self::Parasolid),
+            "sldprt" if solidworks_importer() != SolidWorksImporter::Cadmpeg => {
+                Some(Self::SolidWorks)
+            }
+            // Another native CAD file: read as the STEP cadmpeg makes of it ([`readable`]).
             e if native_extensions().contains(&e) => Some(Self::Step),
             _ => None,
         }
@@ -90,7 +101,33 @@ impl ImportFormat {
             Self::Iges => "IGES",
             Self::Brep => "BREP",
             Self::Glb => "GLB",
+            Self::Parasolid => "Parasolid",
+            Self::SolidWorks => "SolidWorks",
         }
+    }
+
+    /// The bytes the kernel reads for a file of this format: Parasolid and SolidWorks files
+    /// are translated to STEP first; the others are read as they are.
+    pub fn kernel_bytes<'a>(self, bytes: &'a [u8]) -> Result<std::borrow::Cow<'a, [u8]>, String> {
+        use std::borrow::Cow;
+        let out = match self {
+            // Every body (a body SolidWorks marks used up, kept by an imported-body feature, too).
+            Self::Parasolid => cadrs_parasolid::transmit_to_step_with(bytes, true)?,
+            Self::SolidWorks => match solidworks_step(bytes) {
+                Ok(o) => o,
+                // Auto: cadmpeg's reading where cadrs's finds no body.
+                #[cfg(feature = "native-import")]
+                Err(e) if solidworks_importer() == SolidWorksImporter::Auto => {
+                    match cadrs_cadmpeg::to_step("part.sldprt", bytes) {
+                        Ok(c) => return Ok(Cow::Owned(c.step)),
+                        Err(c) => return Err(format!("{e} (cadmpeg: {c})")),
+                    }
+                }
+                Err(e) => return Err(e),
+            },
+            _ => return Ok(Cow::Borrowed(bytes)),
+        };
+        Ok(Cow::Owned(out.step.into_bytes()))
     }
 
     /// The kernel's B-rep exchange format (the XDE reader), for STEP, IGES and BREP.
@@ -99,18 +136,24 @@ impl ImportFormat {
             Self::Step => Some(cadrs_kernel::exchange::ExchangeFormat::Step),
             Self::Iges => Some(cadrs_kernel::exchange::ExchangeFormat::Iges),
             Self::Brep => Some(cadrs_kernel::exchange::ExchangeFormat::Brep),
+            // Translated to STEP on the way in.
+            Self::Parasolid | Self::SolidWorks => {
+                Some(cadrs_kernel::exchange::ExchangeFormat::Step)
+            }
             Self::Stl | Self::Glb => None,
         }
     }
 
     /// The extensions of the B-rep files the kernel's XDE reader takes (the files flow's
     /// picker, [`structure`]).
-    pub const EXCHANGE_EXTENSIONS: [&'static str; 6] =
-        ["step", "stp", "iges", "igs", "brep", "brp"];
+    pub const EXCHANGE_EXTENSIONS: [&'static str; 10] = [
+        "step", "stp", "iges", "igs", "brep", "brp", "x_t", "x_b", "sldprt", "xmt_txt",
+    ];
 
     /// The extensions of every file the Import feature reads.
-    pub const EXTENSIONS: [&'static str; 9] = [
-        "step", "stp", "iges", "igs", "brep", "brp", "stl", "p21", "glb",
+    pub const EXTENSIONS: [&'static str; 14] = [
+        "step", "stp", "iges", "igs", "brep", "brp", "stl", "p21", "glb", "x_t", "x_b", "xmt_txt",
+        "xmt_bin", "sldprt",
     ];
 
     /// A mesh (STL, GLB): its numbers have no units of their own (*Specify units*).
@@ -126,9 +169,10 @@ impl ImportFormat {
         }
     }
 
-    /// Whether its +Y is up unless told otherwise (glTF says so).
+    /// Whether its +Y is up unless told otherwise (glTF says so, and SolidWorks parts are).
     pub fn y_up_by_default(self) -> bool {
-        self == Self::Glb
+        // SolidWorks models +Y up; its Front, Top and Right planes then land on cadrs's.
+        matches!(self, Self::Glb | Self::SolidWorks)
     }
 }
 
@@ -233,7 +277,9 @@ impl ImportFeature {
             blob,
             file_name: file_name.to_string(),
             format,
-            y_axis_up: format.y_up_by_default(),
+            // A SolidWorks part (+Y up) turned as cadrs's own reader turns it, whichever read it.
+            y_axis_up: format.y_up_by_default()
+                || file_name.to_ascii_lowercase().ends_with(".sldprt"),
             ..Self::default()
         })
     }
@@ -277,6 +323,8 @@ impl ImportFeature {
                 ImportFormat::Iges => "igs".into(),
                 ImportFormat::Brep => "brep".into(),
                 ImportFormat::Glb => "glb".into(),
+                ImportFormat::Parasolid => "x_t".into(),
+                ImportFormat::SolidWorks => "sldprt".into(),
             })
     }
 
@@ -287,9 +335,73 @@ impl ImportFeature {
             ImportFormat::Stl | ImportFormat::Glb => {
                 self.units.unwrap_or(self.format.default_unit()).mm()
             }
-            ImportFormat::Step | ImportFormat::Iges | ImportFormat::Brep => 1.0,
+            ImportFormat::Step
+            | ImportFormat::Iges
+            | ImportFormat::Brep
+            | ImportFormat::Parasolid
+            | ImportFormat::SolidWorks => 1.0,
         }
     }
+}
+
+/// A SolidWorks part's body as STEP: the saved configuration's partition with the bodies
+/// imported into it (`LocalBodies`); if that holds no body (some parts keep only a WORLD node
+/// there), another configuration's; else the first body any other stream holds.
+fn solidworks_step(bytes: &[u8]) -> Result<cadrs_parasolid::StepOut, String> {
+    let doc = cadrs_sldprt::SwDocument::read(bytes)?;
+    solidworks_document_step(&doc)
+}
+
+/// A SolidWorks document's saved body as STEP: the active configuration's partition with its
+/// local bodies (else another configuration's, else any embedded body).
+pub fn solidworks_document_step(
+    doc: &cadrs_sldprt::SwDocument,
+) -> Result<cadrs_parasolid::StepOut, String> {
+    let mut configs: Vec<u32> = doc.partition_streams().iter().map(|p| p.0).collect();
+    if let Some(a) = doc.active_config() {
+        configs.retain(|&c| c != a);
+        configs.insert(0, a);
+    }
+    let mut first_err = None;
+    for n in configs {
+        let part = match doc.partition(n) {
+            Ok(p) => p,
+            Err(e) => {
+                first_err.get_or_insert(e);
+                continue;
+            }
+        };
+        let local_name = format!("Config-{n}-FeatureBodies/LocalBodies");
+        let local: Vec<Vec<u8>> = doc
+            .streams
+            .streams
+            .iter()
+            .find(|(k, _)| k.ends_with(&local_name))
+            .map(|(_, v)| cadrs_sldprt::container::embedded_sections(v))
+            .unwrap_or_default();
+        let mut pieces: Vec<&[u8]> = vec![&part.data];
+        pieces.extend(local.iter().map(Vec::as_slice));
+        match cadrs_parasolid::transmits_to_step(&pieces) {
+            Ok(o) if o.bodies > 0 => return Ok(o),
+            Ok(_) => {}
+            Err(e) => {
+                first_err.get_or_insert(e);
+            }
+        }
+    }
+    for (name, data) in &doc.streams.streams {
+        if name.ends_with("Partition") {
+            continue;
+        }
+        for section in cadrs_sldprt::container::embedded_sections(data) {
+            if let Ok(o) = cadrs_parasolid::transmit_to_step(&section)
+                && o.bodies > 0
+            {
+                return Ok(o);
+            }
+        }
+    }
+    Err(first_err.unwrap_or_else(|| "the part holds no body".into()))
 }
 
 /// The extensions of the native CAD files Import reads through cadmpeg (SolidWorks `sldprt`,
@@ -321,6 +433,23 @@ pub fn native_groups() -> Vec<(String, Vec<&'static str>)> {
 
 /// Whether `file_name` is a native CAD file Import reads through cadmpeg.
 pub fn is_native(file_name: &str) -> bool {
+    // A SolidWorks part is cadrs's own unless cadmpeg is chosen for it, a Parasolid file always.
+    let ext = std::path::Path::new(file_name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    match ext.as_str() {
+        "x_t" | "x_b" | "xmt_txt" | "xmt_bin" => false,
+        "sldprt" => {
+            solidworks_importer() == SolidWorksImporter::Cadmpeg && cadmpeg_reads(file_name)
+        }
+        _ => cadmpeg_reads(file_name),
+    }
+}
+
+/// Whether cadmpeg reads `file_name` (never in a build without the `native-import` feature).
+fn cadmpeg_reads(file_name: &str) -> bool {
     #[cfg(feature = "native-import")]
     {
         cadrs_cadmpeg::reads(file_name)
@@ -330,6 +459,44 @@ pub fn is_native(file_name: &str) -> bool {
         let _ = file_name;
         false
     }
+}
+
+/// Which importer reads SolidWorks parts (Preferences › Import).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum SolidWorksImporter {
+    /// cadrs's own ([`ImportFormat::SolidWorks`]; a new document from a part gets its history,
+    /// `cadrs_solidworks`), and cadmpeg's where cadrs's finds no body.
+    #[default]
+    Auto,
+    /// cadrs's own only.
+    Builtin,
+    /// [cadmpeg](https://github.com/cadmpeg/cadmpeg)'s: the part's body, as STEP, no history.
+    Cadmpeg,
+}
+
+impl SolidWorksImporter {
+    pub const ALL: [SolidWorksImporter; 3] = [Self::Auto, Self::Builtin, Self::Cadmpeg];
+}
+
+static SOLIDWORKS_IMPORTER: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The importer SolidWorks parts go through now.
+pub fn solidworks_importer() -> SolidWorksImporter {
+    match SOLIDWORKS_IMPORTER.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => SolidWorksImporter::Builtin,
+        2 => SolidWorksImporter::Cadmpeg,
+        _ => SolidWorksImporter::Auto,
+    }
+}
+
+/// Picks the importer SolidWorks parts go through (the app does, from its preferences).
+pub fn set_solidworks_importer(i: SolidWorksImporter) {
+    let v = match i {
+        SolidWorksImporter::Auto => 0,
+        SolidWorksImporter::Builtin => 1,
+        SolidWorksImporter::Cadmpeg => 2,
+    };
+    SOLIDWORKS_IMPORTER.store(v, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// The bytes Import reads for the file `file_name`: a native CAD file turned into STEP by
@@ -391,6 +558,12 @@ impl PendingConversion {
 fn sniff(bytes: &[u8]) -> Option<ImportFormat> {
     if bytes.starts_with(b"glTF") {
         return Some(ImportFormat::Glb);
+    }
+    if cadrs_sldprt::container::Streams::is_container(bytes) {
+        return Some(ImportFormat::SolidWorks);
+    }
+    if cadrs_parasolid::is_transmit(bytes) {
+        return Some(ImportFormat::Parasolid);
     }
     let head = String::from_utf8_lossy(&bytes[..bytes.len().min(512)]).to_ascii_uppercase();
     if head.contains("ISO-10303-21") {

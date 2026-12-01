@@ -32,7 +32,7 @@ Scenario(
         Key("Shift+U"),
         ClickWorld(20, 20),
         Screenshot("05-shift-u-curvature-tool"),
-        Click(ui("sketch-constraints-caret")),
+        Hover(ui("sketch-constraints-caret")),
         WaitFor("sketch-constraint-symmetric"),
         Hover(ui("sketch-constraint-curvature")),
         Wait(3),

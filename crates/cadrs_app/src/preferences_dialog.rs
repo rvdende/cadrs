@@ -17,9 +17,11 @@ use bevy::prelude::*;
 use bevy::text::{EditableText, FontWeight};
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::{Activate, observe};
+use cadrs_core::import::SolidWorksImporter;
 use cadrs_core::preferences::{
-    ColorScheme, FrameStatsMode, GridStyle, Language, MousePreset, OriginStyle, Preferences,
-    SPACE_MOUSE_SPEEDS, SpaceMouseZoom, UI_SCALES, ViewAction,
+    ColorScheme, FrameStatsMode, GizmoStyle, GridStyle, IconStyle, IpList, Language, McpAccess,
+    MousePreset, OriginStyle, Preferences, SPACE_MOUSE_SPEEDS, SpaceMouseZoom, UI_SCALES,
+    ViewAction,
 };
 use cadrs_ui::i18n::{tr, tr_with};
 use cadrs_ui::{
@@ -66,15 +68,17 @@ pub enum Section {
     Interface,
     Navigation,
     Assembly,
+    Import,
     Collaboration,
     Assistants,
 }
 
 impl Section {
-    const ALL: [Section; 5] = [
+    const ALL: [Section; 6] = [
         Section::Interface,
         Section::Navigation,
         Section::Assembly,
+        Section::Import,
         Section::Collaboration,
         Section::Assistants,
     ];
@@ -85,6 +89,7 @@ impl Section {
             Section::Interface => "interface",
             Section::Navigation => "navigation",
             Section::Assembly => "assembly",
+            Section::Import => "import",
             Section::Collaboration => "collaboration",
             Section::Assistants => "assistants",
         }
@@ -95,6 +100,7 @@ impl Section {
             Section::Interface => "preferences-interface",
             Section::Navigation => "preferences-navigation",
             Section::Assembly => "preferences-assembly",
+            Section::Import => "preferences-import",
             Section::Collaboration => "shell-prefs-collab-heading",
             Section::Assistants => "shell-prefs-mcp-heading",
         })
@@ -105,6 +111,7 @@ impl Section {
             Section::Interface => "preferences-interface-about",
             Section::Navigation => "preferences-navigation-about",
             Section::Assembly => "preferences-assembly-about",
+            Section::Import => "preferences-import-about",
             Section::Collaboration => "preferences-collab-about",
             Section::Assistants => "preferences-assistants-about",
         })
@@ -115,6 +122,7 @@ impl Section {
             Section::Interface => "interface",
             Section::Navigation => "mouse",
             Section::Assembly => "assembly",
+            Section::Import => "file-import",
             Section::Collaboration => "network",
             Section::Assistants => "assistant",
         }
@@ -147,6 +155,8 @@ pub struct PrefsDialog {
     seeds: String,
     kept_seeds: String,
     port: String,
+    /// The addresses let in to the MCP server, as typed.
+    allowed: String,
     snap: String,
     tolerance: String,
     /// What the search field holds.
@@ -164,6 +174,7 @@ impl PrefsDialog {
             kept_seeds: seeds.clone(),
             seeds,
             port: p.mcp.port.to_string(),
+            allowed: p.mcp.allowed.text(),
             snap: degrees(p.rotation_snap_degrees()),
             tolerance: degrees(p.rotation_snap_tolerance_degrees()),
             query: String::new(),
@@ -176,6 +187,8 @@ impl PrefsDialog {
         self.draft != self.kept
             || self.seeds != self.kept_seeds
             || self.port != self.kept.mcp.port.to_string()
+            || (self.draft.mcp.access == McpAccess::Allowed
+                && IpList::parse(&self.allowed).ok() != Some(self.kept.mcp.allowed))
             || parse_rotation_snap(&self.snap) != Some(self.kept.rotation_snap_degrees())
             || parse_rotation_snap(&self.tolerance)
                 != Some(self.kept.rotation_snap_tolerance_degrees())
@@ -192,6 +205,8 @@ impl PrefsDialog {
                 p.language = d.language;
                 p.grid = d.grid;
                 p.origin = d.origin;
+                p.gizmo = d.gizmo;
+                p.icons = d.icons;
                 p.frame_stats = d.frame_stats;
                 p.vsync = d.vsync;
                 p.profile_cpu = d.profile_cpu;
@@ -209,6 +224,7 @@ impl PrefsDialog {
                 self.snap = degrees(d.rotation_snap_degrees);
                 self.tolerance = degrees(d.rotation_snap_tolerance_degrees);
             }
+            Section::Import => p.solidworks_importer = d.solidworks_importer,
             Section::Collaboration => {
                 p.autoconnect_p2p = d.autoconnect_p2p;
                 p.public_documents = d.public_documents;
@@ -217,6 +233,7 @@ impl PrefsDialog {
             Section::Assistants => {
                 p.mcp = d.mcp;
                 self.port = d.mcp.port.to_string();
+                self.allowed = d.mcp.allowed.text();
             }
         }
     }
@@ -558,6 +575,12 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
                             ),
                         ),
                         Row::new(
+                            "pref-icons",
+                            tr("preferences-icons"),
+                            "icons style coloured colored mono monochrome black white line",
+                            options(IconStyle::ALL, icon_style_label, p.icons),
+                        ),
+                        Row::new(
                             "pref-ui-scale",
                             tr("preferences-ui-scale"),
                             "size zoom",
@@ -586,6 +609,12 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
                             tr("preferences-origin"),
                             "origin axes dot triad",
                             options(OriginStyle::ALL, origin_label, p.origin),
+                        ),
+                        Row::new(
+                            "pref-gizmo",
+                            tr("preferences-gizmo"),
+                            "navigation gizmo view cube ball sphere wire onshape orientation",
+                            options(GizmoStyle::ALL, gizmo_label, p.gizmo),
                         ),
                     ],
                 },
@@ -720,6 +749,22 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
                 .note("shell-prefs-snap-hint"),
             ],
         }],
+        Section::Import => vec![Group {
+            key: "preferences-group-solidworks",
+            rows: vec![
+                Row::new(
+                    "pref-solidworks-importer",
+                    tr("preferences-solidworks-importer"),
+                    "solidworks sldprt cadmpeg importer history",
+                    options(
+                        &SolidWorksImporter::ALL,
+                        solidworks_label,
+                        p.solidworks_importer,
+                    ),
+                )
+                .note("preferences-solidworks-importer-note"),
+            ],
+        }],
         Section::Collaboration => {
             let id = facts.cadrs_id.clone();
             let seeds = s.seeds.clone();
@@ -792,6 +837,7 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
         }
         Section::Assistants => {
             let port = s.port.clone();
+            let allowed = s.allowed.clone();
             let endpoint = parse_mcp_port(&port).map(mcp_endpoint).unwrap_or_default();
             vec![Group {
                 key: "shell-prefs-mcp-server",
@@ -825,7 +871,34 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
                         Control::Custom(Box::new(move |r, t| mcp_port(r, t, port))),
                     )
                     .note("shell-prefs-mcp-note"),
-                ],
+                    Row::new(
+                        "pref-mcp-access",
+                        tr("shell-prefs-mcp-access"),
+                        "mcp access local network allowed addresses ip whitelist open remote",
+                        options(McpAccess::ALL, mcp_access_label, p.mcp.access),
+                    )
+                    .note("shell-prefs-mcp-access-note"),
+                ]
+                .into_iter()
+                // The addresses are asked for only where they are used.
+                .chain((p.mcp.access == McpAccess::Allowed).then(|| {
+                    Row::new(
+                        "pref-mcp-allowed",
+                        tr("shell-prefs-mcp-allowed"),
+                        "mcp allowed addresses ip whitelist",
+                        Control::Custom(Box::new(move |r, t| {
+                            r.spawn(
+                                TextInput::new("pref-mcp-allowed")
+                                    .value(allowed)
+                                    .placeholder("192.168.1.20, 192.168.1.21")
+                                    .width(Val::Px(260.0))
+                                    .build(t),
+                            );
+                        })),
+                    )
+                    .note("shell-prefs-mcp-allowed-note")
+                }))
+                .collect(),
             }]
         }
     }
@@ -867,6 +940,14 @@ fn scheme_label(c: ColorScheme) -> String {
     })
 }
 
+fn solidworks_label(i: SolidWorksImporter) -> String {
+    tr(match i {
+        SolidWorksImporter::Auto => "preferences-solidworks-auto",
+        SolidWorksImporter::Builtin => "preferences-solidworks-builtin",
+        SolidWorksImporter::Cadmpeg => "preferences-solidworks-cadmpeg",
+    })
+}
+
 fn grid_label(g: GridStyle) -> String {
     tr(match g {
         GridStyle::Off => "preferences-grid-off",
@@ -880,6 +961,29 @@ fn origin_label(o: OriginStyle) -> String {
         OriginStyle::Hidden => "preferences-origin-hidden",
         OriginStyle::Dot => "preferences-origin-dot",
         OriginStyle::Axes => "preferences-origin-axes",
+    })
+}
+
+fn mcp_access_label(a: McpAccess) -> String {
+    tr(match a {
+        McpAccess::Local => "shell-prefs-mcp-access-local",
+        McpAccess::Allowed => "shell-prefs-mcp-access-allowed",
+        McpAccess::Open => "shell-prefs-mcp-access-open",
+    })
+}
+
+fn gizmo_label(g: GizmoStyle) -> String {
+    tr(match g {
+        GizmoStyle::SphereXyz => "preferences-gizmo-sphere",
+        GizmoStyle::Onshape => "preferences-gizmo-onshape",
+        GizmoStyle::WireCube => "preferences-gizmo-wire-cube",
+    })
+}
+
+fn icon_style_label(s: IconStyle) -> String {
+    tr(match s {
+        IconStyle::Coloured => "preferences-icons-coloured",
+        IconStyle::Mono => "preferences-icons-mono",
     })
 }
 
@@ -1133,6 +1237,8 @@ fn previewed(base: Preferences, draft: &Preferences, kept: &Preferences) -> Pref
         ui_scale: draft.ui_scale,
         grid: draft.grid,
         origin: draft.origin,
+        gizmo: draft.gizmo,
+        icons: draft.icons,
         frame_stats: draft.frame_stats,
         vsync: draft.vsync,
         mouse: draft.mouse,
@@ -1149,7 +1255,7 @@ fn previewed(base: Preferences, draft: &Preferences, kept: &Preferences) -> Pref
         mcp: kept.mcp,
         rotation_snap_degrees: kept.rotation_snap_degrees,
         rotation_snap_tolerance_degrees: kept.rotation_snap_tolerance_degrees,
-        // Not the dialog's: what's new, the last slicer.
+        // Not the dialog's: what's new, the last slicer, the Fillet and Chamfer button's tool.
         ..base
     }
 }
@@ -1218,12 +1324,28 @@ fn on_select(
             Some(l) => Box::new(move |s| s.draft.language = l),
             None => return,
         },
+        "pref-solidworks-importer" => match SolidWorksImporter::ALL.get(i) {
+            Some(&v) => Box::new(move |s| s.draft.solidworks_importer = v),
+            None => return,
+        },
         "pref-grid" => match GridStyle::ALL.get(i) {
             Some(&g) => Box::new(move |s| s.draft.grid = g),
             None => return,
         },
         "pref-origin" => match OriginStyle::ALL.get(i) {
             Some(&o) => Box::new(move |s| s.draft.origin = o),
+            None => return,
+        },
+        "pref-mcp-access" => match McpAccess::ALL.get(i) {
+            Some(&a) => Box::new(move |s| s.draft.mcp.access = a),
+            None => return,
+        },
+        "pref-gizmo" => match GizmoStyle::ALL.get(i) {
+            Some(&g) => Box::new(move |s| s.draft.gizmo = g),
+            None => return,
+        },
+        "pref-icons" => match IconStyle::ALL.get(i) {
+            Some(&v) => Box::new(move |s| s.draft.icons = v),
             None => return,
         },
         "pref-frame-stats" => match FrameStatsMode::ALL.get(i) {
@@ -1250,7 +1372,14 @@ fn on_select(
         },
         _ => return,
     };
-    commands.queue(move |w: &mut World| edit(w, change));
+    // (The MCP access shows or hides its addresses: the page is made again.)
+    let remake = name.as_str() == "pref-mcp-access";
+    commands.queue(move |w: &mut World| {
+        edit(w, change);
+        if remake {
+            rebuild(w);
+        }
+    });
 }
 
 fn on_segment(ev: On<SegmentedSelect>, q: Query<&Name>, mut commands: Commands) {
@@ -1343,6 +1472,9 @@ fn follow_texts(
                 }
                 commands.queue(move |w: &mut World| edit(w, |s| s.port = value));
             }
+            "pref-mcp-allowed-field" if value != s.allowed => {
+                commands.queue(move |w: &mut World| edit(w, |s| s.allowed = value));
+            }
             _ => {}
         }
     }
@@ -1400,7 +1532,23 @@ pub fn apply(world: &mut World) -> bool {
             }
         }
     };
+    // The addresses let in: every one must be an address (a slip must not shut someone out, or
+    // go unnoticed).
+    let allowed = match IpList::parse(&s.allowed) {
+        Ok(list) => list,
+        // (Not asked for with another access: what was kept stays.)
+        Err(_) if s.draft.mcp.access != McpAccess::Allowed => s.kept.mcp.allowed,
+        Err(what) => {
+            show_section(world, Section::Assistants);
+            crate::linked::toast(
+                world,
+                tr_with("shell-mcp-allowed-invalid", &[("text", &what)]),
+            );
+            return false;
+        }
+    };
     let mut draft = s.draft;
+    draft.mcp.allowed = allowed;
     draft.rotation_snap_degrees = snap.unwrap_or_default();
     draft.rotation_snap_tolerance_degrees = tolerance.unwrap_or_default();
     draft.mcp.port = port;
@@ -1421,6 +1569,7 @@ pub fn apply(world: &mut World) -> bool {
         s.kept = draft;
         s.kept_seeds = s.seeds.clone();
         s.port = port.to_string();
+        s.allowed = allowed.text();
         s.snap = degrees(draft.rotation_snap_degrees);
         s.tolerance = degrees(draft.rotation_snap_tolerance_degrees);
     }
@@ -1689,6 +1838,70 @@ mod tests {
             world.resource::<LocalPreferences>().0.frame_stats,
             FrameStatsMode::Fps
         );
+    }
+
+    /// #377: the navigation gizmo's style and the icons' are previewed as they are chosen, put
+    /// back by Cancel, kept by Apply and reset by Restore Defaults.
+    #[test]
+    fn the_gizmo_and_icon_styles_are_previewed_and_kept() {
+        let mut world = world();
+        let now = |world: &World| {
+            let p = world.resource::<LocalPreferences>().0;
+            (p.gizmo, p.icons)
+        };
+        open_preferences(&mut world);
+        edit(&mut world, |s| {
+            s.draft.gizmo = GizmoStyle::WireCube;
+            s.draft.icons = IconStyle::Mono;
+        });
+        assert_eq!(now(&world), (GizmoStyle::WireCube, IconStyle::Mono));
+        assert!(dialog(&mut world).dirty());
+        cancel(&mut world);
+        assert_eq!(now(&world), (GizmoStyle::SphereXyz, IconStyle::Coloured));
+
+        open_preferences(&mut world);
+        edit(&mut world, |s| {
+            s.draft.gizmo = GizmoStyle::Onshape;
+            s.draft.icons = IconStyle::Mono;
+        });
+        assert!(apply(&mut world));
+        cancel(&mut world);
+        assert_eq!(now(&world), (GizmoStyle::Onshape, IconStyle::Mono));
+
+        open_preferences(&mut world);
+        edit(&mut world, PrefsDialog::restore_section);
+        assert!(apply(&mut world));
+        assert_eq!(now(&world), (GizmoStyle::SphereXyz, IconStyle::Coloured));
+    }
+
+    /// The MCP server's access: this computer only unless chosen otherwise; the addresses
+    /// typed are kept at Apply, and a text that is no address keeps Apply from going through.
+    #[test]
+    fn the_mcp_access_and_its_addresses_are_kept_at_apply() {
+        let mut world = world();
+        let mcp = |world: &World| world.resource::<LocalPreferences>().0.mcp;
+        assert_eq!(mcp(&world).access, McpAccess::Local);
+        open_preferences(&mut world);
+        edit(&mut world, |s| {
+            s.draft.mcp.access = McpAccess::Allowed;
+            s.allowed = "192.168.1.20, nope".into();
+        });
+        assert!(dialog(&mut world).dirty());
+        assert!(!apply(&mut world), "not an address");
+        assert_eq!(mcp(&world).access, McpAccess::Local);
+        edit(&mut world, |s| s.allowed = "192.168.1.20 10.0.0.5".into());
+        assert!(apply(&mut world));
+        assert_eq!(mcp(&world).access, McpAccess::Allowed);
+        assert_eq!(mcp(&world).allowed.text(), "192.168.1.20, 10.0.0.5");
+        assert!(!dialog(&mut world).dirty());
+        // Restore Defaults puts it back to this computer only, with no addresses.
+        edit(&mut world, |s| {
+            s.section = Section::Assistants;
+            s.restore_section();
+        });
+        assert!(apply(&mut world));
+        assert_eq!(mcp(&world).access, McpAccess::Local);
+        assert_eq!(mcp(&world).allowed, IpList::default());
     }
 
     /// Restore Defaults resets the section shown, not the others.

@@ -170,6 +170,9 @@ struct ProfilerLayer {
 /// How long `CADRS_TRACE` records.
 const TRACE_SECS: f64 = 0.25;
 
+/// A span in a trace: kind, name, thread (its name), start and length (ns).
+type TraceEvent = (Kind, Arc<str>, Arc<str>, u64, u64);
+
 /// `CADRS_TRACE=<file.json>`: every span of a quarter second from `CADRS_TRACE_AT` seconds after
 /// the start (10 by default), written as a Chrome trace (ui.perfetto.dev, chrome://tracing):
 /// which thread ran each system when, so where a frame waits shows.
@@ -177,8 +180,7 @@ struct Trace {
     path: std::path::PathBuf,
     from_ns: u64,
     to_ns: u64,
-    /// Kind, name, thread (its name), start and length (ns).
-    events: Mutex<Vec<(Kind, Arc<str>, Arc<str>, u64, u64)>>,
+    events: Mutex<Vec<TraceEvent>>,
     written: AtomicBool,
 }
 

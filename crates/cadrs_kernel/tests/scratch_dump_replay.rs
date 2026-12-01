@@ -3,7 +3,7 @@ use cadrs_kernel::native::*;
 use cadrs_kernel::*;
 
 #[test]
-#[ignore]
+#[ignore = "a debugging aid: set CADRS_REPLAY=<dump stem>"]
 fn replay_dump() {
     let stem = std::env::var("CADRS_REPLAY").unwrap();
     let body = bodyio::read(&std::fs::read(format!("{stem}.body")).unwrap()).unwrap();
@@ -34,7 +34,7 @@ fn replay_dump() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "a debugging aid: set CADRS_REPLAY=<dump stem>"]
 fn show_dump_entities() {
     let stem = std::env::var("CADRS_REPLAY").unwrap();
     let b = bodyio::read(&std::fs::read(format!("{stem}.body")).unwrap()).unwrap();

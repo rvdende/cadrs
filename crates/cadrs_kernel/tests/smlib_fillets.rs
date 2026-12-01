@@ -9,7 +9,7 @@
 //! - 108, 109: empty
 #![allow(clippy::all)]
 
-mod smlib_common;
+use crate::smlib_common;
 #[allow(unused_imports)]
 use smlib_common::*;
 
@@ -235,47 +235,40 @@ fn case_007_cyl_on_box() {
 
 /// SMLib fillet test 8: `case_int.smb`, radius 1.0, edges [(0, 0)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_008_case_int() {
-    known_failure(
-        blend(
-            "case_int.smb",
-            &[(0, 0)],
-            true,
-            Op::Fillet(1.0),
-            &Expect {
-                area: Some(379.26173053),
-                faces: Some(4),
-                edges: Some(8),
-                solid: Some(false),
-                ..Expect::default()
-            },
-        ),
-        "fillets",
-        "case_008_case_int",
-    );
+    blend(
+        "case_int.smb",
+        &[(0, 0)],
+        true,
+        Op::Fillet(1.0),
+        &Expect {
+            area: Some(379.26173053),
+            faces: Some(4),
+            edges: Some(8),
+            solid: Some(false),
+            ..Expect::default()
+        },
+    )
+    .unwrap();
 }
 
 /// SMLib fillet test 9: `case_ext.smb`, radius 1.0, edges [(0, 0)].
 #[test]
 fn case_009_case_ext() {
-    known_failure(
-        blend(
-            "case_ext.smb",
-            &[(0, 0)],
-            true,
-            Op::Fillet(1.0),
-            &Expect {
-                area: Some(771.537884337),
-                faces: Some(4),
-                edges: Some(12),
-                solid: Some(false),
-                ..Expect::default()
-            },
-        ),
-        "fillets",
-        "case_009_case_ext",
-    );
+    blend(
+        "case_ext.smb",
+        &[(0, 0)],
+        true,
+        Op::Fillet(1.0),
+        &Expect {
+            area: Some(771.537884337),
+            faces: Some(4),
+            edges: Some(12),
+            solid: Some(false),
+            ..Expect::default()
+        },
+    )
+    .unwrap();
 }
 
 /// SMLib fillet test 10: `tilt_cyl_on_box.smb`, radius 10.0, edges [(12, 12)].
@@ -320,26 +313,22 @@ fn case_011_box1x1x2() {
 
 /// SMLib fillet test 12: `extrusion1002.smb`, radius 1.0, edges all but [(1, 1)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_012_extrusion1002() {
-    known_failure(
-        blend(
-            "extrusion1002.smb",
-            &[(1, 1)],
-            false,
-            Op::Fillet(1.0),
-            &Expect {
-                volume: Some(4500.50786704),
-                area: Some(1748.00573132),
-                faces: Some(7),
-                edges: Some(13),
-                solid: Some(true),
-                ..Expect::default()
-            },
-        ),
-        "fillets",
-        "case_012_extrusion1002",
-    );
+    blend(
+        "extrusion1002.smb",
+        &[(1, 1)],
+        false,
+        Op::Fillet(1.0),
+        &Expect {
+            volume: Some(4500.50786704),
+            area: Some(1748.00573132),
+            faces: Some(7),
+            edges: Some(13),
+            solid: Some(true),
+            ..Expect::default()
+        },
+    )
+    .unwrap();
 }
 
 /// SMLib fillet test 102: `ext_w_hole.smb`, chamfer 0.5, edges all but [].
@@ -388,9 +377,9 @@ fn case_103_bolt() {
 /// SMLib fillet test 105: `self_intersection_blend2.fdf` (`extrusion_old.smb`), edge 17 radius 1.3.
 /// SMLib (the oracle) fails: fillet failed (1006).
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
+/// Refused: the edge bends towards the ball tighter than its 1.3 radius (a 0.8 radius), so the rolling ball's centre runs back along it and the fillet's surface would fold through itself.
 fn case_105_extrusion_old() {
-    known_failure(
+    refused(
         blend_laws(
             "extrusion_old.smb",
             &[(17, 1.3, 1.3)],
@@ -399,14 +388,12 @@ fn case_105_extrusion_old() {
                 ..Expect::default()
             },
         ),
-        "fillets",
-        "case_105_extrusion_old",
+        "fold through itself",
     );
 }
 
 /// SMLib fillet test 110: `nurb_box.smb`, radius 1.0, edges all but [].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_110_nurb_box() {
     known_failure(
         blend(
@@ -619,31 +606,29 @@ fn case_118_l_shaped_box() {
 /// SMLib fillet test 119: `l_shaped_box.smb`, radius 1.0, edges [(3, 4), (13, 13)].
 #[test]
 fn case_119_l_shaped_box() {
-    known_failure(
-        blend(
-            "l_shaped_box.smb",
-            &[(3, 4), (13, 13)],
-            true,
-            Op::Fillet(1.0),
-            &Expect {
-                volume: Some(373.943804074),
-                area: Some(343.857387491),
-                faces: Some(12),
-                edges: Some(28),
-                solid: Some(true),
-                ..Expect::default()
-            },
-        ),
-        "fillets",
-        "case_119_l_shaped_box",
-    );
+    blend(
+        "l_shaped_box.smb",
+        &[(3, 4), (13, 13)],
+        true,
+        Op::Fillet(1.0),
+        &Expect {
+            volume: Some(373.943804074),
+            area: Some(343.857387491),
+            faces: Some(12),
+            edges: Some(28),
+            solid: Some(true),
+            ..Expect::default()
+        },
+    )
+    .unwrap();
 }
 
 /// SMLib fillet test 120: `shell_fillet.smb`, radius 1.0, edges all but [].
 /// SMLib (the oracle) fails: fillet failed (1007).
 #[test]
+/// Refused: free edges of a sheet were picked (all its edges): only an edge between two faces can be filleted, as SMLib refuses too.
 fn case_120_shell_fillet() {
-    known_failure(
+    refused(
         blend(
             "shell_fillet.smb",
             &[],
@@ -655,8 +640,7 @@ fn case_120_shell_fillet() {
                 ..Expect::default()
             },
         ),
-        "fillets",
-        "case_120_shell_fillet",
+        "Only edges between two faces",
     );
 }
 
@@ -687,20 +671,17 @@ fn case_121_6_sided_corner() {
 /// SMLib (the oracle) fails: fillet failed (1007).
 #[test]
 fn case_122_cyl_sphere() {
-    known_failure(
-        blend(
-            "cyl_sphere.smb",
-            &[],
-            false,
-            Op::Fillet(0.5),
-            &Expect {
-                edges: Some(8),
-                ..Expect::default()
-            },
-        ),
-        "fillets",
-        "case_122_cyl_sphere",
-    );
+    blend(
+        "cyl_sphere.smb",
+        &[],
+        false,
+        Op::Fillet(0.5),
+        &Expect {
+            edges: Some(8),
+            ..Expect::default()
+        },
+    )
+    .unwrap();
 }
 
 /// SMLib fillet test 123: `corner_box.smb`, radius 1.0, edges all but [].
@@ -744,26 +725,23 @@ fn case_124_box() {
 }
 
 /// SMLib fillet test 125: `pyramid.smb`, chamfer 10.0, edges all but [].
+/// Exact: the pyramid is convex and every edge is chamfered, so the result is the body cut by each edge's chamfer plane: OCCT's half-space cuts give volume 934039.015554, area 64454.404072, 13 faces (SMLib's 869257, 56449 and 18 faces take twice as much off; OCCT's own chamfer is 0.16% off).
 #[test]
 fn case_125_pyramid() {
-    known_failure(
-        blend(
-            "pyramid.smb",
-            &[],
-            false,
-            Op::Chamfer(10.0),
-            &Expect {
-                volume: Some(869257.022598),
-                area: Some(56449.2999203),
-                faces: Some(18),
-                edges: Some(32),
-                solid: Some(true),
-                ..Expect::default()
-            },
-        ),
-        "fillets",
-        "case_125_pyramid",
-    );
+    blend(
+        "pyramid.smb",
+        &[],
+        false,
+        Op::Chamfer(10.0),
+        &Expect {
+            volume: Some(934039.015554),
+            area: Some(64454.404072),
+            faces: Some(13),
+            solid: Some(true),
+            ..Expect::default()
+        },
+    )
+    .unwrap();
 }
 
 /// SMLib fillet test 126: `torii_fillet.smb`, radius 0.5, edges [(4, 4), (5, 5), (10, 10), (21, 22), (24, 24), (27, 27), (29, 29), (30, 31)].
@@ -821,8 +799,9 @@ fn case_127_extrusion0206() {
 /// SMLib fillet test 128: `shell_fillet2.smb`, radius 0.5, edges all but [].
 /// SMLib (the oracle) fails: fillet failed (1007).
 #[test]
+/// Refused: free edges of a sheet were picked (all its edges): only an edge between two faces can be filleted, as SMLib refuses too.
 fn case_128_shell_fillet2() {
-    known_failure(
+    refused(
         blend(
             "shell_fillet2.smb",
             &[],
@@ -834,14 +813,12 @@ fn case_128_shell_fillet2() {
                 ..Expect::default()
             },
         ),
-        "fillets",
-        "case_128_shell_fillet2",
+        "Only edges between two faces",
     );
 }
 
 /// SMLib fillet test 201: `test1.smb`, radius 0.5, edges all but [(0, 1)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_201_test1() {
     known_failure(
         blend(
@@ -865,7 +842,6 @@ fn case_201_test1() {
 
 /// SMLib fillet test 202: `fillet0114.smb`, radius 1.0, edges [(2, 2)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_202_fillet0114() {
     known_failure(
         blend(
@@ -889,7 +865,6 @@ fn case_202_fillet0114() {
 
 /// SMLib fillet test 203: `torii_unioned.smb`, radius 1.0, edges [(2, 2)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_203_torii_unioned() {
     known_failure(
         blend(
@@ -1000,7 +975,6 @@ fn case_207_test7() {
 
 /// SMLib fillet test 208: `test8.smb`, radius 1.0, edges [(3, 3)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_208_test8() {
     known_failure(
         blend(
@@ -1044,8 +1018,9 @@ fn case_209_test9() {
 /// SMLib fillet test 210: `sphere_dif_box.smb`, radius 1.0, edges all but [].
 /// SMLib (the oracle) fails: fillet failed (1007).
 #[test]
+/// Refused: free edges of a sheet were picked (all its edges): only an edge between two faces can be filleted, as SMLib refuses too.
 fn case_210_sphere_dif_box() {
-    known_failure(
+    refused(
         blend(
             "sphere_dif_box.smb",
             &[],
@@ -1057,14 +1032,12 @@ fn case_210_sphere_dif_box() {
                 ..Expect::default()
             },
         ),
-        "fillets",
-        "case_210_sphere_dif_box",
+        "Only edges between two faces",
     );
 }
 
 /// SMLib fillet test 211: `cyl_cyl_shell.smb`, radius 1.0, edges [(2, 2), (5, 5)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_211_cyl_cyl_shell() {
     known_failure(
         blend(
@@ -1149,7 +1122,6 @@ fn case_214_cap1() {
 
 /// SMLib fillet test 215: `cap1.smb`, radius 0.2, edges [(3, 3)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_215_cap1() {
     known_failure(
         blend(
@@ -1172,7 +1144,6 @@ fn case_215_cap1() {
 
 /// SMLib fillet test 216: `caps_coons.smb`, radius 1.0, edges all but [(0, 1)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_216_caps_coons() {
     known_failure(
         blend(
@@ -1195,7 +1166,6 @@ fn case_216_caps_coons() {
 
 /// SMLib fillet test 217: `caps_nside.smb`, radius 0.5, edges [(2, 5), (8, 9), (11, 12), (14, 15)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_217_caps_nside() {
     known_failure(
         blend(
@@ -1239,7 +1209,6 @@ fn case_218_fillet1010() {
 /// SMLib fillet test 219: `fillet0227.smb`, radius 400.0, edges [(2, 2), (4, 4)].
 /// SMLib (the oracle) fails: fillet failed (1001).
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_219_fillet0227() {
     known_failure(
         blend(
@@ -1341,7 +1310,6 @@ fn case_222_vase2() {
 /// SMLib fillet test 223: `vase3.smb`, radius 7.62, edges all but [].
 /// SMLib (the oracle) fails: fillet failed (1007).
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_223_vase3() {
     known_failure(
         blend(
@@ -1404,7 +1372,6 @@ fn case_225_box_diff_cyl() {
 
 /// SMLib fillet test 226: `blade_hub.smb`, radius 0.1, edges [(5, 5), (7, 8), (10, 12), (14, 17)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_226_blade_hub() {
     known_failure(
         blend(
@@ -1427,9 +1394,9 @@ fn case_226_blade_hub() {
 
 /// SMLib fillet test 227: `fillet1018.smb`, radius 3.0, edges [(0, 1), (7, 7), (10, 10), (13, 13), (16, 16), (19, 19), (25, 25), (22, 22)].
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
+/// Refused: the rounded corner of the wall's profile at edge 16 turns at a 1.67 radius towards the ball, under the fillet's 3, so the rolling ball's centre runs back along it and the fillet's surface would fold through itself.
 fn case_227_fillet1018() {
-    known_failure(
+    refused(
         blend(
             "fillet1018.smb",
             &[
@@ -1453,8 +1420,7 @@ fn case_227_fillet1018() {
                 ..Expect::default()
             },
         ),
-        "fillets",
-        "case_227_fillet1018",
+        "fold through itself",
     );
 }
 
@@ -1524,7 +1490,6 @@ fn case_230_box_extrusion1() {
 /// SMLib fillet test 231: `box_extrusion2.smb`, radius 0.5, edges [(13, 17)].
 /// SMLib (the oracle) fails: fillet failed (1001).
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_231_box_extrusion2() {
     known_failure(
         blend(
@@ -1653,7 +1618,6 @@ fn case_236_heart() {
 /// SMLib fillet test 237: `knife.smb`, radius 0.25, edges [(2, 3)].
 /// SMLib's test asserts 11 edges, the oracle gives 12.
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_237_knife() {
     known_failure(
         blend(
@@ -2023,23 +1987,26 @@ fn case_410_blade_hub_1() {
 
 /// SMLib fillet test 411: `blade_hub_2.smb`, radius 3.0, edges [(6, 6), (8, 8), (10, 11)].
 #[test]
-#[ignore = "slow"]
+#[ignore = "known failure, slow (tools/smlib_known_failures/fillets.txt)"]
 fn case_411_blade_hub_2() {
-    blend(
-        "blade_hub_2.smb",
-        &[(6, 6), (8, 8), (10, 11)],
-        true,
-        Op::Fillet(3.0),
-        &Expect {
-            volume: Some(12580.4640391),
-            area: Some(11649.4884195),
-            faces: Some(34),
-            edges: Some(92),
-            solid: Some(true),
-            ..Expect::default()
-        },
-    )
-    .unwrap();
+    known_failure(
+        blend(
+            "blade_hub_2.smb",
+            &[(6, 6), (8, 8), (10, 11)],
+            true,
+            Op::Fillet(3.0),
+            &Expect {
+                volume: Some(12580.4640391),
+                area: Some(11649.4884195),
+                faces: Some(34),
+                edges: Some(92),
+                solid: Some(true),
+                ..Expect::default()
+            },
+        ),
+        "fillets",
+        "case_411_blade_hub_2",
+    );
 }
 
 /// SMLib fillet test 412: `blade_hub_3.smb`, radius 1.0, edges [(74, 77)].

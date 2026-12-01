@@ -229,6 +229,21 @@ pub fn check_result(input: &Body, out: &Body, e: &Expect) -> Result<(), String> 
     } else if !out.solids.is_empty() {
         return Err("a solid, SMLib gives none".into());
     }
+    // (SMLIB_WHY=1: beside a count that differs, how the volume and area compare, which tell a
+    // different shape from the same one cut into faces another way.)
+    if std::env::var_os("SMLIB_WHY").is_some()
+        && planar(input)
+        && (e.faces.is_some_and(|n| out.faces.len() != n)
+            || e.edges.is_some_and(|n| edge_count(out) != n))
+    {
+        let m = cadrs_kernel::native::mass::body_mass(out);
+        let rel = |ours: f64, t: Option<f64>| t.map(|t| (ours - t).abs() / t.abs().max(1e-9));
+        eprintln!(
+            "  counts differ; volume off {:?}, area off {:?}",
+            rel(m.volume, e.volume),
+            rel(m.surface_area, e.area)
+        );
+    }
     if let Some(n) = e.faces
         && planar(input)
         && out.faces.len() != n
@@ -261,7 +276,21 @@ pub fn check_result(input: &Body, out: &Body, e: &Expect) -> Result<(), String> 
 }
 
 /// A known failure (listed in `tools/smlib_known_failures/<suite>.txt`) must still fail.
+/// A case whose right result is a refusal: it fails, saying `why`.
+pub fn refused(r: Result<(), String>, why: &str) {
+    match r {
+        Ok(()) => panic!("built a result where it should refuse ({why})"),
+        Err(e) => assert!(e.contains(why), "refused, but not for {why:?}: {e}"),
+    }
+}
+
 pub fn known_failure(r: Result<(), String>, suite: &str, name: &str) {
+    // (SMLIB_WHY=1 says why it still fails.)
+    if std::env::var_os("SMLIB_WHY").is_some()
+        && let Err(e) = &r
+    {
+        eprintln!("{name}: {e}");
+    }
     assert!(
         r.is_err(),
         "a known failure now passes: remove `{name}` from tools/smlib_known_failures/{suite}.txt"

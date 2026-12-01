@@ -144,6 +144,31 @@ Shell hollows a part out, leaving walls of a given thickness.
 - **Rounded**: rounds the walls' corners (as a ball rolled along them would). Off, the walls'
   faces are extended until they meet, with sharp corners.
 
+## Dome
+
+Dome raises a dome on flat faces, each on its own edges.
+
+- **Faces to dome**: the flat faces (without holes) to replace with a dome each.
+- **Height**: how high the dome's top stands above the face. The arrow beside it sinks the dome
+  into the part instead, as an indent.
+- On a circular face the dome is a spherical cap. **Elliptical** makes it half an ellipsoid
+  instead, upright at the rim.
+- On a polygon each edge rises to the top over the face's centre. **Continuous** makes it one
+  smooth dome with no creases, rising from every side.
+
+## Wrap
+
+Wrap rolls a sketch's regions onto a cylindrical or flat face, then raises them, sinks them or
+only marks them on the face. Lengths along the cylinder's round are kept, as if the sketch were
+rolled onto it.
+
+- **Emboss** raises the regions off the face by the depth; **Deboss** sinks them into it;
+  **Scribe** only splits the face along their outlines.
+- **Sketch regions to wrap**: closed regions of a sketch. For a cylinder, the sketch's plane is
+  parallel to its axis; for a flat face, parallel to the face.
+- **Face to wrap onto**: the cylindrical or flat face.
+- **Depth**: how far an emboss stands out or a deboss goes in.
+
 ## Draft
 
 Draft tilts faces by an angle, for parts that are moulded or cast.
@@ -156,6 +181,11 @@ Draft tilts faces by an angle, for parts that are moulded or cast.
 
 The **Parting line** tab and **Reference entity propagation** are shown but not available yet:
 use **Neutral plane**.
+
+## Rib
+
+Rib is on the toolbar but not available yet: its button stays greyed out. Until then, sketch the
+rib's outline as a closed region and extrude it with **Add**.
 
 ## Hole
 
@@ -350,3 +380,27 @@ such as Revolve, Hole and Transform can use as a point, an axis or a plane.
 - **Owner entity**: the part it belongs to and goes with into assemblies. Otherwise the origin
   entity's part owns it.
 - **Flip primary axis** reverses Z; **Reorient secondary axis** turns X by 90° about Z.
+
+## Import
+
+Import brings the parts of a STEP, IGES, BREP, STL or GLB file into the Part Studio as an Import
+feature, which the features after it can build on. The file is stored with the document.
+
+- Click **Import** and choose the file; other CAD programs' files are converted to STEP first.
+- It comes in as "Import 1" and its dialog opens, with the file's name and the number of parts.
+- **Choose file** replaces the file with another.
+- **Y axis is up** turns a file whose Y axis points up so that Z is up.
+- **Specify units** (STL and GLB) sets the unit of the file's numbers.
+
+**Y axis is up** starts on for a GLB file. Without **Specify units**, an STL file is read in mm
+and a GLB file in metres.
+
+Dropping a file on the Part Studio does the same as choosing it. Double-click the Import in the
+feature list to change its file or options later. To make a new document or new tabs from a
+file, or keep a STEP assembly's structure, see
+[Importing and exporting](../concepts/import-export.md).
+
+## Add custom features
+
+Add custom features is on the toolbar but not available yet: cadrs has no custom features, and
+the button stays greyed out.

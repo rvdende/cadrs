@@ -388,6 +388,54 @@ fn arcs_are_fitted() {
     }
 }
 
+/// A contour's rounded corner between two straight feeds, its points a polygon's (each a few
+/// 1e-5 mm off the arc, as an offset's rounding leaves them): the arc fitted is about the
+/// centre that makes it tangent to both feeds, not the circle through three of the points.
+#[test]
+fn a_fitted_corner_arc_is_tangent_to_the_feeds_either_side() {
+    let feed = |to: [f64; 3]| Step::Feed {
+        to,
+        feed: 500.0,
+        kind: FeedKind::Cut,
+    };
+    // Along +x to (0, 0), a quarter turn of radius 3 about (0, 3), then along +y from (3, 3).
+    let mut steps = vec![Step::Rapid([-20.0, 0.0, -1.0]), feed([0.0, 0.0, -1.0])];
+    let n = 32;
+    for i in 1..=n {
+        let a = -std::f64::consts::FRAC_PI_2 + std::f64::consts::FRAC_PI_2 * i as f64 / n as f64;
+        // (The ends on the feeds exactly; the points between off the arc, in and out.)
+        let off = if i == n {
+            0.0
+        } else {
+            7e-5 * if i % 2 == 0 { 1.0 } else { -1.0 }
+        };
+        steps.push(feed([
+            (3.0 + off) * a.cos(),
+            3.0 + (3.0 + off) * a.sin(),
+            -1.0,
+        ]));
+    }
+    steps.push(feed([3.0, 20.0, -1.0]));
+    let out = fit_arcs(&steps, ARC_FIT);
+    let arcs: Vec<&Step> = out
+        .iter()
+        .filter(|s| matches!(s, Step::Arc { .. }))
+        .collect();
+    assert_eq!(arcs.len(), 1, "{out:?}");
+    let Step::Arc { center, to, cw, .. } = arcs[0] else {
+        unreachable!()
+    };
+    assert!(!cw);
+    assert!(
+        (to[0] - 3.0).abs() < 1e-12 && (to[1] - 3.0).abs() < 1e-12,
+        "{to:?}"
+    );
+    assert!(
+        center[0].abs() < 1e-9 && (center[1] - 3.0).abs() < 1e-9,
+        "{center:?}"
+    );
+}
+
 #[test]
 fn datum_codes() {
     assert_eq!(datum_code(1), "G54");

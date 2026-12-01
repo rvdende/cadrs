@@ -1665,7 +1665,7 @@ fn delete_sheet_faces(
 }
 
 /// Splits edge `e` at parameter `t` at the existing vertex `w`, in every face using it.
-fn split_edge_at(b: &mut Body, e: usize, t: f64, w: usize) {
+pub(crate) fn split_edge_at(b: &mut Body, e: usize, t: f64, w: usize) {
     let old = b.edges[e].clone();
     b.edges[e] = Edge {
         t: [old.t[0], t],

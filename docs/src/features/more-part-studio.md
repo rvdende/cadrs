@@ -43,6 +43,18 @@ a frame's path.
 - **Start angle** turns the helix's starting point around the axis.
 - **Direction** is **Clockwise** (a right-handed helix) or **Counterclockwise**.
 
+## 3D sketch
+
+3D sketch draws lines, arcs and splines through points in space. Like a helix, it shows in the
+Part Studio and can be used as a sweep path or a frame's path.
+
+- **Points**: pick part vertices, sketch points or the origin in the view, or type **X**, **Y**
+  and **Z** and press **Add point**.
+- **Line**, **Arc** and **Spline** turn the points into a curve and clear them: lines between
+  each two in turn, an arc through its start, middle and end, or a spline through them all.
+- **Curves**: the sketch's curves, each with a ✕ to delete it.
+- The points stay where they are put: a 3D sketch has no dimensions or constraints yet.
+
 ## Fill
 
 Fill makes a surface that spans a closed boundary of edges and sketch curves, for example to

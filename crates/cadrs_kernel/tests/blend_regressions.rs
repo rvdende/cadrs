@@ -335,7 +335,7 @@ fn shell_opening_rounds() {
                 radii: vec![(0.0, r), (1.0, r)],
             })
             .to_vec();
-        let out = blend::fillet_laws_local(&mut k, b, &laws)
+        let out = blend::fillet_laws_local(&mut k, b, &laws, &[])
             .unwrap_or_else(|e| panic!("r {r}: {e}"))
             .bodies[0];
         assert!(k.get(out).unwrap().check().is_empty(), "r {r}");
@@ -374,7 +374,7 @@ fn shell_opening_rounds_weld_across_the_pie() {
                 radii: vec![(0.0, r), (1.0, r)],
             })
             .to_vec();
-        blend::fillet_laws_local(k, b, &laws).map(|r| r.bodies[0])
+        blend::fillet_laws_local(k, b, &laws, &[]).map(|r| r.bodies[0])
     };
     let added = |k: &mut NativeKernel, r: f64| {
         let out = fillet(k, r).unwrap();
@@ -700,7 +700,7 @@ fn local_fillet_matches(
             radii: vec![(0.0, 5.0), (1.0, 5.0)],
         })
         .collect();
-    let r = blend::fillet_laws_local(k, b, &laws).unwrap();
+    let r = blend::fillet_laws_local(k, b, &laws, &[]).unwrap();
     let out = r.bodies[0];
     assert!(
         k.get(out).unwrap().check().is_empty(),
@@ -795,7 +795,7 @@ fn local_fillet_law(
             radii: radii.to_vec(),
         })
         .collect();
-    let r = blend::fillet_laws_local(k, b, &laws).unwrap();
+    let r = blend::fillet_laws_local(k, b, &laws, &[]).unwrap();
     let out = r.bodies[0];
     assert!(
         k.get(out).unwrap().check().is_empty(),
@@ -937,7 +937,9 @@ fn fillet_set_back_corner_past_a_roll() {
             radii: vec![(0.0, 25.0), (1.0, 25.0)],
         })
         .collect();
-    let out = blend::fillet_laws_local(&mut k, b, &laws).unwrap().bodies[0];
+    let out = blend::fillet_laws_local(&mut k, b, &laws, &[])
+        .unwrap()
+        .bodies[0];
     assert!(
         k.get(out).unwrap().check().is_empty(),
         "{:?}",
@@ -985,7 +987,9 @@ fn fillet_set_back_corner_past_two_rolls() {
             radii: vec![(0.0, r), (1.0, r)],
         })
         .collect();
-    let out = blend::fillet_laws_local(&mut k, b, &laws).unwrap().bodies[0];
+    let out = blend::fillet_laws_local(&mut k, b, &laws, &[])
+        .unwrap()
+        .bodies[0];
     assert!(
         k.get(out).unwrap().check().is_empty(),
         "{:?}",
@@ -1003,7 +1007,7 @@ fn local_fillet(k: &mut NativeKernel, b: BodyId, e: EdgeId, r: f64) -> BodyId {
         edge: e,
         radii: vec![(0.0, r), (1.0, r)],
     }];
-    let out = blend::fillet_laws_local(k, b, &laws).unwrap().bodies[0];
+    let out = blend::fillet_laws_local(k, b, &laws, &[]).unwrap().bodies[0];
     assert!(
         k.get(out).unwrap().check().is_empty(),
         "{:?}",
@@ -1717,7 +1721,9 @@ fn fillet_round_a_window_by_a_moved_seam() {
             radii: vec![(0.0, 4.0), (1.0, 4.0)],
         })
         .collect();
-    let out = blend::fillet_laws_local(&mut k, id, &laws).unwrap().bodies[0];
+    let out = blend::fillet_laws_local(&mut k, id, &laws, &[])
+        .unwrap()
+        .bodies[0];
     let o = k.get(out).unwrap();
     assert_eq!(o.check_with(topo::CheckLevel::Full), Vec::<String>::new());
     assert_eq!(o.solids.len(), 1);
@@ -1959,7 +1965,9 @@ fn fillet_a_walls_end_from_both_sides() {
             radii: vec![(0.0, 1.5), (1.0, 1.5)],
         })
         .collect();
-    let out = blend::fillet_laws_local(&mut k, b, &laws).unwrap().bodies[0];
+    let out = blend::fillet_laws_local(&mut k, b, &laws, &[])
+        .unwrap()
+        .bodies[0];
     assert_eq!(
         k.get(out).unwrap().check_with(topo::CheckLevel::Full),
         Vec::<String>::new()
@@ -2003,7 +2011,9 @@ fn doc_cable_organizer_copy2_fillet2() {
             radii: vec![(0.0, 1.5), (1.0, 1.5)],
         })
         .collect();
-    let out = blend::fillet_laws_local(&mut k, id, &laws).unwrap().bodies[0];
+    let out = blend::fillet_laws_local(&mut k, id, &laws, &[])
+        .unwrap()
+        .bodies[0];
     assert_eq!(
         k.get(out).unwrap().check_with(topo::CheckLevel::Full),
         Vec::<String>::new()

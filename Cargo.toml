@@ -7,7 +7,8 @@ exclude = ["vendor"]
 # the fast tests of the crates without Bevy. The app's own tests need the `app-tests` feature
 # (`cargo test -r -p cadrs -F app-tests`); the scenario tests are also `#[ignore]`d.
 # cadrs_onshape (the Onshape importer, a second binary) is left out so `cargo run` stays
-# unambiguous: `cargo test -r -p cadrs_onshape`.
+# unambiguous: `cargo test -r -p cadrs_onshape`. So is cadrs_solidworks (the SolidWorks importer,
+# `cadrs-solidworks`): `cargo test -r -p cadrs_solidworks`.
 default-members = [
     "crates/cadrs",
     "crates/cadrs_cam",
@@ -27,7 +28,9 @@ default-members = [
     "crates/cadrs_router",
     "crates/cadrs_router_kernels",
     "crates/cadrs_sheetmetal",
+    "crates/cadrs_parasolid",
     "crates/cadrs_sketch",
+    "crates/cadrs_sldprt",
     "crates/cadrs_vars",
 ]
 
@@ -38,12 +41,13 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/rvdende/cadrs"
 
 [workspace.dependencies]
-# Native CAD files (SolidWorks, Fusion, Inventor, CATIA, …) read by cadmpeg and turned into STEP
-# for Import (cadrs_cadmpeg). Cargo.lock pins the commit; `cargo update -p cadmpeg-registry` moves
-# it to cadmpeg's main.
-cadmpeg-registry = { git = "https://github.com/cadmpeg/cadmpeg", branch = "main" }
-cadmpeg-ir = { git = "https://github.com/cadmpeg/cadmpeg", branch = "main" }
-cadmpeg-core = { git = "https://github.com/cadmpeg/cadmpeg", branch = "main" }
+# Native CAD files (SolidWorks, Fusion, Inventor, CATIA, …) read by cadmpeg: turned into STEP for
+# Import, and their design history into cadrs features (cadrs_cadmpeg, cadrs_cadir). Our fork's
+# `cadrs` branch (cadmpeg's main and our readers); Cargo.lock pins the commit,
+# `cargo update -p cadmpeg-registry` moves it to the branch's head.
+cadmpeg-registry = { git = "https://github.com/rvdende/cadmpeg", branch = "cadrs" }
+cadmpeg-ir = { git = "https://github.com/rvdende/cadmpeg", branch = "cadrs" }
+cadmpeg-core = { git = "https://github.com/rvdende/cadmpeg", branch = "cadrs" }
 # Bevy's default profiles ("2d", "3d", "ui") without what cadrs doesn't use: audio (and with it
 # ALSA, a system library), gamepads (libudev), glTF, animation, scenes, the system-information
 # diagnostics, SMAA and the tonemapping lookup tables (every camera sets `Tonemapping::None`).
@@ -196,6 +200,7 @@ cadrs_app = { path = "crates/cadrs_app" }
 cadrs_harness = { path = "crates/cadrs_harness" }
 cadrs_kernel = { path = "crates/cadrs_kernel" }
 cadrs_cadmpeg = { path = "crates/cadrs_cadmpeg" }
+cadrs_cadir = { path = "crates/cadrs_cadir" }
 cadrs_drawing = { path = "crates/cadrs_drawing" }
 cadrs_eda = { path = "crates/cadrs_eda" }
 cadrs_router = { path = "crates/cadrs_router" }
@@ -206,6 +211,9 @@ cadrs_idf = { path = "crates/cadrs_idf" }
 cadrs_pcb = { path = "crates/cadrs_pcb" }
 cadrs_fea = { path = "crates/cadrs_fea" }
 cadrs_render = { path = "crates/cadrs_render" }
+cadrs_parasolid = { path = "crates/cadrs_parasolid" }
+cadrs_sldprt = { path = "crates/cadrs_sldprt" }
+cadrs_solidworks = { path = "crates/cadrs_solidworks" }
 cadrs_sheetmetal = { path = "crates/cadrs_sheetmetal" }
 cadrs_mcp = { path = "crates/cadrs_mcp" }
 
@@ -424,7 +432,6 @@ bevy_anti_alias = { git = "https://github.com/rvdende/bevy", branch = "cadrs-mai
 bevy_app = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
 bevy_asset = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
 bevy_asset_macros = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
-bevy_audio = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
 bevy_camera = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
 bevy_clipboard = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
 bevy_color = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
@@ -442,11 +449,9 @@ bevy_extract = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" 
 bevy_extract_macros = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
 bevy_feathers = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
 bevy_fuzzy = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
-bevy_gilrs = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
 bevy_gizmos = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
 bevy_gizmos_macros = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
 bevy_gizmos_render = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
-bevy_gltf = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
 bevy_image = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
 bevy_input = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }
 bevy_input_focus = { git = "https://github.com/rvdende/bevy", branch = "cadrs-main" }

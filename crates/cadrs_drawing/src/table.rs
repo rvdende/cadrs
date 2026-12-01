@@ -430,12 +430,12 @@ impl Table {
             .retain(|m| !(m.row >= r0 && m.row <= r1 && m.col >= c0 && m.col <= c1));
         // Join the texts into the top-left cell.
         let mut joined = t.cells[r0][c0].clone();
-        for r in r0..=r1 {
-            for c in c0..=c1 {
+        for (r, row) in t.cells.iter_mut().enumerate().take(r1 + 1).skip(r0) {
+            for (c, cell) in row.iter_mut().enumerate().take(c1 + 1).skip(c0) {
                 if (r, c) == (r0, c0) {
                     continue;
                 }
-                let other = std::mem::take(&mut t.cells[r][c]);
+                let other = std::mem::take(cell);
                 if !other.is_empty() {
                     if joined.is_empty() {
                         joined = other;
@@ -443,7 +443,7 @@ impl Table {
                         joined.paragraphs.extend(other.paragraphs);
                     }
                 }
-                t.cells[r][c] = RichText::default();
+                *cell = RichText::default();
             }
         }
         t.cells[r0][c0] = joined;

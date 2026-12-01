@@ -398,7 +398,8 @@ impl ItemType {
 pub enum Mode {
     /// Only this sketch's own geometry.
     Internal,
-    /// Geometry projected from outside the sketch (a Use or Pierce link).
+    /// Geometry from outside the sketch: projected into it (a Use or Pierce link), or the
+    /// origin and the plane's axes, which the sketch doesn't own (#381).
     External,
     /// Geometry from another Part Studio in an assembly's context (cadrs has none yet).
     InContext,
@@ -466,7 +467,9 @@ pub fn constraint_type(c: &crate::Constraint) -> Option<ItemType> {
         Pierce(_, crate::Link::Vertex { .. }) => ItemType::Projected,
         Pierce(..) => ItemType::Pierce,
         Curvature(..) => ItemType::Curvature,
-        Center(..) | EqualDistance(..) | TextAspect(_) => return None,
+        Center(..) | EqualDistance(..) | TextAspect(_) | Patterned(..) | PatternedRadius(..) => {
+            return None;
+        }
     })
 }
 
@@ -512,6 +515,17 @@ pub fn items(s: &Sketch, conflicting: &[Source]) -> Vec<Item> {
             _ => None,
         })
     };
+    // External: on projected geometry, or on the origin or an axis.
+    let mode_of = |source: Option<uuid::Uuid>, entities: &[EntityRef]| {
+        let outside = entities
+            .iter()
+            .any(|e| matches!(e, EntityRef::Origin | EntityRef::XAxis | EntityRef::YAxis));
+        if source.is_some() || outside {
+            Mode::External
+        } else {
+            Mode::Internal
+        }
+    };
     let mut numbers: HashMap<ItemType, usize> = HashMap::new();
     let mut name = |ty: ItemType| {
         let n = numbers.entry(ty).or_default();
@@ -531,11 +545,7 @@ pub fn items(s: &Sketch, conflicting: &[Source]) -> Vec<Item> {
             id: ItemId::Shared(p),
             ty: ItemType::Coincident,
             name: name(ItemType::Coincident),
-            mode: if source.is_some() {
-                Mode::External
-            } else {
-                Mode::Internal
-            },
+            mode: mode_of(source, &entities),
             source,
             entities,
             status: Status::Solved,
@@ -572,12 +582,8 @@ pub fn items(s: &Sketch, conflicting: &[Source]) -> Vec<Item> {
             id: ItemId::Constraint(id),
             ty,
             name: name(ty),
+            mode: mode_of(source, &entities),
             entities,
-            mode: if source.is_some() {
-                Mode::External
-            } else {
-                Mode::Internal
-            },
             status,
             source,
         });
@@ -587,6 +593,7 @@ pub fn items(s: &Sketch, conflicting: &[Source]) -> Vec<Item> {
         let mut entities: Vec<EntityRef> =
             d.kind.curves().into_iter().map(EntityRef::Curve).collect();
         entities.extend(d.kind.points().into_iter().map(EntityRef::Point));
+        entities.extend(outside_of(&d.kind));
         let source = source_of(&entities);
         let status = if conflict.contains(&Source::Dimension(id)) {
             Status::Error
@@ -599,15 +606,45 @@ pub fn items(s: &Sketch, conflicting: &[Source]) -> Vec<Item> {
             id: ItemId::Dimension(id),
             ty,
             name: name(ty),
+            mode: mode_of(source, &entities),
             entities,
-            mode: if source.is_some() {
-                Mode::External
-            } else {
-                Mode::Internal
-            },
             status,
             source,
         });
+    }
+    out
+}
+
+/// The origin and axes a dimension measures from: not the sketch's own, so not among its
+/// [`DimensionKind::points`] and [`DimensionKind::curves`].
+fn outside_of(kind: &DimensionKind) -> Vec<EntityRef> {
+    let mut out = Vec::new();
+    let mut point = |p: PointRef| {
+        if p == PointRef::Origin {
+            out.push(EntityRef::Origin);
+        }
+    };
+    match *kind {
+        DimensionKind::OriginAligned { .. } => point(PointRef::Origin),
+        DimensionKind::PointLine { p, .. }
+        | DimensionKind::Diametral { p, .. }
+        | DimensionKind::PointCircle { p, .. } => point(p),
+        _ => {}
+    }
+    let mut line = |c: CurveRef| match c {
+        CurveRef::XAxis => out.push(EntityRef::XAxis),
+        CurveRef::YAxis => out.push(EntityRef::YAxis),
+        _ => {}
+    };
+    match *kind {
+        DimensionKind::PointLine { line: l, .. }
+        | DimensionKind::Diametral { line: l, .. }
+        | DimensionKind::LineCircle { line: l, .. } => line(l),
+        DimensionKind::Angle { a, b, .. } => {
+            line(a);
+            line(b);
+        }
+        _ => {}
     }
     out
 }
@@ -879,5 +916,60 @@ mod tests {
         let filtered: Vec<&Item> = all.iter().filter(|i| errors.matches(i)).collect();
         let (cs, ds) = deletion(&filtered);
         assert_eq!(cs.len() + ds.len(), expected.len());
+    }
+
+    /// #381: the origin and the axes aren't the sketch's own, so what is on them is External
+    /// (with what is on projected geometry), and the External filter lists it.
+    #[test]
+    fn what_is_on_the_origin_or_an_axis_is_external() {
+        let mut s = Sketch::new();
+        polyline(
+            &mut s,
+            &[v(0.0, 0.0), v(10.0, 0.0), v(10.0, 5.0)],
+            false,
+            false,
+        );
+        let corner = s.point_at(v(0.0, 0.0), 1e-9).unwrap();
+        let end = s.point_at(v(10.0, 5.0), 1e-9).unwrap();
+        SketchOp::AddConstraint {
+            constraints: vec![crate::Constraint::Coincident(
+                PointRef::Point(corner),
+                PointRef::Origin,
+            )],
+            label: "Add coincident",
+        }
+        .apply(&mut s)
+        .unwrap();
+        SketchOp::SetDimension {
+            dimension: Dimension::new(
+                DimensionKind::PointLine {
+                    p: PointRef::Point(end),
+                    line: CurveRef::XAxis,
+                },
+                5.0,
+                0.0,
+            ),
+            moves: vec![],
+            radii: vec![],
+        }
+        .apply(&mut s)
+        .unwrap();
+        let all = items(&s, &[]);
+        let external = Filter {
+            modes: [Mode::External].into(),
+            ..Default::default()
+        };
+        let shown: Vec<&Item> = all.iter().filter(|i| external.matches(i)).collect();
+        assert_eq!(shown.len(), 2, "{all:?}");
+        // The point on the origin, and the distance from the X axis; neither has a source
+        // feature to name.
+        assert!(shown[0].entities.contains(&EntityRef::Origin));
+        assert!(shown[1].entities.contains(&EntityRef::XAxis));
+        assert!(shown.iter().all(|i| i.source.is_none()));
+        // The lines' shared corner stays the sketch's own.
+        assert!(
+            all.iter()
+                .any(|i| matches!(i.id, ItemId::Shared(_)) && i.mode == Mode::Internal)
+        );
     }
 }

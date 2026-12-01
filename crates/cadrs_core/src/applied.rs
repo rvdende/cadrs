@@ -603,6 +603,56 @@ impl ShellFeature {
     }
 }
 
+/// The Dome feature (SolidWorks' Dome): each picked flat face replaced by a dome `height` high
+/// on its own boundary edges (kernel `dome`; the shapes are exact, see
+/// `cadrs_kernel::native::dome`): on a circular face the spherical cap of that height, or half
+/// an ellipsoid of revolution with `elliptical`; on a convex polygon with `continuous`, the
+/// smooth polynomial dome (height ∝ the product of the distances to its sides); on any other
+/// face every boundary point rises to the apex over the face's centroid along a quarter
+/// ellipse. `reverse` sinks it into the part instead (an indent).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DomeFeature {
+    /// The flat faces to dome (one dome on each; faces without holes).
+    pub faces: Vec<FaceRef>,
+    /// The apex's height above the face (mm).
+    pub height: f64,
+    pub height_expr: String,
+    /// Sink the dome into the part (an indent) instead of raising it.
+    #[serde(default)]
+    pub reverse: bool,
+    /// On a circular face, half an ellipsoid (upright at the rim) instead of a spherical cap.
+    #[serde(default)]
+    pub elliptical: bool,
+    /// On a polygon, the smooth (continuous) dome with no creases.
+    #[serde(default)]
+    pub continuous: bool,
+}
+
+impl Default for DomeFeature {
+    fn default() -> Self {
+        Self {
+            faces: Vec::new(),
+            height: 5.0,
+            height_expr: "5 mm".into(),
+            reverse: false,
+            elliptical: false,
+            continuous: false,
+        }
+    }
+}
+
+impl DomeFeature {
+    pub fn problem(&self) -> Option<&'static str> {
+        if self.faces.is_empty() {
+            return Some("Select flat faces to dome");
+        }
+        if !(self.height > 0.0 && self.height.is_finite()) {
+            return Some("The height must be greater than zero");
+        }
+        None
+    }
+}
+
 /// A point a hole is placed at (PS15.1): a sketch point (a standalone point, a line's or arc's
 /// end, or a circle's or arc's centre).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

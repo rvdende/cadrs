@@ -11,7 +11,7 @@
 //! random axes; `CADRS_STRESS_UNIONS`, `CADRS_STRESS_DRILLS` lengthen the chains;
 //! `CADRS_META_SEED` seeds them (`random` for a fresh seed).
 
-mod meta_common;
+use crate::meta_common;
 
 use cadrs_kernel::native::NativeKernel;
 use cadrs_kernel::*;

@@ -2319,7 +2319,7 @@ fn update_probe(
     let hit = (geometry.key.is_some() && over && !drag.navigating()).then(|| {
         let (o, d) = view.view.ray(rect.offset(pointer));
         let mut best: Option<(f32, usize, [f32; 3])> = None;
-        for (k, tri) in geometry.positions.chunks_exact(3).enumerate() {
+        for (k, tri) in geometry.positions.as_chunks::<3>().0.iter().enumerate() {
             if let Some((t, w)) = ray_triangle(o, d, tri[0], tri[1], tri[2])
                 && best.is_none_or(|b| t < b.0)
             {

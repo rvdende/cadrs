@@ -1228,6 +1228,7 @@ impl<'a> PartStudio<'a> {
                 "deleteBodies" => self.delete_bodies(f, &fid, &mut fr),
                 "loft" => self.loft(f, &fid, &mut fr),
                 "hole" => self.hole(f, &fid, &mut fr),
+                "shell" => self.shell(f, &fid, &mut fr),
                 "transform" => self.transform(f, &fid, &mut fr),
                 "importForeign" => self.import_foreign(f, &fid, &mut fr),
                 "importDerived" => self.import_derived(f, &fid, &mut fr),

@@ -42,21 +42,54 @@ struct Entry {
     module: &'static str,
     def: Def,
     svg: String,
+    /// The mono style's drawing, where the icon has one of its own ([`Def::mono`]).
+    mono: Option<String>,
 }
 
 fn render(def: &Def) -> String {
-    let body = (def.draw)()
+    svg_of((def.draw)(), def.kind.stroke())
+}
+
+/// An icon's mono drawing: drawn as a line icon is.
+fn render_mono(def: &Def) -> Option<String> {
+    Some(svg_of((def.mono?)(), Kind::Line.stroke()))
+}
+
+fn svg_of(body: Vec<String>, stroke: &str) -> String {
+    let body = body
         .into_iter()
         .filter(|b| !b.is_empty())
         .collect::<Vec<_>>()
         .join("\n  ");
     format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" \
-         fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-linejoin=\"round\" \
+         fill=\"none\" stroke=\"{}\" stroke-width=\"{stroke}\" stroke-linejoin=\"round\" \
          stroke-linecap=\"round\">\n  {body}\n</svg>\n",
         common::INK,
-        def.kind.stroke()
     )
+}
+
+/// A sketch icon's mono drawing where it has none of its own: its lines, with the fills dropped
+/// and the accent in ink.
+fn flat_mono(svg: &str) -> String {
+    let mut out = svg.replace(common::ACCENT, common::INK);
+    for face in [common::TOP, common::SOFT, common::MID, common::SHADE] {
+        out = out.replace(&format!("fill=\"{face}\""), "fill=\"none\"");
+        out = out.replace(
+            &format!("stroke=\"{face}\""),
+            &format!("stroke=\"{}\"", common::INK),
+        );
+    }
+    out
+}
+
+/// The mono drawing the run writes for an icon, if any: its own, or a sketch icon's derived one.
+fn mono_svg(e: &Entry) -> Option<String> {
+    match (&e.mono, e.def.kind) {
+        (Some(m), _) => Some(m.clone()),
+        (None, Kind::Sketch) => Some(flat_mono(&e.svg)),
+        _ => None,
+    }
 }
 
 fn is_word(b: u8) -> bool {
@@ -90,6 +123,20 @@ fn validate(e: &Entry) -> Vec<String> {
     }
     if let Err(err) = usvg::roxmltree::Document::parse(svg) {
         problems.push(format!("bad XML: {err}"));
+    }
+    if kind == Kind::Solid && e.mono.is_none() {
+        problems.push("a solid icon needs a mono drawing (icons/mono.rs)".to_owned());
+    }
+    if let Some(mono) = &e.mono {
+        if matches!(kind, Kind::Glyph | Kind::Line) {
+            problems.push("a glyph or line icon is its own mono drawing".to_owned());
+        }
+        if let Err(err) = usvg::roxmltree::Document::parse(mono) {
+            problems.push(format!("mono: bad XML: {err}"));
+        }
+        if let Some((_, c)) = colours(mono).into_iter().find(|(_, c)| *c != common::INK) {
+            problems.push(format!("mono: colour {c} (a mono drawing is ink alone)"));
+        }
     }
     let mut seen: Vec<&str> = colours(svg).into_iter().map(|(_, c)| c).collect();
     seen.sort();
@@ -202,6 +249,12 @@ fn rust(entries: &[Entry]) -> String {
         ));
     }
     lines.push("}".to_owned());
+    lines.push(String::new());
+    lines.push("mono_icons! {".to_owned());
+    for e in entries.iter().filter(|e| mono_svg(e).is_some()) {
+        lines.push(format!(r#"    "{}","#, e.def.name));
+    }
+    lines.push("}".to_owned());
     lines.join("\n") + "\n"
 }
 
@@ -249,7 +302,19 @@ pub fn main(root: &Path, args: &[String]) -> Result<(), String> {
                     continue;
                 }
             };
-            let e = Entry { module, def, svg };
+            let mono = match std::panic::catch_unwind(|| render_mono(&def)) {
+                Ok(mono) => mono,
+                Err(_) => {
+                    problems.push(format!("{module}.{}: mono panicked", def.name));
+                    continue;
+                }
+            };
+            let e = Entry {
+                module,
+                def,
+                svg,
+                mono,
+            };
             problems.extend(validate(&e));
             entries.push(e);
         }
@@ -264,12 +329,18 @@ pub fn main(root: &Path, args: &[String]) -> Result<(), String> {
     let mut files: BTreeMap<PathBuf, Option<String>> = BTreeMap::new();
     if only.is_none() {
         // A full run owns the output directory: remove files for icons that no longer exist.
-        for sub in [dir.clone(), dir.join("dark")] {
+        for sub in [dir.clone(), dir.join("dark"), dir.join("mono")] {
             for entry in std::fs::read_dir(&sub).into_iter().flatten().flatten() {
                 let p = entry.path();
-                if p.extension().is_some_and(|x| x == "svg")
-                    && !seen.contains_key(p.file_stem().unwrap().to_str().unwrap())
-                {
+                let stem = p.file_stem().unwrap().to_str().unwrap();
+                let kept = if sub.ends_with("mono") {
+                    entries
+                        .iter()
+                        .any(|e| e.def.name == stem && mono_svg(e).is_some())
+                } else {
+                    seen.contains_key(stem)
+                };
+                if p.extension().is_some_and(|x| x == "svg") && !kept {
                     files.insert(p, None);
                 }
             }
@@ -281,6 +352,12 @@ pub fn main(root: &Path, args: &[String]) -> Result<(), String> {
             dir.join("dark").join(format!("{}.svg", e.def.name)),
             Some(dark(&e.svg)),
         );
+        if let Some(mono) = mono_svg(e) {
+            files.insert(
+                dir.join("mono").join(format!("{}.svg", e.def.name)),
+                Some(mono),
+            );
+        }
     }
     if only.is_none() && dir == root.join("icons") {
         files.insert(root.join("src").join("generated.rs"), Some(rust(&entries)));
@@ -301,7 +378,9 @@ pub fn main(root: &Path, args: &[String]) -> Result<(), String> {
         println!("{} icons up to date", entries.len());
         return Ok(());
     }
-    std::fs::create_dir_all(dir.join("dark")).map_err(|e| e.to_string())?;
+    for sub in ["dark", "mono"] {
+        std::fs::create_dir_all(dir.join(sub)).map_err(|e| e.to_string())?;
+    }
     for (p, contents) in &files {
         match contents {
             Some(c) => std::fs::write(p, c),

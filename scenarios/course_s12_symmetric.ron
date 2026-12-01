@@ -62,7 +62,7 @@ Scenario(
         Click(world(0, -20)),
         Click(world(-18, -40)),
         Click(world(16, -46)),
-        Click(ui("sketch-constraints-caret")),
+        Hover(ui("sketch-constraints-caret")),
         WaitFor("sketch-constraint-symmetric"),
         Hover(ui("sketch-constraint-symmetric")),
         Wait(3),

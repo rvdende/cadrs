@@ -4,6 +4,11 @@
 //! The faces are embedded rather than loaded through the asset server so text renders on the
 //! very first frame, which keeps headless screenshots deterministic. Inter Regular also replaces
 //! Bevy's default font, so any text spawned without an explicit font still uses Inter.
+//!
+//! Inter covers Latin, Greek and Cyrillic. On the desktop the system's fonts are the fallback for
+//! the rest (Bevy's `system_font_discovery`: parley picks a system font per script for the
+//! glyphs Inter lacks), so Chinese, Japanese and Korean text (the interface in those languages,
+//! names from an imported part) shows; a page in a browser has no system fonts.
 
 use bevy::asset::AssetId;
 use bevy::prelude::*;

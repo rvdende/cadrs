@@ -30,6 +30,8 @@ pub const PAGES: &[(&str, &str)] = &[
     ("fillet", "features/part-studio.html#fillet"),
     ("chamfer", "features/part-studio.html#chamfer"),
     ("shell", "features/part-studio.html#shell"),
+    ("dome", "features/part-studio.html#dome"),
+    ("wrap", "features/part-studio.html#wrap"),
     ("draft", "features/part-studio.html#draft"),
     ("hole", "features/part-studio.html#hole"),
     ("thread", "features/part-studio.html#thread"),
@@ -48,6 +50,7 @@ pub const PAGES: &[(&str, &str)] = &[
     // Surfaces, direct edits and more.
     ("thicken", "features/more-part-studio.html#thicken"),
     ("helix", "features/more-part-studio.html#helix"),
+    ("sketch-3d", "features/more-part-studio.html#3d-sketch"),
     ("fill", "features/more-part-studio.html#fill"),
     ("move-face", "features/more-part-studio.html#move-face"),
     ("delete-face", "features/more-part-studio.html#delete-face"),
@@ -131,7 +134,11 @@ pub struct HelpPlugin;
 
 impl Plugin for HelpPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, open_on_f1);
+        // A toolbar button's tooltip says what the book says about its tool.
+        app.insert_resource(cadrs_ui::TooltipDetails(crate::tool_details::detail))
+            // The "?" of a tooltip's card: the tool's section, in the browser.
+            .add_observer(|link: On<cadrs_ui::tooltip::TooltipLink>| crate::open_url(&link.0))
+            .add_systems(Update, open_on_f1);
     }
 }
 

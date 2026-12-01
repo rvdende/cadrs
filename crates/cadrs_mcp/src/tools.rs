@@ -253,6 +253,15 @@ pub struct SetPreferences {
     /// unchanged.
     #[serde(default)]
     pub frame_stats: Option<String>,
+    /// The navigation gizmo at the view's bottom right: "sphere-xyz" (a ball with X, Y and Z
+    /// knobs), "onshape" (a cube with named faces) or "wire-cube" (a see-through cube drawn by
+    /// its edges). Omitted: unchanged.
+    #[serde(default)]
+    pub gizmo: Option<String>,
+    /// How tool and feature icons are drawn: "coloured" or "mono" (line drawings in one
+    /// colour). Omitted: unchanged.
+    #[serde(default)]
+    pub icons: Option<String>,
 }
 
 /// Renames a part and/or sets its colour.
@@ -292,7 +301,19 @@ pub struct AddFeature {
     /// chamfer, hole, boss or groove taken away) or MoveFace ({"faces": [refs], "distance": mm}:
     /// faces offset along their outward normals, negative inward: a wall moved, a bore's radius
     /// changed), or Simplify ({"faces": [a face of each part]}: faces and edges on the same
-    /// surface merged, which repairs imported parts split along seams).
+    /// surface merged, which repairs imported parts split along seams), or Dome ({"faces":
+    /// [flat face refs], "height": mm, "height_expr": "5 mm", "reverse": sunk in, "elliptical":
+    /// half an ellipsoid on a circle, "continuous": the smooth dome on a polygon). A variable
+    /// fillet is a Fillet with "variable": true, "vertices": [{"vertex": ref, "radius": mm,
+    /// "expr": "2 mm"}], "edge_points": [{"edge": ref, "location": 0..1, "radius": mm, "expr"}]
+    /// and "smooth_transition" (C1 through the radii along the chain; false: linear). A
+    /// Sketch3d ({"curves": [{"Line": {"start": [x,y,z], "end": [x,y,z]}}, {"Arc": {"start",
+    /// "mid", "end"}}, {"Circle": {"center", "normal", "radius"}}, {"Spline": {"points": [..]}}]})
+    /// is a curve feature, a sweep's path as {"Curve": "<its id>"}. A Transform with
+    /// "transform_type": "ScaleXyz", "scale_xyz": [sx, sy, sz] scales along the axes. A Wrap
+    /// ({"kind": "Emboss"|"Deboss"|"Scribe", "sketches": [sketch id] or "regions", "face": a
+    /// cylindrical or flat face ref, "depth": mm, "depth_expr"}) wraps a sketch (on a plane
+    /// parallel to the face, or to the cylinder's axis) onto the face.
     #[serde(rename = "type")]
     pub kind: String,
     /// The feature's fields as JSON, merged over the type's defaults (so only the fields that
@@ -437,6 +458,12 @@ pub struct ImportStep {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ImportSolidWorks {
+    /// The SolidWorks part's (.sldprt) or assembly's (.sldasm) path on this computer.
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ExportStep {
     /// Where to write the STEP file (every part of the Part Studio in one file).
     pub path: String,
@@ -458,30 +485,6 @@ pub struct RunScenario {
     /// The steps in the app's scenario RON: a list like `[Click(ui("extrude")), Key("Enter"),
     /// Type("25"), Wait(5), Screenshot("after")]`, or a whole `Scenario(steps: [...])`.
     pub scenario: String,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn an_outline_takes_lines_and_arcs_and_a_clockwise_arc_by_default() {
-        let e: SketchEntity = serde_json::from_value(json!({
-            "type": "outline",
-            "start": [0, 0],
-            "segments": [
-                { "type": "line", "to": [10, 0] },
-                { "type": "arc", "to": [0, 10], "center": [0, 0], "ccw": true },
-                { "type": "arc", "to": [0, 0], "center": [5, 5] }
-            ]
-        }))
-        .unwrap();
-        let SketchEntity::Outline { segments, .. } = e else {
-            panic!("not an outline")
-        };
-        assert!(matches!(segments[2], PathSegment::Arc { ccw: false, .. }));
-    }
 }
 
 /// A drawing of a Part Studio on a sheet: the Create Drawing dialog's four views, without the dialog.
@@ -797,7 +800,7 @@ pub struct ConnectParameter {
 /// Imports a file into the open document as a new Part Studio tab holding an Import feature.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ImportFile {
-    /// The file's path on this computer: STEP, IGES, BREP, STL or GLB, or a cadrs document
+    /// The file's path on this computer: STEP, IGES, BREP, Parasolid (.x_t/.x_b), SolidWorks (.sldprt), STL or GLB, or a cadrs document
     /// package (.cadrs), which is copied into the library and opened instead.
     pub path: String,
     /// The new Part Studio tab's name; omitted: the file's name without its extension.
@@ -875,6 +878,102 @@ pub struct SetMateValues {
     /// The mates to drive and their positions (each held within its limits); the other mates
     /// stay where they are.
     pub values: Vec<MateValueParam>,
+}
+
+/// A turn about an axis through an instance's origin.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Turn {
+    /// The axis, [x, y, z] in the assembly's coordinates.
+    pub axis: [f64; 3],
+    /// Degrees, right-handed about the axis.
+    pub angle: f64,
+}
+
+/// Places an instance of an assembly.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct MoveInstance {
+    /// The Assembly tab's name; omitted: the active tab.
+    #[serde(default)]
+    pub assembly: Option<String>,
+    /// The instance's name ("Plate <1>", as get_assembly lists it) or id.
+    pub instance: String,
+    /// Where the instance's origin goes in the assembly, [x, y, z] in mm (with `relative`: how
+    /// far it moves); omitted: it stays.
+    #[serde(default)]
+    pub translation: Option<[f64; 3]>,
+    /// Its orientation: its Part Studio's own, turned about the axis (with `relative`: turned
+    /// further from how it is, about its origin); omitted: it stays.
+    #[serde(default)]
+    pub rotation: Option<Turn>,
+    /// The translation and rotation are from where the instance is, not from the assembly's
+    /// origin; default false.
+    #[serde(default)]
+    pub relative: bool,
+}
+
+/// Instances of an assembly, by name.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DeleteInstances {
+    /// The Assembly tab's name; omitted: the active tab.
+    #[serde(default)]
+    pub assembly: Option<String>,
+    /// The instances, by name as get_assembly lists them ("Plate <1>") or id.
+    pub instances: Vec<String>,
+}
+
+/// Fixes, frees, hides or shows instances of an assembly.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SetInstances {
+    /// The Assembly tab's name; omitted: the active tab.
+    #[serde(default)]
+    pub assembly: Option<String>,
+    /// The instances, by name as get_assembly lists them ("Plate <1>") or id.
+    pub instances: Vec<String>,
+    /// Fixed in place (the solver keeps them put, as ground); omitted: as they are.
+    #[serde(default)]
+    pub fixed: Option<bool>,
+    /// Hidden; omitted: as they are.
+    #[serde(default)]
+    pub hidden: Option<bool>,
+}
+
+/// Mate features of an assembly, by name.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DeleteMates {
+    /// The Assembly tab's name; omitted: the active tab.
+    #[serde(default)]
+    pub assembly: Option<String>,
+    /// The mate features' names, as get_assembly lists them.
+    pub mates: Vec<String>,
+}
+
+/// Changes a mate of an assembly.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SetMate {
+    /// The Assembly tab's name; omitted: the active tab.
+    #[serde(default)]
+    pub assembly: Option<String>,
+    /// The mate's name, as get_assembly lists it.
+    pub mate: String,
+    /// Its new name; omitted: as it is.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Suppressed (kept in the list, ignored by the solver); omitted: as it is.
+    #[serde(default)]
+    pub suppressed: Option<bool>,
+    /// Its first connector, replaced by this frame; omitted: as it is.
+    #[serde(default)]
+    pub a: Option<MateFrame>,
+    /// Its second connector, replaced by this frame; omitted: as it is.
+    #[serde(default)]
+    pub b: Option<MateFrame>,
+    /// Limits of the mate's first motion: [min, max] in degrees for an angle (Revolute), mm
+    /// for a translation (Slider); omitted: as they are.
+    #[serde(default)]
+    pub limits: Option<[f64; 2]>,
+    /// Removes the mate's limits; default false.
+    #[serde(default)]
+    pub no_limits: bool,
 }
 
 /// An axis of a machine to change, found by its mate.
@@ -1221,4 +1320,28 @@ pub struct CreateVersion {
 pub struct VersionName {
     /// The version's name, as list_versions shows it (the newest of that name).
     pub name: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_outline_takes_lines_and_arcs_and_a_clockwise_arc_by_default() {
+        let e: SketchEntity = serde_json::from_value(json!({
+            "type": "outline",
+            "start": [0, 0],
+            "segments": [
+                { "type": "line", "to": [10, 0] },
+                { "type": "arc", "to": [0, 10], "center": [0, 0], "ccw": true },
+                { "type": "arc", "to": [0, 0], "center": [5, 5] }
+            ]
+        }))
+        .unwrap();
+        let SketchEntity::Outline { segments, .. } = e else {
+            panic!("not an outline")
+        };
+        assert!(matches!(segments[2], PathSegment::Arc { ccw: false, .. }));
+    }
 }

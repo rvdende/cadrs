@@ -1001,7 +1001,7 @@ fn tangent_propagation_rolls_the_roller_over_the_ramp() {
 
 #[test]
 fn the_mates_fixture_is_current_and_its_parts_are_where_they_should_be() {
-    // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test assembly_mates`.
+    // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test core assembly_mates::`.
     use cadrs_core::samples::mates as ms;
     let doc = ms::document().unwrap();
     let path =
@@ -1262,5 +1262,44 @@ fn width_on_edge_picks_centres_the_jaws_square() {
         let r = asm.instance(id(n)).unwrap().pose.rotation_matrix();
         let off = (r - nalgebra::Matrix3::identity()).norm();
         assert!(off < 1e-6, "jaw {n} turned: {r}");
+    }
+}
+
+#[test]
+fn revolute_limits_typed_max_below_min_order_and_clamp() {
+    // Issue 389: a Revolute whose angle limits were typed max first, below the min (0 …
+    // −180°), crashed the app in `f64::clamp` ("min > max"). The two bounds are a range
+    // whichever way round they were typed: −180° … 0°, and a pose past it clamps to its end.
+    let base = MateConnector::at(id(1), frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]));
+    let lid = MateConnector::at(id(2), frame([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]));
+    let mut m = Mate::new(MateType::Revolute, lid, base);
+    let deg = std::f64::consts::PI / 180.0;
+    m.limits = Some(MateLimits {
+        angle: Some((0.0, -180.0 * deg)),
+        ..Default::default()
+    });
+    assert_eq!(m.limit(Dof::Angle), Some((-180.0 * deg, 0.0)));
+    let asm = Assembly {
+        instances: vec![
+            inst(1, Pose::IDENTITY, true),
+            inst(2, Pose::IDENTITY, false),
+        ],
+        mates: vec![feature(1, m)],
+        ..Default::default()
+    };
+    // The lid turned by `turn` reads angle −turn: 0.5 rad turned is −28.6°, inside; −1 rad
+    // turned is +57.3°, past 0°, so it clamps to 0°.
+    for (turn, want) in [(0.5, -0.5 / deg), (-1.0, 0.0)] {
+        let mut a = asm.clone();
+        a.instance_mut(id(2)).unwrap().pose = Pose::rotation_about([0.0; 3], [0.0, 0.0, 1.0], turn);
+        solve(
+            &mut a,
+            SolveOptions {
+                movers: vec![id(2)],
+                ..Default::default()
+            },
+        );
+        let ang = dof_value(&world(&a, &lid), &world(&a, &base), Dof::Angle) / deg;
+        assert!((ang - want).abs() < 1e-5, "turn {turn}: {ang}");
     }
 }

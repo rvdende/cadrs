@@ -88,7 +88,7 @@ impl SceneBuilder {
             self.normals
                 .extend(std::iter::repeat_n(V3::ZERO, positions.len()));
         }
-        for (k, t) in indices.chunks_exact(3).enumerate() {
+        for (k, t) in indices.as_chunks::<3>().0.iter().enumerate() {
             if t.iter().any(|&i| i as usize >= positions.len()) {
                 continue;
             }

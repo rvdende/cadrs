@@ -72,10 +72,13 @@ fn meet(surfs: &[&Surface], p: P3) -> Option<P3> {
     (worst < tol::CONFUSION).then_some(x)
 }
 
-/// The straight edges whose two faces meet tangentially and still do on their new surfaces,
-/// with their new lines. Intersecting tangent surfaces is ill-conditioned, but the line is
-/// known: each of its points moved along the faces' common normal onto the new surfaces (a
-/// drafted or offset tangent pair moves together).
+/// The straight and circular edges whose two faces meet tangentially and still do on their new
+/// surfaces, with their new lines and circles. Intersecting tangent surfaces is ill-conditioned
+/// (a corner's torus and the round it runs on into, both moved in: the curve found between
+/// them is open, and its long way round was once taken for the arc), but the curve is known:
+/// each of its points moved along the faces' common normal onto the new surfaces (a drafted
+/// or offset tangent pair moves together). A circle moved so stays about its axis, at a new
+/// height and radius, each point at its angle.
 fn tangent_lines(b: &Body, surfs: &[Surface], ef: &super::topo::EdgeFaces) -> Vec<(usize, Curve)> {
     let normal = |s: &Surface, sense: bool, p: &P3| {
         let (u, v) = s.project(p, None);
@@ -84,9 +87,9 @@ fn tangent_lines(b: &Body, surfs: &[Surface], ef: &super::topo::EdgeFaces) -> Ve
     let mut out = Vec::new();
     for (e, ed) in b.edges.iter().enumerate() {
         let fs = &ef[e];
-        let Curve::Line { d, .. } = ed.curve else {
+        if !matches!(ed.curve, Curve::Line { .. } | Curve::Circle { .. }) {
             continue;
-        };
+        }
         if ed.degenerate
             || fs.len() != 2
             || fs[0] == fs[1]
@@ -129,31 +132,93 @@ fn tangent_lines(b: &Body, surfs: &[Surface], ef: &super::topo::EdgeFaces) -> Ve
         if moved.len() != 3 {
             continue;
         }
-        let Some(dir) = (moved[2] - moved[0]).try_normalize(tol::DEGENERATE) else {
-            continue;
-        };
-        let dir = if dir.dot(&d) < 0.0 { -dir } else { dir };
-        let line = Curve::Line {
-            o: moved[0],
-            d: dir,
-        };
-        // Still a line on both new surfaces, and still tangent there.
-        let ok = moved.iter().all(|p| {
-            let off = (p - moved[0]) - dir * (p - moved[0]).dot(&dir);
-            off.norm() < tol::REL * (1.0 + len)
-                && fs
-                    .iter()
-                    .all(|&f| surfs[f].distance(p) < tol::REL * (1.0 + len))
+        // On both new surfaces, and still tangent there.
+        let tangent_at = |p: &P3, size: f64| {
+            fs.iter()
+                .all(|&f| surfs[f].distance(p) < tol::REL * (1.0 + size))
                 && normal(&surfs[fs[0]], true, p)
                     .cross(&normal(&surfs[fs[1]], true, p))
                     .norm()
                     < 1e-7
-        });
-        if ok {
-            out.push((e, line));
+        };
+        match &ed.curve {
+            Curve::Line { d, .. } => {
+                let Some(dir) = (moved[2] - moved[0]).try_normalize(tol::DEGENERATE) else {
+                    continue;
+                };
+                let dir = if dir.dot(d) < 0.0 { -dir } else { dir };
+                let line = Curve::Line {
+                    o: moved[0],
+                    d: dir,
+                };
+                // Still a line.
+                let ok = moved.iter().all(|p| {
+                    let off = (p - moved[0]) - dir * (p - moved[0]).dot(&dir);
+                    off.norm() < tol::REL * (1.0 + len) && tangent_at(p, len)
+                });
+                if ok {
+                    out.push((e, line));
+                }
+            }
+            Curve::Circle { c, x, y, r } => {
+                // About the old circle's axis: the first point gives the height and radius,
+                // which the others must share, each at its old angle.
+                let z = x.cross(y);
+                let rise = (moved[0] - c).dot(&z);
+                let centre = c + z * rise;
+                let radius = (moved[0] - centre).norm();
+                if radius < tol::DEGENERATE {
+                    continue;
+                }
+                let circle = Curve::Circle {
+                    c: centre,
+                    x: *x,
+                    y: *y,
+                    r: radius,
+                };
+                let size = r.max(radius);
+                let kept = ts
+                    .iter()
+                    .zip(&moved)
+                    .all(|(&t, p)| (circle.point(t) - p).norm() < tol::REL * (1.0 + size));
+                // (And between the three, where a pair tangent at them could part.)
+                let ok = kept
+                    && (0..=8).all(|i| {
+                        let t = ed.t[0] + (ed.t[1] - ed.t[0]) * i as f64 / 8.0;
+                        tangent_at(&circle.point(t), size)
+                    });
+                if ok {
+                    out.push((e, circle));
+                }
+            }
+            _ => {}
         }
     }
     out
+}
+
+/// The point near `p` where the lines or circles `a` and `b` cross: each curve's nearest
+/// point to the other's, in turn, until they agree.
+fn curves_meet(a: &Curve, b: &Curve, p: P3) -> Option<P3> {
+    let nearest = |c: &Curve, q: &P3| {
+        c.point(if c.is_periodic() {
+            conic_closest(c, q, -PI, PI)
+        } else {
+            c.closest(q, -1e12, 1e12)
+        })
+    };
+    let mut q = p;
+    for _ in 0..50 {
+        let on_a = nearest(a, &q);
+        let on_b = nearest(b, &on_a);
+        let step = (on_b - q).norm();
+        q = on_b;
+        if (on_a - on_b).norm() < 1e-14 * (1.0 + q.coords.norm()) || step < tol::DEGENERATE {
+            break;
+        }
+    }
+    let on_a = nearest(a, &q);
+    ((on_a - q).norm() < tol::CONFUSION).then(|| P3::from((on_a.coords + q.coords) * 0.5))
 }
 
 /// The point on the curve `c` near `p` where it crosses the surfaces (Gauss-Newton on the
@@ -937,6 +1002,38 @@ pub(crate) fn replace_surfaces_checked(
         if !moved {
             continue;
         }
+        // Where two such curves cross (a wall, the round of its corner, the round of its rim
+        // and the torus between them all touch at one point: every pair of them is tangent
+        // there, and where a curve crosses a face it only touches is found to the root of
+        // the faces' own error; the wall's two edges cross squarely).
+        let on_lines = || {
+            let here: Vec<&(usize, Curve)> = tangent
+                .iter()
+                .filter(|(e, _)| b.edges[*e].v.contains(&v))
+                .collect();
+            let old = b.verts[v].p;
+            let along = |e: usize| {
+                let ed = &b.edges[e];
+                let t = if ed.v[0] == v { ed.t[0] } else { ed.t[1] };
+                ed.curve.tangent(t).try_normalize(tol::DEGENERATE)
+            };
+            for (i, (ea, ca)) in here.iter().enumerate() {
+                for (eb, cb) in &here[i + 1..] {
+                    let (Some(da), Some(db)) = (along(*ea), along(*eb)) else {
+                        continue;
+                    };
+                    if da.cross(&db).norm() < 0.5 {
+                        continue;
+                    }
+                    if let Some(p) = curves_meet(ca, cb, old)
+                        && fs.iter().all(|s| s.distance(&p) < tol::CONFUSION)
+                    {
+                        return Some(p);
+                    }
+                }
+            }
+            None
+        };
         // On a line where two faces stay tangent: where it crosses the other faces (the
         // tangent pair alone pins nothing along the line).
         let on_line = tangent
@@ -1006,6 +1103,7 @@ pub(crate) fn replace_surfaces_checked(
                 .then_some(p)
         };
         let p = on_pole()
+            .or_else(on_lines)
             .or(on_line)
             .or_else(on_seam)
             .or_else(|| patch_corner(&fs, b.verts[v].p))

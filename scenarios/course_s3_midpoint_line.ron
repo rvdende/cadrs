@@ -12,7 +12,7 @@ Scenario(
         WaitFor("sketch-dialog"),
         Click(ui("feature-top")),
         Key("N"),
-        Click(ui("sketch-line-caret")),
+        Hover(ui("sketch-line-caret")),
         WaitFor("sketch-variant-midpoint-line"),
         Screenshot("01-line-menu"),
         Click(ui("sketch-variant-midpoint-line")),

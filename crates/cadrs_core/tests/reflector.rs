@@ -8,7 +8,7 @@ use cadrs_core::samples::reflector as rf;
 #[test]
 fn the_fixture_is_current() {
     // `fixtures/reflector_standin.cadrs` is the stand-in document as `rf::document()` builds
-    // it. Regenerate it with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test reflector`.
+    // it. Regenerate it with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test core reflector::`.
     let doc = rf::document().unwrap();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/reflector_standin.cadrs");

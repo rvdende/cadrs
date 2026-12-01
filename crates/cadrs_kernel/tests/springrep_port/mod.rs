@@ -270,7 +270,9 @@ fn watertight_one(k: &NativeKernel, b: BodyId) {
         )
         .unwrap();
     let c = cadrs_kernel::testkit::tess::check_tri_mesh(&m);
-    assert!(c.is_watertight(), "mesh not watertight: {c:?}");
+    // (springrep's results need not be manifolds: a contact's sides, as many triangles each
+    // way, are closed too.)
+    assert!(c.is_closed_radial(), "mesh not watertight: {c:?}");
 }
 
 /// Valid, the volume and area to 1e-9 of themselves, and a watertight mesh.
@@ -328,6 +330,13 @@ impl Seq {
 /// their face uses counted together.
 pub fn four_face_edges(k: &NativeKernel, b: BodyId) -> usize {
     let edges = k.edges(b).unwrap();
+    // (Each edge's face uses from the body's own loops: an edge four faces use has two in its
+    // `EdgeInfo`, which names two faces.)
+    let body = k.get(b).unwrap();
+    let mut uses_of = vec![0usize; body.edges.len()];
+    for c in body.faces.iter().flat_map(|f| f.loops.iter().flatten()) {
+        uses_of[c.edge] += 1;
+    }
     let same = |a: &EdgeInfo, e: &EdgeInfo| {
         let close = |p: P3, q: P3| (p - q).norm() < 1e-6;
         close(a.mid, e.mid)
@@ -336,7 +345,10 @@ pub fn four_face_edges(k: &NativeKernel, b: BodyId) -> usize {
     };
     let mut groups: Vec<(EdgeInfo, usize)> = Vec::new();
     for e in edges {
-        let uses = e.faces.iter().filter(|f| f.is_some()).count();
+        let uses = uses_of
+            .get(e.id.0 as usize)
+            .copied()
+            .unwrap_or_else(|| e.faces.iter().filter(|f| f.is_some()).count());
         match groups.iter_mut().find(|(g, _)| same(g, &e)) {
             Some(g) => g.1 += uses,
             None => groups.push((e, uses)),

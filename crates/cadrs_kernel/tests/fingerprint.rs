@@ -7,7 +7,7 @@
 //! another machine must be identical (a difference is CPU- or build-dependent arithmetic).
 //! `CADRS_FINGERPRINT_HEAVY=1` adds slow cases (SMLib's bracket offsets, ~10 s each).
 
-mod meta_common;
+use crate::meta_common;
 
 use cadrs_kernel::native::{NativeKernel, smb};
 use cadrs_kernel::*;

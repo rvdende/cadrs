@@ -124,6 +124,8 @@ fn e1_six_bends_on_the_imported_flat_and_its_mass() {
 }
 
 /// E2's mass in Carbon Steel (kg): the stand-in's own value (its profile's arc is a trapezoid).
+/// Recorded, not yet checked by a test.
+#[allow(dead_code)]
 pub const E2_MASS: f64 = 0.111320;
 
 #[test]

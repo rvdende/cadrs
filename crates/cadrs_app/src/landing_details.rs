@@ -1833,7 +1833,6 @@ pub fn import_file(world: &mut World, path: &Path) {
             return;
         }
     };
-    let store = world.resource::<DocumentStore>().0.clone();
     let now = world.resource::<AppClock>().now();
     let user = world.resource::<UserProfile>().id.clone();
     let mut doc = cadrs_core::Document::new(stem);
@@ -1868,6 +1867,18 @@ pub fn import_file(world: &mut World, path: &Path) {
         return;
     }
     let meta = cadrs_core::DocumentMeta::new(&user, now);
+    add_imported_document(world, doc, meta, &file_name);
+}
+
+/// Stores `doc`, a document made from the file `file_name`, renders its thumbnail on its own
+/// thread, lists and selects it on the documents page, and offers to undo it.
+pub fn add_imported_document(
+    world: &mut World,
+    doc: cadrs_core::Document,
+    meta: cadrs_core::DocumentMeta,
+    file_name: &str,
+) {
+    let store = world.resource::<DocumentStore>().0.clone();
     let entry = match store.create(&doc, &meta) {
         Ok(e) => e,
         Err(e) => {
@@ -1906,7 +1917,7 @@ pub fn import_file(world: &mut World, path: &Path) {
     select(world, Pick::Doc(id), false);
     undo_toast(
         world,
-        tr_with("shell-details-imported", &[("name", file_name.as_str())]),
+        tr_with("shell-details-imported", &[("name", file_name)]),
     );
 }
 

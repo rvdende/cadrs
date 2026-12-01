@@ -236,6 +236,64 @@ fn an_internal_thread_cuts_into_a_tapped_hole_and_runs_through() {
     assert!(cut > 4.0 * 8.0 && cut < M10_PER_MM * 8.0, "{cut}");
 }
 
+/// #377: a thread's cylinder picked by its face starts from the open end: a stud's free end,
+/// not its shoulder on the plate; a through hole's either mouth; no edge for a flat face.
+#[test]
+fn a_cylinder_face_names_the_edge_at_its_open_end() {
+    let mut st = Studio::new();
+    let s = st.sketch(PlaneRef::Top, vec![circle(5.0), circle(15.0)]);
+    let regions = cadrs_sketch::region::regions(&st.g(s));
+    let ring = regions.iter().find(|r| !r.holes.is_empty()).unwrap();
+    let disc = regions.iter().find(|r| r.holes.is_empty()).unwrap();
+    st.extrude(ExtrudeFeature {
+        regions: vec![RegionRef::new(s, ring)],
+        depth: 5.0,
+        depth_expr: "5 mm".into(),
+        ..Default::default()
+    });
+    // The plate with a through hole: either mouth, and the hole is internal.
+    let plate = st.parts()[0].clone();
+    let hole = plate
+        .solid
+        .faces
+        .iter()
+        .position(|f| f.radius.is_some_and(|r| (r - 5.0).abs() < 1e-6))
+        .expect("the hole's face");
+    let e = cadrs_core::thread::face_edge(&plate.solid, hole).expect("a mouth");
+    let c = cadrs_core::thread::cylinder(&plate.solid, e).unwrap();
+    assert!(!c.external && close(c.height, 5.0, 1e-6), "{c:?}");
+    let flat = plate
+        .solid
+        .faces
+        .iter()
+        .position(|f| f.radius.is_none())
+        .unwrap();
+    assert_eq!(cadrs_core::thread::face_edge(&plate.solid, flat), None);
+
+    // A stud through it, joined: its wall above the plate runs from the shoulder (z = 5) to
+    // the free end (z = 20), where the thread starts.
+    st.extrude(ExtrudeFeature {
+        regions: vec![RegionRef::new(s, disc)],
+        depth: 20.0,
+        depth_expr: "20 mm".into(),
+        op: cadrs_core::document::BooleanOp::Add,
+        ..Default::default()
+    });
+    let parts = st.parts();
+    assert_eq!(parts.len(), 1);
+    let solid = &parts[0].solid;
+    let wall = solid
+        .faces
+        .iter()
+        .position(|f| f.radius.is_some_and(|r| (r - 5.0).abs() < 1e-6))
+        .expect("the stud's wall");
+    let e = cadrs_core::thread::face_edge(solid, wall).expect("the free end");
+    let c = cadrs_core::thread::cylinder(solid, e).unwrap();
+    assert!(c.external, "{c:?}");
+    assert!(close(c.start[2], 20.0, 1e-6) && c.dir[2] < -0.99, "{c:?}");
+    assert!(close(c.height, 15.0, 1e-6), "{c:?}");
+}
+
 #[test]
 fn a_shaft_of_no_standard_size_warns() {
     let mut st = Studio::new();

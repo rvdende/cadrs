@@ -5448,7 +5448,7 @@ impl NativeKernel {
             })
             .collect();
         if let Some(laws) = laws
-            && let Ok(r) = super::blend::fillet_laws_local(self, b0, &laws)
+            && let Ok(r) = super::blend::fillet_laws_local(self, b0, &laws, &[])
         {
             return Ok(Shape::Body(r.bodies[0]));
         }

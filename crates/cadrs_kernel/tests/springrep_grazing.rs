@@ -4,7 +4,7 @@
 //! The STEP fixtures `fixtures/springrep/grazing-tooth-{a,b}.step` are springrep's
 //! (tests/fixtures, MIT).
 
-mod springrep_port;
+use crate::springrep_port;
 
 use std::f64::consts::PI;
 
@@ -40,7 +40,6 @@ fn two_flanks_that_graze_share_the_same_sliver_whichever_is_first() {
 }
 
 #[test]
-#[ignore = "cadrs leaves an open shell or loses volume where cylinders lie a micron off each other's axis"]
 fn a_shaft_a_hair_off_its_bores_axis_shares_the_crescent_between_them() {
     let mut k = NativeKernel::new();
     let shaft = cylinder(
@@ -177,7 +176,7 @@ fn mouthed(k: &mut NativeKernel) -> BodyId {
 }
 
 #[test]
-#[ignore = "cadrs leaves an open shell or loses volume where cylinders lie a micron off each other's axis"]
+#[ignore = "below cadrs's merge distance: lowered 4.2e-6 into the mouth's cone, the insert's end cap meets the body only in a crescent at most 1.0e-6 wide (its circle outside the cone's, 5.2e-6 off its axis), the point tolerance (1e-6) itself; that cap is taken as its edge, the shell closed over it, and the volume integral of a solid 5.2e-6 thick is 1% off. springrep resolves it (a finer tolerance)"]
 fn an_insert_turned_a_hair_off_its_holes_axis_shares_the_crescent_between_them() {
     let mut k = NativeKernel::new();
     let holed = mouthed(&mut k);
@@ -210,7 +209,6 @@ fn an_insert_turned_a_hair_off_its_holes_axis_shares_the_crescent_between_them()
 }
 
 #[test]
-#[ignore = "cadrs leaves an open shell or loses volume where cylinders lie a micron off each other's axis"]
 fn an_insert_a_hair_off_its_holes_axis_with_its_end_a_hair_into_the_chamfer_is_valid() {
     let mut k = NativeKernel::new();
     let holed = mouthed(&mut k);

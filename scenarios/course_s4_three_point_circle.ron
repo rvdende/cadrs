@@ -16,7 +16,7 @@ Scenario(
         ClickWorld(-30, 4),
         Key("Escape"),
         Key("Escape"),
-        Click(ui("sketch-circle-caret")),
+        Hover(ui("sketch-circle-caret")),
         WaitFor("sketch-variant-3-point-circle"),
         Screenshot("01-circle-menu"),
         Click(ui("sketch-variant-3-point-circle")),

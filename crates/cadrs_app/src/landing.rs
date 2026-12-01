@@ -57,6 +57,7 @@ mod details;
 mod organize;
 #[path = "landing_public.rs"]
 mod public_panel;
+pub use details::add_imported_document;
 pub use details::import_file as import_mesh_document;
 pub use details::{DetailsTab, LandingDetails, Pick};
 
@@ -1657,8 +1658,8 @@ fn open_folder(dir: &std::path::Path) {
     }
 }
 
-/// The documents page's part of the app menu: the documents folder, the Trash and the labels
-/// (each shows its documents), with the one shown checked; while the Trash is shown, Empty
+/// The documents page's part of the app menu: the documents folder, Shared with me, Public, the
+/// Trash and the labels (each shows its documents), with the one shown checked; while the Trash is shown, Empty
 /// trash….
 pub(crate) fn app_entries(lib: &Library, filter: Filter) -> Vec<MenuEntry> {
     let mut labels: Vec<MenuEntry> = lib
@@ -1690,6 +1691,11 @@ pub(crate) fn app_entries(lib: &Library, filter: Filter) -> Vec<MenuEntry> {
             .icon("tag")
             .submenu(labels)
             .into(),
+        // #269: what others shared with this person is their own, so not in the list above.
+        MenuItem::new("app-shared-with-me", tr("shell-landing-shared-with-me"))
+            .icon("shared-with-me")
+            .checked(filter == Filter::SharedWithMe)
+            .into(),
         MenuItem::new("app-public", tr("shell-landing-public"))
             .icon("public")
             .checked(filter == Filter::Public)
@@ -1716,6 +1722,7 @@ pub(crate) fn app_entries(lib: &Library, filter: Filter) -> Vec<MenuEntry> {
 pub(crate) fn app_action(world: &mut World, item: &str) -> bool {
     match item {
         "app-open-folder" => open_documents_folder(world),
+        "app-shared-with-me" => show_filter(world, Filter::SharedWithMe),
         "app-public" => show_filter(world, Filter::Public),
         "app-trash" => show_filter(world, Filter::Trash),
         "app-empty-trash" => {

@@ -135,6 +135,23 @@ pub enum SketchOp {
         axis: CurveRef,
         curves: Vec<CurveId>,
     },
+    /// Patterns curves and lone points (the sketch Pattern tool, #346): copies in rows or round
+    /// a centre, each tied to the seed so editing the seed moves them (see
+    /// [`crate::pattern::add`]).
+    AddPattern {
+        kind: crate::pattern::PatternKind,
+        curves: Vec<CurveId>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        points: Vec<PointId>,
+    },
+    /// Changes a sketch pattern's count, spacing, direction or angle: its copies are made
+    /// again from the seed ([`crate::pattern::edit`]).
+    EditPattern {
+        id: crate::PatternId,
+        kind: crate::pattern::PatternKind,
+    },
+    /// Deletes a sketch pattern and its copies, keeping the seed ([`crate::pattern::delete`]).
+    DeletePattern { id: crate::PatternId },
     /// Offsets a chain of curves (from [`crate::edit::chain_of`]) by `distance`, to the left of
     /// its direction of travel or the right, with a driving offset dimension whose label sits
     /// at `label` (its `offset`, `along`). See [`crate::edit::offset`].
@@ -304,6 +321,13 @@ impl SketchOp {
             SketchOp::SetDimensionExpr { .. } => "Edit dimension".into(),
             SketchOp::AddConstraints(_) => "Add constraints".into(),
             SketchOp::Mirror { .. } => "Mirror".into(),
+            SketchOp::AddPattern {
+                kind: crate::pattern::PatternKind::Linear { .. },
+                ..
+            } => "Linear pattern".into(),
+            SketchOp::AddPattern { .. } => "Circular pattern".into(),
+            SketchOp::EditPattern { .. } => "Edit pattern".into(),
+            SketchOp::DeletePattern { .. } => "Delete pattern".into(),
             SketchOp::Offset { .. } => "Offset".into(),
             SketchOp::Scale { .. } => "Scale sketch".into(),
             SketchOp::AddPoint { .. } => "Add point".into(),
@@ -967,6 +991,13 @@ impl SketchOp {
                 Ok(())
             }
             SketchOp::Mirror { axis, curves } => crate::edit::mirror(s, *axis, curves).map(|_| ()),
+            SketchOp::AddPattern {
+                kind,
+                curves,
+                points,
+            } => crate::pattern::add(s, *kind, curves, points).map(|_| ()),
+            SketchOp::EditPattern { id, kind } => crate::pattern::edit(s, *id, *kind),
+            SketchOp::DeletePattern { id } => crate::pattern::delete(s, *id),
             SketchOp::Offset {
                 chain,
                 distance,

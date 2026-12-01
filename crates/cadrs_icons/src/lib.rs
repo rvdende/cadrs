@@ -3,7 +3,8 @@
 //! Every icon uses a 24x24 view box and is one of four [`Kind`]s: shaded isometric solids for
 //! features, flat sketch tools, and ink-drawn glyphs and UI icons that an app can tint. Each
 //! icon ships a light-theme and a dark-theme SVG; for any other theme, [`Icon::recolor`] swaps in
-//! your own [`Palette`], and [`Icon::tinted`] paints a glyph or UI icon in any colour.
+//! your own [`Palette`], and [`Icon::tinted`] paints a glyph or UI icon in any colour. Solid and
+//! sketch icons also ship a plain line drawing in one colour ([`Icon::mono`]), for a mono style.
 
 mod palette;
 
@@ -88,6 +89,17 @@ impl Icon {
             .replace(&Palette::LIGHT.ink.to_hex(), "currentColor")
     }
 
+    /// The icon's drawing for a mono style: a line drawing in ink alone
+    /// ([`Palette::LIGHT`]'s), to be painted in one colour. Glyph and line icons have none of
+    /// their own (they are line drawings already: paint their accent as their ink); nor do the
+    /// solid icons no mono drawing has been made for yet, which an app can draw by their
+    /// outlines.
+    pub fn mono(&self) -> Option<&'static str> {
+        MONO.iter()
+            .find(|(name, _)| *name == self.name)
+            .map(|(_, svg)| *svg)
+    }
+
     /// Whether the icon has any accent-coloured detail. Apps that tint by multiplying a
     /// single-colour raster need a second layer (or a pre-coloured raster) for these.
     pub fn has_accent(&self) -> bool {
@@ -110,6 +122,15 @@ macro_rules! icons {
 
         /// Every icon, grouped by kind in toolbar order.
         pub const ALL: &[Icon] = &[$($konst),*];
+    };
+}
+
+macro_rules! mono_icons {
+    ($($file:literal),* $(,)?) => {
+        /// The mono drawings ([`Icon::mono`]), by icon name.
+        const MONO: &[(&str, &str)] = &[
+            $(($file, include_str!(concat!("../icons/mono/", $file, ".svg")))),*
+        ];
     };
 }
 
@@ -176,6 +197,26 @@ mod tests {
                 rest = &rest[at + 9..];
             }
         }
+    }
+
+    #[test]
+    fn mono_drawings_are_ink_alone() {
+        let ink = Palette::LIGHT.ink.to_hex();
+        for icon in ALL {
+            let Some(svg) = icon.mono() else {
+                // Solid icons may lack one; sketch icons never do.
+                assert_ne!(icon.kind, Kind::Sketch, "{}", icon.name);
+                continue;
+            };
+            assert!(!icon.kind.is_tintable(), "{}", icon.name);
+            assert_eq!(
+                svg.matches("=\"#").count(),
+                svg.matches(&format!("=\"{ink}\"")).count(),
+                "{} uses a colour other than ink",
+                icon.name
+            );
+        }
+        assert!(EXTRUDE.mono().is_some() && UNDO.mono().is_none());
     }
 
     #[test]

@@ -564,7 +564,7 @@ fn sync_update_button(
             (n, _) => tr_with("drawing-update-views-stale", &[("count", &n.to_string())]),
         };
         let want_tip = Tooltip::new(text);
-        if tip != Some(&want_tip) {
+        if !tip.is_some_and(|t| t.says_the_same(&want_tip)) {
             commands.entity(e).insert(want_tip);
         }
     }

@@ -35,6 +35,7 @@ pub mod direct_edit_ui;
 #[cfg(test)]
 mod docs_reference;
 pub mod document;
+pub mod dome_ui;
 pub mod draft_ui;
 pub mod drawing;
 pub mod drawing_sections;
@@ -72,9 +73,14 @@ pub mod linked_session;
 pub mod manipulator;
 pub mod mass_props;
 pub mod material_dialog;
+pub mod sketch3d_ui;
+pub mod solidworks_import;
+pub mod wrap_ui;
 // The MCP server listens on a port: not in the browser build (`tools/web`).
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod mcp_assembly;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp_board;
 #[cfg(not(target_arch = "wasm32"))]
@@ -105,6 +111,7 @@ pub mod rebuild_indicator;
 pub mod rebuild_rows;
 pub mod reference_manager;
 pub mod region_select;
+pub mod rename_key;
 pub mod render_ui;
 pub mod repair;
 pub mod replace_reference;
@@ -135,6 +142,7 @@ pub mod sketch_entity_tools;
 pub mod sketch_glyphs;
 pub mod sketch_links;
 pub mod sketch_modify_tools;
+pub mod sketch_pattern;
 pub mod sketch_text;
 pub mod sketch_tools;
 pub mod spacemouse;
@@ -146,6 +154,8 @@ pub mod tab_preview;
 pub mod thread_ui;
 pub mod threads_ui;
 pub mod thumbnail;
+pub mod tool_demo;
+pub mod tool_details;
 pub mod tool_input;
 pub mod top_bar;
 pub mod transform_ui;
@@ -1026,6 +1036,7 @@ impl Plugin for CadrsAppPlugin {
             .add_plugins((
                 sketch_diagnostics::SketchDiagnosticsPlugin,
                 feature_menu::FeatureMenuPlugin,
+                sketch_pattern::SketchPatternPlugin,
             ))
             // P3I.6: the flat pattern export and the sketch's Insert DXF or DWG.
             .add_plugins((
@@ -1095,6 +1106,8 @@ impl Plugin for CadrsAppPlugin {
                 variables_ui::VariablesPlugin,
                 node_view::NodeViewPlugin,
                 hide_key::HideKeyPlugin,
+                rename_key::RenameKeyPlugin,
+                tool_demo::ToolDemoPlugin,
                 variable_studio_ui::VariableStudioUiPlugin,
                 scale_ui::ScalePlugin,
                 threads_ui::ThreadsPlugin,
@@ -1108,6 +1121,7 @@ impl Plugin for CadrsAppPlugin {
             .add_plugins((
                 import_dialog::ImportDialogPlugin,
                 import_file::ImportFilePlugin,
+                solidworks_import::SolidWorksImportPlugin,
                 picture::PicturePlugin,
                 file_drop::FileDropPlugin,
                 drop_import::DropImportPlugin,

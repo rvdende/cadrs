@@ -581,7 +581,10 @@ fn complete(
             all_around: specs.all_around,
         }),
         (AnnTool::Dimension(t), _) => {
-            AnnotationKind::Dimension(ann::propose(t, v, g, picks, cursor)?)
+            let mut d = ann::propose(t, v, g, picks, cursor)?;
+            // #307: a distance's value sits in the middle of its span unless placed outside it.
+            ann::centre_text_between(v, g, &mut d);
+            AnnotationKind::Dimension(d)
         }
         (AnnTool::HoleCallout, [p]) => AnnotationKind::HoleCallout(HoleCallout {
             edge: *p.edge(),
@@ -1564,8 +1567,10 @@ pub fn open_tool_menu(world: &mut World, button: Entity, which: &str) {
         }
     }
     let mut commands = world.commands();
-    let anchor = open_context_menu(
+    // (Opened by hovering the button: its click starts the tool it shows.)
+    let anchor = cadrs_ui::open_hover_menu(
         &mut commands,
+        button,
         Vec2::new(left, bottom + 2.0),
         menu.build(&theme),
     );

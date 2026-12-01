@@ -93,7 +93,9 @@ use bevy::prelude::*;
 pub use action_row::{ActionRow, ActionRowAction};
 pub use anim::{FadeIn, FinishAnimations};
 pub use avatar::Avatar;
-pub use button::{Button, ButtonSize, ButtonVariant, IconButton};
+pub use button::{
+    Button, ButtonSize, ButtonVariant, IconButton, ToolDetail, ToolTooltip, TooltipDetails,
+};
 pub use checkbox::{Checkbox, CheckboxChange, CheckboxState};
 pub use collapsible::{Collapsible, CollapsibleState, CollapsibleToggled};
 pub use color_editor::{
@@ -142,7 +144,7 @@ pub use file_picker::{
 pub use float_bar::FloatBar;
 pub use floating_panel::{FloatingPanel, FloatingPanelBody, FloatingPanelClose, panel_caption};
 pub use grid_cell::{GridCell, GridCellCommit, GridCellEdit, GridCellState, focus_cell};
-pub use icon::{Icon, IconAtlas, icon};
+pub use icon::{AlwaysColoured, Icon, IconAtlas, IconStyle, icon};
 pub use inline_edit::{
     DoubleClick, DoubleClickable, InlineEdit, InlineEditCancel, InlineEditCommit, InlineEditLabel,
     InlineEditOptions, begin_inline_edit,
@@ -154,8 +156,9 @@ pub use input::{
 pub use jog_slider::{JogSlider, JogSliderChange, JogSliderState};
 pub use list::{GridItem, ListItem};
 pub use menu::{
-    ContextMenuRequested, ContextMenuTarget, Menu, MenuAction, MenuEntry, MenuHeader, MenuItem,
-    close_all_menus, open_context_menu, open_menu,
+    ContextMenuRequested, ContextMenuTarget, HoverMenu, HoverMenuAnchor, HoverMenuOnly,
+    HoverMenuRequested, Menu, MenuAction, MenuEntry, MenuHeader, MenuItem, MenuItemLabel,
+    close_all_menus, open_context_menu, open_hover_menu, open_menu,
 };
 pub use name_popup::{NamePopup, NamePopupCancel, NamePopupCommit};
 pub use path_field::{
@@ -186,7 +189,7 @@ pub use spinner::Spinner;
 pub use splitter::{
     HoverCursor, Splitter, SplitterMoved, horizontal_splitter, left_edge, top_edge,
 };
-pub use style::{ForceState, InheritFg, Selected, StateColors, VisualState, Visuals};
+pub use style::{ForceState, InheritFg, KeepHover, Selected, StateColors, VisualState, Visuals};
 pub use surface::RenderSurface;
 pub use switch::{Switch, SwitchChange, SwitchState};
 pub use tab_strip::{TabStrip, TabStripSelect, TabStripState, select_tab};
@@ -204,7 +207,7 @@ pub use toast::{
     show_toast_for, toast_action,
 };
 pub use toolbar::{Kbd, ToolButton, toolbar_separator};
-pub use tooltip::{Tooltip, TooltipStyle};
+pub use tooltip::{Tooltip, TooltipFigure, TooltipStyle};
 pub use tree::{TreeItem, TreeRowToggle, TreeRowToggled, TreeToggle, tree_guide};
 pub use variable_list::{
     ListedVariable, NewVariable, VariableList, VariableListNode, complete_variable, list_key,

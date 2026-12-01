@@ -278,7 +278,7 @@ fn a_leaning_edges_round_creases_into_diagonal_rounds_at_both_ends() {
 }
 
 #[test]
-#[ignore = "cadrs's fillet or chamfer end against a face it meets at a glancing angle, or past a short edge, is off"]
+#[ignore = "cadrs has no end where one rail leaves into a face (the ramp) that shares no edge with the other rail's face: the block-face rail should stop on the ramp's plane (z = 11), the ramp growing over the round's end and the wall gaining the triangle above the 1 mm top; it runs to the block's top instead (0.13 more)"]
 fn a_concave_round_past_a_short_edge_is_trimmed_by_the_ramp_beyond_it() {
     // A strut 10 × 10 × 10 (x 0–10, y ±5) against a block (x 10–15, y ±15, z 0–15), its top cut
     // back above z = x + 1, which leaves a 1 mm edge of its top at the block. The R2 rounds where

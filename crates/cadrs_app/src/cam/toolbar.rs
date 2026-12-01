@@ -33,8 +33,11 @@ pub fn toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
             .dropdown(true)
             .tooltip(tr("cam-insert-tooltip"))
             .build(t),
+        // Its menu opens as the pointer comes over it, or on a click.
+        cadrs_ui::HoverMenu,
+        cadrs_ui::HoverMenuOnly,
         observe(
-            |ev: On<Activate>,
+            |ev: On<cadrs_ui::HoverMenuRequested>,
              q: Query<(&UiGlobalTransform, &ComputedNode)>,
              theme: Res<Theme>,
              mut commands: Commands| {
@@ -58,7 +61,8 @@ pub fn toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                     .item(
                         MenuItem::new("cam-insert-stock", tr("cam-insert-stock")).icon("cam-stock"),
                     );
-                let anchor = open_context_menu(&mut commands, at, menu.build(&theme));
+                let anchor =
+                    cadrs_ui::open_hover_menu(&mut commands, ev.entity, at, menu.build(&theme));
                 commands
                     .entity(anchor)
                     .insert((InsertMenu, DespawnOnExit(AppState::Document)));

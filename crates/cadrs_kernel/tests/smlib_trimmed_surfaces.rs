@@ -9,7 +9,7 @@
 //! - `my_test_tsurf_cyl_creation_fast/2d/3d` timing loops, `my_test_tsurf_insert_edge`: SMLib's own face-building calls (timings, `InsertEdge`), nothing asserted
 #![allow(clippy::all)]
 
-mod smlib_common;
+use crate::smlib_common;
 #[allow(unused_imports)]
 use smlib_common::*;
 

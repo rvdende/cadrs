@@ -333,9 +333,12 @@ fn label_direction(t: &Text, taken: &[(Pt, Pt)]) -> f64 {
     }
 }
 
+/// A Horizon flag's box in the label's frame: `(x0, x1, hh)`, see [`flag_box`].
+type FlagBox = (Nm, Nm, Nm);
+
 /// A Horizon flag's box in the label's frame (`t.at` the origin, `dir` along +x): from `x0` to
 /// `x1` along, `hh` either side.
-fn flag_box(t: &Text) -> (Nm, Nm, Nm) {
+fn flag_box(t: &Text) -> FlagBox {
     let size = t.style.size.h;
     let len = font::line_width(&t.text, &t.style).round() as Nm;
     let pad = size / 4;
@@ -344,7 +347,7 @@ fn flag_box(t: &Text) -> (Nm, Nm, Nm) {
 
 /// The pieces of the segment `a`–`b` outside the flags' boxes (a wire under a label's flag
 /// gives way to its text).
-fn outside_flags(a: Pt, b: Pt, flags: &[(Pt, f64, (Nm, Nm, Nm))]) -> Vec<(Pt, Pt)> {
+fn outside_flags(a: Pt, b: Pt, flags: &[(Pt, f64, FlagBox)]) -> Vec<(Pt, Pt)> {
     // The parts of the segment (as 0..1) each box covers.
     let mut cut: Vec<(f64, f64)> = Vec::new();
     for (at, dir, (x0, x1, hh)) in flags {
@@ -780,7 +783,7 @@ pub fn schematic(sch: &Schematic, sheet: usize, th: &SchematicTheme, hl: &Highli
         .map(|w| (w.a, w.b))
         .chain(pin_lines.iter().copied())
         .collect();
-    let flags: Vec<(uuid::Uuid, Pt, f64, (Nm, Nm, Nm))> = if th.horizon {
+    let flags: Vec<(uuid::Uuid, Pt, f64, FlagBox)> = if th.horizon {
         sh.labels
             .iter()
             .filter(|l| l.text.visible && !l.text.text.is_empty())
@@ -792,7 +795,7 @@ pub fn schematic(sch: &Schematic, sheet: usize, th: &SchematicTheme, hl: &Highli
     } else {
         Vec::new()
     };
-    let boxes: Vec<(Pt, f64, (Nm, Nm, Nm))> = flags
+    let boxes: Vec<(Pt, f64, FlagBox)> = flags
         .iter()
         .map(|(_, at, dir, b)| (*at, *dir, *b))
         .collect();

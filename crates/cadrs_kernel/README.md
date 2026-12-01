@@ -291,7 +291,7 @@ Debug output (on stderr; results don't change):
   the DRAW harness's edge order (`explode e`, test code).
 - `CADRS_DUMP_DIR=<dir>`: shells, fillets and chamfers write their input body (exact bytes) and
   parameters there, with the outcome; slow mass properties too. `tests/native_debug.rs` replays
-  them (`CADRS_REPRO=<file.body> cargo test -r -p cadrs_kernel --test native_debug debug_repro_shell`).
+  them (`CADRS_REPRO=<file.body> cargo test -r -p cadrs_kernel --test kernel native_debug::debug_repro_shell`).
 
 Debug switches that **change results** (to isolate a stage when a case fails; never set them
 otherwise):
@@ -325,7 +325,7 @@ checkout), `CADRS_SMLIB_ORACLE`
 `PROPTEST_CASES`, `FUZZ_TRACE`, `FUZZ_REPRO` (`tests/fuzz_readers.rs`) and the `CADRS_REPRO*`
 inputs of `tests/native_debug.rs`'s replays.
 
-**Status.** All 84 conformance cases pass (`cargo test -r -p cadrs_kernel --test conformance`,
+**Status.** All 84 conformance cases pass (`cargo test -r -p cadrs_kernel --test kernel conformance::`,
 about 3 s). The measured state of every suite is the gate's: `tools/kernel_gate.sh` (below). At
 the last full gate (2026-10-23) about 6550 cases passed and about 486 were known failures
 (each listed with its reason), most of them in the OCCT DRAW suites since removed (2026-11-09:

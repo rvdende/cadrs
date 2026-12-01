@@ -81,7 +81,9 @@ pub fn first_field(t: TransformType) -> AppliedField {
         TransformType::TranslateByDistance => AppliedField::TransformDirection,
         TransformType::MateConnectors => AppliedField::TransformFrom,
         TransformType::Rotate => AppliedField::TransformAxis,
-        TransformType::ScaleUniformly => AppliedField::TransformScalePoint,
+        TransformType::ScaleUniformly | TransformType::ScaleXyz => {
+            AppliedField::TransformScalePoint
+        }
         TransformType::TranslateXyz | TransformType::CopyInPlace => AppliedField::TransformParts,
     }
 }
@@ -241,7 +243,7 @@ pub fn references(kind: &FeatureKind, cache: &PartCache) -> Vec<Pick> {
             AxisRef::Connector(c) => crate::pattern::connector_pick(c),
             AxisRef::Origin(o) => Some(Pick::OriginAxis(*o)),
         })),
-        TransformType::ScaleUniformly => out.extend(
+        TransformType::ScaleUniformly | TransformType::ScaleXyz => out.extend(
             x.scale_point
                 .iter()
                 .filter_map(crate::pattern::connector_pick),
@@ -434,6 +436,7 @@ fn transform_type_text(ty: TransformType) -> String {
         TransformType::Rotate => "model-transform-rotate",
         TransformType::CopyInPlace => "model-transform-copy-in-place",
         TransformType::ScaleUniformly => "model-transform-scale-uniformly",
+        TransformType::ScaleXyz => "model-transform-scale-xyz",
     })
 }
 
@@ -599,6 +602,39 @@ pub(crate) fn body(
                     None,
                 );
             }
+            TransformType::ScaleXyz => {
+                list(
+                    b,
+                    t,
+                    "transform-scale-point-field",
+                    &tr("model-transform-scale-point"),
+                    Role::TransformScalePoint,
+                    items_of(Role::TransformScalePoint),
+                    active(AppliedField::TransformScalePoint),
+                );
+                for (i, (name, key, role)) in [
+                    (
+                        "transform-scale-x",
+                        "model-transform-scale-x",
+                        Role::TransformScaleX,
+                    ),
+                    (
+                        "transform-scale-y",
+                        "model-transform-scale-y",
+                        Role::TransformScaleY,
+                    ),
+                    (
+                        "transform-scale-z",
+                        "model-transform-scale-z",
+                        Role::TransformScaleZ,
+                    ),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    number(b, t, name, &tr(key), role, &x.scale_xyz_expr[i], None);
+                }
+            }
         }
         if x.transform_type != TransformType::CopyInPlace {
             b.spawn(
@@ -624,6 +660,9 @@ pub(crate) fn number_text(kind: &FeatureKind, role: Role) -> Option<String> {
         Role::TransformZ => x.dz_expr.clone(),
         Role::TransformAngle => x.angle_expr.clone(),
         Role::TransformScale => x.scale_expr.clone(),
+        Role::TransformScaleX => x.scale_xyz_expr[0].clone(),
+        Role::TransformScaleY => x.scale_xyz_expr[1].clone(),
+        Role::TransformScaleZ => x.scale_xyz_expr[2].clone(),
         _ => return None,
     })
 }
@@ -674,7 +713,13 @@ pub(crate) fn is_signed(role: Role) -> bool {
 
 /// The scale: a plain number greater than zero.
 pub(crate) fn is_plain(role: Role) -> bool {
-    role == Role::TransformScale || crate::thread_ui::is_plain(role)
+    matches!(
+        role,
+        Role::TransformScale
+            | Role::TransformScaleX
+            | Role::TransformScaleY
+            | Role::TransformScaleZ
+    ) || crate::thread_ui::is_plain(role)
 }
 
 pub(crate) fn is_angle(role: Role) -> bool {
@@ -689,6 +734,9 @@ pub(crate) fn number_label(role: Role) -> Option<&'static str> {
         Role::TransformZ => "Z",
         Role::TransformAngle => "Angle",
         Role::TransformScale => "Scale",
+        Role::TransformScaleX => "X scale",
+        Role::TransformScaleY => "Y scale",
+        Role::TransformScaleZ => "Z scale",
         r => return crate::thread_ui::number_label(r),
     })
 }
@@ -706,6 +754,9 @@ pub(crate) fn set_number(k: &mut FeatureKind, role: Role, v: f64, expr: String) 
         Role::TransformZ => (&mut x.dz, &mut x.dz_expr),
         Role::TransformAngle => (&mut x.angle, &mut x.angle_expr),
         Role::TransformScale => (&mut x.scale, &mut x.scale_expr),
+        Role::TransformScaleX => (&mut x.scale_xyz[0], &mut x.scale_xyz_expr[0]),
+        Role::TransformScaleY => (&mut x.scale_xyz[1], &mut x.scale_xyz_expr[1]),
+        Role::TransformScaleZ => (&mut x.scale_xyz[2], &mut x.scale_xyz_expr[2]),
         _ => return,
     };
     *value = v;

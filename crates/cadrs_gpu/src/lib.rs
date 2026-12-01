@@ -73,8 +73,10 @@ impl Gpu {
             }))
             .ok()?;
         let code: Vec<u32> = SPV_F64
-            .chunks_exact(4)
-            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| u32::from_le_bytes(*b))
             .collect();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("cadrs_gpu_kernels"),
@@ -218,11 +220,13 @@ impl Gpu {
             (jobs.len() * NQ * 8) as u64,
             jobs.len() as u32,
         );
-        out.chunks_exact(NQ * 8)
+        out.as_chunks::<{ NQ * 8 }>()
+            .0
+            .iter()
             .map(|ch| {
                 let mut r = [0.0; NQ];
-                for (i, x) in ch.chunks_exact(8).enumerate() {
-                    r[i] = f64::from_le_bytes(x.try_into().unwrap());
+                for (i, x) in ch.as_chunks::<8>().0.iter().enumerate() {
+                    r[i] = f64::from_le_bytes(*x);
                 }
                 r
             })

@@ -2327,7 +2327,7 @@ fn debug_sector_arc_and_side() -> cadrs_kernel::Result<()> {
 
 /// Reads every `.brep` under `CADRS_OCCT_DATA` and reports which fail (and why, by kind).
 #[test]
-#[ignore]
+#[ignore = "a debugging aid, run by hand: set CADRS_OCCT_DATA"]
 fn debug_read_occt_dataset() {
     let Ok(dir) = std::env::var("CADRS_OCCT_DATA") else {
         return;
@@ -2407,7 +2407,7 @@ fn walk(d: &std::path::Path) -> Vec<std::path::PathBuf> {
 /// Replays a dumped chamfer: CADRS_REPRO_CHAMFER=<file.body>, CADRS_REPRO_EDGES=<e,e,…>,
 /// CADRS_REPRO_D=<distance> (equal distance; two with CADRS_REPRO_D2=<second>).
 #[test]
-#[ignore]
+#[ignore = "a debugging aid, run by hand: set CADRS_REPRO_CHAMFER"]
 fn debug_repro_chamfer() {
     let Ok(path) = std::env::var("CADRS_REPRO_CHAMFER") else {
         return;
@@ -2454,7 +2454,7 @@ fn debug_repro_chamfer() {
 /// Prints an edge boolean's pieces: CADRS_EBOP_A=<file>, CADRS_EBOP_B=<file> (object a, tool b),
 /// CADRS_EBOP_OP=common|cut|fuse.
 #[test]
-#[ignore]
+#[ignore = "a debugging aid, run by hand: set CADRS_EBOP_A"]
 fn debug_edge_bop() {
     let (Ok(a), Ok(b)) = (std::env::var("CADRS_EBOP_A"), std::env::var("CADRS_EBOP_B")) else {
         return;
@@ -2513,7 +2513,7 @@ fn debug_edge_bop() {
 
 /// The distance from edge set A's points to B's edges along A (CADRS_EBOP_A, CADRS_EBOP_B).
 #[test]
-#[ignore]
+#[ignore = "a debugging aid, run by hand: set CADRS_EBOP_A"]
 fn debug_edge_gap() {
     let (Ok(a), Ok(b)) = (std::env::var("CADRS_EBOP_A"), std::env::var("CADRS_EBOP_B")) else {
         return;
@@ -2544,7 +2544,7 @@ fn debug_edge_gap() {
 
 /// A boolean of two OCCT data files: CADRS_RB_A, CADRS_RB_B, CADRS_RB_OP=common|cut|fuse.
 #[test]
-#[ignore]
+#[ignore = "a debugging aid, run by hand: set CADRS_RB_A"]
 fn debug_restore_bop() {
     let (Ok(a), Ok(b)) = (std::env::var("CADRS_RB_A"), std::env::var("CADRS_RB_B")) else {
         return;
@@ -2605,7 +2605,7 @@ fn debug_restore_bop() {
 /// Lists a chamfer result's faces (kind, area, normal, centre): CADRS_REPRO_CHAMFER,
 /// CADRS_REPRO_EDGES, CADRS_REPRO_D.
 #[test]
-#[ignore]
+#[ignore = "a debugging aid, run by hand: set CADRS_REPRO_CHAMFER"]
 fn debug_chamfer_faces() {
     let Ok(path) = std::env::var("CADRS_REPRO_CHAMFER") else {
         return;
@@ -2653,7 +2653,7 @@ fn debug_chamfer_faces() {
 
 /// The area of lofts with known answers (a cone from a circle to an apex, a frustum).
 #[test]
-#[ignore]
+#[ignore = "a debugging aid, run by hand"]
 fn debug_loft_area() {
     use cadrs_kernel::native::NativeKernel;
     let mut k = NativeKernel::new();
@@ -2679,7 +2679,7 @@ fn debug_loft_area() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "a debugging aid, run by hand: set CADRS_OCCT_DATA"]
 fn debug_restore_shapes() {
     use cadrs_kernel::native::NativeKernel;
     let mut k = NativeKernel::new();
@@ -2698,7 +2698,7 @@ fn debug_restore_shapes() {
 
 /// Reads every .brep under CADRS_BREP_DIR and prints what it gives (validity, volume, area).
 #[test]
-#[ignore]
+#[ignore = "a debugging aid, run by hand: set CADRS_BREP_DIR"]
 fn debug_read_brep_dir() {
     use cadrs_kernel::native::brep_occt;
     let Ok(dir) = std::env::var("CADRS_BREP_DIR") else {
@@ -2740,7 +2740,7 @@ fn debug_read_brep_dir() {
 
 /// Reads every .smb under CADRS_SMB_DIR (recursively) and prints what it gives.
 #[test]
-#[ignore]
+#[ignore = "a debugging aid, run by hand: set CADRS_SMB_DIR"]
 fn debug_read_smb_dir() {
     use cadrs_kernel::native::{mass, smb};
     let Ok(dir) = std::env::var("CADRS_SMB_DIR") else {
@@ -2803,7 +2803,7 @@ fn debug_read_smb_dir() {
 
 /// Free edges and sizes of a restored file before and after sewing (CADRS_FILE, CADRS_TOL).
 #[test]
-#[ignore]
+#[ignore = "a debugging aid, run by hand: set CADRS_FILE"]
 fn debug_sew_file() {
     use cadrs_kernel::native::NativeKernel;
     let Ok(f) = std::env::var("CADRS_FILE") else {
@@ -2829,7 +2829,7 @@ fn debug_sew_file() {
 /// One SMLib fillet case's edges (CADRS_SMB file, CADRS_EDGES "a b c" file indices): what they
 /// map to and what they are.
 #[test]
-#[ignore]
+#[ignore = "a debugging aid, run by hand: set CADRS_SMB"]
 fn debug_smb_edges() {
     use cadrs_kernel::native::smb;
     let Ok(f) = std::env::var("CADRS_SMB") else {
@@ -2879,7 +2879,7 @@ fn debug_smb_edges() {
 /// One SMLib case's result (CADRS_SMB file, CADRS_EDGES file indices, CADRS_R radius): faces
 /// with their kinds and loop sizes.
 #[test]
-#[ignore]
+#[ignore = "a debugging aid, run by hand: set CADRS_SMB"]
 fn debug_smb_fillet() {
     use cadrs_kernel::native::{NativeKernel, smb};
     use cadrs_kernel::{EdgeId, Kernel};
@@ -4989,5 +4989,107 @@ fn debug_gears() {
                 );
             }
         }
+    }
+}
+
+/// Checks a dumped body (CADRS_DUMP_DIR): CADRS_REPRO=<file.body>; prints `Body::check`'s
+/// problems and each face's surface kind.
+#[test]
+fn debug_check_body() {
+    let Ok(path) = std::env::var("CADRS_REPRO") else {
+        return;
+    };
+    let b = cadrs_kernel::native::bodyio::read(&std::fs::read(path).unwrap()).unwrap();
+    for (i, f) in b.faces.iter().enumerate() {
+        let d = format!("{:?}", f.surf);
+        eprintln!("face {i}: {}", &d[..d.len().min(400)]);
+    }
+    eprintln!("check: {:?}", b.check());
+}
+
+/// Imports a STEP file and checks its bodies: CADRS_REPRO_STEP=<file.step>.
+#[test]
+fn debug_check_step() {
+    let Ok(path) = std::env::var("CADRS_REPRO_STEP") else {
+        return;
+    };
+    let mut k = NativeKernel::new();
+    let ids =
+        cadrs_kernel::native::exchange::import_step(&mut k, &std::fs::read(path).unwrap()).unwrap();
+    for id in ids {
+        let b = k.get(id).unwrap();
+        let healed;
+        let b = if std::env::var_os("CADRS_REPRO_HEAL").is_some() {
+            let mut h = (**b).clone();
+            cadrs_kernel::native::heal::same_parameter(&mut h, 1e-6);
+            healed = h;
+            &healed
+        } else {
+            &**b
+        };
+        let bad = b.check();
+        eprintln!(
+            "body {id:?}: {} faces, {} problems: {:?}",
+            b.faces.len(),
+            bad.len(),
+            bad.iter().take(4).collect::<Vec<_>>()
+        );
+        if std::env::var_os("CADRS_REPRO_FACES").is_some() {
+            for (fi, f) in b.faces.iter().enumerate() {
+                if !bad.iter().any(|x| x.starts_with(&format!("face {fi} "))) {
+                    continue;
+                }
+                if let cadrs_kernel::native::surface::Surface::Nurbs(n) = &f.surf {
+                    eprintln!("face {fi} range {:?}", n.range());
+                }
+                for (li, l) in f.loops.iter().enumerate() {
+                    for (ci, c) in l.iter().enumerate() {
+                        let e = &b.edges[c.edge];
+                        let (a, z) = (c.pc.point(e.t[0]), c.pc.point(e.t[1]));
+                        eprintln!(
+                            "  loop {li} co {ci} edge {} fwd {} pc ({:.4},{:.4}) -> ({:.4},{:.4}) deg {}",
+                            c.edge, c.fwd, a.x, a.y, z.x, z.y, e.degenerate
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Times the tessellation of a dumped body (CADRS_DUMP_DIR's `slow-tess-*.body`):
+/// CADRS_REPRO_TESS=<file.body>, at the display's fast quality and 0.05 mm.
+#[test]
+fn debug_repro_tess() {
+    let Ok(path) = std::env::var("CADRS_REPRO_TESS") else {
+        return;
+    };
+    let mut k = NativeKernel::new();
+    let b = k.insert(cadrs_kernel::native::bodyio::read(&std::fs::read(path).unwrap()).unwrap());
+    for (what, mode) in [
+        ("fast", cadrs_kernel::TessQuality::Fast),
+        ("accurate", cadrs_kernel::TessQuality::Accurate),
+    ] {
+        let t = std::time::Instant::now();
+        let m = k
+            .tessellate_quality(
+                b,
+                cadrs_kernel::Tessellation {
+                    deflection: 0.05,
+                    ..Default::default()
+                },
+                mode,
+            )
+            .unwrap();
+        eprintln!(
+            "{what}: {:?}, {} triangles",
+            t.elapsed(),
+            m.indices.len() / 3
+        );
+        let mut per = std::collections::BTreeMap::<u64, usize>::new();
+        for f in &m.triangle_faces {
+            *per.entry(f.0).or_default() += 1;
+        }
+        eprintln!("  per face: {per:?}");
     }
 }

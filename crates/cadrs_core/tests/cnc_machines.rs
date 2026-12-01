@@ -37,7 +37,7 @@ fn the_fixture_is_current() {
     // `fixtures/cnc_machines.cadrs` is the sample as `samples::cnc_machines::document()` builds
     // it (open it with `cadrs fixtures/cnc_machines.cadrs`, or the scenario command
     // `fixture cnc_machines`). Regenerate it with
-    // `CADRS_WRITE_FIXTURES=1 cargo test -r -p cadrs_core --test cnc_machines the_fixture`.
+    // `CADRS_WRITE_FIXTURES=1 cargo test -r -p cadrs_core --test core cnc_machines::the_fixture`.
     let doc = cnc::document().unwrap();
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/cnc_machines.cadrs");
@@ -785,7 +785,6 @@ fn the_3_axis_toolpaths_compute() {
 }
 
 #[test]
-#[ignore = "slow (over 5 s): run with cargo test -r -- --ignored"]
 fn the_4_axis_toolpaths_compute() {
     let doc = cnc::document().unwrap();
     // The flat that faces +Z is faced at its height, between its ends.
@@ -1002,7 +1001,6 @@ fn from_axis_of_worm(p: [f64; 3]) -> f64 {
 }
 
 #[test]
-#[ignore = "slow (over 5 s): run with cargo test -r -- --ignored"]
 fn the_5_axis_toolpaths_compute() {
     let doc = cnc::document().unwrap();
     // The ball mill goes over the dome with its axis square to it, up to 60° over.
@@ -1150,7 +1148,6 @@ fn the_machine_key_follows_the_machines_parts() {
 /// whole pass of 27 turns one screw about the machine's A axis). The first pass, played a
 /// tenth at a time: every cut exact, the stock less and less.
 #[test]
-#[ignore = "slow (over 5 s): run with cargo test -r -- --ignored"]
 fn the_worm_is_cut_exactly_as_it_plays() {
     use std::time::Instant;
     let doc = cnc::document().unwrap();
@@ -1201,18 +1198,77 @@ fn the_worm_is_cut_exactly_as_it_plays() {
         let t = Instant::now();
         exact.cut_to(first_pass * i / 10, 0.5);
         println!(
-            "  to move {}: cut {:.3} s, {:.1} mm³",
+            "  to move {}: cut {:.3} s, {:.1} mm³, solids, faces, edges {:?}",
             first_pass * i / 10,
             t.elapsed().as_secs_f64(),
-            exact.volume()
+            exact.volume(),
+            exact.counts()
         );
         seen.push(exact.volume());
     }
-    let (mesh, _) = exact.mesh(0.01).unwrap();
+    let (mesh, tags) = exact.mesh(0.01).unwrap();
     println!("{} triangles", mesh.indices.len());
+    // The bar's own faces are still its own, the groove the operation's: a cut made in
+    // pieces, as a thread's pass is, once left every face marked as cut, the whole stock
+    // drawn in the operation's colour with no face to tell from another.
+    assert!(
+        tags.contains(&0) && tags.iter().any(|t| *t != 0),
+        "{} of {} triangles the stock's own",
+        tags.iter().filter(|t| **t == 0).count(),
+        tags.len()
+    );
     assert!(exact.failed.is_empty(), "{:?}", exact.failed);
     assert!(full - seen[seen.len() - 1] > 400.0, "{seen:?}");
     assert!(seen.windows(2).all(|w| w[1] <= w[0] + 1e-6), "{seen:?}");
+}
+
+/// The 3-axis setup's whole run cut exactly, as Simulate plays it: every cut made (none the
+/// kernel refuses), the stock less at every step, and what is removed in all what the lattice
+/// (the height map Verify uses, 0.3 mm cells) finds to within its cells. (The 4-axis and
+/// 5-axis runs aren't here yet: their rotary passes are refused in places, and take minutes:
+/// `tmp_exact_run` with `CAM=4`, `CAM=5`.)
+#[test]
+fn the_3_axis_run_is_cut_exactly() {
+    let doc = cnc::document().unwrap();
+    let paths: HashMap<CamId, cadrs_cam::Toolpath> = cam3::TOOLPATHS
+        .iter()
+        .map(|&op| (op, toolpath(&doc, cam3::STUDIO, op)))
+        .collect();
+    let cam = doc.element(cam3::STUDIO).unwrap().cam().unwrap();
+    let parts = cadrs_core::rebuild::build(cam.part_features())
+        .parts
+        .clone();
+    let (job, setup) = cam.setup(cam3::SETUP).unwrap();
+    let run = program::setup_run(cam, job, setup, &parts, &paths, None).unwrap();
+    let machine = job.machine.as_ref().unwrap();
+    let shape = program::stock_shape(cam, job, &parts).unwrap();
+    let stock = program::stock_in(&shape, &run.frame);
+    let above = [0.0, 0.0, stock.bounds.max[2] + 30.0];
+    let motions = program::run_motions(setup, job, &run, above);
+    let track = program::axis_track(machine, &run, &motions);
+    let moves: usize = motions.iter().map(|m| m.len()).sum();
+    let mut exact =
+        cadrs_core::cam::exact::ExactStock::new(machine, &run, &shape, &motions, &track.rows)
+            .unwrap();
+    let full = exact.volume();
+    let mut seen = vec![full];
+    for i in 1..=10 {
+        exact.cut_to(
+            (i * moves / 10).min(moves - 1),
+            if i == 10 { 1.0 } else { 0.5 },
+        );
+        seen.push(exact.volume());
+    }
+    assert!(exact.failed.is_empty(), "{:?}", exact.failed);
+    assert!(seen.windows(2).all(|w| w[1] <= w[0] + 1e-6), "{seen:?}");
+    let removed = full - exact.volume();
+    let lattice = program::simulate_solid(cam, job, setup, &run, &parts, &paths, None, 0.3)
+        .unwrap()
+        .removed;
+    assert!(
+        (removed - lattice).abs() < 0.03 * removed,
+        "removed exactly {removed}, on the lattice {lattice}"
+    );
 }
 
 /// Scratch: a setup's whole run cut exactly as Simulate would (`CAM=3|4|5`), reporting time and
@@ -1322,4 +1378,137 @@ fn tmp_exact_run() {
             .take(5)
             .collect::<Vec<_>>()
     );
+}
+
+/// The 4-axis setup's two flats are faced from the side: their passes run off the stock where
+/// the part lets them, across the flat rather than along the shaft, so the tool comes down
+/// beside the stock and cuts sideways. (Kept over the flat, every pass ramped down onto it:
+/// more of each path was ramp than cut, over twice as much on the second.) The top flat has no
+/// ramp at all; the next one round, with the part beside a few of its passes, ramps a small
+/// part of the way it cuts.
+#[test]
+fn the_4_axis_flats_are_faced_from_the_side() {
+    let doc = cnc::document().unwrap();
+    let lengths = |op: CamId| -> (f64, f64) {
+        let tp = toolpath(&doc, cam4::STUDIO, op);
+        let (mut cut, mut ramp) = (0.0, 0.0);
+        let mut at: Option<[f64; 3]> = None;
+        for s in &tp.steps {
+            match s {
+                cadrs_cam::Step::Feed { to, kind, .. } => {
+                    if let Some(a) = at {
+                        let l = (0..3).map(|k| (to[k] - a[k]).powi(2)).sum::<f64>().sqrt();
+                        match kind {
+                            cadrs_cam::toolpath::FeedKind::Cut => cut += l,
+                            cadrs_cam::toolpath::FeedKind::Ramp => ramp += l,
+                            _ => {}
+                        }
+                    }
+                    at = Some(*to);
+                }
+                cadrs_cam::Step::Rapid(p) => at = Some(*p),
+                _ => {}
+            }
+        }
+        (cut, ramp)
+    };
+    let (cut, ramp) = lengths(cam4::FACE);
+    assert!(
+        cut > 100.0 && ramp == 0.0,
+        "Face 1: {cut} cut, {ramp} ramped"
+    );
+    let (cut, ramp) = lengths(cam4::FACE_ROUND);
+    assert!(
+        cut > 100.0 && ramp < 0.25 * cut,
+        "Face 2: {cut} cut, {ramp} ramped"
+    );
+}
+
+/// Between the 4-axis setup's operations the tool's axis turns about the rotary axis (120°
+/// from one flat to the next): the rapids that take it there go round that axis and stay
+/// where they are along it, between where the tool was and where it is going. (Round a ball
+/// the shortest way, the move from the first flat to the second went 85 mm past where either
+/// was along the axis, beyond the end of the stock and through the chuck.)
+#[test]
+fn the_4_axis_tool_goes_round_the_rotary_axis_between_flats() {
+    let doc = cnc::document().unwrap();
+    let ops = cam4::TOOLPATHS[..3].to_vec();
+    let paths: HashMap<CamId, cadrs_cam::Toolpath> = ops
+        .iter()
+        .map(|&op| (op, toolpath(&doc, cam4::STUDIO, op)))
+        .collect();
+    let cam = doc.element(cam4::STUDIO).unwrap().cam().unwrap();
+    let parts = cadrs_core::rebuild::build(cam.part_features())
+        .parts
+        .clone();
+    let (job, setup) = cam.setup(cam4::SETUP).unwrap();
+    let run = program::setup_run(cam, job, setup, &parts, &paths, None).unwrap();
+    let shape = program::stock_shape(cam, job, &parts).unwrap();
+    let stock = program::stock_in(&shape, &run.frame);
+    let above = [0.0, 0.0, stock.bounds.max[2] + 30.0];
+    let motions = program::run_motions(setup, job, &run, above);
+    assert_eq!(motions.len(), 3);
+    for (k, m) in motions.iter().enumerate().skip(1) {
+        let lead: Vec<_> = m.iter().take_while(|s| s.is_rapid()).collect();
+        assert!(lead.len() > 3, "operation {k}: {} rapids", lead.len());
+        // (Along X, the rotary axis: between its ends, with a millimetre's room.)
+        let (from, to) = (lead[0].from[0], lead[lead.len() - 1].to[0]);
+        let (lo, hi) = (from.min(to) - 1.0, from.max(to) + 1.0);
+        for s in &lead {
+            assert!(
+                s.to[0] >= lo && s.to[0] <= hi,
+                "operation {k}: a rapid to {:?}, from x = {from} to x = {to}",
+                s.to
+            );
+        }
+    }
+}
+
+/// No run of the sample goes into its workholding, rapids into its stock or brings a holder
+/// down on it: what the post asks about before it writes a program, and what the CAM tree
+/// marks a toolpath red for ([`program::collision_problems`]). (The 4-axis setup's move from
+/// one flat to the next once went through the chuck, and nothing here said so.) And a
+/// toolpath sent through the chuck is found: the first flat's, with a rapid into the chuck's
+/// middle put in it.
+#[test]
+fn the_runs_collide_with_nothing_and_a_rapid_through_the_chuck_is_found() {
+    let doc = cnc::document().unwrap();
+    for (studio, setup_id, ops) in [
+        (cam3::STUDIO, cam3::SETUP, cam3::TOOLPATHS.to_vec()),
+        (cam4::STUDIO, cam4::SETUP, cam4::TOOLPATHS[..3].to_vec()),
+        (cam5::STUDIO, cam5::SETUP, cam5::TOOLPATHS.to_vec()),
+    ] {
+        let mut paths: HashMap<CamId, cadrs_cam::Toolpath> = ops
+            .iter()
+            .map(|&op| (op, toolpath(&doc, studio, op)))
+            .collect();
+        let cam = doc.element(studio).unwrap().cam().unwrap();
+        let parts = cadrs_core::rebuild::build(cam.part_features())
+            .parts
+            .clone();
+        let (job, setup) = cam.setup(setup_id).unwrap();
+        let run = program::setup_run(cam, job, setup, &parts, &paths, None).unwrap();
+        let found = program::collision_problems(cam, job, setup, &run, &parts, &paths);
+        assert!(found.is_empty(), "{studio:?}: {found:?}");
+        if studio != cam4::STUDIO {
+            continue;
+        }
+        // The chuck holds the piece's end: x from -132.5 to -62.5 about the rotary axis.
+        let held = program::workholding_triangles(job, &parts, &run.frame);
+        let b = cadrs_cam::Aabb::of(held.iter().flatten().copied());
+        let middle = [(b.min[0] + b.max[0]) / 2.0, 0.0, 10.0];
+        let face = paths.get_mut(&cam4::FACE).unwrap();
+        let at = face
+            .steps
+            .iter()
+            .position(|s| matches!(s, cadrs_cam::Step::Rapid(_)))
+            .unwrap();
+        face.steps.insert(at + 1, cadrs_cam::Step::Rapid(middle));
+        let run = program::setup_run(cam, job, setup, &parts, &paths, None).unwrap();
+        let found = program::collision_problems(cam, job, setup, &run, &parts, &paths);
+        assert!(
+            found.contains(&(0, "cam-collision-tool-into-workholding")),
+            "{found:?}"
+        );
+    }
 }

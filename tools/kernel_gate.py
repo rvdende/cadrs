@@ -123,11 +123,28 @@ def checks(tree):
     return out
 
 
+# The kernel's integration tests are one test program, `kernel` (tests/main.rs), with a module
+# for each of its files. The gate treats each module as the binary the file used to be, by
+# that name (`conformance` is the `conformance::` tests of `kernel`), so --only, the known-failure
+# lists, NEEDS_ENV and the baselines name them as before.
+MODULES_OF = "kernel"
+
+
+def test_targets(tree):
+    """The names of the kernel's integration test programs (Cargo.toml's [[test]]s)."""
+    r = subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=tree, stdout=subprocess.PIPE, text=True, check=True)
+    for p in json.loads(r.stdout)["packages"]:
+        if p["name"] == "cadrs_kernel":
+            return {t["name"] for t in p["targets"] if "test" in t["kind"]}
+    return set()
+
+
 def build(tree, profile, only=()):
     """{binary name: executable} of the kernel's test targets ("lib" for the unit tests): all of
-    them, or those named in `only`."""
+    them, or those named in `only` (a module of `kernel` builds `kernel`)."""
     cmd = ["cargo", "test", "--profile", profile, "-p", "cadrs_kernel", "--no-run", "--message-format=json-render-diagnostics"]
-    for b in sorted(only):
+    targets = test_targets(tree) if only else set()
+    for b in sorted({b if b == "lib" or b in targets else MODULES_OF for b in only}):
         cmd += ["--lib"] if b == "lib" else ["--test", b]
     log("build: " + " ".join(cmd))
     r = subprocess.run(cmd, cwd=tree, stdout=subprocess.PIPE, text=True)
@@ -161,6 +178,20 @@ def known_lists(tree):
                     if w and not w[0].startswith("#"):
                         known.setdefault("smlib_" + f[:-4], set()).add(w[0])
     return known
+
+
+def split_modules(exes, crate, env):
+    """`exes` with the `kernel` program replaced by one entry per top-level module of its tests
+    ({name: executable}), and {module: "module::"} of the prefixes that select each one's tests."""
+    if MODULES_OF not in exes:
+        return exes, {}
+    out = {b: e for b, e in exes.items() if b != MODULES_OF}
+    prefix = {}
+    for n, _, _ in discover(exes[MODULES_OF], crate, env):
+        m = n.split("::", 1)[0] if "::" in n else MODULES_OF
+        out[m] = exes[MODULES_OF]
+        prefix[m] = m + "::" if m != MODULES_OF else None
+    return out, prefix
 
 
 def discover(exe, cwd, env):
@@ -493,6 +524,7 @@ def main():
     else:
         exes = build(tree, a.profile, only)
         json.dump(exes, open(os.path.join(a.out, "binaries.json"), "w"), indent=1)
+    exes, prefix = split_modules(exes, crate, dict(os.environ, RUST_BACKTRACE="0"))
     names = sorted(b for b in exes if (not only or b in only) and b not in skip)
     if only - set(exes):
         log("no such test binary: " + ", ".join(sorted(only - set(exes))))
@@ -523,6 +555,9 @@ def main():
         log("%s ..." % b)
         try:
             listed = discover(exes[b], crate, env)
+            if b in prefix:
+                p = prefix[b]
+                listed = [x for x in listed if (x[0].startswith(p) if p else "::" not in x[0])]
         except (RuntimeError, subprocess.TimeoutExpired) as e:
             with lock:
                 res["binaries"][b] = {"wall": 0.0, "error": str(e)}

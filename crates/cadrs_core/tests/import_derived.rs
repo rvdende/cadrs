@@ -995,38 +995,48 @@ fn bracket_fixture_volume() {
     close(parts[0].mass.unwrap().volume, 9920.0, 1e-6);
 }
 
+/// A SolidWorks part (cadmpeg's CC0 corpus: a 20 × 10 mm rectangle extruded 10 mm) through
+/// each importer (Preferences › Import; one test, as the choice is the process's): cadmpeg's,
+/// whose STEP the Import keeps, and cadrs's own, which keeps the part and reads its Parasolid
+/// body at every rebuild, turned +Y up. Both give the same part.
 #[test]
 #[cfg(feature = "native-import")]
-fn import_a_solidworks_part_through_cadmpeg() {
-    // Another CAD program's file (cadmpeg's CC0 corpus: a 20 × 10 mm rectangle extruded 10 mm in
-    // SolidWorks): cadmpeg turns it into STEP as it is picked, and the Import keeps that STEP,
-    // under the file's own name, so it rebuilds as a STEP import does.
+fn import_a_solidworks_part_through_either_importer() {
+    use cadrs_core::import::{ImportFormat, SolidWorksImporter, set_solidworks_importer};
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../fixtures/cadmpeg/plane_front_blind.SLDPRT"
     );
-    let bytes = std::fs::read(path).unwrap();
+    let import = |d: &mut Doc, el| {
+        let f = FeatureId::new();
+        d.h.execute(
+            &mut d.d,
+            &AddImport {
+                element: el,
+                feature: f,
+                file_name: "plane_front_blind.SLDPRT".into(),
+                bytes: Arc::new(std::fs::read(path).unwrap()),
+                y_axis_up: false,
+                units: None,
+            },
+        )
+        .unwrap();
+        let FeatureKind::Import(x) = d.d.element(el).unwrap().feature(f).unwrap().kind.clone()
+        else {
+            panic!("an Import");
+        };
+        x
+    };
+
+    // cadmpeg: turned into STEP as it is picked; the Import keeps that STEP under the file's
+    // own name, so it rebuilds as a STEP import does.
+    set_solidworks_importer(SolidWorksImporter::Cadmpeg);
     assert!(cadrs_core::import::is_native("plane_front_blind.SLDPRT"));
     let mut d = Doc::new("import");
     let el = d.studio(0);
-    let f = FeatureId::new();
-    d.h.execute(
-        &mut d.d,
-        &AddImport {
-            element: el,
-            feature: f,
-            file_name: "plane_front_blind.SLDPRT".into(),
-            bytes: Arc::new(bytes),
-            y_axis_up: false,
-            units: None,
-        },
-    )
-    .unwrap();
-    let FeatureKind::Import(x) = d.d.element(el).unwrap().feature(f).unwrap().kind.clone() else {
-        panic!("an Import");
-    };
+    let x = import(&mut d, el);
     assert_eq!(x.file_name, "plane_front_blind.SLDPRT");
-    assert_eq!(x.format, cadrs_core::import::ImportFormat::Step);
+    assert_eq!(x.format, ImportFormat::Step);
     assert_eq!(x.extension(), "step", "the stored file is STEP");
     let parts = d.parts(el);
     assert_eq!(parts.len(), 1);
@@ -1040,4 +1050,16 @@ fn import_a_solidworks_part_through_cadmpeg() {
         cadrs_core::import::readable("plane_front_blind.SLDPRT", step.clone()).unwrap(),
         step
     );
+
+    // cadrs's own (the default): the part itself is kept, its body read at every rebuild.
+    set_solidworks_importer(SolidWorksImporter::Auto);
+    assert!(!cadrs_core::import::is_native("plane_front_blind.SLDPRT"));
+    let mut d = Doc::new("import");
+    let el = d.studio(0);
+    let x = import(&mut d, el);
+    assert_eq!(x.format, ImportFormat::SolidWorks);
+    assert!(x.y_axis_up, "a SolidWorks part comes in +Y up");
+    let ours = d.parts(el);
+    assert_eq!(ours.len(), 1);
+    close(ours[0].mass.unwrap().volume, 2000.0, 1e-6);
 }

@@ -167,6 +167,10 @@ struct ProfilePanel;
 #[derive(Component, Debug, Clone, Copy)]
 struct ManagerPanel;
 
+/// The Constraint manager's list of rows, which scrolls.
+#[derive(Component, Debug, Clone, Copy)]
+struct ManagerList;
+
 /// A Profile inspector row: its group's index.
 #[derive(Component, Debug, Clone, Copy)]
 struct LooseRow(usize);
@@ -301,6 +305,7 @@ fn sync_panels(
     q_dialog: Query<(&Name, &ComputedNode)>,
     mut q_panels: Query<PanelParts, Or<(With<ProfilePanel>, With<ManagerPanel>)>>,
     q_body: Query<(Entity, &FloatingPanelBody)>,
+    q_list: Query<&ScrollPosition, With<ManagerList>>,
     rect: Res<crate::viewport::ViewportRect>,
     mut commands: Commands,
 ) {
@@ -412,10 +417,12 @@ fn sync_panels(
                 .flat_map(|i| i.entities.iter())
                 .map(|e| (*e, entity_icon(sketch, *e)))
                 .collect();
+            // The new list is scrolled to where the old one was.
+            let scroll = q_list.iter().next().map_or(0.0, |p| p.0.y);
             commands.entity(body).despawn_children();
-            commands
-                .entity(body)
-                .with_children(|b| manager_body(b, &t, &st, &items, &names, &icons, &features));
+            commands.entity(body).with_children(|b| {
+                manager_body(b, &t, &st, &items, &names, &icons, &features, scroll)
+            });
         }
     }
 }
@@ -662,6 +669,7 @@ fn toggle(
 
 /// The Constraint manager: Filters, the sort tabs, the list, Delete all and the help icon
 /// (`ex1-step4.png`, `ex1-step5.png`).
+#[allow(clippy::too_many_arguments)]
 fn manager_body(
     b: &mut ChildSpawnerCommands,
     t: &Theme,
@@ -670,6 +678,7 @@ fn manager_body(
     names: &EntityNames,
     icons: &[(EntityRef, &'static str)],
     features: &[cadrs_core::Feature],
+    scroll: f32,
 ) {
     // Filters, with the chevron at the right.
     b.spawn((
@@ -866,33 +875,56 @@ fn manager_body(
     });
     // The list: pale blue once it has rows (`ex1-step5.png`).
     let filled = !items.is_empty();
-    b.spawn((
-        Name::new("cm-list"),
+    // It takes the height the panel has left (the panel ends above the viewport's bottom) and
+    // scrolls beyond that, by the wheel or its scrollbar (#381), which lies over its frame's
+    // right edge.
+    let mut frame = b.spawn((
+        Name::new("cm-list-frame"),
         Node {
             flex_direction: FlexDirection::Column,
-            // It takes the height the panel has left (the panel ends above the viewport's
-            // bottom) and scrolls beyond that.
             min_height: Val::Px(40.0),
             flex_shrink: 1.0,
-            overflow: Overflow::scroll_y(),
             margin: UiRect::top(Val::Px(6.0)),
-            padding: UiRect::new(Val::Px(2.0), Val::Px(2.0), Val::Px(2.0), Val::Px(3.0)),
-            border: UiRect::all(Val::Px(1.0)),
-            border_radius: BorderRadius::all(Val::Px(2.0)),
             ..default()
         },
-        BackgroundColor(if filled {
-            t.selection_field_active
-        } else {
-            t.background
-        }),
-        BorderColor::all(if filled {
-            t.selection_field_active_border
-        } else {
-            Color::srgb_u8(0xd0, 0xd4, 0xd8)
-        }),
-    ))
-    .with_children(|l| {
+    ));
+    let mut list = Entity::PLACEHOLDER;
+    frame.with_children(|f| {
+        list = f
+            .spawn((
+                Name::new("cm-list"),
+                ManagerList,
+                cadrs_ui::WheelScroll,
+                cadrs_ui::scrollbar::ScrollGutter(10.0),
+                // Rebuilt where it was scrolled to.
+                ScrollPosition(Vec2::new(0.0, scroll)),
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    // As tall as its frame (an empty list keeps the frame's least height).
+                    flex_grow: 1.0,
+                    min_height: Val::Px(0.0),
+                    flex_shrink: 1.0,
+                    overflow: Overflow::scroll_y(),
+                    padding: UiRect::new(Val::Px(2.0), Val::Px(2.0), Val::Px(2.0), Val::Px(3.0)),
+                    border: UiRect::all(Val::Px(1.0)),
+                    border_radius: BorderRadius::all(Val::Px(2.0)),
+                    ..default()
+                },
+                BackgroundColor(if filled {
+                    t.selection_field_active
+                } else {
+                    t.background
+                }),
+                BorderColor::all(if filled {
+                    t.selection_field_active_border
+                } else {
+                    Color::srgb_u8(0xd0, 0xd4, 0xd8)
+                }),
+            ))
+            .id();
+        f.spawn(cadrs_ui::vertical_scrollbar(t, "cm-list-scrollbar", list));
+    });
+    b.commands().entity(list).with_children(|l| {
         l.spawn((
             t.text(
                 tr("sketch-diag-list-caption"),
