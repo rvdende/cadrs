@@ -960,36 +960,15 @@ fn draw_sketches(
         }
         // A hovered sketch pattern (its marker, or one of its numbers) highlights its seed and
         // copies; a selected one's are yellow (#346).
-        let pattern_refs = |id: cadrs_sketch::PatternId| {
-            let p = sketch.patterns.get(id);
-            let curves: Vec<cadrs_sketch::CurveId> = p
-                .map(|p| p.curves.iter().copied().chain(p.copies()).collect())
-                .unwrap_or_default();
-            let points: Vec<cadrs_sketch::PointId> = p
-                .map(|p| {
-                    p.points
-                        .iter()
-                        .chain(p.instances.iter().flat_map(|i| i.points.iter()))
-                        .copied()
-                        .collect()
-                })
-                .unwrap_or_default();
-            (curves, points)
-        };
+        // (Sets: a pattern has up to 2500 copies, and every curve and point drawn asks.)
+        let (mut pattern_hot, mut pattern_hot_points) = Default::default();
+        let (mut pattern_sel, mut pattern_sel_points) = Default::default();
         if let Some(SketchEntity::Pattern(id)) = hover.0 {
-            let (curves, points) = pattern_refs(id);
-            for c in curves.into_iter().map(CurveRef::Curve) {
-                if !hot.contains(&c) {
-                    hot.push(c);
-                }
-            }
-            hot_points.extend(points);
+            pattern_members(sketch, id, &mut pattern_hot, &mut pattern_hot_points);
         }
         for e in &selection.0 {
             if let SketchEntity::Pattern(id) = *e {
-                let (curves, points) = pattern_refs(id);
-                sel_curves.extend(curves);
-                sel_points.extend(points);
+                pattern_members(sketch, id, &mut pattern_sel, &mut pattern_sel_points);
             }
         }
         // Snapped and hovered axes get the hover band over the axis line (the edge-on planes'
@@ -1155,6 +1134,7 @@ fn draw_sketches(
             let is_sel = selection.contains(e);
             let is_hover = hover.0 == Some(e)
                 || hot.contains(&CurveRef::Curve(id))
+                || pattern_hot.contains(&id)
                 || modify.hovered_curve(tool.tool) == Some(id);
             if picked(e) {
                 // Picked by the Dimension tool: a strong orange band (`screens/16a`).
@@ -1182,7 +1162,7 @@ fn draw_sketches(
                 });
                 continue;
             }
-            let color = if is_sel || sel_curves.contains(&id) {
+            let color = if is_sel || sel_curves.contains(&id) || pattern_sel.contains(&id) {
                 selected()
             } else if sketch.curve_is_orphaned(id) {
                 // Its source is gone (S20.2).
@@ -1274,10 +1254,14 @@ fn draw_sketches(
                 continue;
             }
             let e = SketchEntity::Point(id);
-            let hovered = hover.0 == Some(e) || hot_points.contains(&id);
+            let hovered =
+                hover.0 == Some(e) || hot_points.contains(&id) || pattern_hot_points.contains(&id);
             let (color, r) = if hovered {
                 (hover_core(), 1.5)
-            } else if selection.contains(e) || sel_points.contains(&id) {
+            } else if selection.contains(e)
+                || sel_points.contains(&id)
+                || pattern_sel_points.contains(&id)
+            {
                 (selected(), 2.0)
             } else if sketch.point_is_orphaned(id) {
                 (conflict(), 1.5)
@@ -1459,6 +1443,12 @@ fn draw_sketches(
             .filter(|e| matches!(e, SketchEntity::Constraint(_) | SketchEntity::Pattern(_)))
             .collect();
         let show = |h: Host| {
+            // A pattern's marker shows with its numbers, by the one test.
+            if let Host::Pattern(k) = h {
+                return sketch.patterns.get(k).is_some_and(|p| {
+                    crate::sketch_pattern_labels::shown(sketch, &map, &p.kind, &p.curves, &p.points)
+                });
+            }
             (settings.show_constraints && !dense)
                 || glyphs_shown_for(sketch, h, hovered)
                 || glyphs_shown_for(sketch, h, kept)
@@ -1886,15 +1876,7 @@ pub fn glyphs_shown_for(sketch: &Sketch, h: Host, e: Option<SketchEntity>) -> bo
             .get(k)
             .is_some_and(|x| x.curves().contains(&CurveRef::Curve(d))),
         (Host::Touch(k), Some(SketchEntity::Constraint(j))) => k == j,
-        // A pattern's marker shows with its seed and copies, and while it is hovered.
-        (Host::Pattern(k), Some(SketchEntity::Pattern(j))) => k == j,
-        (Host::Pattern(k), Some(SketchEntity::Curve(c))) => {
-            sketch.patterns.get(k).is_some_and(|p| p.has_curve(c))
-        }
-        (Host::Pattern(k), Some(SketchEntity::Point(q))) => sketch
-            .patterns
-            .get(k)
-            .is_some_and(|p| p.has_point(q) || sketch.curves_at(q).any(|c| p.has_curve(c))),
+        // (A pattern's marker shows by its own test: `sketch_pattern_labels::shown`.)
         _ => false,
     }
 }
@@ -2827,6 +2809,26 @@ pub(crate) fn clear_of_arrows(
     d
 }
 
+/// Adds a sketch pattern's curves (seed and copies) and its lone points to the sets, for the
+/// highlight of a hovered or selected pattern: each curve and point drawn then asks a set.
+fn pattern_members(
+    s: &Sketch,
+    id: cadrs_sketch::PatternId,
+    curves: &mut std::collections::HashSet<cadrs_sketch::CurveId>,
+    points: &mut std::collections::HashSet<cadrs_sketch::PointId>,
+) {
+    let Some(p) = s.patterns.get(id) else {
+        return;
+    };
+    curves.extend(p.curves.iter().copied().chain(p.copies()));
+    points.extend(
+        p.points
+            .iter()
+            .chain(p.instances.iter().flat_map(|i| i.points.iter()))
+            .copied(),
+    );
+}
+
 /// One of a sketch pattern's numbers to draw (#346, `sketch_pattern_labels`): whose it is (the
 /// pattern and its place among the sketch's; `None` for the pattern dialog's draft), which,
 /// its text and where it goes.
@@ -2855,6 +2857,10 @@ fn pattern_fields(
         let Some(seed) = Seed::of(s, curves, points) else {
             return;
         };
+        // Too small to read: none, and no marker either (`sketch_pattern_labels::shown`).
+        if !cadrs_sketch::pattern::readable(s, kind, &seed, ppm) {
+            return;
+        }
         for field in kind.fields() {
             let Some(text) = crate::sketch_pattern_labels::field_text(kind, field) else {
                 continue;
@@ -3908,6 +3914,39 @@ fn sync_box_select(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #346: a hovered or selected pattern's highlight asks sets, not lists: the 2500 curves
+    /// of a 50 × 50 pattern are gathered once, each then found in one lookup.
+    #[test]
+    fn a_big_patterns_members_are_sets() {
+        use cadrs_sketch::pattern::{Direction, PatternKind};
+        let mut s = Sketch::new();
+        cadrs_sketch::SketchOp::AddCircle {
+            center: SVec2::new(0.0, 0.0),
+            radius: 1.0,
+            construction: false,
+        }
+        .apply(&mut s)
+        .unwrap();
+        let hole = s.curves.keys().next().unwrap();
+        let dir = |axis| Direction {
+            axis,
+            spacing: 3.0,
+            count: 50,
+            centered: false,
+        };
+        let kind = PatternKind::Linear {
+            first: dir(CurveRef::XAxis),
+            second: Some(dir(CurveRef::YAxis)),
+        };
+        let id = cadrs_sketch::pattern::add(&mut s, kind, &[hole], &[]).unwrap();
+        let (mut curves, mut points) = Default::default();
+        pattern_members(&s, id, &mut curves, &mut points);
+        assert_eq!(curves.len(), 2500);
+        assert!(s.curves.keys().all(|c| curves.contains(&c)));
+        // (A hole's centre is its curve's point, not a lone one.)
+        assert!(points.is_empty());
+    }
 
     #[test]
     fn only_what_is_in_the_view_is_dashed() {

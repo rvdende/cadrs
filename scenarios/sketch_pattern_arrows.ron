@@ -1,9 +1,9 @@
 // #346: the pattern dialog's drag arrows and its numbers on the sketch while a pattern is made.
 // A hole at (25, 5), Linear pattern, 3 at 10 mm: an arrow beyond the first copy along X, a
 // second at the hole along Y, `3×`, the 10 mm distance and the second direction's `1×`, all
-// with the preview. The first arrow dragged 5 mm on: 15 mm in the dialog. The `1×` set to 3 on
-// the sketch turns the second direction on; its arrow dragged 2 mm on: 8 mm. ✓: 9 holes, out
-// to x = 55 and y = 21. Opened again from its marker, the first arrow dragged back through the
+// with the preview. The first arrow dragged 5 mm on: 15 mm in the dialog. The second arrow
+// dragged to 8 mm above the hole turns the second direction on (`2×`); that count set to 3 on
+// the sketch. ✓: 9 holes, out to x = 55 and y = 21. Opened again from its marker, the first arrow dragged back through the
 // hole: -12 mm, the copies on the other side (x = 1). Then a hole at (-30, 0), Circular
 // pattern, 4 over 90°: its arrow dragged a twelfth of a turn back round the origin: 60°.
 // (The view is zoomed to about 12 px/mm, where a drag is rounded to 0.5 mm and to 1°; the holes
@@ -42,17 +42,21 @@ Scenario(
         ExpectText("sketch-pattern-spacing-field", "15 mm"),
         ExpectText("sketch-pattern-draft-spacing", "15 mm"),
         ExpectText("sketch-pattern-entities", "1"),
-        // The second direction, turned on from its count on the sketch.
+        // The second direction's arrow (at the hole while it has one instance: from 7.7 to
+        // 11.5 up), dragged to 8 mm above the hole: the direction is on, a copy there.
+        ExpectText("sketch-pattern-count-2-field", "1"),
+        DragWorld(25, 9.5, 25, 13),
+        ExpectText("sketch-pattern-count-2-field", "2"),
+        ExpectText("sketch-pattern-spacing-2-field", "8 mm"),
+        ExpectText("sketch-pattern-draft-count-2", "2×"),
+        ExpectText("sketch-pattern-entities", "1"),
+        // A third row, from its count on the sketch.
         DoubleClick(ui("sketch-pattern-draft-count-2")),
         WaitFor("sketch-pattern-edit"),
         Type("3"),
         Key("Enter"),
         ExpectText("sketch-pattern-count-2-field", "3"),
         ExpectText("sketch-pattern-entities", "1"),
-        // Its arrow, now beyond the first copy up the column (6 mm up: from 13.7 to 17.5).
-        ExpectText("sketch-pattern-spacing-2-field", "6 mm"),
-        DragWorld(25, 15.5, 25, 17.5),
-        ExpectText("sketch-pattern-spacing-2-field", "8 mm"),
         Hover(world(55, -25)),
         Screenshot("02-grid-from-the-sketch"),
         // Nothing made yet.
@@ -69,6 +73,10 @@ Scenario(
         ExpectText("sketch-pattern-spacing-field", "15 mm"),
         DragWorld(44.5, 5, 17.5, 5),
         ExpectText("sketch-pattern-spacing-field", "-12 mm"),
+        // Only the dialog's so far: the sketch has the pattern as it was until ✓.
+        ExpectNear("sketch-max-x", 55, 0.3),
+        ExpectNear("sketch-min-x", 25, 0.3),
+        ExpectValue("sketch-circles", 9),
         Hover(world(55, -25)),
         Screenshot("03-dragged-back-through-the-original"),
         Click(ui("sketch-pattern-dialog-accept")),

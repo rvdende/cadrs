@@ -91,7 +91,10 @@ Scenario(
         WaitFor("sketch-pattern-edit"),
         Type("0"),
         Key("Enter"),
-        WaitFor("sketch-pattern-edit"),
+        // The editor says why and stays open; the sketch is as it was.
+        ExpectText("sketch-pattern-edit-message", "need a distance between them"),
+        ExpectNear("sketch-max-x", 50, 0.3),
+        ExpectValue("sketch-circles", 5),
         Screenshot("06-spacing-refused"),
         Key("Escape"),
         ExpectNear("sketch-max-x", 50, 0.3),

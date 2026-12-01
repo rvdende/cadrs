@@ -80,3 +80,16 @@ settings can be changed later.
   alone (`sketch_pattern::takes_press`), so the dialog's Entities, Direction and Center fields
   fill as before from every other click.
 - Scenario `sketch_pattern_arrows`.
+
+## From review of the marker, labels and arrows
+
+- The second direction's arrow, dragged at `1×`, turns the direction on: two instances, the
+  distance from the seed to the pointer (`ArrowDrag::turns_on`).
+- An angle's drag adds its turn move by move (`ArrowDrag::moved`, `pattern::turn_between`), so it
+  goes past half a turn without flipping.
+- An unused second direction along the first takes the default across it
+  (`Draft::settle_second`, `pattern::default_second_axis`); two in use along one line have the
+  second's labels and arrow on the other side of the row.
+- A hovered or selected pattern's highlight asks sets (`sketch_draw::pattern_members`).
+- The marker and the numbers show by one test (`pattern::readable`,
+  `sketch_pattern_labels::shown`), not by Show constraints.

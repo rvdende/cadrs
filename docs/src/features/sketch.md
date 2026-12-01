@@ -115,7 +115,8 @@ The copies of a pattern follow their original: change its dimensions or drag it 
 changes with it.
 
 A pattern shows on the sketch, beside its original, so it can be changed later. Its **marker**
-is a small box with the pattern's icon (shown and hidden with the constraints): point at it and
+is a small box with the pattern's icon (shown with the pattern's numbers, whatever *Show
+constraints* says, until the pattern is only a few pixels on screen): point at it and
 the original and its copies light up; right-click it and choose **Edit pattern**, or double-click
 it, for the pattern's dialog; select it and press Delete to delete the pattern (the copies go,
 the original stays). Its numbers are drawn in green: the count of each direction as `4×` with an
@@ -131,7 +132,8 @@ show for the pattern as the dialog has it and can be changed in the same way, an
 has a **drag arrow** just beyond the original's first copy: drag it along its direction to set
 the distance (rounded to a step that suits the zoom; type the value for an exact one). Dragged
 back through the original, the direction flips. The second direction shows `1×` and an arrow
-at the original until it has a count: set that `1×` to 2 or more to make a grid. A circular
+at the original until it has a count: drag that arrow (a copy follows the pointer) or set the
+`1×` to 2 or more to make a grid. A circular
 pattern's arrow is dragged round the centre to set the angle.
 
 <kbd>Esc</kbd> leaves the active tool; pressed again, it clears the selection. It never leaves

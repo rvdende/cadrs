@@ -801,6 +801,29 @@ const COUNT_BACK: f64 = 28.0;
 /// A linear direction on the sketch: the way from the seed to its first neighbour (a unit
 /// vector, with the spacing's sign), and the side its labels are on (a unit vector across it:
 /// away from the other direction's instances, else below or left).
+/// True if two direction lines run the same way (either way along it).
+pub fn parallel(s: &Sketch, a: CurveRef, b: CurveRef) -> bool {
+    let unit = |c: CurveRef| {
+        let (p, q) = crate::dimension::line_ends(s, c)?;
+        (p.distance(q) > 1e-9).then(|| (q - p).normalize())
+    };
+    match (unit(a), unit(b)) {
+        (Some(u), Some(v)) => u.cross(v).abs() < 1e-6,
+        _ => false,
+    }
+}
+
+/// The sketch axis a second direction takes when none was picked: the Y axis, or the X axis
+/// when the first direction runs along Y (a second direction along the first would put its
+/// instances, labels and arrow on the first's).
+pub fn default_second_axis(s: &Sketch, first: CurveRef) -> CurveRef {
+    if parallel(s, first, CurveRef::YAxis) {
+        CurveRef::XAxis
+    } else {
+        CurveRef::YAxis
+    }
+}
+
 fn direction_frame(s: &Sketch, kind: &PatternKind, second: bool) -> Option<(Vec2, Vec2)> {
     let unit = |d: Direction| {
         let (a, b) = crate::dimension::line_ends(s, d.axis)?;
@@ -813,6 +836,9 @@ fn direction_frame(s: &Sketch, kind: &PatternKind, second: bool) -> Option<(Vec2
     let down = |n: Vec2| n.y < -1e-9 || (n.y.abs() <= 1e-9 && n.x < 0.0);
     let flip = match other.map(|o| n.dot(o)) {
         Some(t) if t.abs() > 1e-6 => t > 0.0,
+        // Along the same line as the first: on the other side of the row from the first's
+        // labels, so both can be read and picked.
+        Some(_) if second => down(n),
         _ => !down(n),
     };
     if flip {
@@ -966,14 +992,19 @@ pub fn handle(
     match field {
         PatternField::Count { .. } => None,
         PatternField::Spacing { second } => {
-            let (d, _) = direction_frame(s, kind, second)?;
+            let (d, n) = direction_frame(s, kind, second)?;
             let dir = kind.direction(second)?;
             let step = if dir.count > 1 {
                 dir.spacing.abs()
             } else {
                 0.0
             };
-            Some((seed.at + d * (step + gap), d))
+            // A second direction along the first: its arrow beside the row, not on the first's.
+            let aside = match kind.direction(false) {
+                Some(first) if second && parallel(s, first.axis, dir.axis) => n * gap,
+                _ => Vec2::ZERO,
+            };
+            Some((seed.at + d * (step + gap) + aside, d))
         }
         PatternField::Angle => {
             let t = turn(s, kind, seed, px)?;
@@ -1033,17 +1064,41 @@ pub fn dragged_spacing(start: f64, axis: Vec2, from: Vec2, to: Vec2, step: f64) 
     (v.is_finite() && v.abs() > 1e-6).then_some(v)
 }
 
-/// The angle (degrees) a drag of its handle from `from` to `to` round `center` gives one that
-/// was `start`: turned by the angle the drag turns, rounded to `step` and kept within a whole
-/// turn either way. `None` for no angle at all, or a drag through the centre.
-pub fn dragged_angle(start: f64, center: Vec2, from: Vec2, to: Vec2, step: f64) -> Option<f64> {
-    let (a, b) = (from - center, to - center);
+/// How far (degrees, anticlockwise positive, within half a turn either way) the pointer turned
+/// round `center` in one move from `a` to `b`. `None` through the centre. A drag adds its moves
+/// up, so it can turn past half a turn without flipping.
+pub fn turn_between(center: Vec2, a: Vec2, b: Vec2) -> Option<f64> {
+    let (a, b) = (a - center, b - center);
     if a.length() < 1e-9 || b.length() < 1e-9 {
         return None;
     }
-    let turned = a.cross(b).atan2(a.dot(b)).to_degrees();
+    Some(a.cross(b).atan2(a.dot(b)).to_degrees())
+}
+
+/// The angle (degrees) a drag of its handle gives one that was `start`, the pointer having
+/// turned `turned` degrees round the centre since the drag began (its moves added up,
+/// [`turn_between`]): rounded to `step` and kept within a whole turn either way. `None` for
+/// no angle at all.
+pub fn dragged_angle(start: f64, turned: f64, step: f64) -> Option<f64> {
     let v = rounded(start + turned, step).clamp(-360.0, 360.0);
     (v.is_finite() && v.abs() > 1e-6).then_some(v)
+}
+
+/// Whether a pattern's marker and numbers can be read at a zoom of `px_per_mm`: its seed, or
+/// the step to its first neighbour, is more than a few pixels on screen. One test for both, so
+/// the way to edit a pattern never hides while its numbers show.
+pub fn readable(s: &Sketch, kind: &PatternKind, seed: &Seed, px_per_mm: f64) -> bool {
+    let step = match *kind {
+        PatternKind::Linear { first, second } => std::iter::once(first)
+            .chain(second)
+            .filter(|d| d.count > 1)
+            .map(|d| d.spacing.abs())
+            .fold(0.0, f64::max),
+        PatternKind::Circular { .. } => turn(s, kind, seed, 0.0).map_or(0.0, |t| {
+            t.seed_radius * t.sweep.abs().min(std::f64::consts::PI)
+        }),
+    };
+    seed.reach.max(step) * px_per_mm >= 6.0
 }
 
 /// Where a pattern's marker goes: the seed's point it stands beside, how far the seed reaches
@@ -1659,19 +1714,22 @@ mod tests {
         let o = Vec2::ZERO;
         let on = |deg: f64| Vec2::from_angle(deg.to_radians()) * 30.0;
         let near = |a: Option<f64>, b: f64| a.is_some_and(|a| (a - b).abs() < 1e-9);
-        assert!(near(dragged_angle(30.0, o, on(30.0), on(45.2), 1.0), 45.0));
-        assert!(near(
-            dragged_angle(30.0, o, on(30.0), on(-20.0), 1.0),
-            -20.0
-        ));
+        assert!(near(turn_between(o, on(30.0), on(45.2)), 15.2));
+        assert!(near(turn_between(o, on(30.0), on(-20.0)), -50.0));
+        assert_eq!(turn_between(o, on(30.0), o), None);
+        assert!(near(dragged_angle(30.0, 15.2, 1.0), 45.0));
+        assert!(near(dragged_angle(30.0, -50.0, 1.0), -20.0));
         // No more than a whole turn; not none.
-        assert!(near(dragged_angle(360.0, o, on(0.0), on(20.0), 1.0), 360.0));
-        assert!(near(
-            dragged_angle(360.0, o, on(0.0), on(-90.0), 1.0),
-            270.0
-        ));
-        assert_eq!(dragged_angle(30.0, o, on(30.0), on(0.2), 1.0), None);
-        assert_eq!(dragged_angle(30.0, o, on(30.0), o, 1.0), None);
+        assert!(near(dragged_angle(360.0, 20.0, 1.0), 360.0));
+        assert!(near(dragged_angle(360.0, -90.0, 1.0), 270.0));
+        assert_eq!(dragged_angle(30.0, -29.8, 1.0), None);
+        // Past half a turn, move by move: 185° on from 30° is 215°, not -145°.
+        let mut turned = 0.0;
+        for k in 0..37 {
+            let (a, b) = (30.0 + 5.0 * k as f64, 35.0 + 5.0 * k as f64);
+            turned += turn_between(o, on(a), on(b)).unwrap();
+        }
+        assert!(near(dragged_angle(30.0, turned, 1.0), 215.0), "{turned}");
 
         // Where the handles stand: beyond the first neighbour, pointing on; the second
         // direction's at the seed while it has one instance.
@@ -1713,5 +1771,63 @@ mod tests {
         assert!(base.distance(Vec2::new(-2.8, 30.0)) < 1e-9, "{base:?}");
         assert!(dir.distance(Vec2::new(-1.0, 0.0)) < 1e-9);
         assert_eq!(center_pos(&s, &round), Some(Vec2::ZERO));
+    }
+
+    /// #346: a second direction along the first. With none picked it defaults across the
+    /// first (X when the first runs along Y); both in use along one line, the second's labels
+    /// and arrow go to the other side of the row.
+    #[test]
+    fn a_second_direction_along_the_first_is_kept_apart() {
+        use PatternField::*;
+        let mut s = Sketch::new();
+        let up = s.add_line(Vec2::new(40.0, 0.0), Vec2::new(40.0, 10.0));
+        assert_eq!(default_second_axis(&s, CurveRef::XAxis), CurveRef::YAxis);
+        assert_eq!(default_second_axis(&s, CurveRef::YAxis), CurveRef::XAxis);
+        assert_eq!(
+            default_second_axis(&s, CurveRef::Curve(up)),
+            CurveRef::XAxis
+        );
+        assert!(parallel(&s, CurveRef::Curve(up), CurveRef::YAxis));
+        assert!(!parallel(&s, CurveRef::Curve(up), CurveRef::XAxis));
+
+        let seed = hole(&mut s, 5.0, 3.0);
+        let sd = Seed::of(&s, &[seed], &[]).unwrap();
+        let st = crate::dimension::LayoutStyle::new(10.0, (9.0, 6.5));
+        let dir = |spacing, count| Direction {
+            axis: CurveRef::YAxis,
+            spacing,
+            count,
+            centered: false,
+        };
+        let kind = PatternKind::Linear {
+            first: dir(10.0, 3),
+            second: Some(dir(25.0, 2)),
+        };
+        let c1 = field_layout(&s, &kind, &sd, Count { second: false }, st).unwrap();
+        let c2 = field_layout(&s, &kind, &sd, Count { second: true }, st).unwrap();
+        assert!(
+            c1.label.x < 5.0 && c2.label.x > 5.0,
+            "{:?} {:?}",
+            c1.label,
+            c2.label
+        );
+        let (h1, _) = handle(&s, &kind, &sd, Spacing { second: false }, 0.1).unwrap();
+        let (h2, _) = handle(&s, &kind, &sd, Spacing { second: true }, 0.1).unwrap();
+        assert!((h1.x - 5.0).abs() < 1e-9 && h2.x > 7.0, "{h1:?} {h2:?}");
+    }
+
+    /// #346: the marker and the numbers show by one test: while the seed or its first step is
+    /// more than a few pixels.
+    #[test]
+    fn a_pattern_is_readable_until_it_is_a_few_pixels() {
+        let mut s = Sketch::new();
+        let seed = hole(&mut s, 5.0, 3.0);
+        let sd = Seed::of(&s, &[seed], &[]).unwrap();
+        let kind = linear(4, 10.0, None);
+        assert!(readable(&s, &kind, &sd, 4.0));
+        assert!(readable(&s, &kind, &sd, 0.7));
+        assert!(!readable(&s, &kind, &sd, 0.5));
+        // (One instance: by the seed alone.)
+        assert!(!readable(&s, &linear(1, 10.0, None), &sd, 2.0));
     }
 }

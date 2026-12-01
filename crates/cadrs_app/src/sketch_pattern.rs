@@ -65,7 +65,13 @@ impl Plugin for SketchPatternPlugin {
         app.init_resource::<PatternTool>()
             .add_systems(
                 Update,
-                (arrow_pointer, follow_tool, sync_dialog, sync_arrows)
+                (
+                    arrow_pointer,
+                    follow_tool,
+                    settle_second,
+                    sync_dialog,
+                    sync_arrows,
+                )
                     .chain()
                     .after(SketchToolsSet)
                     .run_if(in_state(PartStudioMode::Sketching))
@@ -208,6 +214,21 @@ impl Draft {
                 second: Some(self.second),
             }
         }
+    }
+
+    /// An unused second direction (one instance) that runs along the first is given the
+    /// default across it instead (the X axis when the first is along Y): along the first, its
+    /// `1×` and arrow would lie on the first's. Returns true if it changed.
+    pub fn settle_second(&mut self, s: &Sketch) -> bool {
+        use cadrs_sketch::pattern::{default_second_axis, parallel};
+        if self.circular || self.second.count > 1 || !parallel(s, self.first.axis, self.second.axis)
+        {
+            return false;
+        }
+        let axis = default_second_axis(s, self.first.axis);
+        let changed = axis != self.second.axis;
+        self.second.axis = axis;
+        changed
     }
 
     /// Sets one of the numbers shown on the sketch (a count at least 1).
@@ -895,6 +916,38 @@ pub struct ArrowDrag {
     pub field: PatternField,
     pub from: cadrs_sketch::Vec2,
     pub start: f64,
+    /// Where the pointer was last, and how far (degrees) it has turned round the centre since
+    /// the drag began, move by move: an angle's drag can go past half a turn.
+    pub last: cadrs_sketch::Vec2,
+    pub turned: f64,
+    /// The second direction's arrow, pressed while that direction had one instance: the drag
+    /// turns the direction on (two instances), the distance from the seed to the pointer.
+    pub turns_on: bool,
+}
+
+impl ArrowDrag {
+    pub fn new(d: &Draft, field: PatternField, from: cadrs_sketch::Vec2) -> Option<Self> {
+        Some(Self {
+            field,
+            from,
+            start: d.shown_kind().value(field)?,
+            last: from,
+            turned: 0.0,
+            turns_on: field == PatternField::Spacing { second: true } && d.second.count <= 1,
+        })
+    }
+
+    /// The pointer moved to `to`: an angle's drag adds the turn of this move.
+    pub fn moved(&mut self, s: &Sketch, d: &Draft, to: cadrs_sketch::Vec2) {
+        if self.field == PatternField::Angle
+            && let Some(center) = cadrs_sketch::pattern::center_pos(s, &d.shown_kind())
+            && let Some(t) = cadrs_sketch::pattern::turn_between(center, self.last, to)
+        {
+            // (No further than a whole turn either way, so the way back is as long.)
+            self.turned = (self.turned + t).clamp(-360.0 - self.start, 360.0 - self.start);
+        }
+        self.last = to;
+    }
 }
 
 /// The draft's arrows: one for each linear direction's distance (the second direction's too
@@ -974,21 +1027,30 @@ pub fn dragged(
 ) -> Option<Draft> {
     use cadrs_sketch::pattern::{axis_unit, center_pos, drag_step, dragged_angle, dragged_spacing};
     let kind = d.shown_kind();
+    let mut next = d.clone();
     let v = match drag.field {
         PatternField::Spacing { second } => {
             let axis = axis_unit(s, &kind, second)?;
-            dragged_spacing(drag.start, axis, drag.from, to, drag_step(DRAG_PX * px))?
+            let step = drag_step(DRAG_PX * px);
+            if drag.turns_on {
+                // From the seed to the pointer: the first copy lands under it.
+                let seed = Seed::of(s, &d.curves, &d.points)?;
+                let v = dragged_spacing(0.0, axis, seed.at, to, step)?;
+                next.second.count = next.second.count.max(2);
+                v
+            } else {
+                dragged_spacing(drag.start, axis, drag.from, to, step)?
+            }
         }
         PatternField::Angle => {
             let center = center_pos(s, &kind)?;
             // (The same few pixels, as an angle at the handle's distance.)
             let r = drag.from.distance(center).max(1e-9);
             let step = drag_step((DRAG_PX * px / r).to_degrees());
-            dragged_angle(drag.start, center, drag.from, to, step)?
+            dragged_angle(drag.start, drag.turned, step)?
         }
         PatternField::Count { .. } => return None,
     };
-    let mut next = d.clone();
     next.set_field(drag.field, v);
     next.kind().validate(s).is_ok().then_some(next)
 }
@@ -1033,23 +1095,22 @@ fn arrow_pointer(
                     .then(|| arrow_at(&overlay, pos))
                     .flatten()
                     .and_then(|field| {
-                        let start = state.draft.as_ref()?.shown_kind().value(field)?;
-                        Some(ArrowDrag {
-                            field,
-                            from: map.to_sketch(pos)?,
-                            start,
-                        })
+                        ArrowDrag::new(state.draft.as_ref()?, field, map.to_sketch(pos)?)
                     });
                 if state.drag != drag {
                     state.drag = drag;
                 }
             }
             PointerAction::Move { .. } => match state.drag {
-                Some(drag) => {
+                Some(mut drag) => {
                     let next = map
                         .to_sketch(pos)
                         .zip(state.draft.as_ref())
-                        .and_then(|(to, d)| dragged(sketch, d, drag, to, px));
+                        .and_then(|(to, d)| {
+                            drag.moved(sketch, d, to);
+                            dragged(sketch, d, drag, to, px)
+                        });
+                    state.drag = Some(drag);
                     if let Some(next) = next
                         && state.draft.as_ref() != Some(&next)
                     {
@@ -1068,6 +1129,24 @@ fn arrow_pointer(
             }
             _ => {}
         }
+    }
+}
+
+/// Keeps an unused second direction off the first's line ([`Draft::settle_second`]).
+fn settle_second(
+    mut state: ResMut<PatternTool>,
+    session: Option<Res<SketchSession>>,
+    doc: Option<Res<ActiveDocument>>,
+) {
+    let Some(sketch) = session_sketch(session.as_deref(), doc.as_deref()) else {
+        return;
+    };
+    let settled = state.draft.as_ref().and_then(|d| {
+        let mut d = d.clone();
+        d.settle_second(sketch).then_some(d)
+    });
+    if settled.is_some() {
+        state.draft = settled;
     }
 }
 
@@ -1273,11 +1352,8 @@ mod tests {
             ]
         );
         // 5 mm along: 15 mm (the step is 0.5 mm at this zoom: 4 px are 0.4 mm).
-        let drag = ArrowDrag {
-            field: first,
-            from: Vec2::new(24.0, 20.0),
-            start: 10.0,
-        };
+        let drag = ArrowDrag::new(&d, first, Vec2::new(24.0, 20.0)).unwrap();
+        assert_eq!((drag.start, drag.turns_on), (10.0, false));
         let next = dragged(&s, &d, drag, Vec2::new(29.1, 23.0), px).unwrap();
         assert_eq!(next.first.spacing, 15.0);
         assert_eq!(next.second, d.second);
@@ -1286,43 +1362,67 @@ mod tests {
         assert_eq!(back.first.spacing, -12.0);
         assert_eq!(arrows(&s, &back, px)[0].dir, Vec2::new(-1.0, 0.0));
         assert!(dragged(&s, &d, drag, Vec2::new(14.0, 20.0), px).is_none());
-        // The second direction's arrow sets its distance while it has one instance; a count
-        // above 1 (typed on its label) then turns it on with that distance.
-        let drag2 = ArrowDrag {
-            field: second,
-            from: Vec2::new(10.0, 24.0),
-            start: d.second.spacing,
-        };
-        let mut up = dragged(&s, &d, drag2, Vec2::new(10.0, 28.0), px).unwrap();
-        assert_eq!(up.second.spacing, d.second.spacing + 4.0);
-        assert_eq!(preview(&s, &up).len(), 2);
-        up.set_field(PatternField::Count { second: true }, 3.0);
-        assert_eq!(preview(&s, &up).len(), 8);
+        // The second direction's arrow, dragged while it has one instance, turns the direction
+        // on: two instances, the copy where the pointer is (8 mm up from the hole at y = 20).
+        let drag2 = ArrowDrag::new(&d, second, Vec2::new(10.0, 24.0)).unwrap();
+        assert!(drag2.turns_on);
+        let up = dragged(&s, &d, drag2, Vec2::new(11.0, 28.1), px).unwrap();
+        assert_eq!((up.second.count, up.second.spacing), (2, 8.0));
+        assert_eq!(preview(&s, &up).len(), 5);
         assert!(matches!(
             up.kind(),
             PatternKind::Linear {
-                second: Some(Direction { count: 3, .. }),
+                second: Some(Direction { count: 2, .. }),
                 ..
             }
         ));
-        // Circular: one arrow, dragged round the centre.
+        // Back onto the seed: nothing changes (whatever it had stays).
+        assert!(dragged(&s, &up, drag2, Vec2::new(10.0, 20.1), px).is_none());
+        // Once on, its arrow drags the distance like the first's.
+        let drag2 = ArrowDrag::new(&up, second, Vec2::new(10.0, 32.0)).unwrap();
+        assert!(!drag2.turns_on);
+        let more = dragged(&s, &up, drag2, Vec2::new(10.0, 34.0), px).unwrap();
+        assert_eq!((more.second.count, more.second.spacing), (2, 10.0));
+
+        // An unused second direction along the first moves across it; one in use stays.
+        let mut y = d.clone();
+        y.first.axis = CurveRef::YAxis;
+        assert!(y.settle_second(&s));
+        assert_eq!(y.second.axis, CurveRef::XAxis);
+        assert!(!y.settle_second(&s));
+        let a = arrows(&s, &y, px);
+        assert_eq!(
+            (a[0].dir, a[1].dir),
+            (Vec2::new(0.0, 1.0), Vec2::new(1.0, 0.0))
+        );
+        let mut both = d.clone();
+        both.first.axis = CurveRef::YAxis;
+        both.second.count = 2;
+        assert!(!both.settle_second(&s));
+        assert_eq!(both.second.axis, CurveRef::YAxis);
+
+        // Circular: one arrow, dragged round the centre (the origin), move by move.
         let mut c = Draft::new(&s, true, vec![hole], vec![]);
         c.count = 4;
-        c.angle = 90.0;
+        c.angle = 30.0;
         let a = arrows(&s, &c, px);
         assert_eq!(a.len(), 1);
         assert_eq!(a[0].field, PatternField::Angle);
-        let from = Vec2::new(10.0, 0.0);
-        let turn = ArrowDrag {
-            field: PatternField::Angle,
-            from,
-            start: 90.0,
-        };
-        // A quarter turn back: 0° is refused; an eighth: 45°.
-        assert!(dragged(&s, &c, turn, Vec2::new(0.0, -10.0), px).is_none());
-        let to = Vec2::new(10.0, -10.0);
-        let next = dragged(&s, &c, turn, to, px).unwrap();
-        assert!((next.angle - 45.0).abs() < 1e-9, "{}", next.angle);
+        let on = |deg: f64| Vec2::from_angle(deg.to_radians()) * 30.0;
+        let mut turn = ArrowDrag::new(&c, PatternField::Angle, on(30.0)).unwrap();
+        // 185° on, past half a turn: 215°, not -145°.
+        let mut last = None;
+        for k in 1..=37 {
+            let to = on(30.0 + 5.0 * k as f64);
+            turn.moved(&s, &c, to);
+            last = dragged(&s, &c, turn, to, px);
+        }
+        let next = last.unwrap();
+        assert!((next.angle - 215.0).abs() < 1e-9, "{}", next.angle);
+        // All the way back to nothing: refused.
+        let mut back = ArrowDrag::new(&c, PatternField::Angle, on(30.0)).unwrap();
+        back.moved(&s, &c, on(0.0));
+        assert!(dragged(&s, &c, back, on(0.0), px).is_none());
     }
 
     /// #346: the dialog's draft makes one AddPattern of what was selected, and on a pattern

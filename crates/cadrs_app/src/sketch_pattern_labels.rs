@@ -2,7 +2,8 @@
 //! can be seen and changed where it is, as a dimension or a constraint can.
 //!
 //! - **The marker** is a small box with the pattern's icon beside its seed (a glyph group of its
-//!   own, `sketch_glyphs::Host::Pattern`; shown, hidden and dragged as constraint glyphs are).
+//!   own, `sketch_glyphs::Host::Pattern`, dragged as constraint glyphs are). It and the numbers
+//!   show together, whatever Show constraints says, until the pattern is a few pixels ([`shown`]).
 //!   It stands for the whole pattern ([`SketchEntity::Pattern`]): hovering it highlights the
 //!   seed and its copies, a click selects the pattern, **Delete** deletes it
 //!   ([`SketchOp::DeletePattern`]: the copies go, the seed stays), a double-click or its menu's
@@ -98,6 +99,20 @@ pub fn label_at(overlay: &SketchOverlay, p: Vec2) -> Option<PatternLabel> {
         .rev()
         .find(|l| l.contains(p))
         .copied()
+}
+
+/// Whether a pattern's marker and its numbers are shown at the view's zoom: both by this one
+/// test ([`cadrs_sketch::pattern::readable`]), whatever Show constraints says, so the way to
+/// edit a pattern is there whenever its numbers are.
+pub fn shown(
+    s: &Sketch,
+    map: &crate::sketch_tools::ScreenMap,
+    kind: &PatternKind,
+    curves: &[cadrs_sketch::CurveId],
+    points: &[cadrs_sketch::PointId],
+) -> bool {
+    cadrs_sketch::pattern::Seed::of(s, curves, points)
+        .is_some_and(|seed| cadrs_sketch::pattern::readable(s, kind, &seed, map.px_per_mm() as f64))
 }
 
 /// The `Name` of a pattern number's label: see the module docs. `index` is the pattern's place
