@@ -1310,13 +1310,12 @@ fn track_form(
     if form.dirty || changed.is_empty() {
         return;
     }
-    let dirty = texts.iter().any(|(e, text)| {
-        form.texts
-            .get(&e)
-            .is_some_and(|was| **was != *text.value())
-    }) || ticks
+    let dirty = texts
         .iter()
-        .any(|(e, tick)| form.ticks.get(&e).is_some_and(|was| *was != tick.checked));
+        .any(|(e, text)| form.texts.get(&e).is_some_and(|was| **was != *text.value()))
+        || ticks
+            .iter()
+            .any(|(e, tick)| form.ticks.get(&e).is_some_and(|was| *was != tick.checked));
     if dirty {
         form.dirty = true;
     }
