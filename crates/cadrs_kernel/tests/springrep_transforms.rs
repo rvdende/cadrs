@@ -7,7 +7,7 @@
 //! springrep's `Brep::transform_similar(m, t)` is here cadrs's `scale` by s about the origin then
 //! `transform_motion` by m / s (a rotation or a reflection) and t.
 
-mod springrep_port;
+use crate::springrep_port;
 
 use std::f64::consts::{PI, TAU};
 

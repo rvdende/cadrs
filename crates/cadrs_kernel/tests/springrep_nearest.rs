@@ -5,7 +5,7 @@
 //! springrep's `Nearest::solid` (nil inside the solid) has no counterpart, cadrs's body target
 //! being its boundary, so it is that here too.
 
-mod springrep_port;
+use crate::springrep_port;
 
 use cadrs_kernel::native::NativeKernel;
 use cadrs_kernel::*;

@@ -214,13 +214,19 @@ pub struct MateLimits {
 }
 
 impl MateLimits {
+    /// The min / max of `d`, in order whichever way round they were stored (issue 389: a max
+    /// typed below the min made `f64::clamp` panic); none if either is NaN.
     pub fn of(&self, d: Dof) -> Option<(f64, f64)> {
-        match d {
+        let (a, b) = match d {
             Dof::Z => self.z,
             Dof::Angle => self.angle,
             Dof::X => self.x,
             Dof::Y => self.y,
+        }?;
+        if a.is_nan() || b.is_nan() {
+            return None;
         }
+        Some((a.min(b), a.max(b)))
     }
 
     pub fn set(&mut self, d: Dof, v: Option<(f64, f64)>) {

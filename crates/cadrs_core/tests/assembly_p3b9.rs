@@ -882,7 +882,7 @@ mod documents {
 
     #[test]
     fn the_p3b9_fixtures_are_current() {
-        // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test assembly_p3b9`.
+        // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test core assembly_p3b9::`.
         for (name, doc) in [
             ("relations_standin", p3b9::relations_document().unwrap()),
             (

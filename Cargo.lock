@@ -308,7 +308,7 @@ checksum = "0348a1c054491f4bfe6ab86a7b6ab1e44e45d899005de92f58b3df180b36ddaf"
 dependencies = [
  "clipboard-win",
  "log",
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "parking_lot",
@@ -660,7 +660,6 @@ dependencies = [
  "bevy_derive",
  "bevy_ecs",
  "bevy_math",
- "bevy_mesh",
  "bevy_platform",
  "bevy_reflect",
  "bevy_time",
@@ -791,21 +790,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bevy_audio"
-version = "0.20.0-dev"
-source = "git+https://github.com/rvdende/bevy?branch=cadrs-main#9980b965028282bff3397766c48b5580eb56a7aa"
-dependencies = [
- "bevy_app",
- "bevy_asset",
- "bevy_ecs",
- "bevy_math",
- "bevy_reflect",
- "bevy_transform",
- "rodio",
- "tracing",
-]
-
-[[package]]
 name = "bevy_camera"
 version = "0.20.0-dev"
 source = "git+https://github.com/rvdende/bevy?branch=cadrs-main#9980b965028282bff3397766c48b5580eb56a7aa"
@@ -922,7 +906,6 @@ dependencies = [
  "bevy_animation",
  "bevy_app",
  "bevy_asset",
- "bevy_audio",
  "bevy_camera",
  "bevy_color",
  "bevy_diagnostic",
@@ -967,7 +950,6 @@ dependencies = [
  "const-fnv1a-hash",
  "log",
  "serde",
- "sysinfo",
 ]
 
 [[package]]
@@ -1104,21 +1086,6 @@ version = "0.20.0-dev"
 source = "git+https://github.com/rvdende/bevy?branch=cadrs-main#9980b965028282bff3397766c48b5580eb56a7aa"
 
 [[package]]
-name = "bevy_gilrs"
-version = "0.20.0-dev"
-source = "git+https://github.com/rvdende/bevy?branch=cadrs-main#9980b965028282bff3397766c48b5580eb56a7aa"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "bevy_input",
- "bevy_platform",
- "bevy_time",
- "gilrs",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
 name = "bevy_gizmos"
 version = "0.20.0-dev"
 source = "git+https://github.com/rvdende/bevy?branch=cadrs-main#9980b965028282bff3397766c48b5580eb56a7aa"
@@ -1183,42 +1150,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bevy_gltf"
-version = "0.20.0-dev"
-source = "git+https://github.com/rvdende/bevy?branch=cadrs-main#9980b965028282bff3397766c48b5580eb56a7aa"
-dependencies = [
- "async-lock",
- "base64 0.23.1",
- "bevy_animation",
- "bevy_app",
- "bevy_asset",
- "bevy_camera",
- "bevy_color",
- "bevy_curve",
- "bevy_ecs",
- "bevy_image",
- "bevy_light",
- "bevy_material",
- "bevy_math",
- "bevy_mesh",
- "bevy_platform",
- "bevy_reflect",
- "bevy_tasks",
- "bevy_transform",
- "bevy_world_serialization",
- "fixedbitset",
- "gltf",
- "itertools 0.15.0",
- "percent-encoding",
- "serde",
- "serde_json",
- "smallvec",
- "thiserror 2.0.21",
- "tracing",
- "wgpu-types",
-]
-
-[[package]]
 name = "bevy_image"
 version = "0.20.0-dev"
 source = "git+https://github.com/rvdende/bevy?branch=cadrs-main#9980b965028282bff3397766c48b5580eb56a7aa"
@@ -1237,9 +1168,7 @@ dependencies = [
  "guillotiere",
  "half",
  "image",
- "ktx2",
  "rectangle-pack",
- "ruzstd",
  "serde",
  "thiserror 2.0.21",
  "tracing",
@@ -1286,12 +1215,10 @@ source = "git+https://github.com/rvdende/bevy?branch=cadrs-main#9980b965028282bf
 dependencies = [
  "bevy_a11y",
  "bevy_android",
- "bevy_animation",
  "bevy_annotations",
  "bevy_anti_alias",
  "bevy_app",
  "bevy_asset",
- "bevy_audio",
  "bevy_camera",
  "bevy_clipboard",
  "bevy_color",
@@ -1304,10 +1231,8 @@ dependencies = [
  "bevy_extract",
  "bevy_feathers",
  "bevy_fuzzy",
- "bevy_gilrs",
  "bevy_gizmos",
  "bevy_gizmos_render",
- "bevy_gltf",
  "bevy_image",
  "bevy_input",
  "bevy_input_focus",
@@ -1323,7 +1248,6 @@ dependencies = [
  "bevy_ptr",
  "bevy_reflect",
  "bevy_render",
- "bevy_scene",
  "bevy_shader",
  "bevy_shape",
  "bevy_sprite",
@@ -1339,7 +1263,6 @@ dependencies = [
  "bevy_utils",
  "bevy_window",
  "bevy_winit",
- "bevy_world_serialization",
 ]
 
 [[package]]
@@ -1357,7 +1280,7 @@ dependencies = [
  "iroh-gossip",
  "js-sys",
  "n0-future",
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-av-foundation",
  "objc2-core-media",
  "objc2-core-video",
@@ -1503,7 +1426,6 @@ dependencies = [
  "glam 0.34.3",
  "half",
  "hexasphere",
- "serde",
  "thiserror 2.0.21",
  "tracing",
  "wgpu-types",
@@ -1530,7 +1452,6 @@ dependencies = [
  "bevy_diagnostic",
  "bevy_ecs",
  "bevy_extract",
- "bevy_gltf",
  "bevy_image",
  "bevy_light",
  "bevy_log",
@@ -2287,7 +2208,7 @@ version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5"
 dependencies = [
- "objc2 0.6.4",
+ "objc2 0.6.5",
 ]
 
 [[package]]
@@ -2353,7 +2274,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-asm"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-core",
  "cadmpeg-derive",
@@ -2362,9 +2283,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "cadmpeg-codec-alibre"
+version = "0.6.12"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
+dependencies = [
+ "cadmpeg-asm",
+ "cadmpeg-container",
+ "cadmpeg-core",
+ "cadmpeg-ir",
+]
+
+[[package]]
 name = "cadmpeg-codec-catia"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-core",
  "cadmpeg-derive",
@@ -2377,7 +2309,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-codec-creo"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-core",
  "cadmpeg-ir",
@@ -2388,7 +2320,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-codec-edrawings"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-container",
  "cadmpeg-core",
@@ -2398,7 +2330,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-codec-f3d"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-asm",
  "cadmpeg-container",
@@ -2418,7 +2350,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-codec-freecad"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-container",
  "cadmpeg-core",
@@ -2433,7 +2365,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-codec-iges"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-core",
  "cadmpeg-ir",
@@ -2447,7 +2379,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-codec-inventor"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-asm",
  "cadmpeg-container",
@@ -2463,7 +2395,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-codec-ironcad"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-asm",
  "cadmpeg-codec-sldprt",
@@ -2476,7 +2408,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-codec-nx"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-container",
  "cadmpeg-core",
@@ -2494,7 +2426,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-codec-onshape"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "base64 0.23.1",
  "cadmpeg-container",
@@ -2509,7 +2441,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-codec-pvz"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-container",
  "cadmpeg-core",
@@ -2521,7 +2453,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-codec-rhino"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-container",
  "cadmpeg-core",
@@ -2538,7 +2470,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-codec-sat"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-asm",
  "cadmpeg-core",
@@ -2548,7 +2480,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-codec-sldprt"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-container",
  "cadmpeg-core",
@@ -2568,7 +2500,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-codec-solidedge"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-container",
  "cadmpeg-core",
@@ -2579,7 +2511,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-codec-step"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "base64 0.23.1",
  "cadmpeg-container",
@@ -2594,7 +2526,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-codec-usd"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-container",
  "cadmpeg-core",
@@ -2607,7 +2539,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-container"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-core",
  "crc32fast",
@@ -2618,28 +2550,30 @@ dependencies = [
 [[package]]
 name = "cadmpeg-core"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-derive",
  "flate2",
  "memchr",
  "roxmltree 0.21.2",
  "ruzstd",
+ "self_cell",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "thiserror 2.0.21",
+ "xmlparser",
 ]
 
 [[package]]
 name = "cadmpeg-derive"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 
 [[package]]
 name = "cadmpeg-ir"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "base64 0.23.1",
  "cadmpeg-core",
@@ -2655,7 +2589,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-measure"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-core",
  "cadmpeg-ir",
@@ -2666,7 +2600,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-parasolid"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-core",
  "cadmpeg-derive",
@@ -2677,7 +2611,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-protein"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-container",
  "cadmpeg-core",
@@ -2692,8 +2626,9 @@ dependencies = [
 [[package]]
 name = "cadmpeg-registry"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
+ "cadmpeg-codec-alibre",
  "cadmpeg-codec-catia",
  "cadmpeg-codec-creo",
  "cadmpeg-codec-edrawings",
@@ -2724,7 +2659,7 @@ dependencies = [
 [[package]]
 name = "cadmpeg-tessellate"
 version = "0.6.12"
-source = "git+https://github.com/cadmpeg/cadmpeg?branch=main#0591bf9c7017c7fe621ae080d0d6294e0609a305"
+source = "git+https://github.com/rvdende/cadmpeg?branch=cadrs#947b64ff50ce04c53d3578939e8fd2771e6ae16f"
 dependencies = [
  "cadmpeg-core",
  "cadmpeg-ir",
@@ -2753,6 +2688,7 @@ version = "0.2.10"
 dependencies = [
  "bevy",
  "blake3",
+ "cadrs_cadir",
  "cadrs_core",
  "cadrs_credits",
  "cadrs_drawing",
@@ -2776,6 +2712,7 @@ dependencies = [
  "cadrs_sketch",
  "cadrs_social",
  "cadrs_social_net",
+ "cadrs_solidworks",
  "cadrs_ui",
  "cadrs_vars",
  "chrono",
@@ -2801,6 +2738,17 @@ dependencies = [
  "wayland-client",
  "web-time",
  "winit",
+ "zip",
+]
+
+[[package]]
+name = "cadrs_cadir"
+version = "0.2.10"
+dependencies = [
+ "cadrs_cadmpeg",
+ "cadrs_core",
+ "cadrs_sketch",
+ "serde_json",
  "zip",
 ]
 
@@ -2842,9 +2790,12 @@ dependencies = [
  "cadrs_idf",
  "cadrs_kernel",
  "cadrs_org",
+ "cadrs_parasolid",
  "cadrs_render",
  "cadrs_sheetmetal",
  "cadrs_sketch",
+ "cadrs_sldprt",
+ "cadrs_solidcraft",
  "cadrs_vars",
  "directories",
  "earcutr",
@@ -3121,6 +3072,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cadrs_parasolid"
+version = "0.2.10"
+dependencies = [
+ "cadrs_kernel",
+ "cadrs_sldprt",
+]
+
+[[package]]
 name = "cadrs_pcb"
 version = "0.2.10"
 dependencies = [
@@ -3202,6 +3161,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cadrs_sldprt"
+version = "0.2.10"
+dependencies = [
+ "flate2",
+]
+
+[[package]]
 name = "cadrs_social"
 version = "0.2.10"
 dependencies = [
@@ -3234,6 +3200,32 @@ dependencies = [
  "iroh",
  "n0-future",
  "tokio",
+]
+
+[[package]]
+name = "cadrs_solidcraft"
+version = "0.2.10"
+dependencies = [
+ "cadrs_core",
+ "cadrs_sheetmetal",
+ "cadrs_sketch",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "cadrs_solidworks"
+version = "0.2.10"
+dependencies = [
+ "cadrs_core",
+ "cadrs_kernel",
+ "cadrs_parasolid",
+ "cadrs_sketch",
+ "cadrs_sldprt",
+ "nalgebra",
+ "slotmap",
+ "uuid",
+ "web-time",
 ]
 
 [[package]]
@@ -3660,8 +3652,6 @@ dependencies = [
  "block2 0.6.2",
  "coreaudio-rs",
  "dasp_sample",
- "futures-channel",
- "futures-util",
  "jni 0.22.4",
  "js-sys",
  "libc",
@@ -3670,15 +3660,13 @@ dependencies = [
  "ndk-context",
  "num-derive",
  "num-traits",
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-audio-toolbox",
  "objc2-avf-audio",
  "objc2-core-audio",
  "objc2-core-audio-types",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
- "wasm-bindgen",
- "wasm-bindgen-futures",
  "web-sys",
  "windows",
  "windows-core",
@@ -4114,7 +4102,7 @@ dependencies = [
  "bitflags 2.13.2",
  "block2 0.6.2",
  "libc",
- "objc2 0.6.4",
+ "objc2 0.6.5",
 ]
 
 [[package]]
@@ -4672,9 +4660,17 @@ dependencies = [
  "hashbrown 0.17.1",
  "linebender_resource_handle",
  "memmap2",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-core-text",
+ "objc2-foundation 0.3.2",
  "parlance",
  "read-fonts 0.46.0",
+ "roxmltree 0.21.2",
  "smallvec",
+ "windows",
+ "windows-core",
+ "yeslogic-fontconfig-sys",
 ]
 
 [[package]]
@@ -5134,40 +5130,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gilrs"
-version = "0.11.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "902fb00d3f6398e635be22e5c837b303c501835cca7ac11a47bba138f7aafdd8"
-dependencies = [
- "fnv",
- "gilrs-core",
- "log",
- "uuid",
- "vec_map",
-]
-
-[[package]]
-name = "gilrs-core"
-version = "0.6.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc7f0ce6237abcc0523f2a5502b1e3fe5802daaae47ac14e166fe49551301ea9"
-dependencies = [
- "inotify",
- "js-sys",
- "libc",
- "libudev-sys",
- "log",
- "nix",
- "objc2-core-foundation",
- "objc2-io-kit",
- "uuid",
- "vec_map",
- "wasm-bindgen",
- "web-sys",
- "windows",
-]
-
-[[package]]
 name = "gl_generator"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5355,7 +5317,6 @@ dependencies = [
  "cfg-if",
  "crunchy",
  "num-traits",
- "serde",
  "zerocopy",
 ]
 
@@ -6004,26 +5965,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a257582fdcde896fd96463bf2d40eefea0580021c0712a0e2b028b60b47a837a"
 
 [[package]]
-name = "inotify"
-version = "0.11.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4cc00ea907cab49550b7da656f80ebb97be1b997d931fbcd28d39734e17ce592"
-dependencies = [
- "bitflags 2.13.2",
- "inotify-sys",
- "libc",
-]
-
-[[package]]
-name = "inotify-sys"
-version = "0.1.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c033f80b2c113cdf91ab7a33faa9cbc014726dcad99880c8609af2a370edf37d"
-dependencies = [
- "libc",
-]
-
-[[package]]
 name = "inout"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6462,15 +6403,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
-name = "ktx2"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d50be8a24c37debdf3170be6ca396d5b5b165f37f94837891adac735ca416b8"
-dependencies = [
- "bitflags 2.13.2",
-]
-
-[[package]]
 name = "kurbo"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6518,17 +6450,6 @@ name = "lazy_static"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe"
-
-[[package]]
-name = "lewton"
-version = "0.10.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "777b48df9aaab155475a83a7df3070395ea1ac6902f5cd062b8f2b028075c030"
-dependencies = [
- "byteorder",
- "ogg",
- "tinyvec",
-]
 
 [[package]]
 name = "lexical"
@@ -6847,16 +6768,6 @@ dependencies = [
  "libc",
  "plain",
  "redox_syscall 0.9.4",
-]
-
-[[package]]
-name = "libudev-sys"
-version = "0.1.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c8469b4a23b962c1396b9b451dda50ef5b283e8dd309d69033475fa9b334324"
-dependencies = [
- "libc",
- "pkg-config",
 ]
 
 [[package]]
@@ -7398,7 +7309,7 @@ dependencies = [
  "netlink-packet-core 0.8.2",
  "netlink-packet-route 0.31.0",
  "netlink-sys 0.8.8",
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-core-wlan",
  "objc2-foundation 0.3.2",
@@ -7649,15 +7560,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ntapi"
-version = "0.4.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3b335231dfd352ffb0f8017f3b6027a4917f7df785ea2143d8af2adc66980ae"
-dependencies = [
- "winapi",
-]
-
-[[package]]
 name = "nu-ansi-term"
 version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7784,9 +7686,9 @@ dependencies = [
 
 [[package]]
 name = "objc2"
-version = "0.6.4"
+version = "0.6.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3a12a8ed07aefc768292f076dc3ac8c48f3781c8f2d5851dd3d98950e8c5a89f"
+checksum = "08849bbd4767dfae9457696856ae1c84fe4e0281bbe4a7abff2d0e06fb7981f8"
 dependencies = [
  "objc2-encode",
 ]
@@ -7815,7 +7717,7 @@ checksum = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c"
 dependencies = [
  "bitflags 2.13.2",
  "block2 0.6.2",
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
 ]
@@ -7828,7 +7730,7 @@ checksum = "6948501a91121d6399b79abaa33a8aa4ea7857fe019f341b8c23ad6e81b79b08"
 dependencies = [
  "bitflags 2.13.2",
  "libc",
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-core-audio",
  "objc2-core-audio-types",
  "objc2-core-foundation",
@@ -7844,7 +7746,7 @@ dependencies = [
  "bitflags 2.13.2",
  "block2 0.6.2",
  "dispatch2",
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-avf-audio",
  "objc2-core-audio-types",
  "objc2-core-foundation",
@@ -7865,7 +7767,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13a380031deed8e99db00065c45937da434ca987c034e13b87e4441f9e4090be"
 dependencies = [
  "bitflags 2.13.2",
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-foundation 0.3.2",
 ]
 
@@ -7900,7 +7802,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e1eebcea8b0dbff5f7c8504f3107c68fc061a3eb44932051c8cf8a68d969c3b2"
 dependencies = [
  "dispatch2",
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-core-audio-types",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
@@ -7913,7 +7815,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5a89f2ec274a0cf4a32642b2991e8b351a404d290da87bb6a9a9d8632490bd1c"
 dependencies = [
  "bitflags 2.13.2",
- "objc2 0.6.4",
+ "objc2 0.6.5",
 ]
 
 [[package]]
@@ -7938,7 +7840,7 @@ dependencies = [
  "block2 0.6.2",
  "dispatch2",
  "libc",
- "objc2 0.6.4",
+ "objc2 0.6.5",
 ]
 
 [[package]]
@@ -7949,7 +7851,7 @@ checksum = "e022c9d066895efa1345f8e33e584b9f958da2fd4cd116792e15e07e4720a807"
 dependencies = [
  "bitflags 2.13.2",
  "dispatch2",
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-io-surface",
 ]
@@ -7972,7 +7874,7 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e5d563b38d2b97209f8e861173de434bd0214cf020e3423a52624cd1d989f006"
 dependencies = [
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-foundation 0.3.2",
 ]
 
@@ -7997,11 +7899,21 @@ dependencies = [
  "bitflags 2.13.2",
  "block2 0.6.2",
  "dispatch2",
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-core-audio",
  "objc2-core-audio-types",
  "objc2-core-foundation",
  "objc2-core-video",
+]
+
+[[package]]
+name = "objc2-core-text"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0cde0dfb48d25d2b4862161a4d5fcc0e3c24367869ad306b0c9ec0073bfed92d"
+dependencies = [
+ "bitflags 2.13.2",
+ "objc2-core-foundation",
 ]
 
 [[package]]
@@ -8012,7 +7924,7 @@ checksum = "d425caf1df73233f29fd8a5c3e5edbc30d2d4307870f802d18f00d83dc5141a6"
 dependencies = [
  "bitflags 2.13.2",
  "block2 0.6.2",
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-core-graphics",
  "objc2-io-surface",
@@ -8026,7 +7938,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c71e34919aba0d701380d911702455038a8a3587467fe0141d6a71501e7ffe48"
 dependencies = [
  "bitflags 2.13.2",
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "objc2-security",
@@ -8061,7 +7973,7 @@ dependencies = [
  "bitflags 2.13.2",
  "block2 0.6.2",
  "libc",
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-core-foundation",
 ]
 
@@ -8071,20 +7983,9 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32b0446e98cf4a784cc7a0177715ff317eeaa8463841c616cfc78aa4f953c4ea"
 dependencies = [
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-core-graphics",
-]
-
-[[package]]
-name = "objc2-io-kit"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "33fafba39597d6dc1fb709123dfa8289d39406734be322956a69f0931c73bb15"
-dependencies = [
- "bitflags 2.13.2",
- "libc",
- "objc2-core-foundation",
 ]
 
 [[package]]
@@ -8094,7 +7995,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "180788110936d59bab6bd83b6060ffdfffb3b922ba1396b312ae795e1de9d81d"
 dependencies = [
  "bitflags 2.13.2",
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-core-foundation",
 ]
 
@@ -8116,7 +8017,7 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "edd9fdde720df3da7046bb9097811000c1e7ab5cd579fa89d96b27d56781fb30"
 dependencies = [
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-core-audio-types",
  "objc2-core-foundation",
  "objc2-core-media",
@@ -8142,7 +8043,7 @@ checksum = "a0125f776a10d00af4152d74616409f0d4a2053a6f57fa5b7d6aa2854ac04794"
 dependencies = [
  "bitflags 2.13.2",
  "block2 0.6.2",
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-foundation 0.3.2",
 ]
 
@@ -8166,7 +8067,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "96c1358452b371bf9f104e21ec536d37a650eb10f7ee379fff67d2e08d537f1f"
 dependencies = [
  "bitflags 2.13.2",
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
@@ -8180,7 +8081,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "709fe137109bd1e8b5a99390f77a7d8b2961dafc1a1c5db8f2e60329ad6d895a"
 dependencies = [
  "bitflags 2.13.2",
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-core-foundation",
 ]
 
@@ -8190,7 +8091,7 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ef76382e9cedd18123099f17638715cc3d81dba3637d4c0d39ab69df2ef345a5"
 dependencies = [
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-foundation 0.3.2",
 ]
 
@@ -8213,7 +8114,7 @@ dependencies = [
  "bitflags 2.13.2",
  "dispatch2",
  "libc",
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-security",
 ]
@@ -8271,15 +8172,6 @@ checksum = "e234d535da3521eb95106f40f0b73483d80bfb3aacf27c40d7e2b72f1a3e00a2"
 dependencies = [
  "log",
  "nonmax",
-]
-
-[[package]]
-name = "ogg"
-version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6951b4e8bf21c8193da321bcce9c9dd2e13c858fe078bf9054a288b419ae5d6e"
-dependencies = [
- "byteorder",
 ]
 
 [[package]]
@@ -9339,7 +9231,7 @@ version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40d213455a5f1dc59214213c7330e074ddf8114c9a42411eb890c767357ce135"
 dependencies = [
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
@@ -9577,7 +9469,7 @@ dependencies = [
  "js-sys",
  "libc",
  "log",
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
@@ -9685,20 +9577,6 @@ name = "robust"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e27ee8bb91ca0adcf0ecb116293afa12d393f9c2b9b9cd54d33e8078fe19839"
-
-[[package]]
-name = "rodio"
-version = "0.23.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36e3ee0a5ca418bac59a15d5506e498ab138359edbb67257a6b8a3b93d411f39"
-dependencies = [
- "cpal",
- "dasp_sample",
- "lewton",
- "num-rational",
- "thiserror 2.0.21",
- "tracing",
-]
 
 [[package]]
 name = "ron"
@@ -10032,6 +9910,12 @@ name = "seize"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5b55fb86dfd3a2f5f76ea78310a88f96c4ea21a3031f8d212443d56123fd0521"
+
+[[package]]
+name = "self_cell"
+version = "1.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2ab42ca02749e120097e328d91d415325bdf43b1c72c4c8badf37375fe40a813"
 
 [[package]]
 name = "semver"
@@ -10715,20 +10599,6 @@ dependencies = [
  "libc",
  "thiserror 1.0.69",
  "walkdir",
-]
-
-[[package]]
-name = "sysinfo"
-version = "0.40.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e80749408e2d8bec0ffa303012cf4e1b3b355f4a09087b4fdf7473680f6a2de"
-dependencies = [
- "libc",
- "memchr",
- "ntapi",
- "objc2-core-foundation",
- "objc2-io-kit",
- "windows",
 ]
 
 [[package]]
@@ -11497,12 +11367,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vec_map"
-version = "0.8.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1bddf1187be692e79c5ffeab891132dfb0f236ed36a43c7ed39f1165ee20191"
-
-[[package]]
 name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11953,7 +11817,7 @@ dependencies = [
  "naga",
  "naga-types",
  "ndk-sys",
- "objc2 0.6.4",
+ "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
@@ -12610,6 +12474,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
+name = "xmlparser"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "66fee0b777b0f5ac1c69bb06d361268faafa61cd4682ae064a171c16c433e9e4"
+
+[[package]]
 name = "xmltree"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12629,6 +12499,17 @@ name = "yazi"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e01738255b5a16e78bbb83e7fbba0a1e7dd506905cfc53f4622d89015a03fbb5"
+
+[[package]]
+name = "yeslogic-fontconfig-sys"
+version = "6.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b2232035104db97d8ded0e24a20d6ba61a0f904e5830d437f411d9a499336224"
+dependencies = [
+ "dlib",
+ "once_cell",
+ "pkg-config",
+]
 
 [[package]]
 name = "yoke"

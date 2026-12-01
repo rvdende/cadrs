@@ -751,10 +751,9 @@ fn hit(sc: &Screen, p: Vec2) -> Option<TriadHandle> {
             (distance, i)
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
+        && distance <= GRAB
     {
-        if distance <= GRAB {
-            return Some(TriadHandle::Ring(i));
-        }
+        return Some(TriadHandle::Ring(i));
     }
     for i in 0..3 {
         if segment_distance(p, sc.bases[i], sc.tips[i]) <= GRAB {
@@ -2035,7 +2034,7 @@ mod movement_tests {
             part: PartId::new(FeatureId::new(), 0),
         };
         doc.elements[1].assembly.instances = vec![
-            Instance::new(ids[0], source.clone(), Pose::IDENTITY),
+            Instance::new(ids[0], source, Pose::IDENTITY),
             Instance::new(ids[1], source, Pose::translation([20.0, 0.0, 0.0])),
         ];
         doc.elements[1].assembly.instances[1].fixed = true;

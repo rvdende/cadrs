@@ -636,9 +636,10 @@ fn oracle_one_edge() {
     assert_eq!(c.face_count(), 7);
 }
 
+/// Each edge of a box chamfered 2 alone removes the triangle of legs 2 along its length: 2 × the
+/// length.
 #[test]
-#[ignore]
-fn debug_box_single_edges() {
+fn each_box_edge_chamfered_alone_removes_its_prism() {
     let base = [
         P2::new(0.0, 0.0),
         P2::new(30.0, 0.0),
@@ -665,20 +666,20 @@ fn debug_box_single_edges() {
             )
             .unwrap();
         let removed = v0 - k.mass_properties(r.bodies[0]).unwrap().volume;
-        eprintln!(
-            "edge {:?} {:?}->{:?} len {} removed {removed} expected {}",
-            e.id,
-            e.start,
-            e.end,
-            e.length,
-            2.0 * e.length
+        let want = 2.0 * e.length;
+        assert!(
+            (removed - want).abs() < 1e-9 * v0,
+            "edge {:?}: removed {removed}, want {want}",
+            e.id
         );
     }
 }
 
+/// Edges of a box chamfered 2 together: each removes 2 × its length, two meeting at a corner
+/// overlap there by ∫₀² (2 − w)² dw = 8/3, and three meeting at one by 2 again (inclusion and
+/// exclusion: 150 − 3·8/3 + 2).
 #[test]
-#[ignore]
-fn debug_box_pairs() {
+fn box_edges_chamfered_together_overlap_at_their_corners() {
     // Two edges meeting at a corner (z top edge along x, and vertical edge at x = 30, y = 0).
     let base = [
         P2::new(0.0, 0.0),
@@ -697,23 +698,24 @@ fn debug_box_pairs() {
     );
     let b = k.extrude(&profile, Extent::Blind(25.0)).unwrap().bodies[0];
     let v0 = k.mass_properties(b).unwrap().volume;
-    for set in [
-        vec![5, 7],
-        vec![5, 1],
-        vec![5, 7, 1],
-        vec![4, 5],
-        vec![0, 1, 2, 3],
-        vec![5, 7, 9, 11],
+    let corner = 8.0 / 3.0;
+    for (set, want) in [
+        (vec![5, 7], 60.0 + 40.0 - corner),
+        (vec![5, 1], 60.0 + 50.0 - corner),
+        (vec![5, 7, 1], 150.0 - 3.0 * corner + 2.0),
+        (vec![4, 5], 120.0),
+        (vec![0, 1, 2, 3], 200.0),
+        (vec![5, 7, 9, 11], 200.0 - 4.0 * corner),
     ] {
         let ids: Vec<EdgeId> = set.iter().map(|&i| EdgeId(i)).collect();
-        match k.chamfer_with(b, &ids, &ChamferOpts::new(ChamferSpec::EqualDistance(2.0))) {
-            Ok(r) => eprintln!(
-                "{set:?}: removed {} faces {}",
-                v0 - k.mass_properties(r.bodies[0]).unwrap().volume,
-                k.faces(r.bodies[0]).unwrap().len()
-            ),
-            Err(e) => eprintln!("{set:?}: {e}"),
-        }
+        let r = k
+            .chamfer_with(b, &ids, &ChamferOpts::new(ChamferSpec::EqualDistance(2.0)))
+            .unwrap_or_else(|e| panic!("{set:?}: {e}"));
+        let removed = v0 - k.mass_properties(r.bodies[0]).unwrap().volume;
+        assert!(
+            (removed - want).abs() < 1e-9 * v0,
+            "{set:?}: removed {removed}, want {want}"
+        );
     }
 }
 
@@ -1161,9 +1163,10 @@ fn convex_prisms_filleted_all_round() {
     );
 }
 
+/// Every edge of an octagonal prism filleted at once, turned and at three radii: the 24 edges'
+/// strips and the 16 corners' patches, 50 faces.
 #[test]
-#[ignore]
-fn debug_octagon_round() {
+fn an_octagonal_prism_filleted_all_round() {
     for (rot, r) in [(0.0, 1.0), (0.2, 1.0), (0.0, 0.5), (0.39, 1.5)] {
         {
             let sides = 8;
@@ -1176,11 +1179,10 @@ fn debug_octagon_round() {
             let mut k = NativeKernel::new();
             let b = prism(&mut k, &base, &[], 20.0).unwrap();
             let edges: Vec<EdgeId> = k.edges(b).unwrap().iter().map(|e| e.id).collect();
-            let res = k.fillet(b, &edges, r);
-            eprintln!(
-                "sides {sides} rot {rot} r {r}: {:?}",
-                res.map(|x| k.faces(x.bodies[0]).unwrap().len())
-            );
+            let res = k
+                .fillet(b, &edges, r)
+                .unwrap_or_else(|e| panic!("rot {rot} r {r}: {e}"));
+            assert_eq!(k.faces(res.bodies[0]).unwrap().len(), 50, "rot {rot} r {r}");
         }
     }
 }

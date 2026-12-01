@@ -3,7 +3,7 @@
 //! mm, is kept as a face: swept from an outline edge 90 tolerances long, measured, and left alone
 //! when faces are unified (springrep's `unify` is cadrs's `Kernel::simplify`).
 
-mod springrep_port;
+use crate::springrep_port;
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 

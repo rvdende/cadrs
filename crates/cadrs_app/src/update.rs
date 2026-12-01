@@ -12,6 +12,9 @@
 //!   is downloaded and unpacked beside the executable, then the executable and `libraries/` are
 //!   swapped for the new ones and the app restarts. The running executable is renamed rather
 //!   than overwritten (Windows can't delete it while it runs); the next start removes it.
+//! - An AppImage (`cadrs-v<version>-x86_64.AppImage`, `tools/release/appimage.sh`) runs from a
+//!   read-only mount, so the upgrade replaces the AppImage file itself (the one the runtime names
+//!   in `$APPIMAGE`) with the new release's, downloaded beside it, and starts that.
 //! - A build that isn't an install (run from a checkout's `target/`, with no `libraries/` beside
 //!   it), or a platform with no release archive, gets a link to the release page instead. macOS
 //!   is one for now: its release is a disk image of a signed app bundle (#103), and swapping files
@@ -877,12 +880,31 @@ fn newer(latest: &str, current: &str) -> bool {
     version_key(latest) > version_key(current)
 }
 
-/// This platform's release archive name, as `tools/release/package.sh` names it.
+/// The AppImage this build runs from: the file the AppImage runtime names in `$APPIMAGE`.
+fn appimage() -> Option<PathBuf> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let p = PathBuf::from(std::env::var_os("APPIMAGE").filter(|v| !v.is_empty())?);
+    cadrs_fs::is_file(&p).then_some(p)
+}
+
+/// This platform's release archive name, as `tools/release/package.sh` names it (an AppImage's:
+/// as `tools/release/appimage.sh` does).
 fn archive_name(version: &str) -> Option<String> {
+    archive_name_for(version, appimage().is_some())
+}
+
+/// [`archive_name`] for a build that is or isn't an AppImage.
+fn archive_name_for(version: &str, appimage: bool) -> Option<String> {
+    if appimage {
+        return Some(format!("cadrs-v{version}-x86_64.AppImage"));
+    }
     let ext = match (std::env::consts::OS, std::env::consts::ARCH) {
         ("linux", "x86_64") => "linux.tar.gz",
         ("windows", "x86_64") => "windows.zip",
-        // macOS (`cadrs-v<version>-universal-macos.dmg`): the release page (see the module docs).
+        // macOS (`cadrs-v<version>-aarch64-macos.dmg` or `…-x86_64-macos.dmg`): the release page
+        // (see the module docs).
         _ => return None,
     };
     Some(format!("cadrs-v{version}-x86_64-{ext}"))
@@ -890,7 +912,11 @@ fn archive_name(version: &str) -> Option<String> {
 
 /// The folder this build can be updated in: an install has `libraries/` beside the executable
 /// (`cadrs --install`, or an unpacked release archive); a checkout's `target/release/` has not.
+/// An AppImage's is the folder the AppImage is in.
 fn install_dir() -> Option<PathBuf> {
+    if let Some(a) = appimage() {
+        return a.parent().map(Path::to_path_buf);
+    }
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?.to_path_buf();
     cadrs_fs::is_dir(dir.join("libraries")).then_some(dir)
@@ -972,6 +998,9 @@ fn remove_old_executable() {
 /// Downloads the archive, unpacks it beside the executable and swaps it in, telling `tx` how far
 /// it got. Returns the new executable.
 fn install(archive: &Archive, tx: &Sender<Msg>) -> Result<PathBuf, String> {
+    if let Some(a) = appimage() {
+        return replace_appimage(archive, tx, &a);
+    }
     let exe = std::env::current_exe().map_err(|e| format!("cannot find this executable: {e}"))?;
     let dir = install_dir().ok_or("this build is not an install")?;
     let staging = dir.join("update.new");
@@ -1022,6 +1051,37 @@ fn download_and_swap(
             let _ = cadrs_fs::copy(root.join(f), dir.join(f));
         }
     }
+    Ok(())
+}
+
+/// Downloads the new AppImage beside `appimage` and moves it in its place (the running one is
+/// mounted, so its file can go). Returns the AppImage, to start.
+fn replace_appimage(
+    archive: &Archive,
+    tx: &Sender<Msg>,
+    appimage: &Path,
+) -> Result<PathBuf, String> {
+    let new = appimage.with_extension("AppImage.new");
+    let result = download(archive, tx, &new).and_then(|()| {
+        let _ = tx.send(Msg::Installing);
+        make_executable(&new)?;
+        cadrs_fs::rename(&new, appimage).map_err(|e| err("move", &new, e))
+    });
+    if result.is_err() {
+        let _ = cadrs_fs::remove_file(&new);
+    }
+    result.map(|()| appimage.to_path_buf())
+}
+
+#[cfg(unix)]
+fn make_executable(p: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755))
+        .map_err(|e| err("make executable", p, e))
+}
+
+#[cfg(not(unix))]
+fn make_executable(_: &Path) -> Result<(), String> {
     Ok(())
 }
 
@@ -1141,6 +1201,7 @@ mod tests {
         let names = [
             format!("cadrs-{tag}-x86_64-linux.tar.gz"),
             format!("cadrs-{tag}-x86_64-windows.zip"),
+            format!("cadrs-{tag}-x86_64.AppImage"),
             "SHA256SUMS.txt".to_string(),
         ];
         serde_json::json!({
@@ -1165,6 +1226,20 @@ mod tests {
         let want = archive_name("0.2.0").map(|n| format!("https://example.com/{n}"));
         assert_eq!(r.archive.map(|a| a.url), want);
         assert_eq!(r.notes, "## What's new");
+    }
+
+    #[test]
+    fn an_appimage_updates_from_the_releases_appimage() {
+        assert_eq!(
+            archive_name_for("0.2.0", true).as_deref(),
+            Some("cadrs-v0.2.0-x86_64.AppImage")
+        );
+        if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            assert_eq!(
+                archive_name_for("0.2.0", false).as_deref(),
+                Some("cadrs-v0.2.0-x86_64-linux.tar.gz")
+            );
+        }
     }
 
     #[test]

@@ -369,10 +369,21 @@ fn merge_faces(
                 || a.surf == c.surf
                 || (boundary_on(b, f, &c.surf) && boundary_on(b, g, &a.surf)))
     };
+    // By springrep's rules, two faces that also share an edge other faces use (a line where the
+    // solid touches itself) stay apart: joined, the edge would be inside the one face, gone.
+    let springrep = super::tol::rules() == super::tol::KernelRules::Springrep;
+    let radial_between = |f: usize, g: usize| {
+        springrep
+            && b.faces[f].loops.iter().flatten().any(|c| {
+                ef[c.edge].len() > 2
+                    && ef[c.edge].contains(&g)
+                    && b.faces[g].loops.iter().flatten().any(|x| x.edge == c.edge)
+            })
+    };
     for (e, fs) in ef.iter().enumerate() {
         match fs.len() {
             2 => {
-                if mergeable(fs[0], fs[1], e) {
+                if mergeable(fs[0], fs[1], e) && !radial_between(fs[0], fs[1]) {
                     dsu.join(fs[0], fs[1]);
                 }
             }
@@ -380,7 +391,8 @@ fn merge_faces(
             // between them worn to nothing), each split there: each surface's two pieces
             // merge, and the surfaces just touch, as OCCT leaves them (issue #104).
             // (Or one surface's seam, a face on both sides, that another touches along.)
-            4 => {
+            // By springrep's rules the edge stays, the solid touching itself along it.
+            4 if super::tol::rules() != super::tol::KernelRules::Springrep => {
                 let fits = |f: usize, g: usize| f == g || mergeable(f, g, e);
                 let pairs = (1..4).find_map(|k| {
                     let o: Vec<usize> = (1..4).filter(|&i| i != k).collect();
@@ -1803,12 +1815,45 @@ pub fn planarize(b: &mut Body) -> bool {
 /// see them coincide with the cylinders they lie on. Faces turning a whole way round are left.
 /// True when any changed.
 pub fn cylindrize(b: &mut Body) -> bool {
+    let all: Vec<usize> = (0..b.faces.len()).collect();
+    cylindrize_in(b, &all, false)
+}
+
+/// [`cylindrize`] of faces `faces` only, each checked over its own extent (the box of its
+/// boundary's (u, v)) rather than its surface's whole range: a fillet's strip whose radius tapers
+/// only past where its face was cut back (welded into a corner) is a cylinder where it is kept.
+pub fn cylindrize_faces(b: &mut Body, faces: &[usize]) -> bool {
+    cylindrize_in(b, faces, true)
+}
+
+fn cylindrize_in(b: &mut Body, faces: &[usize], own_extent: bool) -> bool {
     let mut changed = false;
-    for fi in 0..b.faces.len() {
+    for &fi in faces {
         let Surface::Nurbs(ns) = &b.faces[fi].surf else {
             continue;
         };
-        let ((u0, u1), (v0, v1)) = ns.range();
+        let ((mut u0, mut u1), (mut v0, mut v1)) = ns.range();
+        if own_extent {
+            let (mut lo, mut hi) = (
+                P2::new(f64::INFINITY, f64::INFINITY),
+                P2::new(f64::NEG_INFINITY, f64::NEG_INFINITY),
+            );
+            for co in b.faces[fi].loops.iter().flatten() {
+                let e = &b.edges[co.edge];
+                for i in 0..=16 {
+                    let q = co.pc.point(e.t[0] + (e.t[1] - e.t[0]) * i as f64 / 16.0);
+                    lo = P2::new(lo.x.min(q.x), lo.y.min(q.y));
+                    hi = P2::new(hi.x.max(q.x), hi.y.max(q.y));
+                }
+            }
+            if !(lo.x < hi.x && lo.y < hi.y) {
+                continue;
+            }
+            (u0, u1, v0, v1) = (lo.x.max(u0), hi.x.min(u1), lo.y.max(v0), hi.y.min(v1));
+            if !(u0 < u1 && v0 < v1) {
+                continue;
+            }
+        }
         let s = b.faces[fi].surf.clone();
         let n = 12;
         let mut pts: Vec<P3> = Vec::new();

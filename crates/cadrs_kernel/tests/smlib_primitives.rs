@@ -7,7 +7,7 @@
 //! - my_primsol_demo 9: empty (and never run: `my_primsol_demo_count` is 8)
 #![allow(clippy::all)]
 
-mod smlib_common;
+use crate::smlib_common;
 #[allow(unused_imports)]
 use smlib_common::*;
 

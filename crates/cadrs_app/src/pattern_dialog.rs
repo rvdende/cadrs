@@ -742,6 +742,9 @@ pub(crate) fn body(
             | FeatureKind::Frame(_)
             | FeatureKind::FlatExtrude(_)
             | FeatureKind::DirectEdit(_)
+            | FeatureKind::Dome(_)
+            | FeatureKind::Sketch3d(_)
+            | FeatureKind::Wrap(_)
     ) {
         crate::thread_ui::body(b, t, kind, field, items_of);
         return;

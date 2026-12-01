@@ -42,7 +42,7 @@ fn with_name_column(doc: &mut Document) {
 
 #[test]
 fn the_ex2_fixture_is_current() {
-    // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test drawing_assembly`.
+    // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test core drawing_assembly::`.
     let doc = ex2_doc();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/ujoint_assembly_standin.cadrs");

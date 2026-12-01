@@ -657,10 +657,25 @@ pub fn extrude_with(
                 let half = depth("the depth", t / 2.0)?;
                 (half.clone(), Some(half))
             }
-            ExtrudeEnd::ThroughAll => (
-                resolve(k, &faces, &m, spec, o, d, ExtrudeEnd::ThroughAll)?,
-                Some(resolve(k, &faces, &m, spec, o, -d, ExtrudeEnd::ThroughAll)?),
-            ),
+            ExtrudeEnd::ThroughAll => {
+                // Both ways as far as the farthest part on either side: a sketch on a part's
+                // face has parts on one side only.
+                let far = |dir: V3| far_extent(k, &spec.scene, &o, &dir);
+                let f = match (far(d)?, far(-d)?) {
+                    (Some(a), Some(b)) => Some(a.max(b)),
+                    (a, b) => a.or(b),
+                };
+                match f {
+                    Some(f) if f > super::build::MIN_DEPTH => {
+                        (Reach::Depth(f), Some(Reach::Depth(f)))
+                    }
+                    _ => {
+                        return Err(KernelError::InvalidParameter(
+                            "Through all: no part lies in the extrude direction".into(),
+                        ));
+                    }
+                }
+            }
             _ => {
                 return Err(KernelError::InvalidParameter(
                     "Symmetric works with Blind and Through all".into(),

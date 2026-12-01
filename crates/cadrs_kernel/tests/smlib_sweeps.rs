@@ -9,7 +9,7 @@
 //! - my_test_dosweep_null_region: explicit against NULL region: the two calls differ only in SMLib's `pRegionToSweepInto` argument (an API contract); the sweeps themselves are converted (null_region_*)
 #![allow(clippy::all)]
 
-mod smlib_common;
+use crate::smlib_common;
 #[allow(unused_imports)]
 use smlib_common::*;
 

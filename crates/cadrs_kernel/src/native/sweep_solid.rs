@@ -4785,6 +4785,8 @@ fn cut_in_pieces_where(
     for checked in [false, true] {
         let mut acc = vec![target];
         let mut made = true;
+        // (Pieces cut so far this time round.)
+        let mut cut_so_far = 0;
         for i in 0..n {
             if only.is_some_and(|wanted| !wanted(i)) {
                 continue;
@@ -4799,6 +4801,11 @@ fn cut_in_pieces_where(
                 _ => {
                     let r =
                         super::sweep_faces::by_faces_or_pieces(k, b, &part(i), Some(&mut pieces))
+                            .inspect_err(|e| {
+                                if crate::native::env_flag!("CADRS_SWEEP_DEBUG") {
+                                    eprintln!("cut in pieces: piece {i}: its sweep: {e}");
+                                }
+                            })
                             .ok()
                             .map(|r| r.bodies);
                     if onward.is_some() {
@@ -4812,11 +4819,29 @@ fn cut_in_pieces_where(
                 }
             };
             let t_swept = web_time::Instant::now();
+            if crate::native::env_flag!("CADRS_SWEEP_DEBUG") {
+                eprintln!(
+                    "cut in pieces: piece {i} of {n} (checked {checked}): swept {:?} bodies, {} pieces, from {} bodies",
+                    swept.as_ref().map(|s| s.len()),
+                    pieces.len(),
+                    acc.len()
+                );
+            }
             let cut = match swept.as_deref() {
                 Some([s]) if acc.len() == 1 => {
                     let cut = k.boolean(crate::BoolOp::Subtract, acc[0], &[*s]);
                     k.release(*s);
                     let t_cut = web_time::Instant::now();
+                    if crate::native::env_flag!("CADRS_SWEEP_DEBUG") {
+                        match &cut {
+                            Err(e) => eprintln!("cut in pieces: piece {i}: its cut: {e}"),
+                            Ok(c) => eprintln!(
+                                "cut in pieces: piece {i}: cut into {} bodies, sound {:?}",
+                                c.bodies.len(),
+                                c.bodies.iter().map(|&id| k.sound(id)).collect::<Vec<_>>()
+                            ),
+                        }
+                    }
                     let r = cut
                         .ok()
                         .filter(|c| c.bodies.len() == 1 && (!checked || k.sound(c.bodies[0])))
@@ -4841,8 +4866,18 @@ fn cut_in_pieces_where(
                 }
             });
             let Some(c) = cut else {
+                if crate::native::env_flag!("CADRS_SWEEP_DEBUG") {
+                    eprintln!("cut in pieces: piece {i}: not cut, whole or by its pieces");
+                }
+                // (The first piece, from the target as it is: checked after each cut it is
+                // the same cut again, and fails the same way. A thread's pass beside the
+                // last, refused, was swept and cut four times over.)
+                // (Nor after pieces that left the body sound: checked after each, they are
+                // made the same again, and this one fails on the same body. A pass of
+                // fourteen half turns whose last failed cut the thirteen before it twice.)
+                let again = !checked && cut_so_far > 0 && !acc.iter().all(|&id| k.sound(id));
                 release_unless(k, &acc, target);
-                if checked {
+                if !again {
                     return None;
                 }
                 made = false;
@@ -4850,6 +4885,7 @@ fn cut_in_pieces_where(
             };
             release_unless(k, &acc, target);
             acc = c;
+            cut_so_far += 1;
         }
         if !made {
             continue;
@@ -4859,6 +4895,9 @@ fn cut_in_pieces_where(
                 bodies: acc,
                 history: History::default(),
             });
+        }
+        if crate::native::env_flag!("CADRS_SWEEP_DEBUG") {
+            eprintln!("cut in pieces: every piece cut, the result not sound");
         }
         release_unless(k, &acc, target);
     }
@@ -5747,6 +5786,12 @@ fn meshing(what: &str) -> Result<()> {
     }
     eprintln!("cadrs_kernel: {what} meshed, not exact: {}", reasons());
     Ok(())
+}
+
+/// Whether a cut is being made by the exact ways alone ([`exact_only`]): a simulation's, one
+/// of thousands, which a boolean then gives fewer tries ([`super::boolean`]'s ladder).
+pub(crate) fn exact_only_now() -> bool {
+    EXACT_ONLY.with(|e| e.get())
 }
 
 /// Runs `f` with [`cut_swept`]'s meshed fallback off: a cut none of the exact ways takes

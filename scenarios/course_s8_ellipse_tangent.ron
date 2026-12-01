@@ -11,7 +11,7 @@ Scenario(
         WaitFor("sketch-dialog"),
         Click(ui("feature-top")),
         Key("N"),
-        Click(ui("sketch-circle-caret")),
+        Hover(ui("sketch-circle-caret")),
         WaitFor("sketch-variant-ellipse"),
         Click(ui("sketch-variant-ellipse")),
         ClickWorld(0, 0),

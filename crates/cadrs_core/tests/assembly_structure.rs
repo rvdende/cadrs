@@ -139,7 +139,7 @@ fn same_world(a: &HashMap<(PartId, InstanceId), Pose>, b: &HashMap<(PartId, Inst
 
 #[test]
 fn the_ex2_fixture_is_current() {
-    // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test assembly_structure`.
+    // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test core assembly_structure::`.
     let doc = ex2::document().unwrap();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/pneumatic_cylinder_ex2.cadrs");

@@ -108,11 +108,40 @@ pub struct Converted {
 /// Reads a native CAD file with cadmpeg and writes it as STEP. The error says why it couldn't
 /// (the format not recognized, a decode or export failure), for a toast.
 pub fn to_step(file_name: &str, bytes: &[u8]) -> Result<Converted, String> {
+    let d = decode(file_name, bytes, DecodeDepth::Geometry, false)?;
+    Ok(Converted {
+        step: d.step,
+        format: d.format,
+    })
+}
+
+/// A native CAD file as cadmpeg reads it with its design: its design history and model as a
+/// CADIR v11 document (JSON), and its geometry as STEP.
+#[derive(Debug, Clone)]
+pub struct Design {
+    /// cadmpeg's name for the format it read ("sldprt", "f3d", …).
+    pub format: String,
+    /// The CADIR v11 document, as `cadmpeg dump` writes it.
+    pub cadir: Vec<u8>,
+    /// The model's geometry as STEP (empty when it has none).
+    pub step: Vec<u8>,
+}
+
+/// Reads a native CAD file with cadmpeg, its design included: the CADIR v11 document and the
+/// STEP of its geometry, from one decode.
+pub fn to_design(file_name: &str, bytes: &[u8]) -> Result<Design, String> {
+    decode(file_name, bytes, DecodeDepth::Design, true)
+}
+
+fn decode(
+    file_name: &str,
+    bytes: &[u8],
+    depth: DecodeDepth,
+    cadir: bool,
+) -> Result<Design, String> {
     let catalog = InputCatalog::with_builtins();
     let policy = DecodePolicy::default();
     let arena = DecodeArena::new();
-    // STEP writes the model: no design history is needed.
-    let depth = DecodeDepth::Geometry;
     let ctx = DecodeContext::new(&arena, &policy, depth);
     let prefix = &bytes[..bytes.len().min(DETECTION_PREFIX_LEN)];
     let mut source = Cursor::new(bytes);
@@ -137,17 +166,35 @@ pub fn to_step(file_name: &str, bytes: &[u8]) -> Result<Converted, String> {
         .decode(&mut source, &options)
         .map_err(|e| format!("{file_name}: {e}"))?;
     let (ir, _report, fidelity) = decoded.into_parts();
-    let encoder = cadmpeg_registry::build_encoder(Format::Step);
-    let plan = encoder
-        .plan(EncodeInput::new(&ir, Some(&fidelity)))
-        .map_err(|e| format!("{file_name}: {e}"))?;
-    let mut step = Vec::new();
-    plan.write_to(&mut step)
-        .map_err(|e| format!("{file_name}: {e}"))?;
-    if step.is_empty() {
+    let write = |format: Format| -> Result<Vec<u8>, String> {
+        let encoder = cadmpeg_registry::build_encoder(format);
+        let plan = encoder
+            .plan(EncodeInput::new(&ir, Some(&fidelity)))
+            .map_err(|e| format!("{file_name}: {e}"))?;
+        let mut out = Vec::new();
+        plan.write_to(&mut out)
+            .map_err(|e| format!("{file_name}: {e}"))?;
+        Ok(out)
+    };
+    // (a design with no geometry of its own, a sketch alone, still has a history)
+    let step = match write(Format::Step) {
+        Ok(s) => s,
+        Err(e) if !cadir => return Err(e),
+        Err(_) => Vec::new(),
+    };
+    if step.is_empty() && !cadir {
         return Err(format!("{file_name}: cadmpeg found no geometry to import"));
     }
-    Ok(Converted { step, format })
+    let cadir = if cadir {
+        write(Format::Cadir)?
+    } else {
+        Vec::new()
+    };
+    Ok(Design {
+        format,
+        cadir,
+        step,
+    })
 }
 
 #[cfg(test)]

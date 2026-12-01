@@ -508,7 +508,24 @@ fn joined(
                 .map(|l| l.into_iter().flatten().collect())
                 .collect()
         } else {
-            chain(&out, per_loop, &surf)?
+            let mut loops = chain(&out, per_loop, &surf)?;
+            // The outer loop first: the one of the largest area in (u, v) where it is clearly
+            // that (a ring's face joined from its sectors chained its bore's loop first, its
+            // rim a hole outside it). Where none is (a band round a cylinder, its two rims
+            // running round it), the loops as chained.
+            if loops.len() > 1 {
+                let area: Vec<f64> = loops
+                    .iter()
+                    .map(|l| super::build::loop_uv_area(&out, l).abs())
+                    .collect();
+                let mut order: Vec<usize> = (0..loops.len()).collect();
+                order.sort_by(|&x, &y| area[y].total_cmp(&area[x]));
+                let (big, next) = (area[order[0]], area[order[1]]);
+                if order[0] != 0 && big > 1.01 * next {
+                    loops.swap(0, order[0]);
+                }
+            }
+            loops
         };
         out.faces.push(Face {
             surf,

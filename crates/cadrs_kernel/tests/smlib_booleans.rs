@@ -20,7 +20,7 @@
 //! - `box_cone_grid.smp` pair 9 (B-reps 18, 19): the parts touch; SMLib's union is non-manifold (16 edges), out of scope
 #![allow(clippy::all)]
 
-mod smlib_common;
+use crate::smlib_common;
 #[allow(unused_imports)]
 use smlib_common::*;
 

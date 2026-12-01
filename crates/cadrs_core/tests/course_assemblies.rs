@@ -656,7 +656,7 @@ mod ex4 {
 
     #[test]
     fn the_step_stool_fixture_is_current() {
-        // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test course_assemblies`.
+        // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test core course_assemblies::`.
         let doc = ss::document().unwrap();
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../fixtures/step_stool_standin.cadrs");

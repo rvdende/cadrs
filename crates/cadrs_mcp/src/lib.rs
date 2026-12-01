@@ -12,7 +12,7 @@
 //!   comments) are what the assistant sees.
 
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Mutex;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -63,12 +63,14 @@ pub enum Call {
     SetPreferences(SetPreferences),
     ListFaces(PartStudio),
     ListEdges(PartStudio),
+    ListVertices(PartStudio),
     GetSelection,
     Undo,
     CreateVersion(CreateVersion),
     ListVersions,
     RestoreVersion(VersionName),
     ImportStep(ImportStep),
+    ImportSolidWorks(ImportSolidWorks),
     ExportStep(ExportStep),
     ExportFile(ExportFile),
     RunScenario(RunScenario),
@@ -89,6 +91,11 @@ pub enum Call {
     ImportFile(ImportFile),
     AddMate(AddMate),
     SetMateValues(SetMateValues),
+    MoveInstance(MoveInstance),
+    DeleteInstances(DeleteInstances),
+    SetInstances(SetInstances),
+    DeleteMates(DeleteMates),
+    SetMate(SetMate),
     GetMachine(AssemblyName),
     SetMachine(SetMachine),
     JogMachine(JogMachine),
@@ -137,6 +144,141 @@ impl Request {
     }
 }
 
+/// Who may call the server. The server has no password: this is what stands between it and
+/// whoever can reach its port.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Access {
+    /// Programs on this computer only. A request a web page of another site sent, or one that
+    /// names the computer by a made-up host name, is refused.
+    #[default]
+    Local,
+    /// This computer and these addresses.
+    Allowed(Vec<IpAddr>),
+    /// Anyone who can reach the port: nothing is checked.
+    Open,
+}
+
+/// An address as itself: an IPv4 one written as IPv6 (`::ffff:10.0.0.5`, as a socket bound to
+/// every address reports its IPv4 callers) is the IPv4 one.
+fn plain(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
+        v4 => v4,
+    }
+}
+
+/// The host of a `Host` header (`127.0.0.1:7680`, `[::1]:7680`, `localhost`) or of an `Origin`
+/// (`http://localhost:5173`): without the scheme and the port.
+fn host_of(text: &str) -> &str {
+    let rest = text.split_once("://").map_or(text, |(_, r)| r);
+    let rest = rest.split('/').next().unwrap_or(rest);
+    if let Some(v6) = rest.strip_prefix('[') {
+        return v6.split(']').next().unwrap_or(v6);
+    }
+    // (A bare IPv6 address has several colons, and no port to cut.)
+    match rest.rsplit_once(':') {
+        Some((host, _)) if !host.contains(':') => host,
+        _ => rest,
+    }
+}
+
+impl Access {
+    /// The address the server listens on for a port: this computer's own alone for
+    /// [`Access::Local`], every network address otherwise.
+    pub fn listen_on(&self, port: u16) -> SocketAddr {
+        match self {
+            Access::Local => SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port)),
+            _ => SocketAddr::from((std::net::Ipv4Addr::UNSPECIFIED, port)),
+        }
+    }
+
+    fn lets_in(&self, ip: IpAddr) -> bool {
+        let ip = plain(ip);
+        ip.is_loopback()
+            || match self {
+                Access::Local => false,
+                Access::Allowed(list) => list.iter().any(|a| plain(*a) == ip),
+                Access::Open => true,
+            }
+    }
+
+    /// Whether a request may be answered: from `peer`, with these `Host` and `Origin` headers.
+    /// Says why not.
+    ///
+    /// - The caller's address must be let in.
+    /// - `Host` must name this computer by an address that is let in, or by `localhost`: a web
+    ///   page that reaches the server through a host name of its own (DNS rebinding) sends that
+    ///   name.
+    /// - `Origin`, which a browser adds to a page's request, must be of a host that is let in:
+    ///   a page of another site is refused. (A program that is no browser sends none.)
+    pub fn permits(
+        &self,
+        peer: IpAddr,
+        host: Option<&str>,
+        origin: Option<&str>,
+    ) -> Result<(), &'static str> {
+        if *self == Access::Open {
+            return Ok(());
+        }
+        if !self.lets_in(peer) {
+            return Err("this address may not use cadrs's MCP server");
+        }
+        let known = |text: &str| {
+            let host = host_of(text);
+            host.eq_ignore_ascii_case("localhost")
+                || host.parse::<IpAddr>().is_ok_and(|ip| match self {
+                    // (Bound to every address, the server is reached by the computer's own
+                    // address on the network: any address will do, a name will not.)
+                    Access::Allowed(_) => true,
+                    _ => self.lets_in(ip),
+                })
+        };
+        if !host.is_some_and(known) {
+            return Err("the request's Host is not this computer's address");
+        }
+        match origin {
+            Some(o)
+                if !host_of(o).eq_ignore_ascii_case("localhost")
+                    && !host_of(o)
+                        .parse::<IpAddr>()
+                        .is_ok_and(|ip| self.lets_in(ip)) =>
+            {
+                Err("a page of another site may not use cadrs's MCP server")
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Refuses the requests [`Access::permits`] doesn't let through, with 403 and why.
+async fn guard(
+    access: std::sync::Arc<Access>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    // (Worked out before the request is passed on: nothing borrowed from it is held meanwhile.)
+    let allowed = {
+        let header =
+            |name: axum::http::HeaderName| req.headers().get(name).and_then(|v| v.to_str().ok());
+        match req
+            .extensions()
+            .get::<axum::extract::ConnectInfo<SocketAddr>>()
+        {
+            Some(peer) => access.permits(
+                peer.0.ip(),
+                header(axum::http::header::HOST),
+                header(axum::http::header::ORIGIN),
+            ),
+            None => Err("the caller's address is unknown"),
+        }
+    };
+    match allowed {
+        Ok(()) => next.run(req).await,
+        Err(why) => (axum::http::StatusCode::FORBIDDEN, why).into_response(),
+    }
+}
+
 /// The running server. Dropping it stops it.
 pub struct Server {
     addr: SocketAddr,
@@ -145,8 +287,10 @@ pub struct Server {
 }
 
 impl Server {
-    /// Starts serving on `addr` (a loopback address). Fails if the port can't be bound.
-    pub fn start(addr: SocketAddr) -> io::Result<Server> {
+    /// Starts serving on `addr` ([`Access::listen_on`]'s for a port), for the callers `access`
+    /// lets in. Fails if the port can't be bound.
+    pub fn start(addr: SocketAddr, access: Access) -> io::Result<Server> {
+        let access = std::sync::Arc::new(access);
         let listener = std::net::TcpListener::bind(addr)?;
         listener.set_nonblocking(true)?;
         let addr = listener.local_addr()?;
@@ -175,10 +319,19 @@ impl Server {
                                 .with_sse_keep_alive(None)
                                 .with_cancellation_token(ct.child_token()),
                         );
-                    let router = axum::Router::new().nest_service("/mcp", service);
-                    let _ = axum::serve(listener, router)
-                        .with_graceful_shutdown(async move { ct.cancelled_owned().await })
-                        .await;
+                    let router = axum::Router::new().nest_service("/mcp", service).layer(
+                        axum::middleware::from_fn(
+                            move |req: axum::extract::Request, next: axum::middleware::Next| {
+                                guard(access.clone(), req, next)
+                            },
+                        ),
+                    );
+                    let _ = axum::serve(
+                        listener,
+                        router.into_make_service_with_connect_info::<SocketAddr>(),
+                    )
+                    .with_graceful_shutdown(async move { ct.cancelled_owned().await })
+                    .await;
                 });
             })?;
         Ok(Server {
@@ -205,8 +358,13 @@ impl Drop for Server {
     }
 }
 
-/// The endpoint's URL for an address.
+/// The endpoint's URL for an address (this computer's own, for a server on every address).
 pub fn url(addr: SocketAddr) -> String {
+    let addr = if addr.ip().is_unspecified() {
+        SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, addr.port()))
+    } else {
+        addr
+    };
     format!("http://{addr}/mcp")
 }
 
@@ -454,8 +612,9 @@ impl Cadrs {
 
     #[tool(
         description = "Describe an Assembly tab: its instances (name, id, source tab and part, position \
-        in mm, fixed, hidden, suppressed) and its mate features, each with its position; a mate that \
-        doesn't hold where the parts are (it can't hold with the others) has misses_mm, how far off it is."
+        in mm, fixed, hidden, suppressed) and its mate features, each with its position, its two connectors (a and b: the instance \
+        and, for a connector at a frame, its origin and axes in the instance's own coordinates) and its limits; \
+        a mate that doesn't hold where the parts are (it can't hold with the others) has misses_mm, how far off it is."
     )]
     async fn get_assembly(
         &self,
@@ -466,7 +625,7 @@ impl Cadrs {
 
     #[tool(
         description = "Insert into an assembly a whole Part Studio (one rigid instance of all its parts) \
-        or one of its parts, at a position (mm; omitted: the origin, so the parts sit where they are in their \
+        or one of its parts (by the name its Parts list shows, or its first name, \"Part 1\"), at a position (mm; omitted: the origin, so the parts sit where they are in their \
         Part Studio), optionally fixed. One undo step. Returns the assembly as get_assembly does."
     )]
     async fn insert_instance(
@@ -477,7 +636,7 @@ impl Cadrs {
     }
 
     #[tool(
-        description = "Import a file (STEP, IGES, BREP, STL or GLB) into the open document as a new Part \
+        description = "Import a file (STEP, IGES, BREP, Parasolid, SolidWorks, STL or GLB) into the open document as a new Part \
         Studio tab holding an Import feature, and make it the active tab. units sets what a mesh's numbers \
         are (\"m\" for an STL in metres; a GLB is in metres unless told); y_axis_up turns a Y-up file \
         Z-up (a GLB always is). One undo step. A cadrs document (.cadrs) is instead copied into the \
@@ -520,6 +679,65 @@ impl Cadrs {
         Parameters(p): Parameters<SetMateValues>,
     ) -> Result<CallToolResult, ErrorData> {
         self.call(Call::SetMateValues(p)).await
+    }
+
+    #[tool(
+        description = "Place an instance of an assembly: its origin's position (mm) and its orientation (a \
+        turn about an axis from its Part Studio's own), or with relative both from where it is. The mates \
+        are not solved, so the instance goes exactly there: a mate that no longer holds has misses_mm in \
+        the reply (set_mate moves its connector). One undo step. Returns the assembly as get_assembly does."
+    )]
+    async fn move_instance(
+        &self,
+        Parameters(p): Parameters<MoveInstance>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::MoveInstance(p)).await
+    }
+
+    #[tool(
+        description = "Delete instances of an assembly, with the mates that need them. One undo step. \
+        Returns the assembly as get_assembly does."
+    )]
+    async fn delete_instances(
+        &self,
+        Parameters(p): Parameters<DeleteInstances>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::DeleteInstances(p)).await
+    }
+
+    #[tool(
+        description = "Fix or free instances of an assembly (fixed: the solver keeps them put), and hide or \
+        show them. One undo step. Returns the assembly as get_assembly does."
+    )]
+    async fn set_instances(
+        &self,
+        Parameters(p): Parameters<SetInstances>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::SetInstances(p)).await
+    }
+
+    #[tool(
+        description = "Delete mate features of an assembly, by name. The instances stay where they are. One \
+        undo step. Returns the assembly as get_assembly does."
+    )]
+    async fn delete_mates(
+        &self,
+        Parameters(p): Parameters<DeleteMates>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::DeleteMates(p)).await
+    }
+
+    #[tool(
+        description = "Change a mate of an assembly: rename it, suppress or unsuppress it, replace a \
+        connector with a frame in its instance's own coordinates (as add_mate's), set or remove its limits. \
+        The assembly is then solved, as after add_mate (solved, broken). One undo step. Returns the \
+        assembly as get_assembly does."
+    )]
+    async fn set_mate(
+        &self,
+        Parameters(p): Parameters<SetMate>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::SetMate(p)).await
     }
 
     #[tool(
@@ -832,6 +1050,17 @@ impl Cadrs {
         self.call(Call::ListEdges(p)).await
     }
 
+    #[tool(
+        description = "Every vertex of the Part Studio's parts: its reference (\"ref\", for a variable \
+        fillet's \"vertices\": [{\"vertex\": ref, \"radius\": mm, \"expr\": \"2 mm\"}]), part and position."
+    )]
+    async fn list_vertices(
+        &self,
+        Parameters(p): Parameters<PartStudio>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::ListVertices(p)).await
+    }
+
     #[tool(description = "Undo the open document's last change.")]
     async fn undo(&self) -> Result<CallToolResult, ErrorData> {
         self.call(Call::Undo).await
@@ -872,6 +1101,21 @@ impl Cadrs {
         Parameters(p): Parameters<ImportStep>,
     ) -> Result<CallToolResult, ErrorData> {
         self.call(Call::ImportStep(p)).await
+    }
+
+    #[tool(
+        description = "Import a SolidWorks part (.sldprt) as a new document with its feature history \
+        (sketches, extrudes, fillets … replayed as cadrs features) and open it; or an assembly \
+        (.sldasm, its parts' files found beside it), each part a Part Studio and the assembly an \
+        Assembly tab. When the history \
+        doesn't rebuild the part SolidWorks saved, the saved body is kept in a Part Studio of its \
+        own beside it. Returns the document and the import report, feature by feature."
+    )]
+    async fn import_solidworks(
+        &self,
+        Parameters(p): Parameters<ImportSolidWorks>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::ImportSolidWorks(p)).await
     }
 
     #[tool(
@@ -1033,9 +1277,111 @@ mod tests {
 
     #[test]
     fn the_server_binds_a_loopback_port() {
-        let server = Server::start("127.0.0.1:0".parse().unwrap()).unwrap();
+        let server = Server::start("127.0.0.1:0".parse().unwrap(), Access::Local).unwrap();
         assert!(server.url().starts_with("http://127.0.0.1:") && server.url().ends_with("/mcp"));
         assert!(server.try_next().is_none());
+    }
+
+    #[test]
+    fn access_lets_in_only_who_it_should() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        let (me, lan, other) = (ip("127.0.0.1"), ip("192.168.1.20"), ip("203.0.113.9"));
+        // Local: this computer, by its own address or `localhost`, and no page of another site.
+        let local = Access::Local;
+        assert_eq!(local.listen_on(7680).to_string(), "127.0.0.1:7680");
+        assert!(local.permits(me, Some("127.0.0.1:7680"), None).is_ok());
+        assert!(local.permits(ip("::1"), Some("[::1]:7680"), None).is_ok());
+        assert!(
+            local
+                .permits(me, Some("localhost:7680"), Some("http://localhost:5173"))
+                .is_ok()
+        );
+        assert!(local.permits(lan, Some("127.0.0.1:7680"), None).is_err());
+        // DNS rebinding: a name of the attacker's that resolves to this computer.
+        assert!(local.permits(me, Some("evil.example:7680"), None).is_err());
+        assert!(local.permits(me, None, None).is_err());
+        assert!(
+            local
+                .permits(me, Some("127.0.0.1:7680"), Some("https://evil.example"))
+                .is_err()
+        );
+        assert!(
+            local
+                .permits(me, Some("127.0.0.1:7680"), Some("null"))
+                .is_err()
+        );
+
+        // Allowed: this computer and the listed addresses, reached by address.
+        let allowed = Access::Allowed(vec![lan]);
+        assert_eq!(allowed.listen_on(7680).to_string(), "0.0.0.0:7680");
+        assert!(allowed.permits(me, Some("127.0.0.1:7680"), None).is_ok());
+        assert!(allowed.permits(lan, Some("192.168.1.2:7680"), None).is_ok());
+        assert!(
+            allowed
+                .permits(ip("::ffff:192.168.1.20"), Some("192.168.1.2:7680"), None)
+                .is_ok()
+        );
+        assert!(
+            allowed
+                .permits(other, Some("192.168.1.2:7680"), None)
+                .is_err()
+        );
+        assert!(
+            allowed
+                .permits(lan, Some("evil.example:7680"), None)
+                .is_err()
+        );
+        assert!(
+            allowed
+                .permits(
+                    lan,
+                    Some("192.168.1.2:7680"),
+                    Some("http://192.168.1.20:3000")
+                )
+                .is_ok()
+        );
+        assert!(
+            allowed
+                .permits(lan, Some("192.168.1.2:7680"), Some("https://evil.example"))
+                .is_err()
+        );
+
+        // Open: no one is refused.
+        let open = Access::Open;
+        assert_eq!(open.listen_on(7680).to_string(), "0.0.0.0:7680");
+        assert!(
+            open.permits(other, Some("evil.example"), Some("https://evil.example"))
+                .is_ok()
+        );
+    }
+
+    /// The status line of the server's answer to a request with this `Host` (and `Origin`).
+    fn status(port: u16, host: &str, origin: Option<&str>) -> String {
+        use std::io::{Read, Write};
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let origin = origin.map_or(String::new(), |o| format!("Origin: {o}\r\n"));
+        write!(
+            s,
+            "GET /mcp HTTP/1.1\r\nHost: {host}\r\n{origin}Connection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut answer = String::new();
+        let _ = s.read_to_string(&mut answer);
+        answer.lines().next().unwrap_or_default().to_string()
+    }
+
+    #[test]
+    fn the_server_refuses_who_access_does_not_let_in() {
+        let server = Server::start("127.0.0.1:0".parse().unwrap(), Access::Local).unwrap();
+        let port = server.addr.port();
+        let own = format!("127.0.0.1:{port}");
+        // A page of another site, and a made-up name for this computer: 403. This computer's
+        // own program: passed on to the MCP service (which answers something else).
+        assert!(status(port, "evil.example", None).contains("403"));
+        assert!(status(port, &own, Some("https://evil.example")).contains("403"));
+        assert!(!status(port, &own, None).contains("403"));
+        assert!(!status(port, &own, Some("http://localhost:5173")).contains("403"));
     }
 
     #[test]

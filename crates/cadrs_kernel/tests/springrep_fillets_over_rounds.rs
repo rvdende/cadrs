@@ -277,7 +277,6 @@ fn rounded_then_filleted(k: &mut K, small: f64, big: f64, top: bool) -> BodyId {
 }
 
 #[test]
-#[ignore = "cadrs has no corner patch for a fillet over a smaller round it crosses"]
 fn a_fillet_round_large_and_small_rounds_rolls_round_one_and_patches_the_other() {
     // The R1.5 top fillet runs round two R6 upright rounds, which it rolls round in tori, and two
     // R0.5 ones, which it closes with patches. Above z = 8.5 the section at height z, with
@@ -326,7 +325,6 @@ fn upright_edges_after(k: &K, b: BodyId, corners: &[(f64, f64)]) -> Vec<EdgeId> 
 }
 
 #[test]
-#[ignore = "cadrs has no corner patch for a fillet over a smaller round it crosses"]
 fn a_fillet_over_a_smaller_round_closes_each_corner_with_an_exact_patch() {
     // The R1.5 top fillet runs over R0.5 upright rounds. Each corner's ball sits r = 1.5 from the
     // top and both walls, at c = (±8.5, ±8.5, 8.5), and every horizontal section above z = 8.5 is
@@ -381,7 +379,6 @@ fn rounded_pocket(k: &mut K) -> BodyId {
 }
 
 #[test]
-#[ignore = "cadrs has no corner patch for a fillet over a smaller round it crosses"]
 fn a_pocket_floor_fillet_over_smaller_corner_rounds_closes_each_corner_with_a_patch() {
     // The R1.5 floor fillet is concave and the R0.5 corner rounds bend the same way, so the ball
     // sits in each corner, 1.5 from the floor and both walls. At height h above the floor, with
@@ -453,7 +450,6 @@ fn l_block(k: &mut K) -> BodyId {
 }
 
 #[test]
-#[ignore = "cadrs has no corner patch for a fillet over a smaller round it crosses"]
 fn convex_fillets_meeting_at_an_inner_corner_swing_round_it() {
     // The L's top edges along its inner walls meet at the inner corner, whose vertical edge stays
     // sharp. Each fillet runs its edge's full 10; were they to run on past the corner into each
@@ -480,7 +476,6 @@ fn convex_fillets_meeting_at_an_inner_corner_swing_round_it() {
 }
 
 #[test]
-#[ignore = "cadrs has no corner patch for a fillet over a smaller round it crosses"]
 fn a_mixed_corner_fillets_its_concave_edge_first_and_rolls_the_rim_round_it() {
     // All three edges of the L's inner corner at R1.5: the concave vertical edge's fillet adds
     // 10 × the section; the top rim then runs tangentially from one wall round that fillet's top
@@ -504,7 +499,7 @@ fn a_mixed_corner_fillets_its_concave_edge_first_and_rolls_the_rim_round_it() {
 }
 
 #[test]
-#[ignore = "cadrs has no corner patch for a fillet over a smaller round it crosses"]
+#[ignore = "a convention, not a fault: springrep crosses the coves in a crease; cadrs rolls the ball round the sharp edge (a horn torus, as at an inner corner), keeping (1 − π/4)·r³(5/3 − π/2) less, 0.0694"]
 fn concave_fillets_meeting_at_a_boss_s_sharp_corner_cross_in_a_crease() {
     // Base fillets on two sides of a sharp 10 × 10 × 4 boss meet at its convex vertical edge,
     // which stays sharp. Each run is 10 long; past the corner the material goes only where both
@@ -527,7 +522,6 @@ fn concave_fillets_meeting_at_a_boss_s_sharp_corner_cross_in_a_crease() {
 }
 
 #[test]
-#[ignore = "cadrs has no corner patch for a fillet over a smaller round it crosses"]
 fn a_larger_fillet_into_a_smaller_one_at_a_corner_closes_with_a_patch() {
     // A block corner's top +x edge rounded ρ, then its top +y edge r > ρ: that edge runs on
     // tangentially round the first round's end arc and down the vertical edge, so the arc is a
@@ -597,7 +591,6 @@ fn d_on_block(k: &mut K, cut: bool) -> BodyId {
 }
 
 #[test]
-#[ignore = "cadrs has no corner patch for a fillet over a smaller round it crosses"]
 fn a_fillet_over_a_smaller_round_beside_a_curved_wall_closes_with_an_exact_patch() {
     // The R1.5 top fillet of the R5 half disc runs round its R0.5 corner rounds. At each corner
     // the ball sits at c, 1.5 from the back and from the arc: (−1.5, ±√10). The torus along the
@@ -699,7 +692,6 @@ fn lens_boss(k: &mut K) -> BodyId {
 }
 
 #[test]
-#[ignore = "cadrs has no corner patch for a fillet over a smaller round it crosses"]
 fn a_fillet_over_smaller_rounds_between_two_curved_walls_closes_with_exact_patches() {
     // The lens's two walls are the discs' cylinders, and the R1.5 top fillet runs round its R0.5
     // tips. At each tip the ball sits at c = (0, ±√(3.5² − 3²)), 3.5 from both discs' axes; each
@@ -801,7 +793,6 @@ fn bitten(k: &mut K, cut: bool) -> BodyId {
 }
 
 #[test]
-#[ignore = "cadrs has no corner patch for a fillet over a smaller round it crosses"]
 fn a_fillet_over_smaller_rounds_beside_a_concave_wall_closes_with_exact_patches() {
     // The rim of the bitten square, filleted R1.5, runs along its flat sides, round the R0.5
     // rounds and along the bite, a concave wall whose torus has the ball 6.5 from the bite's axis.

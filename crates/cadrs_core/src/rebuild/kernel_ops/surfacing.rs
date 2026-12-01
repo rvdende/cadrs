@@ -300,6 +300,33 @@ impl Rebuilder {
         })
     }
 
+    /// A 3D sketch ([`crate::sketch3d`]): its curves as a curve feature's, exact B-spline pieces.
+    pub(in crate::rebuild) fn sketch3d(
+        &mut self,
+        id: FeatureId,
+        x: &crate::sketch3d::Sketch3dFeature,
+        state: &Arc<State>,
+    ) -> Result<Output, String> {
+        if let Some(p) = x.problem() {
+            return Err(p.into());
+        }
+        let mut next = (**state).clone();
+        next.curves
+            .insert(id, crate::surfacing::CurveGeom::Bspline(x.pieces()));
+        Ok(Output {
+            state: Arc::new(next),
+            error: None,
+            warning: None,
+            contacts: None,
+            owned: Vec::new(),
+            stage: None,
+            axis: None,
+            arrows: Vec::new(),
+            dots: None,
+            uses: Vec::new(),
+        })
+    }
+
     // -----------------------------------------------------------------------------------------
     // Face blend
 

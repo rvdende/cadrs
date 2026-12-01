@@ -533,7 +533,7 @@ const GOLDEN_MASS_KG: f64 = 0.525_171;
 #[test]
 fn the_fixture_is_current() {
     // `fixtures/gear_cover_standin.cadrs` is the stand-in document as `gc::document()` builds
-    // it. Regenerate it with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test gear_cover`.
+    // it. Regenerate it with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test core gear_cover::`.
     let doc = gc::document().unwrap();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/gear_cover_standin.cadrs");

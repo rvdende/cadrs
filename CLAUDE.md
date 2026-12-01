@@ -6,8 +6,9 @@ Onshape-style CAD in Rust + Bevy (main, 0.21-dev). Notes in `docs/` (tracked): t
 ## Commands
 - Build in release everywhere so nothing builds twice: `cargo build -r`,
   `cargo clippy --workspace --all-targets`. Local release builds are incremental and without LTO
-  (`.cargo/config.toml`), for quick rebuilds; tagged releases and `tools/kernel_perf.py` set
-  `CARGO_PROFILE_RELEASE_LTO=fat` for the fastest code (kernel_perf in `target/bench`).
+  (`.cargo/config.toml`), for quick rebuilds; tagged releases set
+  `CARGO_PROFILE_RELEASE_LTO=thin` (fat LTO's link of the app outgrew the runners' memory) and
+  `tools/kernel_perf.py` sets it to `fat` for the fastest code (in `target/bench`).
 - Format before committing: `cargo fmt --all`; CI's "Format" job checks it.
 - Tests:
   - `cargo test -r`: the fast tests of the crates without Bevy (about a minute).
@@ -44,7 +45,7 @@ Onshape-style CAD in Rust + Bevy (main, 0.21-dev). Notes in `docs/` (tracked): t
   "Check (browser)" job compiles it.
 - Release: bump `version` in the root `Cargo.toml`, write `tools/release/notes/v<version>.md`,
   then push the tag `v<version>`; `.github/workflows/release.yml` builds the Linux and Windows
-  archives and the macOS disk image (universal, ad-hoc signed; only on GitHub's macOS runner),
+  archives and the macOS disk images (Apple silicon and Intel, one each, ad-hoc signed; only on GitHub's macOS runner),
   publishes the GitHub release and redeploys the site. `tools/release/build.sh` builds the Linux
   and Windows archives locally. Actions › Release › Run workflow with "Only build" builds them all
   as the run's artifacts without releasing.
@@ -71,12 +72,14 @@ Onshape-style CAD in Rust + Bevy (main, 0.21-dev). Notes in `docs/` (tracked): t
   start with `CADRS_FRAME_PROFILE=1`, or the *Time systems* preference. `CADRS_TRACE=<file.json>`
   (with `CADRS_TRACE_AT=<s>`) writes a quarter second of every system's span, by thread, as a
   Chrome trace; `CADRS_SINGLE_THREADED=Update,…` runs schedules on the main thread for `perf`.
+  `CADRS_TOOL_DEMO_AT=<0…1>` holds the tooltips' tool examples (`cadrs_app::tool_demo`) still at
+  that point of their motion, to look at one or take its picture.
 - Cold builds take 4+ minutes. Never run two cargo builds at once.
 - Project site: https://cadrs.net is `site/` (see its README): a page about cadrs in the app's
   twelve languages (`python3 site/build.py target/site`), with the browser build at `/app/` and
-  the documentation at `/docs/`. `.github/workflows/pages.yml` builds and deploys it for a push
-  to main once its CI has passed (also by hand), so the site is the latest main whose checks all
-  pass; a failing push leaves it as it was. `site/screenshots.sh` retakes its screenshots.
+  the documentation at `/docs/`. `.github/workflows/pages.yml` builds and deploys it for every
+  push to main (also by hand), without waiting for CI; a build that has started is never
+  cancelled, and a commit that doesn't build leaves the site as it was. `site/screenshots.sh` retakes its screenshots.
 
 ## Layout
 - Crates in `crates/*`; shared versions in root `[workspace.dependencies]`.

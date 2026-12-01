@@ -958,17 +958,55 @@ fn swing(
         }
     };
     let (u0, u1) = (dir(from), dir(to));
-    let n = (angle_between(u0, u1) / 15.0)
-        .max(angle_between(axes.0, axes.1) / 30.0)
-        .ceil()
-        .max(1.0) as usize;
     let mut points: Vec<(P3, P3)> = vec![(from, axes.0)];
-    for k in 0..=n {
-        let t = k as f64 / n as f64;
-        points.push((
-            add(centre, scale(slerp(u0, u1, t), radius)),
-            slerp(axes.0, axes.1, t),
-        ));
+    // Where the tool's axis turns, about the line it turns about (on a 4-axis mill, the
+    // rotary axis: it is the work that turns under the tool): the tool stays over the work,
+    // out along its own axis as that turns, clear of everything the toolpath reaches from
+    // that line, and goes along the line no further than from where it was to where it is
+    // going. (Round a ball, the shortest way between the two places took it wherever a
+    // great circle went: from one flat of the 4-axis sample to the next, 120° round, out
+    // past the end of the stock and through the chuck.)
+    let turn = angle_between(axes.0, axes.1);
+    let about = cadrs_cam::geom::cross(axes.0, axes.1);
+    if turn > 1.0 && len(about) > 1e-9 {
+        let about = normalize(about);
+        let along = |p: P3| dot(sub(p, centre), about);
+        let off = |p: P3| len(sub(sub(p, centre), scale(about, along(p))));
+        let reach = tp
+            .steps
+            .iter()
+            .filter_map(|s| match s {
+                Step::Rapid(p) | Step::Feed { to: p, .. } | Step::Arc { to: p, .. } => Some(*p),
+                _ => None,
+            })
+            .chain([from, to])
+            .map(off)
+            .fold(0.0, f64::max);
+        let (k0, k1) = (along(from), along(to));
+        let n = (turn / 15.0).ceil().max(1.0) as usize;
+        for k in 0..=n {
+            let t = k as f64 / n as f64;
+            let lean = slerp(axes.0, axes.1, t);
+            points.push((
+                add(
+                    add(centre, scale(about, k0 + (k1 - k0) * t)),
+                    scale(lean, reach),
+                ),
+                lean,
+            ));
+        }
+    } else {
+        let n = (angle_between(u0, u1) / 15.0)
+            .max(turn / 30.0)
+            .ceil()
+            .max(1.0) as usize;
+        for k in 0..=n {
+            let t = k as f64 / n as f64;
+            points.push((
+                add(centre, scale(slerp(u0, u1, t), radius)),
+                slerp(axes.0, axes.1, t),
+            ));
+        }
     }
     points.push((to, axes.1));
     let upright = cadrs_cam::toolpath::UPRIGHT;
@@ -1115,6 +1153,47 @@ pub fn simulate_solid(
         s.held.as_ref(),
         &ops,
     ))
+}
+
+/// What a run does that it mustn't, found by simulating it as Verify does: each operation's
+/// index in `run.ops` with the kind of collision (a message's key: the tool or its holder in
+/// the workholding, a rapid into the stock, the holder meeting the stock), once for each kind
+/// an operation has. A program that does any of these isn't one to send to a machine: the
+/// post asks before it writes one ([`travel_warnings`], likewise).
+pub fn collision_problems(
+    cam: &CamStudio,
+    job: &Job,
+    setup: &Setup,
+    run: &SetupRun,
+    parts: &[Part],
+    paths: &HashMap<CamId, Toolpath>,
+) -> Vec<(usize, &'static str)> {
+    type Hits = Vec<(usize, P3)>;
+    let (rapid, holder, fixture): (Hits, Hits, Hits) = if run_needs_solid(run) {
+        match simulate_solid(cam, job, setup, run, parts, paths, None, 0.3) {
+            Ok(r) => (r.rapid_hits, r.holder_hits, r.fixture_hits),
+            Err(_) => return Vec::new(),
+        }
+    } else {
+        match simulate(cam, job, setup, run, parts, paths, None, 0.3) {
+            Ok(SimResult::Mill(r)) => (r.rapid_hits, r.holder_hits, r.fixture_hits),
+            _ => return Vec::new(),
+        }
+    };
+    let mut out: Vec<(usize, &'static str)> = Vec::new();
+    for (hits, what) in [
+        (&fixture, "cam-collision-tool-into-workholding"),
+        (&rapid, "cam-collision-rapid-into-stock"),
+        (&holder, "cam-collision-holder-meets-stock"),
+    ] {
+        for (k, _) in hits {
+            if !out.contains(&(*k, what)) {
+                out.push((*k, what));
+            }
+        }
+    }
+    out.sort();
+    out
 }
 
 /// What a solid simulation of a setup starts from ([`solid_start`]), in the setup's

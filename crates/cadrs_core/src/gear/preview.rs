@@ -105,7 +105,7 @@ impl Mesh {
     /// edges stay sharp).
     fn finish(&mut self) {
         let mut normals = vec![[0.0; 3]; self.positions.len()];
-        for t in self.indices.chunks_exact(3) {
+        for t in self.indices.as_chunks::<3>().0 {
             let (a, b, c) = (
                 self.positions[t[0] as usize],
                 self.positions[t[1] as usize],
@@ -234,8 +234,9 @@ pub(super) fn hypoid_member(d: &Design, l: &Layout, gear: bool, grow: f64) -> Op
     }
     // From the middle slice (where the flanks are surely found) out to the heel, then to the
     // toe, each slice's solve started from its neighbour's.
-    let mut found_slices: Vec<Option<(Slice, [Vec<[f64; 2]>; 2])>> =
-        (0..=SLICES).map(|_| None).collect();
+    // A slice found, with each blade's solutions along its flank (the next slice's guesses).
+    type Found = (Slice, [Vec<[f64; 2]>; 2]);
+    let mut found_slices: Vec<Option<Found>> = (0..=SLICES).map(|_| None).collect();
     let middle = SLICES / 2;
     // Whether the blades' flanks are the other way round about the space (set by the middle
     // slice: the blades stay which they are).
@@ -411,10 +412,10 @@ pub(super) fn hypoid_member(d: &Design, l: &Layout, gear: bool, grow: f64) -> Op
                     [flanks[0][FLANK / 2], flanks[1][FLANK / 2]],
                     neighbour.map(|n| [n.0.flanks[0][FLANK / 2], n.0.flanks[1][FLANK / 2]])
                 );
-                for b in 0..2 {
+                for (b, flank) in flanks.iter().enumerate() {
                     eprintln!(
                         "   flank {b}: {:?}",
-                        flanks[b]
+                        flank
                             .iter()
                             .map(|x| (x * 1e4).round() / 1e4)
                             .collect::<Vec<_>>()
@@ -920,7 +921,9 @@ mod tests {
 
     fn volume(m: &Mesh) -> f64 {
         m.indices
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|t| {
                 let (a, b, c) = (
                     m.positions[t[0] as usize],
@@ -962,7 +965,7 @@ mod tests {
     /// Whether `p` is inside the closed mesh `m` (a ray along +z, its crossings counted).
     fn inside(m: &Mesh, p: Vec3) -> bool {
         let mut n = 0;
-        for t in m.indices.chunks_exact(3) {
+        for t in m.indices.as_chunks::<3>().0 {
             let [a, b, c] = [0, 1, 2].map(|k| m.positions[t[k] as usize]);
             let d =
                 |u: Vec3, v: Vec3| (u[0] - p[0]) * (v[1] - p[1]) - (u[1] - p[1]) * (v[0] - p[0]);

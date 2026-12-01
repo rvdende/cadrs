@@ -1,0 +1,21 @@
+{
+  "issue": "https://github.com/rvdende/cadrs/issues/380",
+  "source": "analytic",
+  "description": "The report's document less its last feature (a Thicken of a surface the Boolean before it had joined into another): a 150 x 75 rectangle extruded 20 mm as a surface, its four upright edges filleted R20, a Fill across the walls' top edges, the two surfaces joined by a Boolean, and one straight edge of the rim filleted R6 (it runs on round the rim). The Boolean once left the lid beside the walls, so the fillet found 'Only edges between two faces can be blended'. Surface 1: the walls below the round (their outline 290 + 40 pi long, 14 high), the round (a quarter tube R6 along 290 mm of straights, the outer quarter of a torus R14/R6 round the four corners) and the lid inside it (138 x 63 less its R14 corners): 17 faces.",
+  "part": "Surface 1",
+  "body_count": 1,
+  "area_mm2": 18133.471095486973,
+  "faces": 17,
+  "bbox": {
+    "min": [
+      -75,
+      -37.5,
+      0
+    ],
+    "max": [
+      75,
+      37.5,
+      20
+    ]
+  }
+}

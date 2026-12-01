@@ -73,6 +73,8 @@ pub mod sheetmetal_joint;
 pub mod sheetmetal_loft;
 pub mod sheetmetal_tools;
 pub mod simulation;
+pub mod sketch3d;
+pub mod wrap;
 // Starts programs: not in a browser.
 pub mod gear;
 #[cfg(not(target_arch = "wasm32"))]

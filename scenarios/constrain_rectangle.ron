@@ -28,7 +28,7 @@ Scenario(
         MoveWorld(90, -40),
         Wait(2),
         Screenshot("02a-corner-and-origin-selected"),
-        Click(ui("sketch-constraints-caret")),
+        Hover(ui("sketch-constraints-caret")),
         WaitFor("sketch-constraint-coincident"),
         Screenshot("02b-constraints-menu"),
         Click(ui("sketch-constraint-coincident")),

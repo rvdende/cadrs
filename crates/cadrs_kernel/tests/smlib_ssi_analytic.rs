@@ -9,7 +9,7 @@
 //! - case 8 (SurfOfRevolution × Cone): the cone is built on the frame `IsNurbSurfaceSurfOfRevolution` detects
 #![allow(clippy::all)]
 
-mod smlib_common;
+use crate::smlib_common;
 #[allow(unused_imports)]
 use smlib_common::*;
 

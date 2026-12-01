@@ -197,6 +197,9 @@ fn ellipsize(
                         text: full.clone(),
                         shortcut: None,
                         style: TooltipStyle::Label,
+                        detail: None,
+                        link: None,
+                        aside: false,
                     });
                 }
                 None => {

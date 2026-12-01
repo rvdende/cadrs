@@ -5,7 +5,7 @@ its SVG elements; `cargo run -r -p cadrs_icons_gen` turns those into `icons/<nam
 and a constant in `src/generated.rs`. Adding an icon takes four steps:
 
 1. Pick its kind and the module it belongs in.
-2. Write its drawing function.
+2. Write its drawing function, and for a solid icon its mono drawing.
 3. List it in that module's `icons()`.
 4. Generate, review and commit.
 
@@ -105,6 +105,34 @@ fn pocket() -> Vec<String> {
 In isometric icons, faces are lit from above right: `TOP` on faces pointing up, `MID` on faces
 pointing right (+x), `SHADE` on faces pointing left (+y), `SOFT` on bevels and secondary faces.
 
+### The mono drawing
+
+cadrs can draw its icons in one colour (Preferences › Interface › Icons › Mono), for people who
+find the shaded icons too busy to tell apart. Glyph and line icons are already line drawings, and
+a sketch icon's mono drawing is made from its own, with the fills dropped. A solid icon needs a
+second drawing: what the tool does, as a plain line drawing. They are all in
+`crates/cadrs_icons_gen/src/icons/mono.rs`; read the comment at its top for the house style.
+
+A mono drawing is drawn as a line icon is: in ink alone, at the line icons' stroke width, on the
+24-unit grid inside 2.5 to 21.5. Say one idea in as few strokes as it takes, with nothing smaller
+than 2 units:
+
+```rust
+pub fn pocket() -> Vec<String> {
+    // A block in section, and the recess cut into its top.
+    els![path("M3.5 6 H8 V13 H16 V6 H20.5 V20 H3.5 Z", "", "")]
+}
+```
+
+Attach it where the icon is listed, with `.mono(...)`:
+
+```rust
+def("pocket", Solid, "Pocket", pocket).mono(super::mono::pocket),
+```
+
+The run writes it to `icons/mono/<name>.svg`, and `cadrs_icons::Icon::mono` returns it. The
+generator refuses a solid icon without one, and a mono drawing with any colour but ink.
+
 ### Rules the drawing must follow
 
 - Keep the drawing inside 1.5 to 22.5 so strokes are not clipped. Solid and sketch icons are then
@@ -141,13 +169,16 @@ cargo run -r -p cadrs_icons_gen -- --only ui_b --out /tmp/try
 cargo run -r -p cadrs_icons --example sheet -- /tmp/try.png /tmp/try bookmark-add clock
 ```
 
+(For the mono drawings, point the sheet at a folder holding `/tmp/try/mono`'s files and a copy
+of them as its `dark/`.)
+
 The sheet shows each icon at 96, 24 and 16 px, light above dark. Put an existing icon from the same
 family next to yours to check weight and size match. Iterate until it reads well at 16 px.
 
 Then regenerate the whole set and run the checks:
 
 ```sh
-cargo run -r -p cadrs_icons_gen               # rewrites icons/, icons/dark/ and src/generated.rs
+cargo run -r -p cadrs_icons_gen               # rewrites icons/, icons/dark/, icons/mono/ and src/generated.rs
 cargo test -r -p cadrs_icons
 cargo run -r -p cadrs_icons_gen -- --check    # what CI runs: fails if the committed files are stale
 ```
@@ -161,8 +192,8 @@ part.pocket: colour #ff0000 not allowed for kind Solid
 It also rejects names that are not kebab-case, duplicate names, malformed XML and `id`
 attributes.
 
-Commit the drawing function together with the generated files: the new `icons/<name>.svg`, the
-new `icons/dark/<name>.svg` and `src/generated.rs`. Never edit those generated files by hand.
+Commit the drawing functions together with the generated files: the new `icons/<name>.svg`,
+`icons/dark/<name>.svg`, `icons/mono/<name>.svg` (a solid or sketch icon's) and `src/generated.rs`. Never edit those generated files by hand.
 
 ## Renaming or removing an icon
 

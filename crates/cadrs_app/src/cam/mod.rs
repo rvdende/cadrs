@@ -26,6 +26,7 @@
 //!   it, gouges red) and Simulate (with the collisions found).
 //! - **Post** ([`export`]): G-code for the job's machine, saved to a file.
 
+pub mod collisions;
 pub mod compute;
 pub mod dialogs;
 pub mod export;
@@ -89,6 +90,11 @@ impl Plugin for CamUiPlugin {
         cadrs_core::cam::geometry::register_tasks();
         app.init_resource::<CamUi>()
             .init_resource::<Computed>()
+            .init_resource::<collisions::Collisions>()
+            .add_systems(
+                Update,
+                collisions::check.run_if(in_state(AppState::Document)),
+            )
             .add_plugins((
                 cadrs_ui::form::FormPlugin::new(FORM_PREFIX).eval(read_number),
                 dialogs::DialogsPlugin,

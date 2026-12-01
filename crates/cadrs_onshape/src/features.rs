@@ -511,6 +511,21 @@ impl PartStudio<'_> {
         self.add(f, fid, "Chamfer", FeatureKind::Chamfer(x), fr)
     }
 
+    /// How far a revolve turns. Onshape has stored it two ways: as `revolveType` (`FULL`,
+    /// `ONE_DIRECTION`, `SYMMETRIC`, `TWO_DIRECTIONS`), and as the flags `fullRevolve` and
+    /// `symmetric`. A full revolve still carries an `angle`, the dialog's 30 degrees, that
+    /// means nothing.
+    fn revolve_kind(f: &Value) -> RevolveType {
+        match Self::text(f, "revolveType").as_str() {
+            "FULL" => RevolveType::Full,
+            "SYMMETRIC" => RevolveType::Symmetric,
+            "ONE_DIRECTION" | "TWO_DIRECTIONS" => RevolveType::Blind,
+            _ if Self::flag(f, "fullRevolve") => RevolveType::Full,
+            _ if Self::flag(f, "symmetric") => RevolveType::Symmetric,
+            _ => RevolveType::Blind,
+        }
+    }
+
     pub(crate) fn revolve(
         &mut self,
         f: &Value,
@@ -558,14 +573,8 @@ impl PartStudio<'_> {
                 .ok_or_else(|| CommandError::Invalid("its axis could not be translated".into()))?,
         );
         x.flip = Self::flag(f, "oppositeDirection");
-        if Self::flag(f, "fullRevolve") {
-            x.kind = RevolveType::Full;
-        } else {
-            x.kind = if Self::flag(f, "symmetric") {
-                RevolveType::Symmetric
-            } else {
-                RevolveType::Blind
-            };
+        x.kind = Self::revolve_kind(f);
+        if x.kind != RevolveType::Full {
             (x.angle, x.angle_expr) = self.quantity(f, "angle", Quantity::Angle)?;
         }
         if x.op != BooleanOp::New {
@@ -574,6 +583,56 @@ impl PartStudio<'_> {
             x.merge_all = Self::flag(f, "defaultScope");
         }
         self.add(f, fid, "Revolve", FeatureKind::Revolve(x), fr)
+    }
+
+    /// A Shell: the faces it opens (or, hollow, the parts it hollows), its wall and which way
+    /// the wall grows.
+    pub(crate) fn shell(
+        &mut self,
+        f: &Value,
+        fid: &str,
+        fr: &mut FeatureReport,
+    ) -> Result<(), CommandError> {
+        let (thickness, thickness_expr) = self.quantity(f, "thickness", Quantity::Length)?;
+        let mut x = cadrs_core::applied::ShellFeature {
+            hollow: Self::flag(f, "isHollow"),
+            thickness,
+            thickness_expr,
+            outward: Self::flag(f, "oppositeDirection"),
+            ..Default::default()
+        };
+        let mut lost = 0;
+        if x.hollow {
+            x.parts = self.parts_param(f, "parts", &mut lost);
+            if x.parts.is_empty() {
+                return Err(CommandError::Invalid(
+                    "its parts could not be translated".into(),
+                ));
+            }
+            Self::lost_note(fr, lost, "part selections");
+        } else {
+            for p in refs::picks(param(f, "entities")) {
+                let found = match p {
+                    Pick::Query(q) => self.faces_of(&q),
+                    _ => Vec::new(),
+                };
+                if found.is_empty() {
+                    lost += 1;
+                }
+                for face in found {
+                    if !x.faces.contains(&face) {
+                        x.faces.push(face);
+                    }
+                }
+            }
+            if x.faces.is_empty() {
+                return Err(CommandError::Invalid(
+                    "its faces could not be translated".into(),
+                ));
+            }
+            Self::lost_note(fr, lost, "face selections");
+        }
+        self.add(f, fid, "Shell", FeatureKind::Shell(x), fr)
     }
 
     pub(crate) fn mirror(
@@ -1694,16 +1753,21 @@ impl PartStudio<'_> {
                     .unwrap_or_default();
                 self.solve_base_connector(&x);
             }
-            TransformType::ScaleUniformly => {
+            TransformType::ScaleUniformly | TransformType::ScaleXyz => {
                 if !param(f, "uniform")
                     .and_then(|p| p["value"].as_bool())
                     .unwrap_or(true)
                 {
-                    return Err(CommandError::Invalid(
-                        "non-uniform scale is not imported yet".into(),
-                    ));
+                    // Onshape's non-uniform scale: a factor along each axis (cadrs' Scale by
+                    // XYZ).
+                    x.transform_type = TransformType::ScaleXyz;
+                    for (i, name) in ["xScale", "yScale", "zScale"].into_iter().enumerate() {
+                        (x.scale_xyz[i], x.scale_xyz_expr[i]) =
+                            self.quantity(f, name, Quantity::Count)?;
+                    }
+                } else {
+                    (x.scale, x.scale_expr) = self.quantity(f, "scale", Quantity::Count)?;
                 }
-                (x.scale, x.scale_expr) = self.quantity(f, "scale", Quantity::Count)?;
                 if param(f, "scalePoint")
                     .and_then(|p| p["queries"].as_array())
                     .is_some_and(|a| !a.is_empty())
@@ -1963,7 +2027,7 @@ impl PartStudio<'_> {
         fr: &mut FeatureReport,
     ) -> Result<(), CommandError> {
         use cadrs_core::applied::{HoleFeature, HolePoint};
-        use cadrs_core::hole::{HoleEnd, HoleSpec, HoleStart, HoleStyle, Length};
+        use cadrs_core::hole::{HoleEnd, HoleSpec, HoleStart, HoleStyle, HoleType, Length};
         let mut x = HoleFeature::default();
         let mut lost = 0;
         for p in refs::picks(param(f, "locations")) {
@@ -2086,8 +2150,34 @@ impl PartStudio<'_> {
         } else {
             HoleStart::Part
         };
-        if Self::text(f, "holeType") == "TAPPED" || Self::text(f, "styleV2").contains("TAP") {
-            fr.notes.push("tapped hole imported as drilled".into());
+        // The fastener a tapped or clearance hole is for, where cadrs' tables have it.
+        match hole_thread(param(f, "standardTappedOrClearance").map(|p| &p["value"])) {
+            Some(Ok(t)) => {
+                spec.standard = t.standard;
+                spec.hole_type = t.hole_type;
+                spec.size = t.size;
+                spec.pitch = t.pitch;
+                spec.fit = t.fit;
+                if t.hole_type == HoleType::Tapped {
+                    // The tap drill is what is cut; the thread's depth is for the callout.
+                    if let Ok(d) = len(self, &v3("tapDrillDiameter")) {
+                        spec.diameter = d;
+                    }
+                    spec.tapped_depth =
+                        if spec.end == HoleEnd::ThroughAll && Self::flag(f, "isTappedThrough") {
+                            spec.depth.clone()
+                        } else {
+                            len(self, &v3("tappedDepth")).unwrap_or_else(|_| spec.depth.clone())
+                        };
+                }
+            }
+            Some(Err(why)) => fr.notes.push(why),
+            None => {
+                if Self::text(f, "holeType") == "TAPPED" || Self::text(f, "styleV2").contains("TAP")
+                {
+                    fr.notes.push("tapped hole imported as drilled".into());
+                }
+            }
         }
         x.spec = spec;
         x.flip = Self::flag(f, "oppositeDirection");
@@ -2098,6 +2188,82 @@ impl PartStudio<'_> {
         }
         self.add(f, fid, "Hole", FeatureKind::Hole(x), fr)
     }
+}
+
+/// The fastener a hole is for, as cadrs names it.
+#[derive(Debug, PartialEq)]
+pub(crate) struct HoleThread {
+    standard: cadrs_core::hole::HoleStandard,
+    hole_type: cadrs_core::hole::HoleType,
+    size: String,
+    /// A tapped hole's thread ("M4x0.7", "1/4-20 UNC"); empty for a clearance hole.
+    pitch: String,
+    fit: cadrs_core::hole::Fit,
+}
+
+/// The fastener of a hole's `standardTappedOrClearance` (`{"standard": "ISO", "type":
+/// "Tapped", "size": "M4", "pitch": "0.7 mm"}`): None for a plain drilled hole (no type, or a
+/// custom size), an error saying why where cadrs has no such size or thread (the hole then
+/// comes across drilled, at its diameter).
+pub(crate) fn hole_thread(v: Option<&Value>) -> Option<Result<HoleThread, String>> {
+    use cadrs_core::hole::{Fit, HoleSpec, HoleStandard, HoleType, ansi, fmt, iso};
+    let v = v?;
+    let text = |k: &str| v[k].as_str().map(str::trim).unwrap_or_default();
+    let hole_type = match text("type") {
+        "Tapped" => HoleType::Tapped,
+        "Clearance" => HoleType::Clearance,
+        "" => return None,
+        other => return Some(Err(format!("{other} hole imported as drilled"))),
+    };
+    let standard = match text("standard") {
+        "ISO" => HoleStandard::Iso,
+        "ANSI" => HoleStandard::Ansi,
+        other => return Some(Err(format!("{other} hole standard imported as drilled"))),
+    };
+    let size = text("size").to_string();
+    let known = match standard {
+        HoleStandard::Iso => iso(&size).is_some(),
+        HoleStandard::Ansi => ansi(&size).is_some(),
+    };
+    if !known {
+        return Some(Err(format!("hole size {size:?} imported as drilled")));
+    }
+    let fit = match text("fit") {
+        "Close" => Fit::Close,
+        "Loose" | "Free" => Fit::Loose,
+        _ => Fit::Normal,
+    };
+    let mut pitch = String::new();
+    if hole_type == HoleType::Tapped {
+        // "0.7 mm" (metric) or "20 tpi" (inch): the thread of that size with that pitch.
+        let number: Option<f64> = text("pitch")
+            .split_whitespace()
+            .next()
+            .and_then(|n| n.parse().ok());
+        let threads = HoleSpec::pitches(standard, &size);
+        let found = number.and_then(|n| {
+            threads.iter().find(|t| match standard {
+                HoleStandard::Iso => **t == format!("{size}x{}", fmt(n)),
+                HoleStandard::Ansi => t.starts_with(&format!("{size}-{} ", fmt(n))),
+            })
+        });
+        match found {
+            Some(t) => pitch = t.clone(),
+            None => {
+                return Some(Err(format!(
+                    "thread {size} {} imported as drilled",
+                    text("pitch")
+                )));
+            }
+        }
+    }
+    Some(Ok(HoleThread {
+        standard,
+        hole_type,
+        size,
+        pitch,
+        fit,
+    }))
 }
 
 fn op_of(s: &str) -> BooleanOp {
@@ -2653,5 +2819,85 @@ impl PartStudio<'_> {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// A tapped hole comes across tapped, with the thread cadrs' tables name; a clearance hole
+    /// as one; a custom size, or a thread the tables lack, drilled (and the import says so).
+    #[test]
+    fn a_hole_keeps_its_thread() {
+        use cadrs_core::hole::{Fit, HoleStandard, HoleType};
+        let tapped = json!({"standard": "ISO", "type": "Tapped", "size": "M4", "pitch": "0.7 mm"});
+        assert_eq!(
+            hole_thread(Some(&tapped)),
+            Some(Ok(HoleThread {
+                standard: HoleStandard::Iso,
+                hole_type: HoleType::Tapped,
+                size: "M4".into(),
+                pitch: "M4x0.7".into(),
+                fit: Fit::Normal,
+            }))
+        );
+        let inch = json!({"standard": "ANSI", "type": "Tapped", "size": "1/4", "pitch": "20 tpi"});
+        let t = hole_thread(Some(&inch)).unwrap().unwrap();
+        assert_eq!(
+            (t.standard, t.pitch.as_str()),
+            (HoleStandard::Ansi, "1/4-20 UNC")
+        );
+        let clear = json!({"standard": "ISO", "type": "Clearance", "size": "M6", "fit": "Close"});
+        let c = hole_thread(Some(&clear)).unwrap().unwrap();
+        assert_eq!(
+            (c.hole_type, c.fit, c.pitch.as_str()),
+            (HoleType::Clearance, Fit::Close, "")
+        );
+        // A custom hole has no type: drilled, and nothing to say.
+        assert_eq!(hole_thread(Some(&json!({"standard": "Custom"}))), None);
+        assert_eq!(hole_thread(None), None);
+        // A thread the tables lack: drilled, with a note.
+        let odd = json!({"standard": "ISO", "type": "Tapped", "size": "M4", "pitch": "0.33 mm"});
+        assert!(hole_thread(Some(&odd)).unwrap().is_err());
+    }
+
+    /// A revolve whose dialog says Full is a whole turn however Onshape stored that: issue 355's
+    /// came across as the 30 degrees its unused `angle` holds, a twelfth of the part.
+    #[test]
+    fn a_full_revolve_is_full_however_it_is_stored() {
+        let revolve = |ps: Value| json!({"featureType": "revolve", "parameters": ps});
+        let angle = json!({"parameterId": "angle", "expression": "30 deg"});
+        for (ps, want) in [
+            (
+                json!([{"parameterId": "revolveType", "value": "FULL"}, angle]),
+                RevolveType::Full,
+            ),
+            (
+                json!([{"parameterId": "revolveType", "value": "ONE_DIRECTION"}, angle]),
+                RevolveType::Blind,
+            ),
+            (
+                json!([{"parameterId": "revolveType", "value": "SYMMETRIC"}, angle]),
+                RevolveType::Symmetric,
+            ),
+            (
+                json!([{"parameterId": "fullRevolve", "value": true},
+                       {"parameterId": "endBound", "value": "BLIND"}, angle]),
+                RevolveType::Full,
+            ),
+            (
+                json!([{"parameterId": "fullRevolve", "value": false},
+                       {"parameterId": "symmetric", "value": true}, angle]),
+                RevolveType::Symmetric,
+            ),
+            (
+                json!([{"parameterId": "fullRevolve", "value": false}, angle]),
+                RevolveType::Blind,
+            ),
+        ] {
+            assert_eq!(PartStudio::revolve_kind(&revolve(ps.clone())), want, "{ps}");
+        }
     }
 }

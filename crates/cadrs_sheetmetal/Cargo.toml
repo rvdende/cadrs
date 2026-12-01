@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+# tests/main.rs gathers every test file as a module (one test program).
+autotests = false
 
 [dependencies]
 serde.workspace = true
@@ -15,3 +17,7 @@ earcutr.workspace = true
 resvg.workspace = true
 proptest.workspace = true
 ron.workspace = true
+
+[[test]]
+name = "sheetmetal"
+path = "tests/main.rs"

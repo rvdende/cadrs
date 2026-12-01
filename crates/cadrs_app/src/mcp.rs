@@ -10,8 +10,6 @@
 //!   loading, a rebuild, a view animation) for two frames, at most 10 s, then [`capture`]
 //!   answers when the capture is ready: a PNG of the whole window, scaled to fit.
 
-use std::net::{Ipv4Addr, SocketAddr};
-
 use bevy::prelude::*;
 use cadrs_core::commands::{AddElement, AddExtrude, AddSketch, NewElementKind};
 use cadrs_core::document::ElementKind;
@@ -45,7 +43,7 @@ impl Plugin for McpPlugin {
 pub struct McpServer {
     server: Option<Server>,
     /// The (enabled, port) the server was last set up for.
-    applied: Option<(bool, u16)>,
+    applied: Option<cadrs_core::preferences::McpPreferences>,
     /// Why it could not start, when it was last asked to.
     error: Option<String>,
 }
@@ -89,19 +87,27 @@ const SETTLE_LIMIT: u32 = 600;
 /// Starts or stops the server when the preference changes.
 fn sync_server(world: &mut World) {
     let mcp = world.resource::<LocalPreferences>().0.mcp;
-    let want = (mcp.enabled, mcp.port);
-    if world.resource::<McpServer>().applied == Some(want) {
+    if world.resource::<McpServer>().applied == Some(mcp) {
         return;
     }
     let mut state = world.resource_mut::<McpServer>();
-    state.applied = Some(want);
+    state.applied = Some(mcp);
     state.server = None;
     state.error = None;
     if !mcp.enabled {
         return;
     }
-    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, mcp.port));
-    let message = match Server::start(addr) {
+    // Who may call it (Preferences › AI assistants › Access): this computer only, unless the
+    // user chose otherwise.
+    let access = match mcp.access {
+        cadrs_core::preferences::McpAccess::Local => cadrs_mcp::Access::Local,
+        cadrs_core::preferences::McpAccess::Allowed => {
+            cadrs_mcp::Access::Allowed(mcp.allowed.iter().collect())
+        }
+        cadrs_core::preferences::McpAccess::Open => cadrs_mcp::Access::Open,
+    };
+    let addr = access.listen_on(mcp.port);
+    let message = match Server::start(addr, access) {
         Ok(server) => {
             let url = server.url();
             info!("MCP server on {url}");
@@ -237,11 +243,11 @@ fn run_calls(world: &mut World) {
                     req.reply(Err(e));
                     continue;
                 }
-            } else if let Some(v) = &p.view {
-                if let Err(e) = turn_view(world, v) {
-                    req.reply(Err(e));
-                    continue;
-                }
+            } else if let Some(v) = &p.view
+                && let Err(e) = turn_view(world, v)
+            {
+                req.reply(Err(e));
+                continue;
             }
             world.resource_mut::<WaitingShots>().0.push(WaitingShot {
                 req,
@@ -282,7 +288,7 @@ fn run_calls(world: &mut World) {
     }
 }
 
-fn run(world: &mut World, call: &Call) -> Result<Value, String> {
+pub(crate) fn run(world: &mut World, call: &Call) -> Result<Value, String> {
     match call {
         Call::CreateDocument(p) => create_document(world, &p.name),
         Call::OpenDocument(p) => open_document(world, &p.name),
@@ -328,6 +334,7 @@ fn run(world: &mut World, call: &Call) -> Result<Value, String> {
         Call::SetPreferences(p) => set_preferences(world, p),
         Call::ListFaces(p) => list_faces(world, p.part_studio.as_deref()),
         Call::ListEdges(p) => list_edges(world, p.part_studio.as_deref()),
+        Call::ListVertices(p) => list_vertices(world, p.part_studio.as_deref()),
         Call::GetSelection => get_selection(world),
         Call::Undo => {
             let mut d = doc_mut(world)?;
@@ -338,6 +345,7 @@ fn run(world: &mut World, call: &Call) -> Result<Value, String> {
         Call::ListVersions => list_versions(world),
         Call::RestoreVersion(p) => restore_version(world, p),
         Call::ImportStep(p) => import_step(world, &p.path),
+        Call::ImportSolidWorks(p) => import_solidworks(world, &p.path),
         Call::ExportStep(p) => export_step(world, p),
         Call::ExportFile(p) => export_file(world, p),
         Call::CreateDrawing(p) => create_drawing(world, p),
@@ -370,6 +378,11 @@ fn run(world: &mut World, call: &Call) -> Result<Value, String> {
         Call::ImportFile(p) => import_file(world, p),
         Call::AddMate(p) => add_mate(world, p),
         Call::SetMateValues(p) => set_mate_values(world, p),
+        Call::MoveInstance(p) => crate::mcp_assembly::move_instance(world, p),
+        Call::DeleteInstances(p) => crate::mcp_assembly::delete_instances(world, p),
+        Call::SetInstances(p) => crate::mcp_assembly::set_instances(world, p),
+        Call::DeleteMates(p) => crate::mcp_assembly::delete_mates(world, p),
+        Call::SetMate(p) => crate::mcp_assembly::set_mate(world, p),
         Call::GetMachine(p) => crate::mcp_machine::get_machine(world, p),
         Call::SetMachine(p) => crate::mcp_machine::set_machine(world, p),
         Call::JogMachine(p) => crate::mcp_machine::jog_machine(world, p),
@@ -948,6 +961,33 @@ pub(crate) fn describe_assembly(d: &ActiveDocument, element: ElementId) -> Resul
     let values = cadrs_core::assembly::positions::mate_values(&flat, &solids, &own);
     // #193: the mates that don't hold where the parts are, with how far each misses.
     let misses = cadrs_core::assembly::unsatisfied_mates(&flat, &solids);
+    // #378: each mate's connectors, by the top-level instance an occurrence belongs to.
+    let occ = cadrs_core::assembly::structure::occurrences(&d.doc, asm);
+    let connector = |c: &cadrs_core::assembly::connector::MateConnector| {
+        use cadrs_core::assembly::connector::ConnectorAnchor;
+        let top = occ
+            .iter()
+            .find(|o| o.id == c.instance)
+            .map_or(c.instance, |o| o.top);
+        let name = if c.is_origin() {
+            json!("Origin")
+        } else {
+            instances
+                .iter()
+                .find(|i| i["id"] == json!(top.to_string()))
+                .map_or(Value::Null, |i| i["name"].clone())
+        };
+        let mut v = json!({ "instance": name });
+        // A frame is the connector; one picked on geometry follows its part.
+        if matches!(c.anchor, ConnectorAnchor::Frame) {
+            v["origin"] = json!(c.frame.origin.map(round));
+            v["z"] = json!(c.frame.z.map(|x| (x * 1e6).round() / 1e6));
+            v["x"] = json!(c.frame.x.map(|x| (x * 1e6).round() / 1e6));
+        } else {
+            v["on"] = json!("geometry");
+        }
+        v
+    };
     let mates: Vec<Value> = asm
         .mates
         .iter()
@@ -955,6 +995,23 @@ pub(crate) fn describe_assembly(d: &ActiveDocument, element: ElementId) -> Resul
             let mut v = json!({ "name": m.name, "type": m.type_label() });
             if m.suppressed {
                 v["suppressed"] = json!(true);
+            }
+            if let Some(mate) = m.mate() {
+                v["a"] = connector(&mate.connectors[0]);
+                v["b"] = connector(&mate.connectors[1]);
+                for dof in mate.mate_type.limit_dofs() {
+                    if let Some((lo, hi)) = mate.limit(*dof) {
+                        let (key, k) = match dof {
+                            cadrs_core::assembly::mate::Dof::Angle => {
+                                ("angle_deg", 180.0 / std::f64::consts::PI)
+                            }
+                            cadrs_core::assembly::mate::Dof::X => ("x_mm", 1.0),
+                            cadrs_core::assembly::mate::Dof::Y => ("y_mm", 1.0),
+                            cadrs_core::assembly::mate::Dof::Z => ("z_mm", 1.0),
+                        };
+                        v["limits"][key] = json!([round(lo * k), round(hi * k)]);
+                    }
+                }
             }
             for x in values.iter().filter(|x| x.mate == m.id) {
                 let (key, value) = match x.dof {
@@ -984,10 +1041,10 @@ fn insert_instance(world: &mut World, p: &tools::InsertInstance) -> Result<Value
     let tab = part_studio(doc(world)?, Some(&p.part_studio))?;
     // (A configured Part Studio's parts are the same in every configuration: its configuration
     // is given below, its copy made by the insert.)
-    let (studio, features) = {
+    let (studio, features, props) = {
         let d = doc(world)?;
         let el = d.doc.element(tab).ok_or("the Part Studio is gone")?;
-        (tab, el.active_features())
+        (tab, el.active_features(), el.part_props().to_vec())
     };
     let p = p.clone();
     after_build_mut(world, features, move |world, b| {
@@ -1003,14 +1060,22 @@ fn insert_instance(world: &mut World, p: &tools::InsertInstance) -> Result<Value
         let mut instance = match &p.part {
             None => Instance::studio(id, studio, parts.iter().map(|q| q.id).collect(), pose),
             Some(name) => {
-                let part = parts.iter().find(|q| q.name == *name).ok_or_else(|| {
-                    let names: Vec<&str> = parts.iter().map(|q| q.name.as_str()).collect();
-                    format!(
-                        "no part named {name:?} in {:?}; its parts are {}",
-                        p.part_studio,
-                        names.join(", ")
-                    )
-                })?;
+                // #378: by the name the Parts list shows (a renamed part's), or its first name.
+                let part = parts
+                    .iter()
+                    .find(|q| cadrs_core::parts::display_name(q, &props) == name.as_str())
+                    .or_else(|| parts.iter().find(|q| q.name == *name))
+                    .ok_or_else(|| {
+                        let names: Vec<&str> = parts
+                            .iter()
+                            .map(|q| cadrs_core::parts::display_name(q, &props))
+                            .collect();
+                        format!(
+                            "no part named {name:?} in {:?}; its parts are {}",
+                            p.part_studio,
+                            names.join(", ")
+                        )
+                    })?;
                 Instance::new(
                     id,
                     InstanceSource::Part {
@@ -1036,7 +1101,7 @@ fn insert_instance(world: &mut World, p: &tools::InsertInstance) -> Result<Value
 
 /// The source solids the mates of `flat` need for their connectors: none when every connector
 /// is a fixed frame (no Part Studio is rebuilt), else every occurrence's.
-fn mate_solids(
+pub(crate) fn mate_solids(
     doc: &cadrs_core::Document,
     element: ElementId,
     flat: &cadrs_core::assembly::Assembly,
@@ -1058,7 +1123,7 @@ fn mate_solids(
 }
 
 /// An instance of an assembly by its name ("link_1 <1>") or id.
-fn instance_named(
+pub(crate) fn instance_named(
     d: &ActiveDocument,
     asm: &cadrs_core::assembly::Assembly,
     name: &str,
@@ -1089,6 +1154,37 @@ fn instance_named(
     Err(format!(
         "no instance named {name:?}; the instances are {}",
         names.join(", ")
+    ))
+}
+
+/// A tool's [`tools::MateFrame`] as a connector: the top-level instance it names, and the
+/// connector at that frame. The solver sees a Part Studio instance as one occurrence per part
+/// (moving as one), so the connector is on its first part's, as a pick on the part would be.
+pub(crate) fn frame_connector(
+    d: &ActiveDocument,
+    asm: &cadrs_core::assembly::Assembly,
+    occ: &[cadrs_core::assembly::structure::Occurrence],
+    f: &tools::MateFrame,
+) -> Result<
+    (
+        cadrs_core::assembly::InstanceId,
+        cadrs_core::assembly::connector::MateConnector,
+    ),
+    String,
+> {
+    use cadrs_core::assembly::connector::{ConnectorFrame, MateConnector};
+    let top = instance_named(d, asm, &f.instance)?;
+    let on = occ
+        .iter()
+        .find(|o| o.top == top)
+        .map(|o| o.id)
+        .ok_or_else(|| format!("{:?} has no parts", f.instance))?;
+    let z = f.z.unwrap_or([0.0, 0.0, 1.0]);
+    let x =
+        f.x.unwrap_or_else(|| cadrs_core::assembly::connector::x_for(z));
+    Ok((
+        top,
+        MateConnector::at(on, ConnectorFrame::new(f.origin, z, x)),
     ))
 }
 
@@ -1172,7 +1268,6 @@ fn mate_type(name: &str) -> Result<cadrs_core::assembly::mate::MateType, String>
 fn add_mate(world: &mut World, p: &tools::AddMate) -> Result<Value, String> {
     use cadrs_core::assembly::InstanceId;
     use cadrs_core::assembly::commands::AddMateFeature;
-    use cadrs_core::assembly::connector::{ConnectorFrame, MateConnector};
     use cadrs_core::assembly::mate::{Mate, MateFeature, MateId, MateKind, MateLimits};
     use cadrs_core::assembly::solver::SolveOptions;
     let d = doc(world)?;
@@ -1184,25 +1279,11 @@ fn add_mate(world: &mut World, p: &tools::AddMate) -> Result<Value, String> {
         .ok_or("not an Assembly")?
         .clone();
     let ty = mate_type(&p.mate_type)?;
-    // The solver sees a Part Studio instance as one occurrence per part (moving as one): a
-    // connector is on its first part's, as a pick on the part would be.
     let occ = cadrs_core::assembly::structure::occurrences(&d.doc, &asm);
-    let connector = |f: &tools::MateFrame| -> Result<(InstanceId, MateConnector), String> {
-        let top = instance_named(d, &asm, &f.instance)?;
-        let on = occ
-            .iter()
-            .find(|o| o.top == top)
-            .map(|o| o.id)
-            .ok_or_else(|| format!("{:?} has no parts", f.instance))?;
-        let z = f.z.unwrap_or([0.0, 0.0, 1.0]);
-        let x =
-            f.x.unwrap_or_else(|| cadrs_core::assembly::connector::x_for(z));
-        Ok((
-            top,
-            MateConnector::at(on, ConnectorFrame::new(f.origin, z, x)),
-        ))
-    };
-    let ((a_top, a), (b_top, b)) = (connector(&p.a)?, connector(&p.b)?);
+    let ((a_top, a), (b_top, b)) = (
+        frame_connector(d, &asm, &occ, &p.a)?,
+        frame_connector(d, &asm, &occ, &p.b)?,
+    );
     if a_top == b_top {
         return Err("a mate needs two instances".into());
     }
@@ -1676,6 +1757,14 @@ pub(crate) fn part_studio(d: &ActiveDocument, name: Option<&str>) -> Result<Elem
 
 /// The document, its tabs, and the active Part Studio's features and parts.
 pub(crate) fn describe(world: &World) -> Result<Value, String> {
+    describe_with(world, serde_json::Map::new())
+}
+
+/// [`describe`] with `extra` fields added to the answer (also when it waits for a rebuild).
+pub(crate) fn describe_with(
+    world: &World,
+    extra: serde_json::Map<String, Value>,
+) -> Result<Value, String> {
     let d = doc(world)?;
     let tabs: Vec<Value> = d
         .doc
@@ -1686,6 +1775,9 @@ pub(crate) fn describe(world: &World) -> Result<Value, String> {
     let mut out = json!({ "document": d.doc.name, "tabs": tabs });
     if d.meta.is_some() {
         out["id"] = json!(d.doc.id.to_string());
+    }
+    if let Some(o) = out.as_object_mut() {
+        o.extend(extra);
     }
     let Some(e) = d
         .active_element()
@@ -1701,7 +1793,7 @@ pub(crate) fn describe(world: &World) -> Result<Value, String> {
     let config = e
         .configuration()
         .and_then(|_| crate::mcp_config::describe(world, e.id).ok());
-    after_build(world, e.features_to_build(), move |b| {
+    after_build(world, e.active_features(), move |b| {
         out["part_studio"] = studio_state(&name, &features, &props, b);
         if let Some(c) = config {
             out["part_studio"]["configuration"] = c;
@@ -2164,6 +2256,11 @@ fn template(kind: &str) -> Option<FeatureKind> {
             "chamfer" => FeatureKind::Chamfer(applied::ChamferFeature::default()),
             "hole" => FeatureKind::Hole(applied::HoleFeature::default()),
             "shell" => FeatureKind::Shell(applied::ShellFeature::default()),
+            "dome" => FeatureKind::Dome(applied::DomeFeature::default()),
+            "wrap" => FeatureKind::Wrap(cadrs_core::wrap::WrapFeature::default()),
+            "sketch3d" | "3dsketch" => {
+                FeatureKind::Sketch3d(cadrs_core::sketch3d::Sketch3dFeature::default())
+            }
             "plane" => FeatureKind::Plane(plane::PlaneFeature::default()),
             "sweep" => FeatureKind::Sweep(advanced::SweepFeature::default()),
             "loft" => FeatureKind::Loft(advanced::LoftFeature::default()),
@@ -2240,7 +2337,7 @@ fn outcome(world: &World, element: ElementId, feature: FeatureId) -> Result<Valu
         e.features().to_vec(),
         e.part_props().to_vec(),
     );
-    after_build(world, e.features_to_build(), move |b| {
+    after_build(world, e.active_features(), move |b| {
         let state = studio_state(&studio, &features, &props, b);
         let mut out = json!({ "feature": name, "parts": state["parts"] });
         if let Some(f) = state["features"]
@@ -2266,7 +2363,7 @@ fn rebuild(world: &mut World, p: &tools::Rebuild) -> Result<Value, String> {
     let studio = e.name.clone();
     let features = e.features().to_vec();
     let ms = |d: std::time::Duration| (d.as_secs_f64() * 10_000.0).round() / 10.0;
-    after_build(world, e.features_to_build(), move |b| {
+    after_build(world, e.active_features(), move |b| {
         let name = |id: &FeatureId| {
             features
                 .iter()
@@ -2701,7 +2798,7 @@ fn get_ui_layout(world: &mut World, p: &tools::GetUiLayout) -> Result<Value, Str
 
 /// Sets and saves the preferences given; answers with all of them.
 fn set_preferences(world: &mut World, p: &tools::SetPreferences) -> Result<Value, String> {
-    use cadrs_core::preferences::{FrameStatsMode, GridStyle, OriginStyle};
+    use cadrs_core::preferences::{FrameStatsMode, GizmoStyle, GridStyle, IconStyle, OriginStyle};
     // All checked before any is set.
     fn code<T>(
         what: &str,
@@ -2731,8 +2828,26 @@ fn set_preferences(world: &mut World, p: &tools::SetPreferences) -> Result<Value
         FrameStatsMode::from_code,
         &["off", "fps", "details"],
     )?;
+    let gizmo = code(
+        "gizmo",
+        &p.gizmo,
+        GizmoStyle::from_code,
+        &["sphere-xyz", "onshape", "wire-cube"],
+    )?;
+    let icons = code(
+        "icons",
+        &p.icons,
+        IconStyle::from_code,
+        &["coloured", "mono"],
+    )?;
     if let Some(on) = p.vsync {
         crate::preferences_ui::set_vsync(world, on);
+    }
+    if let Some(g) = gizmo {
+        crate::preferences_ui::set_gizmo(world, g);
+    }
+    if let Some(i) = icons {
+        crate::preferences_ui::set_icons(world, i);
     }
     if let Some(g) = grid {
         crate::preferences_ui::set_grid(world, g);
@@ -2759,7 +2874,7 @@ fn set_part(world: &mut World, p: &tools::SetPart) -> Result<Value, String> {
         let d = doc(world)?;
         let element = part_studio(d, p.part_studio.as_deref())?;
         let e = d.doc.element(element).ok_or("the Part Studio is gone")?;
-        (element, e.features_to_build(), e.part_props().to_vec())
+        (element, e.active_features(), e.part_props().to_vec())
     };
     let p = p.clone();
     after_build_mut(world, features, move |world, b| {
@@ -2800,7 +2915,7 @@ fn studio_features(
     let d = doc(world)?;
     let element = part_studio(d, studio)?;
     let e = d.doc.element(element).ok_or("the Part Studio is gone")?;
-    Ok(e.features_to_build())
+    Ok(e.active_features())
 }
 
 /// What the user has selected in the 3D view (issue #177): the document and tab, and each pick
@@ -2999,6 +3114,28 @@ fn list_edges(world: &mut World, studio: Option<&str>) -> Result<Value, String> 
     after_build(world, features, |b| Ok(edges_of(&b.parts)))
 }
 
+/// Every vertex of the parts: its ref (a variable fillet's vertex), part and position.
+fn list_vertices(world: &mut World, studio: Option<&str>) -> Result<Value, String> {
+    let features = studio_features(world, studio)?;
+    after_build(world, features, |b| {
+        let out: Vec<Value> = b
+            .parts
+            .iter()
+            .flat_map(|p| {
+                p.solid.vertices.iter().map(move |v| {
+                    let r = cadrs_core::document::VertexRef {
+                        part: p.id,
+                        vertex: v.name,
+                        point: v.point,
+                    };
+                    json!({ "ref": r, "part": p.name, "point": v.point.map(round) })
+                })
+            })
+            .collect();
+        Ok(json!({ "vertices": out }))
+    })
+}
+
 fn edges_of(parts: &[cadrs_core::parts::Part]) -> Value {
     let out: Vec<Value> = parts
         .iter()
@@ -3042,13 +3179,12 @@ fn import_step(world: &mut World, path: &str) -> Result<Value, String> {
     let path = std::path::Path::new(path);
     let format = ImportFormat::of_path(path)
         .filter(|f| f.kernel().is_some())
-        .ok_or("only STEP, IGES, BREP and other CAD programs' files can be imported")?;
+        .ok_or("only STEP, IGES, BREP, Parasolid and other CAD programs' files can be imported")?;
     let bytes = cadrs_fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     // Another CAD program's file: the STEP cadmpeg makes of it.
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    let bytes = cadrs_core::import::readable(name, bytes)?;
-    let data = String::from_utf8_lossy(&bytes).into_owned();
-    let plan = cadrs_core::rebuild::exchange::plan_import(format, data.clone().into_bytes())
+    let data = cadrs_core::import::readable(name, bytes)?;
+    let plan = cadrs_core::rebuild::exchange::plan_import(format, data.clone())
         .wait()
         .ok_or("the kernel thread stopped")??;
     let file_name = path
@@ -3085,6 +3221,44 @@ fn import_step(world: &mut World, path: &str) -> Result<Value, String> {
     describe(world)
 }
 
+/// Imports a SolidWorks part with its history as a new stored document and opens it.
+fn import_solidworks(world: &mut World, path: &str) -> Result<Value, String> {
+    let path = std::path::Path::new(path);
+    let bytes = cadrs_fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let now = world.resource::<AppClock>().now();
+    let user = world.resource::<UserProfile>().id.clone();
+    let imported = if crate::solidworks_import::is_assembly(path) {
+        let dir = path
+            .parent()
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_default();
+        let resolve = |name: &str| cadrs_solidworks::assembly::find_beside(&dir, name);
+        cadrs_solidworks::assembly::import_assembly(&bytes, &file_name, &resolve, &user, now)?
+    } else {
+        cadrs_solidworks::import_part(&bytes, &file_name, &user, now)?
+    };
+    let report = imported.report.to_string();
+    let store = world.resource::<DocumentStore>().0.clone();
+    let id = imported.doc.id;
+    store
+        .create(&imported.doc, &imported.meta)
+        .map_err(|e| format!("cannot create the document: {e}"))?;
+    crate::move_document::open_document(world, id);
+    let mut d = doc_mut(world)?;
+    d.fresh = true;
+    // The first tab: the assembly, or the part (its history when that builds it).
+    if let Some(first) = d.doc.elements.first().map(|e| e.id) {
+        d.set_active(first);
+    }
+    let mut extra = serde_json::Map::new();
+    extra.insert("import_report".into(), Value::String(report));
+    describe_with(world, extra)
+}
+
 fn export_step(world: &mut World, p: &tools::ExportStep) -> Result<Value, String> {
     let d = doc(world)?;
     let element = part_studio(d, p.part_studio.as_deref())?;
@@ -3092,7 +3266,7 @@ fn export_step(world: &mut World, p: &tools::ExportStep) -> Result<Value, String
         .doc
         .element(element)
         .ok_or("the Part Studio is gone")?
-        .features_to_build();
+        .active_features();
     let parts = cadrs_core::rebuild::build(&features).parts.clone();
     if parts.is_empty() {
         return Err("the Part Studio has no parts".into());
@@ -3212,7 +3386,6 @@ fn extrude(world: &mut World, p: &tools::Extrude) -> Result<Value, String> {
         extrude,
     })
     .map_err(|e| e.to_string())?;
-    drop(d);
     outcome(world, element, feature)
 }
 

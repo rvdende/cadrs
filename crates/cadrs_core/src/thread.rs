@@ -404,6 +404,46 @@ pub fn cylinder(solid: &Solid, edge: usize) -> Option<Cylinder> {
     None
 }
 
+/// The circular edge a thread on the cylindrical face `face` starts from (#377: the face was
+/// picked, not an edge; both index `solid`): the one at the cylinder's open end, where the face
+/// next to it faces away from the cylinder (a shaft's free end, a hole's mouth) rather than
+/// into it (a shoulder, a blind hole's floor). Of a through hole's or a plain rod's two, the
+/// first.
+pub fn face_edge(solid: &Solid, face: usize) -> Option<usize> {
+    let f = solid.faces.get(face)?;
+    if f.kind != Some(cadrs_kernel::SurfaceKind::Cylinder) {
+        return None;
+    }
+    let mut any = None;
+    for (i, e) in solid.edges.iter().enumerate() {
+        if !e.name.faces.contains(&f.name) {
+            continue;
+        }
+        // A circle of this face (not a coaxial one's next to it).
+        let Some(c) = cylinder(solid, i) else {
+            continue;
+        };
+        if f.radius
+            .is_some_and(|r| (r - c.radius).abs() > 1e-6 * (1.0 + r))
+        {
+            continue;
+        }
+        let open = e.name.faces.iter().filter(|n| **n != f.name).all(|n| {
+            solid
+                .faces
+                .iter()
+                .position(|g| g.name == *n)
+                .and_then(|j| solid.face_normal(j))
+                .is_some_and(|n| dot(n, c.dir) < -0.1)
+        });
+        if open {
+            return Some(i);
+        }
+        any.get_or_insert(i);
+    }
+    any
+}
+
 fn sub(a: Vec3, b: Vec3) -> Vec3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }

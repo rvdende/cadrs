@@ -7,6 +7,7 @@
 # How cadrs is organized
 
 - [Documents and tabs](concepts/documents.md)
+- [The document window](concepts/window.md)
 - [The documents page](concepts/documents-page.md)
 - [History, versions and workspaces](concepts/history.md)
 - [Using one document in another](concepts/linking.md)
@@ -20,6 +21,11 @@
 - [Surfaces, direct edits and more](features/more-part-studio.md)
 - [Sheet metal](features/sheet-metal.md)
 - [Assemblies](features/assembly.md)
+- [Drawings](features/drawing.md)
+- [PCB Studio](features/pcb-studio.md)
+- [Variable Studio](features/variable-studio.md)
+- [Render Studio](features/render-studio.md)
+- [CAM Studio](features/cam-studio.md)
 
 # Reference
 

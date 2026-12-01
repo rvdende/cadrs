@@ -1849,10 +1849,14 @@ fn clear_cells(w: &mut World, sel: CellSel) {
     };
     let ((r0, c0), (r1, c1)) = sel.range();
     let mut m = t.clone();
-    for r in r0..=r1.min(t.n_rows().saturating_sub(1)) {
-        for c in c0..=c1.min(t.n_cols().saturating_sub(1)) {
+    let (r1, c1) = (
+        r1.min(t.n_rows().saturating_sub(1)),
+        c1.min(t.n_cols().saturating_sub(1)),
+    );
+    for (r, row) in m.cells.iter_mut().enumerate().take(r1 + 1).skip(r0) {
+        for (c, cell) in row.iter_mut().enumerate().take(c1 + 1).skip(c0) {
             if !t.covered(r, c) {
-                m.cells[r][c] = RichText::default();
+                *cell = RichText::default();
             }
         }
     }

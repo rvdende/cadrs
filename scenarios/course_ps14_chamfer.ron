@@ -29,7 +29,9 @@ Scenario(
         Type("30"),
         Key("Enter"),
         Key("F"),
-        Click(ui("chamfer")),
+        // (Fillet and Chamfer share a toolbar button: its menu opens on hover.)
+        Hover(ui("edge-tool")),
+        Click(ui("edge-tool-menu-chamfer")),
         WaitFor("chamfer-dialog"),
         Click(xyz(60, 0, 15)),
         Hover(world(137.9, 22.7)),
@@ -75,7 +77,9 @@ Scenario(
         Wait(3),
         Screenshot("05-second-edge-direction-override"),
         Click(ui("chamfer-dialog-accept")),
-        Click(ui("chamfer")),
+        // (Fillet and Chamfer share a toolbar button: its menu opens on hover.)
+        Hover(ui("edge-tool")),
+        Click(ui("edge-tool-menu-chamfer")),
         WaitFor("chamfer-dialog"),
         Click(xyz(120, 20, 30)),
         Click(ui("chamfer-distance-field")),

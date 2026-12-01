@@ -690,7 +690,7 @@ fn close_editor(world: &mut World, commit: bool) {
             .and_then(|c| c.get(1).copied())
             .and_then(|row| world.get::<Children>(row).and_then(|c| c.get(1).copied()))
             .and_then(|f| world.get::<bevy::text::EditableText>(f))
-            .map(|t| value_text(&t.value().to_string()));
+            .map(|t| value_text(t.value().as_ref()));
         if let Some(text) = text
             && let Ok(v) = value_for(world, open.id, &text)
         {

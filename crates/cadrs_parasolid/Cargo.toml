@@ -1,0 +1,13 @@
+[package]
+name = "cadrs_parasolid"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Reads Parasolid transmit files (.x_t, .x_b and the partitions SolidWorks embeds) and writes them as STEP"
+
+[dependencies]
+
+[dev-dependencies]
+cadrs_kernel = { workspace = true, features = ["testkit"] }
+cadrs_sldprt.workspace = true

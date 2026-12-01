@@ -2010,12 +2010,156 @@ pub struct ChamferLaw {
 
 /// A variable radius along one edge (P3.10, PS14.6 Variable fillet): `(t, r)` pairs, `t` in
 /// [0, 1] from the edge's `start` to its `end`, at least one.
+///
+/// The fillet is the envelope of the balls of radius r(t) touching both faces (a canal surface
+/// whose characteristic circles tilt where the radius changes, so its sections square to the
+/// edge are not quite circles).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FilletLaw {
     /// The edge.
     pub edge: EdgeId,
-    /// `(t, r)` pairs: radius `r` (mm) at fraction `t` of the edge, interpolated between.
+    /// `(t, r)` pairs: radius `r` (mm) at fraction `t` of the edge, interpolated between
+    /// (linearly; smoothly with slopes, [`crate::Kernel::fillet_variable_smooth`]).
     pub radii: Vec<(f64, f64)>,
+}
+
+/// The slopes dr/ds of a smooth transition through `stations` (s, r): distance along a chain
+/// (increasing) and radius. Inside, the parabola through each point and its neighbours; at an
+/// open end, the secant to its neighbour (so two stations make a straight transition). Each is
+/// held to three times the smaller secant beside it, and to zero where the radius turns (the
+/// Fritsch–Carlson bounds: the spline never overshoots its points, so it stays positive).
+/// `closed`: the chain closes on itself, the last station the first one again.
+pub fn smooth_slopes(stations: &[(f64, f64)], closed: bool) -> Vec<f64> {
+    let n = stations.len();
+    if n < 2 {
+        return vec![0.0; n];
+    }
+    let secant = |i: usize| {
+        let (a, c) = (stations[i], stations[i + 1]);
+        let h = c.0 - a.0;
+        (
+            if h.abs() > 1e-12 {
+                (c.1 - a.1) / h
+            } else {
+                0.0
+            },
+            h,
+        )
+    };
+    let blend = |(d1, h1): (f64, f64), (d2, h2): (f64, f64)| {
+        if d1 * d2 <= 0.0 {
+            return 0.0;
+        }
+        let m = if h1 + h2 > 0.0 {
+            (h2 * d1 + h1 * d2) / (h1 + h2)
+        } else {
+            0.5 * (d1 + d2)
+        };
+        let cap = 3.0 * d1.abs().min(d2.abs());
+        m.signum() * m.abs().min(cap)
+    };
+    let mut out = vec![0.0; n];
+    for (i, o) in out.iter_mut().enumerate() {
+        *o = match (i, i + 1 == n) {
+            (0, _) if closed => blend(secant(n - 2), secant(0)),
+            (_, true) if closed => blend(secant(n - 2), secant(0)),
+            (0, _) => secant(0).0,
+            (_, true) => secant(n - 2).0,
+            _ => blend(secant(i - 1), secant(i)),
+        };
+    }
+    out
+}
+
+impl FilletLaw {
+    /// The law of `radii` on `edge`, linear between them.
+    pub fn linear(edge: EdgeId, radii: Vec<(f64, f64)>) -> Self {
+        Self { edge, radii }
+    }
+
+    /// The radius at fraction `t` of the edge (the end values past the ends), linear between
+    /// the points.
+    pub fn radius_at(&self, t: f64) -> f64 {
+        self.radius_at_smooth(&[], t)
+    }
+
+    /// [`Self::radius_at`] with `slopes`: the radius's slope dr/dt (mm per unit of fraction) at
+    /// each of `radii`'s points, one each, the radius then the cubic Hermite spline through them
+    /// (a smooth transition, C1; a chain's edges given the same slope at the vertex they share,
+    /// per unit of length, meet smoothly). Empty (or not one a point): linear.
+    pub fn radius_at_smooth(&self, slopes: &[f64], t: f64) -> f64 {
+        let mut pts: Vec<(f64, f64, f64)> = self
+            .radii
+            .iter()
+            .enumerate()
+            .map(|(i, &(f, r))| (f, r, slopes.get(i).copied().unwrap_or(f64::NAN)))
+            .collect();
+        pts.sort_by(|a, c| a.0.total_cmp(&c.0));
+        let Some(first) = pts.first() else {
+            return 0.0;
+        };
+        if t <= first.0 || pts.len() == 1 {
+            return first.1;
+        }
+        let last = pts[pts.len() - 1];
+        if t >= last.0 {
+            return last.1;
+        }
+        let i = pts.partition_point(|x| x.0 < t).clamp(1, pts.len() - 1);
+        let (a, c) = (pts[i - 1], pts[i]);
+        let h = (c.0 - a.0).max(1e-300);
+        let f = (t - a.0) / h;
+        if slopes.len() != self.radii.len() {
+            return a.1 + (c.1 - a.1) * f;
+        }
+        let (f2, f3) = (f * f, f * f * f);
+        (2.0 * f3 - 3.0 * f2 + 1.0) * a.1
+            + (f3 - 2.0 * f2 + f) * a.2 * h
+            + (-2.0 * f3 + 3.0 * f2) * c.1
+            + (f3 - f2) * c.2 * h
+    }
+}
+
+/// A Dome (SolidWorks' Dome): flat faces of a solid each replaced by a dome rising `height`
+/// from it (or sunk into the solid, `reverse`), on the face's own boundary edges
+/// ([`crate::Kernel::dome`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DomeSpec {
+    /// The flat faces (each one outer loop, no holes).
+    pub faces: Vec<FaceId>,
+    /// The apex's height above the face (mm, > 0).
+    pub height: f64,
+    /// Sunk into the solid instead (an indent): the shape mirrored in the face's plane.
+    #[serde(default)]
+    pub reverse: bool,
+    /// On a circular face, half an ellipsoid of revolution (semi-axes the circle's radius and
+    /// the height) instead of the spherical cap of that height.
+    #[serde(default)]
+    pub elliptical: bool,
+    /// On a convex polygon, the smooth dome: the height over the face is the product of the
+    /// distances to its sides (scaled to `height` at its highest), a polynomial surface rising
+    /// from every side with no crease. Off, every boundary point rises to the apex over the
+    /// face's centroid along a quarter ellipse (upright at the boundary), creased where the
+    /// boundary has corners.
+    #[serde(default)]
+    pub continuous: bool,
+}
+
+/// Planar regions rolled onto a cylindrical face of a body as a sheet (SolidWorks' Wrap,
+/// [`crate::Kernel::wrap_sheet`]): the regions' point (s, z) goes to the cylinder's point `s / R`
+/// radians round from `start` (counter-clockwise about `axis`) and `z` along `axis`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WrapSheetSpec {
+    /// The body.
+    pub body: BodyId,
+    /// Its cylindrical face.
+    pub face: FaceId,
+    /// Where the regions' origin goes (a point of the cylinder).
+    pub start: Point3<f64>,
+    /// The cylinder's axis direction (the way z runs).
+    pub axis: Vector3<f64>,
+    /// The regions, in the rolled plane's (s, z) (mm).
+    pub regions: Vec<Region>,
 }
 
 /// A Thicken (Onshape's Thicken): surfaces and faces made solid with a thickness. Each sheet

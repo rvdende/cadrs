@@ -173,6 +173,9 @@ impl Rebuilder {
         }
         let bytes = crate::blobs::get(&x.blob)
             .ok_or_else(|| format!("The data of {} is missing", x.file_name))?;
+        // Parasolid and SolidWorks files: as STEP.
+        let converted = x.format.kernel_bytes(&bytes)?;
+        let bytes: &[u8] = &converted;
         let mut warning = None;
         let mut bodies: Vec<(BodyId, String)> = Vec::new();
         // GLB: each body's colour (in the order of `bodies`).
@@ -184,11 +187,11 @@ impl Rebuilder {
             // IGES, BREP, and STEP with its assembly structure: the XDE reader (`import.rs`).
             ImportFormat::Iges | ImportFormat::Brep => {
                 bodies =
-                    self.read_structured(x, &bytes, x.structure.unwrap_or(ImportMode::Flatten))?
+                    self.read_structured(x, bytes, x.structure.unwrap_or(ImportMode::Flatten))?
             }
-            ImportFormat::Step => {
+            ImportFormat::Step | ImportFormat::Parasolid | ImportFormat::SolidWorks => {
                 bodies =
-                    self.read_structured(x, &bytes, x.structure.unwrap_or(ImportMode::Flatten))?;
+                    self.read_structured(x, bytes, x.structure.unwrap_or(ImportMode::Flatten))?;
                 if x.structure.is_none() {
                     // Preserve the ordinary STEP import's solid-before-surface ordering and
                     // naming, while sharing the color-aware reader with structured imports.
@@ -199,7 +202,7 @@ impl Rebuilder {
                         .map(|(body, _)| self.kernel.faces(*body).map(|f| f.len()).unwrap_or(0))
                         .collect();
                     let occurrences =
-                        crate::import::step_occurrences(&String::from_utf8_lossy(&bytes));
+                        crate::import::step_occurrences(&String::from_utf8_lossy(bytes));
                     let names = crate::import::assign_names(&counts, &occurrences, &x.stem());
                     for ((_, name), original) in bodies.iter_mut().zip(names) {
                         *name = original;
@@ -207,7 +210,7 @@ impl Rebuilder {
                 }
             }
             ImportFormat::Stl => {
-                let tris = crate::import::parse_stl(&bytes)?;
+                let tris = crate::import::parse_stl(bytes)?;
                 let m = self.mesh_parts(&[(x.stem(), tris)], x.scale(), false);
                 bodies = m.bodies.into_iter().map(|(b, n, _)| (b, n)).collect();
                 if bodies.is_empty() {
@@ -221,7 +224,7 @@ impl Rebuilder {
                 }
             }
             ImportFormat::Glb => {
-                let meshes = crate::glb::read(&bytes)?;
+                let meshes = crate::glb::read(bytes)?;
                 // A part per closed piece of each mesh, else a surface; each named after its
                 // node, in its material's colour.
                 let named: Vec<(String, Vec<crate::import::Triangle>)> = meshes

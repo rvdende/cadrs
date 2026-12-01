@@ -113,6 +113,22 @@ fn tr_in(code: &str, key: &str) -> String {
         .map_or_else(|| key.to_string(), |text| text.replace("\\n", "\n"))
 }
 
+/// The English of a text shown in the current language: the English text of the first key
+/// that has `text` here (what a lookup by English names, such as the documentation's, takes for
+/// a label made with [`tr`]). English itself, and a text no key has, come back as they are.
+pub fn english_of(text: &str) -> String {
+    let all = catalogs();
+    let code = language();
+    if code == "en" {
+        return text.to_string();
+    }
+    all.get(code)
+        .and_then(|c| c.iter().find(|(_, v)| v.as_str() == text))
+        .and_then(|(key, _)| all.get("en")?.get(key))
+        .cloned()
+        .unwrap_or_else(|| text.to_string())
+}
+
 /// [`tr`] with its `{ $name }`s filled in from `args`.
 pub fn tr_with(key: &str, args: &[(&str, &str)]) -> String {
     fill(&tr(key), args)

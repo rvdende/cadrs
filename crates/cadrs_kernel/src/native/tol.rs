@@ -145,6 +145,11 @@ pub enum KernelRules {
     /// separate parts, as Onshape's union leaves ribs whose fillets meet a wall in a strip
     /// narrower than that.
     Parasolid,
+    /// springrep's: the regularized set operation's result as it is, a manifold or not. Pieces
+    /// that touch (at a point, along an edge) are one solid, its shell joined through the edge
+    /// (used by four faces) or the vertex (by two fans of them) the contact makes, as Parasolid's
+    /// general bodies have them. Tolerances as cadrs's.
+    Springrep,
 }
 
 static RULES: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
@@ -153,6 +158,7 @@ static RULES: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 pub fn rules() -> KernelRules {
     match RULES.load(std::sync::atomic::Ordering::Relaxed) {
         1 => KernelRules::Parasolid,
+        2 => KernelRules::Springrep,
         _ => KernelRules::Cadrs,
     }
 }
@@ -161,6 +167,7 @@ pub(crate) fn set_rules(r: KernelRules) {
     let v = match r {
         KernelRules::Cadrs => 0,
         KernelRules::Parasolid => 1,
+        KernelRules::Springrep => 2,
     };
     RULES.store(v, std::sync::atomic::Ordering::Relaxed);
 }
@@ -239,10 +246,15 @@ impl Tolerances {
 mod tests {
     use super::*;
 
+    /// The process's merge distance is one for every session: a test that sets it holds this,
+    /// and so does one that reads it (else one test's value shows in the other).
+    static GLOBAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// The defaults are the documented levels, and the constants the kernel used before
     /// (`topo::TOL_MIN`, `boolean::vtol()`, the boolean's retries) are these.
     #[test]
     fn defaults_are_the_model() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
         let t = Tolerances::default();
         assert_eq!(
             (t.confusion, t.point, t.retries),
@@ -283,6 +295,7 @@ mod tests {
     /// The session holds its tolerances, refusing unusable ones.
     #[test]
     fn session_tolerances() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
         let mut k = super::super::NativeKernel::new();
         assert_eq!(k.tolerances(), Tolerances::default());
         assert!(
@@ -299,5 +312,7 @@ mod tests {
         })
         .unwrap();
         assert_eq!(k.tolerances().point, 2e-6);
+        // (the process's default again for the other tests)
+        k.set_tolerances(Tolerances::default()).unwrap();
     }
 }

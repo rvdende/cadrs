@@ -665,12 +665,17 @@ pub fn mass(
     }
 }
 
-/// The part number every owner of the document has now (standard content parts included, and
-/// those a configuration gives its parts in every configuration).
+/// The part number every owner of the document has now (standard content parts included,
+/// those a configuration gives its parts in every configuration, and an assembly's items').
 pub fn part_numbers_in_use(doc: &Document) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for e in &doc.elements {
         for p in e.part_props() {
+            out.extend(p.properties.part_number.clone());
+        }
+        // #274: a configured instance's part has its number on its Part Studio's
+        // configuration, not among the studio's own parts' above.
+        for p in &e.configuration.part_properties {
             out.extend(p.properties.part_number.clone());
         }
         for i in &e.configuration.inputs {
@@ -690,6 +695,9 @@ pub fn part_numbers_in_use(doc: &Document) -> Vec<String> {
         }
         if let Some(a) = e.assembly_model() {
             out.extend(a.properties.part_number.clone());
+            for i in &a.items {
+                out.extend(i.properties.part_number.clone());
+            }
         }
     }
     for s in &doc.standard_content {

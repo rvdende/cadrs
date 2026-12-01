@@ -70,7 +70,8 @@
     const latest = "https://github.com/rvdende/cadrs/releases/latest/download/";
     const all = [
       ["Windows", "cadrs-x86_64-windows.zip", /Windows/],
-      ["macOS", "cadrs-universal-macos.dmg", /Macintosh|Mac OS X/],
+      ["macOS (Apple silicon)", "cadrs-aarch64-macos.dmg", /Macintosh|Mac OS X/],
+      ["macOS (Intel)", "cadrs-x86_64-macos.dmg", /(?!)/],
       ["Linux", "cadrs-x86_64-linux.tar.gz", /Linux|X11/],
     ];
     const ua = navigator.userAgent;

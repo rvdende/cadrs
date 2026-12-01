@@ -1,5 +1,5 @@
 //! Rebuilds a saved document's Part Studios and prints their errors:
-//! `CADRS_DOC=<document dir or document.ron> cargo test -r -p cadrs_core --test debug_document -- --ignored --nocapture`
+//! `CADRS_DOC=<document dir or document.ron> cargo test -r -p cadrs_core --test core debug_document:: -- --ignored --nocapture`
 //! (with `CADRS_DUMP_DIR` to dump the failing kernel operations' inputs).
 
 #[test]

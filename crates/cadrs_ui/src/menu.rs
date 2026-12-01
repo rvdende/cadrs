@@ -41,7 +41,16 @@ impl Plugin for MenuPlugin {
             .add_observer(on_item_activate)
             .add_observer(on_dismiss_press)
             .add_observer(on_secondary_click)
-            .add_systems(Update, (update_submenus, close_on_escape))
+            .add_observer(hover_menu_button_clicked)
+            .add_systems(
+                Update,
+                (
+                    update_submenus,
+                    close_on_escape,
+                    request_hover_menus,
+                    close_hover_menus,
+                ),
+            )
             .add_systems(
                 PostUpdate,
                 fit_menus_to_window.before(bevy::ui::UiSystems::Layout),
@@ -659,6 +668,7 @@ impl Menu {
                         }
                         MenuEntry::Item(mut item) => {
                             let tip = item.tooltip.take();
+                            let label = MenuItemLabel(item.label.clone());
                             let mut e = p.spawn(item_bundle(
                                 &theme,
                                 item,
@@ -667,6 +677,7 @@ impl Menu {
                                 look,
                                 up,
                             ));
+                            e.insert(label);
                             if let Some(t) = tip {
                                 e.insert(crate::tooltip::Tooltip::card(t));
                             }
@@ -762,6 +773,10 @@ fn shown(entries: Vec<MenuEntry>) -> Vec<MenuEntry> {
     }
     out
 }
+
+/// What a menu item says (its label, as shown).
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+pub struct MenuItemLabel(pub String);
 
 /// Marks a menu item. Holds the submenu entries, if any.
 #[derive(Component, Debug, Clone)]
@@ -1100,6 +1115,159 @@ pub fn open_context_menu(commands: &mut Commands, position: Vec2, menu: impl Bun
         GlobalZIndex(z::MENU - 1),
     ));
     anchor
+}
+
+/// A button whose menu opens as soon as the pointer comes over it, and closes when the pointer
+/// leaves both: its click is free to do something else (a toolbar button that starts the tool
+/// picked last, its menu listing the others). Observe [`HoverMenuRequested`] on the button and
+/// open the menu with [`open_hover_menu`].
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct HoverMenu;
+
+/// A [`HoverMenu`] button that does nothing but open its menu: a click (or the keyboard) opens
+/// it too, and doesn't close it.
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct HoverMenuOnly;
+
+/// The pointer came over a [`HoverMenu`] button whose menu isn't open (or a [`HoverMenuOnly`]
+/// one was clicked).
+#[derive(EntityEvent, Clone, Copy, Debug)]
+pub struct HoverMenuRequested {
+    pub entity: Entity,
+}
+
+/// The anchor of a menu opened by hovering `button`, and for how many frames the pointer has
+/// been off both.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct HoverMenuAnchor {
+    pub button: Entity,
+    away: u8,
+}
+
+/// How many frames the pointer may be off a hover menu and its button before the menu closes
+/// (it crosses the gap between them, and cuts corners).
+const HOVER_MENU_GRACE: u8 = 10;
+
+/// Opens `menu` for the [`HoverMenu`] `button` at a window position (logical px), as
+/// [`open_context_menu`] does but with nothing over the rest of the window: the button under
+/// the pointer still takes its click. Returns the anchor, which gets the [`MenuAction`]s.
+pub fn open_hover_menu(
+    commands: &mut Commands,
+    button: Entity,
+    position: Vec2,
+    menu: impl Bundle,
+) -> Entity {
+    commands.queue(close_all_menus);
+    let anchor = commands
+        .spawn((
+            Name::new("hover-menu-anchor"),
+            ContextMenuAnchor,
+            HoverMenuAnchor { button, away: 0 },
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(position.x),
+                top: Val::Px(position.y - 2.0),
+                width: Val::Px(0.0),
+                height: Val::Px(0.0),
+                ..default()
+            },
+            GlobalZIndex(z::MENU),
+            Pickable::IGNORE,
+        ))
+        .id();
+    commands.spawn(menu).insert(ChildOf(anchor));
+    anchor
+}
+
+/// A click on a [`HoverMenu`] button closes its menu: the click chose what the button does, and
+/// the menu would stay in the pointer's way. It opens again when the pointer comes back. A
+/// [`HoverMenuOnly`] button's click opens its menu instead, if it isn't open.
+fn hover_menu_button_clicked(
+    ev: On<Activate>,
+    buttons: Query<Has<HoverMenuOnly>, With<HoverMenu>>,
+    open: Query<&HoverMenuAnchor>,
+    mut commands: Commands,
+) {
+    let Ok(only) = buttons.get(ev.entity) else {
+        return;
+    };
+    let is_open = open.iter().any(|a| a.button == ev.entity);
+    if only && !is_open {
+        commands.trigger(HoverMenuRequested { entity: ev.entity });
+    } else if !only && is_open {
+        commands.queue(close_all_menus);
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn request_hover_menus(
+    q: Query<(Entity, &Hovered, Has<InteractionDisabled>), (With<HoverMenu>, Changed<Hovered>)>,
+    open: Query<&HoverMenuAnchor>,
+    other: Query<(), With<MenuDismissLayer>>,
+    mut commands: Commands,
+) {
+    for (entity, hovered, disabled) in &q {
+        // (Another menu's layer is over the button while that menu is open.)
+        if hovered.get()
+            && !disabled
+            && other.is_empty()
+            && !open.iter().any(|a| a.button == entity)
+        {
+            commands.trigger(HoverMenuRequested { entity });
+        }
+    }
+}
+
+/// Closes a hover menu once the pointer has left it and its button, or a press lands elsewhere.
+fn close_hover_menus(
+    mut anchors: Query<(Entity, &mut HoverMenuAnchor)>,
+    popups: Query<(Entity, &ChildOf), With<MenuPopup>>,
+    nodes: Query<(&ComputedNode, &bevy::ui::UiGlobalTransform)>,
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    pointers: Query<(
+        &bevy::picking::pointer::PointerId,
+        &bevy::picking::pointer::PointerLocation,
+    )>,
+    mouse: Option<Res<ButtonInput<MouseButton>>>,
+    mut commands: Commands,
+) {
+    if anchors.is_empty() {
+        return;
+    }
+    // The picking pointer, which scripted runs move too (the window's cursor they don't), in
+    // physical px as the nodes are.
+    let scale = windows.single().map_or(1.0, |w| w.scale_factor());
+    let pointer = pointers
+        .iter()
+        .find(|(id, _)| id.is_mouse())
+        .and_then(|(_, at)| at.location.as_ref())
+        .map(|l| l.position * scale);
+    // (A node not laid out yet has no size: the pointer counts as over it.)
+    let over = |e: Entity, margin: f32| {
+        nodes.get(e).is_ok_and(|(n, t)| {
+            let half = n.size() / 2.0;
+            half == Vec2::ZERO
+                || pointer.is_some_and(|p| {
+                    let d = (p - t.translation).abs();
+                    d.x <= half.x + margin && d.y <= half.y + margin
+                })
+        })
+    };
+    let pressed = mouse.is_some_and(|m| m.get_just_pressed().next().is_some());
+    for (anchor, mut state) in &mut anchors {
+        let on_menu = popups
+            .iter()
+            .any(|(popup, parent)| parent.parent() == anchor && over(popup, 8.0));
+        let on_button = over(state.button, 2.0);
+        if on_menu || on_button {
+            state.away = 0;
+            continue;
+        }
+        state.away = state.away.saturating_add(1);
+        if pressed || pointer.is_none() || state.away > HOVER_MENU_GRACE {
+            commands.queue(close_all_menus);
+        }
+    }
 }
 
 /// Marks a menu anchor that is shown selected only because its menu is open.

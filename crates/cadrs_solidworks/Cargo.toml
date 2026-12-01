@@ -1,0 +1,22 @@
+[package]
+name = "cadrs_solidworks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Imports SolidWorks parts as editable cadrs documents, with their feature history"
+
+[[bin]]
+name = "cadrs-solidworks"
+path = "src/main.rs"
+
+[dependencies]
+cadrs_core.workspace = true
+cadrs_sketch.workspace = true
+cadrs_kernel.workspace = true
+cadrs_sldprt.workspace = true
+uuid.workspace = true
+web-time.workspace = true
+slotmap.workspace = true
+nalgebra.workspace = true
+cadrs_parasolid.workspace = true

@@ -134,6 +134,8 @@ fn studio(doc: &Document) -> Vec<Feature> {
 }
 
 /// Deepens the last extrude by 1 mm.
+// Passed where an `Fn(&mut Vec<Feature>)` is wanted, so not a slice.
+#[allow(clippy::ptr_arg)]
 fn deepen_last_extrude(features: &mut Vec<Feature>) {
     let e = features.iter_mut().rev().find_map(|f| match &mut f.kind {
         FeatureKind::Extrude(e) => Some(e),

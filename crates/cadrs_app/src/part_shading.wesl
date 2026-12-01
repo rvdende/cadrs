@@ -1,6 +1,8 @@
 // Part faces lit by the head light (`crate::parts::shade` on the GPU): the vertex colour is the
 // face's base colour (sRGB, 0–1) and opacity, UV x is 1 on a selected face. The light follows
 // the camera, so turning the view costs nothing on the CPU.
+// On top of that a highlight where the face mirrors the light to the eye, so a part reads as
+// metal: a curved face shows it as a band, a flat face brightens as a whole as it turns to it.
 //
 // A mesh with a UV 1 has faces that lie on another part's face (`crate::parts::shared_faces`):
 // x their rank among the parts there, y how many (0: not shared; negative on a curved face).
@@ -146,6 +148,15 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     let phi = asin(clamp(dot(normalize(rv), normalize(vec3(0.5, 0.85, 0.0))), -1.0, 1.0));
     let zebra_x = phi * params.analysis.z / 3.14159265;
     let fwidth_x = fwidth(zebra_x);
+    // A metal's sheen (#377): the head light mirrored off the face, a tight highlight and a
+    // broad one, over the face's colour (not on the flat faces of the hidden-line modes, nor
+    // under an analysis's colours; half on a selected face, whose orange has to stay it).
+    if (params.style.x <= 0.5 && mode == 0) {
+        let light = normalize(0.42 * right + 0.54 * up + 0.73 * back);
+        let d = max(dot(n, normalize(light + e)), 0.0);
+        let sheen = 0.24 * pow(d, 36.0) + 0.09 * pow(d, 5.0);
+        lin += vec3(sheen * select(1.0, 0.5, in.uv.x > 0.5));
+    }
     if (mode == 2 && in.uv.x < 0.5) {
         // Draft analysis: the band of this point's draft against the pull direction
         // (`cadrs_core::analysis::DraftBand::of`, its tolerance `DRAFT_EPS` in w), lit like the

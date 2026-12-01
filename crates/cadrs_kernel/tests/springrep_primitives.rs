@@ -3,7 +3,7 @@
 //! away from the origin and tilted off every axis. Here each is cadrs's `Primitive` made about the
 //! world's axes (the box from the origin along them) and moved onto springrep's frame.
 
-mod springrep_port;
+use crate::springrep_port;
 
 use std::f64::consts::PI;
 

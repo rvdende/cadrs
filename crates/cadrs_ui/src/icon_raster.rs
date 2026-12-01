@@ -44,6 +44,13 @@ pub fn layers(icon: &Icon, weight: f32, size: u32) -> (String, Option<String>) {
     }
 }
 
+/// A solid or sketch icon's mono drawing ([`Icon::mono`]) with its lines painted `ink`, for
+/// `size` logical px; `None` for an icon without one (a glyph or line icon is drawn as ever).
+pub fn mono(icon: &Icon, ink: cadrs_icons::Rgb, size: u32) -> Option<String> {
+    let svg = with_stroke(icon.mono()?, stroke_scale(1.0, size));
+    Some(svg.replace(&Palette::LIGHT.ink.to_hex(), &ink.to_hex()))
+}
+
 /// How much heavier to draw a tintable icon: its weight variant, and a little heavier at 20 px
 /// to match the stroke weight of the reference toolbar icons (about 2 px).
 fn stroke_scale(weight: f32, size: u32) -> f32 {

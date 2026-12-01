@@ -254,13 +254,83 @@ impl MousePreset {
 }
 
 /// The MCP server (Model Context Protocol, `cadrs_mcp`): off unless turned on; when on, the app
-/// serves `http://127.0.0.1:<port>/mcp` for AI assistants on this machine.
+/// serves `http://127.0.0.1:<port>/mcp` for AI assistants, on this machine only unless
+/// [`McpPreferences::access`] lets others in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpPreferences {
     #[serde(default)]
     pub enabled: bool,
     #[serde(default = "default_mcp_port")]
     pub port: u16,
+    /// Who may call the server ([`McpAccess`]): this computer only, unless changed.
+    #[serde(default)]
+    pub access: McpAccess,
+    /// The addresses let in besides this computer, with [`McpAccess::Allowed`].
+    #[serde(default)]
+    pub allowed: IpList,
+}
+
+/// Up to [`IpList::MAX`] IP addresses, saved as their texts (`["192.168.1.20", "fd00::7"]`).
+/// (A fixed number, so the preferences stay a plain value to copy.)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct IpList([Option<std::net::IpAddr>; IpList::MAX]);
+
+impl IpList {
+    /// How many addresses a list holds.
+    pub const MAX: usize = 16;
+
+    /// The addresses of a text: separated by commas, spaces or new lines, each one once. Says
+    /// which piece is not an address, or that there are too many.
+    pub fn parse(text: &str) -> Result<IpList, String> {
+        let mut list = IpList::default();
+        let mut n = 0;
+        for piece in text
+            .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+            .filter(|p| !p.is_empty())
+        {
+            let ip: std::net::IpAddr = piece.parse().map_err(|_| piece.to_string())?;
+            if list.iter().any(|known| known == ip) {
+                continue;
+            }
+            if n == Self::MAX {
+                return Err(format!("more than {}", Self::MAX));
+            }
+            list.0[n] = Some(ip);
+            n += 1;
+        }
+        Ok(list)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = std::net::IpAddr> + '_ {
+        self.0.iter().flatten().copied()
+    }
+
+    /// The addresses, separated by commas: what [`IpList::parse`] reads.
+    pub fn text(&self) -> String {
+        self.iter()
+            .map(|ip| ip.to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+impl Serialize for IpList {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(self.iter().map(|ip| ip.to_string()))
+    }
+}
+
+impl<'de> Deserialize<'de> for IpList {
+    /// (A text that is no address, from a hand-edited file, is left out; the others kept.)
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let texts = Vec::<String>::deserialize(d)?;
+        let mut list = IpList::default();
+        let ips = texts.iter().filter_map(|t| t.parse().ok());
+        for (slot, ip) in list.0.iter_mut().zip(ips) {
+            *slot = Some(ip);
+        }
+        Ok(list)
+    }
 }
 
 /// `cadrs_mcp::DEFAULT_PORT` (this crate doesn't depend on the server).
@@ -275,6 +345,8 @@ impl Default for McpPreferences {
         Self {
             enabled: false,
             port: DEFAULT_MCP_PORT,
+            access: McpAccess::default(),
+            allowed: IpList::default(),
         }
     }
 }
@@ -342,6 +414,27 @@ coded_choice!(GridStyle {
     Lines => "lines",
 });
 
+/// Who may call the MCP server while it is on (Preferences › AI assistants › Access).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum McpAccess {
+    /// Programs on this computer only: the server listens on the loopback address alone, and
+    /// refuses a request a web page of another site sent.
+    #[default]
+    Local,
+    /// This computer and the addresses listed ([`McpPreferences::allowed`]): the server listens
+    /// on every network address and refuses callers from any other.
+    Allowed,
+    /// Anyone who can reach this computer: the server listens on every network address and
+    /// refuses no one.
+    Open,
+}
+
+coded_choice!(McpAccess {
+    Local => "local",
+    Allowed => "allowed",
+    Open => "open",
+});
+
 /// Which way of moving a SpaceMouse's cap zooms (Preferences › Navigation › SpaceMouse); the
 /// other of the two moves the view up and down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -377,6 +470,56 @@ coded_choice!(OriginStyle {
     Axes => "axes",
 });
 
+/// What the navigation gizmo at the 3D view's bottom right looks like (Preferences › Interface ›
+/// Navigation gizmo). Every style turns the view the same way: a click on a face, knob or
+/// corner, a drag, and the arrows on the ring round it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum GizmoStyle {
+    /// A glass ball with the X, Y and Z axes running to knobs on its surface.
+    #[default]
+    SphereXyz,
+    /// A cube with its faces named (Front, Top, Right…) and an axis triad at its corner, as
+    /// Onshape's.
+    Onshape,
+    /// A see-through cube drawn by its glowing edges, its faces named.
+    WireCube,
+}
+
+coded_choice!(GizmoStyle {
+    SphereXyz => "sphere-xyz",
+    Onshape => "onshape",
+    WireCube => "wire-cube",
+});
+
+/// The tool of the toolbar's Fillet and Chamfer button: the one picked last from its menu, which
+/// its click starts and whose icon it shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum EdgeTool {
+    #[default]
+    Fillet,
+    Chamfer,
+}
+
+coded_choice!(EdgeTool {
+    Fillet => "fillet",
+    Chamfer => "chamfer",
+});
+
+/// How the icons of tools and features are drawn (Preferences › Interface › Icons).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum IconStyle {
+    /// Shaded drawings in several colours, a tool family's own colour on what it makes.
+    #[default]
+    Coloured,
+    /// Plain line drawings in one colour.
+    Mono,
+}
+
+coded_choice!(IconStyle {
+    Coloured => "coloured",
+    Mono => "mono",
+});
+
 /// What the frame-stats panel at the 3D view's bottom left shows (Preferences › Interface).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum FrameStatsMode {
@@ -400,6 +543,9 @@ coded_choice!(FrameStatsMode {
 pub struct Preferences {
     #[serde(default)]
     pub mouse: MousePreset,
+    /// Which importer reads SolidWorks parts ([`crate::import::SolidWorksImporter`]).
+    #[serde(default)]
+    pub solidworks_importer: crate::import::SolidWorksImporter,
     #[serde(default)]
     pub mcp: McpPreferences,
     /// Assembly rotation stops in degrees; zero disables snapping.
@@ -478,6 +624,15 @@ pub struct Preferences {
     /// [`SPACE_MOUSE_SPEEDS`]).
     #[serde(default = "default_space_mouse_speed")]
     pub space_mouse_speed: u16,
+    /// What the navigation gizmo looks like ([`GizmoStyle`]).
+    #[serde(default)]
+    pub gizmo: GizmoStyle,
+    /// How tool and feature icons are drawn ([`IconStyle`]).
+    #[serde(default)]
+    pub icons: IconStyle,
+    /// The tool the toolbar's Fillet and Chamfer button starts ([`EdgeTool`]).
+    #[serde(default)]
+    pub edge_tool: EdgeTool,
 }
 
 /// A language cadrs's interface has a catalog for (`cadrs_ui::i18n::LANGUAGES`, in the same
@@ -576,6 +731,7 @@ fn default_rotation_snap_tolerance_degrees() -> f64 {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            solidworks_importer: Default::default(),
             mouse: MousePreset::default(),
             mcp: McpPreferences::default(),
             rotation_snap_degrees: default_rotation_snap_degrees(),
@@ -598,6 +754,9 @@ impl Default for Preferences {
             origin: OriginStyle::default(),
             space_mouse_zoom: SpaceMouseZoom::default(),
             space_mouse_speed: default_space_mouse_speed(),
+            gizmo: GizmoStyle::default(),
+            icons: IconStyle::default(),
+            edge_tool: EdgeTool::default(),
         }
     }
 }
@@ -804,15 +963,40 @@ mod tests {
     }
 
     #[test]
+    fn an_ip_list_reads_what_it_writes_and_says_what_is_not_an_address() {
+        let list = IpList::parse("192.168.1.20,10.0.0.5  fd00::7\n192.168.1.20").unwrap();
+        assert_eq!(list.text(), "192.168.1.20, 10.0.0.5, fd00::7");
+        assert_eq!(IpList::parse(&list.text()), Ok(list));
+        assert_eq!(IpList::parse(""), Ok(IpList::default()));
+        assert_eq!(IpList::parse("10.0.0.5, nope"), Err("nope".to_string()));
+        assert_eq!(
+            IpList::parse("192.168.1.0/24"),
+            Err("192.168.1.0/24".to_string())
+        );
+        let many: Vec<String> = (0..=IpList::MAX).map(|i| format!("10.0.0.{i}")).collect();
+        assert!(IpList::parse(&many.join(",")).is_err());
+        // Local only unless chosen otherwise, for a file from before the choice too.
+        assert_eq!(McpPreferences::default().access, McpAccess::Local);
+        let old: McpPreferences = ron::from_str("(enabled: true, port: 7680)").unwrap();
+        assert_eq!(
+            (old.access, old.allowed),
+            (McpAccess::Local, IpList::default())
+        );
+    }
+
+    #[test]
     fn preferences_round_trip_through_the_store_root() {
         let dir = std::env::temp_dir().join(format!("cadrs-prefs-test-{}", std::process::id()));
         let _ = cadrs_fs::remove_dir_all(&dir);
         assert_eq!(Preferences::load(&dir), Preferences::default());
         let p = Preferences {
+            solidworks_importer: Default::default(),
             mouse: MousePreset::SolidWorks,
             mcp: McpPreferences {
                 enabled: true,
                 port: 7700,
+                access: McpAccess::Allowed,
+                allowed: IpList::parse("192.168.1.20, fd00::7").unwrap(),
             },
             rotation_snap_degrees: 22.5,
             rotation_snap_tolerance_degrees: 15.0,
@@ -834,6 +1018,9 @@ mod tests {
             origin: OriginStyle::Axes,
             space_mouse_zoom: SpaceMouseZoom::ForwardBackward,
             space_mouse_speed: 150,
+            gizmo: GizmoStyle::WireCube,
+            icons: IconStyle::Mono,
+            edge_tool: EdgeTool::Chamfer,
         };
         p.save(&dir).unwrap();
         assert_eq!(Preferences::load(&dir), p);

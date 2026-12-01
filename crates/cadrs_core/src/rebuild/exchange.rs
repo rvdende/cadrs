@@ -209,9 +209,10 @@ impl Rebuilder {
         let kernel_format = format
             .kernel()
             .ok_or_else(|| format!("{} files have no assembly structure", format.label()))?;
+        let bytes = format.kernel_bytes(bytes)?;
         let model = self
             .kernel
-            .import_model(kernel_format, bytes)
+            .import_model(kernel_format, &bytes)
             .map_err(|e| e.to_string())?;
         let plan = self.plan_of(format, &model);
         for p in &model.parts {
