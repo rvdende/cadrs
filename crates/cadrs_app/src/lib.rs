@@ -21,6 +21,7 @@ pub mod boolean;
 pub mod cam;
 pub mod camera;
 pub mod change_preview;
+pub mod chat_ui;
 pub mod collab;
 pub mod composite_ui;
 pub mod config_table;
@@ -45,10 +46,12 @@ pub mod export_dialog;
 pub mod export_image;
 pub mod extrude;
 pub mod extrude_dialog;
+pub mod feature_flags;
 pub mod feature_folders;
 pub mod feature_list;
 pub mod feature_menu;
 pub mod file_drop;
+pub mod find_shop;
 pub mod flat_export_dialog;
 pub mod flat_ui;
 pub mod frame_profile;
@@ -77,6 +80,7 @@ pub mod sketch3d_ui;
 pub mod solidworks_import;
 pub mod wrap_ui;
 // The MCP server listens on a port: not in the browser build (`tools/web`).
+pub mod credits;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
 #[cfg(not(target_arch = "wasm32"))]
@@ -95,6 +99,15 @@ pub mod native_document;
 pub mod network;
 pub mod node_view;
 pub mod notifications;
+pub mod org_create;
+pub mod org_logo;
+pub mod org_profile;
+pub mod org_quality;
+mod org_script;
+pub mod org_sync;
+pub mod org_tabs;
+pub mod organization;
+pub mod pairing_ui;
 pub mod part_folders;
 pub mod part_shading;
 pub mod parts;
@@ -107,6 +120,7 @@ pub mod plane_display;
 mod preferences_dialog;
 pub mod preferences_ui;
 pub mod properties_dialog;
+pub mod public_chat_ui;
 pub mod rebuild_indicator;
 pub mod rebuild_rows;
 pub mod reference_manager;
@@ -115,6 +129,7 @@ pub mod rename_key;
 pub mod render_ui;
 pub mod repair;
 pub mod replace_reference;
+pub mod request_quote;
 pub mod revolve;
 pub mod revolve_dialog;
 pub mod scale_ui;
@@ -145,6 +160,7 @@ pub mod sketch_modify_tools;
 pub mod sketch_pattern;
 pub mod sketch_text;
 pub mod sketch_tools;
+pub mod social;
 pub mod spacemouse;
 pub mod suppress_variable;
 pub mod surfacing_ui;
@@ -168,6 +184,7 @@ pub mod view_options;
 pub mod viewport;
 pub mod viewport_menu;
 pub mod walk;
+pub mod wallet_ui;
 pub mod window_title;
 pub mod workspaces;
 
@@ -184,6 +201,8 @@ pub enum AppState {
     Document,
     /// Hidden: the `cadrs_ui` component gallery (`--scenario ui_gallery`).
     Gallery,
+    /// An open organization document (a shop: `organization`).
+    Organization,
 }
 
 impl AppState {
@@ -193,6 +212,7 @@ impl AppState {
             "landing" => Some(AppState::Landing),
             "document" => Some(AppState::Document),
             "gallery" => Some(AppState::Gallery),
+            "organization" => Some(AppState::Organization),
             _ => None,
         }
     }
@@ -973,6 +993,12 @@ impl Plugin for CadrsAppPlugin {
         if !app.world().contains_resource::<UserProfile>() {
             app.insert_resource(UserProfile::system());
         }
+        // Feature flags on for this run (`CADRS_FEATURE_FLAGS`), besides a scenario's.
+        let env = feature_flags::RunFeatureFlags::from_env().0;
+        let mut run = app
+            .world_mut()
+            .get_resource_or_insert_with(feature_flags::RunFeatureFlags::default);
+        run.0.social |= env.social;
         app.init_state::<AppState>()
             .add_sub_state::<sketch::PartStudioMode>()
             .add_plugins((
@@ -995,6 +1021,12 @@ impl Plugin for CadrsAppPlugin {
             .add_plugins((
                 spacemouse::SpaceMousePlugin,
                 walk::WalkPlugin,
+                organization::OrganizationPlugin,
+                social::SocialPlugin,
+                credits::CreditsPlugin,
+                wallet_ui::WalletUiPlugin,
+                org_sync::OrgSyncPlugin,
+                public_chat_ui::PublicChatPlugin,
                 awake::AwakePlugin,
                 help::HelpPlugin,
             ))

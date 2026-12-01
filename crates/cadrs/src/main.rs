@@ -8,6 +8,10 @@
 //!
 //! `cadrs --list-documents [--data-dir <dir>] [--trash]` lists the stored documents with their ids.
 //!
+//! `cadrs --public-list [--search <text>]` lists the public documents, `cadrs --public-search
+//! <text>` searches the network for them from peer to peer, and `cadrs --public-download <id or
+//! name> [--out <file or folder>]` writes one as a `.cadrs` file (see [`public_cli`]).
+//!
 //! `cadrs --headless --jobs N (--scenarios a,b,... | --all)` renders many scenarios, N at a
 //! time, each in its own process (see [`batch`]).
 //!
@@ -49,6 +53,8 @@ mod check;
 #[cfg(not(target_arch = "wasm32"))]
 mod install;
 #[cfg(not(target_arch = "wasm32"))]
+mod public_cli;
+#[cfg(not(target_arch = "wasm32"))]
 mod seed;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -83,6 +89,17 @@ Usage:
       Runs a seed peer for public documents without a window: it stays in the public room and
       keeps every listing, star and published document, for others to start from. Its data dir
       defaults to ~/.local/share/cadrs/seed; it prints its cadrs ID.
+  cadrs --public-list [--search <text>] [--data-dir <dir>] [--peer <cadrs ID>]... [--wait <seconds>]
+      Lists the public documents, newest first: id, revision, published (UTC), stars, name and
+      owner; with --search, those with the text in their name, description or owner's name.
+  cadrs --public-search <text> [--hops <n>] [--limit <n>] [--data-dir <dir>] [--peer <cadrs ID>]...
+      Searches the network for public documents: the query goes from peer to peer, --hops deep
+      (4), and what is found is printed as it arrives.
+  cadrs --public-download <id or name> [--out <file or folder>] [--data-dir <dir>]
+        [--peer <cadrs ID>]... [--wait <seconds>]
+      Fetches a public document and writes it as a .cadrs file (in the working directory, or
+      --out), and prints the file's path. These keep their identity and what they fetched in
+      ~/.local/share/cadrs/public-cli, or --data-dir.
   cadrs --install
       Installs this build for the current user, with a launcher entry (Linux, macOS, Windows;
       `cargo install-local`).
@@ -156,6 +173,16 @@ fn main() -> AppExit {
     if let Some(s) = seed::parse(&args) {
         return match s {
             Ok(s) => seed::run(s),
+            Err(e) => {
+                eprintln!("{e}");
+                AppExit::from_code(2)
+            }
+        };
+    }
+    // `--public-list`, `--public-search`, `--public-download`: the public documents, no window.
+    if let Some(p) = public_cli::parse(&args) {
+        return match p {
+            Ok(p) => public_cli::run(p),
             Err(e) => {
                 eprintln!("{e}");
                 AppExit::from_code(2)
@@ -247,6 +274,11 @@ fn main() -> AppExit {
     if quick_start && scenario.is_none() {
         app.insert_resource(cadrs_app::QuickStart);
     }
+    if let Some(s) = &scenario {
+        app.insert_resource(
+            cadrs_app::feature_flags::RunFeatureFlags::default().with(&s.feature_flags),
+        );
+    }
     if let Some(start) = scenario.as_ref().and_then(|s| s.start.clone()) {
         app.insert_resource(StartState(start));
     }
@@ -272,8 +304,15 @@ fn main() -> AppExit {
     // The node goes online at once only with the user's *Connect when cadrs starts*
     // (`autoconnect_p2p`, off by default: issue #148) or `CADRS_NET=1`; otherwise when the
     // user connects (the top bar's network button, or sharing).
+    //
+    // `CADRS_NET=scenario` makes a scripted or headless run a peer too, online from the start
+    // and without relays (so it reaches nothing beyond this machine): for running a scenario
+    // as a person's cadrs runs, with a network that is there and peers (the seed, the bank)
+    // that don't answer. Scenarios otherwise run with no network at all, which hides what
+    // only happens with one.
     let net = std::env::var("CADRS_NET").ok();
-    if !scripted && !opts.headless && net.as_deref() != Some("0") {
+    let scenario_peer = net.as_deref() == Some("scenario");
+    if (!scripted && !opts.headless && net.as_deref() != Some("0")) || scenario_peer {
         let root = data_dir.clone().or_else(Store::default_root);
         let ids = root.as_deref().map(cadrs_app::identity::load);
         let autoconnect = root
@@ -285,8 +324,12 @@ fn main() -> AppExit {
                 || UserProfile::system().display_name,
                 |i| i.active().name.clone(),
             ),
-            relays: Default::default(),
-            autostart: autoconnect || net.as_deref() == Some("1"),
+            relays: if scenario_peer {
+                cadrs_net::bevy_iroh::Relays::Disabled
+            } else {
+                Default::default()
+            },
+            autostart: autoconnect || net.as_deref() == Some("1") || scenario_peer,
         });
     }
     // A person's runs ask the system for files (issue #136); scripted and headless runs keep the
