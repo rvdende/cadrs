@@ -56,6 +56,10 @@ fn app(name: &str) -> (App, PathBuf) {
         display_name: name.into(),
     })
     .insert_resource(AppClock::system())
+    // Shops, quotes and orders are behind a feature flag.
+    .insert_resource(cadrs_app::feature_flags::RunFeatureFlags(
+        cadrs_core::preferences::FeatureFlags { social: true },
+    ))
     .insert_resource(cadrs_ui::theme::Theme::default())
     .init_resource::<Notifications>();
     for _ in 0..3 {

@@ -46,8 +46,12 @@ pub struct CreditsPlugin;
 
 impl Plugin for CreditsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Credits>()
-            .add_systems(Update, (poll, tell, keep_fresh).chain());
+        app.init_resource::<Credits>().add_systems(
+            Update,
+            (poll, tell, keep_fresh)
+                .chain()
+                .run_if(crate::feature_flags::social_on),
+        );
     }
 }
 

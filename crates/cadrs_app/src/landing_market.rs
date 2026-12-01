@@ -72,13 +72,16 @@ fn pane_display(shown: bool) -> Display {
     if shown { Display::Flex } else { Display::None }
 }
 
-/// The panel, right of the documents.
+/// The panel, right of the documents. Without `social` (shops, quotes and orders are an
+/// experimental feature) it is the Public documents panel alone.
 pub(super) fn market_card(
     p: &mut ChildSpawnerCommands,
     t: &Theme,
     panel: &PublicPanel,
     market: &Market,
+    social: bool,
 ) {
+    let shops = social && market.shops;
     p.spawn((
         Name::new("market-card"),
         Node {
@@ -95,6 +98,10 @@ pub(super) fn market_card(
         cadrs_ui::responsive::HideBelow(800.0),
     ))
     .with_children(|card| {
+        if !social {
+            public_panel::public_card(card, t, panel);
+            return;
+        }
         card.spawn((
             Name::new("market-heading"),
             Node {
@@ -138,7 +145,7 @@ pub(super) fn market_card(
                 flex_grow: 1.0,
                 min_height: Val::Px(0.0),
                 flex_direction: FlexDirection::Column,
-                display: pane_display(!market.shops),
+                display: pane_display(!shops),
                 ..default()
             },
         ))
@@ -151,7 +158,7 @@ pub(super) fn market_card(
                 min_height: Val::Px(0.0),
                 flex_direction: FlexDirection::Column,
                 row_gap: Val::Px(6.0),
-                display: pane_display(market.shops),
+                display: pane_display(shops),
                 ..default()
             },
         ))

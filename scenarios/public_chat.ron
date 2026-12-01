@@ -1,6 +1,8 @@
 // The public chat (the documents page's app menu): say something; the line is signed, carries
 // its proof of work and shows at once (the network is off in scenarios, so nobody else hears).
 Scenario(
+    // Shops, quotes and orders are behind a feature flag (Preferences › Feature flags).
+    feature_flags: ["social"],
     start: Some("landing"),
     steps: [
         WaitFor("landing-page"),

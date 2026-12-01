@@ -282,6 +282,7 @@ icons! {
     KEYBOARD => ("keyboard", Line, "Keyboard shortcuts"),
     INTERFACE => ("interface", Line, "Interface preferences"),
     MOUSE => ("mouse", Line, "Mouse navigation preferences"),
+    FEATURE_FLAGS => ("feature-flags", Line, "Feature flags"),
     TAG => ("tag", Line, "Label"),
     TAG_NEW => ("tag-new", Line, "Add label"),
     RECEIPT => ("receipt", Line, "Quote"),

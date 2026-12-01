@@ -48,8 +48,10 @@ pub struct OrgSyncPlugin;
 
 impl Plugin for OrgSyncPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Invitations>()
-            .add_systems(Update, sync_sometimes);
+        app.init_resource::<Invitations>().add_systems(
+            Update,
+            sync_sometimes.run_if(crate::feature_flags::social_on),
+        );
     }
 }
 

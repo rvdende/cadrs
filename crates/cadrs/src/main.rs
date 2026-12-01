@@ -274,6 +274,11 @@ fn main() -> AppExit {
     if quick_start && scenario.is_none() {
         app.insert_resource(cadrs_app::QuickStart);
     }
+    if let Some(s) = &scenario {
+        app.insert_resource(
+            cadrs_app::feature_flags::RunFeatureFlags::default().with(&s.feature_flags),
+        );
+    }
     if let Some(start) = scenario.as_ref().and_then(|s| s.start.clone()) {
         app.insert_resource(StartState(start));
     }

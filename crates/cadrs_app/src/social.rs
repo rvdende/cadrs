@@ -36,10 +36,14 @@ impl Plugin for SocialPlugin {
                 Update,
                 (
                     receive,
-                    poll_outbox,
-                    collect_sometimes,
-                    keep_directory,
-                    crate::chat_ui::refresh,
+                    (
+                        poll_outbox,
+                        collect_sometimes,
+                        keep_directory,
+                        crate::chat_ui::refresh,
+                    )
+                        .chain()
+                        .run_if(crate::feature_flags::social_on),
                 )
                     .chain(),
             );
@@ -1184,6 +1188,13 @@ fn receive(world: &mut World) {
     };
     let arrived = letters.drain();
     if arrived.is_empty() {
+        return;
+    }
+    // Shops, quotes and orders are an experimental feature: off, nothing is taken.
+    if !crate::feature_flags::social(world) {
+        for letter in arrived {
+            letter.refuse("this cadrs has shops, quotes and orders turned off");
+        }
         return;
     }
     ensure_loaded(world);

@@ -104,7 +104,8 @@ fn app_entries() -> Vec<MenuEntry> {
 
 /// The document's part of the app menu; `workspaces` lists Main and the branches to switch to
 /// (their items are `crate::workspaces`'s).
-fn document_entries(workspaces: Vec<MenuEntry>) -> Vec<MenuEntry> {
+/// `social`: with Request a quote… (shops, quotes and orders, an experimental feature).
+fn document_entries(workspaces: Vec<MenuEntry>, social: bool) -> Vec<MenuEntry> {
     // Main alone: how to get another.
     let mut workspaces = workspaces;
     if workspaces.is_empty() {
@@ -130,7 +131,7 @@ fn document_entries(workspaces: Vec<MenuEntry>) -> Vec<MenuEntry> {
     let workspace = MenuItem::new("document-menu-workspaces", tr("shell-app-menu-workspace"))
         .icon("branches")
         .submenu(workspaces);
-    vec![
+    let mut entries = vec![
         MenuItem::new("app-documents", tr("shell-app-menu-all-documents"))
             .icon("home")
             .into(),
@@ -147,9 +148,6 @@ fn document_entries(workspaces: Vec<MenuEntry>) -> Vec<MenuEntry> {
         )
         .icon("versions")
         .into(),
-        MenuItem::new("document-menu-request-quote", tr("rfq-menu"))
-            .icon("receipt")
-            .into(),
         workspace.into(),
         MenuEntry::Separator,
         MenuItem::new("document-menu-units", tr("shell-app-menu-workspace-units"))
@@ -162,7 +160,17 @@ fn document_entries(workspaces: Vec<MenuEntry>) -> Vec<MenuEntry> {
         .icon("sync-document")
         .into(),
         MenuEntry::Separator,
-    ]
+    ];
+    if social {
+        // After Create version.
+        entries.insert(
+            5,
+            MenuItem::new("document-menu-request-quote", tr("rfq-menu"))
+                .icon("receipt")
+                .into(),
+        );
+    }
+    entries
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -174,8 +182,10 @@ fn on_app_menu(
     lib: Res<crate::landing::DocLibrary>,
     landing: Res<crate::landing::LandingState>,
     log: Option<Res<crate::history_panel::DocLog>>,
+    features: crate::feature_flags::InForce,
     mut commands: Commands,
 ) {
+    let social = features.social();
     if !q.contains(a.entity) {
         return;
     }
@@ -198,7 +208,7 @@ fn on_app_menu(
                         .collect()
                 })
                 .unwrap_or_default();
-            document_entries(workspaces)
+            document_entries(workspaces, social)
         }
         AppState::Organization => vec![
             MenuItem::new("app-documents", tr("shell-app-menu-all-documents"))
@@ -206,7 +216,7 @@ fn on_app_menu(
                 .into(),
             MenuEntry::Separator,
         ],
-        _ => crate::landing::app_entries(&lib.lib, landing.filter),
+        _ => crate::landing::app_entries(&lib.lib, landing.filter, social),
     };
     entries.extend(app_entries());
     let menu = cadrs_ui::Menu::new("app-menu-popup")

@@ -3,6 +3,8 @@
 // narrows them by what they cut and where; a shop's page shows all its listing says, and adds
 // Request a quote there picks the shop for the next request.
 Scenario(
+    // Shops, quotes and orders are behind a feature flag (Preferences › Feature flags).
+    feature_flags: ["social"],
     start: Some("landing"),
     steps: [
         WaitFor("market-card"),

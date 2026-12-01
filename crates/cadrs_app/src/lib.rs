@@ -46,6 +46,7 @@ pub mod export_dialog;
 pub mod export_image;
 pub mod extrude;
 pub mod extrude_dialog;
+pub mod feature_flags;
 pub mod feature_folders;
 pub mod feature_list;
 pub mod feature_menu;
@@ -992,6 +993,12 @@ impl Plugin for CadrsAppPlugin {
         if !app.world().contains_resource::<UserProfile>() {
             app.insert_resource(UserProfile::system());
         }
+        // Feature flags on for this run (`CADRS_FEATURE_FLAGS`), besides a scenario's.
+        let env = feature_flags::RunFeatureFlags::from_env().0;
+        let mut run = app
+            .world_mut()
+            .get_resource_or_insert_with(feature_flags::RunFeatureFlags::default);
+        run.0.social |= env.social;
         app.init_state::<AppState>()
             .add_sub_state::<sketch::PartStudioMode>()
             .add_plugins((

@@ -63,6 +63,7 @@ pub fn icons() -> Vec<Def> {
         def("keyboard", Line, "Keyboard shortcuts", keyboard),
         def("interface", Line, "Interface preferences", interface),
         def("mouse", Line, "Mouse navigation preferences", mouse),
+        def("feature-flags", Line, "Feature flags", feature_flags),
         def("tag", Line, "Label", tag),
         def("tag-new", Line, "Add label", tag_new),
         def("receipt", Line, "Quote", receipt),
@@ -778,6 +779,19 @@ fn mouse() -> Vec<String> {
         rect(6.0, 2.5, 12.0, 19.0, 6.0, "", ""),
         path("M6 10.5 H18 M12 2.5 V5 M12 9 V10.5", "", ""),
         acc(line(12.0, 6.0, 12.0, 8.0, "")),
+    ]
+}
+
+fn feature_flags() -> Vec<String> {
+    // A laboratory flask with a lip; the liquid in it and a bubble are the accent.
+    els![
+        path(
+            "M9 3 H15 M10 3 V9.2 L4.8 18.2 A1.8 1.8 0 0 0 6.4 21 H17.6 A1.8 1.8 0 0 0 19.2 18.2 L14 9.2 V3",
+            "",
+            "",
+        ),
+        acc(path("M6.9 15 H17.1", "", "")),
+        acc(circle(12.5, 18.0, 0.75, INK, "")),
     ]
 }
 

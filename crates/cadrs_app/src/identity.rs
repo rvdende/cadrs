@@ -224,7 +224,44 @@ fn identity_menu(
         menu = menu.separator();
     }
     // The user's organizations (a shop, a team), the invitations waiting, and a new one. They
-    // hang off who the user is, not off their documents.
+    // hang off who the user is, not off their documents. Shops, quotes and orders are an
+    // experimental feature: off, none of it (nor the wallet, nor linking devices) is offered.
+    let social_on = crate::feature_flags::social(world);
+    if social_on {
+        menu = social_entries(world, menu, logos);
+    }
+    menu = menu
+        .item(MenuItem::new("identity-new", tr("shell-identity-new-ellipsis")).icon("plus"))
+        .item(MenuItem::new("identity-edit", tr("shell-identity-edit-ellipsis")).icon("user"));
+    if social_on {
+        menu = menu
+            .item(MenuItem::new("identity-link-device", tr("pair-link-menu")).icon("device-add"))
+            .item(MenuItem::new("identity-join-account", tr("pair-join-menu")).icon("qr-code"));
+    }
+    menu = menu
+        .item(if cadrs_id.is_some() {
+            MenuItem::new("identity-copy-id", tr("shell-identity-copy-id")).icon("copy")
+        } else {
+            MenuItem::new("identity-copy-id", tr("shell-identity-copy-id"))
+                .icon("copy")
+                .disabled(true)
+                .tooltip(tr("shell-identity-copy-id-offline"))
+        })
+        .separator();
+    for entry in crate::top_bar::menu_entries(world, width, theme) {
+        menu = menu.entry(entry);
+    }
+    menu.separator().item(
+        MenuItem::new("identity-preferences", tr("shell-preferences-ellipsis")).icon("settings"),
+    )
+}
+
+/// The account menu's organizations, invitations, New organization… and the wallet.
+fn social_entries(
+    world: &World,
+    mut menu: cadrs_ui::Menu,
+    logos: &[Option<Handle<Image>>],
+) -> cadrs_ui::Menu {
     let social = world.resource::<crate::social::Social>();
     for (i, org) in social.orgs.iter().enumerate() {
         let open = world
@@ -280,29 +317,8 @@ fn identity_menu(
         ),
         None => tr("wallet-menu"),
     };
-    menu = menu
-        .item(MenuItem::new("wallet", wallet).icon("wallet"))
-        .separator();
-    menu = menu
-        .item(MenuItem::new("identity-new", tr("shell-identity-new-ellipsis")).icon("plus"))
-        .item(MenuItem::new("identity-edit", tr("shell-identity-edit-ellipsis")).icon("user"))
-        .item(MenuItem::new("identity-link-device", tr("pair-link-menu")).icon("device-add"))
-        .item(MenuItem::new("identity-join-account", tr("pair-join-menu")).icon("qr-code"))
-        .item(if cadrs_id.is_some() {
-            MenuItem::new("identity-copy-id", tr("shell-identity-copy-id")).icon("copy")
-        } else {
-            MenuItem::new("identity-copy-id", tr("shell-identity-copy-id"))
-                .icon("copy")
-                .disabled(true)
-                .tooltip(tr("shell-identity-copy-id-offline"))
-        })
-        .separator();
-    for entry in crate::top_bar::menu_entries(world, width, theme) {
-        menu = menu.entry(entry);
-    }
-    menu.separator().item(
-        MenuItem::new("identity-preferences", tr("shell-preferences-ellipsis")).icon("settings"),
-    )
+    menu.item(MenuItem::new("wallet", wallet).icon("wallet"))
+        .separator()
 }
 
 fn on_identity_action(

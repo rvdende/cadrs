@@ -371,27 +371,29 @@ struct LandingRoot;
 
 /// The documents page made again when the interface's language changes (Preferences ›
 /// Language): it is built at once, so all of it follows.
+/// So is it when shops, quotes and orders (an experimental feature) are turned on or off.
 fn relanguage(
-    mut last: Local<&'static str>,
+    mut last: Local<(&'static str, bool)>,
     q_root: Query<Entity, With<LandingRoot>>,
-    (commands, theme, profile, panel, market): (
+    (commands, theme, profile, panel, market, features): (
         Commands,
         Res<Theme>,
         Res<UserProfile>,
         Res<public_panel::PublicPanel>,
         Res<market::Market>,
+        crate::feature_flags::InForce,
     ),
 ) {
-    let now = cadrs_ui::i18n::language();
+    let now = (cadrs_ui::i18n::language(), features.social());
     let before = std::mem::replace(&mut *last, now);
-    if before.is_empty() || before == now {
+    if before.0.is_empty() || before == now {
         return;
     }
     let mut commands = commands;
     for root in &q_root {
         commands.entity(root).despawn();
     }
-    spawn_landing(commands, theme, profile, panel, market);
+    spawn_landing(commands, theme, profile, panel, market, features);
 }
 
 fn spawn_landing(
@@ -400,8 +402,10 @@ fn spawn_landing(
     profile: Res<UserProfile>,
     panel: Res<public_panel::PublicPanel>,
     market: Res<market::Market>,
+    features: crate::feature_flags::InForce,
 ) {
     let t = theme.clone();
+    let social = features.social();
     commands
         .spawn((
             Name::new("landing"),
@@ -448,7 +452,7 @@ fn spawn_landing(
                 })
                 .with_children(|body| {
                     documents_card(body, &t);
-                    market::market_card(body, &t, &panel, &market);
+                    market::market_card(body, &t, &panel, &market, social);
                 });
             });
         });
@@ -1667,7 +1671,8 @@ fn open_folder(dir: &std::path::Path) {
 /// The documents page's part of the app menu: the documents folder, Shared with me, Public, the
 /// Trash and the labels (each shows its documents), with the one shown checked; while the Trash is shown, Empty
 /// trash….
-pub(crate) fn app_entries(lib: &Library, filter: Filter) -> Vec<MenuEntry> {
+/// `social`: with the shops, quotes and orders entries (an experimental feature).
+pub(crate) fn app_entries(lib: &Library, filter: Filter, social: bool) -> Vec<MenuEntry> {
     let mut labels: Vec<MenuEntry> = lib
         .labels_by_name()
         .iter()
@@ -1710,20 +1715,24 @@ pub(crate) fn app_entries(lib: &Library, filter: Filter) -> Vec<MenuEntry> {
             .icon("delete")
             .checked(filter == Filter::Trash)
             .into(),
-        MenuEntry::Separator,
-        MenuItem::new("app-find-shop", tr("find-shop-menu"))
-            .icon("map-pin")
-            .into(),
-        MenuItem::new("app-public-chat", tr("public-chat-menu"))
-            .icon("chat")
-            .into(),
-        MenuItem::new("app-quote-requests", tr("rfq-requests-menu"))
-            .icon("receipt")
-            .into(),
-        MenuItem::new("app-add-contact", tr("social-add-contact-menu"))
-            .icon("user")
-            .into(),
     ];
+    if social {
+        entries.extend([
+            MenuEntry::Separator,
+            MenuItem::new("app-find-shop", tr("find-shop-menu"))
+                .icon("map-pin")
+                .into(),
+            MenuItem::new("app-public-chat", tr("public-chat-menu"))
+                .icon("chat")
+                .into(),
+            MenuItem::new("app-quote-requests", tr("rfq-requests-menu"))
+                .icon("receipt")
+                .into(),
+            MenuItem::new("app-add-contact", tr("social-add-contact-menu"))
+                .icon("user")
+                .into(),
+        ]);
+    }
     if filter == Filter::Trash {
         let (docs, folders) = lib.trash();
         entries.push(

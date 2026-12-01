@@ -43,7 +43,8 @@ impl Plugin for WalletUiPlugin {
                 tick_faucet,
                 crate::request_quote::follow_wallet,
                 crate::request_quote::release_signed,
-            ),
+            )
+                .run_if(crate::feature_flags::social_on),
         );
     }
 }

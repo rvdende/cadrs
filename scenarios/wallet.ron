@@ -3,6 +3,8 @@
 // An organization has a wallet of its own: a client pays it, and an owner pays out to a
 // person. The scenario keeps a bank of its own (the network is off in scenarios).
 Scenario(
+    // Shops, quotes and orders are behind a feature flag (Preferences › Feature flags).
+    feature_flags: ["social"],
     start: Some("landing"),
     steps: [
         WaitFor("landing-page"),

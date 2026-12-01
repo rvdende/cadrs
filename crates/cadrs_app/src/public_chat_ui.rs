@@ -18,7 +18,7 @@ pub struct PublicChatPlugin;
 
 impl Plugin for PublicChatPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, hear);
+        app.add_systems(Update, hear.run_if(crate::feature_flags::social_on));
     }
 }
 

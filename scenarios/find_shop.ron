@@ -1,6 +1,8 @@
 // Find a shop (the documents page's app menu): the world map with where you said you are, and
 // the shops heard of in the public room (none here: the network is off in scenarios).
 Scenario(
+    // Shops, quotes and orders are behind a feature flag (Preferences › Feature flags).
+    feature_flags: ["social"],
     start: Some("landing"),
     steps: [
         WaitFor("landing-page"),

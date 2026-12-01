@@ -72,16 +72,18 @@ pub enum Section {
     Import,
     Collaboration,
     Assistants,
+    FeatureFlags,
 }
 
 impl Section {
-    const ALL: [Section; 6] = [
+    const ALL: [Section; 7] = [
         Section::Interface,
         Section::Navigation,
         Section::Assembly,
         Section::Import,
         Section::Collaboration,
         Section::Assistants,
+        Section::FeatureFlags,
     ];
 
     /// Its row's name: `pref-section-<slug>`.
@@ -93,6 +95,7 @@ impl Section {
             Section::Import => "import",
             Section::Collaboration => "collaboration",
             Section::Assistants => "assistants",
+            Section::FeatureFlags => "feature-flags",
         }
     }
 
@@ -104,6 +107,7 @@ impl Section {
             Section::Import => "preferences-import",
             Section::Collaboration => "shell-prefs-collab-heading",
             Section::Assistants => "shell-prefs-mcp-heading",
+            Section::FeatureFlags => "preferences-feature-flags",
         })
     }
 
@@ -115,6 +119,7 @@ impl Section {
             Section::Import => "preferences-import-about",
             Section::Collaboration => "preferences-collab-about",
             Section::Assistants => "preferences-assistants-about",
+            Section::FeatureFlags => "preferences-feature-flags-about",
         })
     }
 
@@ -126,6 +131,7 @@ impl Section {
             Section::Import => "file-import",
             Section::Collaboration => "network",
             Section::Assistants => "assistant",
+            Section::FeatureFlags => "feature-flags",
         }
     }
 
@@ -135,6 +141,7 @@ impl Section {
             Section::Navigation => Some("preferences-group-input"),
             Section::Assembly => Some("preferences-group-design"),
             Section::Collaboration => Some("preferences-group-connect"),
+            Section::FeatureFlags => Some("preferences-group-advanced"),
             _ => None,
         }
     }
@@ -236,6 +243,7 @@ impl PrefsDialog {
                 self.port = d.mcp.port.to_string();
                 self.allowed = d.mcp.allowed.text();
             }
+            Section::FeatureFlags => p.feature_flags = d.feature_flags,
         }
     }
 }
@@ -902,6 +910,18 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
                 .collect(),
             }]
         }
+        Section::FeatureFlags => vec![Group {
+            key: "preferences-group-features",
+            rows: vec![
+                Row::new(
+                    "pref-feature-social",
+                    tr("preferences-feature-social"),
+                    "experimental feature flag shops quotes orders organization marketplace contacts credits wallet chat devices",
+                    Control::Switch(tr("preferences-feature-experimental"), p.feature_flags.social),
+                )
+                .note("preferences-feature-social-note"),
+            ],
+        }],
     }
 }
 
@@ -1086,7 +1106,9 @@ fn rebuild(world: &mut World) {
                 margin: UiRect::new(Val::ZERO, Val::ZERO, Val::Px(2.0), Val::Px(14.0)),
                 ..default()
             },
-        ));
+        ))
+        // Wrapped: a long line would widen the page past the dialog.
+        .insert(TextLayout::default());
         if shown.is_empty() {
             p.spawn((
                 Name::new("pref-no-match"),
@@ -1230,6 +1252,8 @@ fn previewed(base: Preferences, draft: &Preferences, kept: &Preferences) -> Pref
         profile_cpu: kept.profile_cpu,
         autoconnect_p2p: kept.autoconnect_p2p,
         public_documents: kept.public_documents,
+        // An experimental feature starts (or stops) at Apply.
+        feature_flags: kept.feature_flags,
         mcp: kept.mcp,
         rotation_snap_degrees: kept.rotation_snap_degrees,
         rotation_snap_tolerance_degrees: kept.rotation_snap_tolerance_degrees,
@@ -1387,6 +1411,7 @@ fn on_switch(ev: On<SwitchChange>, q: Query<&Name>, mut commands: Commands) {
         "pref-p2p-autoconnect" => |s, on| s.draft.autoconnect_p2p = on,
         "pref-public-documents" => |s, on| s.draft.public_documents = on,
         "pref-mcp-enabled" => |s, on| s.draft.mcp.enabled = on,
+        "pref-feature-social" => |s, on| s.draft.feature_flags.social = on,
         _ => return,
     };
     commands.queue(move |w: &mut World| edit(w, |s| change(s, on)));
@@ -1939,6 +1964,25 @@ mod tests {
         assert_eq!(dialog(&mut world).section, Section::Assembly);
         let e = named::<NumberFieldState>(&mut world, "pref-rotation-snap-tolerance").unwrap();
         assert!(world.get::<NumberFieldState>(e).unwrap().error);
+    }
+
+    /// Feature flags: off by default, said to be experimental, and on only from Apply.
+    #[test]
+    fn a_feature_flag_is_off_until_turned_on_and_applied() {
+        let mut world = world();
+        open_preferences(&mut world);
+        show(&mut world, Section::FeatureFlags);
+        let e = named::<SwitchState>(&mut world, "pref-feature-social").unwrap();
+        assert!(!world.get::<SwitchState>(e).unwrap().on);
+        let mut texts = world.query::<&Text>();
+        assert!(texts.iter(&world).any(|t| t.0 == "Experimental"));
+        edit(&mut world, |s| s.draft.feature_flags.social = true);
+        assert!(!crate::feature_flags::social(&world), "not until Apply");
+        assert!(apply(&mut world));
+        assert!(crate::feature_flags::social(&world));
+        edit(&mut world, |s| s.restore_section());
+        assert!(apply(&mut world));
+        assert!(!crate::feature_flags::social(&world));
     }
 
     /// Vertical sync: the switch shows it, and a change is previewed.

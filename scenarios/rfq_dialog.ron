@@ -3,6 +3,8 @@
 // The network is off in scenarios, so sending says so and the dialog stays open. Then back on
 // the documents page, the app menu's Quote requests… (none yet) and Add contact….
 Scenario(
+    // Shops, quotes and orders are behind a feature flag (Preferences › Feature flags).
+    feature_flags: ["social"],
     start: Some("document"),
     steps: [
         WaitFor("document-shell"),

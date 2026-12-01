@@ -94,8 +94,12 @@ Onshape-style CAD in Rust + Bevy (main, 0.21-dev). Notes in `docs/` (tracked): t
   `Cargo.lock` to the branch's head. bevy_iroh comes from its `bevy-main` branch, which asks
   for the same Bevy.
 - `cadrs_core` and `cadrs_sketch` don't depend on bevy.
-- The social side (accounts, shops, quotes; branch `social`) is Bevy- and kernel-free so the phone
-  page can use it: `cadrs_social` (keys, devices, pairing, the signed log organizations live in,
+- Feature flags (Preferences › Feature flags, `cadrs_core::preferences::FeatureFlags`,
+  `cadrs_app::feature_flags`): experimental work ships off for everyone unless they opt in.
+  `CADRS_FEATURE_FLAGS=social` turns one on for a run without saving it; a scenario says
+  `feature_flags: ["social"]`, a test inserts `RunFeatureFlags`.
+- The social side (accounts, shops, quotes; behind the `social` feature flag) is Bevy- and
+  kernel-free so the phone page can use it: `cadrs_social` (keys, devices, pairing, the signed log organizations live in,
   sealing, mailboxes, contact cards, public chat), `cadrs_org` (organization documents: shop,
   stock, quotes, orders; letters between clients and shops), `cadrs_social_net` (the
   `cadrs/social/1` connection on plain iroh). `cadrs_net::social` speaks the same protocol for

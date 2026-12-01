@@ -6,6 +6,8 @@
 // clients, parts, jobs and chat; a client is blocked. An organization isn't one of the documents: the account menu
 // lists it, and opening it again shows what was saved. Last, it is removed from this device.
 Scenario(
+    // Shops, quotes and orders are behind a feature flag (Preferences › Feature flags).
+    feature_flags: ["social"],
     start: Some("landing"),
     steps: [
         WaitFor("landing-page"),

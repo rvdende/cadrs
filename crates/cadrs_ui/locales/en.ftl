@@ -144,6 +144,14 @@ preferences-solidworks-builtin = cadrs only
 preferences-solidworks-cadmpeg = cadmpeg
 preferences-collab-about = Sharing documents, peer to peer.
 preferences-assistants-about = Letting AI assistants on this computer work in cadrs.
+# Feature flags: experimental work, built and shipped, off unless the user turns them on.
+preferences-group-advanced = Advanced
+preferences-feature-flags = Feature flags
+preferences-feature-flags-about = Features still being built. Each is off unless you turn it on, and may change or break in a later version.
+preferences-group-features = Features in progress
+preferences-feature-social = Shops, quotes and orders
+preferences-feature-experimental = Experimental
+preferences-feature-social-note = Organizations and shops, requests for quotes and orders, contacts, linking your devices, credits and the public chat, peer to peer. Experimental: what you make with it may not carry over to a later version, and the people you deal with need it turned on too.
 # The headings in Interface.
 preferences-group-appearance = Appearance
 preferences-group-grid = Grid and origin
@@ -215,7 +223,7 @@ rename-document = Rename document
 
 ## The feature list (a Part Studio's history of modelling operations).
 # { $count } is how many features the list has.
-features-count = Features ({ $count })
+features-count = FeatureFlags ({ $count })
 filter-placeholder = Filter by name or type
 # The solid bodies a Part Studio makes.
 parts = Parts
@@ -2488,10 +2496,10 @@ model-loft-tangent-direction = Tangent direction
 
 ## crates/cadrs_app/src/pattern_dialog.rs
 model-pattern-parts = Parts to pattern
-model-pattern-features = Features to pattern
+model-pattern-features = FeatureFlags to pattern
 model-pattern-faces = Faces to pattern
 model-mirror-parts = Parts to mirror
-model-mirror-features = Features to mirror
+model-mirror-features = FeatureFlags to mirror
 model-mirror-faces = Faces to mirror
 # A pattern's type: it copies parts.
 model-pattern-type-part = Part pattern
@@ -3375,7 +3383,7 @@ asm-missing-part = Missing part <{ $index }>
 # Stands in for a part's name; { $index } is its number.
 asm-part-index = Part <{ $index }>
 # The heading of an assembly's mates (joints between parts); { $count } is how many.
-asm-mate-features-count = Mate Features ({ $count })
+asm-mate-features-count = Mate FeatureFlags ({ $count })
 # The heading of an assembly's instances (placed parts); { $count } is how many.
 asm-instances-count = Instances ({ $count })
 asm-list-open-subassembly-tooltip = Open the subassembly's tab to edit it
@@ -5390,7 +5398,7 @@ sheet-second-radius = Second radius
 sheet-flip-asymmetric = Flip asymmetric
 sheet-allow-edge-overflow = Allow edge overflow
 sheet-sheet-metal-parts = Sheet metal parts
-sheet-finish-warning = Features after this one act on the parts as ordinary solids and don't show in the flat pattern
+sheet-finish-warning = FeatureFlags after this one act on the parts as ordinary solids and don't show in the flat pattern
 # Undo step names.
 sheet-angle-control = Angle control
 sheet-corner-break-type = Corner break type
