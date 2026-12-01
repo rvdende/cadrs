@@ -69,6 +69,18 @@ pub fn icons() -> Vec<Def> {
         def("offset", Sketch, "Offset", offset),
         def("mirror", Sketch, "Mirror", mirror),
         def("sketch-pattern", Sketch, "Sketch pattern", sketch_pattern),
+        def(
+            "sketch-linear-pattern",
+            Sketch,
+            "Sketch linear pattern",
+            sketch_linear_pattern,
+        ),
+        def(
+            "sketch-circular-pattern",
+            Sketch,
+            "Sketch circular pattern",
+            sketch_circular_pattern,
+        ),
         def("dxf-import", Sketch, "Import DXF", dxf_import),
         def("dimension", Sketch, "Dimension", dimension),
         def("diagnostics", Sketch, "Sketch diagnostics", diagnostics),
@@ -497,6 +509,53 @@ fn sketch_pattern() -> Vec<String> {
             )
         })
         .collect()
+}
+
+/// A seed circle (accent) and its copies in a row, the direction arrow under them (#346).
+fn sketch_linear_pattern() -> Vec<String> {
+    let r = 2.9;
+    let seeds: Vec<String> = [4.5, 12.0, 19.5]
+        .iter()
+        .enumerate()
+        .map(|(i, &x)| {
+            circle(
+                x,
+                10.0,
+                r,
+                FILL,
+                &if i == 0 {
+                    format!("{REGION} {ACC}")
+                } else {
+                    REGION.to_owned()
+                },
+            )
+        })
+        .collect();
+    els![
+        seeds,
+        arrow(2.5, 18.5, 21.5, 18.5, 3.4, 3.2, ACCENT, &dash(1.5)),
+    ]
+}
+
+/// A seed circle (accent) and its copies turned round a centre point (#346).
+fn sketch_circular_pattern() -> Vec<String> {
+    let c = (12.0, 12.0);
+    let holes: Vec<String> = [270.0, 30.0, 150.0]
+        .iter()
+        .enumerate()
+        .map(|(i, &a)| {
+            let p = on(c, 7.5, a);
+            circle(
+                p.0,
+                p.1,
+                2.9,
+                // Opaque: the bolt circle runs under them.
+                TOP,
+                if i == 0 { ACC } else { "" },
+            )
+        })
+        .collect();
+    els![circle(c.0, c.1, 7.5, "", CON), holes, dot(c.0, c.1)]
 }
 
 fn dxf_import() -> Vec<String> {

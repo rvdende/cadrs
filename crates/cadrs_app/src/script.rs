@@ -165,12 +165,30 @@ impl Plugin for ScriptPlugin {
 /// - `parts`: how many parts it has; `errors`: how many features failed to rebuild;
 ///   `features`: how many features it has;
 /// - `volume` (mm³), `area` (mm²): of all its parts together, or of one: `volume Part 1`;
-/// - `cx`, `cy`, `cz` (mm): the centre of mass of all its parts, or of one: `cz Part 1`.
+/// - `cx`, `cy`, `cz` (mm): the centre of mass of all its parts, or of one: `cz Part 1`;
+/// - `sketch-curves`, `sketch-circles`, `sketch-patterns`: how many curves, circles and sketch
+///   patterns (#346) the sketch being edited has.
 fn probe(world: &mut World, query: &str) -> Result<f64, String> {
     let (what, part) = match query.trim().split_once(' ') {
         Some((w, p)) => (w, Some(p.trim())),
         None => (query.trim(), None),
     };
+    if let "sketch-curves" | "sketch-circles" | "sketch-patterns" = what {
+        let s = crate::sketch_tools::session_sketch(
+            world.get_resource::<SketchSession>(),
+            world.get_resource::<ActiveDocument>(),
+        )
+        .ok_or("no sketch is being edited")?;
+        return Ok(match what {
+            "sketch-curves" => s.curves.len(),
+            "sketch-circles" => s
+                .curves
+                .values()
+                .filter(|c| matches!(c.kind, cadrs_sketch::CurveKind::Circle { .. }))
+                .count(),
+            _ => s.patterns.len(),
+        } as f64);
+    }
     if what == "features" {
         return world
             .get_resource::<ActiveDocument>()

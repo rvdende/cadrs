@@ -30,6 +30,7 @@ pub mod hit;
 pub mod infer;
 pub mod modify;
 pub mod ops;
+pub mod pattern;
 pub mod projection;
 pub mod region;
 pub mod solve;
@@ -60,6 +61,8 @@ new_key_type! {
     pub struct ConstraintId;
     /// Identifies a text entity (S16) in a [`Sketch`].
     pub struct TextId;
+    /// Identifies a sketch pattern (#346) in a [`Sketch`].
+    pub struct PatternId;
 }
 
 /// A 2D vector in sketch-plane coordinates, in millimetres.
@@ -1205,6 +1208,10 @@ pub struct Sketch {
     /// document re-evaluates those that name variables when a variable changes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expressions: Vec<(DimensionId, String)>,
+    /// Sketch patterns (#346): copies of entities in rows or round a centre, kept as the
+    /// pattern that made them so it can be edited ([`pattern`]).
+    #[serde(default, skip_serializing_if = "SlotMap::is_empty")]
+    pub patterns: SlotMap<PatternId, pattern::SketchPattern>,
 }
 
 /// A boundary imprinted from a part face's edge (S21): see [`Sketch::imprint`].
@@ -1305,6 +1312,11 @@ impl PartialEq for Sketch {
                 .iter()
                 .all(|(k, v)| other.splines.get(k) == Some(v))
             && self.expressions == other.expressions
+            && self.patterns.len() == other.patterns.len()
+            && self
+                .patterns
+                .iter()
+                .all(|(k, v)| other.patterns.get(k) == Some(v))
     }
 }
 
@@ -1400,6 +1412,7 @@ impl Sketch {
         self.splines.remove(id);
         self.dimensions.retain(|_, d| !d.kind.uses_curve(id));
         self.constraints.retain(|_, c| !c.uses_curve(id));
+        self.forget_in_patterns(Some(id), None);
         for p in used {
             if !self.point_in_use(p) {
                 self.remove_point(p);
@@ -1420,6 +1433,7 @@ impl Sketch {
         self.points.remove(id);
         self.dimensions.retain(|_, d| !d.kind.uses_point(id));
         self.constraints.retain(|_, c| !c.uses_point(id));
+        self.forget_in_patterns(None, Some(id));
         for c in users {
             self.remove_curve(c);
         }

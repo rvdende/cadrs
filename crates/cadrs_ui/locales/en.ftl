@@ -1819,6 +1819,12 @@ sketch-tool-split = Split
 sketch-tool-slot = Slot
 sketch-tool-mirror = Mirror
 sketch-tool-pattern = Pattern
+sketch-tool-linear-pattern = Linear pattern
+sketch-tool-circular-pattern = Circular pattern
+sketch-pattern-entities = Entities to pattern
+# The sketch Pattern dialog's list of picked entities; { $count } is how many.
+sketch-pattern-entity-count = { $count } selected
+sketch-pattern-center = Center point
 # Sketch constraints: their names.
 sketch-constraint-coincident = Coincident
 sketch-constraint-concentric = Concentric

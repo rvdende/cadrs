@@ -173,7 +173,11 @@ pub enum SketchTool {
     Offset,
     Slot,
     Mirror,
+    /// The sketch Linear pattern (Pattern ▾, #346): copies of the picked entities in a row (and
+    /// a second direction's columns), tied to them ([`crate::sketch_pattern`]).
     Pattern,
+    /// The sketch Circular pattern (Pattern ▾, #346): copies turned round a centre point.
+    CircularPattern,
     Dimension,
     /// A constraint tool (Constraints ▾): applies to the selection, or, with nothing selected,
     /// stays active and constrains each set of entities picked.
@@ -216,7 +220,8 @@ impl SketchTool {
             SketchTool::Offset => "common-offset",
             SketchTool::Slot => "sketch-tool-slot",
             SketchTool::Mirror => "sketch-tool-mirror",
-            SketchTool::Pattern => "sketch-tool-pattern",
+            SketchTool::Pattern => "sketch-tool-linear-pattern",
+            SketchTool::CircularPattern => "sketch-tool-circular-pattern",
             SketchTool::Dimension => "common-dimension",
             SketchTool::Constrain(k) => constraint_label_key(k),
         }
@@ -225,7 +230,19 @@ impl SketchTool {
     /// True for the tools cadrs has. The others' buttons stay disabled and their shortcuts do
     /// nothing (`intro-to-sketching-gaps.md`: a tool that is not there must not look like one).
     pub fn implemented(self) -> bool {
-        !matches!(self, SketchTool::Pattern)
+        // Every tool is built now (Pattern, the last, by #346); a new tool can still land
+        // disabled first.
+        let _ = self;
+        true
+    }
+
+    /// True for the tools that pick entities as Select does (the Pattern tools take the
+    /// entities to pattern from the selection, #346).
+    pub fn selects(self) -> bool {
+        matches!(
+            self,
+            SketchTool::Select | SketchTool::Pattern | SketchTool::CircularPattern
+        )
     }
 
     /// The toolbar button a tool belongs to (variants share their group's button).
@@ -242,6 +259,7 @@ impl SketchTool {
             SketchTool::Chamfer => SketchTool::Fillet,
             SketchTool::Slot => SketchTool::Offset,
             SketchTool::Extend | SketchTool::Split => SketchTool::Trim,
+            SketchTool::CircularPattern => SketchTool::Pattern,
             SketchTool::Constrain(_) => SketchTool::Constrain(ConstraintKind::Coincident),
             t => t,
         }
@@ -1344,6 +1362,23 @@ fn tool_variants(family: SketchTool) -> &'static [Variant] {
                 Some(SketchTool::Slot),
                 "sketch-tool-slot",
                 "slot",
+                "",
+            ),
+        ],
+        // #346: the sketch's own patterns, Linear and Circular.
+        SketchTool::Pattern => &[
+            (
+                "sketch-variant-linear-pattern",
+                Some(SketchTool::Pattern),
+                "sketch-tool-linear-pattern",
+                "sketch-linear-pattern",
+                "",
+            ),
+            (
+                "sketch-variant-circular-pattern",
+                Some(SketchTool::CircularPattern),
+                "sketch-tool-circular-pattern",
+                "sketch-circular-pattern",
                 "",
             ),
         ],
@@ -2935,8 +2970,9 @@ mod toolbar_tests {
     #[test]
     fn unimplemented_tools_are_disabled_and_their_keys_do_nothing() {
         use SketchTool as T;
-        assert!(!T::Pattern.implemented());
-        assert!(!SketchToolButton::Tool(T::Pattern).implemented());
+        // #346: Pattern is built (Linear and Circular).
+        assert!(T::Pattern.implemented());
+        assert!(SketchToolButton::Tool(T::Pattern).implemented());
         assert!(T::Spline.implemented());
         for t in [
             T::Line,
@@ -2970,6 +3006,9 @@ mod toolbar_tests {
             T::Use,
             T::Text,
             T::Constrain(ConstraintKind::Pierce),
+            // #346.
+            T::Pattern,
+            T::CircularPattern,
         ] {
             assert!(t.implemented(), "{t:?}");
         }
