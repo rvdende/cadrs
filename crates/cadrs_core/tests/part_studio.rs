@@ -664,7 +664,9 @@ fn control_arm_sketch_is_fully_defined() {
 /// save → reload unchanged.
 #[test]
 fn new_commands_undo_and_documents_round_trip() {
-    use cadrs_core::commands::{AddFeature, RenamePart, SetPartsHidden, SetSketchVisibility};
+    use cadrs_core::commands::{
+        AddFeature, RenamePart, SetPartsHidden, SetPlanesHidden, SetSketchVisibility,
+    };
     use cadrs_core::{Command, DocumentMeta, Store};
     let mut doc = Doc::new();
     let s = doc.sketch(
@@ -715,6 +717,14 @@ fn new_commands_undo_and_documents_round_trip() {
             visible: Some(true),
         },
     );
+    // #204: the default planes hidden (Front here) are the document's too.
+    check(
+        &mut doc,
+        &SetPlanesHidden {
+            element: el,
+            hidden: [false, true, false],
+        },
+    );
     check(
         &mut doc,
         &AddFeature::boolean(
@@ -742,6 +752,10 @@ fn new_commands_undo_and_documents_round_trip() {
     let props = doc.d.element(el).unwrap().part_props().to_vec();
     assert_eq!(props.len(), 2);
     assert_eq!(doc.d.element(el).unwrap().sketch_visibility(s), Some(true));
+    assert_eq!(
+        doc.d.element(el).unwrap().hidden_planes(),
+        [false, true, false]
+    );
 
     let dir = std::env::temp_dir().join(format!("cadrs-p33-roundtrip-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -750,6 +764,10 @@ fn new_commands_undo_and_documents_round_trip() {
     store.create(&doc.d, &meta).unwrap();
     let back = store.load(doc.d.id).unwrap();
     assert_eq!(back.document, doc.d);
+    assert_eq!(
+        back.document.element(el).unwrap().hidden_planes(),
+        [false, true, false]
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 

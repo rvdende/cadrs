@@ -872,6 +872,7 @@ mod migrate {
                             .collect(),
                         parts: Vec::new(),
                         sketch_visibility: Vec::new(),
+                        hidden_planes: [false; 3],
                         appearances: Vec::new(),
                         curve_appearances: Vec::new(),
                         folders: Vec::new(),

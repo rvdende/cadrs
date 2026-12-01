@@ -1,0 +1,43 @@
+// #204: which default planes are shown is saved with the document. A new document shows all
+// three; the eye on Front's row hides it, as an undoable step (Ctrl+Z shows it again, Ctrl+Y
+// hides it). Leaving for the documents page and opening the document again shows Front still
+// hidden. plane_visibility_saved_relaunch reads the same in a new app.
+Scenario(
+    start: Some("landing"),
+    steps: [
+        Click(ui("create")),
+        WaitFor("new-document"),
+        Click(ui("new-document")),
+        WaitFor("new-document-dialog"),
+        Type("Planes"),
+        Key("Enter"),
+        WaitFor("document-shell"),
+        ExpectValue("planes-shown", 3),
+        Hover(ui("feature-front")),
+        Wait(3),
+        Hover(ui("feature-front-visibility")),
+        Wait(3),
+        Click(ui("feature-front-visibility")),
+        Hover(ui("view-cube-image")),
+        ExpectValue("plane-shown Front", 0),
+        ExpectValue("planes-shown", 2),
+        Screenshot("01-front-hidden"),
+        Key("Ctrl+Z"),
+        ExpectValue("planes-shown", 3),
+        Key("Ctrl+Y"),
+        ExpectValue("plane-shown Front", 0),
+        ExpectValue("planes-shown", 2),
+        Click(ui("app-menu")),
+        Click(ui("app-documents")),
+        WaitFor("doc-row-0"),
+        DoubleClick(ui("doc-name-0")),
+        WaitFor("document-shell"),
+        ExpectValue("plane-shown Front", 0),
+        ExpectValue("plane-shown Top", 1),
+        ExpectValue("plane-shown Right", 1),
+        Screenshot("02-reopened-front-still-hidden"),
+        Click(ui("app-menu")),
+        Click(ui("app-documents")),
+        WaitFor("doc-row-0"),
+    ],
+)

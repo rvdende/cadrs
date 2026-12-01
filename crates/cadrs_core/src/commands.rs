@@ -1099,6 +1099,34 @@ impl Command for SetSketchVisibility {
     }
 }
 
+/// Hides or shows the default planes of a Part Studio (their eyes, P; #204): `hidden` says which
+/// of Top, Front and Right are hidden from now on.
+#[derive(Debug, Clone)]
+pub struct SetPlanesHidden {
+    pub element: ElementId,
+    pub hidden: [bool; 3],
+}
+
+impl Command for SetPlanesHidden {
+    fn label(&self) -> String {
+        // (It may hide one plane and show another, so neither "Hide" nor "Show".)
+        "Plane visibility".into()
+    }
+    fn scope(&self) -> Scope {
+        Scope::Element(self.element)
+    }
+    fn apply(&self, doc: &mut Document) -> Result<(), CommandError> {
+        let el = doc
+            .element_mut(self.element)
+            .ok_or(CommandError::ElementNotFound(self.element))?;
+        let ElementKind::PartStudio { hidden_planes, .. } = &mut el.kind else {
+            return Err(CommandError::Invalid("not a Part Studio".into()));
+        };
+        *hidden_planes = self.hidden;
+        Ok(())
+    }
+}
+
 /// Inserts a feature of another kind (a Boolean, a Delete part) at the end of the list, named
 /// `base N`.
 #[derive(Debug, Clone)]
