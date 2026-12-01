@@ -158,6 +158,23 @@ recorded, and if this is a loop, end it.
   `cargo run -r -- --headless --scenario <name>`, or a scenario written for the purpose.
   A request is often half there already.
 - Search open and closed issues and pull requests for the same thing.
+- Always check whether the work, or part of it, has been done or started already. An issue
+  left open does not mean nothing was done: a pull request that said `Refs #<n>` or `Part of
+  #<n>` leaves it open, and work lands under other issues' numbers. Look at all of:
+  - what refers to the issue: `gh api repos/rvdende/cadrs/issues/<n>/timeline` (cross-references),
+    and `git log --oneline origin/main --grep='#<n>'`;
+  - pull requests, open, merged and closed, about the same thing by its words, not its number:
+    `gh pr list --state all --search "<the feature's words> in:title,body"`. Read the body of
+    each that fits: what it did, and what it says it left out;
+  - every open pull request (`gh pr list --state open`): one may be changing the same code now;
+  - the recent history of the files the work would touch (`git log --oneline -15 origin/main --
+    <paths>`), and branches on origin with commits to them that main lacks
+    (`git log --oneline --remotes --not origin/main -- <paths>`). Ignore the `netron` remote's
+    history: it is the old repository's and is never merged;
+  - `issues/<n>/` in the checkout: a plan, notes or proof left by an earlier run.
+  Then build only what is still missing, on top of what is there. If an open pull request or an
+  unmerged branch already holds the work, don't do it again: finish that one if it is this
+  command's, otherwise mark the issue `waiting` with what was found.
 - Answer the three questions of "Who is deciding".
 
 Then, before any code is written, tell me what this run is about, as text in the conversation
@@ -171,7 +188,8 @@ the tool output around it:
 ====================================================================================================
 What they ask     two or three sentences, in plain words, as someone who hasn't read the issue
                   would need them: what they were doing, what went wrong or is missing
-What cadrs does   what main does today, as checked: where the feature is, or that it isn't
+What cadrs does   what main does today, as checked: where the feature is, or that it isn't,
+                  and which commits, pull requests or branches already worked on it
 The problem       question 1: the problem behind the request
 Does it fit       question 2: yes or no, and why, against what cadrs is and where it is heading
 The way           question 3: what will be built, and how it differs from what was asked
