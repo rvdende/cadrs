@@ -180,7 +180,8 @@ impl PrefsDialog {
         self.draft != self.kept
             || self.seeds != self.kept_seeds
             || self.port != self.kept.mcp.port.to_string()
-            || IpList::parse(&self.allowed).ok() != Some(self.kept.mcp.allowed)
+            || (self.draft.mcp.access == McpAccess::Allowed
+                && IpList::parse(&self.allowed).ok() != Some(self.kept.mcp.allowed))
             || parse_rotation_snap(&self.snap) != Some(self.kept.rotation_snap_degrees())
             || parse_rotation_snap(&self.tolerance)
                 != Some(self.kept.rotation_snap_tolerance_degrees())
@@ -853,6 +854,10 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
                         options(McpAccess::ALL, mcp_access_label, p.mcp.access),
                     )
                     .note("shell-prefs-mcp-access-note"),
+                ]
+                .into_iter()
+                // The addresses are asked for only where they are used.
+                .chain((p.mcp.access == McpAccess::Allowed).then(|| {
                     Row::new(
                         "pref-mcp-allowed",
                         tr("shell-prefs-mcp-allowed"),
@@ -867,8 +872,9 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
                             );
                         })),
                     )
-                    .note("shell-prefs-mcp-allowed-note"),
-                ],
+                    .note("shell-prefs-mcp-allowed-note")
+                }))
+                .collect(),
             }]
         }
     }
@@ -1330,7 +1336,14 @@ fn on_select(
         },
         _ => return,
     };
-    commands.queue(move |w: &mut World| edit(w, change));
+    // (The MCP access shows or hides its addresses: the page is made again.)
+    let remake = name.as_str() == "pref-mcp-access";
+    commands.queue(move |w: &mut World| {
+        edit(w, change);
+        if remake {
+            rebuild(w);
+        }
+    });
 }
 
 fn on_segment(ev: On<SegmentedSelect>, q: Query<&Name>, mut commands: Commands) {
@@ -1487,6 +1500,8 @@ pub fn apply(world: &mut World) -> bool {
     // go unnoticed).
     let allowed = match IpList::parse(&s.allowed) {
         Ok(list) => list,
+        // (Not asked for with another access: what was kept stays.)
+        Err(_) if s.draft.mcp.access != McpAccess::Allowed => s.kept.mcp.allowed,
         Err(what) => {
             show_section(world, Section::Assistants);
             crate::linked::toast(
