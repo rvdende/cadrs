@@ -330,6 +330,11 @@ impl Icon {
     }
 }
 
+/// An icon drawn shaded in its own colours whatever the [`IconStyle`]: a mark that must look the
+/// same everywhere (the cadrs logo in the app menu's button).
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct AlwaysColoured;
+
 /// Marks an icon drawn in its own colours: its tint's alpha fades it, its tint's colour is
 /// ignored.
 #[derive(Component, Clone, Copy, Debug, Default)]
@@ -398,6 +403,7 @@ pub fn resolve_icons(
         &mut Node,
         Option<&Children>,
         Has<SolidTint>,
+        Has<AlwaysColoured>,
     )>,
     q_accent: Query<(), With<IconAccent>>,
 ) {
@@ -407,10 +413,11 @@ pub fn resolve_icons(
     let mono = *style == IconStyle::Mono;
     let rescaled = (scale, dark, *style) != *last;
     *last = (scale, dark, *style);
-    for (entity, icon, mut image, mut node, children, solid) in &mut q {
+    for (entity, icon, mut image, mut node, children, solid, coloured) in &mut q {
         if !icon.is_changed() && !rescaled {
             continue;
         }
+        let mono = mono && !coloured;
         match atlas.scaled(&icon.name, icon.size, scale, false, dark, mono, &mut images) {
             Some(handle) => image.image = handle,
             None => warn!("unknown icon {:?}", icon.name),
