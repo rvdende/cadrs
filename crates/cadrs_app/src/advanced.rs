@@ -291,7 +291,7 @@ fn add_loft_profile(
             let Some(e) = edge_ref(cache, pick) else {
                 return false;
             };
-            let c = PathRef::Edge(e.clone());
+            let c = PathRef::Edge(e);
             let same = |a: &PathRef| matches!(a, PathRef::Edge(g) if g.edge == e.edge);
             let held = x.profiles.iter().position(|p| match p {
                 LoftProfile::Wire(w) => w.iter().any(same),
