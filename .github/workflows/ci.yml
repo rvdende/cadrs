@@ -198,7 +198,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             cmake g++ pkg-config clang mold \
-            libwayland-dev libxkbcommon-dev
+            libwayland-dev libxkbcommon-dev libfontconfig1-dev
 
       # The nightly pinned in rust-toolchain.toml (.cargo/config.toml links with mold and uses a
       # nightly flag).
@@ -258,7 +258,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             cmake g++ pkg-config clang mold \
-            libwayland-dev libxkbcommon-dev
+            libwayland-dev libxkbcommon-dev libfontconfig1-dev
 
       - name: Rust toolchain
         run: rustup toolchain install && rustc -V
