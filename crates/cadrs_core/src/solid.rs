@@ -320,7 +320,12 @@ pub struct PickIndex {
 /// changed in place once it has been picked (only its looks and connectors are), and an index
 /// whose counts no longer match is rebuilt for each pick instead.
 #[derive(Default)]
-pub struct PickCache(std::sync::OnceLock<PickIndex>);
+pub struct PickCache(
+    std::sync::OnceLock<PickIndex>,
+    /// The solid's box alone (with how many points it was made from): what a pick asks first,
+    /// of every solid, so only the ones a pick comes near get the index above.
+    std::sync::OnceLock<(usize, Option<Bounds>)>,
+);
 
 impl Clone for PickCache {
     fn clone(&self) -> Self {
@@ -1012,6 +1017,23 @@ impl Solid {
         self.pick_where(origin, dir, |_| true)
     }
 
+    /// The box around the solid, kept from its first use: a pick tests this before anything
+    /// else, so a solid the pick is nowhere near costs one box test, not an index of its faces
+    /// (issue 400: an assembly's first hover indexed every instance).
+    pub fn pick_bounds(&self) -> Option<Bounds> {
+        let (count, bounds) = self.pick_cache.1.get_or_init(|| {
+            (
+                self.positions.len(),
+                bounds_of(self.positions.iter().copied()),
+            )
+        });
+        if *count == self.positions.len() {
+            *bounds
+        } else {
+            bounds_of(self.positions.iter().copied())
+        }
+    }
+
     /// The solid's [`PickIndex`], built on first use.
     pub fn pick_index(&self) -> std::borrow::Cow<'_, PickIndex> {
         let shape = [
@@ -1077,14 +1099,13 @@ impl Solid {
         dir: Vec3,
         keep: impl Fn(&SolidFace) -> bool,
     ) -> Option<(usize, f64)> {
-        let index = self.pick_index();
-        if !index
-            .bounds
-            .as_ref()
-            .is_some_and(|b| line_hits_box(origin, dir, b))
+        if !self
+            .pick_bounds()
+            .is_some_and(|b| line_hits_box(origin, dir, &b))
         {
             return None;
         }
+        let index = self.pick_index();
         let mut best: Option<(usize, f64)> = None;
         for (fi, f) in self.faces.iter().enumerate() {
             if !index.faces[fi]

@@ -244,7 +244,7 @@ def main():
     if not binary.exists():
         sys.exit(f"{binary} isn't built: cargo build -r (or --build)")
     sizes = [int(s.replace("_", "")) for s in args.sizes.split(",") if s]
-    work = Path(args.out) if args.out else ROOT / "target/benchmark" / time.strftime("%Y%m%d-%H%M%S")
+    work = Path(args.out).resolve() if args.out else ROOT / "target/benchmark" / time.strftime("%Y%m%d-%H%M%S")
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)

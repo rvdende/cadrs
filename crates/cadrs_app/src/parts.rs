@@ -903,6 +903,20 @@ impl PartCache {
         self.parts.get(at)
     }
 
+    /// The settings a look-up for `part` searches (its appearance, its material, its name):
+    /// its own entry alone, found by id, where the look-up would otherwise go through every
+    /// part's (an assembly has an entry for every instance). A copy also takes after its seed
+    /// part, so it gets them all.
+    pub fn props_for(&self, part: &Part) -> &[cadrs_core::PartProps] {
+        if part.source.is_some() {
+            return &self.props;
+        }
+        match self.index().props.get(&part.id).copied() {
+            Some(at) => self.props.get(at).map_or(&[], std::slice::from_ref),
+            None => &[],
+        }
+    }
+
     /// A part's settings, if it has any of its own.
     pub fn props_of(&self, id: PartId) -> Option<&cadrs_core::PartProps> {
         let at = self.index().props.get(&id).copied()?;
@@ -1193,7 +1207,11 @@ impl PartCache {
             };
             return vec![FaceBase { alpha, ..*t }; part.solid.faces.len()];
         }
-        let mut bases = face_bases(part, &self.props_now(), &self.appearances_now());
+        // (Without a live preview, the part's own settings: see [`Self::props_for`].)
+        let mut bases = match self.looks_now() {
+            Some(l) => face_bases(part, &l.props, &l.features),
+            None => face_bases(part, self.props_for(part), &self.appearances),
+        };
         if self.transparent.contains(&part.id) {
             for b in &mut bases {
                 b.alpha = b.alpha.min(TRANSPARENT_ALPHA);
@@ -2519,9 +2537,19 @@ pub fn shared_faces<'a>(parts: impl Iterator<Item = &'a Part>) -> SharedFaces {
             i
         }
         const EPS: f64 = 1e-4;
-        for i in 0..faces.len() {
-            for j in i + 1..faces.len() {
-                let (a, b) = (&faces[i], &faces[j]);
+        // In order of their boxes' left sides, each compared with those its box reaches along
+        // that axis only: an assembly has thousands of faces in one plane (every part standing
+        // on a floor), few of them near each other (issue 400: every pair was 117 s at
+        // 100,000 parts).
+        let mut order: Vec<usize> = (0..faces.len()).collect();
+        order.sort_by(|a, b| faces[*a].lo[0].total_cmp(&faces[*b].lo[0]));
+        for (n, &i) in order.iter().enumerate() {
+            let a = &faces[i];
+            for &j in &order[n + 1..] {
+                let b = &faces[j];
+                if b.lo[0] >= a.hi[0] - EPS {
+                    break;
+                }
                 if a.part != b.part
                     && (0..dims).all(|k| a.lo[k] < b.hi[k] - EPS && b.lo[k] < a.hi[k] - EPS)
                 {
@@ -5019,7 +5047,7 @@ pub fn pick_opaque_face(
     let mut best: Option<(PartId, FaceName, f32)> = None;
     for part in cache.shown() {
         let clear = cache.transparent.contains(&part.id)
-            || cadrs_core::appearance::part_appearance(part, &cache.props).alpha < 255;
+            || cadrs_core::appearance::part_appearance(part, cache.props_for(part)).alpha < 255;
         if clear {
             continue;
         }
@@ -5063,18 +5091,18 @@ pub fn pick_edge_skipping(
         Option<cadrs_core::solid::EdgeCircle>,
     )> = Vec::new();
     for part in cache.pickable() {
-        let index = part.solid.pick_index();
-        if !index
-            .bounds
-            .as_ref()
-            .is_some_and(|b| near_on_screen(view, b, offset, EDGE_PICK_PX))
+        if !part
+            .solid
+            .pick_bounds()
+            .is_some_and(|b| near_on_screen(view, &b, offset, EDGE_PICK_PX))
         {
             continue;
         }
+        let index = part.solid.pick_index();
         // A clear part's edges give way to the edges seen through it (the Pneumatic Cylinder's
         // barrel over the Rear Cap's rod holes, `ex3-step14.png`).
         let clear = cache.transparent.contains(&part.id)
-            || cadrs_core::appearance::part_appearance(part, &cache.props).alpha < 255;
+            || cadrs_core::appearance::part_appearance(part, cache.props_for(part)).alpha < 255;
         let penalty = if clear { EDGE_PICK_PX } else { 0.0 };
         for (ei, e) in part.solid.edges.iter().enumerate() {
             if !index.edges[ei]
@@ -5162,10 +5190,8 @@ pub fn pick_vertex(
         .pickable()
         .filter(|part| {
             part.solid
-                .pick_index()
-                .bounds
-                .as_ref()
-                .is_some_and(|b| near_on_screen(view, b, offset, VERTEX_PICK_PX))
+                .pick_bounds()
+                .is_some_and(|b| near_on_screen(view, &b, offset, VERTEX_PICK_PX))
         })
         .flat_map(|part| {
             part.solid.vertices.iter().map(move |v| {
