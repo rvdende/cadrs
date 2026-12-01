@@ -2792,7 +2792,7 @@ fn get_ui_layout(world: &mut World, p: &tools::GetUiLayout) -> Result<Value, Str
 
 /// Sets and saves the preferences given; answers with all of them.
 fn set_preferences(world: &mut World, p: &tools::SetPreferences) -> Result<Value, String> {
-    use cadrs_core::preferences::{FrameStatsMode, GridStyle, OriginStyle};
+    use cadrs_core::preferences::{FrameStatsMode, GizmoStyle, GridStyle, IconStyle, OriginStyle};
     // All checked before any is set.
     fn code<T>(
         what: &str,
@@ -2822,8 +2822,26 @@ fn set_preferences(world: &mut World, p: &tools::SetPreferences) -> Result<Value
         FrameStatsMode::from_code,
         &["off", "fps", "details"],
     )?;
+    let gizmo = code(
+        "gizmo",
+        &p.gizmo,
+        GizmoStyle::from_code,
+        &["sphere-xyz", "onshape", "wire-cube"],
+    )?;
+    let icons = code(
+        "icons",
+        &p.icons,
+        IconStyle::from_code,
+        &["coloured", "mono"],
+    )?;
     if let Some(on) = p.vsync {
         crate::preferences_ui::set_vsync(world, on);
+    }
+    if let Some(g) = gizmo {
+        crate::preferences_ui::set_gizmo(world, g);
+    }
+    if let Some(i) = icons {
+        crate::preferences_ui::set_icons(world, i);
     }
     if let Some(g) = grid {
         crate::preferences_ui::set_grid(world, g);

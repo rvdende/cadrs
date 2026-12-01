@@ -31,7 +31,7 @@ Scenario(
         // Ordinate dimensions from the chamfered end, above Top.
         Hover(ui("drawing-dimension-caret")),
         Wait(3),
-        Click(ui("drawing-dimension-caret")),
+        Hover(ui("drawing-dimension-caret")),
         WaitFor("drawing-dim-ordinate"),
         Hover(ui("drawing-dim-ordinate")),
         Wait(5),
@@ -55,7 +55,7 @@ Scenario(
         // Baseline dimensions below Top.
         Hover(ui("drawing-dimension-caret")),
         Wait(3),
-        Click(ui("drawing-dimension-caret")),
+        Hover(ui("drawing-dimension-caret")),
         WaitFor("drawing-dim-baseline"),
         Click(ui("drawing-dim-baseline")),
         ClickWorld(30, 158),
@@ -72,7 +72,7 @@ Scenario(
         // Chamfer dimension.
         Hover(ui("drawing-dimension-caret")),
         Wait(3),
-        Click(ui("drawing-dimension-caret")),
+        Hover(ui("drawing-dimension-caret")),
         WaitFor("drawing-dim-chamfer"),
         Click(ui("drawing-dim-chamfer")),
         ClickWorld(30.5, 167.5),
@@ -84,7 +84,7 @@ Scenario(
         // Arc length on the lower round.
         Hover(ui("drawing-dimension-caret")),
         Wait(3),
-        Click(ui("drawing-dimension-caret")),
+        Hover(ui("drawing-dimension-caret")),
         WaitFor("drawing-dim-arc-length"),
         Click(ui("drawing-dim-arc-length")),
         ClickWorld(227.66, 150.34),
@@ -111,7 +111,7 @@ Scenario(
         Screenshot("09-feature-control-frame"),
         Hover(ui("drawing-gdt-caret")),
         Wait(3),
-        Click(ui("drawing-gdt-caret")),
+        Hover(ui("drawing-gdt-caret")),
         WaitFor("drawing-gdt-datum"),
         Click(ui("drawing-gdt-datum")),
         WaitFor("datum-card"),
@@ -120,7 +120,7 @@ Scenario(
         Key("Escape"),
         Hover(ui("drawing-gdt-caret")),
         Wait(3),
-        Click(ui("drawing-gdt-caret")),
+        Hover(ui("drawing-gdt-caret")),
         WaitFor("drawing-gdt-datum"),
         Click(ui("drawing-gdt-datum")),
         WaitFor("datum-card"),

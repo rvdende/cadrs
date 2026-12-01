@@ -201,7 +201,9 @@ Scenario(
         Screenshot("07b-sketch-below-hole-fails"),
         Key("Ctrl+Z"),
         // Step 7 (PS17.7): Chamfer, Distance and angle 2 mm × 45°.
-        Click(ui("chamfer")),
+        // (Fillet and Chamfer share a toolbar button: its menu opens on hover.)
+        Hover(ui("edge-tool")),
+        Click(ui("edge-tool-menu-chamfer")),
         WaitFor("chamfer-dialog"),
         Click(xyz(-15, -40, 46)),
         Click(xyz(45, -40, 46)),
@@ -216,7 +218,9 @@ Scenario(
         Screenshot("08-chamfer-distance-angle"),
         Click(ui("chamfer-dialog-accept")),
         // Step 8 (PS17.8): Fillet 1, three bottom edges, R1, overflow on.
-        Click(ui("fillet")),
+        // (Fillet and Chamfer share a toolbar button: its menu opens on hover.)
+        Hover(ui("edge-tool")),
+        Click(ui("edge-tool-menu-fillet")),
         WaitFor("fillet-dialog"),
         Click(xyz(55, -100, 0)),
         Click(xyz(49.142, -194.142, 0)),
@@ -230,7 +234,9 @@ Scenario(
         Screenshot("09-fillet-bottom-r1"),
         Click(ui("fillet-dialog-accept")),
         // Step 9 (PS17.9): Fillet 2 on the slope's edge: Radius 3, then Width 3.
-        Click(ui("fillet")),
+        // (Fillet and Chamfer share a toolbar button: its menu opens on hover.)
+        Hover(ui("edge-tool")),
+        Click(ui("edge-tool-menu-fillet")),
         WaitFor("fillet-dialog"),
         Click(xyz(55, -140, 36)),
         Click(ui("fillet-size-field")),

@@ -818,8 +818,9 @@ pub fn glyph_groups(s: &Sketch) -> Vec<(Host, Vec<GroupGlyph>)> {
             | ConstraintOf::EqualDistance(..)
             | ConstraintOf::Use(..)
             | ConstraintOf::TextAspect(..)
-            // (Quiet: a pattern's copies show the pattern, not a glyph per point.)
-            | ConstraintOf::PatternCopy(..) => {}
+            // A sketch pattern's ties (#346) are drawn as no glyph.
+            | ConstraintOf::Patterned(..)
+            | ConstraintOf::PatternedRadius(..) => {}
         }
     }
     groups

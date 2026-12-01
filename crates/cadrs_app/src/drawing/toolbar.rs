@@ -132,35 +132,8 @@ fn sync_tool_buttons(
     }
 }
 
-/// Width (px) of the ▾ part at the right of a dropdown tool button.
-const CARET_WIDTH: f32 = 16.0;
-
-/// Whether the click on `button` was on its ▾.
-fn on_caret(world: &mut World, button: Entity) -> bool {
-    // The mouse pointer's own location (the viewport's copy isn't kept on Drawing tabs).
-    use bevy::picking::pointer::{PointerId, PointerLocation};
-    let mut q = world.query::<(&PointerId, &PointerLocation)>();
-    let x = q
-        .iter(world)
-        .find(|(id, _)| **id == PointerId::Mouse)
-        .and_then(|(_, l)| l.location.as_ref().map(|l| l.position.x))
-        .unwrap_or_else(|| {
-            world
-                .resource::<crate::viewport::ViewportDrag>()
-                .pointer()
-                .x
-        });
-    world
-        .get::<ComputedNode>(button)
-        .zip(world.get::<bevy::ui::UiGlobalTransform>(button))
-        .is_some_and(|(n, t)| {
-            let s = n.inverse_scale_factor();
-            x >= (t.translation.x + n.size().x / 2.0) * s - CARET_WIDTH
-        })
-}
-
 /// What a toolbar click does.
-fn start_tool(world: &mut World, name: &str, button: Entity) {
+fn start_tool(world: &mut World, name: &str) {
     let current = world.resource::<DrawingUi>().tool;
     let choices = *world.resource::<ToolChoices>();
     super::notes::commit_edit(world);
@@ -216,10 +189,6 @@ fn start_tool(world: &mut World, name: &str, button: Entity) {
         _ => {}
     }
     match name {
-        "drawing-detail-view" if on_caret(world, button) => {
-            super::annotations::open_tool_menu(world, button, name);
-            return;
-        }
         "drawing-detail-view" => {
             super::view_kind_tools::start(world, choices.view_kind);
             return;
@@ -231,10 +200,6 @@ fn start_tool(world: &mut World, name: &str, button: Entity) {
         _ => {}
     }
     let annotation = match name {
-        "drawing-dimension" | "drawing-centerline" | "drawing-gdt" if on_caret(world, button) => {
-            super::annotations::open_tool_menu(world, button, name);
-            return;
-        }
         "drawing-dimension" => Some(AnnTool::Dimension(choices.dimension)),
         "drawing-centerline" => Some(AnnTool::Centerline(choices.centerline)),
         "drawing-hole-callout" => Some(AnnTool::HoleCallout),
@@ -418,16 +383,30 @@ pub fn drawing_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
         for (name, icon, dropdown, tip) in group.iter() {
             if ENABLED.contains(name) {
                 let n: &'static str = name;
-                tb.spawn((
+                let mut button = tb.spawn((
                     ToolButton::new(*name, *icon)
                         .dropdown(*dropdown)
                         .tooltip(tr(tip))
                         .build(t),
-                    observe(move |a: On<Activate>, mut commands: Commands| {
-                        let button = a.entity;
-                        commands.queue(move |w: &mut World| start_tool(w, n, button));
+                    observe(move |_: On<Activate>, mut commands: Commands| {
+                        commands.queue(move |w: &mut World| start_tool(w, n));
                     }),
                 ));
+                if *dropdown {
+                    // Its menu of variants opens as the pointer comes over it; its click
+                    // starts the one it shows.
+                    button.insert((
+                        cadrs_ui::HoverMenu,
+                        observe(
+                            move |ev: On<cadrs_ui::HoverMenuRequested>, mut commands: Commands| {
+                                let button = ev.entity;
+                                commands.queue(move |w: &mut World| {
+                                    super::annotations::open_tool_menu(w, button, n)
+                                });
+                            },
+                        ),
+                    ));
+                }
                 continue;
             }
             tb.spawn(

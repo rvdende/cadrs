@@ -46,6 +46,7 @@ impl Plugin for PreferencesPlugin {
                     apply_ui_scale,
                     apply_vsync,
                     apply_language,
+                    apply_icon_style,
                     save_color_scheme,
                 ),
             );
@@ -71,6 +72,18 @@ fn apply_language(prefs: Res<LocalPreferences>, mut commands: Commands) {
                 crate::linked::toast(world, tr("preferences-language-later"));
             }
         });
+    }
+}
+
+/// Icons are drawn as the preferences say (at start, and when the Preferences dialog changes
+/// it: every icon shown follows at once).
+fn apply_icon_style(prefs: Res<LocalPreferences>, mut style: ResMut<cadrs_ui::IconStyle>) {
+    let want = match prefs.0.icons {
+        cadrs_core::preferences::IconStyle::Coloured => cadrs_ui::IconStyle::Coloured,
+        cadrs_core::preferences::IconStyle::Mono => cadrs_ui::IconStyle::Mono,
+    };
+    if *style != want {
+        *style = want;
     }
 }
 
@@ -325,6 +338,16 @@ pub fn set_last_slicer(world: &mut World, id: u8) {
     }
 }
 
+/// Remembers the tool picked from the toolbar's Fillet and Chamfer button, which the button
+/// starts and shows from then on.
+pub fn set_edge_tool(world: &mut World, tool: cadrs_core::preferences::EdgeTool) {
+    let prefs = &mut world.resource_mut::<LocalPreferences>().0;
+    if prefs.edge_tool != tool {
+        prefs.edge_tool = tool;
+        save(world);
+    }
+}
+
 /// Whether cadrs goes online as soon as it starts, saved (the network button's menu).
 pub fn set_autoconnect_p2p(world: &mut World, on: bool) {
     world.resource_mut::<LocalPreferences>().0.autoconnect_p2p = on;
@@ -361,6 +384,18 @@ pub fn set_grid(world: &mut World, grid: GridStyle) {
 /// Sets and saves how the origin is drawn (scenarios, `set_preferences`).
 pub fn set_origin(world: &mut World, origin: OriginStyle) {
     world.resource_mut::<LocalPreferences>().0.origin = origin;
+    save(world);
+}
+
+/// Sets and saves the navigation gizmo's style (scenarios, `set_preferences`).
+pub fn set_gizmo(world: &mut World, gizmo: cadrs_core::preferences::GizmoStyle) {
+    world.resource_mut::<LocalPreferences>().0.gizmo = gizmo;
+    save(world);
+}
+
+/// Sets and saves how icons are drawn (scenarios, `set_preferences`).
+pub fn set_icons(world: &mut World, icons: cadrs_core::preferences::IconStyle) {
+    world.resource_mut::<LocalPreferences>().0.icons = icons;
     save(world);
 }
 

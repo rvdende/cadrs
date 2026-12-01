@@ -35,7 +35,9 @@ let html: String = UNDO.current_color();
 
 The icons are drawn in Rust by the generator in `crates/cadrs_icons_gen` (not published).
 
-- `icons/*.svg`, `icons/dark/*.svg`, `src/generated.rs`: generated; don't edit by hand.
+- `icons/*.svg`, `icons/dark/*.svg`, `icons/mono/*.svg`, `src/generated.rs`: generated; don't
+  edit by hand. `icons/mono/` holds the one-colour line drawings of the solid and sketch icons
+  (`Icon::mono`), for a mono icon style.
 - `cadrs_icons_gen/src/common.rs`: the palette, the drawing conventions for each kind, and the SVG
   and geometry helpers. `src/palette.rs` holds the crate's `Rgb` and `Palette`; the generator
   includes it too, and a test keeps the two palettes in step.

@@ -87,6 +87,7 @@ impl Plugin for SketchPlugin {
             .add_observer(on_plane_clear)
             .add_observer(on_checkbox)
             .add_observer(on_tool_button)
+            .add_observer(on_tool_button_hover)
             .add_observer(on_tool_menu);
     }
 }
@@ -172,9 +173,10 @@ pub enum SketchTool {
     Offset,
     Slot,
     Mirror,
-    /// A sketch Linear pattern (#346, [`crate::sketch_pattern`]): the Pattern ▾ button's first.
+    /// The sketch Linear pattern (Pattern ▾, #346): copies of the picked entities in a row (and
+    /// a second direction's columns), tied to them ([`crate::sketch_pattern`]).
     Pattern,
-    /// A sketch Circular pattern (#346): Pattern ▾.
+    /// The sketch Circular pattern (Pattern ▾, #346): copies turned round a centre point.
     CircularPattern,
     Dimension,
     /// A constraint tool (Constraints ▾): applies to the selection, or, with nothing selected,
@@ -218,8 +220,8 @@ impl SketchTool {
             SketchTool::Offset => "common-offset",
             SketchTool::Slot => "sketch-tool-slot",
             SketchTool::Mirror => "sketch-tool-mirror",
-            SketchTool::Pattern => "sketch-toolbar-linear-pattern",
-            SketchTool::CircularPattern => "sketch-toolbar-circular-pattern",
+            SketchTool::Pattern => "sketch-tool-linear-pattern",
+            SketchTool::CircularPattern => "sketch-tool-circular-pattern",
             SketchTool::Dimension => "common-dimension",
             SketchTool::Constrain(k) => constraint_label_key(k),
         }
@@ -228,7 +230,19 @@ impl SketchTool {
     /// True for the tools cadrs has. The others' buttons stay disabled and their shortcuts do
     /// nothing (`intro-to-sketching-gaps.md`: a tool that is not there must not look like one).
     pub fn implemented(self) -> bool {
+        // Every tool is built now (Pattern, the last, by #346); a new tool can still land
+        // disabled first.
+        let _ = self;
         true
+    }
+
+    /// True for the tools that pick entities as Select does (the Pattern tools take the
+    /// entities to pattern from the selection, #346).
+    pub fn selects(self) -> bool {
+        matches!(
+            self,
+            SketchTool::Select | SketchTool::Pattern | SketchTool::CircularPattern
+        )
     }
 
     /// The toolbar button a tool belongs to (variants share their group's button).
@@ -938,11 +952,9 @@ pub(crate) fn sketch_keys(
     frame: Res<bevy::diagnostic::FrameCount>,
     mut dim: ResMut<crate::sketch_dimension::DimensionTool>,
     mut regions: ResMut<crate::region_select::SketchRegionSelection>,
-    (text, search, pattern, pattern_closed, mut commands): (
+    (text, search, mut commands): (
         Res<crate::sketch_text::TextEditing>,
         Res<crate::search_tools::SearchClosedFrame>,
-        Option<Res<crate::sketch_pattern::PatternSession>>,
-        Option<Res<crate::sketch_pattern::ClosedFrame>>,
         Commands,
     ),
 ) {
@@ -972,20 +984,6 @@ pub(crate) fn sketch_keys(
         // The Text dialog takes Enter and Esc while it is open (S16.1), and the one that closed
         // it.
         if text.closed_frame == Some(frame.0) {
-            continue;
-        }
-        // So does a sketch pattern's (#346).
-        if pattern_closed.as_ref().is_some_and(|c| c.0 == frame.0) {
-            continue;
-        }
-        if pattern.is_some() {
-            match k.shortcut_code() {
-                KeyCode::Enter | KeyCode::NumpadEnter => {
-                    commands.queue(crate::sketch_pattern::accept)
-                }
-                KeyCode::Escape => commands.queue(crate::sketch_pattern::close),
-                _ => {}
-            }
             continue;
         }
         if text.open.is_some() {
@@ -1367,19 +1365,19 @@ fn tool_variants(family: SketchTool) -> &'static [Variant] {
                 "",
             ),
         ],
-        // Pattern ▾ (#346): Linear and Circular.
+        // #346: the sketch's own patterns, Linear and Circular.
         SketchTool::Pattern => &[
             (
                 "sketch-variant-linear-pattern",
                 Some(SketchTool::Pattern),
-                "sketch-toolbar-linear-pattern",
-                "sketch-pattern",
+                "sketch-tool-linear-pattern",
+                "sketch-linear-pattern",
                 "",
             ),
             (
                 "sketch-variant-circular-pattern",
                 Some(SketchTool::CircularPattern),
-                "sketch-toolbar-circular-pattern",
+                "sketch-tool-circular-pattern",
                 "sketch-circular-pattern",
                 "",
             ),
@@ -1576,69 +1574,18 @@ pub(crate) fn choose_variant(world: &mut World, button: Entity, tool: SketchTool
     }
 }
 
-/// Width (px) of the ▾ part at the right of a dropdown tool button.
-const CARET_WIDTH: f32 = 16.0;
-
-#[allow(clippy::too_many_arguments)]
+/// A tool button's click: the tool it shows becomes the active one (again: back to Select).
 fn on_tool_button(
     a: On<Activate>,
-    q: Query<(
-        &SketchToolButton,
-        &ComputedNode,
-        &bevy::ui::UiGlobalTransform,
-    )>,
-    drag: Res<crate::viewport::ViewportDrag>,
+    q: Query<&SketchToolButton>,
     mut tool: ResMut<ActiveSketchTool>,
-    theme: Res<Theme>,
     mut commands: Commands,
 ) {
-    let Ok((b, node, transform)) = q.get(a.entity) else {
+    let Ok(b) = q.get(a.entity) else {
         return;
     };
     match *b {
         SketchToolButton::Tool(t) => {
-            let variants = tool_variants(t.family());
-            let s = node.inverse_scale_factor();
-            let right = (transform.translation.x + node.size().x / 2.0) * s;
-            if !variants.is_empty() && drag.pointer().x >= right - CARET_WIDTH {
-                // The ▾: choose a variant.
-                let constraints = matches!(t, SketchTool::Constrain(_));
-                let width = if constraints { 225.0 } else { 190.0 };
-                // Shortcuts as keycaps, like Onshape's tool menus.
-                let mut menu = Menu::new("sketch-tool-menu")
-                    .min_width(width)
-                    .keycap_shortcuts();
-                if constraints {
-                    // Dark 18 px icons, 35 px rows and keycap shortcuts
-                    // (`constraints/constraints-01.png`).
-                    menu = menu
-                        .item_height(35.0)
-                        .icon_size(18.0)
-                        .strong_icons()
-                        .keycap_shortcuts();
-                }
-                for (name, variant, label, icon_name, key) in variants {
-                    let mut item = MenuItem::new(*name, tr(label))
-                        .icon(*icon_name)
-                        .disabled(variant.is_none());
-                    if !key.is_empty() {
-                        item = item.shortcut(*key);
-                    }
-                    menu = menu.item(item);
-                }
-                // Opened at the window root: the toolbar row clips its children.
-                let left = (transform.translation.x - node.size().x / 2.0) * s;
-                let bottom = (transform.translation.y + node.size().y / 2.0) * s;
-                let anchor = cadrs_ui::open_context_menu(
-                    &mut commands,
-                    Vec2::new(left, bottom + 2.0),
-                    menu.build(&theme),
-                );
-                commands
-                    .entity(anchor)
-                    .insert((ToolMenuFor(a.entity), DespawnOnExit(AppState::Document)));
-                return;
-            }
             tool.tool = if tool.tool == t {
                 SketchTool::Select
             } else {
@@ -1650,6 +1597,63 @@ fn on_tool_button(
         SketchToolButton::Other(_) => {}
         SketchToolButton::InsertDxf => commands.queue(crate::sketch_dxf::open),
     }
+}
+
+/// The pointer came over a tool button with variants: its menu opens, to choose one.
+fn on_tool_button_hover(
+    ev: On<cadrs_ui::HoverMenuRequested>,
+    q: Query<(
+        &SketchToolButton,
+        &ComputedNode,
+        &bevy::ui::UiGlobalTransform,
+    )>,
+    theme: Res<Theme>,
+    mut commands: Commands,
+) {
+    let Ok((SketchToolButton::Tool(t), node, transform)) = q.get(ev.entity) else {
+        return;
+    };
+    let variants = tool_variants(t.family());
+    if variants.is_empty() {
+        return;
+    }
+    let constraints = matches!(t, SketchTool::Constrain(_));
+    let width = if constraints { 225.0 } else { 190.0 };
+    // Shortcuts as keycaps, like Onshape's tool menus.
+    let mut menu = Menu::new("sketch-tool-menu")
+        .min_width(width)
+        .keycap_shortcuts();
+    if constraints {
+        // Dark 18 px icons, 35 px rows and keycap shortcuts
+        // (`constraints/constraints-01.png`).
+        menu = menu
+            .item_height(35.0)
+            .icon_size(18.0)
+            .strong_icons()
+            .keycap_shortcuts();
+    }
+    for (name, variant, label, icon_name, key) in variants {
+        let mut item = MenuItem::new(*name, tr(label))
+            .icon(*icon_name)
+            .disabled(variant.is_none());
+        if !key.is_empty() {
+            item = item.shortcut(*key);
+        }
+        menu = menu.item(item);
+    }
+    // Opened at the window root: the toolbar row clips its children.
+    let s = node.inverse_scale_factor();
+    let left = (transform.translation.x - node.size().x / 2.0) * s;
+    let bottom = (transform.translation.y + node.size().y / 2.0) * s;
+    let anchor = cadrs_ui::open_hover_menu(
+        &mut commands,
+        ev.entity,
+        Vec2::new(left, bottom + 2.0),
+        menu.build(&theme),
+    );
+    commands
+        .entity(anchor)
+        .insert((ToolMenuFor(ev.entity), DespawnOnExit(AppState::Document)));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2273,19 +2277,26 @@ fn spawn_sketch_tool(
     tip: &str,
     button: SketchToolButton,
 ) {
+    // The corner is marked only where there is a menu of variants to open.
+    let dropdown = dropdown
+        && matches!(button, SketchToolButton::Tool(tool) if !tool_variants(tool.family()).is_empty());
     let mut visuals = tool_visuals(t);
     // Greyed out while the sketch waits for its plane (`screens/07`); `sync_sketch_toolbar`
     // switches unavailable tools to the toolbar's disabled grey once it has one.
     visuals.foreground.disabled = waiting_grey();
-    tb.spawn((
+    let mut spawned = tb.spawn((
         ToolButton::new(name, icon_name)
             .dropdown(dropdown)
             .disabled(true)
             .tooltip(tr(tip))
             .build(t),
         button,
-    ))
-    .insert(visuals);
+    ));
+    spawned.insert(visuals);
+    if dropdown {
+        // Its menu opens as the pointer comes over it ([`on_tool_button_hover`]).
+        spawned.insert(cadrs_ui::HoverMenu);
+    }
 }
 
 /// The sketch toolbar while the sketch waits for its plane: much lighter than a disabled tool
@@ -2966,6 +2977,9 @@ mod toolbar_tests {
     #[test]
     fn unimplemented_tools_are_disabled_and_their_keys_do_nothing() {
         use SketchTool as T;
+        // #346: Pattern is built (Linear and Circular).
+        assert!(T::Pattern.implemented());
+        assert!(SketchToolButton::Tool(T::Pattern).implemented());
         assert!(T::Spline.implemented());
         for t in [
             T::Line,
@@ -3001,6 +3015,9 @@ mod toolbar_tests {
             T::Use,
             T::Text,
             T::Constrain(ConstraintKind::Pierce),
+            // #346.
+            T::Pattern,
+            T::CircularPattern,
         ] {
             assert!(t.implemented(), "{t:?}");
         }

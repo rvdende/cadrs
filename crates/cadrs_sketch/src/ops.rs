@@ -135,6 +135,23 @@ pub enum SketchOp {
         axis: CurveRef,
         curves: Vec<CurveId>,
     },
+    /// Patterns curves and lone points (the sketch Pattern tool, #346): copies in rows or round
+    /// a centre, each tied to the seed so editing the seed moves them (see
+    /// [`crate::pattern::add`]).
+    AddPattern {
+        kind: crate::pattern::PatternKind,
+        curves: Vec<CurveId>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        points: Vec<PointId>,
+    },
+    /// Changes a sketch pattern's count, spacing, direction or angle: its copies are made
+    /// again from the seed ([`crate::pattern::edit`]).
+    EditPattern {
+        id: crate::PatternId,
+        kind: crate::pattern::PatternKind,
+    },
+    /// Deletes a sketch pattern and its copies, keeping the seed ([`crate::pattern::delete`]).
+    DeletePattern { id: crate::PatternId },
     /// Offsets a chain of curves (from [`crate::edit::chain_of`]) by `distance`, to the left of
     /// its direction of travel or the right, with a driving offset dimension whose label sits
     /// at `label` (its `offset`, `along`). See [`crate::edit::offset`].
@@ -256,24 +273,6 @@ pub enum SketchOp {
         left: bool,
         label: (f64, f64),
     },
-    /// A sketch pattern (#346) of the curves `seeds`: copies in a row, a grid or round a
-    /// centre, held where `kind` puts them as the seeds change ([`crate::pattern`]).
-    AddPattern {
-        seeds: Vec<CurveId>,
-        kind: crate::pattern::PatternKind,
-    },
-    /// Changes a sketch pattern's parameters (and its seeds, when given): its copies are made
-    /// again.
-    EditPattern {
-        pattern: crate::PatternId,
-        kind: crate::pattern::PatternKind,
-        seeds: Option<Vec<CurveId>>,
-    },
-    /// Deletes a sketch pattern: its copies with it, or kept as free curves (`keep_copies`).
-    DeletePattern {
-        pattern: crate::PatternId,
-        keep_copies: bool,
-    },
     /// Several edits as one command (a tool adding geometry together with its automatic
     /// constraints). The label is the first edit's.
     Batch(Vec<SketchOp>),
@@ -322,6 +321,13 @@ impl SketchOp {
             SketchOp::SetDimensionExpr { .. } => "Edit dimension".into(),
             SketchOp::AddConstraints(_) => "Add constraints".into(),
             SketchOp::Mirror { .. } => "Mirror".into(),
+            SketchOp::AddPattern {
+                kind: crate::pattern::PatternKind::Linear { .. },
+                ..
+            } => "Linear pattern".into(),
+            SketchOp::AddPattern { .. } => "Circular pattern".into(),
+            SketchOp::EditPattern { .. } => "Edit pattern".into(),
+            SketchOp::DeletePattern { .. } => "Delete pattern".into(),
             SketchOp::Offset { .. } => "Offset".into(),
             SketchOp::Scale { .. } => "Scale sketch".into(),
             SketchOp::AddPoint { .. } => "Add point".into(),
@@ -341,13 +347,6 @@ impl SketchOp {
             SketchOp::NormalToPlane { .. } => "Add normal".into(),
             SketchOp::Paste { .. } => "Paste sketch".into(),
             SketchOp::OffsetLoop { .. } => "Offset".into(),
-            SketchOp::AddPattern {
-                kind: crate::pattern::PatternKind::Linear { .. },
-                ..
-            } => "Linear pattern".into(),
-            SketchOp::AddPattern { .. } => "Circular pattern".into(),
-            SketchOp::EditPattern { .. } => "Edit pattern".into(),
-            SketchOp::DeletePattern { .. } => "Delete pattern".into(),
             // The edit itself, not the part edges it uses on the way.
             SketchOp::Batch(ops) => ops
                 .iter()
@@ -663,24 +662,6 @@ impl SketchOp {
     /// Applies the edit without solving.
     pub(crate) fn apply_raw(&self, s: &mut Sketch) -> Result<(), String> {
         match self {
-            SketchOp::AddPattern { seeds, kind } => {
-                crate::pattern::add_pattern(s, seeds, *kind).map(|_| ())
-            }
-            SketchOp::EditPattern {
-                pattern,
-                kind,
-                seeds,
-            } => crate::pattern::set_pattern(s, *pattern, *kind, seeds.as_deref()),
-            SketchOp::DeletePattern {
-                pattern,
-                keep_copies,
-            } => {
-                if !s.patterns.contains_key(*pattern) {
-                    return Err("the pattern is gone".into());
-                }
-                crate::pattern::remove_pattern(s, *pattern, *keep_copies);
-                Ok(())
-            }
             SketchOp::AddSpline {
                 points,
                 periodic,
@@ -1010,6 +991,13 @@ impl SketchOp {
                 Ok(())
             }
             SketchOp::Mirror { axis, curves } => crate::edit::mirror(s, *axis, curves).map(|_| ()),
+            SketchOp::AddPattern {
+                kind,
+                curves,
+                points,
+            } => crate::pattern::add(s, *kind, curves, points).map(|_| ()),
+            SketchOp::EditPattern { id, kind } => crate::pattern::edit(s, *id, *kind),
+            SketchOp::DeletePattern { id } => crate::pattern::delete(s, *id),
             SketchOp::Offset {
                 chain,
                 distance,

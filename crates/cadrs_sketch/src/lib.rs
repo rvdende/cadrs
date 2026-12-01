@@ -1208,8 +1208,8 @@ pub struct Sketch {
     /// document re-evaluates those that name variables when a variable changes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expressions: Vec<(DimensionId, String)>,
-    /// Sketch patterns (#346): seed curves and their copies, which the solver keeps where the
-    /// pattern puts them ([`pattern`]).
+    /// Sketch patterns (#346): copies of entities in rows or round a centre, kept as the
+    /// pattern that made them so it can be edited ([`pattern`]).
     #[serde(default, skip_serializing_if = "SlotMap::is_empty")]
     pub patterns: SlotMap<PatternId, pattern::SketchPattern>,
 }
@@ -1321,6 +1321,26 @@ impl PartialEq for Sketch {
 }
 
 impl Sketch {
+    /// Whether any dimension's label has been put somewhere ([`Dimension::offset`],
+    /// [`Dimension::along`]).
+    pub fn has_label_places(&self) -> bool {
+        self.dimensions
+            .values()
+            .any(|d| d.offset != 0.0 || d.along != 0.0)
+    }
+
+    /// The sketch with every dimension's label where a new one's is: what the sketch draws and
+    /// what is built from it, without where its dimensions happen to be written. Two sketches
+    /// that differ only there are the same geometry.
+    pub fn without_label_places(&self) -> Sketch {
+        let mut s = self.clone();
+        for d in s.dimensions.values_mut() {
+            d.offset = 0.0;
+            d.along = 0.0;
+        }
+        s
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -1392,13 +1412,11 @@ impl Sketch {
         self.splines.remove(id);
         self.dimensions.retain(|_, d| !d.kind.uses_curve(id));
         self.constraints.retain(|_, c| !c.uses_curve(id));
+        self.forget_in_patterns(Some(id), None);
         for p in used {
             if !self.point_in_use(p) {
                 self.remove_point(p);
             }
-        }
-        if !self.patterns.is_empty() {
-            pattern::curve_removed(self, id);
         }
         Some(curve)
     }
@@ -1415,11 +1433,9 @@ impl Sketch {
         self.points.remove(id);
         self.dimensions.retain(|_, d| !d.kind.uses_point(id));
         self.constraints.retain(|_, c| !c.uses_point(id));
+        self.forget_in_patterns(None, Some(id));
         for c in users {
             self.remove_curve(c);
-        }
-        if !self.patterns.is_empty() {
-            pattern::point_removed(self, id);
         }
     }
 

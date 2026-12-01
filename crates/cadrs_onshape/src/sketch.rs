@@ -17,7 +17,7 @@ use cadrs_core::command::CommandError;
 use cadrs_core::commands::{AddSketch, EditSketch, RenameFeature};
 use cadrs_core::ids::{ElementId, FeatureId};
 use cadrs_sketch::constraint::{ConstraintOf, ConstraintSpec, CurveSpec, Orient, PointSpec};
-use cadrs_sketch::pattern::{PatternDirection, PatternKind};
+use cadrs_sketch::pattern::{Direction, PatternKind};
 use cadrs_sketch::{
     CurveId, CurveKind, CurveRef, Dimension, DimensionKind, PlaneFrame, PlaneRef, PointId,
     PointRef, Sketch, SketchOp, Vec2, Vec3,
@@ -3278,7 +3278,7 @@ fn make_native(
             .unwrap_or_default()
     };
     // A direction along a sketch axis is the axis; another a construction line.
-    let mut direction = |d: Vec2, count: u32| -> Result<PatternDirection, CommandError> {
+    let mut direction = |d: Vec2, count: u32| -> Result<Direction, CommandError> {
         let len = d.length();
         let (axis, flip) = if d.y.abs() < 1e-9 {
             (cadrs_sketch::CurveRef::XAxis, d.x < 0.0)
@@ -3304,11 +3304,11 @@ fn make_native(
                 .ok_or_else(|| CommandError::Invalid("no direction line".into()))?;
             (cadrs_sketch::CurveRef::Curve(line), false)
         };
-        Ok(PatternDirection {
+        // (Against the axis's direction: a negative spacing.)
+        Ok(Direction {
             axis,
             count,
-            spacing: len,
-            flip,
+            spacing: if flip { -len } else { len },
         })
     };
     let first = direction(n.d1, n.n1)?;
@@ -3321,35 +3321,43 @@ fn make_native(
         element: el,
         feature: id,
         op: SketchOp::AddPattern {
-            seeds: seeds.clone(),
-            kind: PatternKind::Linear {
-                first,
-                second,
-                centered: false,
-            },
+            kind: PatternKind::Linear { first, second },
+            curves: seeds.clone(),
+            points: Vec::new(),
         },
     })?;
     let g = sketch_of(s, el, id)?;
-    let Some(p) = g.patterns.values().find(|p| p.seeds == seeds) else {
+    let Some(p) = g.patterns.values().find(|p| p.curves == seeds) else {
         return Err(CommandError::Invalid("the pattern was not made".into()));
     };
     for (oid, seed_oid, i, j) in &n.copies {
         let Some(seed) = map.curves.get(seed_oid).copied() else {
             continue;
         };
-        let Some(copy) = p.copies.iter().find(|c| (c.i, c.j) == (*i, *j)) else {
+        // An instance's curves follow the seed's order.
+        let Some(at) = p.curves.iter().position(|c| *c == seed) else {
             continue;
         };
-        let Some(&(_, k)) = copy.curves.iter().find(|x| x.0 == seed) else {
+        let Some(inst) = p
+            .instances
+            .iter()
+            .find(|x| (i32::from(x.i), i32::from(x.j)) == (*i, *j))
+        else {
+            continue;
+        };
+        let Some(&k) = inst.curves.get(at) else {
             continue;
         };
         map.curves.insert(oid.clone(), k);
         if map.reversed.contains(&seed) {
             map.reversed.insert(k);
         }
+        // A copy's points stand in its seed's order.
+        let (seed_pts, copy_pts) = (g.curve_points(seed), g.curve_points(k));
         for suffix in [".start", ".end", ".center"] {
             if let Some(ps) = map.points.get(&format!("{seed_oid}{suffix}")).copied()
-                && let Some(&(_, pc)) = copy.points.iter().find(|x| x.0 == ps)
+                && let Some(n) = seed_pts.iter().position(|q| *q == ps)
+                && let Some(&pc) = copy_pts.get(n)
             {
                 map.points.insert(format!("{oid}{suffix}"), pc);
             }

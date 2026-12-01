@@ -375,18 +375,18 @@ pub enum Kind {
     /// `[p, q, c, m, minor]`: the sine of the angle between the line `q`→`p` and the normal of
     /// the ellipse (center `c`, major point `m`, minor radius) at `p` (the line's end on it).
     EllipseNormal,
+    /// `[p, q, a1, b1, a2, b2]` (coordinate `k`): `q − p − n1·û1 − n2·û2`, where `ûn` is the
+    /// unit direction of the line `an`–`bn` (a linear sketch pattern's instance, #346).
+    PatternShift(usize, f64, f64),
+    /// `[p, q, c]` (coordinate `k`): `q − c − R(θ)(p − c)` (a circular sketch pattern's
+    /// instance, turned `θ` radians round `c`, #346).
+    PatternTurn(usize, f64),
     /// `[side a…, side b…]`: the sum of the two sides' curvatures leaving their joint (G2: the
     /// curvature carries on through it, S12.14).
     Curvature(Kap, Kap),
     /// `[a…, b…]` (four inputs each): the angle between the direction `a` leaves a joint in and
     /// the reverse of `b`'s: 0 when the curve runs smoothly through (G1), never at a cusp.
     Smooth(Tg, Tg),
-    /// `[p, q, a1, b1, a2, b2]` (one coordinate, `axis` 0 or 1): `p − q − s1·u1 − s2·u2`, the
-    /// `u`s the unit directions `b − a` (a linear sketch pattern's copy, #346).
-    PatternStep(f64, f64, usize),
-    /// `[p, q, c]` (one coordinate, `axis`): `p` minus `q` turned about `c` by the angle
-    /// (radians; a circular sketch pattern's copy, #346).
-    PatternTurn(f64, usize),
 }
 
 fn pt(x: &[D], i: usize) -> P2 {
@@ -424,6 +424,34 @@ impl Kind {
                 d.cross(p.sub(a)) / l
             }
             Kind::PointCircle(r) => pt(x, 0).sub(pt(x, 2)).len() - r.eval(&x[4..]),
+            Kind::PatternShift(k, n1, n2) => {
+                let (p, q) = (pt(x, 0), pt(x, 2));
+                let unit = |a: P2, b: P2| {
+                    let d = b.sub(a);
+                    let l = d.len();
+                    if l.v < 1e-12 {
+                        (D::c(0.0), D::c(0.0))
+                    } else {
+                        (d.x / l, d.y / l)
+                    }
+                };
+                let (u1, u2) = (unit(pt(x, 4), pt(x, 6)), unit(pt(x, 8), pt(x, 10)));
+                if k == 0 {
+                    q.x - p.x - u1.0 * n1 - u2.0 * n2
+                } else {
+                    q.y - p.y - u1.1 * n1 - u2.1 * n2
+                }
+            }
+            Kind::PatternTurn(k, th) => {
+                let (p, q, c) = (pt(x, 0), pt(x, 2), pt(x, 4));
+                let d = p.sub(c);
+                let (sn, cs) = th.sin_cos();
+                if k == 0 {
+                    q.x - c.x - (d.x * cs - d.y * sn)
+                } else {
+                    q.y - c.y - (d.x * sn + d.y * cs)
+                }
+            }
             Kind::Midpoint => x[0] - (x[1] + x[2]) * 0.5,
             Kind::LineTangent(r) => {
                 let (a, b, c) = (pt(x, 0), pt(x, 2), pt(x, 4));
@@ -474,35 +502,6 @@ impl Kind {
                 let (sin, cos) = (d1.cross(d2) * way, d1.dot(d2));
                 let (vs, vc) = v.sin_cos();
                 D::atan2(sin * vc - cos * vs, cos * vc + sin * vs)
-            }
-            Kind::PatternStep(s1, s2, axis) => {
-                let (p, q) = (pt(x, 0), pt(x, 2));
-                let unit = |a: P2, b: P2| -> (D, D) {
-                    let d = b.sub(a);
-                    let l = d.len();
-                    if l.v < 1e-12 {
-                        (D::c(0.0), D::c(0.0))
-                    } else {
-                        (d.x / l, d.y / l)
-                    }
-                };
-                let u1 = unit(pt(x, 4), pt(x, 6));
-                let u2 = unit(pt(x, 8), pt(x, 10));
-                if axis == 0 {
-                    p.x - q.x - u1.0 * s1 - u2.0 * s2
-                } else {
-                    p.y - q.y - u1.1 * s1 - u2.1 * s2
-                }
-            }
-            Kind::PatternTurn(a, axis) => {
-                let (p, q, c) = (pt(x, 0), pt(x, 2), pt(x, 4));
-                let (sn, cs) = a.sin_cos();
-                let d = q.sub(c);
-                if axis == 0 {
-                    p.x - (c.x + d.x * cs - d.y * sn)
-                } else {
-                    p.y - (c.y + d.x * sn + d.y * cs)
-                }
             }
             Kind::SymMid | Kind::SymPerp => {
                 let (p, q, a, b) = (pt(x, 0), pt(x, 2), pt(x, 4), pt(x, 6));
@@ -721,10 +720,6 @@ pub struct System {
     /// Lengths and radii that must not collapse: a solution that shrinks a line to a point or
     /// a circle to nothing is not a solution (Horizontal plus Vertical on one line conflict).
     guards: Vec<(Kind, Vec<In>)>,
-    /// The unknowns of sketch pattern copies (#346): they follow their seed, so moving them
-    /// costs (almost) nothing ([`Self::scale`]); otherwise a seed with many copies would hardly
-    /// move when dragged or dimensioned.
-    followers: HashSet<usize>,
 }
 
 impl System {
@@ -755,7 +750,6 @@ impl System {
             radius_var: HashMap::new(),
             fixed,
             guards: Vec::new(),
-            followers: HashSet::new(),
         };
         for (k, p) in &s.points {
             if !sys.fixed.contains_key(&k) {
@@ -850,22 +844,6 @@ impl System {
             // Driven dimensions only measure.
             if !d.driven && !skip.contains(&Source::Dimension(k)) {
                 sys.add_dimension(s, k, d.kind, d.value);
-            }
-        }
-        // Pattern copies follow their seeds.
-        for c in s.constraints.values() {
-            if let ConstraintOf::PatternCopy(PointRef::Point(p), ..) = *c
-                && let Some(&i) = sys.point_var.get(&p)
-            {
-                sys.followers.insert(i);
-                sys.followers.insert(i + 1);
-            }
-        }
-        for p in s.patterns.values() {
-            for c in p.copy_curves() {
-                if let Some(&i) = sys.radius_var.get(&c) {
-                    sys.followers.insert(i);
-                }
             }
         }
         sys
@@ -1299,42 +1277,60 @@ impl System {
                     self.push_symmetric(s, PointRef::Point(p), PointRef::Point(q), &axis, src);
                 }
             }
-            ConstraintOf::PatternCopy(p, q, slot) => {
-                let Some(pattern) = s.patterns.get(slot.pattern) else {
+            ConstraintOf::Patterned(a, b, step) => {
+                let Some(pat) = s.patterns.get(step.pattern) else {
                     return;
                 };
-                let (pp, pq) = (self.point(s, p).to_vec(), self.point(s, q).to_vec());
-                match pattern.kind {
-                    crate::pattern::PatternKind::Linear { first, second, .. } => {
-                        let (s1, s2) = pattern.kind.spacings();
-                        let Some(l1) = self.line(s, first.axis) else { return };
-                        let l2 = match second {
-                            Some(d) => match self.line(s, d.axis) {
-                                Some(l) => l,
-                                None => return,
-                            },
-                            None => l1.clone(),
+                let (pa, pb) = (self.point(s, a).to_vec(), self.point(s, b).to_vec());
+                match pat.kind {
+                    crate::pattern::PatternKind::Linear { first, second } => {
+                        let Some(l1) = self.line(s, first.axis) else {
+                            return;
                         };
-                        let (s1, s2) = (s1 * slot.i as f64, s2 * slot.j as f64);
-                        for axis in 0..2 {
-                            self.push(
-                                Kind::PatternStep(s1, s2, axis),
-                                [pp.clone(), pq.clone(), l1.clone(), l2.clone()].concat(),
-                                src,
-                            );
+                        let (n2, l2) = match second {
+                            Some(d) => {
+                                let Some(l2) = self.line(s, d.axis) else {
+                                    return;
+                                };
+                                (step.j as f64 * d.spacing, l2)
+                            }
+                            None => (0.0, l1.clone()),
+                        };
+                        let n1 = step.i as f64 * first.spacing;
+                        let inputs = [pa, pb, l1, l2].concat();
+                        for k in 0..2 {
+                            self.push(Kind::PatternShift(k, n1, n2), inputs.clone(), src);
                         }
                     }
-                    crate::pattern::PatternKind::Circular { center, .. } => {
-                        let pc = self.point(s, center).to_vec();
-                        let a = pattern.kind.step() * slot.i as f64;
-                        for axis in 0..2 {
-                            self.push(
-                                Kind::PatternTurn(a, axis),
-                                [pp.clone(), pq.clone(), pc.clone()].concat(),
-                                src,
-                            );
+                    crate::pattern::PatternKind::Circular {
+                        center,
+                        count,
+                        angle,
+                    } => {
+                        if let PointRef::Point(c) = center
+                            && !s.points.contains_key(c)
+                        {
+                            return;
+                        }
+                        let th = crate::pattern::PatternKind::angle_step(count, angle)
+                            * step.i as f64;
+                        let inputs = [pa, pb, self.point(s, center).to_vec()].concat();
+                        for k in 0..2 {
+                            self.push(Kind::PatternTurn(k, th), inputs.clone(), src);
                         }
                     }
+                }
+            }
+            ConstraintOf::PatternedRadius(a, b, _) => {
+                if let (Some((_, r1, i1)), Some((_, r2, i2))) = (self.round(s, a), self.round(s, b))
+                {
+                    self.push(Kind::EqualRadius(r1, r2), [i1, i2].concat(), src);
+                } else if let (Some(e1), Some(e2)) = (self.ellipse(s, a), self.ellipse(s, b)) {
+                    self.push(
+                        Kind::EqualRadius(Rad::Scalar, Rad::Scalar),
+                        vec![e1[4], e2[4]],
+                        src,
+                    );
                 }
             }
             ConstraintOf::Center(p, a, b) => {
@@ -1650,7 +1646,7 @@ impl System {
             return false;
         }
         let n = vars.len();
-        let scale = self.scale(vars, weight);
+        let scale: Vec<f64> = vars.iter().map(|v| 1.0 / weight(*v).sqrt()).collect();
         let scaled = |mut j: DMatrix<f64>| {
             for (c, k) in scale.iter().enumerate() {
                 j.column_mut(c).scale_mut(*k);
@@ -1711,21 +1707,6 @@ impl System {
         self.max_residual(hard) < TOLERANCE && !self.degenerate(vars)
     }
 
-    /// How far each unknown of `vars` may move per unit of the step: `1 / √weight`, a pattern
-    /// copy's a thousand times further (it follows its seed).
-    fn scale(&self, vars: &[usize], weight: &dyn Fn(usize) -> f64) -> Vec<f64> {
-        vars.iter()
-            .map(|v| {
-                let k = 1.0 / weight(*v).sqrt();
-                if self.followers.contains(v) {
-                    k * 1e3
-                } else {
-                    k
-                }
-            })
-            .collect()
-    }
-
     /// Solves `eqs` for the unknowns `vars` from the current values, moving them as little as
     /// possible (weighted by `weight`: a heavier unknown moves less). Returns true if every
     /// equation is satisfied. On failure the unknowns are left at the best point found.
@@ -1733,7 +1714,7 @@ impl System {
         if eqs.is_empty() {
             return true;
         }
-        let scale = self.scale(vars, weight);
+        let scale: Vec<f64> = vars.iter().map(|v| 1.0 / weight(*v).sqrt()).collect();
         let mut r = self.residuals(eqs);
         let mut err = r.norm();
         let mut lambda = 1e-3;

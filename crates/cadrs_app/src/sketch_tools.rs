@@ -1004,7 +1004,7 @@ pub(crate) fn sketch_pointer(
         SketchTool::Constrain(k) => Some(k),
         _ => None,
     };
-    let select = tool.tool == SketchTool::Select;
+    let select = tool.tool.selects();
     let dimension_tool = tool.tool == SketchTool::Dimension;
     // A part vertex (selecting, or with a constraint tool): constrained to as a used point.
     let features = doc
@@ -1309,7 +1309,7 @@ pub(crate) fn sketch_pointer(
                     draw.state = DrawState::Idle;
                     continue;
                 }
-                if tool.tool == SketchTool::Select {
+                if select {
                     if let DrawState::BoxSelect { start } = draw.state {
                         for e in in_box(start) {
                             if !selection.contains(e) {
@@ -1441,21 +1441,6 @@ pub(crate) fn sketch_pointer(
                         // A point's menu (Delete coincident constraint), keeping it selected.
                         commands.queue(move |world: &mut World| {
                             crate::sketch_constrain::open_point_menu(world, p, pos)
-                        });
-                    } else if let Some(id) = select
-                        .then(|| {
-                            let hit =
-                                hit_test(sketch, SVec2::new(pos.x as f64, pos.y as f64), |p| {
-                                    map.to_screen64(p)
-                                })
-                                .map(|h| h.entity);
-                            crate::sketch_pattern::pattern_under(sketch, hit)
-                        })
-                        .flatten()
-                    {
-                        // #346: Edit pattern, Delete pattern.
-                        commands.queue(move |world: &mut World| {
-                            crate::sketch_pattern::open_pattern_menu(world, id, pos)
                         });
                     } else if let Some(id) = text {
                         // S16.3: Edit text.
