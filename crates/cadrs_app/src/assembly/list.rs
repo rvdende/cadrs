@@ -251,6 +251,9 @@ enum RowSpec {
 /// What the rows were built from.
 type RowsKey = (Vec<RowSpec>, usize);
 
+/// A row's height with its margins (logical px): each is 22 tall with 1 above and below.
+pub const INSTANCE_ROW_PITCH: f32 = 24.0;
+
 /// Grey of a hidden instance's name and icons.
 const HIDDEN_FG: Color = Color::srgb(0.65, 0.65, 0.65);
 
@@ -570,7 +573,11 @@ fn rows(
 fn rebuild_instance_rows(
     doc: Option<Res<ActiveDocument>>,
     cache: Res<PartCache>,
-    q_rows: Query<(Entity, Ref<InstanceRows>)>,
+    mut q_rows: Query<(
+        Entity,
+        Ref<InstanceRows>,
+        Option<&mut cadrs_ui::virtual_rows::VirtualRows>,
+    )>,
     mut q_count: Query<&mut Text, With<InstanceCount>>,
     mut q_hint: Query<&mut Node, With<EmptyHint>>,
     theme: Res<Theme>,
@@ -579,15 +586,37 @@ fn rebuild_instance_rows(
     asm_parts: Res<super::AssemblyParts>,
     status: Res<crate::linked::LinkStatus>,
     mut last: Local<Option<RowsKey>>,
+    mut last_language: Local<Option<&'static str>>,
     mut commands: Commands,
 ) {
     let Some(doc) = doc else { return };
     let Some(model) = doc.active_element().and_then(|e| e.assembly_model()) else {
         return;
     };
-    let Some((container, added)) = q_rows.iter().next().map(|(e, r)| (e, r.is_added())) else {
+    let Some((container, added, mut window)) = q_rows
+        .iter_mut()
+        .next()
+        .map(|(e, r, w)| (e, r.is_added(), w))
+    else {
         return;
     };
+    // A long list scrolled to rows not built.
+    let moved = window.as_ref().is_some_and(|w| w.is_changed());
+    // The rows only change with what they show: an assembly of a hundred thousand instances
+    // doesn't work out every row's name on every frame to find nothing new (issue 400).
+    let language = cadrs_ui::i18n::language();
+    let inputs_changed = doc.is_changed()
+        || cache.is_changed()
+        || dofs.is_changed()
+        || ui.is_changed()
+        || asm_parts.is_changed()
+        || status.is_changed()
+        || theme.is_changed()
+        || *last_language != Some(language);
+    if !added && !moved && !inputs_changed && last.is_some() {
+        return;
+    }
+    *last_language = Some(language);
     let Some(specs) = rows(
         &doc,
         &cache,
@@ -616,14 +645,30 @@ fn rebuild_instance_rows(
         }
     }
     let key: RowsKey = (specs, n);
-    if !added && last.as_ref() == Some(&key) {
+    if !added && !moved && last.as_ref() == Some(&key) {
         return;
     }
     let t = theme.clone();
+    // A long list builds the rows near what it shows, spacers standing in for the rest.
+    let windowed = window
+        .as_ref()
+        .and_then(|w| w.window_for(w.total.max(key.0.len())));
+    let mut slots = cadrs_ui::virtual_rows::Slots::new(windowed.clone());
     commands.entity(container).despawn_children();
     let mut k = 0;
     commands.entity(container).with_children(|c| {
+        let above = windowed.is_some().then(|| {
+            c.spawn(cadrs_ui::virtual_rows::spacer("instance-rows-above", 0.0))
+                .id()
+        });
         for r in &key.0 {
+            // (The instances are numbered whether their rows are built or not.)
+            if !slots.take(INSTANCE_ROW_PITCH) {
+                if matches!(r, RowSpec::Instance { .. }) {
+                    k += 1;
+                }
+                continue;
+            }
             match r {
                 RowSpec::Folder {
                     id,
@@ -727,7 +772,21 @@ fn rebuild_instance_rows(
                 }
             }
         }
+        if let Some(above) = above {
+            let (h_above, h_below) = slots.spacers();
+            c.commands()
+                .entity(above)
+                .entry::<Node>()
+                .and_modify(move |mut n| n.height = Val::Px(h_above));
+            c.spawn(cadrs_ui::virtual_rows::spacer(
+                "instance-rows-below",
+                h_below,
+            ));
+        }
     });
+    if let Some(w) = window.as_mut() {
+        w.bypass_change_detection().total = slots.count();
+    }
     *last = Some(key);
 }
 

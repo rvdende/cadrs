@@ -2841,6 +2841,9 @@ fn instance_list(p: &mut ChildSpawnerCommands, t: &Theme, assembly_name: &str) {
                         pane.spawn((
                             Name::new("instance-rows"),
                             crate::assembly::list::InstanceRows,
+                            cadrs_ui::virtual_rows::VirtualRows::new(
+                                crate::assembly::list::INSTANCE_ROW_PITCH,
+                            ),
                             Node {
                                 flex_direction: FlexDirection::Column,
                                 ..default()

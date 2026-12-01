@@ -528,16 +528,105 @@ pub enum RebuildStep {
 /// A direction arrow in the view: its origin and unit direction.
 pub type Arrow = ([f64; 3], [f64; 3]);
 
+/// A list whose every change is counted, so what is worked out from it (an index by id) knows
+/// when it is stale. It reads as the list it holds; anything that may change it (taking it
+/// mutably, or putting another in its place with [`Tracked::set`]) gives it a new version.
+#[derive(Debug, Clone)]
+pub struct Tracked<T> {
+    value: T,
+    version: u64,
+}
+
+/// (Versions are never used twice, by any list: a new list in an old one's place is seen as new.)
+fn next_version() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+impl<T> Tracked<T> {
+    pub fn new(value: T) -> Self {
+        Self {
+            value,
+            version: next_version(),
+        }
+    }
+
+    /// Puts `value` in the list's place.
+    pub fn set(&mut self, value: T) {
+        *self = Self::new(value);
+    }
+
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    /// The list itself, taken out (an empty one is left).
+    pub fn take(&mut self) -> T
+    where
+        T: Default,
+    {
+        std::mem::take(&mut **self)
+    }
+}
+
+impl<T: Default> Default for Tracked<T> {
+    fn default() -> Self {
+        Self::new(T::default())
+    }
+}
+
+impl<T> From<T> for Tracked<T> {
+    fn from(value: T) -> Self {
+        Self::new(value)
+    }
+}
+
+impl<T> std::ops::Deref for Tracked<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.value
+    }
+}
+
+impl<T> std::ops::DerefMut for Tracked<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        self.version = next_version();
+        &mut self.value
+    }
+}
+
+impl<'a, T> IntoIterator for &'a Tracked<Vec<T>> {
+    type Item = &'a T;
+    type IntoIter = std::slice::Iter<'a, T>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.value.iter()
+    }
+}
+
+/// Where each part and its settings are in [`PartCache::parts`] and [`PartCache::props`], by
+/// id: an assembly shows as many parts as it has instances, and nearly everything that draws,
+/// picks or lists them asks for one by its id, for every one of them (issue 400: by looking
+/// through the lists, that was the square of the instance count on every frame).
+#[derive(Debug, Default)]
+struct PartIndex {
+    /// The versions of the two lists it was made from.
+    of: (u64, u64),
+    part: HashMap<PartId, usize>,
+    props: HashMap<PartId, usize>,
+    hidden: HashSet<PartId>,
+}
+
 /// The parts of the active Part Studio, regenerated when its features change.
 #[derive(Resource, Default)]
 pub struct PartCache {
+    index: std::sync::RwLock<PartIndex>,
     key: Option<(ElementId, Vec<Feature>, PartOverride, ActiveKey)>,
     pending: Option<PendingRebuild>,
     /// The rebuild a newer one replaced while it ran: its parts show when it finishes before
     /// the newer one, so a live drag's preview keeps up instead of waiting for the pointer to
     /// rest.
     superseded: Option<PendingRebuild>,
-    pub parts: Vec<Part>,
+    pub parts: Tracked<Vec<Part>>,
     /// Features that failed to rebuild, with why (their feature-list rows are red).
     pub errors: HashMap<FeatureId, String>,
     /// Features that built with a warning, with why (P3.10, PS11.1: amber rows, Onshape's
@@ -600,7 +689,7 @@ pub struct PartCache {
     /// false).
     pub builds: u64,
     /// The parts' settings (names, hidden, appearances, materials), from the Part Studio.
-    pub props: Vec<cadrs_core::PartProps>,
+    pub props: Tracked<Vec<cadrs_core::PartProps>>,
     /// The features' and sketches' appearances (PS9.4, PS9.5), from the Part Studio.
     pub appearances: Vec<(FeatureId, cadrs_core::Appearance)>,
     /// The single sketch curves' appearances (PS9.5), from the Part Studio.
@@ -778,8 +867,46 @@ impl PartCache {
             .map(|(id, f, o, _)| (*id, f.as_slice(), o))
     }
 
+    /// The index of the two lists as they are now.
+    fn index(&self) -> std::sync::RwLockReadGuard<'_, PartIndex> {
+        let now = (self.parts.version(), self.props.version());
+        {
+            let index = self.index.read().unwrap_or_else(|e| e.into_inner());
+            if index.of == now {
+                return index;
+            }
+        }
+        {
+            let mut index = self.index.write().unwrap_or_else(|e| e.into_inner());
+            if index.of != now {
+                index.of = now;
+                index.part.clear();
+                index.props.clear();
+                index.hidden.clear();
+                // (The first of an id is the one a search from the front finds.)
+                for (i, p) in self.parts.iter().enumerate() {
+                    index.part.entry(p.id).or_insert(i);
+                }
+                for (i, p) in self.props.iter().enumerate() {
+                    index.props.entry(p.part).or_insert(i);
+                    if p.hidden {
+                        index.hidden.insert(p.part);
+                    }
+                }
+            }
+        }
+        self.index.read().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub fn part(&self, id: PartId) -> Option<&Part> {
-        self.parts.iter().find(|p| p.id == id)
+        let at = self.index().part.get(&id).copied()?;
+        self.parts.get(at)
+    }
+
+    /// A part's settings, if it has any of its own.
+    pub fn props_of(&self, id: PartId) -> Option<&cadrs_core::PartProps> {
+        let at = self.index().props.get(&id).copied()?;
+        self.props.get(at)
     }
 
     /// The first part a feature made or changed.
@@ -805,11 +932,7 @@ impl PartCache {
     /// A part's name as the Parts list shows it (its rename, else "Part N"); also for a part a
     /// later feature joined to another.
     pub fn part_name(&self, id: PartId) -> Option<&str> {
-        let renamed = self
-            .props
-            .iter()
-            .find(|p| p.part == id)
-            .and_then(|p| p.name.as_deref());
+        let renamed = self.props_of(id).and_then(|p| p.name.as_deref());
         if let Some(n) = renamed {
             return Some(n);
         }
@@ -878,7 +1001,7 @@ impl PartCache {
     /// True if the part itself is hidden (Hide in the Parts list): its row is greyed. Isolate is
     /// a view state and leaves the rows alone (P3.3 judge).
     pub fn is_hidden_part(&self, id: PartId) -> bool {
-        self.props.iter().any(|p| p.part == id && p.hidden)
+        self.index().hidden.contains(&id)
     }
 
     /// The parts on screen (not hidden).
@@ -988,7 +1111,7 @@ impl PartCache {
     /// The appearance settings as the document has them.
     pub fn looks(&self) -> crate::appearance::Looks {
         crate::appearance::Looks {
-            props: self.props.clone(),
+            props: self.props.to_vec(),
             features: self.appearances.clone(),
             curves: self.curve_appearances.clone(),
         }
@@ -1139,8 +1262,8 @@ impl PartCache {
         self.pending = None;
         self.superseded = None;
         self.assembly = Some(element);
-        self.parts = parts;
-        self.props = props;
+        self.parts.set(parts);
+        self.props.set(props);
         self.appearances = appearances;
         self.curve_appearances.clear();
         self.errors.clear();
@@ -1227,7 +1350,7 @@ impl PartCache {
         }
         self.generation += 1;
         self.bounds = parts.iter().filter_map(|p| p.solid.bounds()).collect();
-        self.parts = parts.to_vec();
+        self.parts.set(parts.to_vec());
     }
 
     /// Takes a finished rebuild's parts and errors. While `editing` is an Add extrude (the
@@ -1290,7 +1413,7 @@ impl PartCache {
             self.generation += 1;
         }
         self.tool = tool;
-        self.parts = parts;
+        self.parts.set(parts);
         self.errors = build.errors.iter().cloned().collect();
         self.warnings = build.warnings.iter().cloned().collect();
         // A derived board's components in the way of other parts, named as the Parts list
@@ -1623,7 +1746,7 @@ fn update_part_cache(
     };
     // Renames and hidden parts (and a change of element ends an isolation).
     if cache.props.as_slice() != el.part_props() {
-        cache.props = el.part_props().to_vec();
+        cache.props.set(el.part_props().to_vec());
         cache.generation += 1;
     }
     if cache.appearances.as_slice() != el.feature_appearances() {

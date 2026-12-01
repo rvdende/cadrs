@@ -289,7 +289,7 @@ fn hash64(s: &str) -> u64 {
 pub fn studio_parts(world: &World, element: ElementId) -> Option<Vec<Part>> {
     let cache = world.get_resource::<crate::parts::PartCache>()?;
     let (id, _, _) = cache.settled()?;
-    (id == element).then(|| cache.parts.clone())
+    (id == element).then(|| cache.parts.to_vec())
 }
 
 /// One operation's key in `cam` (or why it has none): the live preview's draft. A rest

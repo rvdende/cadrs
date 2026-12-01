@@ -128,7 +128,11 @@ fn tint_clashes(
             }
         }
     }
-    cache.set_tints(tints);
+    // (Only where they differ: taking the cache to write marks it changed, and everything
+    // that follows the parts would start over on every frame of every assembly.)
+    if cache.tints != tints {
+        cache.set_tints(tints);
+    }
 }
 
 /// A shared volume's red mesh.
