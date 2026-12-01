@@ -997,6 +997,17 @@ shell-prefs-mcp-port = Port
 shell-prefs-mcp-port-reset = Reset
 # { $port } is the default port (7680).
 shell-prefs-mcp-port-reset-tooltip = Back to the default port, { $port }
+# Who may call the MCP server while it is on: programs on this computer only, also the
+# computers at the addresses listed, or anyone who can reach this computer.
+shell-prefs-mcp-access = Access
+shell-prefs-mcp-access-local = This computer only
+shell-prefs-mcp-access-allowed = This computer and the allowed addresses
+shell-prefs-mcp-access-open = Anyone on the network
+shell-prefs-mcp-access-note = The server has no password. "This computer only" also refuses web pages of other sites. With the other two it listens on the network: "Anyone" lets every computer that can reach this one create, edit, read and write files through cadrs.
+shell-prefs-mcp-allowed = Allowed addresses
+shell-prefs-mcp-allowed-note = IP addresses, separated by commas (up to 16). Used with "This computer and the allowed addresses".
+# { $text } is what was typed that is not an IP address (or "more than 16").
+shell-mcp-allowed-invalid = Not an IP address: { $text }
 shell-prefs-collab-heading = Collaboration
 shell-prefs-id-while-online = Shown while online
 shell-prefs-p2p = P2P networking

@@ -18,8 +18,9 @@ use bevy::text::{EditableText, FontWeight};
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::{Activate, observe};
 use cadrs_core::preferences::{
-    ColorScheme, FrameStatsMode, GizmoStyle, GridStyle, IconStyle, Language, MousePreset,
-    OriginStyle, Preferences, SPACE_MOUSE_SPEEDS, SpaceMouseZoom, UI_SCALES, ViewAction,
+    ColorScheme, FrameStatsMode, GizmoStyle, GridStyle, IconStyle, IpList, Language, McpAccess,
+    MousePreset, OriginStyle, Preferences, SPACE_MOUSE_SPEEDS, SpaceMouseZoom, UI_SCALES,
+    ViewAction,
 };
 use cadrs_ui::i18n::{tr, tr_with};
 use cadrs_ui::{
@@ -147,6 +148,8 @@ pub struct PrefsDialog {
     seeds: String,
     kept_seeds: String,
     port: String,
+    /// The addresses let in to the MCP server, as typed.
+    allowed: String,
     snap: String,
     tolerance: String,
     /// What the search field holds.
@@ -164,6 +167,7 @@ impl PrefsDialog {
             kept_seeds: seeds.clone(),
             seeds,
             port: p.mcp.port.to_string(),
+            allowed: p.mcp.allowed.text(),
             snap: degrees(p.rotation_snap_degrees()),
             tolerance: degrees(p.rotation_snap_tolerance_degrees()),
             query: String::new(),
@@ -176,6 +180,7 @@ impl PrefsDialog {
         self.draft != self.kept
             || self.seeds != self.kept_seeds
             || self.port != self.kept.mcp.port.to_string()
+            || IpList::parse(&self.allowed).ok() != Some(self.kept.mcp.allowed)
             || parse_rotation_snap(&self.snap) != Some(self.kept.rotation_snap_degrees())
             || parse_rotation_snap(&self.tolerance)
                 != Some(self.kept.rotation_snap_tolerance_degrees())
@@ -219,6 +224,7 @@ impl PrefsDialog {
             Section::Assistants => {
                 p.mcp = d.mcp;
                 self.port = d.mcp.port.to_string();
+                self.allowed = d.mcp.allowed.text();
             }
         }
     }
@@ -806,6 +812,7 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
         }
         Section::Assistants => {
             let port = s.port.clone();
+            let allowed = s.allowed.clone();
             let endpoint = parse_mcp_port(&port).map(mcp_endpoint).unwrap_or_default();
             vec![Group {
                 key: "shell-prefs-mcp-server",
@@ -839,6 +846,28 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
                         Control::Custom(Box::new(move |r, t| mcp_port(r, t, port))),
                     )
                     .note("shell-prefs-mcp-note"),
+                    Row::new(
+                        "pref-mcp-access",
+                        tr("shell-prefs-mcp-access"),
+                        "mcp access local network allowed addresses ip whitelist open remote",
+                        options(McpAccess::ALL, mcp_access_label, p.mcp.access),
+                    )
+                    .note("shell-prefs-mcp-access-note"),
+                    Row::new(
+                        "pref-mcp-allowed",
+                        tr("shell-prefs-mcp-allowed"),
+                        "mcp allowed addresses ip whitelist",
+                        Control::Custom(Box::new(move |r, t| {
+                            r.spawn(
+                                TextInput::new("pref-mcp-allowed")
+                                    .value(allowed)
+                                    .placeholder("192.168.1.20, 192.168.1.21")
+                                    .width(Val::Px(260.0))
+                                    .build(t),
+                            );
+                        })),
+                    )
+                    .note("shell-prefs-mcp-allowed-note"),
                 ],
             }]
         }
@@ -894,6 +923,14 @@ fn origin_label(o: OriginStyle) -> String {
         OriginStyle::Hidden => "preferences-origin-hidden",
         OriginStyle::Dot => "preferences-origin-dot",
         OriginStyle::Axes => "preferences-origin-axes",
+    })
+}
+
+fn mcp_access_label(a: McpAccess) -> String {
+    tr(match a {
+        McpAccess::Local => "shell-prefs-mcp-access-local",
+        McpAccess::Allowed => "shell-prefs-mcp-access-allowed",
+        McpAccess::Open => "shell-prefs-mcp-access-open",
     })
 }
 
@@ -1257,6 +1294,10 @@ fn on_select(
             Some(&o) => Box::new(move |s| s.draft.origin = o),
             None => return,
         },
+        "pref-mcp-access" => match McpAccess::ALL.get(i) {
+            Some(&a) => Box::new(move |s| s.draft.mcp.access = a),
+            None => return,
+        },
         "pref-gizmo" => match GizmoStyle::ALL.get(i) {
             Some(&g) => Box::new(move |s| s.draft.gizmo = g),
             None => return,
@@ -1382,6 +1423,9 @@ fn follow_texts(
                 }
                 commands.queue(move |w: &mut World| edit(w, |s| s.port = value));
             }
+            "pref-mcp-allowed-field" if value != s.allowed => {
+                commands.queue(move |w: &mut World| edit(w, |s| s.allowed = value));
+            }
             _ => {}
         }
     }
@@ -1439,7 +1483,21 @@ pub fn apply(world: &mut World) -> bool {
             }
         }
     };
+    // The addresses let in: every one must be an address (a slip must not shut someone out, or
+    // go unnoticed).
+    let allowed = match IpList::parse(&s.allowed) {
+        Ok(list) => list,
+        Err(what) => {
+            show_section(world, Section::Assistants);
+            crate::linked::toast(
+                world,
+                tr_with("shell-mcp-allowed-invalid", &[("text", &what)]),
+            );
+            return false;
+        }
+    };
     let mut draft = s.draft;
+    draft.mcp.allowed = allowed;
     draft.rotation_snap_degrees = snap.unwrap_or_default();
     draft.rotation_snap_tolerance_degrees = tolerance.unwrap_or_default();
     draft.mcp.port = port;
@@ -1460,6 +1518,7 @@ pub fn apply(world: &mut World) -> bool {
         s.kept = draft;
         s.kept_seeds = s.seeds.clone();
         s.port = port.to_string();
+        s.allowed = allowed.text();
         s.snap = degrees(draft.rotation_snap_degrees);
         s.tolerance = degrees(draft.rotation_snap_tolerance_degrees);
     }
@@ -1762,6 +1821,36 @@ mod tests {
         edit(&mut world, PrefsDialog::restore_section);
         assert!(apply(&mut world));
         assert_eq!(now(&world), (GizmoStyle::SphereXyz, IconStyle::Coloured));
+    }
+
+    /// The MCP server's access: this computer only unless chosen otherwise; the addresses
+    /// typed are kept at Apply, and a text that is no address keeps Apply from going through.
+    #[test]
+    fn the_mcp_access_and_its_addresses_are_kept_at_apply() {
+        let mut world = world();
+        let mcp = |world: &World| world.resource::<LocalPreferences>().0.mcp;
+        assert_eq!(mcp(&world).access, McpAccess::Local);
+        open_preferences(&mut world);
+        edit(&mut world, |s| {
+            s.draft.mcp.access = McpAccess::Allowed;
+            s.allowed = "192.168.1.20, nope".into();
+        });
+        assert!(dialog(&mut world).dirty());
+        assert!(!apply(&mut world), "not an address");
+        assert_eq!(mcp(&world).access, McpAccess::Local);
+        edit(&mut world, |s| s.allowed = "192.168.1.20 10.0.0.5".into());
+        assert!(apply(&mut world));
+        assert_eq!(mcp(&world).access, McpAccess::Allowed);
+        assert_eq!(mcp(&world).allowed.text(), "192.168.1.20, 10.0.0.5");
+        assert!(!dialog(&mut world).dirty());
+        // Restore Defaults puts it back to this computer only, with no addresses.
+        edit(&mut world, |s| {
+            s.section = Section::Assistants;
+            s.restore_section();
+        });
+        assert!(apply(&mut world));
+        assert_eq!(mcp(&world).access, McpAccess::Local);
+        assert_eq!(mcp(&world).allowed, IpList::default());
     }
 
     /// Restore Defaults resets the section shown, not the others.

@@ -110,3 +110,9 @@ Letting AI assistants on this computer work in cadrs.
 - **Port**
 
   While it is on, AI assistants on this computer (Claude, Cursor, …) can create and edit documents.
+- **Access:** This computer only · This computer and the allowed addresses · Anyone on the network. Default: This computer only.
+
+  The server has no password. "This computer only" also refuses web pages of other sites. With the other two it listens on the network: "Anyone" lets every computer that can reach this one create, edit, read and write files through cadrs.
+- **Allowed addresses**
+
+  IP addresses, separated by commas (up to 16). Used with "This computer and the allowed addresses".
