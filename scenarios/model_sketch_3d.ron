@@ -15,7 +15,7 @@ Scenario(
         Key("Tab"),
         Click(ui("sketch-3d-add-point")),
         Click(ui("sketch-3d-make-line")),
-        MoveTo(1420, 900),
+        Hover(ui_at("viewport-area", 0.873, 0.8)),
         Wait(3),
         Screenshot("01-a-line"),
         Click(ui("sketch-3d-dialog-accept")),
