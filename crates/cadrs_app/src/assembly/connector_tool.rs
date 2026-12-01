@@ -1234,6 +1234,9 @@ fn outline(
 /// [`explicit_connectors`] is made from.
 type ConnectorsKey = (u32, u32, u32);
 
+/// The connectors in the view as last made, and what they were made from.
+type KeptConnectors = Option<(ConnectorsKey, Vec<(MateConnector, ConnectorFrame)>)>;
+
 /// The explicit connectors on the instances (K hides them), the one a mate dialog would take
 /// under the pointer in the hover colour, and a connector row hovered in the Mate Features list.
 #[allow(clippy::too_many_arguments)]
@@ -1252,7 +1255,7 @@ fn draw_explicit_connectors(
     mut halo: Gizmos<ConnectorHaloGizmos>,
     mut line: Gizmos<ConnectorGizmos>,
     mut edges: Gizmos<crate::parts::EdgeHighlightGizmos>,
-    mut kept: Local<Option<(ConnectorsKey, Vec<(MateConnector, ConnectorFrame)>)>>,
+    mut kept: Local<KeptConnectors>,
 ) {
     let Some(doc) = doc else { return };
     if super::active_assembly(&doc).is_none() {
