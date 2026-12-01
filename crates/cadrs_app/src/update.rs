@@ -903,7 +903,8 @@ fn archive_name_for(version: &str, appimage: bool) -> Option<String> {
     let ext = match (std::env::consts::OS, std::env::consts::ARCH) {
         ("linux", "x86_64") => "linux.tar.gz",
         ("windows", "x86_64") => "windows.zip",
-        // macOS (`cadrs-v<version>-universal-macos.dmg`): the release page (see the module docs).
+        // macOS (`cadrs-v<version>-aarch64-macos.dmg` or `…-x86_64-macos.dmg`): the release page
+        // (see the module docs).
         _ => return None,
     };
     Some(format!("cadrs-v{version}-x86_64-{ext}"))

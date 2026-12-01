@@ -17,7 +17,8 @@ The newest release's are also at these addresses:
 | System | File | Needs |
 | --- | --- | --- |
 | Windows | [cadrs-x86_64-windows.zip](https://github.com/rvdende/cadrs/releases/latest/download/cadrs-x86_64-windows.zip) | Windows 10 or 11, x86_64 |
-| macOS | [cadrs-universal-macos.dmg](https://github.com/rvdende/cadrs/releases/latest/download/cadrs-universal-macos.dmg) | macOS 11 or newer, Apple silicon or Intel |
+| macOS | [cadrs-aarch64-macos.dmg](https://github.com/rvdende/cadrs/releases/latest/download/cadrs-aarch64-macos.dmg) | macOS 11 or newer, Apple silicon (M1 and later) |
+| macOS | [cadrs-x86_64-macos.dmg](https://github.com/rvdende/cadrs/releases/latest/download/cadrs-x86_64-macos.dmg) | macOS 11 or newer, an Intel Mac |
 | Linux | [cadrs-x86_64-linux.tar.gz](https://github.com/rvdende/cadrs/releases/latest/download/cadrs-x86_64-linux.tar.gz) | x86_64 with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or newer), a Vulkan driver |
 | Linux | [cadrs-x86_64.AppImage](https://github.com/rvdende/cadrs/releases/latest/download/cadrs-x86_64.AppImage) | The same, as one file |
 
