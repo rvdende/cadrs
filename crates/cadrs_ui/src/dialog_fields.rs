@@ -51,8 +51,6 @@ impl Plugin for DialogFieldsPlugin {
             .add_observer(on_number_press)
             .add_observer(on_number_wheel)
             .init_resource::<WheelSteps>()
-            .init_resource::<LastCommit>()
-            .add_observer(record_commit)
             .add_observer(on_slider_drag)
             .add_observer(on_slider_press)
             .add_systems(Update, sync_field_variables)
@@ -895,15 +893,6 @@ fn on_number_press(
     }
 }
 
-/// The field (its root) and text last committed during the current focus (issue 389): leaving
-/// the field doesn't commit that text again.
-#[derive(Resource, Debug, Default)]
-struct LastCommit(Option<(Entity, String)>);
-
-fn record_commit(ev: On<NumberFieldCommit>, mut last: ResMut<LastCommit>) {
-    last.0 = Some((ev.entity, ev.text.clone()));
-}
-
 /// Leaving a field after typing in it commits what was typed: the text differs from what the
 /// field showed when it gained focus. Not from the state's text: an owner may update the state
 /// in the frame the field loses focus (a click elsewhere clears the focus before `Update`), so
@@ -914,7 +903,6 @@ fn commit_on_blur(
     focus: Res<InputFocus>,
     mut last: Local<Option<Entity>>,
     mut at_focus: Local<Option<String>>,
-    mut committed: ResMut<LastCommit>,
     q_edit: Query<(&EditableText, &NumberFieldEdit)>,
     mut commands: Commands,
 ) {
@@ -922,13 +910,9 @@ fn commit_on_blur(
     if *last == now {
         return;
     }
-    // Not what Enter (or the wheel) committed already: a second commit of the same text is not
-    // always harmless (a mate limit typed past the other swaps them, issue 389).
-    let done = committed.0.take();
     if let Some(prev) = *last
         && let Ok((text, edit)) = q_edit.get(prev)
         && at_focus.as_deref().is_some_and(|t| text.value() != t)
-        && done.as_ref() != Some(&(edit.0, text.value().to_string()))
     {
         commands.trigger(NumberFieldCommit {
             entity: edit.0,
@@ -1681,72 +1665,6 @@ mod tests {
                 app.world().resource::<Committed>().0,
                 vec!["10.02".to_string()]
             );
-        }
-    }
-
-    /// Enter commits a field and the dialog clears the focus: leaving it doesn't commit the same
-    /// text a second time (issue 389: a mate's angle max typed below its min swapped the two, and
-    /// the second commit set the max again, to −180° … −180°). Typed on after Enter, it does.
-    #[test]
-    fn leaving_a_field_after_enter_commits_once() {
-        for typed_on in [false, true] {
-            let mut app = App::new();
-            app.add_plugins(MinimalPlugins)
-                .init_resource::<InputFocus>()
-                .init_resource::<Theme>()
-                .init_resource::<Committed>()
-                .add_plugins(DialogFieldsPlugin)
-                .add_observer(|ev: On<NumberFieldCommit>, mut c: ResMut<Committed>| {
-                    c.0.push(ev.text.clone())
-                });
-            let root = app
-                .world_mut()
-                .spawn(NumberFieldState {
-                    text: "0 deg".into(),
-                    error: false,
-                })
-                .id();
-            let edit = app
-                .world_mut()
-                .spawn((
-                    NumberFieldEdit(root),
-                    EditableText::new("0 deg"),
-                    TextColor::WHITE,
-                ))
-                .id();
-            app.world_mut()
-                .resource_mut::<InputFocus>()
-                .set(edit, FocusCause::Pressed);
-            app.update();
-            app.world_mut()
-                .get_mut::<EditableText>(edit)
-                .unwrap()
-                .editor_mut()
-                .set_text("-180 deg");
-            app.update();
-            // Enter: what `on_number_key` triggers.
-            app.world_mut().trigger(NumberFieldCommit {
-                entity: root,
-                text: "-180 deg".into(),
-                enter: true,
-            });
-            app.update();
-            if typed_on {
-                app.world_mut()
-                    .get_mut::<EditableText>(edit)
-                    .unwrap()
-                    .editor_mut()
-                    .set_text("-90 deg");
-                app.update();
-            }
-            app.world_mut().resource_mut::<InputFocus>().clear();
-            app.update();
-            let want: &[&str] = if typed_on {
-                &["-180 deg", "-90 deg"]
-            } else {
-                &["-180 deg"]
-            };
-            assert_eq!(app.world().resource::<Committed>().0, want);
         }
     }
 

@@ -1850,7 +1850,7 @@ fn scenario_course_asm_mate_dialog_options() {
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_issue389_mate_limits_reversed() {
-    // Issue 389: a mate limit's max typed below its min crashed the app; the bounds swap.
+    // Issue 389: a mate limit's max typed below its min crashed the app.
     run_scenario("issue389_mate_limits_reversed");
 }
 
