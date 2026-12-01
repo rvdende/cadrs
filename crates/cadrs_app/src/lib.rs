@@ -143,6 +143,7 @@ pub mod sketch_glyphs;
 pub mod sketch_links;
 pub mod sketch_modify_tools;
 pub mod sketch_pattern;
+pub mod sketch_pattern_labels;
 pub mod sketch_text;
 pub mod sketch_tools;
 pub mod spacemouse;
@@ -1037,6 +1038,7 @@ impl Plugin for CadrsAppPlugin {
                 sketch_diagnostics::SketchDiagnosticsPlugin,
                 feature_menu::FeatureMenuPlugin,
                 sketch_pattern::SketchPatternPlugin,
+                sketch_pattern_labels::SketchPatternLabelsPlugin,
             ))
             // P3I.6: the flat pattern export and the sketch's Insert DXF or DWG.
             .add_plugins((

@@ -21,6 +21,13 @@
 //!   `inspection-and-repair/ex1-step4.png`). Glyphs keep
 //!   4 px clear of the sketch axes, and their leaders stay short (at most about 24 px).
 //!
+//! - **Pattern markers (#346)**: a sketch pattern shows a marker beside its seed, a white box
+//!   with the pattern's own icon (`pattern-marker-linear`, `-circular`): [`Host::Pattern`]. It is
+//!   picked, dragged and shown or hidden as a glyph is, and stands for the whole pattern
+//!   ([`cadrs_sketch::SketchEntity::Pattern`]): hovering it highlights the seed and the copies,
+//!   Delete deletes the pattern. Its box is a UI node named `sketch-pattern-marker-<n>` (the
+//!   pattern's place among the sketch's patterns, from 0).
+//!
 //! The icons are cadrs_icons's constraint glyphs (`constraint-*`), rasterized with the other icons.
 
 use std::collections::HashMap;
@@ -30,7 +37,7 @@ use cadrs_sketch::geom::segment_hits_box;
 use cadrs_sketch::hit::curve_polyline;
 use cadrs_sketch::infer::{Candidate, Kind, Placed};
 use cadrs_sketch::{
-    ConstraintId, ConstraintOf, CurveId, CurveKind, CurveRef, Orient, PointRef, Sketch,
+    ConstraintId, ConstraintOf, CurveId, CurveKind, CurveRef, Orient, PatternId, PointRef, Sketch,
     Vec2 as SVec2,
 };
 use cadrs_ui::Icon;
@@ -60,6 +67,10 @@ pub enum GlyphIcon {
     Pierce,
     /// G2 where two curves meet (S12.14).
     Curvature,
+    /// A linear sketch pattern's marker (#346).
+    LinearPattern,
+    /// A circular sketch pattern's marker.
+    CircularPattern,
 }
 
 /// Half a sketch glyph's size (px): its strokes span about twice this.
@@ -145,6 +156,8 @@ impl GlyphIcon {
                 ring([0.0, -0.8], 1.5, 40.0, 140.0),
                 ring([0.0, -0.8], 0.8, 30.0, 150.0),
             ],
+            // A pattern's marker is a box with its icon ([`GlyphSpec::pattern`]), not strokes.
+            GlyphIcon::LinearPattern | GlyphIcon::CircularPattern => Vec::new(),
             GlyphIcon::Coincident => vec![vec![
                 [-0.45, -0.45],
                 [0.45, -0.45],
@@ -173,6 +186,8 @@ impl GlyphIcon {
             GlyphIcon::Use => "constraint-use",
             GlyphIcon::Pierce => "constraint-pierce",
             GlyphIcon::Curvature => "constraint-curvature",
+            GlyphIcon::LinearPattern => "pattern-marker-linear",
+            GlyphIcon::CircularPattern => "pattern-marker-circular",
         }
     }
 }
@@ -189,6 +204,8 @@ pub enum GlyphStyle {
     Link,
     /// An inference next to the cursor: grey box.
     Inference,
+    /// A sketch pattern's marker: a white box with a thin rim.
+    Marker,
     /// Under the pointer: orange.
     Hover,
     /// Selected: yellow.
@@ -207,6 +224,7 @@ impl GlyphStyle {
             GlyphStyle::External => Color::srgb_u8(0xde, 0xf1, 0xfb).with_alpha(0.85),
             GlyphStyle::Link => Color::srgb_u8(0x92, 0xd4, 0xee),
             GlyphStyle::Inference => Color::srgb_u8(0xea, 0xed, 0xf0),
+            GlyphStyle::Marker => Color::WHITE,
             GlyphStyle::Hover => Color::srgb_u8(0xfe, 0xc6, 0x85),
             GlyphStyle::Selected => Color::srgb_u8(0xf6, 0xbc, 0x1a),
             GlyphStyle::Conflict => Color::srgb_u8(0xe0, 0x5f, 0x5f),
@@ -227,6 +245,11 @@ impl GlyphStyle {
                 Val::Px(-1.0),
                 Color::srgb_u8(0xb3, 0x7a, 0x00),
             ),
+            GlyphStyle::Marker => Outline::new(
+                Val::Px(1.0),
+                Val::Px(-1.0),
+                Color::srgb_u8(0x8a, 0x94, 0x9e),
+            ),
             _ => Outline::new(Val::Px(0.0), Val::Px(0.0), Color::NONE),
         }
     }
@@ -246,6 +269,12 @@ impl GlyphStyle {
     }
 }
 
+/// The `Name` of a sketch pattern's marker: `sketch-pattern-marker-<n>`, `n` the pattern's
+/// place among the sketch's patterns, from 0.
+pub fn marker_name(index: usize) -> String {
+    format!("sketch-pattern-marker-{index}")
+}
+
 /// One glyph box, centered at `center` (screen px).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GlyphSpec {
@@ -257,6 +286,8 @@ pub struct GlyphSpec {
     /// The group it belongs to and where the group's first box is from the group's anchor
     /// (the point, or the middle of the line) — for dragging groups. `None` for inferences.
     pub group: Option<(Host, Vec2)>,
+    /// The sketch pattern it is the marker of, and that pattern's place among the sketch's.
+    pub pattern: Option<(PatternId, usize)>,
 }
 
 /// Glyph groups the user dragged: where their first box is from their anchor (screen px).
@@ -280,6 +311,24 @@ impl GlyphSpec {
     pub fn contains(&self, p: Vec2) -> bool {
         (p - self.center).abs().max_element() <= BOX / 2.0
     }
+
+    /// Its UI node's `Name`.
+    fn name(&self) -> String {
+        match self.pattern {
+            Some((_, index)) => marker_name(index),
+            None => self.style.name().into(),
+        }
+    }
+}
+
+/// The sketch pattern whose marker is under a screen point, if any.
+pub fn marker_at(overlay: &SketchOverlay, p: Vec2) -> Option<PatternId> {
+    overlay
+        .glyphs
+        .iter()
+        .rev()
+        .filter(|g| g.contains(p))
+        .find_map(|g| g.pattern.map(|(id, _)| id))
 }
 
 /// The constraint glyph under a screen point, if any.
@@ -310,6 +359,8 @@ pub struct SketchOverlay {
     pub dims: Vec<crate::sketch_dimension::DimLabel>,
     /// Perpendicular corner marks (for picking).
     pub corners: Vec<CornerSpec>,
+    /// The sketch patterns' numbers (for picking; `sketch_pattern_labels`).
+    pub patterns: Vec<crate::sketch_pattern_labels::PatternLabel>,
 }
 
 /// A perpendicular corner mark on screen: the corner and the mark's two other corners along
@@ -442,6 +493,8 @@ const AXIS_CLEARANCE: f64 = 4.0;
 const FAT_CLEARANCE: f64 = 7.0;
 /// A line's glyph row: centered this far from the line's midpoint, outside the shape.
 const LINE_OFFSET: f32 = 20.5;
+/// A pattern's marker: its box's centre this far (px) beyond the seed.
+const MARKER_OFFSET: f32 = 16.0;
 
 /// What a group of glyphs is attached to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -451,6 +504,8 @@ pub enum Host {
     /// Where a constraint touches, off any sketch point: a tangent's touch point
     /// ([`cadrs_sketch::extension::touch_point`]).
     Touch(ConstraintId),
+    /// A sketch pattern's seed: its marker (#346).
+    Pattern(PatternId),
 }
 
 /// Glyph boxes and their leaders (screen px, from the geometry to the box center).
@@ -487,6 +542,10 @@ fn host_anchor(s: &Sketch, map: &ScreenMap, host: Host) -> Option<Vec2> {
         Host::Point(PointRef::Point(p)) => s.points.get(p).map(|p| map.to_screen(p.pos)),
         Host::Point(PointRef::Origin) => Some(map.to_screen(SVec2::ZERO)),
         Host::Touch(k) => touch(s, k).map(|p| map.to_screen(p)),
+        Host::Pattern(k) => {
+            let (at, ..) = cadrs_sketch::pattern::marker_place(s, s.patterns.get(k)?)?;
+            Some(map.to_screen(at))
+        }
         Host::Curve(c) => {
             let pts = curve_polyline(s, c);
             let lo = pts
@@ -823,6 +882,15 @@ pub fn glyph_groups(s: &Sketch) -> Vec<(Host, Vec<GroupGlyph>)> {
             | ConstraintOf::PatternedRadius(..) => {}
         }
     }
+    // A pattern's marker, a group of its own beside the seed (after the constraints' glyphs,
+    // which have their places).
+    for (id, p) in &s.patterns {
+        let icon = match p.kind {
+            cadrs_sketch::pattern::PatternKind::Linear { .. } => GlyphIcon::LinearPattern,
+            cadrs_sketch::pattern::PatternKind::Circular { .. } => GlyphIcon::CircularPattern,
+        };
+        add(Host::Pattern(id), icon, false, None);
+    }
     groups
 }
 
@@ -1005,6 +1073,28 @@ pub fn layout_glyphs(
                     }
                 }
                 (at, v)
+            }
+            Host::Pattern(k) => {
+                // Beside the seed, clear of it: the way the pattern says first (off its labels
+                // and copies), then round from there, then further out.
+                let Some((at, reach, way)) = s
+                    .patterns
+                    .get(k)
+                    .and_then(|p| cadrs_sketch::pattern::marker_place(s, p))
+                else {
+                    continue;
+                };
+                let from = map.to_screen(at);
+                let way = (map.to_screen(at + way) - from).normalize_or_zero();
+                let reach = reach as f32 * map.px_per_mm();
+                let mut v = Vec::new();
+                for out in [MARKER_OFFSET, MARKER_OFFSET + PITCH] {
+                    for turn in [0.0f32, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0] {
+                        let d = Vec2::from_angle(turn.to_radians()).rotate(way);
+                        v.push(from + d * (reach + out));
+                    }
+                }
+                (from, v)
             }
             Host::Curve(c)
                 if !matches!(
@@ -1203,16 +1293,25 @@ pub fn layout_glyphs(
                         .push((from, clip_to_box(from, *c, Vec2::splat(BOX / 2.0))));
                 }
             }
-            // A curve's marks sit beside it, with no leader.
-            Host::Curve(_) => {}
+            // A curve's marks sit beside it, with no leader; so does a pattern's marker.
+            Host::Curve(_) | Host::Pattern(_) => {}
         }
+        let pattern = match host {
+            Host::Pattern(k) => s.patterns.keys().position(|x| x == k).map(|i| (k, i)),
+            _ => None,
+        };
         for ((icon, external, constraint), center) in icons.into_iter().zip(centers) {
             out.glyphs.push(GlyphSpec {
                 icon,
                 center,
-                style: style(external, constraint),
+                style: if pattern.is_some() {
+                    GlyphStyle::Marker
+                } else {
+                    style(external, constraint)
+                },
                 constraint,
                 group: Some((host, first - from)),
+                pattern,
             });
         }
     }
@@ -1245,6 +1344,7 @@ pub fn inference_glyphs(c: &Candidate, cursor: Vec2) -> Vec<GlyphSpec> {
             style: GlyphStyle::Inference,
             constraint: None,
             group: None,
+            pattern: None,
         })
         .collect()
 }
@@ -1281,7 +1381,8 @@ fn glyph_visibility(rect: &ViewportRect, center: Vec2) -> Visibility {
 /// Only inference glyphs are boxes; constraint glyphs are drawn on the sketch
 /// ([`GlyphIcon::strokes`]), their boxes kept hidden for picking's sake.
 fn box_visibility(rect: &ViewportRect, spec: &GlyphSpec) -> Visibility {
-    if spec.style == GlyphStyle::Inference {
+    // (A pattern's marker is a box too.)
+    if spec.style == GlyphStyle::Inference || spec.pattern.is_some() {
         glyph_visibility(rect, spec.center)
     } else {
         Visibility::Hidden
@@ -1349,8 +1450,9 @@ pub(crate) fn sync_overlay(
         }
         bg.set_if_neq(BackgroundColor(spec.style.background()));
         outline.set_if_neq(spec.style.outline());
-        if name.as_str() != spec.style.name() {
-            *name = Name::new(spec.style.name());
+        let want = spec.name();
+        if name.as_str() != want {
+            *name = Name::new(want);
         }
         vis.set_if_neq(box_visibility(&rect, spec));
         for c in children.iter() {
@@ -1369,7 +1471,7 @@ pub(crate) fn sync_overlay(
         let tl = spec.center - Vec2::splat(BOX / 2.0) - origin;
         let e = commands
             .spawn((
-                Name::new(spec.style.name()),
+                Name::new(spec.name()),
                 GlyphBox(i),
                 Node {
                     position_type: PositionType::Absolute,

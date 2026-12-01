@@ -19,6 +19,9 @@
 //!   ([`SketchOp::EditPattern`]), and a count of 1 everywhere deletes the pattern and its
 //!   copies ([`SketchOp::DeletePattern`]).
 //!
+//! - **On the sketch** a pattern shows a marker beside its seed and its numbers (counts,
+//!   spacings, angle), each of which opens or edits it there: `sketch_pattern_labels`.
+//!
 //! The copies follow the seed as the solver moves it: see [`cadrs_sketch::pattern`].
 
 use bevy::prelude::*;
@@ -180,6 +183,35 @@ impl Draft {
         }
     }
 
+    /// The pattern as its numbers are shown on the sketch while the dialog is open
+    /// (`sketch_pattern_labels`): with the second direction even at a count of 1, so its count
+    /// can be found and raised there.
+    pub fn shown_kind(&self) -> PatternKind {
+        if self.circular {
+            self.kind()
+        } else {
+            PatternKind::Linear {
+                first: self.first,
+                second: Some(self.second),
+            }
+        }
+    }
+
+    /// Sets one of the numbers shown on the sketch (a count at least 1).
+    pub fn set_field(&mut self, field: cadrs_sketch::pattern::PatternField, value: f64) {
+        use cadrs_sketch::pattern::PatternField as F;
+        let count =
+            (value.round().max(1.0) as u32).min(cadrs_sketch::pattern::MAX_INSTANCES as u32);
+        match field {
+            F::Count { second: false } if self.circular => self.count = count,
+            F::Count { second: false } => self.first.count = count,
+            F::Count { second: true } => self.second.count = count,
+            F::Spacing { second: false } => self.first.spacing = value,
+            F::Spacing { second: true } => self.second.spacing = value,
+            F::Angle => self.angle = value,
+        }
+    }
+
     /// Equal spacing ticked or cleared: the angle changes with it (the whole span, or the turn
     /// from one instance to the next), so the pattern stays where it is and only the number's
     /// meaning changes.
@@ -322,6 +354,8 @@ fn follow_tool(
         // Only a pattern's entities selected: edit that pattern (anything else selected with
         // them makes a new pattern of the whole selection).
         let mut owners = selection.0.iter().map(|e| match *e {
+            // The pattern itself: its marker, or one of its numbers (`sketch_pattern_labels`).
+            SketchEntity::Pattern(id) => Some(id),
             SketchEntity::Curve(c) => pattern_of_curve(sketch, c),
             // A point of a pattern's curve (a box takes a circle's centre too), or a lone one.
             SketchEntity::Point(p) => sketch
@@ -709,12 +743,7 @@ fn on_number(ev: On<NumberFieldCommit>, q: Query<&Name>, mut state: ResMut<Patte
     let Some(d) = state.draft.as_mut() else {
         return;
     };
-    let count = |t: &str| {
-        eval(t, Quantity::Count)
-            .ok()
-            .filter(|v| v.is_finite() && *v >= 1.0)
-            .map(|v| (v.round() as u32).min(cadrs_sketch::pattern::MAX_INSTANCES as u32))
-    };
+    let count = crate::sketch_pattern_labels::parse_count;
     let len = |t: &str| eval(t, Quantity::Length).ok().filter(|v| v.is_finite());
     let text = ev.text.as_str();
     match name.as_str() {

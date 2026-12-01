@@ -112,8 +112,19 @@ dimensions hold while you drag.
 | **Circular pattern** (Pattern ▾) | The same, round a centre point (the origin; click the field, then a point, or a circle or arc for its centre) with the instance count and the angle they span (360° spaces them evenly). Clear **Equal spacing** to give the angle from one instance to the next instead; the angle shown changes to match, so the pattern stays as it is. |
 
 The copies of a pattern follow their original: change its dimensions or drag it and every copy
-changes with it. To change a pattern, select one of its entities and choose the Pattern tool
-again; a count of 1 deletes the pattern's copies.
+changes with it.
+
+A pattern shows on the sketch, beside its original, so it can be changed later. Its **marker**
+is a small box with the pattern's icon (shown and hidden with the constraints): point at it and
+the original and its copies light up; right-click it and choose **Edit pattern**, or double-click
+it, for the pattern's dialog; select it and press Delete to delete the pattern (the copies go,
+the original stays). Its numbers are drawn in green: the count of each direction as `4×` with an
+arrow onto the original, the distance between instances as a dimension from the original to its
+first neighbour, and a circular pattern's angle as an arc round its centre (the whole span with
+Equal spacing, otherwise one step). **Double-click a number to change it in place**, as a
+dimension's value; a count of 1 in every direction deletes the pattern's copies. These numbers
+are the pattern's own, not dimensions: they do not constrain the sketch. Selecting one of a
+pattern's entities and choosing the Pattern tool again opens its dialog too.
 
 <kbd>Esc</kbd> leaves the active tool; pressed again, it clears the selection. It never leaves
 the sketch itself.

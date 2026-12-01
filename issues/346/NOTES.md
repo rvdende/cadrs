@@ -36,3 +36,29 @@ circular sketch pattern arriving as a pattern.
   stays as it is and only what the number means changes (`Draft::set_equal_spacing`).
 - Not done, and not asked: the part Pattern's circular Centered and flip have no twin in the
   sketch's Circular pattern.
+
+## The pattern on the sketch: marker and numbers
+
+Asked for next: a pattern shows on the sketch the way dimensions and constraints do, so its
+settings can be changed later.
+
+- **The marker** is a glyph group of its own (`sketch_glyphs::Host::Pattern`, icons
+  `pattern-marker-linear` and `pattern-marker-circular`), and stands for the pattern through a new
+  `SketchEntity::Pattern(PatternId)`. Not a representative hidden constraint: those are made
+  again by every edit, so a selection or hover naming one would not outlive the edit, and Delete
+  would have had to be caught wherever a constraint can be deleted. With the entity, hover,
+  selection, Delete (`sketch_tools::delete_op`: `DeletePattern`), the menu (Edit pattern, Delete)
+  and the Pattern tool (which opens on a selected pattern) all name the pattern itself.
+- **The numbers** (`cadrs_sketch::pattern::PatternField`: count, spacing, angle) are laid out by
+  `pattern::field_layout` as `cadrs_sketch::dimension::Layout`s, so they are drawn and kept clear
+  of by the code that draws dimensions (`sketch_draw::draw_layout`), without being dimensions:
+  the sketch holds none for them. The spacing reuses the straight dimension's layout
+  (`dimension::span_layout`), the angle the angle dimension's arc (`dimension::sweep_layout`), the
+  count the polygon's `6x` leader.
+- **In place**: a double-click opens `cadrs_ui::DimEdit` on the number; Enter applies
+  `pattern::set_field` (`EditPattern`, or `DeletePattern` at a count of 1 everywhere) as one undo
+  step, and a value `PatternKind::validate` refuses is shown as the editor's error.
+- Names for scenarios are in `sketch_pattern_labels`' module docs. The labels are
+  `sketch-pattern-<n>-count`, not `sketch-pattern-count-<n>`: the dialog already has a field
+  called `sketch-pattern-count-2`.
+- Scenario `sketch_pattern_marker`.

@@ -145,6 +145,8 @@ icons! {
     CONSTRAINT_CURVATURE => ("constraint-curvature", Glyph, "Curvature"),
     CONSTRAINT_OFFSET => ("constraint-offset", Glyph, "Offset"),
     CONSTRAINT_USE => ("constraint-use", Glyph, "Use (projected geometry)"),
+    PATTERN_MARKER_LINEAR => ("pattern-marker-linear", Glyph, "Linear pattern (sketch marker)"),
+    PATTERN_MARKER_CIRCULAR => ("pattern-marker-circular", Glyph, "Circular pattern (sketch marker)"),
     MANIPULATOR_ARROW_LINE => ("manipulator-arrow-line", Glyph, "Manipulator arrow"),
     MANIPULATOR_ARROW_HALO => ("manipulator-arrow-halo", Glyph, "Manipulator arrow halo"),
     CENTER_OF_MASS_DISC => ("center-of-mass-disc", Glyph, "Center of mass disc"),

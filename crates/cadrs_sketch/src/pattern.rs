@@ -582,6 +582,398 @@ fn inst_order(seeds: &[CurveId], s: &Sketch, p: PointId) -> (usize, u64) {
     (curve, p.data().as_ffi())
 }
 
+// ---------------------------------------------------------------------------------------------
+// On the sketch: a pattern's numbers, shown beside its seed
+
+/// One of the numbers a pattern shows on the sketch, each of which can be changed there: how
+/// many instances a direction has (`4×`), the distance between them (drawn as a dimension from
+/// the seed to its first neighbour), and a circular pattern's angle (an arc round its centre).
+/// They are the pattern's own, not dimensions of the sketch: nothing solves or counts them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PatternField {
+    /// A linear direction's count (`second`: the second direction's), or a circular pattern's.
+    Count { second: bool },
+    /// A linear direction's spacing.
+    Spacing { second: bool },
+    /// A circular pattern's angle: the whole span with Equal spacing, else the turn from one
+    /// instance to the next.
+    Angle,
+}
+
+impl PatternKind {
+    /// The numbers shown on the sketch: each direction's count, and its spacing (or the
+    /// angle) once there is more than one instance to space.
+    pub fn fields(&self) -> Vec<PatternField> {
+        let mut out = Vec::new();
+        match *self {
+            PatternKind::Linear { first, second } => {
+                for (second, d) in [(false, Some(first)), (true, second)] {
+                    let Some(d) = d else { continue };
+                    out.push(PatternField::Count { second });
+                    if d.count > 1 {
+                        out.push(PatternField::Spacing { second });
+                    }
+                }
+            }
+            PatternKind::Circular { count, .. } => {
+                out.push(PatternField::Count { second: false });
+                if count > 1 {
+                    out.push(PatternField::Angle);
+                }
+            }
+        }
+        out
+    }
+
+    fn direction(&self, second: bool) -> Option<Direction> {
+        match *self {
+            PatternKind::Linear { first, .. } if !second => Some(first),
+            PatternKind::Linear { second: d, .. } => d,
+            PatternKind::Circular { .. } => None,
+        }
+    }
+
+    /// A field's value: a count, mm or degrees.
+    pub fn value(&self, field: PatternField) -> Option<f64> {
+        match (field, *self) {
+            (PatternField::Count { second: false }, PatternKind::Circular { count, .. }) => {
+                Some(count as f64)
+            }
+            (PatternField::Count { second }, _) => self.direction(second).map(|d| d.count as f64),
+            (PatternField::Spacing { second }, _) => self.direction(second).map(|d| d.spacing),
+            (PatternField::Angle, PatternKind::Circular { angle, .. }) => Some(angle),
+            (PatternField::Angle, _) => None,
+        }
+    }
+
+    /// The pattern with `field` set to `value` (a count is rounded, and at least 1 and at most
+    /// [`MAX_INSTANCES`]). `None` if the pattern has no such field. Not checked:
+    /// [`PatternKind::validate`] says whether the result can be made.
+    pub fn with_value(&self, field: PatternField, value: f64) -> Option<PatternKind> {
+        if !value.is_finite() {
+            return None;
+        }
+        let n = value.round().clamp(1.0, MAX_INSTANCES as f64) as u32;
+        let mut kind = *self;
+        match (field, &mut kind) {
+            (PatternField::Count { second: false }, PatternKind::Circular { count, .. }) => {
+                *count = n
+            }
+            (PatternField::Angle, PatternKind::Circular { angle, .. }) => *angle = value,
+            (
+                PatternField::Count { second } | PatternField::Spacing { second },
+                PatternKind::Linear { first, second: d },
+            ) => {
+                let d = if second { d.as_mut()? } else { first };
+                match field {
+                    PatternField::Count { .. } => d.count = n,
+                    _ => d.spacing = value,
+                }
+            }
+            _ => return None,
+        }
+        Some(kind)
+    }
+
+    /// True if it makes no copies: every count 1.
+    pub fn single(&self) -> bool {
+        match *self {
+            PatternKind::Linear { first, second } => {
+                first.count <= 1 && second.is_none_or(|d| d.count <= 1)
+            }
+            PatternKind::Circular { count, .. } => count <= 1,
+        }
+    }
+
+    /// As it is kept: without a second direction of one instance.
+    pub fn normalized(self) -> Self {
+        match self {
+            PatternKind::Linear { first, second } => PatternKind::Linear {
+                first,
+                second: second.filter(|d| d.count > 1),
+            },
+            k => k,
+        }
+    }
+}
+
+/// The edit that sets one of pattern `id`'s numbers from the sketch: its copies made again
+/// ([`crate::SketchOp::EditPattern`]), or with every count 1 the pattern deleted, as its
+/// dialog does. An error (and nothing to do) for a value the pattern cannot have.
+pub fn set_field(
+    s: &Sketch,
+    id: PatternId,
+    field: PatternField,
+    value: f64,
+) -> Result<crate::SketchOp, String> {
+    let p = s.patterns.get(id).ok_or("the pattern is gone")?;
+    let kind = p
+        .kind
+        .with_value(field, value)
+        .ok_or("the pattern has no such value")?
+        .normalized();
+    if kind.single() {
+        return Ok(crate::SketchOp::DeletePattern { id });
+    }
+    kind.validate(s)?;
+    Ok(crate::SketchOp::EditPattern { id, kind })
+}
+
+/// A pattern's seed as its labels see it: the point they measure from (a circle's or arc's
+/// centre, else its first curve's first point, else its first lone point), how far the seed
+/// reaches from there, and its outline.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Seed {
+    pub at: Vec2,
+    pub reach: f64,
+    outline: Vec<Vec<Vec2>>,
+}
+
+impl Seed {
+    pub fn of(s: &Sketch, curves: &[CurveId], points: &[PointId]) -> Option<Self> {
+        let curves: Vec<CurveId> = curves
+            .iter()
+            .copied()
+            .filter(|c| s.curves.contains_key(*c))
+            .collect();
+        let lone: Vec<Vec2> = points
+            .iter()
+            .filter_map(|q| s.points.get(*q).map(|p| p.pos))
+            .collect();
+        let at = match curves.first().map(|c| (*c, s.curves[*c].kind)) {
+            Some((_, CurveKind::Circle { center, .. } | CurveKind::Arc { center, .. })) => {
+                s.pos(center)
+            }
+            Some((c, _)) => match s.curve_points(c).first() {
+                Some(q) => s.pos(*q),
+                None => *crate::hit::curve_polyline(s, c).first()?,
+            },
+            None => *lone.first()?,
+        };
+        let mut outline: Vec<Vec<Vec2>> = curves
+            .iter()
+            .map(|c| crate::hit::curve_polyline(s, *c))
+            .collect();
+        outline.extend(lone.iter().map(|q| vec![*q]));
+        let reach = outline
+            .iter()
+            .flatten()
+            .map(|q| q.distance(at))
+            .fold(0.0, f64::max);
+        Some(Self { at, reach, outline })
+    }
+
+    /// The seed's point nearest `to`.
+    fn nearest(&self, to: Vec2) -> Vec2 {
+        let mut best = (f64::MAX, self.at);
+        let mut take = |q: Vec2| {
+            let d = q.distance(to);
+            if d < best.0 {
+                best = (d, q);
+            }
+        };
+        for line in &self.outline {
+            if let [q] = line[..] {
+                take(q);
+            }
+            for w in line.windows(2) {
+                let ab = w[1] - w[0];
+                let l2 = ab.dot(ab);
+                let t = if l2 < 1e-18 {
+                    0.0
+                } else {
+                    ((to - w[0]).dot(ab) / l2).clamp(0.0, 1.0)
+                };
+                take(w[0] + ab * t);
+            }
+        }
+        best.1
+    }
+}
+
+/// How far (px) a pattern's spacing dimension and angle arc stand off its seed, and how far
+/// beyond that its count labels do.
+const LABEL_OFF: f64 = 24.0;
+const COUNT_OFF: f64 = 22.0;
+/// A count label sits this far (px) back from the seed, against its direction.
+const COUNT_BACK: f64 = 28.0;
+
+/// A linear direction on the sketch: the way from the seed to its first neighbour (a unit
+/// vector, with the spacing's sign), and the side its labels are on (a unit vector across it:
+/// away from the other direction's instances, else below or left).
+fn direction_frame(s: &Sketch, kind: &PatternKind, second: bool) -> Option<(Vec2, Vec2)> {
+    let unit = |d: Direction| {
+        let (a, b) = crate::dimension::line_ends(s, d.axis)?;
+        let v = (b - a) * if d.spacing < 0.0 { -1.0 } else { 1.0 };
+        (v.length() > 1e-9).then(|| v.normalize())
+    };
+    let d = unit(kind.direction(second)?)?;
+    let other = kind.direction(!second).and_then(unit);
+    let mut n = d.perp();
+    let down = |n: Vec2| n.y < -1e-9 || (n.y.abs() <= 1e-9 && n.x < 0.0);
+    let flip = match other.map(|o| n.dot(o)) {
+        Some(t) if t.abs() > 1e-6 => t > 0.0,
+        _ => !down(n),
+    };
+    if flip {
+        n = -n;
+    }
+    Some((d, n))
+}
+
+/// A circular pattern on the sketch: its centre, the direction (radians) from it to the seed,
+/// the seed's distance from it, the turn its angle label shows (radians, signed) and the
+/// radius of that label's arc.
+struct Turn {
+    center: Vec2,
+    start: f64,
+    seed_radius: f64,
+    sweep: f64,
+    radius: f64,
+    /// The arc is outside the ring of instances (there is no room inside it).
+    outside: bool,
+}
+
+fn turn(s: &Sketch, kind: &PatternKind, seed: &Seed, px: f64) -> Option<Turn> {
+    let PatternKind::Circular {
+        center,
+        count,
+        angle,
+        equal_spacing,
+    } = *kind
+    else {
+        return None;
+    };
+    let center = crate::dimension::point_pos(s, center)?;
+    let seed_radius = seed.at.distance(center);
+    let start = if seed_radius > 1e-9 {
+        (seed.at - center).angle()
+    } else {
+        0.0
+    };
+    let sweep = if equal_spacing {
+        angle.to_radians()
+    } else {
+        PatternKind::angle_step(count, angle, false)
+    };
+    // Inside the ring of instances where there is room, as an angle between two lines is drawn
+    // near their corner; else round the outside.
+    let inside = (0.45 * seed_radius).clamp(28.0 * px, 70.0 * px);
+    let outside = seed_radius - seed.reach < inside + 12.0 * px;
+    let radius = if outside {
+        seed_radius + seed.reach + LABEL_OFF * px
+    } else {
+        inside
+    };
+    Some(Turn {
+        center,
+        start,
+        seed_radius,
+        sweep,
+        radius,
+        outside,
+    })
+}
+
+/// Where a pattern's count label is: its centre, for a pattern of `kind` with the seed `seed`.
+fn count_place(s: &Sketch, kind: &PatternKind, seed: &Seed, second: bool, px: f64) -> Option<Vec2> {
+    match kind {
+        PatternKind::Linear { .. } => {
+            let (d, n) = direction_frame(s, kind, second)?;
+            Some(seed.at - d * (COUNT_BACK * px) + n * (seed.reach + (LABEL_OFF + COUNT_OFF) * px))
+        }
+        PatternKind::Circular { .. } => {
+            let t = turn(s, kind, seed, px)?;
+            let out = Vec2::from_angle(t.start);
+            let back = out.perp() * if t.sweep < 0.0 { 1.0 } else { -1.0 };
+            let off = if t.outside {
+                LABEL_OFF + COUNT_OFF
+            } else {
+                COUNT_OFF
+            };
+            Some(seed.at + out * (seed.reach + off * px) + back * (COUNT_BACK * px))
+        }
+    }
+}
+
+/// How one of a pattern's numbers is drawn on the sketch, for a pattern of `kind` with the
+/// seed `seed` (a pattern in the sketch, or one being made): a spacing as the dimension from
+/// the seed to its first neighbour, an angle as an angle dimension's arc round the centre, a
+/// count as its text beside the seed with an arrow onto it. `st.label_half` is the text's.
+pub fn field_layout(
+    s: &Sketch,
+    kind: &PatternKind,
+    seed: &Seed,
+    field: PatternField,
+    st: crate::dimension::LayoutStyle,
+) -> Option<crate::dimension::Layout> {
+    use crate::dimension::{Layout, span_layout, sweep_layout};
+    let px = 1.0 / st.px_per_mm;
+    match field {
+        PatternField::Count { second } => {
+            let label = count_place(s, kind, seed, second, px)?;
+            let target = seed.nearest(label);
+            if target.distance(label) < 1e-9 {
+                return None;
+            }
+            let dir = (target - label).normalize();
+            let start = label + dir * (st.extent(dir) * px);
+            let mut out = Layout {
+                arrow_len: 9.0,
+                label,
+                ..Layout::default()
+            };
+            if (target - start).dot(dir) > 0.0 {
+                out.lines.push((start, target));
+            }
+            out.arrows.push((target, dir));
+            Some(out)
+        }
+        PatternField::Spacing { second } => {
+            let (d, n) = direction_frame(s, kind, second)?;
+            let step = kind.direction(second)?.spacing.abs();
+            let offset = (seed.reach + LABEL_OFF * px) * d.perp().dot(n).signum();
+            span_layout(seed.at, seed.at + d * step, offset, st)
+        }
+        PatternField::Angle => {
+            let t = turn(s, kind, seed, px)?;
+            let from = if t.outside {
+                t.seed_radius + st.ext_gap * px
+            } else {
+                0.0
+            };
+            Some(sweep_layout(t.center, t.start, t.sweep, t.radius, from, st))
+        }
+    }
+}
+
+/// Where a pattern's marker goes: the seed's point it stands beside, how far the seed reaches
+/// from it, and the way (a unit vector) the marker is best put: clear of the labels and of the
+/// copies.
+pub fn marker_place(s: &Sketch, p: &SketchPattern) -> Option<(Vec2, f64, Vec2)> {
+    let seed = Seed::of(s, &p.curves, &p.points)?;
+    let way = match p.kind {
+        PatternKind::Linear { second, .. } => {
+            let (d1, n1) = direction_frame(s, &p.kind, false)?;
+            match second.and(direction_frame(s, &p.kind, true)) {
+                // Two directions: back from both, between the count labels.
+                Some((d2, _)) if (d1 + d2).length() > 1e-6 => (-d1 - d2).normalize(),
+                Some(_) => -n1,
+                // One: across the row from its labels.
+                None => -n1,
+            }
+        }
+        PatternKind::Circular { .. } => {
+            // Out from the centre and on round, the other way from the count label.
+            let t = turn(s, &p.kind, &seed, 0.0)?;
+            let out = Vec2::from_angle(t.start);
+            let on = out.perp() * if t.sweep < 0.0 { -1.0 } else { 1.0 };
+            (out + on).normalize()
+        }
+    };
+    Some((seed.at, seed.reach, way))
+}
+
 impl Sketch {
     /// Forgets a removed curve in the patterns that list it; a pattern whose seed is all gone
     /// is dropped (its copies stay, as free geometry).
@@ -918,5 +1310,210 @@ mod tests {
             centered: false,
         };
         assert!(!ron::to_string(&plain).unwrap().contains("centered"));
+    }
+
+    fn linear(count: u32, spacing: f64, second: Option<(u32, f64)>) -> PatternKind {
+        PatternKind::Linear {
+            first: Direction {
+                axis: CurveRef::XAxis,
+                spacing,
+                count,
+                centered: false,
+            },
+            second: second.map(|(count, spacing)| Direction {
+                axis: CurveRef::YAxis,
+                spacing,
+                count,
+                centered: false,
+            }),
+        }
+    }
+
+    /// #346: a pattern's numbers as the sketch shows them: a count per direction, a spacing
+    /// where there is more than one instance, a circular pattern's count and angle.
+    #[test]
+    fn the_fields_a_pattern_shows() {
+        use PatternField::*;
+        assert_eq!(
+            linear(4, 10.0, None).fields(),
+            [Count { second: false }, Spacing { second: false }]
+        );
+        assert_eq!(
+            linear(4, 10.0, Some((3, 8.0))).fields(),
+            [
+                Count { second: false },
+                Spacing { second: false },
+                Count { second: true },
+                Spacing { second: true }
+            ]
+        );
+        // A second direction of one instance (in the dialog): its count only.
+        assert_eq!(
+            linear(4, 10.0, Some((1, 8.0))).fields(),
+            [
+                Count { second: false },
+                Spacing { second: false },
+                Count { second: true }
+            ]
+        );
+        let round = PatternKind::Circular {
+            center: PointRef::Origin,
+            count: 6,
+            angle: 360.0,
+            equal_spacing: true,
+        };
+        assert_eq!(round.fields(), [Count { second: false }, Angle]);
+        assert_eq!(round.value(Angle), Some(360.0));
+        assert_eq!(round.value(Count { second: false }), Some(6.0));
+        assert_eq!(round.value(Spacing { second: false }), None);
+        assert_eq!(
+            linear(4, 10.0, Some((3, 8.0))).value(Spacing { second: true }),
+            Some(8.0)
+        );
+    }
+
+    /// #346: a number set from the sketch edits the pattern as its dialog would: the copies
+    /// made again, a count of 1 everywhere deleting the pattern, a value it cannot have
+    /// refused with the pattern left as it was.
+    #[test]
+    fn setting_a_field_edits_or_deletes_the_pattern() {
+        use PatternField::*;
+        let mut s = Sketch::new();
+        let seed = hole(&mut s, 0.0, 0.0);
+        let id = add(&mut s, linear(4, 10.0, Some((3, 8.0))), &[seed], &[]).unwrap();
+        assert_eq!(s.curves.len(), 12);
+        // The first count.
+        let op = set_field(&s, id, Count { second: false }, 6.0).unwrap();
+        assert!(matches!(op, SketchOp::EditPattern { .. }));
+        op.apply(&mut s).unwrap();
+        assert_eq!(s.curves.len(), 18);
+        // The second spacing.
+        set_field(&s, id, Spacing { second: true }, 20.0)
+            .unwrap()
+            .apply(&mut s)
+            .unwrap();
+        let top = s.points.values().map(|p| p.pos.y).fold(f64::MIN, f64::max);
+        assert!((top - 40.0).abs() < 1e-9);
+        // The second count to 1: the direction goes, the pattern stays.
+        set_field(&s, id, Count { second: true }, 1.0)
+            .unwrap()
+            .apply(&mut s)
+            .unwrap();
+        assert_eq!(s.curves.len(), 6);
+        assert_eq!(s.patterns[id].kind, linear(6, 10.0, None));
+        // No spacing, no such field, not a number: refused.
+        assert!(set_field(&s, id, Spacing { second: false }, 0.0).is_err());
+        assert!(set_field(&s, id, Spacing { second: true }, 5.0).is_err());
+        assert!(set_field(&s, id, Angle, 30.0).is_err());
+        assert!(set_field(&s, id, Count { second: false }, f64::NAN).is_err());
+        assert_eq!(s.curves.len(), 6);
+        // The last count to 1: the pattern is deleted, its seed kept.
+        let op = set_field(&s, id, Count { second: false }, 1.0).unwrap();
+        assert_eq!(op, SketchOp::DeletePattern { id });
+        op.apply(&mut s).unwrap();
+        assert!(s.patterns.is_empty());
+        assert_eq!(s.curves.keys().collect::<Vec<_>>(), [seed]);
+
+        // A circular pattern's angle; one that stacks its instances is refused.
+        let bolt = hole(&mut s, 10.0, 0.0);
+        let round = PatternKind::Circular {
+            center: PointRef::Origin,
+            count: 4,
+            angle: 360.0,
+            equal_spacing: true,
+        };
+        let id = add(&mut s, round, &[bolt], &[]).unwrap();
+        set_field(&s, id, Angle, 90.0)
+            .unwrap()
+            .apply(&mut s)
+            .unwrap();
+        let low = s.points.values().map(|p| p.pos.x).fold(f64::MAX, f64::min);
+        assert!(
+            low.abs() < 1e-9,
+            "the last instance a quarter turn on: {low}"
+        );
+        assert!(set_field(&s, id, Angle, 0.0).is_err());
+        assert!(set_field(&s, id, Angle, 1080.0).is_err());
+    }
+
+    /// #346: where the numbers are drawn: the spacing as a dimension from the seed's centre to
+    /// its first neighbour's, on the side away from the second direction; the count beside
+    /// the seed with its arrow on the seed's rim; the angle as an arc round the centre.
+    #[test]
+    fn the_labels_are_laid_out_from_the_seed() {
+        use crate::dimension::LayoutStyle;
+        use PatternField::*;
+        let mut s = Sketch::new();
+        let seed = hole(&mut s, 5.0, 3.0);
+        let st = LayoutStyle::new(10.0, (15.0, 6.5));
+        let kind = linear(4, 10.0, Some((3, 8.0)));
+        let sd = Seed::of(&s, &[seed], &[]).unwrap();
+        assert_eq!(sd.at, Vec2::new(5.0, 3.0));
+        assert!((sd.reach - 2.0).abs() < 1e-9);
+        let lay = field_layout(&s, &kind, &sd, Spacing { second: false }, st).unwrap();
+        // The arrowheads at the seed's x and its neighbour's, below the row (the second
+        // direction goes up): 2 mm of hole and 24 px (2.4 mm) down.
+        let mut tips: Vec<Vec2> = lay.arrows.iter().map(|(t, _)| *t).collect();
+        tips.sort_by(|a, b| a.x.total_cmp(&b.x));
+        assert!(tips[0].distance(Vec2::new(5.0, -1.4)) < 1e-9, "{tips:?}");
+        assert!(tips[1].distance(Vec2::new(15.0, -1.4)) < 1e-9, "{tips:?}");
+        // The second direction's: left of the column.
+        let lay = field_layout(&s, &kind, &sd, Spacing { second: true }, st).unwrap();
+        assert!(lay.arrows.iter().all(|(t, _)| (t.x - 0.6).abs() < 1e-9));
+        // A negative spacing measures the other way, still below.
+        let back = linear(4, -10.0, None);
+        let lay = field_layout(&s, &back, &sd, Spacing { second: false }, st).unwrap();
+        let xs: Vec<f64> = lay.arrows.iter().map(|(t, _)| t.x).collect();
+        assert!(xs.iter().any(|x| (x + 5.0).abs() < 1e-9), "{xs:?}");
+        assert!(lay.arrows.iter().all(|(t, _)| (t.y + 1.4).abs() < 1e-9));
+        // The counts: one each, apart, their arrows on the hole's rim.
+        let c1 = field_layout(&s, &kind, &sd, Count { second: false }, st).unwrap();
+        let c2 = field_layout(&s, &kind, &sd, Count { second: true }, st).unwrap();
+        assert!(c1.label.distance(c2.label) > 2.0);
+        for c in [&c1, &c2] {
+            let (tip, _) = c.arrows[0];
+            assert!((tip.distance(sd.at) - 2.0).abs() < 0.01, "{tip:?}");
+            assert!(c.label.x < 5.0 && c.label.y < 3.0);
+        }
+        // The marker: back from both directions too, between them.
+        let id = add(&mut s, kind, &[seed], &[]).unwrap();
+        let (at, reach, way) = marker_place(&s, &s.patterns[id]).unwrap();
+        assert_eq!(at, sd.at);
+        assert!((reach - 2.0).abs() < 1e-9);
+        assert!(way.distance(Vec2::new(-1.0, -1.0).normalize()) < 1e-9);
+        // One direction: across the row from the labels.
+        edit(&mut s, id, linear(4, 10.0, None)).unwrap();
+        let (_, _, way) = marker_place(&s, &s.patterns[id]).unwrap();
+        assert!(way.distance(Vec2::new(0.0, 1.0)) < 1e-9);
+
+        // Circular, 4 over 90° with Equal spacing: the arc spans the 90°; without, a step.
+        let mut s = Sketch::new();
+        let bolt = hole(&mut s, 30.0, 0.0);
+        let sd = Seed::of(&s, &[bolt], &[]).unwrap();
+        let mut round = PatternKind::Circular {
+            center: PointRef::Origin,
+            count: 4,
+            angle: 90.0,
+            equal_spacing: true,
+        };
+        let sweep = |k: &PatternKind| -> f64 {
+            let lay = field_layout(&s, k, &sd, Angle, st).unwrap();
+            assert!(lay.arcs.iter().all(|a| a.center == Vec2::ZERO));
+            // (The arc is in pieces either side of the value.)
+            let a = lay.arcs.first().unwrap();
+            let b = lay.arcs.last().unwrap();
+            (b.start_angle + b.sweep - a.start_angle).to_degrees()
+        };
+        assert!((sweep(&round) - 90.0).abs() < 1e-6);
+        if let PatternKind::Circular { equal_spacing, .. } = &mut round {
+            *equal_spacing = false;
+        }
+        assert!((sweep(&round) - 90.0).abs() < 1e-6);
+        if let PatternKind::Circular { angle, .. } = &mut round {
+            *angle = 20.0;
+        }
+        assert!((sweep(&round) - 20.0).abs() < 1e-6);
+        let c = field_layout(&s, &round, &sd, Count { second: false }, st).unwrap();
+        assert!(c.label.x > 32.0 && c.label.y < 0.0, "{:?}", c.label);
     }
 }

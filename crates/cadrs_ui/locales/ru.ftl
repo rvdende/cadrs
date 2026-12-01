@@ -1219,6 +1219,7 @@ sketch-tool-circular-pattern = Круговой массив
 sketch-pattern-entities = Объекты массива
 sketch-pattern-entity-count = Выбрано: { $count }
 sketch-pattern-center = Центральная точка
+sketch-pattern-edit = Изменить массив
 sketch-constraint-coincident = Совпадение
 sketch-constraint-concentric = Концентричность
 sketch-constraint-parallel = Параллельность

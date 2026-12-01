@@ -6,13 +6,14 @@
 - [ ] **Centered** for a linear direction, and **Equal spacing** off for a circular pattern (the angle is then between instances), as the part Pattern has them
 - [ ] Circular copies that keep the seed's orientation
 - [ ] A part's edge as a linear direction
+- [x] The pattern on the sketch: a marker (Edit pattern, Delete) and its count, spacing and angle, each edited in place
 - [x] Onshape import: a sketch's linear pattern arrives as a pattern where its copies match one (`cadrs_onshape::sketch::native_patterns`)
 - [ ] Onshape import: a sketch's circular pattern arrives as a pattern (today: its copies, without the pattern)
 
 Not planned:
 
-- A row in the feature list. A sketch pattern lives in its sketch; it is opened by selecting one
-  of its entities and choosing the tool again.
+- A row in the feature list. A sketch pattern lives in its sketch; it is opened from its marker
+  on the sketch (Edit pattern), or by selecting one of its entities and choosing the tool again.
 - Onshape export: cadrs has no Onshape exporter.
 
 ## How cadmpeg models the same thing (checked 2026-12-01, at the commit Cargo.lock pins)

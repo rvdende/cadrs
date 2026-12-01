@@ -685,12 +685,7 @@ fn close_editor(world: &mut World, commit: bool) {
     world.resource_mut::<DimensionEditor>().retry = None;
     crate::configuration_ui::clear_problem(world);
     if commit {
-        let text = world
-            .get::<Children>(open.entity)
-            .and_then(|c| c.get(1).copied())
-            .and_then(|row| world.get::<Children>(row).and_then(|c| c.get(1).copied()))
-            .and_then(|f| world.get::<bevy::text::EditableText>(f))
-            .map(|t| value_text(t.value().as_ref()));
+        let text = editor_text(world, open.entity).map(|t| value_text(&t));
         if let Some(text) = text
             && let Ok(v) = value_for(world, open.id, &text)
         {
@@ -710,6 +705,16 @@ fn close_editor(world: &mut World, commit: bool) {
     if commit {
         open_next_editor(world);
     }
+}
+
+/// The text in a value editor ([`DimEdit`]) as it is now.
+pub(crate) fn editor_text(world: &World, editor: Entity) -> Option<String> {
+    world
+        .get::<Children>(editor)
+        .and_then(|c| c.get(1).copied())
+        .and_then(|row| world.get::<Children>(row).and_then(|c| c.get(1).copied()))
+        .and_then(|f| world.get::<bevy::text::EditableText>(f))
+        .map(|t| t.value().to_string())
 }
 
 /// Opens the editor queued next (see [`edit_in_turn`]), if any.
