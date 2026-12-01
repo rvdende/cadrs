@@ -528,6 +528,7 @@ fn update_tooltips(
                     position_type: PositionType::Absolute,
                     left: Val::Px(center.x + size.x / 2.0 + 8.0),
                     top: Val::Px(center.y - size.y / 2.0),
+                    max_width: Val::Px(LABEL_MAX_WIDTH),
                     padding: UiRect::new(Val::Px(9.0), Val::Px(9.0), Val::Px(6.0), Val::Px(6.0)),
                     border: UiRect::all(Val::Px(1.0)),
                     border_radius: BorderRadius::all(Val::Px(t.radius_sm)),
@@ -551,7 +552,10 @@ fn update_tooltips(
                     Text::new(text),
                     t.font(t.font_sm, FontWeight::NORMAL),
                     TextColor(t.tooltip_foreground),
-                    TextLayout::new(bevy::text::Justify::Left, bevy::text::LineBreak::NoWrap),
+                    TextLayout::new(
+                        bevy::text::Justify::Left,
+                        bevy::text::LineBreak::WordBoundary,
+                    ),
                     Pickable::IGNORE,
                 ));
             })
@@ -939,6 +943,8 @@ fn update_tooltips(
                 position_type: PositionType::Absolute,
                 left: Val::Px(left),
                 top: Val::Px(top),
+                // A long text wraps instead of running off the window.
+                max_width: Val::Px(LABEL_MAX_WIDTH),
                 padding: UiRect::axes(Val::Px(7.0), Val::Px(4.0)),
                 border_radius: BorderRadius::all(Val::Px(t.radius_sm)),
                 align_items: AlignItems::Center,
@@ -953,8 +959,15 @@ fn update_tooltips(
         .with_children(|b| {
             b.spawn((
                 t.text(text, t.font_sm, FontWeight::NORMAL, t.tooltip_foreground),
+                TextLayout::new(
+                    bevy::text::Justify::Left,
+                    bevy::text::LineBreak::WordBoundary,
+                ),
                 Node {
                     margin: UiRect::right(Val::Px(if caps.is_empty() { 0.0 } else { 3.0 })),
+                    // (May be narrower than its text: it wraps.)
+                    flex_shrink: 1.0,
+                    min_width: Val::Px(0.0),
                     ..default()
                 },
                 Pickable::IGNORE,
@@ -966,6 +979,9 @@ fn update_tooltips(
         .id();
     state.bubble = Some(bubble);
 }
+
+/// How wide a label tooltip grows before its text wraps (logical px).
+pub const LABEL_MAX_WIDTH: f32 = 340.0;
 
 /// How wide a tooltip's detail card is (logical px).
 pub const DETAIL_WIDTH: f32 = 330.0;

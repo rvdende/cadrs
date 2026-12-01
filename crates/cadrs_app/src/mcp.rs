@@ -10,8 +10,6 @@
 //!   loading, a rebuild, a view animation) for two frames, at most 10 s, then [`capture`]
 //!   answers when the capture is ready: a PNG of the whole window, scaled to fit.
 
-use std::net::{Ipv4Addr, SocketAddr};
-
 use bevy::prelude::*;
 use cadrs_core::commands::{AddElement, AddExtrude, AddSketch, NewElementKind};
 use cadrs_core::document::ElementKind;
@@ -45,7 +43,7 @@ impl Plugin for McpPlugin {
 pub struct McpServer {
     server: Option<Server>,
     /// The (enabled, port) the server was last set up for.
-    applied: Option<(bool, u16)>,
+    applied: Option<cadrs_core::preferences::McpPreferences>,
     /// Why it could not start, when it was last asked to.
     error: Option<String>,
 }
@@ -89,19 +87,27 @@ const SETTLE_LIMIT: u32 = 600;
 /// Starts or stops the server when the preference changes.
 fn sync_server(world: &mut World) {
     let mcp = world.resource::<LocalPreferences>().0.mcp;
-    let want = (mcp.enabled, mcp.port);
-    if world.resource::<McpServer>().applied == Some(want) {
+    if world.resource::<McpServer>().applied == Some(mcp) {
         return;
     }
     let mut state = world.resource_mut::<McpServer>();
-    state.applied = Some(want);
+    state.applied = Some(mcp);
     state.server = None;
     state.error = None;
     if !mcp.enabled {
         return;
     }
-    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, mcp.port));
-    let message = match Server::start(addr) {
+    // Who may call it (Preferences › AI assistants › Access): this computer only, unless the
+    // user chose otherwise.
+    let access = match mcp.access {
+        cadrs_core::preferences::McpAccess::Local => cadrs_mcp::Access::Local,
+        cadrs_core::preferences::McpAccess::Allowed => {
+            cadrs_mcp::Access::Allowed(mcp.allowed.iter().collect())
+        }
+        cadrs_core::preferences::McpAccess::Open => cadrs_mcp::Access::Open,
+    };
+    let addr = access.listen_on(mcp.port);
+    let message = match Server::start(addr, access) {
         Ok(server) => {
             let url = server.url();
             info!("MCP server on {url}");

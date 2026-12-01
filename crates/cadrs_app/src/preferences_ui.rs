@@ -323,6 +323,13 @@ pub fn set_mcp_enabled(world: &mut World, on: bool) {
     save(world);
 }
 
+/// Sets who may call the MCP server and saves it (the AI assistants menu; the server restarts
+/// with it).
+pub fn set_mcp_access(world: &mut World, access: cadrs_core::preferences::McpAccess) {
+    world.resource_mut::<LocalPreferences>().0.mcp.access = access;
+    save(world);
+}
+
 /// Sets the MCP server's port and saves it (the AI assistants menu; the server restarts on it).
 pub fn set_mcp_port(world: &mut World, port: u16) {
     world.resource_mut::<LocalPreferences>().0.mcp.port = port;
