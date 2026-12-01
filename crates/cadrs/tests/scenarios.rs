@@ -801,6 +801,12 @@ fn scenario_mirror_box_select() {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_sketch_pattern() {
+    run_scenario("sketch_pattern");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_course_s19_offset() {
     run_scenario("course_s19_offset");
 }

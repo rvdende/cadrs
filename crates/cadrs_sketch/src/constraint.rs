@@ -34,6 +34,12 @@
 //! - `Curvature(a, b)`: two curves meeting end to end, at least one a Bézier curve, join with
 //!   G2 continuity: tangent there, with the same curvature (S12.14).
 //!
+//! - `Patterned(a, b, step)`: `b` is `a` placed as a sketch pattern's instance `step` places
+//!   it (moved along the direction lines, or turned round the centre; [`crate::pattern`]).
+//!   Hidden.
+//! - `PatternedRadius(a, b, step)`: a patterned circle's (or ellipse's) radius is its seed's.
+//!   Hidden.
+//!
 //! The solver ([`crate::solve`]) turns these into equations.
 
 use serde::{Deserialize, Serialize};
@@ -149,6 +155,11 @@ pub enum ConstraintOf<P, C> {
     /// they share and with equal curvature there. At least one is a Bézier curve; the other a
     /// Bézier curve, a line (curvature 0) or an arc (1/r).
     Curvature(C, C),
+    /// The second point is the first placed as the sketch pattern's instance places it
+    /// (#346, [`crate::pattern`]). Hidden.
+    Patterned(P, P, crate::pattern::PatternStep),
+    /// A patterned circle's or ellipse's radius is its seed's (#346). Hidden.
+    PatternedRadius(C, C, crate::pattern::PatternStep),
 }
 
 /// A constraint stored in a sketch.
@@ -200,6 +211,8 @@ impl<P: Copy, C: Copy> ConstraintOf<P, C> {
             Pierce(p, l) => Pierce(fp(p)?, l),
             TextAspect(t) => TextAspect(t),
             Curvature(a, b) => Curvature(fc(a)?, fc(b)?),
+            Patterned(a, b, st) => Patterned(fp(a)?, fp(b)?, st),
+            PatternedRadius(a, b, st) => PatternedRadius(fc(a)?, fc(b)?, st),
         })
     }
 
@@ -213,7 +226,7 @@ impl<P: Copy, C: Copy> ConstraintOf<P, C> {
                 vec![a, b]
             }
             PointOnCurve(p, _) | Midpoint(p, _) | FixPoint(p) | Pierce(p, _) => vec![p],
-            SymmetricPoints(a, b, _) => vec![a, b],
+            SymmetricPoints(a, b, _) | Patterned(a, b, _) => vec![a, b],
             Center(p, a, b) | EqualDistance(p, a, b) => vec![p, a, b],
             _ => vec![],
         }
@@ -231,7 +244,8 @@ impl<P: Copy, C: Copy> ConstraintOf<P, C> {
             | Equal(a, b)
             | Normal(a, b)
             | Concentric(a, b)
-            | Curvature(a, b) => vec![a, b],
+            | Curvature(a, b)
+            | PatternedRadius(a, b, _) => vec![a, b],
             FixCurve(c) | Use(c, _) => vec![c],
             SymmetricPoints(_, _, l) => vec![l],
             SymmetricCurves(a, b, l) => vec![a, b, l],
