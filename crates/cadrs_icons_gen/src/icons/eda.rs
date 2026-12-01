@@ -80,7 +80,7 @@ pub fn icons() -> Vec<Def> {
             plot_gerbers,
         ),
         def("drill-file", Line, "Drill file", drill_file),
-        def("board-3d", Solid, "3D board view", board_3d),
+        def("board-3d", Solid, "3D board view", board_3d).mono(super::mono::board_3d),
     ]
 }
 

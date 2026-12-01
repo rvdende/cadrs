@@ -18,8 +18,8 @@ use bevy::text::{EditableText, FontWeight};
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::{Activate, observe};
 use cadrs_core::preferences::{
-    ColorScheme, FrameStatsMode, GridStyle, Language, MousePreset, OriginStyle, Preferences,
-    SPACE_MOUSE_SPEEDS, SpaceMouseZoom, UI_SCALES, ViewAction,
+    ColorScheme, FrameStatsMode, GizmoStyle, GridStyle, IconStyle, Language, MousePreset,
+    OriginStyle, Preferences, SPACE_MOUSE_SPEEDS, SpaceMouseZoom, UI_SCALES, ViewAction,
 };
 use cadrs_ui::i18n::{tr, tr_with};
 use cadrs_ui::{
@@ -192,6 +192,8 @@ impl PrefsDialog {
                 p.language = d.language;
                 p.grid = d.grid;
                 p.origin = d.origin;
+                p.gizmo = d.gizmo;
+                p.icons = d.icons;
                 p.frame_stats = d.frame_stats;
                 p.vsync = d.vsync;
                 p.profile_cpu = d.profile_cpu;
@@ -558,6 +560,12 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
                             ),
                         ),
                         Row::new(
+                            "pref-icons",
+                            tr("preferences-icons"),
+                            "icons style coloured colored mono monochrome black white line",
+                            options(IconStyle::ALL, icon_style_label, p.icons),
+                        ),
+                        Row::new(
                             "pref-ui-scale",
                             tr("preferences-ui-scale"),
                             "size zoom",
@@ -586,6 +594,12 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
                             tr("preferences-origin"),
                             "origin axes dot triad",
                             options(OriginStyle::ALL, origin_label, p.origin),
+                        ),
+                        Row::new(
+                            "pref-gizmo",
+                            tr("preferences-gizmo"),
+                            "navigation gizmo view cube ball sphere wire onshape orientation",
+                            options(GizmoStyle::ALL, gizmo_label, p.gizmo),
                         ),
                     ],
                 },
@@ -883,6 +897,21 @@ fn origin_label(o: OriginStyle) -> String {
     })
 }
 
+fn gizmo_label(g: GizmoStyle) -> String {
+    tr(match g {
+        GizmoStyle::SphereXyz => "preferences-gizmo-sphere",
+        GizmoStyle::Onshape => "preferences-gizmo-onshape",
+        GizmoStyle::WireCube => "preferences-gizmo-wire-cube",
+    })
+}
+
+fn icon_style_label(s: IconStyle) -> String {
+    tr(match s {
+        IconStyle::Coloured => "preferences-icons-coloured",
+        IconStyle::Mono => "preferences-icons-mono",
+    })
+}
+
 fn frame_stats_label(m: FrameStatsMode) -> String {
     tr(match m {
         FrameStatsMode::Off => "preferences-frame-stats-off",
@@ -1133,6 +1162,8 @@ fn previewed(base: Preferences, draft: &Preferences, kept: &Preferences) -> Pref
         ui_scale: draft.ui_scale,
         grid: draft.grid,
         origin: draft.origin,
+        gizmo: draft.gizmo,
+        icons: draft.icons,
         frame_stats: draft.frame_stats,
         vsync: draft.vsync,
         mouse: draft.mouse,
@@ -1149,7 +1180,7 @@ fn previewed(base: Preferences, draft: &Preferences, kept: &Preferences) -> Pref
         mcp: kept.mcp,
         rotation_snap_degrees: kept.rotation_snap_degrees,
         rotation_snap_tolerance_degrees: kept.rotation_snap_tolerance_degrees,
-        // Not the dialog's: what's new, the last slicer.
+        // Not the dialog's: what's new, the last slicer, the Fillet and Chamfer button's tool.
         ..base
     }
 }
@@ -1224,6 +1255,14 @@ fn on_select(
         },
         "pref-origin" => match OriginStyle::ALL.get(i) {
             Some(&o) => Box::new(move |s| s.draft.origin = o),
+            None => return,
+        },
+        "pref-gizmo" => match GizmoStyle::ALL.get(i) {
+            Some(&g) => Box::new(move |s| s.draft.gizmo = g),
+            None => return,
+        },
+        "pref-icons" => match IconStyle::ALL.get(i) {
+            Some(&v) => Box::new(move |s| s.draft.icons = v),
             None => return,
         },
         "pref-frame-stats" => match FrameStatsMode::ALL.get(i) {
@@ -1689,6 +1728,40 @@ mod tests {
             world.resource::<LocalPreferences>().0.frame_stats,
             FrameStatsMode::Fps
         );
+    }
+
+    /// #377: the navigation gizmo's style and the icons' are previewed as they are chosen, put
+    /// back by Cancel, kept by Apply and reset by Restore Defaults.
+    #[test]
+    fn the_gizmo_and_icon_styles_are_previewed_and_kept() {
+        let mut world = world();
+        let now = |world: &World| {
+            let p = world.resource::<LocalPreferences>().0;
+            (p.gizmo, p.icons)
+        };
+        open_preferences(&mut world);
+        edit(&mut world, |s| {
+            s.draft.gizmo = GizmoStyle::WireCube;
+            s.draft.icons = IconStyle::Mono;
+        });
+        assert_eq!(now(&world), (GizmoStyle::WireCube, IconStyle::Mono));
+        assert!(dialog(&mut world).dirty());
+        cancel(&mut world);
+        assert_eq!(now(&world), (GizmoStyle::SphereXyz, IconStyle::Coloured));
+
+        open_preferences(&mut world);
+        edit(&mut world, |s| {
+            s.draft.gizmo = GizmoStyle::Onshape;
+            s.draft.icons = IconStyle::Mono;
+        });
+        assert!(apply(&mut world));
+        cancel(&mut world);
+        assert_eq!(now(&world), (GizmoStyle::Onshape, IconStyle::Mono));
+
+        open_preferences(&mut world);
+        edit(&mut world, PrefsDialog::restore_section);
+        assert!(apply(&mut world));
+        assert_eq!(now(&world), (GizmoStyle::SphereXyz, IconStyle::Coloured));
     }
 
     /// Restore Defaults resets the section shown, not the others.

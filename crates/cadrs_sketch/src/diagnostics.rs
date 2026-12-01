@@ -467,7 +467,9 @@ pub fn constraint_type(c: &crate::Constraint) -> Option<ItemType> {
         Pierce(_, crate::Link::Vertex { .. }) => ItemType::Projected,
         Pierce(..) => ItemType::Pierce,
         Curvature(..) => ItemType::Curvature,
-        Center(..) | EqualDistance(..) | TextAspect(_) => return None,
+        Center(..) | EqualDistance(..) | TextAspect(_) | Patterned(..) | PatternedRadius(..) => {
+            return None;
+        }
     })
 }
 

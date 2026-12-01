@@ -801,6 +801,12 @@ fn scenario_mirror_box_select() {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_sketch_pattern() {
+    run_scenario("sketch_pattern");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_course_s19_offset() {
     run_scenario("course_s19_offset");
 }
@@ -2702,4 +2708,12 @@ fn scenario_configurations_properties() {
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_configurations_render() {
     run_scenario("configurations_render");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_gizmo_and_icon_styles() {
+    // #377: the navigation gizmo's three looks and the mono icons; its `ExpectValue` steps
+    // check that only the look in force is shown.
+    run_scenario("gizmo_and_icon_styles");
 }

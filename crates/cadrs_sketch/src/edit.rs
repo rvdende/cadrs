@@ -1598,7 +1598,13 @@ pub fn paste(dst: &mut Sketch, src: &Sketch, offset: Vec2) -> Vec<CurveId> {
     for c in src.constraints.values() {
         if matches!(
             c,
-            ConstraintOf::Use(..) | ConstraintOf::Pierce(..) | ConstraintOf::TextAspect(_)
+            ConstraintOf::Use(..)
+                | ConstraintOf::Pierce(..)
+                | ConstraintOf::TextAspect(_)
+                // A sketch pattern's ties name a pattern of the source sketch (#346): the
+                // pasted copies are free geometry.
+                | ConstraintOf::Patterned(..)
+                | ConstraintOf::PatternedRadius(..)
         ) {
             continue;
         }

@@ -142,7 +142,7 @@ pub use file_picker::{
 pub use float_bar::FloatBar;
 pub use floating_panel::{FloatingPanel, FloatingPanelBody, FloatingPanelClose, panel_caption};
 pub use grid_cell::{GridCell, GridCellCommit, GridCellEdit, GridCellState, focus_cell};
-pub use icon::{Icon, IconAtlas, icon};
+pub use icon::{AlwaysColoured, Icon, IconAtlas, IconStyle, icon};
 pub use inline_edit::{
     DoubleClick, DoubleClickable, InlineEdit, InlineEditCancel, InlineEditCommit, InlineEditLabel,
     InlineEditOptions, begin_inline_edit,
@@ -154,8 +154,9 @@ pub use input::{
 pub use jog_slider::{JogSlider, JogSliderChange, JogSliderState};
 pub use list::{GridItem, ListItem};
 pub use menu::{
-    ContextMenuRequested, ContextMenuTarget, Menu, MenuAction, MenuEntry, MenuHeader, MenuItem,
-    close_all_menus, open_context_menu, open_menu,
+    ContextMenuRequested, ContextMenuTarget, HoverMenu, HoverMenuOnly, HoverMenuRequested, Menu,
+    MenuAction, MenuEntry, MenuHeader, MenuItem, close_all_menus, open_context_menu,
+    open_hover_menu, open_menu,
 };
 pub use name_popup::{NamePopup, NamePopupCancel, NamePopupCommit};
 pub use path_field::{
