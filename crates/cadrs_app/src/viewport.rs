@@ -65,6 +65,10 @@ impl Plugin for ViewportPlugin {
                 alias_backdrop.after(bevy::picking::PickingSystems::Hover),
             )
             .init_resource::<PlanesVisible>()
+            .add_systems(
+                Update,
+                sync_planes_with_document.before(sync_scene_visibility),
+            )
             .init_resource::<ViewportView>()
             .init_resource::<ArrowHold>()
             .init_resource::<ViewportRect>()
@@ -160,9 +164,10 @@ pub const OVERLAY_LAYER: usize = 5;
 /// depth.
 pub const OCCLUDED_LAYER: usize = 6;
 
-/// Which default planes are shown (Top, Front, Right). P shows or hides all of them, and each
-/// plane's row in the feature list has its own eye toggle (S1.4). It is a view setting, like
-/// Onshape's, not a document edit.
+/// Which default planes are shown (Top, Front, Right) in the Part Studio on screen. P shows or
+/// hides all of them, and each plane's row in the feature list has its own eye toggle (S1.4).
+/// The Part Studio keeps it (#204, [`sync_planes_with_document`]): whatever changes this is
+/// saved with the document as an undoable step, and a tab shows its own.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlanesVisible(pub [bool; 3]);
 
@@ -2716,6 +2721,52 @@ pub fn apply_view_to_camera(
     }
 }
 
+/// What [`sync_planes_with_document`] last saw: the Part Studio on screen, the planes its
+/// document hides, and the planes shown.
+type PlanesSeen = Option<(ElementId, [bool; 3], PlanesVisible)>;
+
+/// Keeps [`PlanesVisible`] and the planes the Part Studio on screen hides
+/// ([`cadrs_core::Element::hidden_planes`]) the same (#204). A Part Studio coming on screen (a
+/// document opened, another tab) shows its own; a change made in the view (an eye, P, Hide) is
+/// written to the document as one undoable step; a change of the document (undo, redo, another
+/// person's edit) is shown. A document that can't be edited keeps the change as a view setting.
+fn sync_planes_with_document(
+    doc: Option<ResMut<ActiveDocument>>,
+    mut planes: ResMut<PlanesVisible>,
+    mut seen: Local<PlanesSeen>,
+) {
+    let studio = doc.as_ref().and_then(|d| {
+        let el = d.active_element()?;
+        matches!(el.kind, cadrs_core::ElementKind::PartStudio { .. })
+            .then(|| (el.id, el.hidden_planes()))
+    });
+    let (Some(mut doc), Some((element, mut hidden))) = (doc, studio) else {
+        *seen = None;
+        return;
+    };
+    let shown = PlanesVisible(hidden.map(|h| !h));
+    match *seen {
+        Some((e, _, was)) if e == element && was != *planes => {
+            let want = planes.0.map(|v| !v);
+            if want != hidden
+                && doc
+                    .execute(&cadrs_core::commands::SetPlanesHidden {
+                        element,
+                        hidden: want,
+                    })
+                    .is_ok()
+            {
+                hidden = want;
+            }
+        }
+        Some((e, was, _)) if e == element && was == hidden => {}
+        _ => {
+            planes.set_if_neq(shown);
+        }
+    }
+    *seen = Some((element, hidden, *planes));
+}
+
 fn sync_scene_visibility(
     kind: Res<ActiveKind>,
     planes: Res<PlanesVisible>,
@@ -3903,6 +3954,75 @@ mod tests {
         });
         assert!((total - std::f32::consts::TAU).abs() < 1e-3, "{total}");
         assert!(v.view.approx_eq(&from), "{:?}", v.view);
+    }
+
+    /// #204: the planes shown are the Part Studio's own, kept in the document. Hiding one is an
+    /// undoable step of the document; another tab shows its own; a document opened anew (the
+    /// saved one, here a clone) shows what was hidden.
+    #[test]
+    fn hidden_planes_are_kept_by_the_part_studio() {
+        let mut doc = cadrs_core::Document::empty("Planes");
+        doc.elements.push(cadrs_core::Element::part_studio("A"));
+        doc.elements.push(cadrs_core::Element::part_studio("B"));
+        let (a, b) = (doc.elements[0].id, doc.elements[1].id);
+        let mut app = App::new();
+        let mut active = ActiveDocument::new(doc);
+        active.active = Some(a);
+        app.insert_resource(active)
+            .init_resource::<PlanesVisible>()
+            .add_systems(Update, sync_planes_with_document);
+        app.update();
+        let shown = |app: &App| app.world().resource::<PlanesVisible>().0;
+        let hidden = |app: &App, el| {
+            let d = app.world().resource::<ActiveDocument>();
+            d.doc.element(el).unwrap().hidden_planes()
+        };
+        assert_eq!(shown(&app), [true; 3]);
+        // The eye on Front's row.
+        app.world_mut()
+            .resource_mut::<PlanesVisible>()
+            .set(PlaneKind::Front, false);
+        app.update();
+        assert_eq!(hidden(&app, a), [false, true, false]);
+        assert_eq!(hidden(&app, b), [false; 3]);
+        // One step, undone and redone.
+        let undo = |app: &mut App, redo: bool| {
+            let mut d = app.world_mut().resource_mut::<ActiveDocument>();
+            let d = &mut *d;
+            if redo {
+                d.history.redo(&mut d.doc).unwrap();
+            } else {
+                d.history.undo(&mut d.doc).unwrap();
+            }
+            app.update();
+        };
+        undo(&mut app, false);
+        assert_eq!(shown(&app), [true; 3]);
+        assert_eq!(hidden(&app, a), [false; 3]);
+        undo(&mut app, true);
+        assert_eq!(shown(&app), [true, false, true]);
+        // The other tab shows all three, and P there hides its own.
+        app.world_mut().resource_mut::<ActiveDocument>().active = Some(b);
+        app.update();
+        assert_eq!(shown(&app), [true; 3]);
+        app.world_mut().resource_mut::<PlanesVisible>().toggle_all();
+        app.update();
+        assert_eq!(hidden(&app, b), [true; 3]);
+        assert_eq!(hidden(&app, a), [false, true, false]);
+        app.world_mut().resource_mut::<ActiveDocument>().active = Some(a);
+        app.update();
+        assert_eq!(shown(&app), [true, false, true]);
+        // The document as saved, opened in an app that shows every plane.
+        let saved = app.world().resource::<ActiveDocument>().doc.clone();
+        let mut again = App::new();
+        let mut active = ActiveDocument::new(saved);
+        active.active = Some(a);
+        again
+            .insert_resource(active)
+            .init_resource::<PlanesVisible>()
+            .add_systems(Update, sync_planes_with_document);
+        again.update();
+        assert_eq!(shown(&again), [true, false, true]);
     }
 
     /// P3E.3a (TD6.5): the render mode and the projection are per tab: they stay with a tab's
