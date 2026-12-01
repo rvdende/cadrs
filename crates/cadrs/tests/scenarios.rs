@@ -1249,6 +1249,13 @@ fn scenario_course_ps20_loft() {
     run_scenario("course_ps20_loft");
 }
 
+/// #390: a surface loft through open sketch curves, then through part edges.
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_loft_surface_curves() {
+    run_scenario("loft_surface_curves");
+}
+
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_course_ps22_skip_instances() {

@@ -87,7 +87,10 @@ Loft makes a body that passes through a series of profiles.
 
 - **Profiles**: sketch regions, whole sketches or flat faces, in the order the loft goes through
   them. Drag them to reorder. The first or last profile can be a point (a sketch point or a
-  vertex), to close the loft to a tip. For a surface, a profile can be a chain of curves.
+  vertex), to close the loft to a tip. For a surface, a profile can be a chain of open curves:
+  pick sketch curves (the curves you pick in one sketch make one profile) or the edges of parts
+  and surfaces (an edge joins the profile it meets end to end, or starts a new one), or pick a
+  sketch of open curves in the feature list. Picking a curve sets the loft to **Surface**.
 - **End conditions** shape the loft at its first and last profile (**Start profile condition**,
   **End profile condition**): **None**, **Normal to profile**, **Tangent to profile**, **Match
   tangent** and **Match curvature** (these two continue the faces next to a face profile), or

@@ -450,11 +450,13 @@ impl AppliedSession {
                 connectors: true,
                 ..none
             },
-            // P3.10 (PS20.1): non-planar faces are profiles too.
+            // P3.10 (PS20.1): non-planar faces are profiles too; sketch curves and edges make
+            // a surface loft through curves (#390).
             AppliedField::Profiles => PickFilter {
                 faces: true,
                 regions: true,
                 sketch_points: true,
+                sketch_curves: true,
                 edges: true,
                 ..none
             },

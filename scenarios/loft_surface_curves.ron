@@ -1,0 +1,73 @@
+// #390: a surface Loft through open curves. Two open V-shaped polylines, (-20,-10) → (0,10) →
+// (20,-10), one sketched on Top and one on Plane 1, 40 above it. Loft 1 takes their lines as
+// profiles (each sketch's two lines join one profile) and switches itself to Surface: two flat
+// panels, each √800 × 40, so 2262.74 mm². Loft 2 takes edges: the two straight side edges of
+// Loft 1's surface, x = ±20 at y = -10: a 40 × 40 panel more, 3862.74 mm² in all. (The
+// sketches are clicked, so their points are off by a little: the areas are checked to 10 and
+// 20 mm².)
+// 01 Loft 1's dialog with the curves picked: Surface, two profiles, the panels previewed.
+// 02 Loft 2's dialog with the two edges picked.
+// 03 both accepted.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        // Plane 1, 40 above Top.
+        Click(ui("plane")),
+        WaitFor("plane-dialog"),
+        Click(ui("feature-top")),
+        Click(ui("plane-offset-field")),
+        Key("Ctrl+A"),
+        Type("40"),
+        Key("Enter"),
+        // The open polyline on Top.
+        Click(ui("feature-top")),
+        Click(ui("sketch")),
+        WaitFor("sketch-dialog"),
+        Key("L"),
+        ClickWorld(-20, -10),
+        ClickWorld(0, 10),
+        ClickWorld(20, -10),
+        Key("Escape"),
+        Key("Escape"),
+        Click(ui("sketch-dialog-accept")),
+        // The same on Plane 1.
+        Click(ui("feature-plane-1")),
+        Click(ui("sketch")),
+        WaitFor("sketch-dialog"),
+        Key("L"),
+        ClickWorld(-20, -10),
+        ClickWorld(0, 10),
+        ClickWorld(20, -10),
+        Key("Escape"),
+        Key("Escape"),
+        Click(ui("sketch-dialog-accept")),
+        Key("Shift+7"),
+        Key("F"),
+        // Loft 1 through the curves: each sketch's two lines are one profile.
+        Click(ui("loft")),
+        WaitFor("loft-dialog"),
+        Click(xyz(-10, 0, 0)),
+        Click(xyz(10, 0, 0)),
+        Click(xyz(-10, 0, 40)),
+        Click(xyz(10, 0, 40)),
+        Wait(3),
+        ExpectText("loft-profiles-field-item-0", "Sketch 1"),
+        ExpectText("loft-profiles-field-item-1", "Sketch 2"),
+        Screenshot("01-loft-through-curves"),
+        Key("Enter"),
+        ExpectValue("errors", 0),
+        ExpectNear("area", 2262.74, 10),
+        // Loft 2 between Loft 1's straight side edges.
+        Click(ui("loft")),
+        WaitFor("loft-dialog"),
+        Click(xyz(-20, -10, 20)),
+        Click(xyz(20, -10, 20)),
+        Wait(3),
+        Screenshot("02-loft-through-edges"),
+        Key("Enter"),
+        ExpectValue("errors", 0),
+        ExpectNear("area", 3862.74, 20),
+        Screenshot("03-both-lofts"),
+    ],
+)

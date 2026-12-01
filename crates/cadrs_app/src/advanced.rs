@@ -12,7 +12,10 @@
 //!   (picked in the feature list); its *Sweep path*: part edges, sketch curves, a whole sketch;
 //! - a Loft's *Profiles*, in the order picked: regions (a region of a sketch already listed joins
 //!   that profile: "Faces of Sketch 2"), a whole sketch, planar faces, a sketch point or vertex
-//!   (first or last);
+//!   (first or last); and open curves for a surface loft through curves (#390): sketch curves
+//!   (those of one sketch join one profile), part edges (an edge joins the profile of edges it
+//!   meets end to end), or a whole sketch with no closed region. A curve switches the Loft to
+//!   Surface, the only body a loft through curves makes;
 //! - a Split's *Parts to split* (any face or edge of a part) and *Entity to split with* (a plane,
 //!   a Plane feature, a face, a sketch).
 
@@ -20,7 +23,7 @@ use bevy::prelude::*;
 use cadrs_core::advanced::{
     LoftFeature, LoftProfile, PathRef, SplitFeature, SplitToolRef, SweepFeature,
 };
-use cadrs_core::document::{DirectionRef, EdgeRef, FaceRef, RegionRef, VertexRef};
+use cadrs_core::document::{BodyType, DirectionRef, EdgeRef, FaceRef, RegionRef, VertexRef};
 use cadrs_core::plane::{PlaneEntity, PlaneFeature};
 use cadrs_core::{Feature, FeatureId, FeatureKind, PartId};
 use cadrs_sketch::PlaneRef;
@@ -245,8 +248,85 @@ fn add_loft_profile(
                 });
             }
         }
+        // A sketch with no closed region (open curves) is a curve profile.
+        Pick::Feature(f)
+            if is_sketch(features, f)
+                && cache
+                    .sketch_regions(f)
+                    .is_some_and(|r| r.regions.is_empty()) =>
+        {
+            let wire = LoftProfile::Wire(vec![PathRef::Sketch(f)]);
+            if !x.profiles.contains(&wire) {
+                x.body = BodyType::Surface;
+            }
+            toggle(&mut x.profiles, wire)
+        }
         Pick::Feature(f) if is_sketch(features, f) => {
             toggle(&mut x.profiles, LoftProfile::Sketch(f))
+        }
+        // #390: curves make a surface loft through curves. The curves of one sketch join one
+        // profile, as its regions do; picked again, a curve leaves it.
+        Pick::SketchCurve(sketch, curve) => {
+            let c = PathRef::SketchCurve { sketch, curve };
+            if !remove_from_wire(&mut x.profiles, &c) {
+                let same_sketch = x.profiles.iter_mut().find_map(|p| match p {
+                    LoftProfile::Wire(w)
+                        if w.iter().all(
+                            |c| matches!(c, PathRef::SketchCurve { sketch: s, .. } if *s == sketch),
+                        ) =>
+                    {
+                        Some(w)
+                    }
+                    _ => None,
+                });
+                match same_sketch {
+                    Some(w) => w.push(c),
+                    None => x.profiles.push(LoftProfile::Wire(vec![c])),
+                }
+                x.body = BodyType::Surface;
+            }
+        }
+        // An edge joins the profile of edges it meets end to end, or starts one.
+        Pick::Edge(..) => {
+            let Some(e) = edge_ref(cache, pick) else {
+                return false;
+            };
+            let c = PathRef::Edge(e.clone());
+            let same = |a: &PathRef| matches!(a, PathRef::Edge(g) if g.edge == e.edge);
+            let held = x.profiles.iter().position(|p| match p {
+                LoftProfile::Wire(w) => w.iter().any(same),
+                _ => false,
+            });
+            if let Some(k) = held {
+                if let LoftProfile::Wire(w) = &mut x.profiles[k] {
+                    w.retain(|a| !same(a));
+                    if w.is_empty() {
+                        x.profiles.remove(k);
+                    }
+                }
+            } else {
+                let ends = edge_ends(cache, &e);
+                let meets = x.profiles.iter_mut().find_map(|p| match p {
+                    LoftProfile::Wire(w)
+                        if ends.is_some_and(|(a, b)| {
+                            w.iter().any(|c| match c {
+                                PathRef::Edge(g) => edge_ends(cache, g).is_some_and(|(p, q)| {
+                                    [p, q].into_iter().any(|v| meet(v, a) || meet(v, b))
+                                }),
+                                _ => false,
+                            })
+                        }) =>
+                    {
+                        Some(w)
+                    }
+                    _ => None,
+                });
+                match meets {
+                    Some(w) => w.push(c),
+                    None => x.profiles.push(LoftProfile::Wire(vec![c])),
+                }
+                x.body = BodyType::Surface;
+            }
         }
         Pick::Face(..) => {
             let Some(f) = face_ref(cache, pick) else {
@@ -290,6 +370,39 @@ fn add_loft_profile(
             }
         }
         _ => return false,
+    }
+    true
+}
+
+/// How near two edge ends must be to meet, in mm.
+const JOIN_MM: f64 = 1e-3;
+
+/// An edge's two ends, as the part's tessellation has them.
+fn edge_ends(cache: &PartCache, e: &EdgeRef) -> Option<([f64; 3], [f64; 3])> {
+    let points = &cache.part(e.part)?.solid.edge(&e.edge)?.points;
+    Some((*points.first()?, *points.last()?))
+}
+
+/// Whether two points meet (are within [`JOIN_MM`]).
+fn meet(a: [f64; 3], b: [f64; 3]) -> bool {
+    let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() < JOIN_MM
+}
+
+/// Takes the curve `c` out of the curve profile holding it (and that profile out, once empty);
+/// false if none held it.
+fn remove_from_wire(profiles: &mut Vec<LoftProfile>, c: &PathRef) -> bool {
+    let Some(k) = profiles
+        .iter()
+        .position(|p| matches!(p, LoftProfile::Wire(w) if w.contains(c)))
+    else {
+        return false;
+    };
+    if let LoftProfile::Wire(w) = &mut profiles[k] {
+        w.retain(|a| a != c);
+        if w.is_empty() {
+            profiles.remove(k);
+        }
     }
     true
 }
