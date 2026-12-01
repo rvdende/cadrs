@@ -26,3 +26,13 @@
 
 Circular copies that keep the seed's orientation; a part's edge as a direction; Onshape's
 circular sketch pattern arriving as a pattern.
+
+## From review
+
+- With Equal spacing cleared, an angle that brings an instance a whole turn round (the default
+  360°, 4 × 120°) put copies exactly on the seed. `validate` now refuses a circular pattern whose
+  instances would lie on each other, in either mode.
+- Ticking or clearing Equal spacing restates the angle (span ↔ step), so the pattern on screen
+  stays as it is and only what the number means changes (`Draft::set_equal_spacing`).
+- Not done, and not asked: the part Pattern's circular Centered and flip have no twin in the
+  sketch's Circular pattern.

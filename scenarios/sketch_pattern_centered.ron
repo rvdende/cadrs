@@ -1,8 +1,9 @@
 // #346: the sketch patterns' Centered and Equal spacing, the options the part Pattern has.
 // A hole at the origin patterned 5 along X, 10 mm apart, with Centered: two copies each side
 // (-20 … 20, not 0 … 40). Opened again from a copy and Centered cleared: 0 … 40. Then a hole
-// at (-30, 0) patterned 4 round the origin over 30°: the last copy 30° on (y = -15). With
-// Equal spacing cleared the 30° is between neighbours: the last copy 90° on (y = -30). Each
+// at (-30, 0) patterned 4 round the origin over 30°: the last copy 30° on (y = -15). Clearing
+// Equal spacing keeps that pattern and shows its angle as 10° a step; 30° a step puts the
+// last copy 90° on (y = -30). Each
 // change is one undo step. (The hole is placed by a click, so its 30 mm is to a pixel.)
 Scenario(
     start: Some("document"),
@@ -88,7 +89,13 @@ Scenario(
         Click(ui("sketch-variant-circular-pattern")),
         WaitFor("sketch-pattern-dialog"),
         ExpectText("sketch-pattern-count-field", "4"),
+        // The same pattern, its angle now said per step; then 30° per step.
         Click(ui("sketch-pattern-equal-spacing-checkbox")),
+        ExpectText("sketch-pattern-angle-field", "10"),
+        Click(ui("sketch-pattern-angle-field")),
+        Key("Ctrl+A"),
+        Type("30"),
+        Key("Enter"),
         Hover(world(60, -40)),
         Screenshot("03-circular-angle-between-preview"),
         Click(ui("sketch-pattern-dialog-accept")),

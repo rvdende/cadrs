@@ -201,7 +201,7 @@ impl PatternKind {
                 center,
                 count,
                 angle,
-                ..
+                equal_spacing,
             } => {
                 if count == 0 {
                     return Err("a pattern needs at least one instance".into());
@@ -211,6 +211,15 @@ impl PatternKind {
                 }
                 if count > 1 && angle.abs() < 1e-9 {
                     return Err("the instances need an angle between them".into());
+                }
+                // No instance a whole turn (or several) on from another: it would lie on it.
+                let step = Self::angle_step(count, angle, equal_spacing).to_degrees();
+                let stacked = (1..count.min(MAX_INSTANCES as u32 + 1)).any(|k| {
+                    let t = (k as f64 * step).rem_euclid(360.0);
+                    t < 1e-7 || 360.0 - t < 1e-7
+                });
+                if stacked {
+                    return Err("the instances would lie on each other".into());
                 }
                 if let PointRef::Point(p) = center
                     && !s.points.contains_key(p)
@@ -875,6 +884,27 @@ mod tests {
         assert_eq!(angles(&s), [0, 30, 60, 90]);
         edit(&mut s, id, kind(true)).unwrap();
         assert_eq!(angles(&s), [0, 10, 20, 30]);
+        // A step that brings an instance round onto another is refused: 3 × 360°, 4 × 120°
+        // (the fourth on the seed), and a span of two turns over 3.
+        for (count, angle, equal_spacing) in
+            [(3, 360.0, false), (4, 120.0, false), (3, 720.0, true)]
+        {
+            let stacked = PatternKind::Circular {
+                center: PointRef::Origin,
+                count,
+                angle,
+                equal_spacing,
+            };
+            assert!(stacked.validate(&s).is_err(), "{stacked:?}");
+        }
+        // 3 × 120° is the full circle, as 3 over 360° is.
+        let thirds = PatternKind::Circular {
+            center: PointRef::Origin,
+            count: 3,
+            angle: 120.0,
+            equal_spacing: false,
+        };
+        assert!(thirds.validate(&s).is_ok());
         // The options are not written while they are the usual, and read as the usual.
         let text = ron::to_string(&kind(true)).unwrap();
         assert!(!text.contains("equal_spacing"), "{text}");

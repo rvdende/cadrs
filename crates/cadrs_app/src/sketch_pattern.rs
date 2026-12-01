@@ -180,6 +180,28 @@ impl Draft {
         }
     }
 
+    /// Equal spacing ticked or cleared: the angle changes with it (the whole span, or the turn
+    /// from one instance to the next), so the pattern stays where it is and only the number's
+    /// meaning changes.
+    pub fn set_equal_spacing(&mut self, on: bool) {
+        if on == self.equal_spacing {
+            return;
+        }
+        let n = self.count.max(1);
+        if n > 1 && self.angle.is_finite() {
+            let step = PatternKind::angle_step(n, self.angle, self.equal_spacing).to_degrees();
+            let whole = step * n as f64;
+            let angle = match on {
+                false => step,
+                // A step that closes the circle is a full turn, not one step short of it.
+                true if (whole.abs() - 360.0).abs() < 1e-6 => 360.0_f64.copysign(step),
+                true => step * (n - 1) as f64,
+            };
+            self.angle = (angle * 1e9).round() / 1e9;
+        }
+        self.equal_spacing = on;
+    }
+
     /// True if it makes no copies (every count 1).
     fn single(&self) -> bool {
         if self.circular {
@@ -740,7 +762,7 @@ fn on_checkbox(ev: On<CheckboxChange>, q: Query<&Name>, mut state: ResMut<Patter
     match name.as_str() {
         "sketch-pattern-centered-checkbox" => d.first.centered = ev.checked,
         "sketch-pattern-centered-2-checkbox" => d.second.centered = ev.checked,
-        "sketch-pattern-equal-spacing-checkbox" => d.equal_spacing = ev.checked,
+        "sketch-pattern-equal-spacing-checkbox" => d.set_equal_spacing(ev.checked),
         _ => {}
     }
 }
@@ -969,10 +991,25 @@ mod tests {
         assert!(Draft::of_pattern(&s, id).unwrap().first.centered);
         SketchOp::DeletePattern { id }.apply(&mut s).unwrap();
 
+        // Clearing Equal spacing keeps the pattern and restates its angle: 3 round the circle
+        // is 120° each, 4 over 30° is 10° each; ticking it again gives the span back.
         let mut c = Draft::new(&s, true, vec![hole], vec![]);
+        assert_eq!((c.count, c.angle), (3, 360.0));
+        let before = preview(&s, &c);
+        c.set_equal_spacing(false);
+        assert_eq!(c.angle, 120.0);
+        assert_eq!(preview(&s, &c).len(), before.len());
+        assert!(c.kind().validate(&s).is_ok());
+        c.set_equal_spacing(true);
+        assert_eq!(c.angle, 360.0);
         c.count = 4;
         c.angle = 30.0;
-        c.equal_spacing = false;
+        c.set_equal_spacing(false);
+        assert_eq!(c.angle, 10.0);
+        c.set_equal_spacing(true);
+        assert_eq!(c.angle, 30.0);
+        c.set_equal_spacing(false);
+        c.angle = 30.0;
         c.op().unwrap().apply(&mut s).unwrap();
         let id = s.patterns.keys().next().unwrap();
         let back = Draft::of_pattern(&s, id).unwrap();
