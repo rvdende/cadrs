@@ -29,7 +29,7 @@ Scenario(
         Key("Escape"),
         Key("Escape"),
         Key("Q"),
-        Click(ui("sketch-offset-caret")),
+        Hover(ui("sketch-offset-caret")),
         WaitFor("sketch-variant-slot"),
         Screenshot("01-offset-menu-slot"),
         Click(ui("sketch-variant-slot")),

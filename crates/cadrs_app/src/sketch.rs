@@ -87,6 +87,7 @@ impl Plugin for SketchPlugin {
             .add_observer(on_plane_clear)
             .add_observer(on_checkbox)
             .add_observer(on_tool_button)
+            .add_observer(on_tool_button_hover)
             .add_observer(on_tool_menu);
     }
 }
@@ -1538,69 +1539,18 @@ pub(crate) fn choose_variant(world: &mut World, button: Entity, tool: SketchTool
     }
 }
 
-/// Width (px) of the ▾ part at the right of a dropdown tool button.
-const CARET_WIDTH: f32 = 16.0;
-
-#[allow(clippy::too_many_arguments)]
+/// A tool button's click: the tool it shows becomes the active one (again: back to Select).
 fn on_tool_button(
     a: On<Activate>,
-    q: Query<(
-        &SketchToolButton,
-        &ComputedNode,
-        &bevy::ui::UiGlobalTransform,
-    )>,
-    drag: Res<crate::viewport::ViewportDrag>,
+    q: Query<&SketchToolButton>,
     mut tool: ResMut<ActiveSketchTool>,
-    theme: Res<Theme>,
     mut commands: Commands,
 ) {
-    let Ok((b, node, transform)) = q.get(a.entity) else {
+    let Ok(b) = q.get(a.entity) else {
         return;
     };
     match *b {
         SketchToolButton::Tool(t) => {
-            let variants = tool_variants(t.family());
-            let s = node.inverse_scale_factor();
-            let right = (transform.translation.x + node.size().x / 2.0) * s;
-            if !variants.is_empty() && drag.pointer().x >= right - CARET_WIDTH {
-                // The ▾: choose a variant.
-                let constraints = matches!(t, SketchTool::Constrain(_));
-                let width = if constraints { 225.0 } else { 190.0 };
-                // Shortcuts as keycaps, like Onshape's tool menus.
-                let mut menu = Menu::new("sketch-tool-menu")
-                    .min_width(width)
-                    .keycap_shortcuts();
-                if constraints {
-                    // Dark 18 px icons, 35 px rows and keycap shortcuts
-                    // (`constraints/constraints-01.png`).
-                    menu = menu
-                        .item_height(35.0)
-                        .icon_size(18.0)
-                        .strong_icons()
-                        .keycap_shortcuts();
-                }
-                for (name, variant, label, icon_name, key) in variants {
-                    let mut item = MenuItem::new(*name, tr(label))
-                        .icon(*icon_name)
-                        .disabled(variant.is_none());
-                    if !key.is_empty() {
-                        item = item.shortcut(*key);
-                    }
-                    menu = menu.item(item);
-                }
-                // Opened at the window root: the toolbar row clips its children.
-                let left = (transform.translation.x - node.size().x / 2.0) * s;
-                let bottom = (transform.translation.y + node.size().y / 2.0) * s;
-                let anchor = cadrs_ui::open_context_menu(
-                    &mut commands,
-                    Vec2::new(left, bottom + 2.0),
-                    menu.build(&theme),
-                );
-                commands
-                    .entity(anchor)
-                    .insert((ToolMenuFor(a.entity), DespawnOnExit(AppState::Document)));
-                return;
-            }
             tool.tool = if tool.tool == t {
                 SketchTool::Select
             } else {
@@ -1612,6 +1562,63 @@ fn on_tool_button(
         SketchToolButton::Other(_) => {}
         SketchToolButton::InsertDxf => commands.queue(crate::sketch_dxf::open),
     }
+}
+
+/// The pointer came over a tool button with variants: its menu opens, to choose one.
+fn on_tool_button_hover(
+    ev: On<cadrs_ui::HoverMenuRequested>,
+    q: Query<(
+        &SketchToolButton,
+        &ComputedNode,
+        &bevy::ui::UiGlobalTransform,
+    )>,
+    theme: Res<Theme>,
+    mut commands: Commands,
+) {
+    let Ok((SketchToolButton::Tool(t), node, transform)) = q.get(ev.entity) else {
+        return;
+    };
+    let variants = tool_variants(t.family());
+    if variants.is_empty() {
+        return;
+    }
+    let constraints = matches!(t, SketchTool::Constrain(_));
+    let width = if constraints { 225.0 } else { 190.0 };
+    // Shortcuts as keycaps, like Onshape's tool menus.
+    let mut menu = Menu::new("sketch-tool-menu")
+        .min_width(width)
+        .keycap_shortcuts();
+    if constraints {
+        // Dark 18 px icons, 35 px rows and keycap shortcuts
+        // (`constraints/constraints-01.png`).
+        menu = menu
+            .item_height(35.0)
+            .icon_size(18.0)
+            .strong_icons()
+            .keycap_shortcuts();
+    }
+    for (name, variant, label, icon_name, key) in variants {
+        let mut item = MenuItem::new(*name, tr(label))
+            .icon(*icon_name)
+            .disabled(variant.is_none());
+        if !key.is_empty() {
+            item = item.shortcut(*key);
+        }
+        menu = menu.item(item);
+    }
+    // Opened at the window root: the toolbar row clips its children.
+    let s = node.inverse_scale_factor();
+    let left = (transform.translation.x - node.size().x / 2.0) * s;
+    let bottom = (transform.translation.y + node.size().y / 2.0) * s;
+    let anchor = cadrs_ui::open_hover_menu(
+        &mut commands,
+        ev.entity,
+        Vec2::new(left, bottom + 2.0),
+        menu.build(&theme),
+    );
+    commands
+        .entity(anchor)
+        .insert((ToolMenuFor(ev.entity), DespawnOnExit(AppState::Document)));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2230,19 +2237,26 @@ fn spawn_sketch_tool(
     tip: &str,
     button: SketchToolButton,
 ) {
+    // The corner is marked only where there is a menu of variants to open.
+    let dropdown = dropdown
+        && matches!(button, SketchToolButton::Tool(tool) if !tool_variants(tool.family()).is_empty());
     let mut visuals = tool_visuals(t);
     // Greyed out while the sketch waits for its plane (`screens/07`); `sync_sketch_toolbar`
     // switches unavailable tools to the toolbar's disabled grey once it has one.
     visuals.foreground.disabled = waiting_grey();
-    tb.spawn((
+    let mut spawned = tb.spawn((
         ToolButton::new(name, icon_name)
             .dropdown(dropdown)
             .disabled(true)
             .tooltip(tr(tip))
             .build(t),
         button,
-    ))
-    .insert(visuals);
+    ));
+    spawned.insert(visuals);
+    if dropdown {
+        // Its menu opens as the pointer comes over it ([`on_tool_button_hover`]).
+        spawned.insert(cadrs_ui::HoverMenu);
+    }
 }
 
 /// The sketch toolbar while the sketch waits for its plane: much lighter than a disabled tool

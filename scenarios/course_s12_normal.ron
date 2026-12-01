@@ -44,7 +44,7 @@ Scenario(
         Key("Escape"),
         ClickWorld(37.5, -19),
         ClickWorld(45, 35),
-        Click(ui("sketch-constraints-caret")),
+        Hover(ui("sketch-constraints-caret")),
         WaitFor("sketch-constraint-normal"),
         Hover(ui("sketch-constraint-normal")),
         Wait(3),

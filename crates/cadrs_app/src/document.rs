@@ -1676,6 +1676,7 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
         }),
     ));
     tb.spawn(toolbar_separator(t));
+    // (name, icon, whether it has a menu: its corner is marked, tooltip.)
     let groups: [&[(&str, &str, bool, &str)]; 6] = [
         &[
             ("extrude", "extrude", false, "shell-tool-extrude"),
@@ -1687,7 +1688,7 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
         &[
             // Fillet and Chamfer: one button ([`edge_tool_button`]).
             ("fillet", "fillet", true, "shell-tool-fillet"),
-            ("draft", "draft", true, "shell-tool-draft"),
+            ("draft", "draft", false, "shell-tool-draft"),
             ("rib", "rib", false, "shell-tool-rib"),
             ("shell", "shell", false, "shell-tool-shell"),
             ("hole", "hole", false, "shell-tool-hole"),
@@ -1711,20 +1712,20 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                 "shell-tool-linear-pattern",
             ),
             ("mirror", "mirror", false, "shell-tool-mirror"),
-            ("boolean", "boolean", true, "shell-tool-boolean"),
-            ("split", "split", true, "shell-tool-split"),
-            ("transform", "transform", true, "shell-tool-transform"),
+            ("boolean", "boolean", false, "shell-tool-boolean"),
+            ("split", "split", false, "shell-tool-split"),
+            ("transform", "transform", false, "shell-tool-transform"),
             (
                 "composite-part",
                 "composite-part",
                 false,
                 "shell-tool-composite-part",
             ),
-            ("plane", "plane", true, "common-plane"),
+            ("plane", "plane", false, "common-plane"),
             (
                 "mate-connector",
                 "mate-connector",
-                true,
+                false,
                 "common-mate-connector",
             ),
             ("variable", "variables", false, "shell-tool-variable"),
@@ -1789,8 +1790,11 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                         .build(t),
                     // The toolbar clips its children: the menu opens at the button's lower left
                     // corner, on its own anchor, which gets the chosen item.
+                    // Its menu opens as the pointer comes over it, or on a click.
+                    cadrs_ui::HoverMenu,
+                    cadrs_ui::HoverMenuOnly,
                     observe(
-                        |a: On<Activate>,
+                        |a: On<cadrs_ui::HoverMenuRequested>,
                          q: Query<(&ComputedNode, &UiGlobalTransform)>,
                          theme: Res<Theme>,
                          mut commands: Commands| {
@@ -1799,8 +1803,9 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                                 let size = n.size() * s;
                                 t.translation * s + Vec2::new(-size.x / 2.0, size.y / 2.0 + 2.0)
                             });
-                            let anchor = cadrs_ui::menu::open_context_menu(
+                            let anchor = cadrs_ui::open_hover_menu(
                                 &mut commands,
+                                a.entity,
                                 at,
                                 pattern_menu().build(&theme),
                             );
@@ -1846,8 +1851,11 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                     cadrs_ui::IconButton::new("sheet-metal-model-caret", "chevron-down")
                         .icon_size(14.0)
                         .build(t),
+                    // Its menu opens as the pointer comes over it, or on a click.
+                    cadrs_ui::HoverMenu,
+                    cadrs_ui::HoverMenuOnly,
                     observe(
-                        |a: On<Activate>,
+                        |a: On<cadrs_ui::HoverMenuRequested>,
                          q: Query<(&ComputedNode, &UiGlobalTransform)>,
                          theme: Res<Theme>,
                          mut commands: Commands| {
@@ -1858,8 +1866,9 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                                 t.translation * s
                                     + Vec2::new(-size.x / 2.0 - 32.0, size.y / 2.0 + 2.0)
                             });
-                            let anchor = cadrs_ui::menu::open_context_menu(
+                            let anchor = cadrs_ui::open_hover_menu(
                                 &mut commands,
+                                a.entity,
                                 at,
                                 sheet_metal_menu().build(&theme),
                             );
@@ -1890,8 +1899,11 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                         .dropdown(true)
                         .tooltip(tr("shell-tool-surfacing"))
                         .build(t),
+                    // Its menu opens as the pointer comes over it, or on a click.
+                    cadrs_ui::HoverMenu,
+                    cadrs_ui::HoverMenuOnly,
                     observe(
-                        |a: On<Activate>,
+                        |a: On<cadrs_ui::HoverMenuRequested>,
                          q: Query<(&ComputedNode, &UiGlobalTransform)>,
                          theme: Res<Theme>,
                          mut commands: Commands| {
@@ -1900,8 +1912,9 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                                 let size = n.size() * s;
                                 t.translation * s + Vec2::new(-size.x / 2.0, size.y / 2.0 + 2.0)
                             });
-                            let anchor = cadrs_ui::menu::open_context_menu(
+                            let anchor = cadrs_ui::open_hover_menu(
                                 &mut commands,
+                                a.entity,
                                 at,
                                 surfacing_menu().build(&theme),
                             );
@@ -1934,8 +1947,11 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                         .dropdown(true)
                         .tooltip(tr(tip))
                         .build(t),
+                    // Its menu opens as the pointer comes over it, or on a click.
+                    cadrs_ui::HoverMenu,
+                    cadrs_ui::HoverMenuOnly,
                     observe(
-                        |a: On<Activate>,
+                        |a: On<cadrs_ui::HoverMenuRequested>,
                          q: Query<(&ComputedNode, &UiGlobalTransform)>,
                          theme: Res<Theme>,
                          mut commands: Commands| {
@@ -1944,8 +1960,9 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                                 let size = n.size() * s;
                                 t.translation * s + Vec2::new(-size.x / 2.0, size.y / 2.0 + 2.0)
                             });
-                            let anchor = cadrs_ui::menu::open_context_menu(
+                            let anchor = cadrs_ui::open_hover_menu(
                                 &mut commands,
+                                a.entity,
                                 at,
                                 direct_edit_menu().build(&theme),
                             );
@@ -2329,8 +2346,11 @@ fn assembly_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                         .dropdown(true)
                         .tooltip(tr("shell-tool-display-states-menu"))
                         .build(t),
+                    // Its menu opens as the pointer comes over it, or on a click.
+                    cadrs_ui::HoverMenu,
+                    cadrs_ui::HoverMenuOnly,
                     observe(
-                        |a: On<Activate>,
+                        |a: On<cadrs_ui::HoverMenuRequested>,
                          q: Query<(&ComputedNode, &UiGlobalTransform)>,
                          theme: Res<Theme>,
                          mut commands: Commands| {
@@ -2339,8 +2359,9 @@ fn assembly_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                                 let size = n.size() * s;
                                 t.translation * s + Vec2::new(-size.x / 2.0, size.y / 2.0 + 2.0)
                             });
-                            let anchor = cadrs_ui::menu::open_context_menu(
+                            let anchor = cadrs_ui::open_hover_menu(
                                 &mut commands,
+                                a.entity,
                                 at,
                                 crate::assembly::managed_context::display_states_menu()
                                     .build(&theme),

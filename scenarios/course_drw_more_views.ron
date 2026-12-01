@@ -50,7 +50,7 @@ Scenario(
         // Crop Top to the tapped end.
         Hover(ui("drawing-detail-view-caret")),
         Wait(3),
-        Click(ui("drawing-detail-view-caret")),
+        Hover(ui("drawing-detail-view-caret")),
         WaitFor("drawing-view-crop"),
         Hover(ui("drawing-view-crop")),
         Wait(5),
@@ -67,7 +67,7 @@ Scenario(
         // Broken-out section around the Ø6 hole in Front.
         Hover(ui("drawing-detail-view-caret")),
         Wait(3),
-        Click(ui("drawing-detail-view-caret")),
+        Hover(ui("drawing-detail-view-caret")),
         WaitFor("drawing-view-broken-out"),
         Click(ui("drawing-view-broken-out")),
         ClickWorld(51, 99),
@@ -90,7 +90,7 @@ Scenario(
         // Break Front between x 60 and 150.
         Hover(ui("drawing-detail-view-caret")),
         Wait(3),
-        Click(ui("drawing-detail-view-caret")),
+        Hover(ui("drawing-detail-view-caret")),
         WaitFor("drawing-view-break"),
         Click(ui("drawing-view-break")),
         ClickWorld(90, 107),

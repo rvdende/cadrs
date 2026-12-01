@@ -134,7 +134,7 @@ Scenario(
         Screenshot("09-centermarks"),
         Key("Escape"),
         // Line-to-line centerlines on the counterbored holes' sides (hidden lines).
-        Click(ui_at("drawing-centerline", 0.85, 0.5)),
+        Hover(ui("drawing-centerline")),
         WaitFor("drawing-centerline-line-to-line"),
         Hover(ui("drawing-centerline-line-to-line")),
         Wait(5),
@@ -163,7 +163,7 @@ Scenario(
         Drag(world(79.087, 65.85), world(79.087, 71.0)),
         Key("Escape"),
         // A 3 point circle centerline through the lug holes' centres.
-        Click(ui_at("drawing-centerline", 0.85, 0.5)),
+        Hover(ui("drawing-centerline")),
         WaitFor("drawing-centerline-3-point-circle"),
         Click(ui("drawing-centerline-3-point-circle")),
         ClickWorld(170.458, 123.017),
@@ -256,7 +256,7 @@ Scenario(
         ClickWorld(212, 100),
         Key("Escape"),
         // 43.0° and 120.0° with the Angular tool.
-        Click(ui_at("drawing-dimension", 0.85, 0.5)),
+        Hover(ui("drawing-dimension")),
         WaitFor("drawing-dim-angular"),
         Hover(ui("drawing-dim-angular")),
         Wait(5),

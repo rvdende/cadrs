@@ -17,7 +17,7 @@ Scenario(
         ClickWorld(-45, -25),
         ClickWorld(45, 25),
         Key("Escape"),
-        Click(ui("sketch-fillet-caret")),
+        Hover(ui("sketch-fillet-caret")),
         WaitFor("sketch-variant-chamfer"),
         Screenshot("01-fillet-menu"),
         Click(ui("sketch-variant-chamfer")),

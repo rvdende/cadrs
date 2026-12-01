@@ -41,6 +41,7 @@ impl Plugin for MenuPlugin {
             .add_observer(on_item_activate)
             .add_observer(on_dismiss_press)
             .add_observer(on_secondary_click)
+            .add_observer(hover_menu_button_clicked)
             .add_systems(
                 Update,
                 (
@@ -1082,7 +1083,13 @@ pub fn open_context_menu(commands: &mut Commands, position: Vec2, menu: impl Bun
 #[derive(Component, Debug, Clone, Copy, Default)]
 pub struct HoverMenu;
 
-/// The pointer came over a [`HoverMenu`] button whose menu isn't open.
+/// A [`HoverMenu`] button that does nothing but open its menu: a click (or the keyboard) opens
+/// it too, and doesn't close it.
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct HoverMenuOnly;
+
+/// The pointer came over a [`HoverMenu`] button whose menu isn't open (or a [`HoverMenuOnly`]
+/// one was clicked).
 #[derive(EntityEvent, Clone, Copy, Debug)]
 pub struct HoverMenuRequested {
     pub entity: Entity,
@@ -1129,6 +1136,26 @@ pub fn open_hover_menu(
         .id();
     commands.spawn(menu).insert(ChildOf(anchor));
     anchor
+}
+
+/// A click on a [`HoverMenu`] button closes its menu: the click chose what the button does, and
+/// the menu would stay in the pointer's way. It opens again when the pointer comes back. A
+/// [`HoverMenuOnly`] button's click opens its menu instead, if it isn't open.
+fn hover_menu_button_clicked(
+    ev: On<Activate>,
+    buttons: Query<Has<HoverMenuOnly>, With<HoverMenu>>,
+    open: Query<&HoverMenuAnchor>,
+    mut commands: Commands,
+) {
+    let Ok(only) = buttons.get(ev.entity) else {
+        return;
+    };
+    let is_open = open.iter().any(|a| a.button == ev.entity);
+    if only && !is_open {
+        commands.trigger(HoverMenuRequested { entity: ev.entity });
+    } else if !only && is_open {
+        commands.queue(close_all_menus);
+    }
 }
 
 #[allow(clippy::type_complexity)]
