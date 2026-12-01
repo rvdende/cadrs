@@ -15,10 +15,19 @@
 setting for the whole app, lost when it closed, and shared by every document and tab. It is now
 each Part Studio's own. Consequences:
 
-- Hiding or showing a plane (its eye, P, Hide, the view's menu) is an undo step ("Hide planes").
+- Hiding or showing a plane (its eye, P, Hide, the view's menu) is an undo step ("Plane visibility").
 - Each Part Studio tab has its own; a new document shows all three.
 - People working on a document together see the same planes hidden.
 - In a document that can't be edited the change still works, as a view setting for the session.
+
+Costs of making it a document edit, the same ones hiding a part or a sketch already has:
+
+- P or an eye after an undo clears what could be redone.
+- A plane hidden while a new sketch or feature dialog is open belongs to that step: cancelling
+  the dialog shows the plane again, and undoing the feature does too.
+
+If those weigh more than undo and sharing, the other design is a per-document setting that
+skips the undo history; the history has no such kind of change today.
 
 The origin's eye is unchanged: it toggles a saved preference (Preferences › Interface › Origin).
 

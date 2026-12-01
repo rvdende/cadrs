@@ -2748,7 +2748,11 @@ fn sync_planes_with_document(
     match *seen {
         Some((e, _, was)) if e == element && was != *planes => {
             let want = planes.0.map(|v| !v);
+            // Not asked of a document or a tab that can't be edited (it would only say so).
+            let editable =
+                doc.read_only.is_none() && !doc.locked_tabs.iter().any(|(e, _)| *e == element);
             if want != hidden
+                && editable
                 && doc
                     .execute(&cadrs_core::commands::SetPlanesHidden {
                         element,
@@ -4012,6 +4016,17 @@ mod tests {
         app.world_mut().resource_mut::<ActiveDocument>().active = Some(a);
         app.update();
         assert_eq!(shown(&app), [true, false, true]);
+        // A document that can't be edited: the planes still hide, in the view alone, and
+        // nothing is refused.
+        app.world_mut().resource_mut::<ActiveDocument>().read_only = Some("a version".into());
+        app.world_mut()
+            .resource_mut::<PlanesVisible>()
+            .set(PlaneKind::Top, false);
+        app.update();
+        app.update();
+        assert_eq!(shown(&app), [false, false, true]);
+        assert_eq!(hidden(&app, a), [false, true, false]);
+        assert_eq!(app.world().resource::<ActiveDocument>().refused, 0);
         // The document as saved, opened in an app that shows every plane.
         let saved = app.world().resource::<ActiveDocument>().doc.clone();
         let mut again = App::new();

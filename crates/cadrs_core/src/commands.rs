@@ -1109,11 +1109,8 @@ pub struct SetPlanesHidden {
 
 impl Command for SetPlanesHidden {
     fn label(&self) -> String {
-        if self.hidden.iter().any(|h| *h) {
-            "Hide planes".into()
-        } else {
-            "Show planes".into()
-        }
+        // (It may hide one plane and show another, so neither "Hide" nor "Show".)
+        "Plane visibility".into()
     }
     fn scope(&self) -> Scope {
         Scope::Element(self.element)
