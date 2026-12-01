@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Packages a built executable into dist/ as a release archive:
-#   package.sh linux <cadrs>       → dist/cadrs-v<version>-x86_64-linux.tar.gz
-#   package.sh windows <cadrs.exe> → dist/cadrs-v<version>-x86_64-windows.zip
-#   package.sh macos-aarch64 <cadrs> → dist/cadrs-v<version>-aarch64-macos.dmg (on macOS, from
-#   package.sh macos-x86_64 <cadrs>  → dist/cadrs-v<version>-x86_64-macos.dmg   an executable for
-#                                      Apple silicon or Intel)
-#   package.sh web <dir>           → dist/cadrs-v<version>-web.tar.gz (the browser build's folder,
-#                                    tools/web/build.sh; the site at https://cadrs.net)
+#   package.sh linux <cadrs>         → dist/cadrs-v<version>-x86_64-linux.tar.gz
+#   package.sh windows <cadrs.exe>   → dist/cadrs-v<version>-x86_64-windows.zip
+#   package.sh macos-aarch64 <cadrs> → dist/cadrs-v<version>-aarch64-macos.dmg (on macOS, from an
+#                                      Apple silicon executable)
+#   package.sh macos-x86_64 <cadrs>  → dist/cadrs-v<version>-x86_64-macos.dmg (on macOS, from an
+#                                      Intel executable)
+#   package.sh web <dir>             → dist/cadrs-v<version>-web.tar.gz (the browser build's
+#                                      folder, tools/web/build.sh; the site at https://cadrs.net)
 # Each holds the stripped executable, the built-in libraries/, README.md and the licenses; the
 # macOS one holds them as the app bundle cadrs.app (`cadrs --bundle`, as `cadrs --install` makes
 # it), ad-hoc signed, beside a link to /Applications to drag it to. Used by
