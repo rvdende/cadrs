@@ -1080,7 +1080,6 @@ fn on_view_menu(ev: On<cadrs_ui::MenuAction>, view: Res<ViewportView>, mut comma
         // default) views turn and zoom to fit, so a big model is framed whole.
         "view-isometric" => {
             commands.queue(crate::viewport::isometric_and_fit);
-            return;
         }
         "view-dimetric" => {
             commands.queue(|world: &mut World| {
@@ -1091,7 +1090,6 @@ fn on_view_menu(ev: On<cadrs_ui::MenuAction>, view: Res<ViewportView>, mut comma
                     ..v
                 })
             });
-            return;
         }
         "view-trimetric" => {
             commands.queue(|world: &mut World| {
@@ -1099,29 +1097,23 @@ fn on_view_menu(ev: On<cadrs_ui::MenuAction>, view: Res<ViewportView>, mut comma
                     v.oriented(crate::camera::StandardView::Default)
                 })
             });
-            return;
         }
         "view-zoom-to-fit" => {
             commands.queue(crate::viewport::zoom_to_fit);
-            return;
         }
         "view-zoom-window" => {
             commands.queue(crate::view_options::start_zoom_window);
-            return;
         }
         "view-previous" => {
             commands.queue(crate::view_options::previous_view);
-            return;
         }
         "view-named" => {
             commands.queue(crate::view_options::open_named_views);
-            return;
         }
         "view-perspective" => {
             let on = !view.view.perspective;
             commands
                 .queue(move |world: &mut World| crate::view_options::set_perspective(world, on));
-            return;
         }
         "view-keep-up" => {
             commands.queue(|world: &mut World| {
@@ -1131,14 +1123,12 @@ fn on_view_menu(ev: On<cadrs_ui::MenuAction>, view: Res<ViewportView>, mut comma
                     .keep_camera_up;
                 crate::preferences_ui::set_keep_camera_up(world, on);
             });
-            return;
         }
         "view-walk" => {
             commands.queue(|world: &mut World| {
                 let on = !world.resource::<crate::walk::Walking>().on;
                 crate::walk::set_walking(world, on);
             });
-            return;
         }
         "view-section-item" => {
             commands.queue(crate::section_view::toggle);

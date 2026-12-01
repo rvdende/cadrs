@@ -62,7 +62,7 @@ pub fn render(solids: &[(&Solid, [u8; 3])], size: u32) -> RgbaImage {
     let mut depth = vec![f64::MIN; n * n];
     let mut color = vec![[0f32; 4]; n * n];
     for (s, base) in solids {
-        for tri in s.indices.chunks_exact(3) {
+        for tri in s.indices.as_chunks::<3>().0 {
             let v: Vec<(f64, f64, f64)> = tri
                 .iter()
                 .map(|i| to_px(s.positions[*i as usize]))
@@ -237,7 +237,7 @@ pub fn line_views(solid: &Solid, width: u32, height: u32) -> RgbaImage {
         };
         // The faces' depth.
         let mut depth = vec![f64::MIN; nw * nh];
-        for tri in solid.indices.chunks_exact(3) {
+        for tri in solid.indices.as_chunks::<3>().0 {
             let t: Vec<(f64, f64, f64)> = tri
                 .iter()
                 .map(|i| to_px(solid.positions[*i as usize]))

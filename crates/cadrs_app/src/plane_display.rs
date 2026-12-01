@@ -389,7 +389,9 @@ pub(crate) fn fill_in_front(
         match mesh.indices() {
             Some(idx) => {
                 let idx: Vec<usize> = idx.iter().collect();
-                idx.chunks_exact(3)
+                idx.as_chunks::<3>()
+                    .0
+                    .iter()
                     .any(|c| hit(tri(c[0]), tri(c[1]), tri(c[2])))
             }
             None => (0..pos.len() / 3).any(|i| hit(tri(3 * i), tri(3 * i + 1), tri(3 * i + 2))),

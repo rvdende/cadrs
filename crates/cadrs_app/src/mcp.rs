@@ -237,11 +237,11 @@ fn run_calls(world: &mut World) {
                     req.reply(Err(e));
                     continue;
                 }
-            } else if let Some(v) = &p.view {
-                if let Err(e) = turn_view(world, v) {
-                    req.reply(Err(e));
-                    continue;
-                }
+            } else if let Some(v) = &p.view
+                && let Err(e) = turn_view(world, v)
+            {
+                req.reply(Err(e));
+                continue;
             }
             world.resource_mut::<WaitingShots>().0.push(WaitingShot {
                 req,
@@ -3362,7 +3362,6 @@ fn extrude(world: &mut World, p: &tools::Extrude) -> Result<Value, String> {
         extrude,
     })
     .map_err(|e| e.to_string())?;
-    drop(d);
     outcome(world, element, feature)
 }
 

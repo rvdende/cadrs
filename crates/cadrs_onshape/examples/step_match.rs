@@ -244,7 +244,7 @@ fn main() {
                 for t in f.first_triangle..f.first_triangle + f.triangle_count {
                     let v = |k: usize| {
                         let q = s.positions[s.indices[3 * t + k] as usize];
-                        nalgebra::Vector3::new(q[0] as f64, q[1] as f64, q[2] as f64)
+                        nalgebra::Vector3::new(q[0], q[1], q[2])
                     };
                     meshed += (v(1) - v(0)).cross(&(v(2) - v(0))).norm() / 2.0;
                 }

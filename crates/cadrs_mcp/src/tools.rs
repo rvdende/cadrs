@@ -478,30 +478,6 @@ pub struct RunScenario {
     pub scenario: String,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn an_outline_takes_lines_and_arcs_and_a_clockwise_arc_by_default() {
-        let e: SketchEntity = serde_json::from_value(json!({
-            "type": "outline",
-            "start": [0, 0],
-            "segments": [
-                { "type": "line", "to": [10, 0] },
-                { "type": "arc", "to": [0, 10], "center": [0, 0], "ccw": true },
-                { "type": "arc", "to": [0, 0], "center": [5, 5] }
-            ]
-        }))
-        .unwrap();
-        let SketchEntity::Outline { segments, .. } = e else {
-            panic!("not an outline")
-        };
-        assert!(matches!(segments[2], PathSegment::Arc { ccw: false, .. }));
-    }
-}
-
 /// A drawing of a Part Studio on a sheet: the Create Drawing dialog's four views, without the dialog.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct CreateDrawing {
@@ -1335,4 +1311,28 @@ pub struct CreateVersion {
 pub struct VersionName {
     /// The version's name, as list_versions shows it (the newest of that name).
     pub name: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_outline_takes_lines_and_arcs_and_a_clockwise_arc_by_default() {
+        let e: SketchEntity = serde_json::from_value(json!({
+            "type": "outline",
+            "start": [0, 0],
+            "segments": [
+                { "type": "line", "to": [10, 0] },
+                { "type": "arc", "to": [0, 10], "center": [0, 0], "ccw": true },
+                { "type": "arc", "to": [0, 0], "center": [5, 5] }
+            ]
+        }))
+        .unwrap();
+        let SketchEntity::Outline { segments, .. } = e else {
+            panic!("not an outline")
+        };
+        assert!(matches!(segments[2], PathSegment::Arc { ccw: false, .. }));
+    }
 }

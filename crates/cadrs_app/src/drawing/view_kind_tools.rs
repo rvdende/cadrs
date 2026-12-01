@@ -653,7 +653,7 @@ fn apply_depth_dialog(world: &mut World) {
     let depth = qf
         .iter(world)
         .find(|(n, _)| n.as_str() == "broken-out-depth-field")
-        .and_then(|(_, t)| parse_mm(&t.value().to_string()));
+        .and_then(|(_, t)| parse_mm(t.value().as_ref()));
     let Some(depth) = depth else {
         return;
     };

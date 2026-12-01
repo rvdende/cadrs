@@ -79,6 +79,10 @@ pub fn copy_sketch(world: &mut World, id: FeatureId) {
 }
 
 /// Ctrl+V while a sketch is edited: pastes the copied sketch.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a Bevy system takes what it reads as parameters"
+)]
 fn paste_shortcut(
     mut keys_in: MessageReader<KeyboardInput>,
     keys: Res<ButtonInput<KeyCode>>,

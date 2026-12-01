@@ -175,9 +175,17 @@ impl SweepFeature {
         if self.path.is_empty() {
             return Some("Select a sweep path");
         }
+        #[allow(
+            clippy::neg_cmp_op_on_partial_ord,
+            reason = "a NaN scale factor must be refused as not greater than zero"
+        )]
         if self.scale.as_ref().is_some_and(|s| !(s.factor > 0.0)) {
             return Some("The sweep's scale must be greater than zero");
         }
+        #[allow(
+            clippy::neg_cmp_op_on_partial_ord,
+            reason = "a NaN pitch must be refused as not greater than zero"
+        )]
         if self
             .twist
             .as_ref()

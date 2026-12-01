@@ -1174,6 +1174,10 @@ pub fn solid_of(
     Ok(out)
 }
 
+/// A triangle edge laid out flat for [`rulings`]: the shift of the periodic parameter it was
+/// laid out at, and its two ends.
+type FlatSeg = (f64, (f64, f64), (f64, f64));
+
 /// The rulings of a curved side face (for its silhouettes), from its mesh points: the points
 /// are grouped by where they lie across the sweep (a line along the sweep through each), and
 /// each group gives a ruling from its lowest to its highest point, in order along the piece.
@@ -1261,7 +1265,7 @@ fn rulings(
         Some(per) => &[0.0, per, -per],
         None => &[0.0],
     };
-    let mut segs: Vec<(f64, (f64, f64), (f64, f64))> = Vec::new();
+    let mut segs: Vec<FlatSeg> = Vec::new();
     for t in tris {
         let Some(mut c) = t
             .iter()
@@ -1288,7 +1292,7 @@ fn rulings(
     }
     // A segment's `param` range: where `param + shift` lies in [lo, hi] (grown by the test's
     // 1e-9, and by a margin for the rounding of the shift).
-    let span = |&(shift, a, b): &(f64, (f64, f64), (f64, f64))| {
+    let span = |&(shift, a, b): &FlatSeg| {
         let m = 1e-9 + 1e-12 * (1.0 + shift.abs() + a.0.abs() + b.0.abs());
         (a.0.min(b.0) - shift - m, a.0.max(b.0) - shift + m)
     };
@@ -1313,6 +1317,10 @@ fn rulings(
     let mut always: Vec<usize> = Vec::new();
     for (i, sg) in segs.iter().enumerate() {
         let (a, b) = span(sg);
+        #[allow(
+            clippy::neg_cmp_op_on_partial_ord,
+            reason = "a NaN bound must take the always-tested branch"
+        )]
         if !(a <= b) || bucket(b) - bucket(a) >= 64 {
             always.push(i);
             continue;

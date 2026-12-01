@@ -233,6 +233,10 @@ pub(super) fn rows_of(
     (jobs, comps)
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a Bevy system takes what it reads as parameters"
+)]
 pub(super) fn rebuild_tree(
     doc: Option<Res<ActiveDocument>>,
     ui: Res<CamUi>,

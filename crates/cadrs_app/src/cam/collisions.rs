@@ -19,6 +19,10 @@ use super::Computed;
 /// Each operation's collisions, as message keys.
 type Found = HashMap<CamId, Vec<&'static str>>;
 
+/// A check under way: what it is for (the tab and the toolpaths' generation), and where its
+/// result comes.
+type Running = ((ElementId, u64), Mutex<Receiver<Found>>);
+
 /// The collisions of the active CAM Studio's toolpaths.
 #[derive(Resource, Default)]
 pub struct Collisions {
@@ -26,7 +30,7 @@ pub struct Collisions {
     /// What `found` was worked out for: the tab and the toolpaths' generation.
     checked: Option<(ElementId, u64)>,
     /// The check under way, and what for.
-    running: Option<((ElementId, u64), Mutex<Receiver<Found>>)>,
+    running: Option<Running>,
 }
 
 impl Collisions {

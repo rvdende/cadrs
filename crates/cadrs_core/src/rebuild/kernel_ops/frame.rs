@@ -1953,6 +1953,17 @@ fn plan_corners(
     Ok(out)
 }
 
+/// What [`join_two`] shares with every corner: the section's regions, the members, the
+/// reference direction, the tolerance, the margin, and the section's outline with its size.
+type JoinContext<'a> = (
+    &'a [Region],
+    &'a [Member],
+    V,
+    f64,
+    f64,
+    (&'a [Vec<[f64; 2]>], f64),
+);
+
 /// Joins two member ends at `v` as the corner `kind` says: mitred, or the one that runs on
 /// (the longer; of two as long, the one along `reference`, else along X, else Y; `flip` swaps
 /// them) cut across by the other, butted or coped. In line, nothing (two pieces end to end).
@@ -1960,14 +1971,7 @@ fn join_two(
     (e0, e1): (End, End),
     kind: CornerType,
     flip: bool,
-    (section, members, reference, tol, margin, (outline, size)): (
-        &[Region],
-        &[Member],
-        V,
-        f64,
-        f64,
-        (&[Vec<[f64; 2]>], f64),
-    ),
+    (section, members, reference, tol, margin, (outline, size)): JoinContext,
     v: P,
     plans: &mut [[EndPlan; 2]],
 ) -> Result<bool, String> {

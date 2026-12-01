@@ -1213,6 +1213,10 @@ pub fn dashes(pts: &[Vec2], dash: f32, gap: f32) -> Vec<(Vec2, Vec2)> {
     for w in pts.windows(2) {
         let (a, b) = (w[0], w[1]);
         let len = a.distance(b);
+        #[allow(
+            clippy::neg_cmp_op_on_partial_ord,
+            reason = "a NaN length (a point that isn't a number) must skip the leg"
+        )]
         if !(len > 1e-6) {
             continue;
         }

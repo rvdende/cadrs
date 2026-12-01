@@ -612,6 +612,11 @@ impl Element {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one per element, so the size costs nothing; boxing the Part Studio's fields would \
+              touch its every match"
+)]
 pub enum ElementKind {
     PartStudio {
         features: Vec<Feature>,
