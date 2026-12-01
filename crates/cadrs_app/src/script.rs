@@ -97,6 +97,9 @@
 //!   folder, so its files get their plain names).
 //! - `tab-fixture [N]` (P3E.2): stores and opens a document of N light tabs (60 by default,
 //!   [`crate::tab_folders::fixture`]).
+//! - `bench-assembly <instances> [kinds=<n>] [nest=<n>]` (issue 400, [`crate::bench`]): opens
+//!   an assembly of that many instances of a few small parts and prints how long the document's
+//!   own operations take at that size; `tools/benchmark` runs it at growing sizes.
 //! - `scale-fixture [N]` (P3F.3): opens a document of N tabs (40 by default,
 //!   [`cadrs_core::samples::scale::document`]): "Plates", a Part Studio of 250 features and 10
 //!   parts, then small Part Studios and Assemblies.
@@ -611,6 +614,17 @@ fn run_script_commands(mut msgs: MessageReader<ScriptCommand>, mut commands: Com
         if let Some(rest) = m.0.strip_prefix("tab-fixture") {
             let arg = rest.trim().to_string();
             commands.queue(move |world: &mut World| crate::tab_folders::fixture(world, &arg));
+            continue;
+        }
+        // Issue 400: an assembly of any size, with what the app does with it timed
+        // ([`crate::bench`]).
+        if let Some(args) = m.0.strip_prefix("bench-assembly") {
+            match crate::bench::parse(args) {
+                Ok(spec) => commands.queue(move |world: &mut World| {
+                    crate::bench::assembly(world, spec);
+                }),
+                Err(e) => warn!("bench-assembly: {e}"),
+            }
             continue;
         }
         if let Some(n) = m.0.strip_prefix("scale-fixture") {

@@ -15,6 +15,7 @@ pub mod applied;
 pub mod applied_dialog;
 pub mod assembly;
 pub mod awake;
+pub mod bench;
 pub mod board_fit;
 pub mod board_in_studio;
 pub mod boolean;

@@ -1,0 +1,102 @@
+//! The app's side of `tools/benchmark` (issue 400): a script command that opens an assembly of
+//! any size ([`cadrs_core::samples::bench`]) and says how long the things the app does with a
+//! document take at that size, before a frame is drawn.
+//!
+//! `bench-assembly <instances> [kinds=<1…6>] [nest=<instances per module>]` prints a line
+//! `bench <what>: <ms> ms` for each (and logs it), then opens the document on its assembly:
+//!
+//! - **build**: making the document;
+//! - **occurrences**: flattening the assembly into the parts it shows, as every view of it does;
+//! - **clone**: a copy of the document, which an undo step keeps two of;
+//! - **save**: writing the document as it is stored (pretty RON), and its size as `save size`;
+//! - **load**: reading it back.
+//!
+//! The frames after that are the scenario's to measure (`MeasureStart`/`MeasureEnd`).
+
+use bevy::prelude::*;
+use cadrs_core::samples::bench::{self, Spec};
+
+/// `bench-assembly`'s arguments.
+pub fn parse(args: &str) -> Result<Spec, String> {
+    let mut spec = Spec::flat(0);
+    let mut count = None;
+    for word in args.split_whitespace() {
+        let number = |v: &str| {
+            v.replace('_', "")
+                .parse::<usize>()
+                .map_err(|e| format!("{word:?}: {e}"))
+        };
+        match word.split_once('=') {
+            Some(("kinds", v)) => spec.kinds = number(v)?.clamp(1, bench::KINDS),
+            Some(("nest", v)) => spec.nest = number(v)?,
+            Some((key, _)) => return Err(format!("unknown argument {key:?}")),
+            None => count = Some(number(word)?),
+        }
+    }
+    spec.instances = count.ok_or("how many instances?")?;
+    Ok(spec)
+}
+
+fn report(what: &str, since: web_time::Instant) {
+    let ms = since.elapsed().as_secs_f64() * 1000.0;
+    info!("bench {what}: {ms:.2} ms");
+    println!("bench {what}: {ms:.2} ms");
+}
+
+/// Opens the benchmark's assembly, timing what the app does with the document on the way.
+pub fn assembly(world: &mut World, spec: Spec) {
+    let t = web_time::Instant::now();
+    let doc = bench::document(spec);
+    report("build", t);
+
+    if let Some(asm) = doc.element(bench::ASSEMBLY).map(|e| &e.assembly) {
+        let t = web_time::Instant::now();
+        let shown = cadrs_core::assembly::structure::occurrences(&doc, asm);
+        report("occurrences", t);
+        println!("bench shown: {} parts", shown.len());
+    }
+
+    let t = web_time::Instant::now();
+    let copy = doc.clone();
+    report("clone", t);
+    drop(copy);
+
+    let t = web_time::Instant::now();
+    let text = ron::ser::to_string_pretty(&doc, ron::ser::PrettyConfig::default());
+    report("save", t);
+    if let Ok(text) = text {
+        println!("bench save size: {:.1} MB", text.len() as f64 / 1e6);
+        let t = web_time::Instant::now();
+        let back = ron::from_str::<cadrs_core::Document>(&text);
+        report("load", t);
+        if let Err(e) = back {
+            warn!("bench: the document doesn't read back: {e}");
+        }
+    }
+
+    let t = web_time::Instant::now();
+    let mut active = crate::ActiveDocument::new(doc);
+    active.active = Some(bench::ASSEMBLY);
+    world.insert_resource(active);
+    report("open", t);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_arguments_are_a_count_and_options() {
+        assert_eq!(parse("1000"), Ok(Spec::flat(1000)));
+        assert_eq!(
+            parse("1_000_000 kinds=2 nest=1000"),
+            Ok(Spec {
+                instances: 1_000_000,
+                kinds: 2,
+                nest: 1000
+            })
+        );
+        assert!(parse("kinds=2").is_err());
+        assert!(parse("10 speed=3").is_err());
+    }
+}

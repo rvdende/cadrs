@@ -236,6 +236,7 @@ pub fn extrude_of(regions: Vec<RegionRef>, depth: f64) -> ExtrudeFeature {
     }
 }
 
+pub mod bench;
 pub mod bracket;
 pub mod bracket_pair;
 
