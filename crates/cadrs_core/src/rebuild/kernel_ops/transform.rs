@@ -99,6 +99,31 @@ impl Map {
     }
 }
 
+/// The centroid of `parts` together (Scale about centroid): their centroids weighted by volume,
+/// or by area where none has any (surfaces), or else their mean. `None` if no part has mass
+/// properties.
+fn parts_centroid(state: &State, parts: &[PartId]) -> Option<Point3<f64>> {
+    let masses: Vec<cadrs_kernel::MassProperties> = parts
+        .iter()
+        .filter_map(|p| state.part(*p)?.part.mass)
+        .collect();
+    let weighted = |w: &dyn Fn(&cadrs_kernel::MassProperties) -> f64| {
+        let total: f64 = masses.iter().map(w).sum();
+        (total > 1e-12).then(|| {
+            Point3::from(
+                masses
+                    .iter()
+                    .map(|m| m.center_of_mass.coords * w(m))
+                    .sum::<Vector3<f64>>()
+                    / total,
+            )
+        })
+    };
+    weighted(&|m| m.volume)
+        .or_else(|| weighted(&|m| m.surface_area))
+        .or_else(|| weighted(&|_| 1.0))
+}
+
 fn v3(p: [f64; 3]) -> Vector3<f64> {
     Vector3::new(p[0], p[1], p[2])
 }
@@ -304,6 +329,8 @@ impl Rebuilder {
             TransformType::CopyInPlace => Map::Rigid(Motion::identity()),
             TransformType::ScaleUniformly | TransformType::ScaleXyz => {
                 let center = match &x.scale_point {
+                    _ if x.scale_centroid => parts_centroid(state, &x.parts)
+                        .ok_or("The parts to scale have no centroid")?,
                     Some(c) => {
                         let f = super::super::connector_frame(before, state, c).map_err(|e| {
                             if e.is_empty() {
