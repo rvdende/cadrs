@@ -1965,8 +1965,10 @@ impl Recipe {
     }
 
     fn hole_spec(&self, f: &Value) -> R<HoleSpec> {
-        let mut spec = HoleSpec::default();
-        spec.diameter = Length::mm(self.num(f.get("diameter"))?);
+        let mut spec = HoleSpec {
+            diameter: Length::mm(self.num(f.get("diameter"))?),
+            ..Default::default()
+        };
         match f["hole_type"].as_str().unwrap_or("simple") {
             "simple" => spec.style = HoleStyle::Simple,
             "counterbore" => {

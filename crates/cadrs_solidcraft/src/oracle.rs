@@ -294,9 +294,6 @@ pub fn compare_features(
     outcome
 }
 
-/// A case's expected values from its `target.step` (the part as another CAD system
-/// builds it), measured as cadrs reads it: the ones `expected.json` doesn't give itself.
-
 /// One SolidCraft case: its `recipe.json` translated and built, compared with the
 /// `expected.json` beside it (and its `target.step`, when a case has one).
 pub fn run_recipe_case(dir: &Path) -> Outcome {
@@ -336,6 +333,8 @@ pub fn run_recipe_case(dir: &Path) -> Outcome {
     compare_features(case, source, features, &want, pick, notes)
 }
 
+/// A case's expected values from its `target.step` (the part as another CAD system
+/// builds it), measured as cadrs reads it: the ones `expected.json` doesn't give itself.
 pub fn add_target_values(dir: &Path, want: &mut Value, pick: Pick) {
     let text = std::fs::read_to_string(dir.join("target.step")).unwrap();
     let plan = Rebuilder::new()

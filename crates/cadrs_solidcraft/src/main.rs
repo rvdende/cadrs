@@ -248,8 +248,8 @@ fn check(args: &[String]) -> ExitCode {
 /// The case table: result, the error per compared value, and the note.
 fn table(rows: &[Outcome], passed: usize, unsupported: usize) {
     println!(
-        "{:<34} {:<10} {:>9} {:>9} {:>6}  {}",
-        "case", "result", "volume", "area", "faces", "note"
+        "{:<34} {:<10} {:>9} {:>9} {:>6}  note",
+        "case", "result", "volume", "area", "faces"
     );
     for o in rows {
         let err = |what: &str| {
