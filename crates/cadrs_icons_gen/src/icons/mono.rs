@@ -177,16 +177,16 @@ pub fn enclose() -> Vec<String> {
 pub fn fillet() -> Vec<String> {
     // A corner rounded, the sharp one it was dashed.
     els![
-        path("M4 20.5 V12 A8 8 0 0 1 12 4 H20.5", "", ""),
-        polyline(&[(4.0, 9.0), (4.0, 4.0), (9.0, 4.0)], DASHED),
+        path("M5 21 V16 A11 11 0 0 1 16 5 H21", "", ""),
+        polyline(&[(5.0, 11.5), (5.0, 5.0), (11.5, 5.0)], DASHED),
     ]
 }
 
 pub fn chamfer() -> Vec<String> {
     // A corner cut off, the sharp one it was dashed.
     els![
-        polyline(&[(4.0, 20.5), (4.0, 12.0), (12.0, 4.0), (20.5, 4.0)], ""),
-        polyline(&[(4.0, 9.0), (4.0, 4.0), (9.0, 4.0)], DASHED),
+        polyline(&[(5.0, 21.0), (5.0, 16.0), (16.0, 5.0), (21.0, 5.0)], ""),
+        polyline(&[(5.0, 11.5), (5.0, 5.0), (11.5, 5.0)], DASHED),
     ]
 }
 

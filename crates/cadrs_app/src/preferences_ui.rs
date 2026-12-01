@@ -338,6 +338,16 @@ pub fn set_last_slicer(world: &mut World, id: u8) {
     }
 }
 
+/// Remembers the tool picked from the toolbar's Fillet and Chamfer button, which the button
+/// starts and shows from then on.
+pub fn set_edge_tool(world: &mut World, tool: cadrs_core::preferences::EdgeTool) {
+    let prefs = &mut world.resource_mut::<LocalPreferences>().0;
+    if prefs.edge_tool != tool {
+        prefs.edge_tool = tool;
+        save(world);
+    }
+}
+
 /// Whether cadrs goes online as soon as it starts, saved (the network button's menu).
 pub fn set_autoconnect_p2p(world: &mut World, on: bool) {
     world.resource_mut::<LocalPreferences>().0.autoconnect_p2p = on;

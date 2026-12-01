@@ -154,8 +154,9 @@ pub use input::{
 pub use jog_slider::{JogSlider, JogSliderChange, JogSliderState};
 pub use list::{GridItem, ListItem};
 pub use menu::{
-    ContextMenuRequested, ContextMenuTarget, Menu, MenuAction, MenuEntry, MenuHeader, MenuItem,
-    close_all_menus, open_context_menu, open_menu,
+    ContextMenuRequested, ContextMenuTarget, HoverMenu, HoverMenuRequested, Menu, MenuAction,
+    MenuEntry, MenuHeader, MenuItem, close_all_menus, open_context_menu, open_hover_menu,
+    open_menu,
 };
 pub use name_popup::{NamePopup, NamePopupCancel, NamePopupCommit};
 pub use path_field::{

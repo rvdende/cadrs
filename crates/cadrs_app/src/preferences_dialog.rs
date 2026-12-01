@@ -1180,7 +1180,7 @@ fn previewed(base: Preferences, draft: &Preferences, kept: &Preferences) -> Pref
         mcp: kept.mcp,
         rotation_snap_degrees: kept.rotation_snap_degrees,
         rotation_snap_tolerance_degrees: kept.rotation_snap_tolerance_degrees,
-        // Not the dialog's: what's new, the last slicer.
+        // Not the dialog's: what's new, the last slicer, the Fillet and Chamfer button's tool.
         ..base
     }
 }

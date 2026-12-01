@@ -158,6 +158,7 @@ icons! {
     CARET_RIGHT => ("caret-right", Line, "Caret right"),
     CARET_UP_FILLED => ("caret-up-filled", Line, "Caret up (filled)"),
     CARET_DOWN_FILLED => ("caret-down-filled", Line, "Caret down (filled)"),
+    DROPDOWN_CORNER => ("dropdown-corner", Line, "Dropdown corner"),
     CARET_LEFT_FILLED => ("caret-left-filled", Line, "Caret left (filled)"),
     CARET_RIGHT_FILLED => ("caret-right-filled", Line, "Caret right (filled)"),
     CLOSE => ("close", Line, "Close"),
