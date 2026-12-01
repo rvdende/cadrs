@@ -116,6 +116,7 @@ impl Plugin for NetPlugin {
         public::register(app);
         shops::register(app);
         public_chat::register(app);
+        app.add_systems(Last, social::forget_unanswered);
     }
 }
 

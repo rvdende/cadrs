@@ -1313,7 +1313,7 @@ fn track_form(
     let dirty = texts.iter().any(|(e, text)| {
         form.texts
             .get(&e)
-            .is_some_and(|was| *was != text.value().to_string())
+            .is_some_and(|was| **was != *text.value())
     }) || ticks
         .iter()
         .any(|(e, tick)| form.ticks.get(&e).is_some_and(|was| *was != tick.checked));

@@ -57,18 +57,42 @@ impl Letter {
     }
 }
 
-/// The letters that arrived and wait for the app.
+/// The letters that arrived and wait for the app. A letter its sender stopped waiting for
+/// ([`ANSWER_WITHIN`]) is forgotten ([`forget_unanswered`]), so a node where nothing takes
+/// letters (the seed, a headless run) doesn't keep them.
 #[derive(Resource)]
-pub struct Letters(mpsc::UnboundedReceiver<Letter>);
+pub struct Letters {
+    arrived: mpsc::UnboundedReceiver<Letter>,
+    waiting: Vec<Letter>,
+}
 
 impl Letters {
     pub fn drain(&mut self) -> Vec<Letter> {
-        let mut out = Vec::new();
-        while let Ok(letter) = self.0.try_recv() {
-            out.push(letter);
-        }
-        out
+        self.collect();
+        std::mem::take(&mut self.waiting)
     }
+
+    /// Moves the letters that arrived into `waiting`, without those nobody waits for now.
+    fn collect(&mut self) {
+        while let Ok(letter) = self.arrived.try_recv() {
+            self.waiting.push(letter);
+        }
+        self.waiting.retain(|letter| !letter.reply.is_closed());
+    }
+
+    /// Letters waiting for the app.
+    pub fn len(&self) -> usize {
+        self.waiting.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.waiting.is_empty()
+    }
+}
+
+/// Lets go of the letters whose senders gave up on them, every frame.
+pub(crate) fn forget_unanswered(mut letters: ResMut<Letters>) {
+    letters.bypass_change_detection().collect();
 }
 
 /// A mailbox this node keeps for others, with the node's key (it signs the storage receipts)
@@ -126,7 +150,13 @@ pub fn enable_mailbox(world: &mut World, key: SecretKey, file: Option<PathBuf>, 
 
 pub(crate) fn handler(mailboxes: Mailboxes) -> (Handler, Letters) {
     let (tx, rx) = mpsc::unbounded_channel();
-    (Handler { tx, mailboxes }, Letters(rx))
+    (
+        Handler { tx, mailboxes },
+        Letters {
+            arrived: rx,
+            waiting: Vec::new(),
+        },
+    )
 }
 
 #[derive(Clone)]
@@ -269,4 +299,36 @@ pub fn start_send(
         conn.close(0u32.into(), b"done");
         result
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn letter(handler: &Handler) -> oneshot::Receiver<Result<Vec<u8>, String>> {
+        let (reply, answer) = oneshot::channel();
+        let from = bevy_iroh::iroh::SecretKey::generate().public();
+        handler
+            .tx
+            .send(Letter {
+                from,
+                bytes: vec![0; 1024],
+                reply,
+            })
+            .unwrap();
+        answer
+    }
+
+    #[test]
+    fn letters_nobody_waits_for_are_forgotten() {
+        let (handler, mut letters) = handler(Mailboxes::default());
+        let waited = letter(&handler);
+        drop(letter(&handler)); // its sender gave up
+        letters.collect();
+        assert_eq!(letters.len(), 1);
+        let got = letters.drain();
+        assert_eq!(got.len(), 1);
+        got.into_iter().for_each(Letter::take);
+        assert_eq!(waited.blocking_recv().unwrap(), Ok(Vec::new()));
+    }
 }

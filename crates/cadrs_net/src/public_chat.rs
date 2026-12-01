@@ -28,6 +28,9 @@ impl PublicChat {
     }
 }
 
+/// Lines heard and not taken yet that are kept, the latest.
+const HEARD_KEPT: usize = 256;
+
 pub(crate) fn register(app: &mut App) {
     app.init_resource::<PublicChat>()
         .add_net_message::<ChatSaid>()
@@ -43,6 +46,9 @@ fn hear(
     for m in said.read().filter(|m| Some(m.room) == public) {
         chat.heard.push(m.msg.0.clone());
     }
+    // Nothing may take them (the seed, a headless run): only the latest are kept.
+    let over = chat.heard.len().saturating_sub(HEARD_KEPT);
+    chat.heard.drain(..over);
 }
 
 fn say(net: NetSender, room: Res<PublicRoom>, mut chat: ResMut<PublicChat>) {

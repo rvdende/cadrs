@@ -43,6 +43,9 @@ impl Shops {
     }
 }
 
+/// Listings heard and not taken yet that are kept, the latest.
+const HEARD_KEPT: usize = 256;
+
 pub(crate) fn register(app: &mut App) {
     app.init_resource::<Shops>()
         .add_net_message::<ShopSaid>()
@@ -58,6 +61,9 @@ fn hear(
     for m in said.read().filter(|m| Some(m.room) == public) {
         shops.heard.push(m.msg.0.clone());
     }
+    // Nothing may take them (the seed, a headless run): only the latest are kept.
+    let over = shops.heard.len().saturating_sub(HEARD_KEPT);
+    shops.heard.drain(..over);
 }
 
 fn say(
