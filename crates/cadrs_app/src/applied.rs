@@ -154,6 +154,12 @@ pub enum AppliedKind {
     FlatExtrude,
     /// Move face, Delete face and Simplify (`crate::direct_edit_ui`).
     DirectEdit(cadrs_core::direct_edit::DirectEditKind),
+    /// The Dome feature (`crate::dome_ui`).
+    Dome,
+    /// The 3D sketch (`crate::sketch3d_ui`).
+    Sketch3d,
+    /// Wrap (`crate::wrap_ui`).
+    Wrap,
 }
 
 impl AppliedKind {
@@ -190,6 +196,9 @@ impl AppliedKind {
             )),
             FeatureKind::FlatExtrude(_) => Some(Self::FlatExtrude),
             FeatureKind::DirectEdit(x) => Some(Self::DirectEdit(x.kind)),
+            FeatureKind::Dome(_) => Some(Self::Dome),
+            FeatureKind::Sketch3d(_) => Some(Self::Sketch3d),
+            FeatureKind::Wrap(_) => Some(Self::Wrap),
             _ => None,
         }
     }
@@ -313,6 +322,13 @@ pub enum AppliedField {
     FlatRegions,
     /// The faces a Move face, Delete face or Simplify works on.
     DirectEditFaces,
+    /// The Dome's flat faces.
+    DomeFaces,
+    /// The 3D sketch's points (vertices, sketch points, the origin).
+    Sketch3dPoints,
+    /// The Wrap's sketch regions and its face.
+    WrapRegions,
+    WrapFace,
 }
 
 /// The applied feature whose dialog is open.
@@ -680,6 +696,25 @@ impl AppliedSession {
                 faces: true,
                 ..none
             },
+            AppliedField::DomeFaces => PickFilter {
+                faces: true,
+                planar_only: true,
+                ..none
+            },
+            AppliedField::WrapRegions => PickFilter {
+                regions: true,
+                ..none
+            },
+            AppliedField::WrapFace => PickFilter {
+                faces: true,
+                ..none
+            },
+            AppliedField::Sketch3dPoints => PickFilter {
+                origin: true,
+                edges: true,
+                sketch_points: true,
+                ..none
+            },
             f @ AppliedField::SmTool(_) => crate::sheetmetal_tools_ui::pick_filter(f, none),
             f => crate::sheetmetal_ui::pick_filter(f, cadrs_core::document::EndType::Blind, none)
                 .or_else(|| crate::sheetmetal_features_ui::pick_filter(f, none))
@@ -762,7 +797,10 @@ pub fn begin(world: &mut World, kind: AppliedKind) {
                 .then(|| crate::flat_ui::initial(world, &picked))
                 .flatten()
         })
-        .or_else(|| crate::direct_edit_ui::initial(world, kind, &picked));
+        .or_else(|| crate::direct_edit_ui::initial(world, kind, &picked))
+        .or_else(|| crate::dome_ui::initial(world, kind, &picked))
+        .or_else(|| crate::sketch3d_ui::initial(world, kind, &picked))
+        .or_else(|| crate::wrap_ui::initial(world, kind, &picked));
     let Some(mut doc) = world.get_resource_mut::<ActiveDocument>() else {
         return;
     };
@@ -860,7 +898,10 @@ pub fn begin(world: &mut World, kind: AppliedKind) {
         | AppliedKind::SmFeature(_)
         | AppliedKind::SheetMetalTool(_)
         | AppliedKind::FlatExtrude
-        | AppliedKind::DirectEdit(_) => {
+        | AppliedKind::DirectEdit(_)
+        | AppliedKind::Dome
+        | AppliedKind::Sketch3d
+        | AppliedKind::Wrap => {
             let Some((base, kind, field)) = advanced else {
                 return;
             };
@@ -953,6 +994,9 @@ pub fn edit(world: &mut World, feature: FeatureId) {
         AppliedKind::SheetMetalTool(t) => crate::sheetmetal_tools_ui::first_field(t),
         AppliedKind::FlatExtrude => AppliedField::FlatRegions,
         AppliedKind::DirectEdit(_) => AppliedField::DirectEditFaces,
+        AppliedKind::Dome => AppliedField::DomeFaces,
+        AppliedKind::Sketch3d => AppliedField::Sketch3dPoints,
+        AppliedKind::Wrap => AppliedField::WrapRegions,
     };
     start(
         world,
@@ -1371,6 +1415,21 @@ fn applied_picks(
                         return;
                     }
                 }
+                (k @ FeatureKind::Dome(_), _) => {
+                    if !crate::dome_ui::pick(world, k, field, pick) {
+                        return;
+                    }
+                }
+                (k @ FeatureKind::Sketch3d(_), _) => {
+                    if !crate::sketch3d_ui::pick(world, k, field, pick) {
+                        return;
+                    }
+                }
+                (k @ FeatureKind::Wrap(_), _) => {
+                    if !crate::wrap_ui::pick(world, k, field, pick) {
+                        return;
+                    }
+                }
                 // P3.8 (and a hole's mate connectors, PS15.2).
                 (
                     k @ (FeatureKind::Pattern(_)
@@ -1744,6 +1803,8 @@ fn show_references(
         k @ FeatureKind::SheetMetalTool(_) => {
             want.extend(crate::sheetmetal_tools_ui::references(k, &cache))
         }
+        k @ FeatureKind::Dome(_) => want.extend(crate::dome_ui::references(k)),
+        k @ FeatureKind::Wrap(_) => want.extend(crate::wrap_ui::references(k)),
         _ => {}
     }
     // P3.10: a hole's start plane and Up to entity, a variable fillet's vertices.

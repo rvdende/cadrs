@@ -12,7 +12,7 @@
 //! - test 5, `box_cyl_grid.smp` pair 23: SMLib's difference isn't a manifold solid
 #![allow(clippy::all)]
 
-mod smlib_common;
+use crate::smlib_common;
 #[allow(unused_imports)]
 use smlib_common::*;
 

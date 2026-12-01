@@ -12,6 +12,7 @@
 //! | [`TransformType::Rotate`] | `ROTATION` | Rotate | `axis`, `angle`, `flip` |
 //! | [`TransformType::CopyInPlace`] | `COPY` | Copy in place | (none; always copies) |
 //! | [`TransformType::ScaleUniformly`] | `SCALE_UNIFORMLY` | Scale uniformly | `scale_point`, `scale` |
+//! | [`TransformType::ScaleXyz`] | `SCALE_NON_UNIFORMLY` (none in Onshape; SolidWorks' Scale) | Scale by XYZ | `scale_point`, `scale_xyz` |
 //!
 //! plus `parts` ("Parts to transform", Onshape's `entities`) and `copy` ("Copy part",
 //! `makeCopy`).
@@ -63,11 +64,15 @@ pub enum TransformType {
     CopyInPlace,
     /// Scaled about a point by a factor (`SCALE_UNIFORMLY`).
     ScaleUniformly,
+    /// Scaled about a point by a factor along each of the model's X, Y and Z (SolidWorks' Scale
+    /// with three factors): exact, a plane stays a plane, a circle becomes an ellipse and a
+    /// cylinder an elliptic cylinder (curved faces their exact rational B-spline forms).
+    ScaleXyz,
 }
 
 impl TransformType {
     /// In the dialog's order (Onshape's).
-    pub const ALL: [TransformType; 7] = [
+    pub const ALL: [TransformType; 8] = [
         TransformType::TranslateByLine,
         TransformType::TranslateByDistance,
         TransformType::TranslateXyz,
@@ -75,6 +80,7 @@ impl TransformType {
         TransformType::Rotate,
         TransformType::CopyInPlace,
         TransformType::ScaleUniformly,
+        TransformType::ScaleXyz,
     ];
 
     pub fn label(self) -> &'static str {
@@ -86,6 +92,7 @@ impl TransformType {
             TransformType::Rotate => "Rotate",
             TransformType::CopyInPlace => "Copy in place",
             TransformType::ScaleUniformly => "Scale uniformly",
+            TransformType::ScaleXyz => "Scale by XYZ",
         }
     }
 
@@ -99,6 +106,7 @@ impl TransformType {
             TransformType::Rotate => "ROTATION",
             TransformType::CopyInPlace => "COPY",
             TransformType::ScaleUniformly => "SCALE_UNIFORMLY",
+            TransformType::ScaleXyz => "SCALE_NON_UNIFORMLY",
         }
     }
 
@@ -109,7 +117,10 @@ impl TransformType {
 
     /// True for the types that scale (the others are rigid motions).
     pub fn scales(self) -> bool {
-        self == TransformType::ScaleUniformly
+        matches!(
+            self,
+            TransformType::ScaleUniformly | TransformType::ScaleXyz
+        )
     }
 }
 
@@ -240,6 +251,11 @@ pub struct TransformFeature {
     pub scale: f64,
     #[serde(default = "one_expr")]
     pub scale_expr: String,
+    /// Scale by XYZ: the factors along the model's X, Y and Z (each greater than zero).
+    #[serde(default = "ones", skip_serializing_if = "is_ones")]
+    pub scale_xyz: [f64; 3],
+    #[serde(default = "ones_expr", skip_serializing_if = "is_ones_expr")]
+    pub scale_xyz_expr: [String; 3],
     /// P3H.6: context parts to copy (a Part Studio in the context of an assembly), and the
     /// snapshot of the Part Studios they come from (see the module docs).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -276,6 +292,22 @@ fn one_expr() -> String {
     "1".into()
 }
 
+fn ones() -> [f64; 3] {
+    [1.0; 3]
+}
+
+fn is_ones(v: &[f64; 3]) -> bool {
+    *v == [1.0; 3]
+}
+
+fn ones_expr() -> [String; 3] {
+    ["1".into(), "1".into(), "1".into()]
+}
+
+fn is_ones_expr(v: &[String; 3]) -> bool {
+    v.iter().all(|s| s == "1")
+}
+
 impl Default for TransformFeature {
     fn default() -> Self {
         Self {
@@ -303,6 +335,8 @@ impl Default for TransformFeature {
             scale_point: None,
             scale: 1.0,
             scale_expr: one_expr(),
+            scale_xyz: ones(),
+            scale_xyz_expr: ones_expr(),
             context: Vec::new(),
             connectors: Vec::new(),
             sources: Vec::new(),
@@ -392,6 +426,11 @@ impl TransformFeature {
             TransformType::Rotate if !self.angle.is_finite() => Some("The angle must be a number"),
             TransformType::ScaleUniformly if !(self.scale.is_finite() && self.scale > 0.0) => {
                 Some("The scale must be greater than zero")
+            }
+            TransformType::ScaleXyz
+                if !self.scale_xyz.iter().all(|s| s.is_finite() && *s > 0.0) =>
+            {
+                Some("The scales must be greater than zero")
             }
             _ => None,
         }

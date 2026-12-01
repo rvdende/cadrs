@@ -665,6 +665,29 @@ impl NurbsCurve {
         v
     }
 
+    /// The distinct knots of [`Self::breaks`] strictly between `lo + margin` and `hi - margin`,
+    /// found by bisection: a curve of thousands of spans asked about one of them walks those
+    /// knots only, not all (a traced curve's points each checked against its own span took most
+    /// of a boolean in walking the whole knot vector for every one).
+    pub fn breaks_in(&self, lo: f64, hi: f64, margin: f64) -> Vec<f64> {
+        let (a, b) = self.range();
+        let k = &self.knots;
+        let start = k.partition_point(|&x| x <= lo + margin);
+        let mut out = Vec::new();
+        for i in start..k.len() {
+            let x = k[i];
+            if x >= hi - margin {
+                break;
+            }
+            // (As `breaks` keeps them: inside the range, each once.)
+            let fresh = i == 0 || (x - k[i - 1]).abs() > 1e-14;
+            if x > a + 1e-14 && x < b - 1e-14 && fresh {
+                out.push(x);
+            }
+        }
+        out
+    }
+
     /// Re-parametrizes the knots linearly to [a, b].
     pub fn reparam(&self, a: f64, b: f64) -> Self {
         let (a0, b0) = self.range();

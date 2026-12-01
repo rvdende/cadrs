@@ -120,6 +120,7 @@ pub fn rules_named(name: &str) -> Option<crate::native::tol::KernelRules> {
     use crate::native::tol::KernelRules;
     match name.trim().to_ascii_lowercase().as_str() {
         "parasolid" | "parasolidrules" => Some(KernelRules::Parasolid),
+        "springrep" => Some(KernelRules::Springrep),
         "cadrs" | "default" | "" => Some(KernelRules::Cadrs),
         _ => None,
     }

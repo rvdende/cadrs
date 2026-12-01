@@ -1188,14 +1188,27 @@ fn sharp_edges(b: &Body, edges: &[EdgeId]) -> Result<Vec<EdgeId>> {
 /// The picked edges less degenerate ones (a pole's, an apex's): OCCT's blends pass over them
 /// (`BRepFilletAPI` adds no contour for one), and there's nothing to round there.
 pub(crate) fn real_edges(b: &Body, edges: &[EdgeId]) -> Result<Vec<EdgeId>> {
+    // (Nor a seam: one face's own edge on both sides, smooth, nothing there to blend; a pick of
+    // every edge of a part has its cylinders' and spheres' seams.)
+    let seam = |e: usize| {
+        let mut on = b.faces.iter().filter_map(|f| {
+            let n = f.loops.iter().flatten().filter(|c| c.edge == e).count();
+            (n > 0).then_some(n)
+        });
+        matches!((on.next(), on.next()), (Some(2), None))
+    };
     let kept: Vec<EdgeId> = edges
         .iter()
         .copied()
-        .filter(|e| b.edges.get(e.0 as usize).is_none_or(|ed| !ed.degenerate))
+        .filter(|e| {
+            b.edges
+                .get(e.0 as usize)
+                .is_none_or(|ed| !ed.degenerate && !seam(e.0 as usize))
+        })
         .collect();
     if kept.is_empty() && !edges.is_empty() {
         return Err(KernelError::InvalidParameter(
-            "A degenerate edge can't be blended".into(),
+            "A degenerate edge or a seam can't be blended".into(),
         ));
     }
     Ok(kept)
@@ -2690,7 +2703,6 @@ fn full_round_corners(
         });
     }
     let mid = cur.into_result(k, body);
-    let mid_id = mid.bodies[0];
     // The other picked edges, on the result: the edges between the faces continuing theirs,
     // within a radius of where they were.
     let consumed: Vec<usize> = rounds
@@ -2706,6 +2718,25 @@ fn full_round_corners(
     if rest.is_empty() {
         return Ok(Some(mid));
     }
+    fillet_rest(k, body, &b, mid, &rest, spec, r, false).map(Some)
+}
+
+/// The picked edges `rest` of `b` (body `body`) filleted on `mid`, the result of a first stage
+/// (which is released): the edges between the faces continuing theirs, within a radius of where
+/// they were, along their tangent chains where `propagate`; the history back to the input.
+#[allow(clippy::too_many_arguments)]
+fn fillet_rest(
+    k: &mut NativeKernel,
+    body: BodyId,
+    b: &Body,
+    mid: OpResult,
+    rest: &[usize],
+    spec: &FilletSpec,
+    r: f64,
+    propagate: bool,
+) -> Result<OpResult> {
+    let close = tol::point().max(tol::REL_POINT * r);
+    let mid_id = mid.bodies[0];
     let out = std::sync::Arc::clone(k.get(mid_id)?);
     let ef = out.edge_faces();
     let continues = |g: usize, f: usize| {
@@ -2716,9 +2747,9 @@ fn full_round_corners(
     };
     // (new edge, the picked edge it continues)
     let mut back: Vec<(usize, usize)> = Vec::new();
-    for &e in &rest {
+    for &e in rest {
         let ed = &b.edges[e];
-        let Ok([s1, s2]) = edge_sides(&b, e) else {
+        let Ok([s1, s2]) = edge_sides(b, e) else {
             continue;
         };
         let (f1, f2) = (s1.0, s2.0);
@@ -2738,24 +2769,16 @@ fn full_round_corners(
             k.release(mid_id);
             return Err(KernelError::InvalidResult {
                 op: "fillet",
-                why: format!("edge {e} is gone after the full rounds"),
+                why: format!("edge {e} is gone after the first stage"),
             });
         }
         back.extend(found.into_iter().map(|x| (x, e)));
     }
     let mapped: Vec<EdgeId> = back.iter().map(|&(x, _)| EdgeId(x as u64)).collect();
-    let res = fillet(
-        k,
-        mid_id,
-        &mapped,
-        &FilletSpec {
-            propagate: false,
-            ..*spec
-        },
-    );
+    let res = fillet(k, mid_id, &mapped, &FilletSpec { propagate, ..*spec });
     k.release(mid_id);
     let res = res?;
-    // The history back to the input: through the full rounds' faces, and the fillets' faces
+    // The history back to the input: through the first stage's faces, and the fillets' faces
     // from the picked edges they continue.
     let mut history = History::default();
     for (f, i) in &res.history.modified {
@@ -2803,10 +2826,86 @@ fn full_round_corners(
             });
         }
     }
-    Ok(Some(OpResult {
+    Ok(OpResult {
         bodies: res.bodies,
         history,
-    }))
+    })
+}
+
+/// Corners where one concave picked edge meets two convex ones, every edge at the vertex picked
+/// (an L's inner corner with its top rim and its concave edge filleted alike): the concave edges
+/// there first, then the rest, which run on tangentially round each concave fillet's end arc
+/// (after springrep's order): every face exact, where filleted at once the corner is a patch.
+fn concave_first(
+    k: &mut NativeKernel,
+    body: BodyId,
+    all: &[EdgeId],
+    spec: &FilletSpec,
+    r: f64,
+) -> Result<Option<OpResult>> {
+    let b = std::sync::Arc::clone(k.get(body)?);
+    let picked: Vec<usize> = all
+        .iter()
+        .map(|e| e.0 as usize)
+        .filter(|&e| e < b.edges.len())
+        .collect();
+    let convex: Vec<Option<bool>> = picked
+        .iter()
+        .map(|&e| super::fillet::edge_convexity(&b, e))
+        .collect();
+    let mut first: Vec<usize> = Vec::new();
+    for v in 0..b.verts.len() {
+        let degree = b
+            .edges
+            .iter()
+            .filter(|ed| !ed.degenerate && ed.v.contains(&v))
+            .count();
+        let at: Vec<usize> = (0..picked.len())
+            .filter(|&i| b.edges[picked[i]].v.contains(&v))
+            .collect();
+        if at.len() != 3 || degree != 3 {
+            continue;
+        }
+        let concave: Vec<usize> = at
+            .iter()
+            .copied()
+            .filter(|&i| convex[i] == Some(false))
+            .collect();
+        let convex_n = at.iter().filter(|&&i| convex[i] == Some(true)).count();
+        if let ([i], 2) = (&concave[..], convex_n)
+            && !first.contains(&picked[*i])
+        {
+            first.push(picked[*i]);
+        }
+    }
+    if first.is_empty() {
+        return Ok(None);
+    }
+    let ids: Vec<EdgeId> = first.iter().map(|&e| EdgeId(e as u64)).collect();
+    let mid = fillet(
+        k,
+        body,
+        &ids,
+        &FilletSpec {
+            propagate: false,
+            ..*spec
+        },
+    )?;
+    if mid.bodies.len() != 1 {
+        for &x in &mid.bodies {
+            k.release(x);
+        }
+        return Ok(None);
+    }
+    let rest: Vec<usize> = picked
+        .iter()
+        .copied()
+        .filter(|e| !first.contains(e))
+        .collect();
+    if rest.is_empty() {
+        return Ok(Some(mid));
+    }
+    fillet_rest(k, body, &b, mid, &rest, spec, r, true).map(Some)
 }
 
 pub fn fillet(
@@ -2888,6 +2987,23 @@ pub fn fillet(
             }
         }
     }
+    // A concave edge at a corner of convex ones: it first, the convex ones round it after.
+    if let (FilletSize::Radius(r), FilletProfile::Circular) = (spec.size, spec.profile) {
+        match concave_first(k, body, &all, spec, r) {
+            Ok(Some(res)) => {
+                if !spec.allow_overflow {
+                    check_overflow(k, body, &all, &res)?;
+                }
+                return Ok(res);
+            }
+            Ok(None) => {}
+            Err(e) => {
+                if crate::native::env_flag!("CADRS_BLEND_DEBUG") {
+                    eprintln!("a concave edge first at a corner: {e}");
+                }
+            }
+        }
+    }
     // Narrow faces the ball bridges over: gone, the faces either side run on to meet, and that
     // edge filleted in place of the two.
     if let (FilletSize::Radius(r), FilletProfile::Circular) = (spec.size, spec.profile)
@@ -2956,7 +3072,9 @@ pub fn fillet(
                 // (No ball touches both faces at an edge's middle: a round too large for a
                 // sliver, 2.5° between its faces. The tool built from such sections crosses
                 // itself and cut six like slivers four ways; OCCT refuses them.)
-                let no_ball = matches!(&e, KernelError::TooLarge { why, .. } if why == super::fillet::NO_BALL);
+                // (Nor where the ball's centre runs back along the edge: the tool folds too.)
+                let no_ball = matches!(&e, KernelError::TooLarge { why, .. }
+                    if why == super::fillet::NO_BALL || why == super::fillet::FOLDED);
                 if no_ball || crate::native::env_flag!("CADRS_LOCAL_FILLET_ONLY") {
                     return Err(e);
                 }
@@ -4410,6 +4528,7 @@ pub fn fillet_laws_local(
     k: &mut NativeKernel,
     body: BodyId,
     laws: &[FilletLaw],
+    slopes: &[Vec<f64>],
 ) -> Result<OpResult> {
     let b = std::sync::Arc::clone(k.get(body)?);
     if !laws
@@ -4425,15 +4544,27 @@ pub fn fillet_laws_local(
             "local fillets (CADRS_NO_LOCAL_FILLET is set)",
         ));
     }
-    let edges: Vec<super::fillet::RadiusLaw> = laws
+    // (Each law's points in order, its slopes with them.)
+    let (edges, slopes): (Vec<super::fillet::RadiusLaw>, Vec<super::fillet::Slopes>) = laws
         .iter()
-        .map(|l| {
-            let mut pts = l.radii.clone();
+        .enumerate()
+        .map(|(j, l)| {
+            let d: &[f64] = slopes.get(j).map_or(&[], |s| &s[..]);
+            let smooth = d.len() == l.radii.len();
+            let mut pts: Vec<(f64, f64, f64)> = l
+                .radii
+                .iter()
+                .enumerate()
+                .map(|(i, &(t, r))| (t, r, if smooth { d[i] } else { 0.0 }))
+                .collect();
             pts.sort_by(|a, c| a.0.total_cmp(&c.0));
-            (l.edge.0 as usize, pts)
+            (
+                (l.edge.0 as usize, pts.iter().map(|x| (x.0, x.1)).collect()),
+                smooth.then(|| pts.iter().map(|x| x.2).collect()),
+            )
         })
-        .collect();
-    let (out, src) = super::fillet::fillet_edges_laws(&b, body, &edges, false)?;
+        .unzip();
+    let (out, src) = super::fillet::fillet_edges_laws_smooth(&b, body, &edges, &slopes)?;
     // (The local result's edges are merged and its tolerances fitted already.)
     if let Some(e) = local_problem(&b, &out) {
         return Err(KernelError::InvalidResult {
@@ -4474,23 +4605,26 @@ pub fn fillet_variable(
     k: &mut NativeKernel,
     body: BodyId,
     laws: &[FilletLaw],
+    slopes: &[Vec<f64>],
     _allow_overflow: bool,
 ) -> Result<OpResult> {
     let b = std::sync::Arc::clone(k.get(body)?);
     let real = real_edges(&b, &laws.iter().map(|l| l.edge).collect::<Vec<_>>())?;
-    let laws: Vec<FilletLaw> = laws
+    // (Each law's slopes with it, none where `slopes` runs out.)
+    let (laws, slopes): (Vec<FilletLaw>, Vec<Vec<f64>>) = laws
         .iter()
-        .filter(|l| real.contains(&l.edge))
-        .cloned()
-        .collect();
-    let laws = &laws[..];
+        .enumerate()
+        .filter(|(_, l)| real.contains(&l.edge))
+        .map(|(i, l)| (l.clone(), slopes.get(i).cloned().unwrap_or_default()))
+        .unzip();
+    let (laws, slopes) = (&laws[..], &slopes[..]);
     // Each ball must fit the faces where the law sets its radius.
     for l in laws {
         law_fits(&b, l)?;
     }
     // By local trimming first (any edge and faces), then the tool for straight edges between
     // flat faces.
-    let first = match fillet_laws_local(k, body, laws) {
+    let first = match fillet_laws_local(k, body, laws, slopes) {
         Ok(r) => return Ok(r),
         Err(e) => {
             if crate::native::env_flag!("CADRS_LOCAL_FILLET_ONLY") {
@@ -4503,7 +4637,7 @@ pub fn fillet_variable(
         }
     };
     // (A failure of the tool names the local fillet's too: the stage that gave up first.)
-    fillet_variable_tool(k, body, &b, laws).map_err(|e| e.after("the local fillet", &first))
+    fillet_variable_tool(k, body, &b, laws, slopes).map_err(|e| e.after("the local fillet", &first))
 }
 
 /// [`fillet_variable`] by a lofted tool: straight edges between flat faces.
@@ -4512,9 +4646,11 @@ fn fillet_variable_tool(
     body: BodyId,
     b: &Body,
     laws: &[FilletLaw],
+    slopes: &[Vec<f64>],
 ) -> Result<OpResult> {
     let mut cur = Tracked::of(b.clone());
-    for law in laws {
+    for (li, law) in laws.iter().enumerate() {
+        let dr: &[f64] = slopes.get(li).map_or(&[], |s| &s[..]);
         let e = law.edge.0 as usize;
         if e >= b.edges.len() || law.radii.is_empty() {
             return Err(KernelError::InvalidParameter(
@@ -4556,6 +4692,16 @@ fn fillet_variable_tool(
         if pts.last().unwrap().0 < 1.0 {
             let r = pts.last().unwrap().1;
             pts.push((1.0, r));
+        }
+        // A smooth law: its spline sampled finely (the loft passes through the sections).
+        if dr.len() == law.radii.len() && law.radii.len() > 1 {
+            let n = 16 * (pts.len() - 1);
+            pts = (0..=n)
+                .map(|i| {
+                    let f = i as f64 / n as f64;
+                    (f, law.radius_at_smooth(dr, f))
+                })
+                .collect();
         }
         let t = d.normalize();
         let len = (ed.t[1] - ed.t[0]) * d.norm();

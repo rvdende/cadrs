@@ -2715,7 +2715,7 @@ fn a_cap_on_a_bent_end_stopped_short_sits_square_to_the_arc() {
 fn the_frames_fixture_is_current() {
     // `fixtures/frames.cadrs` is the sample document as `samples::frames::document()` builds
     // it (open it with `cadrs fixtures/frames.cadrs`). Regenerate it with
-    // `CADRS_WRITE_FIXTURES=1 cargo test -r -p cadrs_core --test frame the_frames_fixture`.
+    // `CADRS_WRITE_FIXTURES=1 cargo test -r -p cadrs_core --test core frame::the_frames_fixture`.
     use cadrs_core::samples::frames;
     let doc = frames::document().unwrap();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/frames.cadrs");

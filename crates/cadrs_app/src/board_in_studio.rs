@@ -1215,38 +1215,36 @@ fn sync_fit_buttons(world: &mut World) {
     // Align's prompt; else, in an assembly, the edited board's components running into the
     // other instances (a Part Studio's Derived feature says so in its warning).
     let prompt: Option<String> = host.and_then(|h| {
-        crate::board_fit::align_prompt(&state)
-            .map(String::from)
-            .or_else(|| {
-                let doc = world.resource::<ActiveDocument>();
-                instance_board(doc, h.target.feature)?;
-                let cache = world.resource::<PartCache>();
-                let name = |p: PartId| {
-                    cache
-                        .part(p)
-                        .map(|x| cadrs_core::parts::display_name(x, &cache.props).to_string())
-                        .unwrap_or_default()
-                };
-                // One line: each part run into, with the components (by reference) in its way.
-                let mut by: Vec<(PartId, Vec<String>)> = vec![];
-                for c in &cache.derived.get(&h.target.feature)?.collisions {
-                    let r = name(c.component)
-                        .split_whitespace()
-                        .next()
-                        .unwrap_or_default()
-                        .to_string();
-                    match by.iter_mut().find(|(p, _)| *p == c.other) {
-                        Some((_, v)) => v.push(r),
-                        None => by.push((c.other, vec![r])),
-                    }
+        crate::board_fit::align_prompt(&state).or_else(|| {
+            let doc = world.resource::<ActiveDocument>();
+            instance_board(doc, h.target.feature)?;
+            let cache = world.resource::<PartCache>();
+            let name = |p: PartId| {
+                cache
+                    .part(p)
+                    .map(|x| cadrs_core::parts::display_name(x, &cache.props).to_string())
+                    .unwrap_or_default()
+            };
+            // One line: each part run into, with the components (by reference) in its way.
+            let mut by: Vec<(PartId, Vec<String>)> = vec![];
+            for c in &cache.derived.get(&h.target.feature)?.collisions {
+                let r = name(c.component)
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or_default()
+                    .to_string();
+                match by.iter_mut().find(|(p, _)| *p == c.other) {
+                    Some((_, v)) => v.push(r),
+                    None => by.push((c.other, vec![r])),
                 }
-                let lines: Vec<String> = by
-                    .iter()
-                    .map(|(p, v)| format!("{}: {}", name(*p), v.join(", ")))
-                    .collect();
-                (!lines.is_empty())
-                    .then(|| tr_with("pcb-fit-run-into", &[("parts", &lines.join(" · "))]))
-            })
+            }
+            let lines: Vec<String> = by
+                .iter()
+                .map(|(p, v)| format!("{}: {}", name(*p), v.join(", ")))
+                .collect();
+            (!lines.is_empty())
+                .then(|| tr_with("pcb-fit-run-into", &[("parts", &lines.join(" · "))]))
+        })
     });
     let mut q = world.query::<(Entity, &Name)>();
     let existing = q

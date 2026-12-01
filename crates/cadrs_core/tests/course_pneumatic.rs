@@ -132,7 +132,7 @@ fn the_parts_match_their_closed_forms() {
 
 #[test]
 fn the_fixture_is_current() {
-    // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test course_pneumatic`.
+    // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test core course_pneumatic::`.
     let doc = pc::document().unwrap();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/pneumatic_cylinder_standin.cadrs");

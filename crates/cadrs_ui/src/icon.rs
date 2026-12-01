@@ -76,17 +76,24 @@ pub fn accent_color() -> Color {
     Color::srgb_u8(r, g, b)
 }
 
+/// A raster picked to be added: its image's id, its pixel size and its RGBA bytes.
+type PickedRaster = (AssetId<Image>, u32, &'static [u8]);
+
+/// A runtime raster's key: its icon's name, its physical px, whether it is the accent layer,
+/// the dark artwork, the mono drawing.
+type RenderKey = (String, u32, bool, bool, bool);
+
 /// Handles to every rasterized icon, by name and pixel size.
 #[derive(Resource, Default)]
 pub struct IconAtlas {
     images: HashMap<&'static str, Vec<Raster>>,
     accents: HashMap<&'static str, Vec<Raster>>,
     /// Rasters picked through `&self` ([`IconAtlas::get`]), for [`add_picked_rasters`] to add.
-    picked: Mutex<Vec<(AssetId<Image>, u32, &'static [u8])>>,
+    picked: Mutex<Vec<PickedRaster>>,
     full_colour: HashSet<&'static str>,
     /// Rasters rendered at runtime, by (name, physical px, accent layer, dark artwork, mono
     /// drawing); `None` where rendering failed (the built-in raster is used).
-    rendered: HashMap<(String, u32, bool, bool, bool), Option<Handle<Image>>>,
+    rendered: HashMap<RenderKey, Option<Handle<Image>>>,
 }
 
 impl IconAtlas {

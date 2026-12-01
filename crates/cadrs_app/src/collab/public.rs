@@ -395,15 +395,12 @@ fn poll_fetches(world: &mut World) {
     }
 }
 
+/// A revision's unpacking, on a task of its own.
+type UnpackTask = bevy::tasks::Task<Result<cadrs_core::Document, String>>;
+
 /// Revisions being unpacked.
 #[derive(Resource, Default)]
-struct Unpacking(
-    Vec<(
-        bevy::tasks::Task<Result<cadrs_core::Document, String>>,
-        Listing,
-        Then,
-    )>,
-);
+struct Unpacking(Vec<(UnpackTask, Listing, Then)>);
 
 fn poll_unpacking(world: &mut World) {
     let mut done = Vec::new();
@@ -449,9 +446,13 @@ fn cannot_open(world: &mut World, name: &str, why: &str) {
 #[derive(Component)]
 struct DownloadCard(String);
 
+/// What the download card says: a revision's name, what for, and the bytes come and its size
+/// (`None` while it is unpacked).
+type DownloadState = (String, Then, Option<(u64, u64)>);
+
 /// What the card says: the first revision on its way (its name, what for, the bytes come and
 /// its size), or the first being unpacked.
-fn download_state(world: &World) -> Option<(String, Then, Option<(u64, u64)>)> {
+fn download_state(world: &World) -> Option<DownloadState> {
     if let Some((f, listing, then)) = world.resource::<Fetches>().0.first() {
         return Some((
             listing.name.clone(),

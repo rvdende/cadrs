@@ -134,6 +134,14 @@ preferences-assembly = Assembly
 preferences-interface-about = How cadrs looks, and what the 3D view shows.
 preferences-navigation-about = How the mouse moves the 3D view.
 preferences-assembly-about = How parts move in an assembly.
+preferences-import = Import
+preferences-import-about = How files from other CAD programs are read.
+preferences-group-solidworks = SolidWorks
+preferences-solidworks-importer = SolidWorks importer
+preferences-solidworks-importer-note = Automatic: cadrs's own reader, with the part's feature history; cadmpeg where it finds no body. cadrs only: the history, or the saved body beside it. cadmpeg: the part's body alone, as STEP.
+preferences-solidworks-auto = Automatic
+preferences-solidworks-builtin = cadrs only
+preferences-solidworks-cadmpeg = cadmpeg
 preferences-collab-about = Sharing documents, peer to peer.
 preferences-assistants-about = Letting AI assistants on this computer work in cadrs.
 # The headings in Interface.
@@ -1057,12 +1065,18 @@ shell-tool-revolve = Revolve (Shift+W)
 shell-tool-sweep = Sweep
 shell-tool-loft = Loft
 shell-tool-thicken = Thicken
+# The toolbar's 3D sketch: lines, arcs and splines through points in space (a sweep's path).
+shell-tool-sketch-3d = 3D sketch
 shell-tool-fillet = Fillet (Shift+F)
 shell-tool-chamfer = Chamfer
 shell-tool-draft = Draft
 shell-tool-rib = Rib
 # The shell feature: hollows a part out (not the app's shell).
 shell-tool-shell = Shell
+# The toolbar's Dome: flat faces replaced by domes (or sunk in as indents).
+shell-tool-dome = Dome
+# The toolbar's Wrap: sketch regions wrapped onto a cylinder or flat face, embossed, debossed or scribed.
+shell-tool-wrap = Wrap
 shell-tool-hole = Hole
 shell-tool-thread = Thread
 shell-tool-gear = Gear
@@ -2129,6 +2143,39 @@ model-unknown-part = part
 model-direct-edit-faces-to-move = Faces to move
 model-direct-edit-faces-to-delete = Faces to delete
 model-direct-edit-faces-to-simplify = Faces of the parts to simplify
+# The Dome dialog's list of flat faces.
+model-dome-faces = Faces to dome
+# The Dome's height at its apex (flipped: the depth of an indent).
+model-dome-height = Height
+# A Dome checkbox.
+model-dome-elliptical = Elliptical
+# The Elliptical checkbox's tooltip.
+model-dome-elliptical-tip = On a circular face: half an ellipsoid, upright at the rim, instead of a spherical cap
+# A Dome checkbox.
+model-dome-continuous = Continuous
+# The Continuous checkbox's tooltip.
+model-dome-continuous-tip = On a polygon: a smooth dome with no creases, rising from every side
+# The 3D sketch dialog's list of points picked or typed for the next curve.
+model-sketch-3d-points = Points
+# Adds the point typed in X, Y and Z.
+model-sketch-3d-add-point = Add point
+# The 3D sketch's curves.
+model-sketch-3d-curves = Curves
+# Makes the points lines (a button), and a line in the curves list.
+model-sketch-3d-line = Line
+model-sketch-3d-arc = Arc
+model-sketch-3d-circle = Circle
+model-sketch-3d-spline = Spline
+model-sketch-3d-bspline = B-spline
+# Wrap's tab: the regions raised off the face.
+model-wrap-emboss = Emboss
+# Wrap's tab: the regions sunk into the face.
+model-wrap-deboss = Deboss
+# Wrap's tab: the face only split along the regions' outlines.
+model-wrap-scribe = Scribe
+model-wrap-regions = Sketch regions to wrap
+model-wrap-face = Face to wrap onto
+model-wrap-depth = Depth
 
 ## crates/cadrs_app/src/feature_menu.rs
 # A notice after Copy sketch; { $name } is the sketch's name.
@@ -2416,6 +2463,7 @@ model-plane-type-curve-point = Curve point
 model-plane-type-fit = Fit
 # A plane type: tangent to a cylindrical or conical face.
 model-plane-type-tangent = Tangent
+model-plane-type-fixed = Fixed
 model-sweep-keep-orientation = Keep profile orientation
 model-sweep-lock-direction = Lock profile direction
 model-sweep-lock-faces = Lock profile faces
@@ -2504,6 +2552,12 @@ model-transform-by-mate-connectors = Transform by mate connectors
 model-transform-rotate = Rotate
 model-transform-copy-in-place = Copy in place
 model-transform-scale-uniformly = Scale uniformly
+# A Transform type: parts scaled by a factor along each of X, Y and Z.
+model-transform-scale-xyz = Scale by XYZ
+# Scale by XYZ's factor along X.
+model-transform-scale-x = X scale
+model-transform-scale-y = Y scale
+model-transform-scale-z = Z scale
 
 ## crates/cadrs_app/src/surfacing_ui.rs
 model-thicken-entities = Faces and surfaces to thicken
@@ -5648,6 +5702,9 @@ io-import-converting = Converting { $name } to STEP…
 io-import-kernel-stopped = the kernel thread stopped
 # { $name } is the file's name, { $error } why its import failed.
 io-import-of-failed = Import of { $name } failed: { $error }
+io-import-solidworks-partial = { $name }: not every feature could be rebuilt, so the part as SolidWorks saved it is in its own tab beside the history
+# A Fusion or FreeCAD part imported with its history, where not every feature rebuilt.
+io-import-history-partial = { $name }: not every feature could be rebuilt, so the part as it was saved is in its own tab beside the history
 # What the file holds: { $format } is its format (STEP, IGES…); one part, used once.
 io-import-summary-assembly-1-1 = { $format } file: an assembly of 1 part with 1 instance
 # What the file holds: { $format } is its format (STEP, IGES…), { $instances } how many times its one part is used.

@@ -30,7 +30,7 @@ fn fixture() -> std::path::PathBuf {
 
 #[test]
 fn the_e1_fixture_is_our_tray_flat() {
-    // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test flat_dxf`.
+    // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test core flat_dxf::`.
     let flat = flatten(&samples::e1_tray(params()).unwrap());
     assert!(flat.is_ok(), "{:?}", flat.errors);
     let page = flat_page(

@@ -83,6 +83,16 @@ How parts move in an assembly.
 
   Snap when within the tolerance of an increment. Hold Shift to disable snapping. Increment: 0–180° (0 disables). Tolerance: 0–90°.
 
+## Import
+
+How files from other CAD programs are read.
+
+### SolidWorks
+
+- **SolidWorks importer:** Automatic · cadrs only · cadmpeg. Default: Automatic.
+
+  Automatic: cadrs's own reader, with the part's feature history; cadmpeg where it finds no body. cadrs only: the history, or the saved body beside it. cadmpeg: the part's body alone, as STEP.
+
 ## Collaboration
 
 Sharing documents, peer to peer.

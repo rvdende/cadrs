@@ -309,20 +309,20 @@ impl Store {
         // A current file parses in one typed pass (milliseconds). Probing its version first was
         // far slower: ron skips the fields the probe doesn't name value by value, which took
         // seconds for a big document. So only a file that isn't current is probed and migrated.
-        if let Ok(file) = ron::from_str::<DocumentFile>(&text)
+        if let Ok(file) = ron::from_str::<DocumentFile>(text)
             && file.version == SCHEMA_VERSION
         {
             return Ok(file);
         }
         let probe: VersionProbe = ron::Options::default()
-            .from_str(&text)
+            .from_str(text)
             .map_err(|e| StoreError::Parse(e.to_string()))?;
         match probe.version {
-            1 => migrate::from_v1(&text),
-            2 => migrate::from_v2(&text),
-            3 => migrate::from_v3(&text),
-            4 => migrate::from_v4(&text),
-            SCHEMA_VERSION => ron::from_str(&text).map_err(|e| match e.code {
+            1 => migrate::from_v1(text),
+            2 => migrate::from_v2(text),
+            3 => migrate::from_v3(text),
+            4 => migrate::from_v4(text),
+            SCHEMA_VERSION => ron::from_str(text).map_err(|e| match e.code {
                 // A kind this cadrs doesn't know: a newer cadrs added it within this version.
                 ron::Error::NoSuchEnumVariant { .. } => StoreError::Newer(e.to_string()),
                 _ => StoreError::Parse(e.to_string()),

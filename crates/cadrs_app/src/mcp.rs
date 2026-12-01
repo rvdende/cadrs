@@ -237,11 +237,11 @@ fn run_calls(world: &mut World) {
                     req.reply(Err(e));
                     continue;
                 }
-            } else if let Some(v) = &p.view {
-                if let Err(e) = turn_view(world, v) {
-                    req.reply(Err(e));
-                    continue;
-                }
+            } else if let Some(v) = &p.view
+                && let Err(e) = turn_view(world, v)
+            {
+                req.reply(Err(e));
+                continue;
             }
             world.resource_mut::<WaitingShots>().0.push(WaitingShot {
                 req,
@@ -328,6 +328,7 @@ pub(crate) fn run(world: &mut World, call: &Call) -> Result<Value, String> {
         Call::SetPreferences(p) => set_preferences(world, p),
         Call::ListFaces(p) => list_faces(world, p.part_studio.as_deref()),
         Call::ListEdges(p) => list_edges(world, p.part_studio.as_deref()),
+        Call::ListVertices(p) => list_vertices(world, p.part_studio.as_deref()),
         Call::GetSelection => get_selection(world),
         Call::Undo => {
             let mut d = doc_mut(world)?;
@@ -338,6 +339,7 @@ pub(crate) fn run(world: &mut World, call: &Call) -> Result<Value, String> {
         Call::ListVersions => list_versions(world),
         Call::RestoreVersion(p) => restore_version(world, p),
         Call::ImportStep(p) => import_step(world, &p.path),
+        Call::ImportSolidWorks(p) => import_solidworks(world, &p.path),
         Call::ExportStep(p) => export_step(world, p),
         Call::ExportFile(p) => export_file(world, p),
         Call::CreateDrawing(p) => create_drawing(world, p),
@@ -1749,6 +1751,14 @@ pub(crate) fn part_studio(d: &ActiveDocument, name: Option<&str>) -> Result<Elem
 
 /// The document, its tabs, and the active Part Studio's features and parts.
 pub(crate) fn describe(world: &World) -> Result<Value, String> {
+    describe_with(world, serde_json::Map::new())
+}
+
+/// [`describe`] with `extra` fields added to the answer (also when it waits for a rebuild).
+pub(crate) fn describe_with(
+    world: &World,
+    extra: serde_json::Map<String, Value>,
+) -> Result<Value, String> {
     let d = doc(world)?;
     let tabs: Vec<Value> = d
         .doc
@@ -1759,6 +1769,9 @@ pub(crate) fn describe(world: &World) -> Result<Value, String> {
     let mut out = json!({ "document": d.doc.name, "tabs": tabs });
     if d.meta.is_some() {
         out["id"] = json!(d.doc.id.to_string());
+    }
+    if let Some(o) = out.as_object_mut() {
+        o.extend(extra);
     }
     let Some(e) = d
         .active_element()
@@ -1774,7 +1787,7 @@ pub(crate) fn describe(world: &World) -> Result<Value, String> {
     let config = e
         .configuration()
         .and_then(|_| crate::mcp_config::describe(world, e.id).ok());
-    after_build(world, e.features_to_build(), move |b| {
+    after_build(world, e.active_features(), move |b| {
         out["part_studio"] = studio_state(&name, &features, &props, b);
         if let Some(c) = config {
             out["part_studio"]["configuration"] = c;
@@ -2237,6 +2250,11 @@ fn template(kind: &str) -> Option<FeatureKind> {
             "chamfer" => FeatureKind::Chamfer(applied::ChamferFeature::default()),
             "hole" => FeatureKind::Hole(applied::HoleFeature::default()),
             "shell" => FeatureKind::Shell(applied::ShellFeature::default()),
+            "dome" => FeatureKind::Dome(applied::DomeFeature::default()),
+            "wrap" => FeatureKind::Wrap(cadrs_core::wrap::WrapFeature::default()),
+            "sketch3d" | "3dsketch" => {
+                FeatureKind::Sketch3d(cadrs_core::sketch3d::Sketch3dFeature::default())
+            }
             "plane" => FeatureKind::Plane(plane::PlaneFeature::default()),
             "sweep" => FeatureKind::Sweep(advanced::SweepFeature::default()),
             "loft" => FeatureKind::Loft(advanced::LoftFeature::default()),
@@ -2313,7 +2331,7 @@ fn outcome(world: &World, element: ElementId, feature: FeatureId) -> Result<Valu
         e.features().to_vec(),
         e.part_props().to_vec(),
     );
-    after_build(world, e.features_to_build(), move |b| {
+    after_build(world, e.active_features(), move |b| {
         let state = studio_state(&studio, &features, &props, b);
         let mut out = json!({ "feature": name, "parts": state["parts"] });
         if let Some(f) = state["features"]
@@ -2339,7 +2357,7 @@ fn rebuild(world: &mut World, p: &tools::Rebuild) -> Result<Value, String> {
     let studio = e.name.clone();
     let features = e.features().to_vec();
     let ms = |d: std::time::Duration| (d.as_secs_f64() * 10_000.0).round() / 10.0;
-    after_build(world, e.features_to_build(), move |b| {
+    after_build(world, e.active_features(), move |b| {
         let name = |id: &FeatureId| {
             features
                 .iter()
@@ -2850,7 +2868,7 @@ fn set_part(world: &mut World, p: &tools::SetPart) -> Result<Value, String> {
         let d = doc(world)?;
         let element = part_studio(d, p.part_studio.as_deref())?;
         let e = d.doc.element(element).ok_or("the Part Studio is gone")?;
-        (element, e.features_to_build(), e.part_props().to_vec())
+        (element, e.active_features(), e.part_props().to_vec())
     };
     let p = p.clone();
     after_build_mut(world, features, move |world, b| {
@@ -2891,7 +2909,7 @@ fn studio_features(
     let d = doc(world)?;
     let element = part_studio(d, studio)?;
     let e = d.doc.element(element).ok_or("the Part Studio is gone")?;
-    Ok(e.features_to_build())
+    Ok(e.active_features())
 }
 
 /// What the user has selected in the 3D view (issue #177): the document and tab, and each pick
@@ -3090,6 +3108,28 @@ fn list_edges(world: &mut World, studio: Option<&str>) -> Result<Value, String> 
     after_build(world, features, |b| Ok(edges_of(&b.parts)))
 }
 
+/// Every vertex of the parts: its ref (a variable fillet's vertex), part and position.
+fn list_vertices(world: &mut World, studio: Option<&str>) -> Result<Value, String> {
+    let features = studio_features(world, studio)?;
+    after_build(world, features, |b| {
+        let out: Vec<Value> = b
+            .parts
+            .iter()
+            .flat_map(|p| {
+                p.solid.vertices.iter().map(move |v| {
+                    let r = cadrs_core::document::VertexRef {
+                        part: p.id,
+                        vertex: v.name,
+                        point: v.point,
+                    };
+                    json!({ "ref": r, "part": p.name, "point": v.point.map(round) })
+                })
+            })
+            .collect();
+        Ok(json!({ "vertices": out }))
+    })
+}
+
 fn edges_of(parts: &[cadrs_core::parts::Part]) -> Value {
     let out: Vec<Value> = parts
         .iter()
@@ -3133,13 +3173,12 @@ fn import_step(world: &mut World, path: &str) -> Result<Value, String> {
     let path = std::path::Path::new(path);
     let format = ImportFormat::of_path(path)
         .filter(|f| f.kernel().is_some())
-        .ok_or("only STEP, IGES, BREP and other CAD programs' files can be imported")?;
+        .ok_or("only STEP, IGES, BREP, Parasolid and other CAD programs' files can be imported")?;
     let bytes = cadrs_fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     // Another CAD program's file: the STEP cadmpeg makes of it.
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    let bytes = cadrs_core::import::readable(name, bytes)?;
-    let data = String::from_utf8_lossy(&bytes).into_owned();
-    let plan = cadrs_core::rebuild::exchange::plan_import(format, data.clone().into_bytes())
+    let data = cadrs_core::import::readable(name, bytes)?;
+    let plan = cadrs_core::rebuild::exchange::plan_import(format, data.clone())
         .wait()
         .ok_or("the kernel thread stopped")??;
     let file_name = path
@@ -3176,6 +3215,44 @@ fn import_step(world: &mut World, path: &str) -> Result<Value, String> {
     describe(world)
 }
 
+/// Imports a SolidWorks part with its history as a new stored document and opens it.
+fn import_solidworks(world: &mut World, path: &str) -> Result<Value, String> {
+    let path = std::path::Path::new(path);
+    let bytes = cadrs_fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let now = world.resource::<AppClock>().now();
+    let user = world.resource::<UserProfile>().id.clone();
+    let imported = if crate::solidworks_import::is_assembly(path) {
+        let dir = path
+            .parent()
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_default();
+        let resolve = |name: &str| cadrs_solidworks::assembly::find_beside(&dir, name);
+        cadrs_solidworks::assembly::import_assembly(&bytes, &file_name, &resolve, &user, now)?
+    } else {
+        cadrs_solidworks::import_part(&bytes, &file_name, &user, now)?
+    };
+    let report = imported.report.to_string();
+    let store = world.resource::<DocumentStore>().0.clone();
+    let id = imported.doc.id;
+    store
+        .create(&imported.doc, &imported.meta)
+        .map_err(|e| format!("cannot create the document: {e}"))?;
+    crate::move_document::open_document(world, id);
+    let mut d = doc_mut(world)?;
+    d.fresh = true;
+    // The first tab: the assembly, or the part (its history when that builds it).
+    if let Some(first) = d.doc.elements.first().map(|e| e.id) {
+        d.set_active(first);
+    }
+    let mut extra = serde_json::Map::new();
+    extra.insert("import_report".into(), Value::String(report));
+    describe_with(world, extra)
+}
+
 fn export_step(world: &mut World, p: &tools::ExportStep) -> Result<Value, String> {
     let d = doc(world)?;
     let element = part_studio(d, p.part_studio.as_deref())?;
@@ -3183,7 +3260,7 @@ fn export_step(world: &mut World, p: &tools::ExportStep) -> Result<Value, String
         .doc
         .element(element)
         .ok_or("the Part Studio is gone")?
-        .features_to_build();
+        .active_features();
     let parts = cadrs_core::rebuild::build(&features).parts.clone();
     if parts.is_empty() {
         return Err("the Part Studio has no parts".into());
@@ -3303,7 +3380,6 @@ fn extrude(world: &mut World, p: &tools::Extrude) -> Result<Value, String> {
         extrude,
     })
     .map_err(|e| e.to_string())?;
-    drop(d);
     outcome(world, element, feature)
 }
 

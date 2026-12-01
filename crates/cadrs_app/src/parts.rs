@@ -2181,15 +2181,17 @@ pub fn part_base_mesh(part: &Part, preview: bool, bases: &[FaceBase]) -> Mesh {
 /// cross it, not on axes in its plane).
 pub const SHARE_CURVED: u8 = 0x80;
 
+/// By part, the index of each face whose surface it shares with another part's, and its rank
+/// and count among the parts with a face there (see [`shared_faces`]).
+pub type SharedFaces = HashMap<PartId, Vec<(usize, [u8; 2])>>;
+
 /// The faces of different parts that lie in one plane or on one cylinder and overlap there
 /// (their bounding boxes), or other curved faces of one kind whose meshes lie on each other
 /// ([`meshes_coincide`]: a swept ellipse's), for [`FaceBase::share`]: by part, each such face's
 /// index and its rank and count among the parts with a face there. (A pattern's copies, drawn
 /// from their seed's mesh, are left out.) Two parts sharing a face's surface drew it in
 /// whichever of them won the depth test at each pixel, flickering as the view turned.
-pub fn shared_faces<'a>(
-    parts: impl Iterator<Item = &'a Part>,
-) -> HashMap<PartId, Vec<(usize, [u8; 2])>> {
+pub fn shared_faces<'a>(parts: impl Iterator<Item = &'a Part>) -> SharedFaces {
     type V = [f64; 3];
     let dot = |a: V, b: V| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let cross = |a: V, b: V| {
@@ -2671,6 +2673,10 @@ pub fn part_material(preview: bool) -> StandardMaterial {
         ..default()
     }
 }
+
+/// A part's lines, each a polyline, shared between the caches and the drawing.
+type Polylines = std::sync::Arc<Vec<Vec<Vec3>>>;
+
 /// The edge lines of a part in this view: its edges plus the silhouettes of curved faces.
 /// The lines [`draw_part_edges`] drew for each part (by solid and culling) at the view direction
 /// `back`.
@@ -2679,15 +2685,15 @@ pub struct LinesCache {
     back: Vec3,
     /// The zoom (mm per pixel) the silhouettes were lifted for.
     scale: f32,
-    lines: HashMap<(usize, bool), std::sync::Arc<Vec<Vec<Vec3>>>>,
+    lines: HashMap<(usize, bool), Polylines>,
     /// Each part's edges alone (by solid and culling), with the view direction they were culled
     /// for (not culled, they hold for any view) and the tolerance level they were simplified to.
-    edges: HashMap<(usize, bool), (Vec3, i32, std::sync::Arc<Vec<Vec<Vec3>>>)>,
+    edges: HashMap<(usize, bool), (Vec3, i32, Polylines)>,
     /// Each part's silhouettes at `back` and `scale`.
-    silhouettes: HashMap<usize, std::sync::Arc<Vec<Vec<Vec3>>>>,
+    silhouettes: HashMap<usize, Polylines>,
     /// Each part's edges with only the points their lines need ([`simplified_edges`]), and
     /// the tolerance level ([`edge_level`]) they keep to.
-    simplified: HashMap<usize, (i32, std::sync::Arc<Vec<Vec<Vec3>>>)>,
+    simplified: HashMap<usize, (i32, Polylines)>,
     /// Each part's box (its edges' points).
     bounds: HashMap<usize, (Vec3, Vec3)>,
 }
@@ -2726,7 +2732,7 @@ impl LinesCache {
     }
 
     /// A part's lines (edges and silhouettes) in the view `v`.
-    fn lines(&mut self, part: &Part, v: &ViewState, cull: bool) -> std::sync::Arc<Vec<Vec<Vec3>>> {
+    fn lines(&mut self, part: &Part, v: &ViewState, cull: bool) -> Polylines {
         self.lines
             .entry((std::sync::Arc::as_ptr(&part.solid) as usize, cull))
             .or_insert_with(|| std::sync::Arc::new(part_lines_culled(part, v, cull)))
@@ -2735,13 +2741,7 @@ impl LinesCache {
 
     /// A part's edges ([`part_edge_lines`]) seen from `back`, simplified to `level`
     /// ([`edge_level`]).
-    fn edges(
-        &mut self,
-        part: &Part,
-        back: Vec3,
-        cull: bool,
-        level: i32,
-    ) -> std::sync::Arc<Vec<Vec<Vec3>>> {
+    fn edges(&mut self, part: &Part, back: Vec3, cull: bool, level: i32) -> Polylines {
         let key = (std::sync::Arc::as_ptr(&part.solid) as usize, cull);
         match self.edges.get(&key) {
             Some((seen, at, lines)) if *at == level && (!cull || *seen == back) => lines.clone(),
@@ -2766,7 +2766,7 @@ impl LinesCache {
     }
 
     /// A part's silhouettes ([`part_silhouettes`]) at the kept view.
-    fn silhouettes(&mut self, part: &Part) -> std::sync::Arc<Vec<Vec<Vec3>>> {
+    fn silhouettes(&mut self, part: &Part) -> Polylines {
         let (back, scale) = (self.back, self.scale);
         self.silhouettes
             .entry(std::sync::Arc::as_ptr(&part.solid) as usize)
@@ -2843,6 +2843,10 @@ fn edge_level(v: &ViewState, (lo, hi): (Vec3, Vec3)) -> i32 {
         mm_per_px *= (eye - reach) / eye;
     }
     let tolerance = EDGE_TOLERANCE_PX * mm_per_px;
+    #[allow(
+        clippy::neg_cmp_op_on_partial_ord,
+        reason = "a NaN tolerance must give the finest level"
+    )]
     if !(tolerance > 0.0) {
         return EDGE_LEVEL_MIN;
     }
@@ -3222,7 +3226,7 @@ fn sync_part_meshes(
     section: Res<crate::section_view::SectionClip>,
     (mut store, doc): (ResMut<PartMeshStore>, Option<Res<ActiveDocument>>),
     mut commands: Commands,
-    mut shared: Local<(u64, HashMap<PartId, Vec<(usize, [u8; 2])>>)>,
+    mut shared: Local<(u64, SharedFaces)>,
 ) {
     // Nothing to do while the parts, their overrides, the render mode and the section are as
     // they were.

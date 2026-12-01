@@ -6,7 +6,7 @@ serial stand-in for the few oneTBB pieces it uses (`tbb_shim/`), so no TBB heade
 
     cmake -S tools/smlib_oracle -B target/smlib_oracle -DUSD_BREP_DIR=<usd-brep checkout> -DCMAKE_BUILD_TYPE=Release
     cmake --build target/smlib_oracle -j
-    CADRS_SMLIB_ORACLE=$PWD/target/smlib_oracle/smlib_oracle cargo test -r -p cadrs_kernel --test smlib_oracle -- --nocapture
+    CADRS_SMLIB_ORACLE=$PWD/target/smlib_oracle/smlib_oracle cargo test -r -p cadrs_kernel --test kernel smlib_oracle:: -- --nocapture
 
 `-DSMLIB_MESSAGES=ON` builds SMLib with its error messages (each failure's file and line on
 stderr with `ORACLE_VERBOSE=1`), in a separate build directory.

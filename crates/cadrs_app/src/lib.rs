@@ -35,6 +35,7 @@ pub mod direct_edit_ui;
 #[cfg(test)]
 mod docs_reference;
 pub mod document;
+pub mod dome_ui;
 pub mod draft_ui;
 pub mod drawing;
 pub mod drawing_sections;
@@ -72,6 +73,9 @@ pub mod linked_session;
 pub mod manipulator;
 pub mod mass_props;
 pub mod material_dialog;
+pub mod sketch3d_ui;
+pub mod solidworks_import;
+pub mod wrap_ui;
 // The MCP server listens on a port: not in the browser build (`tools/web`).
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
@@ -1117,6 +1121,7 @@ impl Plugin for CadrsAppPlugin {
             .add_plugins((
                 import_dialog::ImportDialogPlugin,
                 import_file::ImportFilePlugin,
+                solidworks_import::SolidWorksImportPlugin,
                 picture::PicturePlugin,
                 file_drop::FileDropPlugin,
                 drop_import::DropImportPlugin,

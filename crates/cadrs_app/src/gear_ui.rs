@@ -1518,6 +1518,9 @@ fn pair_now(
     Some((s.feature, x, info))
 }
 
+/// A pitch circle: its centre, axis and radius.
+type PitchCircle = ([f64; 3], [f64; 3], f64);
+
 /// The gear pair's size knob (on its gear's pitch circle: dragged out or in, the module
 /// follows), and its label's place.
 #[derive(Resource, Debug, Default)]
@@ -1528,8 +1531,8 @@ pub struct PairKnob {
     pub hovered: bool,
     which: Option<usize>,
     pub drag: Option<KnobDrag>,
-    /// The members' pitch circles (centre, axis, radius) as last drawn.
-    circles: [Option<([f64; 3], [f64; 3], f64)>; 2],
+    /// The members' pitch circles as last drawn.
+    circles: [Option<PitchCircle>; 2],
     /// The gear's teeth.
     teeth: u32,
 }

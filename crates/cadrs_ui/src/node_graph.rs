@@ -1196,6 +1196,47 @@ pub fn chamfered(pts: &[Vec2], c: f32) -> Vec<Vec2> {
     out
 }
 
+/// A dashed wire's dash and gap, in screen pixels.
+const DASH_PX: f32 = 7.0;
+const GAP_PX: f32 = 5.0;
+
+/// The dashes along the polyline `pts`: `dash` long, `gap` apart, the pattern carried on
+/// round corners (a dash that meets a corner goes on along the next leg, as a second piece).
+pub fn dashes(pts: &[Vec2], dash: f32, gap: f32) -> Vec<(Vec2, Vec2)> {
+    let period = dash + gap;
+    if !(dash > 0.0 && gap >= 0.0 && period.is_finite()) {
+        return pts.windows(2).map(|w| (w[0], w[1])).collect();
+    }
+    let mut out = Vec::new();
+    // How far into the pattern the start of each leg is.
+    let mut phase = 0.0f32;
+    for w in pts.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let len = a.distance(b);
+        #[allow(
+            clippy::neg_cmp_op_on_partial_ord,
+            reason = "a NaN length (a point that isn't a number) must skip the leg"
+        )]
+        if !(len > 1e-6) {
+            continue;
+        }
+        let dir = (b - a) / len;
+        // The dashes by their number along the leg (a count, so it always ends), the first
+        // one the dash the previous leg was in.
+        let first = -phase;
+        let n = ((len - first) / period).ceil().max(0.0) as usize + 1;
+        for k in 0..n.min(100_000) {
+            let s = first + k as f32 * period;
+            let (s0, e0) = (s.max(0.0), (s + dash).min(len));
+            if e0 > s0 {
+                out.push((a + dir * s0, a + dir * e0));
+            }
+        }
+        phase = (phase + len) % period;
+    }
+    out
+}
+
 /// One straight piece of a wire.
 #[derive(Component, Debug, Clone, Copy)]
 struct WireSegment;
@@ -1556,12 +1597,13 @@ fn draw_wires(
         };
         // The pieces: the wire's own, moved where they go (spawning only those it lacks), so
         // it is never left without them for a frame.
-        let pieces: Vec<(Vec2, Vec2)> = pts
-            .windows(2)
-            .enumerate()
-            .filter(|(i, _)| !dashed || i % 2 == 0)
-            .map(|(_, w)| (w[0], w[1]))
-            .collect();
+        let pieces: Vec<(Vec2, Vec2)> = if dashed {
+            // Dashes of a fixed length on screen along the whole route, round its corners
+            // too (every other leg of the route left gaps a leg long: a broken wire).
+            dashes(&pts, DASH_PX / zoom, GAP_PX / zoom)
+        } else {
+            pts.windows(2).map(|w| (w[0], w[1])).collect()
+        };
         let mut have: Vec<Entity> = children
             .map(|c| c.iter().filter(|e| q_seg.contains(*e)).collect())
             .unwrap_or_default();
@@ -1896,6 +1938,58 @@ fn mark_static_copies(
 
 #[cfg(test)]
 mod tests {
+
+    /// Dashes end, and stay bounded, far from the origin and at tiny dash lengths (the pattern
+    /// by count, never by a step that rounds to nothing).
+    #[test]
+    fn dashes_end_far_out_and_at_any_zoom() {
+        let far = [
+            Vec2::new(1.0e6, 5.0),
+            Vec2::new(1.0e6 + 300.0, 5.0),
+            Vec2::new(1.0e6 + 300.0, 900.0),
+        ];
+        let d = dashes(&far, 7.0, 5.0);
+        assert!(!d.is_empty() && d.len() < 200);
+        let tiny = dashes(&[Vec2::ZERO, Vec2::new(1.0e7, 0.0)], 1e-3, 1e-3);
+        assert!(tiny.len() <= 100_000);
+    }
+
+    /// A dashed wire is dashed along its whole route: on an L with long legs every gap is a
+    /// gap's length, the corner is covered, and the dashes lie on the route.
+    #[test]
+    fn a_dashed_route_has_no_gap_longer_than_a_gap() {
+        let pts = [Vec2::ZERO, Vec2::new(100.0, 0.0), Vec2::new(100.0, 61.0)];
+        let d = dashes(&pts, 7.0, 5.0);
+        // The ink, by arc length.
+        let at = |p: Vec2| {
+            if p.y.abs() < 1e-4 { p.x } else { 100.0 + p.y }
+        };
+        let mut spans: Vec<(f32, f32)> = d.iter().map(|(a, b)| (at(*a), at(*b))).collect();
+        spans.sort_by(|x, y| x.0.total_cmp(&y.0));
+        assert!(spans[0].0 < 1e-4, "it starts with a dash");
+        for w in spans.windows(2) {
+            assert!(
+                w[1].0 - w[0].1 <= 5.0 + 1e-3,
+                "a gap of {}",
+                w[1].0 - w[0].1
+            );
+        }
+        assert!(
+            spans.last().unwrap().1 > 161.0 - 5.0 - 1e-3,
+            "it reaches the end"
+        );
+        // Round the corner: some dash ends at it and the next leg's starts there.
+        assert!(spans.iter().any(|(a, b)| *a < 100.0 && *b > 99.999));
+        for (a, b) in &d {
+            for p in [a, b] {
+                assert!(
+                    p.y.abs() < 1e-4 || (p.x - 100.0).abs() < 1e-4,
+                    "{p} is off the route"
+                );
+            }
+        }
+    }
+
     use super::*;
 
     #[test]

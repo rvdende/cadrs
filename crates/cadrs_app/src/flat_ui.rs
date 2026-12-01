@@ -259,8 +259,9 @@ pub(crate) fn body(
 }
 
 pub(crate) fn tab(k: &mut FeatureKind, role: Role, i: usize) {
-    if let (FeatureKind::FlatExtrude(x), Role::OpTab) = (k, role) {
-        x.remove = i == 1;
+    match (k, role) {
+        (FeatureKind::FlatExtrude(x), Role::OpTab) => x.remove = i == 1,
+        (k, r) => crate::wrap_ui::tab(k, r, i),
     }
 }
 

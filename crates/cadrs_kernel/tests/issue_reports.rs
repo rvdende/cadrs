@@ -246,7 +246,6 @@ fn four_pins_from_the_axis_cut_a_ring() {
 /// and the T as a tool leaves the boolean an open shell, for Remove, Add and Intersect alike.
 /// (The same pins as three tools cut it, which is how a part pattern's Remove has them.)
 #[test]
-#[ignore = "a T of three equal rods meeting at the axis, as one tool on a ring, leaves an open shell"]
 fn three_of_four_pins_from_the_axis_cut_a_ring() {
     pins_cut_the_ring(4, 0.0, 4.0, Some(0));
     pins_cut_the_ring(4, 0.0, 3.0, Some(0));
@@ -429,7 +428,6 @@ fn a_round_ended_bar_shells_alike_however_its_end_was_made() {
 /// corners, the face opposite the round removed. The sharp shell of it builds; the rounded one
 /// leaves its boolean an open shell, whether the round was a full round or a sketched arc.
 #[test]
-#[ignore = "a rounded outward shell of a tapered bar with a round end, opened opposite the round, leaves an open shell"]
 fn a_rounded_outward_shell_of_a_leaning_round_bar_opens_at_its_back() {
     let (_, w, _) = BAR;
     for lean in [0.1, 0.25] {

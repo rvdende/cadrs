@@ -182,7 +182,7 @@ fn collisions_of(world: &World) -> Vec<String> {
     };
     program::collision_problems(cam, job, setup, &run, &parts, &paths)
         .into_iter()
-        .filter_map(|(k, what)| Some(tr_with(what, &[("operation", &run.ops.get(k)?.name)])))
+        .filter_map(|(k, what)| Some(tr_with(what, &[("operation", run.ops.get(k)?.name)])))
         .collect()
 }
 

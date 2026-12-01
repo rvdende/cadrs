@@ -5,7 +5,7 @@
 
 use std::f64::consts::PI;
 
-use cadrs_core::commands::{AddExtrude, AddFeature, AddSketch, EditSketch, SetExtrude, SetFeature};
+use cadrs_core::commands::{AddExtrude, AddFeature, AddSketch, EditSketch, SetExtrude};
 use cadrs_core::direct_edit::{DirectEditFeature, DirectEditKind};
 use cadrs_core::document::{BooleanOp, Document, ExtrudeFeature, FaceRef, FeatureKind};
 use cadrs_core::rebuild::{self, Build};
@@ -150,20 +150,6 @@ impl Doc {
             )
             .unwrap();
         feature
-    }
-
-    fn set(&mut self, feature: FeatureId, kind: FeatureKind) {
-        self.h
-            .execute(
-                &mut self.d,
-                &SetFeature {
-                    element: self.el,
-                    feature,
-                    kind,
-                    label: "Edit".into(),
-                },
-            )
-            .unwrap();
     }
 }
 

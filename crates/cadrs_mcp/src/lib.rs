@@ -63,12 +63,14 @@ pub enum Call {
     SetPreferences(SetPreferences),
     ListFaces(PartStudio),
     ListEdges(PartStudio),
+    ListVertices(PartStudio),
     GetSelection,
     Undo,
     CreateVersion(CreateVersion),
     ListVersions,
     RestoreVersion(VersionName),
     ImportStep(ImportStep),
+    ImportSolidWorks(ImportSolidWorks),
     ExportStep(ExportStep),
     ExportFile(ExportFile),
     RunScenario(RunScenario),
@@ -483,7 +485,7 @@ impl Cadrs {
     }
 
     #[tool(
-        description = "Import a file (STEP, IGES, BREP, STL or GLB) into the open document as a new Part \
+        description = "Import a file (STEP, IGES, BREP, Parasolid, SolidWorks, STL or GLB) into the open document as a new Part \
         Studio tab holding an Import feature, and make it the active tab. units sets what a mesh's numbers \
         are (\"m\" for an STL in metres; a GLB is in metres unless told); y_axis_up turns a Y-up file \
         Z-up (a GLB always is). One undo step. A cadrs document (.cadrs) is instead copied into the \
@@ -897,6 +899,17 @@ impl Cadrs {
         self.call(Call::ListEdges(p)).await
     }
 
+    #[tool(
+        description = "Every vertex of the Part Studio's parts: its reference (\"ref\", for a variable \
+        fillet's \"vertices\": [{\"vertex\": ref, \"radius\": mm, \"expr\": \"2 mm\"}]), part and position."
+    )]
+    async fn list_vertices(
+        &self,
+        Parameters(p): Parameters<PartStudio>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::ListVertices(p)).await
+    }
+
     #[tool(description = "Undo the open document's last change.")]
     async fn undo(&self) -> Result<CallToolResult, ErrorData> {
         self.call(Call::Undo).await
@@ -937,6 +950,21 @@ impl Cadrs {
         Parameters(p): Parameters<ImportStep>,
     ) -> Result<CallToolResult, ErrorData> {
         self.call(Call::ImportStep(p)).await
+    }
+
+    #[tool(
+        description = "Import a SolidWorks part (.sldprt) as a new document with its feature history \
+        (sketches, extrudes, fillets … replayed as cadrs features) and open it; or an assembly \
+        (.sldasm, its parts' files found beside it), each part a Part Studio and the assembly an \
+        Assembly tab. When the history \
+        doesn't rebuild the part SolidWorks saved, the saved body is kept in a Part Studio of its \
+        own beside it. Returns the document and the import report, feature by feature."
+    )]
+    async fn import_solidworks(
+        &self,
+        Parameters(p): Parameters<ImportSolidWorks>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::ImportSolidWorks(p)).await
     }
 
     #[tool(

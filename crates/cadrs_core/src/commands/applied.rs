@@ -102,6 +102,16 @@ impl AddFeature {
         }
     }
 
+    /// A Dome ("Dome N").
+    pub fn dome(element: ElementId, feature: FeatureId, x: crate::applied::DomeFeature) -> Self {
+        Self {
+            element,
+            feature,
+            base_name: "Dome".into(),
+            kind: FeatureKind::Dome(x),
+        }
+    }
+
     /// A Hole, named by its callout.
     pub fn hole(element: ElementId, feature: FeatureId, x: crate::applied::HoleFeature) -> Self {
         Self {

@@ -4,7 +4,7 @@
 //! cadrs's `Kernel::classify` at springrep's tolerance of 1e-7 mm (a point classified on the
 //! boundary is springrep's undecided `None` where it asks `holds`).
 
-mod springrep_port;
+use crate::springrep_port;
 
 use cadrs_kernel::native::NativeKernel;
 use cadrs_kernel::*;

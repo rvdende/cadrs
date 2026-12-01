@@ -27,7 +27,6 @@
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
-use std::fmt::Write as _;
 use std::hash::{Hash, Hasher};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -2663,6 +2662,8 @@ impl Rebuilder {
             #[cfg(feature = "brep")]
             FeatureKind::Shell(x) => self.shell(f.id, x, state).unwrap_or_else(fail),
             #[cfg(feature = "brep")]
+            FeatureKind::Dome(x) => self.dome(f.id, x, state).unwrap_or_else(fail),
+            #[cfg(feature = "brep")]
             FeatureKind::DirectEdit(x) => self.direct_edit(f.id, x, state).unwrap_or_else(fail),
             #[cfg(feature = "brep")]
             FeatureKind::Hole(x) => self.hole(before, f.id, x, state).unwrap_or_else(fail),
@@ -2702,6 +2703,10 @@ impl Rebuilder {
             FeatureKind::Thicken(x) => self.thicken(before, f.id, x, state).unwrap_or_else(fail),
             #[cfg(feature = "brep")]
             FeatureKind::Helix(x) => self.helix(before, f.id, x, state).unwrap_or_else(fail),
+            #[cfg(feature = "brep")]
+            FeatureKind::Sketch3d(x) => self.sketch3d(f.id, x, state).unwrap_or_else(fail),
+            #[cfg(feature = "brep")]
+            FeatureKind::Wrap(x) => self.wrap(before, f.id, x, state).unwrap_or_else(fail),
             #[cfg(feature = "brep")]
             FeatureKind::ProjectCurve(x) => self
                 .project_curve(before, f.id, x, state)
@@ -2783,6 +2788,8 @@ impl Rebuilder {
             #[cfg(not(feature = "brep"))]
             FeatureKind::Thicken(_)
             | FeatureKind::Helix(_)
+            | FeatureKind::Sketch3d(_)
+            | FeatureKind::Wrap(_)
             | FeatureKind::ProjectCurve(_)
             | FeatureKind::FaceBlend(_)
             | FeatureKind::Fill(_)
@@ -2817,6 +2824,7 @@ impl Rebuilder {
             FeatureKind::Fillet(_)
             | FeatureKind::Chamfer(_)
             | FeatureKind::Shell(_)
+            | FeatureKind::Dome(_)
             | FeatureKind::Hole(_)
             | FeatureKind::DirectEdit(_) => {
                 fail("This feature needs the solid-modelling kernel".into())
@@ -3114,6 +3122,7 @@ mod kernel_ops {
     mod surfacing;
     mod thread;
     mod transform;
+    mod wrap;
     pub(super) use advanced::plane_of;
 
     /// P3D.1: whether a face reference still finds its face (see `missing_inputs`).

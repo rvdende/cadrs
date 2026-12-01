@@ -1001,7 +1001,7 @@ fn tangent_propagation_rolls_the_roller_over_the_ramp() {
 
 #[test]
 fn the_mates_fixture_is_current_and_its_parts_are_where_they_should_be() {
-    // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test assembly_mates`.
+    // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test core assembly_mates::`.
     use cadrs_core::samples::mates as ms;
     let doc = ms::document().unwrap();
     let path =

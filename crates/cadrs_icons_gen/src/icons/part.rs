@@ -14,12 +14,15 @@ pub fn icons() -> Vec<Def> {
         def("sweep", Solid, "Sweep", sweep).mono(super::mono::sweep),
         def("loft", Solid, "Loft", loft).mono(super::mono::loft),
         def("thicken", Solid, "Thicken", thicken).mono(super::mono::thicken),
+        def("sketch-3d", Solid, "3D sketch", sketch_3d).mono(super::mono::sketch_3d),
         def("enclose", Solid, "Enclose", enclose).mono(super::mono::enclose),
         def("fillet", Solid, "Fillet", fillet).mono(super::mono::fillet),
         def("chamfer", Solid, "Chamfer", chamfer).mono(super::mono::chamfer),
         def("draft", Solid, "Draft", draft).mono(super::mono::draft),
         def("rib", Solid, "Rib", rib).mono(super::mono::rib),
         def("shell", Solid, "Shell", shell).mono(super::mono::shell),
+        def("dome", Solid, "Dome", dome).mono(super::mono::dome),
+        def("wrap", Solid, "Wrap", wrap).mono(super::mono::wrap),
         def("hole", Solid, "Hole", hole).mono(super::mono::hole),
         def("thread", Solid, "Thread", thread).mono(super::mono::thread),
         def("gear", Solid, "Gear", gear).mono(super::mono::gear),
@@ -481,6 +484,59 @@ fn hole() -> Vec<String> {
         poly(&clip(&clip(&deep, &e2), &e1), SHADE, r#"stroke="none""#),
         poly(&e1, "", ""),
     ]
+}
+
+fn sketch_3d() -> Vec<String> {
+    // Context: the model's X, Y and Z axes (thin ink). Output: a curve in space through fixed
+    // points, a line then a spline rising off the floor, in accent with its points as dots.
+    let o = (8.6, 15.4);
+    let p = projector(o);
+    let (a, b, c) = (p(1.5, 8.0, 0.0), p(8.0, 8.0, 0.0), p(8.5, 0.5, 8.5));
+    let spline = sample_cubic(b, p(12.0, 6.5, 1.0), p(11.0, 0.5, 5.5), c, 16);
+    let dot = |q: P| circle(q.0, q.1, 1.15, ACCENT, r#"stroke="none""#);
+    els![
+        seg(p(0.0, 0.0, 0.0), p(11.0, 0.0, 0.0), THIN),
+        seg(p(0.0, 0.0, 0.0), p(0.0, 11.0, 0.0), THIN),
+        seg(p(0.0, 0.0, 0.0), p(0.0, 0.0, 9.5), THIN),
+        seg(a, b, &acc(1.6)),
+        polyline(&spline, &acc(1.6)),
+        dot(a),
+        dot(b),
+        dot(c),
+    ]
+}
+
+fn wrap() -> Vec<String> {
+    // Context: the upright cylinder. Output: a patch of relief wrapped onto its front, its
+    // outline following the curved side (an accent face standing a little proud of it).
+    let o = (12.0, 19.4);
+    let (ox, oy) = o;
+    let (r, h) = (6.6, 14.0);
+    let (rx, ry) = (r * 1.5f64.sqrt(), r * 0.5f64.sqrt());
+    let (z0, z1, k) = (3.4, 10.4, 0.9);
+    // The patch runs from 58° to 122° round the front (screen angles, y down).
+    let (a0, a1) = (58.0, 122.0);
+    let lower = arc_points_step(ox, oy - z0, rx + k, ry + k * 0.5, a0, a1, 6.0);
+    let upper = arc_points_step(ox, oy - z1, rx + k, ry + k * 0.5, a1, a0, 6.0);
+    els![
+        cylinder(o, 0.0, 0.0, 0.0, h, r),
+        poly(&cat(&[&lower, &upper]), ACCENT, ""),
+    ]
+}
+
+fn dome() -> Vec<String> {
+    // Context: the plain cylinder. Output: the dome raised on its top face, a solid accent
+    // cap from the top's front rim up over its apex.
+    let o = (12.0, 17.8);
+    let (ox, oy) = o;
+    let (r, h, hd) = (7.2, 4.2, 3.4);
+    let (rx, ry) = (r * 1.5f64.sqrt(), r * 0.5f64.sqrt());
+    let ty = oy - h;
+    let cap = cat(&[
+        &arc_points_step(ox, ty, rx, ry, 180.0, 0.0, 6.0),
+        &arc_points_step(ox, ty, rx, hd + ry, 0.0, -180.0, 6.0)[1..],
+    ]);
+    els![cylinder(o, 0.0, 0.0, 0.0, h, r), poly(&cap, ACCENT, "")]
 }
 
 fn thread() -> Vec<String> {

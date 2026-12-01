@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+# tests/main.rs gathers every test file as a module (one test program).
+autotests = false
 
 # PCB Studio's domain layer (stage 3H, P3H.2): IDF boards as kernel B-rep (board, keep areas,
 # components) and MCAD parts back to an IDF board (Sync). No Bevy.
@@ -19,3 +21,7 @@ cadrs_eda.workspace = true
 cadrs_sketch.workspace = true
 nalgebra.workspace = true
 serde.workspace = true
+
+[[test]]
+name = "pcb"
+path = "tests/main.rs"

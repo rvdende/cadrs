@@ -159,6 +159,10 @@ pub mod distance;
 pub(crate) mod distance;
 mod distance_mesh;
 #[cfg(feature = "testkit")]
+pub mod dome;
+#[cfg(not(feature = "testkit"))]
+pub(crate) mod dome;
+#[cfg(feature = "testkit")]
 pub mod edge_bop;
 #[cfg(not(feature = "testkit"))]
 #[allow(dead_code, reason = "items only the test kit uses")]
@@ -442,6 +446,10 @@ pub mod uvdomain;
 #[cfg(not(feature = "testkit"))]
 #[allow(dead_code, reason = "items only the test kit uses")]
 pub(crate) mod uvdomain;
+#[cfg(feature = "testkit")]
+pub mod wrap;
+#[cfg(not(feature = "testkit"))]
+pub(crate) mod wrap;
 #[cfg(feature = "testkit")]
 pub mod xbuild;
 #[cfg(not(feature = "testkit"))]

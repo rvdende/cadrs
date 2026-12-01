@@ -928,7 +928,7 @@ fn a_sketch_on_a_context_face_imprints_only_that_context() {
 #[cfg(feature = "brep")]
 #[test]
 fn the_in_context_fixtures_are_current() {
-    // Regenerate with `CADRS_REGENERATE_FIXTURES=1 cargo test -p cadrs_core --test managed_in_context`.
+    // Regenerate with `CADRS_REGENERATE_FIXTURES=1 cargo test -p cadrs_core --test core managed_in_context::`.
     use cadrs_core::history_log::HistoryLog;
     use cadrs_core::samples::in_context as ic;
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");

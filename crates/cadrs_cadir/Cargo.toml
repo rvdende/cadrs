@@ -1,0 +1,18 @@
+[package]
+name = "cadrs_cadir"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Imports the design history cadmpeg reads from other CAD programs' files (CADIR v11) as cadrs features"
+
+[[bin]]
+name = "cadrs-cadir"
+path = "src/main.rs"
+
+[dependencies]
+cadrs_core = { workspace = true, features = ["native-import"] }
+cadrs_sketch.workspace = true
+cadrs_cadmpeg.workspace = true
+serde_json.workspace = true
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }

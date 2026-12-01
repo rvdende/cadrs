@@ -1753,16 +1753,21 @@ impl PartStudio<'_> {
                     .unwrap_or_default();
                 self.solve_base_connector(&x);
             }
-            TransformType::ScaleUniformly => {
+            TransformType::ScaleUniformly | TransformType::ScaleXyz => {
                 if !param(f, "uniform")
                     .and_then(|p| p["value"].as_bool())
                     .unwrap_or(true)
                 {
-                    return Err(CommandError::Invalid(
-                        "non-uniform scale is not imported yet".into(),
-                    ));
+                    // Onshape's non-uniform scale: a factor along each axis (cadrs' Scale by
+                    // XYZ).
+                    x.transform_type = TransformType::ScaleXyz;
+                    for (i, name) in ["xScale", "yScale", "zScale"].into_iter().enumerate() {
+                        (x.scale_xyz[i], x.scale_xyz_expr[i]) =
+                            self.quantity(f, name, Quantity::Count)?;
+                    }
+                } else {
+                    (x.scale, x.scale_expr) = self.quantity(f, "scale", Quantity::Count)?;
                 }
-                (x.scale, x.scale_expr) = self.quantity(f, "scale", Quantity::Count)?;
                 if param(f, "scalePoint")
                     .and_then(|p| p["queries"].as_array())
                     .is_some_and(|a| !a.is_empty())

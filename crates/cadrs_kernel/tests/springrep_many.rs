@@ -3,7 +3,7 @@
 //! time. springrep's `difference_all(target, tools)` and `union_all(parts)` are cadrs's
 //! `Kernel::boolean` with a target and many tools.
 
-mod springrep_port;
+use crate::springrep_port;
 
 use std::f64::consts::PI;
 

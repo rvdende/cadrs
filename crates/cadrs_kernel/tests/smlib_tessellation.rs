@@ -7,7 +7,7 @@
 //! - face/normal tables, poly solvers 1–4, CreateTriStripFaces, SimpleMerge, STL and .pbp input/output, ray firing, decimation (its meshing converted), poly booleans (the smlib_poly_booleans suite) (tests 1–4, 9–16): SMLib's polygon library (SmPolyBrep), which the kernel has no counterpart of
 #![allow(clippy::all)]
 
-mod smlib_common;
+use crate::smlib_common;
 #[allow(unused_imports)]
 use smlib_common::*;
 

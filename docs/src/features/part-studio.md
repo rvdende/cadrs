@@ -144,6 +144,31 @@ Shell hollows a part out, leaving walls of a given thickness.
 - **Rounded**: rounds the walls' corners (as a ball rolled along them would). Off, the walls'
   faces are extended until they meet, with sharp corners.
 
+## Dome
+
+Dome raises a dome on flat faces, each on its own edges.
+
+- **Faces to dome**: the flat faces (without holes) to replace with a dome each.
+- **Height**: how high the dome's top stands above the face. The arrow beside it sinks the dome
+  into the part instead, as an indent.
+- On a circular face the dome is a spherical cap. **Elliptical** makes it half an ellipsoid
+  instead, upright at the rim.
+- On a polygon each edge rises to the top over the face's centre. **Continuous** makes it one
+  smooth dome with no creases, rising from every side.
+
+## Wrap
+
+Wrap rolls a sketch's regions onto a cylindrical or flat face, then raises them, sinks them or
+only marks them on the face. Lengths along the cylinder's round are kept, as if the sketch were
+rolled onto it.
+
+- **Emboss** raises the regions off the face by the depth; **Deboss** sinks them into it;
+  **Scribe** only splits the face along their outlines.
+- **Sketch regions to wrap**: closed regions of a sketch. For a cylinder, the sketch's plane is
+  parallel to its axis; for a flat face, parallel to the face.
+- **Face to wrap onto**: the cylindrical or flat face.
+- **Depth**: how far an emboss stands out or a deboss goes in.
+
 ## Draft
 
 Draft tilts faces by an angle, for parts that are moulded or cast.

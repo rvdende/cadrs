@@ -118,7 +118,7 @@ const PART: fn(cadrs_core::PartId) -> PropertyOwner = |part| PropertyOwner::Part
 
 #[test]
 fn the_ex3_fixture_is_current() {
-    // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test assembly_bom`.
+    // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test core assembly_bom::`.
     let doc = ex3::document().unwrap();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/pneumatic_cylinder_ex3.cadrs");

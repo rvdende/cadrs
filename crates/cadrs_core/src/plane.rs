@@ -41,10 +41,13 @@ pub enum PlaneType {
     /// Tangent to a cylindrical or conical face: through a point (on it, or outside a
     /// cylinder), else at an angle round its axis.
     Tangent,
+    /// At a place of its own, on nothing ([`PlaneFeature::fixed`]): a plane read from another
+    /// program's file (SolidWorks' fixed planes, and planes whose references it didn't keep).
+    Fixed,
 }
 
 impl PlaneType {
-    pub const ALL: [PlaneType; 9] = [
+    pub const ALL: [PlaneType; 10] = [
         PlaneType::Offset,
         PlaneType::PlanePoint,
         PlaneType::LineAngle,
@@ -54,6 +57,7 @@ impl PlaneType {
         PlaneType::CurvePoint,
         PlaneType::Fit,
         PlaneType::Tangent,
+        PlaneType::Fixed,
     ];
 
     pub fn label(self) -> &'static str {
@@ -67,6 +71,7 @@ impl PlaneType {
             PlaneType::CurvePoint => "Curve point",
             PlaneType::Fit => "Fit",
             PlaneType::Tangent => "Tangent",
+            PlaneType::Fixed => "Fixed",
         }
     }
 }
@@ -131,6 +136,9 @@ pub struct PlaneFeature {
     /// Flip alignment: a mid plane of two planes at an angle takes the other bisector.
     #[serde(default)]
     pub flip_alignment: bool,
+    /// A Fixed plane's place (origin, and its axes, mm).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed: Option<cadrs_sketch::PlaneFrame>,
 }
 
 impl Default for PlaneFeature {
@@ -145,6 +153,7 @@ impl Default for PlaneFeature {
             flip: false,
             flip_normal: false,
             flip_alignment: false,
+            fixed: None,
         }
     }
 }
@@ -154,6 +163,8 @@ impl PlaneFeature {
     pub fn problem(&self) -> Option<&'static str> {
         let n = self.entities.len();
         match self.kind {
+            PlaneType::Fixed if self.fixed.is_none() => Some("The plane has no place of its own"),
+            PlaneType::Fixed => None,
             _ if n == 0 => Some("Select entities for the plane"),
             PlaneType::Offset if n != 1 => Some("Select one plane or planar face"),
             PlaneType::PlanePoint if n != 2 => Some("Select a plane and a point"),
@@ -521,6 +532,7 @@ pub fn frame(p: &PlaneFeature, geoms: &[RefGeom]) -> Result<PlaneFrame, String> 
             let (at, t) = curve_at(curve, q).ok_or("The curve has no tangent there")?;
             frame_with_normal(at, t).ok_or("The curve has no tangent there")?
         }
+        PlaneType::Fixed => p.fixed.ok_or("The plane has no place of its own")?,
         PlaneType::Fit => {
             let pts: Vec<Vec3> = geoms.iter().flat_map(fit_points).collect();
             fit(&pts).ok_or("Select at least three points that don't lie on one line")?

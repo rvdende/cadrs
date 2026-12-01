@@ -83,7 +83,7 @@ you edit. The keyboard shortcuts and preferences pages are made from the code:
 
 ### Tests
 
-`cargo test -r -p cadrs_core --test reference_parts -- --nocapture`
+`cargo test -r -p cadrs_core --test core reference_parts:: -- --nocapture`
 
 ## Sponsors
 Thank you to: 

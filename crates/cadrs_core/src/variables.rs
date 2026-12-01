@@ -265,6 +265,9 @@ pub fn slots(kind: &mut FeatureKind, f: &mut dyn FnMut(Slot<'_>)) {
             s("Angle", &mut x.angle_expr, &mut x.angle, A);
         }
         FeatureKind::Shell(x) => s("Thickness", &mut x.thickness_expr, &mut x.thickness, L),
+        FeatureKind::Dome(x) => s("Height", &mut x.height_expr, &mut x.height, L),
+        FeatureKind::Sketch3d(_) => {}
+        FeatureKind::Wrap(x) => s("Depth", &mut x.depth_expr, &mut x.depth, L),
         FeatureKind::Sweep(x) => {
             if let Some(t) = &mut x.twist {
                 let q = match t.kind {
@@ -353,6 +356,11 @@ pub fn slots(kind: &mut FeatureKind, f: &mut dyn FnMut(Slot<'_>)) {
             s("Z distance", &mut x.dz_expr, &mut x.dz, L);
             s("Angle", &mut x.angle_expr, &mut x.angle, A);
             s("Scale", &mut x.scale_expr, &mut x.scale, C);
+            let [ex, ey, ez] = &mut x.scale_xyz_expr;
+            let [vx, vy, vz] = &mut x.scale_xyz;
+            s("X scale", ex, vx, C);
+            s("Y scale", ey, vy, C);
+            s("Z scale", ez, vz, C);
         }
         FeatureKind::MateConnector(x) => {
             for (i, label) in ["X translation", "Y translation", "Z translation"]

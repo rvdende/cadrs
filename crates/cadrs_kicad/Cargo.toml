@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+# tests/main.rs gathers every test file as a module (one test program).
+autotests = false
 
 # KiCad project import (and later export) to and from cadrs_eda. A crutch: nothing but the app's
 # `kicad` feature depends on it, so it can be deleted without touching the rest.
@@ -12,3 +14,7 @@ cadrs_fs.workspace = true
 cadrs_eda.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
+
+[[test]]
+name = "kicad"
+path = "tests/main.rs"

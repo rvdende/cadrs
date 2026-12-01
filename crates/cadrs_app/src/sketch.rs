@@ -805,8 +805,8 @@ fn fit_sketch_plane(
         }
         None => (Vec2::ZERO, Vec2::splat(crate::viewport::PLANE_HALF)),
     };
-    let contents = crate::sketch_tools::session_sketch(Some(&s), doc.as_deref())
-        .and_then(|g| contents_bounds(&g));
+    let contents =
+        crate::sketch_tools::session_sketch(Some(&s), doc.as_deref()).and_then(contents_bounds);
     let (c, h) = plane_rect(default, contents);
     if s.plane_center != c || s.plane_extent != h {
         s.plane_center = c;
@@ -936,7 +936,7 @@ pub fn delete_features(world: &mut World, features: &[FeatureId]) {
 
 /// Sketching: Enter accepts; Esc leaves the active tool, then clears the selection (it never
 /// cancels the sketch); tool shortcuts.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(crate) fn sketch_keys(
     mut keys_in: MessageReader<KeyboardInput>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -2059,14 +2059,19 @@ fn sketch_card(
 #[derive(Component, Debug, Clone, Copy)]
 pub struct SketchFinal;
 
+/// The Final buttons (not the node graph's static copies), with whether each is pressed.
+type FinalButtons<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static mut Node, Has<cadrs_ui::style::Selected>),
+    (With<SketchFinal>, Without<cadrs_ui::node_graph::StaticCopy>),
+>;
+
 /// Final shows while the edited sketch isn't the last built feature, pressed while it is on.
 fn sync_sketch_final(
     session: Option<Res<SketchSession>>,
     doc: Option<Res<ActiveDocument>>,
-    mut q: Query<
-        (Entity, &mut Node, Has<cadrs_ui::style::Selected>),
-        (With<SketchFinal>, Without<cadrs_ui::node_graph::StaticCopy>),
-    >,
+    mut q: FinalButtons,
     mut commands: Commands,
 ) {
     let Some(s) = session else { return };
@@ -2759,8 +2764,10 @@ mod tests {
         for on in [false, true] {
             let mut app = app();
             let w = app.world_mut();
-            let mut prefs = cadrs_core::preferences::Preferences::default();
-            prefs.sketch_view_normal = on;
+            let prefs = cadrs_core::preferences::Preferences {
+                sketch_view_normal: on,
+                ..Default::default()
+            };
             w.insert_resource(LocalPreferences(prefs));
             let start = facing(w);
             assert!(!square_to(w, Vec3::Z) && !square_to(w, -Vec3::Y));
@@ -2984,6 +2991,8 @@ mod toolbar_tests {
             T::CenterArc,
             T::Offset,
             T::Mirror,
+            T::Pattern,
+            T::CircularPattern,
             T::Dimension,
             T::Constrain(ConstraintKind::Symmetric),
             // T3.
@@ -3022,6 +3031,7 @@ mod toolbar_tests {
             T::Fillet,
             T::Trim,
             T::Offset,
+            T::Pattern,
         ] {
             for v in tool_variants(family) {
                 let tool = v.1.expect("every variant is a tool");

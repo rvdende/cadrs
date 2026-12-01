@@ -5,7 +5,7 @@
 //! is no distance from it): cadrs's `Kernel::min_distance` with `DistanceTarget::Solid`;
 //! `DistanceTarget::Body` measures their boundaries. A vertex selection is its point (`DistanceTarget::Point`).
 
-mod springrep_port;
+use crate::springrep_port;
 
 use std::f64::consts::TAU;
 

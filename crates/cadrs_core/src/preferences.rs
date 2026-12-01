@@ -450,6 +450,9 @@ coded_choice!(FrameStatsMode {
 pub struct Preferences {
     #[serde(default)]
     pub mouse: MousePreset,
+    /// Which importer reads SolidWorks parts ([`crate::import::SolidWorksImporter`]).
+    #[serde(default)]
+    pub solidworks_importer: crate::import::SolidWorksImporter,
     #[serde(default)]
     pub mcp: McpPreferences,
     /// Assembly rotation stops in degrees; zero disables snapping.
@@ -635,6 +638,7 @@ fn default_rotation_snap_tolerance_degrees() -> f64 {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            solidworks_importer: Default::default(),
             mouse: MousePreset::default(),
             mcp: McpPreferences::default(),
             rotation_snap_degrees: default_rotation_snap_degrees(),
@@ -871,6 +875,7 @@ mod tests {
         let _ = cadrs_fs::remove_dir_all(&dir);
         assert_eq!(Preferences::load(&dir), Preferences::default());
         let p = Preferences {
+            solidworks_importer: Default::default(),
             mouse: MousePreset::SolidWorks,
             mcp: McpPreferences {
                 enabled: true,

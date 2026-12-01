@@ -437,6 +437,10 @@ pub fn surface_d1<R: Real>(q: &QuadParams, ctrl: &[R], ku: &[R], kv: &[R], u: R,
 }
 
 /// Adds the integrand at (u, v), weighted by `w`, to `out` (the kernel's `mass::integrand`).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a shader function: its inputs as plain arguments, as the kernel's `mass::integrand`"
+)]
 pub fn integrand<R: Real>(
     q: &QuadParams,
     ctrl: &[R],
@@ -480,6 +484,10 @@ pub fn integrand<R: Real>(
 /// distinct knots between them (each span in four when there are one or two, 16-point
 /// Gauss–Legendre on each piece).
 /// `consts`: the shift (3), then the Gauss nodes (16) and weights (16).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a shader function: its inputs as plain arguments, one job's"
+)]
 pub fn inner_job<R: Real>(
     q: &QuadParams,
     ctrl: &[R],
@@ -495,6 +503,11 @@ pub fn inner_job<R: Real>(
     let mut acc = [z; NQ];
     let d = u1 - u0;
     let ad = if d < z { -d } else { d };
+    // (Negated so a NaN span returns too.)
+    #[allow(
+        clippy::neg_cmp_op_on_partial_ord,
+        reason = "a NaN length must stop the job as a zero one does"
+    )]
     if !(ad > R::from_f32(1e-30)) {
         return acc;
     }

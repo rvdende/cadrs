@@ -147,10 +147,26 @@ fn one_chart(surf: &Surface, boundary: &[Vec<Arc>], cuts: &[Arc]) -> (Vec<Vec<Ar
                     }
                 }
             }
+            // Between shifts that meet as many vertices, the one keeping the cut in the outer
+            // loop's range: a cut with one end on a seam's vertex meets it on either side of the
+            // seam, and only one side has the face (a cylinder band's ring cut at its seam: the
+            // piece from the seam a period off ran outside it, apart from its other piece).
+            let m = c.uv_at(0.5);
+            let inside = |d: V2| {
+                let q = m + d;
+                let within = |x: f64, a: f64, b: f64, on: bool| {
+                    !on || (x >= a - tol::ROUNDOFF && x <= b + tol::ROUNDOFF)
+                };
+                within(q.x, lo.x, hi.x, periods[0].is_some())
+                    && within(q.y, lo.y, hi.y, periods[1].is_some())
+            };
+            let mut best_in = false;
             for d in shifts {
                 let n = usize::from(meets(c.v[0], s + d)) + usize::from(meets(c.v[1], e + d));
-                if best.is_none_or(|(bn, _, _)| n > bn) {
+                let i = inside(d);
+                if best.is_none_or(|(bn, _, _)| n > bn || (n == bn && i && !best_in)) {
                     best = Some((n, d.x, d.y));
+                    best_in = i;
                 }
             }
             match best {
@@ -274,10 +290,16 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
             && (!pu || (a.x - b.x).abs() < 1e-3 * mu)
             && (!pv || (a.y - b.y).abs() < 1e-3 * mv)
     };
+    // The node of vertex `v` nearest `p` within the tolerance (the nearest, not the first: an
+    // edge shorter than it has a node at each end, both of one vertex), else a new one.
     let node_of = |v: usize, p: P2, nodes: &mut Vec<(usize, P2)>| -> usize {
-        if let Some(i) = nodes
+        if let Some((i, _)) = nodes
             .iter()
-            .position(|(nv, np)| *nv == v && (np - p).norm() < ntol * 100.0)
+            .enumerate()
+            .filter(|(_, (nv, _))| *nv == v)
+            .map(|(i, (_, np))| (i, (np - p).norm()))
+            .filter(|(_, d)| *d < ntol * 100.0)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
         {
             return i;
         }
@@ -286,8 +308,24 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
     };
     let mut ends: Vec<[usize; 2]> = Vec::with_capacity(arcs.len());
     for a in &arcs {
-        let s = node_of(a.v[0], o(a.uv_at(0.0)), &mut nodes);
-        let e = node_of(a.v[1], o(a.uv_at(1.0)), &mut nodes);
+        let (p0, p1) = (o(a.uv_at(0.0)), o(a.uv_at(1.0)));
+        let s = node_of(a.v[0], p0, &mut nodes);
+        let mut e = node_of(a.v[1], p1, &mut nodes);
+        // An edge shorter than the tolerance, both its ends one vertex but not one point (a
+        // tolerant vertex's gap in an imported face, a nanometre long): two nodes, as the arcs
+        // on either side of it end at one or the other; one node would make it a loop of its
+        // own, which the walk round the face's loops takes in place of the way on. (An arc
+        // closing on itself, its ends one point, keeps one.)
+        if e == s && a.v[0] == a.v[1] && p0 != p1 && {
+            // Its ends as far apart as it is long: a short straight piece, not a loop.
+            let mid = o(a.uv_at(0.5));
+            let gap = (p1 - p0).norm();
+            gap > 0.5 * ((mid - p0).norm() + (p1 - mid).norm())
+                && gap > tol::ROUNDOFF_FINE * (1.0 + size)
+        } {
+            nodes.push((a.v[1], p1));
+            e = nodes.len() - 1;
+        }
         ends.push([s, e]);
     }
     // Then nodes of one vertex `near` each other are one, unless an arc runs between them (an
@@ -318,9 +356,15 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
     for e in &mut ends {
         *e = [find(&mut root, e[0]), find(&mut root, e[1])];
     }
-    // Prune dangling cut arcs (a cut end touching nothing else) repeatedly.
+    // Prune dangling cut arcs (a cut end touching nothing else) repeatedly. (By springrep's
+    // rules not: a curve along which the surfaces only touch, inside the face, stays in it as a
+    // slit, the edge where the solid touches itself.)
+    let slits = super::tol::rules() == super::tol::KernelRules::Springrep;
     let mut alive = vec![true; arcs.len()];
     loop {
+        if slits {
+            break;
+        }
         let mut deg = vec![0usize; nodes.len()];
         for (k, e) in ends.iter().enumerate() {
             if alive[k] {
@@ -372,11 +416,33 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
             .sum()
     };
     let mut scale = vec![f64::INFINITY; nodes.len()];
-    for (k, a) in arcs.iter().enumerate() {
+    let lengths: Vec<f64> = arcs.iter().map(length).collect();
+    for (k, &l) in lengths.iter().enumerate() {
         if alive[k] {
-            let l = length(a);
             for n in ends[k] {
                 scale[n] = scale[n].min(l);
+            }
+        }
+    }
+    // The scale the ties are told apart at: the shortest arc at the node but for tiny ones (under
+    // a thousandth of the longest), which are taken whole (their chords). A cusp where a curve
+    // meets a line tangentially, its last piece 1.7e-5 long, was measured 1e-6 along both, where
+    // they part by 1e-13; the tiny piece's chord parts from the line by 1e-5 rad.
+    let mut longest = vec![0.0f64; nodes.len()];
+    for (k, &l) in lengths.iter().enumerate() {
+        if alive[k] {
+            for n in ends[k] {
+                longest[n] = longest[n].max(l);
+            }
+        }
+    }
+    let mut tie_scale = vec![f64::INFINITY; nodes.len()];
+    for (k, &l) in lengths.iter().enumerate() {
+        if alive[k] {
+            for n in ends[k] {
+                if l >= 1e-3 * longest[n] {
+                    tie_scale[n] = tie_scale[n].min(l);
+                }
             }
         }
     }
@@ -407,7 +473,7 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
         let m = 0.5 * (lo + hi);
         if back { 1.0 - m } else { m }
     };
-    let dir_at = |a: &Arc, s: f64, node: usize, frac: f64| -> V2 {
+    let dir_at_by = |a: &Arc, s: f64, node_scale: f64, frac: f64| -> V2 {
         // A straight p-curve leaves along its chord at any distance: no bisection (a few
         // hundred points an arc, the most of a boolean's split of planar faces).
         if matches!(a.pc, Curve::Line { .. }) {
@@ -417,7 +483,7 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
             return if l > 0.0 { d / l } else { d };
         }
         let p0 = o(a.uv_at(s));
-        let d = scale[node] * frac;
+        let d = node_scale * frac;
         let s1 = if d.is_finite() && d > ntol {
             at_dist(a, s > 0.5, d)
         } else if s < 0.5 {
@@ -430,6 +496,7 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
         let l = d.norm();
         if l > 0.0 { d / l } else { d }
     };
+    let dir_at = |a: &Arc, s: f64, node: usize, frac: f64| dir_at_by(a, s, scale[node], frac);
     let dep: Vec<V2> = arcs
         .iter()
         .enumerate()
@@ -440,11 +507,19 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
         .enumerate()
         .map(|(k, a)| -dir_at(a, 1.0, ends[k][1], 1e-3))
         .collect();
-    // Secondary directions (further along) for ties.
+    // Secondary directions (further along) for ties, the way in measured as far along as the
+    // ways out: compared with the way in at its first step, a way out further along turns by
+    // the curve's own bend over the difference (a circle's 0.08 rad), which swamps the angle
+    // two arcs tangent at the node part by (5e-6 between two circles 1e-5 apart).
     let dep2: Vec<V2> = arcs
         .iter()
         .enumerate()
-        .map(|(k, a)| dir_at(a, 0.0, ends[k][0], 0.05))
+        .map(|(k, a)| dir_at_by(a, 0.0, tie_scale[ends[k][0]], 0.05))
+        .collect();
+    let arr2: Vec<V2> = arcs
+        .iter()
+        .enumerate()
+        .map(|(k, a)| -dir_at_by(a, 1.0, tie_scale[ends[k][1]], 0.05))
         .collect();
     let mut out_at: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
     for k in 0..arcs.len() {
@@ -463,8 +538,8 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
             let d = dep[c];
             // Turning angle from the incoming direction, in (−π, π]; the reverse is π.
             let mut ang = cross2(&din, &d).atan2(din.dot(&d));
-            let d2 = dep2[c];
-            let ang2 = cross2(&din, &d2).atan2(din.dot(&d2));
+            let (d2, din2) = (dep2[c], arr2[k]);
+            let ang2 = cross2(&din2, &d2).atan2(din2.dot(&d2));
             // Leaving back along the way in (a cut tangent to the arc it meets): the side it
             // turns to is the one further along.
             if ang.abs() > PI - TANGENT {
@@ -552,13 +627,42 @@ pub fn split_face(surf: &Surface, flip: bool, boundary: &[Vec<Arc>], cuts: &[Arc
         }
         pts
     };
+    // A loop's signed area in oriented uv: its polygon's, and for a thin loop (its area under a
+    // tenth of its perimeter squared) its polygon of 1024 points an arc's. The polygon of 48 points
+    // an arc is off by its chords' sag (1.3e-3 on a circle of 2.4), a hundredth in area round
+    // the loop, which turns the sign of a crescent 4e-4 thick between two near-tangent circles
+    // (it went as a hole, and was lost).
+    let loop_area = |lp: &[usize], pts: &[P2]| -> f64 {
+        let a = polygon_area(pts);
+        let perimeter: f64 = (0..pts.len())
+            .map(|i| (pts[(i + 1) % pts.len()] - pts[i]).norm())
+            .sum();
+        if a.abs() >= 0.1 * perimeter * perimeter {
+            return a;
+        }
+        let mut fine = Vec::new();
+        for &k in lp {
+            let n = match arcs[k].pc {
+                Curve::Line { .. } => 1,
+                _ => 1024,
+            };
+            for i in 0..n {
+                fine.push(o(arcs[k].uv_at(i as f64 / n as f64)));
+            }
+        }
+        polygon_area(&fine)
+    };
     let mut outers: Vec<(Vec<usize>, Vec<P2>, f64)> = Vec::new();
     let mut holes: Vec<(Vec<usize>, Vec<P2>)> = Vec::new();
     for lp in loops {
-        // Drop loops made only of a cut and its twin (slivers).
+        // Drop loops made only of a cut and its twin (slivers); by springrep's rules such a
+        // loop is a slit in the face it lies in, a hole of no area.
         let pts = poly(&lp);
-        let a = polygon_area(&pts);
+        let a = loop_area(&lp, &pts);
         if a.abs() < size * size * 1e-14 {
+            if slits && lp.iter().all(|&k| arcs[k].cut) {
+                holes.push((lp, pts));
+            }
             continue;
         }
         if a > 0.0 {
@@ -694,6 +798,63 @@ mod tests {
             deg: false,
         };
         let r = split_face(&surf, false, &boundary, &[cut]);
+        assert_eq!(
+            r.faces.len(),
+            2,
+            "{:?}",
+            r.faces.iter().map(|f| f.len()).collect::<Vec<_>>()
+        );
+    }
+
+    /// A face's sides each with an edge a few nanometres long whose ends are one vertex (a
+    /// tolerant vertex's gap in an imported part: a VEX angle's scallop), cut across the middle:
+    /// two faces, each with its own short edge. (The short edge's ends were one node, a loop of
+    /// its own the walk took in place of the way on; the face stayed whole and was dropped.)
+    #[test]
+    fn edge_shorter_than_the_tolerance_one_vertex() {
+        let surf = Surface::Cylinder {
+            f: Frame::from_z(P3::origin(), V3::z()),
+            r: 0.4,
+        };
+        let arc = |edge, fwd, pc, t: [f64; 2], v: [usize; 2]| Arc {
+            edge,
+            fwd,
+            pc,
+            t,
+            v,
+            cut: false,
+            deg: false,
+        };
+        let gap = 2e-9;
+        // Clockwise in (u, v), as a concave face's is: bottom right to left, the left side up
+        // (its short piece first), the top left to right, the right side down (its short piece
+        // last).
+        let boundary = vec![vec![
+            arc(0, false, line((0.0, 0.0), (1.0, 0.0)), [0.0, 1.0], [10, 20]),
+            arc(
+                1,
+                false,
+                line((-1.0, 0.0), (1.0, 0.0)),
+                [0.0, 1.0],
+                [20, 11],
+            ),
+            arc(2, true, line((-1.0, 0.0), (0.0, 1.0)), [0.0, gap], [11, 11]),
+            arc(3, true, line((-1.0, 0.0), (0.0, 1.0)), [gap, 1.0], [11, 12]),
+            arc(4, true, line((-1.0, 1.0), (1.0, 0.0)), [0.0, 1.0], [12, 21]),
+            arc(5, true, line((0.0, 1.0), (1.0, 0.0)), [0.0, 1.0], [21, 13]),
+            arc(6, false, line((1.0, 0.0), (0.0, 1.0)), [gap, 1.0], [13, 10]),
+            arc(7, false, line((1.0, 0.0), (0.0, 1.0)), [0.0, gap], [10, 10]),
+        ]];
+        let cut = Arc {
+            edge: 8,
+            fwd: true,
+            pc: line((0.0, 0.0), (0.0, 1.0)),
+            t: [0.0, 1.0],
+            v: [20, 21],
+            cut: true,
+            deg: false,
+        };
+        let r = split_face(&surf, true, &boundary, &[cut]);
         assert_eq!(
             r.faces.len(),
             2,

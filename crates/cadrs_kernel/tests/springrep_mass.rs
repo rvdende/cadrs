@@ -2,7 +2,7 @@
 //! properties against closed forms: volume, centre and the inertia tensor about the centre (both
 //! kernels' tensors carry the products of inertia with their minus sign).
 
-mod springrep_port;
+use crate::springrep_port;
 
 use std::f64::consts::{PI, TAU};
 

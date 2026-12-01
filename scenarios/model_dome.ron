@@ -1,0 +1,53 @@
+// The Dome feature (SolidWorks' Dome) on a 60 × 40 × 30 block's top face (values asserted
+// exactly in `cadrs_core/tests/part_studio_options.rs` `dome_feature` and the kernel's
+// `tests/dome.rs`):
+// 01 the face picked, Height 6: every point of the rectangle's boundary rises to the apex over
+//    its centre along a quarter ellipse (upright at the rim): (2/3)·2400·6 = 9600 added.
+// 02 Continuous: the smooth dome, height 6·x(60 − x)·y(40 − y)/(30²·20²): 6400 added.
+// 03 flipped (an indent): 6400 taken away; accepted, then undone and redone.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Custom("sketch top rect 0 0 60 40"),
+        Key("P"),
+        Key("Shift+7"),
+        Key("Shift+E"),
+        WaitFor("extrude-dialog"),
+        Click(xyz(30, 20, 0)),
+        Click(ui("extrude-depth-field")),
+        Key("Ctrl+A"),
+        Type("30"),
+        Key("Enter"),
+        ExpectValue("volume Part 1", 72000),
+        Key("F"),
+        Click(ui("dome")),
+        WaitFor("dome-dialog"),
+        Click(xyz(30, 20, 30)),
+        Click(ui("dome-height-field")),
+        Key("Ctrl+A"),
+        Type("6"),
+        Key("Tab"),
+        ExpectValue("volume Part 1", 81600),
+        Hover(ui_at("viewport-area", 0.873, 0.8)),
+        Wait(3),
+        Screenshot("01-dome-6"),
+        Click(ui("dome-continuous-checkbox")),
+        ExpectValue("volume Part 1", 78400),
+        Hover(ui_at("viewport-area", 0.873, 0.8)),
+        Wait(3),
+        Screenshot("02-continuous"),
+        Click(ui("dome-height-flip")),
+        ExpectValue("volume Part 1", 65600),
+        Hover(ui_at("viewport-area", 0.873, 0.8)),
+        Wait(3),
+        Screenshot("03-indent"),
+        Click(ui("dome-dialog-accept")),
+        ExpectValue("errors", 0),
+        ExpectValue("volume Part 1", 65600),
+        Key("Ctrl+Z"),
+        ExpectValue("volume Part 1", 72000),
+        Key("Ctrl+Y"),
+        ExpectValue("volume Part 1", 65600),
+    ],
+)

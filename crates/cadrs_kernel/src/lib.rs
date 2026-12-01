@@ -1188,6 +1188,29 @@ pub trait Kernel {
         ))
     }
 
+    /// Planar regions rolled onto a cylindrical face as a sheet body lying on it (SolidWorks'
+    /// Wrap; [`WrapSheetSpec`]), one face per region, its boundary exact in the cylinder's
+    /// parameters (lines and ellipse arcs in (u, v)) with space curves within a fraction of a
+    /// micron of the rolled curves. Thickened and joined or cut, it embosses or debosses.
+    fn wrap_sheet(&mut self, spec: &WrapSheetSpec) -> Result<OpResult> {
+        let _ = spec;
+        Err(KernelError::Unsupported("Wrap"))
+    }
+
+    /// A dome on a flat face (SolidWorks' Dome): the face replaced by a dome on the same
+    /// boundary edges, `spec.height` high at its apex (sunk that deep with `reverse`). Exact
+    /// surfaces: on a circular face the spherical cap of that height (a sphere) or, elliptical,
+    /// half an ellipsoid of revolution (a rational B-spline); on a convex polygon with
+    /// `continuous`, the polynomial `height · Π dᵢ / max Π dᵢ` over the face (dᵢ the distance to
+    /// side i); on any other face whose boundary every ray from its centroid crosses once, the
+    /// rational B-spline sweeping each boundary point to the apex above the centroid along a
+    /// quarter ellipse. Refused (`InvalidParameter`) for a face that isn't flat or has holes,
+    /// and for an indent that would break through the solid.
+    fn dome(&mut self, body: BodyId, spec: &DomeSpec) -> Result<OpResult> {
+        let _ = (body, spec);
+        Err(KernelError::Unsupported("Dome"))
+    }
+
     /// A fillet whose radius varies along each edge (P3.10, PS14.6 Variable fillet). Every edge
     /// tangent to a listed edge must be listed too (OCCT continues a fillet along them). With
     /// `allow_overflow` off it is refused where it runs onto another face, as `fillet_with`.
@@ -1197,6 +1220,24 @@ pub trait Kernel {
         laws: &[FilletLaw],
         allow_overflow: bool,
     ) -> Result<OpResult>;
+
+    /// [`Self::fillet_variable`] with a smooth transition: `slopes[i]` is the radius's slope
+    /// dr/dt (mm per unit of fraction) at each of `laws[i]`'s points, one each, its radius the
+    /// cubic Hermite spline through them (C1; a chain's edges given the same slope at the vertex
+    /// they share, per unit of length, meet smoothly). A law with no slopes (or `slopes`
+    /// shorter than `laws`) is linear.
+    fn fillet_variable_smooth(
+        &mut self,
+        body: BodyId,
+        laws: &[FilletLaw],
+        slopes: &[Vec<f64>],
+        allow_overflow: bool,
+    ) -> Result<OpResult> {
+        if slopes.iter().all(|s| s.is_empty()) {
+            return self.fillet_variable(body, laws, allow_overflow);
+        }
+        Err(KernelError::Unsupported("smooth variable fillets"))
+    }
 
     /// A chamfer whose distances vary along each edge (a variable chamfer): each law's
     /// distances across its two faces, measured square to the edge along them, the chamfer the

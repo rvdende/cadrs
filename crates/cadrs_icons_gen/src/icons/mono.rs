@@ -216,6 +216,34 @@ pub fn shell() -> Vec<String> {
     els![path("M3.5 5 V20 H20.5 V5 H16 V15.5 H8 V5 Z", "", "")]
 }
 
+pub fn sketch_3d() -> Vec<String> {
+    // A path through space over the axes it is drawn in (dashed).
+    els![
+        polyline(&[(12.0, 14.0), (12.0, 3.5)], DASHED),
+        polyline(&[(12.0, 14.0), (3.0, 19.0)], DASHED),
+        polyline(&[(12.0, 14.0), (21.0, 19.0)], DASHED),
+        polyline(&[(5.0, 15.5), (9.0, 7.5), (15.5, 11.5), (19.0, 5.0)], ""),
+    ]
+}
+
+pub fn dome() -> Vec<String> {
+    // A cylinder whose top rises in a dome.
+    els![
+        path("M4 13 V18.5 A8 2.5 0 0 0 20 18.5 V13", "", ""),
+        ellipse(12.0, 13.0, 8.0, 2.5, "", LIGHT),
+        path("M4 13 A8 8.5 0 0 1 20 13", "", ""),
+    ]
+}
+
+pub fn wrap() -> Vec<String> {
+    // A cylinder with a patch on its front, its edges following the curved side.
+    els![
+        ellipse(12.0, 5.0, 7.0, 2.2, "", ""),
+        path("M5 5 V18.5 A7 2.2 0 0 0 19 18.5 V5", "", ""),
+        path("M8.5 9.5 Q12 11.6 15.5 9.5 V15 Q12 17.1 8.5 15 Z", "", ""),
+    ]
+}
+
 pub fn hole() -> Vec<String> {
     // A plate with a hole through its top.
     els![

@@ -44,15 +44,19 @@ fn motion_of(p: &crate::assembly::Pose) -> Motion {
 enum Map {
     /// A rotation and translation.
     Rigid(Motion),
-    /// A uniform scale about a point.
-    Scale { center: Point3<f64>, factor: f64 },
+    /// A scale about a point by a factor along each of the model's axes (uniform where they
+    /// agree).
+    Scale {
+        center: Point3<f64>,
+        factors: Vector3<f64>,
+    },
 }
 
 impl Map {
     fn point(&self, p: &Point3<f64>) -> Point3<f64> {
         match self {
             Map::Rigid(m) => m.point(p),
-            Map::Scale { center, factor } => center + (p - center) * *factor,
+            Map::Scale { center, factors } => center + (p - center).component_mul(factors),
         }
     }
 
@@ -72,10 +76,25 @@ impl Map {
                 u: arr(m.vector(&v(f.u))),
                 v: arr(m.vector(&v(f.v))),
             },
-            Map::Scale { .. } => PlaneFrame {
-                origin: arr(origin),
-                ..*f
-            },
+            // A plane's axes stretched with it: u along its image, the normal along the inverse
+            // transpose's image of the old normal (the same axes for a uniform scale).
+            // (A uniform scale keeps the axes as they are, bit for bit.)
+            Map::Scale { factors, .. } if factors.x == factors.y && factors.y == factors.z => {
+                PlaneFrame {
+                    origin: arr(origin),
+                    ..*f
+                }
+            }
+            Map::Scale { factors, .. } => {
+                let (u, w) = (v(f.u), v(f.v));
+                let nu = u.component_mul(factors).normalize();
+                let n = u.cross(&w).component_div(factors).normalize();
+                PlaneFrame {
+                    origin: arr(origin),
+                    u: arr(nu),
+                    v: arr(n.cross(&nu)),
+                }
+            }
         }
     }
 }
@@ -283,7 +302,7 @@ impl Rebuilder {
                 Map::Rigid(Motion::rotation(&axis, x.angle.to_radians() * sign))
             }
             TransformType::CopyInPlace => Map::Rigid(Motion::identity()),
-            TransformType::ScaleUniformly => {
+            TransformType::ScaleUniformly | TransformType::ScaleXyz => {
                 let center = match &x.scale_point {
                     Some(c) => {
                         let f = super::super::connector_frame(before, state, c).map_err(|e| {
@@ -299,7 +318,11 @@ impl Rebuilder {
                 };
                 Map::Scale {
                     center,
-                    factor: x.scale,
+                    factors: if x.transform_type == TransformType::ScaleXyz {
+                        Vector3::from(x.scale_xyz)
+                    } else {
+                        Vector3::repeat(x.scale)
+                    },
                 }
             }
         })
@@ -362,7 +385,10 @@ impl Rebuilder {
     fn mapped_copy(&mut self, body: BodyId, map: &Map) -> Result<cadrs_kernel::OpResult, String> {
         match map {
             Map::Rigid(m) => self.kernel.transform_motion(body, m),
-            Map::Scale { center, factor } => self.kernel.scale(body, *center, *factor),
+            Map::Scale { center, factors } if factors.x == factors.y && factors.y == factors.z => {
+                self.kernel.scale(body, *center, factors.x)
+            }
+            Map::Scale { center, factors } => self.kernel.scale_axes(body, *center, *factors),
         }
         .map_err(|e| format!("Transform failed: {e}"))
     }

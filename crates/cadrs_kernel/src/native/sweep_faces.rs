@@ -229,17 +229,6 @@ fn quarter_turns(b: &mut Body, s1: f64) {
     lap("each on its own part");
 }
 
-/// How long (seconds) a sweep by faces may split and unite before it gives up.
-const EFFORT_SECONDS: f64 = 4.0;
-
-/// [`EFFORT_SECONDS`], or `CADRS_SWEEP_EFFORT` seconds (for debugging).
-fn effort() -> f64 {
-    std::env::var("CADRS_SWEEP_EFFORT")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(EFFORT_SECONDS)
-}
-
 /// A screw's turn (radians, above 0).
 fn mv_angle(mv: &Move) -> f64 {
     match *mv {
@@ -1121,8 +1110,8 @@ fn prepared_rising(
     // faces after a split are numbered anew).
     let mut body = start.clone();
     let mut iso_splits = 0;
-    // (Work past a few seconds is a split that isn't converging: given up, for a meshed sweep.)
-    let over = || clock.elapsed().as_secs_f64() > effort();
+    // (No clock: a sweep's result mustn't depend on how busy the machine is. The splits are
+    // bounded by their count below, as the pieces' unions by their stalls.)
     // The contact curves of every face that both leads and trails, traced side by side up front
     // (most of the work where many faces need them: a coil's). A curve split keeps the other
     // faces' numbers, so they stay good until a split of another kind renumbers the faces.
@@ -1157,11 +1146,6 @@ fn prepared_rising(
     // Faces whose contact is their own edge (see below), with the way they go.
     let mut settled: std::collections::HashMap<usize, Stand> = std::collections::HashMap::new();
     for _ in 0..4 * start.faces.len() + 12 {
-        if over() {
-            return Err(KernelError::Unsupported(
-                "sweeping a solid whose faces' contacts take too long to split along",
-            ));
-        }
         let tick = web_time::Instant::now();
         // Each face's stand, kept from one split to the next for the faces it left alone.
         if stands.len() != body.faces.len() {
@@ -1803,7 +1787,6 @@ fn by_faces_or_pieces_once(
         }
     };
     let debug = crate::native::env_flag!("CADRS_SWEEP_DEBUG");
-    let over = || clock.elapsed().as_secs_f64() > effort();
     if pieces.is_empty() {
         let first = k.insert(start);
         return Ok(OpResult {
@@ -1876,9 +1859,6 @@ fn by_faces_or_pieces_once(
             let mut last_err = e;
             let mut stuck = 0;
             while let Some(p) = todo.first().copied() {
-                if over() {
-                    break;
-                }
                 todo.remove(0);
                 match k.boolean(BoolOp::Union, acc, &[p]) {
                     Ok(r) if r.bodies.len() == 1 => {

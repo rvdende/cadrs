@@ -398,6 +398,31 @@ pub fn face_slab(b: &Body, fi: usize, d: f64) -> Result<Body> {
         // A sphere moved to its centre or a cylinder to its axis, or past it.
         return past_centre(b, fi, &surf, sense, d);
     };
+    // The offset's sense as the face's: its surface may be another one than `surf` (a B-spline
+    // that is a sphere comes back as the sphere), whose normals can run the other way round.
+    let top_sense = {
+        let at = f
+            .loops
+            .iter()
+            .flatten()
+            .map(|c| &b.edges[c.edge])
+            .find(|e| !e.degenerate)
+            .map(|e| e.point(e.mid_t()));
+        match at {
+            Some(p) => {
+                let (u, v) = surf.project(&p, None);
+                let n = surf.normal(u, v);
+                let q = p + n.normalize() * if sense { d } else { -d };
+                let (ut, vt) = top_surf.project(&q, None);
+                if top_surf.normal(ut, vt).dot(&n) > 0.0 {
+                    sense
+                } else {
+                    !sense
+                }
+            }
+            None => sense,
+        }
+    };
     // The outward normal along a coedge at t: from its p-curve on the face's own surface (where
     // a projection near a pole could land on any meridian), else projected on the recognised one.
     let own = !matches!(f.surf, Surface::Nurbs(_)) || matches!(surf, Surface::Nurbs(_));
@@ -660,7 +685,7 @@ pub fn face_slab(b: &Body, fi: usize, d: f64) -> Result<Body> {
         },
         XFace {
             surf: top_surf,
-            sense: if d > 0.0 { sense } else { !sense },
+            sense: if d > 0.0 { top_sense } else { !top_sense },
             loops: if d > 0.0 {
                 top_loops
             } else {

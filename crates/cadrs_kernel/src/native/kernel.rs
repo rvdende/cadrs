@@ -181,7 +181,7 @@ impl NativeKernel {
     pub fn set_rules(&mut self, rules: super::tol::KernelRules) -> Result<()> {
         use super::tol::{KernelRules, Tolerances};
         self.set_tolerances(match rules {
-            KernelRules::Cadrs => Tolerances::default(),
+            KernelRules::Cadrs | KernelRules::Springrep => Tolerances::default(),
             KernelRules::Parasolid => Tolerances::parasolid(),
         })?;
         super::tol::set_rules(rules);
@@ -2248,10 +2248,20 @@ impl Kernel for NativeKernel {
         laws: &[FilletLaw],
         allow_overflow: bool,
     ) -> Result<OpResult> {
+        self.fillet_variable_smooth(body, laws, &[], allow_overflow)
+    }
+
+    fn fillet_variable_smooth(
+        &mut self,
+        body: BodyId,
+        laws: &[FilletLaw],
+        slopes: &[Vec<f64>],
+        allow_overflow: bool,
+    ) -> Result<OpResult> {
         dump(
             "fillet_variable",
             self.get(body)?,
-            &format!("{laws:?} overflow {allow_overflow}"),
+            &format!("{laws:?} slopes {slopes:?} overflow {allow_overflow}"),
         );
         self.at_working_size(body, |k, body, by| {
             let laws: Vec<FilletLaw> = laws
@@ -2261,7 +2271,11 @@ impl Kernel for NativeKernel {
                     radii: l.radii.iter().map(|&(s, r)| (s, r * by)).collect(),
                 })
                 .collect();
-            let r = super::blend::fillet_variable(k, body, &laws, allow_overflow);
+            let slopes: Vec<Vec<f64>> = slopes
+                .iter()
+                .map(|s| s.iter().map(|d| d * by).collect())
+                .collect();
+            let r = super::blend::fillet_variable(k, body, &laws, &slopes, allow_overflow);
             let r = k.dumped(&r);
             k.colored(r)
         })
@@ -2281,6 +2295,23 @@ impl Kernel for NativeKernel {
                 })
                 .collect();
             let r = super::blend::chamfer_variable(k, body, &laws);
+            let r = k.dumped(&r);
+            k.colored(r)
+        })
+    }
+
+    fn wrap_sheet(&mut self, spec: &WrapSheetSpec) -> Result<OpResult> {
+        super::wrap::wrap_sheet(self, spec)
+    }
+
+    fn dome(&mut self, body: BodyId, spec: &DomeSpec) -> Result<OpResult> {
+        dump("dome", self.get(body)?, &format!("{spec:?}"));
+        self.at_working_size(body, |k, body, by| {
+            let spec = DomeSpec {
+                height: spec.height * by,
+                ..spec.clone()
+            };
+            let r = super::dome::dome(k, body, &spec);
             let r = k.dumped(&r);
             k.colored(r)
         })
@@ -2321,6 +2352,31 @@ impl Kernel for NativeKernel {
         opts: &ChamferOpts,
     ) -> Result<OpResult> {
         no_edges(edges, "chamfer")?;
+        // The faces named for the first distance are a set (an edge with one of its faces among
+        // them takes it there): it must take on some chamfered edge (or an edge of its tangent
+        // chain, which the chamfer runs along too), else it names nothing the chamfer has.
+        if !opts.first_on.is_empty() {
+            let mut chained: Vec<EdgeId> = Vec::new();
+            for &e in edges {
+                for c in self.tangent_chain(body, e).unwrap_or_else(|_| vec![e]) {
+                    if !chained.contains(&c) {
+                        chained.push(c);
+                    }
+                }
+            }
+            let b = self.get(body)?;
+            let beside: Vec<FaceId> = chained
+                .iter()
+                .filter_map(|e| super::blend::edge_sides(b, e.0 as usize).ok())
+                .flat_map(|s| s.map(|(f, _)| FaceId(f as u64)))
+                .collect();
+            if !opts.first_on.iter().any(|f| beside.contains(f)) {
+                return Err(KernelError::InvalidParameter(
+                    "No face named for the chamfer's first distance is beside any of its edges"
+                        .into(),
+                ));
+            }
+        }
         dump(
             "chamfer",
             self.get(body)?,
@@ -3138,6 +3194,14 @@ impl Kernel for NativeKernel {
         let p = tess::TessParams::try_from(quality)?.with_quality(mode);
         let m = self.tessellate_with(body, &p)?;
         slow("tessellate", t, self.get(body)?);
+        // (with CADRS_DUMP_DIR, a slow one's body, as a slow mass integration's)
+        if t.elapsed().as_millis() > 300 {
+            dump(
+                "slow-tess",
+                self.get(body)?,
+                &format!("{:?} {quality:?} {mode:?}", t.elapsed()),
+            );
+        }
         Ok(m)
     }
 

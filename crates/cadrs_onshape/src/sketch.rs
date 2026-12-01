@@ -17,6 +17,7 @@ use cadrs_core::command::CommandError;
 use cadrs_core::commands::{AddSketch, EditSketch, RenameFeature};
 use cadrs_core::ids::{ElementId, FeatureId};
 use cadrs_sketch::constraint::{ConstraintOf, ConstraintSpec, CurveSpec, Orient, PointSpec};
+use cadrs_sketch::pattern::{Direction, PatternKind};
 use cadrs_sketch::{
     CurveId, CurveKind, CurveRef, Dimension, DimensionKind, PlaneFrame, PlaneRef, PointId,
     PointRef, Sketch, SketchOp, Vec2, Vec3,
@@ -555,7 +556,11 @@ pub fn import(
         report.notes.push(format!("{left} model edge(s) not found"));
     }
     let pierces = pierce_links(feature, &map, &sketch_of(s, el, id)?, &plane, parts);
-    let pattern_lines = pattern_lines(s, el, id, feature, &map)?;
+    // Sketch Linear patterns made native where they can be (#346); the others emulated.
+    let natives = native_patterns(&sketch_of(s, el, id)?, feature, &map);
+    let native_keys: std::collections::HashSet<String> =
+        natives.iter().map(|n| n.key.clone()).collect();
+    let pattern_lines = pattern_lines(s, el, id, feature, &map, &native_keys)?;
     let g = sketch_of(s, el, id)?;
     let use_ends = use_end_links(feature, &map, &g, &vertices);
     let ctx = Ctx {
@@ -571,6 +576,7 @@ pub fn import(
         pierces: &pierces,
         use_ends: &use_ends,
         pattern_lines: &pattern_lines,
+        native: &native_keys,
     };
     let mut specs = Vec::new();
     let mut dims = Vec::new();
@@ -680,6 +686,12 @@ pub fn import(
                 "{n} constraint(s) or dimension(s) left out: they conflict with the others"
             )),
             Err(e) => report.notes.push(format!("conflicting constraints: {e}")),
+        }
+    }
+
+    for n in &natives {
+        if let Err(e) = make_native(s, el, id, n, &mut map) {
+            report.notes.push(format!("sketch pattern: {e}"));
         }
     }
 
@@ -2305,6 +2317,9 @@ struct Ctx<'a> {
     /// The ends of used (projected) edges that lie on a model vertex found for them → the part
     /// edge piercing the sketch plane there.
     use_ends: &'a HashMap<PointId, cadrs_sketch::Link>,
+    /// The sketch Linear patterns (by entity id) made native ([`native_patterns`]): their
+    /// constraints are the pattern's own.
+    native: &'a std::collections::HashSet<String>,
     /// Each Pierce constraint's point (by its Onshape entity id) → the point and the part edge
     /// that crosses the sketch plane there.
     pierces: &'a HashMap<String, (PointId, cadrs_sketch::Link)>,
@@ -2634,6 +2649,13 @@ impl Ctx<'_> {
             // direction too), each row of points equally spaced along its construction line, the
             // rows' lines alike. (The step is the pattern's own direction line, already tied to
             // a seed and its first copy.)
+            "LINEAR_PATTERN"
+                if c["entityId"]
+                    .as_str()
+                    .is_some_and(|k| self.native.contains(k)) =>
+            {
+                Converted::Nothing
+            }
             "LINEAR_PATTERN" => {
                 let (instances, n1, n2) = pattern_instances(c);
                 let Some(lines) = c["entityId"]
@@ -3036,6 +3058,7 @@ fn pattern_lines(
     id: FeatureId,
     feature: &Value,
     map: &SketchMap,
+    native: &std::collections::HashSet<String>,
 ) -> Result<HashMap<String, Vec<(usize, CurveId)>>, CommandError> {
     let mut out = HashMap::new();
     for c in feature["constraints"]
@@ -3043,6 +3066,7 @@ fn pattern_lines(
         .into_iter()
         .flatten()
         .filter(|c| c["constraintType"].as_str() == Some("LINEAR_PATTERN"))
+        .filter(|c| c["entityId"].as_str().is_none_or(|k| !native.contains(k)))
     {
         let (instances, n1, n2) = pattern_instances(c);
         if n1 < 3 || n2 > 1 {
@@ -3086,4 +3110,258 @@ fn pattern_lines(
         }
     }
     Ok(out)
+}
+
+/// A sketch Linear pattern that can be a native cadrs one (#346): every instance a curve, each
+/// copy where the seed moved `i` steps along the first direction and `j` along the second puts
+/// it.
+#[derive(Debug, Clone)]
+struct NativePattern {
+    /// The constraint's entity id.
+    key: String,
+    /// The seed curves: (Onshape id, cadrs curve).
+    seeds: Vec<(String, CurveId)>,
+    /// Each copy: its Onshape id, its seed's, and its slot.
+    copies: Vec<(String, String, i32, i32)>,
+    d1: Vec2,
+    n1: u32,
+    d2: Option<(Vec2, u32)>,
+}
+
+/// The sketch Linear patterns of `feature` that can be native ([`NativePattern`]).
+fn native_patterns(g: &Sketch, feature: &Value, map: &SketchMap) -> Vec<NativePattern> {
+    let mut out = Vec::new();
+    for c in feature["constraints"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["constraintType"].as_str() == Some("LINEAR_PATTERN"))
+    {
+        let Some(key) = c["entityId"].as_str() else {
+            continue;
+        };
+        if let Some(n) = native_pattern(g, c, map) {
+            out.push(NativePattern {
+                key: key.to_string(),
+                ..n
+            });
+        }
+    }
+    out
+}
+
+fn native_pattern(g: &Sketch, c: &Value, map: &SketchMap) -> Option<NativePattern> {
+    let (instances, n1, n2) = pattern_instances(c);
+    let (n1, n2) = (n1.max(1), n2.max(1));
+    if n1 < 2 && n2 < 2 {
+        return None;
+    }
+    let curve = |oid: &String| map.curves.get(oid).copied();
+    let pts = |k: CurveId| -> Vec<Vec2> { g.curve_points(k).iter().map(|p| g.pos(*p)).collect() };
+    // The groups of curves; a group of a seed curve's own ends (`<curve>.start`) is covered by
+    // the curves' copies, another point can't be a native pattern's.
+    let all: std::collections::BTreeSet<usize> = instances.keys().map(|k| k.0).collect();
+    let seed_oids: Vec<&String> = all
+        .iter()
+        .filter_map(|g| instances.get(&(*g, 0, 0)))
+        .collect();
+    let mut groups = Vec::new();
+    for &grp in &all {
+        let oid = instances.get(&(grp, 0, 0))?;
+        if curve(oid).is_some() {
+            groups.push(grp);
+        } else {
+            let (base, _) = oid.rsplit_once('.')?;
+            if !seed_oids.iter().any(|o| o.as_str() == base) {
+                return None;
+            }
+        }
+    }
+    let first = *groups.first()?;
+    let seed0 = curve(instances.get(&(first, 0, 0))?)?;
+    let step = |i: usize, j: usize| -> Option<Vec2> {
+        let k = curve(instances.get(&(first, i, j))?)?;
+        Some(pts(k).first().copied()? - pts(seed0).first().copied()?)
+    };
+    let a = if n1 > 1 {
+        Some((step(1, 0)?, n1 as u32))
+    } else {
+        None
+    };
+    let b = if n2 > 1 {
+        Some((step(0, 1)?, n2 as u32))
+    } else {
+        None
+    };
+    if [a, b].iter().flatten().any(|(d, _)| d.length() < 1e-9) {
+        return None;
+    }
+    // The native pattern's first direction is Onshape's first used one.
+    let (d1, n_1, d2) = match (a, b) {
+        (Some(a), b) => (a.0, a.1, b),
+        (None, Some(b)) => (b.0, b.1, None),
+        (None, None) => return None,
+    };
+    let slot = |i: usize, j: usize| -> (i32, i32) {
+        if a.is_some() {
+            (i as i32, j as i32)
+        } else {
+            (j as i32, 0)
+        }
+    };
+    let mut seeds = Vec::new();
+    let mut copies = Vec::new();
+    for &grp in &groups {
+        let seed_oid = instances.get(&(grp, 0, 0))?;
+        let seed = curve(seed_oid)?;
+        let sp = pts(seed);
+        seeds.push((seed_oid.clone(), seed));
+        for j in 0..n2 {
+            for i in 0..n1 {
+                if (i, j) == (0, 0) {
+                    continue;
+                }
+                let oid = instances.get(&(grp, i, j))?;
+                let k = curve(oid)?;
+                let off = a.map_or(Vec2::ZERO, |(d, _)| d * i as f64)
+                    + b.map_or(Vec2::ZERO, |(d, _)| d * j as f64);
+                let cp = pts(k);
+                if cp.len() != sp.len()
+                    || cp.iter().zip(&sp).any(|(p, q)| p.distance(*q + off) > 1e-6)
+                {
+                    return None;
+                }
+                let (si, sj) = slot(i, j);
+                copies.push((oid.clone(), seed_oid.clone(), si, sj));
+            }
+        }
+    }
+    Some(NativePattern {
+        key: String::new(),
+        seeds,
+        copies,
+        d1,
+        n1: n_1,
+        d2,
+    })
+}
+
+/// Replaces a pattern's imported copies with a native sketch pattern, the copies' Onshape ids
+/// pointing at its copies.
+fn make_native(
+    s: &mut dyn Studio,
+    el: ElementId,
+    id: FeatureId,
+    n: &NativePattern,
+    map: &mut SketchMap,
+) -> Result<(), CommandError> {
+    let copies: Vec<CurveId> = n
+        .copies
+        .iter()
+        .filter_map(|c| map.curves.get(&c.0).copied())
+        .collect();
+    s.run(&EditSketch {
+        element: el,
+        feature: id,
+        op: SketchOp::Delete {
+            curves: copies,
+            points: Vec::new(),
+            dimensions: Vec::new(),
+            constraints: Vec::new(),
+        },
+    })?;
+    let seed_point = {
+        let g = sketch_of(s, el, id)?;
+        n.seeds
+            .first()
+            .and_then(|(_, c)| g.curve_points(*c).first().map(|p| g.pos(*p)))
+            .unwrap_or_default()
+    };
+    // A direction along a sketch axis is the axis; another a construction line.
+    let mut direction = |d: Vec2, count: u32| -> Result<Direction, CommandError> {
+        let len = d.length();
+        let (axis, flip) = if d.y.abs() < 1e-9 {
+            (cadrs_sketch::CurveRef::XAxis, d.x < 0.0)
+        } else if d.x.abs() < 1e-9 {
+            (cadrs_sketch::CurveRef::YAxis, d.y < 0.0)
+        } else {
+            let before: std::collections::HashSet<CurveId> =
+                sketch_of(s, el, id)?.curves.keys().collect();
+            s.run(&EditSketch {
+                element: el,
+                feature: id,
+                op: SketchOp::AddPolyline {
+                    points: vec![seed_point, seed_point + d],
+                    closed: false,
+                    construction: true,
+                    label: "Add line",
+                },
+            })?;
+            let line = sketch_of(s, el, id)?
+                .curves
+                .keys()
+                .find(|k| !before.contains(k))
+                .ok_or_else(|| CommandError::Invalid("no direction line".into()))?;
+            (cadrs_sketch::CurveRef::Curve(line), false)
+        };
+        // (Against the axis's direction: a negative spacing.)
+        Ok(Direction {
+            axis,
+            count,
+            spacing: if flip { -len } else { len },
+        })
+    };
+    let first = direction(n.d1, n.n1)?;
+    let second = match n.d2 {
+        Some((d, c)) => Some(direction(d, c)?),
+        None => None,
+    };
+    let seeds: Vec<CurveId> = n.seeds.iter().map(|x| x.1).collect();
+    s.run(&EditSketch {
+        element: el,
+        feature: id,
+        op: SketchOp::AddPattern {
+            kind: PatternKind::Linear { first, second },
+            curves: seeds.clone(),
+            points: Vec::new(),
+        },
+    })?;
+    let g = sketch_of(s, el, id)?;
+    let Some(p) = g.patterns.values().find(|p| p.curves == seeds) else {
+        return Err(CommandError::Invalid("the pattern was not made".into()));
+    };
+    for (oid, seed_oid, i, j) in &n.copies {
+        let Some(seed) = map.curves.get(seed_oid).copied() else {
+            continue;
+        };
+        // An instance's curves follow the seed's order.
+        let Some(at) = p.curves.iter().position(|c| *c == seed) else {
+            continue;
+        };
+        let Some(inst) = p
+            .instances
+            .iter()
+            .find(|x| (i32::from(x.i), i32::from(x.j)) == (*i, *j))
+        else {
+            continue;
+        };
+        let Some(&k) = inst.curves.get(at) else {
+            continue;
+        };
+        map.curves.insert(oid.clone(), k);
+        if map.reversed.contains(&seed) {
+            map.reversed.insert(k);
+        }
+        // A copy's points stand in its seed's order.
+        let (seed_pts, copy_pts) = (g.curve_points(seed), g.curve_points(k));
+        for suffix in [".start", ".end", ".center"] {
+            if let Some(ps) = map.points.get(&format!("{seed_oid}{suffix}")).copied()
+                && let Some(n) = seed_pts.iter().position(|q| *q == ps)
+                && let Some(&pc) = copy_pts.get(n)
+            {
+                map.points.insert(format!("{oid}{suffix}"), pc);
+            }
+        }
+    }
+    Ok(())
 }

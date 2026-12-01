@@ -27,4 +27,4 @@ lto = "off"
 install-local = "run -r -p cadrs -- --install"
 # The gears tester (crates/cadrs_core/tests/gears_tester.rs): every generated gear family over a
 # grid of inputs, as a table. GEARS=hypoid,worm,bevel picks families, JOBS=n the threads.
-gears-tester = "test -r -p cadrs_core --test gears_tester -- --ignored --nocapture"
+gears-tester = "test -r -p cadrs_core --test core gears_tester:: -- --ignored --nocapture"
