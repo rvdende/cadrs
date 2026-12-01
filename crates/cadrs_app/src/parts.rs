@@ -616,10 +616,24 @@ struct PartIndex {
     hidden: HashSet<PartId>,
 }
 
+/// The shown parts near a place on screen, as last asked for ([`PartCache::shown_near`]).
+#[derive(Debug)]
+struct Near {
+    /// The lists' versions and the cache's generation they were found at.
+    of: (u64, u64, u64),
+    view: ViewState,
+    offset: Vec2,
+    /// Every shown part whose box comes within this many px of `offset` is in `parts`.
+    reach: f32,
+    /// Their places in [`PartCache::parts`].
+    parts: std::sync::Arc<Vec<u32>>,
+}
+
 /// The parts of the active Part Studio, regenerated when its features change.
 #[derive(Resource, Default)]
 pub struct PartCache {
     index: std::sync::RwLock<PartIndex>,
+    near: std::sync::Mutex<Option<Near>>,
     key: Option<(ElementId, Vec<Feature>, PartOverride, ActiveKey)>,
     pending: Option<PendingRebuild>,
     /// The rebuild a newer one replaced while it ran: its parts show when it finishes before
@@ -1021,6 +1035,73 @@ impl PartCache {
     /// The parts on screen (not hidden).
     pub fn shown(&self) -> impl Iterator<Item = &Part> {
         self.parts.iter().filter(|p| !self.is_hidden(p.id))
+    }
+
+    /// The shown parts whose boxes come within `px` of a screen offset: what a pick there can
+    /// land on. One pointer position is asked about several times over (a vertex, an edge, a
+    /// face, whether each is in view), each going through every part; the parts near it are
+    /// found once, a little wider than asked, and kept while the view and the parts stay
+    /// (issue 400).
+    pub fn shown_near(
+        &self,
+        view: &ViewState,
+        offset: Vec2,
+        px: f32,
+    ) -> impl Iterator<Item = &Part> + use<'_> {
+        /// How much further than asked the parts are gathered (px): the next asks, a few
+        /// pixels away, are answered from the same parts.
+        const WIDER: f32 = 24.0;
+        let of = (self.parts.version(), self.props.version(), self.generation);
+        let mut near = self.near.lock().unwrap_or_else(|e| e.into_inner());
+        let kept = near
+            .as_ref()
+            .filter(|n| n.of == of && n.view == *view && n.offset.distance(offset) + px <= n.reach);
+        let parts = match kept {
+            Some(n) => n.parts.clone(),
+            None => {
+                let reach = px + WIDER;
+                let parts: std::sync::Arc<Vec<u32>> = std::sync::Arc::new(
+                    self.parts
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, p)| {
+                            !self.is_hidden(p.id)
+                                && p.solid
+                                    .pick_bounds()
+                                    .is_some_and(|b| near_on_screen(view, &b, offset, reach))
+                        })
+                        .map(|(i, _)| i as u32)
+                        .collect(),
+                );
+                *near = Some(Near {
+                    of,
+                    view: *view,
+                    offset,
+                    reach,
+                    parts: parts.clone(),
+                });
+                parts
+            }
+        };
+        drop(near);
+        (0..parts.len()).filter_map(move |k| self.parts.get(parts[k] as usize))
+    }
+
+    /// [`Self::pickable`], of the parts near a screen offset ([`Self::shown_near`]).
+    pub fn pickable_near(
+        &self,
+        view: &ViewState,
+        offset: Vec2,
+        px: f32,
+    ) -> Box<dyn Iterator<Item = &Part> + '_> {
+        if self.ghost.is_empty() {
+            Box::new(
+                self.shown_near(view, offset, px)
+                    .filter(|p| !self.unpickable.contains(&p.id)),
+            )
+        } else {
+            self.pickable()
+        }
     }
 
     /// The shown parts that can be picked (MC2.3: not an assembly context's while Select
@@ -5071,7 +5152,7 @@ pub fn pick_opaque_face(
 ) -> Option<(PartId, FaceName, f32)> {
     let (o, d) = view.ray(offset);
     let mut best: Option<(PartId, FaceName, f32)> = None;
-    for part in cache.shown() {
+    for part in cache.shown_near(view, offset, 0.0) {
         let clear = cache.transparent.contains(&part.id)
             || cadrs_core::appearance::part_appearance(part, cache.props_for(part)).alpha < 255;
         if clear {
@@ -5116,7 +5197,7 @@ pub fn pick_edge_skipping(
         Vec3,
         Option<cadrs_core::solid::EdgeCircle>,
     )> = Vec::new();
-    for part in cache.pickable() {
+    for part in cache.pickable_near(view, offset, EDGE_PICK_PX) {
         if !part
             .solid
             .pick_bounds()
@@ -5213,7 +5294,7 @@ pub fn pick_vertex(
     offset: Vec2,
 ) -> Option<(PartId, VertexName, f32)> {
     let mut near: Vec<(f32, PartId, VertexName, Vec3)> = cache
-        .pickable()
+        .pickable_near(view, offset, VERTEX_PICK_PX)
         .filter(|part| {
             part.solid
                 .pick_bounds()
@@ -5328,7 +5409,7 @@ pub fn pick_face_preferring(
     };
     // The nearest hit, and its rank.
     let mut best: Option<(PartId, FaceName, f32, u8)> = None;
-    for part in cache.pickable() {
+    for part in cache.pickable_near(view, offset, 0.0) {
         if let Some((f, t)) = sectioned_hit(cache.section.as_ref(), part.id, o, d, |o| {
             part.solid
                 .pick_where(to64(o), to64(d), |f| Some(f.name.op) != skip)
@@ -5959,6 +6040,98 @@ mod tests {
         assert_side_and_bottom_shared(&extruded(circle, &[10.0, 20.0]));
     }
 
+    /// Issue 400: a part and its settings are found by id through an index, which follows
+    /// the lists however they are changed (put in place, pushed to, taken from, rewritten at
+    /// the same length).
+    #[test]
+    fn parts_are_found_by_id_however_the_lists_change() {
+        let circle = |r: f64| cadrs_sketch::SketchOp::AddCircle {
+            center: cadrs_sketch::Vec2::new(0.0, 0.0),
+            radius: r,
+            construction: false,
+        };
+        let a = extruded(circle(10.0), &[10.0]).remove(0);
+        let mut b = extruded(circle(5.0), &[4.0]).remove(0);
+        b.id = PartId::new(FeatureId::new(), 0);
+        let mut c = b.clone();
+        c.id = PartId::new(FeatureId::new(), 0);
+        let mut cache = PartCache::default();
+        assert!(cache.part(a.id).is_none());
+        cache.parts.set(vec![a.clone()]);
+        assert_eq!(cache.part(a.id).map(|p| p.id), Some(a.id));
+        cache.parts.push(b.clone());
+        assert_eq!(cache.part(b.id).map(|p| p.id), Some(b.id));
+        // Another in one's place: as many parts, not the same ones.
+        cache.parts.retain(|p| p.id != b.id);
+        cache.parts.push(c.clone());
+        assert!(cache.part(b.id).is_none());
+        assert_eq!(cache.part(c.id).map(|p| p.id), Some(c.id));
+        // The settings: hidden, and a name.
+        assert!(!cache.is_hidden_part(a.id));
+        cache.props.set(vec![cadrs_core::document::PartProps {
+            hidden: true,
+            name: Some("Shaft".into()),
+            ..cadrs_core::document::PartProps::new(a.id)
+        }]);
+        assert!(cache.is_hidden_part(a.id) && !cache.is_hidden_part(c.id));
+        assert_eq!(cache.part_name(a.id), Some("Shaft"));
+        assert_eq!(cache.shown().map(|p| p.id).collect::<Vec<_>>(), [c.id]);
+        // A part's own settings alone are what its look-ups search.
+        assert_eq!(cache.props_for(&a).len(), 1);
+        assert!(cache.props_for(&c).is_empty());
+        cache.props.clear();
+        assert!(!cache.is_hidden_part(a.id));
+        assert_eq!(cache.shown().count(), 2);
+    }
+
+    /// Issue 400: the parts a pick can land on are those near the pointer, found once for
+    /// the picks around one place, and again when the parts, what is shown or the view change.
+    #[test]
+    fn the_parts_near_the_pointer_are_the_ones_a_pick_can_land_on() {
+        let circle = cadrs_sketch::SketchOp::AddCircle {
+            center: cadrs_sketch::Vec2::new(0.0, 0.0),
+            radius: 10.0,
+            construction: false,
+        };
+        // The part at the origin, and a copy 500 mm along X.
+        let near = extruded(circle, &[10.0]).remove(0);
+        let mut far = near.clone();
+        far.id = PartId::new(FeatureId::new(), 0);
+        far.solid = std::sync::Arc::new(cadrs_core::assembly::transform_solid(
+            &near.solid,
+            &cadrs_core::assembly::Pose::translation([500.0, 0.0, 0.0]),
+        ));
+        let mut cache = PartCache {
+            parts: vec![near.clone(), far.clone()].into(),
+            ..Default::default()
+        };
+        let view = ViewState::standard(crate::camera::StandardView::Top);
+        let ids = |c: &PartCache, at: Vec2| {
+            c.shown_near(&view, at, 4.0)
+                .map(|p| p.id)
+                .collect::<Vec<_>>()
+        };
+        let centre = view.project(Vec3::ZERO);
+        assert_eq!(ids(&cache, centre), [near.id]);
+        // A few pixels on: the same parts, from the same look.
+        assert_eq!(ids(&cache, centre + Vec2::new(3.0, 2.0)), [near.id]);
+        // Over the other part.
+        let other = view.project(Vec3::new(500.0, 0.0, 0.0));
+        assert_eq!(ids(&cache, other), [far.id]);
+        // Hidden: no longer there to pick, at the place just asked about.
+        cache.props.set(vec![cadrs_core::document::PartProps {
+            hidden: true,
+            ..cadrs_core::document::PartProps::new(far.id)
+        }]);
+        assert!(ids(&cache, other).is_empty());
+        // And a pick finds what a look through every part finds.
+        assert_eq!(
+            pick_face(&cache, &view, centre).map(|(p, ..)| p),
+            Some(near.id)
+        );
+        assert_eq!(pick_face(&cache, &view, other).map(|(p, ..)| p), None);
+    }
+
     /// What a rotate drag turns about (`crate::viewport::part_point`): the point on the part
     /// under the pointer, in orthographic and perspective; nothing beside the part.
     #[test]
@@ -5969,7 +6142,7 @@ mod tests {
             construction: false,
         };
         let cache = PartCache {
-            parts: extruded(circle, &[10.0]),
+            parts: extruded(circle, &[10.0]).into(),
             ..Default::default()
         };
         let top = Vec3::new(3.0, -2.0, 10.0);
@@ -6003,15 +6176,15 @@ mod tests {
         let (hidden, shown) = (parts[0].id, parts[1].id);
         let mut cache = PartCache {
             ghost: parts.clone(),
-            parts,
+            parts: parts.into(),
             ..Default::default()
         };
         let ids = |c: &PartCache| c.pickable().map(|p| p.id).collect::<Vec<_>>();
         assert_eq!(ids(&cache), [hidden, shown]);
-        cache.props = vec![cadrs_core::document::PartProps {
+        cache.props.set(vec![cadrs_core::document::PartProps {
             hidden: true,
             ..cadrs_core::document::PartProps::new(hidden)
-        }];
+        }]);
         assert_eq!(ids(&cache), [shown]);
         assert_eq!(
             cache.ghost_shown().map(|p| p.id).collect::<Vec<_>>(),
@@ -6036,7 +6209,7 @@ mod tests {
         let (a, b) = (parts[0].id, parts[1].id);
         let view = ViewState::standard(StandardView::Top);
         let mut cache = PartCache {
-            parts: parts.clone(),
+            parts: parts.clone().into(),
             ..Default::default()
         };
         let pick = |c: &PartCache, sel: &[Pick]| {
@@ -6074,7 +6247,7 @@ mod tests {
         let tall = extruded(circle(10.0), &[10.0, 20.0]).remove(1);
         let tall_id = tall.id;
         parts.push(tall);
-        cache.parts = parts;
+        cache.parts.set(parts);
         assert_eq!(
             pick(&cache, &[Pick::Face(b, top_b)]).map(|x| x.0),
             Some(tall_id)

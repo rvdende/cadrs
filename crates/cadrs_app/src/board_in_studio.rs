@@ -2513,7 +2513,7 @@ mod tests {
         ad.set_active(pe::STUDIO);
         w.insert_resource(ad);
         let mut cache = PartCache::default();
-        cache.parts = build.parts.clone();
+        cache.parts.set(build.parts.clone());
         cache.derived = build.derived.clone();
         let copy = cache.derived[&DERIVED].boards[0].clone();
         w.insert_resource(cache);

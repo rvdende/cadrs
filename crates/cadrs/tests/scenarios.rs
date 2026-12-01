@@ -524,6 +524,12 @@ fn scenario_tool_details_all() {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_bench_assembly() {
+    run_scenario("bench_assembly");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_extrude_rectangle() {
     run_scenario_images("extrude_rectangle");
 }

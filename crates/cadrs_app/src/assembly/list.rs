@@ -53,6 +53,7 @@ impl Plugin for InstanceListPlugin {
                 .run_if(in_state(AppState::Document)),
         )
         .init_resource::<InstanceConnectorHover>()
+        .init_resource::<InstanceRowSlots>()
         .init_resource::<PanelWidths>()
         .add_observer(on_panel_resized)
         .add_systems(
@@ -253,6 +254,12 @@ type RowsKey = (Vec<RowSpec>, usize);
 
 /// A row's height with its margins (logical px): each is 22 tall with 1 above and below.
 pub const INSTANCE_ROW_PITCH: f32 = 24.0;
+
+/// Where each instance's row is in the list (its index among the rows), built or not: a long
+/// list builds only the rows near what it shows, and Find in instance list scrolls to one
+/// that isn't built by its index.
+#[derive(Resource, Debug, Default)]
+struct InstanceRowSlots(std::collections::HashMap<InstanceId, usize>);
 
 /// Grey of a hidden instance's name and icons.
 const HIDDEN_FG: Color = Color::srgb(0.65, 0.65, 0.65);
@@ -587,6 +594,7 @@ fn rebuild_instance_rows(
     status: Res<crate::linked::LinkStatus>,
     mut last: Local<Option<RowsKey>>,
     mut last_language: Local<Option<&'static str>>,
+    mut row_slots: ResMut<InstanceRowSlots>,
     mut commands: Commands,
 ) {
     let Some(doc) = doc else { return };
@@ -654,6 +662,15 @@ fn rebuild_instance_rows(
         .as_ref()
         .and_then(|w| w.window_for(w.total.max(key.0.len())));
     let mut slots = cadrs_ui::virtual_rows::Slots::new(windowed.clone());
+    row_slots.0 = key
+        .0
+        .iter()
+        .enumerate()
+        .filter_map(|(at, r)| match r {
+            RowSpec::Instance { id, .. } => Some((*id, at)),
+            _ => None,
+        })
+        .collect();
     commands.entity(container).despawn_children();
     let mut k = 0;
     commands.entity(container).with_children(|c| {
@@ -1614,6 +1631,8 @@ fn scroll_to_revealed(
     mut commands: Commands,
     reveal: Option<ResMut<RevealInstance>>,
     q_rows: Query<(&InstanceRow, &ComputedNode, &bevy::ui::UiGlobalTransform)>,
+    q_container: Query<(&ComputedNode, &bevy::ui::UiGlobalTransform), With<InstanceRows>>,
+    slots: Res<InstanceRowSlots>,
     mut q_scroll: Query<(
         &Name,
         &ComputedNode,
@@ -1631,12 +1650,9 @@ fn scroll_to_revealed(
     if reveal.frames < 3 {
         return;
     }
-    let Some((_, row, row_at)) = q_rows
+    let row = q_rows
         .iter()
-        .find(|(r, n, _)| r.0 == reveal.id && n.size().y > 0.0)
-    else {
-        return;
-    };
+        .find(|(r, n, _)| r.0 == reveal.id && n.size().y > 0.0);
     let Some((_, list, list_at, mut pos)) = q_scroll
         .iter_mut()
         .find(|(n, ..)| n.as_str() == "instances-pane")
@@ -1648,7 +1664,22 @@ fn scroll_to_revealed(
         let half = n.size().y * s / 2.0;
         (at.translation.y * s - half, at.translation.y * s + half)
     };
-    let (top, bottom) = span(row, row_at);
+    // A long list builds only the rows near what it shows: a row out of its window is placed
+    // by its index and scrolled to, and the frames after, built, placed exactly.
+    let (top, bottom) = match row {
+        Some((_, row, row_at)) => span(row, row_at),
+        None => {
+            let Some(top) = slots.0.get(&reveal.id).zip(q_container.single().ok()).map(
+                |(index, (rows, rows_at))| {
+                    (rows_at.translation.y - rows.size().y / 2.0) * s
+                        + *index as f32 * INSTANCE_ROW_PITCH
+                },
+            ) else {
+                return;
+            };
+            (top, top + INSTANCE_ROW_PITCH)
+        }
+    };
     let (view_top, view_bottom) = span(list, list_at);
     let max = ((list.content_size().y - list.size().y) * s).max(0.0);
     if top < view_top {
@@ -1656,7 +1687,9 @@ fn scroll_to_revealed(
     } else if bottom > view_bottom {
         pos.y = (pos.y + (bottom - view_bottom)).clamp(0.0, max);
     }
-    commands.remove_resource::<RevealInstance>();
+    if row.is_some() {
+        commands.remove_resource::<RevealInstance>();
+    }
 }
 
 fn on_row_menu(ev: On<ContextMenuRequested>, q: Query<&InstanceRow>, mut commands: Commands) {
