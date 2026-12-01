@@ -958,7 +958,11 @@ fn update_tooltips(
         ))
         .with_children(|b| {
             b.spawn((
-                t.text(text, t.font_sm, FontWeight::NORMAL, t.tooltip_foreground),
+                // (Not `Theme::text`, which sets a layout of its own, no wrap: two layouts in
+                // one bundle is a panic, and every label tooltip was one.)
+                Text::new(text),
+                t.font(t.font_sm, FontWeight::NORMAL),
+                TextColor(t.tooltip_foreground),
                 TextLayout::new(
                     bevy::text::Justify::Left,
                     bevy::text::LineBreak::WordBoundary,
