@@ -1,0 +1,77 @@
+// Issue 389: a Revolute mate's limits typed with the max below the min crashed the app
+// ("min > max, or either was NaN. min = 0.0, max = -3.141592653589793", in the mate dialog).
+// On the mates stand-in (`fixtures/mates_standin.cadrs`): the Socket fixed, a Revolute between
+// its rim and the Pin's top edge, Limits on, the angle's max typed first as −180° while the min
+// is still 0°. The two bounds are a range whichever way round they are typed: the dialog shows
+// −180° … 0° and nothing crashes; accepted, the mate keeps them.
+// 01 the max typed below the min: the bounds swap to −180° … 0°.
+// 02 the min typed above the max: they swap again (0° … 90°).
+// 03 accepted, and edited again: the limits held.
+Scenario(
+    start: Some("document"),
+    steps: [
+        Custom("fixture mates_standin"),
+        Click(ui("insert-tab")),
+        WaitFor("create-assembly"),
+        Click(ui("create-assembly")),
+        Click(ui("insert")),
+        WaitFor("insert-dialog"),
+        Click(ui("insert-search-field")),
+        Key("Ctrl+A"),
+        Type("Socket"),
+        Click(ui("insert-part-socket")),
+        Click(ui("insert-search-field")),
+        Key("Ctrl+A"),
+        Type("Pin"),
+        Click(ui("insert-part-pin")),
+        Click(ui("insert-dialog-accept")),
+        RightClick(ui("instance-row-1")),
+        WaitFor("asm-fix"),
+        Click(ui("asm-fix")),
+        Click(ui("view-cube-image")),
+        Key("Shift+7"),
+        Key("F"),
+        Key("M"),
+        WaitFor("mate-dialog"),
+        Key("F"),
+        Hover(xyz(207.07, -7.07, 20)),
+        Wait(3),
+        Click(xyz(207.07, -7.07, 20)),
+        Hover(xyz(-16.46, 41.46, 16)),
+        Wait(3),
+        Click(xyz(-16.46, 41.46, 16)),
+        Click(ui("mate-type")),
+        WaitFor("mate-type-option-1"),
+        Click(ui("mate-type-option-1")),
+        Click(ui("mate-limits-checkbox")),
+        WaitFor("mate-limit-angle-max"),
+        // The max first, below the min (0°): this crashed.
+        Click(ui("mate-limit-angle-max")),
+        Key("Ctrl+A"),
+        Type("-180 deg"),
+        Key("Enter"),
+        Hover(ui("view-cube-image")),
+        Wait(3),
+        ExpectText("mate-limit-angle-min", "-180°"),
+        ExpectText("mate-limit-angle-max", "0°"),
+        Screenshot("01-max-below-min-swaps"),
+        // The min above the max.
+        Click(ui("mate-limit-angle-min")),
+        Key("Ctrl+A"),
+        Type("90 deg"),
+        Key("Enter"),
+        Hover(ui("view-cube-image")),
+        Wait(3),
+        ExpectText("mate-limit-angle-min", "0°"),
+        ExpectText("mate-limit-angle-max", "90°"),
+        Screenshot("02-min-above-max-swaps"),
+        Click(ui("mate-dialog-accept")),
+        Wait(3),
+        DoubleClick(ui("mate-row-1")),
+        WaitFor("mate-limit-angle-max"),
+        ExpectText("mate-limit-angle-min", "0°"),
+        ExpectText("mate-limit-angle-max", "90°"),
+        Screenshot("03-accepted-limits-held"),
+        Click(ui("mate-dialog-accept")),
+    ],
+)
