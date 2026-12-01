@@ -2751,6 +2751,7 @@ dependencies = [
  "cadrs_sheetmetal",
  "cadrs_sketch",
  "cadrs_sldprt",
+ "cadrs_solidcraft",
  "cadrs_vars",
  "directories",
  "earcutr",
@@ -3078,6 +3079,17 @@ name = "cadrs_sldprt"
 version = "0.2.10"
 dependencies = [
  "flate2",
+]
+
+[[package]]
+name = "cadrs_solidcraft"
+version = "0.2.10"
+dependencies = [
+ "cadrs_core",
+ "cadrs_sheetmetal",
+ "cadrs_sketch",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

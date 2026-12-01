@@ -1,7 +1,7 @@
 name: Release
 
 # Pushing a version tag (`git tag v0.1.6 && git push origin v0.1.6`) builds the Linux and Windows
-# archives, as tools/release/build.sh does locally, the Windows installer (tools/windows/cadrs.iss),
+# archives and the Linux AppImage, as tools/release/build.sh does locally, the Windows installer (tools/windows/cadrs.iss),
 # the macOS disk images (#103; Apple silicon and Intel, one each) and the browser build (tools/web), and publishes them as a GitHub release with SHA256SUMS.txt. The release notes are
 # tools/release/notes/<tag>.md (GitHub's generated notes when there is none); a tag with a `-` in
 # it (v0.1.7-beta.1) is a pre-release. (The site, https://cadrs.net, with the app at /app/, is main's, deployed for every
@@ -83,10 +83,16 @@ jobs:
       - name: Package
         run: tools/release/package.sh linux target/release/cadrs
 
+      # The same files as one AppImage (tools/release/appimage.sh), cadrs-v<version>-x86_64.AppImage.
+      - name: AppImage
+        run: tools/release/appimage.sh
+
       - uses: actions/upload-artifact@v4
         with:
           name: linux
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/*.AppImage
           if-no-files-found: error
 
   # Cross-built with MinGW (its windres compiles the icon into cadrs.exe), on the nightly pinned
@@ -366,7 +372,7 @@ jobs:
           ls -l
 
       - name: Checksums
-        run: cd dist && sha256sum *.tar.gz *.zip *.exe *.dmg > SHA256SUMS.txt && cat SHA256SUMS.txt
+        run: cd dist && sha256sum *.tar.gz *.zip *.exe *.dmg *.AppImage > SHA256SUMS.txt && cat SHA256SUMS.txt
 
       - name: Create the release
         run: |
@@ -377,7 +383,7 @@ jobs:
           notes="tools/release/notes/$TAG.md"
           if [[ -f "$notes" ]]; then args+=(--notes-file "$notes"); else args+=(--generate-notes); fi
           if [[ "$TAG" == *-* ]]; then args+=(--prerelease); fi
-          gh release create "$TAG" dist/*.tar.gz dist/*.zip dist/*.exe dist/*.dmg dist/SHA256SUMS.txt "${args[@]}"
+          gh release create "$TAG" dist/*.tar.gz dist/*.zip dist/*.exe dist/*.dmg dist/*.AppImage dist/SHA256SUMS.txt "${args[@]}"
 
       # Posts the release to the Discord server's #announcements (the webhook in the repository
       # secret DISCORD_RELEASES_WEBHOOK): the notes' first paragraph and the release's link. A
