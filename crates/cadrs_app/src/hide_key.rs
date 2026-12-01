@@ -146,6 +146,17 @@ pub fn toggle_selected(world: &mut World) {
             visible: Some(!hide),
         }));
     }
+    // The planes with them, in the same step (#204: the Part Studio keeps which are hidden).
+    let mut shown = planes;
+    for k in &t.planes {
+        shown.set(*k, !hide);
+    }
+    if shown != planes {
+        commands.push(Box::new(cadrs_core::commands::SetPlanesHidden {
+            element,
+            hidden: shown.0.map(|v| !v),
+        }));
+    }
     if !commands.is_empty()
         && let Some(mut doc) = world.get_resource_mut::<ActiveDocument>()
     {
@@ -155,10 +166,8 @@ pub fn toggle_selected(world: &mut World) {
             commands,
         });
     }
-    let mut pv = world.resource_mut::<PlanesVisible>();
-    for k in t.planes {
-        pv.set(k, !hide);
-    }
+    // Shown at once (and, where the document can't be edited, as a view setting).
+    world.resource_mut::<PlanesVisible>().set_if_neq(shown);
 }
 
 /// The feature list's **Select all of this type**: every feature of `feature`'s type (every

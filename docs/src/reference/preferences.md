@@ -123,3 +123,13 @@ Letting AI assistants on this computer work in cadrs.
 - **Access:** This computer only · Allowed addresses · Anyone on the network. Default: This computer only.
 
   The server has no password. "This computer only" also refuses web pages of other sites. With the other two it listens on the network: "Anyone" lets every computer that can reach this one create, edit, read and write files through cadrs.
+
+## Feature flags
+
+Features still being built. Each is off unless you turn it on, and may change or break in a later version.
+
+### Features in progress
+
+- **Shops, quotes and orders:** Experimental, off by default.
+
+  Organizations and shops, requests for quotes and orders, contacts, linking your devices, credits and the public chat, peer to peer. Experimental: what you make with it may not carry over to a later version, and the people you deal with need it turned on too.

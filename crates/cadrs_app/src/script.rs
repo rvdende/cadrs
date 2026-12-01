@@ -174,7 +174,9 @@ impl Plugin for ScriptPlugin {
 /// - `volume` (mm³), `area` (mm²): of all its parts together, or of one: `volume Part 1`;
 /// - `cx`, `cy`, `cz` (mm): the centre of mass of all its parts, or of one: `cz Part 1`;
 /// - `sketch-curves`, `sketch-circles`, `sketch-patterns`: how many curves, circles and sketch
-///   patterns (#346) the sketch being edited has.
+///   patterns (#346) the sketch being edited has;
+/// - `planes-shown`: how many of the default planes are shown; `plane-shown Front`: 1 if that
+///   one (`Top`, `Front`, `Right`) is, else 0 (#204).
 fn probe(world: &mut World, query: &str) -> Result<f64, String> {
     let (what, part) = match query.trim().split_once(' ') {
         Some((w, p)) => (w, Some(p.trim())),
@@ -290,6 +292,18 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
                 .count(),
             _ => s.patterns.len(),
         } as f64);
+    }
+    if let "planes-shown" | "plane-shown" = what {
+        let planes = world.resource::<crate::viewport::PlanesVisible>();
+        return match (what, part) {
+            ("planes-shown", _) => Ok(planes.0.iter().filter(|v| **v).count() as f64),
+            (_, Some(name)) => crate::viewport::PlaneKind::ALL
+                .into_iter()
+                .find(|k| k.name() == name)
+                .map(|k| f64::from(planes.shows(k)))
+                .ok_or_else(|| format!("no default plane named {name:?}")),
+            _ => Err("plane-shown takes a plane's name: Top, Front or Right".into()),
+        };
     }
     if what == "features" {
         return world
@@ -537,6 +551,12 @@ fn run_script_commands(mut msgs: MessageReader<ScriptCommand>, mut commands: Com
         if let Some(rest) = m.0.strip_prefix("derived ") {
             let arg = rest.trim().to_string();
             commands.queue(move |world: &mut World| crate::derived_ui::script(world, &arg));
+            continue;
+        }
+        // Organizations and the marketplace (see [`crate::org_script`]).
+        if let Some(rest) = m.0.strip_prefix("org ") {
+            let arg = rest.trim().to_string();
+            commands.queue(move |world: &mut World| crate::org_script::script(world, &arg));
             continue;
         }
         // P3G.3: Move to document's stand-in (see [`crate::move_document::script`]).

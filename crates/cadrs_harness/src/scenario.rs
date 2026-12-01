@@ -74,6 +74,10 @@ pub struct Scenario {
     /// the app's *Time systems* preference is).
     #[serde(default)]
     pub profile_cpu: bool,
+    /// Feature flags on for the run (`["social"]`), as the user's Preferences › Feature flags
+    /// would turn them on (`cadrs_core::preferences::FeatureFlags`).
+    #[serde(default)]
+    pub feature_flags: Vec<String>,
     pub steps: Vec<Step>,
 }
 

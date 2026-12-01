@@ -633,6 +633,35 @@ pub struct Preferences {
     /// The tool the toolbar's Fillet and Chamfer button starts ([`EdgeTool`]).
     #[serde(default)]
     pub edge_tool: EdgeTool,
+    /// Experimental work, each flag off unless the user turns it on (Preferences › Feature
+    /// flags).
+    #[serde(default)]
+    pub feature_flags: FeatureFlags,
+}
+
+/// Feature flags: experimental work, off for everyone unless they opt in, so it can ship before
+/// it is finished. A run can turn them on without saving with `CADRS_FEATURE_FLAGS=<name>,…`
+/// (a scenario with its `feature_flags`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct FeatureFlags {
+    /// Shops, quotes and orders between people: organizations, requests for quotes, the
+    /// marketplace's shops, contacts, linked devices, credits and the public chat.
+    #[serde(default)]
+    pub social: bool,
+}
+
+impl FeatureFlags {
+    /// Every flag's name, as `CADRS_FEATURE_FLAGS` and a scenario's `feature_flags` give it.
+    pub const NAMES: [&'static str; 1] = ["social"];
+
+    /// Turns the flag called `name` on or off; `false` when there is no such flag.
+    pub fn set(&mut self, name: &str, on: bool) -> bool {
+        match name.trim() {
+            "social" => self.social = on,
+            _ => return false,
+        }
+        true
+    }
 }
 
 /// A language cadrs's interface has a catalog for (`cadrs_ui::i18n::LANGUAGES`, in the same
@@ -757,6 +786,7 @@ impl Default for Preferences {
             gizmo: GizmoStyle::default(),
             icons: IconStyle::default(),
             edge_tool: EdgeTool::default(),
+            feature_flags: FeatureFlags::default(),
         }
     }
 }
@@ -864,6 +894,26 @@ mod tests {
         // A file from before the setting reads with it off.
         let old: Preferences = ron::from_str("(mouse: Onshape)").unwrap();
         assert!(!old.invert_wheel_zoom);
+    }
+
+    #[test]
+    fn experimental_features_are_off_unless_turned_on() {
+        let p = Preferences::default();
+        assert!(!p.feature_flags.social);
+        // A file from before feature flags reads with them all off.
+        let old: Preferences = ron::from_str("(mouse: Onshape)").unwrap();
+        assert_eq!(old.feature_flags, FeatureFlags::default());
+        let mut f = FeatureFlags::default();
+        for name in FeatureFlags::NAMES {
+            assert!(f.set(name, true), "{name}");
+        }
+        assert!(f.social);
+        assert!(!f.set("nonsense", true));
+        // Kept in preferences.ron.
+        let mut p = Preferences::default();
+        p.feature_flags.social = true;
+        let back: Preferences = ron::from_str(&ron::to_string(&p).unwrap()).unwrap();
+        assert!(back.feature_flags.social);
     }
 
     #[test]
@@ -1021,6 +1071,7 @@ mod tests {
             gizmo: GizmoStyle::WireCube,
             icons: IconStyle::Mono,
             edge_tool: EdgeTool::Chamfer,
+            feature_flags: FeatureFlags { social: true },
         };
         p.save(&dir).unwrap();
         assert_eq!(Preferences::load(&dir), p);

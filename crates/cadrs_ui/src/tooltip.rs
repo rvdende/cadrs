@@ -958,7 +958,10 @@ fn update_tooltips(
         ))
         .with_children(|b| {
             b.spawn((
-                t.text(text, t.font_sm, FontWeight::NORMAL, t.tooltip_foreground),
+                // Not `t.text`: that one never wraps.
+                Text::new(text),
+                t.font(t.font_sm, FontWeight::NORMAL),
+                TextColor(t.tooltip_foreground),
                 TextLayout::new(
                     bevy::text::Justify::Left,
                     bevy::text::LineBreak::WordBoundary,

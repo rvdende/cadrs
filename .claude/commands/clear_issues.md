@@ -96,18 +96,25 @@ answers to the three questions in `issues/<n>/NOTES.md` and in the pull request'
 ### Claims
 
 An issue being worked on has a ref `refs/claims/issue-<n>` on origin: a commit whose message is
-the machine's name. It is not a branch, so it starts no CI and shows in no list.
+the machine's name. It is not a branch, so it starts no CI and shows in no list. The ref is the
+lock (a push either wins or is rejected, so two machines can't both take an issue), but GitHub's
+pages don't show it. So a claim also puts a label on the issue, `claimed:<machine>`, which shows
+on the issue and in the issue list. The label is only for people to see; the ref decides.
 
 - See them all: `git ls-remote origin 'refs/claims/*'`. Whose one is:
   `git fetch -q origin refs/claims/issue-<n> && git log -1 --format='%s %cI' FETCH_HEAD`.
 - Take one:
   `c=$(git commit-tree origin/main^{tree} -p origin/main -m "$(hostname -s)") && git push origin $c:refs/claims/issue-<n>`.
   The push is rejected if another machine got there first: then the issue is theirs, choose another.
-  Never force it.
-- Give one up: `git push origin :refs/claims/issue-<n>`. Do this when the issue is closed, when
-  its pull request is merged or closed, and when it is marked as waiting (step 4).
+  Never force it. Once the push has gone through, label the issue:
+  `gh label create "claimed:$(hostname -s)" --color FBCA04 --description "An agent on $(hostname -s) is working on this" 2>/dev/null; gh issue edit <n> --add-label "claimed:$(hostname -s)"`.
+- Give one up: `git push origin :refs/claims/issue-<n>`, then
+  `gh issue edit <n> --remove-label "claimed:$(hostname -s)"`. Do this when the issue is closed,
+  when its pull request is merged or closed, and when it is marked as waiting (step 4).
 - A claim older than two days whose issue has no open pull request was left by a run that died:
-  delete it and take it.
+  delete it, take the old machine's `claimed:` label off the issue, and take it.
+- Keep the labels true: a `claimed:` label on an issue with no claim ref is left over from a run
+  that died before giving it up; take it off when you see one.
 
 ## 2. Finish what is already open
 
@@ -150,13 +157,55 @@ recorded, and if this is a loop, end it.
 
 ## 4. Understand it before writing code
 
-- `gh issue view <n> --comments`: the whole thread, and every issue or pull request it links.
+- Read the whole thread, and every issue or pull request it links: `gh api
+  repos/rvdende/cadrs/issues/<n>` and `…/issues/<n>/comments` (`gh issue view` fails here on a
+  field GitHub retired), and `…/issues/<n>/timeline` for what refers to it.
   Download images and attachments into `issues/<n>/` and look at them.
 - Find out what main does today. Search the code, and for anything visible run it:
   `cargo run -r -- --headless --scenario <name>`, or a scenario written for the purpose.
   A request is often half there already.
 - Search open and closed issues and pull requests for the same thing.
+- Always check whether the work, or part of it, has been done or started already. An issue
+  left open does not mean nothing was done: a pull request that said `Refs #<n>` or `Part of
+  #<n>` leaves it open, and work lands under other issues' numbers. Look at all of:
+  - what refers to the issue: `gh api repos/rvdende/cadrs/issues/<n>/timeline` (cross-references),
+    and `git log --oneline origin/main --grep='#<n>'`;
+  - pull requests, open, merged and closed, about the same thing by its words, not its number:
+    `gh pr list --state all --search "<the feature's words> in:title,body"`. Read the body of
+    each that fits: what it did, and what it says it left out;
+  - every open pull request (`gh pr list --state open`): one may be changing the same code now;
+  - the recent history of the files the work would touch (`git log --oneline -15 origin/main --
+    <paths>`), and branches on origin with commits to them that main lacks
+    (`git log --oneline --remotes --not origin/main -- <paths>`). Ignore the `netron` remote's
+    history: it is the old repository's and is never merged;
+  - `issues/<n>/` in the checkout: a plan, notes or proof left by an earlier run.
+  Then build only what is still missing, on top of what is there. If an open pull request or an
+  unmerged branch already holds the work, don't do it again: finish that one if it is this
+  command's, otherwise mark the issue `waiting` with what was found.
 - Answer the three questions of "Who is deciding".
+
+Then, before any code is written, tell me what this run is about, as text in the conversation
+(not in a file, not in thinking), set off by a long line above and below so it stands out from
+the tool output around it:
+
+```
+====================================================================================================
+#<n>  <title>
+<author> · opened <date> · <labels> · <k> comments · https://github.com/rvdende/cadrs/issues/<n>
+====================================================================================================
+What they ask     two or three sentences, in plain words, as someone who hasn't read the issue
+                  would need them: what they were doing, what went wrong or is missing
+What cadrs does   what main does today, as checked: where the feature is, or that it isn't,
+                  and which commits, pull requests or branches already worked on it
+The problem       question 1: the problem behind the request
+Does it fit       question 2: yes or no, and why, against what cadrs is and where it is heading
+The way           question 3: what will be built, and how it differs from what was asked
+This run          the one piece this run does (and for a planned issue, which pieces remain),
+                  or: closing it as already done, a duplicate of #<m>, or waiting for an answer
+====================================================================================================
+```
+
+Print the same block, with the outcome in place of "This run", at the head of the final report.
 
 Then it is one of these:
 

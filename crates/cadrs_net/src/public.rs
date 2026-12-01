@@ -27,6 +27,12 @@
 //!   through. It keeps only cadrs IDs; without it, peers start from the seeds and those they
 //!   know.
 //!
+//! - Beside this protocol ([`ALPN`], which every peer goes on answering) there is a second
+//!   ([`ALPN2`], [`wire`]) for a network too big for everyone to hold every listing: a
+//!   [`search`] that spreads from peer to peer for a few hops, and revisions fetched in checked
+//!   blocks from several peers at once, resumed where they stopped. A peer that speaks only
+//!   the first is asked the first's way.
+//!
 //! [`Snapshot`]: cadrs_core::collab::Snapshot
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -48,6 +54,13 @@ use bevy_iroh::prelude::{Members, NetSender, Peer, PeerJoined, Received, Room, R
 use bevy_iroh::{Iroh, IrohTask, RoomTicket, TopicId};
 use cadrs_core::DocumentId;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+
+pub mod blocks;
+pub mod search;
+pub mod wire;
+
+pub use search::{DEFAULT_HOPS, MAX_HOPS};
+pub use wire::{ALPN2, Found, Node, Search, search};
 
 /// Versioned, so a peer with another framing fails to connect rather than misreads.
 pub const ALPN: &[u8] = b"cadrs/public/1";
@@ -868,6 +881,17 @@ impl State {
     fn prune_revisions(&mut self) {
         let keep = self.directory.hashes();
         self.memory.retain(|h, _| keep.contains(h));
+        // (And the blocks of revisions that were on their way.)
+        if let Some(partial) = self.dir.as_ref().map(|d| d.join(wire::PARTIAL_DIR))
+            && let Ok(entries) = cadrs_fs::read_dir(&partial)
+        {
+            for e in entries.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if !unhex(&name).is_some_and(|h| keep.contains(&h)) {
+                    let _ = cadrs_fs::remove_dir_all(e.path());
+                }
+            }
+        }
         let Some(dir) = self.revisions_dir() else {
             return;
         };
@@ -1442,6 +1466,13 @@ pub struct PublicRoom {
     pictures: Vec<([u8; 32], Asked)>,
 }
 
+impl PublicRoom {
+    /// The room's entity once joined.
+    pub(crate) fn joined_entity(&self) -> Option<Entity> {
+        self.room.filter(|_| self.joined)
+    }
+}
+
 /// Where this node stands with the public room, for the page to say.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RoomState {
@@ -1507,6 +1538,12 @@ pub(crate) fn register(app: &mut App) {
                 .chain()
                 .in_set(PublicSystems),
         );
+    if app.world().contains_resource::<Node>() {
+        app.add_systems(
+            Update,
+            wire::keep_node.after(keep_room).in_set(PublicSystems),
+        );
+    }
 }
 
 fn now_secs(time: &Time<Real>) -> f64 {
@@ -2251,14 +2288,15 @@ pub fn star(world: &mut World, doc: &Key, starred: bool) -> Result<(), String> {
 }
 
 /// Fetches the revision a public document is listed at: kept here already, or asked of its
-/// owner, the seeds and a few peers in the room at once.
+/// owner, the peers heard to keep it, the seeds and a few peers in the room, in checked blocks
+/// from all of them at once ([`wire`]; whole, from peers that speak only the first protocol).
 pub fn fetch(world: &mut World, doc: &Key) -> Result<RevisionFetch, String> {
     let shared = world.resource::<Shared>().clone();
-    let hash = shared
+    let (hash, size) = shared
         .lock()
         .directory
         .get(doc)
-        .map(|h| h.listing.hash)
+        .map(|h| (h.listing.hash, h.listing.size))
         .ok_or("It is not public any more")?;
     let kept = shared.lock().revision(&hash);
     if let Some(bytes) = kept {
@@ -2274,6 +2312,7 @@ pub fn fetch(world: &mut World, doc: &Key) -> Result<RevisionFetch, String> {
     let iroh = world
         .get_resource::<Iroh>()
         .ok_or("Fetching a public document needs cadrs to be online")?;
+    let node = world.get_resource::<Node>().cloned();
     let me = iroh.id();
     let mut ask: Vec<EndpointId> = Vec::new();
     let mut add = |id: EndpointId| {
@@ -2283,6 +2322,9 @@ pub fn fetch(world: &mut World, doc: &Key) -> Result<RevisionFetch, String> {
     };
     if let Ok(owner) = doc.0.parse::<EndpointId>() {
         add(owner);
+    }
+    for id in node.iter().flat_map(|n| n.sources(&hash)) {
+        add(id);
     }
     for a in &world.resource::<PublicPeers>().0 {
         add(a.id);
@@ -2298,12 +2340,24 @@ pub fn fetch(world: &mut World, doc: &Key) -> Result<RevisionFetch, String> {
             }
         }
     }
-    let received: Vec<Arc<AtomicU64>> = ask.iter().map(|_| Arc::default()).collect();
-    let tasks = ask
-        .into_iter()
-        .zip(&received)
-        .map(|(id, r)| start_revision(iroh, EndpointAddr::new(id), hash, r.clone()))
-        .collect();
+    let (tasks, received) = match node {
+        Some(node) => {
+            let progress: Arc<AtomicU64> = Arc::default();
+            let sources = ask.into_iter().map(EndpointAddr::new).collect();
+            let task = iroh.spawn(wire::download(node, hash, size, sources, progress.clone()));
+            (vec![task], vec![progress])
+        }
+        // (No second protocol in this app: the first, from each at once.)
+        None => {
+            let received: Vec<Arc<AtomicU64>> = ask.iter().map(|_| Arc::default()).collect();
+            let tasks = ask
+                .into_iter()
+                .zip(&received)
+                .map(|(id, r)| start_revision(iroh, EndpointAddr::new(id), hash, r.clone()))
+                .collect();
+            (tasks, received)
+        }
+    };
     Ok(RevisionFetch {
         key: doc.clone(),
         hash,
