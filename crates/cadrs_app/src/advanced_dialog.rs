@@ -195,11 +195,16 @@ pub(crate) fn items(
                     "common-vertex-of",
                     &[("name", &op_name(features, v.vertex.faces[0].op))],
                 ),
-                LoftProfile::Wire(w) => w
-                    .iter()
-                    .map(|c| path_label(features, c))
-                    .collect::<Vec<_>>()
-                    .join(", "),
+                // (Each label once: a chain of a sketch's curves is "Curve of Sketch 1".)
+                LoftProfile::Wire(w) => {
+                    let mut labels: Vec<String> = Vec::new();
+                    for l in w.iter().map(|c| path_label(features, c)) {
+                        if !labels.contains(&l) {
+                            labels.push(l);
+                        }
+                    }
+                    labels.join(", ")
+                }
             })
             .collect(),
         (FeatureKind::Loft(x), Role::MergeScope) => parts(&x.merge_scope),

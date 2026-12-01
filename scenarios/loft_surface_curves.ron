@@ -1,6 +1,6 @@
 // #390: a surface Loft through open curves. Two open V-shaped polylines, (-20,-10) → (0,10) →
 // (20,-10), one sketched on Top and one on Plane 1, 40 above it. Loft 1 takes their lines as
-// profiles (each sketch's two lines join one profile) and switches itself to Surface: two flat
+// profiles on its Surface tab (each sketch's two lines meet, so they are one profile): two flat
 // panels, each √800 × 40, so 2262.74 mm². Loft 2 takes edges: the two straight side edges of
 // Loft 1's surface, x = ±20 at y = -10: a 40 × 40 panel more, 3862.74 mm² in all. (The
 // sketches are clicked, so their points are off by a little: the areas are checked to 10 and
@@ -44,9 +44,11 @@ Scenario(
         Click(ui("sketch-dialog-accept")),
         Key("Shift+7"),
         Key("F"),
-        // Loft 1 through the curves: each sketch's two lines are one profile.
+        // Loft 1 through the curves, on its Surface tab: each sketch's two lines (which meet)
+        // are one profile.
         Click(ui("loft")),
         WaitFor("loft-dialog"),
+        Click(ui("loft-body-type-1")),
         Click(xyz(-10, 0, 0)),
         Click(xyz(10, 0, 0)),
         Click(xyz(-10, 0, 40)),
@@ -61,6 +63,7 @@ Scenario(
         // Loft 2 between Loft 1's straight side edges.
         Click(ui("loft")),
         WaitFor("loft-dialog"),
+        Click(ui("loft-body-type-1")),
         Click(xyz(-20, -10, 20)),
         Click(xyz(20, -10, 20)),
         Wait(3),
