@@ -1375,6 +1375,10 @@ fn draw_sketches(
         // The sketch patterns' numbers (#346): those of the pattern in the pattern dialog as the
         // dialog has them, the others as they are.
         let pattern_fields = pattern_fields(sketch, &map, pattern_tool.draft.as_ref());
+        // ... and the dialog's drag arrows (drawn by `sketch_pattern`; here for picking).
+        if let Some(d) = pattern_tool.draft.as_ref() {
+            new_overlay.arrows = crate::sketch_pattern::arrow_spans(sketch, &map, d);
+        }
         // Constraint glyphs: all of them, or only the hovered entity's when "Show
         // constraints" is off.
         let hovered = hover.0;

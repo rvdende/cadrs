@@ -1,0 +1,112 @@
+// #346: the pattern dialog's drag arrows and its numbers on the sketch while a pattern is made.
+// A hole at (25, 5), Linear pattern, 3 at 10 mm: an arrow beyond the first copy along X, a
+// second at the hole along Y, `3×`, the 10 mm distance and the second direction's `1×`, all
+// with the preview. The first arrow dragged 5 mm on: 15 mm in the dialog. The `1×` set to 3 on
+// the sketch turns the second direction on; its arrow dragged 2 mm on: 8 mm. ✓: 9 holes, out
+// to x = 55 and y = 21. Opened again from its marker, the first arrow dragged back through the
+// hole: -12 mm, the copies on the other side (x = 1). Then a hole at (-30, 0), Circular
+// pattern, 4 over 90°: its arrow dragged a twelfth of a turn back round the origin: 60°.
+// (The view is zoomed to about 12 px/mm, where a drag is rounded to 0.5 mm and to 1°; the holes
+// are placed by clicks, so to a pixel.)
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Click(ui("sketch")),
+        WaitFor("sketch-dialog"),
+        Click(ui("feature-top")),
+        Key("N"),
+        Scroll(world(30, -5), 8),
+        Key("C"),
+        ClickWorld(25, 5),
+        ClickWorld(27, 5),
+        Key("Escape"),
+        Key("Escape"),
+        ExpectValue("sketch-circles", 1),
+        DragWorld(21, 1, 29, 9),
+        Click(ui("sketch-pattern")),
+        WaitFor("sketch-pattern-dialog"),
+        ExpectText("sketch-pattern-entities", "1"),
+        Click(ui("sketch-pattern-spacing-field")),
+        Key("Ctrl+A"),
+        Type("10"),
+        Key("Enter"),
+        // The numbers of the pattern being made, the second direction's count too.
+        ExpectText("sketch-pattern-draft-count", "3×"),
+        ExpectText("sketch-pattern-draft-spacing", "10 mm"),
+        ExpectText("sketch-pattern-draft-count-2", "1×"),
+        Hover(world(55, -25)),
+        Screenshot("01-arrows-labels-preview"),
+        // The first arrow (from 37.7 to 41.5 along the row), 5 mm on.
+        DragWorld(39.5, 5, 44.5, 5),
+        ExpectText("sketch-pattern-spacing-field", "15 mm"),
+        ExpectText("sketch-pattern-draft-spacing", "15 mm"),
+        ExpectText("sketch-pattern-entities", "1"),
+        // The second direction, turned on from its count on the sketch.
+        DoubleClick(ui("sketch-pattern-draft-count-2")),
+        WaitFor("sketch-pattern-edit"),
+        Type("3"),
+        Key("Enter"),
+        ExpectText("sketch-pattern-count-2-field", "3"),
+        ExpectText("sketch-pattern-entities", "1"),
+        // Its arrow, now beyond the first copy up the column (6 mm up: from 13.7 to 17.5).
+        ExpectText("sketch-pattern-spacing-2-field", "6 mm"),
+        DragWorld(25, 15.5, 25, 17.5),
+        ExpectText("sketch-pattern-spacing-2-field", "8 mm"),
+        Hover(world(55, -25)),
+        Screenshot("02-grid-from-the-sketch"),
+        // Nothing made yet.
+        ExpectValue("sketch-circles", 1),
+        Click(ui("sketch-pattern-dialog-accept")),
+        ExpectValue("sketch-patterns", 1),
+        ExpectValue("sketch-circles", 9),
+        ExpectNear("sketch-max-x", 55, 0.3),
+        ExpectNear("sketch-max-y", 21, 0.3),
+        ExpectNear("sketch-min-x", 25, 0.3),
+        // Opened again: the first arrow back through the hole flips the direction.
+        DoubleClick(ui("sketch-pattern-marker-0")),
+        WaitFor("sketch-pattern-dialog"),
+        ExpectText("sketch-pattern-spacing-field", "15 mm"),
+        DragWorld(44.5, 5, 17.5, 5),
+        ExpectText("sketch-pattern-spacing-field", "-12 mm"),
+        Hover(world(55, -25)),
+        Screenshot("03-dragged-back-through-the-original"),
+        Click(ui("sketch-pattern-dialog-accept")),
+        ExpectValue("sketch-circles", 9),
+        ExpectNear("sketch-min-x", 1, 0.3),
+        ExpectNear("sketch-max-x", 25, 0.3),
+        Key("Ctrl+Z"),
+        ExpectNear("sketch-max-x", 55, 0.3),
+        // Circular: 4 over 90° round the origin, the arrow beyond the last one (at (0, -30)).
+        Key("C"),
+        ClickWorld(-30, 0),
+        ClickWorld(-28, 0),
+        Key("Escape"),
+        Key("Escape"),
+        DragWorld(-34, -4, -26, 4),
+        Hover(ui("sketch-pattern-caret")),
+        WaitFor("sketch-variant-circular-pattern"),
+        Click(ui("sketch-variant-circular-pattern")),
+        WaitFor("sketch-pattern-dialog"),
+        Click(ui("sketch-pattern-count-field")),
+        Key("Ctrl+A"),
+        Type("4"),
+        Key("Enter"),
+        Click(ui("sketch-pattern-angle-field")),
+        Key("Ctrl+A"),
+        Type("90"),
+        Key("Enter"),
+        ExpectText("sketch-pattern-draft-angle", "90°"),
+        Hover(world(55, -25)),
+        Screenshot("04-circular-arrow"),
+        // A twelfth of a turn back round the origin.
+        DragWorld(4.5, -30, -11.1, -28.23),
+        ExpectText("sketch-pattern-angle-field", "60 deg"),
+        Click(ui("sketch-pattern-dialog-accept")),
+        ExpectValue("sketch-patterns", 2),
+        ExpectValue("sketch-circles", 13),
+        ExpectNear("sketch-min-y", -25.98, 0.3),
+        Hover(world(55, -25)),
+        Screenshot("05-both-made"),
+    ],
+)

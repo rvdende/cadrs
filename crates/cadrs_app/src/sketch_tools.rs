@@ -1175,6 +1175,12 @@ pub(crate) fn sketch_pointer(
                 }
                 // A click in the viewport closes quick-dimension boxes.
                 close_quick_dims(&mut flow, &mut commands);
+                // The pattern dialog's own: a drag arrow, or one of its numbers on the sketch
+                // (`sketch_pattern`), not a pick for its fields.
+                if select && crate::sketch_pattern::takes_press(&overlay, pos) {
+                    draw.press = None;
+                    continue;
+                }
                 // A spline's end handle is dragged to set its tangent.
                 if select
                     && draw.state == DrawState::Idle

@@ -7,6 +7,7 @@
 - [ ] Circular copies that keep the seed's orientation
 - [ ] A part's edge as a linear direction
 - [x] The pattern on the sketch: a marker (Edit pattern, Delete) and its count, spacing and angle, each edited in place
+- [x] Drag arrows while the dialog is open: each direction's distance, a circular pattern's angle; the numbers shown and edited during the preview
 - [x] Onshape import: a sketch's linear pattern arrives as a pattern where its copies match one (`cadrs_onshape::sketch::native_patterns`)
 - [ ] Onshape import: a sketch's circular pattern arrives as a pattern (today: its copies, without the pattern)
 

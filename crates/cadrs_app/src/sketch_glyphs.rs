@@ -361,6 +361,9 @@ pub struct SketchOverlay {
     pub corners: Vec<CornerSpec>,
     /// The sketch patterns' numbers (for picking; `sketch_pattern_labels`).
     pub patterns: Vec<crate::sketch_pattern_labels::PatternLabel>,
+    /// The pattern dialog's drag arrows: each one's number, foot and tip (for picking;
+    /// `sketch_pattern::arrow_at`).
+    pub arrows: Vec<(cadrs_sketch::pattern::PatternField, Vec2, Vec2)>,
 }
 
 /// A perpendicular corner mark on screen: the corner and the mark's two other corners along

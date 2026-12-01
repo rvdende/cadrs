@@ -947,6 +947,105 @@ pub fn field_layout(
     }
 }
 
+/// A drag handle stands this far (px) beyond the instance it is at.
+const HANDLE_GAP: f64 = 8.0;
+
+/// Where the handle that drags one of a pattern's numbers stands and the way it points (a
+/// unit vector), for the arrows shown while a pattern is made or edited: a spacing's just
+/// beyond the seed's first neighbour along its direction (beyond the seed itself while that
+/// direction has one instance), an angle's beyond the instance its angle turns to (the next
+/// one, or with Equal spacing the last), along the turn. A count has none.
+pub fn handle(
+    s: &Sketch,
+    kind: &PatternKind,
+    seed: &Seed,
+    field: PatternField,
+    px: f64,
+) -> Option<(Vec2, Vec2)> {
+    let gap = seed.reach + HANDLE_GAP * px;
+    match field {
+        PatternField::Count { .. } => None,
+        PatternField::Spacing { second } => {
+            let (d, _) = direction_frame(s, kind, second)?;
+            let dir = kind.direction(second)?;
+            let step = if dir.count > 1 {
+                dir.spacing.abs()
+            } else {
+                0.0
+            };
+            Some((seed.at + d * (step + gap), d))
+        }
+        PatternField::Angle => {
+            let t = turn(s, kind, seed, px)?;
+            let on = if t.sweep < 0.0 { -1.0 } else { 1.0 };
+            let at = t.center + rotate(seed.at - t.center, t.sweep);
+            let along = Vec2::from_angle(t.start + t.sweep).perp() * on;
+            Some((at + along * gap, along))
+        }
+    }
+}
+
+/// The way a linear direction's spacing is measured: along its line from its first point to
+/// its second (a unit vector), whatever the spacing's sign.
+pub fn axis_unit(s: &Sketch, kind: &PatternKind, second: bool) -> Option<Vec2> {
+    let (a, b) = crate::dimension::line_ends(s, kind.direction(second)?.axis)?;
+    (a.distance(b) > 1e-9).then(|| (b - a).normalize())
+}
+
+/// The point a circular pattern turns round.
+pub fn center_pos(s: &Sketch, kind: &PatternKind) -> Option<Vec2> {
+    match *kind {
+        PatternKind::Circular { center, .. } => crate::dimension::point_pos(s, center),
+        PatternKind::Linear { .. } => None,
+    }
+}
+
+/// The step dragged values are rounded to, for a drag in which the smallest move that shows is
+/// `least` (a pixel or a few, in the value's unit): the next of 1, 2, 5, 10… up from it, so a
+/// drag gives round numbers and a hand's tremble changes nothing.
+pub fn drag_step(least: f64) -> f64 {
+    if !(least.is_finite() && least > 0.0) {
+        return 0.0;
+    }
+    let decade = 10f64.powf(least.log10().floor());
+    [1.0, 2.0, 5.0, 10.0]
+        .into_iter()
+        .map(|k| k * decade)
+        .find(|v| *v >= least * (1.0 - 1e-12))
+        .unwrap_or(10.0 * decade)
+}
+
+fn rounded(v: f64, step: f64) -> f64 {
+    if step > 0.0 {
+        // (To the step, and free of the binary dust of the multiplication.)
+        ((v / step).round() * step * 1e9).round() / 1e9
+    } else {
+        v
+    }
+}
+
+/// The spacing a drag of its handle from `from` to `to` gives one that was `start`: moved by
+/// the drag's length along `axis` (see [`axis_unit`]) and rounded to `step`. Dragged back
+/// through the seed it is negative: the direction flipped. `None` for a spacing of nothing
+/// (the handle on the seed), which the pattern cannot have: the last one stays.
+pub fn dragged_spacing(start: f64, axis: Vec2, from: Vec2, to: Vec2, step: f64) -> Option<f64> {
+    let v = rounded(start + (to - from).dot(axis), step);
+    (v.is_finite() && v.abs() > 1e-6).then_some(v)
+}
+
+/// The angle (degrees) a drag of its handle from `from` to `to` round `center` gives one that
+/// was `start`: turned by the angle the drag turns, rounded to `step` and kept within a whole
+/// turn either way. `None` for no angle at all, or a drag through the centre.
+pub fn dragged_angle(start: f64, center: Vec2, from: Vec2, to: Vec2, step: f64) -> Option<f64> {
+    let (a, b) = (from - center, to - center);
+    if a.length() < 1e-9 || b.length() < 1e-9 {
+        return None;
+    }
+    let turned = a.cross(b).atan2(a.dot(b)).to_degrees();
+    let v = rounded(start + turned, step).clamp(-360.0, 360.0);
+    (v.is_finite() && v.abs() > 1e-6).then_some(v)
+}
+
 /// Where a pattern's marker goes: the seed's point it stands beside, how far the seed reaches
 /// from it, and the way (a unit vector) the marker is best put: clear of the labels and of the
 /// copies.
@@ -1515,5 +1614,104 @@ mod tests {
         assert!((sweep(&round) - 20.0).abs() < 1e-6);
         let c = field_layout(&s, &round, &sd, Count { second: false }, st).unwrap();
         assert!(c.label.x > 32.0 && c.label.y < 0.0, "{:?}", c.label);
+    }
+
+    /// #346: the drag arrows' arithmetic: a spacing follows its handle along the direction,
+    /// rounded to the drag's step, goes negative back through the seed, and is never nothing;
+    /// an angle turns with its handle round the centre.
+    #[test]
+    fn dragging_a_handle_sets_the_spacing_or_the_angle() {
+        let x = Vec2::new(1.0, 0.0);
+        let at = |x: f64| Vec2::new(x, 3.0);
+        assert_eq!(
+            dragged_spacing(10.0, x, at(24.0), at(29.02), 0.5),
+            Some(15.0)
+        );
+        // Across the direction: nothing.
+        assert_eq!(
+            dragged_spacing(10.0, x, at(24.0), Vec2::new(24.0, 40.0), 0.5),
+            Some(10.0)
+        );
+        // Back through the seed: the other way.
+        assert_eq!(
+            dragged_spacing(15.0, x, at(29.0), at(2.0), 0.5),
+            Some(-12.0)
+        );
+        // Onto the seed: held.
+        assert_eq!(dragged_spacing(10.0, x, at(24.0), at(14.1), 0.5), None);
+        // A direction line the other way round measures the other way.
+        assert_eq!(
+            dragged_spacing(10.0, -x, at(24.0), at(29.0), 1.0),
+            Some(5.0)
+        );
+        // Unrounded.
+        assert_eq!(
+            dragged_spacing(10.0, x, at(0.0), at(0.25), 0.0),
+            Some(10.25)
+        );
+        // The step: the next of 1, 2, 5 up from a few pixels.
+        assert_eq!(drag_step(0.33), 0.5);
+        assert_eq!(drag_step(1.0), 1.0);
+        assert_eq!(drag_step(1.2), 2.0);
+        assert_eq!(drag_step(7.0), 10.0);
+        assert_eq!(drag_step(0.0), 0.0);
+
+        let o = Vec2::ZERO;
+        let on = |deg: f64| Vec2::from_angle(deg.to_radians()) * 30.0;
+        let near = |a: Option<f64>, b: f64| a.is_some_and(|a| (a - b).abs() < 1e-9);
+        assert!(near(dragged_angle(30.0, o, on(30.0), on(45.2), 1.0), 45.0));
+        assert!(near(
+            dragged_angle(30.0, o, on(30.0), on(-20.0), 1.0),
+            -20.0
+        ));
+        // No more than a whole turn; not none.
+        assert!(near(dragged_angle(360.0, o, on(0.0), on(20.0), 1.0), 360.0));
+        assert!(near(
+            dragged_angle(360.0, o, on(0.0), on(-90.0), 1.0),
+            270.0
+        ));
+        assert_eq!(dragged_angle(30.0, o, on(30.0), on(0.2), 1.0), None);
+        assert_eq!(dragged_angle(30.0, o, on(30.0), o, 1.0), None);
+
+        // Where the handles stand: beyond the first neighbour, pointing on; the second
+        // direction's at the seed while it has one instance.
+        let mut s = Sketch::new();
+        let seed = hole(&mut s, 5.0, 3.0);
+        let sd = Seed::of(&s, &[seed], &[]).unwrap();
+        let kind = linear(4, 10.0, Some((1, 8.0)));
+        let (base, dir) =
+            handle(&s, &kind, &sd, PatternField::Spacing { second: false }, 0.1).unwrap();
+        assert!(base.distance(Vec2::new(17.8, 3.0)) < 1e-9, "{base:?}");
+        assert_eq!(dir, x);
+        let (base, dir) =
+            handle(&s, &kind, &sd, PatternField::Spacing { second: true }, 0.1).unwrap();
+        assert!(base.distance(Vec2::new(5.0, 5.8)) < 1e-9, "{base:?}");
+        assert_eq!(dir, Vec2::new(0.0, 1.0));
+        assert!(handle(&s, &kind, &sd, PatternField::Count { second: false }, 0.1).is_none());
+        assert_eq!(axis_unit(&s, &linear(4, -10.0, None), false), Some(x));
+        // A negative spacing: on the other side, pointing that way.
+        let (base, dir) = handle(
+            &s,
+            &linear(4, -10.0, None),
+            &sd,
+            PatternField::Spacing { second: false },
+            0.1,
+        )
+        .unwrap();
+        assert!(base.distance(Vec2::new(-7.8, 3.0)) < 1e-9, "{base:?}");
+        assert_eq!(dir, -x);
+        // Circular, a step of 90° without Equal spacing: beyond the next instance, along the turn.
+        let round = PatternKind::Circular {
+            center: PointRef::Origin,
+            count: 3,
+            angle: 90.0,
+            equal_spacing: false,
+        };
+        let bolt = hole(&mut s, 30.0, 0.0);
+        let sd = Seed::of(&s, &[bolt], &[]).unwrap();
+        let (base, dir) = handle(&s, &round, &sd, PatternField::Angle, 0.1).unwrap();
+        assert!(base.distance(Vec2::new(-2.8, 30.0)) < 1e-9, "{base:?}");
+        assert!(dir.distance(Vec2::new(-1.0, 0.0)) < 1e-9);
+        assert_eq!(center_pos(&s, &round), Some(Vec2::ZERO));
     }
 }

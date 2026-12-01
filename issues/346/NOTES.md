@@ -62,3 +62,21 @@ settings can be changed later.
   `sketch-pattern-<n>-count`, not `sketch-pattern-count-<n>`: the dialog already has a field
   called `sketch-pattern-count-2`.
 - Scenario `sketch_pattern_marker`.
+
+## Drag arrows while a pattern is made or edited
+
+- While the dialog is open the numbers on the sketch are the draft's (`Draft::shown_kind`, with
+  the second direction even at a count of 1, so `1×` is there to raise), and one arrow per linear
+  direction, or one for a circular pattern's angle, sets the distance or angle by dragging
+  (`sketch_pattern::arrows`, `dragged`; the arithmetic is `cadrs_sketch::pattern::dragged_spacing`,
+  `dragged_angle`, `drag_step`). No `SketchOp` until ✓.
+- The arrows are the app's manipulator arrow (`manipulator::Arrow3d`, as the Section view's), so
+  they are 3D entities with `Name`s but not UI nodes: a scenario drags one with `DragWorld` from a
+  point on it. A circular pattern's is straight, along the turn at the instance its angle turns
+  to; there is no curved arrow in the app to reuse.
+- A drag is rounded to the next of 1, 2, 5 × 10ⁿ up from 4 px (0.5 mm and 1° at 12 px/mm): no
+  other drag in the app rounds, but an unrounded 14.917 mm in the dialog is no use to anyone.
+- A press on an arrow or on one of the draft's numbers is not a pick: `sketch_tools` leaves it
+  alone (`sketch_pattern::takes_press`), so the dialog's Entities, Direction and Center fields
+  fill as before from every other click.
+- Scenario `sketch_pattern_arrows`.

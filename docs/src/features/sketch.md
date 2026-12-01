@@ -126,6 +126,14 @@ dimension's value; a count of 1 in every direction deletes the pattern's copies.
 are the pattern's own, not dimensions: they do not constrain the sketch. Selecting one of a
 pattern's entities and choosing the Pattern tool again opens its dialog too.
 
+While the pattern's dialog is open, for a new pattern or one being changed, the same numbers
+show for the pattern as the dialog has it and can be changed in the same way, and each direction
+has a **drag arrow** just beyond the original's first copy: drag it along its direction to set
+the distance (rounded to a step that suits the zoom; type the value for an exact one). Dragged
+back through the original, the direction flips. The second direction shows `1×` and an arrow
+at the original until it has a count: set that `1×` to 2 or more to make a grid. A circular
+pattern's arrow is dragged round the centre to set the angle.
+
 <kbd>Esc</kbd> leaves the active tool; pressed again, it clears the selection. It never leaves
 the sketch itself.
 

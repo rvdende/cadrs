@@ -19,14 +19,27 @@
 //!   ([`SketchOp::EditPattern`]), and a count of 1 everywhere deletes the pattern and its
 //!   copies ([`SketchOp::DeletePattern`]).
 //!
+//! - **Drag arrows**: while the dialog is open each linear direction has an arrow on the sketch
+//!   (the app's manipulator arrow, [`crate::manipulator::Arrow3d`]), just beyond the seed's first
+//!   neighbour and pointing along the direction; dragging it sets that direction's distance in
+//!   the dialog, rounded to a step that suits the zoom ([`cadrs_sketch::pattern::drag_step`]).
+//!   Dragged back through the seed the distance is negative (the direction flipped); onto the
+//!   seed, where it would be nothing, the last distance stays. The second direction's arrow
+//!   stands at the seed while that direction has one instance. A circular pattern's arrow
+//!   stands beyond the instance its angle turns to and is dragged round the centre. A press on
+//!   an arrow is the arrow's; any other click still fills the dialog's fields. Their `Name`s:
+//!   `sketch-pattern-arrow`, `sketch-pattern-arrow-2`, `sketch-pattern-arrow-angle` (3D
+//!   entities, not UI nodes: a scenario drags one from a point on it, `DragWorld`).
 //! - **On the sketch** a pattern shows a marker beside its seed and its numbers (counts,
 //!   spacings, angle), each of which opens or edits it there: `sketch_pattern_labels`.
 //!
 //! The copies follow the seed as the solver moves it: see [`cadrs_sketch::pattern`].
 
+use bevy::picking::hover::HoverMap;
+use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use cadrs_sketch::hit::curve_polyline;
-use cadrs_sketch::pattern::{Direction, PatternKind, pattern_of_curve};
+use cadrs_sketch::pattern::{Direction, PatternField, PatternKind, Seed, pattern_of_curve};
 use cadrs_sketch::units::{Quantity, eval, format_with_unit};
 use cadrs_sketch::{
     CurveId, CurveKind, CurveRef, PatternId, PlaneFrame, PointId, PointRef, Sketch, SketchEntity,
@@ -52,7 +65,7 @@ impl Plugin for SketchPatternPlugin {
         app.init_resource::<PatternTool>()
             .add_systems(
                 Update,
-                (follow_tool, sync_dialog)
+                (arrow_pointer, follow_tool, sync_dialog, sync_arrows)
                     .chain()
                     .after(SketchToolsSet)
                     .run_if(in_state(PartStudioMode::Sketching))
@@ -294,6 +307,10 @@ fn extent(s: &Sketch, curves: &[CurveId], points: &[PointId]) -> (f64, f64) {
 #[derive(Resource, Debug, Default)]
 pub struct PatternTool {
     pub draft: Option<Draft>,
+    /// The arrow being dragged.
+    pub drag: Option<ArrowDrag>,
+    /// The arrow under the pointer.
+    pub hot: Option<PatternField>,
     /// The tool last frame (a Pattern tool chosen opens the dialog).
     last: SketchTool,
 }
@@ -681,11 +698,14 @@ fn sync_dialog(
 fn close(
     mut state: ResMut<PatternTool>,
     q: Query<Entity, With<PatternDialogRoot>>,
+    q_arrows: Query<Entity, With<ArrowNode>>,
     mut commands: Commands,
 ) {
     state.draft = None;
+    state.drag = None;
+    state.hot = None;
     state.last = SketchTool::Select;
-    for e in &q {
+    for e in q.iter().chain(&q_arrows) {
         commands.entity(e).try_despawn();
     }
 }
@@ -851,6 +871,274 @@ fn on_remove(
 }
 
 // ---------------------------------------------------------------------------------------------
+// The drag arrows
+
+/// An arrow's length on screen, and how near it (px) the pointer picks it.
+pub const ARROW_PX: f32 = 46.0;
+const ARROW_PICK: f32 = 8.0;
+/// The least move of the pointer (px) that changes a dragged value.
+const DRAG_PX: f64 = 4.0;
+
+/// One of the dialog's drag arrows: the number it sets, its foot and the way it points (the
+/// sketch's mm; a unit vector).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DraftArrow {
+    pub field: PatternField,
+    pub base: cadrs_sketch::Vec2,
+    pub dir: cadrs_sketch::Vec2,
+}
+
+/// An arrow being dragged: its number, where the drag began (the sketch's mm) and the value
+/// it had then.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ArrowDrag {
+    pub field: PatternField,
+    pub from: cadrs_sketch::Vec2,
+    pub start: f64,
+}
+
+/// The draft's arrows: one for each linear direction's distance (the second direction's too
+/// while it has one instance, so it can be found), or one for a circular pattern's angle.
+/// `px` is a pixel in mm.
+pub fn arrows(s: &Sketch, d: &Draft, px: f64) -> Vec<DraftArrow> {
+    let Some(seed) = Seed::of(s, &d.curves, &d.points) else {
+        return Vec::new();
+    };
+    let kind = d.shown_kind();
+    let fields: &[PatternField] = if d.circular {
+        &[PatternField::Angle]
+    } else {
+        &[
+            PatternField::Spacing { second: false },
+            PatternField::Spacing { second: true },
+        ]
+    };
+    fields
+        .iter()
+        .filter_map(|field| {
+            let (base, dir) = cadrs_sketch::pattern::handle(s, &kind, &seed, *field, px)?;
+            Some(DraftArrow {
+                field: *field,
+                base,
+                dir,
+            })
+        })
+        .collect()
+}
+
+/// The draft's arrows on screen: each one's number, foot and tip (px).
+pub fn arrow_spans(
+    s: &Sketch,
+    map: &crate::sketch_tools::ScreenMap,
+    d: &Draft,
+) -> Vec<(PatternField, Vec2, Vec2)> {
+    arrows(s, d, 1.0 / map.px_per_mm() as f64)
+        .into_iter()
+        .map(|a| {
+            let foot = map.to_screen(a.base);
+            let way = (map.to_screen(a.base + a.dir) - foot).normalize_or_zero();
+            (a.field, foot, foot + way * ARROW_PX)
+        })
+        .collect()
+}
+
+/// The arrow under a screen point.
+pub fn arrow_at(overlay: &crate::sketch_glyphs::SketchOverlay, p: Vec2) -> Option<PatternField> {
+    overlay
+        .arrows
+        .iter()
+        .find(|(_, a, b)| {
+            let ab = *b - *a;
+            let t = ((p - *a).dot(ab) / ab.length_squared().max(1e-6)).clamp(0.0, 1.0);
+            (*a + ab * t).distance(p) <= ARROW_PICK
+        })
+        .map(|(f, ..)| *f)
+}
+
+/// True if a press at a screen point is the pattern dialog's own (on one of its arrows, or on
+/// one of its numbers on the sketch) rather than a pick for its fields.
+pub fn takes_press(overlay: &crate::sketch_glyphs::SketchOverlay, p: Vec2) -> bool {
+    arrow_at(overlay, p).is_some()
+        || crate::sketch_pattern_labels::label_at(overlay, p).is_some_and(|l| l.owner.is_none())
+}
+
+/// The draft after an arrow dragged from where `drag` began to `to`: its number changed, or
+/// `None` where the drag gives nothing the pattern can have (the draft stays as it is).
+/// `px` is a pixel in mm.
+pub fn dragged(
+    s: &Sketch,
+    d: &Draft,
+    drag: ArrowDrag,
+    to: cadrs_sketch::Vec2,
+    px: f64,
+) -> Option<Draft> {
+    use cadrs_sketch::pattern::{axis_unit, center_pos, drag_step, dragged_angle, dragged_spacing};
+    let kind = d.shown_kind();
+    let v = match drag.field {
+        PatternField::Spacing { second } => {
+            let axis = axis_unit(s, &kind, second)?;
+            dragged_spacing(drag.start, axis, drag.from, to, drag_step(DRAG_PX * px))?
+        }
+        PatternField::Angle => {
+            let center = center_pos(s, &kind)?;
+            // (The same few pixels, as an angle at the handle's distance.)
+            let r = drag.from.distance(center).max(1e-9);
+            let step = drag_step((DRAG_PX * px / r).to_degrees());
+            dragged_angle(drag.start, center, drag.from, to, step)?
+        }
+        PatternField::Count { .. } => return None,
+    };
+    let mut next = d.clone();
+    next.set_field(drag.field, v);
+    next.kind().validate(s).is_ok().then_some(next)
+}
+
+/// Presses, drags and releases on the arrows.
+#[allow(clippy::too_many_arguments)]
+fn arrow_pointer(
+    mut inputs: MessageReader<PointerInput>,
+    hover_map: Res<HoverMap>,
+    q_area: Query<Entity, With<ViewportArea>>,
+    screen: Res<SketchScreen>,
+    overlay: Res<crate::sketch_glyphs::SketchOverlay>,
+    session: Option<Res<SketchSession>>,
+    doc: Option<Res<ActiveDocument>>,
+    mut state: ResMut<PatternTool>,
+) {
+    let (Some(map), Some(sketch)) = (
+        screen.active,
+        session_sketch(session.as_deref(), doc.as_deref()),
+    ) else {
+        inputs.clear();
+        return;
+    };
+    if state.draft.is_none() {
+        inputs.clear();
+        if state.drag.is_some() || state.hot.is_some() {
+            state.drag = None;
+            state.hot = None;
+        }
+        return;
+    }
+    let over = crate::sketch_tools::over_viewport(&hover_map, &q_area);
+    let px = 1.0 / map.px_per_mm() as f64;
+    for input in inputs.read() {
+        if input.pointer_id != PointerId::Mouse {
+            continue;
+        }
+        let pos = input.location.position;
+        match input.action {
+            PointerAction::Press(PointerButton::Primary) => {
+                let drag = over
+                    .then(|| arrow_at(&overlay, pos))
+                    .flatten()
+                    .and_then(|field| {
+                        let start = state.draft.as_ref()?.shown_kind().value(field)?;
+                        Some(ArrowDrag {
+                            field,
+                            from: map.to_sketch(pos)?,
+                            start,
+                        })
+                    });
+                if state.drag != drag {
+                    state.drag = drag;
+                }
+            }
+            PointerAction::Move { .. } => match state.drag {
+                Some(drag) => {
+                    let next = map
+                        .to_sketch(pos)
+                        .zip(state.draft.as_ref())
+                        .and_then(|(to, d)| dragged(sketch, d, drag, to, px));
+                    if let Some(next) = next
+                        && state.draft.as_ref() != Some(&next)
+                    {
+                        state.draft = Some(next);
+                    }
+                }
+                None => {
+                    let hot = over.then(|| arrow_at(&overlay, pos)).flatten();
+                    if state.hot != hot {
+                        state.hot = hot;
+                    }
+                }
+            },
+            PointerAction::Release(PointerButton::Primary) if state.drag.is_some() => {
+                state.drag = None;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// An arrow's entity.
+#[derive(Component)]
+struct ArrowNode(PatternField);
+
+fn arrow_name(field: PatternField) -> &'static str {
+    match field {
+        PatternField::Spacing { second: true } => "sketch-pattern-arrow-2",
+        PatternField::Angle => "sketch-pattern-arrow-angle",
+        _ => "sketch-pattern-arrow",
+    }
+}
+
+/// Keeps one manipulator arrow per [`DraftArrow`].
+fn sync_arrows(
+    state: Res<PatternTool>,
+    session: Option<Res<SketchSession>>,
+    doc: Option<Res<ActiveDocument>>,
+    screen: Res<SketchScreen>,
+    mut q: Query<(Entity, &ArrowNode, &mut crate::manipulator::Arrow3d)>,
+    mut commands: Commands,
+) {
+    let want: Vec<(DraftArrow, crate::manipulator::Arrow3d)> = match (
+        state.draft.as_ref(),
+        screen.active,
+        session_sketch(session.as_deref(), doc.as_deref()),
+    ) {
+        (Some(d), Some(map), Some(sketch)) => {
+            let frame = map.plane.frame();
+            arrows(sketch, d, 1.0 / map.px_per_mm() as f64)
+                .into_iter()
+                .map(|a| {
+                    let base = world(&frame, a.base);
+                    let hot = state.hot == Some(a.field)
+                        || state.drag.is_some_and(|g| g.field == a.field);
+                    let arrow = crate::manipulator::Arrow3d {
+                        base,
+                        dir: world(&frame, a.base + a.dir) - base,
+                        length_px: ARROW_PX,
+                        hot,
+                    };
+                    (a, arrow)
+                })
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    let mut have = Vec::new();
+    for (e, node, mut arrow) in &mut q {
+        match want.iter().find(|(a, _)| a.field == node.0) {
+            Some((_, w)) => {
+                have.push(node.0);
+                arrow.set_if_neq(*w);
+            }
+            None => commands.entity(e).try_despawn(),
+        }
+    }
+    for (a, w) in want {
+        if !have.contains(&a.field) {
+            commands.spawn((
+                crate::manipulator::arrow(arrow_name(a.field), w),
+                ArrowNode(a.field),
+                DespawnOnExit(AppState::Document),
+            ));
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // The preview
 
 /// What the preview last drew, so it is worked out again only when the draft or the sketch
@@ -937,6 +1225,105 @@ fn world(frame: &PlaneFrame, p: cadrs_sketch::Vec2) -> Vec3 {
 mod tests {
     use super::*;
     use cadrs_sketch::Vec2;
+
+    /// #346: the dialog's arrows. One for each direction's distance, the second direction's
+    /// even at a count of 1; dragging one changes the draft's distance (rounded to the drag's
+    /// step, negative back through the seed, the last one kept where it would be nothing), and
+    /// a count typed on the sketch turns the second direction on.
+    #[test]
+    fn the_arrows_drag_the_drafts_distances() {
+        let mut s = Sketch::new();
+        SketchOp::AddCircle {
+            center: Vec2::new(10.0, 20.0),
+            radius: 2.0,
+            construction: false,
+        }
+        .apply(&mut s)
+        .unwrap();
+        let hole = s.curves.keys().next().unwrap();
+        let mut d = Draft::new(&s, false, vec![hole], vec![]);
+        d.first.spacing = 10.0;
+        let px = 0.1;
+        let first = PatternField::Spacing { second: false };
+        let second = PatternField::Spacing { second: true };
+        let a = arrows(&s, &d, px);
+        assert_eq!(
+            a.iter().map(|a| a.field).collect::<Vec<_>>(),
+            [first, second]
+        );
+        // Beyond the first neighbour (at 20), along X; the second at the seed, along Y.
+        assert!(
+            a[0].base.distance(Vec2::new(22.8, 20.0)) < 1e-9,
+            "{:?}",
+            a[0]
+        );
+        assert_eq!(a[0].dir, Vec2::new(1.0, 0.0));
+        assert!(
+            a[1].base.distance(Vec2::new(10.0, 22.8)) < 1e-9,
+            "{:?}",
+            a[1]
+        );
+        // The numbers shown: both counts (the second 1×) and the first distance.
+        assert_eq!(
+            d.shown_kind().fields(),
+            [
+                PatternField::Count { second: false },
+                first,
+                PatternField::Count { second: true }
+            ]
+        );
+        // 5 mm along: 15 mm (the step is 0.5 mm at this zoom: 4 px are 0.4 mm).
+        let drag = ArrowDrag {
+            field: first,
+            from: Vec2::new(24.0, 20.0),
+            start: 10.0,
+        };
+        let next = dragged(&s, &d, drag, Vec2::new(29.1, 23.0), px).unwrap();
+        assert_eq!(next.first.spacing, 15.0);
+        assert_eq!(next.second, d.second);
+        // Back through the seed: the other side. Onto it: nothing changes.
+        let back = dragged(&s, &d, drag, Vec2::new(2.0, 20.0), px).unwrap();
+        assert_eq!(back.first.spacing, -12.0);
+        assert_eq!(arrows(&s, &back, px)[0].dir, Vec2::new(-1.0, 0.0));
+        assert!(dragged(&s, &d, drag, Vec2::new(14.0, 20.0), px).is_none());
+        // The second direction's arrow sets its distance while it has one instance; a count
+        // above 1 (typed on its label) then turns it on with that distance.
+        let drag2 = ArrowDrag {
+            field: second,
+            from: Vec2::new(10.0, 24.0),
+            start: d.second.spacing,
+        };
+        let mut up = dragged(&s, &d, drag2, Vec2::new(10.0, 28.0), px).unwrap();
+        assert_eq!(up.second.spacing, d.second.spacing + 4.0);
+        assert_eq!(preview(&s, &up).len(), 2);
+        up.set_field(PatternField::Count { second: true }, 3.0);
+        assert_eq!(preview(&s, &up).len(), 8);
+        assert!(matches!(
+            up.kind(),
+            PatternKind::Linear {
+                second: Some(Direction { count: 3, .. }),
+                ..
+            }
+        ));
+        // Circular: one arrow, dragged round the centre.
+        let mut c = Draft::new(&s, true, vec![hole], vec![]);
+        c.count = 4;
+        c.angle = 90.0;
+        let a = arrows(&s, &c, px);
+        assert_eq!(a.len(), 1);
+        assert_eq!(a[0].field, PatternField::Angle);
+        let from = Vec2::new(10.0, 0.0);
+        let turn = ArrowDrag {
+            field: PatternField::Angle,
+            from,
+            start: 90.0,
+        };
+        // A quarter turn back: 0° is refused; an eighth: 45°.
+        assert!(dragged(&s, &c, turn, Vec2::new(0.0, -10.0), px).is_none());
+        let to = Vec2::new(10.0, -10.0);
+        let next = dragged(&s, &c, turn, to, px).unwrap();
+        assert!((next.angle - 45.0).abs() < 1e-9, "{}", next.angle);
+    }
 
     /// #346: the dialog's draft makes one AddPattern of what was selected, and on a pattern
     /// it edits (or, at a count of 1, deletes) that pattern.
