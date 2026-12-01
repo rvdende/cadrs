@@ -795,6 +795,10 @@ fn on_number(
             } else {
                 slot.0 = value;
             }
+            // Issue 389: one typed past the other swaps them, so the fields show the range.
+            if slot.0 > slot.1 {
+                *slot = (slot.1, slot.0);
+            }
         }
         _ => {}
     });
