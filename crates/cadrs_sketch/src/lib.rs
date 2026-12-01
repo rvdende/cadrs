@@ -1309,6 +1309,26 @@ impl PartialEq for Sketch {
 }
 
 impl Sketch {
+    /// Whether any dimension's label has been put somewhere ([`Dimension::offset`],
+    /// [`Dimension::along`]).
+    pub fn has_label_places(&self) -> bool {
+        self.dimensions
+            .values()
+            .any(|d| d.offset != 0.0 || d.along != 0.0)
+    }
+
+    /// The sketch with every dimension's label where a new one's is: what the sketch draws and
+    /// what is built from it, without where its dimensions happen to be written. Two sketches
+    /// that differ only there are the same geometry.
+    pub fn without_label_places(&self) -> Sketch {
+        let mut s = self.clone();
+        for d in s.dimensions.values_mut() {
+            d.offset = 0.0;
+            d.along = 0.0;
+        }
+        s
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
