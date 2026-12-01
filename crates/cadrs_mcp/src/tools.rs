@@ -895,6 +895,102 @@ pub struct SetMateValues {
     pub values: Vec<MateValueParam>,
 }
 
+/// A turn about an axis through an instance's origin.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Turn {
+    /// The axis, [x, y, z] in the assembly's coordinates.
+    pub axis: [f64; 3],
+    /// Degrees, right-handed about the axis.
+    pub angle: f64,
+}
+
+/// Places an instance of an assembly.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct MoveInstance {
+    /// The Assembly tab's name; omitted: the active tab.
+    #[serde(default)]
+    pub assembly: Option<String>,
+    /// The instance's name ("Plate <1>", as get_assembly lists it) or id.
+    pub instance: String,
+    /// Where the instance's origin goes in the assembly, [x, y, z] in mm (with `relative`: how
+    /// far it moves); omitted: it stays.
+    #[serde(default)]
+    pub translation: Option<[f64; 3]>,
+    /// Its orientation: its Part Studio's own, turned about the axis (with `relative`: turned
+    /// further from how it is, about its origin); omitted: it stays.
+    #[serde(default)]
+    pub rotation: Option<Turn>,
+    /// The translation and rotation are from where the instance is, not from the assembly's
+    /// origin; default false.
+    #[serde(default)]
+    pub relative: bool,
+}
+
+/// Instances of an assembly, by name.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DeleteInstances {
+    /// The Assembly tab's name; omitted: the active tab.
+    #[serde(default)]
+    pub assembly: Option<String>,
+    /// The instances, by name as get_assembly lists them ("Plate <1>") or id.
+    pub instances: Vec<String>,
+}
+
+/// Fixes, frees, hides or shows instances of an assembly.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SetInstances {
+    /// The Assembly tab's name; omitted: the active tab.
+    #[serde(default)]
+    pub assembly: Option<String>,
+    /// The instances, by name as get_assembly lists them ("Plate <1>") or id.
+    pub instances: Vec<String>,
+    /// Fixed in place (the solver keeps them put, as ground); omitted: as they are.
+    #[serde(default)]
+    pub fixed: Option<bool>,
+    /// Hidden; omitted: as they are.
+    #[serde(default)]
+    pub hidden: Option<bool>,
+}
+
+/// Mate features of an assembly, by name.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DeleteMates {
+    /// The Assembly tab's name; omitted: the active tab.
+    #[serde(default)]
+    pub assembly: Option<String>,
+    /// The mate features' names, as get_assembly lists them.
+    pub mates: Vec<String>,
+}
+
+/// Changes a mate of an assembly.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SetMate {
+    /// The Assembly tab's name; omitted: the active tab.
+    #[serde(default)]
+    pub assembly: Option<String>,
+    /// The mate's name, as get_assembly lists it.
+    pub mate: String,
+    /// Its new name; omitted: as it is.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Suppressed (kept in the list, ignored by the solver); omitted: as it is.
+    #[serde(default)]
+    pub suppressed: Option<bool>,
+    /// Its first connector, replaced by this frame; omitted: as it is.
+    #[serde(default)]
+    pub a: Option<MateFrame>,
+    /// Its second connector, replaced by this frame; omitted: as it is.
+    #[serde(default)]
+    pub b: Option<MateFrame>,
+    /// Limits of the mate's first motion: [min, max] in degrees for an angle (Revolute), mm
+    /// for a translation (Slider); omitted: as they are.
+    #[serde(default)]
+    pub limits: Option<[f64; 2]>,
+    /// Removes the mate's limits; default false.
+    #[serde(default)]
+    pub no_limits: bool,
+}
+
 /// An axis of a machine to change, found by its mate.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct MachineAxisParam {

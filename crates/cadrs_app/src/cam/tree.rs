@@ -79,6 +79,7 @@ pub(super) fn rows_of(
     cam: &CamStudio,
     ui: &CamUi,
     computed: &Computed,
+    collisions: &super::collisions::Collisions,
 ) -> (Vec<RowSnap>, Vec<RowSnap>) {
     let mut jobs = Vec::new();
     let active = cam.active().map(|j| j.id);
@@ -166,16 +167,21 @@ pub(super) fn rows_of(
                             .current(o.id)
                             .map(|d| d.toolpath.warnings.clone())
                             .unwrap_or_default();
+                        // (Calculated, but it runs into something: red too, with what.)
+                        let collides = collisions
+                            .problem(o.id, &o.name)
+                            .filter(|_| st.problem().is_none());
                         tip = st
                             .problem()
                             .map(String::from)
+                            .or_else(|| collides.clone())
                             .or_else(|| (!warnings.is_empty()).then(|| warnings.join("\n")));
                         warn = !warnings.is_empty() && st.problem().is_none();
                         let short = st.short();
                         (
                             o.name.clone(),
                             Some(if warn { format!("⚠ {short}") } else { short }),
-                            st.problem().is_some(),
+                            st.problem().is_some() || collides.is_some(),
                             Some(!o.hidden),
                         )
                     }
@@ -231,6 +237,7 @@ pub(super) fn rebuild_tree(
     doc: Option<Res<ActiveDocument>>,
     ui: Res<CamUi>,
     computed: Res<Computed>,
+    collisions: Res<super::collisions::Collisions>,
     q_tree: Query<Entity, With<CamTree>>,
     theme: Res<Theme>,
     mut last: Local<TreeSnap>,
@@ -244,7 +251,7 @@ pub(super) fn rebuild_tree(
     let Some((_, cam)) = active_cam(&doc) else {
         return;
     };
-    let (jobs, comps) = rows_of(cam, &ui, &computed);
+    let (jobs, comps) = rows_of(cam, &ui, &computed, &collisions);
     let snap = TreeSnap {
         tree: Some(tree),
         components: comps.len(),

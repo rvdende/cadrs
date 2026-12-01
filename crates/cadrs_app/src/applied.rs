@@ -636,8 +636,10 @@ impl AppliedSession {
                 sketch_curves: true,
                 ..none
             },
+            // The cylinder's end edge, or the cylinder itself (#377).
             AppliedField::ThreadEdge => PickFilter {
                 edges: true,
+                faces: true,
                 ..none
             },
             AppliedField::FramePath => PickFilter {

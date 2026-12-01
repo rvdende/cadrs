@@ -80,6 +80,8 @@ pub mod wrap_ui;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod mcp_assembly;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod mcp_board;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp_button;
@@ -109,6 +111,7 @@ pub mod rebuild_indicator;
 pub mod rebuild_rows;
 pub mod reference_manager;
 pub mod region_select;
+pub mod rename_key;
 pub mod render_ui;
 pub mod repair;
 pub mod replace_reference;
@@ -1101,6 +1104,7 @@ impl Plugin for CadrsAppPlugin {
                 variables_ui::VariablesPlugin,
                 node_view::NodeViewPlugin,
                 hide_key::HideKeyPlugin,
+                rename_key::RenameKeyPlugin,
                 variable_studio_ui::VariableStudioUiPlugin,
                 scale_ui::ScalePlugin,
                 threads_ui::ThreadsPlugin,

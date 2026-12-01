@@ -9,7 +9,10 @@
 
 use std::f64::consts::PI;
 
-use cadrs_core::advanced::{LoftCondition, LoftFeature, LoftProfile, PathRef, SweepFeature};
+use cadrs_core::advanced::{
+    LoftCondition, LoftFeature, LoftProfile, PathRef, SweepFeature, SweepScale, SweepTwist,
+    TwistType,
+};
 use cadrs_core::applied::{
     DomeFeature, EdgeOrFace, EdgePoint, FilletFeature, HoleFeature, HolePoint, PartialBound,
     VertexRadius,
@@ -1620,6 +1623,84 @@ fn sweep_takes_a_whole_sketch_like_its_regions() {
         }),
     );
     close(d.volume(), PI * 25.0 * 50.0, 1e-4);
+}
+
+#[test]
+fn a_sweep_twists_and_scales_along_its_path() {
+    // A 10 mm square on Top swept 50 mm up a vertical line. Scaled to half at the end it is the
+    // frustum 50/3·(100 + 25 + 50); twisted a quarter turn its sections are still the square,
+    // 100·50, and its four sides are no longer flat; a pitch of 200 mm over the 50 mm is that
+    // same quarter turn.
+    let mut d = Doc::new();
+    let v = Vec2::new;
+    let c = d.sketch(
+        PlaneRef::Top,
+        vec![SketchOp::AddPolyline {
+            points: vec![v(-5.0, -5.0), v(5.0, -5.0), v(5.0, 5.0), v(-5.0, 5.0)],
+            closed: true,
+            construction: false,
+            label: "Add line",
+        }],
+    );
+    let path = d.sketch(
+        PlaneRef::Front,
+        vec![SketchOp::AddPolyline {
+            points: vec![v(0.0, 0.0), v(0.0, 50.0)],
+            closed: false,
+            construction: false,
+            label: "Add line",
+        }],
+    );
+    let plain = SweepFeature {
+        sketches: vec![c],
+        path: vec![PathRef::Sketch(path)],
+        ..SweepFeature::default()
+    };
+    let f = d.add(AddFeature {
+        element: d.el,
+        feature: FeatureId::new(),
+        base_name: "Sweep".into(),
+        kind: FeatureKind::Sweep(plain.clone()),
+    });
+    close(d.volume(), 5000.0, 1e-6);
+    let flat = d.parts()[0].mass.unwrap().surface_area;
+    close(flat, 2.0 * 100.0 + 4.0 * 500.0, 1e-6);
+    d.set(
+        f,
+        FeatureKind::Sweep(SweepFeature {
+            scale: Some(SweepScale {
+                factor: 0.5,
+                expr: "0.5".into(),
+            }),
+            ..plain.clone()
+        }),
+    );
+    close(d.volume(), 50.0 / 3.0 * 175.0, 1e-4);
+    let twist = |kind, value: f64, ccw| SweepFeature {
+        twist: Some(SweepTwist {
+            kind,
+            value,
+            expr: value.to_string(),
+            ccw,
+        }),
+        ..plain.clone()
+    };
+    let mut areas = Vec::new();
+    for t in [
+        twist(TwistType::Angle, 90.0, true),
+        twist(TwistType::Angle, 90.0, false),
+        twist(TwistType::Turns, 0.25, true),
+        twist(TwistType::Pitch, 200.0, true),
+    ] {
+        d.set(f, FeatureKind::Sweep(t));
+        close(d.volume(), 5000.0, 1e-3);
+        areas.push(d.parts()[0].mass.unwrap().surface_area);
+    }
+    // The twisted sides are larger than the flat ones, and alike however the turn is given.
+    assert!(areas[0] > flat + 1.0, "{areas:?} against {flat}");
+    for a in &areas[1..] {
+        close(*a, areas[0], 1e-6);
+    }
 }
 
 #[test]

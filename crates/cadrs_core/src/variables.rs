@@ -268,6 +268,19 @@ pub fn slots(kind: &mut FeatureKind, f: &mut dyn FnMut(Slot<'_>)) {
         FeatureKind::Dome(x) => s("Height", &mut x.height_expr, &mut x.height, L),
         FeatureKind::Sketch3d(_) => {}
         FeatureKind::Wrap(x) => s("Depth", &mut x.depth_expr, &mut x.depth, L),
+        FeatureKind::Sweep(x) => {
+            if let Some(t) = &mut x.twist {
+                let q = match t.kind {
+                    crate::advanced::TwistType::Turns => C,
+                    crate::advanced::TwistType::Angle => A,
+                    crate::advanced::TwistType::Pitch => L,
+                };
+                s("Twist", &mut t.expr, &mut t.value, q);
+            }
+            if let Some(k) = &mut x.scale {
+                s("Scale", &mut k.expr, &mut k.factor, C);
+            }
+        }
         FeatureKind::DirectEdit(x) if x.kind == crate::direct_edit::DirectEditKind::MoveFace => {
             s("Distance", &mut x.distance_expr, &mut x.distance, L)
         }
@@ -679,7 +692,6 @@ pub fn slots(kind: &mut FeatureKind, f: &mut dyn FnMut(Slot<'_>)) {
         | FeatureKind::ProjectCurve(_)
         | FeatureKind::Sketch(_)
         | FeatureKind::DeletePart(_)
-        | FeatureKind::Sweep(_)
         | FeatureKind::Split(_)
         | FeatureKind::Mirror(_)
         | FeatureKind::Import(_)

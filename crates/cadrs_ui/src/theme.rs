@@ -359,7 +359,7 @@ impl Theme {
             tab_bar_height: 29.0,
             sidebar_width: 202.0,
 
-            tooltip_delay: Duration::from_millis(500),
+            tooltip_delay: Duration::from_millis(300),
             caret_blink_period: Duration::from_secs(1),
             fade_duration: Duration::from_millis(150),
         }

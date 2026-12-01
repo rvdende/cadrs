@@ -91,6 +91,11 @@ pub enum Call {
     ImportFile(ImportFile),
     AddMate(AddMate),
     SetMateValues(SetMateValues),
+    MoveInstance(MoveInstance),
+    DeleteInstances(DeleteInstances),
+    SetInstances(SetInstances),
+    DeleteMates(DeleteMates),
+    SetMate(SetMate),
     GetMachine(AssemblyName),
     SetMachine(SetMachine),
     JogMachine(JogMachine),
@@ -456,8 +461,9 @@ impl Cadrs {
 
     #[tool(
         description = "Describe an Assembly tab: its instances (name, id, source tab and part, position \
-        in mm, fixed, hidden, suppressed) and its mate features, each with its position; a mate that \
-        doesn't hold where the parts are (it can't hold with the others) has misses_mm, how far off it is."
+        in mm, fixed, hidden, suppressed) and its mate features, each with its position, its two connectors (a and b: the instance \
+        and, for a connector at a frame, its origin and axes in the instance's own coordinates) and its limits; \
+        a mate that doesn't hold where the parts are (it can't hold with the others) has misses_mm, how far off it is."
     )]
     async fn get_assembly(
         &self,
@@ -468,7 +474,7 @@ impl Cadrs {
 
     #[tool(
         description = "Insert into an assembly a whole Part Studio (one rigid instance of all its parts) \
-        or one of its parts, at a position (mm; omitted: the origin, so the parts sit where they are in their \
+        or one of its parts (by the name its Parts list shows, or its first name, \"Part 1\"), at a position (mm; omitted: the origin, so the parts sit where they are in their \
         Part Studio), optionally fixed. One undo step. Returns the assembly as get_assembly does."
     )]
     async fn insert_instance(
@@ -522,6 +528,65 @@ impl Cadrs {
         Parameters(p): Parameters<SetMateValues>,
     ) -> Result<CallToolResult, ErrorData> {
         self.call(Call::SetMateValues(p)).await
+    }
+
+    #[tool(
+        description = "Place an instance of an assembly: its origin's position (mm) and its orientation (a \
+        turn about an axis from its Part Studio's own), or with relative both from where it is. The mates \
+        are not solved, so the instance goes exactly there: a mate that no longer holds has misses_mm in \
+        the reply (set_mate moves its connector). One undo step. Returns the assembly as get_assembly does."
+    )]
+    async fn move_instance(
+        &self,
+        Parameters(p): Parameters<MoveInstance>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::MoveInstance(p)).await
+    }
+
+    #[tool(
+        description = "Delete instances of an assembly, with the mates that need them. One undo step. \
+        Returns the assembly as get_assembly does."
+    )]
+    async fn delete_instances(
+        &self,
+        Parameters(p): Parameters<DeleteInstances>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::DeleteInstances(p)).await
+    }
+
+    #[tool(
+        description = "Fix or free instances of an assembly (fixed: the solver keeps them put), and hide or \
+        show them. One undo step. Returns the assembly as get_assembly does."
+    )]
+    async fn set_instances(
+        &self,
+        Parameters(p): Parameters<SetInstances>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::SetInstances(p)).await
+    }
+
+    #[tool(
+        description = "Delete mate features of an assembly, by name. The instances stay where they are. One \
+        undo step. Returns the assembly as get_assembly does."
+    )]
+    async fn delete_mates(
+        &self,
+        Parameters(p): Parameters<DeleteMates>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::DeleteMates(p)).await
+    }
+
+    #[tool(
+        description = "Change a mate of an assembly: rename it, suppress or unsuppress it, replace a \
+        connector with a frame in its instance's own coordinates (as add_mate's), set or remove its limits. \
+        The assembly is then solved, as after add_mate (solved, broken). One undo step. Returns the \
+        assembly as get_assembly does."
+    )]
+    async fn set_mate(
+        &self,
+        Parameters(p): Parameters<SetMate>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::SetMate(p)).await
     }
 
     #[tool(
