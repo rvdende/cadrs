@@ -49,7 +49,7 @@ PERF = re.compile(
     r"^perf (\S+): frames (\d+), mean ([\d.]+) ms, median ([\d.]+) ms, "
     r"p95 ([\d.]+) ms, max ([\d.]+) ms"
 )
-BENCH = re.compile(r"^bench ([a-z ]+): ([\d.]+) (ms|MB|parts)")
+BENCH = re.compile(r"^bench ([a-z ]+): ([\d.]+) (ms|MB|parts|features)")
 
 
 def moves(count, x0, y0, x1, y1):

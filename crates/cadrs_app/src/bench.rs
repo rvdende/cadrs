@@ -12,6 +12,9 @@
 //! - **load**: reading it back.
 //!
 //! The frames after that are the scenario's to measure (`MeasureStart`/`MeasureEnd`).
+//!
+//! `bench-studio <parts> [holes=<n>]` opens a Part Studio of that many plates with holes
+//! instead ([`studio`]).
 
 use bevy::prelude::*;
 use cadrs_core::samples::bench::{self, Spec};
@@ -79,6 +82,40 @@ pub fn assembly(world: &mut World, spec: Spec) {
     active.active = Some(bench::ASSEMBLY);
     world.insert_resource(active);
     report("open", t);
+}
+
+/// `bench-studio <parts> [holes=<n>]`: opens a Part Studio of that many plates, each with `holes`
+/// pockets ([`cadrs_core::samples::scale::studio_features`]: 3 + 2 per hole features a plate).
+/// The rebuild is the frames' to measure: the document is open when it has finished.
+pub fn studio(world: &mut World, args: &str) -> Result<(), String> {
+    let (mut parts, mut holes) = (None, 4usize);
+    for word in args.split_whitespace() {
+        let number = |v: &str| {
+            v.replace('_', "")
+                .parse::<usize>()
+                .map_err(|e| format!("{word:?}: {e}"))
+        };
+        match word.split_once('=') {
+            Some(("holes", v)) => holes = number(v)?,
+            Some((key, _)) => return Err(format!("unknown argument {key:?}")),
+            None => parts = Some(number(word)?),
+        }
+    }
+    let parts = parts.ok_or("how many parts?")?;
+    let t = web_time::Instant::now();
+    let mut doc = cadrs_core::Document::empty(format!("Benchmark ({parts} parts)"));
+    let mut studio = cadrs_core::document::Element::part_studio("Plates");
+    if let cadrs_core::document::ElementKind::PartStudio { features, .. } = &mut studio.kind {
+        *features = cadrs_core::samples::scale::studio_features(parts, holes);
+        println!("bench shown: {parts} parts");
+        println!("bench features: {} features", features.len());
+    }
+    doc.elements.push(studio);
+    report("build", t);
+    let t = web_time::Instant::now();
+    world.insert_resource(crate::ActiveDocument::new(doc));
+    report("open", t);
+    Ok(())
 }
 
 #[cfg(test)]

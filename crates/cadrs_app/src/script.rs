@@ -618,6 +618,15 @@ fn run_script_commands(mut msgs: MessageReader<ScriptCommand>, mut commands: Com
         }
         // Issue 400: an assembly of any size, with what the app does with it timed
         // ([`crate::bench`]).
+        if let Some(args) = m.0.strip_prefix("bench-studio") {
+            let args = args.to_string();
+            commands.queue(move |world: &mut World| {
+                if let Err(e) = crate::bench::studio(world, &args) {
+                    warn!("bench-studio: {e}");
+                }
+            });
+            continue;
+        }
         if let Some(args) = m.0.strip_prefix("bench-assembly") {
             match crate::bench::parse(args) {
                 Ok(spec) => commands.queue(move |world: &mut World| {
