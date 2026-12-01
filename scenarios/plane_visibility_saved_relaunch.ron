@@ -1,0 +1,32 @@
+// #204: the second half of plane_visibility_saved, in a new app instance on the documents that
+// scenario saved (`data_from`; run plane_visibility_saved first). "Planes" opens with Front
+// still hidden; P then hides the other two and P again shows all three. A new document made
+// while Front is hidden in "Planes" shows all three: the setting is the document's own.
+Scenario(
+    start: Some("landing"),
+    data_from: Some("plane_visibility_saved"),
+    steps: [
+        WaitFor("doc-row-0"),
+        DoubleClick(ui("doc-name-0")),
+        WaitFor("document-shell"),
+        ExpectValue("plane-shown Front", 0),
+        ExpectValue("plane-shown Top", 1),
+        ExpectValue("plane-shown Right", 1),
+        Click(ui("app-menu")),
+        Click(ui("app-documents")),
+        WaitFor("doc-row-0"),
+        Click(ui("create")),
+        WaitFor("new-document"),
+        Click(ui("new-document")),
+        WaitFor("new-document-dialog"),
+        Type("Other"),
+        Key("Enter"),
+        WaitFor("document-shell"),
+        ExpectValue("planes-shown", 3),
+        Hover(ui("view-cube-image")),
+        Key("P"),
+        ExpectValue("planes-shown", 0),
+        Key("P"),
+        ExpectValue("planes-shown", 3),
+    ],
+)
