@@ -32,8 +32,8 @@ use cadrs_sketch::{
 use cadrs_ui::i18n::{tr, tr_with};
 use cadrs_ui::prelude::*;
 use cadrs_ui::{
-    FeatureDialogAccept, FeatureDialogCancel, NumberField, NumberFieldCommit, SelectionList,
-    SelectionListActivate, SelectionListRemove,
+    CheckboxChange, FeatureDialogAccept, FeatureDialogCancel, NumberField, NumberFieldCommit,
+    OptionRow, SelectionList, SelectionListActivate, SelectionListRemove,
 };
 
 use crate::sketch::{ActiveSketchTool, PartStudioMode, SketchSession, SketchTool};
@@ -66,6 +66,7 @@ impl Plugin for SketchPatternPlugin {
             .add_observer(on_accept)
             .add_observer(on_cancel)
             .add_observer(on_number)
+            .add_observer(on_checkbox)
             .add_observer(on_activate)
             .add_observer(on_remove);
     }
@@ -95,6 +96,8 @@ pub struct Draft {
     pub center: PointRef,
     pub count: u32,
     pub angle: f64,
+    /// The angle is the whole span (the usual), not the turn between instances.
+    pub equal_spacing: bool,
 }
 
 impl Draft {
@@ -118,15 +121,18 @@ impl Draft {
                 axis: CurveRef::XAxis,
                 spacing: step(w),
                 count: 3,
+                centered: false,
             },
             second: Direction {
                 axis: CurveRef::YAxis,
                 spacing: step(h),
                 count: 1,
+                centered: false,
             },
             center: PointRef::Origin,
             count: 3,
             angle: 360.0,
+            equal_spacing: true,
         }
     }
 
@@ -146,11 +152,13 @@ impl Draft {
                 center,
                 count,
                 angle,
+                equal_spacing,
             } => {
                 d.circular = true;
                 d.center = center;
                 d.count = count;
                 d.angle = angle;
+                d.equal_spacing = equal_spacing;
             }
         }
         Some(d)
@@ -162,6 +170,7 @@ impl Draft {
                 center: self.center,
                 count: self.count.max(1),
                 angle: self.angle,
+                equal_spacing: self.equal_spacing,
             }
         } else {
             PatternKind::Linear {
@@ -486,6 +495,15 @@ fn dialog(t: &Theme, d: &Draft) -> impl Bundle {
                         .label_width(label)
                         .build(&tb),
                 );
+                // As the part Pattern's: off, the angle is from one instance to the next.
+                b.spawn(
+                    OptionRow::new(
+                        "sketch-pattern-equal-spacing",
+                        tr("model-pattern-equal-spacing"),
+                    )
+                    .checked(d.equal_spacing)
+                    .build(&tb),
+                );
             } else {
                 b.spawn(
                     SelectionList::new("sketch-pattern-direction")
@@ -504,6 +522,12 @@ fn dialog(t: &Theme, d: &Draft) -> impl Bundle {
                     NumberField::new("sketch-pattern-spacing", tr("common-distance"))
                         .text(length(d.first.spacing))
                         .label_width(label)
+                        .build(&tb),
+                );
+                // As the part Pattern's: the seed in the middle of the row.
+                b.spawn(
+                    OptionRow::new("sketch-pattern-centered", tr("model-pattern-centered"))
+                        .checked(d.first.centered)
                         .build(&tb),
                 );
                 b.spawn(
@@ -530,6 +554,11 @@ fn dialog(t: &Theme, d: &Draft) -> impl Bundle {
                             .label_width(label)
                             .build(&tb),
                     );
+                    b.spawn(
+                        OptionRow::new("sketch-pattern-centered-2", tr("model-pattern-centered"))
+                            .checked(d.second.centered)
+                            .build(&tb),
+                    );
                 }
             }
         })
@@ -551,7 +580,7 @@ fn sync_dialog(
         return;
     };
     let key = format!(
-        "{:?}|{}|{}|{:?}|{:?}|{:?}|{:?}|{}|{}|{}",
+        "{:?}|{}|{}|{:?}|{:?}|{:?}|{:?}|{}|{}|{}|{}",
         d.field,
         d.circular,
         d.curves.len() + d.points.len(),
@@ -561,6 +590,7 @@ fn sync_dialog(
         d.center,
         d.count,
         d.angle,
+        d.equal_spacing,
         d.op().is_some(),
     );
     if let Some((e, root)) = q_root.iter().next() {
@@ -695,6 +725,22 @@ fn on_number(ev: On<NumberFieldCommit>, q: Query<&Name>, mut state: ResMut<Patte
                 d.angle = v;
             }
         }
+        _ => {}
+    }
+}
+
+/// An option ticked or cleared: Centered (each direction's) and Equal spacing.
+fn on_checkbox(ev: On<CheckboxChange>, q: Query<&Name>, mut state: ResMut<PatternTool>) {
+    let Ok(name) = q.get(ev.entity) else {
+        return;
+    };
+    let Some(d) = state.draft.as_mut() else {
+        return;
+    };
+    match name.as_str() {
+        "sketch-pattern-centered-checkbox" => d.first.centered = ev.checked,
+        "sketch-pattern-centered-2-checkbox" => d.second.centered = ev.checked,
+        "sketch-pattern-equal-spacing-checkbox" => d.equal_spacing = ev.checked,
         _ => {}
     }
 }
@@ -898,5 +944,39 @@ mod tests {
         // Nothing to pattern: no ✓.
         let empty = Draft::new(&s, true, vec![], vec![]);
         assert!(empty.op().is_none());
+    }
+
+    /// #346: Centered and Equal spacing are off and on in a new draft (the pattern starts at
+    /// the seed, the angle is the whole span), go into the pattern, and come back when the
+    /// dialog opens on it.
+    #[test]
+    fn the_draft_keeps_centered_and_equal_spacing() {
+        let mut s = Sketch::new();
+        SketchOp::AddCircle {
+            center: Vec2::new(10.0, 0.0),
+            radius: 2.0,
+            construction: false,
+        }
+        .apply(&mut s)
+        .unwrap();
+        let hole = s.curves.keys().next().unwrap();
+        let mut d = Draft::new(&s, false, vec![hole], vec![]);
+        assert!(!d.first.centered && !d.second.centered && d.equal_spacing);
+        d.first.centered = true;
+        d.op().unwrap().apply(&mut s).unwrap();
+        let id = s.patterns.keys().next().unwrap();
+        assert_eq!(s.patterns[id].kind.seed(), (1, 0));
+        assert!(Draft::of_pattern(&s, id).unwrap().first.centered);
+        SketchOp::DeletePattern { id }.apply(&mut s).unwrap();
+
+        let mut c = Draft::new(&s, true, vec![hole], vec![]);
+        c.count = 4;
+        c.angle = 30.0;
+        c.equal_spacing = false;
+        c.op().unwrap().apply(&mut s).unwrap();
+        let id = s.patterns.keys().next().unwrap();
+        let back = Draft::of_pattern(&s, id).unwrap();
+        assert!(back.circular && !back.equal_spacing);
+        assert_eq!(back.kind(), s.patterns[id].kind);
     }
 }
