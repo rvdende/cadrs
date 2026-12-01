@@ -276,11 +276,22 @@ fn follow_selection(selection: Res<Selection>, mut ui: ResMut<ExplodeUi>) {
 
 /// Puts the exploded placements of the active view (with the step being edited) into the view.
 fn apply_explode(world: &mut World) {
+    // No exploded view shown (nearly always): nothing is moved, and the assembly isn't
+    // copied to find that out (issue 400: a copy of every instance on every frame).
+    let Some(view) = active_view(world) else {
+        if !world.resource::<super::AssemblyParts>().exploded.is_empty() {
+            world
+                .resource_mut::<super::AssemblyParts>()
+                .exploded
+                .clear();
+        }
+        return;
+    };
+    let view = Some(view);
     let ui = world.resource::<ExplodeUi>().clone();
     let asm = world
         .get_resource::<ActiveDocument>()
         .and_then(|d| d.active_element()?.assembly_model().cloned());
-    let view = active_view(world);
     let want: HashMap<InstanceId, Pose> = match (asm, view) {
         (Some(asm), Some(v)) => {
             let (v, t) = match &ui.editing {

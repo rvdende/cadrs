@@ -3563,11 +3563,18 @@ fn sync_part_meshes(
 
 /// Puts the part meshes (and their hidden lines) where [`PartCache::moved`] draws them, a
 /// pattern copy's shared mesh at the copy's pose ([`PartMesh::pose`]) first.
+#[allow(clippy::type_complexity)]
 fn place_moved_parts(
     cache: Res<PartCache>,
     mut q: Query<(&PartMesh, &mut Transform)>,
     mut q_hidden: Query<(&crate::hidden_edges::HiddenLines, &mut Transform), Without<PartMesh>>,
+    q_new: Query<(), Or<(Changed<PartMesh>, Added<crate::hidden_edges::HiddenLines>)>>,
 ) {
+    // Only when a part moved or a mesh is new: every mesh of a big assembly was placed again
+    // on every frame (issue 400).
+    if !cache.is_changed() && q_new.is_empty() {
+        return;
+    }
     let moved = |id: &PartId| cache.moved.get(id).copied().unwrap_or(Mat4::IDENTITY);
     for (pm, mut t) in &mut q {
         let m = match pm.pose {
@@ -3882,13 +3889,14 @@ fn draw_part_edges(
         Res<crate::analysis::ShadingAnalysis>,
         Res<EdgesOnly>,
     ),
-    (hover_parts, extra, mut lines_cache, mut last, time, mut redraw): (
+    (hover_parts, extra, mut lines_cache, mut last, time, mut redraw, rect): (
         Res<HoverParts>,
         Res<crate::viewport::ExtraHighlight>,
         Local<LinesCache>,
         Local<LastEdges>,
         Res<Time<Real>>,
         MessageWriter<bevy::window::RequestRedraw>,
+        Res<crate::viewport::ViewportRect>,
     ),
     (section, mut retained, mut gizmo_assets, gizmo_store, mut commands): (
         Res<crate::section_view::SectionClip>,
@@ -3903,13 +3911,6 @@ fn draw_part_edges(
     // Each part's lines for this view direction, kept while neither changes (working them out for
     // every part every frame cost a large assembly most of its frame).
     let back = view.view.back();
-    let alive: HashSet<usize> = cache
-        .parts
-        .iter()
-        .chain(cache.tool.iter())
-        .map(|p| std::sync::Arc::as_ptr(&p.solid) as usize)
-        .collect();
-    lines_cache.keep(back, view.view.scale, &alive);
     // While the view turns, and a moment after, the plain edges aren't culled
     // ([`TURN_SETTLE_SECS`]); a frame is asked for until it has rested that long.
     let now = time.elapsed_secs_f64();
@@ -3974,6 +3975,30 @@ fn draw_part_edges(
         turning,
         moving,
         ..*last
+    };
+    // (After the look above: on a frame with nothing new, the parts aren't gone through.)
+    let alive: HashSet<usize> = cache
+        .parts
+        .iter()
+        .chain(cache.tool.iter())
+        .map(|p| std::sync::Arc::as_ptr(&p.solid) as usize)
+        .collect();
+    lines_cache.keep(back, view.view.scale, &alive);
+    // In a big scene, the edges of a part too small on screen to show them, or outside the
+    // view, aren't drawn (issue 400): at a hundred thousand parts they are most of the frame's
+    // work and, a few pixels each, they read as noise. A part hovered, selected or failing
+    // keeps its outline whatever its size.
+    let many = cache.parts.len() > EDGE_LOD_FROM;
+    let reach = rect.0.size().length() / 2.0 + EDGE_MIN_PX;
+    let shows_edges = |part: &Part| -> bool {
+        if !many {
+            return true;
+        }
+        let Some(b) = part.solid.pick_bounds() else {
+            return true;
+        };
+        let across = (v3(b.1) - v3(b.0)).length() / view.view.scale.max(1e-9);
+        across >= EDGE_MIN_PX && near_on_screen(&view.view, &b, Vec2::ZERO, reach)
     };
     // (Changed only from outside: reset when a document closes.)
     let retained = retained.bypass_change_detection();
@@ -4120,7 +4145,8 @@ fn draw_part_edges(
             let outlined = part_hovered
                 || part_selected
                 || (failed_parts.contains(&part.id) && failed.2.is_empty());
-            if !outlined && mode.edges() {
+            let detailed = moved.is_some() || shows_edges(part);
+            if !outlined && mode.edges() && detailed {
                 let cull = opaque && !mode.translucent();
                 match moved {
                     // Drawn moved (a drag): its lines each frame, not in the retained ones.
@@ -4142,7 +4168,7 @@ fn draw_part_edges(
                     }
                 }
             }
-            if mode.edges() {
+            if mode.edges() && detailed {
                 if moved.is_some() {
                     for e in part
                         .solid
@@ -5206,6 +5232,14 @@ pub fn pick_vertex(
         .find(|(_, _, _, p)| visible(cache, view, *p))
         .map(|(d, f, n, _)| (f, n, d))
 }
+
+/// From this many parts on, a part's edges are drawn only where they can be seen
+/// ([`EDGE_MIN_PX`]); a scene of fewer keeps every edge.
+pub const EDGE_LOD_FROM: usize = 2_000;
+
+/// A part this many pixels across (the diagonal of its box) or more shows its edges in a big
+/// scene: below that its edges run together.
+pub const EDGE_MIN_PX: f32 = 14.0;
 
 /// True if a world box, as the (orthographic) view shows it, comes within `px` of a screen
 /// offset.

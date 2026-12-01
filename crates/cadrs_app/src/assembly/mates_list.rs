@@ -110,6 +110,9 @@ pub struct MatesExpanded(pub HashSet<MateId>);
 pub struct InstanceDofs {
     pub dofs: HashMap<InstanceId, u32>,
     key: Option<(ElementId, Assembly)>,
+    /// When the document and the parts last changed, as of the last look: nothing is worked
+    /// out (or copied to compare) until one of them changes again.
+    seen: Option<(u32, u32)>,
 }
 
 /// The cadrs_icons icon of a mate type.
@@ -137,19 +140,39 @@ fn parts_built(world: &World, element: ElementId) -> bool {
 }
 
 fn update_dofs(world: &mut World) {
+    // (Issue 400: the copy of the assembly below, made to compare, was a copy of every
+    // instance on every frame.)
+    let seen = world
+        .get_resource_ref::<ActiveDocument>()
+        .map(|d| d.last_changed().get())
+        .zip(
+            world
+                .get_resource_ref::<PartCache>()
+                .map(|c| c.last_changed().get()),
+        );
+    if seen.is_some() && world.resource::<InstanceDofs>().seen == seen {
+        return;
+    }
     let Some((element, model)) = world
         .get_resource::<ActiveDocument>()
         .and_then(|d| Some((d.active?, d.active_element()?.assembly_model()?.clone())))
     else {
         return;
     };
+    // (Not yet built: looked at again next frame.)
+    if !parts_built(world, element) {
+        return;
+    }
     let dofs = world.resource::<InstanceDofs>();
     if dofs
         .key
         .as_ref()
         .is_some_and(|(e, m)| *e == element && *m == model)
-        || !parts_built(world, element)
     {
+        world
+            .resource_mut::<InstanceDofs>()
+            .bypass_change_detection()
+            .seen = seen;
         return;
     }
     let Some((flat, solids)) = super::mate_dialog::model_and_solids(world) else {
@@ -159,6 +182,7 @@ fn update_dofs(world: &mut World) {
     let mut dofs = world.resource_mut::<InstanceDofs>();
     dofs.dofs = counts;
     dofs.key = Some((element, model));
+    dofs.seen = seen;
 }
 
 /// P3G.5 (ex-dv4, the gap file's Risks): the mates of the active assembly whose entity is gone

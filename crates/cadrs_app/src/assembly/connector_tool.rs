@@ -1230,6 +1230,10 @@ fn outline(
     }
 }
 
+/// When the document, the parts and the assembly's placements last changed: what
+/// [`explicit_connectors`] is made from.
+type ConnectorsKey = (u32, u32, u32);
+
 /// The explicit connectors on the instances (K hides them), the one a mate dialog would take
 /// under the pointer in the hover colour, and a connector row hovered in the Mate Features list.
 #[allow(clippy::too_many_arguments)]
@@ -1248,15 +1252,30 @@ fn draw_explicit_connectors(
     mut halo: Gizmos<ConnectorHaloGizmos>,
     mut line: Gizmos<ConnectorGizmos>,
     mut edges: Gizmos<crate::parts::EdgeHighlightGizmos>,
+    mut kept: Local<Option<(ConnectorsKey, Vec<(MateConnector, ConnectorFrame)>)>>,
 ) {
     let Some(doc) = doc else { return };
     if super::active_assembly(&doc).is_none() {
         return;
     }
     let v = view.view;
-    if shown.0 {
+    // The connectors are drawn every frame but change only with the document, the parts or
+    // the placements: the list is kept between those (issue 400: making it went through every
+    // instance of the assembly on every frame).
+    let key: ConnectorsKey = (
+        doc.last_changed().get(),
+        cache.last_changed().get(),
+        parts.last_changed().get(),
+    );
+    if kept.as_ref().is_none_or(|(k, _)| *k != key) {
         // (A cache fill: getting the instances' builds doesn't change what the assembly shows.)
         let list = explicit_connectors(&doc, parts.bypass_change_detection(), &cache);
+        *kept = Some((key, list));
+    }
+    let empty = Vec::new();
+    let all = kept.as_ref().map_or(&empty, |(_, list)| list);
+    if shown.0 {
+        let list = all;
         let picking = mate
             .as_ref()
             .is_some_and(|m| m.connectors.len() < 2 && m.mate_type.uses_connectors());
@@ -1274,7 +1293,7 @@ fn draw_explicit_connectors(
             })
             .flatten()
             .map(|(c, _)| c);
-        for (c, f) in &list {
+        for (c, f) in list {
             let hl = (near == Some(*c)).then_some(crate::parts::HOVER);
             let pf = cadrs_sketch::PlaneFrame {
                 origin: f.origin,
@@ -1286,11 +1305,11 @@ fn draw_explicit_connectors(
     }
     // P3B.7 judge: the Part Studio connector row hovered in the Instances list (even with K).
     if let Some((instance, feature)) = list_hover.0 {
-        for (c, f) in explicit_connectors(&doc, parts.bypass_change_detection(), &cache) {
+        for (c, f) in all {
             if c.instance == instance
                 && matches!(c.anchor, ConnectorAnchor::Explicit { feature: x } if x == feature)
             {
-                connectors::draw_glyph(&mut line, &mut halo, &v, &f, crate::parts::HOVER);
+                connectors::draw_glyph(&mut line, &mut halo, &v, f, crate::parts::HOVER);
             }
         }
     }
