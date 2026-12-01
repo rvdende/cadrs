@@ -73,15 +73,13 @@ files; **Use file origin position** keeps the drawing where it is relative to it
 (untick it to centre it on the sketch origin). Lines, arcs, circles, polylines and splines come
 in joined at their ends, so they close regions.
 
-**Spline**, **Intersection**, **Insert image** and **Linear pattern** are on the toolbar but not
-available yet.
+**Spline**, **Intersection** and **Insert image** are on the toolbar but not available yet.
 
 | Tool | Status |
 | --- | --- |
 | **Spline** | Not available yet. Use **Bézier curve**, in the same menu. |
 | **Intersection** | Not available yet. |
 | **Insert image** | Not available in a sketch yet. To trace a picture, drop a PNG, JPEG or GIF file on the Part Studio while no sketch is open: it becomes an Image feature on the default plane that faces the view. |
-| **Linear pattern** | Not available yet. |
 
 ### Inference
 
@@ -110,6 +108,12 @@ dimensions hold while you drag.
 | **Offset** (<kbd>O</kbd>) | Click curves (or drag along one to take its chain), then click empty space or press <kbd>Enter</kbd>, choose the side with the pointer and type the distance. In a sketch on a face, clicking inside the face offsets its outline. |
 | **Slot** | Click a line or arc (usually construction) to make it the centre line of a slot, then type the width. Further picks make slots of the same width. |
 | **Mirror** | Pick the mirror line first, then each curve to mirror (or drag a box around several). Each copy is held to its original by a Symmetric constraint. <kbd>Enter</kbd> or <kbd>Esc</kbd> ends the tool. |
+| **Linear pattern** (Pattern ▾) | Select what to pattern (click, or drag a box), then choose the tool. Set the instance count and the distance along the direction (the sketch X axis; click the field, then a line or axis, for another), and a second direction's count above 1 for a grid. The copies are previewed; ✓ makes them as one undo step. |
+| **Circular pattern** (Pattern ▾) | The same, round a centre point (the origin; click the field, then a point, or a circle or arc for its centre) with the instance count and the angle they span (360° spaces them evenly). |
+
+The copies of a pattern follow their original: change its dimensions or drag it and every copy
+changes with it. To change a pattern, select one of its entities and choose the Pattern tool
+again; a count of 1 deletes the pattern's copies.
 
 <kbd>Esc</kbd> leaves the active tool; pressed again, it clears the selection. It never leaves
 the sketch itself.

@@ -7,6 +7,10 @@
 //! button). Solid and sketch icons ([`FullColour`]) keep their own colours: a tint only fades
 //! them, through its alpha.
 //!
+//! With [`IconStyle::Mono`] every icon is one colour: solid and sketch icons are drawn from their
+//! mono drawings (plain line drawings, `cadrs_icons::Icon::mono`) in the scheme's line colour,
+//! still faded but never tinted, and a glyph or line icon's accent detail takes its tint.
+//!
 //! The rasters are picked by physical pixels: at a UI scale or on a high-DPI screen, an icon
 //! whose size isn't built in is rendered at that size (once, with `build.rs`'s code), so it stays
 //! sharp instead of being upscaled.
@@ -31,9 +35,22 @@ mod data {
 
 pub struct IconPlugin;
 
+/// How icons are drawn: the app sets it (from the user's preferences), and every icon shown
+/// follows at once.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum IconStyle {
+    /// Solid and sketch icons shaded in their own colours; glyph and line icons with their
+    /// accent detail.
+    #[default]
+    Coloured,
+    /// Every icon a line drawing in one colour.
+    Mono,
+}
+
 impl Plugin for IconPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<IconAtlas>()
+            .init_resource::<IconStyle>()
             .add_systems(PreStartup, load_icons)
             .add_systems(
                 PostUpdate,
@@ -67,9 +84,9 @@ pub struct IconAtlas {
     /// Rasters picked through `&self` ([`IconAtlas::get`]), for [`add_picked_rasters`] to add.
     picked: Mutex<Vec<(AssetId<Image>, u32, &'static [u8])>>,
     full_colour: HashSet<&'static str>,
-    /// Rasters rendered at runtime, by (name, physical px, accent layer, dark artwork); `None`
-    /// where rendering failed (the built-in raster is used).
-    rendered: HashMap<(String, u32, bool, bool), Option<Handle<Image>>>,
+    /// Rasters rendered at runtime, by (name, physical px, accent layer, dark artwork, mono
+    /// drawing); `None` where rendering failed (the built-in raster is used).
+    rendered: HashMap<(String, u32, bool, bool, bool), Option<Handle<Image>>>,
 }
 
 impl IconAtlas {
@@ -100,7 +117,9 @@ impl IconAtlas {
     /// The icon's base (or `accent`) layer for `size` logical px drawn at `scale` physical px
     /// each: the built-in raster 100 % would use, or that raster's size times `scale` rendered
     /// (once) so the icon looks the same at every scale, only sharper. With `dark`, a
-    /// full-colour icon is drawn from cadrs_icons's artwork for dark backgrounds.
+    /// full-colour icon is drawn from cadrs_icons's artwork for dark backgrounds, and with `mono`
+    /// from its mono drawing, in the line colour for the background.
+    #[allow(clippy::too_many_arguments)]
     fn scaled(
         &mut self,
         name: &str,
@@ -108,9 +127,11 @@ impl IconAtlas {
         scale: f32,
         accent: bool,
         dark: bool,
+        mono: bool,
         images: &mut Assets<Image>,
     ) -> Option<Handle<Image>> {
         let dark = dark && self.is_full_colour(name);
+        let mono = mono && self.is_full_colour(name);
         let table = if accent { &self.accents } else { &self.images };
         let raster = pick(table.get(name)?, size)?;
         let built = raster.size;
@@ -122,13 +143,13 @@ impl IconAtlas {
             raster.handle.clone()
         };
         let px = (built as f32 * scale).round().clamp(1.0, 512.0) as u32;
-        // A tool family's colour is painted in at runtime.
-        if px == built && !dark && (accent || family_accent(name).is_none()) {
+        // A tool family's colour is painted in at runtime, and so is a mono drawing.
+        if px == built && !dark && !mono && (accent || family_accent(name).is_none()) {
             return Some(base(images));
         }
-        let key = (name.to_owned(), px, accent, dark);
+        let key = (name.to_owned(), px, accent, dark, mono);
         let made = self.rendered.entry(key).or_insert_with(|| {
-            render(name, built, px, accent, dark).map(|rgba| images.add(rgba_image(px, rgba)))
+            render(name, built, px, accent, dark, mono).map(|rgba| images.add(rgba_image(px, rgba)))
         });
         Some(match made.clone() {
             Some(h) => h,
@@ -168,9 +189,23 @@ fn add_picked_rasters(atlas: Res<IconAtlas>, mut images: ResMut<Assets<Image>>) 
 }
 
 /// The icon `name` (built in at `size` px) rendered at `px` px: its base or accent layer, from
-/// the artwork for dark backgrounds with `dark`.
-fn render(name: &str, size: u32, px: u32, accent: bool, dark: bool) -> Option<Vec<u8>> {
+/// the artwork for dark backgrounds with `dark`, a solid or sketch icon's mono drawing with
+/// `mono`.
+fn render(name: &str, size: u32, px: u32, accent: bool, dark: bool, mono: bool) -> Option<Vec<u8>> {
     let (mut icon, weight) = crate::icon_raster::source(name)?;
+    // The mono drawing, in the line colour the shaded drawing has on this background.
+    if mono && !accent {
+        let ink = if dark {
+            cadrs_icons::Palette::DARK.ink
+        } else {
+            cadrs_icons::Palette::LIGHT.ink
+        };
+        if let Some(svg) = crate::icon_raster::mono(&icon, ink, size) {
+            return crate::icon_raster::rasterize(&svg, px)
+                .inspect_err(|e| warn!("cannot render icon {name:?} at {px} px: {e}"))
+                .ok();
+        }
+    }
     if dark {
         icon.svg = icon.svg_dark;
     }
@@ -295,6 +330,11 @@ impl Icon {
     }
 }
 
+/// An icon drawn shaded in its own colours whatever the [`IconStyle`]: a mark that must look the
+/// same everywhere (the cadrs logo in the app menu's button).
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct AlwaysColoured;
+
 /// Marks an icon drawn in its own colours: its tint's alpha fades it, its tint's colour is
 /// ignored.
 #[derive(Component, Clone, Copy, Debug, Default)]
@@ -354,7 +394,8 @@ pub fn resolve_icons(
     window: Query<&Window, With<PrimaryWindow>>,
     ui_scale: Res<UiScale>,
     appearance: Option<Res<crate::color_scheme::Appearance>>,
-    mut last: Local<(f32, bool)>,
+    style: Res<IconStyle>,
+    mut last: Local<(f32, bool, IconStyle)>,
     mut q: Query<(
         Entity,
         Ref<Icon>,
@@ -362,19 +403,22 @@ pub fn resolve_icons(
         &mut Node,
         Option<&Children>,
         Has<SolidTint>,
+        Has<AlwaysColoured>,
     )>,
     q_accent: Query<(), With<IconAccent>>,
 ) {
     // Physical pixels per logical pixel.
     let scale = window.single().map_or(1.0, |w| w.scale_factor()) * ui_scale.0;
     let dark = appearance.is_some_and(|a| a.is_dark());
-    let rescaled = (scale, dark) != *last;
-    *last = (scale, dark);
-    for (entity, icon, mut image, mut node, children, solid) in &mut q {
+    let mono = *style == IconStyle::Mono;
+    let rescaled = (scale, dark, *style) != *last;
+    *last = (scale, dark, *style);
+    for (entity, icon, mut image, mut node, children, solid, coloured) in &mut q {
         if !icon.is_changed() && !rescaled {
             continue;
         }
-        match atlas.scaled(&icon.name, icon.size, scale, false, dark, &mut images) {
+        let mono = mono && !coloured;
+        match atlas.scaled(&icon.name, icon.size, scale, false, dark, mono, &mut images) {
             Some(handle) => image.image = handle,
             None => warn!("unknown icon {:?}", icon.name),
         }
@@ -393,14 +437,16 @@ pub fn resolve_icons(
                 commands.entity(*child).try_despawn();
             }
         }
-        if let Some(accent) = atlas.scaled(&icon.name, icon.size, scale, true, dark, &mut images) {
+        if let Some(accent) =
+            atlas.scaled(&icon.name, icon.size, scale, true, dark, mono, &mut images)
+        {
             let layer = (
                 IconAccent,
                 // Its colour follows the icon's, which the scheme has already mapped.
                 crate::color_scheme::KeepColors,
                 ImageNode {
                     image: accent,
-                    color: if solid {
+                    color: if solid || mono {
                         image.color
                     } else {
                         accent_layer_color(image.color)
@@ -460,7 +506,9 @@ pub(crate) fn sync_icon_layers(
     q_disabled: Query<(), With<bevy::ui::InteractionDisabled>>,
     q_now_disabled: Query<Entity, Added<bevy::ui::InteractionDisabled>>,
     mut enabled: RemovedComponents<bevy::ui::InteractionDisabled>,
+    style: Option<Res<IconStyle>>,
 ) {
+    let mono = style.is_some_and(|s| *s == IconStyle::Mono);
     let disabled_now: std::collections::HashSet<Entity> = q_now_disabled.iter().collect();
     let enabled_now: std::collections::HashSet<Entity> = enabled.read().collect();
     for (mut image, full, children, parent, solid) in &mut q_icons {
@@ -491,7 +539,7 @@ pub(crate) fn sync_icon_layers(
                 image.color = white;
             }
         }
-        let accent = if disabled || solid {
+        let accent = if disabled || solid || mono {
             image.color
         } else {
             accent_layer_color(image.color)
@@ -516,13 +564,13 @@ mod tests {
         let mut atlas = IconAtlas::built_in(&mut images);
         // 100 %: the built-in raster.
         let at_100 = atlas
-            .scaled("plus", 16.0, 1.0, false, false, &mut images)
+            .scaled("plus", 16.0, 1.0, false, false, false, &mut images)
             .unwrap();
         assert_eq!(Some(&at_100), atlas.get("plus", 16.0).as_ref());
         // 150 % and 200 %: rendered at 24 and 32 px (not the 16 px raster stretched), once each.
         for (scale, px) in [(1.5, 24), (2.0, 32)] {
             let h = atlas
-                .scaled("plus", 16.0, scale, false, false, &mut images)
+                .scaled("plus", 16.0, scale, false, false, false, &mut images)
                 .unwrap();
             let image = images.get(&h).unwrap();
             assert_eq!((image.width(), image.height()), (px, px));
@@ -531,19 +579,77 @@ mod tests {
                 "drawn"
             );
             assert_eq!(
-                atlas.scaled("plus", 16.0, scale, false, false, &mut images),
+                atlas.scaled("plus", 16.0, scale, false, false, false, &mut images),
                 Some(h)
             );
         }
         // Weight variants and accent layers too.
         let bold = atlas
-            .scaled("check-bold", 16.0, 2.0, false, false, &mut images)
+            .scaled("check-bold", 16.0, 2.0, false, false, false, &mut images)
             .unwrap();
         assert_eq!(images.get(&bold).unwrap().width(), 32);
         let with_accent = data::ACCENT_DATA[0].0;
         let accent = atlas
-            .scaled(with_accent, 16.0, 2.0, true, false, &mut images)
+            .scaled(with_accent, 16.0, 2.0, true, false, false, &mut images)
             .unwrap();
         assert_eq!(images.get(&accent).unwrap().width(), 32);
+    }
+
+    #[test]
+    fn mono_icons_are_one_colour() {
+        let mut images = Assets::<Image>::default();
+        let mut atlas = IconAtlas::built_in(&mut images);
+        let colours = |images: &Assets<Image>, h: &Handle<Image>| {
+            let mut seen: Vec<[u8; 3]> = images
+                .get(h)
+                .unwrap()
+                .data
+                .as_ref()
+                .unwrap()
+                .chunks(4)
+                .filter(|p| p[3] > 0)
+                .map(|p| [p[0], p[1], p[2]])
+                .collect();
+            seen.sort();
+            seen.dedup();
+            seen
+        };
+        // (Faint edge pixels round a little off the colour they were drawn in.)
+        let near = |c: &[u8; 3], ink: cadrs_icons::Rgb| {
+            c.iter()
+                .zip([ink.0, ink.1, ink.2])
+                .all(|(a, b)| a.abs_diff(b) <= 16)
+        };
+        // A shaded tool icon has colours beside its lines'; its mono drawing only the line's,
+        // light on a dark background.
+        let shaded = atlas
+            .scaled("extrude", 20.0, 1.0, false, false, false, &mut images)
+            .unwrap();
+        let light = cadrs_icons::Palette::LIGHT.ink;
+        assert!(colours(&images, &shaded).iter().any(|c| !near(c, light)));
+        for (dark, ink) in [(false, light), (true, cadrs_icons::Palette::DARK.ink)] {
+            let mono = atlas
+                .scaled("extrude", 20.0, 1.0, false, dark, true, &mut images)
+                .unwrap();
+            assert_ne!(mono, shaded);
+            let seen = colours(&images, &mono);
+            assert!(
+                !seen.is_empty() && seen.iter().all(|c| near(c, ink)),
+                "{seen:?}"
+            );
+        }
+        // Every solid and sketch icon has a mono drawing; a line icon is its own.
+        for icon in cadrs_icons::ALL {
+            assert_eq!(
+                icon.mono().is_some(),
+                !icon.kind.is_tintable(),
+                "{}",
+                icon.name
+            );
+        }
+        assert_eq!(
+            atlas.scaled("plus", 16.0, 1.0, false, false, true, &mut images),
+            atlas.get("plus", 16.0)
+        );
     }
 }

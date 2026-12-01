@@ -36,7 +36,11 @@ impl Plugin for TooltipPlugin {
         app.init_resource::<TooltipState>()
             .add_systems(
                 PostUpdate,
-                (detail_new_tool_tooltips, update_tooltips)
+                (
+                    detail_tool_menu_items,
+                    detail_new_tool_tooltips,
+                    update_tooltips,
+                )
                     .chain()
                     .before(bevy::ui::UiSystems::Prepare),
             )
@@ -46,6 +50,49 @@ impl Plugin for TooltipPlugin {
                     .chain()
                     .after(bevy::ui::UiSystems::Layout),
             );
+    }
+}
+
+/// The items of a menu that opened under a toolbar button ([`crate::menu::HoverMenu`]) are the
+/// button's tools: each gets its tool's detail as a card beside the menu
+/// ([`crate::button::TooltipDetails`], by the item's name and label), where the button's own
+/// card can't be (the menu is there).
+#[allow(clippy::type_complexity)]
+fn detail_tool_menu_items(
+    q_new: Query<
+        (Entity, &Name, &crate::menu::MenuItemLabel),
+        (Added<crate::menu::MenuItemLabel>, Without<Tooltip>),
+    >,
+    q_parents: Query<&ChildOf>,
+    q_hover_menus: Query<&crate::menu::HoverMenuAnchor>,
+    q_buttons: Query<(&Name, Option<&Tooltip>)>,
+    details: Option<Res<crate::button::TooltipDetails>>,
+    mut commands: Commands,
+) {
+    let Some(details) = details else {
+        return;
+    };
+    for (e, name, label) in &q_new {
+        let Some(menu) = q_parents
+            .iter_ancestors(e)
+            .find_map(|a| q_hover_menus.get(a).ok())
+        else {
+            continue;
+        };
+        // The item's own tool, else what is said of the button whose menu it is in (a menu of
+        // one tool's ways: a drawing's dimensions).
+        let own = (details.0)(name.as_str(), &label.0);
+        let Some(detail) = own.or_else(|| {
+            let (button, tooltip) = q_buttons.get(menu.button).ok()?;
+            (details.0)(button.as_str(), tooltip.map_or("", |t| t.text.as_str()))
+        }) else {
+            continue;
+        };
+        let mut tooltip = Tooltip::new(label.0.clone()).detail(detail.text).aside();
+        tooltip.link = detail.link;
+        commands
+            .entity(e)
+            .try_insert((crate::button::ToolTooltip, tooltip));
     }
 }
 
@@ -85,6 +132,10 @@ pub struct Tooltip {
     pub detail: Option<String>,
     /// Where more about the element is ([`Tooltip::link`]): the detail card's "?" opens it.
     pub link: Option<String>,
+    /// For an element that says its own name already and has others under it (a menu's item):
+    /// no label, and the detail card comes beside the element, not under it
+    /// ([`Tooltip::aside`]).
+    pub aside: bool,
 }
 
 /// The "?" of a tooltip's detail card was clicked: open this address (the app does, in the
@@ -128,6 +179,7 @@ impl Tooltip {
                 style: TooltipStyle::Label,
                 detail: None,
                 link: None,
+                aside: false,
             },
             None => Self {
                 text,
@@ -135,6 +187,7 @@ impl Tooltip {
                 style: TooltipStyle::Label,
                 detail: None,
                 link: None,
+                aside: false,
             },
         }
     }
@@ -147,6 +200,7 @@ impl Tooltip {
             style: TooltipStyle::Error,
             detail: None,
             link: None,
+            aside: false,
         }
     }
 
@@ -158,6 +212,7 @@ impl Tooltip {
             style: TooltipStyle::ErrorBeside,
             detail: None,
             link: None,
+            aside: false,
         }
     }
 
@@ -169,6 +224,7 @@ impl Tooltip {
             style: TooltipStyle::Card,
             detail: None,
             link: None,
+            aside: false,
         }
     }
 
@@ -180,6 +236,7 @@ impl Tooltip {
             style: TooltipStyle::Beside,
             detail: None,
             link: None,
+            aside: false,
         }
     }
 
@@ -191,6 +248,7 @@ impl Tooltip {
             style: TooltipStyle::Help,
             detail: None,
             link: None,
+            aside: false,
         }
     }
 
@@ -207,6 +265,12 @@ impl Tooltip {
     /// it ([`TooltipLink`]).
     pub fn link(mut self, url: impl Into<String>) -> Self {
         self.link = Some(url.into());
+        self
+    }
+
+    /// Shows only the detail card, beside the element (see the `aside` field).
+    pub fn aside(mut self) -> Self {
+        self.aside = true;
         self
     }
 
@@ -334,6 +398,7 @@ fn update_tooltips(
     q_menus: Query<(), With<crate::menu::MenuDismissLayer>>,
     q_menu_items: Query<(), With<crate::menu::MenuItemState>>,
     q_cards: Query<&Hovered, With<TooltipBubble>>,
+    q_hover_menus: Query<&crate::menu::HoverMenuAnchor>,
     // (Not there in an app without a window: a test's.)
     mut redraw: Option<ResMut<Messages<bevy::window::RequestRedraw>>>,
 ) {
@@ -342,6 +407,9 @@ fn update_tooltips(
         .iter()
         // While a menu is open only its own items' tooltips show.
         .filter(|(e, ..)| !menus_open || q_menu_items.contains(*e))
+        // A button whose menu opened under the pointer has that menu where its tooltip would
+        // be: the menu's items say what the button's tools are ([`detail_tool_menu_items`]).
+        .filter(|(e, ..)| !q_hover_menus.iter().any(|m| m.button == *e))
         .filter(|(_, _, h, ..)| h.get())
         // Prefer the smallest hovered element (the innermost one).
         .min_by(|a, b| {
@@ -425,15 +493,20 @@ fn update_tooltips(
         .is_some_and(|at| time.elapsed().saturating_sub(at) < WARM);
     // The label first; its detail once the pointer has stayed (the label's bubble then makes
     // way for the card).
-    let detail = (tooltip.style == TooltipStyle::Label
-        && state.hovered_for >= theme.tooltip_detail_delay)
+    // (Going down a menu, the next item's card comes at once after the last one's.)
+    let due = state.hovered_for >= theme.tooltip_detail_delay || (tooltip.aside && warm);
+    let detail = (tooltip.style == TooltipStyle::Label && due)
         .then_some(tooltip.detail.as_deref())
         .flatten();
     if state.bubble.is_some() && detail.is_some() && !state.detailed {
         if let Some(b) = state.bubble.take() {
             commands.entity(b).try_despawn();
         }
-    } else if state.bubble.is_some() || (!warm && state.hovered_for < theme.tooltip_delay) {
+    } else if state.bubble.is_some()
+        || (!warm && state.hovered_for < theme.tooltip_delay)
+        // (No label for an element that needs none: its card or nothing.)
+        || (tooltip.aside && detail.is_none())
+    {
         return;
     }
 
@@ -645,8 +718,19 @@ fn update_tooltips(
         return;
     }
     if let Some(detail) = detail {
-        // The card: under the element, centred on it like the label it grew from.
+        // The card: under the element, centred on it like the label it grew from; or beside
+        // it (a menu's item: under it are the menu's other items).
         let blocks = detail_blocks(detail);
+        let beside = tooltip.aside;
+        let (card_left, card_top, shift) = if beside {
+            (
+                center.x + size.x / 2.0 + NOTCH_REACH + 5.0,
+                center.y - size.y / 2.0 - 10.0,
+                0.0,
+            )
+        } else {
+            (center.x, center.y + size.y / 2.0 + NOTCH_REACH + 3.0, -50.0)
+        };
         let bubble = commands
             .spawn((
                 Name::new("tooltip"),
@@ -656,13 +740,14 @@ fn update_tooltips(
                 NotchOwner {
                     center: center.x,
                     top: center.y - size.y / 2.0,
+                    side: beside.then_some(center.y),
                 },
                 // A panel of its own, not the labels' grey: white (dark in the dark scheme),
                 // with a notch that points at its element.
                 Node {
                     position_type: PositionType::Absolute,
-                    left: Val::Px(center.x),
-                    top: Val::Px(center.y + size.y / 2.0 + NOTCH_REACH + 3.0),
+                    left: Val::Px(card_left),
+                    top: Val::Px(card_top),
                     width: Val::Px(DETAIL_WIDTH),
                     flex_direction: FlexDirection::Column,
                     row_gap: Val::Px(5.0),
@@ -671,7 +756,7 @@ fn update_tooltips(
                     border_radius: BorderRadius::all(Val::Px(t.radius_sm + 3.0)),
                     ..default()
                 },
-                UiTransform::from_translation(Val2::new(Val::Percent(-50.0), Val::Px(0.0))),
+                UiTransform::from_translation(Val2::new(Val::Percent(shift), Val::Px(0.0))),
                 BackgroundColor(t.popover),
                 BorderColor::all(t.border),
                 BoxShadow::new(
@@ -900,6 +985,9 @@ struct TooltipNotch;
 struct NotchOwner {
     center: f32,
     top: f32,
+    /// The card is beside its element, whose middle is this far down: the notch is on the
+    /// card's side.
+    side: Option<f32>,
 }
 
 /// Keeps a detail card's notch pointing at its element: under the element's middle wherever
@@ -923,10 +1011,19 @@ fn place_notch(
         let left = (owner.center - corner.x - NOTCH / 2.0 - 1.0)
             .clamp(8.0, (size.x - NOTCH - 10.0).max(8.0));
         let above = corner.y + size.y / 2.0 < owner.top;
-        let (top, degrees) = if above {
-            (size.y - NOTCH / 2.0 - 2.0, 225.0)
-        } else {
-            (-NOTCH / 2.0 - 1.0, 45.0)
+        let (left, top, degrees) = match owner.side {
+            // Beside its element: on the card's edge toward it, level with its middle.
+            Some(middle) => {
+                let top = (middle - corner.y - NOTCH / 2.0 - 1.0)
+                    .clamp(8.0, (size.y - NOTCH - 10.0).max(8.0));
+                if corner.x + size.x / 2.0 < owner.center {
+                    (size.x - NOTCH / 2.0 - 2.0, top, 135.0)
+                } else {
+                    (-NOTCH / 2.0 - 1.0, top, 315.0)
+                }
+            }
+            None if above => (left, size.y - NOTCH / 2.0 - 2.0, 225.0),
+            None => (left, -NOTCH / 2.0 - 1.0, 45.0),
         };
         if node.left != Val::Px(left) {
             node.left = Val::Px(left);

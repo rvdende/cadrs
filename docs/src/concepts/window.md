@@ -313,6 +313,10 @@ red, green and blue axes are X, Y and Z, each ending in a knob.
 
 Hovering the ball names the view a click turns to.
 
+**Navigation gizmo** in the preferences (Interface, Grid and origin) swaps the ball for a cube
+with named faces or a wire cube. They turn the view the same way: a click on a face turns to its
+view, a click on a corner to the view from that corner.
+
 ## Bill of materials
 
 Bill of materials opens a table of what the tab is made of, on the right of the view: an

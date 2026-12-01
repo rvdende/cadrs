@@ -1,0 +1,902 @@
+//! The sketch Pattern tools (Pattern ▾: Linear and Circular, #346), as Onshape's: copies of
+//! sketch entities in a row (and columns) or round a centre, made in the sketch itself, before
+//! there is any solid.
+//!
+//! - Choosing **Linear pattern** or **Circular pattern** opens the pattern dialog beside the
+//!   sketch dialog with what is selected as the entities to pattern; while it is open, clicks
+//!   and boxes select as with Select, and the selection is what gets patterned.
+//! - **Linear**: the direction (the sketch X axis until another is picked: click the field,
+//!   then a line or a sketch axis), the instance count and the distance between instances, and
+//!   a second direction (a count above 1 turns it on; the sketch Y axis until another is
+//!   picked).
+//! - **Circular**: the centre (the origin until another is picked: click the field, then a
+//!   point, or a circle or arc for its centre), the instance count and the angle they span (360°
+//!   spaces them evenly round).
+//! - The copies are previewed as they will be; ✓ makes them as one undo step
+//!   ([`SketchOp::AddPattern`]), ✕ or Esc leaves the sketch as it was.
+//! - **Editing**: choosing a Pattern tool with one of a pattern's entities (its seed or a copy)
+//!   selected opens the dialog on that pattern; ✓ makes its copies again
+//!   ([`SketchOp::EditPattern`]), and a count of 1 everywhere deletes the pattern and its
+//!   copies ([`SketchOp::DeletePattern`]).
+//!
+//! The copies follow the seed as the solver moves it: see [`cadrs_sketch::pattern`].
+
+use bevy::prelude::*;
+use cadrs_sketch::hit::curve_polyline;
+use cadrs_sketch::pattern::{Direction, PatternKind, pattern_of_curve};
+use cadrs_sketch::units::{Quantity, eval, format_with_unit};
+use cadrs_sketch::{
+    CurveId, CurveKind, CurveRef, PatternId, PlaneFrame, PointId, PointRef, Sketch, SketchEntity,
+    SketchOp,
+};
+use cadrs_ui::i18n::{tr, tr_with};
+use cadrs_ui::prelude::*;
+use cadrs_ui::{
+    FeatureDialogAccept, FeatureDialogCancel, NumberField, NumberFieldCommit, SelectionList,
+    SelectionListActivate, SelectionListRemove,
+};
+
+use crate::sketch::{ActiveSketchTool, PartStudioMode, SketchSession, SketchTool};
+use crate::sketch_draw::SketchRubberGizmos;
+use crate::sketch_tools::{SketchScreen, SketchSelection, SketchToolsSet, session_sketch};
+use crate::viewport::ViewportArea;
+use crate::{ActiveDocument, AppState};
+
+pub struct SketchPatternPlugin;
+
+impl Plugin for SketchPatternPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<PatternTool>()
+            .add_systems(
+                Update,
+                (follow_tool, sync_dialog)
+                    .chain()
+                    .after(SketchToolsSet)
+                    .run_if(in_state(PartStudioMode::Sketching))
+                    .run_if(in_state(AppState::Document)),
+            )
+            .add_systems(
+                Update,
+                draw_preview
+                    .after(crate::sketch_draw::SketchDrawSet)
+                    .run_if(in_state(PartStudioMode::Sketching))
+                    .run_if(in_state(AppState::Document)),
+            )
+            .add_systems(OnExit(PartStudioMode::Sketching), close)
+            .add_observer(on_accept)
+            .add_observer(on_cancel)
+            .add_observer(on_number)
+            .add_observer(on_activate)
+            .add_observer(on_remove);
+    }
+}
+
+/// Which of the dialog's fields takes the next pick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Field {
+    #[default]
+    Entities,
+    Direction,
+    SecondDirection,
+    Center,
+}
+
+/// The pattern the dialog describes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Draft {
+    pub circular: bool,
+    /// The pattern being edited (its seed fixed), or `None` for a new one.
+    pub edit: Option<PatternId>,
+    pub curves: Vec<CurveId>,
+    pub points: Vec<PointId>,
+    pub field: Field,
+    pub first: Direction,
+    pub second: Direction,
+    pub center: PointRef,
+    pub count: u32,
+    pub angle: f64,
+}
+
+impl Draft {
+    /// A new pattern of `curves` and `points`, with spacings that clear the seed.
+    fn new(s: &Sketch, circular: bool, curves: Vec<CurveId>, points: Vec<PointId>) -> Self {
+        let (w, h) = extent(s, &curves, &points);
+        let step = |v: f64| {
+            if v > 1e-6 {
+                (v * 1.5 * 100.0).round() / 100.0
+            } else {
+                10.0
+            }
+        };
+        Self {
+            circular,
+            edit: None,
+            curves,
+            points,
+            field: Field::Entities,
+            first: Direction {
+                axis: CurveRef::XAxis,
+                spacing: step(w),
+                count: 3,
+            },
+            second: Direction {
+                axis: CurveRef::YAxis,
+                spacing: step(h),
+                count: 1,
+            },
+            center: PointRef::Origin,
+            count: 3,
+            angle: 360.0,
+        }
+    }
+
+    /// The dialog on an existing pattern.
+    fn of_pattern(s: &Sketch, id: PatternId) -> Option<Self> {
+        let p = s.patterns.get(id)?;
+        let mut d = Self::new(s, false, p.curves.clone(), p.points.clone());
+        d.edit = Some(id);
+        match p.kind {
+            PatternKind::Linear { first, second } => {
+                d.first = first;
+                if let Some(second) = second {
+                    d.second = second;
+                }
+            }
+            PatternKind::Circular {
+                center,
+                count,
+                angle,
+            } => {
+                d.circular = true;
+                d.center = center;
+                d.count = count;
+                d.angle = angle;
+            }
+        }
+        Some(d)
+    }
+
+    pub fn kind(&self) -> PatternKind {
+        if self.circular {
+            PatternKind::Circular {
+                center: self.center,
+                count: self.count.max(1),
+                angle: self.angle,
+            }
+        } else {
+            PatternKind::Linear {
+                first: self.first,
+                second: (self.second.count > 1).then_some(self.second),
+            }
+        }
+    }
+
+    /// True if it makes no copies (every count 1).
+    fn single(&self) -> bool {
+        if self.circular {
+            self.count <= 1
+        } else {
+            self.first.count <= 1 && self.second.count <= 1
+        }
+    }
+
+    /// The edit ✓ makes, if any.
+    pub fn op(&self) -> Option<SketchOp> {
+        match self.edit {
+            Some(id) if self.single() => Some(SketchOp::DeletePattern { id }),
+            Some(id) => Some(SketchOp::EditPattern {
+                id,
+                kind: self.kind(),
+            }),
+            None if self.single() || (self.curves.is_empty() && self.points.is_empty()) => None,
+            None => Some(SketchOp::AddPattern {
+                kind: self.kind(),
+                curves: self.curves.clone(),
+                points: self.points.clone(),
+            }),
+        }
+    }
+
+    /// The entities to pattern, as a selection.
+    fn selection(&self) -> Vec<SketchEntity> {
+        self.curves
+            .iter()
+            .map(|c| SketchEntity::Curve(*c))
+            .chain(self.points.iter().map(|p| SketchEntity::Point(*p)))
+            .collect()
+    }
+}
+
+/// The width and height of the entities' bounding box.
+fn extent(s: &Sketch, curves: &[CurveId], points: &[PointId]) -> (f64, f64) {
+    let mut pts: Vec<cadrs_sketch::Vec2> = points
+        .iter()
+        .filter_map(|p| s.points.get(*p).map(|q| q.pos))
+        .collect();
+    for c in curves {
+        if s.curves.contains_key(*c) {
+            pts.extend(curve_polyline(s, *c));
+        }
+    }
+    let Some(first) = pts.first().copied() else {
+        return (0.0, 0.0);
+    };
+    let (lo, hi) = pts
+        .iter()
+        .fold((first, first), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+    (hi.x - lo.x, hi.y - lo.y)
+}
+
+/// The Pattern tools' state.
+#[derive(Resource, Debug, Default)]
+pub struct PatternTool {
+    pub draft: Option<Draft>,
+    /// The tool last frame (a Pattern tool chosen opens the dialog).
+    last: SketchTool,
+}
+
+fn is_pattern_tool(t: SketchTool) -> bool {
+    matches!(t, SketchTool::Pattern | SketchTool::CircularPattern)
+}
+
+/// A line, or a sketch axis, picked as a direction.
+fn direction_of(s: &Sketch, e: SketchEntity) -> Option<CurveRef> {
+    match e {
+        SketchEntity::Curve(c) if matches!(s.curves.get(c)?.kind, CurveKind::Line { .. }) => {
+            Some(CurveRef::Curve(c))
+        }
+        _ => e.axis(),
+    }
+}
+
+/// A point, the origin, or a circle's or arc's centre, picked as a centre.
+fn center_of(s: &Sketch, e: SketchEntity) -> Option<PointRef> {
+    match e {
+        SketchEntity::Point(p) => Some(PointRef::Point(p)),
+        SketchEntity::Origin => Some(PointRef::Origin),
+        SketchEntity::Curve(c) => match s.curves.get(c)?.kind {
+            CurveKind::Circle { center, .. } | CurveKind::Arc { center, .. } => {
+                Some(PointRef::Point(center))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Opens the dialog when a Pattern tool is chosen, closes it when another is, and takes picks
+/// into its fields.
+fn follow_tool(
+    mut tool: ResMut<ActiveSketchTool>,
+    mut state: ResMut<PatternTool>,
+    mut selection: ResMut<SketchSelection>,
+    session: Option<Res<SketchSession>>,
+    doc: Option<Res<ActiveDocument>>,
+) {
+    let Some(sketch) = session_sketch(session.as_deref(), doc.as_deref()) else {
+        state.draft = None;
+        return;
+    };
+    let now = tool.tool;
+    let changed = now != state.last;
+    state.last = now;
+    if !is_pattern_tool(now) {
+        if state.draft.is_some() {
+            state.draft = None;
+        }
+        return;
+    }
+    let circular = now == SketchTool::CircularPattern;
+    if changed || state.draft.is_none() {
+        // Only a pattern's entities selected: edit that pattern (anything else selected with
+        // them makes a new pattern of the whole selection).
+        let mut owners = selection.0.iter().map(|e| match *e {
+            SketchEntity::Curve(c) => pattern_of_curve(sketch, c),
+            // A point of a pattern's curve (a box takes a circle's centre too), or a lone one.
+            SketchEntity::Point(p) => sketch
+                .curves_at(p)
+                .find_map(|c| pattern_of_curve(sketch, c))
+                .or_else(|| {
+                    sketch
+                        .patterns
+                        .iter()
+                        .find(|(_, x)| x.has_point(p))
+                        .map(|(k, _)| k)
+                }),
+            _ => None,
+        });
+        let first = owners.next().flatten();
+        let existing = first.filter(|id| owners.all(|o| o == Some(*id)));
+        let draft = match existing.and_then(|id| Draft::of_pattern(sketch, id)) {
+            Some(d) => d,
+            None => {
+                let curves = selection
+                    .0
+                    .iter()
+                    .filter_map(|e| match *e {
+                        SketchEntity::Curve(c) => Some(c),
+                        _ => None,
+                    })
+                    .collect();
+                let points = selection
+                    .0
+                    .iter()
+                    .filter_map(|e| match *e {
+                        SketchEntity::Point(p) if !sketch.point_in_use(p) => Some(p),
+                        _ => None,
+                    })
+                    .collect();
+                Draft::new(sketch, circular, curves, points)
+            }
+        };
+        // The tool shows the pattern's own kind.
+        let want = if draft.circular {
+            SketchTool::CircularPattern
+        } else {
+            SketchTool::Pattern
+        };
+        if tool.tool != want {
+            tool.tool = want;
+            state.last = want;
+        }
+        let sel = draft.selection();
+        if draft.edit.is_some() && selection.0 != sel {
+            selection.0 = sel;
+        }
+        state.draft = Some(draft);
+        return;
+    }
+    let Some(draft) = state.draft.as_mut() else {
+        return;
+    };
+    match draft.field {
+        Field::Entities => {
+            // A new pattern's entities are the selection (an edited pattern keeps its seed).
+            if draft.edit.is_none() && selection.is_changed() {
+                let (mut curves, mut points) = (Vec::new(), Vec::new());
+                for e in &selection.0 {
+                    match *e {
+                        SketchEntity::Curve(c) => curves.push(c),
+                        SketchEntity::Point(p) if !sketch.point_in_use(p) => points.push(p),
+                        _ => {}
+                    }
+                }
+                if (curves.as_slice(), points.as_slice())
+                    != (draft.curves.as_slice(), draft.points.as_slice())
+                {
+                    draft.curves = curves;
+                    draft.points = points;
+                }
+            }
+        }
+        field => {
+            let pick = selection.0.iter().rev().find_map(|e| match field {
+                Field::Center => center_of(sketch, *e),
+                _ => None,
+            });
+            let axis = selection
+                .0
+                .iter()
+                .rev()
+                .find_map(|e| direction_of(sketch, *e));
+            let mut done = false;
+            match (field, axis, pick) {
+                (Field::Direction, Some(a), _) => {
+                    draft.first.axis = a;
+                    done = true;
+                }
+                (Field::SecondDirection, Some(a), _) => {
+                    draft.second.axis = a;
+                    if draft.second.count < 2 {
+                        draft.second.count = 2;
+                    }
+                    done = true;
+                }
+                (Field::Center, _, Some(c)) => {
+                    draft.center = c;
+                    done = true;
+                }
+                _ => {}
+            }
+            if done {
+                // Back to the entities, selected again.
+                draft.field = Field::Entities;
+                selection.0 = draft.selection();
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The dialog
+
+#[derive(Component)]
+struct PatternDialogRoot(String);
+
+#[derive(Component)]
+struct PatternDialog;
+
+fn axis_label(a: CurveRef) -> String {
+    match a {
+        CurveRef::XAxis => tr("shell-doc-origin-x-axis"),
+        CurveRef::YAxis => tr("shell-doc-origin-y-axis"),
+        CurveRef::Curve(_) => tr("sketch-tool-line"),
+    }
+}
+
+fn center_label(c: PointRef) -> String {
+    match c {
+        PointRef::Origin => tr("model-origin"),
+        PointRef::Point(_) => tr("sketch-tool-point"),
+    }
+}
+
+fn length(v: f64) -> String {
+    format_with_unit(v, Quantity::Length)
+}
+
+fn dialog(t: &Theme, d: &Draft) -> impl Bundle {
+    let tb = t.clone();
+    let d = d.clone();
+    let title = if d.circular {
+        tr("sketch-tool-circular-pattern")
+    } else {
+        tr("sketch-tool-linear-pattern")
+    };
+    let valid = d.op().is_some();
+    FeatureDialog::new("sketch-pattern-dialog")
+        .title(title)
+        .valid(valid)
+        .width(250.0)
+        .body(move |b| {
+            let n = d.curves.len() + d.points.len();
+            let items = if n > 0 {
+                vec![tr_with(
+                    "sketch-pattern-entity-count",
+                    &[("count", &n.to_string())],
+                )]
+            } else {
+                Vec::new()
+            };
+            b.spawn(
+                SelectionList::new("sketch-pattern-entities")
+                    .placeholder(tr("sketch-pattern-entities"))
+                    .items(items)
+                    .active(d.field == Field::Entities && d.edit.is_none())
+                    .build(&tb),
+            );
+            let label = 92.0;
+            if d.circular {
+                b.spawn(
+                    SelectionList::new("sketch-pattern-center")
+                        .placeholder(tr("sketch-pattern-center"))
+                        .items(vec![center_label(d.center)])
+                        .active(d.field == Field::Center)
+                        .build(&tb),
+                );
+                b.spawn(
+                    NumberField::new("sketch-pattern-count", tr("model-pattern-instance-count"))
+                        .text(d.count.to_string())
+                        .label_width(label)
+                        .build(&tb),
+                );
+                b.spawn(
+                    NumberField::new("sketch-pattern-angle", tr("common-angle"))
+                        .text(format_with_unit(d.angle, Quantity::Angle))
+                        .label_width(label)
+                        .build(&tb),
+                );
+            } else {
+                b.spawn(
+                    SelectionList::new("sketch-pattern-direction")
+                        .placeholder(tr("common-direction"))
+                        .items(vec![axis_label(d.first.axis)])
+                        .active(d.field == Field::Direction)
+                        .build(&tb),
+                );
+                b.spawn(
+                    NumberField::new("sketch-pattern-count", tr("model-pattern-instance-count"))
+                        .text(d.first.count.to_string())
+                        .label_width(label)
+                        .build(&tb),
+                );
+                b.spawn(
+                    NumberField::new("sketch-pattern-spacing", tr("common-distance"))
+                        .text(length(d.first.spacing))
+                        .label_width(label)
+                        .build(&tb),
+                );
+                b.spawn(
+                    SelectionList::new("sketch-pattern-direction-2")
+                        .placeholder(tr("model-pattern-second-direction"))
+                        .items(if d.second.count > 1 {
+                            vec![axis_label(d.second.axis)]
+                        } else {
+                            Vec::new()
+                        })
+                        .active(d.field == Field::SecondDirection)
+                        .build(&tb),
+                );
+                b.spawn(
+                    NumberField::new("sketch-pattern-count-2", tr("model-pattern-instance-count"))
+                        .text(d.second.count.to_string())
+                        .label_width(label)
+                        .build(&tb),
+                );
+                if d.second.count > 1 {
+                    b.spawn(
+                        NumberField::new("sketch-pattern-spacing-2", tr("common-distance"))
+                            .text(length(d.second.spacing))
+                            .label_width(label)
+                            .build(&tb),
+                    );
+                }
+            }
+        })
+        .build(t)
+}
+
+/// Keeps the dialog in step with the draft (rebuilt when what it shows changes).
+fn sync_dialog(
+    state: Res<PatternTool>,
+    theme: Res<Theme>,
+    q_root: Query<(Entity, &PatternDialogRoot)>,
+    q_area: Query<Entity, With<ViewportArea>>,
+    mut commands: Commands,
+) {
+    let Some(d) = state.draft.as_ref() else {
+        for (e, _) in &q_root {
+            commands.entity(e).try_despawn();
+        }
+        return;
+    };
+    let key = format!(
+        "{:?}|{}|{}|{:?}|{:?}|{:?}|{:?}|{}|{}|{}",
+        d.field,
+        d.circular,
+        d.curves.len() + d.points.len(),
+        d.edit,
+        d.first,
+        d.second,
+        d.center,
+        d.count,
+        d.angle,
+        d.op().is_some(),
+    );
+    if let Some((e, root)) = q_root.iter().next() {
+        if root.0 == key {
+            return;
+        }
+        commands.entity(e).try_despawn();
+    }
+    let Some(area) = q_area.iter().next() else {
+        return;
+    };
+    // Beside the sketch dialog, as the Text dialog.
+    let root = commands
+        .spawn((
+            Name::new("sketch-pattern-dialog-host"),
+            PatternDialogRoot(key),
+            DespawnOnExit(AppState::Document),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(250.0),
+                top: Val::Px(0.0),
+                ..default()
+            },
+        ))
+        .with_children(|c| {
+            c.spawn((PatternDialog, dialog(&theme, d)));
+        })
+        .id();
+    commands.entity(area).add_child(root);
+}
+
+fn close(
+    mut state: ResMut<PatternTool>,
+    q: Query<Entity, With<PatternDialogRoot>>,
+    mut commands: Commands,
+) {
+    state.draft = None;
+    state.last = SketchTool::Select;
+    for e in &q {
+        commands.entity(e).try_despawn();
+    }
+}
+
+/// Back to Select, with nothing selected.
+fn finish(world: &mut World) {
+    world.resource_mut::<PatternTool>().draft = None;
+    world.resource_mut::<ActiveSketchTool>().tool = SketchTool::Select;
+    world.resource_mut::<SketchSelection>().0.clear();
+}
+
+fn ours(world: &mut World, e: Entity) -> bool {
+    world.get::<PatternDialog>(e).is_some()
+}
+
+fn on_accept(ev: On<FeatureDialogAccept>, mut commands: Commands) {
+    let e = ev.entity;
+    commands.queue(move |world: &mut World| {
+        if ours(world, e) {
+            accept(world);
+        }
+    });
+}
+
+/// ✓: makes, changes or deletes the pattern.
+pub fn accept(world: &mut World) {
+    let op = world
+        .resource::<PatternTool>()
+        .draft
+        .as_ref()
+        .and_then(Draft::op);
+    let target = world
+        .get_resource::<SketchSession>()
+        .map(|s| (s.element, s.feature));
+    if let (Some(op), Some(target)) = (op, target) {
+        crate::sketch_tools::execute_now(world, target, op);
+    }
+    finish(world);
+}
+
+fn on_cancel(ev: On<FeatureDialogCancel>, mut commands: Commands) {
+    let e = ev.entity;
+    commands.queue(move |world: &mut World| {
+        if ours(world, e) {
+            finish(world);
+        }
+    });
+}
+
+/// A number field committed: the counts, spacings and angle.
+fn on_number(ev: On<NumberFieldCommit>, q: Query<&Name>, mut state: ResMut<PatternTool>) {
+    let Ok(name) = q.get(ev.entity) else {
+        return;
+    };
+    let Some(d) = state.draft.as_mut() else {
+        return;
+    };
+    let count = |t: &str| {
+        eval(t, Quantity::Count)
+            .ok()
+            .filter(|v| v.is_finite() && *v >= 1.0)
+            .map(|v| (v.round() as u32).min(cadrs_sketch::pattern::MAX_INSTANCES as u32))
+    };
+    let len = |t: &str| eval(t, Quantity::Length).ok().filter(|v| v.is_finite());
+    let text = ev.text.as_str();
+    match name.as_str() {
+        "sketch-pattern-count" => {
+            if let Some(n) = count(text) {
+                if d.circular {
+                    d.count = n;
+                } else {
+                    d.first.count = n;
+                }
+            }
+        }
+        "sketch-pattern-spacing" => {
+            if let Some(v) = len(text) {
+                d.first.spacing = v;
+            }
+        }
+        "sketch-pattern-count-2" => {
+            if let Some(n) = count(text) {
+                d.second.count = n;
+            }
+        }
+        "sketch-pattern-spacing-2" => {
+            if let Some(v) = len(text) {
+                d.second.spacing = v;
+            }
+        }
+        "sketch-pattern-angle" => {
+            if let Some(v) = eval(text, Quantity::Angle).ok().filter(|v| v.is_finite()) {
+                d.angle = v;
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A field clicked: it takes the next pick.
+fn on_activate(
+    ev: On<SelectionListActivate>,
+    q: Query<&Name>,
+    mut state: ResMut<PatternTool>,
+    mut selection: ResMut<SketchSelection>,
+) {
+    let Ok(name) = q.get(ev.entity) else {
+        return;
+    };
+    let Some(d) = state.draft.as_mut() else {
+        return;
+    };
+    let field = match name.as_str() {
+        "sketch-pattern-entities" => Field::Entities,
+        "sketch-pattern-direction" => Field::Direction,
+        "sketch-pattern-direction-2" => Field::SecondDirection,
+        "sketch-pattern-center" => Field::Center,
+        _ => return,
+    };
+    d.field = field;
+    selection.0 = if field == Field::Entities {
+        d.selection()
+    } else {
+        Vec::new()
+    };
+}
+
+/// A field's ✕: back to its default.
+fn on_remove(
+    ev: On<SelectionListRemove>,
+    q: Query<&Name>,
+    mut state: ResMut<PatternTool>,
+    mut selection: ResMut<SketchSelection>,
+) {
+    let Ok(name) = q.get(ev.entity) else {
+        return;
+    };
+    let Some(d) = state.draft.as_mut() else {
+        return;
+    };
+    match name.as_str() {
+        "sketch-pattern-entities" if d.edit.is_none() => {
+            d.curves.clear();
+            d.points.clear();
+            selection.0.clear();
+        }
+        "sketch-pattern-direction" => d.first.axis = CurveRef::XAxis,
+        "sketch-pattern-direction-2" => d.second.count = 1,
+        "sketch-pattern-center" => d.center = PointRef::Origin,
+        _ => {}
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The preview
+
+/// What the preview last drew, so it is worked out again only when the draft or the sketch
+/// changes.
+#[derive(Default)]
+struct PreviewCache {
+    key: Option<(Draft, usize, usize)>,
+    lines: Vec<Vec<cadrs_sketch::Vec2>>,
+}
+
+/// The copies the draft makes: the pattern applied to a copy of the sketch.
+pub fn preview(s: &Sketch, d: &Draft) -> Vec<Vec<cadrs_sketch::Vec2>> {
+    let Some(op) = d.op() else {
+        return Vec::new();
+    };
+    let mut copy = s.clone();
+    if op.apply(&mut copy).is_err() {
+        return Vec::new();
+    }
+    let id = match op {
+        SketchOp::EditPattern { id, .. } => Some(id),
+        SketchOp::AddPattern { .. } => copy.patterns.keys().find(|k| !s.patterns.contains_key(*k)),
+        _ => None,
+    };
+    let Some(p) = id.and_then(|id| copy.patterns.get(id)) else {
+        return Vec::new();
+    };
+    let mut out: Vec<Vec<cadrs_sketch::Vec2>> =
+        p.copies().map(|c| curve_polyline(&copy, c)).collect();
+    // Lone points: a small cross each.
+    for i in &p.instances {
+        for q in &i.points {
+            if let Some(pt) = copy.points.get(*q) {
+                let c = pt.pos;
+                let r = 0.6;
+                out.push(vec![
+                    c + cadrs_sketch::Vec2::new(-r, 0.0),
+                    c + cadrs_sketch::Vec2::new(r, 0.0),
+                ]);
+                out.push(vec![
+                    c + cadrs_sketch::Vec2::new(0.0, -r),
+                    c + cadrs_sketch::Vec2::new(0.0, r),
+                ]);
+            }
+        }
+    }
+    out
+}
+
+fn draw_preview(
+    state: Res<PatternTool>,
+    session: Option<Res<SketchSession>>,
+    doc: Option<Res<ActiveDocument>>,
+    screen: Res<SketchScreen>,
+    mut cache: Local<PreviewCache>,
+    mut gizmos: Gizmos<SketchRubberGizmos>,
+) {
+    let (Some(d), Some(map), Some(sketch)) = (
+        state.draft.as_ref(),
+        screen.active,
+        session_sketch(session.as_deref(), doc.as_deref()),
+    ) else {
+        cache.key = None;
+        return;
+    };
+    let key = (d.clone(), sketch.points.len(), sketch.curves.len());
+    if cache.key.as_ref() != Some(&key) {
+        cache.lines = preview(sketch, d);
+        cache.key = Some(key);
+    }
+    let frame = map.plane.frame();
+    let color = Color::srgb_u8(0x44, 0x9c, 0xcd);
+    for l in &cache.lines {
+        gizmos.linestrip(l.iter().map(|p| world(&frame, *p)), color);
+    }
+}
+
+fn world(frame: &PlaneFrame, p: cadrs_sketch::Vec2) -> Vec3 {
+    let w = frame.to_world(p);
+    Vec3::new(w[0] as f32, w[1] as f32, w[2] as f32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cadrs_sketch::Vec2;
+
+    /// #346: the dialog's draft makes one AddPattern of what was selected, and on a pattern
+    /// it edits (or, at a count of 1, deletes) that pattern.
+    #[test]
+    fn the_draft_makes_edits_and_deletes_patterns() {
+        let mut s = Sketch::new();
+        SketchOp::AddCircle {
+            center: Vec2::new(5.0, 0.0),
+            radius: 2.0,
+            construction: false,
+        }
+        .apply(&mut s)
+        .unwrap();
+        let hole = s.curves.keys().next().unwrap();
+        let mut d = Draft::new(&s, false, vec![hole], vec![]);
+        // Spaced to clear the seed (4 mm across).
+        assert_eq!(d.first.spacing, 6.0);
+        assert_eq!(d.first.axis, CurveRef::XAxis);
+        assert_eq!(preview(&s, &d).len(), 2);
+        d.second.count = 2;
+        assert_eq!(preview(&s, &d).len(), 5);
+        let op = d.op().unwrap();
+        assert!(matches!(op, SketchOp::AddPattern { .. }));
+        op.apply(&mut s).unwrap();
+        assert_eq!(s.curves.len(), 6);
+
+        // On the pattern: its own values, and edits.
+        let id = s.patterns.keys().next().unwrap();
+        let mut e = Draft::of_pattern(&s, id).unwrap();
+        assert_eq!(e.first.count, 3);
+        assert_eq!(e.second.count, 2);
+        e.first.count = 2;
+        let op = e.op().unwrap();
+        assert!(matches!(op, SketchOp::EditPattern { .. }));
+        op.apply(&mut s).unwrap();
+        assert_eq!(s.curves.len(), 4);
+        e.first.count = 1;
+        e.second.count = 1;
+        let op = e.op().unwrap();
+        assert!(matches!(op, SketchOp::DeletePattern { .. }));
+        op.apply(&mut s).unwrap();
+        assert_eq!(s.curves.len(), 1);
+        assert!(s.patterns.is_empty());
+
+        // Circular round a circle's centre.
+        assert_eq!(
+            center_of(&s, SketchEntity::Curve(hole)),
+            Some(PointRef::Point(match s.curves[hole].kind {
+                CurveKind::Circle { center, .. } => center,
+                _ => unreachable!(),
+            }))
+        );
+        let mut c = Draft::new(&s, true, vec![hole], vec![]);
+        c.count = 4;
+        assert_eq!(preview(&s, &c).len(), 3);
+        // Nothing to pattern: no ✓.
+        let empty = Draft::new(&s, true, vec![], vec![]);
+        assert!(empty.op().is_none());
+    }
+}

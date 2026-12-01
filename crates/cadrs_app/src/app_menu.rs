@@ -56,7 +56,12 @@ pub fn spawn_app_button(bar: &mut ChildSpawnerCommands, t: &Theme) {
             BackgroundColor(t.primary),
             Pickable::IGNORE,
         ))
-        .with_child((icon("part", 16.0, t.primary_foreground), Pickable::IGNORE));
+        // (The logo: the shaded cube in every icon style.)
+        .with_child((
+            icon("part", 16.0, t.primary_foreground),
+            cadrs_ui::AlwaysColoured,
+            Pickable::IGNORE,
+        ));
         b.spawn((
             t.text("cadrs", t.font_xl, FontWeight::SEMIBOLD, t.foreground),
             cadrs_ui::style::InheritFg,

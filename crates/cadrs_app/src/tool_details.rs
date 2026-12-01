@@ -9,6 +9,9 @@
 //! - A button's entry is its dialog's section ([`crate::help::PAGES`], by the button's name),
 //!   else the entry named as the button's tooltip is in English, looked for in the pages its
 //!   toolbar is about ([`pages_for`]).
+//! - A button whose menu opens under the pointer has no card (the menu is there): the menu's
+//!   items have them instead, beside the menu, each its own tool's, or what is said of the
+//!   button when the item has no section of its own (`cadrs_ui::tooltip`).
 //! - **Languages**: an entry is found in the English book, then shown from the book in the
 //!   interface's language if [`BOOKS`] has one whose page has the same entries in the same
 //!   order (the entry at the same place), else in English. A translated book is therefore a copy
@@ -77,6 +80,7 @@ const BOOKS: &[(&str, &[Page])] = &[(
 /// sentence, the section about what it does.
 const BUTTONS: &[(&str, &str)] = &[
     ("pattern", "features/part-studio#linear-pattern"),
+    ("sheet-metal-menu-finish", "features/sheet-metal#finish"),
     ("variable", "features/variable-studio#variable"),
     ("asm-variable", "features/variable-studio#variable"),
     (

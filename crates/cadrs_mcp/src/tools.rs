@@ -253,6 +253,15 @@ pub struct SetPreferences {
     /// unchanged.
     #[serde(default)]
     pub frame_stats: Option<String>,
+    /// The navigation gizmo at the view's bottom right: "sphere-xyz" (a ball with X, Y and Z
+    /// knobs), "onshape" (a cube with named faces) or "wire-cube" (a see-through cube drawn by
+    /// its edges). Omitted: unchanged.
+    #[serde(default)]
+    pub gizmo: Option<String>,
+    /// How tool and feature icons are drawn: "coloured" or "mono" (line drawings in one
+    /// colour). Omitted: unchanged.
+    #[serde(default)]
+    pub icons: Option<String>,
 }
 
 /// Renames a part and/or sets its colour.

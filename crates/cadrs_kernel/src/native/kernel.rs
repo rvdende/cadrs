@@ -1781,6 +1781,13 @@ impl Kernel for NativeKernel {
         })
     }
 
+    fn path_length(&mut self, path: &[PathCurve]) -> Result<f64> {
+        Ok(super::sweep::path::path_segments(self, path)?
+            .iter()
+            .map(|s| s.length())
+            .sum())
+    }
+
     fn sweep_with_law(
         &mut self,
         profile: &Profile,

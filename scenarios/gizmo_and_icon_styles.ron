@@ -1,0 +1,38 @@
+// #377: Preferences › Interface › Navigation gizmo picks the gizmo's look (the ball with X, Y and
+// Z knobs, a cube with named faces as Onshape's, or a see-through cube drawn by its edges), and
+// Icons draws every icon in one colour (mono) instead of shaded in several. Only the parts of
+// the look in force are shown: the ball has 22 (glass, origin, 3 axes, 3 rings, 6 knobs, 8
+// corner dots); a cube seen from the default view shows 6 sides, 12 edges and 3 names, the
+// Onshape one also 6 insets and its triad (3 axes and 3 knobs), the wire one its edges' glow
+// (12) and its light with its glow.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Wait(40),
+        ExpectValue("gizmo", 0),
+        ExpectValue("gizmo-ball-parts", 22),
+        ExpectValue("gizmo-cube-parts", 0),
+        ExpectValue("icons", 0),
+        Screenshot("01-ball-coloured"),
+        Custom("gizmo onshape"),
+        Wait(40),
+        ExpectValue("gizmo", 1),
+        ExpectValue("gizmo-ball-parts", 0),
+        ExpectValue("gizmo-cube-parts", 33),
+        Screenshot("02-onshape-cube"),
+        Custom("gizmo wire-cube"),
+        Custom("icons mono"),
+        Wait(40),
+        ExpectValue("gizmo", 2),
+        ExpectValue("gizmo-cube-parts", 35),
+        ExpectValue("icons", 1),
+        Screenshot("03-wire-cube-mono"),
+        Custom("gizmo sphere-xyz"),
+        Custom("icons coloured"),
+        Wait(20),
+        ExpectValue("gizmo-ball-parts", 22),
+        ExpectValue("gizmo-cube-parts", 0),
+        ExpectValue("icons", 0),
+    ],
+)

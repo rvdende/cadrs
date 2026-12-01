@@ -1,5 +1,6 @@
 //! Toolbar pieces, modeled on Onshape's feature toolbar and gpui-component's `Button` in
-//! toolbar use: [`ToolButton`] (an icon, optionally followed by a ▾ for tools with variants),
+//! toolbar use: [`ToolButton`] (an icon, with a small triangle in its corner for tools with a
+//! menu of variants, so it is no wider than the others),
 //! [`toolbar_separator`] (the thin rule between groups) and [`Kbd`] (a keycap, as in
 //! "Search tools… alt c").
 //!
@@ -20,7 +21,7 @@ use crate::style::{InheritFg, InitState, StateColors, VisualState, Visuals};
 use crate::theme::Theme;
 
 /// Builder for a toolbar button: a 20 px icon in a 28 px square, or a wider button when it has a
-/// dropdown caret or a label (like "✎ Sketch").
+/// label (like "✎ Sketch").
 #[derive(Debug, Clone)]
 pub struct ToolButton {
     name: Cow<'static, str>,
@@ -55,7 +56,8 @@ impl ToolButton {
         self
     }
 
-    /// Adds a small ▾ after the icon, for tools with a menu of variants.
+    /// Marks the button's lower right corner with a small triangle, for tools with a menu of
+    /// variants.
     pub fn dropdown(mut self, d: bool) -> Self {
         self.dropdown = d;
         self
@@ -114,13 +116,7 @@ impl ToolButton {
         let caret_name = format!("{}-caret", self.name);
         // Onshape's text tool buttons (Sketch, Insert) are semibold (`screens/05a`).
         let font = theme.font(theme.font_base, FontWeight::SEMIBOLD);
-        let pad = if label.is_some() {
-            6.0
-        } else if dropdown {
-            4.0
-        } else {
-            0.0
-        };
+        let pad = if label.is_some() { 6.0 } else { 0.0 };
         (
             Name::new(self.name.into_owned()),
             Node {
@@ -160,7 +156,17 @@ impl ToolButton {
                 if dropdown {
                     p.spawn((
                         Name::new(caret_name),
-                        icon("chevron-down", 14.0, fg),
+                        crate::icon::icon_in(
+                            "dropdown-corner",
+                            6.0,
+                            fg,
+                            Node {
+                                position_type: PositionType::Absolute,
+                                right: Val::Px(3.0),
+                                bottom: Val::Px(3.0),
+                                ..default()
+                            },
+                        ),
                         InheritFg,
                         Pickable::IGNORE,
                     ));

@@ -4,8 +4,9 @@
 // 01 Extrude: its example (New / Add, Remove, Intersect, each extruding a circle on a block,
 //    over and over), then its section's first paragraph and the start of its list of options.
 // 01c the pointer on the card: the card stays and Extrude still looks hovered.
-// 02 Line, in a sketch: its row of the Drawing table ("How it draws").
-// 03 the constraints' button (Coincident): what the constraint takes.
+// 02 Line, in a sketch, from its item of the Line button's menu: its row of the Drawing table
+//    ("How it draws"), beside the menu.
+// 03 Coincident, in the constraints' menu: what the constraint takes.
 Scenario(
     start: Some("document"),
     steps: [
@@ -41,12 +42,20 @@ Scenario(
         Click(ui("sketch")),
         WaitFor("sketch-dialog"),
         Click(ui("feature-top")),
+        // A button with a menu has the menu under it, where its card would be: each item of the
+        // menu has its own, beside the menu.
         Hover(ui("sketch-line")),
+        WaitFor("sketch-variant-line"),
+        Hover(ui("sketch-variant-line")),
         WaitFor("tooltip-detail"),
         ExpectText("tooltip", "How it draws"),
         ExpectText("tooltip", "Click, click, click"),
         Screenshot("02-line-detail"),
+        Hover(ui("document-name")),
+        Wait(40),
         Hover(ui("sketch-constraints")),
+        WaitFor("sketch-constraint-coincident"),
+        Hover(ui("sketch-constraint-coincident")),
         WaitFor("tooltip-detail"),
         ExpectText("tooltip", "Two points (they become one)"),
         Screenshot("03-coincident-detail"),

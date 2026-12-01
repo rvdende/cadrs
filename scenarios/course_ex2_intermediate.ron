@@ -75,7 +75,7 @@ Scenario(
         Screenshot("04-step4-mirror"),
         Key("Escape"),
         // Step 5: a tangent arc (Arc ▾) between the arcs' top ends.
-        Click(ui("sketch-arc-caret")),
+        Hover(ui("sketch-arc-caret")),
         WaitFor("sketch-variant-tangent-arc"),
         Click(ui("sketch-variant-tangent-arc")),
         ClickWorld(-63, 160),
@@ -155,7 +155,7 @@ Scenario(
         Wait(2),
         Screenshot("09-step9-vertical-line"),
         // Step 10: a tangent arc from its top to the offset arc's end.
-        Click(ui("sketch-arc-caret")),
+        Hover(ui("sketch-arc-caret")),
         WaitFor("sketch-variant-tangent-arc"),
         Click(ui("sketch-variant-tangent-arc")),
         ClickWorld(-15, 145),
@@ -179,7 +179,7 @@ Scenario(
         Screenshot("11-step11-mirror-coincident-tangent"),
         Key("Escape"),
         // Step 12: a tangent arc joining the bottom ends.
-        Click(ui("sketch-arc-caret")),
+        Hover(ui("sketch-arc-caret")),
         WaitFor("sketch-variant-tangent-arc"),
         Click(ui("sketch-variant-tangent-arc")),
         ClickWorld(-15.8, 100),

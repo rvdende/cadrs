@@ -1,7 +1,9 @@
 //! Onshape's Thicken, Helix, Fill and Sweep features (`reference/onshape/surfacing.md`) onto
 //! cadrs's. A child of `features`, so it shares its parameter helpers.
 
-use cadrs_core::advanced::{PathRef, ProfileControl, SweepFeature};
+use cadrs_core::advanced::{
+    PathRef, ProfileControl, SweepFeature, SweepScale, SweepTwist, TwistType,
+};
 use cadrs_core::command::CommandError;
 use cadrs_core::document::{BodyType, BooleanOp, FeatureKind, ThinWall};
 use cadrs_core::surfacing::{
@@ -11,11 +13,12 @@ use cadrs_sketch::units::Quantity;
 use serde_json::Value;
 
 use super::op_of;
-use crate::import::PartStudio;
+use crate::import::{PartStudio, Var, eval_expr};
 use crate::query::Value as Q;
 use crate::refs::{self, Pick, op_feature};
 use crate::report::FeatureReport;
 use crate::sketch::param;
+use std::collections::HashMap;
 
 impl PartStudio<'_> {
     /// Onshape's Face blend: a rolling ball between faces of surfaces, the walls trimmed to it.
@@ -909,6 +912,7 @@ impl PartStudio<'_> {
                 }
             }
         }
+        (x.twist, x.scale) = sweep_law(f, &self.vars)?;
         self.add(f, fid, "Sweep", FeatureKind::Sweep(x), fr)?;
         if std::env::var_os("CADRS_ONSHAPE_DEBUG").is_some() {
             for p in self.parts() {
@@ -921,5 +925,102 @@ impl PartStudio<'_> {
             }
         }
         Ok(())
+    }
+}
+
+/// A sweep's twist and scale. Onshape keeps the three ways of giving a twist side by side
+/// (`turns`, `angle`, `pitch`) and says which counts in `twistType`; they and `scaleFactor`
+/// hold their dialog defaults when `hasTwist` and `hasScale` are off.
+pub(crate) fn sweep_law(
+    f: &Value,
+    vars: &HashMap<String, Var>,
+) -> Result<(Option<SweepTwist>, Option<SweepScale>), CommandError> {
+    let flag = |id: &str| param(f, id).and_then(|p| p["value"].as_bool()) == Some(true);
+    let number = |id: &str, q: Quantity| -> Result<(f64, String), CommandError> {
+        let e = param(f, id)
+            .and_then(|p| p["expression"].as_str())
+            .unwrap_or_default();
+        let v = eval_expr(e, q, vars)
+            .ok_or_else(|| CommandError::Invalid(format!("cannot evaluate {id} {e:?}")))?;
+        let unit = match q {
+            Quantity::Angle => " deg",
+            Quantity::Length => " mm",
+            _ => "",
+        };
+        Ok((
+            v,
+            if e.contains('#') {
+                format!("{v}{unit}")
+            } else {
+                e.to_string()
+            },
+        ))
+    };
+    let twist = if flag("hasTwist") {
+        let kind = param(f, "twistType")
+            .and_then(|p| p["value"].as_str())
+            .unwrap_or_default();
+        let (kind, (value, expr)) = if kind.contains("PITCH") {
+            (TwistType::Pitch, number("pitch", Quantity::Length)?)
+        } else if kind.contains("TURN") {
+            (TwistType::Turns, number("turns", Quantity::Count)?)
+        } else {
+            (TwistType::Angle, number("angle", Quantity::Angle)?)
+        };
+        Some(SweepTwist {
+            kind,
+            value,
+            expr,
+            ccw: flag("ccw"),
+        })
+    } else {
+        None
+    };
+    let scale = if flag("hasScale") {
+        let (factor, expr) = number("scaleFactor", Quantity::Count)?;
+        Some(SweepScale { factor, expr })
+    } else {
+        None
+    };
+    Ok((twist, scale))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// A sweep's twist and scale come across only when their boxes are ticked, the twist by
+    /// the one of its three values `twistType` names.
+    #[test]
+    fn a_sweep_twist_and_scale_are_read_when_they_are_on() {
+        let sweep = |twist: bool, kind: &str, scale: bool| {
+            json!({"featureType": "sweep", "parameters": [
+                {"parameterId": "hasTwist", "value": twist},
+                {"parameterId": "twistType", "value": kind},
+                {"parameterId": "turns", "expression": "1.5"},
+                {"parameterId": "angle", "expression": "40 deg"},
+                {"parameterId": "pitch", "expression": "25 mm"},
+                {"parameterId": "ccw", "value": true},
+                {"parameterId": "hasScale", "value": scale},
+                {"parameterId": "scaleFactor", "expression": "0.5"},
+            ]})
+        };
+        let vars = HashMap::new();
+        assert_eq!(
+            sweep_law(&sweep(false, "TURNS", false), &vars).unwrap(),
+            (None, None)
+        );
+        for (kind, want, value) in [
+            ("TURNS", TwistType::Turns, 1.5),
+            ("PITCH", TwistType::Pitch, 25.0),
+            ("ANGLE", TwistType::Angle, 40.0),
+        ] {
+            let (t, s) = sweep_law(&sweep(true, kind, true), &vars).unwrap();
+            let t = t.unwrap();
+            assert_eq!((t.kind, t.ccw), (want, true), "{kind}");
+            assert!((t.value - value).abs() < 1e-9, "{kind}: {}", t.value);
+            assert!((s.unwrap().factor - 0.5).abs() < 1e-12);
+        }
     }
 }

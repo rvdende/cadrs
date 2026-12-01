@@ -1643,6 +1643,15 @@ fn update_part_cache(
         .collect();
     let visibility_changed = cache.visibility != visibility;
     let active = active_key(el);
+    // A command that only wrote a sketch's dimensions somewhere else (a label dragged aside)
+    // leaves what is built as it was: the parts shown stand, and nothing is rebuilt.
+    if let Some((id, f, ..)) = &mut cache.key
+        && *id == el.id
+        && f.as_slice() != &*features
+        && cadrs_core::rebuild::builds_the_same(f, &features)
+    {
+        *f = features.to_vec();
+    }
     if let Some((id, f, o, a)) = &cache.key
         && *id == el.id
         && f.as_slice() == features

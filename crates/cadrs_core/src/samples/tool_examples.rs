@@ -191,19 +191,52 @@ pub const TOOLS: &[&str] = &[
 
 pub mod drawn;
 
-/// The example a toolbar button shows: the one named as the button, or for a button that holds
-/// several tools under one name (the sketch's constraints) the one of the tool its tooltip
-/// names (`label`, in English); `None` for a button with none.
+/// The example a toolbar button, or an item of its menu, shows (`button`: its name; `label`:
+/// what its tooltip or the item says, in English); `None` for one with none.
+///
+/// - A button named as an example shows that one.
+/// - A sketch button or menu item (`sketch-…`) shows its constraint's, its tool's, or its
+///   family's (a **Tangent arc** the Arc's).
+/// - A button that holds several tools (Fillet and Chamfer's) and the items of the Part
+///   Studio's tool menus show the one named as the label.
 pub fn key(button: &str, label: &str) -> Option<String> {
-    let key = if button == "sketch-constraints" {
-        format!(
-            "sketch-constraint-{}",
-            label.trim().to_lowercase().replace(' ', "-")
-        )
+    /// The sketch tools drawn in their family's example.
+    const FAMILIES: &[(&str, &str)] = &[
+        ("corner-rectangle", "sketch-rectangle"),
+        ("center-point-rectangle", "sketch-rectangle"),
+        ("center-point-circle", "sketch-circle"),
+        ("3-point-circle", "sketch-circle"),
+        ("3-point-arc", "sketch-arc"),
+        ("tangent-arc", "sketch-arc"),
+        ("center-point-arc", "sketch-arc"),
+        ("inscribed-polygon", "sketch-polygon"),
+        ("circumscribed-polygon", "sketch-polygon"),
+        ("bézier-curve", "sketch-spline"),
+        ("sketch-fillet", "sketch-fillet"),
+    ];
+    let has = |k: &str| TOOLS.contains(&k) || drawn::TOOLS.contains(&k);
+    if has(button) {
+        return Some(button.to_string());
+    }
+    let slug = label.trim().to_lowercase().replace(' ', "-");
+    let candidates: Vec<String> = if button.starts_with("sketch-") {
+        let family = FAMILIES
+            .iter()
+            .find(|(v, _)| *v == slug)
+            .map(|(_, f)| f.to_string());
+        [
+            format!("sketch-constraint-{slug}"),
+            format!("sketch-{slug}"),
+        ]
+        .into_iter()
+        .chain(family)
+        .collect()
+    } else if button == "edge-tool" || button.contains("-menu-") {
+        vec![slug]
     } else {
-        button.to_string()
+        Vec::new()
     };
-    (TOOLS.contains(&key.as_str()) || drawn::TOOLS.contains(&key.as_str())).then_some(key)
+    candidates.into_iter().find(|k| has(k))
 }
 
 /// The example named `tool` ([`key`]).
@@ -1890,6 +1923,23 @@ mod tests {
             Some("sketch-constraint-coincident")
         );
         assert_eq!(key("sketch-constraints", "Pierce"), None);
+        // A menu's items: the Part Studio's by what they say, the sketch's by their family.
+        assert_eq!(key("edge-tool", "Chamfer").as_deref(), Some("chamfer"));
+        assert_eq!(
+            key("pattern-menu-circular", "Circular pattern").as_deref(),
+            Some("circular-pattern")
+        );
+        assert_eq!(
+            key("sketch-variant-tangent-arc", "Tangent arc").as_deref(),
+            Some("sketch-arc")
+        );
+        assert_eq!(
+            key("sketch-variant-bezier", "Bézier curve").as_deref(),
+            Some("sketch-spline")
+        );
+        // The sketch's own Linear pattern is not the Part Studio's.
+        assert_eq!(key("sketch-variant-linear-pattern", "Linear pattern"), None);
+        assert_eq!(key("assembly-pattern", "Linear pattern"), None);
         assert_eq!(key("document-share", "Share"), None);
         for tool in TOOLS.iter().chain(drawn::TOOLS) {
             assert!(example(tool).is_some(), "{tool}");

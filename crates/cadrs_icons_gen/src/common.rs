@@ -91,6 +91,19 @@ pub struct Def {
     pub kind: Kind,
     pub title: &'static str,
     pub draw: fn() -> Vec<String>,
+    /// The mono style's drawing of a solid or sketch icon ([`Def::mono`]).
+    pub mono: Option<fn() -> Vec<String>>,
+}
+
+impl Def {
+    /// Gives a solid or sketch icon its drawing for the mono style: a plain line drawing in ink
+    /// alone on the 24-unit grid, at the line icons' stroke width (see `icons/mono.rs`). Without
+    /// one, a sketch icon's mono drawing is its own with the fills dropped, and a solid icon has
+    /// none: apps draw its outlines.
+    pub const fn mono(mut self, draw: fn() -> Vec<String>) -> Def {
+        self.mono = Some(draw);
+        self
+    }
 }
 
 pub const fn def(
@@ -104,6 +117,7 @@ pub const fn def(
         kind,
         title,
         draw,
+        mono: None,
     }
 }
 

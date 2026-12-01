@@ -57,7 +57,7 @@ Scenario(
         Hover(world(128.2, -64.1)),
         Wait(2),
         Screenshot("03-glyph-group-dragged"),
-        Click(ui("sketch-constraints-caret")),
+        Hover(ui("sketch-constraints-caret")),
         WaitFor("sketch-constraint-coincident"),
         Screenshot("04-constraints-menu-keycaps"),
         Key("Escape"),
