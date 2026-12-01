@@ -1,0 +1,63 @@
+// #377: a toolbar button's tooltip says more once the pointer has stayed on it: under the
+// tool's name and shortcut, what the documentation says about the tool
+// (`cadrs_app::tool_details`, from `docs/src/features/`).
+// 01 Extrude: its example (New / Add, Remove, Intersect, each extruding a circle on a block,
+//    over and over), then its section's first paragraph and the start of its list of options.
+// 01c the pointer on the card: the card stays and Extrude still looks hovered.
+// 02 Line, in a sketch, from its item of the Line button's menu: its row of the Drawing table
+//    ("How it draws"), beside the menu.
+// 03 Coincident, in the constraints' menu: what the constraint takes.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Hover(ui("extrude")),
+        // The label first, as before.
+        ExpectText("tooltip", "Extrude"),
+        // Then the card.
+        WaitFor("tooltip-detail"),
+        // Its "?" leads to the tool's section of the book.
+        WaitFor("tooltip-help"),
+        ExpectText("tooltip", "straight out of their plane"),
+        ExpectText("tooltip", "Faces and sketch regions to extrude"),
+        // Its example, in three small views (`cadrs_app::tool_demo`).
+        WaitFor("tool-demo-image"),
+        ExpectText("tool-demo-captions", "Remove"),
+        ExpectText("tool-demo-captions", "Intersect"),
+        Wait(40),
+        Screenshot("01-extrude-detail"),
+        Wait(70),
+        Screenshot("01b-extrude-detail-grown"),
+        // The card is there to be read: the pointer goes onto it, it stays, and its button
+        // still looks hovered. Off both, they go.
+        ExpectValue("hover-look extrude", 1.0),
+        Hover(ui("tooltip-title")),
+        Wait(40),
+        ExpectText("tooltip", "straight out of their plane"),
+        ExpectValue("hover-look extrude", 1.0),
+        Screenshot("01c-pointer-on-the-card"),
+        Hover(ui("view-cube-image")),
+        Wait(40),
+        ExpectValue("hover-look extrude", 0.0),
+        Click(ui("sketch")),
+        WaitFor("sketch-dialog"),
+        Click(ui("feature-top")),
+        // A button with a menu has the menu under it, where its card would be: each item of the
+        // menu has its own, beside the menu.
+        Hover(ui("sketch-line")),
+        WaitFor("sketch-variant-line"),
+        Hover(ui("sketch-variant-line")),
+        WaitFor("tooltip-detail"),
+        ExpectText("tooltip", "How it draws"),
+        ExpectText("tooltip", "Click, click, click"),
+        Screenshot("02-line-detail"),
+        Hover(ui("document-name")),
+        Wait(40),
+        Hover(ui("sketch-constraints")),
+        WaitFor("sketch-constraint-coincident"),
+        Hover(ui("sketch-constraint-coincident")),
+        WaitFor("tooltip-detail"),
+        ExpectText("tooltip", "Two points (they become one)"),
+        Screenshot("03-coincident-detail"),
+    ],
+)

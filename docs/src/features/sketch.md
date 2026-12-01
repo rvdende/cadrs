@@ -75,6 +75,12 @@ in joined at their ends, so they close regions.
 
 **Spline**, **Intersection** and **Insert image** are on the toolbar but not available yet.
 
+| Tool | Status |
+| --- | --- |
+| **Spline** | Not available yet. Use **Bézier curve**, in the same menu. |
+| **Intersection** | Not available yet. |
+| **Insert image** | Not available in a sketch yet. To trace a picture, drop a PNG, JPEG or GIF file on the Part Studio while no sketch is open: it becomes an Image feature on the default plane that faces the view. |
+
 ### Inference
 
 As you draw, the pointer snaps to points, midpoints, intersections, curves, and horizontal and
@@ -207,6 +213,30 @@ normal. Used curves are fixed in place and drawn black, with a link glyph you ca
 remove the link.
 
 Used curves follow their source: when the part or sketch they came from changes, they update.
+
+## Insert DXF, DWG, SVG, EPS or PDF
+
+Insert DXF, DWG, SVG, EPS or PDF brings a 2D drawing from a file into the sketch as curves. Its
+lines, arcs, circles, polylines and splines are joined at their ends, so closed shapes make
+regions.
+
+- **Current folder** lists the drawings in the folder named under it; the search field narrows
+  the list.
+- **Units** is the unit a DXF or DWG file's numbers are read in; other files come in at their
+  own size.
+- **Use file origin position** keeps the drawing at its own origin; unticked, it is centred on
+  the sketch origin.
+- Click a file to insert it, or use **Other folders** or **Import…** to pick one elsewhere.
+
+**Units** starts at **Millimeter**, or at **Inch** in a document that works in inches. Set it
+and **Use file origin position** before you choose the file: inserting closes the panel. The
+insert is one undo step. It also turns **Show constraints** off, so the drawing isn't covered in
+constraint glyphs.
+
+SVG files are read directly. Curves that are circular arcs become arcs and circles, other curves
+become Bézier curves, and text is left out. EPS, PDF and Illustrator files need Ghostscript and
+Poppler installed, and only a PDF's first page is read. DWG files need LibreDWG or the ODA File
+Converter installed.
 
 ## Checking a sketch
 

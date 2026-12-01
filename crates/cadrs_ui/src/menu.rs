@@ -658,6 +658,7 @@ impl Menu {
                         }
                         MenuEntry::Item(mut item) => {
                             let tip = item.tooltip.take();
+                            let label = MenuItemLabel(item.label.clone());
                             let mut e = p.spawn(item_bundle(
                                 &theme,
                                 item,
@@ -666,6 +667,7 @@ impl Menu {
                                 look,
                                 up,
                             ));
+                            e.insert(label);
                             if let Some(t) = tip {
                                 e.insert(crate::tooltip::Tooltip::card(t));
                             }
@@ -761,6 +763,10 @@ fn shown(entries: Vec<MenuEntry>) -> Vec<MenuEntry> {
     }
     out
 }
+
+/// What a menu item says (its label, as shown).
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+pub struct MenuItemLabel(pub String);
 
 /// Marks a menu item. Holds the submenu entries, if any.
 #[derive(Component, Debug, Clone)]

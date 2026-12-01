@@ -164,6 +164,11 @@ impl Plugin for ScriptPlugin {
 /// Answers a scenario's `ExpectValue` query from the shown Part Studio's rebuilt parts:
 /// - `parts`: how many parts it has; `errors`: how many features failed to rebuild;
 ///   `features`: how many features it has;
+/// - `tools-without-detail`: how many of the toolbar buttons on screen have no detail for their
+///   tooltip's card (`cadrs_app::tool_details`); it logs their names, and with
+///   `CADRS_TOOL_DUMP` set prints every button with its tooltip;
+/// - `hover-look <name>`: 1 while the UI element of that name is drawn as hovered (the pointer
+///   is on it, or on its tooltip's card), else 0;
 /// - `volume` (mm³), `area` (mm²): of all its parts together, or of one: `volume Part 1`;
 /// - `cx`, `cy`, `cz` (mm): the centre of mass of all its parts, or of one: `cz Part 1`;
 /// - `sketch-curves`, `sketch-circles`, `sketch-patterns`: how many curves, circles and sketch
@@ -173,6 +178,84 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
         Some((w, p)) => (w, Some(p.trim())),
         None => (query.trim(), None),
     };
+    if what == "hover-look" {
+        let name = part.ok_or("hover-look takes a UI element's name")?;
+        let mut q = world.query::<(
+            &Name,
+            Option<&bevy::picking::hover::Hovered>,
+            Has<cadrs_ui::KeepHover>,
+        )>();
+        return q
+            .iter(world)
+            .find(|(n, ..)| n.as_str() == name)
+            .map(|(_, hovered, kept)| f64::from(kept || hovered.is_some_and(|h| h.get())))
+            .ok_or_else(|| format!("no UI element named {name:?}"));
+    }
+    if what == "tools-without-detail" {
+        // (Of the buttons on screen: the other tabs' toolbars are there too, hidden.) A button
+        // whose menu opens under the pointer has no card of its own: its menu's items have
+        // them, and are counted while the menu is open.
+        let mut q = world.query_filtered::<(
+            &Name,
+            Option<&cadrs_ui::Tooltip>,
+            &InheritedVisibility,
+            &ComputedNode,
+            Has<cadrs_ui::HoverMenu>,
+        ), With<cadrs_ui::ToolTooltip>>();
+        let mut without = Vec::new();
+        let dump = std::env::var_os("CADRS_TOOL_DUMP").is_some();
+        for (name, tooltip, visible, node, has_menu) in q.iter(world) {
+            if !visible.get() || node.size().min_element() <= 0.0 {
+                continue;
+            }
+            let has = tooltip.is_some_and(|t| t.detail.is_some());
+            if dump {
+                eprintln!(
+                    "TOOL\t{}\t{}\t{}",
+                    name,
+                    tooltip.map(|t| t.text.as_str()).unwrap_or("-"),
+                    if has { "yes" } else { "NO" }
+                );
+            }
+            if !has && !has_menu {
+                without.push(name.to_string());
+            }
+        }
+        let mut items = world.query::<(
+            Entity,
+            &Name,
+            &cadrs_ui::MenuItemLabel,
+            Option<&cadrs_ui::Tooltip>,
+            Has<bevy::ui::InteractionDisabled>,
+        )>();
+        let mut anchors = world.query_filtered::<(), With<cadrs_ui::HoverMenuAnchor>>();
+        let mut parents = world.query::<&ChildOf>();
+        for (e, name, label, tooltip, disabled) in items.iter(world) {
+            if !parents
+                .query(world)
+                .iter_ancestors(e)
+                .any(|a| anchors.get(world, a).is_ok())
+            {
+                continue;
+            }
+            let has = tooltip.is_some_and(|t| t.detail.is_some());
+            if dump {
+                eprintln!(
+                    "ITEM\t{name}\t{}\t{}",
+                    label.0,
+                    if has { "yes" } else { "NO" }
+                );
+            }
+            // (An item that isn't available says so itself.)
+            if !has && !disabled {
+                without.push(name.to_string());
+            }
+        }
+        if !without.is_empty() {
+            warn!("toolbar buttons with no detail: {}", without.join(", "));
+        }
+        return Ok(without.len() as f64);
+    }
     if let "sketch-curves" | "sketch-circles" | "sketch-patterns" = what {
         let s = crate::sketch_tools::session_sketch(
             world.get_resource::<SketchSession>(),

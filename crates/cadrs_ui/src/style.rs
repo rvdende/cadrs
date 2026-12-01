@@ -99,6 +99,11 @@ pub struct Visuals {
 #[derive(Component, Debug, Clone, Copy, Default)]
 pub struct Selected;
 
+/// Shown as hovered though the pointer is elsewhere: on something that belongs to the widget (a
+/// tooltip's detail card, which the pointer went to read).
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct KeepHover;
+
 /// Pins a widget's visual state regardless of input.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct ForceState(pub VisualState);
@@ -136,7 +141,7 @@ fn on_init_state(mut world: DeferredWorld, ctx: HookContext) {
 }
 
 fn resolve_state(
-    hovered: Option<&Hovered>,
+    hovered: bool,
     pressed: bool,
     disabled: bool,
     selected: bool,
@@ -151,7 +156,7 @@ fn resolve_state(
         VisualState::Pressed
     } else if selected {
         VisualState::Selected
-    } else if hovered.is_some_and(|h| h.get()) {
+    } else if hovered {
         VisualState::Hover
     } else {
         VisualState::Normal
@@ -164,6 +169,7 @@ pub(crate) fn apply_visuals(
         Entity,
         &Visuals,
         Option<&Hovered>,
+        Has<KeepHover>,
         Has<Pressed>,
         Has<InteractionDisabled>,
         Has<Selected>,
@@ -194,6 +200,7 @@ pub(crate) fn apply_visuals(
         entity,
         visuals,
         hovered,
+        kept,
         pressed,
         disabled,
         selected,
@@ -204,6 +211,7 @@ pub(crate) fn apply_visuals(
         children,
     ) in &mut q
     {
+        let hovered = kept || hovered.is_some_and(|h| h.get());
         let state = resolve_state(hovered, pressed, disabled, selected, force);
         bg.set_if_neq(BackgroundColor(visuals.background.get(state)));
         border.set_if_neq(BorderColor::all(visuals.border.get(state)));
@@ -245,5 +253,61 @@ pub(crate) fn apply_visuals(
                 stack.extend(c.iter());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kept_hover_looks_hovered_but_never_over_a_stronger_state() {
+        let look = |hovered, pressed, disabled, selected| {
+            resolve_state(hovered, pressed, disabled, selected, None)
+        };
+        assert_eq!(look(false, false, false, false), VisualState::Normal);
+        assert_eq!(look(true, false, false, false), VisualState::Hover);
+        assert_eq!(look(true, false, false, true), VisualState::Selected);
+        assert_eq!(look(true, true, false, false), VisualState::Pressed);
+        assert_eq!(look(true, false, true, false), VisualState::Disabled);
+    }
+
+    /// The pointer is on a button's tooltip card, not on the button: [`KeepHover`] gives the
+    /// button its hover colours all the same.
+    #[test]
+    fn keep_hover_gives_the_hover_colours() {
+        let (normal, hover) = (Color::srgb(0.1, 0.1, 0.1), Color::srgb(0.9, 0.2, 0.2));
+        let colors = StateColors::new(normal, hover, hover, normal);
+        let mut app = App::new();
+        app.add_systems(Update, apply_visuals);
+        let button = app
+            .world_mut()
+            .spawn((
+                Visuals {
+                    background: colors,
+                    border: colors,
+                    foreground: colors,
+                    focus_ring: normal,
+                },
+                Hovered(false),
+                BackgroundColor(normal),
+                BorderColor::all(normal),
+                Outline::default(),
+            ))
+            .id();
+        app.update();
+        assert_eq!(
+            app.world().get::<BackgroundColor>(button).unwrap().0,
+            normal
+        );
+        app.world_mut().entity_mut(button).insert(KeepHover);
+        app.update();
+        assert_eq!(app.world().get::<BackgroundColor>(button).unwrap().0, hover);
+        app.world_mut().entity_mut(button).remove::<KeepHover>();
+        app.update();
+        assert_eq!(
+            app.world().get::<BackgroundColor>(button).unwrap().0,
+            normal
+        );
     }
 }

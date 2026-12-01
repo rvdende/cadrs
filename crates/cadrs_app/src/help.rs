@@ -131,7 +131,11 @@ pub struct HelpPlugin;
 
 impl Plugin for HelpPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, open_on_f1);
+        // A toolbar button's tooltip says what the book says about its tool.
+        app.insert_resource(cadrs_ui::TooltipDetails(crate::tool_details::detail))
+            // The "?" of a tooltip's card: the tool's section, in the browser.
+            .add_observer(|link: On<cadrs_ui::tooltip::TooltipLink>| crate::open_url(&link.0))
+            .add_systems(Update, open_on_f1);
     }
 }
 

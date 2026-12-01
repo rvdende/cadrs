@@ -139,6 +139,7 @@ impl ToolButton {
                 selected: self.selected,
                 force: self.force,
             },
+            crate::button::ToolTooltip,
             ButtonTooltip(self.tooltip),
             Children::spawn(SpawnWith(move |p: &mut ChildSpawner| {
                 p.spawn((icon(icon_name, icon_size, fg), InheritFg, Pickable::IGNORE));
