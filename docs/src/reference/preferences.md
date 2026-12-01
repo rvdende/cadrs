@@ -105,7 +105,7 @@ Letting AI assistants on this computer work in cadrs.
 
 ### MCP server
 
-- **MCP server:** Enabled, on by default.
+- **MCP server:** Enabled, off by default.
 - **Endpoint**
 - **Port**
 

@@ -253,13 +253,11 @@ impl MousePreset {
     }
 }
 
-/// The MCP server (Model Context Protocol, `cadrs_mcp`): on unless turned off (so an assistant
-/// on this machine finds cadrs without a visit to the preferences; it was off by default, and
-/// stays off for whoever's preferences were saved then); when on, the app serves
-/// `http://127.0.0.1:<port>/mcp`, on this machine only.
+/// The MCP server (Model Context Protocol, `cadrs_mcp`): off unless turned on; when on, the app
+/// serves `http://127.0.0.1:<port>/mcp` for AI assistants on this machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpPreferences {
-    #[serde(default = "default_mcp_enabled")]
+    #[serde(default)]
     pub enabled: bool,
     #[serde(default = "default_mcp_port")]
     pub port: u16,
@@ -272,14 +270,10 @@ fn default_mcp_port() -> u16 {
     DEFAULT_MCP_PORT
 }
 
-fn default_mcp_enabled() -> bool {
-    true
-}
-
 impl Default for McpPreferences {
     fn default() -> Self {
         Self {
-            enabled: true,
+            enabled: false,
             port: DEFAULT_MCP_PORT,
         }
     }

@@ -94,10 +94,6 @@ fn sync_server(world: &mut World) {
         return;
     }
     let mut state = world.resource_mut::<McpServer>();
-    // At the start it comes up without a word (it is on by default, and a second window finds
-    // the port taken every time): the top bar's MCP button shows how it stands. A change of the
-    // preference says what came of it.
-    let at_start = state.applied.is_none();
     state.applied = Some(want);
     state.server = None;
     state.error = None;
@@ -124,9 +120,6 @@ fn sync_server(world: &mut World) {
             ))
         }
     };
-    if at_start {
-        return;
-    }
     let theme = world.resource::<Theme>().clone();
     let mut commands = world.commands();
     cadrs_ui::show_notification(&mut commands, &theme, message.name("mcp-toast"));
