@@ -54,6 +54,51 @@ impl ProfileControl {
     }
 }
 
+/// How a sweep's twist is given (the Sweep dialog's Twist type).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum TwistType {
+    /// Whole turns over the path's length.
+    #[default]
+    Turns,
+    /// An angle over the path's length (degrees).
+    Angle,
+    /// The length of path one turn takes (mm).
+    Pitch,
+}
+
+/// A sweep's twist: the profile turns about the path as it goes, in proportion to the length
+/// travelled.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SweepTwist {
+    pub kind: TwistType,
+    /// Turns, degrees or mm, by `kind`.
+    pub value: f64,
+    pub expr: String,
+    /// Counter-clockwise, seen looking back along the path from its end; else clockwise.
+    #[serde(default)]
+    pub ccw: bool,
+}
+
+impl SweepTwist {
+    /// The whole turn (radians, right-handed about the direction of travel) over a path
+    /// `length` mm long.
+    pub fn radians(&self, length: f64) -> f64 {
+        let turn = match self.kind {
+            TwistType::Turns => self.value * std::f64::consts::TAU,
+            TwistType::Angle => self.value.to_radians(),
+            TwistType::Pitch => std::f64::consts::TAU * length / self.value,
+        };
+        if self.ccw { turn } else { -turn }
+    }
+}
+
+/// A sweep's scale: the profile's size at the path's end over its size at the start.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SweepScale {
+    pub factor: f64,
+    pub expr: String,
+}
+
 /// A Sweep (P3.7, PS19; the dialog in `ex4-step15.png`).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct SweepFeature {
@@ -88,6 +133,12 @@ pub struct SweepFeature {
     /// The faces Lock profile faces keeps the profile's angle to (none: those along the path).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lock_faces: Vec<FaceRef>,
+    /// Twist: the profile turns about the path as it goes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub twist: Option<SweepTwist>,
+    /// Scale: the profile grows or shrinks about the path's point as it goes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<SweepScale>,
 }
 
 impl SweepFeature {
@@ -123,6 +174,27 @@ impl SweepFeature {
         }
         if self.path.is_empty() {
             return Some("Select a sweep path");
+        }
+        #[allow(
+            clippy::neg_cmp_op_on_partial_ord,
+            reason = "a NaN scale factor must be refused as not greater than zero"
+        )]
+        if self.scale.as_ref().is_some_and(|s| !(s.factor > 0.0)) {
+            return Some("The sweep's scale must be greater than zero");
+        }
+        #[allow(
+            clippy::neg_cmp_op_on_partial_ord,
+            reason = "a NaN pitch must be refused as not greater than zero"
+        )]
+        if self
+            .twist
+            .as_ref()
+            .is_some_and(|t| t.kind == TwistType::Pitch && !(t.value > 0.0))
+        {
+            return Some("The twist's pitch must be greater than zero");
+        }
+        if (self.twist.is_some() || self.scale.is_some()) && !self.profile_curves.is_empty() {
+            return Some("A profile of curves sweeps without twist or scale");
         }
         if self.control == ProfileControl::LockDirection && self.lock_direction.is_none() {
             return Some("Select a direction to lock");

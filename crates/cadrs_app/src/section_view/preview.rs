@@ -19,13 +19,12 @@ fn contours(segments: Vec<(DVec3, DVec3)>) -> Vec<Vec<DVec3>> {
         for x in -1..=1 {
             for y in -1..=1 {
                 for z in -1..=1 {
-                    if let Some(ids) = buckets.get(&[cell[0] + x, cell[1] + y, cell[2] + z]) {
-                        if let Some(&id) = ids
+                    if let Some(ids) = buckets.get(&[cell[0] + x, cell[1] + y, cell[2] + z])
+                        && let Some(&id) = ids
                             .iter()
                             .find(|&&id| points[id].distance_squared(p) <= EPS * EPS)
-                        {
-                            return id;
-                        }
+                    {
+                        return id;
                     }
                 }
             }
@@ -99,7 +98,7 @@ pub(super) fn cap(solid: &Solid, origin: Vec3, normal: Vec3) -> Cap {
         return Cap::default();
     }
     let mut segments = Vec::new();
-    for triangle in solid.indices.chunks_exact(3) {
+    for triangle in solid.indices.as_chunks::<3>().0 {
         let ids = [
             triangle[0] as usize,
             triangle[1] as usize,
@@ -183,7 +182,7 @@ pub(super) fn cap(solid: &Solid, origin: Vec3, normal: Vec3) -> Cap {
         if indices.is_empty() {
             continue;
         }
-        for ids in indices.chunks_exact(3) {
+        for ids in indices.as_chunks::<3>().0 {
             let mut t = [
                 to3(vertices[ids[0] as usize]),
                 to3(vertices[ids[1] as usize]),

@@ -209,6 +209,8 @@ pub struct Theme {
 
     // Behavior
     pub tooltip_delay: Duration,
+    /// How long the pointer stays on an element before its tooltip's detail shows.
+    pub tooltip_detail_delay: Duration,
     pub caret_blink_period: Duration,
     pub fade_duration: Duration,
 }
@@ -359,7 +361,8 @@ impl Theme {
             tab_bar_height: 29.0,
             sidebar_width: 202.0,
 
-            tooltip_delay: Duration::from_millis(500),
+            tooltip_delay: Duration::from_millis(300),
+            tooltip_detail_delay: Duration::from_millis(1100),
             caret_blink_period: Duration::from_secs(1),
             fade_duration: Duration::from_millis(150),
         }

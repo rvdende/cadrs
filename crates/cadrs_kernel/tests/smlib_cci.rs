@@ -11,7 +11,7 @@
 //! - my_test_csi_analy counts: SMLib's line grid comes from its B-spline's bounding box (the control hull) and its counts include seam duplicates: only none against some is compared
 #![allow(clippy::all)]
 
-mod smlib_common;
+use crate::smlib_common;
 #[allow(unused_imports)]
 use smlib_common::*;
 

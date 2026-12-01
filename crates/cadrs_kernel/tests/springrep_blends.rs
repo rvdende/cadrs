@@ -375,7 +375,7 @@ fn assert_dies_into(
 }
 
 #[test]
-#[ignore = "cadrs's fillet or chamfer end against a face it meets at a glancing angle, or past a short edge, is off"]
+#[ignore = "known failure: the strip should die into the hub's wall between x = 1 and 9.845, but its top rail stays on the top face (merged with the hub's) on to x = -9.84, the mirror crossing: no end trims a strip where it enters another wall while its rail stays on its face"]
 fn a_fillet_ending_on_a_hub_it_meets_at_a_glancing_angle_dies_into_it() {
     // A hub of radius 25 and a bar out to x = 60, both 4 thick, the bar's side on the line y = −d
     // with d = √624: the side leaves the hub at x = 1, at 1/25 of a right angle from its tangent.
@@ -392,7 +392,6 @@ fn a_fillet_ending_on_a_hub_it_meets_at_a_glancing_angle_dies_into_it() {
 }
 
 #[test]
-#[ignore = "cadrs's fillet or chamfer end against a face it meets at a glancing angle, or past a short edge, is off"]
 fn a_fillet_end_whose_rim_bows_out_behind_its_edge_runs_no_further() {
     // A plate 4 thick whose side y = 0 runs from x = 0 to 60. At x = 0 its rim turns onto an arc
     // about (−1, 50) through the origin, which bows out below y = 0 and comes back to it short of
@@ -427,7 +426,7 @@ fn a_fillet_end_whose_rim_bows_out_behind_its_edge_runs_no_further() {
 }
 
 #[test]
-#[ignore = "cadrs's fillet or chamfer end against a face it meets at a glancing angle, or past a short edge, is off"]
+#[ignore = "a convention: springrep ends a fillet wider than its ledge on the disc's side (a cliff); cadrs grows the ledge out to the rail under it (blend::grows_over, as Breville's tube needed), 3.64 more, a lip past the disc; and the ring path wants two faces round the ledge"]
 fn a_boss_fillet_wider_than_its_ledge_ends_on_the_ledge_side() {
     // A disc of radius 10 and height 4 with a boss of radius 8 and height 6 on it: the ledge is 2
     // wide and a fillet of 3 at the boss's foot runs over its rim, ending on the disc's side.
@@ -458,7 +457,7 @@ fn a_boss_fillet_wider_than_its_ledge_ends_on_the_ledge_side() {
 }
 
 #[test]
-#[ignore = "cadrs's fillet or chamfer end against a face it meets at a glancing angle, or past a short edge, is off"]
+#[ignore = "cadrs has no cliff for an open strip whose rail is off its face along the whole edge (the ledge 2 wide under a fillet of 3): the ledge's top should go and its front face rise to meet the fillet; refused"]
 fn a_concave_fillet_wider_than_its_ledge_ends_on_the_ledge_face() {
     // A ledge 10 deep (u), 4 high (v) and 30 long (z), and on it a wall 4 thick and 6 high standing
     // 2 back from the ledge's front (u = 0), running 20 of its length. A fillet of 3 where the
@@ -589,7 +588,6 @@ fn chamfers_meeting_at_corners_are_mitred() {
 }
 
 #[test]
-#[ignore = "cadrs's fillet or chamfer end against a face it meets at a glancing angle, or past a short edge, is off"]
 fn a_chamfer_ending_under_an_overhang_stops_at_its_end_face() {
     // A bar 14 × 20 × 40 with a web 14 × 19 × 10 on top, flush with it at x = 0, x = 14 and
     // y = 0, which leaves a strip of the bar's top 1 wide along y = 20. A chamfer of 4 on the bar's
@@ -751,7 +749,6 @@ fn a_chamfer_as_wide_as_its_corner_arcs_narrows_them_to_points() {
 }
 
 #[test]
-#[ignore = "cadrs's two-distance chamfer is 1.5e-9 off in volume, and refusing a first face beside no chosen edge is unchecked"]
 fn a_chamfer_of_two_distances_sets_the_first_back_on_the_face_named() {
     // A block 10 by 8 by 6; its edge along y where the top meets the side x = 10. Set back 2 on
     // the top and 1 on the side, the top keeps 8 of its 10 across and the side 5 of its 6.

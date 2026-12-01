@@ -2048,7 +2048,14 @@ mod tests {
         .unwrap();
         assert!((length(&d) - 25.4).abs() < 1e-6);
         assert_eq!(h.undo_label(), Some("Edit dimension"));
-        // Move the label.
+        // Move the label: nothing that is built changes, so the sketch keeps its cache key and
+        // the list builds the same (no rebuild); a new value changes both.
+        let features = |d: &Document| d.element(element).unwrap().features().to_vec();
+        let key = |d: &Document| {
+            let f = features(d);
+            crate::rebuild::chain_key(crate::rebuild::CHAIN_SEED, &f[0])
+        };
+        let (before, key_before) = (features(&d), key(&d));
         h.execute(
             &mut d,
             &edit(SketchOp::MoveDimensionLabel {
@@ -2059,6 +2066,17 @@ mod tests {
         )
         .unwrap();
         assert_eq!(h.undo_label(), Some("Move dimension"));
+        assert_ne!(features(&d), before, "the label's place is kept");
+        assert_eq!(key(&d), key_before);
+        assert!(crate::rebuild::builds_the_same(&before, &features(&d)));
+        h.execute(
+            &mut d,
+            &edit(SketchOp::SetDimensionValue { id, value: 30.0 }),
+        )
+        .unwrap();
+        assert_ne!(key(&d), key_before);
+        assert!(!crate::rebuild::builds_the_same(&before, &features(&d)));
+        assert_eq!(h.undo(&mut d).as_deref(), Some("Edit dimension"));
         // Delete it.
         h.execute(
             &mut d,

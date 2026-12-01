@@ -27,7 +27,6 @@
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
-use std::fmt::Write as _;
 use std::hash::{Hash, Hasher};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -1313,6 +1312,45 @@ impl std::fmt::Write for HashWriter<'_> {
     }
 }
 
+/// Writes what a feature's cache key is made of: every parameter, as its derived Debug output
+/// has them (floats in full precision). Not where a sketch's dimensions are written
+/// ([`cadrs_sketch::Sketch::without_label_places`]): dragging a dimension's label aside changes
+/// nothing that is built, and must not rebuild the sketch and everything after it.
+fn write_key_text(out: &mut impl std::fmt::Write, kind: &FeatureKind) {
+    let _ = match kind {
+        FeatureKind::Sketch(s) if s.geometry.has_label_places() => {
+            let plain = FeatureKind::Sketch(crate::SketchFeature {
+                geometry: s.geometry.without_label_places(),
+                ..s.clone()
+            });
+            write!(out, "{plain:?}")
+        }
+        _ => write!(out, "{kind:?}"),
+    };
+}
+
+/// Whether two feature lists build the same: equal, but for where their sketches' dimensions
+/// are written. The app asks for no rebuild when a command leaves them so.
+pub fn builds_the_same(a: &[Feature], b: &[Feature]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(a, b)| {
+            a == b
+                || match (&a.kind, &b.kind) {
+                    (FeatureKind::Sketch(x), FeatureKind::Sketch(y)) => {
+                        let same = |f: &Feature, s: &crate::SketchFeature| Feature {
+                            kind: FeatureKind::Sketch(crate::SketchFeature {
+                                geometry: s.geometry.without_label_places(),
+                                ..s.clone()
+                            }),
+                            ..f.clone()
+                        };
+                        same(a, x) == same(b, y)
+                    }
+                    _ => false,
+                }
+        })
+}
+
 /// The cache key of a feature: its parameters chained onto the key of the features before it.
 /// The cache key after feature `f`: its id and every parameter. (The id too: outputs are filed
 /// under it, such as a Plane's frame, and two documents can hold features with equal parameters.)
@@ -1320,8 +1358,7 @@ pub(crate) fn chain_key(before: u64, f: &Feature) -> u64 {
     let mut h = DefaultHasher::new();
     before.hash(&mut h);
     f.id.0.hash(&mut h);
-    // Every parameter is in the derived Debug output (floats in full precision).
-    let _ = write!(HashWriter(&mut h), "{:?}", f.kind);
+    write_key_text(&mut HashWriter(&mut h), &f.kind);
     h.finish()
 }
 
@@ -1477,7 +1514,7 @@ impl Rebuilder {
         let (mut texts, mut first): (Vec<String>, HashMap<FeatureId, usize>) = Default::default();
         for (i, f) in features[..last.map_or(0, |l| l + 1)].iter().enumerate() {
             let mut text = String::new();
-            let _ = write!(text, "{:?}", f.kind);
+            write_key_text(&mut text, &f.kind);
             key = chain_key_of(key, f, &text);
             #[cfg(feature = "brep")]
             {
@@ -2625,6 +2662,8 @@ impl Rebuilder {
             #[cfg(feature = "brep")]
             FeatureKind::Shell(x) => self.shell(f.id, x, state).unwrap_or_else(fail),
             #[cfg(feature = "brep")]
+            FeatureKind::Dome(x) => self.dome(f.id, x, state).unwrap_or_else(fail),
+            #[cfg(feature = "brep")]
             FeatureKind::DirectEdit(x) => self.direct_edit(f.id, x, state).unwrap_or_else(fail),
             #[cfg(feature = "brep")]
             FeatureKind::Hole(x) => self.hole(before, f.id, x, state).unwrap_or_else(fail),
@@ -2664,6 +2703,10 @@ impl Rebuilder {
             FeatureKind::Thicken(x) => self.thicken(before, f.id, x, state).unwrap_or_else(fail),
             #[cfg(feature = "brep")]
             FeatureKind::Helix(x) => self.helix(before, f.id, x, state).unwrap_or_else(fail),
+            #[cfg(feature = "brep")]
+            FeatureKind::Sketch3d(x) => self.sketch3d(f.id, x, state).unwrap_or_else(fail),
+            #[cfg(feature = "brep")]
+            FeatureKind::Wrap(x) => self.wrap(before, f.id, x, state).unwrap_or_else(fail),
             #[cfg(feature = "brep")]
             FeatureKind::ProjectCurve(x) => self
                 .project_curve(before, f.id, x, state)
@@ -2745,6 +2788,8 @@ impl Rebuilder {
             #[cfg(not(feature = "brep"))]
             FeatureKind::Thicken(_)
             | FeatureKind::Helix(_)
+            | FeatureKind::Sketch3d(_)
+            | FeatureKind::Wrap(_)
             | FeatureKind::ProjectCurve(_)
             | FeatureKind::FaceBlend(_)
             | FeatureKind::Fill(_)
@@ -2779,6 +2824,7 @@ impl Rebuilder {
             FeatureKind::Fillet(_)
             | FeatureKind::Chamfer(_)
             | FeatureKind::Shell(_)
+            | FeatureKind::Dome(_)
             | FeatureKind::Hole(_)
             | FeatureKind::DirectEdit(_) => {
                 fail("This feature needs the solid-modelling kernel".into())
@@ -3076,6 +3122,7 @@ mod kernel_ops {
     mod surfacing;
     mod thread;
     mod transform;
+    mod wrap;
     pub(super) use advanced::plane_of;
 
     /// P3D.1: whether a face reference still finds its face (see `missing_inputs`).

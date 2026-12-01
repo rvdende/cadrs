@@ -382,10 +382,11 @@ pub fn solve(
         let (ra, rb) = (root(&mut group, a), root(&mut group, b));
         group[ra] = rb;
     }
-    for b in 0..meshes.len() {
+    // (`meshes` has one mesh per body, in order.)
+    for (b, body) in model.bodies.iter().enumerate().take(meshes.len()) {
         let r = root(&mut group, b);
         if !(0..meshes.len()).any(|o| held[o] && root(&mut group, o) == r) {
-            return Err(FeaError::Free(model.bodies[b].name.clone()));
+            return Err(FeaError::Free(body.name.clone()));
         }
     }
     check(opts)?;

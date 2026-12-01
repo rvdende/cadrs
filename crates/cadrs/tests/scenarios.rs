@@ -512,6 +512,18 @@ fn scenario_cursors_tooltips() {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_tooltip_details() {
+    run_scenario("tooltip_details");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_tool_details_all() {
+    run_scenario("tool_details_all");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_extrude_rectangle() {
     run_scenario_images("extrude_rectangle");
 }
@@ -797,6 +809,12 @@ fn scenario_course_s19_mirror() {
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_mirror_box_select() {
     run_scenario("mirror_box_select");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_sketch_pattern() {
+    run_scenario("sketch_pattern");
 }
 
 #[test]
@@ -1100,6 +1118,18 @@ fn scenario_course_ps15_hole_options() {
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_course_ps14_fillet_options() {
     run_scenario("course_ps14_fillet_options");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_model_dome() {
+    run_scenario("model_dome");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_model_sketch_3d() {
+    run_scenario("model_sketch_3d");
 }
 
 #[test]
@@ -1845,6 +1875,13 @@ fn scenario_course_asm_mate_dialog_options() {
         "Solve changed nothing: {:.4}% of pixels differ",
         f * 100.0
     );
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_issue389_mate_limits_reversed() {
+    // Issue 389: a mate limit's max typed below its min crashed the app.
+    run_scenario("issue389_mate_limits_reversed");
 }
 
 #[test]
@@ -2702,4 +2739,12 @@ fn scenario_configurations_properties() {
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_configurations_render() {
     run_scenario("configurations_render");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_gizmo_and_icon_styles() {
+    // #377: the navigation gizmo's three looks and the mono icons; its `ExpectValue` steps
+    // check that only the look in force is shown.
+    run_scenario("gizmo_and_icon_styles");
 }

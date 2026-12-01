@@ -2,7 +2,7 @@
 //! B-spline height field, the faces of a STEP file sewn into a solid, and chamfers at several
 //! distances meeting at a corner. Each against its closed form.
 
-mod springrep_port;
+use crate::springrep_port;
 
 use std::f64::consts::{PI, TAU};
 

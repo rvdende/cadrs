@@ -94,7 +94,8 @@ struct Reading {
 struct ReadFile {
     target: ImportTarget,
     file_name: String,
-    data: String,
+    /// The file's bytes (binary for Parasolid `.x_b` and SolidWorks files).
+    data: std::sync::Arc<Vec<u8>>,
 }
 
 /// The Import dialog: the file, what it holds, and the choice.
@@ -162,8 +163,16 @@ pub(crate) fn picker_groups(meshes: bool) -> Vec<cadrs_ui::FileGroup> {
         out.push(FileGroup::new("STL", &["stl"]));
         out.push(FileGroup::new("glTF", &["glb"]));
     }
+    out.push(FileGroup::new(
+        "Parasolid",
+        &["x_t", "x_b", "xmt_txt", "xmt_bin"],
+    ));
     for (name, exts) in cadrs_core::import::native_groups() {
         out.push(FileGroup::new(name, &exts));
+    }
+    // A SolidWorks assembly (a new document of its own, its parts beside it).
+    if meshes {
+        out.push(FileGroup::new("SolidWorks assembly", &["sldasm"]));
     }
     out
 }
@@ -188,6 +197,14 @@ fn on_file_picked(
                 ImportTarget::NewDocument => crate::native_document::import(w, &path),
                 ImportTarget::ActiveDocument => crate::tab_clipboard::import_file(w, &path),
             });
+            continue;
+        }
+        // A SolidWorks part as a new document: its feature history (`cadrs_solidworks`).
+        if matches!(target, ImportTarget::NewDocument) && crate::solidworks_import::is_part(&m.path)
+        {
+            let path = m.path.clone();
+            commands
+                .queue(move |w: &mut World| crate::solidworks_import::import_document(w, &path));
             continue;
         }
         // An STL or GLB mesh as a new document: the documents page's undoable import (P3E.1).
@@ -292,8 +309,9 @@ fn plan(
     bytes: Vec<u8>,
     format: ImportFormat,
 ) {
-    let data = String::from_utf8_lossy(&bytes).into_owned();
-    let pending = cadrs_core::rebuild::exchange::plan_import(format, data.clone().into_bytes());
+    // (Bytes: Parasolid .x_b and SolidWorks files are binary.)
+    let data = std::sync::Arc::new(bytes);
+    let pending = cadrs_core::rebuild::exchange::plan_import(format, data.to_vec());
     show_notification(
         commands,
         theme,
@@ -603,7 +621,7 @@ fn run_import(world: &mut World) {
             let mut doc = imported_document(
                 &d.plan,
                 &d.file.file_name,
-                d.file.data.clone(),
+                d.file.data.to_vec(),
                 d.how,
                 ImportIds::fresh(),
             );
@@ -643,7 +661,7 @@ fn run_import(world: &mut World) {
                     &doc.doc,
                     &d.plan,
                     &d.file.file_name,
-                    d.file.data.clone(),
+                    d.file.data.to_vec(),
                     d.how,
                     ImportIds::fresh(),
                 );

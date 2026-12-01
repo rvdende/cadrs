@@ -104,6 +104,67 @@ fn rectangle_100x60x25() {
     close(build.parts[0].solid.volume(), 150_000.0, 1e-6);
 }
 
+/// Dragging a dimension's label aside changes nothing that is built: the sketch and the
+/// features after it keep their cached results, where a new value recomputes them.
+#[test]
+fn moving_a_dimension_label_rebuilds_nothing() {
+    use cadrs_sketch::{Dimension, DimensionKind};
+    let mut g = Sketch::new();
+    polyline(
+        &mut g,
+        &[v(0.0, 0.0), v(100.0, 0.0), v(100.0, 60.0), v(0.0, 60.0)],
+        true,
+    );
+    let (a, b) = g.curve_ends(g.curves.keys().next().unwrap()).unwrap();
+    SketchOp::SetDimension {
+        dimension: Dimension::new(DimensionKind::Aligned { a, b }, 100.0, -5.0),
+        moves: vec![],
+        radii: vec![],
+    }
+    .apply(&mut g)
+    .unwrap();
+    let id = g.dimensions.keys().next().unwrap();
+    let s = sketch("Sketch 1", PlaneRef::Top, g);
+    let e = extrude("Extrude 1", &s, &[v(50.0, 30.0)], 25.0);
+    let mut features = vec![s, e];
+    let mut rb = Rebuilder::new();
+    let build = rb.rebuild(&features);
+    assert!(build.errors.is_empty(), "{:?}", build.errors);
+    assert_eq!(build.computed, 1);
+    let volume = build.parts[0].mass.unwrap().volume;
+
+    let edit = |features: &mut Vec<Feature>, op: SketchOp| {
+        let FeatureKind::Sketch(sk) = &mut features[0].kind else {
+            unreachable!()
+        };
+        op.apply(&mut sk.geometry).unwrap();
+    };
+    let before = features.clone();
+    edit(
+        &mut features,
+        SketchOp::MoveDimensionLabel {
+            id,
+            offset: -22.0,
+            along: 7.0,
+        },
+    );
+    assert_ne!(features, before);
+    assert!(cadrs_core::rebuild::builds_the_same(&before, &features));
+    let moved = rb.rebuild(&features);
+    assert_eq!(moved.computed, 0, "a label's place is not geometry");
+    close(moved.parts[0].mass.unwrap().volume, volume, 1e-9);
+
+    // A new value is geometry: the extrude is computed again.
+    edit(
+        &mut features,
+        SketchOp::SetDimensionValue { id, value: 80.0 },
+    );
+    assert!(!cadrs_core::rebuild::builds_the_same(&before, &features));
+    let resized = rb.rebuild(&features);
+    assert_eq!(resized.computed, 1);
+    assert!((resized.parts[0].mass.unwrap().volume - volume).abs() > 1.0);
+}
+
 /// The Control Arm sketch of PS6 (`intro-to-part-studios.md`, `ex1-step*.png`): hub Ø70 with a
 /// Ø35 bore and a 45 × 10 keyway, eyes Ø35 with Ø20 holes 107.5 mm either side, joined by webs
 /// tangent to the hub and the eyes.

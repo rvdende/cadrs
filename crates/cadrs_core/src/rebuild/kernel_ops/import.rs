@@ -67,12 +67,11 @@ impl Rebuilder {
             match moved {
                 Ok(r) => {
                     let body = r.bodies[0];
-                    if mode == ImportMode::Flatten {
-                        if let Some(color) = model.occurrences.get(occurrence).and_then(|o| o.color)
-                        {
-                            let n = self.kernel.faces(body).map_err(|e| e.to_string())?.len();
-                            self.kernel.set_face_colors(body, vec![Some(color); n]);
-                        }
+                    if mode == ImportMode::Flatten
+                        && let Some(color) = model.occurrences.get(occurrence).and_then(|o| o.color)
+                    {
+                        let n = self.kernel.faces(body).map_err(|e| e.to_string())?.len();
+                        self.kernel.set_face_colors(body, vec![Some(color); n]);
                     }
                     placed.push(body);
                 }

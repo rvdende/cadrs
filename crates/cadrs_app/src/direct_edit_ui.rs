@@ -92,7 +92,7 @@ pub(crate) fn name(kind: &FeatureKind) -> Option<&'static str> {
             DirectEditKind::DeleteFace => "delete-face",
             DirectEditKind::Simplify => "simplify",
         },
-        _ => return None,
+        k => return crate::dome_ui::name(k),
     })
 }
 
@@ -102,7 +102,7 @@ pub(crate) fn layout(kind: &FeatureKind) -> Option<String> {
         FeatureKind::DirectEdit(x) => {
             Some(format!("direct-edit {:?} {}", x.kind, x.distance < 0.0))
         }
-        _ => None,
+        k => crate::dome_ui::layout(k),
     }
 }
 
@@ -121,12 +121,14 @@ pub(crate) fn items(features: &[Feature], kind: &FeatureKind, role: Role) -> Opt
                 .map(|f| tr_with("common-face-of", &[("name", &op_name(features, f.face.op))]))
                 .collect(),
         ),
-        _ => None,
+        (k, r) => crate::dome_ui::items(features, k, r),
     }
 }
 
 pub(crate) fn list_field(role: Role) -> Option<AppliedField> {
-    (role == Role::DirectEditFaces).then_some(AppliedField::DirectEditFaces)
+    (role == Role::DirectEditFaces)
+        .then_some(AppliedField::DirectEditFaces)
+        .or_else(|| crate::dome_ui::list_field(role))
 }
 
 pub(crate) fn body(
@@ -137,7 +139,7 @@ pub(crate) fn body(
     items_of: &dyn Fn(Role) -> Vec<String>,
 ) {
     let FeatureKind::DirectEdit(x) = kind else {
-        return;
+        return crate::dome_ui::body(b, t, kind, field, items_of);
     };
     let active = field == AppliedField::DirectEditFaces;
     body_column(b, |b| match x.kind {
@@ -192,40 +194,51 @@ pub(crate) fn body(
 pub(crate) fn number_text(kind: &FeatureKind, role: Role) -> Option<String> {
     match (kind, role) {
         (FeatureKind::DirectEdit(x), Role::DirectEditDistance) => Some(x.distance_expr.clone()),
-        _ => None,
+        (k, r) => crate::dome_ui::number_text(k, r),
     }
 }
 
 /// The distance: either sign (negative moves the faces inward).
 pub(crate) fn is_signed(role: Role) -> bool {
-    role == Role::DirectEditDistance
+    role == Role::DirectEditDistance || crate::sketch3d_ui::is_signed(role)
 }
 
 pub(crate) fn number_label(role: Role) -> Option<&'static str> {
-    (role == Role::DirectEditDistance).then_some("Distance")
+    (role == Role::DirectEditDistance)
+        .then_some("Distance")
+        .or_else(|| crate::dome_ui::number_label(role))
 }
 
 pub(crate) fn set_number(k: &mut FeatureKind, role: Role, v: f64, expr: String) {
-    if let (FeatureKind::DirectEdit(x), Role::DirectEditDistance) = (k, role) {
-        x.distance = v;
-        x.distance_expr = expr;
+    match (k, role) {
+        (FeatureKind::DirectEdit(x), Role::DirectEditDistance) => {
+            x.distance = v;
+            x.distance_expr = expr;
+        }
+        (k, r) => crate::dome_ui::set_number(k, r, v, expr),
     }
 }
 
 /// The opposite direction arrow: the distance's sign.
 pub(crate) fn flip(k: &mut FeatureKind, role: Role) {
-    if let (FeatureKind::DirectEdit(x), Role::Flip) = (k, role) {
-        x.distance = -x.distance;
-        x.distance_expr = negated(&x.distance_expr);
+    match (k, role) {
+        (FeatureKind::DirectEdit(x), Role::Flip) => {
+            x.distance = -x.distance;
+            x.distance_expr = negated(&x.distance_expr);
+        }
+        (k, r) => crate::dome_ui::flip(k, r),
     }
 }
 
 /// An item's ✕.
 pub(crate) fn remove(k: &mut FeatureKind, role: Role, i: usize) {
-    if let (FeatureKind::DirectEdit(x), Role::DirectEditFaces) = (k, role)
-        && i < x.faces.len()
-    {
-        x.faces.remove(i);
+    match (k, role) {
+        (FeatureKind::DirectEdit(x), Role::DirectEditFaces) => {
+            if i < x.faces.len() {
+                x.faces.remove(i);
+            }
+        }
+        (k, r) => crate::dome_ui::remove(k, r, i),
     }
 }
 

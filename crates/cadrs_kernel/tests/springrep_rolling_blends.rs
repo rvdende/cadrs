@@ -309,7 +309,7 @@ fn face_edges(k: &K, b: BodyId, f: FaceId) -> Vec<(Vec<P3>, bool)> {
 }
 
 #[test]
-#[ignore = "cadrs's rolling-ball blend is fitted to about 1e-5, not exact"]
+#[ignore = "cadrs fits a rolling-ball blend to 1e-6 of the part's size (4e-6 off here); springrep holds its to 1e-8. Fitting to 1e-9 of the size passes 3 of these 4 but costs seven times the kernel tests' time: needs an exact rolling-ball surface or better-placed stations"]
 fn a_rolling_ball_rounds_a_rod_through_a_slope() {
     // The ball rolls round the ellipse where the rod meets the plane z + x/4 = 7.5, so its centre
     // stays on the cylinder ρ = 3 + r, offset r from the plane: into the block round the hole,
@@ -367,7 +367,7 @@ fn sloped_slot(k: &mut K) -> BodyId {
 }
 
 #[test]
-#[ignore = "cadrs's rolling-ball blend is fitted to about 1e-5, not exact"]
+#[ignore = "cadrs fits a rolling-ball blend to 1e-6 of the part's size (4e-6 off here); springrep holds its to 1e-8. Fitting to 1e-9 of the size passes 3 of these 4 but costs seven times the kernel tests' time: needs an exact rolling-ball surface or better-placed stations"]
 fn a_rolling_ball_rounds_a_slot_through_a_slope_across_its_tangent_faces() {
     // Round the slot's foot the ball touches the slope and, by turns, each flat side and each
     // round end, sliding from one onto the next where they meet tangentially. Its centre runs on
@@ -448,7 +448,7 @@ fn sloped_d(k: &mut K) -> BodyId {
 }
 
 #[test]
-#[ignore = "cadrs's rolling-ball blend is fitted to about 1e-5, not exact"]
+#[ignore = "cadrs fits a rolling-ball blend to 1e-6 of the part's size (4e-6 off here); springrep holds its to 1e-8. Fitting to 1e-9 of the size passes 3 of these 4 but costs seven times the kernel tests' time: needs an exact rolling-ball surface or better-placed stations"]
 fn a_rolling_ball_round_an_open_curved_edge_is_trimmed_by_the_face_at_each_end() {
     // The D's round wall meets the slope in half an ellipse, ending at y = ±3 on its flat back,
     // which it leaves at about 14°. Past each end the ball rolls on between the same two surfaces,
@@ -502,7 +502,7 @@ fn sloped_bitten(k: &mut K) -> BodyId {
 }
 
 #[test]
-#[ignore = "cadrs's rolling-ball blend is fitted to about 1e-5, not exact"]
+#[ignore = "cadrs fits a rolling-ball blend to 1e-6 of the part's size (4e-6 off here); springrep holds its to 1e-8. Fitting to 1e-9 of the size passes 3 of these 4 but costs seven times the kernel tests' time: needs an exact rolling-ball surface or better-placed stations"]
 fn a_rolling_ball_round_an_open_curved_edge_ends_on_a_cylinder() {
     // The boss's round wall meets the slope in an arc of ellipse ending on its hollow back. The
     // ball rolls round it as round a full rod, its centre on the circle ρ = 4 lifted r above the

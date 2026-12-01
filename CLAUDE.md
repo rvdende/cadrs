@@ -72,6 +72,8 @@ Onshape-style CAD in Rust + Bevy (main, 0.21-dev). Local notes in `docs/` (git-i
   start with `CADRS_FRAME_PROFILE=1`, or the *Time systems* preference. `CADRS_TRACE=<file.json>`
   (with `CADRS_TRACE_AT=<s>`) writes a quarter second of every system's span, by thread, as a
   Chrome trace; `CADRS_SINGLE_THREADED=Update,…` runs schedules on the main thread for `perf`.
+  `CADRS_TOOL_DEMO_AT=<0…1>` holds the tooltips' tool examples (`cadrs_app::tool_demo`) still at
+  that point of their motion, to look at one or take its picture.
 - Cold builds take 4+ minutes. Never run two cargo builds at once.
 - Project site: https://cadrs.net is `site/` (see its README): a page about cadrs in the app's
   twelve languages (`python3 site/build.py target/site`), with the browser build at `/app/` and

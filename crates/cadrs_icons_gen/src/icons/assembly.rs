@@ -13,108 +13,135 @@ use std::f64::consts::PI;
 
 pub fn icons() -> Vec<Def> {
     vec![
-        def("mate-fastened", Solid, "Fastened mate", mate_fastened),
-        def("mate-revolute", Solid, "Revolute mate", mate_revolute),
-        def("mate-slider", Solid, "Slider mate", mate_slider),
-        def("mate-planar", Solid, "Planar mate", mate_planar),
+        def("mate-fastened", Solid, "Fastened mate", mate_fastened)
+            .mono(super::mono::mate_fastened),
+        def("mate-revolute", Solid, "Revolute mate", mate_revolute)
+            .mono(super::mono::mate_revolute),
+        def("mate-slider", Solid, "Slider mate", mate_slider).mono(super::mono::mate_slider),
+        def("mate-planar", Solid, "Planar mate", mate_planar).mono(super::mono::mate_planar),
         def(
             "mate-cylindrical",
             Solid,
             "Cylindrical mate",
             mate_cylindrical,
-        ),
-        def("mate-pin-slot", Solid, "Pin slot mate", mate_pin_slot),
-        def("mate-ball", Solid, "Ball mate", mate_ball),
-        def("mate-parallel", Solid, "Parallel mate", mate_parallel),
-        def("mate-tangent", Solid, "Tangent mate", mate_tangent),
-        def("mate-width", Solid, "Width mate", mate_width),
-        def("relations", Solid, "Relations", relations),
-        def("gear-relation", Solid, "Gear relation", gear_relation),
+        )
+        .mono(super::mono::mate_cylindrical),
+        def("mate-pin-slot", Solid, "Pin slot mate", mate_pin_slot)
+            .mono(super::mono::mate_pin_slot),
+        def("mate-ball", Solid, "Ball mate", mate_ball).mono(super::mono::mate_ball),
+        def("mate-parallel", Solid, "Parallel mate", mate_parallel)
+            .mono(super::mono::mate_parallel),
+        def("mate-tangent", Solid, "Tangent mate", mate_tangent).mono(super::mono::mate_tangent),
+        def("mate-width", Solid, "Width mate", mate_width).mono(super::mono::mate_width),
+        def("relations", Solid, "Relations", relations).mono(super::mono::relations),
+        def("gear-relation", Solid, "Gear relation", gear_relation)
+            .mono(super::mono::gear_relation),
         def(
             "rack-pinion",
             Solid,
             "Rack and pinion relation",
             rack_pinion,
-        ),
-        def("screw-relation", Solid, "Screw relation", screw_relation),
-        def("linear-relation", Solid, "Linear relation", linear_relation),
-        def("group", Solid, "Group", group),
-        def("replicate", Solid, "Replicate", replicate),
-        def("explode", Solid, "Explode", explode),
-        def("named-positions", Solid, "Named positions", named_positions),
-        def("display-states", Solid, "Display states", display_states),
+        )
+        .mono(super::mono::rack_pinion),
+        def("screw-relation", Solid, "Screw relation", screw_relation)
+            .mono(super::mono::screw_relation),
+        def("linear-relation", Solid, "Linear relation", linear_relation)
+            .mono(super::mono::linear_relation),
+        def("group", Solid, "Group", group).mono(super::mono::group),
+        def("replicate", Solid, "Replicate", replicate).mono(super::mono::replicate),
+        def("explode", Solid, "Explode", explode).mono(super::mono::explode),
+        def("named-positions", Solid, "Named positions", named_positions)
+            .mono(super::mono::named_positions),
+        def("display-states", Solid, "Display states", display_states)
+            .mono(super::mono::display_states),
         def(
             "assembly-properties",
             Solid,
             "Assembly properties",
             assembly_properties,
-        ),
+        )
+        .mono(super::mono::assembly_properties),
         def(
             "bill-of-materials",
             Solid,
             "Bill of materials",
             bill_of_materials,
-        ),
+        )
+        .mono(super::mono::bill_of_materials),
         def(
             "standard-content",
             Solid,
             "Standard content",
             standard_content,
-        ),
-        def("machine-builder", Solid, "Machine builder", machine_builder),
+        )
+        .mono(super::mono::standard_content),
+        def("machine-builder", Solid, "Machine builder", machine_builder)
+            .mono(super::mono::machine_builder),
         def(
             "machine-tool-mount",
             Solid,
             "Tool mount",
             machine_tool_mount,
-        ),
+        )
+        .mono(super::mono::machine_tool_mount),
         def(
             "machine-table-mount",
             Solid,
             "Table mount",
             machine_table_mount,
-        ),
+        )
+        .mono(super::mono::machine_table_mount),
         def(
             "machine-axis-linear",
             Solid,
             "Linear axis",
             machine_axis_linear,
-        ),
+        )
+        .mono(super::mono::machine_axis_linear),
         def(
             "machine-axis-rotary",
             Solid,
             "Rotary axis",
             machine_axis_rotary,
-        ),
+        )
+        .mono(super::mono::machine_axis_rotary),
         def(
             "machine-axis-flip",
             Solid,
             "Reverse axis direction",
             machine_axis_flip,
-        ),
-        def("machine-jog", Solid, "Jog axis", machine_jog),
-        def("machine-home", Solid, "Home machine", machine_home),
-        def("machine-actuator", Solid, "Actuator", machine_actuator),
+        )
+        .mono(super::mono::machine_axis_flip),
+        def("machine-jog", Solid, "Jog axis", machine_jog).mono(super::mono::machine_jog),
+        def("machine-home", Solid, "Home machine", machine_home).mono(super::mono::machine_home),
+        def("machine-actuator", Solid, "Actuator", machine_actuator)
+            .mono(super::mono::machine_actuator),
         def(
             "machine-tool-change",
             Solid,
             "Tool change",
             machine_tool_change,
-        ),
-        def("assembly", Solid, "Assembly", assembly),
-        def("assembly-rigid", Solid, "Rigid subassembly", assembly_rigid),
-        def("part-studio", Solid, "Part Studio", part_studio),
+        )
+        .mono(super::mono::machine_tool_change),
+        def("assembly", Solid, "Assembly", assembly).mono(super::mono::assembly),
+        def("assembly-rigid", Solid, "Rigid subassembly", assembly_rigid)
+            .mono(super::mono::assembly_rigid),
+        def("part-studio", Solid, "Part Studio", part_studio).mono(super::mono::part_studio),
         def(
             "material-library",
             Solid,
             "Material library",
             material_library,
-        ),
-        def("feature-studio", Solid, "Feature Studio", feature_studio),
-        def("variable-studio", Solid, "Variable Studio", variable_studio),
-        def("cam-studio", Solid, "CAM Studio", cam_studio),
-        def("pcb-studio", Solid, "PCB Studio", pcb_studio),
-        def("render-studio", Solid, "Render Studio", render_studio),
+        )
+        .mono(super::mono::material_library),
+        def("feature-studio", Solid, "Feature Studio", feature_studio)
+            .mono(super::mono::feature_studio),
+        def("variable-studio", Solid, "Variable Studio", variable_studio)
+            .mono(super::mono::variable_studio),
+        def("cam-studio", Solid, "CAM Studio", cam_studio).mono(super::mono::cam_studio),
+        def("pcb-studio", Solid, "PCB Studio", pcb_studio).mono(super::mono::pcb_studio),
+        def("render-studio", Solid, "Render Studio", render_studio)
+            .mono(super::mono::render_studio),
     ]
 }
 

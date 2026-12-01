@@ -4409,7 +4409,7 @@ pub fn fillet_variable_radius(k: &mut dyn Kernel) {
             b,
             &[FilletLaw {
                 edge,
-                radii: vec![(0.0, -1.0)]
+                radii: vec![(0.0, -1.0)],
             }],
             true
         )

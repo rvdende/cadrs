@@ -638,9 +638,8 @@ fn known_arcs(
     let way =
         |k: usize, i: usize| (pts[i % n] - circles[k].0).perp(&(pts[(i + 1) % n] - circles[k].0));
     // A whole circle.
-    for k in 0..circles.len() {
+    for (k, &(c, r)) in circles.iter().enumerate() {
         if (0..n).all(|i| on(k, i)) && (0..n).all(|i| way(k, i).signum() == way(k, 0).signum()) {
-            let (c, r) = circles[k];
             return Some(vec![Curve2::Circle {
                 center: c,
                 radius: if way(k, 0) > 0.0 { r } else { -r },

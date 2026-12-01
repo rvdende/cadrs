@@ -1,7 +1,8 @@
 //! The Thread feature's dialog (`cadrs_core::thread`), in the applied-feature dialogs' chain
 //! between [`crate::transform_ui`] and [`crate::frame_ui`]:
 //!
-//! - *Cylinder or hole edge*: the circular edge the thread starts from. Picking one fits the
+//! - *Cylinder or hole edge*: the circular edge the thread starts from, or the cylinder's face
+//!   (its edge at the open end, #377). Picking one fits the
 //!   size to it (an external thread's major diameter, an internal thread's tap drill).
 //! - **Standard** ISO (metric) or ANSI (inch); **Size**; **Pitch** (coarse and fine, as the hole
 //!   dialog lists them). The Size's last entry, **Custom**, takes a *Major diameter* and a
@@ -26,13 +27,26 @@ use crate::parts::PartCache;
 use crate::viewport::Pick;
 
 /// The cylinder an edge pick bounds (else on the parts before the feature being edited: the
-/// thread cuts the edge it starts from).
+/// thread cuts the edge it starts from). A pick of the cylinder's own face (#377) is its edge
+/// at the open end ([`cadrs_core::thread::face_edge`]).
 fn cylinder_of(world: &World, pick: Pick) -> Option<(EdgeRef, Cylinder)> {
-    let Pick::Edge(part, edge) = pick else {
-        return None;
-    };
     let before = world.get_resource::<BeforeParts>();
     let cache = world.resource::<PartCache>();
+    let (part, edge) = match pick {
+        Pick::Edge(part, edge) => (part, edge),
+        Pick::Face(part, face) => {
+            let solid = cache
+                .part_or_ghost_with_face(part, &face)
+                .or_else(|| {
+                    before.and_then(|b| b.parts.iter().find(|p| p.solid.face(&face).is_some()))
+                })
+                .map(|p| &p.solid)?;
+            let f = solid.faces.iter().position(|f| f.name == face)?;
+            let i = cadrs_core::thread::face_edge(solid, f)?;
+            (part, solid.edges[i].name)
+        }
+        _ => return None,
+    };
     let solid = cache
         .part_with_edge(part, &edge)
         .or_else(|| before.and_then(|b| b.parts.iter().find(|p| p.solid.edge(&edge).is_some())))

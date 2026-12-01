@@ -29,7 +29,9 @@ fn main() {
         .collect();
     let tris: Vec<[Point3<f64>; 3]> = s
         .indices
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|t| {
             [
                 ours[t[0] as usize],

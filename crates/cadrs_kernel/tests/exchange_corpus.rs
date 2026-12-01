@@ -174,10 +174,6 @@ const KNOWN_BAD: &[(&str, &str)] = &[
         "step/trj4_k1_top-md-203.stp",
         "1 faces dropped (face 17: loops wrap around the surface and no seam could be added)",
     ),
-    (
-        "step/trj4_k1_top-tu-214.stp",
-        "2 faces dropped (face 0: a loop doesn't close)",
-    ),
     ("step/trj4_xr1-db-214.stp", "read: the file holds no shapes"),
     ("step/trj4_xr1-ec-214.stp", "read: the file holds no shapes"),
     ("step/trj4_xr1-id-214.stp", "read: the file holds no shapes"),
@@ -191,10 +187,6 @@ const KNOWN_BAD: &[(&str, &str)] = &[
     (
         "step/trj5_k1-sh-203.stp",
         "1 check errors (edge 23 used (0, 1) times in a closed shell); 1 faces dropped (face 43: a loop doesn't close)",
-    ),
-    (
-        "step/trj5_s1-in-214.stp",
-        "volume 1827.979158 vs mesh -3251.840326; volume 5456.844752 vs mesh 10540.511488; 7 check errors (face 0 lo…",
     ),
     (
         "step/trj6_k1-md-214.stp",

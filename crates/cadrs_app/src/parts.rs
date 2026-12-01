@@ -1,10 +1,11 @@
 //! Parts in the viewport (M9): the solids extrudes make, shaded like Onshape's
 //! (`reference/onshape/screens/24`, `24a`), with black edges, face hover and picking.
 //!
-//! - **Shading:** light blue-grey, lit from the viewer's upper right: faces turned up toward
-//!   the viewer are light blue (`#9bc1d8`), faces turned to the right slate blue (`#88a9bc`),
-//!   to the left darker slate (`#687e8c`), as measured in `screens/24` in the isometric view.
-//!   The colours are computed on the GPU from the face normal in camera space (a head light,
+//! - **Shading:** the part's colour (a new part's is grey, as bare metal), lit from the
+//!   viewer's upper right: in the isometric view faces turned up toward the viewer have the
+//!   colour itself, faces turned to the right 0.875 of it and to the left 0.655, as measured
+//!   in `screens/24`; with a highlight where a face mirrors the light. The colours are
+//!   computed on the GPU from the face normal in camera space (a head light,
 //!   [`crate::part_shading`]), so they follow the view as it turns.
 //! - **Edges:** black lines, hidden behind the part; cylinders also get their silhouette
 //!   lines. Every edge is drawn alike (round joints, so the short segments of an arc don't
@@ -1642,6 +1643,15 @@ fn update_part_cache(
         .collect();
     let visibility_changed = cache.visibility != visibility;
     let active = active_key(el);
+    // A command that only wrote a sketch's dimensions somewhere else (a label dragged aside)
+    // leaves what is built as it was: the parts shown stand, and nothing is rebuilt.
+    if let Some((id, f, ..)) = &mut cache.key
+        && *id == el.id
+        && f.as_slice() != &*features
+        && cadrs_core::rebuild::builds_the_same(f, &features)
+    {
+        *f = features.to_vec();
+    }
     if let Some((id, f, o, a)) = &cache.key
         && *id == el.id
         && f.as_slice() == features
@@ -1940,9 +1950,12 @@ fn update_part_cache(
 // ---------------------------------------------------------------------------------------------
 // Shading
 
-/// The top face colour of `screens/24` (sRGB), which the head light scales: the first colour of
-/// the part palette ([`cadrs_core::appearance::PALETTE`]).
-const PART_BASE: [f32; 3] = [155.0, 193.0, 216.0];
+/// A part's top face colour in the isometric view (sRGB), which the head light scales: the
+/// first colour of the part palette ([`cadrs_core::appearance::PALETTE`]).
+const PART_BASE: [f32; 3] = {
+    let [r, g, b] = cadrs_core::appearance::PALETTE[0].rgb;
+    [r as f32, g as f32, b as f32]
+};
 /// A part made transparent from the Parts list (Make transparent…).
 const TRANSPARENT_ALPHA: f32 = 0.3;
 /// The Add/New preview's opacity: the body in its part's colour, only slightly translucent, so
@@ -2168,15 +2181,17 @@ pub fn part_base_mesh(part: &Part, preview: bool, bases: &[FaceBase]) -> Mesh {
 /// cross it, not on axes in its plane).
 pub const SHARE_CURVED: u8 = 0x80;
 
+/// By part, the index of each face whose surface it shares with another part's, and its rank
+/// and count among the parts with a face there (see [`shared_faces`]).
+pub type SharedFaces = HashMap<PartId, Vec<(usize, [u8; 2])>>;
+
 /// The faces of different parts that lie in one plane or on one cylinder and overlap there
 /// (their bounding boxes), or other curved faces of one kind whose meshes lie on each other
 /// ([`meshes_coincide`]: a swept ellipse's), for [`FaceBase::share`]: by part, each such face's
 /// index and its rank and count among the parts with a face there. (A pattern's copies, drawn
 /// from their seed's mesh, are left out.) Two parts sharing a face's surface drew it in
 /// whichever of them won the depth test at each pixel, flickering as the view turned.
-pub fn shared_faces<'a>(
-    parts: impl Iterator<Item = &'a Part>,
-) -> HashMap<PartId, Vec<(usize, [u8; 2])>> {
+pub fn shared_faces<'a>(parts: impl Iterator<Item = &'a Part>) -> SharedFaces {
     type V = [f64; 3];
     let dot = |a: V, b: V| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let cross = |a: V, b: V| {
@@ -2658,6 +2673,10 @@ pub fn part_material(preview: bool) -> StandardMaterial {
         ..default()
     }
 }
+
+/// A part's lines, each a polyline, shared between the caches and the drawing.
+type Polylines = std::sync::Arc<Vec<Vec<Vec3>>>;
+
 /// The edge lines of a part in this view: its edges plus the silhouettes of curved faces.
 /// The lines [`draw_part_edges`] drew for each part (by solid and culling) at the view direction
 /// `back`.
@@ -2666,15 +2685,15 @@ pub struct LinesCache {
     back: Vec3,
     /// The zoom (mm per pixel) the silhouettes were lifted for.
     scale: f32,
-    lines: HashMap<(usize, bool), std::sync::Arc<Vec<Vec<Vec3>>>>,
+    lines: HashMap<(usize, bool), Polylines>,
     /// Each part's edges alone (by solid and culling), with the view direction they were culled
     /// for (not culled, they hold for any view) and the tolerance level they were simplified to.
-    edges: HashMap<(usize, bool), (Vec3, i32, std::sync::Arc<Vec<Vec<Vec3>>>)>,
+    edges: HashMap<(usize, bool), (Vec3, i32, Polylines)>,
     /// Each part's silhouettes at `back` and `scale`.
-    silhouettes: HashMap<usize, std::sync::Arc<Vec<Vec<Vec3>>>>,
+    silhouettes: HashMap<usize, Polylines>,
     /// Each part's edges with only the points their lines need ([`simplified_edges`]), and
     /// the tolerance level ([`edge_level`]) they keep to.
-    simplified: HashMap<usize, (i32, std::sync::Arc<Vec<Vec<Vec3>>>)>,
+    simplified: HashMap<usize, (i32, Polylines)>,
     /// Each part's box (its edges' points).
     bounds: HashMap<usize, (Vec3, Vec3)>,
 }
@@ -2713,7 +2732,7 @@ impl LinesCache {
     }
 
     /// A part's lines (edges and silhouettes) in the view `v`.
-    fn lines(&mut self, part: &Part, v: &ViewState, cull: bool) -> std::sync::Arc<Vec<Vec<Vec3>>> {
+    fn lines(&mut self, part: &Part, v: &ViewState, cull: bool) -> Polylines {
         self.lines
             .entry((std::sync::Arc::as_ptr(&part.solid) as usize, cull))
             .or_insert_with(|| std::sync::Arc::new(part_lines_culled(part, v, cull)))
@@ -2722,13 +2741,7 @@ impl LinesCache {
 
     /// A part's edges ([`part_edge_lines`]) seen from `back`, simplified to `level`
     /// ([`edge_level`]).
-    fn edges(
-        &mut self,
-        part: &Part,
-        back: Vec3,
-        cull: bool,
-        level: i32,
-    ) -> std::sync::Arc<Vec<Vec<Vec3>>> {
+    fn edges(&mut self, part: &Part, back: Vec3, cull: bool, level: i32) -> Polylines {
         let key = (std::sync::Arc::as_ptr(&part.solid) as usize, cull);
         match self.edges.get(&key) {
             Some((seen, at, lines)) if *at == level && (!cull || *seen == back) => lines.clone(),
@@ -2753,7 +2766,7 @@ impl LinesCache {
     }
 
     /// A part's silhouettes ([`part_silhouettes`]) at the kept view.
-    fn silhouettes(&mut self, part: &Part) -> std::sync::Arc<Vec<Vec<Vec3>>> {
+    fn silhouettes(&mut self, part: &Part) -> Polylines {
         let (back, scale) = (self.back, self.scale);
         self.silhouettes
             .entry(std::sync::Arc::as_ptr(&part.solid) as usize)
@@ -2783,7 +2796,7 @@ pub fn part_lines_culled(part: &Part, view: &ViewState, cull: bool) -> Vec<Vec<V
 /// [`part_lines_culled`] seen from the direction `back` (toward the viewer) at `scale` mm per
 /// pixel: a part drawn turned ([`PartCache::moved`]) is seen from the view's direction turned
 /// back into its solid's frame.
-fn part_lines_from(part: &Part, back: Vec3, scale: f32, cull: bool) -> Vec<Vec<Vec3>> {
+pub(crate) fn part_lines_from(part: &Part, back: Vec3, scale: f32, cull: bool) -> Vec<Vec<Vec3>> {
     let mut out = part_edge_lines(part, back, cull, None);
     out.extend(part_silhouettes(part, back, scale));
     out
@@ -2830,6 +2843,10 @@ fn edge_level(v: &ViewState, (lo, hi): (Vec3, Vec3)) -> i32 {
         mm_per_px *= (eye - reach) / eye;
     }
     let tolerance = EDGE_TOLERANCE_PX * mm_per_px;
+    #[allow(
+        clippy::neg_cmp_op_on_partial_ord,
+        reason = "a NaN tolerance must give the finest level"
+    )]
     if !(tolerance > 0.0) {
         return EDGE_LEVEL_MIN;
     }
@@ -3209,7 +3226,7 @@ fn sync_part_meshes(
     section: Res<crate::section_view::SectionClip>,
     (mut store, doc): (ResMut<PartMeshStore>, Option<Res<ActiveDocument>>),
     mut commands: Commands,
-    mut shared: Local<(u64, HashMap<PartId, Vec<(usize, [u8; 2])>>)>,
+    mut shared: Local<(u64, SharedFaces)>,
 ) {
     // Nothing to do while the parts, their overrides, the render mode and the section are as
     // they were.
@@ -5541,18 +5558,21 @@ mod tests {
         [s.red, s.green, s.blue].map(|v| (v * 255.0).round() as u8)
     }
 
-    /// The isometric view's three faces match the colours measured in `screens/24`.
+    /// The isometric view's three faces are lit as the reference's (`screens/24`, measured on
+    /// its light blue part: the top the part's colour, the right face 0.875 of it, the front
+    /// 0.655), on the first palette colour.
     #[test]
     fn isometric_shading_matches_the_reference() {
         let v = ViewState::standard(StandardView::Isometric);
         // Within 6 levels (the reference is a JPEG).
         let close = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 6);
+        let lit = |k: f32| PART_BASE.map(|c| (c * k).round() as u8);
         let top = srgb(face_color(&v, Vec3::Z, false));
-        assert!(close(top, [155, 193, 216]), "top {top:?}");
+        assert!(close(top, lit(1.0)), "top {top:?}");
         let right = srgb(face_color(&v, Vec3::X, false));
-        assert!(close(right, [136, 169, 188]), "right {right:?}");
+        assert!(close(right, lit(0.875)), "right {right:?}");
         let front = srgb(face_color(&v, -Vec3::Y, false));
-        assert!(close(front, [104, 126, 140]), "front {front:?}");
+        assert!(close(front, lit(0.655)), "front {front:?}");
     }
 
     /// A selected part is the saturated orange sampled from `ex1-step6.png`: top about

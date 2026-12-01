@@ -9,9 +9,13 @@
 
 use std::f64::consts::PI;
 
-use cadrs_core::advanced::{LoftCondition, LoftFeature, LoftProfile, PathRef, SweepFeature};
+use cadrs_core::advanced::{
+    LoftCondition, LoftFeature, LoftProfile, PathRef, SweepFeature, SweepScale, SweepTwist,
+    TwistType,
+};
 use cadrs_core::applied::{
-    EdgeOrFace, EdgePoint, FilletFeature, HoleFeature, HolePoint, PartialBound, VertexRadius,
+    DomeFeature, EdgeOrFace, EdgePoint, FilletFeature, HoleFeature, HolePoint, PartialBound,
+    VertexRadius,
 };
 use cadrs_core::commands::{AddExtrude, AddFeature, AddSketch, EditSketch, SetExtrude, SetFeature};
 use cadrs_core::document::{
@@ -667,24 +671,29 @@ fn variable_and_asymmetric_fillets() {
     };
     let f = d.add(AddFeature::fillet(d.el, FeatureId::new(), x.clone()));
     close(d.volume(), 6000.0 - c * 9.0 * 30.0, 1e-6);
-    // R2 at the bottom to R4 at the top without Smooth transition (linear): between the
-    // constant R2's and R4's removal, and within 1 % of (1 − π/4)∫₀³⁰(2 + z/15)² dz =
-    // (1 − π/4)·280 (the kernel's evolving section isn't exactly the circle of the local
-    // radius; see the conformance case `fillet_variable_radius`).
+    // R2 at the bottom to R4 at the top without Smooth transition (linear): each section
+    // square to the edge is the arc of the local radius, so (1 − π/4)∫₀³⁰(2 + z/15)² dz =
+    // (1 − π/4)·280 (see the conformance case `fillet_variable_radius`).
     let linear = FilletFeature {
         vertices: vec![vr(bottom, 2.0), vr(top, 4.0)],
         smooth_transition: false,
         ..x.clone()
     };
-    d.set(f, FeatureKind::Fillet(linear));
-    let removed = 6000.0 - d.volume();
-    assert!(
-        removed > c * 4.0 * 30.0 && removed < c * 16.0 * 30.0,
-        "{removed}"
+    d.set(f, FeatureKind::Fillet(linear.clone()));
+    close(6000.0 - d.volume(), c * 280.0, 1e-6 * c * 280.0);
+    // With Smooth transition, two radii on one edge (its ends free) make the same straight
+    // transition.
+    d.set(
+        f,
+        FeatureKind::Fillet(FilletFeature {
+            smooth_transition: true,
+            ..linear.clone()
+        }),
     );
-    close(removed, c * 280.0, 0.01 * c * 280.0);
-    // A point on the edge at its middle with R3, the vertices unset (R1, the fillet's size):
-    // more removed than the constant R1, less than the constant R3.
+    close(6000.0 - d.volume(), c * 280.0, 1e-6 * c * 280.0);
+    // A point on the edge at its middle with R3, the vertices unset (R1, the fillet's size),
+    // smooth: the Hermite cubic from R1 (rising at the secant's 2/15 per mm) to R3 (level, a
+    // peak) and back: r(f) = 1 + 2f + 2f² − 2f³ on each half (f from an end to the middle).
     let pointed = FilletFeature {
         vertices: vec![],
         edge_points: vec![EdgePoint {
@@ -695,9 +704,34 @@ fn variable_and_asymmetric_fillets() {
         }],
         ..x.clone()
     };
-    d.set(f, FeatureKind::Fillet(pointed));
-    let removed = 6000.0 - d.volume();
-    assert!(removed > c * 30.0 && removed < c * 9.0 * 30.0, "{removed}");
+    d.set(f, FeatureKind::Fillet(pointed.clone()));
+    let n = 4000;
+    let half: f64 = (0..n)
+        .map(|i| {
+            let f = (i as f64 + 0.5) / n as f64;
+            (1.0 + 2.0 * f + 2.0 * f * f - 2.0 * f * f * f).powi(2) / n as f64
+        })
+        .sum();
+    let want = c * 2.0 * 15.0 * half;
+    close(6000.0 - d.volume(), want, 1e-6 * want);
+    // Straight: the two linear ramps, (1 − π/4)·2·15·∫₀¹(1 + 2f)² df = (1 − π/4)·130.
+    d.set(
+        f,
+        FeatureKind::Fillet(FilletFeature {
+            smooth_transition: false,
+            ..pointed
+        }),
+    );
+    close(6000.0 - d.volume(), c * 130.0, 1e-6 * c * 130.0);
+    // Undone back to the straight R2 → R4 above, and to the constant R3.
+    d.h.undo(&mut d.d).unwrap();
+    close(6000.0 - d.volume(), want, 1e-6 * want);
+    d.h.undo(&mut d.d).unwrap();
+    d.h.undo(&mut d.d).unwrap();
+    d.h.undo(&mut d.d).unwrap();
+    close(6000.0 - d.volume(), c * 9.0 * 30.0, 1e-6);
+    d.h.redo(&mut d.d).unwrap();
+    close(6000.0 - d.volume(), c * 280.0, 1e-6 * c * 280.0);
     // Asymmetric 2 and 4: the quarter ellipse with those semi-axes, (1 − π/4)·2·4 per mm.
     let asym = FilletFeature {
         variable: false,
@@ -710,6 +744,325 @@ fn variable_and_asymmetric_fillets() {
     };
     d.set(f, FeatureKind::Fillet(asym));
     close(d.volume(), 6000.0 - c * 8.0 * 30.0, 1e-3);
+}
+
+/// A variable fillet along a tangent chain with Smooth transition (SolidWorks' VarFillet,
+/// smooth): the 20 × 20 × 10 block's vertical edge at (20, 20) rounded R5, then its top edges
+/// along y = 20, round the R5 arc and down x = 20 (one chain), with R1 at the chain's ends and
+/// R2 where the lines meet the arc. The law is C1 through the vertices: level (slope 0) at both
+/// R2 vertices, so the arc keeps R2 throughout, and on each line the Hermite cubic from R1
+/// (rising at the secant's 1/15 per mm) to R2, r(f) = 1 + f + f² − f³. Each line removes
+/// (1 − π/4)·15·∫r², the arc (R5 about its axis, 2.5π long) the section turned about the axis
+/// at its centroid, (1 − π/4)·4·2.5π − (5/6 − π/4)·8·2.5π/5 (Pappus).
+#[test]
+fn a_smooth_variable_fillet_runs_along_its_chain() {
+    let c = 1.0 - PI / 4.0;
+    let mut d = Doc::new();
+    d.block(0.0, 0.0, 20.0, 20.0, 10.0);
+    let part = d.parts()[0].clone();
+    let round = FilletFeature {
+        entities: vec![EdgeOrFace::Edge(edge_at(&part, [20.0, 20.0, 5.0]))],
+        size: 5.0,
+        size_expr: "5 mm".into(),
+        ..FilletFeature::default()
+    };
+    d.add(AddFeature::fillet(d.el, FeatureId::new(), round));
+    let rounded = 4000.0 - c * 25.0 * 10.0;
+    close(d.volume(), rounded, 1e-6);
+    let part = d.parts()[0].clone();
+    let vr = |p: [f64; 3], r: f64| VertexRadius {
+        vertex: vertex_at(&part, p),
+        radius: r,
+        expr: format!("{r} mm"),
+    };
+    let x = FilletFeature {
+        entities: vec![EdgeOrFace::Edge(edge_at(&part, [7.5, 20.0, 10.0]))],
+        variable: true,
+        vertices: vec![
+            vr([0.0, 20.0, 10.0], 1.0),
+            vr([15.0, 20.0, 10.0], 2.0),
+            vr([20.0, 15.0, 10.0], 2.0),
+            vr([20.0, 0.0, 10.0], 1.0),
+        ],
+        size: 1.0,
+        size_expr: "1 mm".into(),
+        ..FilletFeature::default()
+    };
+    let f = d.add(AddFeature::fillet(d.el, FeatureId::new(), x.clone()));
+    let n = 4000;
+    let sq: f64 = (0..n)
+        .map(|i| {
+            let f = (i as f64 + 0.5) / n as f64;
+            (1.0 + f + f * f - f * f * f).powi(2) / n as f64
+        })
+        .sum();
+    let arc = 2.5 * PI;
+    let arc_removed = c * 4.0 * arc - (5.0 / 6.0 - PI / 4.0) * 8.0 * arc / 5.0;
+    let want = 2.0 * c * 15.0 * sq + arc_removed;
+    let got = rounded - d.volume();
+    assert!((got - want).abs() < 2e-5 * want, "{got} vs {want}");
+    // Straight: linear ramps on the lines, ∫₀¹(1 + f)² df = 7/3.
+    d.set(
+        f,
+        FeatureKind::Fillet(FilletFeature {
+            smooth_transition: false,
+            ..x
+        }),
+    );
+    let want = 2.0 * c * 15.0 * 7.0 / 3.0 + arc_removed;
+    let got = rounded - d.volume();
+    assert!((got - want).abs() < 2e-5 * want, "{got} vs {want}");
+    d.h.undo(&mut d.d).unwrap();
+    d.h.undo(&mut d.d).unwrap();
+    close(d.volume(), rounded, 1e-6);
+}
+
+/// The Dome feature (SolidWorks' Dome) on the 20 × 20 × 10 block's top and on a 10-radius
+/// cylinder's: the square's radial dome 3 high adds (2/3)·400·3 (each boundary point rises to
+/// the apex along a quarter ellipse: h∫sin²θ cos θ dθ · 2A), its continuous dome 3·(4000/3)²/10⁴;
+/// sunk in (Reverse) the same is taken away. On the circle, the spherical cap of height 4 adds
+/// π·16·(3·14.5 − 4)/3 and the elliptical dome (2/3)π·100·4. Both faces in one feature, then
+/// undone and redone.
+#[test]
+fn dome_feature() {
+    let mut d = Doc::new();
+    d.block(0.0, 0.0, 20.0, 20.0, 10.0);
+    let s = d.sketch(
+        PlaneRef::Top,
+        vec![SketchOp::AddCircle {
+            center: Vec2::new(50.0, 0.0),
+            radius: 10.0,
+            construction: false,
+        }],
+    );
+    d.extrude(s, &[Vec2::new(50.0, 0.0)], 10.0, |_| {});
+    let v0 = d.volume();
+    close(v0, 4000.0 + PI * 1000.0, 1e-6);
+    let square = face_at(
+        &d.part_at([10.0, 0.0, 5.0]),
+        [0.0, 0.0, 1.0],
+        [10.0, 10.0, 10.0],
+    );
+    let round = face_at(
+        &d.part_at([60.0, 0.0, 5.0]),
+        [0.0, 0.0, 1.0],
+        [50.0, 0.0, 10.0],
+    );
+    let x = DomeFeature {
+        faces: vec![square],
+        height: 3.0,
+        height_expr: "3 mm".into(),
+        ..DomeFeature::default()
+    };
+    let f = d.add(AddFeature::dome(d.el, FeatureId::new(), x.clone()));
+    close(d.volume(), v0 + 800.0, 1e-6);
+    d.set(
+        f,
+        FeatureKind::Dome(DomeFeature {
+            continuous: true,
+            ..x.clone()
+        }),
+    );
+    close(d.volume(), v0 + 1600.0 / 3.0, 1e-6);
+    d.set(
+        f,
+        FeatureKind::Dome(DomeFeature {
+            continuous: true,
+            reverse: true,
+            ..x.clone()
+        }),
+    );
+    close(d.volume(), v0 - 1600.0 / 3.0, 1e-6);
+    let cap = PI * 16.0 * (3.0 * 14.5 - 4.0) / 3.0;
+    let both = DomeFeature {
+        faces: vec![square, round],
+        height: 4.0,
+        height_expr: "4 mm".into(),
+        ..DomeFeature::default()
+    };
+    d.set(f, FeatureKind::Dome(both.clone()));
+    close(d.volume(), v0 + 2.0 / 3.0 * 400.0 * 4.0 + cap, 1e-6);
+    d.set(
+        f,
+        FeatureKind::Dome(DomeFeature {
+            elliptical: true,
+            ..both
+        }),
+    );
+    close(
+        d.volume(),
+        v0 + 2.0 / 3.0 * 400.0 * 4.0 + 2.0 / 3.0 * PI * 400.0,
+        1e-6,
+    );
+    // Undone back to the reversed continuous dome, then to no dome at all; redone.
+    d.h.undo(&mut d.d).unwrap();
+    d.h.undo(&mut d.d).unwrap();
+    close(d.volume(), v0 - 1600.0 / 3.0, 1e-6);
+    d.h.undo(&mut d.d).unwrap();
+    d.h.undo(&mut d.d).unwrap();
+    d.h.undo(&mut d.d).unwrap();
+    close(d.volume(), v0, 1e-6);
+    d.h.redo(&mut d.d).unwrap();
+    close(d.volume(), v0 + 800.0, 1e-6);
+    // Too deep an indent is the feature's error, not a wrong part.
+    d.set(
+        f,
+        FeatureKind::Dome(DomeFeature {
+            reverse: true,
+            height: 12.0,
+            height_expr: "12 mm".into(),
+            ..x
+        }),
+    );
+    let b = d.build();
+    assert!(
+        b.errors
+            .iter()
+            .any(|e| format!("{e:?}").contains("breaks through")),
+        "{:?}",
+        b.errors
+    );
+}
+
+/// A 3D sketch (SolidWorks' 3D sketch) as a sweep's path: a Ø10 circle on Top swept along a
+/// 3D line from the origin to (0, 0, 50) is π·25·50; along a line then a quarter arc of radius
+/// 20 (tangent to it, in the XZ plane) π·25·(30 + 10π) (Pappus: the circle's centre runs that
+/// far). Undo takes the arc away again.
+#[test]
+fn a_3d_sketch_is_a_sweep_path() {
+    use cadrs_core::sketch3d::{Sketch3dCurve, Sketch3dFeature};
+    let mut d = Doc::new();
+    let v = Vec2::new;
+    let c = d.sketch(
+        PlaneRef::Top,
+        vec![SketchOp::AddCircle {
+            center: v(0.0, 0.0),
+            radius: 5.0,
+            construction: false,
+        }],
+    );
+    let line = Sketch3dCurve::Line {
+        start: [0.0, 0.0, 0.0],
+        end: [0.0, 0.0, 30.0],
+    };
+    let s3 = d.add(AddFeature {
+        element: d.el,
+        feature: FeatureId::new(),
+        base_name: "3D sketch".into(),
+        kind: FeatureKind::Sketch3d(Sketch3dFeature {
+            curves: vec![line.clone()],
+            ..Default::default()
+        }),
+    });
+    d.add(AddFeature {
+        element: d.el,
+        feature: FeatureId::new(),
+        base_name: "Sweep".into(),
+        kind: FeatureKind::Sweep(SweepFeature {
+            sketches: vec![c],
+            regions: vec![],
+            path: vec![PathRef::Curve(s3)],
+            ..SweepFeature::default()
+        }),
+    });
+    close(d.volume(), PI * 25.0 * 30.0, 1e-6 * PI * 25.0 * 30.0);
+    // The quarter arc from (0, 0, 30) about (20, 0, 30) to (20, 0, 50).
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    let arc = Sketch3dCurve::Arc {
+        start: [0.0, 0.0, 30.0],
+        mid: [20.0 - 20.0 * h, 0.0, 30.0 + 20.0 * h],
+        end: [20.0, 0.0, 50.0],
+    };
+    d.set(
+        s3,
+        FeatureKind::Sketch3d(Sketch3dFeature {
+            curves: vec![line, arc],
+            ..Default::default()
+        }),
+    );
+    let want = PI * 25.0 * (30.0 + 10.0 * PI);
+    close(d.volume(), want, 1e-6 * want);
+    d.h.undo(&mut d.d).unwrap();
+    close(d.volume(), PI * 25.0 * 30.0, 1e-6 * PI * 25.0 * 30.0);
+}
+
+/// Wrap (SolidWorks' Wrap): a 10 × 4 rectangle sketched on Front (through the axis of a
+/// 10-radius cylinder 10 high, standing on Top) wrapped onto its side and embossed 1 mm adds
+/// 40·(1 + 1/20) (the relief between radii 10 and 11 under 40 mm² of the side); debossed takes
+/// 40·(1 − 1/20); scribed leaves the volume and splits the side. On the 20 × 20 block's top, a
+/// 10 × 10 square sketched on Top embossed 2 adds 200.
+#[test]
+fn wrap_feature() {
+    use cadrs_core::wrap::{WrapFeature, WrapKind};
+    let mut d = Doc::new();
+    let v = Vec2::new;
+    let cyl = d.sketch(
+        PlaneRef::Top,
+        vec![SketchOp::AddCircle {
+            center: v(0.0, 0.0),
+            radius: 10.0,
+            construction: false,
+        }],
+    );
+    d.extrude(cyl, &[v(0.0, 0.0)], 10.0, |_| {});
+    let v0 = d.volume();
+    let part = d.parts()[0].clone();
+    let side = curved_face(&part);
+    let art = d.sketch(PlaneRef::Front, vec![rect(-5.0, 3.0, 5.0, 7.0)]);
+    let x = WrapFeature {
+        kind: WrapKind::Emboss,
+        sketches: vec![art],
+        face: Some(side),
+        depth: 1.0,
+        depth_expr: "1 mm".into(),
+        ..WrapFeature::default()
+    };
+    let f = d.add(AddFeature {
+        element: d.el,
+        feature: FeatureId::new(),
+        base_name: "Wrap".into(),
+        kind: FeatureKind::Wrap(x.clone()),
+    });
+    close(d.volume() - v0, 42.0, 1e-5 * 42.0);
+    d.set(
+        f,
+        FeatureKind::Wrap(WrapFeature {
+            kind: WrapKind::Deboss,
+            ..x.clone()
+        }),
+    );
+    close(v0 - d.volume(), 38.0, 1e-5 * 38.0);
+    d.set(
+        f,
+        FeatureKind::Wrap(WrapFeature {
+            kind: WrapKind::Scribe,
+            ..x.clone()
+        }),
+    );
+    close(d.volume(), v0, 1e-6);
+    assert!(d.parts()[0].solid.faces.len() > part.solid.faces.len());
+    d.h.undo(&mut d.d).unwrap();
+    d.h.undo(&mut d.d).unwrap();
+    close(d.volume() - v0, 42.0, 1e-5 * 42.0);
+
+    let mut d = Doc::new();
+    d.block(0.0, 0.0, 20.0, 20.0, 10.0);
+    let part = d.parts()[0].clone();
+    let top = face_at(&part, [0.0, 0.0, 1.0], [10.0, 10.0, 10.0]);
+    let sq = d.sketch(PlaneRef::Top, vec![rect(5.0, 5.0, 15.0, 15.0)]);
+    d.add(AddFeature {
+        element: d.el,
+        feature: FeatureId::new(),
+        base_name: "Wrap".into(),
+        kind: FeatureKind::Wrap(WrapFeature {
+            sketches: vec![sq],
+            face: Some(top),
+            depth: 2.0,
+            depth_expr: "2 mm".into(),
+            ..WrapFeature::default()
+        }),
+    });
+    close(d.volume(), 4000.0 + 200.0, 1e-6);
 }
 
 #[test]
@@ -1270,6 +1623,84 @@ fn sweep_takes_a_whole_sketch_like_its_regions() {
         }),
     );
     close(d.volume(), PI * 25.0 * 50.0, 1e-4);
+}
+
+#[test]
+fn a_sweep_twists_and_scales_along_its_path() {
+    // A 10 mm square on Top swept 50 mm up a vertical line. Scaled to half at the end it is the
+    // frustum 50/3·(100 + 25 + 50); twisted a quarter turn its sections are still the square,
+    // 100·50, and its four sides are no longer flat; a pitch of 200 mm over the 50 mm is that
+    // same quarter turn.
+    let mut d = Doc::new();
+    let v = Vec2::new;
+    let c = d.sketch(
+        PlaneRef::Top,
+        vec![SketchOp::AddPolyline {
+            points: vec![v(-5.0, -5.0), v(5.0, -5.0), v(5.0, 5.0), v(-5.0, 5.0)],
+            closed: true,
+            construction: false,
+            label: "Add line",
+        }],
+    );
+    let path = d.sketch(
+        PlaneRef::Front,
+        vec![SketchOp::AddPolyline {
+            points: vec![v(0.0, 0.0), v(0.0, 50.0)],
+            closed: false,
+            construction: false,
+            label: "Add line",
+        }],
+    );
+    let plain = SweepFeature {
+        sketches: vec![c],
+        path: vec![PathRef::Sketch(path)],
+        ..SweepFeature::default()
+    };
+    let f = d.add(AddFeature {
+        element: d.el,
+        feature: FeatureId::new(),
+        base_name: "Sweep".into(),
+        kind: FeatureKind::Sweep(plain.clone()),
+    });
+    close(d.volume(), 5000.0, 1e-6);
+    let flat = d.parts()[0].mass.unwrap().surface_area;
+    close(flat, 2.0 * 100.0 + 4.0 * 500.0, 1e-6);
+    d.set(
+        f,
+        FeatureKind::Sweep(SweepFeature {
+            scale: Some(SweepScale {
+                factor: 0.5,
+                expr: "0.5".into(),
+            }),
+            ..plain.clone()
+        }),
+    );
+    close(d.volume(), 50.0 / 3.0 * 175.0, 1e-4);
+    let twist = |kind, value: f64, ccw| SweepFeature {
+        twist: Some(SweepTwist {
+            kind,
+            value,
+            expr: value.to_string(),
+            ccw,
+        }),
+        ..plain.clone()
+    };
+    let mut areas = Vec::new();
+    for t in [
+        twist(TwistType::Angle, 90.0, true),
+        twist(TwistType::Angle, 90.0, false),
+        twist(TwistType::Turns, 0.25, true),
+        twist(TwistType::Pitch, 200.0, true),
+    ] {
+        d.set(f, FeatureKind::Sweep(t));
+        close(d.volume(), 5000.0, 1e-3);
+        areas.push(d.parts()[0].mass.unwrap().surface_area);
+    }
+    // The twisted sides are larger than the flat ones, and alike however the turn is given.
+    assert!(areas[0] > flat + 1.0, "{areas:?} against {flat}");
+    for a in &areas[1..] {
+        close(*a, areas[0], 1e-6);
+    }
 }
 
 #[test]

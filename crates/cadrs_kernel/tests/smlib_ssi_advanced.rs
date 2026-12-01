@@ -7,7 +7,7 @@
 //! - ssi_bumppy_plane.smp (84 curves): `if (FALSE)` in SMLib's test: "extremely slow and missing one segment"
 #![allow(clippy::all)]
 
-mod smlib_common;
+use crate::smlib_common;
 #[allow(unused_imports)]
 use smlib_common::*;
 
@@ -787,7 +787,6 @@ fn ssi_16_rev_rev_coin() {
 
 /// SMLib advanced SSI 17: `ssi_rev_rev_coin_touch.smp` moved by (-30, -90, 0), 7 curves asserted, SMLib's length 24.0623.
 #[test]
-#[ignore = "known failure, slow (tools/smlib_known_failures/ssi_advanced.txt)"]
 fn ssi_17_rev_rev_coin_touch() {
     known_failure(
         ssi(

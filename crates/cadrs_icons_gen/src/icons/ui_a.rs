@@ -30,6 +30,7 @@ pub fn icons() -> Vec<Def> {
             "Caret down (filled)",
             caret_down_filled,
         ),
+        def("dropdown-corner", Line, "Dropdown corner", dropdown_corner),
         def(
             "caret-left-filled",
             Line,
@@ -420,6 +421,12 @@ fn caret_up_filled() -> Vec<String> {
 
 fn caret_down_filled() -> Vec<String> {
     caret(0.0, INK)
+}
+
+fn dropdown_corner() -> Vec<String> {
+    // The mark in the corner of a button that has a menu: shown a few pixels large, so it
+    // fills its box.
+    els![poly(&[(21.5, 3.5), (21.5, 21.5), (3.5, 21.5)], INK, "")]
 }
 
 fn caret_left_filled() -> Vec<String> {

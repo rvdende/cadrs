@@ -51,7 +51,7 @@ Each case is a test of its own, named after its folder (`case_49_helical_sweep` 
 `49-helical-sweep/`), so one case or a few run by name:
 
 ```sh
-cargo test -r -p cadrs_core --test reference_parts -- helical
+cargo test -r -p cadrs_core --test core -- helical
 ```
 
 A case copied in needs its line in the test file's `cases!` list; `every_case_has_a_test`
@@ -63,7 +63,7 @@ fails until it has one.
 a change that makes more cases pass, record them with:
 
 ```sh
-CADRS_BLESS=1 cargo test -r -p cadrs_core --test reference_parts
+CADRS_BLESS=1 cargo test -r -p cadrs_core --test core reference_parts::
 ```
 
 which also rewrites `docs/reference-parts.md`.

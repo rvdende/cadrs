@@ -1,0 +1,14 @@
+cadrs_solidworks imports SolidWorks documents using what is known of the format through
+
+  SLDPRT format research by blussyya,
+  https://github.com/blussyya/sldprt-format-research,
+  licensed under CC BY-SA 4.0 (the documentation),
+
+and ports parts of its reference implementation,
+
+  solidworks-converters, Copyright 2026 blussyya,
+  https://github.com/blussyya/solidworks-converters, Apache-2.0,
+  and the scripts of https://github.com/blussyya/sldprt-research-dump (code: Apache-2.0).
+
+Changes: rewritten in Rust; the readers follow the same layouts. No SolidWorks or Parasolid
+source code, binaries or SDK files were used.

@@ -7,7 +7,7 @@
 //! frame, above the field, whose top face is replaced (`Kernel::replace_faces`) by the field's
 //! B-spline surface, its control net placed at the Greville abscissae as springrep places it.
 
-mod springrep_port;
+use crate::springrep_port;
 
 use std::f64::consts::PI;
 use std::sync::Arc;

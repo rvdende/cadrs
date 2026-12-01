@@ -2544,7 +2544,7 @@ fn place_section_arrow(
     if arrow.arc != screens {
         arrow.arc = screens.clone();
     }
-    for i in 0..2 {
+    for (i, arc) in arcs.iter().enumerate() {
         let hot = arrow.arc_hovered == Some(i) || arrow.turn.is_some_and(|d| d.index == i);
         let color = if hot {
             theme.selection_3d
@@ -2553,8 +2553,8 @@ fn place_section_arrow(
         } else {
             Color::srgb_u8(0xd9, 0x7a, 0x16)
         };
-        gizmos.linestrip(arcs[i].iter().copied(), color);
-        if let (Some(p), Some(mid)) = (plane.as_ref(), arcs[i].get(arcs[i].len() / 2)) {
+        gizmos.linestrip(arc.iter().copied(), color);
+        if let (Some(p), Some(mid)) = (plane.as_ref(), arc.get(arc.len() / 2)) {
             let w = view.view.back().normalize_or_zero();
             let px = (ARC_PX + ARC_FORWARD_PX + i as f32 * 20.0) / arc_radius(p, i, &view.view);
             gizmos.circle(
@@ -2812,16 +2812,20 @@ mod tests {
             Vec3::ZERO,
             Vec3::Z,
         );
-        let mut views = SectionViews::default();
-        views.dialog = Some(el);
+        let mut views = SectionViews {
+            dialog: Some(el),
+            ..Default::default()
+        };
         views.per.insert(el, SectionState::with(plane));
-        let mut arrow = SectionArrow::default();
-        arrow.drag = Some(SectionArrowDrag {
-            start_offset: 0.0,
-            axis: (Vec3::ZERO, Vec3::Z),
-            start_t: 0.0,
-            px_per_mm: 1.0,
-        });
+        let arrow = SectionArrow {
+            drag: Some(SectionArrowDrag {
+                start_offset: 0.0,
+                axis: (Vec3::ZERO, Vec3::Z),
+                start_t: 0.0,
+                px_per_mm: 1.0,
+            }),
+            ..Default::default()
+        };
         let mut app = App::new();
         app.insert_resource(doc)
             .insert_resource(cache)
@@ -3054,11 +3058,15 @@ mod tests {
                 let (first, tip) = crate::manipulator::screen_span(&rendered, &view);
                 let press = (first + tip) * 0.5;
                 let moved = press + view.project_vector(visible_axis * 10.0);
-                let mut views = SectionViews::default();
-                views.dialog = Some(el);
+                let mut views = SectionViews {
+                    dialog: Some(el),
+                    ..Default::default()
+                };
                 views.per.insert(el, SectionState::with(p));
-                let mut arrow = SectionArrow::default();
-                arrow.base_tip = Some((first, tip));
+                let arrow = SectionArrow {
+                    base_tip: Some((first, tip)),
+                    ..Default::default()
+                };
                 let mut app = App::new();
                 app.add_message::<PointerInput>()
                     .insert_resource(doc)

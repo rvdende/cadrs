@@ -316,7 +316,7 @@ fn setup_explains_what_is_missing() {
 
 #[test]
 fn the_simulation_fixture_is_current() {
-    // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test simulation`.
+    // Regenerate with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test core simulation::`.
     let doc = sample::halves_document().unwrap();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/simulation_halves.cadrs");

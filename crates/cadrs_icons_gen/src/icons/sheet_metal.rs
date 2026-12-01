@@ -15,50 +15,61 @@ pub fn icons() -> Vec<Def> {
             Solid,
             "Sheet metal model",
             sheet_metal_model,
-        ),
+        )
+        .mono(super::mono::sheet_metal_model),
         def(
             "sheet-metal-finish",
             Solid,
             "Finish sheet metal model",
             sheet_metal_finish,
-        ),
-        def("sheet-metal-flange", Solid, "Flange", sheet_metal_flange),
-        def("sheet-metal-hem", Solid, "Hem", sheet_metal_hem),
-        def("sheet-metal-tab", Solid, "Tab", sheet_metal_tab),
-        def("sheet-metal-bend", Solid, "Bend", sheet_metal_bend),
-        def("sheet-metal-jog", Solid, "Jog", sheet_metal_jog),
-        def("sheet-metal-form", Solid, "Form", sheet_metal_form),
+        )
+        .mono(super::mono::sheet_metal_finish),
+        def("sheet-metal-flange", Solid, "Flange", sheet_metal_flange)
+            .mono(super::mono::sheet_metal_flange),
+        def("sheet-metal-hem", Solid, "Hem", sheet_metal_hem).mono(super::mono::sheet_metal_hem),
+        def("sheet-metal-tab", Solid, "Tab", sheet_metal_tab).mono(super::mono::sheet_metal_tab),
+        def("sheet-metal-bend", Solid, "Bend", sheet_metal_bend)
+            .mono(super::mono::sheet_metal_bend),
+        def("sheet-metal-jog", Solid, "Jog", sheet_metal_jog).mono(super::mono::sheet_metal_jog),
+        def("sheet-metal-form", Solid, "Form", sheet_metal_form)
+            .mono(super::mono::sheet_metal_form),
         def(
             "sheet-metal-loft",
             Solid,
             "Sheet metal loft",
             sheet_metal_loft,
-        ),
+        )
+        .mono(super::mono::sheet_metal_loft),
         def(
             "sheet-metal-make-joint",
             Solid,
             "Make joint",
             sheet_metal_make_joint,
-        ),
+        )
+        .mono(super::mono::sheet_metal_make_joint),
         def(
             "sheet-metal-modify-joint",
             Solid,
             "Modify joint",
             sheet_metal_modify_joint,
-        ),
-        def("sheet-metal-corner", Solid, "Corner", sheet_metal_corner),
+        )
+        .mono(super::mono::sheet_metal_modify_joint),
+        def("sheet-metal-corner", Solid, "Corner", sheet_metal_corner)
+            .mono(super::mono::sheet_metal_corner),
         def(
             "sheet-metal-bend-relief",
             Solid,
             "Bend relief",
             sheet_metal_bend_relief,
-        ),
+        )
+        .mono(super::mono::sheet_metal_bend_relief),
         def(
             "sheet-metal-corner-break",
             Solid,
             "Corner break",
             sheet_metal_corner_break,
-        ),
+        )
+        .mono(super::mono::sheet_metal_corner_break),
         def(
             "sheet-metal-table",
             Line,

@@ -1160,6 +1160,24 @@ pub fn centre_text_in_span(view: &View, m: &dyn ViewModel, d: &mut Dimension) {
     d.text = add(d.text, mul(l.u, span / 2.0 - t));
 }
 
+/// A distance's text placed between its extension lines goes to the middle of its span, at
+/// the offset from the geometry it was placed at (#307: centred unless it is put elsewhere).
+/// Placed outside the lines it stays there, as the text of a distance too short to hold it is;
+/// dragging the text afterwards moves it freely.
+pub fn centre_text_between(view: &View, m: &dyn ViewModel, d: &mut Dimension) {
+    let DimKind::Distance { a, b, orient } = &d.kind else {
+        return;
+    };
+    let Some((l, _)) = linear(view, m, a, b, *orient, d.text) else {
+        return;
+    };
+    let t = dot(sub(d.text, l.p1), l.u);
+    let span = dot(sub(l.p2, l.p1), l.u);
+    if t > span.min(0.0) && t < span.max(0.0) {
+        d.text = add(d.text, mul(l.u, span / 2.0 - t));
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Text
 
@@ -2638,6 +2656,22 @@ mod tests {
         )
         .unwrap();
         assert_eq!(measure(&v, &m, &d).unwrap().value, 40.0);
+        // #307: placed between its extension lines the text goes to the middle of the span, at
+        // the height it was placed; outside them it stays where it was put.
+        let mut mid = d.clone();
+        mid.text = [8.0, 40.0];
+        centre_text_between(&v, &m, &mut mid);
+        let DimKind::Distance { a, b, orient } = &mid.kind else {
+            panic!("a distance");
+        };
+        let (l, _) = linear(&v, &m, a, b, *orient, mid.text).unwrap();
+        let along = |p: P2| dot(sub(p, l.p1), l.u);
+        assert!((along(mid.text) - along(l.p2) / 2.0).abs() < 1e-9);
+        assert!((mid.text[1] - 40.0).abs() < 1e-9, "{:?}", mid.text);
+        let mut outside = d.clone();
+        outside.text = [55.0, 40.0];
+        centre_text_between(&v, &m, &mut outside);
+        assert_eq!(outside.text, [55.0, 40.0]);
         // The bottom and the right side: an angle (90°).
         let d = propose(
             DimTool::Smart,

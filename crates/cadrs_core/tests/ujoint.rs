@@ -54,7 +54,7 @@ fn the_flange_builds() {
 #[test]
 fn the_fixture_is_current() {
     // `fixtures/ujoint_flange_standin.cadrs` is the stand-in document as `uj::document()` builds
-    // it. Regenerate it with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test ujoint`.
+    // it. Regenerate it with `CADRS_WRITE_FIXTURES=1 cargo test -p cadrs_core --test core ujoint::`.
     let doc = uj::document().unwrap();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/ujoint_flange_standin.cadrs");

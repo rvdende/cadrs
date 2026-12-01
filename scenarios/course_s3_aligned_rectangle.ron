@@ -12,7 +12,7 @@ Scenario(
         WaitFor("sketch-dialog"),
         Click(ui("feature-top")),
         Key("N"),
-        Click(ui("sketch-rectangle-caret")),
+        Hover(ui("sketch-rectangle-caret")),
         WaitFor("sketch-variant-aligned-rectangle"),
         Screenshot("01-rectangle-menu"),
         Click(ui("sketch-variant-aligned-rectangle")),

@@ -34,7 +34,7 @@ fn main() {
                         &s.indices[f.first_triangle * 3..(f.first_triangle + f.triangle_count) * 3];
                     let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
                     let mut area = 0.0;
-                    for t in tris.chunks_exact(3) {
+                    for t in tris.as_chunks::<3>().0 {
                         let [a, b, c] = [
                             s.positions[t[0] as usize],
                             s.positions[t[1] as usize],

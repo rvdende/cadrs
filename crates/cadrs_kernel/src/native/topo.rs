@@ -1332,8 +1332,10 @@ impl Body {
                     u.1 += 1;
                 }
             }
+            // (By springrep's rules a contact's edge is used as often each way: four faces.)
+            let radial = super::tol::rules() == super::tol::KernelRules::Springrep;
             for (&ei, &u) in &shell_uses {
-                if u != (1, 1) && !self.edges[ei].degenerate {
+                if u != (1, 1) && !(radial && u.0 == u.1 && u.0 > 0) && !self.edges[ei].degenerate {
                     errs.push(format!("edge {ei} used {u:?} times in a closed shell"));
                 }
             }

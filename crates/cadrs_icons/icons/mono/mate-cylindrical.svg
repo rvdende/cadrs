@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#262626" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round">
+  <ellipse cx="9.5" cy="6" rx="5.5" ry="2.3"/>
+  <path d="M4 6 V18 A5.5 2.3 0 0 0 15 18 V6"/>
+  <line x1="19.5" y1="5.5" x2="19.5" y2="18.5"/>
+  <polyline points="17.54,7.52 19.5,5.5 21.46,7.52"/>
+  <polyline points="21.46,16.48 19.5,18.5 17.54,16.48"/>
+</svg>

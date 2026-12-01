@@ -403,7 +403,12 @@ pub fn pick(world: &mut World, kind: &mut FeatureKind, field: AppliedField, pick
             Pick::Feature(f)
                 if features.iter().any(|y| {
                     y.id == f
-                        && matches!(y.kind, FeatureKind::Helix(_) | FeatureKind::ProjectCurve(_))
+                        && matches!(
+                            y.kind,
+                            FeatureKind::Helix(_)
+                                | FeatureKind::ProjectCurve(_)
+                                | FeatureKind::Sketch3d(_)
+                        )
                 }) =>
             {
                 toggle(&mut x.path, PathRef::Curve(f))

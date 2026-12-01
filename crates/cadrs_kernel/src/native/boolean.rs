@@ -167,6 +167,12 @@ struct RunOpts {
     check_crossings: bool,
     /// [`BoolOptions::within`].
     within: bool,
+    /// How far past the two faces' boxes a pair's intersection is traced (`None`: ten times the
+    /// run's tolerance, as the faces' boxes are grown). The ladder's runs keep their first's,
+    /// so a retry at a coarser tolerance traces each pair over the same box and finds it traced
+    /// already (`ssi::traced` keeps them by their inputs): a blend tool's boolean of B-spline
+    /// faces retried twice traced all its pairs three times.
+    trace_margin: Option<f64>,
 }
 
 /// The stage of a run's refusal of a result whose new faces cross.
@@ -231,6 +237,7 @@ impl RunOpts {
             work_budget: DEFAULT_WORK_BUDGET,
             check_crossings: false,
             within: false,
+            trace_margin: None,
         }
     }
 }
@@ -259,6 +266,8 @@ struct WFace {
     /// Its polygons and their boxes and rows, to cull them by ([`classify::poly_boxes`]).
     polys: classify::KeptPolygons,
     bbox: Bbox,
+    /// Its box before the run's tolerance grew it ([`RunOpts::trace_margin`]).
+    raw: Bbox,
     uv_center: P2,
     /// The face's own tolerance (0: exact, the run's applies).
     tol: f64,
@@ -594,6 +603,7 @@ fn import(pool: &mut Pool, faces: &mut Vec<WFace>, b: &Body, owner: usize, merge
             orig: fi,
             polys,
             bbox: bb.grow(pool.tol * 10.0 + ftol),
+            raw: bb,
             uv_center: P2::new(center.x, center.y),
             tol: ftol,
         });
@@ -1741,6 +1751,8 @@ fn ladder(a: &Body, b: &Body, op: BoolOp, mut opts: BoolOptions) -> Result<BoolO
         work_budget: opts.work_budget,
         check_crossings: true,
         within: opts.within,
+        // (The first run's, as its faces' boxes are grown: it traces as before.)
+        trace_margin: Some(opts.tol.point * 10.0),
     };
     let first = match attempt(run(a, b, Mode::Bool(op), at(opts.tol.point))) {
         Ok((r, true)) => Ok(r),
@@ -1808,6 +1820,19 @@ fn ladder(a: &Body, b: &Body, op: BoolOp, mut opts: BoolOptions) -> Result<BoolO
             return Ok(r);
         }
     }
+    // How many of the larger merge distances a failed run is made again at: both, and the
+    // near-coincident faces' merging after; for a simulation's cut by a swept tool
+    // ([`super::sweep_solid::exact_only`]) the first alone. Such a cut is one of thousands, and
+    // one refused at a micron and at ten was refused at a hundred and by the merging too, each
+    // time a boolean of the whole stock: three of every four of a refused cut's runs.
+    // (`CADRS_EXACT_LADDER=1`: all of them there too, to compare.)
+    let rungs = if super::sweep_solid::exact_only_now()
+        && std::env::var_os("CADRS_EXACT_LADDER").is_none()
+    {
+        1
+    } else {
+        2
+    };
     // A ring whose start and end caps touch (a blend swept all the way round): closed up, and
     // run again at each tolerance.
     let (ga, gb) = (
@@ -1823,6 +1848,7 @@ fn ladder(a: &Body, b: &Body, op: BoolOp, mut opts: BoolOptions) -> Result<BoolO
             .tol
             .retries
             .into_iter()
+            .take(rungs)
             .filter(|_| !super::env_flag!("CADRS_DEBUG_NO_RETRY"));
         for t in std::iter::once(opts.tol.point).chain(retries) {
             if let Ok((mut r, clean)) = attempt(run(a2, b2, Mode::Bool(op), at(t))) {
@@ -1848,6 +1874,7 @@ fn ladder(a: &Body, b: &Body, op: BoolOp, mut opts: BoolOptions) -> Result<BoolO
         .tol
         .retries
         .into_iter()
+        .take(rungs)
         .filter(|_| !super::env_flag!("CADRS_DEBUG_NO_RETRY"))
     {
         if let Ok((mut r, clean)) = attempt(run(a, b, Mode::Bool(op), at(t))) {
@@ -1864,7 +1891,7 @@ fn ladder(a: &Body, b: &Body, op: BoolOp, mut opts: BoolOptions) -> Result<BoolO
     // surface of its own kind within the largest, its edges given the distance as tolerance,
     // and run again.
     for wide in [opts.tol.retries[1], 10.0 * opts.tol.retries[1]] {
-        if wide <= fuzzy || super::env_flag!("CADRS_DEBUG_NO_RETRY") {
+        if wide <= fuzzy || rungs < 2 || super::env_flag!("CADRS_DEBUG_NO_RETRY") {
             continue;
         }
         let Some((fa, fb, keep_a, keep_b)) = fuzzy_merge(a, b, wide, opts.tol.point, true) else {
@@ -3450,6 +3477,7 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
         work_budget,
         check_crossings,
         within,
+        trace_margin,
     } = opts;
     // The work done so far, against the budget: the default one grows with the inputs (a
     // meshed solid's thousands of faces each cost their share), a smaller one stands.
@@ -4101,6 +4129,17 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
         ob.max = ob.max.inf(&faces[fb].bbox.max);
         ob
     };
+    // The box a pair is traced over: [`overlap`]'s, its faces' boxes grown by the trace margin.
+    let trace_box = |fa: usize, fb: usize| match trace_margin {
+        None => overlap(fa, fb),
+        Some(m) => {
+            let (x, y) = (faces[fa].raw.grow(m), faces[fb].raw.grow(m));
+            let mut ob = x;
+            ob.min = ob.min.sup(&y.min);
+            ob.max = ob.max.inf(&y.max);
+            ob
+        }
+    };
     // The pairs of faces to intersect, in a fixed order: of the pairs whose boxes meet, those
     // neither coincident nor tangent along an edge they share (each pair told apart by the two
     // faces alone: in parallel, applied in order).
@@ -4267,7 +4306,7 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
                 uvbox(&faces[fa]),
                 &faces[fb].surf,
                 uvbox(&faces[fb]),
-                &overlap(fa, fb),
+                &trace_box(fa, fb),
                 run_tol,
             );
             ((r.curves, r.singular, t.elapsed(), r.coincident), r.work)
@@ -4326,44 +4365,49 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
             let (du, dv) = (0.02 * (u1 - u0), 0.02 * (v1 - v0));
             ((u0 - du, u1 + du), (v0 - dv, v1 + dv))
         };
-        pairs
-            .iter()
-            .zip(ssis)
-            .map(|(&(fa, fb), found)| {
-                if !(free(fa) || free(fb))
-                    || super::env_flag!("CADRS_NO_RETRACE")
-                    || !dangling(fa, fb, &found.0)
-                {
-                    return found;
-                }
-                let r = ssi::surface_surface_tol(
-                    &faces[fa].surf,
-                    grown(fa),
-                    &faces[fb].surf,
-                    grown(fb),
-                    &overlap(fa, fb).grow(1e-3 * faces[fa].bbox.diagonal().max(1e-9)),
-                    run_tol,
+        // (The pairs traced again on the threads, as the first traces were: each a numeric
+        // intersection of free-form faces, often heavy; one after another they took most of a
+        // blend tool's boolean.)
+        let items: Vec<((usize, usize), Found)> = pairs.iter().copied().zip(ssis).collect();
+        let again = |(fa, fb): (usize, usize), found: &Found| {
+            (free(fa) || free(fb))
+                && !super::env_flag!("CADRS_NO_RETRACE")
+                && dangling(fa, fb, &found.0)
+        };
+        let heavy = items.iter().any(|(p, f)| again(*p, f));
+        super::par::map_heavy(&items, heavy, |((fa, fb), found)| {
+            let (fa, fb) = (*fa, *fb);
+            let found = found.clone();
+            if !again((fa, fb), &found) {
+                return found;
+            }
+            let r = ssi::surface_surface_tol(
+                &faces[fa].surf,
+                grown(fa),
+                &faces[fb].surf,
+                grown(fb),
+                &trace_box(fa, fb).grow(1e-3 * faces[fa].bbox.diagonal().max(1e-9)),
+                run_tol,
+            );
+            // (A trace that finds fewer curves lost one, not mended it: a patch's face cut
+            // by a plane where the face reaches the patch's end found none at all, and the
+            // plane's section came apart. The first is kept.)
+            let fewer = r.curves.len() < found.0.len();
+            if super::env_flag!("CADRS_BOOL_DEBUG") {
+                eprintln!(
+                    "ssi {fa}×{fb}: a curve's end dangled; traced again over wider boxes{}",
+                    if fewer {
+                        ", fewer curves: the first kept"
+                    } else {
+                        ""
+                    }
                 );
-                // (A trace that finds fewer curves lost one, not mended it: a patch's face cut
-                // by a plane where the face reaches the patch's end found none at all, and the
-                // plane's section came apart. The first is kept.)
-                let fewer = r.curves.len() < found.0.len();
-                if super::env_flag!("CADRS_BOOL_DEBUG") {
-                    eprintln!(
-                        "ssi {fa}×{fb}: a curve's end dangled; traced again over wider boxes{}",
-                        if fewer {
-                            ", fewer curves: the first kept"
-                        } else {
-                            ""
-                        }
-                    );
-                }
-                if fewer {
-                    return found;
-                }
-                (r.curves, r.singular, found.2, r.coincident)
-            })
-            .collect()
+            }
+            if fewer {
+                return found;
+            }
+            (r.curves, r.singular, found.2, r.coincident)
+        })
     };
     for (&(fa, fb), (mut curves, singular, el, shared)) in pairs.iter().zip(ssis) {
         // The shared region's boundary cuts both faces, as a crossing does.
@@ -4399,12 +4443,28 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
                     && e.curve
                         .longer_than(e.t[0].min(e.t[1]), e.t[0].max(e.t[1]), reach())
             };
-            face_edges[fa]
-                .iter()
-                .any(|&x| runs_on(x) && edge_on_surface(&pool.edges[x], &faces[fb].surf, run_tol))
-                || face_edges[fb].iter().any(|&x| {
-                    runs_on(x) && edge_on_surface(&pool.edges[x], &faces[fa].surf, run_tol)
-                })
+            // (Not a seam, the face's own edge on both sides: nothing imprints it, the faces
+            // don't cross there. Two equal cylinders a hair off each other's axis meet in a
+            // line within the tolerance of one's seam, which lies on the other to 1e-11 there:
+            // that crossing went, and the shell stayed open.)
+            let seam = |f: usize, x: usize| {
+                faces[f]
+                    .loops
+                    .iter()
+                    .flatten()
+                    .filter(|(e, _, _)| *e == x)
+                    .count()
+                    > 1
+            };
+            face_edges[fa].iter().any(|&x| {
+                !seam(fa, x)
+                    && runs_on(x)
+                    && edge_on_surface(&pool.edges[x], &faces[fb].surf, run_tol)
+            }) || face_edges[fb].iter().any(|&x| {
+                !seam(fb, x)
+                    && runs_on(x)
+                    && edge_on_surface(&pool.edges[x], &faces[fa].surf, run_tol)
+            })
         };
         let curves: Vec<ssi::IntCurve> = curves
             .into_iter()
@@ -4582,24 +4642,29 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
             .iter()
             .map(|ic| curve_bbox(&ic.c, ic.t0, ic.t1).grow(tf))
             .collect();
-        for i in 0..curves.len() {
-            for j in i + 1..curves.len() {
-                if !cboxes[i].overlaps(&cboxes[j]) {
-                    continue;
-                }
-                let (ci, cj) = (&curves[i], &curves[j]);
-                for t in overlap_runs(
-                    &ci.c,
-                    &cj.c,
-                    ssi::curve_curve(&ci.c, ci.t0, ci.t1, &cj.c, cj.t0, cj.t1, tf),
-                    tf,
-                ) {
-                    let p = ci.c.point(t);
-                    if ob.grow(tf * 10.0).contains(&p) {
-                        let v = pool.vertex_tol(p, ft);
-                        if !cand.contains(&v) {
-                            cand.push(v);
-                        }
+        // (The pairs of curves intersected on the threads, each a numeric search on fitted
+        // curves: a blend tool's face pair has a dozen curves, and these took most of its
+        // boolean. Their crossings taken in the same order after.)
+        let cc: Vec<(usize, usize)> = (0..curves.len())
+            .flat_map(|i| (i + 1..curves.len()).map(move |j| (i, j)))
+            .filter(|&(i, j)| cboxes[i].overlaps(&cboxes[j]))
+            .collect();
+        let crossings: Vec<Vec<f64>> = super::par::map_heavy(&cc, cc.len() > 1, |&(i, j)| {
+            let (ci, cj) = (&curves[i], &curves[j]);
+            overlap_runs(
+                &ci.c,
+                &cj.c,
+                ssi::curve_curve(&ci.c, ci.t0, ci.t1, &cj.c, cj.t0, cj.t1, tf),
+                tf,
+            )
+        });
+        for (&(i, _), ts) in cc.iter().zip(&crossings) {
+            for &t in ts {
+                let p = curves[i].c.point(t);
+                if ob.grow(tf * 10.0).contains(&p) {
+                    let v = pool.vertex_tol(p, ft);
+                    if !cand.contains(&v) {
+                        cand.push(v);
                     }
                 }
             }
@@ -4611,12 +4676,25 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
             // nearest point of the curve is looked for. A raster's pass meets the stock's
             // top along a short curve, the top's hundreds of vertices in the faces' box.)
             let near = curve_bbox(&ic.c, ic.t0, ic.t1).grow(on);
+            // (A spline's samples for the nearest point taken once for all the vertices: a
+            // traced curve has thousands of spans, tens of thousands of samples a vertex.)
+            let (lo, hi) = (ic.t0.min(ic.t1), ic.t0.max(ic.t1));
+            let samples = std::cell::OnceCell::new();
+            let param = |p: &P3| match &ic.c {
+                Curve::Nurbs(_) => ic.c.closest_spline(
+                    p,
+                    lo,
+                    hi,
+                    samples.get_or_init(|| ic.c.spline_samples(lo, hi)),
+                ),
+                _ => param_on(&ic.c, ic.t0, ic.t1, p),
+            };
             for &v in &cand {
                 let p = pool.verts[v];
                 if !ob.grow(tf * 10.0).contains(&p) || !near.contains(&p) {
                     continue;
                 }
-                let mut t = param_on(&ic.c, ic.t0, ic.t1, &p);
+                let mut t = param(&p);
                 if (ic.c.point(t) - p).norm() < on {
                     // A closed curve: the vertex at its start (within the tolerance, though
                     // its parameter may land a hair off where the curve runs along it) is
@@ -5421,12 +5499,15 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
                     let ed = &pool.edges[a.edge];
                     let at = |f: f64| ed.curve.point(ed.t[0] + (ed.t[1] - ed.t[0]) * f);
                     format!(
-                        "  edge {} cut {} {:?} → {:?} → {:?}",
+                        "  edge {} cut {} {:?} → {:?} → {:?} (vertices {:?}, uv {:?} → {:?})",
                         a.edge,
                         a.cut,
                         at(0.0),
                         at(0.5),
-                        at(1.0)
+                        at(1.0),
+                        ed.v,
+                        a.uv_at(0.0),
+                        a.uv_at(1.0)
                     )
                 };
                 for l in &boundary {
@@ -5995,6 +6076,11 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
                     );
                 }
             }
+            if super::env_flag!("CADRS_BOOL_DEBUG") {
+                eprintln!(
+                    "refused as invalid at a merge distance of {run_tol:.1e}, gaps recorded up to {wide:.3e}: {why}"
+                );
+            }
             prof.mark("checks");
             prof.report(&format!(
                 "{op:?} (refused) {}×{} faces",
@@ -6551,6 +6637,185 @@ fn join_twin_edges(b: &mut Body) {
     }
 }
 
+/// By springrep's rules ([`super::tol::KernelRules::Springrep`]), where the pieces of a result
+/// (faces joined by edges or vertices) touch at a point, the point made a vertex of both, so
+/// they are one shell through it: a vertex of one piece on a face of another (a cone's apex, a
+/// ball's pole), or a sphere's point of tangency with another piece's plane or sphere (two balls
+/// side by side). On the other's face the vertex is a point loop (one degenerate edge), on an
+/// edge of it the edge is split there, at a vertex of it the two are one. Whether any was made.
+fn springrep_point_contacts(b: &mut Body) -> bool {
+    let nf = b.faces.len();
+    if nf < 2 {
+        return false;
+    }
+    // The pieces: faces joined by edges or vertices.
+    let mut root: Vec<usize> = (0..nf).collect();
+    fn find(r: &mut [usize], mut i: usize) -> usize {
+        while r[i] != i {
+            r[i] = r[r[i]];
+            i = r[i];
+        }
+        i
+    }
+    let mut by_vertex: HashMap<usize, usize> = HashMap::default();
+    for fi in 0..nf {
+        for c in b.faces[fi].loops.iter().flatten() {
+            for v in b.edges[c.edge].v {
+                let f0 = *by_vertex.entry(v).or_insert(fi);
+                let (a, z) = (find(&mut root, f0), find(&mut root, fi));
+                if a != z {
+                    root[a.max(z)] = a.min(z);
+                }
+            }
+        }
+    }
+    let piece: Vec<usize> = (0..nf).map(|f| find(&mut root, f)).collect();
+    if piece.iter().all(|&p| p == piece[0]) {
+        return false;
+    }
+    let tol = tol::point();
+    let polys: Vec<Vec<Vec<P2>>> = b
+        .faces
+        .iter()
+        .map(|f| classify::face_polygons(b, f))
+        .collect();
+    // Where p lies on face fi (on its surface, in its domain).
+    let on_face = |b: &Body, fi: usize, p: &P3| -> Option<InFace> {
+        let f = &b.faces[fi];
+        let (u, v) = f.surf.project(p, None);
+        if (f.surf.eval(u, v) - p).norm() > tol {
+            return None;
+        }
+        match classify::in_face(&polys[fi], &f.surf, P2::new(u, v), tol) {
+            InFace::Outside => None,
+            x => Some(x),
+        }
+    };
+    // (point, the vertex it is already in one piece, the faces it goes on)
+    let mut contacts: Vec<(P3, Option<usize>, Vec<usize>)> = Vec::new();
+    let verts_of = |fi: usize| -> Vec<usize> {
+        b.faces[fi]
+            .loops
+            .iter()
+            .flatten()
+            .flat_map(|c| b.edges[c.edge].v)
+            .collect()
+    };
+    for fa in 0..nf {
+        for v in verts_of(fa) {
+            if contacts.iter().any(|c| c.1 == Some(v)) {
+                continue;
+            }
+            let p = b.verts[v].p;
+            let on: Vec<usize> = (0..nf)
+                .filter(|&g| piece[g] != piece[fa] && on_face(b, g, &p).is_some())
+                .collect();
+            if !on.is_empty() {
+                contacts.push((p, Some(v), on));
+            }
+        }
+    }
+    // A sphere's point of tangency with a plane or a sphere of another piece.
+    for fa in 0..nf {
+        let Surface::Sphere { f: sf, r } = &b.faces[fa].surf else {
+            continue;
+        };
+        for g in 0..nf {
+            if piece[g] == piece[fa] {
+                continue;
+            }
+            let p = match &b.faces[g].surf {
+                Surface::Plane { f: pf } => {
+                    let n = pf.x.cross(&pf.y).normalize();
+                    let d = (sf.o - pf.o).dot(&n);
+                    ((d.abs() - r).abs() <= tol).then(|| sf.o - n * d)
+                }
+                Surface::Sphere { f: of, r: or } => {
+                    let d = of.o - sf.o;
+                    let l = d.norm();
+                    ((l - (r + or)).abs() <= tol && l > 0.0).then(|| sf.o + d * (r / l))
+                }
+                _ => None,
+            };
+            let Some(p) = p else { continue };
+            if on_face(b, fa, &p).is_none() || on_face(b, g, &p).is_none() {
+                continue;
+            }
+            if contacts.iter().any(|c| (c.0 - p).norm() <= tol) {
+                continue;
+            }
+            contacts.push((p, None, vec![fa, g]));
+        }
+    }
+    if contacts.is_empty() {
+        return false;
+    }
+    for (p, v, faces) in contacts {
+        let v = v.unwrap_or_else(|| b.add_vertex(p));
+        for fi in faces {
+            put_vertex_on_face(b, fi, v, tol);
+        }
+    }
+    true
+}
+
+/// Makes vertex `v` (at a point on face `fi`) one of the face's: where the face has a vertex
+/// there the two are one, where an edge of it passes there it is split at `v`, else `v` is a
+/// point loop of the face (a degenerate edge, a hole of no extent).
+fn put_vertex_on_face(b: &mut Body, fi: usize, v: usize, tol: f64) {
+    let p = b.verts[v].p;
+    let edges: Vec<usize> = b.faces[fi].loops.iter().flatten().map(|c| c.edge).collect();
+    // A vertex of the face there: one with v.
+    for &e in &edges {
+        for w in b.edges[e].v {
+            if w != v && (b.verts[w].p - p).norm() <= tol {
+                for ed in &mut b.edges {
+                    for x in ed.v.iter_mut() {
+                        if *x == w {
+                            *x = v;
+                        }
+                    }
+                }
+                return;
+            }
+            if w == v {
+                return;
+            }
+        }
+    }
+    // An edge of the face through it: split there.
+    for &e in &edges {
+        let ed = &b.edges[e];
+        if ed.degenerate {
+            continue;
+        }
+        let t = ed.curve.closest(&p, ed.t[0], ed.t[1]);
+        if (ed.point(t) - p).norm() <= tol && t > ed.t[0] && t < ed.t[1] {
+            let nv = super::unify::split_edge(b, e, t);
+            for ed in &mut b.edges {
+                for x in ed.v.iter_mut() {
+                    if *x == nv {
+                        *x = v;
+                    }
+                }
+            }
+            return;
+        }
+    }
+    // Inside it: a point loop.
+    let (line, _) = Curve::line(p, p + V3::x());
+    let e = b.add_edge(line, 0.0, 0.0, v, v);
+    b.edges[e].degenerate = true;
+    let f = &b.faces[fi];
+    let (u, w) = f.surf.project(&p, None);
+    let (pc, _) = Curve::line(P3::new(u, w, 0.0), P3::new(u + 1.0, w, 0.0));
+    b.faces[fi].loops.push(vec![Coedge {
+        edge: e,
+        fwd: true,
+        pc,
+    }]);
+}
+
 /// Groups faces into shells by shared edges and shells into solids (outer shells and voids).
 pub fn assemble_shells(b: &mut Body) -> Result<()> {
     assemble_shells_with(b, None)
@@ -6561,7 +6826,18 @@ pub fn assemble_shells(b: &mut Body) -> Result<()> {
 /// void, is then their sum and not integrated again.
 pub(crate) fn assemble_shells_with(b: &mut Body, terms: Option<&[f64]>) -> Result<()> {
     join_twin_edges(b);
-    split_nonmanifold(b);
+    if split_at_open_vertices(b) {
+        join_twin_edges(b);
+    }
+    drop_open_slivers(b);
+    // (By springrep's rules a contact stays: the pieces touching along an edge are one shell
+    // through it, the edge used by four faces, and those touching at a vertex are joined below.)
+    let springrep = super::tol::rules() == super::tol::KernelRules::Springrep;
+    if !springrep {
+        split_nonmanifold(b);
+    } else {
+        springrep_point_contacts(b);
+    }
     let ef = b.edge_faces();
     let nf = b.faces.len();
     let mut comp = vec![usize::MAX; nf];
@@ -6589,6 +6865,45 @@ pub(crate) fn assemble_shells_with(b: &mut Body, terms: Option<&[f64]>) -> Resul
         }
         fs.sort();
         shells.push(fs);
+    }
+    // By springrep's rules, shells that share a vertex (pieces touching at a point) are one.
+    if springrep && shells.len() > 1 {
+        let mut root: Vec<usize> = (0..shells.len()).collect();
+        fn find(r: &mut [usize], mut i: usize) -> usize {
+            while r[i] != i {
+                r[i] = r[r[i]];
+                i = r[i];
+            }
+            i
+        }
+        let mut by_vertex: HashMap<usize, usize> = HashMap::default();
+        for (si, fs) in shells.iter().enumerate() {
+            for &f in fs {
+                for c in b.faces[f].loops.iter().flatten() {
+                    for v in b.edges[c.edge].v {
+                        let s0 = *by_vertex.entry(v).or_insert(si);
+                        let (a, z) = (find(&mut root, s0), find(&mut root, si));
+                        if a != z {
+                            root[a.max(z)] = a.min(z);
+                        }
+                    }
+                }
+            }
+        }
+        let mut merged: Vec<Vec<usize>> = Vec::new();
+        let mut at: HashMap<usize, usize> = HashMap::default();
+        for (si, fs) in shells.iter().enumerate() {
+            let r = find(&mut root, si);
+            let k = *at.entry(r).or_insert_with(|| {
+                merged.push(Vec::new());
+                merged.len() - 1
+            });
+            merged[k].extend(fs.iter().copied());
+        }
+        for fs in &mut merged {
+            fs.sort();
+        }
+        shells = merged;
     }
     // Closed shells: every non-degenerate edge used twice.
     b.shells.clear();
@@ -7346,6 +7661,97 @@ fn boolean_opts(
     finish(k, target, tools, cur, origin)
 }
 
+/// Splits each edge used by one face only at the vertices of other such edges that lie on it
+/// (within its other ends): where one side of a seam was cut at a point and the other wasn't
+/// (a rounded corner's sphere against the cylinders and planes beside it), so the pieces pair
+/// with the other side's edges. Whether any was split.
+fn split_at_open_vertices(b: &mut Body) -> bool {
+    let mut count = vec![0usize; b.edges.len()];
+    for f in &b.faces {
+        for l in &f.loops {
+            for c in l {
+                if let Some(n) = count.get_mut(c.edge) {
+                    *n += 1;
+                }
+            }
+        }
+    }
+    let open: Vec<usize> = (0..b.edges.len())
+        .filter(|&e| count[e] == 1 && !b.edges[e].degenerate && b.edges[e].v[0] != b.edges[e].v[1])
+        .collect();
+    if open.len() < 3 {
+        return false;
+    }
+    let mut verts: Vec<usize> = open.iter().flat_map(|&e| b.edges[e].v).collect();
+    verts.sort_unstable();
+    verts.dedup();
+    let mut splits: Vec<(usize, f64, usize)> = Vec::new();
+    for &e in &open {
+        let ed = &b.edges[e];
+        let span = ed.t[1] - ed.t[0];
+        for &w in &verts {
+            if ed.v.contains(&w) {
+                continue;
+            }
+            let p = b.verts[w].p;
+            let tol = ed.tol.max(b.verts[w].tol).max(super::tol::point());
+            let t = ed.curve.closest(&p, ed.t[0], ed.t[1]);
+            if t > ed.t[0] + 1e-6 * span
+                && t < ed.t[1] - 1e-6 * span
+                && (ed.point(t) - p).norm() <= tol
+            {
+                splits.push((e, t, w));
+            }
+        }
+    }
+    if splits.is_empty() {
+        return false;
+    }
+    // (an edge's highest point first: each split keeps the edge as the part before it)
+    splits.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
+    for (e, t, w) in splits {
+        super::surfacing::split_edge_at(b, e, t, w);
+    }
+    true
+}
+
+/// Takes out of the face loops an edge used by one side only whose ends (and middle) are
+/// within a millionth of a millimetre: a sliver a split leaves at a near-tangent crossing,
+/// which the faces either side don't share, and no gap. (Its neighbours in the loop then meet
+/// within that distance.)
+fn drop_open_slivers(b: &mut Body) {
+    let mut uses: HashMap<usize, i32> = HashMap::default();
+    for f in &b.faces {
+        for l in &f.loops {
+            for c in l {
+                *uses.entry(c.edge).or_default() += if c.fwd { 1 } else { -1 };
+            }
+        }
+    }
+    let slivers: Vec<usize> = uses
+        .iter()
+        .filter(|&(&e, &u)| {
+            let ed = &b.edges[e];
+            u != 0
+                && !ed.degenerate
+                && (ed.curve.point(ed.t[0]) - ed.curve.point(ed.t[1])).norm() < 1e-6
+                && (ed.curve.point(0.5 * (ed.t[0] + ed.t[1])) - ed.curve.point(ed.t[0])).norm()
+                    < 1e-6
+        })
+        .map(|(&e, _)| e)
+        .collect();
+    if slivers.is_empty() {
+        return;
+    }
+    for f in &mut b.faces {
+        for l in &mut f.loops {
+            if l.len() > 2 {
+                l.retain(|c| !slivers.contains(&c.edge));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -7632,6 +8038,7 @@ mod tests {
             work_budget: DEFAULT_WORK_BUDGET,
             check_crossings: false,
             within: false,
+            trace_margin: None,
         };
         let r = run(&a, &b, Mode::Bool(BoolOp::Union), opts).unwrap();
         assert_eq!(r.body.solids.len(), 1);

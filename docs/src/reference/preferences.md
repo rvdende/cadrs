@@ -11,6 +11,7 @@ How cadrs looks, and what the 3D view shows.
 ### Appearance
 
 - **Color scheme:** System · Light · Dark. Default: System.
+- **Icons:** Coloured · Mono (one colour). Default: Coloured.
 - **UI scale:** 75% · 90% · 100% (display default) · 110% · 125% · 150% · 175% · 200%. Default: 100% (display default).
 - **Language:** Afrikaans · Deutsch · English · Español · Français · Italiano · Nederlands · Português (Brasil) · Русский. Default: English.
 
@@ -20,6 +21,7 @@ How cadrs looks, and what the 3D view shows.
 
 - **Grid:** Off · Crossed · Lines. Default: Lines.
 - **Origin:** Hidden · Dot · Axes (X, Y, Z). Default: Dot.
+- **Navigation gizmo:** Ball (X, Y, Z) · Cube with named faces (Onshape's) · Wire cube. Default: Ball (X, Y, Z).
 
 ### Display
 
@@ -81,6 +83,16 @@ How parts move in an assembly.
 
   Snap when within the tolerance of an increment. Hold Shift to disable snapping. Increment: 0–180° (0 disables). Tolerance: 0–90°.
 
+## Import
+
+How files from other CAD programs are read.
+
+### SolidWorks
+
+- **SolidWorks importer:** Automatic · cadrs only · cadmpeg. Default: Automatic.
+
+  Automatic: cadrs's own reader, with the part's feature history; cadmpeg where it finds no body. cadrs only: the history, or the saved body beside it. cadmpeg: the part's body alone, as STEP.
+
 ## Collaboration
 
 Sharing documents, peer to peer.
@@ -108,3 +120,6 @@ Letting AI assistants on this computer work in cadrs.
 - **Port**
 
   While it is on, AI assistants on this computer (Claude, Cursor, …) can create and edit documents.
+- **Access:** This computer only · Allowed addresses · Anyone on the network. Default: This computer only.
+
+  The server has no password. "This computer only" also refuses web pages of other sites. With the other two it listens on the network: "Anyone" lets every computer that can reach this one create, edit, read and write files through cadrs.
