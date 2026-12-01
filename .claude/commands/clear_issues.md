@@ -96,18 +96,25 @@ answers to the three questions in `issues/<n>/NOTES.md` and in the pull request'
 ### Claims
 
 An issue being worked on has a ref `refs/claims/issue-<n>` on origin: a commit whose message is
-the machine's name. It is not a branch, so it starts no CI and shows in no list.
+the machine's name. It is not a branch, so it starts no CI and shows in no list. The ref is the
+lock (a push either wins or is rejected, so two machines can't both take an issue), but GitHub's
+pages don't show it. So a claim also puts a label on the issue, `claimed:<machine>`, which shows
+on the issue and in the issue list. The label is only for people to see; the ref decides.
 
 - See them all: `git ls-remote origin 'refs/claims/*'`. Whose one is:
   `git fetch -q origin refs/claims/issue-<n> && git log -1 --format='%s %cI' FETCH_HEAD`.
 - Take one:
   `c=$(git commit-tree origin/main^{tree} -p origin/main -m "$(hostname -s)") && git push origin $c:refs/claims/issue-<n>`.
   The push is rejected if another machine got there first: then the issue is theirs, choose another.
-  Never force it.
-- Give one up: `git push origin :refs/claims/issue-<n>`. Do this when the issue is closed, when
-  its pull request is merged or closed, and when it is marked as waiting (step 4).
+  Never force it. Once the push has gone through, label the issue:
+  `gh label create "claimed:$(hostname -s)" --color FBCA04 --description "An agent on $(hostname -s) is working on this" 2>/dev/null; gh issue edit <n> --add-label "claimed:$(hostname -s)"`.
+- Give one up: `git push origin :refs/claims/issue-<n>`, then
+  `gh issue edit <n> --remove-label "claimed:$(hostname -s)"`. Do this when the issue is closed,
+  when its pull request is merged or closed, and when it is marked as waiting (step 4).
 - A claim older than two days whose issue has no open pull request was left by a run that died:
-  delete it and take it.
+  delete it, take the old machine's `claimed:` label off the issue, and take it.
+- Keep the labels true: a `claimed:` label on an issue with no claim ref is left over from a run
+  that died before giving it up; take it off when you see one.
 
 ## 2. Finish what is already open
 
