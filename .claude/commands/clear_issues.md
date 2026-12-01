@@ -150,13 +150,37 @@ recorded, and if this is a loop, end it.
 
 ## 4. Understand it before writing code
 
-- `gh issue view <n> --comments`: the whole thread, and every issue or pull request it links.
+- Read the whole thread, and every issue or pull request it links: `gh api
+  repos/rvdende/cadrs/issues/<n>` and `…/issues/<n>/comments` (`gh issue view` fails here on a
+  field GitHub retired), and `…/issues/<n>/timeline` for what refers to it.
   Download images and attachments into `issues/<n>/` and look at them.
 - Find out what main does today. Search the code, and for anything visible run it:
   `cargo run -r -- --headless --scenario <name>`, or a scenario written for the purpose.
   A request is often half there already.
 - Search open and closed issues and pull requests for the same thing.
 - Answer the three questions of "Who is deciding".
+
+Then, before any code is written, tell me what this run is about, as text in the conversation
+(not in a file, not in thinking), set off by a long line above and below so it stands out from
+the tool output around it:
+
+```
+====================================================================================================
+#<n>  <title>
+<author> · opened <date> · <labels> · <k> comments · https://github.com/rvdende/cadrs/issues/<n>
+====================================================================================================
+What they ask     two or three sentences, in plain words, as someone who hasn't read the issue
+                  would need them: what they were doing, what went wrong or is missing
+What cadrs does   what main does today, as checked: where the feature is, or that it isn't
+The problem       question 1: the problem behind the request
+Does it fit       question 2: yes or no, and why, against what cadrs is and where it is heading
+The way           question 3: what will be built, and how it differs from what was asked
+This run          the one piece this run does (and for a planned issue, which pieces remain),
+                  or: closing it as already done, a duplicate of #<m>, or waiting for an answer
+====================================================================================================
+```
+
+Print the same block, with the outcome in place of "This run", at the head of the final report.
 
 Then it is one of these:
 
