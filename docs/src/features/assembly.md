@@ -336,3 +336,20 @@ Right-click a row for **Suppress from this BOM** (the row gets no item number an
 total), **Properties…**, **Assign material…** and **Generate next part number**. The ⋯ menu
 also has **Show excluded/suppressed**, **Show top-level assembly row** (the assembly itself, with
 the total quantity and mass), **Reset sort** and **Generate missing part numbers**.
+
+## Large assemblies
+
+An assembly of tens of thousands of instances stays workable by showing less where less can be
+seen. Nothing about the model changes: every instance keeps its exact geometry, and mates,
+measurements and exports use it.
+
+- The **Instances** list builds the rows near what it shows. Scroll, or type in **Filter by
+  name**, to reach the others; **Find in instance list** on a part in the view scrolls to its
+  row wherever it is.
+- In an assembly of more than 2,000 parts, a part smaller than about 14 pixels across is drawn
+  without its edges, as is a part outside the view. Zoom in and its edges are back. A part
+  that is hovered, selected or failing keeps its outline at any size.
+- Building a big assembly from **subassemblies** keeps the document small: a module placed a
+  hundred times is stored once.
+
+`tools/benchmark` in the source tree measures how far this goes on a given computer.

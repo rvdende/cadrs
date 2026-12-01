@@ -2,8 +2,9 @@
 //! any size ([`cadrs_core::samples::bench`]) and says how long the things the app does with a
 //! document take at that size, before a frame is drawn.
 //!
-//! `bench-assembly <instances> [kinds=<1…6>] [nest=<instances per module>]` prints a line
-//! `bench <what>: <ms> ms` for each (and logs it), then opens the document on its assembly:
+//! `bench-assembly <instances> [kinds=<1…6>] [nest=<instances per module>]` opens the document
+//! on its assembly. `bench-times`, with the same arguments, opens nothing and prints a line
+//! `bench <what>: <ms> ms` (and logs it) for each of:
 //!
 //! - **build**: making the document;
 //! - **occurrences**: flattening the assembly into the parts it shows, as every view of it does;
@@ -46,8 +47,9 @@ fn report(what: &str, since: web_time::Instant) {
     println!("bench {what}: {ms:.2} ms");
 }
 
-/// Opens the benchmark's assembly, timing what the app does with the document on the way.
-pub fn assembly(world: &mut World, spec: Spec) {
+/// `bench-times`: how long the document's own operations take at this size (nothing is
+/// opened, so a scenario can time the opening by itself afterwards).
+pub fn times(spec: Spec) {
     let t = web_time::Instant::now();
     let doc = bench::document(spec);
     report("build", t);
@@ -76,12 +78,13 @@ pub fn assembly(world: &mut World, spec: Spec) {
             warn!("bench: the document doesn't read back: {e}");
         }
     }
+}
 
-    let t = web_time::Instant::now();
-    let mut active = crate::ActiveDocument::new(doc);
+/// `bench-assembly`: opens the benchmark's assembly, on its Assembly tab.
+pub fn assembly(world: &mut World, spec: Spec) {
+    let mut active = crate::ActiveDocument::new(bench::document(spec));
     active.active = Some(bench::ASSEMBLY);
     world.insert_resource(active);
-    report("open", t);
 }
 
 /// `bench-studio <parts> [holes=<n>]`: opens a Part Studio of that many plates, each with `holes`

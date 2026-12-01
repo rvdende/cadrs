@@ -3,8 +3,9 @@
 **1. What problem did they have, apart from the fix they suggest?** A person with a master
 assembly of 300,000 to 500,000 parts needs to keep working in it: turn the view, find and pick
 a part, move one. Nobody knew at what size cadrs stops allowing that. It stopped at about 1,000
-instances, for reasons that had nothing to do with graphics memory: bookkeeping that went
-through every instance for every instance, on every frame.
+instances, with parts of tens of triangles: bookkeeping that went through every instance for
+every instance, on every frame, long before graphics memory could matter. (What happens with
+heavier parts is not measured yet.)
 
 **2. Does solving it serve what cadrs is, and does it fit where it is heading?** Yes. Nested
 assemblies multiply instance counts, and the scale to design for is a factory. Usable before
@@ -30,9 +31,20 @@ still has its own copy of the geometry saves little.
 | 100,000 | connector glyphs, degrees of freedom, explode, edges, mesh placement on every frame | gated on change |
 | 100,000 | edges of parts a few pixels across | not drawn in a big scene |
 | 100,000 | a pick going through every part four to six times a pointer move | the parts near the pointer, found once |
+| 1,000 | a drag solving every instance of the assembly (it never finished) | what the dragged part is tied to |
 
 Also found: a label tooltip panicked the app on main (two text layouts in one bundle, from
 975b27cd). Fixed here in its own commit, since every scenario that hovers a button failed.
+
+## What a review of the first version found
+
+The first numbers for select, drag and undo were wrong: the script summed quiet frames, and its
+drag pressed on the selected part's triad and moved nothing. Each press is now checked (one
+part selected, one undo step, none after Ctrl+Z), and the real drag turned out to be the worst
+of all: the whole assembly solved for one part. Also fixed from it: meshes that stopped
+following a live drag (my own gate), face picks that could miss in perspective, edges dropped
+where edges are all there is to see (the hidden-line modes), a Shift+click range in the
+windowed list, and the script reading the app's output late.
 
 ## Left as it is, on purpose
 

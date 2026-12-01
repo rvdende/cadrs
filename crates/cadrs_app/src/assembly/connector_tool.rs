@@ -1270,7 +1270,7 @@ fn draw_explicit_connectors(
         cache.last_changed().get(),
         parts.last_changed().get(),
     );
-    if kept.as_ref().is_none_or(|(k, _)| *k != key) {
+    if (shown.0 || list_hover.0.is_some()) && kept.as_ref().is_none_or(|(k, _)| *k != key) {
         // (A cache fill: getting the instances' builds doesn't change what the assembly shows.)
         let list = explicit_connectors(&doc, parts.bypass_change_detection(), &cache);
         *kept = Some((key, list));

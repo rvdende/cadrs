@@ -3700,7 +3700,15 @@ fn clear_toasts(mut commands: Commands) {
 fn on_pick_row_activate(
     a: On<Activate>,
     q: Query<&PickRow>,
-    instance_lists: Query<(Entity, &Children), With<crate::assembly::list::InstanceRows>>,
+    instance_lists: Query<
+        (
+            Entity,
+            &Children,
+            Option<&cadrs_ui::virtual_rows::VirtualRows>,
+        ),
+        With<crate::assembly::list::InstanceRows>,
+    >,
+    instance_slots: Option<Res<crate::assembly::list::InstanceRowSlots>>,
     mut instance_anchor: Local<crate::assembly::list::RangeAnchor>,
     button: Res<cadrs_ui::menu::LastPointerButton>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -3732,14 +3740,20 @@ fn on_pick_row_activate(
         {
             // Instance rows are direct children in displayed order. Folder headers, mate
             // connectors and other non-pickable rows are deliberately skipped.
-            if let Some((container, children)) = instance_lists
+            if let Some((container, children, window)) = instance_lists
                 .iter()
-                .find(|(_, children)| children.contains(&a.entity))
+                .find(|(_, children, _)| children.contains(&a.entity))
             {
-                let order: Vec<Pick> = children
-                    .iter()
-                    .filter_map(|e| q.get(e).ok().map(|r| r.0))
-                    .collect();
+                // A long list builds only the rows near what it shows: its order is then the
+                // list's own, so a range reaches a row that has scrolled out of the window.
+                let windowed = window.is_some_and(|w| w.window_for(w.total).is_some());
+                let order: Vec<Pick> = match instance_slots.as_ref().filter(|_| windowed) {
+                    Some(slots) => slots.order(),
+                    None => children
+                        .iter()
+                        .filter_map(|e| q.get(e).ok().map(|r| r.0))
+                        .collect(),
+                };
                 let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
                 let additive = keys.any_pressed([
                     KeyCode::ControlLeft,

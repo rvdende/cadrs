@@ -98,8 +98,10 @@
 //! - `tab-fixture [N]` (P3E.2): stores and opens a document of N light tabs (60 by default,
 //!   [`crate::tab_folders::fixture`]).
 //! - `bench-assembly <instances> [kinds=<n>] [nest=<n>]` (issue 400, [`crate::bench`]): opens
-//!   an assembly of that many instances of a few small parts and prints how long the document's
-//!   own operations take at that size; `tools/benchmark` runs it at growing sizes.
+//!   an assembly of that many instances of a few small parts; `bench-times` with the same
+//!   arguments prints how long the document's own operations take at that size, opening
+//!   nothing; `bench-studio <parts> [holes=<n>]` opens a Part Studio. `tools/benchmark` runs
+//!   them at growing sizes.
 //! - `scale-fixture [N]` (P3F.3): opens a document of N tabs (40 by default,
 //!   [`cadrs_core::samples::scale::document`]): "Plates", a Part Studio of 250 features and 10
 //!   parts, then small Part Studios and Assemblies.
@@ -167,6 +169,7 @@ impl Plugin for ScriptPlugin {
 /// Answers a scenario's `ExpectValue` query from the shown Part Studio's rebuilt parts:
 /// - `parts`: how many parts it has; `errors`: how many features failed to rebuild;
 ///   `features`: how many features it has;
+/// - `selected`: how many things are selected; `undo-steps`: how many steps Ctrl+Z has to go;
 /// - `tools-without-detail`: how many of the toolbar buttons on screen have no detail for their
 ///   tooltip's card (`cadrs_app::tool_details`); it logs their names, and with
 ///   `CADRS_TOOL_DUMP` set prints every button with its tooltip;
@@ -193,6 +196,17 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
             .find(|(n, ..)| n.as_str() == name)
             .map(|(_, hovered, kept)| f64::from(kept || hovered.is_some_and(|h| h.get())))
             .ok_or_else(|| format!("no UI element named {name:?}"));
+    }
+    // What a scripted press did (`tools/benchmark` checks its own steps with these):
+    // `selected`, how many things are selected; `undo-steps`, how many steps Ctrl+Z has to go.
+    if what == "selected" {
+        return Ok(world.resource::<crate::viewport::Selection>().0.len() as f64);
+    }
+    if what == "undo-steps" {
+        return world
+            .get_resource::<ActiveDocument>()
+            .map(|d| d.history.undo_len() as f64)
+            .ok_or_else(|| "no document is open".into());
     }
     if what == "tools-without-detail" {
         // (Of the buttons on screen: the other tabs' toolbars are there too, hidden.) A button
@@ -625,6 +639,13 @@ fn run_script_commands(mut msgs: MessageReader<ScriptCommand>, mut commands: Com
                     warn!("bench-studio: {e}");
                 }
             });
+            continue;
+        }
+        if let Some(args) = m.0.strip_prefix("bench-times") {
+            match crate::bench::parse(args) {
+                Ok(spec) => crate::bench::times(spec),
+                Err(e) => warn!("bench-times: {e}"),
+            }
             continue;
         }
         if let Some(args) = m.0.strip_prefix("bench-assembly") {

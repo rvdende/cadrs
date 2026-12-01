@@ -3,7 +3,7 @@
 
 Runs the real app, headless, on assemblies (or Part Studios) of growing size, does in each
 what a person does (opens it, lets it sit, turns the view, moves the pointer over it, picks a
-part, drags one, undoes), and reports how long every frame of each took, how much memory the
+part, drags one, undoes), and reports how long the frames of each took, how much memory the
 run needed, and the largest size at which each stays inside its limit.
 
     tools/benchmark/bench.py                          assemblies of 100 … 1,000,000 instances
@@ -20,8 +20,8 @@ import argparse
 import json
 import os
 import re
-import resource
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -29,8 +29,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# What a person will put up with (ms): a frame while nothing happens, while the view turns
-# and while the pointer moves; and one action from the press to the picture that shows it.
+# What a person will put up with (ms): a frame while nothing happens, while the view turns,
+# while the pointer moves and while a part is dragged; the frame a click or an undo is done in;
+# and a document's opening, from start to settled.
 LIMITS = {
     "idle": 16.7,
     "orbit": 33.4,
@@ -41,9 +42,10 @@ LIMITS = {
     "open": 10000.0,
 }
 
-# The frames that count for each: a typical one where every frame should be quick (p95, so
-# one slow frame in a turn doesn't hide), the whole of it where one press is one piece of work.
-WHOLE = {"select", "undo", "open"}
+# What is judged of a stretch's frames. Where every frame should be quick: a typical bad one
+# (p95, so one slow frame in a turn doesn't hide). Where one press is one piece of work: the
+# frame that did it (the slowest). An opening is several frames of work: all of them.
+JUDGED = {"select": "max", "undo": "max", "open": "total"}
 
 PERF = re.compile(
     r"^perf (\S+): frames (\d+), mean ([\d.]+) ms, median ([\d.]+) ms, "
@@ -60,19 +62,24 @@ def moves(count, x0, y0, x1, y1):
     ]
 
 
-def scenario(command, timeout, studio):
-    """The scenario: open the document, then one measured stretch per thing a person does."""
+def scenario(commands, timeout, studio):
+    """The scenario: open the document, then one measured stretch per thing a person does.
+    Each press is checked: a run in which the click selected nothing, the drag changed
+    nothing or the undo undid nothing fails instead of reporting how quick nothing was."""
     view = lambda x, y: f'ui_at("viewport-area", {x:.3f}, {y:.3f})'
-    steps = [
-        'WaitFor("document-shell")',
-        f"SetTimeout({timeout})",
+    times, opening = commands
+    steps = ['WaitFor("document-shell")', f"SetTimeout({timeout})"]
+    if times:
+        # The document's own operations, timed by themselves before anything is opened.
+        steps += [f'Custom("{times}")', "Wait(2)"]
+    steps += [
         'MeasureStart("open")',
-        f'Custom("{command}")',
+        f'Custom("{opening}")',
         "Wait(3)",
         "MeasureEnd",
-        # All of it in view.
+        # All of it in view, and at rest before the frames are counted.
         'Key("F")',
-        "Wait(10)",
+        "Wait(40)",
         'MeasureStart("idle")',
         "Wait(60)",
         "MeasureEnd",
@@ -83,7 +90,9 @@ def scenario(command, timeout, studio):
     steps += [
         'ReleaseWith("right")',
         "MeasureEnd",
-        "Wait(20)",
+        # Back to where a part is under the middle of the view.
+        'Key("Shift+7")',
+        "Wait(40)",
         'MeasureStart("hover")',
     ]
     steps += [f"Hover({view(x, y)})" for x, y in moves(40, 0.3, 0.35, 0.7, 0.65)]
@@ -94,6 +103,10 @@ def scenario(command, timeout, studio):
             f"Click({view(0.5, 0.5)})",
             "Wait(2)",
             "MeasureEnd",
+            'ExpectValue("selected", 1.0)',
+            # (Nothing selected: a press on a selected part's triad is another kind of drag.)
+            'Key("Escape")',
+            "Wait(3)",
             'MeasureStart("drag")',
             f"Press({view(0.5, 0.5)})",
         ]
@@ -102,78 +115,94 @@ def scenario(command, timeout, studio):
             "Release",
             "MeasureEnd",
             "Wait(5)",
+            'ExpectValue("undo-steps", 1.0)',
             'MeasureStart("undo")',
             'Key("Ctrl+Z")',
             "Wait(2)",
             "MeasureEnd",
+            'ExpectValue("undo-steps", 0.0)',
         ]
     body = "".join(f"        {s},\n" for s in steps)
     return f'Scenario(\n    start: Some("document"),\n    timeout: {timeout},\n    steps: [\n{body}    ],\n)\n'
 
 
-def run(binary, work, label, command, args, studio):
+def run(binary, work, label, commands, args, studio):
     """Runs one size. Returns its numbers, with "stopped" naming where it gave up."""
     case = work / label
     (case / "scenarios").mkdir(parents=True)
-    (case / "scenarios" / "bench.ron").write_text(scenario(command, args.step_timeout, studio))
+    (case / "scenarios" / "bench.ron").write_text(scenario(commands, args.step_timeout, studio))
     cmd = [str(binary), "--headless", "--scenario", "bench", "--out", str(case / "out")]
     cmd += ["--data-dir", str(case / "data"), "--window-size", args.window]
     if args.no_gpu:
         cmd.append("--no-gpu")
     env = dict(os.environ, CADRS_NO_VSYNC="1")
-    before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
     started = time.time()
     result = {"label": label, "perf": {}, "bench": {}}
     last = "start"
+
+    def take(line, log):
+        nonlocal last
+        log.write(line + "\n")
+        if m := PERF.match(line):
+            name, frames = m.group(1), int(m.group(2))
+            mean, median, p95, worst = (float(m.group(i)) for i in range(3, 7))
+            result["perf"][name] = {
+                "frames": frames,
+                "mean": mean,
+                "median": median,
+                "p95": p95,
+                "max": worst,
+                "total": mean * frames,
+            }
+            last = name
+        elif m := BENCH.match(line):
+            result["bench"][m.group(1).strip()] = float(m.group(2))
+            last = "bench " + m.group(1).strip()
+        elif "scenario failed" in line or "panicked" in line:
+            result.setdefault("errors", []).append(line.strip()[:300])
+
     with open(case / "log.txt", "w") as log:
         proc = subprocess.Popen(
-            cmd, cwd=case, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+            cmd, cwd=case, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True
         )
-        try:
-            # (Read as it runs, so a run that is killed still says how far it got.)
-            import selectors
-
-            sel = selectors.DefaultSelector()
-            sel.register(proc.stdout, selectors.EVENT_READ)
-            while True:
-                left = args.budget - (time.time() - started)
-                if left <= 0:
-                    raise subprocess.TimeoutExpired(cmd, args.budget)
-                if not sel.select(timeout=min(left, 1.0)):
-                    if proc.poll() is not None:
-                        break
-                    continue
-                line = proc.stdout.readline()
-                if not line:
-                    break
-                log.write(line)
-                if m := PERF.match(line):
-                    name, frames = m.group(1), int(m.group(2))
-                    mean, median, p95, worst = (float(m.group(i)) for i in range(3, 7))
-                    result["perf"][name] = {
-                        "frames": frames,
-                        "mean": mean,
-                        "median": median,
-                        "p95": p95,
-                        "max": worst,
-                        "total": mean * frames,
-                    }
-                    last = name
-                elif m := BENCH.match(line):
-                    result["bench"][m.group(1).strip()] = float(m.group(2))
-                    last = "bench " + m.group(1).strip()
-                elif "scenario failed" in line or "panicked" in line:
-                    result.setdefault("errors", []).append(line.strip()[:300])
-            proc.wait(timeout=30)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait()
+        fd = proc.stdout.fileno()
+        os.set_blocking(fd, False)
+        pending = b""
+        over = False
+        # Read what the app prints as it prints it (the bytes themselves: a line reader keeps
+        # what it read ahead to itself), so a run that is stopped still says how far it got.
+        while True:
+            try:
+                chunk = os.read(fd, 65536)
+            except BlockingIOError:
+                chunk = None
+            if chunk:
+                pending += chunk
+                *lines, pending = pending.split(b"\n")
+                for line in lines:
+                    take(line.decode("utf-8", "replace"), log)
+                continue
+            if chunk == b"" or proc.poll() is not None:
+                break
+            if time.time() - started > args.budget:
+                over = True
+                break
+            time.sleep(0.05)
+        if over:
+            # The app and the kernel process it started.
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
             result["stopped"] = f"over the {args.budget:.0f} s budget after {last!r}"
+        if pending:
+            take(pending.decode("utf-8", "replace"), log)
+        # This run's own peak (KiB on Linux), as the system counted it for the process.
+        _, status, usage = os.wait4(proc.pid, 0)
+        proc.returncode = os.waitstatus_to_exitcode(status)
     result["seconds"] = time.time() - started
-    # The largest any child has needed so far (KiB on Linux): this run's, if it is the largest.
-    peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
-    result["peak_rss_mb"] = peak / 1024 if peak > before else None
-    if proc.returncode not in (0, None) and "stopped" not in result:
+    result["peak_rss_mb"] = usage.ru_maxrss / 1024
+    if proc.returncode != 0 and "stopped" not in result:
         result["stopped"] = f"exit code {proc.returncode} after {last!r}"
     return result
 
@@ -181,13 +210,32 @@ def run(binary, work, label, command, args, studio):
 def value(result, name):
     """The number judged against the limit for one stretch (ms), or None if it wasn't reached."""
     p = result["perf"].get(name)
-    if p is None:
+    return None if p is None else p[JUDGED.get(name, "p95")]
+
+
+def available_mb():
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) / 1024
+    except OSError:
+        pass
+    return None
+
+
+def needed_mb(done):
+    """What the next size is likely to need, from the two before it: what a run needs with
+    nothing in it, plus as much again per instance as the last ones did. None if unknown."""
+    sized = [(n, r["peak_rss_mb"]) for n, r in done if "stopped" not in r]
+    if len(sized) < 2:
         return None
-    return p["total"] if name in WHOLE else p["p95"]
+    (n0, m0), (n1, m1) = sized[-2], sized[-1]
+    each = max(0.0, (m1 - m0) / max(1, n1 - n0))
+    return lambda n: m1 + each * (n - n1)
 
 
 def table(results, names):
-    head = ["size", "shown"] + names + ["peak RSS", "save", "wall"]
+    head = ["size", "shown"] + names + ["peak RSS", "stored", "wall"]
     rows = [head, ["---"] * len(head)]
     for r in results:
         cells = [r["label"], f'{int(r["bench"].get("shown", 0)):,}' if "shown" in r["bench"] else ""]
@@ -233,9 +281,10 @@ def main():
     ap.add_argument("--window", default="1600x1000")
     ap.add_argument("--no-gpu", action="store_true", help="draw nothing (what the app computes, without the GPU)")
     ap.add_argument("--keep-going", action="store_true", help="run the larger sizes after one has stopped")
+    ap.add_argument("--any-memory", action="store_true", help="run a size even if it looks too big for this computer's memory")
     ap.add_argument("--build", action="store_true", help="cargo build -r first")
     ap.add_argument("--bin", default=str(ROOT / "target/release/cadrs"))
-    ap.add_argument("--out", default=None, help="where the results go (default target/benchmark/<time>)")
+    ap.add_argument("--out", default=None, help="where the results go: a new or empty folder (default target/benchmark/<time>)")
     args = ap.parse_args()
 
     if args.build:
@@ -245,39 +294,62 @@ def main():
         sys.exit(f"{binary} isn't built: cargo build -r (or --build)")
     sizes = [int(s.replace("_", "")) for s in args.sizes.split(",") if s]
     work = Path(args.out).resolve() if args.out else ROOT / "target/benchmark" / time.strftime("%Y%m%d-%H%M%S")
-    if work.exists():
+    # Only ever a folder of this tool's own is emptied.
+    if work.exists() and any(work.iterdir()):
+        if not (work / "results.json").exists():
+            sys.exit(f"{work} has other things in it: give a new or empty folder")
         shutil.rmtree(work)
-    work.mkdir(parents=True)
+    work.mkdir(parents=True, exist_ok=True)
 
     names = ["open", "idle", "orbit", "hover"] + ([] if args.studio else ["select", "drag", "undo"])
-    results = []
+    results, done = [], []
     for n in sizes:
         if args.studio:
-            command = f"bench-studio {n} holes={args.holes}"
+            commands = (None, f"bench-studio {n} holes={args.holes}")
         else:
-            command = f"bench-assembly {n} kinds={args.kinds}" + (f" nest={args.nest}" if args.nest else "")
+            spec = f"{n} kinds={args.kinds}" + (f" nest={args.nest}" if args.nest else "")
+            commands = (f"bench-times {spec}", f"bench-assembly {spec}")
         print(f"{n:>10,} … ", end="", flush=True)
-        r = run(binary, work, f"{n:,}", command, args, args.studio)
+        # A size that won't fit this computer isn't started: it would take the desktop down
+        # with it long before it failed.
+        need, free = needed_mb(done), available_mb()
+        if need and free and need(n) > free * 0.9 and not args.any_memory:
+            print(f"not run: about {need(n) / 1024:.0f} GB needed, {free / 1024:.0f} GB free (--any-memory runs it)")
+            results.append(
+                {
+                    "label": f"{n:,}",
+                    "perf": {},
+                    "bench": {},
+                    "seconds": 0.0,
+                    "peak_rss_mb": None,
+                    "stopped": f"not run: about {need(n) / 1024:.0f} GB needed",
+                }
+            )
+            break
+        r = run(binary, work, f"{n:,}", commands, args, args.studio)
         results.append(r)
+        done.append((n, r))
         print(r.get("stopped") or f'{r["seconds"]:.0f} s')
         for e in r.get("errors", []):
             print("           ", e)
         if "stopped" in r and not args.keep_going:
             break
 
-    text = table(results, names)
     found = limits(results, names, sizes)
     lines = [
         "",
-        text,
+        table(results, names),
         "",
-        "Bold is over the limit. Frames: p95 of the stretch; open, select and undo: the whole of it.",
+        "Bold is over the limit. Frames: p95 of the stretch; select and undo: the frame that did it; open: all of it.",
         "",
-        "Largest size inside each limit:",
+        "Largest size inside each limit (of the sizes run):",
     ]
     for n in names:
         limit = f"{LIMITS[n] / 1000:.0f} s" if LIMITS[n] >= 1000 else f"{LIMITS[n]:.1f} ms"
         lines.append(f"- {n} (≤ {limit}): " + (f"{found[n]:,}" if found[n] else "none"))
+    for r in results:
+        if "stopped" in r:
+            lines.append(f"\n{r['label']}: {r['stopped']}")
     report = "\n".join(lines)
     print(report)
     (work / "results.md").write_text(report + "\n")

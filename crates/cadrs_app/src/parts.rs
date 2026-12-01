@@ -1059,16 +1059,24 @@ impl PartCache {
         let parts = match kept {
             Some(n) => n.parts.clone(),
             None => {
-                let reach = px + WIDER;
+                // In perspective a box's place on screen is only roughly known (its near
+                // corner is drawn larger and further out than its middle): every shown part
+                // then, as before, rather than a pick that misses one.
+                let reach = if view.perspective {
+                    f32::INFINITY
+                } else {
+                    px + WIDER
+                };
                 let parts: std::sync::Arc<Vec<u32>> = std::sync::Arc::new(
                     self.parts
                         .iter()
                         .enumerate()
                         .filter(|(_, p)| {
                             !self.is_hidden(p.id)
-                                && p.solid
-                                    .pick_bounds()
-                                    .is_some_and(|b| near_on_screen(view, &b, offset, reach))
+                                && (reach.is_infinite()
+                                    || p.solid
+                                        .pick_bounds()
+                                        .is_some_and(|b| near_on_screen(view, &b, offset, reach)))
                         })
                         .map(|(i, _)| i as u32)
                         .collect(),
@@ -3650,11 +3658,17 @@ fn place_moved_parts(
     mut q: Query<(&PartMesh, &mut Transform)>,
     mut q_hidden: Query<(&crate::hidden_edges::HiddenLines, &mut Transform), Without<PartMesh>>,
     q_new: Query<(), Or<(Changed<PartMesh>, Added<crate::hidden_edges::HiddenLines>)>>,
+    mut placed: Local<HashMap<PartId, Mat4>>,
 ) {
     // Only when a part moved or a mesh is new: every mesh of a big assembly was placed again
-    // on every frame (issue 400).
-    if !cache.is_changed() && q_new.is_empty() {
+    // on every frame (issue 400). A live drag writes the moved parts past the cache's change
+    // detection (so the solids aren't placed again), so they are compared themselves: they are
+    // the few being dragged.
+    if !cache.is_changed() && q_new.is_empty() && *placed == cache.moved {
         return;
+    }
+    if *placed != cache.moved {
+        placed.clone_from(&cache.moved);
     }
     let moved = |id: &PartId| cache.moved.get(id).copied().unwrap_or(Mat4::IDENTITY);
     for (pm, mut t) in &mut q {
@@ -4045,6 +4059,8 @@ fn draw_part_edges(
         || section.is_changed()
         || gizmo_store.is_changed()
         || retained.is_changed()
+        // (Which parts are in view, for the edges of a big scene.)
+        || rect.is_changed()
         || last.edge_color != Some(edge_color);
     if !changed && !last.immediate && turning == last.turning && moving == last.moving {
         return;
@@ -4069,7 +4085,13 @@ fn draw_part_edges(
     // view, aren't drawn (issue 400): at a hundred thousand parts they are most of the frame's
     // work and, a few pixels each, they read as noise. A part hovered, selected or failing
     // keeps its outline whatever its size.
-    let many = cache.parts.len() > EDGE_LOD_FROM;
+    // Not where the edges are all there is to see of a part (the hidden-line modes, a
+    // simulation's results), nor in perspective, where a part's size on screen depends on
+    // how near it is.
+    let many = cache.parts.len() > EDGE_LOD_FROM
+        && mode.shaded()
+        && !edges_only.0
+        && !view.view.perspective;
     let reach = rect.0.size().length() / 2.0 + EDGE_MIN_PX;
     let shows_edges = |part: &Part| -> bool {
         if !many {

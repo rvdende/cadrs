@@ -1,6 +1,7 @@
 // Issue 400: an assembly of 3,000 instances (the benchmark's, `tools/benchmark`,
 // `cadrs_core::samples::bench`) opens, shows every part, and lists its instances through a
 // window: only the rows near what the list shows are built, a spacer standing in for the rest.
+// A click picks a part, a drag moves it as one undo step, Ctrl+Z puts it back.
 // 01 the assembly, all of it in view: its parts are a few pixels each, drawn without edges.
 // 02 closer: the parts in view have their edges again.
 Scenario(
@@ -16,6 +17,21 @@ Scenario(
         WaitFor("instance-rows-below"),
         Key("F"),
         Wait(10),
+        // A click picks the part under the pointer, among the three thousand.
+        Click(ui_at("viewport-area", 0.5, 0.5)),
+        Wait(2),
+        ExpectValue("selected", 1.0),
+        Key("Escape"),
+        Wait(2),
+        ExpectValue("selected", 0.0),
+        // A drag moves that part alone (it has no mates: nothing else is solved), as one step,
+        // and Ctrl+Z puts it back.
+        Drag(ui_at("viewport-area", 0.5, 0.5), ui_at("viewport-area", 0.56, 0.45)),
+        Wait(3),
+        ExpectValue("undo-steps", 1.0),
+        Key("Ctrl+Z"),
+        Wait(3),
+        ExpectValue("undo-steps", 0.0),
         Hover(ui_at("viewport-area", 0.5, 0.5)),
         Wait(3),
         Screenshot("01-three-thousand-instances"),

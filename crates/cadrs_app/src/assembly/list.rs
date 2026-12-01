@@ -259,7 +259,19 @@ pub const INSTANCE_ROW_PITCH: f32 = 24.0;
 /// list builds only the rows near what it shows, and Find in instance list scrolls to one
 /// that isn't built by its index.
 #[derive(Resource, Debug, Default)]
-struct InstanceRowSlots(std::collections::HashMap<InstanceId, usize>);
+pub(crate) struct InstanceRowSlots(std::collections::HashMap<InstanceId, usize>);
+
+impl InstanceRowSlots {
+    /// The instances' rows as picks, in the list's order: what a Shift+click's range runs
+    /// through, whether the rows between are built or not.
+    pub(crate) fn order(&self) -> Vec<Pick> {
+        let mut rows: Vec<(usize, InstanceId)> = self.0.iter().map(|(id, at)| (*at, *id)).collect();
+        rows.sort_unstable_by_key(|(at, _)| *at);
+        rows.into_iter()
+            .map(|(_, id)| Pick::Part(id.part_id()))
+            .collect()
+    }
+}
 
 /// Grey of a hidden instance's name and icons.
 const HIDDEN_FG: Color = Color::srgb(0.65, 0.65, 0.65);
@@ -594,6 +606,7 @@ fn rebuild_instance_rows(
     status: Res<crate::linked::LinkStatus>,
     mut last: Local<Option<RowsKey>>,
     mut last_language: Local<Option<&'static str>>,
+    mut last_editing: Local<Option<(InstanceId, Vec<cadrs_core::PartId>)>>,
     mut row_slots: ResMut<InstanceRowSlots>,
     mut commands: Commands,
 ) {
@@ -617,7 +630,9 @@ fn rebuild_instance_rows(
         || cache.is_changed()
         || dofs.is_changed()
         || ui.is_changed()
-        || asm_parts.is_changed()
+        // (Of the placements, the rows show only the Part Studio instance being edited: a
+        // drag changes them every frame, and the rows not at all.)
+        || *last_editing != asm_parts.studio_preview
         || status.is_changed()
         || theme.is_changed()
         || *last_language != Some(language);
@@ -625,6 +640,9 @@ fn rebuild_instance_rows(
         return;
     }
     *last_language = Some(language);
+    if *last_editing != asm_parts.studio_preview {
+        last_editing.clone_from(&asm_parts.studio_preview);
+    }
     let Some(specs) = rows(
         &doc,
         &cache,
