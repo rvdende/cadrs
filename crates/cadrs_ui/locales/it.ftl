@@ -1295,6 +1295,7 @@ view-menu-named-views = Viste con nome…
 view-menu-previous-view = Vista precedente
 view-menu-perspective = Vista prospettica
 view-menu-keep-up = Mantieni la camera dritta
+view-menu-snap-to-grid = Aggancia gli schizzi alla griglia
 view-menu-walk-mode = Modalità camminata (W A S D, Q E, Esc)
 view-menu-orient-normal = Orienta normale allo schizzo in modifica
 view-menu-tangent-edges = Spigoli tangenti visibili

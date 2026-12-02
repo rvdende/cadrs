@@ -173,9 +173,10 @@ impl Plugin for ScriptPlugin {
 ///   points of the sketch being edited (a circle's point is its centre);
 /// - `volume` (mm³), `area` (mm²): of all its parts together, or of one: `volume Part 1`;
 /// - `cx`, `cy`, `cz` (mm): the centre of mass of all its parts, or of one: `cz Part 1`;
-/// - `sketch-curves`, `sketch-circles`, `sketch-patterns`: how many curves, circles and sketch
-///   patterns (#346) the sketch being edited has;
-/// - `section-ax A` and the like: a drawing section's cutting line (the Drawing tab's, `cadrs_app_drawing`);
+/// - `sketch-curves`, `sketch-circles`, `sketch-patterns`, `sketch-constraints`: how many
+///   curves, circles, sketch patterns (#346) and constraints the sketch being edited has;
+/// - `section-ax A` and the like: a drawing section's cutting line (the Drawing tab's,
+///   `cadrs_app_drawing`);
 /// - `origin-shown`: 1 while the model origin's bullseye is shown in the view;
 /// - `instances`: how many instances the shown Assembly has; `drawing-views`: how many views
 ///   the shown Drawing has, on all its sheets; `dialogs-open`: how many dialogs are open (the
@@ -294,7 +295,7 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
         }
         .ok_or_else(|| "the sketch has no points".into());
     }
-    if let "sketch-curves" | "sketch-circles" | "sketch-patterns" = what {
+    if let "sketch-curves" | "sketch-circles" | "sketch-patterns" | "sketch-constraints" = what {
         let s = crate::sketch_tools::session_sketch(
             world.get_resource::<SketchSession>(),
             world.get_resource::<ActiveDocument>(),
@@ -302,6 +303,7 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
         .ok_or("no sketch is being edited")?;
         return Ok(match what {
             "sketch-curves" => s.curves.len(),
+            "sketch-constraints" => s.constraints.len(),
             "sketch-circles" => s
                 .curves
                 .values()

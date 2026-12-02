@@ -1295,6 +1295,7 @@ view-menu-named-views = Benoemde aanzichten…
 view-menu-previous-view = Vorige weergave
 view-menu-perspective = Perspectiefweergave
 view-menu-keep-up = Camera rechtop houden
+view-menu-snap-to-grid = Schetsen aan raster vastklikken
 view-menu-walk-mode = Loopmodus (W A S D, Q E, Esc)
 view-menu-orient-normal = Bij bewerken loodrecht op schets richten
 view-menu-tangent-edges = Rakende randen zichtbaar

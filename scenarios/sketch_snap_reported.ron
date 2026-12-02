@@ -1,0 +1,53 @@
+// Issue #140's reports.
+// - An aligned rectangle's third click (its width) snaps: clicked just off the end of a line
+//   drawn first, the rectangle's far side goes through that end, (-10, 40), not the click.
+// - With the view menu's Snap sketches to grid on, a line's ends land on the grid's crossings
+//   though the clicks were off them.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Click(ui("sketch")),
+        WaitFor("sketch-dialog"),
+        Click(ui("feature-top")),
+        Key("N"),
+        // A line to snap to, from (-30, 40) to (-10, 40).
+        Key("L"),
+        ClickWorld(-30, 40),
+        ClickWorld(-10, 40),
+        Key("Escape"),
+        Hover(ui("sketch-rectangle-caret")),
+        WaitFor("sketch-variant-aligned-rectangle"),
+        Click(ui("sketch-variant-aligned-rectangle")),
+        ClickWorld(0, 0),
+        ClickWorld(30, 10),
+        MoveWorld(-12, 39),
+        MoveWorld(-10.4, 39.7),
+        Wait(3),
+        Screenshot("01-width-snaps-to-the-line-end"),
+        ClickWorld(-10.4, 39.7),
+        Key("Escape"),
+        Key("Escape"),
+        Key("Escape"),
+        // Five for the rectangle and its corner on the origin; the sixth holds its far side on the
+        // line's end. Clicked away from the end there are five.
+        ExpectValue("sketch-constraints", 6),
+        Click(ui("render-mode")),
+        WaitFor("view-menu"),
+        Click(ui("view-snap-to-grid")),
+        Click(ui("render-mode")),
+        WaitFor("view-menu"),
+        Screenshot("02-view-menu-snap-to-grid"),
+        Key("Escape"),
+        Key("L"),
+        ClickWorld(67.8, -18.6),
+        ClickWorld(41.3, -31.2),
+        Key("Escape"),
+        Key("Escape"),
+        ExpectNear("sketch-max-x", 70, 0.001),
+        ExpectNear("sketch-min-y", -30, 0.001),
+        Hover(world(110, -80)),
+        Wait(3),
+        Screenshot("03-line-on-the-grid"),
+    ],
+)
