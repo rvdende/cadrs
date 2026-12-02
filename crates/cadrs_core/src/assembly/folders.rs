@@ -106,7 +106,13 @@ fn reorder(
         Ok(())
     }
     match list {
-        FolderList::Instances => go(&mut asm.instances, |i| item(i.id), items, to),
+        FolderList::Instances => {
+            // (A list in pieces: put in order as a plain one, then cut into pieces again.)
+            let mut v = asm.instances.to_vec();
+            go(&mut v, |i| item(i.id), items, to)?;
+            asm.instances = v.into();
+            Ok(())
+        }
         FolderList::Mates => go(&mut asm.mates, |m| mate_item(m.id), items, to),
     }
 }

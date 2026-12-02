@@ -25,7 +25,7 @@ struct Node {
 }
 
 /// The tree: each item is a part's place in the list it was built from, and its box.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct PartTree {
     nodes: Vec<Node>,
     items: Vec<(u32, Bounds)>,
@@ -103,6 +103,81 @@ impl PartTree {
 
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
+    }
+
+    /// Gives the items `boxes` names (by their part's place) those boxes, and every node the
+    /// box of what is under it now. The tree keeps its make-up: parts that moved far are
+    /// found in boxes that grew, until it is built again.
+    pub fn refit(&mut self, boxes: &[(u32, Bounds)]) {
+        if boxes.is_empty() {
+            return;
+        }
+        let new: std::collections::HashMap<u32, Bounds> = boxes.iter().copied().collect();
+        for (part, b) in &mut self.items {
+            if let Some(n) = new.get(part) {
+                *b = *n;
+            }
+        }
+        // (A node's children come after it: from the last node back, each is made of
+        // children that are done.)
+        for at in (0..self.nodes.len()).rev() {
+            let n = self.nodes[at].clone();
+            let (bounds, largest) = if n.leaf {
+                let items = &self.items[n.first as usize..(n.first + n.count) as usize];
+                (
+                    around(items),
+                    items.iter().map(|(_, b)| across(b)).fold(0.0, f64::max),
+                )
+            } else {
+                let (a, b) = (&self.nodes[n.first as usize], &self.nodes[n.count as usize]);
+                let (mut lo, mut hi) = a.bounds;
+                for i in 0..3 {
+                    lo[i] = lo[i].min(b.bounds.0[i]);
+                    hi[i] = hi[i].max(b.bounds.1[i]);
+                }
+                ((lo, hi), a.largest.max(b.largest))
+            };
+            self.nodes[at].bounds = bounds;
+            self.nodes[at].largest = largest;
+        }
+    }
+
+    /// Boxes that hold every item between them, each round at most `most` items near each
+    /// other (a node's box where it has no more than that, else its children's): a few
+    /// thousand boxes for a million parts.
+    pub fn boxes(&self, most: usize) -> Vec<Bounds> {
+        if self.nodes.is_empty() {
+            return Vec::new();
+        }
+        // How many items are under each node (a node's children come after it).
+        let mut count = vec![0usize; self.nodes.len()];
+        for at in (0..self.nodes.len()).rev() {
+            let n = &self.nodes[at];
+            count[at] = if n.leaf {
+                n.count as usize
+            } else {
+                count[n.first as usize] + count[n.count as usize]
+            };
+        }
+        let mut out = Vec::new();
+        let mut stack = vec![0usize];
+        while let Some(at) = stack.pop() {
+            let n = &self.nodes[at];
+            if n.leaf || count[at] <= most {
+                if count[at] > 0 {
+                    out.push(n.bounds);
+                }
+            } else {
+                stack.push(n.first as usize);
+                stack.push(n.count as usize);
+            }
+        }
+        out
+    }
+
+    /// The box round every item (`None` for an empty tree).
+    pub fn bounds(&self) -> Option<Bounds> {
+        self.nodes.first().map(|n| n.bounds)
     }
 
     /// The items whose boxes pass `test`, in no order: a box that fails takes everything in
@@ -225,6 +300,66 @@ mod tests {
         assert_eq!(tree.passing_from(0.0, |_| true).len(), 216);
         assert!(tree.passing_from(100.0, |_| true).is_empty());
         assert!((across(&([0.0; 3], [3.0, 4.0, 12.0])) - 13.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn groups_of_boxes_hold_every_box() {
+        let items = grid(6);
+        let tree = PartTree::build(items.clone());
+        let holds = |outer: &Bounds, inner: &Bounds| {
+            (0..3).all(|i| outer.0[i] <= inner.0[i] && inner.1[i] <= outer.1[i])
+        };
+        for most in [1, 8, 32, 1000] {
+            let boxes = tree.boxes(most);
+            // Every item is in one of them, and together they are the tree's box.
+            for (_, b) in &items {
+                assert!(boxes.iter().any(|g| holds(g, b)), "most {most}");
+            }
+            let around = boxes.iter().fold(boxes[0], |(mut lo, mut hi), (a, b)| {
+                for i in 0..3 {
+                    lo[i] = lo[i].min(a[i]);
+                    hi[i] = hi[i].max(b[i]);
+                }
+                (lo, hi)
+            });
+            assert_eq!(Some(around), tree.bounds(), "most {most}");
+        }
+        // Fewer boxes the more each may hold; one for all of them.
+        assert!(tree.boxes(8).len() > tree.boxes(32).len());
+        assert_eq!(tree.boxes(1000).len(), 1);
+        assert!(tree.boxes(8).len() <= 216);
+        assert!(PartTree::default().boxes(8).is_empty());
+    }
+
+    #[test]
+    fn a_moved_box_is_found_where_it_is_now() {
+        let items = grid(6);
+        let mut tree = PartTree::build(items.clone());
+        let whole = tree.bounds().unwrap();
+        // Box 100 goes far away.
+        let far = ([500.0, 500.0, 500.0], [501.0, 501.0, 501.0]);
+        tree.refit(&[(100, far)]);
+        let inside = |b: &Bounds, p: [f64; 3]| (0..3).all(|i| b.0[i] <= p[i] && p[i] <= b.1[i]);
+        let at_far = tree.passing(|b| inside(b, [500.5, 500.5, 500.5]));
+        assert_eq!(at_far, vec![100]);
+        // And no longer where it was.
+        let (lo, hi) = items[100].1;
+        let mid = [0, 1, 2].map(|i| (lo[i] + hi[i]) / 2.0);
+        assert!(!tree.passing(|b| inside(b, mid)).contains(&100));
+        // The others are where they were, and the tree's box holds them all.
+        let mut all = tree.passing(|_| true);
+        all.sort_unstable();
+        assert_eq!(all, (0..216).collect::<Vec<u32>>());
+        let grown = tree.bounds().unwrap();
+        assert_eq!(grown.0, whole.0);
+        assert_eq!(grown.1, far.1);
+        // Put back: as it was.
+        tree.refit(&[(100, items[100].1)]);
+        assert_eq!(tree.bounds(), Some(whole));
+        // (A part the tree doesn't have changes nothing.)
+        tree.refit(&[(9999, far)]);
+        assert_eq!(tree.bounds(), Some(whole));
+        assert_eq!(PartTree::default().bounds(), None);
     }
 
     #[test]

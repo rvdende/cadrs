@@ -419,8 +419,10 @@ struct Chunk {
 }
 
 /// What the batches were made for.
-#[derive(PartialEq)]
+#[derive(PartialEq, Clone)]
 struct Key {
+    /// The parts' make-up ([`crate::parts::Tracked::shape`]) and their version.
+    shape: u64,
     parts: u64,
     props: u64,
     generation: u64,
@@ -528,6 +530,7 @@ impl PartBatches {
         let cache = input.cache;
         let on = input.allowed && cache.parts.len() > BATCH_FROM;
         let key = Key {
+            shape: cache.parts.shape(),
             parts: cache.parts.version(),
             props: cache.props.version(),
             generation: cache.generation,
@@ -546,6 +549,33 @@ impl PartBatches {
             on,
         };
         let mut changed = false;
+        // Parts placed again where they stand (an instance moved) and nothing else: their
+        // regions' placements are made again, the batches stay.
+        if let Some(old) = self.key.as_ref()
+            && *old != key
+            && !self.chunks.is_empty()
+            && (Key {
+                parts: key.parts,
+                generation: key.generation,
+                ..old.clone()
+            }) == key
+            && let Some(ids) = cache.placed_since(old.generation)
+        {
+            let mut dirty: HashSet<u32> = HashSet::new();
+            for id in &ids {
+                match cache.place_of(*id).and_then(|at| self.chunk_of.get(at)) {
+                    Some(c) if *c != u32::MAX => {
+                        dirty.insert(*c);
+                    }
+                    _ => {}
+                }
+            }
+            for c in dirty {
+                self.place_chunk(c as usize, cache);
+                changed = true;
+            }
+            self.key = Some(key.clone());
+        }
         if self.key.as_ref() != Some(&key) {
             let had = !self.chunks.is_empty();
             self.selected.clone_from(input.selected);

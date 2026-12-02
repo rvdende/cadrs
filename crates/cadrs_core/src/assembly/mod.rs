@@ -22,6 +22,7 @@ pub mod connector;
 pub mod context;
 pub mod explode;
 pub mod folders;
+pub mod instances;
 pub mod interference;
 pub mod items;
 pub mod machine;
@@ -36,6 +37,8 @@ pub mod standard;
 pub mod structure;
 pub mod thumb;
 pub mod vars;
+
+pub use instances::InstanceList;
 
 use std::sync::Arc;
 
@@ -426,7 +429,7 @@ impl Instance {
 pub struct Assembly {
     /// The instances, in the Instances list's order (insertion order).
     #[serde(default)]
-    pub instances: crate::Shared<Vec<Instance>>,
+    pub instances: InstanceList,
     /// The Mate Features list: mates and groups, in creation order (P3B.2).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mates: Vec<mate::MateFeature>,
@@ -550,11 +553,11 @@ impl Assembly {
     }
 
     pub fn instance(&self, id: InstanceId) -> Option<&Instance> {
-        self.instances.iter().find(|i| i.id == id)
+        self.instances.by_id(id)
     }
 
     pub fn instance_mut(&mut self, id: InstanceId) -> Option<&mut Instance> {
-        self.instances.iter_mut().find(|i| i.id == id)
+        self.instances.by_id_mut(id)
     }
 
     /// The number the next instance of `source` gets: one more than the highest in use.
@@ -854,6 +857,16 @@ pub fn instance_parts_placed(
         }
     }
     (parts, props)
+}
+
+/// Puts `part`, an assembly's part made of the Part Studio part `src`
+/// ([`instance_parts_placed`]), at `pose` instead of where it was: what placing every
+/// instance's part again would make of it, for the one that moved.
+pub fn replace_placement(part: &mut Part, src: &Part, pose: &Pose, placed: &mut PlacedSolids) {
+    let seed = src.solid.arc();
+    part.solid = crate::parts::SolidRef::placed(&seed, pose);
+    part.mass = src.mass.as_ref().map(|m| transform_mass(m, pose));
+    placed.0.insert(part.id, (seed, *pose, part.solid.clone()));
 }
 
 /// The source part's solid of every instance (in the part's own coordinates), for resolving mate

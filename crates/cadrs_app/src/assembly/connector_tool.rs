@@ -465,6 +465,15 @@ pub fn explicit_connectors(
         Some((pose, b.part(part)?.solid.arc()))
     };
     let mut out = Vec::new();
+    // (No part of the studios the assembly places has a connector: no instance has one, and
+    // none is asked.)
+    if cache.assembly.is_some()
+        && parts.ghosts.is_empty()
+        && parts.has_builds()
+        && !parts.any_connectors()
+    {
+        return out;
+    }
     for p in &cache.parts {
         if p.solid.names().connectors.is_empty() || cache.is_hidden(p.id) {
             continue;

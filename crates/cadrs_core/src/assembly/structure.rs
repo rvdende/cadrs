@@ -237,9 +237,23 @@ pub fn solver_model(doc: &Document, asm: &Assembly) -> Assembly {
 fn solver_model_at(doc: &Document, asm: &Assembly, depth: usize) -> Assembly {
     let occ = occurrences_at(doc, asm, depth);
     let ids: HashSet<InstanceId> = occ.iter().map(|o| o.id).collect();
-    let leaves = |top: InstanceId| -> Vec<InstanceId> {
-        occ.iter().filter(|o| o.top == top).map(|o| o.id).collect()
-    };
+    // Each instance's occurrences, found once (they are together in the list): asked of the
+    // whole list for every subassembly and group, a nested assembly's model took the square
+    // of its size to make.
+    let mut of_top: std::collections::HashMap<InstanceId, std::ops::Range<usize>> =
+        std::collections::HashMap::new();
+    let mut k = 0;
+    while k < occ.len() {
+        let top = occ[k].top;
+        let from = k;
+        while k < occ.len() && occ[k].top == top {
+            k += 1;
+        }
+        of_top.entry(top).or_insert(from..k);
+    }
+    let under =
+        |top: InstanceId| -> &[Occurrence] { of_top.get(&top).map_or(&[], |r| &occ[r.clone()]) };
+    let leaves = |top: InstanceId| -> Vec<InstanceId> { under(top).iter().map(|o| o.id).collect() };
     // What holds a subassembly (its Fix here, a group here): all of it when rigid; when
     // flexible, its base (the parts fixed in its tab, else its first), so the rest keeps its
     // motion.
@@ -250,7 +264,7 @@ fn solver_model_at(doc: &Document, asm: &Assembly, depth: usize) -> Assembly {
         .map(|i| i.id)
         .collect();
     let base = |top: InstanceId| -> Vec<InstanceId> {
-        let all: Vec<&Occurrence> = occ.iter().filter(|o| o.top == top).collect();
+        let all: Vec<&Occurrence> = under(top).iter().collect();
         if !flexible.contains(&top) {
             return all.iter().map(|o| o.id).collect();
         }
@@ -386,10 +400,10 @@ pub fn place_in(
     asm: &mut Assembly,
     poses: &[(InstanceId, Pose)],
 ) -> Result<(), CommandError> {
-    let occ: HashMap<InstanceId, Occurrence> = occurrences(doc, asm)
-        .into_iter()
-        .map(|o| (o.id, o))
-        .collect();
+    // (The occurrences only when a part inside a subassembly is placed: an instance of the
+    // assembly itself is found as it is. Every occurrence of a big assembly was listed to
+    // move one of its instances.)
+    let mut occ: Option<HashMap<InstanceId, Occurrence>> = None;
     let mut done: HashSet<InstanceId> = HashSet::new();
     for (id, pose) in poses {
         if let Some(i) = asm.instance_mut(*id) {
@@ -397,7 +411,14 @@ pub fn place_in(
             continue;
         }
         let o = occ
+            .get_or_insert_with(|| {
+                occurrences(doc, asm)
+                    .into_iter()
+                    .map(|o| (o.id, o))
+                    .collect()
+            })
             .get(id)
+            .cloned()
             .ok_or_else(|| CommandError::Invalid(format!("instance {id} not found")))?;
         let Some(s) = asm.instance_mut(o.top) else {
             continue;

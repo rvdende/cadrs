@@ -403,8 +403,9 @@ mod tests {
             assert_eq!(p.solid.names().faces.len(), seed.faces.len());
             assert!(!p.solid.is_made(), "names() made instance {i}");
         }
-        // The box of a placement is the box of the solid it would be made into; so are its
-        // points.
+        // The box of a placement holds the solid it would be made into (from the seed's box,
+        // which has a pick's margin: no point of the seed is moved for it), closely where the
+        // placement only moves; its points are the solid's.
         let p = &parts[7];
         let boxed = p.solid.bounds().unwrap();
         let mut points = Vec::new();
@@ -414,8 +415,29 @@ mod tests {
             p.solid.placement().unwrap().0,
             p.solid.placement().unwrap().1,
         ));
-        assert_eq!(Some(boxed), made.bounds());
+        let exact = made.bounds().unwrap();
+        for a in 0..3 {
+            assert!(boxed.0[a] <= exact.0[a] && exact.1[a] <= boxed.1[a]);
+            assert!(exact.0[a] - boxed.0[a] < 1e-3 && boxed.1[a] - exact.1[a] < 1e-3);
+        }
         assert_eq!(points, made.positions);
+        // Turned, it still holds every point (a box round the seed's box turned).
+        let turned = Pose {
+            rotation: [
+                [0.6, -0.8, 0.0],
+                [0.8, 0.6, 0.0],
+                [0.0, 0.0, 1.0],
+            ],
+            translation: [5.0, -7.0, 11.0],
+        };
+        let seed = p.solid.placement().unwrap().0;
+        let (lo, hi) = SolidRef::placed(seed, &turned).bounds().unwrap();
+        for q in &seed.positions {
+            let w = turned.apply(*q);
+            for a in 0..3 {
+                assert!(lo[a] <= w[a] && w[a] <= hi[a], "{w:?} in {lo:?} {hi:?}");
+            }
+        }
         // Two placements of one solid at one place are the same; elsewhere they are not.
         let again = SolidRef::placed(
             p.solid.placement().unwrap().0,

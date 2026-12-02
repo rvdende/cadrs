@@ -1425,13 +1425,25 @@ pub struct Pull {
 /// A drag solved every instance of the assembly, with matrices of six columns for each: a
 /// second a frame at a few hundred instances, never finishing at a thousand (issue 400).
 pub fn coupled(asm: &Assembly, seeds: &[InstanceId]) -> Assembly {
-    let index: HashMap<InstanceId, usize> = asm
-        .instances
-        .iter()
-        .enumerate()
-        .map(|(k, i)| (i.id, k))
-        .collect();
-    let mut parent: Vec<usize> = (0..asm.instances.len()).collect();
+    coupled_with(asm, seeds).0
+}
+
+/// [`coupled`], and whether every instance its features name is one of `asm`'s own (not a
+/// part inside a subassembly, which only the flattened model has:
+/// [`super::structure::solver_model`]). When they all are, the instances `asm` ties to the
+/// seeds are found without flattening it.
+pub fn coupled_with(asm: &Assembly, seeds: &[InstanceId]) -> (Assembly, bool) {
+    let mut all_own = true;
+    // Only the instances a feature or a seed names take part: the others are tied to
+    // nothing. (Every instance of a big assembly was numbered here on each drag.)
+    let mut index: HashMap<InstanceId, usize> = HashMap::new();
+    let mut parent: Vec<usize> = Vec::new();
+    let mut number = |id: InstanceId, parent: &mut Vec<usize>| -> usize {
+        *index.entry(id).or_insert_with(|| {
+            parent.push(parent.len());
+            parent.len() - 1
+        })
+    };
     fn find(p: &mut [usize], mut i: usize) -> usize {
         while p[i] != i {
             p[i] = p[p[i]];
@@ -1452,10 +1464,13 @@ pub fn coupled(asm: &Assembly, seeds: &[InstanceId]) -> Assembly {
         }
     };
     for f in &asm.mates {
-        let members: Vec<usize> = tied(f)
+        let named = tied(f);
+        let members: Vec<usize> = named
             .iter()
-            .filter_map(|i| index.get(i).copied())
+            .filter(|i| asm.instances.place_of(**i).is_some())
+            .map(|i| number(*i, &mut parent))
             .collect();
+        all_own &= members.len() == named.len();
         for w in members.windows(2) {
             let (a, b) = (find(&mut parent, w[0]), find(&mut parent, w[1]));
             if a != b {
@@ -1463,24 +1478,28 @@ pub fn coupled(asm: &Assembly, seeds: &[InstanceId]) -> Assembly {
             }
         }
     }
-    let roots: std::collections::HashSet<usize> = seeds
+    let seeds: Vec<usize> = seeds
         .iter()
-        .filter_map(|i| index.get(i).copied())
-        .map(|k| find(&mut parent, k))
+        .filter(|i| asm.instances.place_of(**i).is_some())
+        .map(|i| number(*i, &mut parent))
         .collect();
-    let kept: std::collections::HashSet<InstanceId> = asm
-        .instances
+    let roots: std::collections::HashSet<usize> =
+        seeds.into_iter().map(|k| find(&mut parent, k)).collect();
+    let kept: std::collections::HashSet<InstanceId> = index
         .iter()
-        .enumerate()
-        .filter(|(k, _)| roots.contains(&find(&mut parent, *k)))
-        .map(|(_, i)| i.id)
+        .filter(|(_, k)| roots.contains(&find(&mut parent, **k)))
+        .map(|(id, _)| *id)
         .collect();
-    Assembly {
-        instances: asm
-            .instances
-            .iter()
-            .filter(|i| kept.contains(&i.id))
-            .cloned()
+    // In the list's order, as the whole assembly's would be solved.
+    let mut places: Vec<usize> = kept
+        .iter()
+        .filter_map(|id| asm.instances.place_of(*id))
+        .collect();
+    places.sort_unstable();
+    let out = Assembly {
+        instances: places
+            .into_iter()
+            .filter_map(|at| asm.instances.get(at).cloned())
             .collect(),
         mates: asm
             .mates
@@ -1494,7 +1513,8 @@ pub fn coupled(asm: &Assembly, seeds: &[InstanceId]) -> Assembly {
             .collect(),
         connectors: asm.connectors.clone(),
         ..Default::default()
-    }
+    };
+    (out, all_own)
 }
 
 /// How much more a turn weighs than a move while dragging (so a free instance slides).

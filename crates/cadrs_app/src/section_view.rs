@@ -2067,14 +2067,10 @@ fn track_bounds(cache: Res<PartCache>, mut b: ResMut<ShownBounds>) {
         return;
     }
     b.generation = Some(cache.generation);
-    // (Each part's box, which it has without being read point by point.)
+    // (The box of the tree of the parts' boxes, which picks keep up to date: not every
+    // part's box gone through again.)
     let v = |q: [f64; 3]| Vec3::new(q[0] as f32, q[1] as f32, q[2] as f32);
-    b.bounds = cache.shown().filter_map(|p| p.solid.bounds()).fold(
-        None,
-        |acc: Option<(Vec3, Vec3)>, (lo, hi)| {
-            Some(acc.map_or((v(lo), v(hi)), |(a, b)| (a.min(v(lo)), b.max(v(hi)))))
-        },
-    );
+    b.bounds = cache.shown_bounds().map(|(lo, hi)| (v(lo), v(hi)));
 }
 
 /// The rectangle a section plane is drawn as: its centre (on the cutting plane, round the

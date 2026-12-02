@@ -630,11 +630,13 @@ fn rebuild_instance_rows(
     mut last_editing: Local<Option<(InstanceId, Vec<cadrs_core::PartId>)>>,
     mut row_slots: ResMut<InstanceRowSlots>,
     mut commands: Commands,
+    mut seen_doc: Local<u32>,
 ) {
     let Some(doc) = doc else { return };
     let Some(model) = doc.active_element().and_then(|e| e.assembly_model()) else {
         return;
     };
+    let doc_tick = doc.last_changed().get();
     let Some((container, added, mut window)) = q_rows
         .iter_mut()
         .next()
@@ -660,6 +662,25 @@ fn rebuild_instance_rows(
     if !added && !moved && !inputs_changed && last.is_some() {
         return;
     }
+    // A change that only moved instances (a drag let go, its undo): the rows, which don't
+    // show where an instance is, are as they were. Working out a million rows to find them
+    // the same was a tenth of a second of every move.
+    if !added
+        && !moved
+        && last.is_some()
+        && *seen_doc != doc_tick
+        && asm_parts.only_moved(*seen_doc, doc_tick)
+        && !(dofs.is_changed()
+            || ui.is_changed()
+            || *last_editing != asm_parts.studio_preview
+            || status.is_changed()
+            || theme.is_changed()
+            || *last_language != Some(language))
+    {
+        *seen_doc = doc_tick;
+        return;
+    }
+    *seen_doc = doc_tick;
     *last_language = Some(language);
     if *last_editing != asm_parts.studio_preview {
         last_editing.clone_from(&asm_parts.studio_preview);

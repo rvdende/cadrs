@@ -329,6 +329,15 @@ pub struct AssemblyParts {
     pub linked_extra: Vec<cadrs_core::external::LinkedElement>,
     /// The instances' solids as last placed: a drag makes new ones only for what it moves.
     placed_solids: cadrs_core::assembly::PlacedSolids,
+    /// The document the view's parts were last placed for, with what finds an instance's
+    /// parts among them ([`place_moved_instances`]).
+    seen: Option<Seen>,
+    /// The open document's change tick, as the part cache gives it before the parts are
+    /// brought up to it (0: not told).
+    pub doc_tick: u32,
+    /// The document changes that only moved instances, each from the tick before to the
+    /// tick after ([`Self::only_moved`]); the last few.
+    moves: Vec<(u32, u32)>,
     /// The preview changes every frame (an instance or triad drag, an animation playing,
     /// [`mark_live`]): it is drawn by moving the parts' meshes and edges
     /// ([`PartCache::moved`]), not by placing their solids again. Picking meanwhile sees them
@@ -379,8 +388,151 @@ type AssemblyKey = (
     ElementId,
     Arc<Vec<cadrs_core::assembly::structure::Occurrence>>,
     Vec<(ElementId, usize, Vec<cadrs_core::PartProps>, String)>,
-    cadrs_core::Shared<Vec<Instance>>,
+    cadrs_core::assembly::InstanceList,
 );
+
+/// What [`update_assembly_parts`] placed the view's parts from, kept to tell a change that
+/// only moved instances from any other ([`place_moved_instances`]).
+struct Seen {
+    element: ElementId,
+    /// The document's change tick then ([`AssemblyParts::doc_tick`]).
+    tick: u32,
+    doc: cadrs_core::Document,
+    /// Where each instance's occurrences start in the key's list (and, last, where they
+    /// end): an instance's are together, in the instances' order.
+    first_of: Vec<u32>,
+}
+
+/// The most instances a change may move and still be placed one by one
+/// ([`place_moved_instances`]); more, and every instance is placed again.
+const MOVED_MOST: usize = 20_000;
+
+/// The view's parts brought up to a change that only moved instances: when the document is
+/// what the parts were last placed for but for the placements of some of this assembly's
+/// instances (a drag let go, its undo, a triad's move), those instances' parts are placed
+/// again where they stand in the lists, and nothing else is touched. `false` when the change
+/// is anything else: [`update_assembly_parts`] then places every instance again.
+///
+/// Placing every instance again (their occurrences, their parts, the lists compared) was
+/// what moving one of a million cost: seconds (issue 400).
+fn place_moved_instances(
+    doc: &ActiveDocument,
+    el: &Element,
+    cache: &mut PartCache,
+    asm: &mut AssemblyParts,
+) -> bool {
+    let Some(model) = el.assembly_model() else {
+        return false;
+    };
+    if cache.assembly != Some(el.id)
+        || cache.rebuilding
+        || !asm.preview.is_empty()
+        || !asm.ghosts.is_empty()
+        || asm.studio_preview.is_some()
+        || !asm.exploded.is_empty()
+        || !asm.pending.is_empty()
+        || !asm.stale.is_empty()
+    {
+        return false;
+    }
+    let (Some(seen), Some(key)) = (
+        asm.seen.as_ref().filter(|s| s.element == el.id),
+        asm.key.as_ref().filter(|k| k.0 == el.id),
+    ) else {
+        return false;
+    };
+    let old = &key.3;
+    if old.same(&model.instances) || seen.first_of.len() != old.len() + 1 {
+        return false;
+    }
+    let Some(changed) = model.instances.changed(old) else {
+        return false;
+    };
+    if changed.is_empty() || changed.len() > MOVED_MOST {
+        return false;
+    }
+    // Only their placements differ (a part's, or a whole subassembly's).
+    for &at in &changed {
+        let (was, now) = (&old[at], &model.instances[at]);
+        let moved_only = !matches!(
+            now.source,
+            cadrs_core::assembly::InstanceSource::Studio { .. }
+        ) && Instance {
+            pose: was.pose,
+            ..now.clone()
+        } == *was;
+        if !moved_only {
+            return false;
+        }
+    }
+    // And nothing else in the document does: with the instances as they were, it is the
+    // document the parts were placed for.
+    let Some(at) = doc.doc.elements.iter().position(|e| e.id == el.id) else {
+        return false;
+    };
+    let mut probe = doc.doc.clone();
+    probe.elements[at].assembly.instances = old.clone();
+    if probe != seen.doc {
+        return false;
+    }
+    // The occurrences of the instances that moved, and their parts.
+    let Some(mut key) = asm.key.take() else {
+        return false;
+    };
+    let Some(seen) = asm.seen.as_mut() else {
+        return false;
+    };
+    // (Its lists are held by the tab's kept parts too: let go of, so they are changed where
+    // they are, not copied.)
+    let kept = asm.placed.remove(&el.id);
+    let props = kept.map(|(_, _, props)| props);
+    let occ = Arc::make_mut(&mut key.1);
+    let mut moved: Vec<usize> = Vec::new();
+    for &at in &changed {
+        let inst = &model.instances[at];
+        let (from, to) = (seen.first_of[at] as usize, seen.first_of[at + 1] as usize);
+        for (k, o) in occ.iter_mut().enumerate().take(to).skip(from) {
+            o.pose = if o.child.is_some() {
+                o.in_top.then(&inst.pose)
+            } else {
+                inst.pose
+            };
+            moved.push(k);
+        }
+    }
+    let ids: Vec<PartId> = moved.iter().map(|k| occ[*k].view_part).collect();
+    let places: Vec<Option<usize>> = ids.iter().map(|id| cache.place_of(*id)).collect();
+    let builds = &asm.builds;
+    let placed_solids = &mut asm.placed_solids;
+    cache.patch_placements(ids, |parts| {
+        for (k, place) in moved.iter().zip(&places) {
+            let o = &occ[*k];
+            let (Some(part), Some(src)) = (
+                place.and_then(|at| parts.get_mut(at)),
+                builds.get(&o.element).and_then(|(_, b)| b.part(o.part)),
+            ) else {
+                continue;
+            };
+            cadrs_core::assembly::replace_placement(part, src, &o.pose, placed_solids);
+        }
+    });
+    if !cache.moved.is_empty() {
+        cache.moved.clear();
+    }
+    key.3 = model.instances.clone();
+    seen.doc = doc.doc.clone();
+    let from = std::mem::replace(&mut seen.tick, asm.doc_tick);
+    asm.moves.push((from, asm.doc_tick));
+    if asm.moves.len() > 16 {
+        asm.moves.remove(0);
+    }
+    if let Some(props) = props {
+        asm.placed
+            .insert(el.id, (key.clone(), cache.parts.arc(), props));
+    }
+    asm.key = Some(key);
+    true
+}
 
 /// The parts of the view that are parts inside subassemblies, and the occurrences they stand for
 /// (P3B.4): a pick on `PartId(S, k)` is on the occurrence `derive(S, …)` for mates and drags, and
@@ -442,6 +594,25 @@ pub fn flat_model(doc: &ActiveDocument) -> Option<cadrs_core::assembly::Assembly
     ))
 }
 
+/// The occurrence `id` as [`flat_model`] has it. A part instance of the assembly itself is
+/// flattened alone: the whole model, of every part at every depth, was made to ask after
+/// the one under the pointer on each press (issue 400).
+pub fn flat_instance(doc: &ActiveDocument, id: InstanceId) -> Option<Instance> {
+    let model = doc.active_element()?.assembly_model()?;
+    match model.instance(id) {
+        Some(i) if i.source.part().is_some() => {
+            let one = cadrs_core::assembly::Assembly {
+                instances: std::iter::once(i.clone()).collect(),
+                ..Default::default()
+            };
+            cadrs_core::assembly::structure::solver_model(&doc.doc, &one)
+                .instance(id)
+                .cloned()
+        }
+        _ => flat_model(doc)?.instance(id).cloned(),
+    }
+}
+
 /// For a subassembly instance: its first part's occurrence and its placement in the
 /// subassembly (so a triad on the subassembly can drag that part).
 pub fn first_part_of(doc: &ActiveDocument, instance: InstanceId) -> Option<(InstanceId, Pose)> {
@@ -456,6 +627,32 @@ pub fn first_part_of(doc: &ActiveDocument, instance: InstanceId) -> Option<(Inst
 }
 
 impl AssemblyParts {
+    /// Whether any source Part Studio is built.
+    pub fn has_builds(&self) -> bool {
+        !self.builds.is_empty()
+    }
+
+    /// Whether any part of the built source studios has a mate connector of its own.
+    pub fn any_connectors(&self) -> bool {
+        self.builds
+            .values()
+            .any(|(_, b)| b.parts.iter().any(|p| !p.solid.connectors.is_empty()))
+    }
+
+    /// Whether the document at the change tick `to` is the one at `from` but for where
+    /// some instances of the open assembly are: what shows the instances without their
+    /// placements (their rows) has nothing new to show.
+    pub fn only_moved(&self, from: u32, to: u32) -> bool {
+        let mut at = from;
+        while at != to {
+            match self.moves.iter().find(|(a, _)| *a == at) {
+                Some((_, b)) if *b != at => at = *b,
+                _ => return false,
+            }
+        }
+        from != 0
+    }
+
     /// The Part Studio part a solid is the build of: the studio's features and the part.
     /// What the kernel needs to mesh it again at another quality
     /// ([`crate::part_batches`]).
@@ -604,6 +801,38 @@ pub fn update_assembly_parts(
             }
             return;
         }
+    }
+    if place_moved_instances(doc, el, cache, asm) {
+        return;
+    }
+    // Nothing to place: the document is the one the parts were placed for and nothing is
+    // previewed (the assembly's state was only touched: a press, a drag let go without a
+    // move). Working the occurrences out to find them the same was a quarter of a second
+    // of a million instances.
+    if cache.assembly == Some(el.id)
+        && !cache.rebuilding
+        && asm.preview.is_empty()
+        && asm.ghosts.is_empty()
+        && asm.studio_preview.is_none()
+        && asm.exploded.is_empty()
+        && asm.pending.is_empty()
+        && asm.stale.is_empty()
+        && asm
+            .key
+            .as_ref()
+            .is_some_and(|k| k.0 == el.id && k.3.same(&model.instances))
+        && asm
+            .seen
+            .as_ref()
+            .is_some_and(|s| s.element == el.id && s.doc == doc.doc)
+    {
+        if !cache.moved.is_empty() {
+            cache.moved.clear();
+        }
+        if cache.assembly_progress.is_some() {
+            cache.assembly_progress = None;
+        }
+        return;
     }
     // The previews (by occurrence: a part of a subassembly moves it, or moves within it).
     let mut view = model.clone();
@@ -778,6 +1007,7 @@ pub fn update_assembly_parts(
             .collect();
         hosts.push((FeatureId(o.id.0), o.element, b, o.pose, ids));
     }
+    let has_boards = !hosts.is_empty();
     if let Ok(mut t) = BOARD_HOSTS.write() {
         let t = t.get_or_insert_with(HashMap::new);
         // (Only this document's assemblies: a closed one's entries go.)
@@ -853,6 +1083,30 @@ pub fn update_assembly_parts(
     }
     // Sources still rebuilding: the Rebuilding… pill, and the first view's fit waits for them.
     cache.rebuilding = waiting;
+    // What a change that only moves instances is told from ([`place_moved_instances`]): the
+    // document as placed, and where each instance's occurrences are. Not with boards in the
+    // view (their layouts are worked out from the parts' places, above), nor while the view
+    // isn't the document's own.
+    asm.seen = None;
+    if !waiting && !has_boards && key.3.same(&model.instances) {
+        let mut first_of = Vec::with_capacity(key.3.len() + 1);
+        let mut k = 0;
+        for inst in key.3.iter() {
+            first_of.push(k as u32);
+            while key.1.get(k).is_some_and(|o| o.top == inst.id) {
+                k += 1;
+            }
+        }
+        first_of.push(k as u32);
+        if k == key.1.len() {
+            asm.seen = Some(Seen {
+                element: el.id,
+                tick: asm.doc_tick,
+                doc: doc.doc.clone(),
+                first_of,
+            });
+        }
+    }
     asm.key = Some(key);
 }
 
@@ -1028,16 +1282,22 @@ fn prune_selection(
     {
         return;
     }
-    // An instance's pick is on any part of it (a subassembly's row picks `PartId(S, 0)`).
-    let shown: std::collections::HashSet<InstanceId> = cache
-        .parts
-        .iter()
-        .map(|p| InstanceId::of_part(p.id))
-        .collect();
-    let gone = |p: &Pick| {
-        p.part()
-            .is_some_and(|part| !shown.contains(&InstanceId::of_part(part)))
+    if selection.0.is_empty() {
+        return;
+    }
+    // An instance's pick is on any part of it (a subassembly's row picks `PartId(S, 0)`):
+    // its own part, or its first inside; failing those, any part of it (looked for through
+    // the parts, which is rare: a set of every instance was made on every change).
+    let there = |part: PartId| {
+        let instance = InstanceId::of_part(part);
+        cache.part(PartId::new(part.feature, 0)).is_some()
+            || cache.part(PartId::new(part.feature, 1)).is_some()
+            || cache
+                .parts
+                .iter()
+                .any(|p| InstanceId::of_part(p.id) == instance)
     };
+    let gone = |p: &Pick| p.part().is_some_and(|part| !there(part));
     if selection.0.iter().any(gone) {
         selection.0.retain(|p| !gone(p));
     }

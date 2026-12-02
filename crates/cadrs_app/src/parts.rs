@@ -539,6 +539,9 @@ pub struct Tracked<T> {
     /// to change gives this holder a copy of its own if the other still has it.)
     value: std::sync::Arc<T>,
     version: u64,
+    /// The version of the list's make-up: which items it has, in which order. A change to
+    /// an item where it stands ([`Tracked::patch`]) leaves it.
+    shape: u64,
 }
 
 /// (Versions are never used twice, by any list: a new list in an old one's place is seen as new.)
@@ -554,9 +557,11 @@ impl<T> Tracked<T> {
 
     /// A list held elsewhere too.
     pub fn shared(value: std::sync::Arc<T>) -> Self {
+        let version = next_version();
         Self {
             value,
-            version: next_version(),
+            version,
+            shape: version,
         }
     }
 
@@ -572,6 +577,26 @@ impl<T> Tracked<T> {
 
     pub fn version(&self) -> u64 {
         self.version
+    }
+
+    /// See [`Tracked::shape`].
+    pub fn shape(&self) -> u64 {
+        self.shape
+    }
+
+    /// The list as it is held (shared with whoever else holds it).
+    pub fn arc(&self) -> std::sync::Arc<T> {
+        self.value.clone()
+    }
+
+    /// The list, to change items of where they stand (none added, taken out or given
+    /// another id): a new version, the same shape, so an index by id stays good.
+    pub fn patch(&mut self) -> &mut T
+    where
+        T: Clone,
+    {
+        self.version = next_version();
+        std::sync::Arc::make_mut(&mut self.value)
     }
 
     /// The list itself, taken out (an empty one is left).
@@ -605,6 +630,7 @@ impl<T> std::ops::Deref for Tracked<T> {
 impl<T: Clone> std::ops::DerefMut for Tracked<T> {
     fn deref_mut(&mut self) -> &mut T {
         self.version = next_version();
+        self.shape = self.version;
         std::sync::Arc::make_mut(&mut self.value)
     }
 }
@@ -633,6 +659,7 @@ struct PartIndex {
 /// The tree of the shown parts' boxes ([`crate::part_tree`]) and what it was built from: the
 /// lists' versions and the cache's generation.
 type ShownTree = Option<((u64, u64, u64), std::sync::Arc<crate::part_tree::PartTree>)>;
+// (The parts' shape, the settings' version, the generation.)
 
 /// The parts of the active Part Studio, regenerated when its features change.
 #[derive(Resource, Default)]
@@ -789,6 +816,9 @@ pub struct PartCache {
     /// P3B.9: parts drawn in another colour: an assembly's interfering parts (red), a Part
     /// Studio's assembly context (translucent grey). Change with [`PartCache::set_tints`].
     pub tints: HashMap<PartId, FaceBase>,
+    /// The generations that only placed some parts again, and which
+    /// ([`Self::patch_placements`]); the last few.
+    patches: Vec<(u64, std::sync::Arc<Vec<PartId>>)>,
     /// Shown parts that picks go through (an assembly context's, MC2.3).
     pub unpickable: HashSet<PartId>,
     /// P3E.3a: the active tab's section view (`crate::section_view`): picking ignores what it
@@ -888,7 +918,8 @@ impl PartCache {
 
     /// The index of the two lists as they are now.
     fn index(&self) -> std::sync::RwLockReadGuard<'_, PartIndex> {
-        let now = (self.parts.version(), self.props.version());
+        // (By the parts' shape: parts placed again where they stand are where they were.)
+        let now = (self.parts.shape(), self.props.version());
         {
             let index = self.index.read().unwrap_or_else(|e| e.into_inner());
             if index.of == now {
@@ -937,6 +968,36 @@ impl PartCache {
             && (self.transparent.is_empty() || !self.transparent.contains(&part.id))
             && self.appearance_preview.is_none()
             && !self.index().props.contains_key(&part.id)
+    }
+
+    /// Places the parts `ids` again (`change` does it, on the list as it stands: none added,
+    /// taken out or renumbered) as one change of the parts: what follows the parts by their
+    /// generation can take it as these parts' placements alone ([`Self::placed_since`]),
+    /// instead of starting over for every part. An assembly's drag or undo moves a few
+    /// instances of a million (issue 400).
+    pub fn patch_placements(&mut self, ids: Vec<PartId>, change: impl FnOnce(&mut Vec<Part>)) {
+        change(self.parts.patch());
+        self.generation += 1;
+        self.patches
+            .push((self.generation, std::sync::Arc::new(ids)));
+        if self.patches.len() > 32 {
+            self.patches.remove(0);
+        }
+    }
+
+    /// The parts placed again since the generation `since`, when that is all that changed
+    /// of the parts since ([`Self::patch_placements`]); `None` when anything else did (or it
+    /// is too long ago to tell): everything is to be read again.
+    pub fn placed_since(&self, since: u64) -> Option<Vec<PartId>> {
+        if since > self.generation {
+            return None;
+        }
+        let mut out = Vec::new();
+        for g in since + 1..=self.generation {
+            let (_, ids) = self.patches.iter().find(|(at, _)| *at == g)?;
+            out.extend(ids.iter().copied());
+        }
+        Some(out)
     }
 
     /// The settings a look-up for `part` searches (its appearance, its material, its name):
@@ -1056,7 +1117,27 @@ impl PartCache {
 
     /// The parts on screen (not hidden).
     pub fn shown(&self) -> impl Iterator<Item = &Part> {
-        self.parts.iter().filter(|p| !self.is_hidden(p.id))
+        // (Nothing hidden: none is asked, one by one. Asking a million costs a pass that only
+        // wants the parts tens of milliseconds.)
+        let all = self.nothing_hidden();
+        self.parts
+            .iter()
+            .filter(move |p| all || !self.is_hidden(p.id))
+    }
+
+    /// True if no part is hidden, by any of the ways one can be ([`Self::is_hidden`]).
+    pub fn nothing_hidden(&self) -> bool {
+        self.isolated.is_none()
+            && self.layout_hidden.is_empty()
+            && self.drag_hidden.is_empty()
+            && self.preview_hidden.is_empty()
+            && self.composites.iter().all(|c| c.closed)
+            && self.index().hidden.is_empty()
+    }
+
+    /// The box round the shown parts (from the tree of their boxes).
+    pub fn shown_bounds(&self) -> Option<cadrs_core::solid::Bounds> {
+        self.shown_tree().bounds()
     }
 
     /// The points a view is fitted to: every point of the shown parts' meshes, or in a big
@@ -1065,6 +1146,18 @@ impl PartCache {
     pub fn shown_points(&self) -> Vec<Vec3> {
         let many = self.parts.len() > EDGE_LOD_FROM;
         let mut out = Vec::new();
+        // A very big scene: the corners of the boxes round groups of parts near each other
+        // (the tree's), a little outside the parts' own at the scene's rim. A fit to a
+        // million parts' eight corners each took a third of a second.
+        if self.parts.len() > FIT_BY_GROUPS_FROM {
+            for (lo, hi) in self.shown_tree().boxes(FIT_GROUP) {
+                out.extend((0..8).map(|k| {
+                    let c = |i: usize| if k >> i & 1 == 0 { lo[i] } else { hi[i] };
+                    Vec3::new(c(0) as f32, c(1) as f32, c(2) as f32)
+                }));
+            }
+            return out;
+        }
         for p in self.shown() {
             if many {
                 if let Some((lo, hi)) = p.solid.bounds() {
@@ -1082,12 +1175,28 @@ impl PartCache {
 
     /// The tree of the shown parts' boxes, made again when the parts or what is shown change.
     fn shown_tree(&self) -> std::sync::Arc<crate::part_tree::PartTree> {
-        let of = (self.parts.version(), self.props.version(), self.generation);
+        let of = (self.parts.shape(), self.props.version(), self.generation);
         let mut tree = self.tree.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((key, t)) = tree.as_ref()
-            && *key == of
-        {
-            return t.clone();
+        if let Some((key, t)) = tree.as_mut() {
+            if *key == of {
+                return t.clone();
+            }
+            // Only some parts were placed again since: their boxes are put in the tree it
+            // is, not every part's in a new one.
+            if (key.0, key.1) == (of.0, of.1)
+                && let Some(ids) = self.placed_since(key.2)
+            {
+                let boxes: Vec<(u32, cadrs_core::solid::Bounds)> = ids
+                    .iter()
+                    .filter_map(|id| {
+                        let at = self.place_of(*id)?;
+                        Some((at as u32, self.parts.get(at)?.solid.pick_bounds()?))
+                    })
+                    .collect();
+                std::sync::Arc::make_mut(t).refit(&boxes);
+                *key = of;
+                return t.clone();
+            }
         }
         let built = std::sync::Arc::new(crate::part_tree::PartTree::build(
             self.parts
@@ -1913,6 +2022,7 @@ fn update_part_cache(
             return;
         }
         let before = (cache.generation, cache.rebuilding, cache.assembly);
+        asm.bypass_change_detection().doc_tick = doc.last_changed().get();
         crate::assembly::update_assembly_parts(
             &doc,
             el,
@@ -3032,6 +3142,8 @@ type Polylines = std::sync::Arc<Vec<Vec<Vec3>>>;
 /// `back`.
 #[derive(Default)]
 pub struct LinesCache {
+    /// The parts' generation its lines were last pruned at.
+    generation: u64,
     back: Vec3,
     /// The zoom (mm per pixel) the silhouettes were lifted for.
     scale: f32,
@@ -4286,20 +4398,29 @@ fn draw_part_edges(
     };
     // (After the look above: on a frame with nothing new, the parts aren't gone through.)
     // (With the solids that placements are of: their lines are kept under those.)
-    // (The parts are gone through for what is no longer drawn only when they changed.)
-    let alive: Option<HashSet<usize>> = cache.is_changed().then(|| {
-        cache
-            .parts
-            .iter()
-            .chain(cache.tool.iter())
-            .flat_map(|p| {
-                let seed = p
-                    .solid
-                    .placement()
-                    .map(|(s, _)| std::sync::Arc::as_ptr(s) as usize);
-                std::iter::once(p.solid.key()).chain(seed)
-            })
-            .collect()
+    // (The parts are gone through for what is no longer drawn only when they changed, and
+    // not when some were only placed again: nothing went.)
+    let placed_only = cache.placed_since(lines_cache.generation).is_some();
+    lines_cache.generation = cache.generation;
+    let alive: Option<HashSet<usize>> = (cache.is_changed() && !placed_only).then(|| {
+        // (A placement not made into a solid has its lines under its seed's: only the
+        // seeds, of which there are few, and the solids there are.)
+        let mut alive: HashSet<usize> = HashSet::new();
+        let mut last_seed = 0;
+        for p in cache.parts.iter().chain(cache.tool.iter()) {
+            if let Some((s, _)) = p.solid.placement() {
+                let seed = std::sync::Arc::as_ptr(s) as usize;
+                if seed != last_seed {
+                    alive.insert(seed);
+                    last_seed = seed;
+                }
+                if !p.solid.is_made() {
+                    continue;
+                }
+            }
+            alive.insert(p.solid.key());
+        }
+        alive
     });
     lines_cache.keep(back, view.view.scale, alive.as_ref());
     // In a big scene, the edges of a part too small on screen to show them, or outside the
@@ -5130,14 +5251,24 @@ fn tint_selection(
     let hovered: Vec<Pick> = if studio {
         Vec::new()
     } else {
-        cache
-            .shown()
-            .filter(|p| {
-                highlight.is_hovered(Pick::Part(p.id))
-                    || hover_parts.0.contains(&p.id)
-                    || hover_parts.1.contains(&p.id)
+        // (The hovered ones looked up, in the parts' order: not every part asked whether it
+        // is one of them.)
+        let mut at: Vec<usize> = [highlight.viewport, highlight.list]
+            .into_iter()
+            .flatten()
+            .filter_map(|p| match p {
+                Pick::Part(id) => Some(id),
+                _ => None,
             })
-            .filter(|p| !selection.contains(Pick::Part(p.id)))
+            .chain(hover_parts.0.iter().copied())
+            .chain(hover_parts.1.iter().copied())
+            .filter(|id| !cache.is_hidden(*id) && !selection.contains(Pick::Part(*id)))
+            .filter_map(|id| cache.place_of(id))
+            .collect();
+        at.sort_unstable();
+        at.dedup();
+        at.into_iter()
+            .filter_map(|i| cache.parts.get(i))
             .flat_map(|p| p.solid.faces.iter().map(move |f| Pick::Face(p.id, f.name)))
             .collect()
     };
@@ -5632,6 +5763,11 @@ pub const EDGE_LOD_FROM: usize = 2_000;
 /// A part this many pixels across (the diagonal of its box) or more shows its edges in a big
 /// scene: below that its edges run together.
 pub const EDGE_MIN_PX: f32 = 14.0;
+
+/// From this many parts a view is fitted to the boxes of groups of parts
+/// ([`PartCache::shown_points`]), of at most [`FIT_GROUP`] parts each.
+pub const FIT_BY_GROUPS_FROM: usize = 50_000;
+pub const FIT_GROUP: usize = 32;
 
 /// True if a world box, as the (orthographic) view shows it, comes within `px` of a screen
 /// offset.

@@ -179,23 +179,37 @@ impl SolidRef {
         }
     }
 
-    /// The box around it, where it is, without making a placement: the placed solid's own
-    /// box (every point of the solid it places, moved).
+    /// A box that holds it, where it is, without making a placement: a solid's own box; a
+    /// placement's is the box of its seed's box moved (the solid's own when the placement
+    /// turns by quarter turns only, a little larger otherwise). Worked out from the seed's
+    /// eight corners: moving every point of the seed, for every placement of a big assembly,
+    /// was seconds of its opening (issue 400).
     pub fn bounds(&self) -> Option<crate::solid::Bounds> {
         match &self.0 {
             // (Worked out each time, as a solid's own is: one changed in place has no stale
             // box. A placement's is kept: what it places is never changed.)
             Repr::Made(s) => s.bounds(),
             Repr::Placed(p) => *p.bounds.get_or_init(|| {
-                let mut points = p.seed.positions.iter().map(|q| p.pose.apply(*q));
-                let first = points.next()?;
-                Some(points.fold((first, first), |(mut lo, mut hi), q| {
-                    for i in 0..3 {
-                        lo[i] = lo[i].min(q[i]);
-                        hi[i] = hi[i].max(q[i]);
-                    }
-                    (lo, hi)
-                }))
+                let (a, b) = p.seed.pick_bounds()?;
+                let corner = |k: usize| {
+                    p.pose.apply([
+                        if k & 1 == 0 { a[0] } else { b[0] },
+                        if k & 2 == 0 { a[1] } else { b[1] },
+                        if k & 4 == 0 { a[2] } else { b[2] },
+                    ])
+                };
+                let first = corner(0);
+                Some(
+                    (1..8)
+                        .map(corner)
+                        .fold((first, first), |(mut lo, mut hi), q| {
+                            for i in 0..3 {
+                                lo[i] = lo[i].min(q[i]);
+                                hi[i] = hi[i].max(q[i]);
+                            }
+                            (lo, hi)
+                        }),
+                )
             }),
         }
     }

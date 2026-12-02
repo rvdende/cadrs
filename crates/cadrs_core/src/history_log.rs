@@ -315,8 +315,23 @@ fn head_of(doc: &Document) -> Document {
 
 /// A stable hash of a document's contents (its RON text), to check a rebuilt state.
 pub fn document_hash(doc: &Document) -> u64 {
-    let text = ron::to_string(doc).unwrap_or_default();
-    cadrs_kernel::naming::stable_hash(text.as_bytes())
+    // The text's bytes hashed as they are written (`cadrs_kernel::naming::stable_hash` of
+    // them), without the text being kept: a big assembly's is hundreds of megabytes.
+    struct Hashed(u64);
+    impl std::fmt::Write for Hashed {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            for b in s.bytes() {
+                self.0 ^= b as u64;
+                self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+            Ok(())
+        }
+    }
+    let mut hashed = Hashed(0xcbf2_9ce4_8422_2325);
+    match ron::Options::default().to_writer(&mut hashed, doc) {
+        Ok(()) => hashed.0,
+        Err(_) => cadrs_kernel::naming::stable_hash(b""),
+    }
 }
 
 /// An entry's [`document_hash`], worked out on another thread when the entry is recorded (a big
@@ -602,10 +617,15 @@ impl HistoryLog {
             feature: None,
             feature_name: String::new(),
             label: "Start".into(),
-            hash: EntryHash::of(document_hash(doc)),
+            hash: EntryHash::of(0),
             delta: Arc::default(),
         };
         let at = Arc::new(doc.clone());
+        // (Its hash on another thread, as every entry's: a big document's text takes seconds.)
+        let entry = LogEntry {
+            hash: EntryHash::later(at.clone()),
+            ..entry
+        };
         Self {
             version: HISTORY_VERSION,
             document: doc.id,

@@ -187,7 +187,12 @@ fn update_dofs(world: &mut World) {
         cadrs_core::assembly::instance_dofs(&flat, &solids)
     };
     let mut dofs = world.resource_mut::<InstanceDofs>();
-    dofs.dofs = counts;
+    // (Marked changed only when the counts are: what shows them, the instance rows, has
+    // nothing new to show after a move that leaves them as they were.)
+    if dofs.dofs != counts {
+        dofs.dofs = counts;
+    }
+    let dofs = dofs.bypass_change_detection();
     dofs.key = Some((element, model));
     dofs.seen = seen;
 }
@@ -231,18 +236,28 @@ fn update_mate_errors(world: &mut World) {
     }
     // No mates, none lost: gathering every occurrence's solid cost a large assembly a fifth of a
     // second on each switch to its tab.
-    let any_mates = world
-        .get_resource::<ActiveDocument>()
-        .and_then(|d| d.active_element()?.assembly_model())
-        .is_some_and(|a| {
-            cadrs_core::assembly::structure::solver_model(
-                &world.resource::<ActiveDocument>().doc,
-                a,
-            )
-            .mates
-            .iter()
-            .any(|f| !f.suppressed && f.mate().is_some())
-        });
+    // (None in any assembly of the document, and none linked in: no model to make to ask.)
+    let none_at_all = world.get_resource::<ActiveDocument>().is_some_and(|d| {
+        d.doc.linked.is_empty()
+            && d.doc
+                .elements
+                .iter()
+                .filter_map(|e| e.assembly_model())
+                .all(|a| a.mates.iter().all(|f| f.suppressed || f.mate().is_none()))
+    });
+    let any_mates = !none_at_all
+        && world
+            .get_resource::<ActiveDocument>()
+            .and_then(|d| d.active_element()?.assembly_model())
+            .is_some_and(|a| {
+                cadrs_core::assembly::structure::solver_model(
+                    &world.resource::<ActiveDocument>().doc,
+                    a,
+                )
+                .mates
+                .iter()
+                .any(|f| !f.suppressed && f.mate().is_some())
+            });
     if !any_mates {
         let mut e = world.resource_mut::<MateErrors>();
         if !e.lost.is_empty() || !e.unsatisfied.is_empty() {
