@@ -6,7 +6,7 @@ use crate::ids::stable_u128;
 use cadrs_core::advanced::{
     LoftCondition, LoftFeature, LoftProfile, PathRef, SplitFeature, SplitToolRef, SplitType,
 };
-use cadrs_core::applied::{ChamferFeature, ChamferType, EdgeOrFace, FilletFeature};
+use cadrs_core::applied::{ChamferFeature, ChamferType, EdgeOrFace, FilletFeature, FilletType};
 use cadrs_core::command::CommandError;
 use cadrs_core::commands::{AddFeature, RenameFeature};
 use cadrs_core::derived::DerivedFeature;
@@ -62,20 +62,13 @@ impl PartStudio<'_> {
     }
 
     /// A length or angle parameter's value (mm or degrees) and its expression as cadrs keeps
-    /// it (variables inlined).
+    /// it: Onshape's where cadrs reads that the same (so it follows its variables), else the
+    /// number.
     fn quantity(&self, f: &Value, id: &str, q: Quantity) -> Result<(f64, String), CommandError> {
         let e = Self::expr(f, id);
         let v = eval_expr(&e, q, &self.vars)
             .ok_or_else(|| CommandError::Invalid(format!("cannot evaluate {id} {e:?}")))?;
-        let unit = if q == Quantity::Angle { "deg" } else { "mm" };
-        Ok((
-            v,
-            if e.contains('#') {
-                format!("{v} {unit}")
-            } else {
-                e
-            },
-        ))
+        Ok((v, self.keep(&e, q, v)))
     }
 
     fn count(&self, f: &Value, id: &str) -> Result<u32, CommandError> {
@@ -433,6 +426,56 @@ impl PartStudio<'_> {
         self.add(f, fid, "Boolean", FeatureKind::Boolean(b), fr)
     }
 
+    /// The faces a parameter picks, in the model as built so far (each once).
+    fn faces_param(
+        &mut self,
+        f: &Value,
+        id: &str,
+        lost: &mut usize,
+    ) -> Vec<cadrs_core::document::FaceRef> {
+        let mut out: Vec<cadrs_core::document::FaceRef> = Vec::new();
+        for p in refs::picks(param(f, id)) {
+            let found = match p {
+                Pick::Query(q) => self.faces_of(&q),
+                _ => Vec::new(),
+            };
+            if found.is_empty() {
+                *lost += 1;
+            }
+            for r in found {
+                if !out.iter().any(|o| o.part == r.part && o.face == r.face) {
+                    out.push(r);
+                }
+            }
+        }
+        out
+    }
+
+    /// The features a feature pattern or mirror copies (`instanceFunction`), those imported.
+    fn features_param(
+        &self,
+        f: &Value,
+        fr: &mut FeatureReport,
+    ) -> Result<Vec<FeatureId>, CommandError> {
+        let ids: Vec<&str> = param(f, "instanceFunction")
+            .and_then(|p| p["featureIds"].as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let features: Vec<FeatureId> = ids
+            .iter()
+            .filter_map(|i| self.features.get(*i).copied())
+            .collect();
+        if features.is_empty() {
+            return Err(CommandError::Invalid(
+                "none of its features were imported".into(),
+            ));
+        }
+        Self::lost_note(fr, ids.len() - features.len(), "features (not imported)");
+        Ok(features)
+    }
+
     pub(crate) fn fillet(
         &mut self,
         f: &Value,
@@ -440,9 +483,31 @@ impl PartStudio<'_> {
         fr: &mut FeatureReport,
     ) -> Result<(), CommandError> {
         if Self::text(f, "filletType") == "FULL_ROUND" {
-            return Err(CommandError::Invalid(
-                "full round fillets are not imported yet".into(),
-            ));
+            // A face for each side and the one between them, which the round replaces.
+            let mut lost = 0;
+            let side1 = self.faces_param(f, "side1Face", &mut lost);
+            let center = self.faces_param(f, "centerFaces", &mut lost);
+            let side2 = self.faces_param(f, "side2Face", &mut lost);
+            let (Some(side1), Some(mid), Some(side2)) =
+                (side1.first(), center.first(), side2.first())
+            else {
+                return Err(CommandError::Invalid(
+                    "a full round's faces could not be translated".into(),
+                ));
+            };
+            if center.len() > 1 {
+                fr.notes
+                    .push("a full round over several center faces: the first imported".into());
+            }
+            Self::lost_note(fr, lost, "face selections");
+            let x = FilletFeature {
+                kind: FilletType::FullRound,
+                side1: vec![*side1],
+                center: vec![*mid],
+                side2: vec![*side2],
+                ..FilletFeature::default()
+            };
+            return self.add(f, fid, "Fillet", FeatureKind::Fillet(x), fr);
         }
         let mut lost = 0;
         let entities = self.edges_param(f, "entities", &mut lost);
@@ -661,23 +726,7 @@ impl PartStudio<'_> {
             }
             Self::lost_note(fr, lost, "part selections");
         } else {
-            // The features it mirrors, those imported.
-            let ids: Vec<&str> = param(f, "instanceFunction")
-                .and_then(|p| p["featureIds"].as_array())
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .collect();
-            features = ids
-                .iter()
-                .filter_map(|i| self.features.get(*i).copied())
-                .collect();
-            if features.is_empty() {
-                return Err(CommandError::Invalid(
-                    "none of its features were imported".into(),
-                ));
-            }
-            Self::lost_note(fr, ids.len() - features.len(), "features (not imported)");
+            features = self.features_param(f, fr)?;
         }
         let plane = match refs::picks(param(f, "mirrorPlane")).into_iter().next() {
             Some(p) => match self.plane_ref(&p) {
@@ -919,31 +968,59 @@ impl PartStudio<'_> {
         fid: &str,
         fr: &mut FeatureReport,
     ) -> Result<(), CommandError> {
-        if Self::text(f, "patternType") != "PART" {
-            return Err(CommandError::Invalid(
-                "feature and face patterns are not imported yet".into(),
-            ));
-        }
         let circular = f["featureType"].as_str() == Some("circularPattern");
         let mut lost = 0;
-        let parts = self.parts_param(f, "entities", &mut lost);
-        if parts.is_empty() {
-            return Err(CommandError::Invalid(
-                "its parts could not be translated".into(),
-            ));
-        }
-        Self::lost_note(fr, lost, "part selections");
+        // What it copies: parts, features (those imported), or faces.
+        let (pattern_type, mut parts, mut features, mut faces) = (
+            Self::text(f, "patternType"),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        );
+        let pattern_type = match pattern_type.as_str() {
+            "FEATURE" => {
+                features = self.features_param(f, fr)?;
+                PatternType::Feature
+            }
+            "FACE" => {
+                faces = self.faces_param(f, "faces", &mut lost);
+                if faces.is_empty() {
+                    return Err(CommandError::Invalid(
+                        "its faces could not be translated".into(),
+                    ));
+                }
+                Self::lost_note(fr, lost, "face selections");
+                PatternType::Face
+            }
+            _ => {
+                parts = self.parts_param(f, "entities", &mut lost);
+                if parts.is_empty() {
+                    return Err(CommandError::Invalid(
+                        "its parts could not be translated".into(),
+                    ));
+                }
+                Self::lost_note(fr, lost, "part selections");
+                PatternType::Part
+            }
+        };
         let mut x = PatternFeature {
             kind: if circular {
                 PatternKind::Circular
             } else {
                 PatternKind::Linear
             },
-            pattern_type: PatternType::Part,
+            pattern_type,
             parts,
+            features,
+            faces,
+            // A feature pattern that builds each copy again, not a copy of what the seed made.
+            reapply: pattern_type == PatternType::Feature && Self::flag(f, "fullFeaturePattern"),
             ..PatternFeature::default()
         };
-        x.op = op_of(&Self::text(f, "operationType"));
+        // (Only a part pattern has an operation: features and faces act on their own parts.)
+        if pattern_type == PatternType::Part {
+            x.op = op_of(&Self::text(f, "operationType"));
+        }
         x.first.count = self.count(f, "instanceCount")?;
         x.first.flip = Self::flag(f, "oppositeDirection");
         if circular {
@@ -1815,10 +1892,6 @@ impl PartStudio<'_> {
         let (name, bytes) = self
             .blob(&el)
             .ok_or_else(|| CommandError::Invalid(format!("the file (tab {el}) was not scraped")))?;
-        if Self::flag(f, "createComposite") {
-            fr.notes
-                .push("composite part imported as separate parts".into());
-        }
         let units = if Self::flag(f, "specifyUnits") {
             match Self::text(f, "unit").as_str() {
                 "CENTIMETER" => Some(ImportUnit::Centimeter),
@@ -1863,7 +1936,51 @@ impl PartStudio<'_> {
                 label: "Import".into(),
             })?;
         }
-        self.finish_added(f, fid, id, fr)
+        self.finish_added(f, fid, id, fr)?;
+        // "Create composite": the parts it made as one closed composite part, under its name.
+        if Self::flag(f, "createComposite") {
+            let members: Vec<PartId> = self
+                .parts()
+                .iter()
+                .filter(|p| p.id.feature == id)
+                .map(|p| p.id)
+                .collect();
+            if members.is_empty() {
+                return Ok(());
+            }
+            let cid = self.feature_id(&format!("{fid}.composite"));
+            self.s.run(&AddFeature {
+                element: self.el,
+                feature: cid,
+                base_name: "Composite part".into(),
+                kind: FeatureKind::Composite(cadrs_core::transform::CompositeFeature {
+                    parts: members,
+                    closed: true,
+                }),
+            })?;
+            let name = Self::text(f, "compositeName");
+            let made = self
+                .parts()
+                .iter()
+                .find(|p| p.id.feature == cid)
+                .map(|p| p.id);
+            if let Some(part) = made
+                && !name.is_empty()
+            {
+                self.s
+                    .run(&cadrs_core::commands::RenamePart {
+                        element: self.el,
+                        part,
+                        name,
+                    })
+                    .ok();
+            }
+            if let Some(e) = self.rebuild_error(cid) {
+                fr.notes.push(format!("composite part: {e}"));
+                fr.outcome = Outcome::Partial;
+            }
+        }
+        Ok(())
     }
 
     /// Onshape's Derived (`importDerived`): parts of another Part Studio, of this document or
@@ -1914,6 +2031,9 @@ impl PartStudio<'_> {
         // The parts it picks: those the picked bodies' features made (or went into) in the source
         // studio, found among the source's parts once the reference resolves.
         let mut wanted = Vec::new();
+        // An Import with "Create composite" there: its feature, and its composite part's (which
+        // is then the part to take, not its members).
+        let mut composites: Vec<(FeatureId, FeatureId)> = Vec::new();
         for q in p["partQuery"]["queries"].as_array().into_iter().flatten() {
             let Some(v) = q["queryString"]
                 .as_str()
@@ -1927,6 +2047,14 @@ impl PartStudio<'_> {
                     &el,
                     op_feature(op),
                 ])));
+                composites.push((
+                    *wanted.last().expect("just pushed"),
+                    FeatureId::from_u128(stable_u128(&[
+                        &src_doc,
+                        &el,
+                        &format!("{}.composite", op_feature(op)),
+                    ])),
+                ));
             }
         }
         let mut x = DerivedFeature::new(document, element);
@@ -1964,6 +2092,12 @@ impl PartStudio<'_> {
                 });
             if let Some(mut x) = resolved {
                 let source = cadrs_core::derived::source_parts(&x).unwrap_or_default();
+                for (import, composite) in &composites {
+                    if source.iter().any(|(p, _)| p.feature == *composite) {
+                        wanted.retain(|w| w != import);
+                        wanted.push(*composite);
+                    }
+                }
                 let picked: Vec<PartId> = source
                     .iter()
                     .map(|(p, _)| *p)

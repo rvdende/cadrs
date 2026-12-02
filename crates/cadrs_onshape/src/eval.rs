@@ -2043,6 +2043,13 @@ impl Model<'_> {
                     .any(|n| Some(n.op) == op_id && matches!(n.origin, FaceOrigin::Cap { end, .. } if is_start.is_none_or(|s| s != end)))
             });
         }
+        if std::env::var_os("CADRS_ONSHAPE_DEBUG_VERTEX").is_some() {
+            eprintln!(
+                "VERTEX {:?} start {is_start:?}: faces per set {:?}",
+                q.get("queryType").and_then(Value::as_str),
+                sets.iter().map(HashSet::len).collect::<Vec<_>>()
+            );
+        }
         let on = |p: usize, v: &cadrs_core::solid::SolidVertex, s: &HashSet<Ent>| {
             s.iter().any(|e| {
                 matches!(*e, Ent::Face(fp, _) if fp == p)
@@ -2062,6 +2069,13 @@ impl Model<'_> {
                     .find(|v| sets.iter().all(|s| on(p, v, s)))
                     .map(|v| at(p, v))
             })
+        {
+            return Some(found);
+        }
+        if direct
+            && sets.len() == 3
+            && sets[1..].iter().any(HashSet::is_empty)
+            && let Some(found) = self.cap_vertex_over_sketch_point(q, is_start)
         {
             return Some(found);
         }
@@ -2103,6 +2117,125 @@ impl Model<'_> {
             corners.min_by(|a, b| dist(a.1).total_cmp(&dist(b.1)))
         };
         pick.map(|(p, v)| at(p, v))
+    }
+
+    /// A cap corner whose side faces weren't found (the sketch lines made none of their own:
+    /// faces merged, or the cut took them): the model vertex over the point its two sketch
+    /// curves share, the nearest the sketch plane (the start cap) or the farthest (the end).
+    fn cap_vertex_over_sketch_point(&self, q: &Value, is_start: Option<bool>) -> Option<VertexRef> {
+        let (w, n) = self.cap_corner_line(q)?;
+        // Its height over the sketch plane, and how far off the line through the point.
+        let split = |v: &cadrs_core::solid::SolidVertex| {
+            let d = [v.point[0] - w[0], v.point[1] - w[1], v.point[2] - w[2]];
+            let h = d[0] * n[0] + d[1] * n[1] + d[2] * n[2];
+            let off = [d[0] - h * n[0], d[1] - h * n[1], d[2] - h * n[2]];
+            (
+                h,
+                (off[0] * off[0] + off[1] * off[1] + off[2] * off[2]).sqrt(),
+            )
+        };
+        let over = self.parts.iter().flat_map(|part| {
+            part.solid
+                .vertices
+                .iter()
+                .filter(|v| split(v).1 < 1e-6)
+                .map(move |v| (part.id, v))
+        });
+        let pick = if is_start == Some(false) {
+            over.max_by(|x, y| split(x.1).0.abs().total_cmp(&split(y.1).0.abs()))
+        } else {
+            over.min_by(|x, y| split(x.1).0.abs().total_cmp(&split(y.1).0.abs()))
+        };
+        pick.map(|(part, v)| VertexRef {
+            part,
+            vertex: v.name,
+            point: v.point,
+        })
+    }
+
+    /// Where a cap corner (`CAP_VERTEX`) is, also when the model has no vertex there (the
+    /// extrude merged into what was there, or cadrs split its faces another way): the point its
+    /// two sketch curves share, moved along the sketch normal onto the extrude's cap face.
+    pub fn cap_corner(&self, q: &Value) -> Option<[f64; 3]> {
+        if q.get("queryType").and_then(Value::as_str) != Some("CAP_VERTEX") {
+            return None;
+        }
+        let (w, n) = self.cap_corner_line(q)?;
+        let is_start = q.get("isStart").and_then(Value::as_bool);
+        let op_id = q
+            .get("operationId")
+            .and_then(Value::as_str)
+            .and_then(|o| self.features.get(op_feature(o)))
+            .map(|f| f.0);
+        let cap = vertex_faces(q, 0)?.into_iter().next()?;
+        let mut heights = self.eval(&cap).into_iter().filter_map(|e| {
+            let Ent::Face(p, f) = e else { return None };
+            self.face_names(e).iter().any(|n| {
+                Some(n.op) == op_id
+                    && matches!(n.origin, FaceOrigin::Cap { end, .. } if is_start.is_none_or(|s| s != end))
+            })
+            .then_some(())?;
+            let plane = self.parts[p].solid.faces[f].plane?;
+            let m = plane.normal();
+            let along = m[0] * n[0] + m[1] * n[1] + m[2] * n[2];
+            (along.abs() > 1e-9).then(|| {
+                ((plane.origin[0] - w[0]) * m[0]
+                    + (plane.origin[1] - w[1]) * m[1]
+                    + (plane.origin[2] - w[2]) * m[2])
+                    / along
+            })
+        });
+        let h = heights.next()?;
+        Some([w[0] + h * n[0], w[1] + h * n[1], w[2] + h * n[2]])
+    }
+
+    /// The point a cap corner's two sketch curves share, in the world, and the sketch's normal.
+    fn cap_corner_line(&self, q: &Value) -> Option<([f64; 3], [f64; 3])> {
+        let originals: Vec<&Value> = q
+            .get("disambiguationData")
+            .map(Value::items)
+            .unwrap_or_default()
+            .iter()
+            .flat_map(|d| d.get("originals").map(Value::items).unwrap_or_default())
+            .collect();
+        let [a, b] = originals.as_slice() else {
+            return None;
+        };
+        let (map, g) = self
+            .sketches
+            .get(op_feature(a.get("operationId")?.as_str()?))?;
+        let ends = |o: &Value| -> Option<Vec<cadrs_sketch::PointId>> {
+            let id = o.get("sketchEntityId")?.as_str()?;
+            Some(
+                ["start", "end"]
+                    .iter()
+                    .filter_map(|e| map.points.get(&format!("{id}.{e}")).copied())
+                    .collect(),
+            )
+        };
+        let (ea, eb) = (ends(a)?, ends(b)?);
+
+        let pos = |p: cadrs_sketch::PointId| g.points.get(p).map(|x| x.pos);
+        // The point they share: the same point, or two at one place.
+        let at = ea.iter().find_map(|&p| {
+            let at = pos(p)?;
+            eb.iter()
+                .any(|&o| o == p || pos(o).is_some_and(|x| x.distance(at) < 1e-6))
+                .then_some(at)
+        })?;
+        let frame = self
+            .doc
+            .iter()
+            .find(|f| f.id == map.feature)
+            .and_then(|f| f.sketch()?.plane)?
+            .frame();
+        let (n, o) = (frame.normal(), frame.origin);
+        let w = [
+            o[0] + frame.u[0] * at.x + frame.v[0] * at.y,
+            o[1] + frame.u[1] * at.x + frame.v[1] * at.y,
+            o[2] + frame.u[2] * at.x + frame.v[2] * at.y,
+        ];
+        Some((w, n))
     }
 
     /// The faces a fillet's or chamfer's corner (`BLEND_VERTEX`) is on: the face its operation

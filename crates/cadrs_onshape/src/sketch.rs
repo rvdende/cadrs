@@ -580,12 +580,26 @@ pub fn import(
     };
     let mut specs = Vec::new();
     let mut dims = Vec::new();
+    // The dimensions Onshape gives as a formula of variables, with the formula.
+    let mut formulas: Vec<(Dimension, String)> = Vec::new();
     let mut dropped: HashMap<String, usize> = HashMap::new();
     for c in feature["constraints"].as_array().into_iter().flatten() {
         let kind = c["constraintType"].as_str().unwrap_or_default();
         match ctx.constraint(kind, c) {
             Converted::Specs(v) => specs.extend(v),
-            Converted::Dimension(d) => dims.push(d),
+            Converted::Dimension(d) => {
+                if let Some(e) = c["parameters"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|p| matches!(p["parameterId"].as_str(), Some("length" | "angle")))
+                    .find_map(|p| p["expression"].as_str())
+                    .filter(|e| e.contains('#'))
+                {
+                    formulas.push((d.clone(), e.to_string()));
+                }
+                dims.push(d)
+            }
             Converted::Nothing => {}
             Converted::Dropped(why) => *dropped.entry(format!("{kind} ({why})")).or_default() += 1,
         }
@@ -645,6 +659,41 @@ pub fn import(
             op,
         }) {
             report.notes.push(format!("dimension: {e}"));
+        }
+    }
+    // A dimension Onshape drives by variables keeps its formula where cadrs reads it to the
+    // value the dimension has, so the sketch follows the variables.
+    if !formulas.is_empty()
+        && let Ok(now) = sketch_of(s, el, id)
+    {
+        let env = s
+            .document()
+            .element(el)
+            .map(|e| {
+                cadrs_core::variables::defined_with(
+                    &e.variable_base(),
+                    e.features(),
+                    &cadrs_sketch::units::Units::default(),
+                )
+            })
+            .unwrap_or_default();
+        for (d, formula) in formulas {
+            let Some((dim, at)) = now.dimensions.iter().find(|(_, x)| x.kind.same(&d.kind)) else {
+                continue;
+            };
+            let kept = crate::import::keep_expr(&formula, at.kind.quantity(), at.value, &env);
+            if cadrs_sketch::units::names_variable(&kept)
+                && let Err(e) = s.run(&EditSketch {
+                    element: el,
+                    feature: id,
+                    op: SketchOp::SetDimensionExpr {
+                        id: dim,
+                        expr: Some(kept),
+                    },
+                })
+            {
+                report.notes.push(format!("dimension formula: {e}"));
+            }
         }
     }
     let mut dropped: Vec<_> = dropped.into_iter().collect();
