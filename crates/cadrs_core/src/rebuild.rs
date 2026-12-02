@@ -3321,9 +3321,19 @@ mod kernel_ops {
                     Ok((body, naming::name_body(k, body, op, &r.history, &inputs)?))
                 };
                 // P3.10 (PS4.9): Draft leans the sides of a solid extrude.
-                let made_body = match (&e.draft, e.body) {
-                    (Some(d), BodyType::Solid) => self.drafted_extrude(profile, &spec, d.signed()),
-                    _ => self.kernel.extrude_with(profile, &spec),
+                // (The second end has its own, and none unless given one.)
+                let first_draft = e.draft.as_ref().map(|d| d.signed());
+                let second_draft = match (e.symmetric, &e.second) {
+                    (true, _) => first_draft,
+                    (false, Some(_)) => e.second_draft.as_ref().map(|d| d.signed()),
+                    (false, None) => None,
+                };
+                let made_body = if e.body == BodyType::Solid
+                    && (first_draft.is_some() || second_draft.is_some())
+                {
+                    self.drafted_extrude(profile, &spec, first_draft, second_draft)
+                } else {
+                    self.kernel.extrude_with(profile, &spec)
                 };
                 match made_body.and_then(|r| names_of(&mut self.kernel, &r)) {
                     Ok(b) => made.push(b),

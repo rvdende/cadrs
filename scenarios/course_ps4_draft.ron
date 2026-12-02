@@ -9,11 +9,11 @@
 // 02 accepted ("Draft 1" in the list); Mass properties: the frustum h(a² + ab + b²)/3 with
 //    a = 100, b = 100 − 200·tan 5°: 835 228.361 mm³.
 // 03 X3 the extrude's Draft: a Ø40 circle beside it extruded 30 mm with Draft 5° (the angle
-//    inline on its row, with its flip): the cone frustum narrowing up.
-// 04 the Draft's Opposite direction: the sides lean out instead.
+//    inline on its row, with its flip): the cone frustum widening up, as Onshape's.
+// 04 the Draft's Opposite direction: the sides lean in instead (kept for 05).
 // 05 the Up to face end, the drafted cube's top picked, with the Offset distance 5 mm inline on
 //    its checkbox row (P3.8 judge) and no Symmetric (it only splits a depth): the drafted boss
-//    (narrowing again) stops 5 mm under the cube's top, 95 mm up (P3.10 judge: built, not just
+//    (narrowing) stops 5 mm under the cube's top, 95 mm up (P3.10 judge: built, not just
 //    the empty field's error).
 Scenario(
     start: Some("document"),
@@ -76,7 +76,6 @@ Scenario(
         Hover(world(247.7, 44.7)),
         Wait(3),
         Screenshot("04-extrude-draft-flipped"),
-        Click(ui("extrude-draft-angle-flip")),
         Click(ui("extrude-end-type")),
         Click(ui("extrude-end-type-option-2")),
         Click(xyz(50, 50, 100)),

@@ -93,6 +93,8 @@ pub(crate) struct Layout {
     merge_all: bool,
     /// P3.10: Draft on, and its flip (the icon shows it).
     draft: Option<bool>,
+    /// The second end's Draft, the same.
+    second_draft: Option<bool>,
 }
 
 impl Layout {
@@ -109,6 +111,7 @@ impl Layout {
             mid_plane: e.thin.mid_plane,
             merge_all: e.merge_all,
             draft: e.draft.as_ref().map(|d| d.flip),
+            second_draft: e.second_draft.as_ref().map(|d| d.flip),
         }
     }
 
@@ -146,6 +149,9 @@ pub(crate) enum Role {
     /// P3.10: the Draft angle and its flip.
     DraftAngle,
     DraftFlip,
+    /// The second end's own Draft angle and flip.
+    SecondDraftAngle,
+    SecondDraftFlip,
 }
 
 /// What the dialog's selection fields list.
@@ -939,6 +945,21 @@ fn extrude_card(
                                     Role::SecondOffsetFlip,
                                 ],
                             );
+                            // The second end's own Draft: none unless ticked, whatever the
+                            // first's.
+                            if e.body == BodyType::Solid {
+                                let d = e.second_draft.as_ref().map(|d| (d.expr.as_str(), d.flip));
+                                inline_option(
+                                    b,
+                                    t,
+                                    "extrude-second-draft",
+                                    "extrude-second-draft-angle",
+                                    &tr("model-extrude-draft"),
+                                    d,
+                                    Role::SecondDraftAngle,
+                                    Role::SecondDraftFlip,
+                                );
+                            }
                         }
                     }
                     if e.op != BooleanOp::New && e.body != BodyType::Surface {
@@ -1120,6 +1141,11 @@ pub(crate) fn sync_extrude_dialog(
             Role::Thickness2 => shown.thin.thickness2_expr.clone(),
             Role::DraftAngle => shown
                 .draft
+                .as_ref()
+                .map(|d| d.expr.clone())
+                .unwrap_or_default(),
+            Role::SecondDraftAngle => shown
+                .second_draft
                 .as_ref()
                 .map(|d| d.expr.clone())
                 .unwrap_or_default(),
@@ -1314,6 +1340,12 @@ fn on_checkbox(ev: On<CheckboxChange>, q: Query<&Name>, mut commands: Commands) 
         }),
         "extrude-second-end-checkbox" => change(&mut commands, "Second end position", move |e| {
             e.second = on.then(EndCondition::default);
+            if !on {
+                e.second_draft = None;
+            }
+        }),
+        "extrude-second-draft-checkbox" => change(&mut commands, "Draft", move |e| {
+            e.second_draft = on.then(cadrs_core::draft::ExtrudeDraft::default);
         }),
         "extrude-mid-plane-checkbox" => {
             change(&mut commands, "Mid plane", move |e| e.thin.mid_plane = on)
@@ -1460,7 +1492,7 @@ fn number_change(
 ) -> Option<Result<(&'static str, Change), ()>> {
     let text = text.to_string();
     // P3.10: the Draft angle, in degrees between 0 and 90.
-    if role == Role::DraftAngle {
+    if matches!(role, Role::DraftAngle | Role::SecondDraftAngle) {
         let Some(v) = vars
             .eval(units, &text, Quantity::Angle)
             .ok()
@@ -1476,7 +1508,12 @@ fn number_change(
         return Some(Ok((
             "Draft angle",
             Box::new(move |e| {
-                if let Some(d) = &mut e.draft {
+                let draft = if role == Role::DraftAngle {
+                    &mut e.draft
+                } else {
+                    &mut e.second_draft
+                };
+                if let Some(d) = draft {
                     d.angle = v;
                     d.expr = expr;
                 }
@@ -1589,6 +1626,11 @@ fn on_button(a: On<Activate>, q: Query<&Role>, mut commands: Commands) {
         }),
         Ok(Role::DraftFlip) => change(&mut commands, "Flip draft", |e| {
             if let Some(d) = &mut e.draft {
+                d.flip = !d.flip;
+            }
+        }),
+        Ok(Role::SecondDraftFlip) => change(&mut commands, "Flip draft", |e| {
+            if let Some(d) = &mut e.second_draft {
                 d.flip = !d.flip;
             }
         }),

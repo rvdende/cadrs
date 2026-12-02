@@ -24,12 +24,9 @@ const ONSHAPE: [(&str, f64); 8] = [
     ("Draft remove", 21708.279303654574),
 ];
 
-/// The extrudes cadrs can't draft as Onshape does: their two ends are drafted differently.
-const ENDS_DIFFER: [&str; 3] = ["Draft two ends", "Draft two ends both", "Draft second only"];
-
 struct Imported {
-    /// Each extrude's draft and what the import said about it, by name.
-    extrudes: Vec<(String, Option<ExtrudeDraft>, Vec<String>)>,
+    /// Each extrude's draft, its second end's, and what the import said about it, by name.
+    extrudes: Vec<(String, [Option<ExtrudeDraft>; 2], Vec<String>)>,
     /// The parts' volumes (mm3), in the order they are made.
     volumes: Vec<f64>,
 }
@@ -61,7 +58,11 @@ fn imported() -> Imported {
         .features()
         .iter()
         .filter_map(|f| match &f.kind {
-            FeatureKind::Extrude(x) => Some((f.name.clone(), x.draft.clone(), notes(&f.name))),
+            FeatureKind::Extrude(x) => Some((
+                f.name.clone(),
+                [x.draft.clone(), x.second_draft.clone()],
+                notes(&f.name),
+            )),
             _ => None,
         })
         .collect();
@@ -73,42 +74,46 @@ fn imported() -> Imported {
     }
 }
 
+/// An extrude's two drafts as (degrees, whether it leans in), with nothing said about them.
+fn drafts(got: &Imported, name: &str) -> [Option<(f64, bool)>; 2] {
+    let (_, drafts, notes) = got
+        .extrudes
+        .iter()
+        .find(|(n, ..)| n == name)
+        .unwrap_or_else(|| panic!("{name} imported"));
+    assert!(
+        !notes.iter().any(|n| n.contains("draft")),
+        "{name}: its draft imported: {notes:?}"
+    );
+    drafts.clone().map(|d| d.map(|d| (d.angle, d.flip)))
+}
+
+/// Onshape's sides lean out; with its "Opposite direction", in (cadrs's flip).
 #[test]
 fn a_draft_leans_the_way_onshape_s_does() {
     let got = imported();
-    let draft = |name: &str| {
-        let (_, draft, notes) = got
-            .extrudes
-            .iter()
-            .find(|(n, ..)| n == name)
-            .unwrap_or_else(|| panic!("{name} imported"));
-        assert!(
-            !notes.iter().any(|n| n.contains("draft")),
-            "{name}: its draft imported: {notes:?}"
-        );
-        draft.clone()
-    };
-    assert_eq!(draft("Plain"), None);
-    // Onshape's sides lean out; with its "Opposite direction", in. (cadrs's flip leans out.)
-    for (name, out) in [
-        ("Draft", true),
-        ("Draft opposite", false),
-        ("Draft symmetric", true),
-        ("Draft remove", true),
-    ] {
-        let d = draft(name).unwrap_or_else(|| panic!("{name} has a draft"));
-        assert!(
-            (d.angle - 5.0).abs() < 1e-9,
-            "{name}: 5 degrees, got {}",
-            d.angle
-        );
-        assert_eq!(
-            d.flip,
-            out,
-            "{name}: leans {}",
-            if out { "out" } else { "in" }
-        );
-    }
+    let (out, inward) = (Some((5.0, false)), Some((5.0, true)));
+    assert_eq!(drafts(&got, "Plain"), [None, None]);
+    assert_eq!(drafts(&got, "Draft"), [out, None]);
+    assert_eq!(drafts(&got, "Draft opposite"), [inward, None]);
+    assert_eq!(drafts(&got, "Draft symmetric"), [out, None]);
+    assert_eq!(drafts(&got, "Draft remove"), [out, None]);
+}
+
+/// Onshape drafts each end by itself: the second end has none unless it is given one.
+#[test]
+fn each_end_has_its_own_draft() {
+    let got = imported();
+    let out = Some((5.0, false));
+    assert_eq!(drafts(&got, "Draft two ends"), [out, None]);
+    assert_eq!(
+        drafts(&got, "Draft two ends both"),
+        [out, Some((10.0, false))]
+    );
+    assert_eq!(
+        drafts(&got, "Draft second only"),
+        [None, Some((10.0, true))]
+    );
 }
 
 #[test]
@@ -120,28 +125,10 @@ fn drafted_parts_measure_what_onshape_s_do() {
         "a part for each of Onshape's"
     );
     for ((name, onshape), ours) in ONSHAPE.iter().zip(&got.volumes) {
-        if ENDS_DIFFER.contains(name) {
-            continue;
-        }
         // (A mesh's volume: a cone's facets are a little inside it.)
         assert!(
             (ours - onshape).abs() < 0.01 * onshape,
             "{name}: Onshape's is {onshape:.1} mm3, ours {ours:.1}"
-        );
-    }
-}
-
-/// Onshape drafts each end by itself, cadrs both alike: an extrude whose ends differ says so
-/// and comes without a draft, not with a wrong one.
-#[test]
-fn ends_drafted_differently_are_reported() {
-    let got = imported();
-    for name in ENDS_DIFFER {
-        let (_, draft, notes) = got.extrudes.iter().find(|(n, ..)| n == name).unwrap();
-        assert_eq!(*draft, None, "{name}");
-        assert!(
-            notes.iter().any(|n| n.contains("drafted differently")),
-            "{name}: {notes:?}"
         );
     }
 }

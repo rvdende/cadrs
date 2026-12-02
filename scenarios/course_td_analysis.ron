@@ -1,7 +1,7 @@
 // P3E.3b (TD6.6, PS2.11, A1.9): the Analysis tools, every step through the UI, on a 100 mm cube
 // on Top whose +X side the Draft feature drafted 5° about Top (it leans in as it rises), with
 // its front-left vertical edge filleted R12, beside a Ø40 boss extruded 30 mm with its Draft 5°
-// flipped (it widens as it rises: −5° against +Z) and its top edge filleted R10 (a face whose
+// (it widens as it rises: −5° against +Z) and its top edge filleted R10 (a face whose
 // draft runs from −5° to 90°). Values in `cadrs_core/tests/measure_analysis.rs` and
 // `cadrs_core::analysis`.
 // 01 the tab bar's Analysis tool's menu: Draft analysis…, Curvature, Curvature combs, Zebra
@@ -80,7 +80,6 @@ Scenario(
         Key("Ctrl+A"),
         Type("5"),
         Key("Tab"),
-        Click(ui("extrude-draft-angle-flip")),
         Click(ui("extrude-dialog-accept")),
         Key("Space"),
         Key("Shift+F"),

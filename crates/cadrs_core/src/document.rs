@@ -1825,10 +1825,13 @@ pub struct ExtrudeFeature {
     /// Second end position (PS4.8), against the extrude direction.
     #[serde(default)]
     pub second: Option<EndCondition>,
-    /// Draft (P3.10, PS4.9): the side faces lean by an angle, each end away from the sketch
-    /// plane. Solids only.
+    /// Draft (P3.10, PS4.9): the side faces lean by an angle as they leave the sketch plane:
+    /// the first end's, and both halves of a symmetric extrude. Solids only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft: Option<crate::draft::ExtrudeDraft>,
+    /// The second end's own draft (it has none unless given one, whatever the first's).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_draft: Option<crate::draft::ExtrudeDraft>,
     /// MC1.3: the assembly-context parts its ends go up to, frozen as the context has them
     /// (kept up to date by [`crate::commands::refresh_studio`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1862,6 +1865,7 @@ impl Default for ExtrudeFeature {
             direction: None,
             second: None,
             draft: None,
+            second_draft: None,
             context: Vec::new(),
         }
     }

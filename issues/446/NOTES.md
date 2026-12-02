@@ -10,14 +10,21 @@
 
 ## Pieces
 
-- [x] Extrude with draft (31 Part Studios, the largest): imported. Onshape's draft leans **out**
-  by default and in with "Opposite direction" (cadrs's own default is in, so the flip is
-  turned); a cut drafts the same way; Symmetric drafts each half. Measured on a test document
-  made for it (`crates/cadrs_onshape/tests/fixtures/extrude_draft`): a r 10 x 10 mm cylinder at
-  5 degrees is 3424.46 mm3, 2874.75 opposite, 3141.59 plain.
-  - Left: Onshape drafts each end of a two-ended extrude by itself (the second end has none
-    unless ticked); cadrs drafts both alike. Such an extrude imports without its draft and says
-    so. Importing it needs a draft per end in cadrs's extrude (model and dialog).
+- [x] Extrude with draft (31 Part Studios, the largest): imported, and cadrs's own extrude
+  draft made Onshape's so that it lands exactly (the owner: "cadrs draft feature is very new
+  anyways, we'll rather build it the best possible").
+  - Onshape's draft leans **out** by default and in with "Opposite direction"; a cut drafts the
+    same way; Symmetric drafts each half; the second end has a Draft of its own, none unless
+    ticked. Measured on a test document made for it
+    (`crates/cadrs_onshape/tests/fixtures/extrude_draft`): a r 10 x 10 mm cylinder at 5 degrees
+    is 3424.46 mm3, 2874.75 opposite, 3141.59 plain. All eight of its parts import to Onshape's
+    volume.
+  - cadrs before: leaned in by default, and one draft for both ends. Now: leans out by default
+    (`ExtrudeDraft::flip` leans in), and `ExtrudeFeature::second_draft` with its own tick, angle
+    and flip under Second end position (`fix/02-second-end-drafted-in.png`).
+  - **Changes existing documents:** an extrude drafted before this now leans the other way, and
+    a two-ended one loses its second end's draft. The samples, the SolidCraft and Fusion readers
+    and the scenarios were turned to keep their shapes.
 - [ ] Variables as cadrs variables (10)
 - [ ] Up to face past the face's edges (10), start offset to an entity (9), up to vertex (4)
 - [ ] Full round fillet (5), linear feature pattern (2)

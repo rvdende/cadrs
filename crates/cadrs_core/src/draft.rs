@@ -99,7 +99,8 @@ pub struct ExtrudeDraft {
     /// Degrees, greater than zero.
     pub angle: f64,
     pub expr: String,
-    /// Opposite direction: the sides lean out instead of in.
+    /// Opposite direction: the sides lean in as they leave the sketch plane, instead of out
+    /// (as Onshape's: its draft widens unless turned).
     #[serde(default)]
     pub flip: bool,
 }
@@ -118,6 +119,6 @@ impl ExtrudeDraft {
     /// The signed angle (radians) the kernel takes: positive leans in.
     pub fn signed(&self) -> f64 {
         let a = self.angle.to_radians();
-        if self.flip { -a } else { a }
+        if self.flip { a } else { -a }
     }
 }

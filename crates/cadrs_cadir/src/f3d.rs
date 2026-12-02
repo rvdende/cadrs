@@ -182,7 +182,8 @@ impl Builder<'_> {
             x.draft = Some(cadrs_core::draft::ExtrudeDraft {
                 angle: deg,
                 expr: format!("{} deg", fmt_num(deg)),
-                flip: a < 0.0,
+                // (cadrs's draft leans out unless flipped.)
+                flip: a >= 0.0,
             });
         }
         // (no fixed distances: parameter-driven ones; the last two lengths the feature owns are
