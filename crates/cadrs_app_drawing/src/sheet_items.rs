@@ -36,8 +36,8 @@ use cadrs_ui::{FilePicked, Notification, Theme, show_notification};
 use super::annotations::{AnnTool, AnnotationUi, SceneText, blue, hover_orange, orange, square};
 use super::view_tools::edit_drawing;
 use super::{DRAWING_LAYER, DrawingUi, active_drawing, current_view, screen_to_sheet, sheet_area};
-use crate::viewport::{ActiveKind, ViewportArea, ViewportRect};
-use crate::{ActiveDocument, AppState};
+use cadrs_app::viewport::{ActiveKind, ViewportArea, ViewportRect};
+use cadrs_app::{ActiveDocument, AppState};
 
 pub struct SheetItemsPlugin;
 

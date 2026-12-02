@@ -43,8 +43,8 @@ use super::notes::{self, Item, NotesUi, find_table};
 use super::view_tools::edit_drawing;
 use super::views::ViewCache;
 use super::{DrawingUi, active_drawing, sheet_area};
-use crate::viewport::ViewportRect;
-use crate::{ActiveDocument, AppState};
+use cadrs_app::viewport::ViewportRect;
+use cadrs_app::{ActiveDocument, AppState};
 
 pub struct BomToolsPlugin;
 
@@ -1253,9 +1253,4 @@ fn callout_preview(
 /// Whether view `v` of the active drawing shows an assembly.
 pub fn is_assembly_view(doc: &ActiveDocument, v: &cadrs_drawing::View) -> bool {
     da::is_assembly(&doc.doc, ElementId(v.reference.element))
-}
-
-/// Used by the scenarios' and menus' Insert BOM from a view: opens the tool.
-pub fn insert_bom_from_menu(world: &mut World) {
-    open_bom_tool(world);
 }

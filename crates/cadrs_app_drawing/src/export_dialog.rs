@@ -1,5 +1,5 @@
 //! Export… for drawings (P3C.7, D2.10, X13): the drawing tab's menu → Export… opens a dialog
-//! like the Parts list's STEP export (`crate::export_dialog`), with:
+//! like the Parts list's STEP export (`cadrs_app::export_dialog`), with:
 //!
 //! - **File name**: the drawing's name to start with.
 //! - **Format**: PDF, DXF, DWG, DWT, PNG or JPEG. DWG and DWT (a DWG-format template) are disabled, with a tooltip saying what to
@@ -27,7 +27,7 @@ use cadrs_ui::{
     Button, DialogClose, Notification, Select, SelectState, TextInputField, show_notification,
 };
 
-use crate::{ActiveDocument, AppClock, AppState};
+use cadrs_app::{ActiveDocument, AppClock, AppState};
 
 pub struct DrawingExportPlugin;
 
@@ -121,7 +121,7 @@ fn row(name: &str) -> impl Bundle {
 
 /// Opens Export… for drawing `element`.
 pub fn open_drawing_export(world: &mut World, element: ElementId) {
-    if crate::collab::lacks(world, |r| r.export, "export") {
+    if cadrs_app::collab::lacks(world, |r| r.export, "export") {
         return;
     }
     let Some((name, sheets, current)) = world.get_resource::<ActiveDocument>().and_then(|doc| {
@@ -135,7 +135,7 @@ pub fn open_drawing_export(world: &mut World, element: ElementId) {
     }) else {
         return;
     };
-    let dir = crate::export_dir(world)
+    let dir = cadrs_app::export_dir(world)
         .map(|d| d.display().to_string())
         .unwrap_or_default();
     let converter = cadrs_drawing::dwg::find_converter().filter(|c| c.can_write());

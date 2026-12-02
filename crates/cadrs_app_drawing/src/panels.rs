@@ -27,15 +27,15 @@ use cadrs_ui::{
 };
 
 use super::{DrawingUi, active_drawing};
-use crate::viewport::{ActiveKind, ViewportArea};
-use crate::{ActiveDocument, AppState};
+use cadrs_app::viewport::{ActiveKind, ViewportArea};
+use cadrs_app::{ActiveDocument, AppState};
 
 /// Width of the Sheets flyout (logical px).
 pub const SHEETS_WIDTH: f32 = 220.0;
 /// Width of the Drawing properties panel.
 pub const PROPS_WIDTH: f32 = 262.0;
 /// The gap between a panel and what floats beside it.
-const GAP: f32 = crate::document::PANEL_GAP;
+const GAP: f32 = cadrs_app::document::PANEL_GAP;
 
 pub struct DrawingPanelsPlugin;
 
@@ -121,13 +121,13 @@ struct RefGroup {
     part: bool,
     asm: bool,
     /// Its version, tooltip and icon state, for a reference to a version.
-    link: Option<(String, String, crate::linked::LinkIcon)>,
+    link: Option<(String, String, cadrs_app::linked::LinkIcon)>,
 }
 
 /// The references of `sheet` of drawing `id`, one per source (see [`RefGroup`]).
 fn ref_groups(
-    doc: &crate::ActiveDocument,
-    status: &crate::linked::LinkStatus,
+    doc: &cadrs_app::ActiveDocument,
+    status: &cadrs_app::linked::LinkStatus,
     id: ElementId,
     sheet: &cadrs_drawing::Sheet,
 ) -> Vec<RefGroup> {
@@ -151,7 +151,7 @@ fn ref_groups(
                 };
                 let u = cadrs_core::link_update::use_at(&doc.doc, site)?;
                 let (tip, icon) =
-                    crate::linked::link_badge(&doc.doc, status, &u.reference, e, site);
+                    cadrs_app::linked::link_badge(&doc.doc, status, &u.reference, e, site);
                 Some((l.version_name.clone(), tip, icon))
             });
             // Another document's copy names its document ("Block · Block source").
@@ -350,7 +350,7 @@ fn sync_panels(
         ),
     >,
     mut q_text: Query<&mut Text>,
-    status: Res<crate::linked::LinkStatus>,
+    status: Res<cadrs_app::linked::LinkStatus>,
     mut commands: Commands,
 ) {
     let drawing = *kind == ActiveKind::Drawing;
@@ -563,7 +563,7 @@ fn sheets_flyout(p: &mut ChildSpawnerCommands, t: &Theme, key: &PanelsKey) {
             // A reference to a version shows its icon (a click, or right-click → Pin reference /
             // Update linked document…, opens the Reference manager).
             row.insert((
-                crate::reference_manager::SheetRefRow {
+                cadrs_app::reference_manager::SheetRefRow {
                     drawing: key.element,
                     source: g.source,
                 },
@@ -586,12 +586,12 @@ fn sheets_flyout(p: &mut ChildSpawnerCommands, t: &Theme, key: &PanelsKey) {
             if let Some((_, tip, icon)) = g.link.clone() {
                 let (drawing, source) = (key.element, g.source);
                 row.with_children(|r| {
-                    crate::linked::spawn_link_icon(
+                    cadrs_app::linked::spawn_link_icon(
                         r,
                         format!("{row_name}-linked"),
                         icon,
                         &tip,
-                        crate::linked::LinkTarget::Drawing(drawing, source),
+                        cadrs_app::linked::LinkTarget::Drawing(drawing, source),
                     );
                     // Inset from the pane's edge, so the icon isn't clipped.
                     r.spawn((

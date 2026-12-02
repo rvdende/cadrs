@@ -408,7 +408,7 @@ fn main() -> AppExit {
 #[cfg(not(target_arch = "wasm32"))]
 fn share_sketch_mapping(
     screen: Res<cadrs_app::sketch_tools::SketchScreen>,
-    sheet: Res<cadrs_app::drawing::SheetScreen>,
+    sheet: Res<cadrs_app_drawing::SheetScreen>,
     out: Option<ResMut<cadrs_harness::WorldToScreen>>,
 ) {
     let Some(mut out) = out else {

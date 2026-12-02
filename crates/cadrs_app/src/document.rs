@@ -1465,11 +1465,6 @@ fn rebuild_element_ui(
                     .entity(toolbar)
                     .with_children(|tb| assembly_toolbar(tb, &t));
             }
-            Some((_, TabKind::Drawing, _)) => {
-                commands
-                    .entity(toolbar)
-                    .with_children(|tb| crate::drawing::toolbar::drawing_toolbar(tb, &t));
-            }
             Some((_, TabKind::PcbStudio, _)) => {
                 commands
                     .entity(toolbar)
@@ -1481,7 +1476,7 @@ fn rebuild_element_ui(
                     .with_children(|tb| crate::render_ui::render_toolbar(tb, &t));
             }
             // An area's (above): empty in a build without it.
-            Some((_, TabKind::CamStudio, _)) => {}
+            Some((_, TabKind::CamStudio | TabKind::Drawing, _)) => {}
             Some((_, TabKind::VariableStudio, _)) => {
                 commands
                     .entity(toolbar)
@@ -3410,9 +3405,7 @@ fn on_tab_menu_action(
         "tab-properties" => open_properties_dialog(&mut commands, &theme, id, &el),
         "tab-copy" => commands.queue(move |w: &mut World| crate::tab_clipboard::copy(w, id)),
         "tab-export" if matches!(el.kind, cadrs_core::ElementKind::Drawing(_)) => {
-            commands.queue(move |w: &mut World| {
-                crate::drawing::export_dialog::open_drawing_export(w, id)
-            });
+            commands.queue(move |w: &mut World| crate::drawing_area::open_drawing_export(w, id));
         }
         // P3F.2: the tab's parts or instances, once its parts are built.
         "tab-export" => {
@@ -3451,10 +3444,9 @@ fn on_tab_menu_action(
             commands.queue(move |w: &mut World| crate::reference_manager::open_for_tab(w, id, true))
         }
         "tab-create-drawing" => {
-            let r = crate::drawing::create_dialog::reference_to(id);
-            commands.queue(move |w: &mut World| {
-                crate::drawing::create_dialog::open_create_drawing(w, Some(r))
-            });
+            let r = crate::drawing_area::reference_to(id);
+            commands
+                .queue(move |w: &mut World| crate::drawing_area::open_create_drawing(w, Some(r)));
         }
         _ => {}
     }
@@ -3611,8 +3603,7 @@ fn on_insert_menu_action(
             NewElementKind::RenderStudio(crate::render_ui::default_source(&doc))
         }
         "create-drawing" => {
-            commands
-                .queue(|w: &mut World| crate::drawing::create_dialog::open_create_drawing(w, None));
+            commands.queue(|w: &mut World| crate::drawing_area::open_create_drawing(w, None));
             return;
         }
         // P3E.2 (TD5.3): a new folder in the tab bar's level, named in place.

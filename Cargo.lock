@@ -2672,6 +2672,7 @@ dependencies = [
  "bevy",
  "cadrs_app",
  "cadrs_app_cam",
+ "cadrs_app_drawing",
  "cadrs_core",
  "cadrs_fs",
  "cadrs_harness",
@@ -2757,6 +2758,27 @@ dependencies = [
  "serde_json",
  "uuid",
  "web-time",
+]
+
+[[package]]
+name = "cadrs_app_drawing"
+version = "0.2.10"
+dependencies = [
+ "bevy",
+ "cadrs_app",
+ "cadrs_core",
+ "cadrs_drawing",
+ "cadrs_fs",
+ "cadrs_kernel",
+ "cadrs_mcp",
+ "cadrs_sketch",
+ "cadrs_ui",
+ "chrono",
+ "nalgebra",
+ "ron",
+ "serde",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]

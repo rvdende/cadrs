@@ -39,7 +39,7 @@ mod docs_reference;
 pub mod document;
 pub mod dome_ui;
 pub mod draft_ui;
-pub mod drawing;
+pub mod drawing_area;
 pub mod drawing_sections;
 pub mod drop_import;
 pub mod eda;
@@ -1105,7 +1105,6 @@ impl Plugin for CadrsAppPlugin {
                 properties_dialog::PropertiesDialogPlugin,
             ))
             .add_plugins((
-                drawing::DrawingPlugin,
                 linked::LinkedPlugin,
                 reference_manager::ReferenceManagerPlugin,
                 linked_session::LinkedSessionPlugin,
@@ -1166,6 +1165,7 @@ impl Plugin for CadrsAppPlugin {
             ))
             .init_resource::<ExportDirOverride>()
             .init_resource::<areas::Areas>()
+            .init_resource::<drawing_area::DrawingShown>()
             // A long menu that has to be capped keeps clear of the tab strip (Final part 3:
             // `course_asm_triad` 08, `course_asm_std_bulk_edit` 02).
             .insert_resource(cadrs_ui::menu::MenuInsets {
@@ -1192,7 +1192,7 @@ impl Plugin for CadrsAppPlugin {
 }
 
 /// Gizmo groups without the fixed timestep, which is off ([`no_fixed_timestep`]).
-pub(crate) trait GizmoGroups {
+pub trait GizmoGroups {
     /// Like `init_gizmo_group`, without the systems that carry the group's gizmos over from the
     /// fixed timestep's schedules (one a frame for each of 70 groups, carrying nothing).
     fn gizmo_group<C: bevy::gizmos::config::GizmoConfigGroup>(&mut self) -> &mut Self;

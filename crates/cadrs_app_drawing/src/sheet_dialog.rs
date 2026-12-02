@@ -17,7 +17,7 @@ use cadrs_ui::prelude::*;
 use cadrs_ui::{CheckboxState, DialogClose, Select, SelectState, form_row};
 
 use super::{DrawingUi, active_drawing};
-use crate::{ActiveDocument, AppState};
+use cadrs_app::{ActiveDocument, AppState};
 
 pub struct SheetDialogPlugin;
 
@@ -104,7 +104,7 @@ fn on_sheet_menu_action(
             w.resource_mut::<DrawingUi>().props_open = true;
         }),
         "sheet-space-fit" => commands.queue(|w: &mut World| {
-            let rect = *w.resource::<crate::viewport::ViewportRect>();
+            let rect = *w.resource::<cadrs_app::viewport::ViewportRect>();
             let Some((sheet, size)) = w.get_resource::<ActiveDocument>().and_then(|doc| {
                 let (id, d) = active_drawing(doc)?;
                 let ui = w.resource::<DrawingUi>();

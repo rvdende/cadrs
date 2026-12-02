@@ -25,32 +25,39 @@
 //!   gold when the workspace changed and Ctrl+Q (or the button) updates, see [`update`].
 //! - Assembly drawings (P3C.5): views of assemblies, BOM tables and callouts, see
 //!   [`bom_tools`] (the Insert BOM and Callout cards) and `cadrs_core::drawing_assembly`.
+//!
+//! A crate above `cadrs_app` (issue #412): what the app's shared part calls here, it calls
+//! through what [`area`] registers with it, and it learns what the tab shows from
+//! `cadrs_app::drawing_area::DrawingShown`.
 
-pub mod annotations;
-pub mod bom_tools;
-pub mod create_dialog;
-pub mod dim_palette;
-pub mod export_dialog;
-pub mod flat_views;
-pub mod note_bar;
-pub mod notes;
-pub mod panels;
-pub mod sheet_dialog;
-pub mod sheet_items;
-pub mod symbol_cards;
-pub mod toolbar;
-pub mod update;
-pub mod view_config;
-pub mod view_kind_tools;
-pub mod view_linked;
-pub mod view_menu;
-pub mod view_tools;
-pub mod views;
+mod annotations;
+mod area;
+mod bom_tools;
+mod create_dialog;
+mod dim_palette;
+mod export_dialog;
+mod flat_views;
+#[cfg(not(target_arch = "wasm32"))]
+mod mcp;
+mod note_bar;
+mod notes;
+mod panels;
+mod script;
+mod sheet_dialog;
+mod sheet_items;
+mod symbol_cards;
+mod toolbar;
+mod update;
+mod view_config;
+mod view_kind_tools;
+mod view_linked;
+mod view_menu;
+mod view_tools;
+mod views;
 
 use cadrs_ui::ShortcutKey;
 use std::collections::HashMap;
 
-use crate::GizmoGroups;
 use bevy::camera::ScalingMode;
 use bevy::camera::visibility::RenderLayers;
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
@@ -61,13 +68,14 @@ use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInp
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use bevy::text::FontWeight;
+use cadrs_app::GizmoGroups;
 use cadrs_core::{ElementId, ElementKind};
 use cadrs_drawing::graphics::{Align, Weight};
 use cadrs_drawing::{Drawing, Graphics, ObjectRef, ReferenceProps, SheetId};
 use cadrs_ui::{RenderSurface, Theme};
 
-use crate::viewport::{ActiveKind, ViewportArea, ViewportRect};
-use crate::{ActiveDocument, AppState};
+use cadrs_app::viewport::{ActiveKind, ViewportArea, ViewportRect};
+use cadrs_app::{ActiveDocument, AppState};
 
 /// The render layer of the sheet (its camera sees only this).
 pub const DRAWING_LAYER: usize = 7;
@@ -98,6 +106,8 @@ pub struct DrawingPlugin;
 
 impl Plugin for DrawingPlugin {
     fn build(&self, app: &mut App) {
+        // What the app's shared part calls here (`cadrs_app::areas`).
+        area::register(app);
         app.init_resource::<DrawingUi>()
             .init_resource::<SheetScreen>()
             .init_resource::<SheetScene>()
@@ -125,7 +135,7 @@ impl Plugin for DrawingPlugin {
                     size_sheet_texts,
                 )
                     .chain()
-                    .after(crate::viewport::apply_view_to_camera)
+                    .after(cadrs_app::viewport::apply_view_to_camera)
                     .run_if(in_state(AppState::Document)),
             )
             .add_systems(
@@ -383,12 +393,12 @@ fn deactivate_outside_documents(mut q: Query<&mut Camera, With<DrawingCamera>>) 
 }
 
 /// Turns the sheet camera on for Drawing tabs (and the occluded-scene camera off, as they
-/// share an order: `crate::viewport::occluded_camera_when_drawn`) and hides the Part Studio
+/// share an order: `cadrs_app::viewport::occluded_camera_when_drawn`) and hides the Part Studio
 /// chrome: the feature panel, view ball, the right-edge panel strip and the viewport tools.
 #[allow(clippy::type_complexity)]
 fn sync_drawing_chrome(
     kind: Res<ActiveKind>,
-    eda2d: Res<crate::eda::Eda2d>,
+    eda2d: Res<cadrs_app::eda::Eda2d>,
     mut q_cam: Query<&mut Camera, With<DrawingCamera>>,
     mut q_nodes: ParamSet<(
         Query<(&Name, &mut Node, &mut Visibility)>,
@@ -396,7 +406,7 @@ fn sync_drawing_chrome(
     )>,
 ) {
     let drawing = *kind == ActiveKind::Drawing;
-    // A native board's Schematic or Layout view is flat too (`crate::eda`, its own camera).
+    // A native board's Schematic or Layout view is flat too (`cadrs_app::eda`, its own camera).
     let flat2d = eda2d.flat();
     for mut cam in &mut q_cam {
         if cam.is_active != drawing {
@@ -424,7 +434,7 @@ fn sync_drawing_chrome(
             };
             vis.set_if_neq(v);
         }
-        // The tab bar's view tools (`crate::document`): the bar's room goes to the tabs. A PCB
+        // The tab bar's view tools (`cadrs_app::document`): the bar's room goes to the tabs. A PCB
         // Studio's 3D view keeps View options.
         "view-tools" | "view-tools-divider" | "render-mode" => {
             let pcb = *kind == ActiveKind::PcbStudio && (name.as_str() == "view-tools" || flat2d);
@@ -604,7 +614,7 @@ fn drawing_pointer(
     mut ui: ResMut<DrawingUi>,
     (keys, prefs): (
         Res<ButtonInput<KeyCode>>,
-        Res<crate::preferences_ui::LocalPreferences>,
+        Res<cadrs_app::preferences_ui::LocalPreferences>,
     ),
     mut commands: Commands,
 ) {
@@ -613,7 +623,7 @@ fn drawing_pointer(
         inputs.clear();
         return;
     }
-    let mods = crate::preferences_ui::modifiers(&keys);
+    let mods = cadrs_app::preferences_ui::modifiers(&keys);
     let mouse = prefs.mouse();
     let Some(doc) = doc else {
         return;
@@ -637,10 +647,9 @@ fn drawing_pointer(
                 drag.moved += delta.length();
                 // D2.2, P3E.3: the mouse preference's rotate and pan gestures pan the sheet,
                 // its zoom gestures zoom it about where the drag started.
-                let action =
-                    drag.panning.then_some(drag.button).flatten().and_then(|b| {
-                        mouse.sheet_action(crate::preferences_ui::mouse_button(b), mods)
-                    });
+                let action = drag.panning.then_some(drag.button).flatten().and_then(|b| {
+                    mouse.sheet_action(cadrs_app::preferences_ui::mouse_button(b), mods)
+                });
                 if delta != Vec2::ZERO {
                     match action {
                         Some(SheetAction::Pan) => {
@@ -650,7 +659,7 @@ fn drawing_pointer(
                         Some(SheetAction::Zoom) => {
                             let before = screen_to_sheet(view, area, drag.start);
                             view.ppm = (view.ppm
-                                * crate::viewport::DRAG_ZOOM_PER_PX.powf(-delta.y))
+                                * cadrs_app::viewport::DRAG_ZOOM_PER_PX.powf(-delta.y))
                             .clamp(0.05, 400.0);
                             let after = screen_to_sheet(view, area, drag.start);
                             view.center += before - after;
@@ -665,7 +674,7 @@ fn drawing_pointer(
                 drag.moved = 0.0;
                 if over
                     && matches!(b, PointerButton::Secondary | PointerButton::Middle)
-                    && mouse.navigates_with(crate::preferences_ui::mouse_button(b))
+                    && mouse.navigates_with(cadrs_app::preferences_ui::mouse_button(b))
                 {
                     drag.panning = true;
                     drag.button = Some(b);
@@ -693,7 +702,7 @@ fn drawing_pointer(
             }
             PointerAction::Scroll { unit, y, .. } => {
                 if over {
-                    let lines = crate::preferences_ui::wheel_zoom_lines(Some(&prefs), unit, y);
+                    let lines = cadrs_app::preferences_ui::wheel_zoom_lines(Some(&prefs), unit, y);
                     let before = screen_to_sheet(view, area, pos);
                     view.ppm = (view.ppm * 1.2f32.powf(lines)).clamp(0.05, 400.0);
                     let after = screen_to_sheet(view, area, pos);

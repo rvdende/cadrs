@@ -1,6 +1,6 @@
 //! P3G.1: the drawing **Insert view** browser's Other documents tab and version graph (D13.1,
 //! X14, ER1.1, ER3.5; `external-references.md` ER1.7: "a drawing that must show an older
-//! released revision"). The browser is [`crate::linked`]'s; this module keeps the Insert view
+//! released revision"). The browser is [`cadrs_app::linked`]'s; this module keeps the Insert view
 //! state's lists in step with the source picked:
 //!
 //! - **Current document**: the header's version graph button swaps the list for the graph (Main,
@@ -12,8 +12,6 @@
 //! - **Other documents**: the locations, a document at its newest version (or picked in the
 //!   graph), its studios and assemblies; views of them work the same way.
 
-use std::collections::HashMap;
-
 use bevy::prelude::*;
 use bevy::text::FontWeight;
 use bevy::ui_widgets::Activate;
@@ -23,8 +21,8 @@ use cadrs_ui::{OpenedHeader, TabStripSelect, Theme, ToolButton, VersionGraphSele
 
 use super::DrawingUi;
 use super::view_tools::{BrowserStudio, InsertViewState, ViewTool};
-use crate::linked::{self, GraphPick, Opened, Owner, VersionTarget};
-use crate::{ActiveDocument, AppState};
+use cadrs_app::linked::{self, GraphPick, Opened, Owner, VersionTarget};
+use cadrs_app::{ActiveDocument, AppState};
 
 pub struct ViewLinkedPlugin;
 
@@ -105,7 +103,9 @@ fn sync_sources(world: &mut World, mut last: Local<Option<SourcesKey>>) {
     }
     let st = world.resource::<InsertViewState>().clone();
     // With the background library reads' generation (P3E.2 merge: a read that lands rebuilds).
-    let generation = world.resource::<crate::history_panel::DocLog>().generation
+    let generation = world
+        .resource::<cadrs_app::history_panel::DocLog>()
+        .generation
         + (world.resource::<linked::LibrarySnapshot>().generation << 32);
     let key: SourcesKey = (
         st.source_tab,
@@ -456,6 +456,3 @@ pub fn version_suffix(st: &InsertViewState, r: &ObjectRef) -> Option<String> {
         .any(|(_, s)| s.root.0 == r.element)
         .then(|| src.version_label())
 }
-
-/// Thumbnails are not shown in the drawing browser (as the Current document tab).
-pub type Thumbs = HashMap<cadrs_core::DocumentId, Handle<Image>>;

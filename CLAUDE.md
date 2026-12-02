@@ -101,10 +101,12 @@ Onshape-style CAD in Rust + Bevy (main, 0.21-dev). Notes in `docs/` (tracked): t
 - `cadrs_app` is the app's shared part. An area that can stand apart from it is a crate above
   it, `cadrs_app_<area>`, so an edit there rebuilds that crate and the link, not `cadrs_app`
   (issue #412; `issues/412/PLAN.md` says which are done): `cadrs_app_cam` is the CAM Studio tab
-  (`cadrs_cam` is CAM's maths, without Bevy). `cadrs_app` can't use an area's code: the area's
-  plugin registers what the shared part calls in it (`cadrs_app::areas`: its kind of tab's
-  toolbar and panel, scenario steps, MCP calls), and `crates/cadrs/src/areas.rs` adds the
-  plugin. A test that scans the app's source scans `crates/cadrs_app_*/src` too.
+  (`cadrs_cam` is CAM's maths, without Bevy), `cadrs_app_drawing` the Drawing tab. `cadrs_app`
+  can't use an area's code: the area's plugin registers what the shared part calls in it
+  (`cadrs_app::areas`: its kind of tab's toolbar and panel, scenario steps and `ExpectValue`
+  queries, MCP calls; an area's own hooks, like `cadrs_app::drawing_area`), and
+  `crates/cadrs/src/areas.rs` adds the plugin. A test that scans the app's source scans
+  `crates/cadrs_app_*/src` too.
 - Feature flags (Preferences › Feature flags, `cadrs_core::preferences::FeatureFlags`,
   `cadrs_app::feature_flags`): experimental work ships off for everyone unless they opt in.
   `CADRS_FEATURE_FLAGS=social` turns one on for a run without saving it; a scenario says

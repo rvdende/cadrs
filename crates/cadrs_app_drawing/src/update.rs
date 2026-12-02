@@ -34,8 +34,8 @@ use cadrs_ui::i18n::{tr, tr_with};
 
 use super::active_drawing;
 use super::views::ViewCache;
-use crate::ActiveDocument;
-use crate::viewport::ActiveKind;
+use cadrs_app::ActiveDocument;
+use cadrs_app::viewport::ActiveKind;
 
 pub struct UpdatePlugin;
 
@@ -47,10 +47,10 @@ impl Plugin for UpdatePlugin {
                 (track_workspace, drive_update, sync_update_button)
                     .chain()
                     .before(super::views::ViewsSet)
-                    .run_if(in_state(crate::AppState::Document)),
+                    .run_if(in_state(cadrs_app::AppState::Document)),
             )
             .add_systems(
-                OnExit(crate::AppState::Document),
+                OnExit(cadrs_app::AppState::Document),
                 |mut w: ResMut<Workspace>| *w = Workspace::default(),
             );
     }

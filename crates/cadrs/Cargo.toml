@@ -12,6 +12,7 @@ bevy.workspace = true
 cadrs_app = { workspace = true, default-features = false, features = ["kicad"] }
 # The areas of the app that are crates of their own, above cadrs_app (`areas`).
 cadrs_app_cam.workspace = true
+cadrs_app_drawing.workspace = true
 cadrs_core.workspace = true
 cadrs_harness.workspace = true
 cadrs_net.workspace = true

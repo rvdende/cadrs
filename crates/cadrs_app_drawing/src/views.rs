@@ -25,13 +25,13 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use crate::GizmoGroups;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use bevy::text::FontWeight;
+use cadrs_app::GizmoGroups;
 use cadrs_core::drawing_source::StudioState;
 use cadrs_core::views::{ViewGeometry, ViewRequest};
 use cadrs_core::{ElementId, ElementKind, PartId};
@@ -41,8 +41,8 @@ use cadrs_kernel::ProjCurve;
 use cadrs_ui::Theme;
 
 use super::{DRAWING_LAYER, DrawingUi, active_drawing};
-use crate::ActiveDocument;
-use crate::viewport::ActiveKind;
+use cadrs_app::ActiveDocument;
+use cadrs_app::viewport::ActiveKind;
 
 pub struct ViewsPlugin;
 
@@ -70,10 +70,10 @@ impl Plugin for ViewsPlugin {
                     .chain()
                     .in_set(ViewsSet)
                     .after(super::size_sheet_texts)
-                    .run_if(in_state(crate::AppState::Document)),
+                    .run_if(in_state(cadrs_app::AppState::Document)),
             )
             .add_systems(
-                OnExit(crate::AppState::Document),
+                OnExit(cadrs_app::AppState::Document),
                 |mut c: ResMut<ViewCache>, mut s: ResMut<ViewScene>| {
                     *c = ViewCache::default();
                     *s = ViewScene::default();

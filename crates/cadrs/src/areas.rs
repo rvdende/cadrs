@@ -5,11 +5,12 @@
 
 use bevy::prelude::*;
 
-/// Every area's plugin: the CAM Studio (`cadrs_app_cam`).
+/// Every area's plugin: the CAM Studio (`cadrs_app_cam`) and the Drawing tab
+/// (`cadrs_app_drawing`).
 pub struct AreaPlugins;
 
 impl Plugin for AreaPlugins {
     fn build(&self, app: &mut App) {
-        app.add_plugins(cadrs_app_cam::CamUiPlugin);
+        app.add_plugins((cadrs_app_cam::CamUiPlugin, cadrs_app_drawing::DrawingPlugin));
     }
 }

@@ -48,8 +48,8 @@ use super::annotations::{
 use super::view_tools::edit_drawing;
 use super::views::ViewCache;
 use super::{DrawingUi, active_drawing, current_view, screen_to_sheet, sheet_area};
-use crate::viewport::{ActiveKind, ViewportArea, ViewportRect};
-use crate::{ActiveDocument, AppClock, AppState};
+use cadrs_app::viewport::{ActiveKind, ViewportArea, ViewportRect};
+use cadrs_app::{ActiveDocument, AppClock, AppState};
 
 pub struct NotesPlugin;
 
