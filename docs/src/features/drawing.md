@@ -59,7 +59,9 @@ the sheet. It starts by itself in a new drawing made with **No views**.
 
 - Pick what to show in **Select a part or assembly**, from **Current document** or **Other
   documents**, under **Part Studios** or **Assemblies**.
-- In the **Insert view** card, choose the orientation and the scale.
+- In the **Insert view** card, choose the orientation and the scale. A scale the list doesn't
+  have is typed in the box under it and entered: `1:3`, `2:5`, `0.25`. A view's and a sheet's
+  **Properties** have the same box.
 - A part of a configured Part Studio also lists its configuration's inputs there.
 - The view follows the pointer; click the sheet to place it.
 - The tool then goes on to Projected view from the new view.

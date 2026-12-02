@@ -77,6 +77,7 @@ impl Plugin for ViewToolsPlugin {
                 },
             )
             .add_observer(on_insert_select)
+            .add_observer(on_insert_scale_typed)
             .add_observer(on_insert_check)
             .add_observer(on_browser_tab)
             .add_observer(on_browser_toggle);
@@ -753,6 +754,13 @@ fn insert_card(p: &mut ChildSpawnerCommands, t: &Theme, st: &InsertViewState) {
             }
             let si = list.iter().position(|s| *s == st.scale).unwrap_or(0);
             b.spawn(sc.selected(si).build(t));
+            // Any other ratio, typed (#330).
+            b.spawn(
+                TextInput::new("insert-view-scale-custom")
+                    .placeholder(tr("drawing-scale-custom"))
+                    .width(Val::Percent(100.0))
+                    .build(t),
+            );
             // The display state row is for assemblies' named states (P3B.8): a part has none, so
             // it isn't shown (`ex1-step4.png`). The named position / exploded view stays a stub.
             b.spawn((
@@ -1136,6 +1144,22 @@ fn on_browser_tab(ev: On<TabStripSelect>, q: Query<&Name>, mut state: ResMut<Ins
     {
         state.tab = ev.index;
         state.search.clear();
+    }
+}
+
+/// A scale typed in the card's own box and entered (#330): any ratio, "1:3", "2 : 1", "0.25".
+/// The list then shows it. Taken on Enter, not as it is typed: "1:25" reads as 1:2 on the way.
+fn on_insert_scale_typed(
+    ev: On<cadrs_ui::TextSubmit>,
+    q: Query<&Name>,
+    mut state: ResMut<InsertViewState>,
+) {
+    if q.get(ev.entity)
+        .is_ok_and(|n| n.as_str() == "insert-view-scale-custom-field")
+        && let Some(s) = Scale::parse(&ev.value)
+        && state.scale != s
+    {
+        state.scale = s;
     }
 }
 

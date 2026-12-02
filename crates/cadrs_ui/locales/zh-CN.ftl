@@ -2694,6 +2694,7 @@ drawing-view-menu-remove-broken-out = 移除局部剖视
 drawing-view-properties-title = 视图属性：{ $name }
 drawing-view-props-reference = 参考
 drawing-scale = 比例
+drawing-scale-custom = 或输入比例，例如 1:3
 drawing-view-props-inherited = 继承自父视图
 drawing-sheet = 图纸
 drawing-move-view-to-sheet-title = 将 { $name } 视图移动到图纸
