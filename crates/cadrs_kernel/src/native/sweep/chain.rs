@@ -15,7 +15,7 @@ pub fn sweep_chain(
 ) -> Result<OpResult> {
     let mut joined: Option<Tagged> = None;
     for (profile, spec, law) in pieces {
-        let piece = sweep_law_tagged(k, profile, spec, law)?;
+        let piece = sweep_law_tagged(k, profile, spec, law, &[], None)?;
         joined = Some(match joined {
             None => piece,
             Some(so_far) => match glue(&so_far, &piece) {

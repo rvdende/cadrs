@@ -7,7 +7,7 @@ use cadrs_core::advanced::{LoftFeature, LoftProfile, SweepFeature};
 use cadrs_core::applied::{ChamferFeature, EdgeOrFace, FilletFeature};
 use cadrs_core::document::{
     BodyType, BooleanFeature, BooleanKind, BooleanOp, EndCondition, EndType, ExtrudeFeature,
-    FeatureKind, RevolveFeature, RevolveType,
+    FeatureKind, RegionRef, RevolveFeature, RevolveType,
 };
 use cadrs_core::draft::{DraftStyle, ExtrudeDraft};
 use cadrs_core::ids::PartId;
@@ -48,9 +48,12 @@ impl<'a> Importer<'a> {
             "Loft" => self.part_loft(o),
             "Compound" => self.compound(o),
             "Circle" | "RegularPolygon" | "Line" => self.part_curve(o, t),
+            "Helix" => self.part_helix(o),
+            "Plane" => self.part_plane(o),
             "Face" if !self.shown(&o.name) => Ok(Outcome::Partial(
                 "a face of its sketches: what uses it is given the sketches".into(),
             )),
+            "Face" => self.part_face(o),
             // A shape with no history in FreeCAD either (a STEP file it imported, a shape
             // made by a script): its shape is its translation.
             "Feature" | "FeaturePython" => self.import_shape(&o.name),
@@ -144,6 +147,7 @@ impl<'a> Importer<'a> {
             regions,
             faces,
             sketch,
+            curves,
         } = self.profile_of(&base)?;
         let label = o.label().to_string();
         let (fwd, fwd_e) = self.quantity(o, "LengthFwd", "mm");
@@ -168,8 +172,12 @@ impl<'a> Importer<'a> {
             depth: fwd,
             depth_expr: fwd_e,
             symmetric: o.bool("Symmetric") == Some(true),
+            profile_curves: curves,
             ..ExtrudeFeature::default()
         };
+        if !x.profile_curves.is_empty() {
+            x.body = BodyType::Surface;
+        }
         let dir = vector(o, "Dir").unwrap_or([0.0, 0.0, 1.0]);
         if mode == "Custom" || mode == "Edge" {
             let w = rotate(&self.container_global(&o.name), dir);
@@ -206,22 +214,81 @@ impl<'a> Importer<'a> {
         let of_face = self
             .obj(&base.object)
             .is_some_and(|b| b.type_name == "Part::Face");
+        let drawn_sketch = match &sketch {
+            Some(sk) => self.drawn.get(sk).map(|d| d.feature),
+            // (a plain shape's edges drawn in a sketch)
+            None if x.regions.is_empty() && x.faces.is_empty() => match x.sketches[..] {
+                [f] => Some(f),
+                _ => None,
+            },
+            None => None,
+        };
         if o.bool("Solid") != Some(true)
             && !of_face
-            && let Some(sk) = &sketch
-            && let Some(d) = self.drawn.get(sk)
-            && let Some(geom) = crate::sketch::sketch_of(self, d.feature)
+            && let Some(f) = drawn_sketch
+            && let Some(geom) = crate::sketch::sketch_of(self, f)
         {
             x.curves = geom
                 .curves
                 .iter()
                 .filter(|(_, c)| !c.construction)
-                .map(|(k, _)| (d.feature, k))
+                .map(|(k, _)| (f, k))
                 .collect();
-            x.sketches = vec![d.feature];
+            x.sketches = vec![f];
             x.regions.clear();
         }
         let first = x.flip ^ (o.bool("Reversed") == Some(true));
+        // FreeCAD's simple face maker fills each closed wire, the ones inside others too: the
+        // sketch filled, and each region inside another (a hole of it) again, a solid of its
+        // own overlapping it.
+        let simple = self.obj(&base.object).is_some_and(|b| {
+            b.type_name == "Part::Face"
+                && b.str("FaceMakerClass")
+                    .is_some_and(|c| c.contains("Simple"))
+        });
+        if simple
+            && x.body == BodyType::Solid
+            && x.regions.is_empty()
+            && x.faces.is_empty()
+            && let [f] = x.sketches[..]
+            && let Some(geom) = crate::sketch::sketch_of(self, f)
+        {
+            let regions = cadrs_sketch::region::regions(&geom);
+            let set = |v: &[cadrs_sketch::CurveId]| {
+                let mut v = v.to_vec();
+                v.sort();
+                v
+            };
+            let holes: Vec<Vec<cadrs_sketch::CurveId>> = regions
+                .iter()
+                .flat_map(|r| r.hole_curves.iter().map(|h| set(h)))
+                .collect();
+            let inner: Vec<RegionRef> = regions
+                .iter()
+                .filter(|r| holes.contains(&set(&r.outer_curves)))
+                .map(|r| RegionRef::new(f, r))
+                .collect();
+            if !inner.is_empty() {
+                let mut y = x.clone();
+                y.sketches.clear();
+                y.regions = inner;
+                y.flip = first;
+                let id = self.add_helper(
+                    &format!("{label} inner faces"),
+                    "Extrude",
+                    FeatureKind::Extrude(y),
+                )?;
+                if let Some(e) = self.s.error(self.el, id) {
+                    self.delete(id);
+                    return Err(e);
+                }
+                for p in self.s.parts(self.el).iter().filter(|p| p.id.feature == id) {
+                    self.owner.insert(p.id, o.name.clone());
+                }
+                x.sketches.clear();
+                x.regions = regions.iter().map(|r| RegionRef::new(f, r)).collect();
+            }
+        }
         // Tapered both ways: each side its own taper, the forward one a helper the back one
         // is added to.
         if !x.symmetric && rev.abs() > 1e-12 && (taper.abs() > 1e-12 || taper_rev.abs() > 1e-12) {
@@ -294,6 +361,7 @@ impl<'a> Importer<'a> {
             regions,
             faces,
             sketch,
+            ..
         } = self.profile_of(&src)?;
         let drawn = sketch.as_ref().and_then(|s| self.drawn.get(s).cloned());
         let label = o.label().to_string();
@@ -459,9 +527,10 @@ impl<'a> Importer<'a> {
 
     fn part_sweep(&mut self, o: &Object) -> Result<Outcome, String> {
         let sections = o.links("Sections").to_vec();
-        if sections.len() != 1 {
-            return Err("cadrs's sweep takes one profile".into());
+        if sections.is_empty() {
+            return Err("it has no profile".into());
         }
+        let more = self.section_sketches(&sections[1..])?;
         let Profile {
             sketches,
             regions,
@@ -481,10 +550,12 @@ impl<'a> Importer<'a> {
             } else {
                 BodyType::Surface
             },
+            sections: more,
             ..SweepFeature::default()
         };
-        let note = (o.bool("Frenet") == Some(true))
-            .then(|| "its Frenet orientation is taken as cadrs's default".to_string());
+        // (Frenet: cadrs's frames are Frenet's on a plane and along a helix, and the check
+        // says where they differ.)
+        let note = None;
         self.settle(
             &o.name,
             "Sweep",
@@ -572,16 +643,15 @@ impl<'a> Importer<'a> {
     /// link puts it; a link array's each element.
     pub(crate) fn link(&mut self, o: &Object) -> Result<Outcome, String> {
         let l = o.link("LinkedObject").ok_or("it links nothing")?.clone();
-        if l.file.is_some() {
-            return Err(format!("it links {} in another file", l.object));
+        if let Some(file) = &l.file {
+            return self.external_link(o, file, &l.object);
         }
-        if o.f64("Scale").is_some_and(|s| (s - 1.0).abs() > 1e-12)
-            || vector(o, "ScaleVector").is_some_and(|v| v.iter().any(|x| (x - 1.0).abs() > 1e-12))
-        {
-            return Err("a scaled link has no cadrs counterpart".into());
-        }
+        let scale = vector(o, "ScaleVector")
+            .or_else(|| o.f64("Scale").map(|s| [s; 3]))
+            .unwrap_or([1.0; 3]);
+        let scaled = scale.iter().any(|x| (x - 1.0).abs() > 1e-12);
         let target = l.object.clone();
-        let parts: Vec<PartId> = self
+        let mut parts: Vec<PartId> = self
             .parts_in(&target)
             .into_iter()
             .filter(|p| self.s.parts(self.el).iter().any(|x| x.id == *p))
@@ -611,31 +681,105 @@ impl<'a> Importer<'a> {
             .iter()
             .filter_map(|p| self.owner.get(p).cloned())
             .collect();
+        // A scaled link: a copy scaled about the model's origin (along the linked object's own
+        // axes, which a scale along all three equally or an unturned object makes the model's),
+        // then moved as the link puts it, (1 − s)·P on where the object's origin P went.
+        let mut shift = [0.0; 3];
+        if scaled {
+            let uniform = scale.iter().all(|x| (x - scale[0]).abs() < 1e-12);
+            if !uniform && !target_g.rotation_is_identity(1e-12) {
+                return Err(
+                    "a link scaled unevenly along turned axes has no cadrs counterpart".into(),
+                );
+            }
+            use cadrs_core::transform::{TransformFeature, TransformType};
+            let x = if uniform {
+                TransformFeature {
+                    transform_type: TransformType::ScaleUniformly,
+                    parts: parts.clone(),
+                    copy: true,
+                    scale: scale[0],
+                    scale_expr: fmt_num(scale[0]),
+                    ..TransformFeature::default()
+                }
+            } else {
+                TransformFeature {
+                    transform_type: TransformType::ScaleXyz,
+                    parts: parts.clone(),
+                    copy: true,
+                    scale_xyz: scale,
+                    scale_xyz_expr: scale.map(fmt_num),
+                    ..TransformFeature::default()
+                }
+            };
+            let id = self.add_helper(
+                &format!("{label} scaled"),
+                "Transform",
+                FeatureKind::Transform(x),
+            )?;
+            if let Some(e) = self.s.error(self.el, id) {
+                self.delete(id);
+                return Err(e);
+            }
+            parts = self
+                .s
+                .parts(self.el)
+                .iter()
+                .filter(|p| p.id.feature == id)
+                .map(|p| p.id)
+                .collect();
+            let p = target_g.position;
+            shift = [0, 1, 2].map(|i| (1.0 - scale[i]) * p[i]);
+        }
         let mut first = true;
+        let last = places.len().saturating_sub(1);
         for (k, place) in places.iter().enumerate() {
-            let m = place.multiply(&target_g.inverse());
-            let copies = self.copy_moved(o, &label, k, &parts, &m, first)?;
+            let m = place
+                .multiply(&target_g.inverse())
+                .multiply(&crate::reader::Placement::translation(shift));
+            // (the scaled copy itself goes to the last place)
+            let copy = !(scaled && k == last);
+            let copies = self.copy_moved(o, &label, k, &parts, &m, first, copy)?;
             first = false;
             for p in copies {
                 self.part_of.entry(o.name.clone()).or_insert(p);
                 self.owner.insert(p, o.name.clone());
             }
-            // (what FreeCAD shows there: the linked shapes, moved)
+            // (what FreeCAD shows there: the linked shapes (a linked link's), moved and scaled)
+            let here = compose(&map_of(&m), &stretch(scale));
+            let mut seen = std::collections::HashSet::new();
             for n in &owners {
                 let shown = self
                     .body_of(n)
                     .map_or_else(|| n.clone(), |b| b.name.clone());
-                if let Some(st) = self.stored(&shown)
-                    && let Some(sh) = moved_shape(&st, &m)
-                {
-                    self.link_shapes.entry(o.name.clone()).or_default().push(sh);
+                if !seen.insert(shown.clone()) {
+                    continue;
+                }
+                let sources = match self.link_sources.get(&shown) {
+                    Some(v) => v.clone(),
+                    None => self
+                        .stored(&shown)
+                        .map(|st| vec![(st, map_of(&crate::reader::Placement::IDENTITY))])
+                        .unwrap_or_default(),
+                };
+                for (st, inner) in sources {
+                    let total = compose(&here, &inner);
+                    if let Some(sh) = mapped_shape(&st, &total) {
+                        self.link_shapes.entry(o.name.clone()).or_default().push(sh);
+                    }
+                    self.link_sources
+                        .entry(o.name.clone())
+                        .or_default()
+                        .push((st, total));
                 }
             }
         }
         Ok(Outcome::Built)
     }
 
-    /// Copies of `parts` moved by `m` (a turn about the origin, then a shift): the copies.
+    /// Copies of `parts` moved by `m` (a turn about the origin, then a shift): the copies (or,
+    /// not `copy`, the parts themselves moved).
+    #[allow(clippy::too_many_arguments)]
     fn copy_moved(
         &mut self,
         o: &Object,
@@ -644,6 +788,7 @@ impl<'a> Importer<'a> {
         parts: &[PartId],
         m: &crate::reader::Placement,
         first: bool,
+        copy: bool,
     ) -> Result<Vec<PartId>, String> {
         let suffix = if k == 0 {
             String::new()
@@ -681,7 +826,7 @@ impl<'a> Importer<'a> {
                 TransformFeature {
                     transform_type: TransformType::Rotate,
                     parts: parts.to_vec(),
-                    copy: true,
+                    copy,
                     axis: Some(a),
                     angle: deg,
                     angle_expr: crate::geom::deg(deg),
@@ -690,14 +835,14 @@ impl<'a> Importer<'a> {
                 },
                 "",
             )?;
-            copies = Some(made(self, id));
+            copies = Some(if copy { made(self, id) } else { parts.to_vec() });
         }
         let t = m.position;
         if t.iter().any(|v| v.abs() > 1e-12) || copies.is_none() {
             let x = TransformFeature {
                 transform_type: TransformType::TranslateXyz,
                 parts: copies.clone().unwrap_or_else(|| parts.to_vec()),
-                copy: copies.is_none(),
+                copy: copy && copies.is_none(),
                 dx: t[0],
                 dx_expr: mm(t[0]),
                 dy: t[1],
@@ -709,7 +854,7 @@ impl<'a> Importer<'a> {
             let what = if copies.is_some() { " move" } else { "" };
             let id = add(self, x, what)?;
             if copies.is_none() {
-                copies = Some(made(self, id));
+                copies = Some(if copy { made(self, id) } else { parts.to_vec() });
             }
         }
         Ok(copies.unwrap_or_default())
@@ -814,8 +959,40 @@ impl<'a> Importer<'a> {
 }
 
 /// `st`'s measures with its mesh moved by `m`.
-fn moved_shape(st: &crate::studio::Stored, m: &crate::reader::Placement) -> Option<crate::Shape> {
+/// An affine map: rows of its linear part, and its shift.
+pub(crate) type Map3 = ([[f64; 3]; 3], [f64; 3]);
+
+/// A placement as a map.
+fn map_of(p: &crate::reader::Placement) -> Map3 {
+    let c = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|e| rotate(p, e));
+    ([0, 1, 2].map(|i| [c[0][i], c[1][i], c[2][i]]), p.position)
+}
+
+/// A stretch by `s` along the model's axes.
+fn stretch(s: [f64; 3]) -> Map3 {
+    (
+        [[s[0], 0.0, 0.0], [0.0, s[1], 0.0], [0.0, 0.0, s[2]]],
+        [0.0; 3],
+    )
+}
+
+/// `a` after `b`.
+fn compose(a: &Map3, b: &Map3) -> Map3 {
+    let m = [0, 1, 2].map(|i| [0, 1, 2].map(|j| (0..3).map(|k| a.0[i][k] * b.0[k][j]).sum()));
+    (m, map_point(a, b.1))
+}
+
+fn map_point(m: &Map3, p: [f64; 3]) -> [f64; 3] {
+    [0, 1, 2].map(|i| (0..3).map(|k| m.0[i][k] * p[k]).sum::<f64>() + m.1[i])
+}
+
+/// FreeCAD's stored shape under `m`: its extent from its mesh, its volume (area) by how much
+/// the map stretches.
+fn mapped_shape(st: &crate::studio::Stored, m: &Map3) -> Option<crate::Shape> {
     let mut sh = st.shape?;
+    if st.tris.is_empty() {
+        return None;
+    }
     let mut bbox = [
         f64::INFINITY,
         f64::INFINITY,
@@ -826,16 +1003,463 @@ fn moved_shape(st: &crate::studio::Stored, m: &crate::reader::Placement) -> Opti
     ];
     for t in &st.tris {
         for p in t {
-            let q = m.apply(*p);
+            let q = map_point(m, *p);
             for k in 0..3 {
                 bbox[k] = bbox[k].min(q[k]);
                 bbox[k + 3] = bbox[k + 3].max(q[k]);
             }
         }
     }
-    if st.tris.is_empty() {
-        return None;
+    let a = m.0;
+    let det = (a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1])
+        - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
+        + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]))
+        .abs();
+    let k2 = det.powf(2.0 / 3.0);
+    if sh.sheet {
+        sh.volume *= k2;
+    } else {
+        sh.volume *= det;
     }
+    sh.area *= k2;
     sh.bbox = bbox;
     Some(sh)
+}
+
+impl Importer<'_> {
+    /// A Part::Helix: a cadrs Helix about its placement's Z axis, from its X axis.
+    pub(crate) fn part_helix(&mut self, o: &Object) -> Result<Outcome, String> {
+        use cadrs_core::surfacing::{HelixFeature, HelixPath, HelixType};
+        let label = o.label().to_string();
+        let g = self.global(&o.name);
+        let base = g.apply([0.0; 3]);
+        let d = rotate(&g, [0.0, 0.0, 1.0]);
+        let (axis, against) = self.helper_axis(base, d, &label)?;
+        let (pitch, pitch_e) = self.quantity(o, "Pitch", "mm");
+        let (height, height_e) = self.quantity(o, "Height", "mm");
+        let (radius, radius_e) = self.quantity(o, "Radius", "mm");
+        let (taper, taper_e) = self.quantity(o, "Angle", "deg");
+        // Where it starts: its X axis, as an angle from cadrs's reference direction about the
+        // axis (the global X made square to it).
+        let xl = rotate(&g, [1.0, 0.0, 0.0]);
+        let any = if crate::geom::dot(d, [1.0, 0.0, 0.0]).abs() < 1.0 - 1e-6 {
+            [1.0, 0.0, 0.0]
+        } else {
+            [0.0, 1.0, 0.0]
+        };
+        let xr = unit(crate::geom::sub(
+            any,
+            crate::geom::scale(d, crate::geom::dot(any, d)),
+        ))
+        .ok_or("a zero axis")?;
+        let start = crate::geom::dot(cross(xr, xl), d)
+            .atan2(crate::geom::dot(xr, xl))
+            .to_degrees();
+        let left = self.enum_text(o, "LocalCoord").starts_with("Left");
+        let x = HelixFeature {
+            helix_type: HelixType::Axis,
+            axis: Some(axis),
+            path: HelixPath::Pitch,
+            revolutions: height / pitch.max(1e-9),
+            revolutions_expr: fmt_num(height / pitch.max(1e-9)),
+            pitch,
+            pitch_expr: pitch_e,
+            height,
+            height_expr: height_e,
+            radius,
+            radius_expr: radius_e,
+            start_angle: start,
+            start_angle_expr: format!("{} deg", fmt_num(start)),
+            clockwise: !left,
+            flip: against,
+            taper,
+            taper_expr: if taper.abs() > 1e-12 {
+                taper_e
+            } else {
+                String::new()
+            },
+            ..HelixFeature::default()
+        };
+        let id = self.add(&o.name, "Helix", FeatureKind::Helix(x))?;
+        match self.s.error(self.el, id) {
+            Some(e) => Err(e),
+            None => Ok(Outcome::Built),
+        }
+    }
+
+    /// A plain shape's loose edges (it has no faces) as a profile: a sketch on their plane when
+    /// they are lines and arcs in one, else a 3D sketch of them. None for a shape with faces.
+    pub(crate) fn edge_profile(&mut self, name: &str) -> Result<Option<Profile>, String> {
+        use crate::geom::{dot, norm, scale, sub};
+        use cadrs_kernel::exchange::FreeCurve;
+        let Some(bytes) = self.fc.shape_data(name).map_err(|e| e.to_string())? else {
+            return Ok(None);
+        };
+        if self.stored(name).is_some_and(|s| s.shape.is_some()) {
+            return Ok(None);
+        }
+        let Ok(curves) = cadrs_kernel::exchange::occt_free_curves(&bytes) else {
+            return Ok(None);
+        };
+        if curves.is_empty() {
+            return Ok(None);
+        }
+        let g = self.container_global(name);
+        let at = |p: [f64; 3]| g.apply(p);
+        let dir = |v: [f64; 3]| rotate(&g, v);
+        let label = format!("{} edges", self.label_of(name));
+        // Their plane: through their points, square to the arcs' axes and the lines' span.
+        let mut pts: Vec<[f64; 3]> = Vec::new();
+        let mut normal: Option<[f64; 3]> = None;
+        let mut flat = true;
+        for c in &curves {
+            match c {
+                FreeCurve::Line(a, b) => pts.extend([at(*a), at(*b)]),
+                FreeCurve::Arc {
+                    center,
+                    x,
+                    y,
+                    radius,
+                    ..
+                } => {
+                    let (x, y) = (dir(*x), dir(*y));
+                    let c0 = at(*center);
+                    pts.extend([
+                        c0,
+                        crate::geom::add(c0, scale(x, *radius)),
+                        crate::geom::add(c0, scale(y, *radius)),
+                    ]);
+                    normal.get_or_insert(cross(x, y));
+                }
+                FreeCurve::Spline(_) => flat = false,
+            }
+        }
+        if flat && normal.is_none() {
+            let o = pts[0];
+            'find: for (i, a) in pts.iter().enumerate() {
+                for b in &pts[i + 1..] {
+                    let n = cross(sub(*a, o), sub(*b, o));
+                    if norm(n) > 1e-6 * (1.0 + norm(sub(*a, o)) * norm(sub(*b, o))) {
+                        normal = Some(n);
+                        break 'find;
+                    }
+                }
+            }
+        }
+        let plane = normal
+            .and_then(unit)
+            .filter(|n| flat && pts.iter().all(|p| dot(sub(*p, pts[0]), *n).abs() < 1e-7));
+        if let Some(n) = plane {
+            let any = if n[0].abs() < 0.9 {
+                [1.0, 0.0, 0.0]
+            } else {
+                [0.0, 1.0, 0.0]
+            };
+            let x = unit(sub(any, scale(n, dot(any, n)))).ok_or("a zero normal")?;
+            let frame = Frame {
+                origin: pts[0],
+                x,
+                y: cross(n, x),
+            };
+            let f = self.helper_sketch(&frame, &label)?;
+            let to2 = |p: [f64; 3]| {
+                let w = sub(p, frame.origin);
+                Vec2::new(dot(w, frame.x), dot(w, frame.y))
+            };
+            for c in &curves {
+                let op = match c {
+                    FreeCurve::Line(a, b) => SketchOp::AddPolyline {
+                        points: vec![to2(at(*a)), to2(at(*b))],
+                        closed: false,
+                        construction: false,
+                        label: "Add line",
+                    },
+                    FreeCurve::Arc {
+                        center,
+                        x,
+                        y,
+                        radius,
+                        t0,
+                        t1,
+                    } => {
+                        let (cx, cy) = (dir(*x), dir(*y));
+                        let c0 = at(*center);
+                        if (t1 - t0).abs() >= std::f64::consts::TAU - 1e-9 {
+                            SketchOp::AddCircle {
+                                center: to2(c0),
+                                radius: *radius,
+                                construction: false,
+                            }
+                        } else {
+                            let p = |t: f64| {
+                                crate::geom::add(
+                                    c0,
+                                    crate::geom::add(
+                                        scale(cx, radius * t.cos()),
+                                        scale(cy, radius * t.sin()),
+                                    ),
+                                )
+                            };
+                            // (counter-clockwise about the sketch's normal)
+                            let (s, e) = if dot(cross(cx, cy), n) > 0.0 {
+                                (*t0, *t1)
+                            } else {
+                                (*t1, *t0)
+                            };
+                            SketchOp::AddArc {
+                                center: to2(c0),
+                                start: to2(p(s)),
+                                end: to2(p(e)),
+                                construction: false,
+                            }
+                        }
+                    }
+                    FreeCurve::Spline(_) => unreachable!("a flat shape of lines and arcs"),
+                };
+                self.add_curve(f, op)?.ok_or("an edge was not drawn")?;
+            }
+            return Ok(Some(Profile {
+                sketches: vec![f],
+                ..Profile::default()
+            }));
+        }
+        use cadrs_core::sketch3d::{Sketch3dCurve, Sketch3dFeature};
+        let mut x = Sketch3dFeature::default();
+        for c in &curves {
+            x.curves.push(match c {
+                FreeCurve::Line(a, b) => Sketch3dCurve::Line {
+                    start: at(*a),
+                    end: at(*b),
+                },
+                FreeCurve::Arc {
+                    center,
+                    x: cx,
+                    y: cy,
+                    radius,
+                    t0,
+                    t1,
+                } => {
+                    let (cx, cy, c0) = (dir(*cx), dir(*cy), at(*center));
+                    if (t1 - t0).abs() >= std::f64::consts::TAU - 1e-9 {
+                        Sketch3dCurve::Circle {
+                            center: c0,
+                            normal: cross(cx, cy),
+                            radius: *radius,
+                        }
+                    } else {
+                        let p = |t: f64| {
+                            crate::geom::add(
+                                c0,
+                                crate::geom::add(
+                                    scale(cx, radius * t.cos()),
+                                    scale(cy, radius * t.sin()),
+                                ),
+                            )
+                        };
+                        Sketch3dCurve::Arc {
+                            start: p(*t0),
+                            mid: p((t0 + t1) / 2.0),
+                            end: p(*t1),
+                        }
+                    }
+                }
+                FreeCurve::Spline(b) => {
+                    let mut b = b.clone();
+                    for q in &mut b.poles {
+                        let w = at([q.x, q.y, q.z]);
+                        *q = nalgebra::Point3::new(w[0], w[1], w[2]);
+                    }
+                    Sketch3dCurve::Bspline(b)
+                }
+            });
+        }
+        let f = self.add_helper(&label, "3D sketch", FeatureKind::Sketch3d(x))?;
+        if let Some(e) = self.s.error(self.el, f) {
+            self.delete(f);
+            return Err(e);
+        }
+        Ok(Some(Profile {
+            curves: vec![cadrs_core::advanced::PathRef::Curve(f)],
+            ..Profile::default()
+        }))
+    }
+}
+
+impl Importer<'_> {
+    /// A Part::Plane: its Length × Width rectangle in a sketch at its placement, filled.
+    pub(crate) fn part_plane(&mut self, o: &Object) -> Result<Outcome, String> {
+        let g = Frame::of(&self.global(&o.name));
+        let label = o.label().to_string();
+        let (l, l_e) = self.quantity(o, "Length", "mm");
+        let (w, w_e) = self.quantity(o, "Width", "mm");
+        let f = self.helper_sketch(&g, &format!("{label} sketch"))?;
+        let e = self.polygon(
+            f,
+            &[
+                Vec2::new(0.0, 0.0),
+                Vec2::new(l, 0.0),
+                Vec2::new(l, w),
+                Vec2::new(0.0, w),
+            ],
+        )?;
+        if e.len() == 4 {
+            self.rect_constraints(f, &e, &l_e, &w_e);
+        }
+        self.fill_sketches(o, &[f])
+    }
+
+    /// A Part::Face shown (one hidden is its sketches to what uses it): each sketch's closed
+    /// loop filled.
+    pub(crate) fn part_face(&mut self, o: &Object) -> Result<Outcome, String> {
+        let mut sketches = Vec::new();
+        for s in o.links("Sources").to_vec() {
+            let p = self.profile_of(&crate::reader::LinkRef {
+                object: s.object.clone(),
+                file: None,
+                subs: Vec::new(),
+            })?;
+            if !p.faces.is_empty() || !p.curves.is_empty() {
+                return Err("a face of faces or curves in space has no cadrs counterpart".into());
+            }
+            sketches.extend(p.sketches);
+            for r in p.regions {
+                if !sketches.contains(&r.sketch) {
+                    sketches.push(r.sketch);
+                }
+            }
+        }
+        self.fill_sketches(o, &sketches)
+    }
+
+    /// A Fill of each sketch's curves (one closed loop each), as `o`'s result.
+    fn fill_sketches(
+        &mut self,
+        o: &Object,
+        sketches: &[cadrs_core::ids::FeatureId],
+    ) -> Result<Outcome, String> {
+        use cadrs_core::surfacing::{Continuity, FillEdge, FillFeature};
+        let mut readings = Vec::new();
+        let mut fills = Vec::new();
+        for &f in sketches {
+            let geom = crate::sketch::sketch_of(self, f).ok_or("its sketch is not drawn")?;
+            let edges: Vec<FillEdge> = geom
+                .curves
+                .iter()
+                .filter(|(_, c)| !c.construction)
+                .map(|(curve, _)| FillEdge::SketchCurve { sketch: f, curve })
+                .collect();
+            fills.push(FillFeature {
+                continuity: vec![Continuity::Position; edges.len()],
+                edges,
+                ..FillFeature::default()
+            });
+        }
+        let last = fills.pop().ok_or("it has no sketch to fill")?;
+        let label = o.label().to_string();
+        for (i, x) in fills.into_iter().enumerate() {
+            let id =
+                self.add_helper(&format!("{label} {}", i + 1), "Fill", FeatureKind::Fill(x))?;
+            if let Some(e) = self.s.error(self.el, id) {
+                self.delete(id);
+                return Err(e);
+            }
+            for p in self.s.parts(self.el).iter().filter(|p| p.id.feature == id) {
+                self.owner.insert(p.id, o.name.clone());
+            }
+        }
+        readings.push(FeatureKind::Fill(last));
+        self.settle(&o.name, "Fill", readings, Dest::New, Vec::new(), None)
+    }
+}
+
+impl Importer<'_> {
+    /// A link to an object of another file: its shape (a Body's, or an App::Part's contents')
+    /// as FreeCAD stored it there, imported where the link puts it.
+    fn external_link(&mut self, o: &Object, file: &str, target: &str) -> Result<Outcome, String> {
+        use crate::reader::Placement;
+        let other = match self.other_files.get(file) {
+            Some(f) => f.clone(),
+            None => {
+                let f = (self.linked)(file)
+                    .and_then(|b| crate::reader::FcstdFile::from_bytes(b).ok())
+                    .map(std::rc::Rc::new);
+                self.other_files.insert(file.to_string(), f.clone());
+                f
+            }
+        };
+        let other =
+            other.ok_or_else(|| format!("it links {target} in {file}, which was not found"))?;
+        let doc = &other.document;
+        let find = |n: &str| doc.objects.iter().find(|x| x.name == n);
+        let t = find(target).ok_or_else(|| format!("{file} has no {target}"))?;
+        // (each shape with where it sits in the linked object's frame)
+        let mut shapes: Vec<(Vec<u8>, Placement)> = Vec::new();
+        let own = t.placement().unwrap_or_default();
+        if let Some(b) = other.shape_data(target).ok().flatten() {
+            // (a Body's shape carries its placement: back to the Body's frame)
+            shapes.push((b, own.inverse()));
+        } else {
+            let mut stack: Vec<(String, Placement)> = t
+                .links("Group")
+                .iter()
+                .map(|c| (c.object.clone(), Placement::IDENTITY))
+                .collect();
+            while let Some((n, at)) = stack.pop() {
+                let Some(c) = find(&n) else { continue };
+                if c.type_name == "App::Part" || c.type_name == "App::DocumentObjectGroup" {
+                    let p = at.multiply(&c.placement().unwrap_or_default());
+                    stack.extend(c.links("Group").iter().map(|g| (g.object.clone(), p)));
+                    continue;
+                }
+                // (a body's features are in its shape; its sketches and origin show nothing)
+                if c.type_name.starts_with("App::Origin")
+                    || c.type_name.starts_with("Sketcher::")
+                    || doc.objects.iter().any(|b| {
+                        b.type_name == "PartDesign::Body"
+                            && b.links("Group").iter().any(|g| g.object == n)
+                    })
+                {
+                    continue;
+                }
+                if let Some(b) = other.shape_data(&n).ok().flatten() {
+                    shapes.push((b, at));
+                }
+            }
+        }
+        if shapes.is_empty() {
+            return Err(format!("{file}'s {target} stores no shape"));
+        }
+        let here = self.global(&o.name);
+        let label = o.label().to_string();
+        let tlabel = t.label().to_string();
+        for (k, (bytes, inner)) in shapes.into_iter().enumerate() {
+            let place = here.multiply(&inner);
+            if let Ok(st) = crate::studio::Stored::read(bytes.clone(), &place)
+                && let Some(sh) = st.shape
+            {
+                self.link_shapes.entry(o.name.clone()).or_default().push(sh);
+            }
+            let mut x =
+                cadrs_core::import::ImportFeature::from_file(&format!("{tlabel}.brp"), bytes)?;
+            if !place.is_identity(1e-12) {
+                x.placement = Some((place.position, place.rotation));
+            }
+            let kind = FeatureKind::Import(x);
+            let id = if k == 0 {
+                self.add(&o.name, "Import", kind)?
+            } else {
+                self.add_helper(&format!("{label} {}", k + 1), "Import", kind)?
+            };
+            if let Some(e) = self.s.error(self.el, id) {
+                return Err(e);
+            }
+            for p in self.s.parts(self.el).iter().filter(|p| p.id.feature == id) {
+                self.part_of.entry(o.name.clone()).or_insert(p.id);
+                self.owner.insert(p.id, o.name.clone());
+            }
+        }
+        Ok(Outcome::Partial(format!(
+            "links {tlabel} in {file}: its shape comes in (its history is that file's)"
+        )))
+    }
 }

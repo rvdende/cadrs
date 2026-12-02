@@ -15,6 +15,48 @@ pub(crate) fn translate(
     Some(match e {
         Expr::Number(n) => fmt_num(*n),
         Expr::WithUnit(x, units) => {
+            // (masses: plain numbers of kilograms, cadrs's variables having no mass)
+            let mass = |n: &str| match n {
+                "kg" => Some(1.0),
+                "g" => Some(0.001),
+                "mg" => Some(1e-6),
+                "t" => Some(1000.0),
+                "lb" | "lbm" => Some(0.453_592_37),
+                "oz" => Some(0.028_349_523_125),
+                _ => None,
+            };
+            if let [u] = &units[..]
+                && u.power == 1
+                && let Some(k) = mass(&u.name)
+            {
+                return Some(match x.as_ref() {
+                    Expr::Number(n) => fmt_num(n * k),
+                    other => format!("(({}) * {})", translate(other, name)?, fmt_num(k)),
+                });
+            }
+            // (a unit raised to a power, or several: their product, each as (1 unit) ^ power)
+            if units.len() > 1 || units.iter().any(|u| u.power != 1) {
+                let mut factors = Vec::new();
+                for u in units {
+                    let n = match u.name.as_str() {
+                        "mm" | "cm" | "m" | "km" | "in" | "ft" | "deg" | "rad" => u.name.as_str(),
+                        "\"" => "in",
+                        "'" => "ft",
+                        "°" => "deg",
+                        _ => return None,
+                    };
+                    factors.push(if u.power == 1 {
+                        format!("1 {n}")
+                    } else {
+                        format!("(1 {n}) ^ ({})", u.power)
+                    });
+                }
+                let inner = match x.as_ref() {
+                    Expr::Number(n) => fmt_num(*n),
+                    other => translate(other, name)?,
+                };
+                return Some(format!("(({inner}) * {})", factors.join(" * ")));
+            }
             let mut unit = String::new();
             for u in units {
                 let n = match u.name.as_str() {
@@ -119,10 +161,7 @@ pub(crate) fn translate(
                 ("mod", 2) => format!("(({0}) - floor(({0}) / ({1})) * ({1}))", args[0], args[1]),
                 ("hypot", 2) => format!("sqrt(({0}) ^ 2 + ({1}) ^ 2)", args[0], args[1]),
                 ("cath", 2) => format!("sqrt(({0}) ^ 2 - ({1}) ^ 2)", args[0], args[1]),
-                ("cbrt", 1) => format!(
-                    "(({0}) < 0 ? -1 * ((-1 * ({0})) ^ (1 / 3)) : ({0}) ^ (1 / 3))",
-                    args[0]
-                ),
+                ("cbrt", 1) => format!("cbrt({})", args[0]),
                 ("sinh", 1) => format!("((exp({0}) - exp(-1 * ({0}))) / 2)", args[0]),
                 ("cosh", 1) => format!("((exp({0}) + exp(-1 * ({0}))) / 2)", args[0]),
                 ("tanh", 1) => format!(
@@ -203,6 +242,14 @@ mod tests {
         assert_eq!(t("=sin(30)").as_deref(), Some("sin(30)"));
         assert_eq!(t("max(1; 2; 3)").as_deref(), Some("max(max(1, 2), 3)"));
         assert_eq!(t("pi").as_deref(), Some("pi"));
+        // (unit powers, masses as kilograms, and cbrt, each giving what cadrs evaluates)
+        let units = cadrs_sketch::units::Units::new(cadrs_sketch::units::LengthUnit::Millimeter, 3);
+        let eval = |s: &str, q| units.eval(&t(s).unwrap(), q).unwrap();
+        use cadrs_sketch::units::Quantity;
+        assert!((eval("sqrt(16 (mm ^ 2))", Quantity::Length) - 4.0).abs() < 1e-9);
+        assert!((eval("cbrt(-8 (mm ^ 3))", Quantity::Length) + 2.0).abs() < 1e-9);
+        assert_eq!(t("10 kg").as_deref(), Some("10"));
+        assert_eq!(t("500 mg").as_deref(), Some("0.0005"));
         let _ = Component::Index(0);
     }
 }

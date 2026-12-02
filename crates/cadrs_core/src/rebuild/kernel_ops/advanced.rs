@@ -464,7 +464,11 @@ impl Rebuilder {
                     .lock_direction
                     .as_ref()
                     .ok_or("Select a direction to lock")?;
-                SweepControl::LockDirection(self.direction(before, state, d)?)
+                let d = self.direction(before, state, d)?;
+                match x.lock_style {
+                    crate::advanced::LockStyle::Square => SweepControl::LockDirection(d),
+                    crate::advanced::LockStyle::Tilted => SweepControl::LockBinormal(d),
+                }
             }
             ProfileControl::LockFaces => {
                 return Err("Lock profile faces sweeps a profile of curves".into());
@@ -508,6 +512,23 @@ impl Rebuilder {
             };
             law.twist = t.radians(length);
         }
+        // Sections: each sketch's regions, one profile.
+        let mut sections: Vec<cadrs_kernel::Profile> = Vec::new();
+        for s in &x.sections {
+            let (g, _) = sweep_groups(before, &[], &[*s], BodyType::Solid);
+            let [g] = &g[..] else {
+                return Err("A section must be one closed profile".into());
+            };
+            sections.push(crate::brep::profile(g));
+        }
+        let aux = if x.auxiliary.is_empty() {
+            None
+        } else {
+            Some(self.path_curves(before, state, &x.auxiliary)?)
+        };
+        if (!sections.is_empty() || aux.is_some()) && sweeps.len() != 1 {
+            return Err("A sweep through sections sweeps one profile".into());
+        }
         let mut made: Vec<(BodyId, BodyNames)> = Vec::new();
         for (profile, inputs) in &sweeps {
             let spec = SweepSpec {
@@ -517,11 +538,15 @@ impl Rebuilder {
                 corners: Default::default(),
                 faces: inputs.clone(),
             };
-            match self
-                .kernel
-                .sweep_with_law(profile, &spec, &law)
-                .and_then(|r| self.name_new(state, op, &r))
-            {
+            let swept = if let Some(aux) = &aux {
+                self.kernel
+                    .sweep_auxiliary(profile, &spec, &sections, aux, x.auxiliary_curvilinear)
+            } else if sections.is_empty() {
+                self.kernel.sweep_with_law(profile, &spec, &law)
+            } else {
+                self.kernel.sweep_sections(profile, &spec, &sections)
+            };
+            match swept.and_then(|r| self.name_new(state, op, &r)) {
                 Ok(b) => made.push(b),
                 Err(err) => {
                     for (b, _) in made {

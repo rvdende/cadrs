@@ -281,8 +281,14 @@ pub(crate) fn name(kind: &FeatureKind) -> Option<&'static str> {
 pub(crate) fn layout(kind: &FeatureKind) -> Option<String> {
     match kind {
         FeatureKind::Transform(x) => Some(format!(
-            "transform {:?} {} {} {} {:?} {}",
-            x.transform_type, x.copy, x.flip, x.flip_primary, x.secondary, x.scale_centroid
+            "transform {:?} {} {} {} {:?} {} {}",
+            x.transform_type,
+            x.copy,
+            x.flip,
+            x.flip_primary,
+            x.secondary,
+            x.scale_centroid,
+            x.scale_local
         )),
         k => crate::thread_ui::layout(k),
     }
@@ -456,6 +462,13 @@ fn scale_about(
             items_of(Role::TransformScalePoint),
             active,
         );
+        if x.transform_type == TransformType::ScaleXyz {
+            b.spawn(
+                OptionRow::new("transform-scale-local", tr("model-transform-scale-local"))
+                    .checked(x.scale_local)
+                    .build(t),
+            );
+        }
     }
 }
 
@@ -705,7 +718,9 @@ pub(crate) fn select(k: &mut FeatureKind, role: Role, i: usize) {
 pub(crate) fn is_checkbox(name: &str) -> bool {
     matches!(
         name,
-        "transform-copy-checkbox" | "transform-scale-centroid-checkbox"
+        "transform-copy-checkbox"
+            | "transform-scale-centroid-checkbox"
+            | "transform-scale-local-checkbox"
     ) || crate::thread_ui::is_checkbox(name)
 }
 
@@ -718,6 +733,10 @@ pub(crate) fn checkbox(k: &mut FeatureKind, name: &str, on: bool) -> Option<&'st
         (FeatureKind::Transform(x), "transform-scale-centroid-checkbox") => {
             x.scale_centroid = on;
             Some("Scale about centroid")
+        }
+        (FeatureKind::Transform(x), "transform-scale-local-checkbox") => {
+            x.scale_local = on;
+            Some("Scale along the connector's axes")
         }
         (k, n) => crate::thread_ui::checkbox(k, n, on),
     }

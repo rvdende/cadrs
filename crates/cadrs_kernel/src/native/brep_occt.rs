@@ -2011,25 +2011,51 @@ fn chain(mut rest: Vec<Coedge>, b: &Body) -> Option<Vec<Coedge>> {
     if rest.is_empty() {
         return None;
     }
-    let mut out = vec![rest.remove(0)];
-    while !rest.is_empty() {
-        let last = out.last()?;
-        let end = b.co_end(last);
-        let i = rest
-            .iter()
-            .enumerate()
-            .filter(|(_, c)| b.co_start(c) == end)
-            .min_by_key(|(i, c)| {
-                (
-                    (c.edge == last.edge) as usize,
-                    (b.co_end(c) != end) as usize,
-                    *i,
-                )
-            })
-            .map(|(i, _)| i)?;
-        out.push(rest.remove(i));
+    let first = rest.remove(0);
+    let mut out = vec![first];
+    let mut used = vec![false; rest.len()];
+    // (each step tries the likeliest next coedge first, and backs up where a choice leaves the
+    // chain stuck: a loop through one vertex more than once, round a seam, has turns to take
+    // in the right order)
+    fn grow(
+        out: &mut Vec<Coedge>,
+        rest: &[Coedge],
+        used: &mut [bool],
+        b: &Body,
+        budget: &mut usize,
+    ) -> bool {
+        if used.iter().all(|u| *u) {
+            return b.co_end(out.last().expect("one")) == b.co_start(&out[0]);
+        }
+        if *budget == 0 {
+            return false;
+        }
+        *budget -= 1;
+        let last = out.last().expect("one").clone();
+        let end = b.co_end(&last);
+        let mut next: Vec<usize> = (0..rest.len())
+            .filter(|&i| !used[i] && b.co_start(&rest[i]) == end)
+            .collect();
+        next.sort_by_key(|&i| {
+            (
+                (rest[i].edge == last.edge) as usize,
+                (b.co_end(&rest[i]) != end) as usize,
+                i,
+            )
+        });
+        for i in next {
+            used[i] = true;
+            out.push(rest[i].clone());
+            if grow(out, rest, used, b, budget) {
+                return true;
+            }
+            out.pop();
+            used[i] = false;
+        }
+        false
     }
-    (b.co_end(out.last()?) == b.co_start(&out[0])).then_some(out)
+    let mut budget = 10_000;
+    grow(&mut out, &rest, &mut used, b, &mut budget).then_some(out)
 }
 
 /// Shifts each p-curve of a loop by whole periods to start where the one before ended (loops
@@ -2437,6 +2463,19 @@ mod tests {
         );
         let v = super::super::mass::body_volume(&b);
         assert!((v - 6.0).abs() < 1e-9, "{v}");
+    }
+
+    /// FreeCAD's common of a box and a ball (Part::MultiCommon, part_ops.FCStd): three of the
+    /// box's faces cut round by the ball, the ball's face bounded by B-spline edges, read whole.
+    #[test]
+    fn reads_freecad_box_ball_common() {
+        let (b, w) = read(include_bytes!(
+            "../../tests/data/freecad_box_ball_common.brep"
+        ))
+        .unwrap();
+        assert_eq!(b.solids.len(), 1, "{w:?}");
+        let v = super::super::mass::body_volume(&b);
+        assert!((v - 7167.02).abs() < 1.0, "{v}");
     }
 
     /// A surface of linear extrusion of a line (unbounded: no parameter range of its own) is

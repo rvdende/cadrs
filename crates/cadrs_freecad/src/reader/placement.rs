@@ -117,6 +117,12 @@ impl Placement {
         }
     }
 
+    /// No rotation (within `tolerance` in the quaternion).
+    pub fn rotation_is_identity(&self, tolerance: f64) -> bool {
+        let [x, y, z, _] = self.rotation;
+        [x, y, z].iter().all(|c| c.abs() <= tolerance)
+    }
+
     /// No rotation (within `tolerance` in the quaternion) and no
     /// translation (within `tolerance` millimetres).
     pub fn is_identity(&self, tolerance: f64) -> bool {

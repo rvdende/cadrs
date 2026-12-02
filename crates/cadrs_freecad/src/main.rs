@@ -14,7 +14,13 @@ fn main() {
                 continue;
             }
         };
-        match cadrs_freecad::import(&path, &bytes) {
+        // (the files its links point to, beside it)
+        let dir = std::path::Path::new(&path)
+            .parent()
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_default();
+        let linked = |rel: &str| std::fs::read(dir.join(rel)).ok();
+        match cadrs_freecad::import_with(&path, &bytes, &linked) {
             Ok(i) => {
                 print!("{}", i.report.text());
                 built += i.report.count(|o| {

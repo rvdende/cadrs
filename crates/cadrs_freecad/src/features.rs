@@ -13,7 +13,7 @@ use cadrs_core::document::{
     RevolveType, UpTo,
 };
 use cadrs_core::draft::{DraftFeature, DraftStyle, ExtrudeDraft};
-use cadrs_core::hole::{HoleEnd, HoleSpec, HoleStart, HoleStyle, Length};
+use cadrs_core::hole::{HoleEnd, HoleSpec, HoleStart, HoleStyle, HoleType, Length};
 use cadrs_core::ids::{FeatureId, PartId};
 use cadrs_core::pattern::{
     LinearDirection, MirrorFeature, MirrorPlane, PatternFeature, PatternKind, PatternScale,
@@ -43,6 +43,8 @@ pub(crate) struct Profile {
     pub faces: Vec<FaceRef>,
     /// The FreeCAD sketch, when it is one.
     pub sketch: Option<String>,
+    /// Curves in space (a helix, a plain shape's edges off any one plane).
+    pub curves: Vec<cadrs_core::advanced::PathRef>,
 }
 
 /// The geometry of FreeCAD sketch `o` its shape's edges are (`Edge<n>` is the n-th): what isn't
@@ -143,10 +145,55 @@ impl<'a> Importer<'a> {
         self.profile_of(&l)
     }
 
+    /// The sketches of a sweep's sections, one each.
+    pub(crate) fn section_sketches(&mut self, links: &[LinkRef]) -> Result<Vec<FeatureId>, String> {
+        let mut out = Vec::new();
+        for l in links {
+            let p = self.profile_of(l)?;
+            let mut sk = p.sketches.clone();
+            for r in &p.regions {
+                if !sk.contains(&r.sketch) {
+                    sk.push(r.sketch);
+                }
+            }
+            match (&sk[..], p.faces.is_empty()) {
+                ([s], true) => out.push(*s),
+                _ => {
+                    return Err(format!(
+                        "its section {} is not one sketch",
+                        self.label_of(&l.object)
+                    ));
+                }
+            }
+        }
+        Ok(out)
+    }
+
     pub(crate) fn profile_of(&mut self, l: &LinkRef) -> Result<Profile, String> {
         let p = self
             .obj(&l.object)
             .ok_or("its profile is not in the file")?;
+        // A curve the import made (a helix): the curve.
+        if let Some(&f) = self.built.get(&l.object)
+            && matches!(
+                self.kind_of(f),
+                Some(FeatureKind::Helix(_) | FeatureKind::Sketch3d(_))
+            )
+        {
+            return Ok(Profile {
+                curves: vec![cadrs_core::advanced::PathRef::Curve(f)],
+                ..Profile::default()
+            });
+        }
+        // A plain shape of edges (no faces): its edges drawn.
+        if matches!(
+            p.type_name.as_str(),
+            "Part::Feature" | "Part::FeaturePython"
+        ) && l.subs.is_empty()
+            && let Some(profile) = self.edge_profile(&l.object)?
+        {
+            return Ok(profile);
+        }
         // A face of sketches (Part::Face): its sketches.
         if p.type_name == "Part::Face" {
             let mut out = Profile::default();
@@ -490,6 +537,17 @@ impl<'a> Importer<'a> {
                 false,
             ));
         }
+        self.helper_axis(base, d, label)
+    }
+
+    /// An axis through `base` along `d`: a construction line from `base` in a sketch of its own.
+    pub(crate) fn helper_axis(
+        &mut self,
+        base: Vec3,
+        d: Vec3,
+        label: &str,
+    ) -> Result<(AxisRef, bool), String> {
+        let d = unit(d).ok_or("a zero axis")?;
         let any = if d[0].abs() < 0.9 {
             [1.0, 0.0, 0.0]
         } else {
@@ -979,6 +1037,7 @@ impl<'a> Importer<'a> {
             regions,
             faces,
             sketch,
+            ..
         } = self.profile(o, "Profile")?;
         let drawn = sketch.as_ref().and_then(|s| self.drawn.get(s).cloned());
         let (op, scope) = self.merge(body.as_deref(), remove)?;
@@ -1354,7 +1413,30 @@ impl<'a> Importer<'a> {
         }
         let mut notes = Vec::new();
         if o.bool("Threaded") == Some(true) {
-            notes.push("its thread is drilled as a plain hole of its diameter".to_string());
+            // A cosmetic thread: cadrs's tapped hole, drilled at FreeCAD's diameter, its thread
+            // in the callout.
+            let kind = self.enum_text(o, "ThreadType");
+            let size = self.enum_text(o, "ThreadSize");
+            let (pitch, _) = self.quantity(o, "ThreadPitch", "mm");
+            spec.hole_type = HoleType::Tapped;
+            spec.pitch = thread_designation(&kind, &size, pitch);
+            spec.left_hand = self.enum_text(o, "ThreadDirection") == "Left";
+            let class = self.enum_text(o, "ThreadClass");
+            if !class.is_empty() && class != "None" {
+                spec.thread_class = true;
+                spec.class = class;
+            }
+            spec.tapped_depth = if self.enum_text(o, "ThreadDepthType") == "Hole Depth" {
+                spec.depth.clone()
+            } else {
+                let (v, e) = self.quantity(o, "ThreadDepth", "mm");
+                Length { value: v, expr: e }
+            };
+            if o.bool("ModelThread") == Some(true) {
+                notes.push(
+                    "its modelled thread is drilled as a tapped hole of its diameter".to_string(),
+                );
+            }
         }
         if o.bool("Tapered") == Some(true) {
             notes.push("its taper is left out".to_string());
@@ -1857,31 +1939,55 @@ impl<'a> Importer<'a> {
             faces,
             ..
         } = self.profile(o, "Profile")?;
-        if !o.links("Sections").is_empty() {
-            return Err("cadrs's sweep has no sections along its path".into());
-        }
-        if o.link("AuxiliarySpine")
-            .is_some_and(|l| !l.object.is_empty())
-        {
-            return Err("cadrs's sweep has no auxiliary spine".into());
-        }
+        let section_links = o.links("Sections").to_vec();
+        let sections = self.section_sketches(&section_links)?;
+        // (FreeCAD 1.1 renamed AuxillerySpine and AuxilleryCurvelinear)
+        let aux_link = ["AuxiliarySpine", "AuxillerySpine"]
+            .iter()
+            .find_map(|p| o.link(p).filter(|l| !l.object.is_empty()).cloned());
+        let curvilinear = ["AuxiliaryCurvilinear", "AuxilleryCurvelinear"]
+            .iter()
+            .find_map(|p| o.bool(p))
+            .unwrap_or(true);
         let spine = o.link("Spine").ok_or("it has no path")?.clone();
         let path = self.path_of(&spine)?;
-        let x = SweepFeature {
+        let mut x = SweepFeature {
             sketches,
             regions,
             faces,
             path,
             op,
             merge_scope: scope,
+            sections,
             ..SweepFeature::default()
         };
-        let mut notes = Vec::new();
-        let mode = self.enum_text(o, "Mode");
-        if !mode.is_empty() && mode != "Standard" {
-            notes.push(format!(
-                "its orientation mode {mode} is taken as cadrs's default"
-            ));
+        let notes: Vec<String> = Vec::new();
+        // (Standard and Frenet: cadrs's frames, rotation-minimizing, Frenet's on a plane and
+        // along a helix.)
+        match self.enum_text(o, "Mode").as_str() {
+            "Fixed" => x.control = ProfileControl::KeepOrientation,
+            "Auxiliary" => {
+                let l = aux_link.ok_or("its auxiliary spine is missing")?;
+                x.auxiliary = self.path_of(&l)?;
+                x.auxiliary_curvilinear = curvilinear;
+            }
+            "Binormal" => {
+                // FreeCAD's binormal is in the pipe's placement, which 1.0 and later take from
+                // its profile.
+                let b = match o.value("Binormal") {
+                    Some(crate::reader::Value::Vector(d)) => *d,
+                    _ => return Err("its binormal is missing".into()),
+                };
+                let pl = match o.link("Profile") {
+                    Some(l) if self.doc.version().at_least(1, 0) => self.global(&l.object.clone()),
+                    _ => self.global(&o.name),
+                };
+                let (d, _) = self.dir_from_vector(rotate(&pl, b), o.label())?;
+                x.control = ProfileControl::LockDirection;
+                x.lock_direction = Some(d);
+                x.lock_style = cadrs_core::advanced::LockStyle::Tilted;
+            }
+            _ => {}
         }
         let into = self.dest_of(o);
         self.settle(
@@ -1905,6 +2011,7 @@ impl<'a> Importer<'a> {
             regions,
             faces,
             sketch,
+            ..
         } = self.profile(o, "Profile")?;
         let drawn = sketch.as_ref().and_then(|s| self.drawn.get(s).cloned());
         let mode = self.enum_text(o, "Mode");
@@ -2336,16 +2443,16 @@ impl<'a> Importer<'a> {
                 base = "Revolve";
             }
             "Ellipsoid" => {
-                let r1 = o.f64("Radius1").unwrap_or(0.0);
-                let r2 = o.f64("Radius2").unwrap_or(0.0);
-                let r3 = o.f64("Radius3").unwrap_or(0.0);
-                if r3 > 1e-12 && (r3 - r2).abs() > 1e-12 {
-                    return Err("an ellipsoid with three radii has no cadrs counterpart".into());
-                }
-                if o.f64("Angle1").is_some_and(|a| (a + 90.0).abs() > 1e-9)
-                    || o.f64("Angle2").is_some_and(|a| (a - 90.0).abs() > 1e-9)
-                {
-                    return Err("an ellipsoid cut across its axis has no cadrs counterpart".into());
+                // FreeCAD's ellipsoid: a ball of Radius2 (its latitudes Angle1 to Angle2,
+                // turned Angle3) stretched to Radius1 along its axis and Radius3 (unless 0)
+                // along its Y.
+                let (r1, _) = self.quantity(o, "Radius1", "mm");
+                let (r2, _) = self.quantity(o, "Radius2", "mm");
+                let (r3, _) = self.quantity(o, "Radius3", "mm");
+                let lat = |k: &str, d: f64| o.f64(k).unwrap_or(d).clamp(-90.0, 90.0).to_radians();
+                let (t1, t2) = (lat("Angle1", -90.0), lat("Angle2", 90.0));
+                if t2 <= t1 + 1e-9 {
+                    return Err("an ellipsoid between latitudes that leave nothing".into());
                 }
                 let (a3, a3_e) = self.quantity(o, "Angle3", "deg");
                 let f = self.helper_sketch(&side, &format!("{label} sketch"))?;
@@ -2354,26 +2461,40 @@ impl<'a> Importer<'a> {
                 } else {
                     (Vec2::new(0.0, r1), r2)
                 };
+                let at = |t: f64| {
+                    let (x, y) = (r2 * t.cos(), r1 * t.sin());
+                    Vec2::new(if x.abs() < 1e-9 { 0.0 } else { x }, y)
+                };
+                let (p1, p2) = (at(t1), at(t2));
                 self.edit(
                     f,
                     SketchOp::AddEllipseArc {
                         center: Vec2::new(0.0, 0.0),
                         major,
                         minor,
-                        start: Vec2::new(0.0, -r1),
-                        end: Vec2::new(0.0, r1),
+                        start: p1,
+                        end: p2,
                         construction: false,
                     },
                 )?;
+                let mut back = vec![p2];
+                for q in [Vec2::new(0.0, p2.y), Vec2::new(0.0, p1.y), p1] {
+                    if (q - *back.last().expect("one")).length() > 1e-9 {
+                        back.push(q);
+                    }
+                }
                 self.edit(
                     f,
                     SketchOp::AddPolyline {
-                        points: vec![Vec2::new(0.0, r1), Vec2::new(0.0, -r1)],
+                        points: back,
                         closed: false,
                         construction: false,
-                        label: "Add line",
+                        label: "Add polyline",
                     },
                 )?;
+                if r3 > 1e-12 && (r3 - r2).abs() > 1e-12 {
+                    return self.stretched_ellipsoid(o, f, r2, r3, a3, &a3_e, prim);
+                }
                 readings = self.revolutions(f, a3, &a3_e, op, &scope)?;
                 base = "Revolve";
             }
@@ -2386,8 +2507,138 @@ impl<'a> Importer<'a> {
         self.settle(&o.name, base, readings, into, Vec::new(), None)
     }
 
+    /// An ellipsoid with three radii: its sketch `f` (a section of radii Radius2 and Radius1)
+    /// revolved, then stretched to `r3` along FreeCAD's Y (Scale by XYZ along the sketch's
+    /// axes), and added to (or cut from) its body.
+    #[allow(clippy::too_many_arguments)]
+    fn stretched_ellipsoid(
+        &mut self,
+        o: &Object,
+        f: FeatureId,
+        r2: f64,
+        r3: f64,
+        a3: f64,
+        a3_e: &str,
+        prim: Prim,
+    ) -> Result<Outcome, String> {
+        use cadrs_core::mate::{ConnectorOrigin, ConnectorRef};
+        use cadrs_core::transform::{TransformFeature, TransformType};
+        let label = o.label().to_string();
+        let centre = sketch_of(self, f)
+            .and_then(|s| {
+                s.curves.iter().find_map(|(_, c)| match c.kind {
+                    CurveKind::EllipseArc { center, .. } => Some(center),
+                    _ => None,
+                })
+            })
+            .ok_or("the ellipse was not drawn")?;
+        let revolve = self
+            .revolutions(f, a3, a3_e, BooleanOp::New, &[])?
+            .into_iter()
+            .next()
+            .ok_or("nothing to revolve")?;
+        let rid = self.add_helper(&format!("{label} section revolved"), "Revolve", revolve)?;
+        if let Some(e) = self.s.error(self.el, rid) {
+            self.delete(rid);
+            return Err(e);
+        }
+        let part = self
+            .s
+            .parts(self.el)
+            .iter()
+            .find(|p| p.id.feature == rid)
+            .map(|p| p.id)
+            .ok_or("its section revolves to nothing")?;
+        // (the sketch's axes: X FreeCAD's X, Y its axis, Z against its Y)
+        let k = r3 / r2;
+        let (r2_e, r3_e) = (
+            self.quantity(o, "Radius2", "mm").1,
+            self.quantity(o, "Radius3", "mm").1,
+        );
+        let scale = TransformFeature {
+            transform_type: TransformType::ScaleXyz,
+            parts: vec![part],
+            scale_point: Some(ConnectorRef::Implicit(ConnectorOrigin::SketchPoint {
+                sketch: f,
+                point: centre,
+            })),
+            scale_local: true,
+            scale_xyz: [1.0, 1.0, k],
+            scale_xyz_expr: ["1".into(), "1".into(), format!("({r3_e}) / ({r2_e})")],
+            ..TransformFeature::default()
+        };
+        let body = self.body_name(o);
+        let into = match prim {
+            Prim::New => Dest::New,
+            _ => self.dest_of(o),
+        };
+        let target = body.as_deref().and_then(|b| self.body_part.get(b).copied());
+        match (prim, target) {
+            (Prim::New, _) => self.settle(
+                &o.name,
+                "Transform",
+                vec![FeatureKind::Transform(scale)],
+                Dest::Part(part),
+                Vec::new(),
+                None,
+            ),
+            // (the body's first solid: the stretched part)
+            (Prim::Add, None) => {
+                let out = self.settle(
+                    &o.name,
+                    "Transform",
+                    vec![FeatureKind::Transform(scale)],
+                    Dest::Part(part),
+                    Vec::new(),
+                    None,
+                )?;
+                if let Some(b) = body
+                    && self.built.contains_key(&o.name)
+                {
+                    self.body_part.insert(b.clone(), part);
+                    self.part_of.insert(b, part);
+                }
+                Ok(out)
+            }
+            (Prim::Remove, None) => Err("it cuts a body with nothing in it yet".into()),
+            (_, Some(t)) => {
+                let sid = self.add_helper(
+                    &format!("{label} stretched"),
+                    "Transform",
+                    FeatureKind::Transform(scale),
+                )?;
+                if let Some(e) = self.s.error(self.el, sid) {
+                    self.delete(sid);
+                    return Err(e);
+                }
+                let b = if matches!(prim, Prim::Remove) {
+                    BooleanFeature {
+                        op: BooleanKind::Subtract,
+                        tools: vec![part],
+                        targets: vec![t],
+                        ..BooleanFeature::default()
+                    }
+                } else {
+                    BooleanFeature {
+                        op: BooleanKind::Union,
+                        tools: vec![t, part],
+                        ..BooleanFeature::default()
+                    }
+                };
+                self.settle(
+                    &o.name,
+                    "Boolean",
+                    vec![FeatureKind::Boolean(b)],
+                    into,
+                    vec![part],
+                    None,
+                )
+            }
+        }
+    }
+
     /// A rectangle's horizontal and vertical edges, its corner at the origin, its sizes.
-    fn rect_constraints(&mut self, f: FeatureId, e: &[CurveId], w_e: &str, h_e: &str) {
+    pub(crate) fn rect_constraints(&mut self, f: FeatureId, e: &[CurveId], w_e: &str, h_e: &str) {
         use cadrs_sketch::constraint::Orient;
         self.add_constraints(
             f,
@@ -2497,9 +2748,10 @@ fn apply_end(x: &mut ExtrudeFeature, e: EndCondition) {
     x.offset = e.offset;
 }
 
-/// A Scaled transformation after two single linear patterns whose runs don't fall on the
-/// second's instances (each copy of both scaled on its own): the two as one pattern of two
-/// directions, the first counting fastest as FreeCAD's copies do. With the names of both.
+/// A Scaled transformation after two single patterns (linear, or polar then linear) whose runs
+/// don't fall on the second's instances (each copy of both scaled on its own): the two as one
+/// pattern of two directions, the first counting fastest as FreeCAD's copies do. With the names
+/// of both.
 fn merge_linear(
     plan: &[(Vec<String>, Vec<FeatureKind>)],
     runs: u32,
@@ -2510,9 +2762,17 @@ fn merge_linear(
     let (FeatureKind::Pattern(a), FeatureKind::Pattern(b)) = (&r1[0], &r2[0]) else {
         return None;
     };
-    let single =
-        |x: &PatternFeature| x.kind == PatternKind::Linear && !x.second_on && x.scale.is_none();
-    if !single(a) || !single(b) || b.first.count.max(1) % runs.max(1) == 0 || plan.len() != 2 {
+    // (a polar pattern then a linear one: a circular pattern with a second, linear direction)
+    let single = |x: &PatternFeature, polar: bool| {
+        (x.kind == PatternKind::Linear || (polar && x.kind == PatternKind::Circular))
+            && !x.second_on
+            && x.scale.is_none()
+    };
+    if !single(a, true)
+        || !single(b, false)
+        || b.first.count.max(1) % runs.max(1) == 0
+        || plan.len() != 2
+    {
         return None;
     }
     let mut x = a.clone();
@@ -2574,4 +2834,141 @@ fn scale_reading(
         }
         _ => Err("cadrs has no scaled copies of this transformation".into()),
     }
+}
+
+/// A FreeCAD hole's thread as cadrs writes it ("M6x1", "1/4-20 UNC", "G 1/4", "5v1"). FreeCAD
+/// stores the size alone and looks the pitch up in its tables: so does this.
+fn thread_designation(kind: &str, size: &str, pitch: f64) -> String {
+    match kind {
+        "ISOMetricProfile" | "ISOMetricFineProfile" => match size.split_once('x') {
+            Some((d, p)) => format!("{d}x{}", p.trim_end_matches(".0")),
+            None if pitch > 0.0 => format!("{size}x{}", fmt_num(pitch)),
+            None => size.to_string(),
+        },
+        "UNC" | "UNF" | "UNEF" | "NPT" => match threads_per_inch(kind, size) {
+            Some(tpi) => format!("{size}-{} {kind}", fmt_num(tpi)),
+            None => format!("{size} {kind}"),
+        },
+        "BSP" => format!("G {size}"),
+        "BSW" | "BSF" => format!("{size} {kind}"),
+        _ => size.to_string(),
+    }
+}
+
+/// Threads per inch of a Unified or NPT size (ASME B1.1, B1.20.1).
+fn threads_per_inch(kind: &str, size: &str) -> Option<f64> {
+    let table: &[(&str, f64)] = match kind {
+        "UNC" => &[
+            ("#1", 64.0),
+            ("#2", 56.0),
+            ("#3", 48.0),
+            ("#4", 40.0),
+            ("#5", 40.0),
+            ("#6", 32.0),
+            ("#8", 32.0),
+            ("#10", 24.0),
+            ("#12", 24.0),
+            ("1/4", 20.0),
+            ("5/16", 18.0),
+            ("3/8", 16.0),
+            ("7/16", 14.0),
+            ("1/2", 13.0),
+            ("9/16", 12.0),
+            ("5/8", 11.0),
+            ("3/4", 10.0),
+            ("7/8", 9.0),
+            ("1", 8.0),
+            ("1 1/8", 7.0),
+            ("1 1/4", 7.0),
+            ("1 3/8", 6.0),
+            ("1 1/2", 6.0),
+            ("1 3/4", 5.0),
+            ("2", 4.5),
+            ("2 1/4", 4.5),
+            ("2 1/2", 4.0),
+            ("2 3/4", 4.0),
+            ("3", 4.0),
+            ("3 1/4", 4.0),
+            ("3 1/2", 4.0),
+            ("3 3/4", 4.0),
+            ("4", 4.0),
+        ],
+        "UNF" => &[
+            ("#0", 80.0),
+            ("#1", 72.0),
+            ("#2", 64.0),
+            ("#3", 56.0),
+            ("#4", 48.0),
+            ("#5", 44.0),
+            ("#6", 40.0),
+            ("#8", 36.0),
+            ("#10", 32.0),
+            ("#12", 28.0),
+            ("1/4", 28.0),
+            ("5/16", 24.0),
+            ("3/8", 24.0),
+            ("7/16", 20.0),
+            ("1/2", 20.0),
+            ("9/16", 18.0),
+            ("5/8", 18.0),
+            ("3/4", 16.0),
+            ("7/8", 14.0),
+            ("1", 12.0),
+            ("1 1/8", 12.0),
+            ("1 3/16", 12.0),
+            ("1 1/4", 12.0),
+            ("1 3/8", 12.0),
+            ("1 1/2", 12.0),
+        ],
+        "UNEF" => &[
+            ("#12", 32.0),
+            ("1/4", 32.0),
+            ("5/16", 32.0),
+            ("3/8", 32.0),
+            ("7/16", 28.0),
+            ("1/2", 28.0),
+            ("9/16", 24.0),
+            ("5/8", 24.0),
+            ("11/16", 24.0),
+            ("3/4", 20.0),
+            ("13/16", 20.0),
+            ("7/8", 20.0),
+            ("15/16", 20.0),
+            ("1", 20.0),
+            ("1 1/16", 18.0),
+            ("1 1/8", 18.0),
+            ("1 3/16", 18.0),
+            ("1 1/4", 18.0),
+            ("1 5/16", 18.0),
+            ("1 3/8", 18.0),
+            ("1 7/16", 18.0),
+            ("1 1/2", 18.0),
+            ("1 9/16", 18.0),
+            ("1 5/8", 18.0),
+            ("1 11/16", 18.0),
+        ],
+        "NPT" => &[
+            ("1/16", 27.0),
+            ("1/8", 27.0),
+            ("1/4", 18.0),
+            ("3/8", 18.0),
+            ("1/2", 14.0),
+            ("3/4", 14.0),
+            ("1", 11.5),
+            ("1 1/4", 11.5),
+            ("1 1/2", 11.5),
+            ("2", 11.5),
+            ("2 1/2", 8.0),
+            ("3", 8.0),
+            ("3 1/2", 8.0),
+            ("4", 8.0),
+            ("5", 8.0),
+            ("6", 8.0),
+            ("8", 8.0),
+            ("10", 8.0),
+            ("12", 8.0),
+        ],
+        _ => &[],
+    };
+    table.iter().find(|(s, _)| *s == size).map(|(_, t)| *t)
 }

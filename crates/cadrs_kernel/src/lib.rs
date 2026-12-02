@@ -647,6 +647,39 @@ pub trait Kernel {
         }
     }
 
+    /// A sweep through sections (FreeCAD's pipe of several sections, a loft along a path): the
+    /// profile becomes each of `sections` where it lies along the path (each must be the profile
+    /// scaled, turned or moved in its own plane, the path's motion apart) and blends between
+    /// them. Faces as [`Kernel::sweep_with`]'s.
+    fn sweep_sections(
+        &mut self,
+        profile: &Profile,
+        spec: &SweepSpec,
+        sections: &[Profile],
+    ) -> Result<OpResult> {
+        if sections.is_empty() {
+            self.sweep_with(profile, spec)
+        } else {
+            Err(KernelError::Unsupported("sweeps through sections"))
+        }
+    }
+
+    /// A sweep whose profile turns to face an auxiliary spine `aux` (FreeCAD's auxiliary
+    /// pipe): its frame holds the direction across the path toward the spine's matching point,
+    /// at the same fraction of the spine's length (`curvilinear`) or where the spine crosses the
+    /// plane square to the path; through `sections` too, if any. The spec's control is unused.
+    fn sweep_auxiliary(
+        &mut self,
+        profile: &Profile,
+        spec: &SweepSpec,
+        sections: &[Profile],
+        aux: &[PathCurve],
+        curvilinear: bool,
+    ) -> Result<OpResult> {
+        let _ = (profile, spec, sections, aux, curvilinear);
+        Err(KernelError::Unsupported("sweeps along an auxiliary spine"))
+    }
+
     /// Sweeps made one after another, each by its law ([`Kernel::sweep_with_law`]), and joined
     /// end to end into one body: a piece that starts on the section the one before ends on (its
     /// profile that section, as the law left it) is glued there, the two caps gone and their
@@ -714,6 +747,39 @@ pub trait Kernel {
     /// `source`, else `unsourced_curve(0, 0)`), its first edge the profile and its last the
     /// profile where the path ends.
     fn sweep_curves(&mut self, spec: &CurveSweepSpec) -> Result<OpResult>;
+
+    /// Curves (any: helices, edges, curves in space) extruded along `direction` from `from` to
+    /// `to` (signed lengths along it): a sheet of one face per curve, each on the curve moved
+    /// straight along the direction, sewn where they meet (FreeCAD's Part Extrusion of edges).
+    /// Each face is a `ProfileCurve { region: source, curve }` (its sketch curve's `source`, else
+    /// `unsourced_curve(i, 0)` for the i-th curve).
+    fn extrude_curves(
+        &mut self,
+        curves: &[PathCurve],
+        direction: Vector3<f64>,
+        from: f64,
+        to: f64,
+        source: u64,
+    ) -> Result<OpResult> {
+        let _ = (curves, direction, from, to, source);
+        Err(KernelError::Unsupported("extruding curves"))
+    }
+
+    /// Faces of `body` (curved ones too) extruded along `direction` from `from` to `to` into a
+    /// solid: the faces at each end, the faces their outer edges sweep between (FreeCAD's Part
+    /// Extrusion of a face). Each face is a `ProfileCurve { region: source, curve: i }`.
+    fn extrude_faces(
+        &mut self,
+        body: BodyId,
+        faces: &[FaceId],
+        direction: Vector3<f64>,
+        from: f64,
+        to: f64,
+        source: u64,
+    ) -> Result<OpResult> {
+        let _ = (body, faces, direction, from, to, source);
+        Err(KernelError::Unsupported("extruding curved faces"))
+    }
 
     /// An evolved solid (OCCT's `BRepOffsetAPI_MakeEvolved` in volume mode): the `profile`'s
     /// regions swept along the planar `spine`, held square to it, with the profile's x measured

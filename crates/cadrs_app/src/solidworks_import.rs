@@ -105,7 +105,9 @@ pub fn import_document(world: &mut World, path: &std::path::Path) {
             meta: i.meta,
         };
         let out = if freecad {
-            cadrs_freecad::import(&name, &bytes).map(|i| Done {
+            // (the files its links point to, beside it)
+            let linked = |rel: &str| cadrs_fs::read(dir.join(rel)).ok();
+            cadrs_freecad::import_with(&name, &bytes, &linked).map(|i| Done {
                 report: i.report.text(),
                 matches: i.report.matches(),
                 doc: i.doc,

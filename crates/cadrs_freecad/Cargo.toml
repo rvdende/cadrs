@@ -16,6 +16,7 @@ cadrs_sketch.workspace = true
 # OCCT element order of FreeCAD's stored shapes (Edge12, Face3), to name the edges and faces
 # features pick.
 cadrs_kernel.workspace = true
+nalgebra.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # The reader (src/reader, from MitCad's mitcad-freecad): Document.xml and GuiDocument.xml, with

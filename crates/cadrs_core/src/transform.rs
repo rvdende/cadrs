@@ -261,6 +261,10 @@ pub struct TransformFeature {
     pub scale_xyz: [f64; 3],
     #[serde(default = "ones_expr", skip_serializing_if = "is_ones_expr")]
     pub scale_xyz_expr: [String; 3],
+    /// Scale by XYZ along the scale point's mate connector's X, Y and Z instead of the model's
+    /// (FreeCAD's ellipsoid, stretched in its own placement).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scale_local: bool,
     /// P3H.6: context parts to copy (a Part Studio in the context of an assembly), and the
     /// snapshot of the Part Studios they come from (see the module docs).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -343,6 +347,7 @@ impl Default for TransformFeature {
             scale_expr: one_expr(),
             scale_xyz: ones(),
             scale_xyz_expr: ones_expr(),
+            scale_local: false,
             context: Vec::new(),
             connectors: Vec::new(),
             sources: Vec::new(),

@@ -2937,6 +2937,7 @@ dependencies = [
  "cadrs_kernel",
  "cadrs_sketch",
  "miniz_oxide 0.8.9",
+ "nalgebra",
  "roxmltree 0.20.0",
  "ruzstd",
  "serde",

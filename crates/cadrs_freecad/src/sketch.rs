@@ -171,9 +171,22 @@ impl Importer<'_> {
         }
         self.drawn.insert(name.to_string(), d.clone());
         let (skipped, mismatched) = self.constrain(name, o, &sk, &d);
-        if skipped > 0 {
+        if !skipped.is_empty() {
+            let mut why: Vec<(String, usize)> = Vec::new();
+            for r in &skipped {
+                match why.iter_mut().find(|(w, _)| w == r) {
+                    Some((_, n)) => *n += 1,
+                    None => why.push((r.clone(), 1)),
+                }
+            }
+            let why: Vec<String> = why
+                .into_iter()
+                .map(|(w, n)| if n > 1 { format!("{n} × {w}") } else { w })
+                .collect();
             notes.push(format!(
-                "{skipped} constraints left out (they would move what FreeCAD solved, or have no cadrs counterpart)"
+                "{} constraints left out: {}",
+                skipped.len(),
+                why.join(", ")
             ));
         }
         if mismatched > 0 {
@@ -581,9 +594,20 @@ impl Importer<'_> {
 
     /// The sketch's constraints and dimensions, each kept only where it keeps the geometry:
     /// how many were left out, and how many dimensions show another value than FreeCAD's.
-    fn constrain(&mut self, name: &str, o: &Object, sk: &Sketch, d: &Drawn) -> (usize, usize) {
+    fn constrain(
+        &mut self,
+        name: &str,
+        o: &Object,
+        sk: &Sketch,
+        d: &Drawn,
+    ) -> (Vec<String>, usize) {
         let f = d.feature;
-        let mut skipped = 0usize;
+        let mut skipped: Vec<String> = Vec::new();
+        let kind_of = |i: usize| {
+            sk.constraints
+                .get(i)
+                .map_or("a constraint".to_string(), |c| c.kind.name())
+        };
         let mut mismatched = 0usize;
         let pr = |g: GeoRef| -> Option<PointRef> {
             if g.geo == crate::reader::sketch::H_AXIS && g.pos == PointPos::Start {
@@ -877,15 +901,15 @@ impl Importer<'_> {
             .collect();
         let all: Vec<_> = constraints.iter().flat_map(|(_, v)| v.clone()).collect();
         if !all.is_empty() && !self.constraint_kept(f, all) {
-            for (_, v) in &constraints {
+            for (i, v) in &constraints {
                 if !self.constraint_kept(f, v.clone()) {
-                    skipped += 1;
+                    skipped.push(format!("{} would move what FreeCAD solved", kind_of(*i)));
                 }
             }
         }
-        for (_, x) in &items {
-            if matches!(x, Item::No(_)) {
-                skipped += 1;
+        for (i, x) in &items {
+            if let Item::No(why) = x {
+                skipped.push(format!("{} ({why})", kind_of(*i)));
             }
         }
         // The dimensions, one at a time, at FreeCAD's value where the geometry measures it.
@@ -896,7 +920,7 @@ impl Importer<'_> {
             match self.dimension(name, o, sk, f, idx, kind, want, driving) {
                 Some(true) => {}
                 Some(false) => mismatched += 1,
-                None => skipped += 1,
+                None => skipped.push(format!("{} would move what FreeCAD solved", kind_of(idx))),
             }
         }
         (skipped, mismatched)

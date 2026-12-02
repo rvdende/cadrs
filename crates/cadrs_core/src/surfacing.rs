@@ -366,6 +366,16 @@ pub struct HelixFeature {
     /// Where an Axis helix starts (the radius ignored for a profile's centre).
     #[serde(default, skip_serializing_if = "HelixStart::is_axis")]
     pub start: HelixStart,
+    /// An Axis or Circle helix's taper (degrees): its radius grows by tan(taper) for each unit
+    /// of height, round a cone (negative: it shrinks). 0 for a cylinder.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub taper: f64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub taper_expr: String,
+}
+
+fn is_zero(x: &f64) -> bool {
+    *x == 0.0
 }
 
 impl Default for HelixFeature {
@@ -388,6 +398,8 @@ impl Default for HelixFeature {
             clockwise: true,
             flip: false,
             start: HelixStart::Axis,
+            taper: 0.0,
+            taper_expr: String::new(),
         }
     }
 }
@@ -415,6 +427,9 @@ impl HelixFeature {
             && self.radius.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater)
         {
             return Some("The radius must be greater than zero");
+        }
+        if !(self.taper.is_finite() && self.taper.abs() < 89.0) {
+            return Some("The taper must be less than 89°");
         }
         None
     }

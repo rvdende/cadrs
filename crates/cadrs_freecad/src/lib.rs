@@ -152,8 +152,20 @@ fn stem_of(file_name: &str) -> String {
 }
 
 /// Imports the FreeCAD document `bytes` (named `file_name`) into a new cadrs document: one
-/// Part Studio with its whole history.
+/// Part Studio with its whole history. Links into other files are left out: see
+/// [`import_with`].
 pub fn import(file_name: &str, bytes: &[u8]) -> Result<Imported, String> {
+    import_with(file_name, bytes, &|_| None)
+}
+
+/// [`import`], with `linked` reading the other files the document's links point to (by the
+/// path FreeCAD stores, relative to the document's folder): what a link shows of one comes in
+/// as its shape.
+pub fn import_with(
+    file_name: &str,
+    bytes: &[u8],
+    linked: &dyn Fn(&str) -> Option<Vec<u8>>,
+) -> Result<Imported, String> {
     let fc = FcstdFile::from_bytes(bytes.to_vec()).map_err(|e| format!("{file_name}: {e}"))?;
     let stem = stem_of(file_name);
     let mut s = Studio::new(Document::empty(stem.clone()));
@@ -190,6 +202,9 @@ pub fn import(file_name: &str, bytes: &[u8]) -> Result<Imported, String> {
         stored: HashMap::new(),
         no_check: false,
         link_shapes: HashMap::new(),
+        link_sources: HashMap::new(),
+        linked,
+        other_files: HashMap::new(),
     };
     imp.run()?;
     Ok(Imported {
@@ -245,6 +260,13 @@ pub(crate) struct Importer<'a> {
     pub no_check: bool,
     /// What FreeCAD shows of each link (the linked shapes, moved): links store none.
     pub link_shapes: HashMap<String, Vec<Shape>>,
+    /// What each link shows: FreeCAD's stored shapes it reaches (through links of links), each
+    /// with the map that takes it there.
+    pub link_sources: HashMap<String, Vec<(Rc<crate::studio::Stored>, crate::part::Map3)>>,
+    /// Reads another file a link points to.
+    pub linked: &'a dyn Fn(&str) -> Option<Vec<u8>>,
+    /// The other files read, by the path links give.
+    pub other_files: HashMap<String, Option<Rc<FcstdFile>>>,
 }
 
 const CONTAINERS: &[&str] = &[
@@ -986,6 +1008,13 @@ impl<'a> Importer<'a> {
             self.part(o)
         } else if t == "App::Link" || t == "App::LinkElement" {
             self.link(o)
+        } else if let Some(l) = o.link("ObjectToGround") {
+            // An assembly's grounded joint: what it grounds stays where its link put it, as
+            // every part of the Part Studio does.
+            Ok(Outcome::Partial(format!(
+                "grounds {}, which stays where it is placed",
+                self.label_of(&l.object)
+            )))
         } else {
             Err(format!("{t} has no cadrs counterpart"))
         };

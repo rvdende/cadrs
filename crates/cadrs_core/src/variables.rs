@@ -516,6 +516,7 @@ pub fn slots(kind: &mut FeatureKind, f: &mut dyn FnMut(Slot<'_>)) {
                 &mut x.start_angle,
                 A,
             );
+            s("Taper", &mut x.taper_expr, &mut x.taper, A);
         }
         FeatureKind::SheetMetalModel(x) => {
             let e = &mut x.exprs;

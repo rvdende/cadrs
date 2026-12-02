@@ -166,7 +166,7 @@ impl fmt::Display for Reference {
 /// Length and angle units of FreeCAD's expressions.
 pub const UNITS: &[&str] = &[
     "nm", "µm", "um", "mm", "cm", "dm", "m", "km", "mil", "thou", "in", "\"", "ft", "'", "yd",
-    "mi", "deg", "°", "rad", "gon", "′", "″",
+    "mi", "deg", "°", "rad", "gon", "′", "″", "kg", "mg", "lb", "oz",
 ];
 
 /// Whether a name is a unit of [`UNITS`].

@@ -323,6 +323,9 @@ impl PatternFeature {
                 if self.axis.is_none() {
                     return Some("Select an axis of pattern");
                 }
+                if self.second_on && self.second.direction.is_none() {
+                    return Some("Select a second direction");
+                }
             }
             PatternKind::Curve => {
                 if self.path.is_empty() {
@@ -365,11 +368,12 @@ impl PatternFeature {
             (0..n).map(|i| f64::from(i) - f64::from(shift)).collect()
         };
         let a = axis_offsets(&self.first);
-        let b = if self.kind == PatternKind::Linear && self.second_on {
-            axis_offsets(&self.second)
-        } else {
-            vec![0.0]
-        };
+        let b =
+            if matches!(self.kind, PatternKind::Linear | PatternKind::Circular) && self.second_on {
+                axis_offsets(&self.second)
+            } else {
+                vec![0.0]
+            };
         let mut seed = Vec::new();
         let mut out = Vec::new();
         for (j, y) in b.iter().enumerate() {

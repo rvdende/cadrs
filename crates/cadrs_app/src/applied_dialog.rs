@@ -294,6 +294,7 @@ pub(crate) enum Role {
     HelixHeight,
     HelixRadius,
     HelixStartAngle,
+    HelixTaper,
     HelixHandedness,
     FillEdges,
     FillContinuity,

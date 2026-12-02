@@ -801,6 +801,55 @@ pub(crate) fn body(
                         active,
                     );
                 }
+                // (a second, linear direction: a Linear pattern's, and a Circular one's rows)
+                let second_rows = |b: &mut ChildSpawner| {
+                    b.spawn(
+                        OptionRow::new(
+                            format!("{name}-second"),
+                            tr("model-pattern-second-direction"),
+                        )
+                        .chevron()
+                        .checked(x.second_on)
+                        .build(t),
+                    );
+                    if x.second_on {
+                        list(
+                            b,
+                            t,
+                            &format!("{name}-direction2-field"),
+                            &tr("common-direction"),
+                            Role::PatternDirection2,
+                            items_of(Role::PatternDirection2),
+                            field == AppliedField::PatternDirection2,
+                        );
+                        number(
+                            b,
+                            t,
+                            &format!("{name}-distance2"),
+                            &tr("common-distance"),
+                            Role::PatternDistance2,
+                            &x.second.distance_expr,
+                            None,
+                        );
+                        count_row(
+                            b,
+                            t,
+                            &format!("{name}-count2"),
+                            Role::PatternCount2,
+                            count_text(&x.second),
+                            Role::PatternFlip2,
+                            x.second.flip,
+                        );
+                        b.spawn(
+                            OptionRow::new(
+                                format!("{name}-centered2"),
+                                tr("model-pattern-centered"),
+                            )
+                            .checked(x.second.centered)
+                            .build(t),
+                        );
+                    }
+                };
                 match x.kind {
                     PatternKind::Linear => {
                         list(
@@ -838,52 +887,7 @@ pub(crate) fn body(
                             .checked(x.first.centered)
                             .build(t),
                         );
-                        b.spawn(
-                            OptionRow::new(
-                                format!("{name}-second"),
-                                tr("model-pattern-second-direction"),
-                            )
-                            .chevron()
-                            .checked(x.second_on)
-                            .build(t),
-                        );
-                        if x.second_on {
-                            list(
-                                b,
-                                t,
-                                &format!("{name}-direction2-field"),
-                                &tr("common-direction"),
-                                Role::PatternDirection2,
-                                items_of(Role::PatternDirection2),
-                                field == AppliedField::PatternDirection2,
-                            );
-                            number(
-                                b,
-                                t,
-                                &format!("{name}-distance2"),
-                                &tr("common-distance"),
-                                Role::PatternDistance2,
-                                &x.second.distance_expr,
-                                None,
-                            );
-                            count_row(
-                                b,
-                                t,
-                                &format!("{name}-count2"),
-                                Role::PatternCount2,
-                                count_text(&x.second),
-                                Role::PatternFlip2,
-                                x.second.flip,
-                            );
-                            b.spawn(
-                                OptionRow::new(
-                                    format!("{name}-centered2"),
-                                    tr("model-pattern-centered"),
-                                )
-                                .checked(x.second.centered)
-                                .build(t),
-                            );
-                        }
+                        second_rows(b);
                     }
                     PatternKind::Circular => {
                         list_with_button(
@@ -928,6 +932,7 @@ pub(crate) fn body(
                             .checked(x.equal_spacing)
                             .build(t),
                         );
+                        second_rows(b);
                         b.spawn(
                             OptionRow::new(
                                 format!("{name}-centered"),

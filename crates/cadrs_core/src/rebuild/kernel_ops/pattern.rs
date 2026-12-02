@@ -477,11 +477,20 @@ impl Rebuilder {
             PatternKind::Circular => {
                 let axis = self.axis(before, state, &x.axis.ok_or("Select an axis of pattern")?)?;
                 let step = x.angle_step().to_radians();
+                // (a second, linear direction: each turned copy moved along it as well)
+                let d2 = match (x.second_on, x.second.direction) {
+                    (true, Some(r)) => {
+                        let u = self.direction(before, state, &r)?.into_inner();
+                        (if x.second.flip { -u } else { u }) * x.second.distance
+                    }
+                    _ => Vector3::zeros(),
+                };
                 for (i, o) in grid.into_iter().skip(1) {
                     out.push(Instance {
                         index: i,
                         number: number(i),
-                        motion: Motion::rotation(&axis, step * o[0]),
+                        motion: Motion::rotation(&axis, step * o[0])
+                            .then(&Motion::translation(d2 * o[1])),
                         scale: 1.0,
                         about: None,
                     });

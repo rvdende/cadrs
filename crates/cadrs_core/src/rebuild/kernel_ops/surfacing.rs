@@ -271,12 +271,16 @@ impl Rebuilder {
                     origin = [0, 1, 2].map(|i| origin[i] + d[i] * along);
                     x_ref = unit(radial);
                 }
+                let r1 = radius + h * x.taper.to_radians().tan();
+                if r1 <= 1e-9 {
+                    return Err("The helix's taper takes its radius to zero".into());
+                }
                 Ok(HelixGeom {
                     origin,
                     axis: d,
                     x: x_ref,
                     r0: radius,
-                    r1: radius,
+                    r1,
                     height: h,
                     turns,
                     start_angle,
