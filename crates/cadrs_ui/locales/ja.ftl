@@ -2630,6 +2630,10 @@ drawing-hint-auxiliary-place = 補助ビュー：クリックしてビューを�
 drawing-hint-align-vertical = ビューを垂直に整列：ビューのエッジをクリック
 drawing-hint-align-horizontal = ビューを水平に整列：ビューのエッジをクリック
 drawing-hint-section-click = クリックで { $section } を { $name } に表示
+drawing-hint-cutting-line = ドラッグで切断線を移動 · クリックで { $section } を { $name } に表示
+drawing-hint-cutting-end = ドラッグで切断線を回転または短縮、ビューの点にドロップするとそこに固定 · クリックで { $section } を { $name } に表示
+drawing-hint-cutting-line-drag = { $section } の切断線を移動中 · Esc でキャンセル
+drawing-hint-cutting-end-drag = { $section } の切断線を変更中: ビューの点にドロップすると端をそこに固定 · Esc でキャンセル
 drawing-hint-section-jump = ダブルクリックで { $section } を { $name } に表示
 
 ## crates/cadrs_app/src/drawing/flat_views.rs

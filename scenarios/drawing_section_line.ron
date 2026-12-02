@@ -1,0 +1,137 @@
+// Issue #424: a section view's cutting line edited after it was placed. On the Ex1 drawing
+// of the Universal Joint Flange stand-in (`Custom("ujoint-drawing")`: ANSI A, 1:2; the Top
+// view's model origin at sheet (66, 170.8) mm, so a model millimetre is half a sheet one; a
+// counterbored hole's centre at sheet (79.09, 191.64), model (26.18, 41.68)). Sheet points
+// are `world(x, y)` in sheet mm.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Custom("ujoint-drawing"),
+        Key("F"),
+        // Make room: delete Right and Isometric.
+        RightClick(world(179, 77)),
+        WaitFor("view-menu-delete"),
+        Click(ui("view-menu-delete")),
+        RightClick(world(236, 160)),
+        WaitFor("view-menu-delete"),
+        Click(ui("view-menu-delete")),
+        ExpectValue("drawing-views", 2),
+        // Section A-A of Top: an upright cutting line at sheet x = 60 (model x = −12).
+        Click(ui("drawing-section-view")),
+        ClickWorld(60, 150),
+        MoveWorld(60.2, 190),
+        Wait(5),
+        ClickWorld(60.2, 195),
+        MoveWorld(170, 170),
+        Wait(40),
+        ClickWorld(170, 170),
+        Key("Escape"),
+        Wait(20),
+        ExpectValue("drawing-views", 3),
+        ExpectNear("section-ax A", -12, 0.2),
+        ExpectNear("section-bx A", -12, 0.2),
+        ExpectValue("section-held A", 0),
+        ExpectValue("section-trimmed A", 0),
+        // Drawn across Top's outline and a gap beyond it, wherever it was clicked.
+        ExpectNear("section-end-ay A", 137.64, 0.1),
+        ExpectNear("section-end-by A", 203.96, 0.1),
+        Screenshot("01-section-placed"),
+        // The line dragged 6 mm to the right (and a little up, which doesn't count): the cut
+        // now goes through the model's origin, and the view is still the one it was.
+        Press(world(60.04, 170)),
+        MoveWorld(62, 171),
+        Wait(3),
+        MoveWorld(66.04, 172),
+        Wait(20),
+        // Still held: the sheet already shows the section cut where the line is, the
+        // document not yet.
+        ExpectNear("section-live-depth A", 0, 0.2),
+        ExpectNear("section-depth A", 12, 0.2),
+        Screenshot("02-line-dragged-section-cut-live"),
+        Release,
+        Wait(20),
+        ExpectValue("drawing-views", 3),
+        ExpectNear("section-ax A", 0, 0.2),
+        ExpectNear("section-bx A", 0, 0.2),
+        ExpectNear("section-depth A", 0, 0.2),
+        ExpectValue("section-held A", 0),
+        ExpectValue("section-trimmed A", 0),
+        // Where it was, and in line with Top as before.
+        ExpectValue("section-aligned A", 1),
+        ExpectNear("section-x A", 201.665, 0.01),
+        Screenshot("03-line-moved"),
+        // Its upper end pulled 6 mm down along the line (a little off it): only shorter. The
+        // line is from now on as long as its ends say, and the cut is where it was.
+        Press(world(66.04, 203.96)),
+        MoveWorld(66.4, 201),
+        Wait(3),
+        MoveWorld(66.3, 198),
+        Wait(5),
+        Release,
+        Wait(20),
+        ExpectValue("section-trimmed A", 1),
+        ExpectValue("section-held A", 0),
+        ExpectNear("section-bx A", 0, 0.2),
+        ExpectNear("section-by A", 54.4, 0.3),
+        ExpectNear("section-ay A", -66.3, 0.3),
+        ExpectNear("section-depth A", 0, 0.2),
+        ExpectNear("section-end-by A", 198, 0.15),
+        Screenshot("04-end-shortened"),
+        // That end dragged onto the counterbored hole's centre: held there, the line turned
+        // through it and the section with it.
+        Press(world(66.04, 198)),
+        MoveWorld(70, 196),
+        Wait(3),
+        MoveWorld(79.09, 191.64),
+        Wait(20),
+        Screenshot("05-end-over-a-hole-centre"),
+        Release,
+        Wait(20),
+        ExpectValue("section-held A", 1),
+        ExpectNear("section-bx A", 26.17, 0.05),
+        ExpectNear("section-by A", 41.68, 0.05),
+        ExpectNear("section-ax A", 0, 0.2),
+        ExpectNear("section-ay A", -66.3, 0.3),
+        ExpectNear("section-end-bx A", 79.09, 0.05),
+        ExpectValue("drawing-views", 3),
+        // The view itself didn't move or turn on the sheet; its line's arrows point
+        // elsewhere now, so it is no longer kept in line with Top.
+        ExpectNear("section-x A", 201.665, 0.01),
+        ExpectValue("section-aligned A", 0),
+        Screenshot("06-end-held-on-the-hole"),
+        // Undone: upright again and held on nothing.
+        Key("Ctrl+Z"),
+        Wait(10),
+        ExpectValue("section-held A", 0),
+        ExpectNear("section-bx A", 0, 0.2),
+        ExpectNear("section-by A", 54.4, 0.3),
+        ExpectValue("section-aligned A", 1),
+        // The line itself dragged to the hole: it goes through the hole's centre, upright as
+        // it was, and is held through it.
+        Press(world(66.04, 150)),
+        MoveWorld(70, 165),
+        Wait(3),
+        MoveWorld(79.0, 191.5),
+        Wait(20),
+        Screenshot("07-line-through-a-hole-centre"),
+        Release,
+        Wait(20),
+        ExpectValue("section-through A", 1),
+        ExpectValue("section-held A", 0),
+        ExpectNear("section-ax A", 26.17, 0.05),
+        ExpectNear("section-bx A", 26.17, 0.05),
+        ExpectNear("section-by A", 54.4, 0.3),
+        ExpectValue("section-aligned A", 1),
+        // Dragged on, off any point: free again.
+        Press(world(79.09, 170)),
+        MoveWorld(76, 171),
+        Wait(3),
+        MoveWorld(73.09, 172),
+        Wait(5),
+        Release,
+        Wait(20),
+        ExpectValue("section-through A", 0),
+        ExpectNear("section-ax A", 14.4, 0.6),
+    ],
+)

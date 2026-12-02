@@ -37,9 +37,13 @@ pub type P2 = [f64; 2];
 
 /// The gap a break leaves on paper (mm).
 pub const BREAK_GAP: f64 = 8.0;
-/// ANSI31 hatch spacing on paper (mm): 1/8 in.
+/// ANSI31 hatch spacing on paper (mm): 1/8 in. The widest; thin cut faces get it halved
+/// ([`hatch_style`]).
 pub const HATCH_SPACING: f64 = 3.175;
-/// ANSI31 hatch angle on the sheet (degrees).
+/// The closest hatch lines get on paper (mm): 1/32 in.
+pub const HATCH_SPACING_MIN: f64 = HATCH_SPACING / 4.0;
+/// ANSI31 hatch angle on the sheet (degrees), unless the cut faces' outline runs that way
+/// ([`hatch_style`]).
 pub const HATCH_ANGLE: f64 = 45.0;
 
 /// Material removed before a view is projected (P3C.8): everything nearer the eye than `depth`
@@ -58,6 +62,32 @@ pub struct SectionLine {
     pub letter: String,
     pub a: P2,
     pub b: P2,
+    /// The line is drawn from `a` to `b`, as its ends were dragged; otherwise across the whole
+    /// of the parent's outline, wherever it was drawn. (Either way the cut is the whole plane.)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trimmed: bool,
+    /// Its ends held on the parent's geometry (a circle's centre, an edge's end or middle):
+    /// each follows its point when the model changes ([`section_refreshed`]). With one end
+    /// held the line keeps its direction and length.
+    #[serde(default, skip_serializing_if = "no_ends")]
+    pub ends: [Option<crate::annotation::PointRef>; 2],
+    /// A point of the parent's geometry the line is held through, as it was dragged onto it:
+    /// the line moves sideways with the point when the model changes, keeping its angle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub through: Option<crate::annotation::PointRef>,
+}
+
+fn no_ends(e: &[Option<crate::annotation::PointRef>; 2]) -> bool {
+    e.iter().all(Option::is_none)
+}
+
+/// What of a section's cutting line a drag takes hold of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SectionGrip {
+    /// The line itself: it moves sideways.
+    Line,
+    /// One of its ends (0 at `a`): the line turns, grows or shrinks.
+    End(usize),
 }
 
 /// A detail view's circle, in its parent's 2D frame (the detail's own: they share the frame).
@@ -451,19 +481,75 @@ pub fn hatch_segments(loops: &[Vec<P2>], spacing: f64, angle: f64) -> Vec<(P2, P
     out
 }
 
-/// A view's hatch lines on the sheet (paper mm): the model's hatch region, ANSI31 at 45° on the
-/// sheet and 3.175 mm apart on paper, clipped like the view's lines.
+/// How the hatch region `loops` (in a view's frame, drawn at `scale` and turned by `rotation`
+/// on the sheet) is hatched: the lines' spacing on paper (mm) and their angle on the sheet
+/// (radians), so that it reads as cut material whatever its shape:
+///
+/// - **Spacing.** ANSI31's 3.175 mm, halved (to 1.59, then 0.79) while it is wider than the
+///   cut faces are thick, so a thin wall is crossed by several lines instead of one or none.
+///   The thickness is the region's area over half its outline's length, on paper: a strip's
+///   width, a disc's half radius.
+/// - **Angle.** 45°, unless most of the outline runs within 15° of that or square to it (a
+///   part drawn on the slant): hatch lines along or square across the walls read as edges
+///   and rungs, so they are then drawn at 45° to the outline's main direction instead.
+pub fn hatch_style(loops: &[Vec<P2>], scale: f64, rotation: f64) -> (f64, f64) {
+    let (mut length, mut bins) = (0.0, [0.0_f64; 18]);
+    for l in loops {
+        let n = l.len();
+        for i in 0..n {
+            let (a, b) = (l[i], l[(i + 1) % n]);
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let len = dx.hypot(dy);
+            if len <= 0.0 {
+                continue;
+            }
+            length += len;
+            // The edge's direction on the sheet, square directions counted as one (0…90°),
+            // in bins of 5°.
+            let on_sheet = (dy.atan2(dx) + rotation).to_degrees().rem_euclid(90.0);
+            bins[(on_sheet / 5.0) as usize % 18] += len;
+        }
+    }
+    let mut spacing = HATCH_SPACING;
+    if length > 0.0 {
+        let thick = 2.0 * region_area(loops) / length * scale;
+        while spacing > thick && spacing > HATCH_SPACING_MIN {
+            spacing /= 2.0;
+        }
+    }
+    // The outline's main direction: the 15° window (three bins, wrapping) holding the most.
+    let window = |i: usize| bins[i] + bins[(i + 1) % 18] + bins[(i + 2) % 18];
+    let main = (0..18)
+        .max_by(|a, b| window(*a).total_cmp(&window(*b)))
+        .unwrap_or(0);
+    let main_deg = (main as f64 * 5.0 + 7.5).rem_euclid(90.0);
+    let mut angle = HATCH_ANGLE;
+    if length > 0.0 && window(main) > 0.5 * length && (main_deg - HATCH_ANGLE).abs() <= 15.0 {
+        // (The window's weighted middle, for an outline exactly on the slant.)
+        let mid = (0..3)
+            .map(|j| bins[(main + j) % 18] * (main + j) as f64 * 5.0 + bins[(main + j) % 18] * 2.5)
+            .sum::<f64>()
+            / window(main);
+        angle = mid + 45.0;
+    }
+    (spacing, angle.to_radians())
+}
+
+/// A view's hatch lines on the sheet (paper mm): the model's hatch region, ANSI31 (45° on the
+/// sheet, 3.175 mm apart on paper) or finer and at another angle where the region asks for it
+/// ([`hatch_style`]), clipped like the view's lines.
 pub fn hatch_lines(view: &View, m: &dyn ViewModel) -> Vec<Vec<P2>> {
     let loops = m.hatch();
     if loops.is_empty() {
         return Vec::new();
     }
     let k = view.scale.factor().max(1e-9);
-    // 45° on the sheet is 45° − rotation in the view's frame.
-    let angle = HATCH_ANGLE.to_radians() - view.rotation;
+    let (spacing, on_sheet) = hatch_style(loops, k, view.rotation);
+    // An angle on the sheet is that − rotation in the view's frame.
+    let angle = on_sheet - view.rotation;
     let clip = view_clip(view);
     let mut out = Vec::new();
-    for (a, b) in hatch_segments(loops, HATCH_SPACING / k, angle) {
+    for (a, b) in hatch_segments(loops, spacing / k, angle) {
         for piece in clip.apply(&[a, b]) {
             out.push(piece.iter().map(|p| view.to_sheet(*p)).collect());
         }
@@ -567,10 +653,212 @@ pub fn section_view(
         letter: letter.to_string(),
         a,
         b,
+        trimmed: false,
+        ends: [None, None],
+        through: None,
     });
     v.anchor = aligned_anchor(parent.anchor, rotate(n, parent.rotation), cursor, None);
     v.name = format!("Section {letter}-{letter}");
     v.source_hash = parent.source_hash;
+    Some(v)
+}
+
+/// The section view `section` of `parent` with its cutting line moved to a→b (the parent's 2D
+/// frame): it looks from the side it looked from, its cut and direction of sight follow the
+/// line. A line only moved sideways leaves the view where and as it is. A line turned turns
+/// what the view shows, not the view: it stays where it is on the sheet, the cut drawn at the
+/// angle it was drawn at, and is from then on no longer in line with its parent (its alignment
+/// is suppressed), as the line's arrows now point elsewhere. Its letter, scale, annotations
+/// and the rest are kept. `None` for a line of no length, or a view that is no section.
+pub fn section_along(
+    parent: &View,
+    section: &View,
+    a: P2,
+    b: P2,
+    projection: Projection,
+) -> Option<View> {
+    let line = section.section.as_ref()?;
+    let old = section.fold.unwrap_or([1.0, 0.0]);
+    // The side the view looks from: the old one, as near as the new line allows.
+    let n = line_normal(a, b, add(a, old))?;
+    let pf = parent.frame.view_frame();
+    // How far the side turned, about the parent's direction of sight.
+    let turn = (old[0] * n[1] - old[1] * n[0]).atan2(old[0] * n[0] + old[1] * n[1]);
+    let turned = turn.abs() > 1e-9;
+    let mut frame = fold_frame(&parent.frame, n, projection);
+    if turned {
+        // The view's own x turned with the side, so the cut keeps its angle on the sheet.
+        let x = nalgebra::Vector3::new(section.frame.x[0], section.frame.x[1], section.frame.x[2]);
+        let (px, pu, pd) = (x.dot(&pf.x), x.dot(&pf.up()), x.dot(&pf.dir));
+        let (sin, cos) = turn.sin_cos();
+        let x = pf.x * (px * cos - pu * sin) + pf.up() * (px * sin + pu * cos) + pf.dir * pd;
+        frame = crate::view::Frame3::new(frame.dir, [x.x, x.y, x.z]);
+    }
+    let pa = pf.x * a[0] + pf.up() * a[1];
+    let dir = nalgebra::Vector3::new(frame.dir[0], frame.dir[1], frame.dir[2]);
+    let mut v = section.clone();
+    v.fold = Some(n);
+    v.frame = frame;
+    v.cut = Some(ViewCut {
+        depth: pa.dot(&dir),
+        polygon: Vec::new(),
+    });
+    v.section = Some(SectionLine {
+        a,
+        b,
+        ..line.clone()
+    });
+    if turned {
+        v.align_suppressed = true;
+    }
+    Some(v)
+}
+
+/// The section view `section` after `grip` of its cutting line was dragged from `from` to `to`
+/// (sheet mm). `drawn` are the line's ends as drawn on the sheet when the drag began
+/// ([`SectionMarks::ends`]).
+///
+/// The line itself moves sideways, keeping its angle, and lets go of the geometry its ends
+/// were held on: with the pointer, or through `snap` where there is one, and it is then held
+/// through that point. An end
+/// moves to `to`: onto `snap` (a point of the parent's geometry and where it is, in the
+/// parent's 2D frame) where there is one, and it is then held there; otherwise along the line
+/// while `to` is within `near` (sheet mm) of it, so only its length changes, or level or
+/// upright from the other end when nearly so. From then on the line is drawn as long as its
+/// ends say.
+#[allow(clippy::too_many_arguments)]
+pub fn section_dragged(
+    parent: &View,
+    section: &View,
+    grip: SectionGrip,
+    drawn: [P2; 2],
+    from: P2,
+    to: P2,
+    snap: Option<(crate::annotation::PointRef, P2)>,
+    near: f64,
+    projection: Projection,
+) -> Option<View> {
+    let line = section.section.as_ref()?;
+    match grip {
+        SectionGrip::Line => {
+            let along = unit(sub(line.b, line.a));
+            let n = [-along[1], along[0]];
+            let d = match &snap {
+                Some((_, at)) => sub(*at, line.a),
+                None => sub(parent.from_sheet(to), parent.from_sheet(from)),
+            };
+            let shift = mul(n, d[0] * n[0] + d[1] * n[1]);
+            let mut v = section_along(
+                parent,
+                section,
+                add(line.a, shift),
+                add(line.b, shift),
+                projection,
+            )?;
+            if let Some(l) = &mut v.section {
+                l.ends = [None, None];
+                l.through = snap.map(|(r, _)| r);
+            }
+            Some(v)
+        }
+        SectionGrip::End(i) => {
+            let i = i.min(1);
+            let mut ends = [parent.from_sheet(drawn[0]), parent.from_sheet(drawn[1])];
+            let other = ends[1 - i];
+            let along = unit(sub(ends[1], ends[0]));
+            let free = parent.from_sheet(to);
+            let off = sub(free, other);
+            let across = (off[0] * -along[1] + off[1] * along[0]).abs() * parent.scale.factor();
+            ends[i] = match &snap {
+                Some((_, at)) => *at,
+                None if across <= near => {
+                    add(other, mul(along, off[0] * along[0] + off[1] * along[1]))
+                }
+                None => level_or_upright(other, free),
+            };
+            // (A line that turned no longer goes through the point it was held through.)
+            let now = unit(sub(ends[1], ends[0]));
+            let turned = (along[0] * now[1] - along[1] * now[0]).abs() > 1e-9;
+            let mut v = section_along(parent, section, ends[0], ends[1], projection)?;
+            if let Some(l) = &mut v.section {
+                l.trimmed = true;
+                l.ends[i] = snap.map(|(r, _)| r);
+                if turned || l.ends[i].is_some() {
+                    l.through = None;
+                }
+            }
+            Some(v)
+        }
+    }
+}
+
+/// `b` moved level with `a` or straight above it where the line a→b is within 4° of that.
+pub fn level_or_upright(a: P2, b: P2) -> P2 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let ang = dy.atan2(dx).to_degrees().rem_euclid(90.0);
+    if (4.0..=86.0).contains(&ang) {
+        b
+    } else if dx.abs() >= dy.abs() {
+        [b[0], a[1]]
+    } else {
+        [a[0], b[1]]
+    }
+}
+
+/// The section view `section` after its parent's model changed to `m`: each end of its
+/// cutting line that is held on the parent's geometry is where its point now is (with one end
+/// held, the line keeps its direction and length; held through a point, it moves sideways to
+/// stay through it), and the references are brought up to date. `None` when it is held on
+/// nothing or nothing moved.
+pub fn section_refreshed(
+    parent: &View,
+    m: &dyn ViewModel,
+    section: &View,
+    projection: Projection,
+) -> Option<View> {
+    let line = section.section.as_ref()?;
+    if no_ends(&line.ends) && line.through.is_none() {
+        return None;
+    }
+    let at = |i: usize| {
+        let r = line.ends[i].as_ref()?;
+        crate::annotation::resolve_point(parent, m, r).map(|(p, _)| p)
+    };
+    let through = line
+        .through
+        .as_ref()
+        .and_then(|r| crate::annotation::resolve_point(parent, m, r))
+        .map(|(p, _)| p);
+    let (a, b) = match (at(0), at(1), through) {
+        (Some(a), Some(b), _) => (a, b),
+        (Some(a), None, _) => (a, add(line.b, sub(a, line.a))),
+        (None, Some(b), _) => (add(line.a, sub(b, line.b)), b),
+        (None, None, Some(p)) => {
+            let along = unit(sub(line.b, line.a));
+            let n = [-along[1], along[0]];
+            let off = sub(p, line.a);
+            let shift = mul(n, off[0] * n[0] + off[1] * n[1]);
+            (add(line.a, shift), add(line.b, shift))
+        }
+        (None, None, None) => return None,
+    };
+    let d = |p: P2, q: P2| (p[0] - q[0]).hypot(p[1] - q[1]);
+    if d(a, line.a) < 1e-9 && d(b, line.b) < 1e-9 {
+        return None;
+    }
+    let mut v = section_along(parent, section, a, b, projection)?;
+    if let Some(l) = &mut v.section {
+        for (r, p) in l.ends.iter_mut().zip([a, b]) {
+            if let Some(r) = r {
+                crate::update::refresh_point(parent, m, r);
+                r.hint = p;
+            }
+        }
+        if let (Some(r), Some(p)) = (&mut l.through, through) {
+            crate::update::refresh_point(parent, m, r);
+            r.hint = p;
+        }
+    }
     Some(v)
 }
 
@@ -847,6 +1135,8 @@ pub struct SectionMarks {
     pub line: Decor,
     /// The line without its dashes' gaps: end to end, and the two legs (for picking).
     pub path: Vec<[P2; 2]>,
+    /// The line's two ends as drawn (sheet mm; the first is `a`'s), where its grips are.
+    pub ends: Option<[P2; 2]>,
     pub label: Vec<PlacedText>,
 }
 
@@ -859,11 +1149,40 @@ fn text_box(t: &PlacedText) -> (P2, P2) {
     )
 }
 
+/// How much further than the line itself an end of a cutting line is caught from, in every
+/// direction (past the tip too): the end is a point, and the one place the line's length is
+/// changed from.
+pub const SECTION_END_REACH: f64 = 3.0;
+
 impl SectionMarks {
+    /// What of the cutting line a drag from the sheet point `p` takes hold of: an end within
+    /// [`SECTION_END_REACH`] × `tol` of it (the nearer one), else the line within `tol`. `None`
+    /// on the rest of the arrows, the letters and the label, which only click.
+    pub fn grip_at(&self, p: P2, tol: f64) -> Option<SectionGrip> {
+        let ends = self.ends?;
+        let d = |q: P2| (p[0] - q[0]).hypot(p[1] - q[1]);
+        let (i, near) = if d(ends[0]) <= d(ends[1]) {
+            (0, d(ends[0]))
+        } else {
+            (1, d(ends[1]))
+        };
+        if near <= SECTION_END_REACH * tol {
+            Some(SectionGrip::End(i))
+        } else if seg_dist(p, ends[0], ends[1]) <= tol {
+            Some(SectionGrip::Line)
+        } else {
+            None
+        }
+    }
+
     /// Whether the sheet point `p` is on the marks: within `tol` of the cutting line, of one of
-    /// its letters or of the label.
+    /// its letters or of the label, or as near one of the line's ends as takes hold of it
+    /// ([`SectionMarks::grip_at`]).
     pub fn hit(&self, p: P2, tol: f64) -> bool {
-        self.path.iter().any(|[a, b]| seg_dist(p, *a, *b) <= tol)
+        self.ends.is_some_and(|ends| {
+            ends.iter()
+                .any(|e| (p[0] - e[0]).hypot(p[1] - e[1]) <= SECTION_END_REACH * tol)
+        }) || self.path.iter().any(|[a, b]| seg_dist(p, *a, *b) <= tol)
             || self.line.texts.iter().chain(&self.label).any(|t| {
                 let (lo, hi) = text_box(t);
                 p[0] >= lo[0] - tol
@@ -888,6 +1207,7 @@ pub fn section_marks(
     if let Some((parent, pm)) = parent {
         let bounds = pm.and_then(|pm| shown_bounds(parent, pm));
         marks.path = cutting_line(&mut marks.line, style, parent, section, s, bounds);
+        marks.ends = Some(line_ends(parent, s, bounds));
     }
     if let Some(m) = m {
         marks.label = view_label(style, section, m, avoid);
@@ -1045,6 +1365,23 @@ pub fn view_decor(
 /// How far past the parent's outline a cutting line's thick ends start (sheet mm).
 const CUT_CLEAR: f64 = 3.0;
 
+/// The ends of the cutting line `s` as drawn on its parent `view` (sheet mm): across the
+/// parent's outline `bounds` and a gap beyond it, or where the line's own ends are once they
+/// have been dragged ([`SectionLine::trimmed`]).
+fn line_ends(view: &View, s: &SectionLine, bounds: Option<(P2, P2)>) -> [P2; 2] {
+    let (a, b) = (view.to_sheet(s.a), view.to_sheet(s.b));
+    let Some((lo, hi)) = bounds.filter(|_| !s.trimmed) else {
+        return [a, b];
+    };
+    let along = unit(sub(b, a));
+    let corners = [lo, hi, [lo[0], hi[1]], [hi[0], lo[1]]];
+    let t = |p: P2| (p[0] - a[0]) * along[0] + (p[1] - a[1]) * along[1];
+    let tmin = corners.iter().map(|p| t(*p)).fold(f64::MAX, f64::min);
+    let tmax = corners.iter().map(|p| t(*p)).fold(f64::MIN, f64::max);
+    let (t0, t1) = ((tmin - CUT_CLEAR).min(0.0), (tmax + CUT_CLEAR).max(t(b)));
+    [add(a, mul(along, t0)), add(a, mul(along, t1))]
+}
+
 /// The section line of child `c` on its parent `view`: a chain line with thick ends, arrows
 /// pointing in the child's direction of sight
 /// with their tips on the line's ends, and the letters beside the arrows' tails (on the
@@ -1060,19 +1397,8 @@ fn cutting_line(
     bounds: Option<(P2, P2)>,
 ) -> Vec<[P2; 2]> {
     let h = style.dim_text_height;
-    let (mut a, mut b) = (view.to_sheet(s.a), view.to_sheet(s.b));
+    let [a, b] = line_ends(view, s, bounds);
     let along = unit(sub(b, a));
-    if let Some((lo, hi)) = bounds {
-        let corners = [lo, hi, [lo[0], hi[1]], [hi[0], lo[1]]];
-        let t = |p: P2| (p[0] - a[0]) * along[0] + (p[1] - a[1]) * along[1];
-        let tmin = corners.iter().map(|p| t(*p)).fold(f64::MAX, f64::min);
-        let tmax = corners.iter().map(|p| t(*p)).fold(f64::MIN, f64::max);
-        let len = t(b);
-        let (t0, t1) = ((tmin - CUT_CLEAR).min(0.0), (tmax + CUT_CLEAR).max(len));
-        let a0 = a;
-        a = add(a0, mul(along, t0));
-        b = add(a0, mul(along, t1));
-    }
     // The child's direction of sight seen in the parent, on the sheet.
     let pf = view.frame.view_frame();
     let dir = nalgebra::Vector3::new(c.frame.dir[0], c.frame.dir[1], c.frame.dir[2]);
@@ -1197,6 +1523,57 @@ mod tests {
             .filter(|(a, _)| (a[1] - 5.0).abs() < 1e-9)
             .count();
         assert_eq!(through_hole, 2);
+    }
+
+    #[test]
+    fn hatch_is_finer_on_thin_faces_and_never_along_them() {
+        let strip = |w: f64, turn: f64| -> Vec<Vec<P2>> {
+            let (sin, cos) = turn.to_radians().sin_cos();
+            vec![
+                [[0.0, 0.0], [200.0, 0.0], [200.0, w], [0.0, w]]
+                    .iter()
+                    .map(|p| [p[0] * cos - p[1] * sin, p[0] * sin + p[1] * cos])
+                    .collect(),
+            ]
+        };
+        let deg = |a: f64| a.to_degrees().rem_euclid(180.0);
+        // A thick face, level: ANSI31 as it is.
+        let (spacing, angle) = hatch_style(&strip(40.0, 0.0), 1.0, 0.0);
+        assert_eq!(spacing, HATCH_SPACING);
+        assert!((deg(angle) - 45.0).abs() < 1e-9);
+        // Thinner faces: the spacing halved until it is no wider than the face, to a floor.
+        assert_eq!(
+            hatch_style(&strip(2.0, 0.0), 1.0, 0.0).0,
+            HATCH_SPACING / 2.0
+        );
+        assert_eq!(
+            hatch_style(&strip(1.0, 0.0), 1.0, 0.0).0,
+            HATCH_SPACING / 4.0
+        );
+        assert_eq!(hatch_style(&strip(0.1, 0.0), 1.0, 0.0).0, HATCH_SPACING_MIN);
+        // (On paper: a 4 mm wall at 1:2 is 2 mm.)
+        assert_eq!(
+            hatch_style(&strip(4.0, 0.0), 0.5, 0.0).0,
+            HATCH_SPACING / 2.0
+        );
+        // A face on the slant, by its geometry or by the view's rotation: the hatch at 45°
+        // to it, not along or square across it. A little off level, it stays ANSI31's.
+        for (turn, rotation) in [(45.0, 0.0), (0.0, 45.0_f64), (50.0, 0.0), (-45.0, 0.0)] {
+            let (_, angle) = hatch_style(&strip(40.0, turn), 1.0, rotation.to_radians());
+            let to_wall = (deg(angle) - (turn + rotation)).rem_euclid(90.0);
+            assert!(
+                (to_wall - 45.0).abs() < 8.0,
+                "{turn} {rotation}: {}",
+                deg(angle)
+            );
+        }
+        let (_, angle) = hatch_style(&strip(40.0, 20.0), 1.0, 0.0);
+        assert!((deg(angle) - 45.0).abs() < 1e-9);
+        // Nothing to hatch: the defaults.
+        assert_eq!(
+            hatch_style(&[], 1.0, 0.0),
+            (HATCH_SPACING, 45.0_f64.to_radians())
+        );
     }
 
     #[test]

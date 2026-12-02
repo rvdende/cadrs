@@ -2630,6 +2630,10 @@ drawing-hint-auxiliary-place = Hulpaansig: klik om die aansig te plaas
 drawing-hint-align-vertical = Belyn aansig vertikaal: klik op 'n rand van die aansig
 drawing-hint-align-horizontal = Belyn aansig horisontaal: klik op 'n rand van die aansig
 drawing-hint-section-click = Klik om { $section } in { $name } te sien
+drawing-hint-cutting-line = Sleep om die snylyn te skuif · klik om { $section } in { $name } te sien
+drawing-hint-cutting-end = Sleep om die snylyn te draai of te verkort; laat val op 'n punt van die aansig om dit daar te hou · klik om { $section } in { $name } te sien
+drawing-hint-cutting-line-drag = Skuif die snylyn van { $section } · Esc om te kanselleer
+drawing-hint-cutting-end-drag = Verander die snylyn van { $section }: laat val op 'n punt van die aansig om die ent daar te hou · Esc om te kanselleer
 drawing-hint-section-jump = Dubbelklik om { $section } in { $name } te sien
 
 ## crates/cadrs_app/src/drawing/flat_views.rs

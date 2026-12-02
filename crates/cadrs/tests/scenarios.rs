@@ -2831,6 +2831,14 @@ fn scenario_gizmo_and_icon_styles() {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_drawing_section_line() {
+    // #424: a section's cutting line dragged sideways, an end pulled along it and dropped on a
+    // hole's centre, then undone; its `Expect…` steps read the line and the cut.
+    run_scenario("drawing_section_line");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_origin_not_on_a_drawing() {
     // The origin's bullseye isn't shown on a drawing's sheet (`origin-shown`).
     run_scenario("origin_not_on_a_drawing");

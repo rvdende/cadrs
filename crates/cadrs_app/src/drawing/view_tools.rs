@@ -1245,6 +1245,61 @@ fn mm_per_px(doc: &ActiveDocument, ui: &DrawingUi) -> f64 {
         .unwrap_or(1.0)
 }
 
+/// The section view as the drag `drag` of its cutting line would leave it with the pointer at
+/// `p` (sheet mm), and where an end would be held: on the point of the parent's geometry
+/// under the pointer, if any (a circle's centre, an edge's end or middle).
+fn section_drag_preview(
+    d: &cadrs_drawing::Drawing,
+    cache: &ViewCache,
+    drag: super::SectionDrag,
+    p: Vec2,
+    pad: f64,
+) -> (Option<cadrs_drawing::View>, Option<[f64; 2]>) {
+    use cadrs_drawing::annotation::PointRef;
+    use cadrs_drawing::view_kinds::{SectionGrip, section_dragged};
+    let Some((_, section)) = d.view(drag.view) else {
+        return (None, None);
+    };
+    let Some((_, parent)) = section.parent.and_then(|id| d.view(id)) else {
+        return (None, None);
+    };
+    // An end goes onto the point of the parent's geometry under the pointer, the line
+    // through it.
+    let snap = match drag.grip {
+        SectionGrip::End(_) | SectionGrip::Line => cache.geometry(parent).and_then(|g| {
+            let h = super::annotations::hover_in(parent, &g, p, 0.0, pad, |h| h.snap.is_some())?;
+            let (of, at) = h.snap?;
+            Some((
+                PointRef {
+                    edge: h.edge,
+                    of,
+                    hint: at,
+                },
+                at,
+            ))
+        }),
+    };
+    let held = snap.as_ref().map(|(_, at)| parent.to_sheet(*at));
+    let view = section_dragged(
+        parent,
+        section,
+        drag.grip,
+        drag.drawn,
+        [drag.start.x as f64, drag.start.y as f64],
+        [p.x as f64, p.y as f64],
+        snap,
+        // An end keeps the line's angle (only its length changes) until it is pulled well
+        // aside: a wide band, so that a hand following the line doesn't turn it.
+        SECTION_KEEPS_ANGLE * pad,
+        d.projection,
+    );
+    (view, held)
+}
+
+/// How far aside of its cutting line (in pick distances) a dragged end still only changes the
+/// line's length. Further off, the line turns to it.
+const SECTION_KEEPS_ANGLE: f64 = 6.0;
+
 #[allow(clippy::too_many_arguments)]
 fn view_pointer(
     mut inputs: MessageReader<PointerInput>,
@@ -1292,6 +1347,18 @@ fn view_pointer(
         match input.action {
             PointerAction::Move { .. } => {
                 ui.pointer = Some(p);
+                // A cutting line being dragged (#424): the section as the drag would leave it.
+                if let Some(mut drag) = ui.section_drag {
+                    if !drag.moving && (p - drag.start).length() as f64 > 3.0 * pad / 6.0 {
+                        drag.moving = true;
+                        ui.section_drag = Some(drag);
+                    }
+                    if drag.moving {
+                        let (preview, snap) = section_drag_preview(d, &cache, drag, p, pad);
+                        ui.section_preview = preview;
+                        ui.section_snap = snap;
+                    }
+                }
                 if let Some(drag) = &mut ui.view_drag {
                     let delta = p - drag.start;
                     if !drag.moving && delta.length() as f64 > 3.0 * pad / 6.0 {
@@ -1307,7 +1374,19 @@ fn view_pointer(
                 ui.pointer = Some(p);
                 ui.press = Some(p);
                 // A press on a section's cutting line or label is a click on the section
-                // (see the release), not on the view under it.
+                // (see the release), not on the view under it; on the line itself or one of
+                // its ends it is also where a drag of the line starts.
+                if ui.tool == ViewTool::None
+                    && let Some((view, grip, drawn)) = scene.section_grip_at(p, mark_tol)
+                {
+                    ui.section_drag = Some(super::SectionDrag {
+                        view,
+                        grip,
+                        start: p,
+                        drawn,
+                        moving: false,
+                    });
+                }
                 if ui.tool == ViewTool::None && scene.section_mark_at(p, mark_tol).is_none() {
                     let hit = view_at(d, index, &cache, p, pad);
                     match hit {
@@ -1336,6 +1415,31 @@ fn view_pointer(
                 }
             }
             PointerAction::Release(PointerButton::Primary) => {
+                // A cutting line let go where it was dragged to.
+                let line = ui.section_drag.take();
+                let moved = ui.section_preview.take();
+                ui.section_snap = None;
+                if line.is_some_and(|l| l.moving) {
+                    ui.press = None;
+                    if let Some(view) = moved {
+                        let label = match line.map(|l| l.grip) {
+                            Some(cadrs_drawing::view_kinds::SectionGrip::End(_)) => {
+                                "Change section line"
+                            }
+                            _ => "Move section line",
+                        };
+                        commands.queue(move |w: &mut World| {
+                            exec(
+                                w,
+                                DrawingOp::SetView {
+                                    view,
+                                    label: label.into(),
+                                },
+                            );
+                        });
+                    }
+                    continue;
+                }
                 let drag = ui.view_drag.take();
                 let preview = std::mem::take(&mut ui.drag_preview);
                 if let Some(drag) = drag
@@ -1378,6 +1482,9 @@ fn view_pointer(
             PointerAction::Cancel => {
                 ui.view_drag = None;
                 ui.drag_preview.clear();
+                ui.section_drag = None;
+                ui.section_preview = None;
+                ui.section_snap = None;
             }
             _ => {}
         }
@@ -1407,14 +1514,20 @@ fn view_pointer(
         (Some(p), ViewTool::None)
             if over && !ui.annotating && !ui.annotation_hover && ui.view_drag.is_none() =>
         {
-            scene.section_mark_at(p, mark_tol)
+            scene.section_mark_at(p, mark_tol).map(|view| {
+                let grip = scene.section_grip_at(p, mark_tol).map(|(_, g, _)| g);
+                (view, grip)
+            })
         }
         _ => None,
     };
+    // (A cutting line being dragged is the one hovered, wherever the pointer has got to.)
+    let on_mark = ui.section_drag.map(|d| (d.view, Some(d.grip))).or(on_mark);
     let section_hover = on_mark
-        .map(|view| super::SectionHover {
+        .map(|(view, grip)| super::SectionHover {
             view,
             on_mark: true,
+            grip,
         })
         .or_else(|| {
             let view = hovered.filter(|_| ui.tool == ViewTool::None)?;
@@ -1422,6 +1535,7 @@ fn view_pointer(
             Some(super::SectionHover {
                 view,
                 on_mark: false,
+                grip: None,
             })
         });
     // On a cutting line the view it crosses is not what a click would pick.
@@ -1814,6 +1928,9 @@ fn view_keys(
             KeyCode::Escape => {
                 ui.tool_points.clear();
                 ui.tool_strokes.clear();
+                ui.section_drag = None;
+                ui.section_preview = None;
+                ui.section_snap = None;
                 if ui.tool != ViewTool::None {
                     // Ending Projected view drops the parent's highlight too.
                     if matches!(
@@ -1869,11 +1986,16 @@ fn sync_tool_hint(
                 let hover = ui.section_hover.filter(|_| ui.view_drag.is_none())?;
                 let s = crate::drawing_sections::find(&doc.doc, hover.view)?;
                 let studio = doc.doc.element(s.studio)?.name.clone();
+                use cadrs_drawing::view_kinds::SectionGrip;
+                let dragging = ui.section_drag.is_some_and(|d| d.moving);
                 Some(tr_with(
-                    if hover.on_mark {
-                        "drawing-hint-section-click"
-                    } else {
-                        "drawing-hint-section-jump"
+                    match (hover.grip, dragging) {
+                        (Some(SectionGrip::End(_)), true) => "drawing-hint-cutting-end-drag",
+                        (Some(SectionGrip::Line), true) => "drawing-hint-cutting-line-drag",
+                        (Some(SectionGrip::End(_)), false) => "drawing-hint-cutting-end",
+                        (Some(SectionGrip::Line), false) => "drawing-hint-cutting-line",
+                        (None, _) if hover.on_mark => "drawing-hint-section-click",
+                        (None, _) => "drawing-hint-section-jump",
                     },
                     &[("section", &s.name), ("name", &studio)],
                 ))

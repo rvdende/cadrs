@@ -201,6 +201,20 @@ pub struct SectionHover {
     pub view: cadrs_drawing::ViewId,
     /// On the cutting line, its letters or the view's label, not on the view itself.
     pub on_mark: bool,
+    /// On the cutting line itself or one of its ends: what a drag from here takes hold of.
+    pub grip: Option<cadrs_drawing::view_kinds::SectionGrip>,
+}
+
+/// A section's cutting line pressed on: dragged once the pointer moves a few pixels (#424).
+#[derive(Debug, Clone, Copy)]
+pub struct SectionDrag {
+    /// The section view whose line it is.
+    pub view: cadrs_drawing::ViewId,
+    pub grip: cadrs_drawing::view_kinds::SectionGrip,
+    pub start: Vec2,
+    /// The line's ends as drawn when the drag began (sheet mm).
+    pub drawn: [[f64; 2]; 2],
+    pub moving: bool,
 }
 
 /// Per-session drawing UI state (not saved, not undoable): each drawing's active sheet, each
@@ -238,6 +252,16 @@ pub struct DrawingUi {
     /// A view being dragged, and where the drag would put the views it moves.
     pub view_drag: Option<ViewDrag>,
     pub drag_preview: Vec<(cadrs_drawing::ViewId, [f64; 2])>,
+    /// A section's cutting line being dragged, the section view as the drag would leave it
+    /// (only its line is drawn so, until the button is let go), and the point of the parent's
+    /// geometry an end would be held on (sheet mm).
+    pub section_drag: Option<SectionDrag>,
+    pub section_preview: Option<cadrs_drawing::View>,
+    pub section_snap: Option<[f64; 2]>,
+    /// The dragged section as the sheet shows it now: the preview its cut was last asked
+    /// for. It follows `section_preview` as each cut arrives, one at a time
+    /// (`views::drive_view_cache`).
+    pub section_live: Option<cadrs_drawing::View>,
     /// An annotation tool is active (P3C.3): views are not hovered or picked.
     pub annotating: bool,
     /// The primary press went to an annotation (a tool click, a grip, an annotation).

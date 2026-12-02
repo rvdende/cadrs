@@ -3909,6 +3909,10 @@ drawing-hint-auxiliary-place = Auxiliary view: click to place the view
 drawing-hint-align-vertical = Align view vertical: click an edge of the view
 drawing-hint-align-horizontal = Align view horizontal: click an edge of the view
 drawing-hint-section-click = Click to see { $section } in { $name }
+drawing-hint-cutting-line = Drag to move the cutting line · click to see { $section } in { $name }
+drawing-hint-cutting-end = Drag to turn or shorten the cutting line; drop on a point of the view to hold it there · click to see { $section } in { $name }
+drawing-hint-cutting-line-drag = Moving the cutting line of { $section } · Esc to cancel
+drawing-hint-cutting-end-drag = Changing the cutting line of { $section }: drop on a point of the view to hold the end there · Esc to cancel
 drawing-hint-section-jump = Double-click to see { $section } in { $name }
 
 ## crates/cadrs_app/src/drawing/flat_views.rs

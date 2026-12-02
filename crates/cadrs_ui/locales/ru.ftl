@@ -2630,6 +2630,10 @@ drawing-hint-auxiliary-place = Дополнительный вид: щелкни
 drawing-hint-align-vertical = Выровнять вид по вертикали: щелкните ребро вида
 drawing-hint-align-horizontal = Выровнять вид по горизонтали: щелкните ребро вида
 drawing-hint-section-click = Щёлкните, чтобы увидеть { $section } в { $name }
+drawing-hint-cutting-line = Перетащите, чтобы сдвинуть линию сечения · щёлкните, чтобы увидеть { $section } в { $name }
+drawing-hint-cutting-end = Перетащите, чтобы повернуть или укоротить линию сечения; отпустите на точке вида, чтобы закрепить её там · щёлкните, чтобы увидеть { $section } в { $name }
+drawing-hint-cutting-line-drag = Перемещение линии сечения { $section } · Esc — отмена
+drawing-hint-cutting-end-drag = Изменение линии сечения { $section }: отпустите на точке вида, чтобы закрепить там конец · Esc — отмена
 drawing-hint-section-jump = Дважды щёлкните, чтобы увидеть { $section } в { $name }
 
 ## crates/cadrs_app/src/drawing/flat_views.rs

@@ -119,6 +119,34 @@ hatched.
 - The section stays in line with its parent, has its scale, shows no hidden lines and is
   labelled with the next free letter, as in SECTION A-A.
 - The parent view shows the cutting line with its arrows and letters.
+- The cut faces are hatched at 45°, 3.175 mm apart. Thin walls get closer lines (down to
+  0.8 mm) so they are crossed by several, and where the cut faces themselves run at about 45°
+  on the sheet the hatch is turned to stay at 45° to them.
+
+The cutting line can be changed afterwards. Point at it: it turns blue, with a grip at each
+end.
+
+- Drag the line to move it sideways; it keeps its angle. The section cuts where the line
+  now is. Near a point of the view (a circle's centre, the end or the middle of an edge) the
+  line goes through that point and is held through it: when the part changes, the line moves
+  with the point.
+- Drag an end along the line to make it longer or shorter: the line keeps its angle, and the
+  end is caught from a little way off, past the tip too. Pull the end well aside to turn the
+  line; it then snaps to horizontal or vertical from the other end. The section is cut along the turned line and
+  seen from the side it was seen from; the view stays where it is on the sheet and doesn't
+  turn, and is no longer kept in line with its parent (**Suppress alignment** in its menu
+  shows this; turn it off to put the view back in line).
+- The section is cut again as you drag, so you see what the line cuts before letting go.
+- Drop an end on a point of the view (a circle's centre, the end or the middle of an edge) to
+  hold it there: when the part changes and the drawing is updated, the line follows that
+  point. With one end held, the line keeps its direction and length. Dragging the line itself
+  lets go of the points.
+- Until an end has been dragged, the line is drawn right across its parent. After that it is
+  as long as its ends say. Either way the whole part is cut along it.
+- Press **Esc** while dragging to leave the line as it was. **Undo** takes a change back.
+
+Where a dimension or note lies over the line, the press goes to that; take hold of the line
+elsewhere.
 
 Click the cutting line or the section's label, or double-click the section view, to open the
 Part Studio cut at the same place. The Part Studio's **Named views** panel lists the drawing's

@@ -2630,6 +2630,10 @@ drawing-hint-auxiliary-place = Vista ausiliaria: fare clic per posizionare la vi
 drawing-hint-align-vertical = Allinea vista in verticale: fare clic su uno spigolo della vista
 drawing-hint-align-horizontal = Allinea vista in orizzontale: fare clic su uno spigolo della vista
 drawing-hint-section-click = Fai clic per vedere { $section } in { $name }
+drawing-hint-cutting-line = Trascina per spostare la linea di taglio · fai clic per vedere { $section } in { $name }
+drawing-hint-cutting-end = Trascina per ruotare o accorciare la linea di taglio; rilascia su un punto della vista per fissarla lì · fai clic per vedere { $section } in { $name }
+drawing-hint-cutting-line-drag = Spostamento della linea di taglio di { $section } · Esc per annullare
+drawing-hint-cutting-end-drag = Modifica della linea di taglio di { $section }: rilascia su un punto della vista per fissare lì l'estremità · Esc per annullare
 drawing-hint-section-jump = Doppio clic per vedere { $section } in { $name }
 
 ## crates/cadrs_app/src/drawing/flat_views.rs

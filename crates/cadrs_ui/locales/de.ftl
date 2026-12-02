@@ -2630,6 +2630,10 @@ drawing-hint-auxiliary-place = Hilfsansicht: klicken, um die Ansicht zu platzier
 drawing-hint-align-vertical = Ansicht vertikal ausrichten: eine Kante der Ansicht anklicken
 drawing-hint-align-horizontal = Ansicht horizontal ausrichten: eine Kante der Ansicht anklicken
 drawing-hint-section-click = Klicken, um { $section } in { $name } zu sehen
+drawing-hint-cutting-line = Ziehen, um die Schnittlinie zu verschieben · klicken, um { $section } in { $name } zu sehen
+drawing-hint-cutting-end = Ziehen, um die Schnittlinie zu drehen oder zu kürzen; auf einem Punkt der Ansicht ablegen, um sie dort zu halten · klicken, um { $section } in { $name } zu sehen
+drawing-hint-cutting-line-drag = Schnittlinie von { $section } wird verschoben · Esc zum Abbrechen
+drawing-hint-cutting-end-drag = Schnittlinie von { $section } wird geändert: auf einem Punkt der Ansicht ablegen, um das Ende dort zu halten · Esc zum Abbrechen
 drawing-hint-section-jump = Doppelklicken, um { $section } in { $name } zu sehen
 
 ## crates/cadrs_app/src/drawing/flat_views.rs
