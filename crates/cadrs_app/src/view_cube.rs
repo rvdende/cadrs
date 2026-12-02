@@ -1535,6 +1535,8 @@ pub struct ViewMenuState {
     pub walking: bool,
     /// A sketch is being edited (no walk mode: its tools have the keys).
     pub sketching: bool,
+    /// Sketch points snap to the grid (issue #140).
+    pub snap_to_grid: bool,
 }
 
 impl ViewMenuState {
@@ -1565,6 +1567,9 @@ impl ViewMenuState {
                 .get_resource::<crate::walk::Walking>()
                 .is_some_and(|w| w.on),
             sketching: world.contains_resource::<crate::sketch::SketchSession>(),
+            snap_to_grid: world
+                .get_resource::<crate::preferences_ui::LocalPreferences>()
+                .is_some_and(|p| p.0.snap_to_grid),
         }
     }
 }
@@ -1609,6 +1614,10 @@ fn view_menu(st: ViewMenuState) -> cadrs_ui::Menu {
         .item(check(
             st.keep_up,
             I::new("view-keep-up", tr("view-menu-keep-up")),
+        ))
+        .item(check(
+            st.snap_to_grid,
+            I::new("view-snap-to-grid", tr("view-menu-snap-to-grid")),
         ))
         .item(
             check(st.walking, I::new("view-walk", tr("view-menu-walk-mode")))
@@ -1705,6 +1714,15 @@ fn on_view_menu(ev: On<cadrs_ui::MenuAction>, view: Res<ViewportView>, mut comma
                     .0
                     .keep_camera_up;
                 crate::preferences_ui::set_keep_camera_up(world, on);
+            });
+        }
+        "view-snap-to-grid" => {
+            commands.queue(|world: &mut World| {
+                let on = !world
+                    .resource::<crate::preferences_ui::LocalPreferences>()
+                    .0
+                    .snap_to_grid;
+                crate::preferences_ui::set_snap_to_grid(world, on);
             });
         }
         "view-walk" => {

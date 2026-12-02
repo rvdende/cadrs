@@ -1295,6 +1295,7 @@ view-menu-named-views = 이름 지정 뷰…
 view-menu-previous-view = 이전 뷰
 view-menu-perspective = 원근 보기
 view-menu-keep-up = 카메라 위쪽 유지
+view-menu-snap-to-grid = 스케치를 격자에 스냅
 view-menu-walk-mode = 걷기 모드 (W A S D, Q E, Esc)
 view-menu-orient-normal = 편집 시 스케치에 수직으로 보기
 view-menu-tangent-edges = 접선 모서리 표시

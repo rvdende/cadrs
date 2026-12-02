@@ -1295,6 +1295,7 @@ view-menu-named-views = Benoemde aansigte…
 view-menu-previous-view = Vorige aansig
 view-menu-perspective = Perspektiefaansig
 view-menu-keep-up = Hou kamera regop
+view-menu-snap-to-grid = Snap sketse aan rooster
 view-menu-walk-mode = Loopmodus (W A S D, Q E, Esc)
 view-menu-orient-normal = Draai loodreg op skets tydens wysiging
 view-menu-tangent-edges = Raaklynrande sigbaar

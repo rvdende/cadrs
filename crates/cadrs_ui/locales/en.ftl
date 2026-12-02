@@ -1948,6 +1948,7 @@ view-menu-named-views = Named views…
 view-menu-previous-view = Previous view
 view-menu-perspective = Perspective view
 view-menu-keep-up = Keep camera up
+view-menu-snap-to-grid = Snap sketches to grid
 # W A S D, Q E and Esc are keys.
 view-menu-walk-mode = Walk mode (W A S D, Q E, Esc)
 view-menu-orient-normal = Orient normal to sketch on edit

@@ -1295,6 +1295,7 @@ view-menu-named-views = Vistas con nombre…
 view-menu-previous-view = Vista anterior
 view-menu-perspective = Vista en perspectiva
 view-menu-keep-up = Mantener la cámara vertical
+view-menu-snap-to-grid = Ajustar bocetos a la cuadrícula
 view-menu-walk-mode = Modo de paseo (W A S D, Q E, Esc)
 view-menu-orient-normal = Orientar normal al croquis al editarlo
 view-menu-tangent-edges = Aristas tangentes visibles

@@ -1295,6 +1295,7 @@ view-menu-named-views = Vistas nomeadas…
 view-menu-previous-view = Vista anterior
 view-menu-perspective = Vista em perspectiva
 view-menu-keep-up = Manter a câmera na vertical
+view-menu-snap-to-grid = Ajustar esboços à grade
 view-menu-walk-mode = Modo de caminhada (W A S D, Q E, Esc)
 view-menu-orient-normal = Orientar normal ao esboço ao editar
 view-menu-tangent-edges = Arestas tangentes visíveis

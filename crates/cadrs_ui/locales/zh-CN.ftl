@@ -1295,6 +1295,7 @@ view-menu-named-views = 命名视图…
 view-menu-previous-view = 上一视图
 view-menu-perspective = 透视视图
 view-menu-keep-up = 保持相机朝上
+view-menu-snap-to-grid = 草图吸附到网格
 view-menu-walk-mode = 漫游模式（W A S D、Q E、Esc）
 view-menu-orient-normal = 编辑时正视于草图
 view-menu-tangent-edges = 切边可见
