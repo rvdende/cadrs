@@ -1,0 +1,63 @@
+// #346: a sketch Circular pattern's Rotate instances. A vertical line from (30, -5) to (30, 5)
+// patterned 4 round the origin: turned (the usual), the copy at 90° lies across at y = 30, so
+// the sketch reaches y = 30. Rotate instances cleared: every copy stays vertical and moves as
+// far as the line's first end goes round, so the copy at 90° runs from (5, 30) to (5, 40).
+// Opened again the box is still clear; undo turns the copies again.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Click(ui("sketch")),
+        WaitFor("sketch-dialog"),
+        Click(ui("feature-top")),
+        Key("N"),
+        Key("L"),
+        ClickWorld(30, -5),
+        ClickWorld(30, 5),
+        Key("Escape"),
+        Key("Escape"),
+        ExpectNear("sketch-max-y", 5, 0.3),
+        DragWorld(26, -8, 34, 8),
+        Hover(ui("sketch-pattern-caret")),
+        WaitFor("sketch-variant-circular-pattern"),
+        Click(ui("sketch-variant-circular-pattern")),
+        WaitFor("sketch-pattern-dialog"),
+        ExpectText("sketch-pattern-entities", "1"),
+        Click(ui("sketch-pattern-count-field")),
+        Key("Ctrl+A"),
+        Type("4"),
+        Key("Enter"),
+        Click(ui("sketch-pattern-dialog-accept")),
+        ExpectValue("sketch-patterns", 1),
+        ExpectNear("sketch-max-y", 30, 0.3),
+        ExpectNear("sketch-min-x", -30, 0.3),
+        // Opened again from the seed: Rotate instances cleared.
+        DragWorld(26, -8, 34, 8),
+        Hover(ui("sketch-pattern-caret")),
+        WaitFor("sketch-variant-circular-pattern"),
+        Click(ui("sketch-variant-circular-pattern")),
+        WaitFor("sketch-pattern-dialog"),
+        ExpectText("sketch-pattern-count-field", "4"),
+        Click(ui("sketch-pattern-rotate-checkbox")),
+        Hover(world(60, -40)),
+        Screenshot("01-keep-orientation-preview"),
+        Click(ui("sketch-pattern-dialog-accept")),
+        ExpectValue("sketch-patterns", 1),
+        ExpectNear("sketch-max-y", 40, 0.3),
+        ExpectNear("sketch-min-x", -30, 0.3),
+        Hover(world(60, -40)),
+        Screenshot("02-keep-orientation"),
+        // Still cleared when the pattern is opened again: accepted as it opens, the copies
+        // stay upright (ticked, they would turn and the sketch reach only y = 30).
+        DragWorld(26, -8, 34, 8),
+        Hover(ui("sketch-pattern-caret")),
+        WaitFor("sketch-variant-circular-pattern"),
+        Click(ui("sketch-variant-circular-pattern")),
+        WaitFor("sketch-pattern-dialog"),
+        ExpectText("sketch-pattern-count-field", "4"),
+        Click(ui("sketch-pattern-dialog-accept")),
+        ExpectNear("sketch-max-y", 40, 0.3),
+        Key("Ctrl+Z"),
+        ExpectNear("sketch-max-y", 30, 0.3),
+    ],
+)

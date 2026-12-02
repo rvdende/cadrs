@@ -1,0 +1,11 @@
+[
+ {
+  "name": "Part Studio 1",
+  "id": "9ea32dd52e490dfe12be5efd",
+  "type": "Part Studio",
+  "elementType": "PARTSTUDIO",
+  "lengthUnits": "millimeter",
+  "angleUnits": "degree",
+  "dataType": "onshape/partstudio"
+ }
+]

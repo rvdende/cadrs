@@ -153,6 +153,9 @@ ui-file-picker-types = Lêers van tipe: { $types }
 ui-file-picker-select-folder = Kies vouer
 ui-file-picker-empty = Geen passende lêers in hierdie vouer nie
 
+## crates/cadrs_ui/src/menu.rs
+ui-menu-no-match = Geen passings nie
+
 ## crates/cadrs_ui/src/name_popup.rs
 ui-name-popup-accept = Aanvaar
 
@@ -1220,6 +1223,7 @@ sketch-pattern-entities = Entiteite om te herhaal
 sketch-pattern-entity-count = { $count } gekies
 sketch-pattern-center = Middelpunt
 sketch-pattern-edit = Wysig patroon
+sketch-pattern-rotate = Draai instansies
 sketch-constraint-coincident = Samevallend
 sketch-constraint-concentric = Konsentries
 sketch-constraint-parallel = Parallel

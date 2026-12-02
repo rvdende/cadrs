@@ -153,6 +153,9 @@ ui-file-picker-types = Bestanden van type: { $types }
 ui-file-picker-select-folder = Map selecteren
 ui-file-picker-empty = Geen overeenkomende bestanden in deze map
 
+## crates/cadrs_ui/src/menu.rs
+ui-menu-no-match = Geen overeenkomsten
+
 ## crates/cadrs_ui/src/name_popup.rs
 ui-name-popup-accept = Accepteren
 
@@ -1220,6 +1223,7 @@ sketch-pattern-entities = Te herhalen elementen
 sketch-pattern-entity-count = { $count } geselecteerd
 sketch-pattern-center = Middelpunt
 sketch-pattern-edit = Patroon bewerken
+sketch-pattern-rotate = Instanties draaien
 sketch-constraint-coincident = Samenvallend
 sketch-constraint-concentric = Concentrisch
 sketch-constraint-parallel = Parallel

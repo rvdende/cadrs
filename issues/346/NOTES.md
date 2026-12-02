@@ -93,3 +93,61 @@ settings can be changed later.
 - A hovered or selected pattern's highlight asks sets (`sketch_draw::pattern_members`).
 - The marker and the numbers show by one test (`pattern::readable`,
   `sketch_pattern_labels::shown`), not by Show constraints.
+
+## The last three pieces (run on gray, 2026-12-02)
+
+#403 was taken over from casper's claim to finish #346 in the one pull request.
+
+1. **The problem**: the same as the issue's: repeated sketch geometry should be one editable
+   operation. The three pieces left were a circular pattern whose copies don't turn (slots or
+   text that must stay upright round a bolt circle), stepping along a part's edge rather than
+   only a sketch line or axis, and Onshape documents whose circular sketch patterns arrived as
+   loose copies.
+2. **Does it fit?** Yes: all three make a sketch pattern describe what is being made, and the
+   Onshape one keeps imported designs editable instead of frozen copies.
+3. **The way chosen**:
+   - **Rotate instances** (on by default) on the sketch's Circular pattern, not a new tool:
+     cleared, each copy moves as far as the seed's anchor (its first curve's centre, else
+     first point) goes round the centre (`pattern::anchor`, solver residual `PatternOrbit`).
+     Written only when cleared, so saved documents are unchanged. A seed anchored on the centre
+     is refused (every copy would lie on it). The part Pattern has no such option; it could
+     take the same one later, but #346 is about the sketch.
+   - **A part's edge** as a direction works the way the dimension tool already measures to one:
+     the edge (any straight part edge, or an earlier sketch's line, projected into the plane)
+     is used as a construction line linked to it, and the pattern steps along that line, so it
+     follows the part. The use and the pattern are one undo step; a cancel takes the use back.
+     Hover and pick come from `sketch_links` (as Use's), only while a direction field is
+     active, and the sketch's own lines win under the pointer.
+   - **Onshape's CIRCULAR_PATTERN**: instances keyed `localInstance<g>,<i>`, centre
+     `localPivot` (a point of the pattern's own), `openPattern` for a part turn; no angle is
+     stored, so the step is read off the solved copies and every copy checked against it
+     (`native_circular`, sharing `curve_groups` with the linear one). The fixture was drawn in
+     Onshape for the test and cut down to what the importer reads (no account data). The open
+     case is tested by marking the fixture's Sketch 2 open, as the angle handle could not be
+     dragged through the browser automation.
+- Accepting a pattern's dialog unchanged no longer records an empty undo step (found by the
+  Rotate instances scenario).
+
+## From review of the last three pieces
+
+- A part edge (or vertex) used by the dialog is used when picked (the preview needs its line)
+  and remembered (`PatternTool::made`). On ✓ the ones nothing in the sketch names are removed
+  by an edit (`remove_unnamed`), never by undoing, so ids stay valid and an edge picked and
+  replaced is never left behind; the rest and the pattern squash into one undo step only while
+  the dialog's uses are still the last steps (`uses_on_top`: the history's revision after the
+  last use). Closing without ✓ undoes them in that case, and otherwise removes them, so a
+  Ctrl+Z or another edit while the dialog is open is never undone by mistake (the second review
+  found the first version undoing the hole after a Ctrl+Z in the dialog). The steps are
+  counted (`used_steps`), not an undo length, which stops growing at the 200-step limit.
+- The sketch's own ✓ and ✕ call `sketch_pattern::abandon` first: before, ✕ with an edge
+  picked undid the sketch's own Cancel step after it was pushed, bringing a cancelled sketch
+  back (scenario `sketch_pattern_part_edge` now checks that).
+- The sketch's axes win over a part edge lying along them in a direction field.
+- Rotate instances cleared refuses a seed sharing the centre point (that end would stay on the
+  centre while the rest moves, so the copy turns anyway).
+- "Centre point/vertex": a part vertex in the Center field is used as a point (`Link::Vertex`,
+  held by Pierce, as the constraint tools use one), the same way as an edge for a direction.
+- Onshape: a count that is a variable is read off the instance keys.
+- Left as the maintainer decided in the plan: no row in the feature list, no Onshape export
+  (cadrs has no Onshape exporter). Regions are not a sketch selection in cadrs; a region's
+  curves (click, or a box) pattern the same.

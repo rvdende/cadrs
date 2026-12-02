@@ -153,6 +153,9 @@ ui-file-picker-types = 文件类型：{ $types }
 ui-file-picker-select-folder = 选择文件夹
 ui-file-picker-empty = 此文件夹中没有匹配的文件
 
+## crates/cadrs_ui/src/menu.rs
+ui-menu-no-match = 没有匹配项
+
 ## crates/cadrs_ui/src/name_popup.rs
 ui-name-popup-accept = 确定
 
@@ -1220,6 +1223,7 @@ sketch-pattern-entities = 要阵列的实体
 sketch-pattern-entity-count = 已选择 { $count } 个
 sketch-pattern-center = 中心点
 sketch-pattern-edit = 编辑阵列
+sketch-pattern-rotate = 旋转实例
 sketch-constraint-coincident = 重合
 sketch-constraint-concentric = 同心
 sketch-constraint-parallel = 平行

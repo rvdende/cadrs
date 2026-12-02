@@ -153,6 +153,9 @@ ui-file-picker-types = Arquivos do tipo: { $types }
 ui-file-picker-select-folder = Selecionar pasta
 ui-file-picker-empty = Nenhum arquivo correspondente nesta pasta
 
+## crates/cadrs_ui/src/menu.rs
+ui-menu-no-match = Nenhuma correspondência
+
 ## crates/cadrs_ui/src/name_popup.rs
 ui-name-popup-accept = Aceitar
 
@@ -1220,6 +1223,7 @@ sketch-pattern-entities = Entidades para o padrão
 sketch-pattern-entity-count = Selecionados: { $count }
 sketch-pattern-center = Ponto central
 sketch-pattern-edit = Editar padrão
+sketch-pattern-rotate = Girar instâncias
 sketch-constraint-coincident = Coincidente
 sketch-constraint-concentric = Concêntrico
 sketch-constraint-parallel = Paralelo
