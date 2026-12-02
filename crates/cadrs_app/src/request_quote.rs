@@ -108,7 +108,7 @@ pub fn open(world: &mut World) {
             return;
         }
     };
-    let Some(parts) = crate::cam::compute::studio_parts(world, element.id) else {
+    let Some(parts) = crate::parts::studio_parts(world, element.id) else {
         crate::linked::toast(world, tr("rfq-still-building"));
         return;
     };

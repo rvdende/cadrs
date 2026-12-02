@@ -27,8 +27,8 @@
 //! machine stands at home under the selected setup (else the job's first).
 //!
 //! **What is drawn.** One mesh an instance of the assembly, from its Part Studio's rebuild
-//! ([`crate::assembly::AssemblyParts`] keeps those), with its edges; enclosure instances
-//! see-through. They are no parts of the tab ([`crate::parts::PartCache`]): nothing picks
+//! ([`cadrs_app::assembly::AssemblyParts`] keeps those), with its edges; enclosure instances
+//! see-through. They are no parts of the tab ([`cadrs_app::parts::PartCache`]): nothing picks
 //! them, and zoom to fit and the selection do not know of them. A frame only sets their
 //! `Transform`s. The toolbar's Show machine and the preview bar's Machine check hide them.
 //!
@@ -58,9 +58,9 @@ use cadrs_core::cam::{CamId, program};
 use cadrs_core::{ElementId, Solid};
 
 use super::{CamUi, active_cam};
-use crate::part_shading::PartShading;
-use crate::parts::FaceBase;
-use crate::{ActiveDocument, AppState};
+use cadrs_app::part_shading::PartShading;
+use cadrs_app::parts::FaceBase;
+use cadrs_app::{ActiveDocument, AppState};
 
 pub struct MachineViewPlugin;
 
@@ -73,7 +73,7 @@ impl Plugin for MachineViewPlugin {
                 Update,
                 (load_machine, move_machine)
                     .chain()
-                    .after(crate::parts::PartsSet)
+                    .after(cadrs_app::parts::PartsSet)
                     .run_if(in_state(AppState::Document)),
             )
             .add_systems(
@@ -641,8 +641,11 @@ pub fn view_machine(world: &mut World, azimuth: f32, elevation: f32) {
     // Toward the camera, and up, as the machine has them.
     let back = dir([az.sin() * el.cos(), -az.cos() * el.cos(), el.sin()]);
     let up = dir([0.0, 0.0, 1.0]);
-    let size = world.resource::<crate::viewport::ViewportRect>().0.size();
-    let mut view = world.resource_mut::<crate::viewport::ViewportView>();
+    let size = world
+        .resource::<cadrs_app::viewport::ViewportRect>()
+        .0
+        .size();
+    let mut view = world.resource_mut::<cadrs_app::viewport::ViewportView>();
     let mut to = view.target();
     to.azimuth = back.x.atan2(-back.y).to_degrees();
     to.elevation = back.z.clamp(-1.0, 1.0).asin().to_degrees();
@@ -656,7 +659,7 @@ pub fn view_machine(world: &mut World, azimuth: f32, elevation: f32) {
         .dot(back)
         .atan2(level.dot(want))
         .to_degrees();
-    let rolled = |roll: f32| crate::camera::ViewState { roll, ..to };
+    let rolled = |roll: f32| cadrs_app::camera::ViewState { roll, ..to };
     to = if rolled(turn).up().dot(want) >= rolled(-turn).up().dot(want) {
         rolled(turn)
     } else {
@@ -676,18 +679,18 @@ pub struct MachineMesh;
 pub struct OnWork;
 
 /// Works out how far the work is moved this frame ([`MachineView::work`]) and draws the
-/// studio's parts there ([`crate::parts::PartCache::moved`], which also moves their edges).
+/// studio's parts there ([`cadrs_app::parts::PartCache::moved`], which also moves their edges).
 /// Only while a preview moves a machine from an assembly that the view shows, kept still
 /// ([`Relative::Machine`]), and no dialog is open: the parts are picked where their solids
 /// are, and a dialog's picks would miss them moved.
 #[allow(clippy::too_many_arguments)]
-pub(in crate::cam) fn place_work(
+pub(crate) fn place_work(
     doc: Option<Res<ActiveDocument>>,
     mut view: ResMut<MachineView>,
     ui: Res<CamUi>,
     preview: Option<Res<super::preview::PreviewState>>,
     dialog: Option<Res<super::dialogs::CamDialog>>,
-    mut cache: ResMut<crate::parts::PartCache>,
+    mut cache: ResMut<cadrs_app::parts::PartCache>,
 ) {
     let in_cam = doc.as_ref().is_some_and(|d| active_cam(d).is_some());
     let w = in_cam
@@ -771,7 +774,7 @@ fn wanted(doc: &ActiveDocument) -> Option<(ElementId, CamId, ElementId)> {
 fn load_machine(
     doc: Option<Res<ActiveDocument>>,
     mut view: ResMut<MachineView>,
-    mut asm_parts: ResMut<crate::assembly::AssemblyParts>,
+    mut asm_parts: ResMut<cadrs_app::assembly::AssemblyParts>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<PartShading>>,
     mut gizmos: ResMut<Assets<GizmoAsset>>,
@@ -864,7 +867,7 @@ fn load_machine(
             .map(|e| e.feature_appearances().to_vec())
             .unwrap_or_default();
         let name = cadrs_core::parts::display_name(part, &props).to_string();
-        let mut bases = crate::parts::face_bases(part, &props, &appearances);
+        let mut bases = cadrs_app::parts::face_bases(part, &props, &appearances);
         if let Some(a) = o.appearance {
             bases = vec![FaceBase::of(a); bases.len()];
         }
@@ -882,8 +885,8 @@ fn load_machine(
                 ..*b
             })
             .collect();
-        let plain = meshes.add(crate::parts::part_base_mesh(part, see_through, &bases));
-        let red = meshes.add(crate::parts::part_base_mesh(part, see_through, &red));
+        let plain = meshes.add(cadrs_app::parts::part_base_mesh(part, see_through, &bases));
+        let red = meshes.add(cadrs_app::parts::part_base_mesh(part, see_through, &red));
         let slug = name.to_lowercase().replace(' ', "-");
         let mesh = commands
             .spawn((
@@ -897,7 +900,7 @@ fn load_machine(
                 }),
                 Transform::IDENTITY,
                 Visibility::Hidden,
-                crate::parts::part_layers(),
+                cadrs_app::parts::part_layers(),
                 Pickable::IGNORE,
                 DespawnOnExit(AppState::Document),
             ))
@@ -991,7 +994,7 @@ fn move_machine(
     view: ResMut<MachineView>,
     ui: Res<CamUi>,
     preview: Option<Res<super::preview::PreviewState>>,
-    cache: Res<crate::parts::PartCache>,
+    cache: Res<cadrs_app::parts::PartCache>,
     mut q: Query<(&mut Transform, &mut Visibility), With<MachineMesh>>,
     mut q_mesh: Query<&mut Mesh3d, With<MachineMesh>>,
     mut standing_at: Local<Option<(Frame, Frame)>>,

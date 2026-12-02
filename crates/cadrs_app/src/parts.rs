@@ -622,7 +622,7 @@ pub struct PartCache {
     /// Components drawn by a drag's ghost instead, while a board's layout is edited.
     pub drag_hidden: HashSet<PartId>,
     /// A CAM job's bodies while its preview shows the stock without the part (the preview
-    /// bar's Part unchecked, [`crate::cam::preview`]).
+    /// bar's Part unchecked, `cadrs_app_cam::preview`).
     pub preview_hidden: HashSet<PartId>,
     /// The parts shown alone (Isolate), if any.
     pub isolated: Option<Vec<PartId>>,
@@ -5483,6 +5483,13 @@ pub fn part_points(cache: &PartCache) -> Vec<Vec3> {
 /// The render layer parts are on (the main camera's).
 pub fn part_layers() -> RenderLayers {
     RenderLayers::layer(0)
+}
+
+/// A studio's built parts when they're the active tab's and settled.
+pub fn studio_parts(world: &World, element: ElementId) -> Option<Vec<Part>> {
+    let cache = world.get_resource::<PartCache>()?;
+    let (id, _, _) = cache.settled()?;
+    (id == element).then(|| cache.parts.clone())
 }
 
 #[cfg(test)]

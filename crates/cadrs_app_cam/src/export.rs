@@ -18,7 +18,7 @@ use cadrs_ui::{
 };
 
 use super::{CamUi, Computed, active_cam_owned, toast};
-use crate::{ActiveDocument, AppState};
+use cadrs_app::{ActiveDocument, AppState};
 
 pub struct ExportPlugin;
 
@@ -340,7 +340,7 @@ fn open_dialog(world: &mut World) {
             .and_then(|(_, c)| c.setup(s.setup).map(|(_, st)| st.program_number))
             .unwrap_or(1)
     };
-    let dir = crate::export_dir(world)
+    let dir = cadrs_app::export_dir(world)
         .map(|d| d.display().to_string())
         .unwrap_or_default();
     let summary = tr_with(

@@ -657,7 +657,7 @@ fn top_bar(root: &mut ChildSpawnerCommands, t: &Theme, doc_name: &str, profile: 
 /// The feature list's toggle at a toolbar's left end, and a separator after it: the list
 /// icon with a chevron, ▲ while the panel is shown (a click hides it), ▼ while it is hidden
 /// ([`sync_feature_list_toggle`]).
-pub(crate) fn feature_list_toggle(tb: &mut ChildSpawnerCommands, t: &Theme) {
+pub fn feature_list_toggle(tb: &mut ChildSpawnerCommands, t: &Theme) {
     tb.spawn((
         ToolButton::new("feature-list-toggle", "list-details")
             .icon_size(18.0)
@@ -1417,11 +1417,14 @@ fn rebuild_element_ui(
     q_panel: Query<Entity, With<PanelContent>>,
     theme: Res<Theme>,
     split: Res<FeatureSplit>,
+    areas: Res<crate::areas::Areas>,
     mut commands: Commands,
 ) {
     let Some(doc) = doc else {
         return;
     };
+    // A CAM Studio's toolbar and panel are its area's (`cadrs_app_cam`, a crate above this one).
+    let cam = areas.tab(crate::viewport::ActiveKind::CamStudio);
     let (Ok(toolbar), Ok(panel)) = (q_toolbar.single(), q_panel.single()) else {
         return;
     };
@@ -1456,9 +1459,11 @@ fn rebuild_element_ui(
                     .with_children(|tb| crate::render_ui::render_toolbar(tb, &t));
             }
             Some((_, TabKind::CamStudio, _)) => {
-                commands
-                    .entity(toolbar)
-                    .with_children(|tb| crate::cam::toolbar(tb, &t));
+                if let Some(area) = cam {
+                    commands
+                        .entity(toolbar)
+                        .with_children(|tb| (area.toolbar)(tb, &t));
+                }
             }
             Some((_, TabKind::VariableStudio, _)) => {
                 commands
@@ -1498,9 +1503,11 @@ fn rebuild_element_ui(
             .entity(panel)
             .with_children(|p| crate::render_ui::render_panel(p, &t));
     } else if kind == TabKind::CamStudio {
-        commands
-            .entity(panel)
-            .with_children(|p| crate::cam::panel(p, &t));
+        if let Some(area) = cam {
+            commands
+                .entity(panel)
+                .with_children(|p| (area.panel)(p, &t));
+        }
     } else if kind == TabKind::Assembly {
         commands
             .entity(panel)

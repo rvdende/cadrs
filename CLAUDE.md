@@ -94,6 +94,12 @@ Onshape-style CAD in Rust + Bevy (main, 0.21-dev). Notes in `docs/` (tracked): t
   `Cargo.lock` to the branch's head. bevy_iroh comes from its `bevy-main` branch, which asks
   for the same Bevy.
 - `cadrs_core` and `cadrs_sketch` don't depend on bevy.
+- `cadrs_app` is the app's shared part. An area that can stand apart from it is a crate above
+  it, `cadrs_app_<area>`, so an edit there rebuilds that crate and the link, not `cadrs_app`
+  (issue #412; `issues/412/PLAN.md` says which are done): `cadrs_app_cam` is the CAM Studio tab
+  (`cadrs_cam` is CAM's maths, without Bevy). `cadrs_app` never names an area: the area's plugin
+  registers what the shared part calls in it (`cadrs_app::areas`: its kind of tab's toolbar and
+  panel, scenario steps, MCP calls), and `crates/cadrs/src/areas.rs` adds the plugin.
 - Feature flags (Preferences › Feature flags, `cadrs_core::preferences::FeatureFlags`,
   `cadrs_app::feature_flags`): experimental work ships off for everyone unless they opt in.
   `CADRS_FEATURE_FLAGS=social` turns one on for a run without saving it; a scenario says

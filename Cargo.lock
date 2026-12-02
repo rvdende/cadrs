@@ -2671,6 +2671,7 @@ version = "0.2.10"
 dependencies = [
  "bevy",
  "cadrs_app",
+ "cadrs_app_cam",
  "cadrs_core",
  "cadrs_fs",
  "cadrs_harness",
@@ -2739,6 +2740,24 @@ dependencies = [
  "web-time",
  "winit",
  "zip",
+]
+
+[[package]]
+name = "cadrs_app_cam"
+version = "0.2.10"
+dependencies = [
+ "bevy",
+ "blake3",
+ "cadrs_app",
+ "cadrs_core",
+ "cadrs_fs",
+ "cadrs_mcp",
+ "cadrs_sketch",
+ "cadrs_ui",
+ "ron",
+ "serde_json",
+ "uuid",
+ "web-time",
 ]
 
 [[package]]

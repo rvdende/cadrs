@@ -69,7 +69,7 @@ impl Draft {
                 (k, v) if k.starts_with("config-") => {
                     let doc = &world.resource::<ActiveDocument>().doc;
                     if let Some((cfg, values)) =
-                        crate::derived_ui::source_configuration(doc, &c.derived)
+                        cadrs_app::derived_ui::source_configuration(doc, &c.derived)
                         && let Some(values) = super::fields::config_value(&cfg, &values, k, v)
                         && let Some(src) = c
                             .derived
@@ -324,7 +324,7 @@ impl Draft {
                 }
             }
             ("lib-import", Value::Activate) => {
-                let dir = crate::export_dir(world).unwrap_or_default();
+                let dir = cadrs_app::export_dir(world).unwrap_or_default();
                 let theme = world.resource::<Theme>().clone();
                 let mut commands = world.commands();
                 cadrs_ui::open_file_picker(
@@ -1052,25 +1052,25 @@ impl Draft {
     }
 
     /// What the view's picks may be while `key` takes them.
-    pub(super) fn filter(&self, key: &str) -> crate::parts::PickFilter {
-        let none = crate::parts::PickFilter::none();
+    pub(super) fn filter(&self, key: &str) -> cadrs_app::parts::PickFilter {
+        let none = cadrs_app::parts::PickFilter::none();
         match (self, key) {
-            (Draft::Job { .. }, _) => crate::parts::PickFilter {
+            (Draft::Job { .. }, _) => cadrs_app::parts::PickFilter {
                 faces: true,
                 ..none
             },
-            (_, "p-face" | "axis-face" | "mount-face") => crate::parts::PickFilter {
+            (_, "p-face" | "axis-face" | "mount-face") => cadrs_app::parts::PickFilter {
                 faces: true,
                 planar_only: true,
                 ..none
             },
             // A vertex (they are picked with the edges).
-            (_, "axis-point") => crate::parts::PickFilter {
+            (_, "axis-point") => cadrs_app::parts::PickFilter {
                 edges: true,
                 ..none
             },
             // A cylindrical face or a straight edge.
-            (_, "axis-line" | "rot-axis-pick") => crate::parts::PickFilter {
+            (_, "axis-line" | "rot-axis-pick") => cadrs_app::parts::PickFilter {
                 faces: true,
                 edges: true,
                 ..none
@@ -1080,12 +1080,12 @@ impl Draft {
                     kind: Type::Edges, ..
                 },
                 _,
-            ) => crate::parts::PickFilter {
+            ) => cadrs_app::parts::PickFilter {
                 faces: true,
                 edges: true,
                 ..none
             },
-            _ => crate::parts::PickFilter {
+            _ => cadrs_app::parts::PickFilter {
                 faces: true,
                 ..none
             },
@@ -1152,7 +1152,7 @@ fn toward_positive(d: [f64; 3]) -> [f64; 3] {
 }
 
 pub(super) fn export_library(world: &mut World, cam: &CamStudio) {
-    let Some(dir) = crate::export_dir(world) else {
+    let Some(dir) = cadrs_app::export_dir(world) else {
         toast(world, &tr("cam-nowhere-to-export"));
         return;
     };
@@ -1227,117 +1227,6 @@ pub(super) fn import_library(world: &mut World, path: std::path::PathBuf) {
             }
         }
         Err(e) => toast(world, &e),
-    }
-}
-
-/// A changed field of [`controller_fields`]: the catalogue machine chosen (`from`: its place
-/// in the catalogue), or one of the machine's own settings.
-pub(crate) fn set_controller(
-    machine: &mut Machine,
-    by_kind: &mut bool,
-    from: &mut Option<usize>,
-    key: &str,
-    v: &Value,
-) {
-    use cadrs_core::cam::cadrs_cam::Dialect;
-    if let ("dialect", Value::Index(i)) = (key, v) {
-        machine.dialect = Dialect::ALL[(*i).min(Dialect::ALL.len() - 1)];
-        return;
-    }
-    let s = &mut machine.post;
-    match (key, v) {
-        ("by-kind", Value::Bool(b)) => *by_kind = *b,
-        ("machine", Value::Index(i)) => {
-            let cat = catalog();
-            let mut order: Vec<usize> = (0..cat.len()).collect();
-            if *by_kind {
-                order.sort_by_key(|i| index_of(&MachineKind::ALL, cat[*i].kind));
-            } else {
-                order.sort_by_key(|i| cat[*i].title());
-            }
-            if let Some(&k) = order.get(*i) {
-                *machine = cat[k].clone();
-                *from = Some(k);
-            }
-        }
-        (k, Value::Number(n)) if k.starts_with("travel-") => {
-            if let Ok(i) = k[7..].parse::<usize>() {
-                machine.travel[i.min(2)] = *n;
-            }
-        }
-        ("rapid", Value::Number(n)) => machine.rapid_rate = *n,
-        ("max-feed", Value::Number(n)) => machine.max_feed = *n,
-        ("max-spindle", Value::Number(n)) => machine.max_spindle = *n,
-        ("changer", Value::Bool(b)) => machine.tool_changer = *b,
-        ("indexing", Value::Bool(b)) => {
-            machine.indexing = b.then_some(cadrs_core::cam::cadrs_cam::Indexing {
-                max_tilt: machine.indexing.map_or(110.0, |i| i.max_tilt),
-                rotary: machine.indexing.map_or(['A', 'C'], |i| i.rotary),
-            })
-        }
-        ("rotary", Value::Index(i)) => {
-            if let Some(ix) = &mut machine.indexing {
-                ix.rotary = if *i == 1 { ['B', 'C'] } else { ['A', 'C'] };
-            }
-        }
-        ("max-tilt", Value::Number(n)) => {
-            if let Some(i) = &mut machine.indexing {
-                i.max_tilt = n.clamp(0.0, 180.0)
-            }
-        }
-        ("unit", Value::Index(i)) => {
-            s.output_unit = if *i == 1 { LenUnit::Inch } else { LenUnit::Mm }
-        }
-        ("adv-wp", Value::Bool(b)) => s.advanced_work_planes = *b,
-        ("seq", Value::Bool(b)) => s.sequence_numbers = *b,
-        ("block-start", Value::Number(n)) => s.block_start = n.max(0.0) as u32,
-        ("block-inc", Value::Number(n)) => s.block_increment = n.max(1.0) as u32,
-        ("tools-only", Value::Bool(b)) => s.numbers_at_tools_only = *b,
-        ("rapid-pos", Value::Bool(b)) => s.rapid_positioning = *b,
-        ("post-rapid", Value::Number(n)) => s.rapid_rate = n.max(1.0),
-        ("arcs", Value::Bool(b)) => s.output_arcs = *b,
-        ("helices", Value::Bool(b)) => s.output_helices = *b,
-        ("decimals", Value::Number(n)) => s.decimals = n.clamp(0.0, 6.0) as u32,
-        ("dec-point", Value::Bool(b)) => s.decimal_point = *b,
-        ("ret-tool", Value::Bool(b)) => s.force_retract_on_tool_change = *b,
-        ("ret-plane", Value::Bool(b)) => s.force_retract_on_plane_change = *b,
-        ("ret-end", Value::Bool(b)) => s.force_retract_on_end = *b,
-        ("cy-drill", Value::Bool(b)) => s.canned_drill = *b,
-        ("cy-peck", Value::Bool(b)) => s.canned_peck = *b,
-        ("cy-tap", Value::Bool(b)) => s.canned_tap = *b,
-        ("cy-chip", Value::Bool(b)) => s.canned_chip_break = *b,
-        ("laser-mode", Value::Index(i)) => {
-            s.laser_mode = if *i == 1 {
-                LaserMode::Constant
-            } else {
-                LaserMode::Dynamic
-            }
-        }
-        ("comments", Value::Bool(b)) => s.comments = *b,
-        ("tcp", Value::Bool(b)) => s.rotary.tcp = *b,
-        ("tcp-on", Value::Text(t)) => s.rotary.tcp_on = t.trim().to_string(),
-        ("tcp-off", Value::Text(t)) => s.rotary.tcp_off = t.trim().to_string(),
-        ("tilted-plane", Value::Index(i)) => {
-            use cadrs_core::cam::cadrs_cam::post::TiltedPlane;
-            s.rotary.tilted_plane = if *i == 1 {
-                TiltedPlane::Positions
-            } else {
-                TiltedPlane::Control
-            }
-        }
-        ("rot-feed", Value::Index(i)) => {
-            use cadrs_core::cam::cadrs_cam::post::RotaryFeed;
-            s.rotary.feed = RotaryFeed::ALL[(*i).min(2)]
-        }
-        ("rot-winding", Value::Index(i)) => {
-            use cadrs_core::cam::cadrs_cam::post::Winding;
-            s.rotary.winding = Winding::ALL[(*i).min(Winding::ALL.len() - 1)]
-        }
-        ("rot-tol", Value::Number(n)) => s.rotary.tolerance = n.clamp(0.0001, 1.0),
-        ("rot-axis-tol", Value::Number(n)) => s.rotary.axis_tolerance = n.clamp(0.001, 10.0),
-        ("rot-retract", Value::Number(n)) => s.rotary.retract = n.max(0.0),
-        ("angle-decimals", Value::Number(n)) => s.rotary.angle_decimals = n.clamp(0.0, 6.0) as u32,
-        _ => {}
     }
 }
 

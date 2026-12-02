@@ -46,6 +46,7 @@ use cadrs_ui::CadrsUiPlugin;
 #[cfg(not(target_arch = "wasm32"))]
 const SCENARIO_NOW: i64 = 1_790_263_800;
 
+mod areas;
 #[cfg(not(target_arch = "wasm32"))]
 mod batch;
 #[cfg(not(target_arch = "wasm32"))]
@@ -388,7 +389,7 @@ fn main() -> AppExit {
             .insert_resource(cadrs_app::parts::RebuildBudget(None));
     }
     let exit = app
-        .add_plugins((CadrsUiPlugin, CadrsAppPlugin))
+        .add_plugins((CadrsUiPlugin, CadrsAppPlugin, areas::AreaPlugins))
         .add_systems(
             Last,
             (share_sketch_mapping, share_view_mapping, share_flat_mapping),

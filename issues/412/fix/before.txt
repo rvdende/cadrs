@@ -1,0 +1,10 @@
+# Before (main at cd569310): touch one file, then cargo build -r --timings. i9-13900KF, 32 threads.
+# total seconds, then the crates rebuilt (seconds each, 0.5 s and over)
+crates/cadrs_app/src/transform_ui.rs 12.535469895
+crates/cadrs_app/src/cam/toolbar.rs 12.336498783
+crates/cadrs_core/src/transform.rs 19.431226536
+crates/cadrs_kernel/src/lib.rs 22.292270176
+cam/toolbar.rs: cadrs_app 10.1 cadrs(cadrs "bin") 1.8
+cadrs_app transform_ui.rs: cadrs_app 10.3 cadrs(cadrs "bin") 1.8
+cadrs_core transform.rs: cadrs_app 10.1 cadrs_core 7.3 cadrs(cadrs "bin") 1.9 cadrs_net 1.6 cadrs_solidworks 0.7 cadrs_pcb 0.6 cadrs_cadir 0.6
+cadrs_kernel lib.rs: cadrs_app 10.2 cadrs_core 5.5 cadrs_kernel 5.3 cadrs(cadrs "bin") 1.8 cadrs_net 1.3 cadrs_drawing 0.9 cadrs_sketch 0.9 cadrs_pcb 0.5 cadrs_cadir 0.5

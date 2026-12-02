@@ -285,12 +285,7 @@ fn hash64(s: &str) -> u64 {
     u64::from_le_bytes(b.as_bytes()[..8].try_into().unwrap())
 }
 
-/// The studio's built parts when they're the active tab's and settled.
-pub fn studio_parts(world: &World, element: ElementId) -> Option<Vec<Part>> {
-    let cache = world.get_resource::<crate::parts::PartCache>()?;
-    let (id, _, _) = cache.settled()?;
-    (id == element).then(|| cache.parts.clone())
-}
+pub use cadrs_app::parts::studio_parts;
 
 /// One operation's key in `cam` (or why it has none): the live preview's draft. A rest
 /// machining key takes the keys of every toolpath before it in the job.
@@ -372,9 +367,9 @@ pub fn drive(world: &mut World) {
     let Some(element) = super::active_cam_id(world) else {
         return;
     };
-    let parts_gen = world.resource::<crate::parts::PartCache>().generation;
+    let parts_gen = world.resource::<cadrs_app::parts::PartCache>().generation;
     let Some(doc_tick) = world
-        .get_resource_ref::<crate::ActiveDocument>()
+        .get_resource_ref::<cadrs_app::ActiveDocument>()
         .map(|d| d.last_changed())
     else {
         return;

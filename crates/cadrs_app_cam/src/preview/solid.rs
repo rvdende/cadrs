@@ -737,7 +737,7 @@ impl Engine {
     }
 }
 
-/// A mesh the viewport's part material lights ([`crate::part_shading::PartShading`]): its
+/// A mesh the viewport's part material lights ([`cadrs_app::part_shading::PartShading`]): its
 /// vertex colours are the surfaces' own, and nothing of it is selected.
 fn lit_mesh(
     positions: Vec<[f32; 3]>,
@@ -776,7 +776,7 @@ pub(super) fn stock_mesh(m: &SimMesh, frame: &Frame) -> Mesh {
 const TIME_PAST: f32 = 0.002;
 
 /// A tween's side of the stock ([`stock_mesh`]), each vertex's time along the cut in its UV y
-/// (the part shader's tween: `crate::part_shading::PartShadingParams::tween`).
+/// (the part shader's tween: `cadrs_app::part_shading::PartShadingParams::tween`).
 pub(super) fn timed_stock_mesh(m: &SimMesh, times: &[f32], frame: &Frame) -> Mesh {
     let mut mesh = stock_mesh(m, frame);
     // (Never and always as times just past the cut's ends (0 to 1): a triangle's time is
