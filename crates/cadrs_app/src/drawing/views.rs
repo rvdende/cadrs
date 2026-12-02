@@ -524,7 +524,7 @@ impl ViewCache {
 fn drive_view_cache(
     doc: Option<Res<ActiveDocument>>,
     kind: Res<ActiveKind>,
-    ui: Res<DrawingUi>,
+    mut ui: ResMut<DrawingUi>,
     mut cache: ResMut<ViewCache>,
     mut pending: ResMut<cadrs_ui::PendingWork>,
 ) {
@@ -550,7 +550,27 @@ fn drive_view_cache(
     let Some(sheet) = d.sheets.get(ui.sheet_index(id, d)) else {
         return;
     };
+    // A section whose cutting line is being dragged is cut as the drag has it (#424): the
+    // newest preview once the one before it has been cut, so the cuts never queue up behind
+    // the pointer.
+    let live = match (&ui.section_live, &ui.section_preview) {
+        (_, None) => None,
+        (Some(l), Some(w)) if l != w => {
+            let settled =
+                cache.ensure(&doc.doc, Some(d), l).1 || cache.error(&doc.doc, Some(d), l).is_some();
+            Some(if settled { w.clone() } else { l.clone() })
+        }
+        (_, Some(w)) => Some(w.clone()),
+    };
+    if ui.section_live != live {
+        ui.section_live = live;
+    }
     for v in &sheet.views {
+        let v = ui
+            .section_live
+            .as_ref()
+            .filter(|l| l.id == v.id)
+            .unwrap_or(v);
         cache.ensure(&doc.doc, Some(d), v);
     }
     if let Some(g) = &ui.ghost {
@@ -748,7 +768,13 @@ pub fn shown_views(d: &Drawing, index: usize, ui: &DrawingUi) -> Vec<View> {
         .views
         .iter()
         .map(|v| {
-            let mut v = v.clone();
+            // A section whose cutting line is being dragged, as last cut (#424).
+            let mut v = ui
+                .section_live
+                .as_ref()
+                .filter(|l| l.id == v.id)
+                .unwrap_or(v)
+                .clone();
             if let Some((_, a)) = ui.drag_preview.iter().find(|(id, _)| *id == v.id) {
                 v.anchor = *a;
             }

@@ -125,8 +125,11 @@ end.
 
 - Drag the line to move it sideways. The section cuts where the line now is.
 - Drag an end to turn the line, or along the line to make it longer or shorter. The end snaps
-  to horizontal or vertical from the other end. The section turns with the line and stays on
-  the side it was on, as far from its parent as before.
+  to horizontal or vertical from the other end. The section is cut along the turned line and
+  seen from the side it was seen from; the view stays where it is on the sheet and doesn't
+  turn, and is no longer kept in line with its parent (**Suppress alignment** in its menu
+  shows this; turn it off to put the view back in line).
+- The section is cut again as you drag, so you see what the line cuts before letting go.
 - Drop an end on a point of the view (a circle's centre, the end or the middle of an edge) to
   hold it there: when the part changes and the drawing is updated, the line follows that
   point. With one end held, the line keeps its direction and length. Dragging the line itself

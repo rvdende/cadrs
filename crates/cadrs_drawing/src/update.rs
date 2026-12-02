@@ -668,12 +668,21 @@ mod tests {
         let n = v.fold.unwrap();
         assert!(n[0] > 0.0);
         assert!((n[0] * 30.0 + n[1] * 30.0).abs() < 1e-9);
-        // As far from the parent as it was, out along the new side.
-        let d = |v: &View| (v.anchor[0] - front.anchor[0]).hypot(v.anchor[1] - front.anchor[1]);
-        assert!((d(&v) - d(&s)).abs() < 1e-9);
-        // The cutting plane holds both ends: each at the cut's depth along the new sight.
+        // The view stays where it is, no longer in line with its parent, and doesn't turn on
+        // the sheet: the cutting line's direction is drawn in it at the angle it was.
+        assert!(near(v.anchor, s.anchor));
+        assert!(v.align_suppressed && !s.align_suppressed);
         let f = v.frame.view_frame();
         let pf = front.frame.view_frame();
+        let drawn = |view: &View, a: [f64; 2], b: [f64; 2]| {
+            let f = view.frame.view_frame();
+            let d = (pf.x * (b[0] - a[0]) + pf.up() * (b[1] - a[1])).normalize();
+            [d.dot(&f.x), d.dot(&f.up())]
+        };
+        let was = s.section.as_ref().unwrap();
+        assert!(near(drawn(&v, l.a, l.b), drawn(&s, was.a, was.b)));
+        assert!(f.dir.dot(&f.x).abs() < 1e-12);
+        // The cutting plane holds both ends: each at the cut's depth along the new sight.
         for p in [l.a, l.b] {
             let p3 = pf.x * p[0] + pf.up() * p[1];
             assert!((p3.dot(&f.dir) - v.cut.as_ref().unwrap().depth).abs() < 1e-9);

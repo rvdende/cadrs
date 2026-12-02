@@ -600,9 +600,11 @@ pub fn section_view(
 
 /// The section view `section` of `parent` with its cutting line moved to a→b (the parent's 2D
 /// frame): it looks from the side it looked from, its cut and direction of sight follow the
-/// line, and it stays as far from its parent, in line with it (where it is as the user put
-/// it, unaligned, it stays there). Its letter, scale, annotations and the rest are kept.
-/// `None` for a line of no length, or a view that is no section.
+/// line. A line only moved sideways leaves the view where and as it is. A line turned turns
+/// what the view shows, not the view: it stays where it is on the sheet, the cut drawn at the
+/// angle it was drawn at, and is from then on no longer in line with its parent (its alignment
+/// is suppressed), as the line's arrows now point elsewhere. Its letter, scale, annotations
+/// and the rest are kept. `None` for a line of no length, or a view that is no section.
 pub fn section_along(
     parent: &View,
     section: &View,
@@ -614,8 +616,19 @@ pub fn section_along(
     let old = section.fold.unwrap_or([1.0, 0.0]);
     // The side the view looks from: the old one, as near as the new line allows.
     let n = line_normal(a, b, add(a, old))?;
-    let frame = fold_frame(&parent.frame, n, projection);
     let pf = parent.frame.view_frame();
+    // How far the side turned, about the parent's direction of sight.
+    let turn = (old[0] * n[1] - old[1] * n[0]).atan2(old[0] * n[0] + old[1] * n[1]);
+    let turned = turn.abs() > 1e-9;
+    let mut frame = fold_frame(&parent.frame, n, projection);
+    if turned {
+        // The view's own x turned with the side, so the cut keeps its angle on the sheet.
+        let x = nalgebra::Vector3::new(section.frame.x[0], section.frame.x[1], section.frame.x[2]);
+        let (px, pu, pd) = (x.dot(&pf.x), x.dot(&pf.up()), x.dot(&pf.dir));
+        let (sin, cos) = turn.sin_cos();
+        let x = pf.x * (px * cos - pu * sin) + pf.up() * (px * sin + pu * cos) + pf.dir * pd;
+        frame = crate::view::Frame3::new(frame.dir, [x.x, x.y, x.z]);
+    }
     let pa = pf.x * a[0] + pf.up() * a[1];
     let dir = nalgebra::Vector3::new(frame.dir[0], frame.dir[1], frame.dir[2]);
     let mut v = section.clone();
@@ -630,11 +643,8 @@ pub fn section_along(
         b,
         ..line.clone()
     });
-    if !section.align_suppressed {
-        let away = sub(section.anchor, parent.anchor);
-        let was = rotate(old, parent.rotation);
-        let t = away[0] * was[0] + away[1] * was[1];
-        v.anchor = aligned_anchor(parent.anchor, rotate(n, parent.rotation), v.anchor, Some(t));
+    if turned {
+        v.align_suppressed = true;
     }
     Some(v)
 }

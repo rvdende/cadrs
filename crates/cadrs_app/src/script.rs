@@ -368,6 +368,9 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
     // the section's direction of sight), `section-held A` (how many of its ends are held on
     // the parent's geometry), `section-trimmed A` (1 once an end was dragged), and
     // `section-end-ax A`, `-ay`, `-bx`, `-by` (its ends as drawn, in sheet millimetres).
+    // `section-aligned A` (1 while it is kept in line with its parent), `section-x A`, `-y`
+    // (its anchor on the sheet) and `section-live-depth A` (where the sheet shows it cut
+    // while its line is being dragged).
     if let Some(field) = what.strip_prefix("section-") {
         let letter = part.ok_or("which section? `section-ax A`")?;
         let doc = world
@@ -410,10 +413,23 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
                 .as_ref()
                 .map(|c| c.depth)
                 .ok_or_else(|| "the section has no cut".into()),
+            // (Whether it is kept in line with its parent, and its anchor on the sheet.)
+            "aligned" => Ok(f64::from(!view.align_suppressed)),
+            "x" => Ok(view.anchor[0]),
+            "y" => Ok(view.anchor[1]),
+            // (Where the sheet shows it cut while its line is being dragged.)
+            "live-depth" => world
+                .get_resource::<crate::drawing::DrawingUi>()
+                .and_then(|ui| ui.section_live.as_ref())
+                .filter(|l| l.id == view.id)
+                .and_then(|l| l.cut.as_ref())
+                .map(|c| c.depth)
+                .ok_or_else(|| "the section's line is not being dragged".into()),
             "held" => Ok(line.ends.iter().flatten().count() as f64),
             "trimmed" => Ok(f64::from(line.trimmed)),
             _ => Err(format!(
-                "unknown query {query:?} (section-ax, -ay, -bx, -by, -depth, -held, -trimmed)"
+                "unknown query {query:?} (section-ax, -ay, -bx, -by, -depth, -held, -trimmed, \
+                 -aligned, -x, -y, -live-depth)"
             )),
         };
     }

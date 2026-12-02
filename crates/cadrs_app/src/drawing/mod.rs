@@ -258,6 +258,10 @@ pub struct DrawingUi {
     pub section_drag: Option<SectionDrag>,
     pub section_preview: Option<cadrs_drawing::View>,
     pub section_snap: Option<[f64; 2]>,
+    /// The dragged section as the sheet shows it now: the preview its cut was last asked
+    /// for. It follows `section_preview` as each cut arrives, one at a time
+    /// (`views::drive_view_cache`).
+    pub section_live: Option<cadrs_drawing::View>,
     /// An annotation tool is active (P3C.3): views are not hovered or picked.
     pub annotating: bool,
     /// The primary press went to an annotation (a tool click, a grip, an annotation).
