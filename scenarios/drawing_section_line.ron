@@ -36,6 +36,7 @@ Scenario(
         // Drawn across Top's outline and a gap beyond it, wherever it was clicked.
         ExpectNear("section-end-ay A", 137.64, 0.1),
         ExpectNear("section-end-by A", 203.96, 0.1),
+        Screenshot("01-section-placed"),
         // The line dragged 6 mm to the right (and a little up, which doesn't count): the cut
         // now goes through the model's origin, and the view is still the one it was.
         Press(world(60.04, 170)),
@@ -47,6 +48,7 @@ Scenario(
         // document not yet.
         ExpectNear("section-live-depth A", 0, 0.2),
         ExpectNear("section-depth A", 12, 0.2),
+        Screenshot("02-line-dragged-section-cut-live"),
         Release,
         Wait(20),
         ExpectValue("drawing-views", 3),
@@ -58,6 +60,7 @@ Scenario(
         // Where it was, and in line with Top as before.
         ExpectValue("section-aligned A", 1),
         ExpectNear("section-x A", 201.665, 0.01),
+        Screenshot("03-line-moved"),
         // Its upper end pulled 6 mm down along the line (a little off it): only shorter. The
         // line is from now on as long as its ends say, and the cut is where it was.
         Press(world(66.04, 203.96)),
@@ -74,13 +77,15 @@ Scenario(
         ExpectNear("section-ay A", -66.3, 0.3),
         ExpectNear("section-depth A", 0, 0.2),
         ExpectNear("section-end-by A", 198, 0.15),
+        Screenshot("04-end-shortened"),
         // That end dragged onto the counterbored hole's centre: held there, the line turned
         // through it and the section with it.
         Press(world(66.04, 198)),
         MoveWorld(70, 196),
         Wait(3),
         MoveWorld(79.09, 191.64),
-        Wait(5),
+        Wait(20),
+        Screenshot("05-end-over-a-hole-centre"),
         Release,
         Wait(20),
         ExpectValue("section-held A", 1),
@@ -94,6 +99,7 @@ Scenario(
         // elsewhere now, so it is no longer kept in line with Top.
         ExpectNear("section-x A", 201.665, 0.01),
         ExpectValue("section-aligned A", 0),
+        Screenshot("06-end-held-on-the-hole"),
         // Undone: upright again and held on nothing.
         Key("Ctrl+Z"),
         Wait(10),
