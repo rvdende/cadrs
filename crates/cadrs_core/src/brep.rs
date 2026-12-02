@@ -2319,4 +2319,3 @@ fn face_frame(g: &OpGeom, class: Class, kernel_plane: Option<kernel::Plane>) -> 
 #[cfg(all(test, feature = "brep"))]
 #[path = "brep_tests.rs"]
 mod tests;
-// CI warm-cache check: a one-line change (to be dropped).
