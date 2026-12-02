@@ -482,6 +482,7 @@ fn derived_keys(
     mut keys: MessageReader<KeyboardInput>,
     session: Option<Res<DerivedSession>>,
     q_dialogs: Query<(), With<cadrs_ui::DialogRoot>>,
+    dialog: Res<cadrs_ui::DialogOpen>,
     q_focus: Res<bevy::input_focus::InputFocus>,
     q_fields: Query<(), With<cadrs_ui::KeyboardField>>,
     mut commands: Commands,
@@ -491,7 +492,9 @@ fn derived_keys(
         return;
     }
     for k in keys.read() {
+        // (A dialog over this one, or one this frame's Esc has just closed.)
         if k.state != ButtonState::Pressed
+            || dialog.0
             || !q_dialogs.is_empty()
             || q_focus.get().is_some_and(|e| q_fields.contains(e))
         {

@@ -52,6 +52,10 @@ of the document as it is now (see
 [Using one document in another](../concepts/linking.md)). Under the search field, two buttons
 show or hide parts and surfaces.
 
+On the **Other documents** tab, **Import file…** brings a file from outside into your library
+and opens it to insert from: a supplier's STEP of a bought-in part, say. See
+[A library of components](../concepts/linking.md#a-library-of-components).
+
 On the **Assemblies** tab, an assembly comes in as a subassembly instance. Assemblies that
 contain this one aren't listed. On the **Boards** tab, a PCB Studio board comes in as one rigid
 instance, with its components.

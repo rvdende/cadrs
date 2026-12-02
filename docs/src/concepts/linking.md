@@ -15,6 +15,24 @@ one.
 
 Drawings can show views of other documents the same way.
 
+## A library of components
+
+Parts you use in many assemblies (bought-in parts, and your own) are documents like any other.
+Keep them in a folder, or give them a label: each folder and label is a location in the Other
+documents browser, so "Bearings" or "Bought-in" is one click away from every assembly.
+
+For a part you buy, download its STEP file from the supplier's site (most publish one for each
+part), then in the Other documents browser choose **Import file…**. The file becomes a document
+of its own in the folder, or with the label, you are browsing. It gets a first version (V1) and
+opens in the browser, ready to insert. Every assembly that uses the part then links to that one
+document. The picker takes any format the
+kernel reads: STEP, IGES, BREP, Parasolid and other CAD programs' files (see
+[Importing and exporting](import-export.md)).
+
+Screws, nuts, washers and other standard parts need no file: the Insert dialog's **Standard
+content** tab makes them at the size you choose. A part someone else published is under
+**Public documents** on the documents page; **Fork** saves it as a document of your own.
+
 ## Keeping up to date
 
 When a document you use gets a newer version, a blue badge appears on the linked instances and on
