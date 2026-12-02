@@ -3,7 +3,7 @@
 //! An organization is kept like a document (its `document.ron` has no tabs, and its metadata's
 //! `organization` marks it; its content is the signed log `org.log` beside it, `cadrs_org`, and
 //! its logo and the documents clients sent in `blobs/`), but it isn't one of the user's
-//! documents: it is opened from the account menu ([`crate::identity`]), where the user's
+//! documents: it is opened from the account menu ([`cadrs_app::identity`]), where the user's
 //! organizations are listed and new ones are made ([`crate::org_create`]).
 //!
 //! Opening one shows [`AppState::Organization`]: the top bar, and under it the organization's
@@ -35,7 +35,7 @@ use cadrs_ui::tab_strip::{TabStrip, TabStripState};
 use cadrs_ui::theme::Theme;
 use cadrs_ui::{Button, Column, SideNav, SideNavSelect, TableHeader, TableRow};
 
-use crate::{AppState, DocumentStore, UserProfile};
+use cadrs_app::{AppState, DocumentStore, UserProfile};
 
 mod machines;
 mod members;
@@ -254,7 +254,7 @@ pub(crate) struct OrgDialog;
 /// The key file of the identity in use, and its name.
 pub(crate) fn identity_key(world: &World) -> (PathBuf, String) {
     let root = world.resource::<DocumentStore>().0.root().to_path_buf();
-    match world.get_resource::<crate::identity::IdentityList>() {
+    match world.get_resource::<cadrs_app::identity::IdentityList>() {
         Some(list) => (list.0.key_path(&root), list.0.active().name.clone()),
         None => (
             root.join(cadrs_core::identity::DEFAULT_KEY),
@@ -310,7 +310,7 @@ fn write_secret(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
 /// when it couldn't be made; nothing is left behind then.
 pub fn create(world: &mut World, new: NewOrg) -> bool {
     let fail = |world: &mut World, why: String| {
-        crate::linked::toast(world, format!("{}: {why}", tr("org-cannot-create")));
+        cadrs_app::linked::toast(world, format!("{}: {why}", tr("org-cannot-create")));
         false
     };
     let (keys, key_path) = match device_keys(world) {
@@ -351,7 +351,7 @@ pub fn create(world: &mut World, new: NewOrg) -> bool {
     let store = world.resource::<DocumentStore>().0.clone();
     let user = world.resource::<UserProfile>().id.clone();
     let doc = Document::empty(name.clone());
-    let mut meta = DocumentMeta::new(&user, world.resource::<crate::AppClock>().now());
+    let mut meta = DocumentMeta::new(&user, world.resource::<cadrs_app::AppClock>().now());
     meta.last_opened = meta.created.into();
     meta.organization = Some(OrgRef {
         log: session.log().id().0,
@@ -395,7 +395,7 @@ pub fn open_by_id(world: &mut World, id: DocumentId) {
     let store = world.resource::<DocumentStore>().0.clone();
     match store.load(id) {
         Ok(file) => open(world, &file),
-        Err(e) => crate::linked::toast(world, format!("{}: {e}", tr("org-cannot-open"))),
+        Err(e) => cadrs_app::linked::toast(world, format!("{}: {e}", tr("org-cannot-open"))),
     }
 }
 
@@ -421,14 +421,14 @@ pub fn open(world: &mut World, file: &DocumentFile) {
         // There, but not readable: opening it would end in saving an empty log over it.
         Err(e) => {
             warn!("cannot read {}: {e}", log_path.display());
-            crate::linked::toast(world, format!("{}: {e}", tr("org-cannot-open")));
+            cadrs_app::linked::toast(world, format!("{}: {e}", tr("org-cannot-open")));
             return;
         }
     };
     let (keys, _) = match device_keys(world) {
         Ok(k) => k,
         Err(why) => {
-            crate::linked::toast(world, why);
+            cadrs_app::linked::toast(world, why);
             return;
         }
     };
@@ -482,7 +482,7 @@ fn write_as(world: &mut World, op: Op, own: bool) -> Result<(), String> {
             let saved = cadrs_org::file::save(&open.log_path, open.session.log());
             let (doc, dir, org) = (open.id, open.dir(), open.session.org().clone());
             if let Err(e) = saved {
-                crate::linked::toast(world, format!("{}: {e}", tr("org-cannot-save")));
+                cadrs_app::linked::toast(world, format!("{}: {e}", tr("org-cannot-save")));
             }
             // The account menu's entry, its public listing (when what it shows changed) and
             // the other members' devices follow.
@@ -499,7 +499,7 @@ fn write_as(world: &mut World, op: Op, own: bool) -> Result<(), String> {
         }
         Err(why) => {
             if own {
-                crate::linked::toast(world, refusal(&why));
+                cadrs_app::linked::toast(world, refusal(&why));
             }
             // For whoever sent what this was made from: the document's own words.
             Err(why)
@@ -625,13 +625,13 @@ pub(crate) fn remove_from_device(world: &mut World) {
         });
     close_dialogs(world);
     if says_listing {
-        crate::linked::toast(world, tr("org-remove-unlist-first"));
+        cadrs_app::linked::toast(world, tr("org-remove-unlist-first"));
         return;
     }
     let store = world.resource::<DocumentStore>().0.clone();
-    let now = world.resource::<crate::AppClock>().now();
+    let now = world.resource::<cadrs_app::AppClock>().now();
     world
-        .resource_mut::<crate::landing::DocLibrary>()
+        .resource_mut::<cadrs_app::landing::DocLibrary>()
         .execute(&store, &cadrs_core::library::TrashEntry { id: doc, now });
     world.remove_resource::<OpenOrg>();
     crate::social::refresh_orgs(world);
@@ -639,7 +639,7 @@ pub(crate) fn remove_from_device(world: &mut World) {
     world
         .resource_mut::<NextState<AppState>>()
         .set(AppState::Landing);
-    crate::linked::toast(world, tr_with("org-removed", &[("name", &name)]));
+    cadrs_app::linked::toast(world, tr_with("org-removed", &[("name", &name)]));
 }
 
 /// A refusal as the person reads it: the catalog's wording where there is one for it, else the
@@ -804,7 +804,7 @@ fn spawn_screen(mut commands: Commands, theme: Res<Theme>, profile: Res<UserProf
             cadrs_ui::glass::wallpaper(),
         ))
         .with_children(|root| {
-            crate::landing::top_bar(root, &t, &profile);
+            cadrs_app::landing::top_bar(root, &t, &profile);
             root.spawn((
                 Name::new("org-page"),
                 Node {
@@ -1130,7 +1130,10 @@ fn refresh_body(world: &mut World, mut built: Local<(Option<Built>, Option<Built
         dir: open.dir(),
         contacts: social.contacts.clone(),
         me: social.keys().map(|k| k.account_id()),
-        my_name: world.resource::<crate::UserProfile>().display_name.clone(),
+        my_name: world
+            .resource::<cadrs_app::UserProfile>()
+            .display_name
+            .clone(),
         holds_key: org
             .org
             .is_some_and(|account| social.org_card(&account).is_some()),
@@ -1244,7 +1247,10 @@ impl Names {
         Self {
             contacts: social.contacts.clone(),
             me: social.keys().map(|k| k.account_id()),
-            my_name: world.resource::<crate::UserProfile>().display_name.clone(),
+            my_name: world
+                .resource::<cadrs_app::UserProfile>()
+                .display_name
+                .clone(),
         }
     }
 

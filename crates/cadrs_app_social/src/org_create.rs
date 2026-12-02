@@ -24,9 +24,9 @@ use cadrs_ui::input::TextInput;
 use cadrs_ui::theme::Theme;
 use cadrs_ui::{Button, FilePicked};
 
-use crate::AppState;
 use crate::org_logo::{LogoImages, Processed};
 use crate::organization::{NewOrg, OpenOrg, field};
+use cadrs_app::AppState;
 
 /// The file picker's tag for the new organization's logo.
 pub const LOGO_FOR_NEW: &str = "org-logo-new";
@@ -575,7 +575,7 @@ pub fn take_logo(
             }
         }
         (_, Ok(logo)) => set_logo(world, &logo),
-        (_, Err(why)) => crate::linked::toast(world, why.message()),
+        (_, Err(why)) => cadrs_app::linked::toast(world, why.message()),
     }
 }
 
@@ -613,7 +613,7 @@ fn set_logo(world: &mut World, logo: &Processed) {
     let (full, thumb) = match kept {
         Ok(blobs) => blobs,
         Err(e) => {
-            crate::linked::toast(world, format!("{}: {e}", tr("org-cannot-save")));
+            cadrs_app::linked::toast(world, format!("{}: {e}", tr("org-cannot-save")));
             return;
         }
     };
@@ -623,7 +623,7 @@ fn set_logo(world: &mut World, logo: &Processed) {
         ..Default::default()
     };
     if crate::organization::write(world, Op::EditProfile(edit)) {
-        crate::linked::toast(world, tr("org-logo-changed"));
+        cadrs_app::linked::toast(world, tr("org-logo-changed"));
     }
 }
 

@@ -56,6 +56,8 @@ slotmap.workspace = true
 resvg.workspace = true
 
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
+# 3MF files' model part (`threemf`).
+roxmltree = "0.21"
 web-time.workspace = true
 # The parts of one feature built side by side (`Rebuilder::per_part`).
 rayon.workspace = true

@@ -2516,6 +2516,12 @@ fn scenario_surfacing_fill() {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_surfacing_enclose() {
+    run_scenario("surfacing_enclose");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_surfacing_helix() {
     run_scenario("surfacing_helix");
 }

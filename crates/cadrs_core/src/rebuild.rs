@@ -2756,6 +2756,8 @@ impl Rebuilder {
             #[cfg(feature = "brep")]
             FeatureKind::Thicken(x) => self.thicken(before, f.id, x, state).unwrap_or_else(fail),
             #[cfg(feature = "brep")]
+            FeatureKind::Enclose(x) => self.enclose(f.id, x, state).unwrap_or_else(fail),
+            #[cfg(feature = "brep")]
             FeatureKind::Helix(x) => self.helix(before, f.id, x, state).unwrap_or_else(fail),
             #[cfg(feature = "brep")]
             FeatureKind::Sketch3d(x) => self.sketch3d(f.id, x, state).unwrap_or_else(fail),
@@ -2841,6 +2843,7 @@ impl Rebuilder {
             }
             #[cfg(not(feature = "brep"))]
             FeatureKind::Thicken(_)
+            | FeatureKind::Enclose(_)
             | FeatureKind::Helix(_)
             | FeatureKind::Sketch3d(_)
             | FeatureKind::Wrap(_)

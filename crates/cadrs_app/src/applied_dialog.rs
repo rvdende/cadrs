@@ -294,6 +294,7 @@ pub(crate) enum Role {
     HelixStartAngle,
     HelixHandedness,
     FillEdges,
+    EncloseSurfaces,
     FillContinuity,
     // The Thread (`crate::thread_ui`).
     ThreadEdge,
@@ -988,6 +989,7 @@ fn card(
         Role::WrapFace,
         Role::HelixEntity,
         Role::FillEdges,
+        Role::EncloseSurfaces,
         Role::ThreadEdge,
         Role::FramePath,
         Role::FrameSketch,
@@ -3031,6 +3033,7 @@ pub fn toolbar_kind(name: &str) -> Option<AppliedKind> {
         "thicken" => Some(AppliedKind::Thicken),
         "helix" => Some(AppliedKind::Helix),
         "fill" => Some(AppliedKind::Fill),
+        "enclose" => Some(AppliedKind::Enclose),
         "thread" => Some(AppliedKind::Thread),
         "gear" => Some(AppliedKind::Gear),
         "frame" => Some(AppliedKind::Frame),

@@ -64,7 +64,10 @@ pub fn open(world: &mut World, thread: Thread) {
     let theme = world.resource::<Theme>().clone();
     let t = theme.clone();
     let tb = theme.clone();
-    let state = world.resource::<State<crate::AppState>>().get().to_owned();
+    let state = world
+        .resource::<State<cadrs_app::AppState>>()
+        .get()
+        .to_owned();
     world.spawn((
         Dialog::new("chat-dialog")
             .title(tr("chat-title"))
@@ -180,7 +183,7 @@ pub fn say_as_client(world: &mut World, request: cadrs_org::Id, text: &str) -> b
         return false;
     };
     let Some(card) = social.contacts.get(&shop).cloned() else {
-        crate::linked::toast(world, tr("social-no-devices"));
+        cadrs_app::linked::toast(world, tr("social-no-devices"));
         return false;
     };
     let mut book = social.book.clone();

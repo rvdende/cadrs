@@ -1139,6 +1139,7 @@ shell-tool-patterns = Linear, Circular and Curve pattern
 # The Thicken button's tooltip (it opens a menu of the three).
 shell-tool-surfacing = Thicken, Fill, Helix
 shell-tool-fill = Fill
+shell-tool-enclose = Enclose
 shell-tool-helix = Helix
 shell-tool-move-face = Move face
 shell-tool-delete-face = Delete face
@@ -2619,6 +2620,8 @@ model-clockwise = Clockwise
 model-counterclockwise = Counterclockwise
 # The Fill's boundary edges and curves (a field's placeholder).
 model-fill-edges = Edges and curves
+# The Enclose dialog's list: the surface bodies that together close a volume.
+model-enclose-surfaces = Surfaces that enclose a volume
 # How smoothly a surface meets its neighbours (a field's label).
 model-fill-continuity = Continuity
 model-fill-merge-scope = Merge scope (surfaces it meets)

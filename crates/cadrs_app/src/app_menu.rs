@@ -244,7 +244,9 @@ fn on_app_menu_action(
         "app-documents" => commands.queue(crate::thumbnail::close_document),
         "document-menu-export" => commands.queue(crate::native_document::open_export),
         "document-menu-units" => commands.queue(crate::units_dialog::open_units_dialog),
-        "document-menu-request-quote" => commands.queue(crate::request_quote::open),
+        "document-menu-request-quote" => {
+            commands.queue(|world: &mut World| crate::social_area::run(world, |c| c.request_quote))
+        }
         "document-menu-full-rebuild" => commands.queue(crate::document::full_rebuild),
         // P3D.3: a version of the document as it is.
         "document-menu-create-version" => commands.queue(|world: &mut World| {

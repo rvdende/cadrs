@@ -692,6 +692,7 @@ pub fn slots(kind: &mut FeatureKind, f: &mut dyn FnMut(Slot<'_>)) {
         FeatureKind::TagForm(_)
         | FeatureKind::Variable(_)
         | FeatureKind::Fill(_)
+        | FeatureKind::Enclose(_)
         | FeatureKind::ProjectCurve(_)
         | FeatureKind::Sketch(_)
         | FeatureKind::DeletePart(_)
