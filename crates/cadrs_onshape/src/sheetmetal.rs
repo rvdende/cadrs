@@ -46,7 +46,11 @@ impl PartStudio<'_> {
                     let rs = self.region_of(&q);
                     if !rs.is_empty() {
                         for r in rs {
-                            if !x.regions.iter().any(|x| x.key() == r.key()) {
+                            if !x
+                                .regions
+                                .iter()
+                                .any(|x| x.key() == r.key() && x.seed == r.seed)
+                            {
                                 x.regions.push(r);
                             }
                         }

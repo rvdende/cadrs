@@ -589,6 +589,7 @@ pub fn import(
     let native_keys: std::collections::HashSet<String> =
         natives.iter().map(|n| n.key.clone()).collect();
     let pattern_lines = pattern_lines(s, el, id, feature, &map, &native_keys)?;
+    let silhouettes = silhouette_lines(s, el, id, feature, &map, &plane, parts)?;
     let g = sketch_of(s, el, id)?;
     let use_ends = use_end_links(feature, &map, &g, &vertices);
     let ctx = Ctx {
@@ -603,6 +604,7 @@ pub fn import(
         plane_lines: &plane_lines,
         pierces: &pierces,
         use_ends: &use_ends,
+        silhouettes: &silhouettes,
         pattern_lines: &pattern_lines,
         native: &native_keys,
     };
@@ -1124,6 +1126,108 @@ fn model_vertices(
         }
     }
     out
+}
+
+/// The sketch's lines along a curved face's silhouette (its `SILHOUETTED` constraints, which
+/// name the face by a bare id; a face has two silhouettes): for each, the silhouette of the
+/// model it lies along, seen square to the sketch plane, added as a construction Use line
+/// (linked, so it follows the face). Returns the sketch's line → that line.
+fn silhouette_lines(
+    s: &mut dyn Studio,
+    el: ElementId,
+    id: FeatureId,
+    feature: &Value,
+    map: &SketchMap,
+    plane: &PlaneRef,
+    parts: &[cadrs_core::parts::Part],
+) -> Result<HashMap<CurveId, CurveId>, CommandError> {
+    let frame = plane.frame();
+    let mut out = HashMap::new();
+    let mut made: Vec<(cadrs_sketch::Link, CurveId)> = Vec::new();
+    for c in feature["constraints"].as_array().into_iter().flatten() {
+        if c["constraintType"].as_str() != Some("SILHOUETTED") {
+            continue;
+        }
+        let g = sketch_of(s, el, id)?;
+        let Some(curve) = c["parameters"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|p| p["parameterId"] == "localCurve")
+            .and_then(|p| p["value"].as_str())
+            .and_then(|v| map.curves.get(v))
+            .copied()
+        else {
+            continue;
+        };
+        let Some(CurveKind::Line { a, b }) = g.curves.get(curve).map(|x| x.kind) else {
+            continue;
+        };
+        let (Some(a), Some(b)) = (
+            g.points.get(a).map(|p| p.pos),
+            g.points.get(b).map(|p| p.pos),
+        ) else {
+            continue;
+        };
+        // How far a point is off the line through `p` and `q`.
+        let off = |x: Vec2, p: Vec2, q: Vec2| {
+            let d = q - p;
+            ((x.x - p.x) * d.y - (x.y - p.y) * d.x).abs() / d.length().max(1e-300)
+        };
+        let mut found = None;
+        'search: for part in parts {
+            let curved: std::collections::BTreeSet<usize> =
+                part.solid.rulings.iter().map(|r| r.face).collect();
+            for face in curved.into_iter().filter_map(|i| part.solid.faces.get(i)) {
+                let lines = cadrs_core::links::silhouettes(&part.solid, &face.name, frame.normal());
+                for (index, (p, q)) in lines.iter().enumerate() {
+                    let (p, q) = (frame.to_sketch(*p), frame.to_sketch(*q));
+                    if p.distance(q) > 1e-6
+                        && off(a, p, q) < 1e-4
+                        && off(b, p, q) < 1e-4
+                        && let Ok(index) = u8::try_from(index)
+                    {
+                        found = Some((
+                            cadrs_sketch::projection::Projected::Line(p, q),
+                            cadrs_sketch::Link::Silhouette {
+                                feature: part.id.feature.0,
+                                face: face.name,
+                                index,
+                            },
+                        ));
+                        break 'search;
+                    }
+                }
+            }
+        }
+        let Some((shape, link)) = found else { continue };
+        if let Some((_, line)) = made.iter().find(|(l, _)| *l == link) {
+            out.insert(curve, *line);
+            continue;
+        }
+        s.run(&EditSketch {
+            element: el,
+            feature: id,
+            op: SketchOp::Use {
+                items: vec![(shape, link)],
+            },
+        })?;
+        let after = sketch_of(s, el, id)?;
+        let Some(line) = after.curves.keys().find(|k| !g.curves.contains_key(*k)) else {
+            continue;
+        };
+        s.run(&EditSketch {
+            element: el,
+            feature: id,
+            op: SketchOp::SetConstruction {
+                curves: vec![line],
+                construction: true,
+            },
+        })?;
+        made.push((link, line));
+        out.insert(curve, line);
+    }
+    Ok(out)
 }
 
 /// The ends of a sketch's used edges (its `PROJECTED` constraints of type `USE_END`) whose
@@ -1786,37 +1890,6 @@ fn model_edges(
             }
         }
     }
-    // (Or a curved face, for a line along its silhouette: Onshape's `SILHOUETTED`.)
-    let silhouetted = feature["constraints"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|c| c["constraintType"].as_str() == Some("SILHOUETTED"));
-    if silhouetted {
-        for part in parts {
-            let curved: std::collections::BTreeSet<usize> =
-                part.solid.rulings.iter().map(|r| r.face).collect();
-            for face in curved.into_iter().filter_map(|i| part.solid.faces.get(i)) {
-                let lines =
-                    cadrs_core::links::silhouettes(&part.solid, &face.name, frame0.normal());
-                for (index, (p, q)) in lines.iter().enumerate() {
-                    let (p, q) = (frame0.to_sketch(*p), frame0.to_sketch(*q));
-                    if p.distance(q) > 1e-6
-                        && let Ok(index) = u8::try_from(index)
-                    {
-                        candidates.push((
-                            cadrs_sketch::projection::Projected::Line(p, q),
-                            cadrs_sketch::Link::Silhouette {
-                                feature: part.id.feature.0,
-                                face: face.name,
-                                index,
-                            },
-                        ));
-                    }
-                }
-            }
-        }
-    }
     if let Some(element) = s.document().element(el) {
         let earlier: Vec<cadrs_core::Feature> = element
             .features()
@@ -1914,7 +1987,7 @@ fn model_edges(
         // point is found for the Pierce itself, and isn't projected.)
         if matches!(
             c["constraintType"].as_str(),
-            Some("HORIZONTAL" | "VERTICAL" | "INTERSECTED" | "PIERCE")
+            Some("HORIZONTAL" | "VERTICAL" | "INTERSECTED" | "PIERCE" | "SILHOUETTED")
         ) {
             continue;
         }
@@ -2516,6 +2589,9 @@ struct Ctx<'a> {
     /// The ends of used (projected) edges that lie on a model vertex found for them → the part
     /// edge piercing the sketch plane there.
     use_ends: &'a HashMap<PointId, cadrs_sketch::Link>,
+    /// The lines along a curved face's silhouette (Onshape's `SILHOUETTED`) → the construction
+    /// Use line of that silhouette.
+    silhouettes: &'a HashMap<CurveId, CurveId>,
     /// The sketch Linear patterns (by entity id) made native ([`native_patterns`]): their
     /// constraints are the pattern's own.
     native: &'a std::collections::HashSet<String>,
@@ -2969,11 +3045,11 @@ impl Ctx<'_> {
             },
             // A line along a curved face's silhouette (all of it or, trimmed, a part): along
             // the silhouette the model has there, brought in as a construction Use line.
-            "SILHOUETTED" => match (self.ent(c, "localCurve"), self.ent(c, "localFace")) {
-                (Some(Ent::Curve(l)), face) if cv(face).is_some() => {
-                    self.collinear(l, cv(face).expect("checked"))
-                }
-                (Some(Ent::Curve(_)), _) => Dropped("to model geometry"),
+            "SILHOUETTED" => match self.ent(c, "localCurve") {
+                Some(Ent::Curve(l)) => match self.silhouettes.get(&l) {
+                    Some(line) => self.collinear(l, CurveSpec::Id(*line)),
+                    None => Dropped("to model geometry"),
+                },
                 _ => Dropped("unsupported references"),
             },
             "DISTANCE"

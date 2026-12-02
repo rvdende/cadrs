@@ -1224,6 +1224,14 @@ impl<'a> PartStudio<'a> {
                 eprintln!("SIDES left {l} right {rt} of {}", sides.len());
             }
         }
+        // Only model edges around it (none of the sketch's own curves): the region those
+        // edges' imprint bounds by itself.
+        if entries > 0
+            && direct.is_empty()
+            && let Some(r) = refs::region_of_imprint_alone(sid, g, &curves)
+        {
+            return Some(vec![r]);
+        }
         if !ends.is_empty()
             && let Some(r) = refs::region_by_piece_ends(sid, g, &sides, &ends)
         {
@@ -1412,6 +1420,21 @@ impl<'a> PartStudio<'a> {
                     Ok(())
                 }
             };
+            // Debugging: the parts after each feature that makes or changes any.
+            if std::env::var_os("CADRS_ONSHAPE_DEBUG_AFTER").is_some()
+                && !matches!(kind.as_str(), "newSketch" | "assignVariable")
+            {
+                eprintln!("AFTER {name_}", name_ = f["name"]);
+                for p in self.parts() {
+                    eprintln!(
+                        "   part {:?} {:?} {:.1} {:?}",
+                        p.kind,
+                        p.id.index,
+                        p.mass.as_ref().map_or(0.0, |m| m.volume),
+                        p.solid.bounds()
+                    );
+                }
+            }
             if let Err(e) = result {
                 fr.outcome = Outcome::Skipped;
                 fr.notes.push(e.to_string());
@@ -1987,7 +2010,11 @@ impl<'a> PartStudio<'a> {
                     let rs = self.region_of(q);
                     if !rs.is_empty() {
                         for r in rs {
-                            if !x.regions.iter().any(|x| x.key() == r.key()) {
+                            if !x
+                                .regions
+                                .iter()
+                                .any(|x| x.key() == r.key() && x.seed == r.seed)
+                            {
                                 x.regions.push(r);
                             }
                         }
@@ -2003,7 +2030,11 @@ impl<'a> PartStudio<'a> {
                                 }
                             }
                             FaceOrRegion::Region(r) => {
-                                if !x.regions.iter().any(|x| x.key() == r.key()) {
+                                if !x
+                                    .regions
+                                    .iter()
+                                    .any(|x| x.key() == r.key() && x.seed == r.seed)
+                                {
                                     x.regions.push(r);
                                 }
                             }

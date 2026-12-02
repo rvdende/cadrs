@@ -228,6 +228,26 @@ pub fn region_with(sketch: FeatureId, g: &Sketch, curves: &BTreeSet<CurveId>) ->
         .map(|(r, _, _)| RegionRef::new(sketch, r))
 }
 
+/// The region whose whole boundary is face edges imprinted on the sketch, all of them among
+/// `curves`: what a query means that lists only model edges around its region (a face's
+/// outline the sketch's own lines only reach into, ending inside it). `None` unless exactly
+/// one region is so.
+pub fn region_of_imprint_alone(
+    sketch: FeatureId,
+    g: &Sketch,
+    curves: &BTreeSet<CurveId>,
+) -> Option<RegionRef> {
+    let all = regions_shared(g);
+    let mut fits = all.iter().filter(|r| {
+        let mut b = r.curves.iter().chain(r.hole_curves.iter().flatten());
+        !r.curves.is_empty() && b.all(|c| cadrs_sketch::is_synthetic(*c) && curves.contains(c))
+    });
+    match (fits.next(), fits.next()) {
+        (Some(r), None) => Some(RegionRef::new(sketch, r)),
+        _ => None,
+    }
+}
+
 /// How many of `sides` (a sketch line and ±1) region `r` agrees with, if +1 means the region
 /// is on the line's left (going from its start to its end), and if it means the right.
 pub fn side_agreement(

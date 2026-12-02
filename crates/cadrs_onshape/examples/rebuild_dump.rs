@@ -23,10 +23,19 @@ fn main() {
             .find(|(id, _)| *id == f.id)
             .map(|(_, e)| e.as_str())
             .unwrap_or("");
+        let warning = b
+            .warnings
+            .iter()
+            .find(|(id, _)| *id == f.id)
+            .map(|(_, e)| format!("(warning: {e})"))
+            .unwrap_or_default();
         eprintln!(
-            "{:8.3} s  {} parts  {err}",
+            "{:8.3} s  {} parts  {err}{warning}",
             started.elapsed().as_secs_f64(),
             b.parts.len()
         );
+        if let Some(c) = b.contacts.get(&f.id) {
+            eprintln!("      contacts {c:?}");
+        }
     }
 }
