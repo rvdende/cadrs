@@ -27,8 +27,12 @@ struct View {
     // the view has more edges than its budget, there are none under z, `mark.x` of them at
     // it and all of them from w.
     fade: vec4<f32>,
-    // y: 1 when a selected or hovered part is outlined at any size.
+    // x: see `fade`; y: 1 where a selected part is outlined here (its strokes in that
+    // colour), z a hovered one. Where not, `crate::parts` outlines it with lines of its own
+    // and it has no stroke here.
     mark: vec4<f32>,
+    // The sizes (px) between which a part comes to keep its edges whatever the budget.
+    keep: vec4<f32>,
     // A selected part's outline, and a hovered one's: colour (sRGB) and width (px).
     selected_edge: vec4<f32>,
     hover_edge: vec4<f32>,
@@ -55,7 +59,7 @@ struct Varyings {
     @location(1) normal: vec3<f32>,
     @location(2) color: vec4<f32>,
     // The placement's, but z: how much of the part's edges show (0 to 1), by its size on
-    // screen (all of them on a selected or hovered part, while few are).
+    // screen (none where they aren't drawn here).
     @location(3) flags: vec4<f32>,
 }
 
@@ -70,7 +74,25 @@ fn ramp(lo: f32, hi: f32, x: f32) -> f32 {
 fn shows(px: f32) -> f32 {
     let size = ramp(view.fade.x, view.fade.y, px);
     let budget = mix(view.mark.x, 1.0, ramp(view.fade.z, view.fade.w, px));
-    return size * select(0.0, budget, px >= view.fade.z * 0.999);
+    let kept = ramp(view.keep.x, view.keep.y, px);
+    return size * max(select(0.0, budget, px >= view.fade.z * 0.999), kept);
+}
+
+// How a placement's strokes are drawn: the colour (sRGB) and width (px) in `look`, and in
+// `on` whether they are drawn here at all. A selected or hovered part's are its outline.
+struct Look {
+    look: vec4<f32>,
+    on: bool,
+}
+
+fn look_of(flags: vec4<f32>) -> Look {
+    if (flags.y > 0.5) {
+        return Look(view.hover_edge, view.mark.z > 0.5);
+    }
+    if (flags.x > 0.5) {
+        return Look(view.selected_edge, view.mark.y > 0.5);
+    }
+    return Look(view.edge, view.style.w > 0.5);
 }
 
 @vertex
@@ -88,9 +110,7 @@ fn vertex(in: Vertex) -> Varyings {
     out.color = in.color;
     // (w is how far in front of the eye the point is, 1 in an orthographic view.)
     let px = in.flags.z * view.size.z / max(out.position.w, 1e-6);
-    let marked = in.flags.x > 0.5 || in.flags.y > 0.5;
-    let show = select(shows(px), 1.0, marked && view.mark.y > 0.5);
-    out.flags = vec4(in.flags.xy, show, in.flags.w);
+    out.flags = vec4(in.flags.xy, select(0.0, shows(px), look_of(in.flags).on), in.flags.w);
     return out;
 }
 
@@ -167,13 +187,12 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     let to_eye = select(normalize(view.eye.xyz - in.world), back, view.eye.w > 0.5);
     let facing = abs(dot(n, to_eye));
     let change = fwidth(facing);
-    let hovered = in.flags.y > 0.5;
-    let look = select(view.edge, select(view.selected_edge, view.hover_edge, hovered), selected || hovered);
+    let look = look_of(in.flags).look;
     let px = facing / max(change, 1e-5);
     let line = (1.0 - smoothstep(look.w - 1.0, look.w, px))
         * (1.0 - smoothstep(0.25, 0.4, facing))
         * in.flags.z
-        * select(0.0, 1.0, view.style.w > 0.5 && change > 1e-5);
+        * select(0.0, 1.0, change > 1e-5);
     lin = mix(lin, srgb_to_linear(look.rgb), line);
     return vec4(lin, 1.0);
 }

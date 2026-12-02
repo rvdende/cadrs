@@ -126,9 +126,29 @@ all mended:
   alone);
 - a region drawn as boxes kept its parts' real edges over them.
 
-Left: back edges behind a thin face show at a distance (the lines hid them at rest); the
-edges' horizon moves in steps while the frame-rate governor is at work; a stroke crossing
-both a section's cut and the near plane is cut a little off.
+A third read of those fixes (7 out of 10) found what they had brought, mended too:
+
+- the size that keeps its edges replaced the budget's rule where it should only have added
+  to it: parts all of one size lost their edges between 45 and 56 px across. It is the
+  larger of the two now, and a test walks that band;
+- with that size the budget had no upper end (a view straight on through a deep stack, or
+  many kinds of part scattered through the assembly, each kind one region with the eye in
+  it): at twice the budget the regions furthest from the eye go without;
+- "outlined at any size while few are marked" counted regions, not parts, and changed with
+  the view; the lines never took over when the batches stopped. It goes by how many parts
+  are marked: up to a hundred, the lines outline them as before (and the batches draw no
+  stroke of theirs under that); more, the batches do, and those parts are not gone through
+  on every frame;
+- the rule is come to over a few frames, so a region coming into view, or the governor
+  stepping, doesn't flick every edge at once;
+- the shaders' test compares the view's fields by name and order, not only its size, and
+  looks for a derivative under a branch or after a return.
+
+Left: back edges behind a thin face show at a distance (the lines hid them at rest); a
+line drawn over a batch's edge (a failing part's outline, a feature's row hovered) is in
+front of it by a small margin of depth, thin close to the eye in a view straight on; a
+stroke crossing both a section's cut and the near plane is cut a little off; the hard cap
+on edges goes by region.
 
 A mistake of mine on the way: a test asked `simplify_polyline` for a tolerance below zero,
 which put a straight run's span back without end and took the machine's memory (the

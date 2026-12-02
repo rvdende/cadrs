@@ -2,7 +2,8 @@
 // two triangles between its ends, placed by its instance's matrix and made as wide on screen
 // as the part edges are (`view.edge.w` px) here, so nothing is worked out when the view moves.
 // Drawn after the faces, a little nearer than they are (as the line gizmos' depth bias).
-// A selected or hovered part's are its outline: in that colour, and that wide.
+// Where many parts are selected or hovered, their strokes are their outline: in that colour,
+// and that wide.
 
 struct View {
     clip_from_world: mat4x4<f32>,
@@ -23,8 +24,12 @@ struct View {
     // the view has more edges than its budget, there are none under z, `mark.x` of them at
     // it and all of them from w.
     fade: vec4<f32>,
-    // y: 1 when a selected or hovered part is outlined at any size.
+    // x: see `fade`; y: 1 where a selected part is outlined here (its strokes in that
+    // colour), z a hovered one. Where not, `crate::parts` outlines it with lines of its own
+    // and it has no stroke here.
     mark: vec4<f32>,
+    // The sizes (px) between which a part comes to keep its edges whatever the budget.
+    keep: vec4<f32>,
     // A selected part's outline, and a hovered one's: colour (sRGB) and width (px).
     selected_edge: vec4<f32>,
     hover_edge: vec4<f32>,
@@ -72,7 +77,25 @@ fn ramp(lo: f32, hi: f32, x: f32) -> f32 {
 fn shows(px: f32) -> f32 {
     let size = ramp(view.fade.x, view.fade.y, px);
     let budget = mix(view.mark.x, 1.0, ramp(view.fade.z, view.fade.w, px));
-    return size * select(0.0, budget, px >= view.fade.z * 0.999);
+    let kept = ramp(view.keep.x, view.keep.y, px);
+    return size * max(select(0.0, budget, px >= view.fade.z * 0.999), kept);
+}
+
+// How a placement's strokes are drawn: the colour (sRGB) and width (px) in `look`, and in
+// `on` whether they are drawn here at all. A selected or hovered part's are its outline.
+struct Look {
+    look: vec4<f32>,
+    on: bool,
+}
+
+fn look_of(flags: vec4<f32>) -> Look {
+    if (flags.y > 0.5) {
+        return Look(view.hover_edge, view.mark.z > 0.5);
+    }
+    if (flags.x > 0.5) {
+        return Look(view.selected_edge, view.mark.y > 0.5);
+    }
+    return Look(view.edge, view.style.w > 0.5);
 }
 
 // `a`, brought to the near plane along the piece when it is behind it and `b` is not (a
@@ -89,8 +112,7 @@ fn before_near(a: vec4<f32>, b: vec4<f32>) -> vec4<f32> {
 @vertex
 fn vertex(in: Corner) -> Varyings {
     var out: Varyings;
-    // A selected or hovered part is outlined in its own colour (`crate::parts`): no dark
-    // edges under that.
+    // (Off the screen: a stroke that isn't drawn.)
     out.position = vec4(2.0, 2.0, 2.0, 1.0);
     out.world = vec3(0.0);
     out.color = vec4(0.0);
@@ -104,12 +126,11 @@ fn vertex(in: Corner) -> Varyings {
     // is, 1 in an orthographic view): each part has its edges by its own size, so the
     // regions they are drawn in don't show.
     let px = in.flags.z * view.size.z / max(0.5 * (ca.w + cb.w), 1e-6);
-    // A selected or hovered part is outlined in its colour, at any size unless most of the
-    // scene is (`view.mark.y`).
-    let hovered = in.flags.y > 0.5;
-    let marked = hovered || in.flags.x > 0.5;
-    let look = select(view.edge, select(view.selected_edge, view.hover_edge, hovered), marked);
-    let show = select(shows(px), 1.0, marked && view.mark.y > 0.5);
+    // A selected or hovered part that `crate::parts` outlines with lines of its own has no
+    // stroke here: no dark edge under its outline.
+    let how = look_of(in.flags);
+    let look = how.look;
+    let show = select(0.0, shows(px), how.on);
     if (show <= 0.0) {
         return out;
     }

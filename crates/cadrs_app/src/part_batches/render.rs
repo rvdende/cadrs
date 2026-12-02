@@ -47,10 +47,11 @@ use bevy::render::renderer::{RenderDevice, RenderQueue};
 use bevy::render::sync_world::MainEntityHashSet;
 use bevy::render::view::{ExtractedView, RenderVisibleEntities};
 use bevy::render::{Extract, ExtractSchedule, Render, RenderApp, RenderSystems};
-use cadrs_core::display::{DisplayQuality, DisplaySetting};
+use cadrs_core::display::{DisplayLevel, DisplayQuality, DisplaySetting};
 
 use super::{
-    BatchInstance, BatchParams, BatchScene, BatchVertex, BatchView, EdgeVertex, PartBatches,
+    BatchInstance, BatchParams, BatchScene, BatchVertex, BatchView, EDGE_FADE, EDGE_KEEP_PX,
+    EdgeRule, EdgeVertex, PartBatches,
 };
 
 pub struct PartBatchRenderPlugin;
@@ -149,8 +150,12 @@ struct BatchViewUniform {
     size: Vec4,
     /// Which parts have their edges ([`super::EdgeRule`]): `begin`, `full`, `from`, `all`.
     fade: Vec4,
-    /// x: its `least`; y: 1 when selected and hovered parts are outlined at any size.
+    /// x: its `least`; y: 1 where the batches outline their selected parts themselves, z
+    /// their hovered ones ([`PartBatches::outlines`]).
     mark: Vec4,
+    /// The sizes (px) between which a part comes to keep its edges whatever the budget
+    /// ([`super::EDGE_KEEP_PX`]).
+    keep: Vec4,
     /// A selected part's outline, and a hovered one's: colour (sRGB) and width (px).
     selected_edge: Vec4,
     hover_edge: Vec4,
@@ -188,6 +193,9 @@ struct GpuChunk {
 /// of every mesh and every region ever looked at.
 const KEEP_FRAMES: u32 = 600;
 
+/// How much of the way to its new edge rule a view goes in a frame: most of it in ten.
+const EASE: f32 = 0.25;
+
 /// A mesh of the scene at a level ([`super::SceneMesh::uid`], [`DisplayLevel::index`]).
 ///
 /// [`DisplayLevel::index`]: cadrs_core::display::DisplayLevel::index
@@ -203,6 +211,9 @@ struct GpuBatches {
     chunks: HashMap<u64, GpuChunk>,
     uniforms: DynamicUniformBuffer<BatchViewUniform>,
     bind_group: Option<BindGroup>,
+    /// Each view's edge rule as it was last drawn with, and the frame: the next is come to
+    /// from it ([`EdgeRule::toward`]).
+    rules: HashMap<Entity, (EdgeRule, u32)>,
     /// Counts the frames prepared.
     frame: u32,
 }
@@ -240,7 +251,9 @@ fn prepare_batches(
         gpu.edges.retain(|uid, _| meshes.contains(uid));
         gpu.chunks.retain(|uid, _| chunks.contains(uid));
     }
-    let with_edges = extracted.params.style.w > 0.5;
+    // (The edges, or only the outlines of the marked parts the batches outline.)
+    let marks = extracted.params.marks;
+    let with_edges = extracted.params.style.w > 0.5 || marks.x > 0.5 || marks.y > 0.5;
     gpu.uniforms.clear();
     gpu.frame = gpu.frame.wrapping_add(1);
     let frame = gpu.frame;
@@ -258,8 +271,19 @@ fn prepare_batches(
         };
         let mut draws = Vec::new();
         let mut edges = Vec::new();
-        let (regions, rule) = scene.draws_edged(&batch_view, setting, coarser);
-        for d in regions {
+        let (regions, wanted) = scene.draws_edged(&batch_view, setting, coarser);
+        // The rule is come to over a few frames from the one the view was last drawn with
+        // (not a picture drawn once, and not after frames without the view).
+        let rule = match gpu.rules.get(&entity) {
+            Some((last, at)) if !draws_for.full && frame.wrapping_sub(*at) == 1 => {
+                last.toward(&wanted, EASE)
+            }
+            _ => wanted,
+        };
+        gpu.rules.insert(entity, (rule, frame));
+        for mut d in regions {
+            // (On the way there, a region the rule still shows edges in has them.)
+            d.edges |= rule != wanted && d.level != DisplayLevel::Box && rule.shows(d.px) > 0.0;
             let Some(chunk) = scene.chunks.get(d.chunk as usize) else {
                 continue;
             };
@@ -356,12 +380,8 @@ fn prepare_batches(
                 0.0,
             ),
             fade: Vec4::new(rule.begin, rule.full, rule.from, rule.all),
-            mark: Vec4::new(
-                rule.least,
-                if rule.keep_marked { 1.0 } else { 0.0 },
-                0.0,
-                0.0,
-            ),
+            mark: Vec4::new(rule.least, marks.x, marks.y, 0.0),
+            keep: Vec4::new(EDGE_KEEP_PX / EDGE_FADE, EDGE_KEEP_PX, 0.0, 0.0),
             selected_edge: extracted.params.selected_edge,
             hover_edge: extracted.params.hover_edge,
         });
@@ -372,6 +392,7 @@ fn prepare_batches(
             edge_pipeline,
         });
     }
+    gpu.rules.retain(|_, (_, at)| *at == frame);
     // What no view has drawn for a while goes.
     gpu.meshes
         .retain(|_, m| frame.wrapping_sub(m.used) < KEEP_FRAMES);

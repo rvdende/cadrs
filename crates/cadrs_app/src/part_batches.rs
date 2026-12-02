@@ -61,6 +61,17 @@ pub const EDGE_FADE: f32 = 1.25;
 /// around the eye counts as the largest there can be). Few parts are that large at once.
 pub const EDGE_KEEP_PX: f32 = 56.0;
 
+/// What a view's edges never go over, those of the largest parts counted in: past it the
+/// regions furthest from the eye are drawn without (parts mostly behind others in a view
+/// straight on; regions that are large and mostly far in a view from among the parts).
+pub const EDGE_HARD_BUDGET: usize = 2 * EDGE_BUDGET;
+
+/// The most parts selected, or hovered, that [`crate::parts`] outlines with lines of their
+/// own (at any size, the edges behind left out). More than that are outlined by the batches'
+/// strokes, in the same colour, where they are large enough for edges: a thousand parts'
+/// lines made on every move of the view were the frame.
+pub const LINE_OUTLINES_MOST: usize = 100;
+
 /// The furthest a stroke is from its edge (mm), however large the part.
 pub const EDGE_TOLERANCE_MM: f32 = 0.01;
 
@@ -347,8 +358,6 @@ pub struct SceneChunk {
     pub lo: Vec3,
     pub hi: Vec3,
     pub instances: Arc<Vec<BatchInstance>>,
-    /// Whether any of its placements is selected or hovered (outlined in that colour).
-    pub marked: bool,
 }
 
 /// What is drawn in batches: the render world's copy of it is this one, shared.
@@ -419,16 +428,23 @@ impl BatchView {
         }
         across * self.px_per_mm / depth.max(across * 0.5).max(1e-3)
     }
+
+    /// How far in front of the eye a point is, along the way the view looks.
+    pub fn depth(&self, p: Vec3) -> f32 {
+        (p - self.eye).dot(self.forward)
+    }
 }
 
 /// A region to draw and the level to draw it at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Draw {
     pub chunk: u32,
     pub level: DisplayLevel,
     /// Whether any of its parts can be large enough on screen for its edges
     /// ([`BatchScene::draws_edged`]: which of them are, the shader tells).
     pub edges: bool,
+    /// How large its parts are on screen at their nearest (px).
+    pub px: f32,
 }
 
 /// Which parts of a view have their edges: what [`BatchScene::draws_edged`] finds and the
@@ -440,13 +456,11 @@ pub struct EdgeRule {
     pub begin: f32,
     pub full: f32,
     /// The budget's say, zero while the view is inside it: no edges under `from` px,
-    /// `least` of them (0 to 1) at it, all of them from `all` px.
+    /// `least` of them (0 to 1) at it, all of them from `all` px. (And all of them from
+    /// [`EDGE_KEEP_PX`], whatever these say.)
     pub from: f32,
     pub all: f32,
     pub least: f32,
-    /// Whether a selected or hovered part is outlined at any size (not when so many are
-    /// marked that their regions alone are half the budget: they go by their size then).
-    pub keep_marked: bool,
 }
 
 impl EdgeRule {
@@ -465,7 +479,32 @@ impl EdgeRule {
         } else {
             0.0
         };
-        size * budget
+        // (What is large keeps its edges: the budget never takes more than this leaves.)
+        let kept = Self::ramp(EDGE_KEEP_PX / EDGE_FADE, EDGE_KEEP_PX, px);
+        size * budget.max(kept)
+    }
+
+    /// This rule gone `by` (0 to 1) of the way to `to`, or `to` when it is as good as
+    /// there: a view's rule is come to over a few frames, so a region coming into view,
+    /// or the frame rate's governor stepping, doesn't flick every edge at once.
+    pub fn toward(&self, to: &EdgeRule, by: f32) -> EdgeRule {
+        let go = |a: f32, b: f32| a + (b - a) * by;
+        let near = |a: f32, b: f32| (a - b).abs() <= 0.01 * a.abs().max(b.abs()).max(1.0);
+        if near(self.begin, to.begin)
+            && near(self.full, to.full)
+            && near(self.from, to.from)
+            && near(self.all, to.all)
+            && (self.least - to.least).abs() <= 0.01
+        {
+            return *to;
+        }
+        EdgeRule {
+            begin: go(self.begin, to.begin),
+            full: go(self.full, to.full),
+            from: go(self.from, to.from),
+            all: go(self.all, to.all),
+            least: go(self.least, to.least),
+        }
     }
 }
 
@@ -496,8 +535,8 @@ impl BatchScene {
     /// it none, and between the two the edges thin out, for every part of a size alike
     /// (parts all of one size, seen straight on, fade together as fewer of them are in
     /// view, instead of going at once). A part [`EDGE_KEEP_PX`] across or more keeps its
-    /// edges whatever the count. The regions of selected and hovered parts are drawn
-    /// first: those are outlined at any size, unless they are most of the scene.
+    /// edges whatever the count; with those the view can be over the budget, and at
+    /// [`EDGE_HARD_BUDGET`] the regions furthest from the eye are left out whole.
     pub fn draws_edged(
         &self,
         view: &BatchView,
@@ -511,7 +550,6 @@ impl BatchScene {
             from: 0.0,
             all: 0.0,
             least: 1.0,
-            keep_marked: true,
         };
         let mut out = Vec::new();
         // (Each one's size on screen and how far off the view's middle it is, for the
@@ -531,6 +569,7 @@ impl BatchScene {
                     chunk: i as u32,
                     level,
                     edges: px > rule.begin && mesh.edges.pieces() > 0,
+                    px,
                 });
                 let mid = view.clip_from_world * ((c.lo + c.hi) * 0.5).extend(1.0);
                 let off = if mid.w.abs() > 1e-9 {
@@ -546,32 +585,20 @@ impl BatchScene {
             let c = &self.chunks[d.chunk as usize];
             self.meshes[c.mesh as usize].edges.pieces() * c.instances.len()
         };
-        let marked = |d: &Draw| -> bool {
-            let c = &self.chunks[d.chunk as usize];
-            c.marked && self.meshes[c.mesh as usize].edges.pieces() > 0
-        };
-        // The regions of selected and hovered parts come first.
-        let of_marked: usize = out.iter().filter(|d| marked(d)).map(pieces).sum();
-        let keep_marked = of_marked <= EDGE_BUDGET / 2;
-        rule.keep_marked = keep_marked;
-        let kept = |d: &Draw| keep_marked && marked(d);
-        let mut total = if keep_marked { of_marked } else { 0 };
         let soft = EDGE_BUDGET / 4 * 3;
-        let mut order: Vec<usize> = (0..out.len())
-            .filter(|i| out[*i].edges && !kept(&out[*i]))
-            .collect();
-        if total + order.iter().map(|i| pieces(&out[*i])).sum::<usize>() > soft {
-            order.sort_by(|a, b| rank[*b].0.total_cmp(&rank[*a].0));
+        let mut order: Vec<usize> = (0..out.len()).filter(|i| out[*i].edges).collect();
+        if order.iter().map(|i| pieces(&out[*i])).sum::<usize>() > soft {
+            order.sort_by(|a, b| out[*b].px.total_cmp(&out[*a].px));
             // By size, largest first; the regions of one size are counted together.
             // `all`: the smallest size that is whole inside the soft budget; `from` and
             // `least`: the smallest that is partly inside the hard one, and how far;
             // `stop`: the first size past it.
             let (mut all, mut from, mut least) = (f32::INFINITY, f32::INFINITY, 0.0);
             let mut stop = 0.0;
-            let mut at = 0;
+            let (mut at, mut total) = (0, 0usize);
             while at < order.len() {
-                let px = rank[order[at]].0;
-                while at < order.len() && rank[order[at]].0 == px {
+                let px = out[order[at]].px;
+                while at < order.len() && out[order[at]].px == px {
                     total += pieces(&out[order[at]]);
                     at += 1;
                 }
@@ -589,28 +616,41 @@ impl BatchScene {
                 // (No size partly inside: the edges come in from the first size past it.)
                 (from, least) = (stop, 0.0);
             }
-            if from > EDGE_KEEP_PX / EDGE_FADE {
-                // What is large on screen keeps its edges, coming in as it gets there.
-                (from, all, least) = (EDGE_KEEP_PX / EDGE_FADE, EDGE_KEEP_PX, 0.0);
-            }
             // (A size shown in part is not shown whole a hair above it: the shader's
             // arithmetic and this one's differ by that much.)
-            let all = all.min(EDGE_KEEP_PX).max(from * EDGE_FADE);
+            let all = if all.is_finite() {
+                all.max(from * EDGE_FADE)
+            } else {
+                from * EDGE_FADE
+            };
             (rule.from, rule.all, rule.least) = (from, all, least);
-            for at in order {
-                out[at].edges = rule.shows(rank[at].0) > 0.0;
+            for at in &order {
+                out[*at].edges = rule.shows(out[*at].px) > 0.0;
             }
-        }
-        for d in out.iter_mut() {
-            if kept(d) {
-                d.edges = true;
+            // With the parts that keep theirs for their size, a view can still be past
+            // all sense: the regions furthest from the eye go without, whole.
+            order.retain(|at| out[*at].edges);
+            let mut total: usize = order.iter().map(|at| pieces(&out[*at])).sum();
+            if total > EDGE_HARD_BUDGET {
+                let far = |d: &Draw| {
+                    let c = &self.chunks[d.chunk as usize];
+                    view.depth((c.lo + c.hi) * 0.5)
+                };
+                order.sort_by(|a, b| far(&out[*b]).total_cmp(&far(&out[*a])));
+                for at in order {
+                    if total <= EDGE_HARD_BUDGET {
+                        break;
+                    }
+                    out[at].edges = false;
+                    total -= pieces(&out[at]);
+                }
             }
         }
         // (What follows only changes the levels: a region drawn as its parts' boxes has no
         // edges of theirs over them.)
         let boxes_have_none = |mut out: Vec<Draw>| -> Vec<Draw> {
             for d in out.iter_mut() {
-                d.edges &= d.level != DisplayLevel::Box || kept(d);
+                d.edges &= d.level != DisplayLevel::Box;
             }
             out
         };
@@ -703,6 +743,9 @@ pub struct BatchParams {
     /// ([`crate::parts::SELECTED_PART_EDGE`], [`crate::parts::HOVER`]).
     pub selected_edge: Vec4,
     pub hover_edge: Vec4,
+    /// x 1 where the batches outline their selected parts themselves, y their hovered ones
+    /// ([`PartBatches::outlines`]).
+    pub marks: Vec4,
 }
 
 fn next_uid() -> u64 {
@@ -748,7 +791,6 @@ struct Chunk {
     lo: Vec3,
     hi: Vec3,
     instances: Arc<Vec<BatchInstance>>,
-    marked: bool,
 }
 
 /// What the batches were made for.
@@ -837,13 +879,25 @@ impl PartBatches {
         self.params.style.w > 0.5 && !self.chunks.is_empty()
     }
 
+    /// Whether the batches outline their selected parts themselves, and their hovered ones:
+    /// where the parts are shaded and more are marked than [`LINE_OUTLINES_MOST`]. Their
+    /// strokes are the outline then, in its colour, on the parts large enough for edges.
+    fn outlines_marked(&self) -> (bool, bool) {
+        let shaded = self.params.style.x <= 0.5 && !self.chunks.is_empty();
+        (
+            shaded && (self.selected.all || self.selected.parts.len() > LINE_OUTLINES_MOST),
+            shaded && self.hovered.len() > LINE_OUTLINES_MOST,
+        )
+    }
+
     /// How the batches outline a part of theirs: `Some(true)` as hovered, `Some(false)` as
-    /// selected, `None` not at all. (Where they draw the edges, [`crate::parts`] draws no
-    /// outline of its own over the same.)
+    /// selected, `None` not at all ([`crate::parts`] outlines it then, with lines of its
+    /// own, and the batch draws no stroke of its under them).
     pub fn outlines(&self, id: PartId) -> Option<bool> {
+        let (selected, hovered) = self.outlines_marked();
         if !self.hovered.is_empty() && self.hovered.contains(&id) {
-            Some(true)
-        } else if self.selected.has(id) {
+            hovered.then_some(true)
+        } else if selected && self.selected.has(id) {
             Some(false)
         } else {
             None
@@ -870,7 +924,12 @@ impl PartBatches {
     }
 
     pub fn params(&self) -> BatchParams {
-        self.params
+        let (selected, hovered) = self.outlines_marked();
+        let flag = |on: bool| if on { 1.0 } else { 0.0 };
+        BatchParams {
+            marks: Vec4::new(flag(selected), flag(hovered), 0.0, 0.0),
+            ..self.params
+        }
     }
 
     pub fn setting(&self) -> DisplaySetting {
@@ -1141,7 +1200,6 @@ impl PartBatches {
                     lo: Vec3::ZERO,
                     hi: Vec3::ZERO,
                     instances: Arc::default(),
-                    marked: false,
                 });
                 self.place_chunk(c as usize, cache);
             }
@@ -1222,9 +1280,6 @@ impl PartBatches {
         }
         chunk.lo = lo;
         chunk.hi = hi;
-        chunk.marked = instances
-            .iter()
-            .any(|i| i.flags[0] > 0.5 || i.flags[1] > 0.5);
         chunk.instances = Arc::new(instances);
         chunk.uid = next_uid();
     }
@@ -1251,7 +1306,6 @@ impl PartBatches {
                     lo: c.lo,
                     hi: c.hi,
                     instances: c.instances.clone(),
-                    marked: c.marked,
                 })
                 .collect(),
         });
@@ -1575,6 +1629,8 @@ pub(crate) fn sync_batches(
         },
         selected_edge: outline(crate::parts::SELECTED_PART_EDGE),
         hover_edge: outline(crate::parts::HOVER),
+        // (Worked out from what is marked: `PartBatches::params`.)
+        marks: Vec4::ZERO,
     });
     batches.frame(time.delta_secs() * 1000.0);
     if !batches.chunks.is_empty() {
@@ -1604,7 +1660,6 @@ mod tests {
             lo,
             hi,
             instances: Arc::new(vec![BatchInstance::new(&Mat4::IDENTITY, false); n]),
-            marked: false,
         }
     }
 
@@ -1813,27 +1868,136 @@ mod tests {
         assert_eq!(draws.len(), 6);
         assert!(draws.iter().all(|d| d.edges));
         assert!(rule.shows(40.0) > 0.99, "{}", rule.shows(40.0));
+        // Zooming in on the seven, the parts grow towards the size that keeps its edges
+        // whatever the budget says: that never takes from what the budget leaves them (it
+        // did: half their edges at 44 px, a seventh at 47, all at 56).
+        let mut last = 0.0;
+        for zoom in [4.0, 4.4, 4.75, 5.0] {
+            let view = ortho(zoom, Vec3::new(80.0, 0.0, 0.0));
+            let (draws, rule) = scene.draws_edged(&view, DisplaySetting::Automatic, 1.0);
+            assert_eq!(draws.len(), 7, "{zoom}");
+            let shows = rule.shows(10.0 * zoom);
+            assert!(
+                shows >= last && shows > 0.49,
+                "{zoom}: {shows} after {last}"
+            );
+            last = shows;
+        }
+        assert_eq!(rule.shows(EDGE_KEEP_PX), 1.0);
     }
 
     #[test]
     fn what_is_large_on_screen_keeps_its_edges_over_the_budget() {
-        // The same row from close by: every part is 250 px across. They are over the
-        // budget between them, and none is left without its edges for that: a view from
-        // among the parts would otherwise have no edges at all.
-        let scene = row_of_regions();
-        let view = ortho(25.0, Vec3::new(110.0, 0.0, 0.0));
+        // The row from close by: every part is 250 px across, and the two regions in view
+        // are well over the budget between them. Neither is left without its edges for
+        // that: a view from among the parts would otherwise have no edges at all.
         let scene = BatchScene {
-            meshes: vec![edged(10.0, EDGE_BUDGET / 1024 + 1)],
-            chunks: scene.chunks,
+            meshes: vec![edged(10.0, EDGE_BUDGET * 7 / 10 / 1024 + 1)],
+            chunks: row_of_regions().chunks,
         };
+        let view = ortho(25.0, Vec3::new(110.0, 0.0, 0.0));
         let (draws, rule) = scene.draws_edged(&view, DisplaySetting::Automatic, 1.0);
-        assert!(draws.len() >= 2, "{}", draws.len());
+        assert_eq!(draws.len(), 2);
         assert!(scene.edge_pieces(&draws) > EDGE_BUDGET);
         assert!(draws.iter().all(|d| d.edges));
         assert_eq!(rule.shows(250.0), 1.0);
         assert_eq!(rule.shows(EDGE_KEEP_PX), 1.0);
         // Smaller parts than that come in under it, as the budget asks.
         assert_eq!(rule.shows(EDGE_KEEP_PX / EDGE_FADE), 0.0);
+    }
+
+    #[test]
+    fn past_twice_the_budget_the_regions_furthest_from_the_eye_go_without() {
+        // Three regions of large parts one behind the other, seen straight on (all the
+        // same size on screen, the nearer ones hiding the further), nine tenths of the
+        // budget each: the two nearest are drawn with their edges, the third without.
+        let scene = BatchScene {
+            meshes: vec![edged(10.0, EDGE_BUDGET * 9 / 10 / 1024 + 1)],
+            chunks: [300.0, 100.0, 200.0]
+                .into_iter()
+                .map(|far| {
+                    chunk(
+                        0,
+                        Vec3::new(-5.0, -5.0, -far - 10.0),
+                        Vec3::new(5.0, 5.0, -far),
+                        1024,
+                    )
+                })
+                .collect(),
+        };
+        let (draws, rule) =
+            scene.draws_edged(&ortho(25.0, Vec3::ZERO), DisplaySetting::Automatic, 1.0);
+        assert_eq!(rule.shows(250.0), 1.0);
+        assert_eq!(
+            draws.iter().map(|d| (d.chunk, d.edges)).collect::<Vec<_>>(),
+            vec![(0, false), (1, true), (2, true)]
+        );
+        assert!(scene.edge_pieces(&draws) <= EDGE_HARD_BUDGET);
+    }
+
+    #[test]
+    fn a_region_drawn_as_boxes_has_no_edges_over_them() {
+        use DisplayLevel::*;
+        // Parts of 100,000 triangles with nothing between that and their box: 20 regions
+        // of 100, large on screen. The triangles' budget leaves one region in full; the
+        // others are boxes, and a box has none of its part's edges drawn over it.
+        let mut levels: [Option<Arc<MeshData>>; 5] = Default::default();
+        levels[0] = Some(heavy(12));
+        levels[4] = Some(heavy(100_000));
+        let scene = BatchScene {
+            meshes: vec![SceneMesh {
+                levels,
+                ..edged(50.0, 12)
+            }],
+            chunks: (0..20)
+                .map(|k| {
+                    let x = (k as f32 - 9.5) * 40.0;
+                    chunk(
+                        0,
+                        Vec3::new(x - 10.0, -10.0, -10.0),
+                        Vec3::new(x + 10.0, 10.0, 10.0),
+                        100,
+                    )
+                })
+                .collect(),
+        };
+        let wide = BatchView {
+            clip_from_world: Mat4::from_scale(Vec3::new(1.0 / 500.0, 1.0 / 500.0, 1e-4)),
+            ..ortho(13.0, Vec3::new(0.0, 0.0, 100.0))
+        };
+        let draws = scene.draws(&wide, DisplaySetting::Automatic, 1.0);
+        assert_eq!(draws.len(), 20);
+        assert!(draws.iter().any(|d| d.level == Box));
+        assert!(draws.iter().any(|d| d.level != Box));
+        for d in &draws {
+            assert_eq!(d.edges, d.level != Box, "{d:?}");
+        }
+    }
+
+    #[test]
+    fn a_views_edge_rule_is_come_to_over_a_few_frames() {
+        let rule = |from: f32, least: f32| EdgeRule {
+            begin: 11.2,
+            full: 14.0,
+            from,
+            all: from * EDGE_FADE,
+            least,
+        };
+        let (was, to) = (rule(0.0, 1.0), rule(30.0, 0.5));
+        // A step of the way a frame, each nearer than the last; then there, exactly.
+        let mut now = was;
+        let mut frames = 0;
+        while now != to {
+            let next = now.toward(&to, 0.25);
+            assert!((next.from - to.from).abs() < (now.from - to.from).abs());
+            assert!(next.least <= now.least && next.least >= to.least);
+            now = next;
+            frames += 1;
+            assert!(frames < 40);
+        }
+        assert!(frames > 5, "{frames}");
+        // (And nowhere to go from where it is.)
+        assert_eq!(to.toward(&to, 0.25), to);
     }
 
     #[test]
@@ -1885,44 +2049,48 @@ mod tests {
     }
 
     #[test]
-    fn a_selected_or_hovered_part_is_outlined_at_any_size_while_few_are() {
-        // Two regions of parts a pixel and a half across: no edges. One has a selected
-        // part: its region is drawn with its strokes, for the shader to outline that one.
-        let far = |marked: bool, pieces: usize| {
-            let mut scene = BatchScene {
-                meshes: vec![edged(5.0, pieces)],
-                chunks: vec![
-                    chunk(
-                        0,
-                        Vec3::new(-50.0, -5.0, -105.0),
-                        Vec3::new(-40.0, 5.0, -95.0),
-                        1024,
-                    ),
-                    chunk(
-                        0,
-                        Vec3::new(40.0, -5.0, -105.0),
-                        Vec3::new(50.0, 5.0, -95.0),
-                        1024,
-                    ),
-                ],
-            };
-            scene.chunks[1].marked = marked;
-            scene.draws_edged(&ortho(0.3, Vec3::ZERO), DisplaySetting::Automatic, 1.0)
+    fn many_marked_parts_are_outlined_by_the_batches_and_a_few_by_lines() {
+        let id = |k: u32| PartId::new(cadrs_core::FeatureId::from_u128(7), k);
+        let mut batches = PartBatches::default();
+        batches.chunks.push(Chunk {
+            uid: 1,
+            mesh: 0,
+            parts: Vec::new(),
+            lo: Vec3::ZERO,
+            hi: Vec3::ONE,
+            instances: Arc::default(),
+        });
+        // A hundred selected: the lines outline them (at any size, back edges left out),
+        // and the batches draw no stroke of theirs under that.
+        batches.selected.parts = (0..LINE_OUTLINES_MOST as u32).map(id).collect();
+        assert_eq!(batches.outlines(id(0)), None);
+        assert_eq!(batches.params().marks, Vec4::ZERO);
+        // One more: their strokes are their outline, drawn with them.
+        batches.selected.parts.insert(id(1000));
+        assert_eq!(batches.outlines(id(0)), Some(false));
+        assert_eq!(batches.outlines(id(5000)), None, "not selected");
+        assert_eq!(batches.params().marks, Vec4::new(1.0, 0.0, 0.0, 0.0));
+        // The one under the pointer is still the lines' to outline, in the hover's colour.
+        batches.hovered.insert(id(0));
+        assert_eq!(batches.outlines(id(0)), None);
+        assert_eq!(batches.outlines(id(1)), Some(false));
+        // Many hovered (a subassembly's parts): the batches' too.
+        batches.hovered = (2000..2000 + LINE_OUTLINES_MOST as u32 + 1)
+            .map(id)
+            .collect();
+        assert_eq!(batches.outlines(id(2000)), Some(true));
+        assert_eq!(batches.params().marks, Vec4::new(1.0, 1.0, 0.0, 0.0));
+        // The assembly's root row: every instance.
+        batches.hovered.clear();
+        batches.selected = SelectedParts {
+            all: true,
+            parts: HashSet::new(),
         };
-        let (draws, rule) = far(false, 12);
-        assert!(draws.iter().all(|d| !d.edges));
-        assert!(rule.keep_marked);
-        let (draws, rule) = far(true, 12);
-        assert!(rule.keep_marked);
-        assert_eq!(
-            draws.iter().map(|d| (d.chunk, d.edges)).collect::<Vec<_>>(),
-            vec![(0, false), (1, true)]
-        );
-        // Marked parts whose regions are most of the budget (every part selected) go by
-        // their size like the others: their outlines are not worth the frame.
-        let (draws, rule) = far(true, EDGE_BUDGET / 1024);
-        assert!(!rule.keep_marked);
-        assert!(draws.iter().all(|d| !d.edges));
+        assert_eq!(batches.outlines(id(5000)), Some(false));
+        // In the hidden-line modes every part's lines are worked out as they were.
+        batches.params.style.x = 1.0;
+        assert_eq!(batches.outlines(id(5000)), None);
+        assert_eq!(batches.params().marks, Vec4::ZERO);
     }
 
     #[test]
@@ -1940,27 +2108,51 @@ mod tests {
             )
             .validate(&module)
             .unwrap_or_else(|e| panic!("{name}: {e:?}"));
-            // Both read the same view: `render::BatchViewUniform`, field for field.
+            // Both read the same view: `render::BatchViewUniform`, field for field (the
+            // names in its order, and its size).
             let view = module
                 .types
                 .iter()
                 .find(|(_, t)| t.name.as_deref() == Some("View"))
                 .map(|(_, t)| &t.inner);
-            let Some(naga::TypeInner::Struct { span, .. }) = view else {
+            let Some(naga::TypeInner::Struct { members, span }) = view else {
                 panic!("{name}: no View");
             };
             assert_eq!(*span as u64, render::view_uniform_size(), "{name}");
-            // A derivative is taken at the top of the fragment shader, not under an `if`
-            // on what differs between pixels: WebGPU refuses that (naga lets it by).
-            for line in source
+            let rust = include_str!("part_batches/render.rs");
+            let at = rust.find("struct BatchViewUniform {").unwrap();
+            let sent: Vec<&str> = rust[at..rust[at..].find("\n}").unwrap() + at]
                 .lines()
-                .filter(|l| ["fwidth(", "dpdx(", "dpdy("].iter().any(|d| l.contains(d)))
-            {
-                assert!(
-                    line.starts_with("    ") && !line.starts_with("     "),
-                    "{name}: {line}"
-                );
+                .skip(1)
+                .map(str::trim)
+                .filter(|l| !l.is_empty() && !l.starts_with("//"))
+                .filter_map(|l| l.split(':').next())
+                .collect();
+            let read: Vec<&str> = members.iter().filter_map(|m| m.name.as_deref()).collect();
+            assert_eq!(read, sent, "{name}");
+            // A derivative is taken at the top of the fragment shader, before any return
+            // and not under an `if` on what differs between pixels: WebGPU refuses that
+            // (naga lets it by).
+            let fragment = source.split("fn fragment(").nth(1).unwrap();
+            let (mut depth, mut returned) = (0i32, false);
+            for line in fragment.lines().skip(1) {
+                if ["fwidth(", "dpdx(", "dpdy("]
+                    .iter()
+                    .any(|d| line.contains(d))
+                {
+                    assert!(depth == 0 && !returned, "{name}: {line}");
+                }
+                returned |= line.contains("return");
+                depth += line.matches('{').count() as i32 - line.matches('}').count() as i32;
             }
+            assert!(
+                !source
+                    .split("fn fragment(")
+                    .next()
+                    .unwrap()
+                    .contains("fwidth("),
+                "{name}: a derivative outside the fragment shader's own body"
+            );
         }
     }
 

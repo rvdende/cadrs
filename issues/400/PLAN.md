@@ -73,7 +73,9 @@ Measured on a Ryzen 5 5600X, 16 GB, Radeon RX 6700 XT.
   on the graphics card: each part's by its own size on screen, coming in over a quarter of
   the size they begin at, and about four million pieces of edge a view. Over that, the
   size they begin at goes up for every part alike; a part 56 px across or more keeps its
-  edges whatever the count. Selected and hovered parts are outlined the same way.)
+  edges whatever the count, up to twice the budget, where the regions furthest from the eye
+  go without. Up to a hundred selected parts are outlined with lines of their own, at any
+  size; more are outlined by their strokes, as the edges are.)
 - **A seed of thousands of pieces of edge** (a perforated sheet, a thread) placed a thousand
   times: its strokes are as fine far away as close by, so a region of them is millions of
   pieces and, while it is in view and large, takes the budget from smaller parts. Coarser

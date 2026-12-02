@@ -4577,13 +4577,34 @@ fn draw_part_edges(
         Some(b) if b.unbatched() == 0 => Some(Vec::new()),
         _ => cache.with_edges(&view.view, rect.0.size().length() / 2.0, lines_only),
     };
+    // How the batches outline a part of theirs, where they do (many parts selected, or
+    // hovered: `PartBatches::outlines`).
+    let batch_outlines = |id: PartId| -> Option<bool> {
+        let b = batches.as_ref()?;
+        let at = cache.place_of(id)?;
+        b.holds(at, id).then(|| b.outlines(id)).flatten()
+    };
     let through: Vec<&Part> = match seen {
         // (A feature's row hovered marks parts by what they are made of, and an open composite
         // part or a subassembly's instance marks other parts than the one picked: every part
         // is asked then, as in a scene that isn't big.)
         Some(seen) if list_feature.is_none() && cache.composites.is_empty() => {
+            // (Not the selected parts the batches outline, which nothing else is asked of:
+            // every instance selected was every instance gone through, on every frame.)
+            let hovering: Vec<PartId> = extra
+                .hovered
+                .iter()
+                .chain(highlight.viewport.iter())
+                .chain(highlight.list.iter())
+                .filter_map(|p| p.part())
+                .collect();
             let mut extra_ids: Vec<PartId> = marked
                 .iter()
+                .filter(|id| {
+                    batch_outlines(**id) != Some(false)
+                        || deep.contains(id)
+                        || hovering.contains(id)
+                })
                 .chain(hover_parts.0.iter())
                 .chain(hover_parts.1.iter())
                 .chain(failed_parts.iter())
@@ -4594,9 +4615,10 @@ fn draw_part_edges(
             // from 1 (a few may be missing where a source part is).
             let mut inside: Vec<PartId> = Vec::new();
             for p in marked.iter().filter(|p| p.index == 0) {
+                let hovered = hovering.contains(p);
                 for k in 1..=cache.last_part_index(p.feature) {
                     let id = PartId::new(p.feature, k);
-                    if cache.part(id).is_some() {
+                    if cache.part(id).is_some() && (hovered || batch_outlines(id) != Some(false)) {
                         inside.push(id);
                     }
                 }
@@ -4872,13 +4894,7 @@ fn draw_part_edges(
         // (In a batch that outlines it the same way: the batch's own strokes are its outline,
         // drawn with it. A thousand instances selected were a thousand parts' lines made on
         // every move of the view.)
-        let by_batch = gpu_edges
-            .filter(|b| {
-                cache
-                    .place_of(part.id)
-                    .is_some_and(|at| b.holds(at, part.id))
-            })
-            .and_then(|b| b.outlines(part.id))
+        let by_batch = batch_outlines(part.id)
             .is_some_and(|as_hovered| as_hovered == part_hovered && (part_hovered || !part_failed));
         if (part_hovered || part_selected || part_failed) && !by_batch {
             let color = if part_hovered {
