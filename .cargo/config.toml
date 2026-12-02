@@ -21,6 +21,17 @@ rustflags = ["-C", "link-arg=-fuse-ld=mold", "-Zshare-generics=y", "-Zthreads=8"
 incremental = true
 lto = "off"
 
+# A crate is rebuilt when its sources' contents change, not their modification times (nightly):
+# switching to a branch and back, a stash or a merge that leaves a file as it was rebuilds
+# nothing. Without it cargo goes by the times, which git rewrites. (Cargo's
+# documentation gives the two settings together: the unstable flag, and `build.fingerprint`
+# to choose contents over times. Files a build script reads still go by their times.)
+[unstable]
+checksum-freshness = true
+
+[build]
+fingerprint = "content"
+
 [alias]
 # Builds in release and installs it for the current user, with a launcher entry (Linux; see
 # crates/cadrs/src/install.rs).
