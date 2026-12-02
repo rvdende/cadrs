@@ -470,7 +470,8 @@ pub(crate) fn keep_expr(
             .eval_vars(t, q, &env)
             .is_ok_and(|x| (x - value).abs() <= 1e-9 * value.abs().max(1.0))
     };
-    let text = normalize(onshape.trim());
+    // (Onshape's `2 * inch` leaves two spaces.)
+    let text = normalize(onshape.trim()).replace("  ", " ");
     let spellings = [
         Some(text.clone()),
         cadrs_sketch::units::without_unit_after_variable(&text),
@@ -3699,6 +3700,55 @@ pub fn history_with_versions(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What cadrs keeps for an Onshape expression read as `value`, with `#side` 30 mm and
+    /// `#count` 3 defined.
+    fn kept(onshape: &str, q: Quantity, value: f64) -> String {
+        let env = vec![
+            (
+                "side".to_string(),
+                VarValue {
+                    value: 30.0,
+                    quantity: Quantity::Length,
+                },
+            ),
+            (
+                "count".to_string(),
+                VarValue {
+                    value: 3.0,
+                    quantity: Quantity::Count,
+                },
+            ),
+        ];
+        keep_expr(onshape, q, value, &env)
+    }
+
+    #[test]
+    fn an_expression_cadrs_reads_the_same_is_kept() {
+        // A variable, and arithmetic on variables: the field follows them.
+        assert_eq!(kept("#side", Quantity::Length, 30.0), "#side");
+        assert_eq!(kept("#side / 2", Quantity::Length, 15.0), "#side / 2");
+        assert_eq!(kept("#count", Quantity::Count, 3.0), "#count");
+        assert_eq!(
+            kept("#side + #side*2", Quantity::Length, 90.0),
+            "#side + #side*2"
+        );
+        // Onshape's units are values (`9.6*mm`); cadrs's follow the number.
+        assert_eq!(kept("9.6*mm", Quantity::Length, 9.6), "9.6 mm");
+        assert_eq!(kept("2 * inch", Quantity::Length, 50.8), "2 in");
+    }
+
+    #[test]
+    fn an_expression_cadrs_reads_otherwise_becomes_its_value() {
+        // A variable cadrs doesn't have (a failed or unsupported one in Onshape).
+        assert_eq!(kept("#gone * 2", Quantity::Length, 12.0), "12.0 mm");
+        // Onshape's reading and cadrs's differ: the value Onshape had.
+        assert_eq!(kept("#side / 2", Quantity::Length, 20.0), "20.0 mm");
+        // Trigonometry of a plain number means radians in Onshape and degrees in cadrs: the
+        // same today (0 either way) is not the same tomorrow.
+        assert_eq!(kept("#side * sin(0)", Quantity::Length, 0.0), "0.0 mm");
+        assert_eq!(kept("45 deg", Quantity::Angle, 45.0), "45 deg");
+    }
 
     #[test]
     fn expressions_with_variables() {

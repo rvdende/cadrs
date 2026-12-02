@@ -2159,6 +2159,24 @@ fn model_edges(
                 for (p, want, axis) in &off {
                     // A straight edge: its line that far from the point (then the one whose
                     // segment the point is beside).
+                    // A round edge: its circle that far from the point (no axis to be along).
+                    let round = match shape {
+                        cadrs_sketch::projection::Projected::Circle(c, r) => Some((c, r)),
+                        cadrs_sketch::projection::Projected::Arc { center, start, .. } => {
+                            Some((center, center.distance(start)))
+                        }
+                        _ => None,
+                    };
+                    if let Some((c, r)) = round {
+                        if axis.is_none() {
+                            let d = ((p.distance(c) - r).abs() - want).abs();
+                            if d < tol {
+                                hits += 1;
+                            }
+                            err += d.min(1.0);
+                        }
+                        continue;
+                    }
                     let cadrs_sketch::projection::Projected::Line(a, b) = shape else {
                         continue;
                     };
@@ -2240,9 +2258,50 @@ fn model_edges(
                         }
                     }
                 }
+                // ... any vertex, seen along the normal; and any edge's whole line or circle.
+                let (mut near_vertex, mut near_whole) = (f64::MAX, f64::MAX);
+                for part in parts {
+                    for v in &part.solid.vertices {
+                        let q = frame.to_sketch(v.point);
+                        for p in on.iter().chain(&mids) {
+                            near_vertex = near_vertex.min(q.distance(*p));
+                        }
+                    }
+                    for e in &part.solid.edges {
+                        let Some(shape) = cadrs_core::links::edge_curve(e)
+                            .and_then(|c| cadrs_core::links::project(c, &frame))
+                        else {
+                            continue;
+                        };
+                        for p in on.iter().chain(&mids) {
+                            let d = match shape {
+                                cadrs_sketch::projection::Projected::Line(a, b)
+                                    if a.distance(b) > 1e-9 =>
+                                {
+                                    let t = (b - a).normalize();
+                                    let r = *p - a;
+                                    (r.x * t.y - r.y * t.x).abs()
+                                }
+                                cadrs_sketch::projection::Projected::Circle(c, r) => {
+                                    (c.distance(*p) - r).abs()
+                                }
+                                cadrs_sketch::projection::Projected::Arc {
+                                    center, start, ..
+                                } => (center.distance(*p) - center.distance(start)).abs(),
+                                _ => f64::MAX,
+                            };
+                            near_whole = near_whole.min(d);
+                        }
+                    }
+                }
                 eprintln!(
-                    "EDGE {eid}: {} hints, nearest edge {near:.6} mm, {} parts",
+                    "EDGE {eid}: {} hints ({} on, {} mid, {} centre, {} dist, {} square), nearest edge {near:.6} mm, vertex {near_vertex:.6}, whole {near_whole:.6}, {} parts",
                     on.len() + mids.len(),
+                    on.len(),
+                    mids.len(),
+                    centres.len(),
+                    dists.len(),
+                    squares.len(),
                     parts.len()
                 );
             }

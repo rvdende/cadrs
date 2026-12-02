@@ -78,6 +78,17 @@ impl PartStudio<'_> {
             .ok_or_else(|| CommandError::Invalid(format!("cannot evaluate {id} {e:?}")))
     }
 
+    /// A count's expression where it names a variable cadrs reads to the same count (so the
+    /// count follows it); empty for a plain count.
+    fn count_expr(&self, f: &Value, id: &str, count: u32) -> String {
+        let kept = self.keep(&Self::expr(f, id), Quantity::Count, count as f64);
+        if cadrs_sketch::units::names_variable(&kept) {
+            kept
+        } else {
+            String::new()
+        }
+    }
+
     /// The parts a body parameter picks (the bodies an operation made, or has since merged
     /// into).
     pub(crate) fn parts_param(&mut self, f: &Value, id: &str, lost: &mut usize) -> Vec<PartId> {
@@ -1022,6 +1033,7 @@ impl PartStudio<'_> {
             x.op = op_of(&Self::text(f, "operationType"));
         }
         x.first.count = self.count(f, "instanceCount")?;
+        x.first.count_expr = self.count_expr(f, "instanceCount", x.first.count);
         x.first.flip = Self::flag(f, "oppositeDirection");
         if circular {
             let axis = match self.axis_param(f, "axis") {
@@ -1065,6 +1077,7 @@ impl PartStudio<'_> {
                 (x.second.distance, x.second.distance_expr) =
                     self.quantity(f, "distanceTwo", Quantity::Length)?;
                 x.second.count = self.count(f, "instanceCountTwo")?;
+                x.second.count_expr = self.count_expr(f, "instanceCountTwo", x.second.count);
                 x.second.flip = Self::flag(f, "oppositeDirectionTwo");
                 if Self::flag(f, "isCenteredTwo") {
                     centered(&mut x.second);
