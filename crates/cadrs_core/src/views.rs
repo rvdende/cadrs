@@ -57,7 +57,9 @@ pub struct ViewGeometry {
     pub projection: Projection,
     /// Back to front (paint in order), when asked for.
     pub shaded: Vec<ShadedTriangle>,
-    /// The parts shown, in the order of [`cadrs_kernel::ProjSource::body`].
+    /// The parts shown, in the order of [`cadrs_kernel::ProjSource::body`]: the part each
+    /// projected body is of. In a section a part the cut took away whole is not among them
+    /// (and one left as several bodies is there once for each).
     pub parts: Vec<PartId>,
     /// 2D bounds of the parts' meshes (whether or not edges came back).
     pub bounds: Option<([f64; 2], [f64; 2])>,

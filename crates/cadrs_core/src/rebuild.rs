@@ -2360,6 +2360,7 @@ impl Rebuilder {
         // the view (one body each) and released after.
         let made = self.view_solids(features, &state, &parts);
         // (A component whose model can't be made stays out of the view.)
+        let every = parts.clone();
         let parts: Vec<&Part> = parts
             .into_iter()
             .filter(|p| {
@@ -2374,6 +2375,21 @@ impl Rebuilder {
         // (A cut leaves a part out, or in pieces: the parts in the order of what was
         // projected.)
         out.parts = from.iter().map(|&i| parts[i].id).collect();
+        // A part the cut took away whole isn't painted either, nor are its threads drawn.
+        let gone: Vec<PartId> = (0..parts.len())
+            .filter(|i| !from.contains(i))
+            .map(|i| parts[i].id)
+            .collect();
+        if !gone.is_empty() {
+            let left: Vec<&Part> = every
+                .into_iter()
+                .filter(|p| !gone.contains(&p.id))
+                .collect();
+            if req.shaded {
+                out.shaded = crate::views::shade(&left, &req.frame, &req.props, &req.appearances);
+            }
+            out.threads = crate::views::threads(&left, features);
+        }
         out.projection = projection;
         out.hatch = hatch;
         Ok(out)

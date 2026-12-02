@@ -246,11 +246,37 @@ fn a_section_leaves_out_a_body_wholly_before_the_cut() {
         close(region_area(&g.hatch), 600.0, 1e-6);
         assert_eq!(g.parts.len(), 2, "towards {towards}");
         close(width(&g), 20.0, 1e-6);
-        // Every edge is of one of the two parts left.
+        // Every edge is of one of the two parts left, which are two different parts.
         for e in &g.projection.edges {
             assert!(e.source.as_ref().is_none_or(|s| s.body < 2));
         }
+        assert_ne!(g.parts[0], g.parts[1]);
     }
+
+    // Painted, the view has the triangles of the rod that is left and no others.
+    for towards in [80.0, -80.0] {
+        let mut shaded = request(&section(towards));
+        shaded.shaded = true;
+        let g = views::project(&two, shaded.clone()).unwrap();
+        shaded.part = Some(g.parts[0]);
+        shaded.cut = None;
+        let alone = views::project(&two, shaded).unwrap();
+        assert!(!g.shaded.is_empty());
+        assert_eq!(g.shaded.len(), alone.shaded.len(), "towards {towards}");
+    }
+
+    // Rods that only touch the cutting plane, one from either side (x −20..0 and 0..10): the
+    // one before it is gone and the one behind it is whole, with nothing to hatch.
+    let touching = rods(&[(-10.0, 10.0), (5.0, 5.0)]);
+    let mut seen = Vec::new();
+    for towards in [80.0, -80.0] {
+        let g = views::project(&touching, request(&section(towards))).unwrap();
+        assert!(g.hatch.is_empty(), "towards {towards}");
+        assert_eq!(g.parts.len(), 1, "towards {towards}");
+        seen.push(width(&g).round());
+    }
+    seen.sort_by(f64::total_cmp);
+    assert_eq!(seen, [10.0, 20.0]);
 
     // Every body before the cut: an empty view, not a failure.
     let one = rods(&[(-75.0, 10.0)]);
@@ -263,6 +289,53 @@ fn a_section_leaves_out_a_body_wholly_before_the_cut() {
         })
         .collect();
     assert!(empty == [0, 1] || empty == [1, 0], "{empty:?}");
+}
+
+/// A broken-out section whose region and depth take in a whole body (#413's other way to
+/// nothing left: no box says so, the cut itself does), and one that leaves a body in two
+/// pieces.
+#[test]
+fn a_cut_takes_a_body_whole_or_leaves_it_in_pieces() {
+    // Rods Ø10 at x = −30 and Ø40 at x = 30, seen from the front (along +Y; y −5..5 and
+    // −20..20). A box round the small rod, cut to y = 6, behind it: all of it goes, and the
+    // big rod, outside the box, is whole.
+    let f = rods(&[(-30.0, 5.0), (30.0, 20.0)]);
+    let mut front = View::base(
+        reference(),
+        NamedView::Front,
+        Scale::new(1, 1),
+        [100.0, 100.0],
+    );
+    let whole = views::project(&f, request(&front)).unwrap();
+    assert_eq!(whole.parts.len(), 2);
+    front.broken_out = Some(BrokenOut {
+        boundary: Boundary::rectangle([-40.0, -5.0], [-20.0, 35.0]),
+        depth: 6.0,
+    });
+    let g = views::project(&f, request(&front)).unwrap();
+    assert_eq!(g.parts, [whole.parts[1]]);
+    assert!(g.hatch.is_empty());
+
+    // The tube (Ø40, z 0..30) with a band z 10..20 cut right through it (to y = 25, behind
+    // it): a ring above and a ring below, of the one part (the kernel gives them as one
+    // body of two solids), and nothing drawn in the band.
+    let f = tube();
+    front.broken_out = Some(BrokenOut {
+        boundary: Boundary::rectangle([-30.0, 10.0], [30.0, 20.0]),
+        depth: 25.0,
+    });
+    let g = views::project(&f, request(&front)).unwrap();
+    assert!(!g.parts.is_empty() && g.parts.iter().all(|p| *p == g.parts[0]));
+    let heights = || {
+        g.projection
+            .edges
+            .iter()
+            .flat_map(|e| &e.points)
+            .map(|p| p.y)
+    };
+    close(heights().fold(f64::MAX, f64::min), 0.0, 1e-6);
+    close(heights().fold(f64::MIN, f64::max), 30.0, 1e-6);
+    assert!(heights().all(|y| !(10.0 + 1e-6..20.0 - 1e-6).contains(&y)));
 }
 
 #[test]

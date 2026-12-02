@@ -32,7 +32,8 @@ pub struct Cut {
     pub bodies: Vec<BodyId>,
     pub names: Vec<BodyNames>,
     /// Which of the bodies given each of `bodies` is, or is what the cut left of: a part
-    /// wholly cut away has none, and one the cut parted has several.
+    /// wholly cut away has none (and one has several, should the kernel give what is left
+    /// of it as several bodies).
     pub from: Vec<usize>,
     /// The hatch region's loops (view 2D).
     pub hatch: Vec<Vec<[f64; 2]>>,
@@ -150,44 +151,50 @@ pub fn cut_bodies(
     for b in tool_r.bodies.iter().skip(1) {
         out.temps.push(*b);
     }
-    let tool_names =
-        naming::name_body(k, tool, SECTION_OP, &tool_r.history, &[]).map_err(|e| e.to_string())?;
     // A section of the whole view cuts everything before its plane.
     let whole = cut.polygon.len() < 3;
-    for (i, ((b, names), own)) in bodies.iter().zip(&depths).enumerate() {
-        // A part wholly behind the cut is seen as it is, and one wholly before a section's
-        // plane isn't seen at all: neither needs the boolean (their boxes say so; a box is
-        // never smaller than its part).
-        if own.0 >= cut.depth - 1e-6 {
-            out.bodies.push(*b);
-            out.names.push((*names).clone());
-            out.from.push(i);
-            continue;
-        }
-        if whole && own.1 <= cut.depth + 1e-6 {
-            continue;
-        }
-        let r = match k.boolean(BoolOp::Subtract, *b, &[tool]) {
-            Ok(r) => r,
-            // Nothing of the part is left (it lay in the cut region, before the plane):
-            // it is cut away, which is no failure of the view.
-            Err(KernelError::EmptyResult(_)) => continue,
-            Err(e) => {
-                for t in &out.temps {
-                    k.release(*t);
-                }
-                return Err(format!("Section cut failed: {e}"));
+    let mut cut_each = || -> Result<(), String> {
+        let tool_names = naming::name_body(k, tool, SECTION_OP, &tool_r.history, &[])
+            .map_err(|e| e.to_string())?;
+        for (i, ((b, names), own)) in bodies.iter().zip(&depths).enumerate() {
+            // A part wholly behind the cut is seen as it is, and one wholly before a
+            // section's plane isn't seen at all: neither needs the boolean. (By their boxes,
+            // exact for flat and round faces and found by search for splined ones.)
+            if own.0 >= cut.depth - 1e-6 {
+                out.bodies.push(*b);
+                out.names.push((*names).clone());
+                out.from.push(i);
+                continue;
             }
-        };
-        for nb in r.bodies.iter().copied() {
-            out.temps.push(nb);
-            let inputs: Vec<(BodyId, &BodyNames)> = vec![(*b, *names), (tool, &tool_names)];
-            let n = naming::name_body(k, nb, SECTION_OP, &r.history, &inputs).unwrap_or_default();
-            out.hatch.extend(cap_loops(k, nb, frame, cut.depth)?);
-            out.bodies.push(nb);
-            out.names.push(n);
-            out.from.push(i);
+            if whole && own.1 <= cut.depth + 1e-6 {
+                continue;
+            }
+            let r = match k.boolean(BoolOp::Subtract, *b, &[tool]) {
+                Ok(r) => r,
+                // Nothing of the part is left (it lay in the cut region, before the plane):
+                // it is cut away, which is no failure of the view.
+                Err(KernelError::EmptyResult(_)) => continue,
+                Err(e) => return Err(format!("Section cut failed: {e}")),
+            };
+            for nb in r.bodies.iter().copied() {
+                out.temps.push(nb);
+                let inputs: Vec<(BodyId, &BodyNames)> = vec![(*b, *names), (tool, &tool_names)];
+                let n =
+                    naming::name_body(k, nb, SECTION_OP, &r.history, &inputs).unwrap_or_default();
+                out.hatch.extend(cap_loops(k, nb, frame, cut.depth)?);
+                out.bodies.push(nb);
+                out.names.push(n);
+                out.from.push(i);
+            }
         }
+        Ok(())
+    };
+    // (Whatever stops it, the tool and the pieces cut so far are released.)
+    if let Err(e) = cut_each() {
+        for t in &out.temps {
+            k.release(*t);
+        }
+        return Err(e);
     }
     Ok(out)
 }
@@ -298,7 +305,8 @@ pub fn section_cap(k: &mut dyn Kernel, body: BodyId, plane: &SectionPlane) -> Re
     };
     let r = match cut_bodies(k, &[(body, &names)], &frame, &cut) {
         Ok(r) => r,
-        // All of it on the removed side: nothing left, so no cap.
+        // (A cut that fails leaves no cap to show. A body wholly on the removed side is no
+        // failure: nothing of it is left, and so no cap either.)
         Err(_) => return Ok(Cap::default()),
     };
     let mut cap = Cap::default();
