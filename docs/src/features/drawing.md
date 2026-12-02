@@ -120,6 +120,8 @@ hatched.
 - Move the pointer to either side of the line and click to place the section there.
 - The section stays in line with its parent, has its scale, shows no hidden lines and is
   labelled with the next free letter, as in SECTION A-A.
+- A view of an assembly is sectioned the same way: every part the line passes through is cut
+  and hatched. All parts get the same hatch, and a shaded view's section is drawn as lines.
 - The parent view shows the cutting line with its arrows and letters.
 - The cut faces are hatched at 45°, 3.175 mm apart. Thin walls get closer lines (down to
   0.8 mm) so they are crossed by several, and where the cut faces themselves run at about 45°

@@ -260,7 +260,7 @@ pub fn live_source(doc: &Document, element: ElementId) -> Option<ModelSource> {
 }
 
 /// The request that projects assembly view `v` (hidden lines computed; shaded triangles if the
-/// view is shaded). Sections and broken-out sections of assemblies are not supported: no cut.
+/// view is shaded), cut where it is a section or has a broken-out section (#267).
 pub fn view_request(v: &cadrs_drawing::View) -> crate::views::ViewRequest {
     crate::views::ViewRequest {
         part: None,
@@ -272,7 +272,7 @@ pub fn view_request(v: &cadrs_drawing::View) -> crate::views::ViewRequest {
         shaded: v.shaded,
         props: Vec::new(),
         appearances: Vec::new(),
-        cut: None,
+        cut: v.effective_cut(),
         intersections: v.part_intersections,
         flat: false,
     }

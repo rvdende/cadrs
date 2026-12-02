@@ -2858,3 +2858,10 @@ fn scenario_drawing_typed_scale() {
     // #330: a typed scale in the Insert view card and in a view's properties.
     run_scenario("drawing_typed_scale");
 }
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_drawing_assembly_section() {
+    // #267: an assembly's section view is cut and hatched (`section-hatch A`).
+    run_scenario("drawing_assembly_section");
+}
