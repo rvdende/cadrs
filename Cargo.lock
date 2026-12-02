@@ -2699,7 +2699,6 @@ dependencies = [
  "cadrs_fea",
  "cadrs_fs",
  "cadrs_icons",
- "cadrs_idf",
  "cadrs_kernel",
  "cadrs_mcp",
  "cadrs_mobile",

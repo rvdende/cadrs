@@ -22,7 +22,6 @@ image.workspace = true
 cadrs_drawing.workspace = true
 cadrs_kernel.workspace = true
 cadrs_pcb.workspace = true
-cadrs_idf.workspace = true
 cadrs_fea.workspace = true
 cadrs_render.workspace = true
 nalgebra.workspace = true

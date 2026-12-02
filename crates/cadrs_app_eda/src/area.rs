@@ -56,6 +56,8 @@ pub(crate) fn register(app: &mut App) {
             skins: board_skins,
         },
     })
+    // At the frame's end, after the tools and the scene have changed: the 3D view's keys and
+    // hover read it the next frame (they had no order against the tools before either).
     .add_systems(Last, publish_shown);
     #[cfg(not(target_arch = "wasm32"))]
     app.mcp_calls(crate::mcp_board::calls);
