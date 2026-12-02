@@ -19,8 +19,8 @@ use cadrs_ui::{CheckboxState, Select, SelectState};
 use super::annotations::{AnnTool, AnnotationUi};
 use super::note_bar::{card_bundle, header};
 use super::{DrawingUi, sheet_area};
-use crate::AppState;
-use crate::viewport::ViewportRect;
+use cadrs_app::AppState;
+use cadrs_app::viewport::ViewportRect;
 
 pub struct SymbolCardsPlugin;
 
@@ -297,7 +297,7 @@ pub fn open(world: &mut World, tool: AnnTool) {
 
 /// The first datum letter no datum symbol of the active sheet uses.
 fn next_datum(world: &World) -> Option<String> {
-    let doc = world.get_resource::<crate::ActiveDocument>()?;
+    let doc = world.get_resource::<cadrs_app::ActiveDocument>()?;
     let (id, d) = super::active_drawing(doc)?;
     let sheet = d
         .sheets

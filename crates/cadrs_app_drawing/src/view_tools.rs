@@ -41,8 +41,8 @@ use cadrs_ui::{Select, SelectChange, TabStrip, TabStripSelect, TreeToggle};
 
 use super::views::{ViewCache, edge_at, sheet_bounds, view_at};
 use super::{DrawingUi, active_drawing, current_view, screen_to_sheet, sheet_area};
-use crate::viewport::{ActiveKind, ViewportArea, ViewportRect};
-use crate::{ActiveDocument, AppState};
+use cadrs_app::viewport::{ActiveKind, ViewportArea, ViewportRect};
+use cadrs_app::{ActiveDocument, AppState};
 
 pub struct ViewToolsPlugin;
 
@@ -183,10 +183,10 @@ pub struct InsertViewState {
     /// browser, its list and thumbnails, this document at a version (`None`: the workspace) and
     /// its version graph shown, and the graph built (see [`super::view_linked`]).
     pub source_tab: usize,
-    pub browse: crate::linked::Browse,
-    pub other_list: crate::linked::BrowserList,
+    pub browse: cadrs_app::linked::Browse,
+    pub other_list: cadrs_app::linked::BrowserList,
     pub other_thumbs: std::collections::HashMap<cadrs_core::DocumentId, Handle<Image>>,
-    pub current: Option<crate::linked::Opened>,
+    pub current: Option<cadrs_app::linked::Opened>,
     pub current_graph: bool,
     pub graph: Option<cadrs_ui::VersionGraph>,
     /// P3I.7 (SM16.2): the reference is a sheet metal part's flat pattern; the Flat patterns
@@ -525,7 +525,7 @@ fn sync_insert_dialog(
             other_thumbs: state.other_thumbs.clone(),
             ..prev.clone()
         }) == *state
-        && (crate::linked::Browse {
+        && (cadrs_app::linked::Browse {
             search: state.browse.search.clone(),
             ..prev.browse.clone()
         }) == state.browse
@@ -538,10 +538,10 @@ fn sync_insert_dialog(
         let st = state.clone();
         commands.entity(list).despawn();
         commands.entity(parent.parent()).with_children(|p| {
-            crate::linked::spawn_browser_list(
+            cadrs_app::linked::spawn_browser_list(
                 p,
                 &t,
-                crate::linked::Owner::InsertView,
+                cadrs_app::linked::Owner::InsertView,
                 &st.browse,
                 &st.other_list,
                 &st.other_thumbs,
@@ -1468,13 +1468,13 @@ fn view_pointer(
                     *last_click = Some((now, p));
                     let section = scene.section_mark_at(p, mark_tol).or_else(|| {
                         view_at(d, index, &cache, p, pad).filter(|id| {
-                            double && crate::drawing_sections::find(&doc.doc, *id).is_some()
+                            double && cadrs_app::drawing_sections::find(&doc.doc, *id).is_some()
                         })
                     });
                     if let Some(section) = section {
                         *last_click = None;
                         commands.queue(move |w: &mut World| {
-                            crate::drawing_sections::jump_to_view(w, section);
+                            cadrs_app::drawing_sections::jump_to_view(w, section);
                         });
                     }
                 }
@@ -1531,7 +1531,7 @@ fn view_pointer(
         })
         .or_else(|| {
             let view = hovered.filter(|_| ui.tool == ViewTool::None)?;
-            crate::drawing_sections::find(&doc.doc, view)?;
+            cadrs_app::drawing_sections::find(&doc.doc, view)?;
             Some(super::SectionHover {
                 view,
                 on_mark: false,
@@ -1769,7 +1769,7 @@ fn tool_click(world: &mut World, p: Vec2) {
                     exec(world, op)
                 } else {
                     let doc = world.resource::<ActiveDocument>();
-                    let with = crate::linked::with_links(&doc.doc, &links);
+                    let with = cadrs_app::linked::with_links(&doc.doc, &links);
                     let op = super::view_linked::insert_view_op_in(&with, &d, sheet_id, v.clone());
                     let cmd = cadrs_core::external::WithLinks {
                         links,
@@ -1984,7 +1984,7 @@ fn sync_tool_hint(
             // At a section view, its cutting line or its label: it opens in its Part Studio.
             ViewTool::None => doc.as_deref().and_then(|doc| {
                 let hover = ui.section_hover.filter(|_| ui.view_drag.is_none())?;
-                let s = crate::drawing_sections::find(&doc.doc, hover.view)?;
+                let s = cadrs_app::drawing_sections::find(&doc.doc, hover.view)?;
                 let studio = doc.doc.element(s.studio)?.name.clone();
                 use cadrs_drawing::view_kinds::SectionGrip;
                 let dragging = ui.section_drag.is_some_and(|d| d.moving);

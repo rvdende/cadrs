@@ -8,9 +8,12 @@ grows large enough to collide with the others in flight. Each is measured before
   (`cadrs_app::areas`: a kind of tab's toolbar and panel; the scenario steps it says are its
   own; MCP calls)
 - [x] `cam` → `crates/cadrs_app_cam`
-- [ ] `drawing` → `crates/cadrs_app_drawing`. Called from outside it by collab (other people's
-  pointers on a sheet), mcp, document, linked, parts_list, reference_manager; it uses
-  `drawing_sections`, which comes with it or stays below.
+- [x] `drawing` → `crates/cadrs_app_drawing`. What collab and the Reference manager read of
+  it is `drawing_area::DrawingShown`, which the area keeps up to date; the dialogs the rest
+  opens in it are `drawing_area::DrawingCalls`; the Insert view browser is
+  `linked::InsertViewBrowser`; its MCP calls, `flat-drawing` steps and `section-…` queries
+  (`areas::Probe`) went with it. `drawing_sections` stays below (the Part Studio's view
+  options use it too).
 - [ ] `eda` and `pcb` → `crates/cadrs_app_eda`, `crates/cadrs_app_pcb`, or one crate if they
   can't be parted: each uses the other, and `board_in_studio` and `board_fit` use both. Their
   scenario steps are read by systems of their own today, with `script` asking each whether a

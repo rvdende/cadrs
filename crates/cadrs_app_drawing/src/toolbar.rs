@@ -55,7 +55,7 @@ impl Plugin for DrawingToolbarPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ToolChoices>().add_systems(
             Update,
-            sync_tool_buttons.run_if(in_state(crate::AppState::Document)),
+            sync_tool_buttons.run_if(in_state(cadrs_app::AppState::Document)),
         );
     }
 }
@@ -375,7 +375,7 @@ fn not_yet(name: &str) -> String {
 
 pub fn drawing_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
     // P3G.2 (ER4.3): shown when the document references versions.
-    crate::reference_manager::update_all_button(tb, t);
+    cadrs_app::reference_manager::update_all_button(tb, t);
     for (i, group) in GROUPS.iter().enumerate() {
         if i > 0 {
             tb.spawn(toolbar_separator(t));

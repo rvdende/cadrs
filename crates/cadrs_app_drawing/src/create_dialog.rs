@@ -19,7 +19,7 @@ use bevy::prelude::*;
 use bevy::text::FontWeight;
 use bevy::ui_widgets::{Activate, observe};
 use cadrs_core::commands::{EditDrawing, InsertElement};
-use cadrs_core::{Element, ElementId, ElementKind};
+use cadrs_core::{Element, ElementKind};
 use cadrs_drawing::template::builtin_templates;
 use cadrs_drawing::{
     Drawing, DrawingOp, DrawingUnits, ObjectRef, Orientation, Projection, SheetSize, Standard,
@@ -34,7 +34,7 @@ use cadrs_ui::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{ActiveDocument, AppClock, AppState, DocumentStore, UserProfile};
+use cadrs_app::{ActiveDocument, AppClock, AppState, DocumentStore, UserProfile};
 
 pub struct CreateDrawingPlugin;
 
@@ -1154,12 +1154,4 @@ fn apply_update_from_template(world: &mut World) {
         warn!("cannot update from the template: {e}");
     }
     world.trigger(DialogClose { entity: dialog });
-}
-
-/// "Create Drawing of X…": a reference to element `id`.
-pub fn reference_to(id: ElementId) -> ObjectRef {
-    ObjectRef {
-        element: id.0,
-        part: None,
-    }
 }

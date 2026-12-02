@@ -24,8 +24,8 @@ use super::annotations::{AnnTool, AnnotationScene, AnnotationUi, find_annotation
 use super::view_tools::edit_drawing;
 use super::views::ViewCache;
 use super::{DrawingUi, active_drawing, current_view, sheet_area, sheet_to_screen};
-use crate::viewport::{ActiveKind, ViewportRect};
-use crate::{ActiveDocument, AppState};
+use cadrs_app::viewport::{ActiveKind, ViewportRect};
+use cadrs_app::{ActiveDocument, AppState};
 
 pub struct DimPalettePlugin;
 

@@ -28,10 +28,10 @@ use cadrs_ui::i18n::{Translated, tr};
 use cadrs_ui::prelude::*;
 use cadrs_ui::{Button, DialogClose, form_row};
 
-use super::view_tools::{ViewTool, edit_drawing, insert_view_op, sheet_center};
+use super::view_tools::{ViewTool, edit_drawing, insert_view_op};
 use super::views::{ViewCache, view_at};
 use super::{DrawingUi, active_drawing};
-use crate::{ActiveDocument, AppState};
+use cadrs_app::{ActiveDocument, AppState};
 
 /// What a boundary tool makes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -698,9 +698,4 @@ pub fn hint(tool: ViewTool) -> Option<String> {
         ViewTool::Boundary { .. } => "drawing-hint-broken-out-points",
         _ => return None,
     }))
-}
-
-/// The centre of a view on the sheet (for scenarios' checks).
-pub fn center_of(world: &World, v: &View) -> [f64; 2] {
-    sheet_center(world.resource::<ViewCache>(), v)
 }

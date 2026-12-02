@@ -26,10 +26,10 @@ use cadrs_ui::{
     Button, CheckboxChange, CheckboxState, DialogClose, MenuEntry, Select, SelectState, form_row,
 };
 
-use super::view_tools::{ViewTool, edit_drawing, scales, sheet_center};
+use super::view_tools::{ViewTool, edit_drawing, scales};
 use super::views::{ViewCache, sheet_bounds, studio, view_at};
 use super::{DrawingUi, active_drawing};
-use crate::{ActiveDocument, AppState};
+use cadrs_app::{ActiveDocument, AppState};
 
 pub struct ViewMenuPlugin;
 
@@ -71,7 +71,7 @@ pub fn open_space_menu(world: &mut World, pos: Vec2) {
     if super::flat_views::open_bend_note_menu(world, pos) {
         return;
     }
-    let rect = *world.resource::<crate::viewport::ViewportRect>();
+    let rect = *world.resource::<cadrs_app::viewport::ViewportRect>();
     let hit = (|| {
         let doc = world.get_resource::<ActiveDocument>()?;
         let ui = world.resource::<DrawingUi>();
@@ -99,7 +99,7 @@ pub fn open_space_menu(world: &mut World, pos: Vec2) {
 }
 
 /// The names of the menu's **Show Section A-A in …** items: this and the section's place in
-/// [`crate::drawing_sections::sections_at_view`].
+/// [`cadrs_app::drawing_sections::sections_at_view`].
 const SHOW_SECTION: &str = "view-menu-show-section-";
 
 /// The view's context menu.
@@ -124,7 +124,7 @@ pub fn open_view_menu(world: &mut World, pos: Vec2, id: ViewId) {
     let is_assembly =
         cadrs_core::drawing_assembly::is_assembly(&doc.doc, ElementId(v.reference.element));
     // The sections this view leads to: itself, and those cut on it.
-    let sections = crate::drawing_sections::sections_at_view(&doc.doc, id);
+    let sections = cadrs_app::drawing_sections::sections_at_view(&doc.doc, id);
     // Configuration ▸ for a view of a configured Part Studio (`super::view_config`).
     let config = super::view_config::menu_item(&doc.doc, &v);
     let theme = world.resource::<Theme>().clone();
@@ -351,12 +351,12 @@ pub(super) fn view_menu_action(w: &mut World, id: ViewId, item: &str) {
         .and_then(|k| k.parse::<usize>().ok())
     {
         let section = w.get_resource::<ActiveDocument>().and_then(|d| {
-            crate::drawing_sections::sections_at_view(&d.doc, id)
+            cadrs_app::drawing_sections::sections_at_view(&d.doc, id)
                 .get(k)
                 .cloned()
         });
         if let Some(section) = section {
-            crate::drawing_sections::jump(w, section);
+            cadrs_app::drawing_sections::jump(w, section);
         }
         return;
     }
@@ -498,7 +498,7 @@ fn zoom_to_view(w: &mut World, id: ViewId) {
     };
     let g = w.resource::<ViewCache>().geometry(&v);
     let (lo, hi) = sheet_bounds(&v, g.as_deref());
-    let rect = *w.resource::<crate::viewport::ViewportRect>();
+    let rect = *w.resource::<cadrs_app::viewport::ViewportRect>();
     let Some(key) = w.get_resource::<ActiveDocument>().and_then(|doc| {
         let ui = w.resource::<DrawingUi>();
         super::current_view(doc, ui).map(|(k, _)| k)
@@ -1066,10 +1066,4 @@ fn apply_show_sketches(world: &mut World) {
         });
     }
     world.trigger(DialogClose { entity });
-}
-
-/// The centre of a view (for the menu's zoom and tests).
-pub fn view_center(world: &World, id: ViewId) -> Option<[f64; 2]> {
-    let (_, v) = find_view(world, id)?;
-    Some(sheet_center(world.resource::<ViewCache>(), &v))
 }

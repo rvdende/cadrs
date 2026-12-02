@@ -27,8 +27,8 @@ use super::annotations::{AnnTool, AnnotationUi};
 use super::notes::{self, EditTarget, Item, NoteScene, NotesUi, field_sources, find_table};
 use super::view_tools::edit_drawing;
 use super::{DrawingUi, active_drawing, current_view, sheet_area, sheet_to_screen};
-use crate::viewport::{ActiveKind, ViewportRect};
-use crate::{ActiveDocument, AppState};
+use cadrs_app::viewport::{ActiveKind, ViewportRect};
+use cadrs_app::{ActiveDocument, AppState};
 
 pub struct NoteBarPlugin;
 

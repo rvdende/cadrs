@@ -17,7 +17,7 @@ use cadrs_ui::i18n::tr;
 use cadrs_ui::prelude::*;
 
 use super::active_drawing;
-use crate::ActiveDocument;
+use cadrs_app::ActiveDocument;
 
 /// The configured Part Studio view `v` shows and the configuration it shows it in (its copy's,
 /// else the studio's active one).

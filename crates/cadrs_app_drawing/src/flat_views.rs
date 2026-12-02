@@ -39,8 +39,8 @@ use cadrs_ui::{MenuEntry, Select, SelectState, form_row};
 use super::view_tools::{InsertViewState, ViewTool};
 use super::views::{Stroke, ViewCache};
 use super::{DrawingUi, active_drawing, current_view, screen_to_sheet, sheet_area};
-use crate::viewport::{ActiveKind, ViewportArea, ViewportRect};
-use crate::{ActiveDocument, AppState};
+use cadrs_app::viewport::{ActiveKind, ViewportArea, ViewportRect};
+use cadrs_app::{ActiveDocument, AppState};
 
 pub struct FlatViewsPlugin;
 
@@ -223,15 +223,6 @@ pub fn arm_flat(world: &mut World, r: ObjectRef) {
 /// menu (P3I.3) calls.
 pub fn open_create_drawing_of_flat(world: &mut World, r: ObjectRef) {
     super::create_dialog::open_create_drawing_flat(world, r);
-}
-
-/// Whether part `part` of Part Studio `element` is a sheet metal part with a flat pattern.
-pub fn is_sheet_metal_part(doc: &cadrs_core::Document, element: ElementId, part: PartId) -> bool {
-    let Some(el) = doc.element(element) else {
-        return false;
-    };
-    let build = cadrs_core::rebuild::build(&el.part_features());
-    cadrs_core::flat_drawing::flat_parts(&build.sheet_metal).contains(&part)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -803,7 +794,7 @@ pub fn script(world: &mut World, arg: &str) {
         "create" => {
             let name = rest.trim().to_string();
             let found = world
-                .resource::<crate::parts::PartCache>()
+                .resource::<cadrs_app::parts::PartCache>()
                 .parts
                 .iter()
                 .find(|p| p.name == name)

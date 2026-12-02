@@ -1345,7 +1345,7 @@ fn act(world: &mut World, menu: &AsmMenu, handle: TriadHandle, item: &str) {
                 element: element.0,
                 part: None,
             };
-            crate::drawing::create_dialog::open_create_drawing(world, Some(r));
+            crate::drawing_area::open_create_drawing(world, Some(r));
         }
         "asm-drawing" => {
             let source = menu.instance.and_then(|i| {
@@ -1374,7 +1374,7 @@ fn act(world: &mut World, menu: &AsmMenu, handle: TriadHandle, item: &str) {
                 None => None,
             };
             if r.is_some() {
-                crate::drawing::create_dialog::open_create_drawing(world, r);
+                crate::drawing_area::open_create_drawing(world, r);
             }
         }
         "asm-zoom-fit" => crate::viewport::zoom_to_fit(world),

@@ -24,7 +24,6 @@
 use cadrs_ui::ShortcutKey;
 use std::sync::Arc;
 
-use crate::GizmoGroups;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
 use bevy::input::keyboard::KeyboardInput;
@@ -35,6 +34,7 @@ use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInp
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use bevy::text::FontWeight;
+use cadrs_app::GizmoGroups;
 use cadrs_core::views::ViewGeometry;
 use cadrs_drawing::annotation::{
     self as ann, AnnGraphics, Annotation, AnnotationId, AnnotationKind, Centerline, CenterlineKind,
@@ -50,8 +50,8 @@ use super::views::{ViewCache, view_at};
 use super::{
     DRAWING_LAYER, DrawingUi, SheetText, active_drawing, current_view, screen_to_sheet, sheet_area,
 };
-use crate::viewport::{ActiveKind, ViewportArea, ViewportRect};
-use crate::{ActiveDocument, AppState};
+use cadrs_app::viewport::{ActiveKind, ViewportArea, ViewportRect};
+use cadrs_app::{ActiveDocument, AppState};
 
 pub struct AnnotationsPlugin;
 

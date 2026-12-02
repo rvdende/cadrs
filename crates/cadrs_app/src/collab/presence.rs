@@ -561,21 +561,12 @@ fn doing_now(world: &World) -> String {
         }
         _ => {}
     }
-    if let Some(ui) = world.get_resource::<crate::drawing::DrawingUi>()
-        && *world.resource::<crate::viewport::ActiveKind>() == crate::viewport::ActiveKind::Drawing
+    if *world.resource::<crate::viewport::ActiveKind>() == crate::viewport::ActiveKind::Drawing
+        && let Some(what) = world
+            .get_resource::<crate::drawing_area::DrawingShown>()
+            .and_then(|s| s.doing)
     {
-        use crate::drawing::view_tools::ViewTool;
-        let what = match &ui.tool {
-            ViewTool::None => None,
-            ViewTool::Insert => Some("Inserting a view"),
-            ViewTool::Projected { .. } => Some("Projecting a view"),
-            ViewTool::Auxiliary { .. } => Some("Adding an auxiliary view"),
-            ViewTool::Section { .. } => Some("Adding a section view"),
-            _ => Some("Editing views"),
-        };
-        if let Some(w) = what {
-            return w.into();
-        }
+        return what.into();
     }
     world
         .get_resource::<crate::viewport::Selection>()
