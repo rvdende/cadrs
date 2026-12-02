@@ -3022,7 +3022,7 @@ render-section-tilt-1 = Inclinação 1 ({ $axis })
 render-section-tilt-2 = Inclinação 2 ({ $axis })
 render-section-tilt-help = Azul: inclinação 1 · Laranja: inclinação 2\nEixos locais · ordem: inclinação 1, depois inclinação 2
 
-## crates/cadrs_app/src/cam/compute.rs
+## crates/cadrs_app_cam/src/compute.rs
 cam-status-not-calculated = não calculado
 cam-status-out-of-date = desatualizado
 cam-status-calculating = calculando…
@@ -3030,7 +3030,7 @@ cam-status-failed = falhou
 cam-strategy-failed-unexpectedly = A estratégia falhou inesperadamente
 cam-strategy-stopped-unexpectedly = A estratégia parou inesperadamente
 
-## crates/cadrs_app/src/cam/dialogs/fields.rs
+## crates/cadrs_app_cam/src/dialogs/fields.rs
 cam-world = Global
 cam-origin-component-box-point = Ponto da caixa dos componentes
 cam-origin-stock-box-point = Ponto da caixa do bruto
@@ -3203,7 +3203,7 @@ cam-microjoint-width = Largura da microjunção
 cam-small-holes-under = Furos pequenos abaixo de
 cam-small-hole-feed = Avanço em furos pequenos
 
-## crates/cadrs_app/src/cam/dialogs/set.rs
+## crates/cadrs_app_cam/src/dialogs/set.rs
 cam-import-tool-library-title = Importar biblioteca de ferramentas
 cam-saved-template = Modelo "{ $name }" salvo na biblioteca
 cam-nowhere-to-export = Nenhum lugar para exportar
@@ -3212,7 +3212,7 @@ cam-couldnt-write-tool-library = Não foi possível gravar a biblioteca de ferra
 cam-couldnt-read-file = Não foi possível ler { $path }: { $error }
 cam-imported-tools = { $count } novas ferramentas importadas
 
-## crates/cadrs_app/src/cam/dialogs/toolpath_fields.rs
+## crates/cadrs_app_cam/src/dialogs/toolpath_fields.rs
 cam-tool-axis = Eixo da ferramenta
 cam-work-plane-z = Z do plano de trabalho
 cam-tool-axis-work-plane-note = A ferramenta corta ao longo do Z do plano de trabalho acima do percurso (ou do setup).
@@ -3314,7 +3314,7 @@ cam-centre-y = Centro Y
 cam-angle-between = Ângulo entre
 cam-repeat-note = No plano de trabalho do percurso; cada cópia é verificada quanto a colisões como a primeira.
 
-## crates/cadrs_app/src/cam/export.rs
+## crates/cadrs_app_cam/src/export.rs
 cam-select-setup-to-post = Selecione um setup ou percursos para pós-processar
 cam-setup-no-toolpaths-to-post = O setup não tem percursos para pós-processar
 cam-calculating-toolpaths-first = Calculando os percursos primeiro: pós-processe novamente quando terminarem
@@ -3341,7 +3341,7 @@ cam-posted-with-sheet = { $path } gerado, com a folha de setup { $sheet }
 cam-posted = { $path } gerado
 cam-couldnt-write-file = Não foi possível gravar { $path }: { $error }
 
-## crates/cadrs_app/src/cam/preview/analysis.rs
+## crates/cadrs_app_cam/src/preview/analysis.rs
 cam-verify-cut-length = Corte de { $length } mm
 cam-verify-part-free = { $count } peça solta
 cam-verify-parts-free = { $count } peças soltas
@@ -3359,7 +3359,7 @@ cam-collision-holder-meets-stock = { $operation }: a haste ou o porta-ferramenta
 cam-collision-rapid-through-part = { $operation }: um movimento rápido atravessa a peça
 cam-collision-holder-meets-part = { $operation }: a haste ou o porta-ferramenta toca a peça
 
-## crates/cadrs_app/src/cam/preview/mod.rs
+## crates/cadrs_app_cam/src/preview/mod.rs
 cam-select-toolpath-to-preview = Selecione um percurso ou setup para visualizar
 cam-calculating-toolpaths-first-preview = Calculando os percursos primeiro: visualize novamente quando terminarem
 cam-setup-has-no-toolpaths = O setup não tem percursos
@@ -3388,7 +3388,7 @@ cam-readout-feed = avanço { $feed } mm/min
 cam-readout-rapid = rápido
 cam-readout-paused = Pausado: { $reason }
 
-## crates/cadrs_app/src/cam/toolbar.rs
+## crates/cadrs_app_cam/src/toolbar.rs
 cam-insert-tooltip = Inserir peça, fixação e bruto
 cam-create-job = Criar trabalho
 cam-create-machine = Criar máquina
@@ -3401,7 +3401,7 @@ cam-preview-tooltip = Visualizar operação: traçado, verificação e simulaç�
 cam-post-tooltip = Pós-processar o setup em G-code
 cam-show-hide-stock = Mostrar ou ocultar o bruto do trabalho ativo
 
-## crates/cadrs_app/src/cam/tree.rs
+## crates/cadrs_app_cam/src/tree.rs
 cam-no-machine-create-machine = Sem máquina: Criar máquina
 cam-component-workspace = espaço de trabalho
 cam-jobs-count = Trabalhos ({ $count })
@@ -4424,7 +4424,7 @@ pcb-fit-run-into = ⚠ Componentes colidem com { $parts }
 pcb-sketch-no-region = O esboço não tem região fechada para criar uma placa
 pcb-no-sketch-before-board = Nenhum esboço com região fechada vem antes da placa
 
-## crates/cadrs_app/src/cam/dialogs/mod.rs
+## crates/cadrs_app_cam/src/dialogs/mod.rs
 cam-no-part-studio = Nenhum Part Studio de onde tirar peças
 cam-create-machine-first = Crie primeiro a máquina do trabalho
 cam-create-setup-first = Crie primeiro um setup

@@ -13,9 +13,10 @@
 ## What the 10 s is
 
 `cargo rustc -r -p cadrs_app --lib -- -Ztime-passes` after touching one file, nothing changed
-(`fix/time-passes-incremental.txt`): type checking is 0.2 s and borrow checking 0.3 s, since the
-incremental cache answers them. What is left is done for the whole crate every time, whatever
-changed:
+(`fix/time-passes-incremental.txt`), 10.1 s in all: type checking is 0.2 s and borrow checking
+0.3 s, since the incremental cache answers them. What is left is done for the whole crate
+every time, whatever changed. The largest passes (they overlap and nest, so the rows don't add
+up to the total):
 
 | s | pass |
 |---:|---|
@@ -28,18 +29,21 @@ changed:
 
 So the cost follows the crate's size, not the size of the edit, and a smaller crate is the
 remedy: the issue's reading was right, though it is not type checking that takes the time.
+Only the incremental rebuild was profiled, and only on this machine: no cold build, no laptop,
+no CI run was measured for this piece.
 
 ## Why nothing could be lifted out as it stood
 
-154 of `cadrs_app`'s 180 top-level modules (280k of 293k lines) form one cycle: each reaches
-every other through some chain of `use`. An area can only become a crate above the rest once
+154 of `cadrs_app`'s 180 top-level modules (280k of the 293k lines in them; `lib.rs` is the
+rest of the crate's 297k) form one cycle: each reaches every other through some chain of
+`use`. An area can only become a crate above the rest once
 the rest stops naming it. For `cam` that was six places:
 
 | the shared part's | called | now |
 |---|---|---|
-| `document` (a tab's toolbar and panel) | `cam::toolbar`, `cam::panel` | `areas::TabArea` |
-| `assembly::list` (the panel's width) | `cam::PANEL_W` | `areas::TabArea::panel_width` |
-| `script` (`cam …` steps) | `cam::script` | `areas::Areas::step` |
+| `document` (a tab's toolbar and panel) | `cam::toolbar`, `cam::panel` | `areas::TabArea`, looked up by the tab's kind |
+| `assembly::list` (the panel's width) | `cam::PANEL_W` | `areas::TabPanel::width` |
+| `script` (`cam …` steps) | `cam::script` | `areas::Steps` (the area says which steps are its own, and runs them) |
 | `mcp` (`get_cam`, `set_cam_machine`) | `mcp_machine`, which read `cam::Computed` | `areas::Areas::mcp`; the two tools moved to `cadrs_app_cam::mcp` |
 | `request_quote` | `cam::compute::studio_parts` | `parts::studio_parts` (it only read the part cache) |
 | `assembly::machine_builder` | the Machine dialog's controller fields, its form prefix and toast | `machine_form`, shared by both |
@@ -56,9 +60,32 @@ Touch one file, then `cargo build -r --timings`; one run each, on the i9-13900KF
 | `cadrs_core/src/transform.rs` | 19.4 | 18.0 | cadrs_core 6.3, cadrs_app 9.8, cadrs_app_cam 1.1, link 1.8 |
 | `cadrs_kernel/src/lib.rs` | 22.3 | 21.1 | cadrs_kernel 3.8, cadrs_core 5.5, cadrs_app 9.9, cadrs_app_cam 1.1, link 1.8 |
 
-An edit in CAM code is four times faster. An edit anywhere else costs what it did: `cadrs_app`
-lost 16k of its 297k lines (10.2 s → 9.8 s), and the area is rebuilt after it (1.1 s, started
-as soon as `cadrs_app`'s metadata is written, so the two overlap). The second and later rows
-differ from before by less than one run's noise. That is the trade of this layout, and what to
-expect of the pieces to come: each area's own edits get fast; edits in the shared part get
-faster only as it shrinks, and the areas above it rebuild side by side.
+An edit in CAM code is four times faster. An edit anywhere else costs what it did. The last
+three rows are a second or so lower, but that is not this change: crates it didn't touch moved
+by as much between the two runs (`cadrs_core` 7.3 → 6.3, `cadrs_kernel` 5.3 → 3.8), so one run
+each can't tell a difference that small. What can be said is that `cadrs_app` lost 15k of its
+297k lines and still takes about 10 s, and that the area is rebuilt after it (1.1 s, started
+as soon as `cadrs_app`'s metadata is written, so the two overlap).
+
+## Where the plan ends
+
+That is the trade of this layout, and what to expect of the pieces to come:
+
+- Each area's own edits get fast: its crate and the link.
+- The four areas the issue names are 57k of the 297k lines (19 %). With all of them out,
+  `cadrs_app` is still about 240k lines, and an edit in it, in `cadrs_core` or in the kernel
+  still pays for it: perhaps 2 s less than today, with the areas rebuilt side by side after it.
+  The issue's "every edit anywhere costs 25 s of `cadrs_app`" is answered for edits inside an
+  area only.
+- Edits in the shared part get faster only as it shrinks. That needs `assembly` (32k) and
+  `collab` (10k) and then the shared part itself cut into layers, which is what the last line
+  of `PLAN.md` is there to decide, with the numbers from the pieces before it.
+- Pull requests' CI pays once for this: the Linux test job builds the tests of every crate,
+  and the tests of an area need `cadrs_app` built as a library as well as for its own tests,
+  where before only the second was built. Later areas add only their own, small, builds.
+
+## Noticed while moving it
+
+With `cam` a crate whose modules are private, the compiler found what nothing used:
+`MachineView::work` and `shown_axes`, `machine_view::place` (its test now spells the
+composition out) and a re-export. They are gone.

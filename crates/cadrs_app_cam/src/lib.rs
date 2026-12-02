@@ -26,17 +26,17 @@
 //!   it, gouges red) and Simulate (with the collisions found).
 //! - **Post** ([`export`]): G-code for the job's machine, saved to a file.
 
-pub mod collisions;
-pub mod compute;
-pub mod dialogs;
-pub mod export;
-pub mod machine_view;
+mod collisions;
+mod compute;
+mod dialogs;
+mod export;
+mod machine_view;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod mcp;
-pub mod preview;
+mod mcp;
+mod preview;
 mod toolbar;
 mod tree;
-pub mod view;
+mod view;
 pub use toolbar::*;
 pub use tree::*;
 
@@ -54,9 +54,9 @@ use cadrs_ui::{
     toolbar_separator,
 };
 
-use cadrs_app::areas::{RegisterArea, TabArea};
+use cadrs_app::areas::{RegisterArea, Steps, TabArea, TabPanel};
 // The `cam-f-` forms and the warning toast, shared with the Machine Builder.
-pub use cadrs_app::machine_form::{FORM_PREFIX, toast};
+use cadrs_app::machine_form::{FORM_PREFIX, toast};
 use cadrs_app::viewport::ActiveKind;
 use cadrs_app::{ActiveDocument, AppState};
 
@@ -75,11 +75,20 @@ impl Plugin for CamUiPlugin {
             ActiveKind::CamStudio,
             TabArea {
                 toolbar,
-                panel,
-                panel_width: PANEL_W,
+                panel: Some(TabPanel {
+                    fill: panel,
+                    width: PANEL_W,
+                }),
             },
         )
-        .script_steps("cam", script);
+        .script_steps(Steps {
+            mine: |step| step.trim().starts_with("cam "),
+            run: |world, step| {
+                if let Some(rest) = step.trim().strip_prefix("cam ") {
+                    script(world, rest);
+                }
+            },
+        });
         #[cfg(not(target_arch = "wasm32"))]
         app.mcp_calls(mcp::calls);
         app.init_resource::<CamUi>()
@@ -400,46 +409,4 @@ fn sync_parts(
         cache.set_transparent(&see, true);
     }
     *last = Some((hidden, stock, cache.generation));
-}
-
-#[cfg(test)]
-mod number_tests {
-    use cadrs_app::machine_form::read_number;
-    use cadrs_ui::form::Unit;
-
-    #[test]
-    fn typed_numbers_read_as_expressions() {
-        // As the dialogs read them: the expression first, the plain reading after.
-        let f = cadrs_ui::form::FormSettings {
-            prefix: super::FORM_PREFIX.into(),
-            eval: Some(read_number),
-        };
-        let near = |a: Option<f64>, b: f64| a.is_some_and(|a| (a - b).abs() < 1e-9);
-        assert!(near(f.read("6*2", Unit::Mm), 12.0));
-        assert!(near(f.read("1/4 in", Unit::Mm), 6.35));
-        assert!(near(f.read("0.25 in", Unit::Mm), 6.35));
-        assert!(near(f.read("10 mm + 2", Unit::Mm), 12.0));
-        assert!(near(f.read("30 deg", Unit::Deg), 30.0));
-        assert!(near(f.read("1200 mm/min", Unit::Feed), 1200.0));
-        assert!(near(f.read("2000*1.5 rpm", Unit::Rpm), 3000.0));
-        assert_eq!(f.read("six", Unit::Mm), None);
-    }
-}
-
-#[cfg(test)]
-mod icon_tests {
-    use cadrs_core::cam::cadrs_cam::{MachineKind, Pattern, ToolKind};
-
-    /// Every pattern, tool and machine names an icon cadrs_icons has.
-    #[test]
-    fn cam_icons_exist() {
-        let names = Pattern::ALL
-            .iter()
-            .map(|p| p.icon())
-            .chain(ToolKind::ALL.iter().map(|t| t.icon()))
-            .chain(MachineKind::ALL.iter().map(|m| m.icon()));
-        for n in names {
-            assert!(cadrs_ui::icon::has_icon(n), "{n}");
-        }
-    }
 }

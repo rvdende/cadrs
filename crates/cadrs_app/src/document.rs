@@ -1256,6 +1256,20 @@ impl TabKind {
         }
     }
 
+    /// The same kind as the view knows it (what an area registers its tab by).
+    fn active(self) -> crate::viewport::ActiveKind {
+        use crate::viewport::ActiveKind;
+        match self {
+            TabKind::PartStudio => ActiveKind::PartStudio,
+            TabKind::Assembly => ActiveKind::Assembly,
+            TabKind::Drawing => ActiveKind::Drawing,
+            TabKind::PcbStudio => ActiveKind::PcbStudio,
+            TabKind::Render => ActiveKind::Render,
+            TabKind::CamStudio => ActiveKind::CamStudio,
+            TabKind::VariableStudio => ActiveKind::VariableStudio,
+        }
+    }
+
     /// The kind in a tab's `Name` when two tabs' names read the same.
     fn slug(self) -> &'static str {
         match self {
@@ -1423,8 +1437,9 @@ fn rebuild_element_ui(
     let Some(doc) = doc else {
         return;
     };
-    // A CAM Studio's toolbar and panel are its area's (`cadrs_app_cam`, a crate above this one).
-    let cam = areas.tab(crate::viewport::ActiveKind::CamStudio);
+    // A kind of tab that is an area's (`crate::areas`: a crate above this one, like the CAM
+    // Studio's `cadrs_app_cam`) has the toolbar and panel its area gives it.
+    let area_of = |kind: TabKind| areas.tab(kind.active());
     let (Ok(toolbar), Ok(panel)) = (q_toolbar.single(), q_panel.single()) else {
         return;
     };
@@ -1438,6 +1453,13 @@ fn rebuild_element_ui(
         snapshot.toolbar = new_toolbar;
         commands.entity(toolbar).despawn_children();
         match new_toolbar {
+            Some((_, kind, _)) if area_of(kind).is_some() => {
+                if let Some(area) = area_of(kind) {
+                    commands
+                        .entity(toolbar)
+                        .with_children(|tb| (area.toolbar)(tb, &t));
+                }
+            }
             Some((_, TabKind::Assembly, _)) => {
                 commands
                     .entity(toolbar)
@@ -1458,13 +1480,8 @@ fn rebuild_element_ui(
                     .entity(toolbar)
                     .with_children(|tb| crate::render_ui::render_toolbar(tb, &t));
             }
-            Some((_, TabKind::CamStudio, _)) => {
-                if let Some(area) = cam {
-                    commands
-                        .entity(toolbar)
-                        .with_children(|tb| (area.toolbar)(tb, &t));
-                }
-            }
+            // An area's (above): empty in a build without it.
+            Some((_, TabKind::CamStudio, _)) => {}
             Some((_, TabKind::VariableStudio, _)) => {
                 commands
                     .entity(toolbar)
@@ -1491,7 +1508,13 @@ fn rebuild_element_ui(
         return;
     };
     commands.entity(panel).despawn_children();
-    if kind == TabKind::Drawing || kind == TabKind::VariableStudio {
+    if let Some(area) = area_of(kind) {
+        if let Some(p) = area.panel {
+            commands
+                .entity(panel)
+                .with_children(|parent| (p.fill)(parent, &t));
+        }
+    } else if kind == TabKind::Drawing || kind == TabKind::VariableStudio {
         // The feature panel is hidden on a drawing (the Sheets flyout takes its place) and on
         // a Variable Studio (its table fills the tab).
     } else if kind == TabKind::PcbStudio {
@@ -1503,11 +1526,7 @@ fn rebuild_element_ui(
             .entity(panel)
             .with_children(|p| crate::render_ui::render_panel(p, &t));
     } else if kind == TabKind::CamStudio {
-        if let Some(area) = cam {
-            commands
-                .entity(panel)
-                .with_children(|p| (area.panel)(p, &t));
-        }
+        // An area's (above): empty in a build without it.
     } else if kind == TabKind::Assembly {
         commands
             .entity(panel)

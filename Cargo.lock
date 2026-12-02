@@ -2752,7 +2752,6 @@ dependencies = [
  "cadrs_core",
  "cadrs_fs",
  "cadrs_mcp",
- "cadrs_sketch",
  "cadrs_ui",
  "ron",
  "serde_json",

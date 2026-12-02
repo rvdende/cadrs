@@ -26,7 +26,7 @@ impl Plugin for MachineFormPlugin {
 
 /// A number typed into a CAM Studio dialog, as the sketch's dimension fields read it:
 /// expressions and units (`6*2`, `1/4 in`, `10 mm + 2`, `30 deg`).
-pub fn read_number(text: &str, unit: cadrs_ui::form::Unit) -> Option<f64> {
+fn read_number(text: &str, unit: cadrs_ui::form::Unit) -> Option<f64> {
     use cadrs_sketch::units::{Quantity, eval};
     use cadrs_ui::form::Unit;
     let v = match unit {
@@ -57,30 +57,14 @@ pub fn toast(world: &mut World, text: &str) {
     world.flush();
 }
 
+/// Where `v` is in `all` (the first, if it isn't): a list field's choice.
 pub fn index_of<T: PartialEq + Copy>(all: &[T], v: T) -> usize {
     all.iter().position(|x| *x == v).unwrap_or(0)
 }
 
+/// A list field's options: each of `all` by its label.
 pub fn labels<T: Copy>(all: &[T], f: impl Fn(T) -> &'static str) -> Vec<String> {
     all.iter().map(|x| f(*x).to_string()).collect()
-}
-
-/// A machine's axes in a line, the tool's side then the work's: "Z B · Y X C" (a machine
-/// known by its travel alone: "X Y Z").
-pub fn axes_summary(machine: &Machine) -> String {
-    let chain = machine.kinematics();
-    let names = |joints: &[cadrs_core::cam::cadrs_cam::kinematics::Joint]| {
-        joints
-            .iter()
-            .map(|j| j.name.as_str())
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    match (chain.tool.is_empty(), chain.table.is_empty()) {
-        (false, false) => format!("{} · {}", names(&chain.tool), names(&chain.table)),
-        (false, true) => names(&chain.tool),
-        _ => names(&chain.table),
-    }
 }
 
 /// A machine's controller as a dialog edits it: the catalogue machine it starts from, its
@@ -518,5 +502,46 @@ pub fn set_controller(
         ("rot-retract", Value::Number(n)) => s.rotary.retract = n.max(0.0),
         ("angle-decimals", Value::Number(n)) => s.rotary.angle_decimals = n.clamp(0.0, 6.0) as u32,
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typed_numbers_read_as_expressions() {
+        // As the dialogs read them: the expression first, the plain reading after.
+        let f = cadrs_ui::form::FormSettings {
+            prefix: FORM_PREFIX.into(),
+            eval: Some(read_number),
+        };
+        let near = |a: Option<f64>, b: f64| a.is_some_and(|a| (a - b).abs() < 1e-9);
+        assert!(near(f.read("6*2", Unit::Mm), 12.0));
+        assert!(near(f.read("1/4 in", Unit::Mm), 6.35));
+        assert!(near(f.read("0.25 in", Unit::Mm), 6.35));
+        assert!(near(f.read("10 mm + 2", Unit::Mm), 12.0));
+        assert!(near(f.read("30 deg", Unit::Deg), 30.0));
+        assert!(near(f.read("1200 mm/min", Unit::Feed), 1200.0));
+        assert!(near(f.read("2000*1.5 rpm", Unit::Rpm), 3000.0));
+        assert_eq!(f.read("six", Unit::Mm), None);
+    }
+}
+
+#[cfg(test)]
+mod icon_tests {
+    use cadrs_core::cam::cadrs_cam::{MachineKind, Pattern, ToolKind};
+
+    /// Every pattern, tool and machine names an icon cadrs_icons has.
+    #[test]
+    fn cam_icons_exist() {
+        let names = Pattern::ALL
+            .iter()
+            .map(|p| p.icon())
+            .chain(ToolKind::ALL.iter().map(|t| t.icon()))
+            .chain(MachineKind::ALL.iter().map(|m| m.icon()));
+        for n in names {
+            assert!(cadrs_ui::icon::has_icon(n), "{n}");
+        }
     }
 }

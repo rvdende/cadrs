@@ -39,9 +39,10 @@ use cadrs_ui::form::{self, Field, FieldChange, FieldUnits, Unit, Value};
 mod fields;
 mod machine_from;
 mod set;
-pub(crate) use cadrs_app::machine_form::{axes_summary, controller_fields, set_controller};
+pub(crate) use cadrs_app::machine_form::{controller_fields, set_controller};
+pub(crate) use fields::axes_summary;
+pub use machine_from::MachineFrom;
 pub(crate) use machine_from::machine_assemblies;
-pub use machine_from::{MachineFrom, OtherMachines};
 #[cfg(test)]
 mod tests;
 mod toolpath_fields;
@@ -270,7 +271,7 @@ impl Ctx<'_> {
 
 fn ctx_parts(world: &World) -> Vec<cadrs_core::Part> {
     super::active_cam_id(world)
-        .and_then(|e| super::compute::studio_parts(world, e))
+        .and_then(|e| cadrs_app::parts::studio_parts(world, e))
         .unwrap_or_default()
 }
 

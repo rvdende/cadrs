@@ -1500,6 +1500,24 @@ fn source_fields(
     ));
 }
 
+/// A machine's axes in a line, the tool's side then the work's: "Z B · Y X C" (a machine
+/// known by its travel alone: "X Y Z").
+pub(crate) fn axes_summary(machine: &Machine) -> String {
+    let chain = machine.kinematics();
+    let names = |joints: &[cadrs_core::cam::cadrs_cam::kinematics::Joint]| {
+        joints
+            .iter()
+            .map(|j| j.name.as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    match (chain.tool.is_empty(), chain.table.is_empty()) {
+        (false, false) => format!("{} · {}", names(&chain.tool), names(&chain.table)),
+        (false, true) => names(&chain.tool),
+        _ => names(&chain.table),
+    }
+}
+
 /// The tool a toolpath draft would use (the one above it, or above where it goes).
 pub(super) fn tool_above(cam: &CamStudio, setup: CamId, op: CamId) -> Option<Tool> {
     if let Some(t) = cam.tool_for(op) {

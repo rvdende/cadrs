@@ -856,9 +856,9 @@ fn run_script_commands(
             continue;
         }
         // An area's own steps (`crate::areas`): `cam …` is the CAM Studio's.
-        if let Some((run, rest)) = areas.step(&m.0) {
-            let rest = rest.to_string();
-            commands.queue(move |world: &mut World| run(world, &rest));
+        if let Some(run) = areas.step(&m.0) {
+            let step = m.0.clone();
+            commands.queue(move |world: &mut World| run(world, &step));
             continue;
         }
         let mut parts = m.0.split_whitespace();

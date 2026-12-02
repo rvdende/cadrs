@@ -5,15 +5,20 @@ grows large enough to collide with the others in flight. Each is measured before
 (`issues/412/fix/`).
 
 - [x] The registry an area fills in, so the shared part can call it without naming it
-  (`cadrs_app::areas`: a kind of tab's toolbar, panel and panel width; scenario steps; MCP calls)
+  (`cadrs_app::areas`: a kind of tab's toolbar and panel; the scenario steps it says are its
+  own; MCP calls)
 - [x] `cam` → `crates/cadrs_app_cam`
 - [ ] `drawing` → `crates/cadrs_app_drawing`. Called from outside it by collab (other people's
   pointers on a sheet), mcp, document, linked, parts_list, reference_manager; it uses
   `drawing_sections`, which comes with it or stays below.
 - [ ] `eda` and `pcb` → `crates/cadrs_app_eda`, `crates/cadrs_app_pcb`, or one crate if they
-  can't be parted: each uses the other, and `board_in_studio` and `board_fit` use both.
-- [ ] Measure again, and decide on `assembly` (37 modules use it, 27 are used by it) and
-  `collab`.
+  can't be parted: each uses the other, and `board_in_studio` and `board_fit` use both. Their
+  scenario steps are read by systems of their own today, with `script` asking each whether a
+  step is its (`is_script_command`): that becomes `areas::Steps`.
+- [ ] Measure again, and decide on `assembly` (it uses 37 modules, 27 use it) and `collab`,
+  and on cutting the shared part itself into layers: the four areas above are 19 % of
+  `cadrs_app`, so until then an edit outside an area costs nearly what it does today
+  (`NOTES.md`, "Where the plan ends").
 
 The layout: `cadrs_app` stays what it is, the app's shared part; an area is a crate above it,
 `cadrs_app_<area>`, beside the area's Bevy-free crate where there is one (`cadrs_cam`,

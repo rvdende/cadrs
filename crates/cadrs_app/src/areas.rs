@@ -3,8 +3,8 @@
 //! crate and the link, not this one.
 //!
 //! This crate can't name what is above it, so an area's plugin registers here what the shared
-//! part calls ([`RegisterArea`]): what its kind of tab shows ([`TabArea`]), its scenario steps,
-//! and the MCP calls it answers. The `cadrs` binary adds the areas' plugins after
+//! part calls ([`RegisterArea`]): what its kind of tab shows ([`TabArea`]), its scenario steps
+//! ([`Steps`]), and the MCP calls it answers. The `cadrs` binary adds the areas' plugins after
 //! [`crate::CadrsAppPlugin`]. A build without an area (this crate's own tests) shows its kind of
 //! tab with an empty toolbar and panel.
 
@@ -18,14 +18,29 @@ use crate::viewport::ActiveKind;
 pub struct TabArea {
     /// Fills the toolbar.
     pub toolbar: fn(&mut ChildSpawnerCommands, &Theme),
-    /// Fills the panel left of the view.
-    pub panel: fn(&mut ChildSpawnerCommands, &Theme),
-    /// The panel's width, until it is dragged.
-    pub panel_width: f32,
+    /// The panel left of the view; `None` for a kind of tab that has none (its content is
+    /// then left empty).
+    pub panel: Option<TabPanel>,
 }
 
-/// A scenario step of an area: the rest of the step's text, after the area's word.
-pub type Step = fn(&mut World, &str);
+/// An area's panel left of the view.
+#[derive(Clone, Copy)]
+pub struct TabPanel {
+    /// Fills the panel.
+    pub fill: fn(&mut ChildSpawnerCommands, &Theme),
+    /// Its width, until it is dragged.
+    pub width: f32,
+}
+
+/// An area's scenario steps (`Script("cam fit")`).
+#[derive(Clone, Copy)]
+pub struct Steps {
+    /// True for a step that is the area's: by a first word (`cam …`), or any names it likes.
+    pub mine: fn(&str) -> bool,
+    /// Runs one, given the whole step's text. It runs where the shared part's own steps do
+    /// (a command queued by `crate::script`), so steps keep their order.
+    pub run: fn(&mut World, &str),
+}
 
 /// An area's answer to an MCP call: `None` for a call that isn't its own.
 #[cfg(not(target_arch = "wasm32"))]
@@ -35,7 +50,7 @@ pub type McpCalls = fn(&mut World, &cadrs_mcp::Call) -> Option<Result<serde_json
 #[derive(Resource, Default)]
 pub struct Areas {
     tabs: Vec<(ActiveKind, TabArea)>,
-    steps: Vec<(&'static str, Step)>,
+    steps: Vec<Steps>,
     #[cfg(not(target_arch = "wasm32"))]
     mcp: Vec<McpCalls>,
 }
@@ -46,14 +61,9 @@ impl Areas {
         self.tabs.iter().find(|(k, _)| *k == kind).map(|(_, a)| *a)
     }
 
-    /// The area whose word a scenario step starts with (`cam fit`: `cam`), and the rest of the
-    /// step.
-    pub fn step<'a>(&self, text: &'a str) -> Option<(Step, &'a str)> {
-        let (word, rest) = text.trim().split_once(' ')?;
-        self.steps
-            .iter()
-            .find(|(w, _)| *w == word)
-            .map(|(_, run)| (*run, rest))
+    /// What runs a scenario step, when it is an area's.
+    pub fn step(&self, text: &str) -> Option<fn(&mut World, &str)> {
+        self.steps.iter().find(|s| (s.mine)(text)).map(|s| s.run)
     }
 
     /// The MCP calls' handlers, in the order registered.
@@ -67,8 +77,8 @@ impl Areas {
 pub trait RegisterArea {
     /// What a kind of tab shows.
     fn tab_area(&mut self, kind: ActiveKind, area: TabArea) -> &mut Self;
-    /// The scenario steps that start with `word` (`cam`: `cam select job 0`).
-    fn script_steps(&mut self, word: &'static str, run: Step) -> &mut Self;
+    /// The area's scenario steps.
+    fn script_steps(&mut self, steps: Steps) -> &mut Self;
     /// The MCP calls the area answers.
     #[cfg(not(target_arch = "wasm32"))]
     fn mcp_calls(&mut self, run: McpCalls) -> &mut Self;
@@ -82,10 +92,11 @@ impl RegisterArea for App {
         self
     }
 
-    fn script_steps(&mut self, word: &'static str, run: Step) -> &mut Self {
-        let mut areas = self.world_mut().get_resource_or_init::<Areas>();
-        areas.steps.retain(|(w, _)| *w != word);
-        areas.steps.push((word, run));
+    fn script_steps(&mut self, steps: Steps) -> &mut Self {
+        self.world_mut()
+            .get_resource_or_init::<Areas>()
+            .steps
+            .push(steps);
         self
     }
 
@@ -105,8 +116,12 @@ mod tests {
 
     fn nothing(_: &mut ChildSpawnerCommands, _: &Theme) {}
 
-    fn step(world: &mut World, rest: &str) {
-        world.insert_resource(Ran(rest.to_string()));
+    fn mine(text: &str) -> bool {
+        text.trim().starts_with("cam ")
+    }
+
+    fn run(world: &mut World, text: &str) {
+        world.insert_resource(Ran(text.to_string()));
     }
 
     #[derive(Resource)]
@@ -119,30 +134,49 @@ mod tests {
             ActiveKind::CamStudio,
             TabArea {
                 toolbar: nothing,
-                panel: nothing,
-                panel_width: 290.0,
+                panel: Some(TabPanel {
+                    fill: nothing,
+                    width: 290.0,
+                }),
             },
         );
         let areas = app.world().resource::<Areas>();
-        assert_eq!(
-            areas.tab(ActiveKind::CamStudio).map(|a| a.panel_width),
-            Some(290.0)
-        );
+        let cam = areas.tab(ActiveKind::CamStudio).expect("registered");
+        assert_eq!(cam.panel.map(|p| p.width), Some(290.0));
         assert!(areas.tab(ActiveKind::Drawing).is_none());
     }
 
     #[test]
-    fn a_step_goes_to_the_area_of_its_first_word() {
+    fn a_step_goes_to_the_area_that_says_it_is_its_own() {
         let mut app = App::new();
-        app.script_steps("cam", step);
+        app.script_steps(Steps { mine, run });
         let found = app.world().resource::<Areas>().step(" cam select job 0");
-        let (run, rest) = found.expect("the cam area takes `cam …`");
-        assert_eq!(rest, "select job 0");
-        run(app.world_mut(), rest);
-        assert_eq!(app.world().resource::<Ran>().0, "select job 0");
-        // Another word, and the word alone, are nobody's.
+        let run = found.expect("the cam area takes `cam …`");
+        run(app.world_mut(), " cam select job 0");
+        assert_eq!(app.world().resource::<Ran>().0, " cam select job 0");
+        // Another word, and the word alone, are nobody's: the shared part's own steps
+        // (`camera …`) still reach it.
         let areas = app.world().resource::<Areas>();
         assert!(areas.step("camera 1 2").is_none());
         assert!(areas.step("cam").is_none());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn an_mcp_call_is_answered_by_the_first_area_that_knows_it() {
+        use cadrs_mcp::Call;
+        fn not_mine(_: &mut World, _: &Call) -> Option<Result<serde_json::Value, String>> {
+            None
+        }
+        fn document(_: &mut World, call: &Call) -> Option<Result<serde_json::Value, String>> {
+            matches!(call, Call::GetDocument).then(|| Ok(serde_json::json!("mine")))
+        }
+        let mut app = App::new();
+        app.mcp_calls(not_mine).mcp_calls(document);
+        let handlers = app.world().resource::<Areas>().mcp();
+        let answer = handlers
+            .iter()
+            .find_map(|run| run(app.world_mut(), &Call::GetDocument));
+        assert_eq!(answer, Some(Ok(serde_json::json!("mine"))));
     }
 }

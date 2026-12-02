@@ -1209,7 +1209,10 @@ fn list_width(
             crate::viewport::ActiveKind::PcbStudio => crate::pcb::PANEL_W,
             crate::viewport::ActiveKind::Render => crate::render_ui::PANEL_W,
             // (An area's own kind of tab: the CAM Studio's panel.)
-            k => areas.tab(k).map_or(PART_STUDIO_LIST_W, |a| a.panel_width),
+            k => areas
+                .tab(k)
+                .and_then(|a| a.panel)
+                .map_or(PART_STUDIO_LIST_W, |p| p.width),
         });
     for (n, mut st) in &mut q {
         if n.as_str() == "feature-panel" && st.width() != want {

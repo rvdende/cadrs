@@ -285,7 +285,7 @@ fn hash64(s: &str) -> u64 {
     u64::from_le_bytes(b.as_bytes()[..8].try_into().unwrap())
 }
 
-pub use cadrs_app::parts::studio_parts;
+use cadrs_app::parts::studio_parts;
 
 /// One operation's key in `cam` (or why it has none): the live preview's draft. A rest
 /// machining key takes the keys of every toolpath before it in the job.

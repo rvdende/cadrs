@@ -5,7 +5,7 @@
 
 use bevy::prelude::*;
 use cadrs_app::ActiveDocument;
-use cadrs_app::mcp_machine::{assembly, catalogue_machine, doc, round};
+use cadrs_app::mcp_machine::{assembly, catalogue_machine, doc};
 use cadrs_core::ElementId;
 use cadrs_core::cam::{CamStudio, Edit, EditCam, MachineSource, Mating, OpKind};
 use cadrs_mcp::{Call, tools};
@@ -18,6 +18,12 @@ pub fn calls(world: &mut World, call: &Call) -> Option<Result<Value, String>> {
         Call::SetCamMachine(p) => Some(set_cam_machine(world, p)),
         _ => None,
     }
+}
+
+/// To the micrometre (and no "-0").
+fn round(x: f64) -> f64 {
+    let r = (x * 1000.0).round() / 1000.0;
+    if r == 0.0 { 0.0 } else { r }
 }
 
 /// The CAM Studio tab a call names, else the active tab when it is one, else the document's
@@ -69,7 +75,7 @@ fn describe_cam(world: &World, element: ElementId) -> Result<Value, String> {
                     "name": m.title(),
                     "kind": m.kind.label(),
                     "dialect": m.dialect.label(),
-                    "axes": cadrs_app::machine_form::axes_summary(m),
+                    "axes": crate::dialogs::axes_summary(m),
                     "rotary_axes": m.rotary_axes(),
                     "from": match &j.machine_source {
                         Some(s) => json!({ "assembly": s.source_name, "label": s.label() }),
@@ -227,6 +233,24 @@ mod tests {
 
     fn undo_len(w: &World) -> usize {
         w.resource::<ActiveDocument>().history.undo_len()
+    }
+
+    #[test]
+    fn the_area_answers_its_calls_and_no_other() {
+        let mut w = world();
+        let get = Call::GetCam(tools::GetCam {
+            cam: Some("CAM 5-axis".into()),
+        });
+        assert!(matches!(calls(&mut w, &get), Some(Ok(_))));
+        let set = Call::SetCamMachine(tools::SetCamMachine {
+            cam: Some("CAM 5-axis".into()),
+            job: None,
+            catalogue: None,
+            assembly: None,
+        });
+        // (Its own call, refused: neither a catalogue machine nor an assembly was given.)
+        assert!(matches!(calls(&mut w, &set), Some(Err(_))));
+        assert!(calls(&mut w, &Call::GetDocument).is_none());
     }
 
     #[test]

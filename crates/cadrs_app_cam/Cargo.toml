@@ -12,16 +12,18 @@ repository.workspace = true
 [dependencies]
 bevy.workspace = true
 blake3.workspace = true
-cadrs_app = { workspace = true, default-features = false }
+# cadrs_app with the features the `cadrs` binary builds it with (and `easyeda` below), so
+# `-p cadrs_app_cam` builds the same cadrs_app the app does, not a second one.
+cadrs_app = { workspace = true, default-features = false, features = ["kicad"] }
 cadrs_core.workspace = true
 cadrs_fs.workspace = true
-cadrs_sketch.workspace = true
 cadrs_ui.workspace = true
 ron.workspace = true
-serde_json.workspace = true
 uuid.workspace = true
 web-time.workspace = true
 
 # The MCP server's CAM tools (`mcp`): the server isn't in the browser build.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+cadrs_app = { workspace = true, features = ["easyeda"] }
 cadrs_mcp.workspace = true
+serde_json.workspace = true

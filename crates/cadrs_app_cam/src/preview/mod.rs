@@ -465,7 +465,7 @@ pub fn open_for_selection(world: &mut World) {
     let Some(element) = super::active_cam_id(world) else {
         return;
     };
-    let Some(parts) = super::compute::studio_parts(world, element) else {
+    let Some(parts) = cadrs_app::parts::studio_parts(world, element) else {
         toast(world, &tr("cam-parts-still-being-built"));
         return;
     };

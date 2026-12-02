@@ -28,6 +28,7 @@ pub mod config_table;
 pub mod configuration_ui;
 pub mod crash;
 pub mod create_selection;
+pub mod credits;
 pub mod cursor;
 pub mod cut_list;
 pub mod debug_tools;
@@ -73,6 +74,7 @@ pub mod landing;
 pub mod linked;
 pub mod linked_exercises;
 pub mod linked_session;
+pub mod machine_form;
 pub mod manipulator;
 pub mod mass_props;
 pub mod material_dialog;
@@ -80,8 +82,6 @@ pub mod sketch3d_ui;
 pub mod solidworks_import;
 pub mod wrap_ui;
 // The MCP server listens on a port: not in the browser build (`tools/web`).
-pub mod credits;
-pub mod machine_form;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
 #[cfg(not(target_arch = "wasm32"))]

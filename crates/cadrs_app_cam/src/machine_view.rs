@@ -7,7 +7,8 @@
 //! the setup's frame S (setup → model), the setup's place on the machine W
 //! ([`cadrs_core::cam::program::SetupRun::work`]: setup → the table mount's coordinates), the
 //! table mount T(q) (mount → assembly) at the axis values q and an instance's placement P(q)
-//! (instance → assembly), the instance is drawn at `S ∘ W⁻¹ ∘ T(q)⁻¹ ∘ P(q)` ([`place`]).
+//! (instance → assembly), the instance is drawn at `S ∘ W⁻¹ ∘ T(q)⁻¹ ∘ P(q)`
+//! ([`machine_in_model`], after the instance's own placement).
 //!
 //! **Relative to the machine.** That is [`Relative::Part`]. With [`Relative::Machine`] (the
 //! default: what a machinist sees standing at the machine) the machine's base stays where it
@@ -115,12 +116,6 @@ pub fn machine_in_model(setup: &Frame, work: &Frame, table_mount: &ConnectorFram
         .inverse()
         .then(&frame_pose(work).inverse())
         .then(&frame_pose(setup))
-}
-
-/// Where an instance of the machine is drawn in the model's coordinates: `instance` its
-/// placement in the assembly at the axis values shown (see the module).
-pub fn place(setup: &Frame, work: &Frame, table_mount: &ConnectorFrame, instance: &Pose) -> Pose {
-    instance.then(&machine_in_model(setup, work, table_mount))
 }
 
 /// What the CAM view keeps still while the machine moves: the part (the machine moves round
@@ -560,18 +555,13 @@ pub struct MachineView {
 }
 
 impl MachineView {
-    /// How far the work is moved in the view this frame: the identity but while a preview
-    /// turns it with a machine kept still ([`Relative::Machine`]).
-    pub fn work(&self) -> Pose {
-        self.work
-    }
-
-    /// [`Self::work`] as a matrix.
+    /// How far the work is moved in the view this frame, as a matrix: the identity but while
+    /// a preview turns it with a machine kept still ([`Relative::Machine`]).
     pub fn work_matrix(&self) -> Mat4 {
         mat4(&self.work)
     }
 
-    /// A frame in the model's coordinates where the view draws it ([`Self::work`]).
+    /// A frame in the model's coordinates where the view draws it ([`Self::work_matrix`]).
     pub fn work_frame(&self, f: &Frame) -> Frame {
         let w = &self.work;
         Frame {
@@ -590,11 +580,6 @@ impl MachineView {
     /// Whether the active job's machine is drawn (an assembly's, its parts built).
     pub fn is_loaded(&self) -> bool {
         self.loaded.is_some()
-    }
-
-    /// The axis values the machine is shown at.
-    pub fn shown_axes(&self) -> Option<&[f64]> {
-        self.last.as_ref().map(|l| l.0.as_slice())
     }
 
     /// Points of the machine where it is drawn (the corners of each instance's box), and its
@@ -1135,12 +1120,13 @@ pub(crate) mod tests {
         assert!(near(to_model.rotate([0.0, 1.0, 0.0]), [1.0, 0.0, 0.0]));
         // An instance 20 along the assembly's Y from the mount, lifted 5.
         let instance = Pose::translation([0.0, 20.0, 105.0]);
-        let at = place(&setup, &work, &mount, &instance);
+        // (An instance is drawn at its placement in the assembly, then the machine's in the model.)
+        let at = instance.then(&to_model);
         assert!(near(at.apply([0.0; 3]), [70.0, 0.0, -5.0]));
         // With everything the identity, an instance stays where the assembly has it.
         let id = ConnectorFrame::default();
         assert_eq!(
-            place(&Frame::WORLD, &Frame::WORLD, &id, &instance),
+            instance.then(&machine_in_model(&Frame::WORLD, &Frame::WORLD, &id)),
             instance
         );
     }

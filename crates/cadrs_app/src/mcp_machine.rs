@@ -18,15 +18,16 @@ use serde_json::{Value, json};
 use crate::ActiveDocument;
 use crate::assembly::machine_builder::{Draft, MachineBuilder, Mount};
 
-/// The open document, or what to call first.
+/// The open document, or what to call first. (Public, as the next two are, for the CAM
+/// Studio's tools in `cadrs_app_cam::mcp`: a job's machine is an Assembly tab or a catalogue
+/// machine, looked up as here.)
 pub fn doc(world: &World) -> Result<&ActiveDocument, String> {
     world
         .get_resource::<ActiveDocument>()
         .ok_or_else(|| "no document is open: call open_document first".into())
 }
 
-/// A number to three decimals, as the tools print them.
-pub fn round(x: f64) -> f64 {
+fn round(x: f64) -> f64 {
     let r = (x * 1000.0).round() / 1000.0;
     if r == 0.0 { 0.0 } else { r }
 }
