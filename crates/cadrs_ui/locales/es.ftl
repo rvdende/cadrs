@@ -153,6 +153,9 @@ ui-file-picker-types = Archivos de tipo: { $types }
 ui-file-picker-select-folder = Seleccionar carpeta
 ui-file-picker-empty = No hay archivos que coincidan en esta carpeta
 
+## crates/cadrs_ui/src/menu.rs
+ui-menu-no-match = Sin coincidencias
+
 ## crates/cadrs_ui/src/name_popup.rs
 ui-name-popup-accept = Aceptar
 

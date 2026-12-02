@@ -153,6 +153,9 @@ ui-file-picker-types = Lêers van tipe: { $types }
 ui-file-picker-select-folder = Kies vouer
 ui-file-picker-empty = Geen passende lêers in hierdie vouer nie
 
+## crates/cadrs_ui/src/menu.rs
+ui-menu-no-match = Geen passings nie
+
 ## crates/cadrs_ui/src/name_popup.rs
 ui-name-popup-accept = Aanvaar
 

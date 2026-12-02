@@ -153,6 +153,9 @@ ui-file-picker-types = 파일 형식: { $types }
 ui-file-picker-select-folder = 폴더 선택
 ui-file-picker-empty = 이 폴더에 일치하는 파일이 없습니다
 
+## crates/cadrs_ui/src/menu.rs
+ui-menu-no-match = 일치하는 항목이 없습니다
+
 ## crates/cadrs_ui/src/name_popup.rs
 ui-name-popup-accept = 확인
 

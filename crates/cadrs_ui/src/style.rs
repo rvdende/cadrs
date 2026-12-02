@@ -104,6 +104,12 @@ pub struct Selected;
 #[derive(Component, Debug, Clone, Copy, Default)]
 pub struct KeepHover;
 
+/// Whether a widget looks hovered, whatever the pointer is over: `true` for the row the keyboard
+/// highlights, `false` for the others while it does (an open menu has one highlight, not the
+/// keyboard's and the pointer's, issue #229).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HoverLook(pub bool);
+
 /// Pins a widget's visual state regardless of input.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct ForceState(pub VisualState);
@@ -170,6 +176,7 @@ pub(crate) fn apply_visuals(
         &Visuals,
         Option<&Hovered>,
         Has<KeepHover>,
+        Option<&HoverLook>,
         Has<Pressed>,
         Has<InteractionDisabled>,
         Has<Selected>,
@@ -201,6 +208,7 @@ pub(crate) fn apply_visuals(
         visuals,
         hovered,
         kept,
+        look,
         pressed,
         disabled,
         selected,
@@ -211,7 +219,10 @@ pub(crate) fn apply_visuals(
         children,
     ) in &mut q
     {
-        let hovered = kept || hovered.is_some_and(|h| h.get());
+        let hovered = match look {
+            Some(look) => look.0,
+            None => kept || hovered.is_some_and(|h| h.get()),
+        };
         let state = resolve_state(hovered, pressed, disabled, selected, force);
         bg.set_if_neq(BackgroundColor(visuals.background.get(state)));
         border.set_if_neq(BorderColor::all(visuals.border.get(state)));

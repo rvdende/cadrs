@@ -153,6 +153,9 @@ ui-file-picker-types = ファイルの種類：{ $types }
 ui-file-picker-select-folder = フォルダーを選択
 ui-file-picker-empty = このフォルダーに該当するファイルはありません
 
+## crates/cadrs_ui/src/menu.rs
+ui-menu-no-match = 一致する項目がありません
+
 ## crates/cadrs_ui/src/name_popup.rs
 ui-name-popup-accept = 確定
 

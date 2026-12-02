@@ -153,6 +153,9 @@ ui-file-picker-types = 文件类型：{ $types }
 ui-file-picker-select-folder = 选择文件夹
 ui-file-picker-empty = 此文件夹中没有匹配的文件
 
+## crates/cadrs_ui/src/menu.rs
+ui-menu-no-match = 没有匹配项
+
 ## crates/cadrs_ui/src/name_popup.rs
 ui-name-popup-accept = 确定
 

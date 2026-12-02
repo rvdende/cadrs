@@ -168,7 +168,7 @@ impl Plugin for ScriptPlugin {
 ///   tooltip's card (`cadrs_app::tool_details`); it logs their names, and with
 ///   `CADRS_TOOL_DUMP` set prints every button with its tooltip;
 /// - `hover-look <name>`: 1 while the UI element of that name is drawn as hovered (the pointer
-///   is on it, or on its tooltip's card), else 0;
+///   is on it, or on its tooltip's card, or it is an open menu's keyboard highlight), else 0;
 /// - `sketch-min-x`, `sketch-max-x`, `sketch-min-y`, `sketch-max-y` (mm): the box round the
 ///   points of the sketch being edited (a circle's point is its centre);
 /// - `volume` (mm³), `area` (mm²): of all its parts together, or of one: `volume Part 1`;
@@ -177,6 +177,11 @@ impl Plugin for ScriptPlugin {
 ///   patterns (#346) the sketch being edited has;
 /// - `planes-shown`: how many of the default planes are shown; `plane-shown Front`: 1 if that
 ///   one (`Top`, `Front`, `Right`) is, else 0 (#204).
+/// - `menus-open`: how many menus are open (a submenu counts); `menu-typed`: how many
+///   characters are typed into an open menu to narrow it (#229); `menu-rows-shown`: how many
+///   item rows the menu that has the keys (the deepest open one) displays, narrowed or not
+///   (0 with no menu open); `menu-no-match-shown`: 1 while that menu displays its "No matches"
+///   line, else 0. (`ExpectText` can't tell: it finds the text of rows that are not displayed.)
 fn probe(world: &mut World, query: &str) -> Result<f64, String> {
     let (what, part) = match query.trim().split_once(' ') {
         Some((w, p)) => (w, Some(p.trim())),
@@ -188,11 +193,17 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
             &Name,
             Option<&bevy::picking::hover::Hovered>,
             Has<cadrs_ui::KeepHover>,
+            Option<&cadrs_ui::HoverLook>,
         )>();
         return q
             .iter(world)
             .find(|(n, ..)| n.as_str() == name)
-            .map(|(_, hovered, kept)| f64::from(kept || hovered.is_some_and(|h| h.get())))
+            .map(|(_, hovered, kept, look)| {
+                f64::from(match look {
+                    Some(look) => look.0,
+                    None => kept || hovered.is_some_and(|h| h.get()),
+                })
+            })
             .ok_or_else(|| format!("no UI element named {name:?}"));
     }
     if what == "tools-without-detail" {
@@ -292,6 +303,25 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
                 .count(),
             _ => s.patterns.len(),
         } as f64);
+    }
+    if let "menus-open" | "menu-typed" = what {
+        let mut q = world.query_filtered::<&cadrs_ui::MenuNav, With<cadrs_ui::menu::MenuPopup>>();
+        return Ok(if what == "menus-open" {
+            q.iter(world).count()
+        } else {
+            q.iter(world)
+                .map(|nav| nav.filter().chars().count())
+                .max()
+                .unwrap_or(0)
+        } as f64);
+    }
+    if let "menu-rows-shown" | "menu-no-match-shown" = what {
+        let (rows, no_match) = cadrs_ui::menu::keyed_menu_rows(world).unwrap_or_default();
+        return Ok(if what == "menu-rows-shown" {
+            rows as f64
+        } else {
+            f64::from(no_match)
+        });
     }
     if let "planes-shown" | "plane-shown" = what {
         let planes = world.resource::<crate::viewport::PlanesVisible>();
