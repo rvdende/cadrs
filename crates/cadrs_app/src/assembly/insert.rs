@@ -1435,9 +1435,12 @@ fn insert_keys(
     std_form: Option<Res<super::standard::StdForm>>,
     focus: Res<bevy::input_focus::InputFocus>,
     q_fields: Query<(), With<cadrs_ui::KeyboardField>>,
+    dialog: Res<cadrs_ui::DialogOpen>,
     mut commands: Commands,
 ) {
-    if session.is_none() {
+    // The keys are a dialog's while one is open over this one (the browser's Import file…,
+    // #265): its Esc must not also cancel the insert, with the instances placed so far.
+    if session.is_none() || dialog.0 {
         keys.clear();
         return;
     }

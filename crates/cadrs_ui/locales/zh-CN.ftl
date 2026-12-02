@@ -3819,6 +3819,7 @@ io-import-summary-parts = { $format } 文件：{ $parts } 个零件
 io-import-into-new = 导入到新文档“{ $name }”
 io-import-into-tabs = 导入到本文档的新选项卡
 io-import-into-library = 导入到库中的新文档“{ $name }”，可直接插入
+io-import-into-library-in = 导入到库中“{ $place }”下的新文档“{ $name }”，可直接插入
 io-import-parts-list = 零件：{ $list }
 io-import-parts-list-more = 零件：{ $list }，另有 { $more } 个
 io-import-as = 导入为

@@ -5753,6 +5753,7 @@ io-import-summary-parts = { $format } file: { $parts } parts
 io-import-into-new = Into a new document, "{ $name }"
 io-import-into-tabs = Into new tabs of this document
 io-import-into-library = Into a new document of your library, "{ $name }", ready to insert
+io-import-into-library-in = Into a new document of your library, "{ $name }", in "{ $place }", ready to insert
 # { $list } is the file's first part names, separated by commas.
 io-import-parts-list = Parts: { $list }
 # { $list } is the file's first part names, separated by commas; { $more } how many more there are.

@@ -118,7 +118,7 @@ pub use command_palette::{
     CommandPalette, CommandPaletteClose, CommandPaletteLayer, CommandPaletteResults, palette_row,
 };
 pub use cursor::{CursorKind, CursorRequest, CursorState};
-pub use dialog::{Dialog, DialogClose, DialogRoot};
+pub use dialog::{Dialog, DialogClose, DialogOpen, DialogRoot};
 pub use dialog_fields::{
     FieldVariables, NumberField, NumberFieldCancel, NumberFieldCommit, NumberFieldEdit,
     NumberFieldPreview, NumberFieldState, OptionRow, Select, SelectChange, SelectState, Slider,

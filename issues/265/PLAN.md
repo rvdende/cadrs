@@ -15,8 +15,9 @@ The issue holds three requests.
   exports made when one is released (PDFs of the drawings, DXFs of the sheet metal flats).
   **Waiting for a decision**: see NOTES.md.
 
-Not planned:
+Not in this plan (questions for the owner, in NOTES.md):
 
-- A button that opens one supplier's web site. A file from any supplier comes in the same way,
-  and cadrs stays free of ties to a commercial service. Bulk copies of a supplier's catalogue
-  can't be in the repository (their terms).
+- A button that opens a supplier's web site, as the issue's author describes from another
+  program. A downloaded file from any supplier comes in through Import file… the same way.
+  Bulk copies of a supplier's catalogue can't be in the repository (their terms; the owner
+  said so in the thread).

@@ -3819,6 +3819,7 @@ io-import-summary-parts = { $format }-lêer: { $parts } onderdele
 io-import-into-new = In 'n nuwe dokument, "{ $name }"
 io-import-into-tabs = In nuwe oortjies van hierdie dokument
 io-import-into-library = In 'n nuwe dokument van jou biblioteek, "{ $name }", gereed om in te voeg
+io-import-into-library-in = In 'n nuwe dokument van jou biblioteek, "{ $name }", in "{ $place }", gereed om in te voeg
 io-import-parts-list = Onderdele: { $list }
 io-import-parts-list-more = Onderdele: { $list }, en nog { $more }
 io-import-as = Voer in as

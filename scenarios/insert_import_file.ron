@@ -1,8 +1,9 @@
 // #265: a bought-in part's file brought into the library from the Insert dialog. The assembly
 // "Block consumer" (`linked-block`), Insert › Other documents, the folder "Linked parts", then
 // Import file…: the two-bracket STEP (`step-fixture`) becomes the document "bracket_pair" in
-// that folder with its first version, opened in the browser at V1, and a part of it is
-// inserted: one instance more.
+// that folder with its first version, opened in the browser at V1, and parts of it are
+// inserted as linked instances. Esc and Enter in the picker and the Import dialog are theirs:
+// the Insert dialog under them stays, with the instances placed so far.
 Scenario(
     start: Some("document"),
     steps: [
@@ -10,6 +11,7 @@ Scenario(
         Custom("linked-block"),
         Custom("step-fixture target/imports/bracket_pair.step"),
         ExpectValue("instances", 0),
+        ExpectValue("library-documents", 3),
         Click(ui("insert")),
         WaitFor("insert-dialog"),
         Click(ui("insert-source-1")),
@@ -30,12 +32,14 @@ Scenario(
         Click(ui("import-picker-open")),
         WaitFor("import-dialog"),
         ExpectText("import-into", "library"),
+        ExpectText("import-into", "Linked parts"),
         Screenshot("02-import-dialog"),
         Click(ui("import-as-studio")),
         Click(ui("import-ok")),
         WaitFor("insert-other-header"),
         ExpectText("insert-other-header", "bracket_pair"),
         ExpectText("insert-other-header", "V1"),
+        ExpectValue("library-documents", 4),
         Wait(10),
         Screenshot("03-opened-at-v1"),
         // A part of it placed: an instance linked to the new document's V1.
@@ -48,9 +52,43 @@ Scenario(
         Hover(world(150, -80)),
         Wait(10),
         Screenshot("04-two-parts-placed"),
+        // Back in the folder, the document is listed with its version.
+        Click(ui("insert-other-back")),
+        WaitFor("insert-other-doc-bracket-pair"),
+        ExpectText("insert-other-doc-bracket-pair", "V1"),
+        // Esc in the picker closes the picker, not the Insert dialog under it.
+        Click(ui("insert-other-import")),
+        WaitFor("import-picker"),
+        ExpectValue("dialogs-open", 1),
+        Key("Escape"),
+        ExpectValue("dialogs-open", 0),
+        AssertEnabled("insert-dialog-accept"),
+        ExpectValue("instances", 2),
+        // Nor does Enter in the Import dialog accept the insert, or Esc there cancel it.
+        Click(ui("insert-other-import")),
+        WaitFor("import-picker"),
+        Click(ui("import-picker-folder")),
+        Key("Ctrl+A"),
+        Type("target/imports"),
+        Key("Enter"),
+        WaitFor("import-picker-row-bracket_pair.step"),
+        Click(ui("import-picker-row-bracket_pair.step")),
+        Click(ui("import-picker-open")),
+        WaitFor("import-dialog"),
+        Key("Enter"),
+        AssertEnabled("insert-dialog-accept"),
+        Key("Escape"),
+        ExpectValue("dialogs-open", 0),
+        AssertEnabled("insert-dialog-accept"),
+        ExpectValue("instances", 2),
+        // Nothing was imported by the two that were given up.
+        ExpectValue("library-documents", 4),
         Click(ui("insert-dialog-accept")),
         ExpectValue("instances", 2),
-        // The document stays in the folder it was imported into, with its version.
+        // The instances are linked to the document (the link badge on their rows).
+        WaitFor("instance-row-1-linked"),
+        WaitFor("instance-row-2-linked"),
+        // The document stays in the folder it was imported into, for the next assembly.
         Click(ui("insert")),
         WaitFor("insert-dialog"),
         Click(ui("insert-source-1")),
@@ -58,14 +96,13 @@ Scenario(
         Click(ui("insert-other-loc-folder-linked-parts")),
         WaitFor("insert-other-doc-bracket-pair"),
         ExpectText("insert-other-doc-bracket-pair", "V1"),
-        // Not listed at the top level's My documents only by accident: the folder has three
-        // documents now.
         Hover(ui("insert-other-doc-bracket-pair")),
         Wait(40),
         Screenshot("05-in-the-folder"),
         Click(ui("insert-dialog-cancel")),
-        // One undo step an insert; the imported document is not the assembly's to undo.
+        // One undo step an insert. The imported document is not the assembly's to undo.
         Key("Ctrl+Z"),
         ExpectValue("instances", 1),
+        ExpectValue("library-documents", 4),
     ],
 )

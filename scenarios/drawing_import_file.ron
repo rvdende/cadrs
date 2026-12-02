@@ -1,6 +1,6 @@
 // #265: Import file… in a drawing's Insert view browser (Other documents). The two-bracket
 // STEP (`step-fixture`) becomes the document "bracket_pair" in the library at V1, opened in
-// the dialog with its parts to make a view of.
+// the dialog with its parts, and a view of one is placed on the sheet.
 Scenario(
     start: Some("document"),
     steps: [
@@ -32,5 +32,14 @@ Scenario(
         WaitFor("insert-view-other-header"),
         ExpectText("insert-view-other-header", "bracket_pair"),
         ExpectText("insert-view-other-header", "V1"),
+        ExpectValue("drawing-views", 0),
+        Click(ui("browser-part-1-1")),
+        MoveWorld(60, 70),
+        Wait(30),
+        MoveWorld(60, 70.5),
+        Wait(10),
+        ClickWorld(60, 70.5),
+        Key("Escape"),
+        ExpectValue("drawing-views", 1),
     ],
 )

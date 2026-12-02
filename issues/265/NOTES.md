@@ -13,8 +13,8 @@
    gets **Import file…** (`cadrs_app::import_file::ImportTarget::Library`,
    `cadrs_app::linked::add_to_library`): the usual Import dialog (flatten or keep the assembly
    structure, Y up), then the document is stored where the browser is, given V1
-   (`Resolver::create_version`) and opened in the browser. No button to a supplier's site: the
-   file route serves every supplier.
+   (`Resolver::create_version`) and opened in the browser. No button to a supplier's site in
+   this change: the file route serves every supplier (see "Waiting" below).
 
 ## What was there already
 
@@ -46,3 +46,35 @@ happens on a release": the app emits "version created" and "version state change
 server's clients, and a headless `cadrs --export <document> --version <v> --drawings pdf
 --flats dxf` gives a script the files. Approvals by named people wait for organizations
 owning documents.
+
+## Waiting: a button to a supplier's web site
+
+The author points at a program whose library has a button that opens one supplier's site,
+where one browses and downloads a STEP. The owner ruled out bulk copies in the repository, not
+this. It was left out because it names one commercial service in the interface, and the file
+it leads to comes in through Import file… already.
+
+Recommendation: no vendor in the interface. If a shortcut is wanted, make it data, not code:
+a preference "Supplier sites" (name and address pairs the user adds), listed under Import
+file… and opened in the system browser.
+
+## From the review of the first commit (fixed in the second)
+
+- Esc in the file picker or the Import dialog also cancelled the Insert dialog under it, with
+  the instances placed so far, and Enter accepted it: `insert_keys` didn't look for a dialog,
+  and a look at `DialogRoot` is not enough (the Esc that closes the dialog despawns it in the
+  same frame). `cadrs_ui::DialogOpen` says whether the frame began with a dialog open; the
+  Insert, Derived and Insert view key handlers ask it.
+- Where the document goes was read from the browser when Import was pressed, by when the
+  browser may have moved or closed: the place is now the one the Import file… row was shown
+  in, carried in the picker's tag, and the Import dialog names the folder or label.
+- A thumbnail made after the list was shown never replaced the placeholder: the snapshot now
+  follows the thumbnails being made and has the lists read them again.
+- A document whose first version could not be made was left behind unlisted and reported as a
+  failed import: it is now listed and opened, where the browser offers Create version.
+- A read of the library already running when a document was added could leave the list
+  without it for ten seconds: such a read is followed by another.
+
+Known and left: importing the same file twice makes two documents (as the documents page's
+Import files… does); the document is named after the file; meshes and `.cadrs` files are not
+taken here.

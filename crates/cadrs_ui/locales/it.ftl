@@ -3819,6 +3819,7 @@ io-import-summary-parts = File { $format }: { $parts } parti
 io-import-into-new = In un nuovo documento, "{ $name }"
 io-import-into-tabs = In nuove schede di questo documento
 io-import-into-library = In un nuovo documento della tua libreria, "{ $name }", pronto da inserire
+io-import-into-library-in = In un nuovo documento della tua libreria, "{ $name }", in "{ $place }", pronto da inserire
 io-import-parts-list = Parti: { $list }
 io-import-parts-list-more = Parti: { $list } e altre { $more }
 io-import-as = Importa come

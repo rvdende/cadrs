@@ -64,38 +64,35 @@ pub enum ImportTarget {
     ActiveDocument,
     /// A new document of the library that is not opened: a bought-in part's file, say, brought
     /// in from an Other documents browser ([`crate::linked`], #265). It goes in the folder (or
-    /// gets the label) the browser shows, gets its first version, and the browser opens it at
-    /// that version, ready to insert.
-    Library(crate::linked::Owner),
+    /// gets the label) the browser showed when Import file… was chosen, gets its first
+    /// version, and the browser opens it at that version, ready to insert.
+    Library(crate::linked::Owner, crate::linked::Location),
 }
 
 impl ImportTarget {
-    fn tag(self) -> &'static str {
-        use crate::linked::Owner;
+    /// The file picker's tag for it: what [`ImportTarget::of_tag`] reads back when the file is
+    /// picked.
+    fn tag(self) -> String {
         match self {
-            ImportTarget::NewDocument => "import-new",
-            ImportTarget::ActiveDocument => "import-here",
-            ImportTarget::Library(Owner::Insert) => "import-library-insert",
-            ImportTarget::Library(Owner::InsertView) => "import-library-insert-view",
-            ImportTarget::Library(Owner::Derived) => "import-library-derived",
-            ImportTarget::Library(Owner::Move) => "import-library-move",
-            ImportTarget::Library(Owner::VariableStudio) => "import-library-variable-studio",
+            ImportTarget::NewDocument => "import-new".into(),
+            ImportTarget::ActiveDocument => "import-here".into(),
+            ImportTarget::Library(owner, location) => {
+                format!("import-library:{}:{}", owner.prefix(), location.code())
+            }
         }
     }
 
     fn of_tag(tag: &str) -> Option<Self> {
-        use crate::linked::Owner;
-        [
-            ImportTarget::NewDocument,
-            ImportTarget::ActiveDocument,
-            ImportTarget::Library(Owner::Insert),
-            ImportTarget::Library(Owner::InsertView),
-            ImportTarget::Library(Owner::Derived),
-            ImportTarget::Library(Owner::Move),
-            ImportTarget::Library(Owner::VariableStudio),
-        ]
-        .into_iter()
-        .find(|t| t.tag() == tag)
+        use crate::linked::{Location, Owner};
+        match tag {
+            "import-new" => Some(ImportTarget::NewDocument),
+            "import-here" => Some(ImportTarget::ActiveDocument),
+            _ => {
+                let (owner, location) = tag.strip_prefix("import-library:")?.split_once(':')?;
+                let owner = Owner::ALL.into_iter().find(|o| o.prefix() == owner)?;
+                Some(ImportTarget::Library(owner, Location::of_code(location)?))
+            }
+        }
     }
 }
 
@@ -161,7 +158,7 @@ pub fn start(world: &mut World, target: ImportTarget) {
     // A cadrs file: a new document there, new tabs with their features here. (Not into the
     // library from a browser: that takes the files the kernel reads.)
     let mut groups = Vec::new();
-    if !matches!(target, ImportTarget::Library(_)) {
+    if !matches!(target, ImportTarget::Library(..)) {
         groups.push(cadrs_ui::FileGroup::new("cadrs", &["cadrs"]));
     }
     // A new document also takes an STL or GLB mesh (P3E.1, TD3.1: the documents page's Import
@@ -172,7 +169,7 @@ pub fn start(world: &mut World, target: ImportTarget) {
         &theme,
         "import-picker",
         &tr("common-import"),
-        target.tag(),
+        &target.tag(),
         start_dir(),
         groups,
     );
@@ -219,12 +216,13 @@ fn on_file_picked(
         if m.path
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("cadrs"))
-            && !matches!(target, ImportTarget::Library(_))
+            && !matches!(target, ImportTarget::Library(..))
         {
             let path = m.path.clone();
             commands.queue(move |w: &mut World| match target {
                 ImportTarget::NewDocument => crate::native_document::import(w, &path),
-                _ => crate::tab_clipboard::import_file(w, &path),
+                ImportTarget::ActiveDocument => crate::tab_clipboard::import_file(w, &path),
+                ImportTarget::Library(..) => {}
             });
             continue;
         }
@@ -430,7 +428,13 @@ fn open_dialog(world: &mut World, file: ReadFile, plan: ImportPlan) {
     let into = match file.target {
         ImportTarget::NewDocument => tr_with("io-import-into-new", &[("name", &stem)]),
         ImportTarget::ActiveDocument => tr("io-import-into-tabs"),
-        ImportTarget::Library(_) => tr_with("io-import-into-library", &[("name", &stem)]),
+        ImportTarget::Library(_, location) => match crate::linked::location_name(world, location) {
+            Some(place) => tr_with(
+                "io-import-into-library-in",
+                &[("name", &stem), ("place", &place)],
+            ),
+            None => tr_with("io-import-into-library", &[("name", &stem)]),
+        },
     };
     let names: Vec<String> = plan
         .parts
@@ -685,7 +689,7 @@ fn run_import(world: &mut World) {
                 Err(e) => Err(e.to_string()),
             }
         }
-        ImportTarget::Library(owner) => {
+        ImportTarget::Library(owner, location) => {
             let mut doc = imported_document(
                 &d.plan,
                 &d.file.file_name,
@@ -696,7 +700,7 @@ fn run_import(world: &mut World) {
             if y_up {
                 cadrs_core::import::file_is_y_up(&mut doc.elements);
             }
-            crate::linked::add_to_library(world, owner, doc)
+            crate::linked::add_to_library(world, owner, location, doc)
         }
         ImportTarget::ActiveDocument => match world.get_resource_mut::<ActiveDocument>() {
             Some(mut doc) => {
@@ -755,24 +759,40 @@ mod tests {
     use super::*;
     use crate::linked::Owner;
 
-    /// A picked file finds its way back to the import that asked for it, each browser's own
-    /// (#265).
+    /// A picked file finds its way back to the import that asked for it: each browser's own,
+    /// with the place the browser was at (#265).
     #[test]
     fn a_picker_tag_names_its_target() {
-        let targets = [
-            ImportTarget::NewDocument,
-            ImportTarget::ActiveDocument,
-            ImportTarget::Library(Owner::Insert),
-            ImportTarget::Library(Owner::InsertView),
-            ImportTarget::Library(Owner::Derived),
-            ImportTarget::Library(Owner::Move),
-            ImportTarget::Library(Owner::VariableStudio),
+        use crate::linked::Location;
+        let folder = cadrs_core::FolderId::from_u128(0x3a61_0000_0000_0000_0000_0000_0000_0f01);
+        let label = cadrs_core::LabelId::from_u128(7);
+        let places = [
+            Location::Top,
+            Location::Mine,
+            Location::Recent,
+            Location::Created,
+            Location::Folder(folder),
+            Location::Label(label),
         ];
-        for t in targets {
-            assert_eq!(ImportTarget::of_tag(t.tag()), Some(t));
+        let mut targets = vec![ImportTarget::NewDocument, ImportTarget::ActiveDocument];
+        for owner in Owner::ALL {
+            targets.extend(places.map(|p| ImportTarget::Library(owner, p)));
+        }
+        for t in &targets {
+            assert_eq!(ImportTarget::of_tag(&t.tag()), Some(*t));
             assert_eq!(targets.iter().filter(|o| o.tag() == t.tag()).count(), 1);
         }
-        assert_eq!(ImportTarget::of_tag("landing-import"), None);
+        for other in [
+            "landing-import",
+            "import-library:",
+            "import-library:nobody:top",
+        ] {
+            assert_eq!(ImportTarget::of_tag(other), None, "{other}");
+        }
+        assert_eq!(
+            ImportTarget::of_tag("import-library:insert-other:folder=not-an-id"),
+            None
+        );
         // The browsers that take a document's parts offer Import file…; the others don't.
         assert!(Owner::Insert.imports() && Owner::InsertView.imports() && Owner::Derived.imports());
         assert!(!Owner::Move.imports() && !Owner::VariableStudio.imports());

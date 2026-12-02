@@ -3819,6 +3819,7 @@ io-import-summary-parts = { $format } 파일: 파트 { $parts }개
 io-import-into-new = 새 문서로: "{ $name }"
 io-import-into-tabs = 이 문서의 새 탭으로
 io-import-into-library = 라이브러리의 새 문서로: "{ $name }" (바로 삽입 가능)
+io-import-into-library-in = 라이브러리의 "{ $place }"에 있는 새 문서로: "{ $name }" (바로 삽입 가능)
 io-import-parts-list = 파트: { $list }
 io-import-parts-list-more = 파트: { $list } 외 { $more }개
 io-import-as = 가져오기 방식

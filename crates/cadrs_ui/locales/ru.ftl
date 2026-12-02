@@ -3819,6 +3819,7 @@ io-import-summary-parts = Файл { $format }, деталей: { $parts }
 io-import-into-new = В новый документ «{ $name }»
 io-import-into-tabs = В новые вкладки этого документа
 io-import-into-library = В новый документ вашей библиотеки «{ $name }», готовый к вставке
+io-import-into-library-in = В новый документ вашей библиотеки «{ $name }» в «{ $place }», готовый к вставке
 io-import-parts-list = Детали: { $list }
 io-import-parts-list-more = Детали: { $list } и еще { $more }
 io-import-as = Импортировать как

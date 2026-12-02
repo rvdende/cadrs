@@ -3819,6 +3819,7 @@ io-import-summary-parts = { $format } ファイル：{ $parts } 個のパーツ
 io-import-into-new = 新しいドキュメント「{ $name }」へ
 io-import-into-tabs = このドキュメントの新しいタブへ
 io-import-into-library = ライブラリの新しいドキュメント「{ $name }」へ（すぐに挿入できます）
+io-import-into-library-in = ライブラリの「{ $place }」内の新しいドキュメント「{ $name }」へ（すぐに挿入できます）
 io-import-parts-list = パーツ：{ $list }
 io-import-parts-list-more = パーツ：{ $list }、ほか { $more } 個
 io-import-as = インポート形式

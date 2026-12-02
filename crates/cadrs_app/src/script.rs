@@ -175,7 +175,10 @@ impl Plugin for ScriptPlugin {
 /// - `cx`, `cy`, `cz` (mm): the centre of mass of all its parts, or of one: `cz Part 1`;
 /// - `sketch-curves`, `sketch-circles`, `sketch-patterns`: how many curves, circles and sketch
 ///   patterns (#346) the sketch being edited has;
-/// - `instances`: how many instances the shown Assembly has;
+/// - `instances`: how many instances the shown Assembly has; `drawing-views`: how many views
+///   the shown Drawing has, on all its sheets; `dialogs-open`: how many dialogs are open (the
+///   file picker is one); `library-documents`: how many documents the library has outside
+///   its trash;
 /// - `planes-shown`: how many of the default planes are shown; `plane-shown Front`: 1 if that
 ///   one (`Top`, `Front`, `Right`) is, else 0 (#204).
 /// - `menus-open`: how many menus are open (a submenu counts); `menu-typed`: how many
@@ -344,6 +347,25 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
             .and_then(|e| e.assembly_model())
             .map(|m| m.instances.len() as f64)
             .ok_or_else(|| "no Assembly is shown".into());
+    }
+    // Open dialogs (the file picker and the Import dialog are ones), the shown Drawing's
+    // views, and the library's documents that are not in the trash (#265).
+    if what == "dialogs-open" {
+        let mut q = world.query_filtered::<(), With<cadrs_ui::DialogRoot>>();
+        return Ok(q.iter(world).count() as f64);
+    }
+    if what == "drawing-views" {
+        return world
+            .get_resource::<ActiveDocument>()
+            .and_then(|d| d.active_element())
+            .and_then(|e| e.drawing_data())
+            .map(|d| d.sheets.iter().map(|s| s.views.len()).sum::<usize>() as f64)
+            .ok_or_else(|| "no Drawing is shown".into());
+    }
+    if what == "library-documents" {
+        let (lib, _) = world.resource::<crate::DocumentStore>().0.list();
+        let n = lib.entries.iter().filter(|e| e.meta.trashed.is_none());
+        return Ok(n.count() as f64);
     }
     if what == "features" {
         return world
