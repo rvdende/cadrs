@@ -75,13 +75,17 @@ pub enum PatternKind {
     /// angle turns clockwise). With `equal_spacing` (the usual) they are spread over `angle`
     /// degrees in all: a full turn spaces them evenly round the circle, a part turn puts the
     /// last one at `angle`. Without it `angle` is the turn from one instance to the next, as
-    /// the part Pattern's Equal spacing.
+    /// the part Pattern's Equal spacing. With `rotate` (the usual) each copy is the seed turned;
+    /// without it the copy keeps the seed's orientation and only moves, as far as the seed's
+    /// [`anchor`] goes round the centre.
     Circular {
         center: PointRef,
         count: u32,
         angle: f64,
         #[serde(default = "yes", skip_serializing_if = "is_true")]
         equal_spacing: bool,
+        #[serde(default = "yes", skip_serializing_if = "is_true")]
+        rotate: bool,
     },
 }
 
@@ -202,6 +206,7 @@ impl PatternKind {
                 count,
                 angle,
                 equal_spacing,
+                ..
             } => {
                 if count == 0 {
                     return Err("a pattern needs at least one instance".into());
@@ -281,8 +286,9 @@ impl PatternKind {
         (angle / gaps as f64).to_radians()
     }
 
-    /// Where instance `(i, j)` is, as the sketch is now.
-    pub fn transform(&self, s: &Sketch, i: u16, j: u16) -> Option<Transform> {
+    /// Where instance `(i, j)` is, as the sketch is now; `anchor` is where the seed's
+    /// [`anchor`] point is (what a circular pattern that keeps the seed's orientation moves by).
+    pub fn transform(&self, s: &Sketch, i: u16, j: u16, anchor: Option<Vec2>) -> Option<Transform> {
         let (i, j) = self.offset(i, j);
         match *self {
             PatternKind::Linear { first, second } => {
@@ -301,15 +307,20 @@ impl PatternKind {
                 count,
                 angle,
                 equal_spacing,
+                rotate,
             } => {
                 let c = match center {
                     PointRef::Origin => Vec2::ZERO,
                     PointRef::Point(p) => s.points.get(p)?.pos,
                 };
-                Some(Transform::Rotate {
+                let turn = Transform::Rotate {
                     center: c,
                     angle: Self::angle_step(count, angle, equal_spacing) * i,
-                })
+                };
+                match anchor {
+                    Some(a) if !rotate => Some(Transform::Translate(turn.apply(a) - a)),
+                    _ => Some(turn),
+                }
             }
         }
     }
@@ -333,6 +344,25 @@ impl PatternKind {
                 .collect(),
             PatternKind::Circular { .. } => Vec::new(),
         }
+    }
+}
+
+/// The seed's point a circular pattern that keeps the seed's orientation moves round the
+/// centre (each copy goes as far as it does): the first curve's centre (a circle, arc or
+/// ellipse), else its first point, else the first lone point. Its labels measure from the same
+/// place ([`Seed::at`]).
+pub fn anchor(s: &Sketch, curves: &[CurveId], points: &[PointId]) -> Option<PointId> {
+    let first = curves.iter().find(|c| s.curves.contains_key(**c));
+    match first.map(|c| (*c, s.curves[*c].kind)) {
+        Some((
+            _,
+            CurveKind::Circle { center, .. }
+            | CurveKind::Arc { center, .. }
+            | CurveKind::Ellipse { center, .. }
+            | CurveKind::EllipseArc { center, .. },
+        )) => Some(center),
+        Some((c, _)) => s.curve_points(c).first().copied(),
+        None => points.iter().find(|q| s.points.contains_key(**q)).copied(),
     }
 }
 
@@ -382,6 +412,31 @@ fn seeds_for(
     (seeds, lone)
 }
 
+/// What [`PatternKind::validate`] can't check without the seed: copies that keep the seed's
+/// orientation move as far as its anchor goes round the centre, so with the anchor on the
+/// centre they would all lie on the seed.
+fn check_seed(
+    s: &Sketch,
+    kind: &PatternKind,
+    curves: &[CurveId],
+    points: &[PointId],
+) -> Result<(), String> {
+    if let PatternKind::Circular {
+        center,
+        rotate: false,
+        ..
+    } = *kind
+        && let (Some(a), Some(c)) = (
+            anchor(s, curves, points),
+            crate::dimension::point_pos(s, center),
+        )
+        && s.pos(a).distance(c) < 1e-9
+    {
+        return Err("the instances would lie on each other".into());
+    }
+    Ok(())
+}
+
 /// Patterns `curves` and lone `points` as `kind` describes. Returns the new pattern.
 pub fn add(
     s: &mut Sketch,
@@ -394,6 +449,7 @@ pub fn add(
     if seeds.is_empty() && lone.is_empty() {
         return Err("nothing to pattern".into());
     }
+    check_seed(s, &kind, &seeds, &lone)?;
     let id = s.patterns.insert(SketchPattern {
         kind,
         curves: seeds,
@@ -415,6 +471,7 @@ pub fn edit(s: &mut Sketch, id: PatternId, kind: PatternKind) -> Result<(), Stri
     if seeds.is_empty() && lone.is_empty() {
         return Err("nothing to pattern".into());
     }
+    check_seed(s, &kind, &seeds, &lone)?;
     remove_instances(s, id);
     if let Some(p) = s.patterns.get_mut(id) {
         p.kind = kind;
@@ -489,9 +546,10 @@ fn build(s: &mut Sketch, id: PatternId) {
         .filter(|q| s.points.contains_key(*q))
         .collect();
     let fixed = p.kind.center_point();
+    let anchor = anchor(s, &seeds, &lone).map(|q| s.pos(q));
     let mut instances = Vec::new();
     for (i, j) in p.kind.steps() {
-        let Some(t) = p.kind.transform(s, i, j) else {
+        let Some(t) = p.kind.transform(s, i, j, anchor) else {
             continue;
         };
         let step = PatternStep { pattern: id, i, j };
@@ -866,6 +924,7 @@ fn turn(s: &Sketch, kind: &PatternKind, seed: &Seed, px: f64) -> Option<Turn> {
         count,
         angle,
         equal_spacing,
+        ..
     } = *kind
     else {
         return None;
@@ -1220,6 +1279,7 @@ mod tests {
             count: 4,
             angle: 360.0,
             equal_spacing: true,
+            rotate: true,
         };
         add(&mut s, kind, &[seed], &[]).unwrap();
         s.remove_curve(bolt);
@@ -1247,6 +1307,7 @@ mod tests {
             count: 3,
             angle: 0.0,
             equal_spacing: true,
+            rotate: true,
         };
         assert!(add(&mut s, circular, &[seed], &[]).is_err());
     }
@@ -1425,6 +1486,7 @@ mod tests {
             count: 4,
             angle: 30.0,
             equal_spacing,
+            rotate: true,
         };
         let id = add(&mut s, kind(false), &[seed], &[]).unwrap();
         assert_eq!(angles(&s), [0, 30, 60, 90]);
@@ -1440,6 +1502,7 @@ mod tests {
                 count,
                 angle,
                 equal_spacing,
+                rotate: true,
             };
             assert!(stacked.validate(&s).is_err(), "{stacked:?}");
         }
@@ -1449,6 +1512,7 @@ mod tests {
             count: 3,
             angle: 120.0,
             equal_spacing: false,
+            rotate: true,
         };
         assert!(thirds.validate(&s).is_ok());
         // The options are not written while they are the usual, and read as the usual.
@@ -1464,6 +1528,98 @@ mod tests {
             centered: false,
         };
         assert!(!ron::to_string(&plain).unwrap().contains("centered"));
+    }
+
+    /// #346: a circular pattern with Rotate instances cleared moves each copy round the centre
+    /// and keeps the seed's orientation (a vertical slot stays vertical all round), the copies
+    /// still follow the seed, and the option is written only when cleared.
+    #[test]
+    fn circular_copies_can_keep_the_seeds_orientation() {
+        let mut s = Sketch::new();
+        let slot = s.add_line(Vec2::new(10.0, -1.0), Vec2::new(10.0, 1.0));
+        let kind = |rotate| PatternKind::Circular {
+            center: PointRef::Origin,
+            count: 4,
+            angle: 360.0,
+            equal_spacing: true,
+            rotate,
+        };
+        // (dx, dy) of each line, and where its first end is, rounded.
+        let lines = |s: &Sketch| -> Vec<((i64, i64), (i64, i64))> {
+            let r = |v: f64| (v * 1e6).round() as i64;
+            let mut out: Vec<_> = s
+                .curves
+                .values()
+                .filter_map(|c| match c.kind {
+                    CurveKind::Line { a, b } => {
+                        let (a, b) = (s.pos(a), s.pos(b));
+                        Some(((r(b.x - a.x), r(b.y - a.y)), (r(a.x), r(a.y))))
+                    }
+                    _ => None,
+                })
+                .collect();
+            out.sort();
+            out
+        };
+        let id = add(&mut s, kind(false), &[slot], &[]).unwrap();
+        let got = lines(&s);
+        assert_eq!(got.len(), 4);
+        // Every copy vertical and 2 long, its first end turned 0°, 90°, 180°, 270° round the
+        // origin from (10, −1).
+        assert!(got.iter().all(|(d, _)| *d == (0, 2_000_000)), "{got:?}");
+        let mut ends: Vec<(i64, i64)> = got.iter().map(|g| g.1).collect();
+        ends.sort();
+        assert_eq!(
+            ends,
+            [
+                (-10_000_000, 1_000_000),
+                (-1_000_000, -10_000_000),
+                (1_000_000, 10_000_000),
+                (10_000_000, -1_000_000)
+            ]
+        );
+        // Turned (the usual), the copy at 90° lies across.
+        edit(&mut s, id, kind(true)).unwrap();
+        assert!(
+            lines(&s).iter().any(|(d, _)| *d == (-2_000_000, 0)),
+            "{:?}",
+            lines(&s)
+        );
+        edit(&mut s, id, kind(false)).unwrap();
+        // The seed tilted: every copy tilts the same way and keeps its length.
+        let CurveKind::Line { b, .. } = s.curves[slot].kind else {
+            unreachable!()
+        };
+        SketchOp::MovePoints {
+            moves: vec![(b, Vec2::new(11.0, 1.0))],
+        }
+        .apply(&mut s)
+        .unwrap();
+        let seed_d = {
+            let CurveKind::Line { a, b } = s.curves[slot].kind else {
+                unreachable!()
+            };
+            s.pos(b) - s.pos(a)
+        };
+        assert!(seed_d.x.abs() > 0.1, "the seed tilted: {seed_d:?}");
+        for c in s.patterns[id].copies() {
+            let CurveKind::Line { a, b } = s.curves[c].kind else {
+                unreachable!()
+            };
+            let d = s.pos(b) - s.pos(a);
+            assert!(d.distance(seed_d) < 1e-6, "{d:?} vs the seed's {seed_d:?}");
+        }
+        // A seed whose anchor is the centre would put every copy on it.
+        let mut t = Sketch::new();
+        let round = hole(&mut t, 0.0, 0.0);
+        assert!(add(&mut t, kind(false), &[round], &[]).is_err());
+        assert!(add(&mut t, kind(true), &[round], &[]).is_ok());
+        // Written only when cleared, and read back.
+        let text = ron::to_string(&kind(true)).unwrap();
+        assert!(!text.contains("rotate"), "{text}");
+        let text = ron::to_string(&kind(false)).unwrap();
+        assert!(text.contains("rotate"), "{text}");
+        assert_eq!(ron::from_str::<PatternKind>(&text).unwrap(), kind(false));
     }
 
     fn linear(count: u32, spacing: f64, second: Option<(u32, f64)>) -> PatternKind {
@@ -1515,6 +1671,7 @@ mod tests {
             count: 6,
             angle: 360.0,
             equal_spacing: true,
+            rotate: true,
         };
         assert_eq!(round.fields(), [Count { second: false }, Angle]);
         assert_eq!(round.value(Angle), Some(360.0));
@@ -1575,6 +1732,7 @@ mod tests {
             count: 4,
             angle: 360.0,
             equal_spacing: true,
+            rotate: true,
         };
         let id = add(&mut s, round, &[bolt], &[]).unwrap();
         set_field(&s, id, Angle, 90.0)
@@ -1649,6 +1807,7 @@ mod tests {
             count: 4,
             angle: 90.0,
             equal_spacing: true,
+            rotate: true,
         };
         let sweep = |k: &PatternKind| -> f64 {
             let lay = field_layout(&s, k, &sd, Angle, st).unwrap();
@@ -1764,6 +1923,7 @@ mod tests {
             count: 3,
             angle: 90.0,
             equal_spacing: false,
+            rotate: true,
         };
         let bolt = hole(&mut s, 30.0, 0.0);
         let sd = Seed::of(&s, &[bolt], &[]).unwrap();

@@ -1859,6 +1859,8 @@ sketch-pattern-entities = Entities to pattern
 sketch-pattern-entity-count = { $count } selected
 sketch-pattern-center = Center point
 sketch-pattern-edit = Edit pattern
+# A checkbox of the sketch's Circular pattern: on, each copy is the original turned round the centre; off, it keeps the original's orientation.
+sketch-pattern-rotate = Rotate instances
 # Sketch constraints: their names.
 sketch-constraint-coincident = Coincident
 sketch-constraint-concentric = Concentric

@@ -1220,6 +1220,7 @@ sketch-pattern-entities = パターン化するエンティティ
 sketch-pattern-entity-count = { $count } 個選択
 sketch-pattern-center = 中心点
 sketch-pattern-edit = パターンを編集
+sketch-pattern-rotate = インスタンスを回転
 sketch-constraint-coincident = 一致
 sketch-constraint-concentric = 同心
 sketch-constraint-parallel = 平行

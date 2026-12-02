@@ -381,6 +381,10 @@ pub enum Kind {
     /// `[p, q, c]` (coordinate `k`): `q − c − R(θ)(p − c)` (a circular sketch pattern's
     /// instance, turned `θ` radians round `c`, #346).
     PatternTurn(usize, f64),
+    /// `[p, q, c, r]` (coordinate `k`): `q − p − (R(θ)(r − c) − (r − c))`: `q` is `p` moved as
+    /// far as `r` goes turned `θ` round `c` (a circular sketch pattern's instance that keeps
+    /// the seed's orientation; `r` is the seed's anchor, #346).
+    PatternOrbit(usize, f64),
     /// `[side a…, side b…]`: the sum of the two sides' curvatures leaving their joint (G2: the
     /// curvature carries on through it, S12.14).
     Curvature(Kap, Kap),
@@ -450,6 +454,16 @@ impl Kind {
                     q.x - c.x - (d.x * cs - d.y * sn)
                 } else {
                     q.y - c.y - (d.x * sn + d.y * cs)
+                }
+            }
+            Kind::PatternOrbit(k, th) => {
+                let (p, q, c, r) = (pt(x, 0), pt(x, 2), pt(x, 4), pt(x, 6));
+                let d = r.sub(c);
+                let (sn, cs) = th.sin_cos();
+                if k == 0 {
+                    q.x - p.x - (d.x * cs - d.y * sn - d.x)
+                } else {
+                    q.y - p.y - (d.x * sn + d.y * cs - d.y)
                 }
             }
             Kind::Midpoint => x[0] - (x[1] + x[2]) * 0.5,
@@ -1309,6 +1323,7 @@ impl System {
                         count,
                         angle,
                         equal_spacing,
+                        rotate,
                     } => {
                         if let PointRef::Point(c) = center
                             && !s.points.contains_key(c)
@@ -1318,9 +1333,26 @@ impl System {
                         let th =
                             crate::pattern::PatternKind::angle_step(count, angle, equal_spacing)
                                 * off.0;
-                        let inputs = [pa, pb, self.point(s, center).to_vec()].concat();
-                        for k in 0..2 {
-                            self.push(Kind::PatternTurn(k, th), inputs.clone(), src);
+                        let c = self.point(s, center).to_vec();
+                        // Keeping the seed's orientation, every copy moves as the seed's anchor
+                        // does.
+                        let anchor = (!rotate)
+                            .then(|| crate::pattern::anchor(s, &pat.curves, &pat.points))
+                            .flatten();
+                        match anchor {
+                            Some(r) => {
+                                let r = self.point(s, PointRef::Point(r)).to_vec();
+                                let inputs = [pa, pb, c, r].concat();
+                                for k in 0..2 {
+                                    self.push(Kind::PatternOrbit(k, th), inputs.clone(), src);
+                                }
+                            }
+                            None => {
+                                let inputs = [pa, pb, c].concat();
+                                for k in 0..2 {
+                                    self.push(Kind::PatternTurn(k, th), inputs.clone(), src);
+                                }
+                            }
                         }
                     }
                 }

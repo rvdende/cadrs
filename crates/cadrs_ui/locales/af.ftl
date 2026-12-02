@@ -1220,6 +1220,7 @@ sketch-pattern-entities = Entiteite om te herhaal
 sketch-pattern-entity-count = { $count } gekies
 sketch-pattern-center = Middelpunt
 sketch-pattern-edit = Wysig patroon
+sketch-pattern-rotate = Draai instansies
 sketch-constraint-coincident = Samevallend
 sketch-constraint-concentric = Konsentries
 sketch-constraint-parallel = Parallel

@@ -3449,6 +3449,8 @@ fn make_native(
                 (step * (count - 1) as f64).to_degrees()
             },
             equal_spacing: true,
+            // (Onshape turns the copies with the pattern.)
+            rotate: true,
         },
     };
     let seeds: Vec<CurveId> = n.seeds.iter().map(|x| x.1).collect();

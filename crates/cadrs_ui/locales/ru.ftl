@@ -1220,6 +1220,7 @@ sketch-pattern-entities = Объекты массива
 sketch-pattern-entity-count = Выбрано: { $count }
 sketch-pattern-center = Центральная точка
 sketch-pattern-edit = Изменить массив
+sketch-pattern-rotate = Поворачивать экземпляры
 sketch-constraint-coincident = Совпадение
 sketch-constraint-concentric = Концентричность
 sketch-constraint-parallel = Параллельность

@@ -120,6 +120,8 @@ pub struct Draft {
     pub angle: f64,
     /// The angle is the whole span (the usual), not the turn between instances.
     pub equal_spacing: bool,
+    /// The copies are the seed turned (the usual); cleared, they keep its orientation.
+    pub rotate: bool,
 }
 
 impl Draft {
@@ -155,6 +157,7 @@ impl Draft {
             count: 3,
             angle: 360.0,
             equal_spacing: true,
+            rotate: true,
         }
     }
 
@@ -175,12 +178,14 @@ impl Draft {
                 count,
                 angle,
                 equal_spacing,
+                rotate,
             } => {
                 d.circular = true;
                 d.center = center;
                 d.count = count;
                 d.angle = angle;
                 d.equal_spacing = equal_spacing;
+                d.rotate = rotate;
             }
         }
         Some(d)
@@ -193,6 +198,7 @@ impl Draft {
                 count: self.count.max(1),
                 angle: self.angle,
                 equal_spacing: self.equal_spacing,
+                rotate: self.rotate,
             }
         } else {
             PatternKind::Linear {
@@ -598,6 +604,12 @@ fn dialog(t: &Theme, d: &Draft) -> impl Bundle {
                     .checked(d.equal_spacing)
                     .build(&tb),
                 );
+                // Cleared, each copy keeps the original's orientation and only moves round.
+                b.spawn(
+                    OptionRow::new("sketch-pattern-rotate", tr("sketch-pattern-rotate"))
+                        .checked(d.rotate)
+                        .build(&tb),
+                );
             } else {
                 b.spawn(
                     SelectionList::new("sketch-pattern-direction")
@@ -761,7 +773,16 @@ pub fn accept(world: &mut World) {
     let target = world
         .get_resource::<SketchSession>()
         .map(|s| (s.element, s.feature));
-    if let (Some(op), Some(target)) = (op, target) {
+    // An existing pattern accepted as it was opened is no edit (and no undo step).
+    let unchanged = match &op {
+        Some(SketchOp::EditPattern { id, kind }) => crate::sketch_tools::world_sketch(world)
+            .and_then(|s| s.patterns.get(*id))
+            .is_some_and(|p| p.kind == *kind),
+        _ => false,
+    };
+    if let (Some(op), Some(target)) = (op, target)
+        && !unchanged
+    {
         crate::sketch_tools::execute_now(world, target, op);
     }
     finish(world);
@@ -821,7 +842,8 @@ fn on_number(ev: On<NumberFieldCommit>, q: Query<&Name>, mut state: ResMut<Patte
     }
 }
 
-/// An option ticked or cleared: Centered (each direction's) and Equal spacing.
+/// An option ticked or cleared: Centered (each direction's), Equal spacing and Rotate
+/// instances.
 fn on_checkbox(ev: On<CheckboxChange>, q: Query<&Name>, mut state: ResMut<PatternTool>) {
     let Ok(name) = q.get(ev.entity) else {
         return;
@@ -833,6 +855,7 @@ fn on_checkbox(ev: On<CheckboxChange>, q: Query<&Name>, mut state: ResMut<Patter
         "sketch-pattern-centered-checkbox" => d.first.centered = ev.checked,
         "sketch-pattern-centered-2-checkbox" => d.second.centered = ev.checked,
         "sketch-pattern-equal-spacing-checkbox" => d.set_equal_spacing(ev.checked),
+        "sketch-pattern-rotate-checkbox" => d.rotate = ev.checked,
         _ => {}
     }
 }
@@ -1488,7 +1511,7 @@ mod tests {
     /// the seed, the angle is the whole span), go into the pattern, and come back when the
     /// dialog opens on it.
     #[test]
-    fn the_draft_keeps_centered_and_equal_spacing() {
+    fn the_draft_keeps_its_options() {
         let mut s = Sketch::new();
         SketchOp::AddCircle {
             center: Vec2::new(10.0, 0.0),
@@ -1531,5 +1554,15 @@ mod tests {
         let back = Draft::of_pattern(&s, id).unwrap();
         assert!(back.circular && !back.equal_spacing);
         assert_eq!(back.kind(), s.patterns[id].kind);
+
+        // Rotate instances is on for a new pattern, and cleared it stays cleared when the
+        // pattern is opened again.
+        assert!(back.rotate);
+        let mut k = back;
+        k.rotate = false;
+        k.op().unwrap().apply(&mut s).unwrap();
+        let again = Draft::of_pattern(&s, id).unwrap();
+        assert!(!again.rotate);
+        assert_eq!(again.kind(), s.patterns[id].kind);
     }
 }
