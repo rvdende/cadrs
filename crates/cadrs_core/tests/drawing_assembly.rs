@@ -637,3 +637,51 @@ fn print_ex2_bom_columns() {
     }
     println!("resized cols {:?} lines {:?}", r.cols, lines);
 }
+
+/// #267: a section view of an assembly is cut, and the faces the cut leaves are hatched (it
+/// was the whole assembly, uncut, with no hatch).
+#[test]
+fn an_assembly_s_section_is_cut_and_hatched() {
+    let doc = ex2_doc();
+    let state = AssemblyState::of(&doc, ua::ASSEMBLY).unwrap();
+    let front = View::base(
+        ObjectRef {
+            element: ua::ASSEMBLY.0,
+            part: None,
+        },
+        NamedView::Front,
+        Scale::new(1, 1),
+        [100.0, 100.0],
+    );
+    let whole = da::project(&state, &front).unwrap();
+    assert!(whole.hatch.is_empty());
+    // A vertical line through the middle of the view, looked at from its right.
+    let (lo, hi) = whole.bounds.expect("the assembly has an extent");
+    let x = (lo[0] + hi[0]) / 2.0;
+    let s = cadrs_drawing::view_kinds::section_view(
+        &front,
+        [x, lo[1] - 50.0],
+        [x, hi[1] + 50.0],
+        [400.0, 100.0],
+        cadrs_drawing::Projection::Third,
+        "A",
+    )
+    .unwrap();
+    let g = da::project(&state, &s).expect("the section projects");
+    assert!(!g.hatch.is_empty(), "the cut faces are hatched");
+    let area = |l: &Vec<[f64; 2]>| {
+        (0..l.len())
+            .map(|i| {
+                let (p, q) = (l[i], l[(i + 1) % l.len()]);
+                p[0] * q[1] - q[0] * p[1]
+            })
+            .sum::<f64>()
+            .abs()
+            / 2.0
+    };
+    assert!(
+        g.hatch.iter().map(area).sum::<f64>() > 1.0,
+        "hatch of some area"
+    );
+    assert!(!g.parts.is_empty(), "something is left of it");
+}

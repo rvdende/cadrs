@@ -378,7 +378,7 @@ impl ViewCache {
                 part: None,
                 frame: v.frame.key(),
                 shaded: v.shaded,
-                cut: 0,
+                cut: cut_hash(v),
                 intersections: v.part_intersections,
                 flat: false,
             });
@@ -418,7 +418,7 @@ impl ViewCache {
             part: None,
             frame: v.frame.key(),
             shaded: v.shaded,
-            cut: 0,
+            cut: cut_hash(v),
             intersections: v.part_intersections,
             flat: false,
         }

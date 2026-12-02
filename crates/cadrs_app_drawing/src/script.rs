@@ -89,6 +89,12 @@ fn section(world: &World, field: &str, part: Option<&str>, query: &str) -> Resul
             .and_then(|l| l.cut.as_ref())
             .map(|c| c.depth)
             .ok_or_else(|| "the section's line is not being dragged".into()),
+        // (How many outlines of cut material the section, as drawn now, hatches.)
+        "hatch" => world
+            .get_resource::<crate::views::ViewCache>()
+            .and_then(|c| c.geometry(view))
+            .map(|g| g.hatch.len() as f64)
+            .ok_or_else(|| "the section isn't drawn yet".into()),
         "held" => Ok(line.ends.iter().flatten().count() as f64),
         // (1 while the line is held through a point of the parent's geometry.)
         "through" => Ok(f64::from(line.through.is_some())),
