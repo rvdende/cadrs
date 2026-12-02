@@ -40,7 +40,7 @@ use bevy::prelude::*;
 use bevy::text::FontWeight;
 use bevy::ui_widgets::Activate;
 use cadrs_core::derived::{
-    AddDerived, DerivedBoard, DerivedFeature, DerivedPlacement, DerivedSelection, SetDerived,
+    self, AddDerived, DerivedBoard, DerivedFeature, DerivedPlacement, DerivedSelection, SetDerived,
 };
 use cadrs_core::external::{RefAt, SourceRef};
 use cadrs_core::mate::{ConnectorOrigin, ConnectorRef};
@@ -65,6 +65,7 @@ impl Plugin for DerivedPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<DerivedOpen>()
             .init_resource::<ComponentsOpen>()
+            .init_resource::<DerivedFoldersClosed>()
             .add_observer(on_board_view_segment)
             .add_systems(
                 Update,
@@ -94,7 +95,8 @@ impl Plugin for DerivedPlugin {
             .add_observer(on_list_activate)
             .add_observer(on_list_remove)
             .add_observer(on_child_eye)
-            .add_observer(on_components_disclosure);
+            .add_observer(on_components_disclosure)
+            .add_observer(on_folder_disclosure);
     }
 }
 
@@ -2104,16 +2106,21 @@ fn sync_source_list(world: &mut World, mut last: Local<Option<(Browse, u64)>>) {
 // ---------------------------------------------------------------------------------------------
 // The Feature list
 
-/// A Derived row's children (DV3.5): what the rebuild brought in, with names. A derived board
-/// lists each copy's board, then a row that switches it
-/// between its 3D model and its layout (`view`), then "Components (n)", open (`components_open`)
-/// with the components under it.
+/// A Derived row's children (DV3.5): what the rebuild brought in, with names, each with how far
+/// it is indented. Grouped in the source's own folders (its Parts list folders for the parts,
+/// its Feature list folders for the sketches, planes and mate connectors), each a row of its
+/// own that opens and closes (`closed`: the folders closed here), as in the source (#453). A
+/// derived board lists each copy's board, then a row that switches it between its 3D model and
+/// its layout (`view`), then "Components (n)", open (`components_open`) with the components
+/// under it.
 pub fn children(
     cache: &crate::parts::PartCache,
+    d: &DerivedFeature,
     feature: FeatureId,
     view: Option<BoardView>,
     components_open: bool,
-) -> Vec<(DerivedChild, String, &'static str)> {
+    closed: &HashSet<(FeatureId, FeatureId)>,
+) -> Vec<(DerivedChild, String, &'static str, u8)> {
     let Some(out) = cache.derived.get(&feature) else {
         return Vec::new();
     };
@@ -2128,7 +2135,7 @@ pub fn children(
     if let Some(view) = view {
         for b in &out.boards {
             if let Some(n) = name(&b.part) {
-                v.push((DerivedChild::Part(b.part), n, "pcb-studio"));
+                v.push((DerivedChild::Part(b.part), n, "pcb-studio", 0));
             }
         }
         v.push((
@@ -2139,6 +2146,7 @@ pub fn children(
             } else {
                 "board-3d"
             },
+            0,
         ));
         if !out.footprints.is_empty() {
             // (Short: the row has its eye and chevron too.)
@@ -2149,32 +2157,162 @@ pub fn children(
                     &[("count", &out.footprints.len().to_string())],
                 ),
                 "chip",
+                0,
             ));
             if components_open {
                 for (p, _) in &out.footprints {
                     if let Some(n) = name(p) {
-                        v.push((DerivedChild::Component(*p), n, "chip"));
+                        v.push((DerivedChild::Component(*p), n, "chip", 1));
                     }
                 }
             }
         }
-    } else {
-        for p in &out.parts {
-            if let Some(n) = name(p) {
-                v.push((DerivedChild::Part(*p), n, "part"));
-            }
+        return v;
+    }
+    // Each copy's id of a source part or feature.
+    let copies = d.locations.len().max(1);
+    let part_ids =
+        |sp: PartId| -> Vec<PartId> { (0..copies).map(|k| d.part_of(feature, sp, k)).collect() };
+    let entity_ids = |sf: FeatureId| -> Vec<FeatureId> {
+        (0..copies)
+            .map(|k| derived::derived_entity(feature, sf, k))
+            .collect()
+    };
+    // A folder's row, then (open) its members; nothing for a folder none of whose members
+    // came in.
+    let folder = |v: &mut Vec<_>, id: FeatureId, label: &str, members: Vec<_>| {
+        if members.is_empty() {
+            return;
+        }
+        let open = !closed.contains(&(feature, id));
+        v.push((
+            DerivedChild::Folder(feature, id),
+            label.to_string(),
+            "folder",
+            0,
+        ));
+        if open {
+            v.extend(members);
+        }
+    };
+    // Parts, in the source's Parts list folders, then the rest.
+    let mut placed: HashSet<PartId> = HashSet::new();
+    for pf in &d.part_folders {
+        let ids: Vec<PartId> = pf.parts.iter().flat_map(|p| part_ids(*p)).collect();
+        let members: Vec<_> = out
+            .parts
+            .iter()
+            .filter(|p| ids.contains(p))
+            .filter_map(|p| {
+                placed.insert(*p);
+                name(p).map(|n| (DerivedChild::Part(*p), n, "part", 1))
+            })
+            .collect();
+        folder(&mut v, pf.id, &pf.name, members);
+    }
+    for p in out.parts.iter().filter(|p| !placed.contains(p)) {
+        if let Some(n) = name(p) {
+            v.push((DerivedChild::Part(*p), n, "part", 0));
         }
     }
-    for (id, n) in &out.sketches {
-        v.push((DerivedChild::Sketch(*id), n.clone(), "sketch"));
+    // Sketches, planes and mate connectors, in the source's Feature list folders, then the rest.
+    let entities: Vec<(DerivedChild, &String, &'static str)> = out
+        .sketches
+        .iter()
+        .map(|(id, n)| (DerivedChild::Sketch(*id), n, "sketch"))
+        .chain(
+            out.planes
+                .iter()
+                .map(|(id, n)| (DerivedChild::Plane(*id), n, "plane")),
+        )
+        .chain(
+            out.connectors
+                .iter()
+                .map(|(id, n)| (DerivedChild::Connector(*id), n, "mate-connector")),
+        )
+        .collect();
+    let id_of = |c: &DerivedChild| match c {
+        DerivedChild::Sketch(s) | DerivedChild::Plane(s) | DerivedChild::Connector(s) => Some(*s),
+        _ => None,
+    };
+    let mut placed: HashSet<FeatureId> = HashSet::new();
+    for ff in &d.folders {
+        let ids: Vec<FeatureId> = ff.features.iter().flat_map(|f| entity_ids(*f)).collect();
+        let members: Vec<_> = entities
+            .iter()
+            .filter(|(c, ..)| id_of(c).is_some_and(|s| ids.contains(&s)))
+            .map(|(c, n, i)| {
+                placed.extend(id_of(c));
+                (*c, (*n).clone(), *i, 1)
+            })
+            .collect();
+        folder(&mut v, ff.id, &ff.name, members);
     }
-    for (id, n) in &out.planes {
-        v.push((DerivedChild::Plane(*id), n.clone(), "plane"));
-    }
-    for (id, n) in &out.connectors {
-        v.push((DerivedChild::Connector(*id), n.clone(), "mate-connector"));
+    for (c, n, i) in &entities {
+        if !id_of(c).is_some_and(|s| placed.contains(&s)) {
+            v.push((*c, (*n).clone(), *i, 0));
+        }
     }
     v
+}
+
+/// What a closed Derived row brought in, by kind: its icon and how many, and the whole in words
+/// ("12 parts · 13 sketches · 1 plane") for its tooltip, so it shows without opening the row
+/// (#453). Nothing when nothing came in.
+pub fn summary(
+    cache: &crate::parts::PartCache,
+    feature: FeatureId,
+) -> (Vec<(&'static str, usize)>, String) {
+    let Some(out) = cache.derived.get(&feature) else {
+        return (Vec::new(), String::new());
+    };
+    let kinds: Vec<(&'static str, &'static str, usize)> = [
+        ("part", "view-derived-summary-parts", out.parts.len()),
+        (
+            "sketch",
+            "view-derived-summary-sketches",
+            out.sketches.len(),
+        ),
+        ("plane", "view-derived-summary-planes", out.planes.len()),
+        (
+            "mate-connector",
+            "view-derived-summary-connectors",
+            out.connectors.len(),
+        ),
+    ]
+    .into_iter()
+    .filter(|(.., n)| *n > 0)
+    .collect();
+    let words = kinds
+        .iter()
+        .map(|(_, key, n)| {
+            let form = if *n == 1 { "one" } else { "many" };
+            tr_with(&format!("{key}-{form}"), &[("count", &n.to_string())])
+        })
+        .collect::<Vec<_>>()
+        .join(" · ");
+    (kinds.into_iter().map(|(i, _, n)| (i, n)).collect(), words)
+}
+
+/// The source folders closed under Derived rows in the Feature list: (feature, folder). They
+/// start open.
+#[derive(Resource, Debug, Default, Clone, PartialEq)]
+pub struct DerivedFoldersClosed(pub HashSet<(FeatureId, FeatureId)>);
+
+/// A source folder's chevron under a Derived row.
+fn on_folder_disclosure(
+    ev: On<cadrs_ui::TreeToggle>,
+    q: Query<&DerivedChild>,
+    mut commands: Commands,
+) {
+    if let Ok(DerivedChild::Folder(f, id)) = q.get(ev.entity).copied() {
+        commands.queue(move |world: &mut World| {
+            let mut c = world.resource_mut::<DerivedFoldersClosed>();
+            if !c.0.remove(&(f, id)) {
+                c.0.insert((f, id));
+            }
+        });
+    }
 }
 
 /// A child row of a Derived feature in the Feature list.
@@ -2190,6 +2328,8 @@ pub enum DerivedChild {
     Components(FeatureId),
     /// A derived board's component (under its group).
     Component(PartId),
+    /// A folder of the source's (the Derived feature, the folder), its members under it.
+    Folder(FeatureId, FeatureId),
 }
 
 /// Derived boards whose "Components (n)" group is open in the Feature list.
@@ -2795,5 +2935,90 @@ pub fn script(world: &mut World, arg: &str) {
             }
         }
         other => warn!("derived: unknown set-up {other:?}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cadrs_core::derived::{DerivedOutput, derived_entity};
+    use cadrs_core::document::FeatureFolder;
+
+    const DERIVED: FeatureId = FeatureId::from_u128(0x0453_0000_0000_0000_0000_0000_0000_0010);
+    const FOLDER: FeatureId = FeatureId::from_u128(0x0453_0000_0000_0000_0000_0000_0000_0011);
+    const S1: FeatureId = FeatureId::from_u128(0x0453_0000_0000_0000_0000_0000_0000_0012);
+    const S2: FeatureId = FeatureId::from_u128(0x0453_0000_0000_0000_0000_0000_0000_0013);
+    const P1: FeatureId = FeatureId::from_u128(0x0453_0000_0000_0000_0000_0000_0000_0014);
+
+    /// The source's "Holes" folder holds Sketch 1; Sketch 2 and Plane 1 are outside folders.
+    fn setup() -> (crate::parts::PartCache, DerivedFeature) {
+        let d = DerivedFeature {
+            folders: vec![FeatureFolder {
+                id: FOLDER,
+                name: "Holes".into(),
+                features: vec![S1],
+                open: false,
+            }],
+            ..DerivedFeature::default()
+        };
+        let mut cache = crate::parts::PartCache::default();
+        cache.derived.insert(
+            DERIVED,
+            DerivedOutput {
+                sketches: vec![
+                    (derived_entity(DERIVED, S1, 0), "Sketch 1".into()),
+                    (derived_entity(DERIVED, S2, 0), "Sketch 2".into()),
+                ],
+                planes: vec![(derived_entity(DERIVED, P1, 0), "Plane 1".into())],
+                ..DerivedOutput::default()
+            },
+        );
+        (cache, d)
+    }
+
+    /// A Derived row's children are grouped in the source's folders, each folder a row that
+    /// opens and closes, its members indented under it (#453).
+    #[test]
+    fn children_keep_the_sources_folders() {
+        let (cache, d) = setup();
+        let rows = |closed: &HashSet<(FeatureId, FeatureId)>| -> Vec<(String, u8)> {
+            children(&cache, &d, DERIVED, None, false, closed)
+                .into_iter()
+                .map(|(_, n, _, depth)| (n, depth))
+                .collect()
+        };
+        let open = rows(&HashSet::new());
+        assert_eq!(
+            open,
+            vec![
+                ("Holes".to_string(), 0),
+                ("Sketch 1".to_string(), 1),
+                ("Sketch 2".to_string(), 0),
+                ("Plane 1".to_string(), 0),
+            ]
+        );
+        let closed = rows(&HashSet::from([(DERIVED, FOLDER)]));
+        assert_eq!(
+            closed,
+            vec![
+                ("Holes".to_string(), 0),
+                ("Sketch 2".to_string(), 0),
+                ("Plane 1".to_string(), 0),
+            ]
+        );
+    }
+
+    /// A closed Derived row says what it brought in.
+    #[test]
+    fn a_closed_row_counts_what_came_in() {
+        let (cache, _) = setup();
+        assert_eq!(
+            summary(&cache, DERIVED),
+            (
+                vec![("sketch", 2), ("plane", 1)],
+                "2 sketches · 1 plane".to_string()
+            )
+        );
+        assert_eq!(summary(&cache, FOLDER), (Vec::new(), String::new()));
     }
 }

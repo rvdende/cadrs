@@ -998,6 +998,14 @@ view-derived-heading-studios = Part Studio
 view-derived-derive-named = { $name }を派生
 view-derived-board-view = 表示
 view-derived-components-count = パーツ ({ $count })
+view-derived-summary-parts-one = 部品 1
+view-derived-summary-parts-many = 部品 { $count }
+view-derived-summary-sketches-one = スケッチ 1
+view-derived-summary-sketches-many = スケッチ { $count }
+view-derived-summary-planes-one = 平面 1
+view-derived-summary-planes-many = 平面 { $count }
+view-derived-summary-connectors-one = 合致コネクタ 1
+view-derived-summary-connectors-many = 合致コネクタ { $count }
 
 ## crates/cadrs_app/src/feature_folders.rs
 view-folder-toggle = フォルダーを開く/閉じる
