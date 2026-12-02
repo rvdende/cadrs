@@ -1683,26 +1683,143 @@ fn meridians(
         }
         return;
     }
-    for j in 0..profile.len() - 1 {
-        let (a, b) = (profile[j], profile[j + 1]);
-        let nm = normalize(add(a.1, b.1));
-        let mut run = out.rulings.last().map_or(0, |r| r.run + 1);
-        let mut prev: Option<f64> = None;
-        for (k, &t) in angles.iter().enumerate() {
-            let again = closed && k + 1 == angles.len();
-            if prev.is_some_and(|p| (t - p).abs() > 1.5 * step && !again) {
-                run += 1;
-            }
-            prev = Some(t);
-            let theta = rv.start + sign * t;
-            out.rulings.push(Ruling {
-                start: rv.turn_point(a.0, theta),
-                end: rv.turn_point(b.0, theta),
-                normal: rv.turn(nm, theta),
-                face: face_index,
-                run,
-            });
+    // A cone or cylinder: a ruling at each angle, as much of the profile's line as the face
+    // reaches there (a slot cut through leaves the rulings beside it short, or in two runs).
+    // Where the face is, as a grid's: the line in `PARTS` pieces, so a ruling's ends are found
+    // to a part in `PARTS * GridCover::SUB` of it.
+    const PARTS: usize = 32;
+    let (a, b) = (profile[0], profile[1]);
+    let nm = normalize(add(a.1, b.1));
+    let on_line = |u: f64| add(a.0, scale(sub(b.0, a.0), u));
+    let fine: Vec<(Vec3, Vec3)> = (0..=PARTS)
+        .map(|k| (on_line(k as f64 / PARTS as f64), nm))
+        .collect();
+    let place = MeridianPlace::new(&fine, rv);
+    let at: std::collections::HashMap<usize, (Option<f64>, f64)> = verts
+        .iter()
+        .map(|&v| {
+            let (radius, along) = place.along(pos[v]);
+            // On the axis (a cone's tip) a point has no angle of its own.
+            let t = (radius > 1e-9).then(|| rel(angle(pos[v])));
+            (v, (t, along))
+        })
+        .collect();
+    // Each angle's column of that grid (the angles are whole steps apart).
+    let first = angles[0];
+    let column = |k: usize| {
+        if closed && k + 1 == angles.len() {
+            n
+        } else {
+            ((angles[k] - first) / step).round() as usize
         }
+    };
+    let columns = column(angles.len() - 1) + 1;
+    let cover = grid_cover(tris, &at, first, step, columns, PARTS + 1, false);
+    // The stretches of the line the face is on at a column, by its samples either side of the
+    // column: one where the face is whole, none where it isn't, two where a cut crosses the
+    // line and leaves it on both sides.
+    let stretches = |cover: &GridCover, x: usize| -> Vec<(f64, f64)> {
+        const SUB: usize = GridCover::SUB;
+        let samples = PARTS * SUB;
+        let edge = 0.5 / SUB as f64;
+        let on = |s: usize| {
+            let (j, v) = (s / SUB, (s % SUB) as f64 / SUB as f64 + edge);
+            (x > 0 && cover.at((x - 1) * PARTS + j, 1.0 - edge, v))
+                || (x + 1 < columns && cover.at(x * PARTS + j, edge, v))
+        };
+        let mut found = Vec::new();
+        let mut s = 0;
+        while s < samples {
+            if !on(s) {
+                s += 1;
+                continue;
+            }
+            let from = s;
+            while s < samples && on(s) {
+                s += 1;
+            }
+            found.push((from as f64 / samples as f64, s as f64 / samples as f64));
+        }
+        found
+    };
+    // Rulings follow one another in a run where their stretches overlap from one angle to the
+    // next. Where a stretch splits in two, or two join, the ruling they share is in both runs,
+    // so a silhouette between it and either is found.
+    struct Run {
+        rulings: Vec<Ruling>,
+        /// The last ruling's stretch, while the next angle may still follow it.
+        open: Option<(f64, f64)>,
+    }
+    let mut runs: Vec<Run> = Vec::new();
+    let mut prev: Option<f64> = None;
+    for (k, &t) in angles.iter().enumerate() {
+        let again = closed && k + 1 == angles.len();
+        if prev.is_some_and(|p| (t - p).abs() > 1.5 * step && !again) {
+            runs.iter_mut().for_each(|r| r.open = None);
+        }
+        prev = Some(t);
+        let theta = rv.start + sign * t;
+        let ruling = |(lo, hi): (f64, f64)| Ruling {
+            start: rv.turn_point(on_line(lo), theta),
+            end: rv.turn_point(on_line(hi), theta),
+            normal: rv.turn(nm, theta),
+            face: face_index,
+            // Numbered once all are known.
+            run: 0,
+        };
+        let here = match &cover {
+            None => vec![(0.0, 1.0)],
+            Some(cover) => stretches(cover, column(k)),
+        };
+        let overlap = |a: (f64, f64), b: (f64, f64)| a.0 < b.1 && b.0 < a.1;
+        let before: Vec<Option<(f64, f64)>> = runs.iter().map(|r| r.open).collect();
+        let mut followed = vec![false; runs.len()];
+        for &s in &here {
+            let from: Vec<usize> = (0..before.len())
+                .filter(|i| before[*i].is_some_and(|b| overlap(b, s)))
+                .collect();
+            match from.iter().find(|i| !followed[**i]) {
+                Some(&i) => {
+                    followed[i] = true;
+                    runs[i].rulings.push(ruling(s));
+                    runs[i].open = Some(s);
+                }
+                None => {
+                    // A new run: from the ruling it split from, if there is one.
+                    let mut rulings: Vec<Ruling> = from
+                        .first()
+                        .and_then(|i| {
+                            let at = runs[*i].rulings.len() - 2;
+                            runs[*i].rulings.get(at).copied()
+                        })
+                        .into_iter()
+                        .collect();
+                    rulings.push(ruling(s));
+                    runs.push(Run {
+                        rulings,
+                        open: Some(s),
+                    });
+                }
+            }
+        }
+        // A run nothing followed ends: with the ruling it joined, if it met one.
+        for i in 0..before.len() {
+            if followed[i] {
+                continue;
+            }
+            if let Some(joined) = before[i].and_then(|b| here.iter().find(|s| overlap(b, **s))) {
+                runs[i].rulings.push(ruling(*joined));
+            }
+            runs[i].open = None;
+        }
+    }
+    let base = out.rulings.last().map_or(0, |r| r.run + 1);
+    for (i, run) in runs.into_iter().enumerate() {
+        out.rulings.extend(
+            run.rulings
+                .into_iter()
+                .map(|r| Ruling { run: base + i, ..r }),
+        );
     }
 }
 

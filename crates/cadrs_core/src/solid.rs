@@ -613,7 +613,7 @@ impl GridCover {
 
     /// Whether the face is at (`a`, `b`) of cell `cell` (each from 0 to 1: `a` from the cell's
     /// first row to its second, `b` along the row).
-    fn at(&self, cell: usize, a: f64, b: f64) -> bool {
+    pub(crate) fn at(&self, cell: usize, a: f64, b: f64) -> bool {
         match self.cells.get(cell).copied() {
             None | Some(Self::NONE) => false,
             Some(Self::ALL) => true,
