@@ -221,6 +221,11 @@ jobs:
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      # So the fontconfig build script, and Bevy's text and UI crates with it, aren't built
+      # again on every runner (the script says why, and what it checks first).
+      - name: The cache is newer than the runner
+        run: tools/ci/cache_is_current.sh
+
       # With the kernel's `testkit`, which the tests' dev-dependencies turn on: the kernel and
       # what is built on it are then the same build for the tests below, not built twice.
       # Not on pull requests: the tests below build what they need, without the app's binary.
@@ -291,6 +296,11 @@ jobs:
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
           key: scenarios
+
+      # So the fontconfig build script, and Bevy's text and UI crates with it, aren't built
+      # again on every runner (the script says why, and what it checks first).
+      - name: The cache is newer than the runner
+        run: tools/ci/cache_is_current.sh
 
       - name: Build
         run: cargo test -r -p cadrs --no-default-features -F app-tests,gpu,profiler --test scenarios --no-run
