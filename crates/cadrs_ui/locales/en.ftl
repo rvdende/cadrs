@@ -1576,6 +1576,14 @@ view-derived-derive-named = Derive { $name }
 view-derived-board-view = View
 # A row of the feature list: the board's components; { $count } is how many.
 view-derived-components-count = Parts ({ $count })
+view-derived-summary-parts-one = 1 part
+view-derived-summary-parts-many = { $count } parts
+view-derived-summary-sketches-one = 1 sketch
+view-derived-summary-sketches-many = { $count } sketches
+view-derived-summary-planes-one = 1 plane
+view-derived-summary-planes-many = { $count } planes
+view-derived-summary-connectors-one = 1 mate connector
+view-derived-summary-connectors-many = { $count } mate connectors
 
 ## crates/cadrs_app/src/feature_folders.rs
 # A folder's context menu (feature list and parts list).

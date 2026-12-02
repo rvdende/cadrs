@@ -779,10 +779,14 @@ fn draw_sketches(
     for f in features.iter().chain(parts.derived_sketches.iter()) {
         let Some(sk) = f.sketch() else { continue };
         let Some(plane) = sk.plane else { continue };
+        // Its row hovered in the Feature list (a Derived feature's child too): drawn whole in
+        // orange over everything, hidden or not, so a sketch under a part's face (as most a
+        // Derived feature brings in are) shows where it is (#453).
+        let row_hovered = plane_highlight.list == Some(crate::viewport::Pick::Feature(f.id));
         // Sketches an extrude used are hidden (`screens/24`); sketches on a flat pattern are
         // drawn in the flat view (P3I.6).
         if Some(f.id) == editing
-            || parts.hidden_sketches.contains(&f.id)
+            || (parts.hidden_sketches.contains(&f.id) && !row_hovered)
             || parts.rolled_back_sketches.contains(&f.id)
             || parts.flat_sketches.contains(&f.id)
         {
@@ -834,7 +838,8 @@ fn draw_sketches(
         // A hovered or selected curve is drawn orange over everything too.
         let outlined = |c: cadrs_sketch::CurveId| {
             let pick = crate::viewport::Pick::SketchCurve(f.id, c);
-            outlined.contains(&c)
+            row_hovered
+                || outlined.contains(&c)
                 || plane_highlight.is_hovered(pick)
                 || picked_features.contains(pick)
         };
