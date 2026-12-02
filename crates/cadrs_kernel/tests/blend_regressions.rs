@@ -1093,6 +1093,108 @@ fn fillet_rim_off_its_face_all_round() {
     );
 }
 
+/// A countersink wider than the wall beside it: a Ø2.2 hole 9 from the axis of a Ø22 drum,
+/// its rim on the drum's end chamfered. At 0.5 the chamfer's circle (radius 1.6) is inside the
+/// end and the rim is cut in closed form; at 1.0 and 1.15 (the benchcad case 1 part's holes) it
+/// reaches past the drum's side, which then trims the cone. The closed form used to cut the
+/// whole circle anyway: the cone stood out through the side, the end's loops crossed, and the
+/// solid passed the fast check until a section cut along the hole failed on it. Checked against
+/// what the chamfer takes: its ring's section at each depth (the circle of the chamfer's radius
+/// there, inside the drum's, less the hole), integrated down the chamfer.
+#[test]
+fn a_hole_s_chamfer_wider_than_its_wall_is_trimmed_by_the_wall() {
+    use nalgebra::{Point3, Vector3};
+    use std::f64::consts::PI;
+    let (big, hole, off, h) = (11.0, 1.1, 9.0, 10.0);
+    // The area two discs of radii a and b share, their centres d apart.
+    let shared = |a: f64, b: f64, d: f64| {
+        if d >= a + b {
+            return 0.0;
+        }
+        if d <= (a - b).abs() {
+            return PI * a.min(b).powi(2);
+        }
+        let x = (d * d + a * a - b * b) / (2.0 * d);
+        let y = (d * d + b * b - a * a) / (2.0 * d);
+        a * a * (x / a).acos() + b * b * (y / b).acos()
+            - 0.5 * ((a + b - d) * (d + a - b) * (d - a + b) * (d + a + b)).sqrt()
+    };
+    for (d, cut_by_the_side) in [(0.5, false), (1.0, true), (1.15, true)] {
+        let mut k = NativeKernel::new();
+        let drum = k
+            .primitive(&Primitive::cylinder(Point3::origin(), Vector3::z(), big, h))
+            .unwrap()
+            .first()
+            .unwrap();
+        let pin = k
+            .primitive(&Primitive::cylinder(
+                Point3::new(off, 0.0, -1.0),
+                Vector3::z(),
+                hole,
+                h + 2.0,
+            ))
+            .unwrap()
+            .first()
+            .unwrap();
+        let b = k
+            .boolean(BoolOp::Subtract, drum, &[pin])
+            .unwrap()
+            .first()
+            .unwrap();
+        let rim = k
+            .edges(b)
+            .unwrap()
+            .into_iter()
+            .find(|e| {
+                e.circle
+                    .is_some_and(|c| c.center.z.abs() < 1e-9 && (c.radius - hole).abs() < 1e-9)
+            })
+            .unwrap()
+            .id;
+        let before = k.mass_properties(b).unwrap().volume;
+        let out = k
+            .chamfer_with(
+                b,
+                &[rim],
+                &ChamferOpts {
+                    overflow: true,
+                    ..ChamferOpts::new(ChamferSpec::EqualDistance(d))
+                },
+            )
+            .unwrap_or_else(|e| panic!("{d}: {e}"))
+            .first()
+            .unwrap();
+        let body = k.get(out).unwrap();
+        let problems = body.check_with(topo::CheckLevel::Full);
+        assert!(problems.is_empty(), "{d}: {problems:?}");
+        let cones: Vec<_> = body
+            .faces()
+            .iter()
+            .filter(|f| matches!(f.surf, Surface::Cone { .. }))
+            .collect();
+        assert!(!cones.is_empty(), "{d}: no cone");
+        // (A cone the side trims has more than its two circles and its seam.)
+        let trimmed = cones
+            .iter()
+            .any(|f| f.loops.iter().flatten().count() != 4 || cones.len() > 1);
+        assert_eq!(trimmed, cut_by_the_side, "{d}");
+        let want = integral(
+            &|z| shared(hole + d - z, big, off) - PI * hole * hole,
+            0.0,
+            d,
+            20_000,
+        );
+        let got = before - k.mass_properties(out).unwrap().volume;
+        assert!(
+            (got - want).abs() < 1e-6,
+            "{d}: removed {got}, exact {want}"
+        );
+        // (A whole ring's volume, which the closed form took at every size.)
+        let ring = PI * d * d * (hole + d / 3.0);
+        assert_eq!((ring - want) > 1e-4, cut_by_the_side, "{d}: {ring} {want}");
+    }
+}
+
 /// A cylinder's end rounded with its own radius (OCCT blend simple Q4, our edge order): every
 /// ball is the same one, the round a half sphere and the end face gone whole. OCCT's volume and
 /// area.

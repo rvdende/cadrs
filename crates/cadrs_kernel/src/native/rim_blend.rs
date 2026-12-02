@@ -31,6 +31,17 @@ fn no<T>(why: &str) -> Option<T> {
     None
 }
 
+/// Why a rim wasn't cut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotCut {
+    /// The edges are no rim, or the cut can't be made in closed form.
+    NoRim,
+    /// The edges are a rim, but a contact's circle runs off its face somewhere round it (a
+    /// countersink wider than the wall beside it): a neighbouring face has to trim the
+    /// chamfer, which the closed form doesn't do.
+    LeavesFace,
+}
+
 /// A face's cut by the half-plane through the axis, near the rim: a line through `p` or a
 /// circle about `q`, with `n` its outward normal at the rim (in (radius, height)).
 enum Meridian {
@@ -357,7 +368,15 @@ impl<'a> Read<'a> {
     /// faces cut back to the circles through them, the cone between. None where a foot isn't
     /// inside its face along from the rim, something else hangs on a vertex of the rim, or
     /// the body made isn't sound.
-    fn cut(&self, input: BodyId, feet: [V2; 2]) -> Option<(Body, Vec<Vec<FaceSrc>>)> {
+    fn cut(&self, input: BodyId, feet: [V2; 2]) -> Result<(Body, Vec<Vec<FaceSrc>>), NotCut> {
+        self.cut_whole(input, feet)
+            .ok_or(NotCut::NoRim)?
+            .ok_or(NotCut::LeavesFace)
+    }
+
+    /// [`Read::cut`]: None where it can't be made, `Some(None)` where it was and a contact's
+    /// circle leaves its face.
+    fn cut_whole(&self, input: BodyId, feet: [V2; 2]) -> Option<Option<(Body, Vec<Vec<FaceSrc>>)>> {
         let (b, rim, near, e2, side, faces) =
             (self.b, &self.rim, self.near, self.e2, self.side, self.faces);
         if (feet[0] - e2).dot(&self.runs[0]) <= near
@@ -600,6 +619,16 @@ impl<'a> Read<'a> {
         if !problems.is_empty() {
             return no(&format!("not sound: {problems:?}"));
         }
+        // Each contact's circle lies in its face all the way round: `within` asked at one
+        // point of it, and a circle wider than the face there (a countersink beside a wall)
+        // runs across the face's other loops elsewhere. The general chamfer then trims it.
+        for &f in &faces {
+            let crossed = nb.check_face_domain(f);
+            if !crossed.is_empty() && b.check_face_domain(f).is_empty() {
+                let _: Option<()> = no(&format!("a contact's circle leaves its face: {crossed:?}"));
+                return Some(None);
+            }
+        }
         let mut src: Vec<Vec<FaceSrc>> = (0..b.faces.len())
             .map(|i| vec![FaceSrc::Input(i)])
             .collect();
@@ -607,7 +636,7 @@ impl<'a> Read<'a> {
             body: input,
             edge: EdgeId(self.pieces[0].edge as u64),
         })]);
-        Some((nb, src))
+        Some(Some((nb, src)))
     }
 }
 
@@ -631,7 +660,7 @@ pub(crate) fn rim_chamfer(
         .moved_in(read.side * law)?
         .meets(&read.lines[1].moved_in(read.side * law * ratio)?, &read.e2)?;
     let feet = [read.lines[0].foot(&centre)?, read.lines[1].foot(&centre)?];
-    read.cut(input, feet)
+    read.cut(input, feet).ok()
 }
 
 /// The edges `es` of `b` chamfered along the line through the points `told` along their two
@@ -665,7 +694,7 @@ pub(crate) fn rim_chamfer_through(
         read.lines[0].meets(&line, &on[0])?,
         read.lines[1].meets(&line, &on[1])?,
     ];
-    read.cut(input, feet)
+    read.cut(input, feet).ok()
 }
 
 /// The edges `es` of `b` chamfered with each contact the distance `told` gives its face (a
@@ -681,8 +710,8 @@ pub(crate) fn rim_chamfer_at(
     input: BodyId,
     es: &[usize],
     told: [(usize, f64); 2],
-) -> Option<(Body, Vec<Vec<FaceSrc>>)> {
-    let read = Read::of(b, es)?;
+) -> Result<(Body, Vec<Vec<FaceSrc>>), NotCut> {
+    let read = Read::of(b, es).ok_or(NotCut::NoRim)?;
     let foot = |k: usize| -> Option<V2> {
         let d = told
             .iter()
@@ -696,25 +725,25 @@ pub(crate) fn rim_chamfer_at(
         };
         read.lines[k].meets(&around, &(read.e2 + read.runs[k] * d))
     };
-    let feet = [foot(0)?, foot(1)?];
+    let feet = [foot(0).ok_or(NotCut::NoRim)?, foot(1).ok_or(NotCut::NoRim)?];
     read.cut(input, feet)
 }
 
 /// The edges `es` of `b`, one rim or several (each the arcs of one circle), chamfered `d` from
 /// each rim in a straight line as [`rim_chamfer_at`], one rim after another: a cut adds its
 /// circles and cone and leaves every other edge and face where it was, so the next rim's edges
-/// and faces keep their indices, and each face's source is followed back to the input. None
-/// where any of them isn't a rim or can't be cut.
+/// and faces keep their indices, and each face's source is followed back to the input. Not
+/// cut where any of them isn't a rim or can't be cut, with why ([`NotCut`]).
 pub(crate) fn rims_chamfer_at(
     b: &Body,
     input: BodyId,
     es: &[usize],
     d: f64,
-) -> Option<(Body, Vec<Vec<FaceSrc>>)> {
+) -> Result<(Body, Vec<Vec<FaceSrc>>), NotCut> {
     let mut rims: Vec<(P3, V3, f64, Vec<usize>)> = Vec::new();
     for &e in es {
-        let Curve::Circle { c, x, y, r } = &b.edges.get(e)?.curve else {
-            return no("an edge that isn't a circle's");
+        let Some(Curve::Circle { c, x, y, r }) = b.edges.get(e).map(|e| &e.curve) else {
+            return no("an edge that isn't a circle's").ok_or(NotCut::NoRim);
         };
         let z = x.cross(y).normalize();
         match rims.iter_mut().find(|g| {
@@ -729,7 +758,8 @@ pub(crate) fn rims_chamfer_at(
     let mut cur: Option<(Body, Vec<Vec<FaceSrc>>)> = None;
     for (_, _, _, rim) in &rims {
         let body = cur.as_ref().map_or(b, |x| &x.0);
-        let [(f0, _), (f1, _)] = super::blend::edge_sides(body, rim[0]).ok()?;
+        let [(f0, _), (f1, _)] =
+            super::blend::edge_sides(body, rim[0]).map_err(|_| NotCut::NoRim)?;
         let (nb, src) = rim_chamfer_at(body, input, rim, [(f0, d), (f1, d)])?;
         let src = match &cur {
             None => src,
@@ -747,5 +777,5 @@ pub(crate) fn rims_chamfer_at(
         };
         cur = Some((nb, src));
     }
-    cur
+    cur.ok_or(NotCut::NoRim)
 }
