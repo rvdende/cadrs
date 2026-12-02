@@ -22,8 +22,9 @@ Measured on a Ryzen 5 5600X, 16 GB, Radeon RX 6700 XT.
   of its own. A region is culled, and drawn at the level its parts' size on screen asks for:
   the box, three coarser meshes the kernel makes of the exact geometry
   (`cadrs_core::display::DisplayQuality`: Draft, Low, Medium) or the full one a Part Studio
-  shows. A view that falls behind draws coarser (`Governor`), and never more than twelve
-  million triangles. **Preferences › Interface › Display quality** fixes one quality instead.
+  shows. A view that falls behind draws coarser (`Governor`), and keeps to twelve million
+  triangles while it can (a box is the least a part is drawn as: two million parts in view
+  are twenty-four million). GPU buffers a view hasn't drawn for a while are dropped. **Preferences › Interface › Display quality** fixes one quality instead.
 - [x] **Picks through a tree.** `part_tree::PartTree` over the shown parts' boxes, kept with
   the index and refitted when parts move; a pick walks the parts along its ray nearest first.
 - [x] **A change costs what changed.** The instances are a list in pieces shared by every copy
@@ -63,5 +64,15 @@ Measured on a Ryzen 5 5600X, 16 GB, Radeon RX 6700 XT.
 - **An early edit in a long Part Studio**: changing the first of 200 plates' thickness
   rebuilds every feature after it, 6 s (50 plates: 0.7 s). The benchmark measures it now; it
   is the Part Studio's rebuild, not the assembly's.
-- **A new or changed mate in an assembly of hundreds of thousands of mates**: the mates' rows
-  and errors are worked out for every mate (a move is not: it takes what moved).
+- **A change that isn't a move** (an instance added, hidden or suppressed, a mate added, a
+  preview that isn't a drag): every instance is placed again and the mates' rows and errors
+  are worked out for every mate. A move takes what moved.
+- **Views other than the shaded ones**: the hidden-line modes keep every edge, and the
+  translucent, analysis and edges-only modes draw every part as an entity, as before. (In
+  perspective the edges go by each part's size where it is nearest, as of this branch: it
+  was 1.3 to 2.5 s a frame at 100,000 before.)
+- **What the benchmark's numbers are of**: a document made in memory (reading the stored one
+  is timed apart, `bench load`), six different parts, the view fitted or isometric. A
+  document of thousands of different heavy parts is not measured.
+- **An edge or a vertex behind the first face under the pointer** is not picked in a scene
+  of more than 2,000 parts (it is in a smaller one).

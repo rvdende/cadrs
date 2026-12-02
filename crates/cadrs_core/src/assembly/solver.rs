@@ -1460,6 +1460,12 @@ pub fn coupled_with(asm: &Assembly, seeds: &[InstanceId]) -> (Assembly, bool) {
                 .filter_map(|m| asm.mates.iter().find(|x| x.id == *m))
                 .flat_map(|m| m.instances())
                 .collect(),
+            // (A Replicate's copies are mated to its targets: they are tied to those too.)
+            MateKind::Replicate(r) => f
+                .instances()
+                .into_iter()
+                .chain(r.targets.iter().map(|c| c.instance))
+                .collect(),
             _ => f.instances(),
         }
     };

@@ -356,9 +356,10 @@ instance keeps its exact geometry, and mates, measurements and exports use it.
 - In an assembly of more than 2,000 parts, a part is drawn as finely as its size on screen
   needs: in full when it fills the view, coarser as it gets smaller (its holes with fewer
   sides, its curves with fewer steps), and as its box below about 6 pixels. When the view
-  falls under 30 frames a second it draws coarser still until it keeps up, and a view never
-  draws more than twelve million triangles: beyond that the parts smallest on screen and
-  furthest from its middle give way first. **Preferences › Interface › Display quality** sets
+  falls under 25 frames a second it draws coarser still until it keeps up, and a view keeps
+  to twelve million triangles while it can: beyond that the parts smallest on screen and
+  furthest from its middle give way first, down to boxes (a box is the least a part is
+  drawn as, so more than a million parts in view are more than that). **Preferences › Interface › Display quality** sets
   one quality for every part instead (Draft, Low, Medium or Full), whatever it costs. An
   exported image is always drawn in full.
 - The **Mate Features** list builds the rows near what it shows, as the Instances list does.

@@ -55,6 +55,17 @@ Long chains (`--mates chain:50`, plain parts): the drag's frame is 18.7 ms with 
 moving links (27,000 instances) and **57.0 ms** with chains of 50 (125,000). The solver is
 dense: one tied group of more than about 40 moving bodies drags slower than the limit.
 
+### In perspective (`--perspective`)
+
+| size | open | idle | orbit | hover | select | drag | undo |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 100,000 | 470 ms | 7.4 ms | 7.1 ms | 9.3 ms | 12.5 ms | 5.9 ms | 13.2 ms |
+| 1,000,000 | 4.1 s | **24.2 ms** | 18.8 ms | 11.0 ms | 90.0 ms | 10.0 ms | 73.2 ms |
+
+Before the edges went by each part's size where it is nearest, a perspective view of 100,000
+instances took 1.3 to 2.5 s a frame (every part's edges, every frame). At a million the
+idle frame is the drawing's (twelve million triangles).
+
 ### What it took, at a million (flat)
 
 | | open | idle | orbit | hover | select | drag | undo | peak RSS |

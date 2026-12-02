@@ -141,12 +141,20 @@ struct GpuMesh {
     vertices: Buffer,
     indices: Buffer,
     count: u32,
+    /// The frame it was last drawn in ([`GpuBatches::frame`]).
+    used: u32,
 }
 
 struct GpuChunk {
     instances: Buffer,
     count: u32,
+    used: u32,
 }
+
+/// A buffer no view has drawn for this many frames is dropped (and uploaded again if a view
+/// comes back to it): what the graphics card holds is what the views draw, not every level
+/// of every mesh and every region ever looked at.
+const KEEP_FRAMES: u32 = 600;
 
 /// A mesh of the scene at a level ([`super::SceneMesh::uid`], [`DisplayLevel::index`]).
 ///
@@ -161,6 +169,8 @@ struct GpuBatches {
     chunks: HashMap<u64, GpuChunk>,
     uniforms: DynamicUniformBuffer<BatchViewUniform>,
     bind_group: Option<BindGroup>,
+    /// Counts the frames prepared.
+    frame: u32,
 }
 
 /// A view's regions to draw this frame, by mesh, and where its uniform is.
@@ -192,6 +202,8 @@ fn prepare_batches(
         gpu.chunks.retain(|uid, _| chunks.contains(uid));
     }
     gpu.uniforms.clear();
+    gpu.frame = gpu.frame.wrapping_add(1);
+    let frame = gpu.frame;
     for (entity, view, draws_for) in &views {
         let world_from_view = view.world_from_view.to_matrix();
         let mut batch_view =
@@ -222,6 +234,7 @@ fn prepare_batches(
             // Uploaded when first drawn.
             gpu.meshes
                 .entry((mesh.uid, level))
+                .and_modify(|m| m.used = frame)
                 .or_insert_with(|| GpuMesh {
                     vertices: device.create_buffer_with_data(&BufferInitDescriptor {
                         label: Some("part batch vertices"),
@@ -234,15 +247,20 @@ fn prepare_batches(
                         usage: BufferUsages::INDEX,
                     }),
                     count: data.indices.len() as u32,
+                    used: frame,
                 });
-            gpu.chunks.entry(chunk.uid).or_insert_with(|| GpuChunk {
-                instances: device.create_buffer_with_data(&BufferInitDescriptor {
-                    label: Some("part batch placements"),
-                    contents: bytemuck::cast_slice::<BatchInstance, u8>(&chunk.instances),
-                    usage: BufferUsages::VERTEX,
-                }),
-                count: chunk.instances.len() as u32,
-            });
+            gpu.chunks
+                .entry(chunk.uid)
+                .and_modify(|c| c.used = frame)
+                .or_insert_with(|| GpuChunk {
+                    instances: device.create_buffer_with_data(&BufferInitDescriptor {
+                        label: Some("part batch placements"),
+                        contents: bytemuck::cast_slice::<BatchInstance, u8>(&chunk.instances),
+                        usage: BufferUsages::VERTEX,
+                    }),
+                    count: chunk.instances.len() as u32,
+                    used: frame,
+                });
             draws.push(((mesh.uid, level), chunk.uid));
         }
         // By mesh: its buffers are bound once for its regions.
@@ -263,6 +281,11 @@ fn prepare_batches(
             .entity(entity)
             .insert(ViewBatchDraws { offset, draws });
     }
+    // What no view has drawn for a while goes.
+    gpu.meshes
+        .retain(|_, m| frame.wrapping_sub(m.used) < KEEP_FRAMES);
+    gpu.chunks
+        .retain(|_, c| frame.wrapping_sub(c.used) < KEEP_FRAMES);
     gpu.uniforms.write_buffer(&device, &queue);
     gpu.bind_group = gpu.uniforms.binding().map(|binding| {
         device.create_bind_group(

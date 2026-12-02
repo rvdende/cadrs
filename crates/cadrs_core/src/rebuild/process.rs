@@ -230,11 +230,11 @@ fn mesh_from_bytes(bytes: &[u8]) -> Result<crate::solid::Solid, String> {
 /// Every mesh of `b` the app tells changes by (the parts', the stage's), in one order.
 fn each_solid(b: &mut Build, mut f: impl FnMut(&mut Arc<crate::solid::Solid>)) {
     for p in &mut b.parts {
-        f(&mut p.solid.arc());
+        f(p.solid.arc_mut());
     }
     if let Some((_, st)) = &mut b.stage {
         for p in &mut st.before {
-            f(&mut p.solid.arc());
+            f(p.solid.arc_mut());
         }
         f(&mut st.tool);
         for m in &mut st.more {
@@ -1310,12 +1310,39 @@ mod tests {
             meshes.get(build.parts.len() - 1),
             Some((_, SentMesh::Instance { .. }))
         ));
+        // The build crosses without its meshes: they go beside it, each once.
+        assert!(stripped.parts.iter().all(|p| p.solid.positions.is_empty()));
         let mut back: Build = decode(&encode(&stripped).unwrap()).unwrap();
         let meshes: SentMeshes = decode(&encode(&meshes).unwrap()).unwrap();
-        ReceivedSolids::default()
+        let mut received = ReceivedSolids::default();
+        received
             .restore(&mut back, meshes, &mut Recent::default())
             .unwrap();
         assert!(back == build, "the copy changed on the way");
+        // The copy is its seed's again (one mesh for both), not a mesh of its own.
+        let copy = back.parts.last().unwrap();
+        let (of, _) = copy.solid.placement().expect("the copy is a placement");
+        assert!(Arc::ptr_eq(of, back.parts[0].solid.as_arc()));
+        // The same build again: nothing is sent twice, and the app has the meshes it had.
+        let mut sent = SentSolids::default();
+        sent.strip(&build);
+        let (stripped, again) = sent.strip(&build);
+        assert!(again.iter().all(|(_, m)| matches!(m, SentMesh::Before)));
+        let mut twice = ReceivedSolids::default();
+        let mut first: Build =
+            decode(&encode(&SentSolids::default().strip(&build).0).unwrap()).unwrap();
+        let all = SentSolids::default().strip(&build).1;
+        twice
+            .restore(&mut first, all, &mut Recent::default())
+            .unwrap();
+        let mut second: Build = decode(&encode(&stripped).unwrap()).unwrap();
+        twice
+            .restore(&mut second, again, &mut Recent::default())
+            .unwrap();
+        assert!(Arc::ptr_eq(
+            first.parts[0].solid.as_arc(),
+            second.parts[0].solid.as_arc()
+        ));
     }
 
     /// An Image feature's picture (shown from both sides: no `facing`) crosses with its part.

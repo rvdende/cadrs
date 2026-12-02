@@ -186,10 +186,15 @@ impl Default for Governor {
 }
 
 impl Governor {
-    /// A frame slower than this (30 a second) is too slow.
-    pub const SLOW_MS: f32 = 33.0;
-    /// A frame faster than this leaves room to draw finer.
-    pub const FAST_MS: f32 = 20.0;
+    /// A frame slower than this (25 a second) is too slow: under a 30 Hz display's own
+    /// frames, which are no slower for being drawn finer.
+    pub const SLOW_MS: f32 = 40.0;
+    /// A frame faster than this leaves room to draw finer (a 50 Hz display's are).
+    pub const FAST_MS: f32 = 22.0;
+    /// A frame longer than this is a pause, not the view's speed: an app that draws only
+    /// when something happens waits a quarter of a second between frames at rest, and a view
+    /// left alone must not turn to boxes for it.
+    pub const PAUSE_MS: f32 = 180.0;
     /// The most it coarsens by: a part is drawn as one a sixteenth its size would be.
     pub const MOST: f32 = 16.0;
     /// How long it waits between changes (ms): the frames after a change tell what it did.
@@ -205,8 +210,13 @@ impl Governor {
 
     /// Takes a frame's time (ms) and gives [`Self::coarser`] for the next.
     pub fn frame(&mut self, ms: f32) -> f32 {
-        // (A frame after a pause, a window that was hidden: not the view's speed.)
-        let ms = ms.clamp(0.0, 250.0);
+        // (A frame after a pause, a window that was hidden, an app at rest: not the view's
+        // speed, and what was counted before it is no longer in a row.)
+        if !(0.0..=Self::PAUSE_MS).contains(&ms) {
+            self.slow = 0;
+            self.fast = 0;
+            return self.coarser;
+        }
         self.smoothed = if self.smoothed == 0.0 {
             ms
         } else {
@@ -357,8 +367,35 @@ mod tests {
         // One slow frame among fast ones changes nothing.
         let mut g = Governor::default();
         for i in 0..300 {
-            let c = g.frame(if i % 60 == 0 { 200.0 } else { 9.0 });
+            let c = g.frame(if i % 60 == 0 { 150.0 } else { 9.0 });
             assert_eq!(c, 1.0, "frame {i}");
+        }
+        // An app at rest draws a frame every quarter of a second: that is no slow view.
+        let mut g = Governor::default();
+        for _ in 0..100 {
+            assert_eq!(g.frame(250.0), 1.0);
+        }
+        // Nor do a 30 Hz display's frames coarsen it, and a 50 Hz display's let it refine.
+        let mut g = Governor::default();
+        for _ in 0..200 {
+            assert_eq!(g.frame(33.4), 1.0);
+        }
+        for _ in 0..400 {
+            g.frame(60.0);
+        }
+        assert!(g.coarser() > 1.0);
+        for _ in 0..3000 {
+            g.frame(20.0);
+        }
+        assert_eq!(g.coarser(), 1.0);
+        // (A view coarsened stays so across a pause.)
+        let mut g = Governor::default();
+        for _ in 0..400 {
+            g.frame(60.0);
+        }
+        let held = g.coarser();
+        for _ in 0..20 {
+            assert_eq!(g.frame(250.0), held);
         }
     }
 }

@@ -654,11 +654,18 @@ struct PartIndex {
     part: HashMap<PartId, usize>,
     props: HashMap<PartId, usize>,
     hidden: HashSet<PartId>,
+    /// The highest part number of each feature whose parts go above 0
+    /// ([`PartCache::last_part_index`]).
+    last: HashMap<FeatureId, u32>,
 }
 
 /// The tree of the shown parts' boxes ([`crate::part_tree`]) and what it was built from: the
 /// lists' versions and the cache's generation.
 type ShownTree = Option<((u64, u64, u64), std::sync::Arc<crate::part_tree::PartTree>)>;
+
+/// A generation that only placed some parts again ([`PartCache::patch_placements`]): the
+/// generation, the parts, and the keys their solids had before.
+type Patch = (u64, std::sync::Arc<Vec<PartId>>, std::sync::Arc<Vec<usize>>);
 // (The parts' shape, the settings' version, the generation.)
 
 /// The parts of the active Part Studio, regenerated when its features change.
@@ -818,7 +825,7 @@ pub struct PartCache {
     pub tints: HashMap<PartId, FaceBase>,
     /// The generations that only placed some parts again, and which
     /// ([`Self::patch_placements`]); the last few.
-    patches: Vec<(u64, std::sync::Arc<Vec<PartId>>)>,
+    patches: Vec<Patch>,
     /// Shown parts that picks go through (an assembly context's, MC2.3).
     pub unpickable: HashSet<PartId>,
     /// P3E.3a: the active tab's section view (`crate::section_view`): picking ignores what it
@@ -933,9 +940,14 @@ impl PartCache {
                 index.part.clear();
                 index.props.clear();
                 index.hidden.clear();
+                index.last.clear();
                 // (The first of an id is the one a search from the front finds.)
                 for (i, p) in self.parts.iter().enumerate() {
                     index.part.entry(p.id).or_insert(i);
+                    if p.id.index > 0 {
+                        let last = index.last.entry(p.id.feature).or_insert(0);
+                        *last = (*last).max(p.id.index);
+                    }
                 }
                 for (i, p) in self.props.iter().enumerate() {
                     index.props.entry(p.part).or_insert(i);
@@ -976,10 +988,20 @@ impl PartCache {
     /// instead of starting over for every part. An assembly's drag or undo moves a few
     /// instances of a million (issue 400).
     pub fn patch_placements(&mut self, ids: Vec<PartId>, change: impl FnOnce(&mut Vec<Part>)) {
+        // What the parts were kept under before ([`cadrs_core::SolidRef::key`]): gone with
+        // this change, for what keeps things by it ([`Self::replaced_since`]).
+        let gone: Vec<usize> = ids
+            .iter()
+            .filter_map(|id| self.part(*id))
+            .map(|p| p.solid.key())
+            .collect();
         change(self.parts.patch());
         self.generation += 1;
-        self.patches
-            .push((self.generation, std::sync::Arc::new(ids)));
+        self.patches.push((
+            self.generation,
+            std::sync::Arc::new(ids),
+            std::sync::Arc::new(gone),
+        ));
         if self.patches.len() > 32 {
             self.patches.remove(0);
         }
@@ -994,10 +1016,29 @@ impl PartCache {
         }
         let mut out = Vec::new();
         for g in since + 1..=self.generation {
-            let (_, ids) = self.patches.iter().find(|(at, _)| *at == g)?;
+            let (_, ids, _) = self.patches.iter().find(|(at, ..)| *at == g)?;
             out.extend(ids.iter().copied());
         }
         Some(out)
+    }
+
+    /// The keys ([`cadrs_core::SolidRef::key`]) of the solids [`Self::placed_since`]'s parts
+    /// had before they were placed again: what is kept under a part's solid's key (its
+    /// lines) is dropped for these, or a later solid at the same address would be given
+    /// another's.
+    pub fn replaced_since(&self, since: u64) -> Vec<usize> {
+        self.patches
+            .iter()
+            .filter(|(at, ..)| *at > since)
+            .flat_map(|(_, _, gone)| gone.iter().copied())
+            .collect()
+    }
+
+    /// The highest part number among the parts of feature (or instance) `feature` that have
+    /// one above 0: a subassembly's instance shows as parts `PartId(instance, 1…)`. 0 when it
+    /// has none (a part instance, a Part Studio's part).
+    pub fn last_part_index(&self, feature: FeatureId) -> u32 {
+        self.index().last.get(&feature).copied().unwrap_or(0)
     }
 
     /// The settings a look-up for `part` searches (its appearance, its material, its name):
@@ -1227,15 +1268,19 @@ impl PartCache {
     /// In a big scene, the shown parts whose edges can be seen in the view `view` of a
     /// viewport `reach` px from its middle to its corner: those at least [`EDGE_MIN_PX`]
     /// across on screen, in view. `None` where every part shows its edges (a scene that isn't
-    /// big, the views where edges are all there is to see, perspective).
+    /// big, the views where edges are all there is to see). In perspective a part's size on
+    /// screen is its size where it is nearest ([`most_magnified`]): the parts near the eye
+    /// have their edges, the ones far off don't. (Every part's edges were worked out there on
+    /// every frame: over a second a frame with a hundred thousand.)
     pub fn with_edges(&self, view: &ViewState, reach: f32, lines_only: bool) -> Option<Vec<&Part>> {
-        if self.parts.len() <= EDGE_LOD_FROM || lines_only || view.perspective {
+        if self.parts.len() <= EDGE_LOD_FROM || lines_only {
             return None;
         }
         let size = (EDGE_MIN_PX * view.scale) as f64;
         let view = *view;
-        let mut at = self.shown_tree().passing_from(size, move |b| {
-            near_on_screen(&view, b, Vec2::ZERO, reach + EDGE_MIN_PX)
+        let mut at = self.shown_tree().passing_sized(move |b, largest| {
+            largest * most_magnified(&view, b) as f64 >= size
+                && near_on_screen(&view, b, Vec2::ZERO, reach + EDGE_MIN_PX)
         });
         at.sort_unstable();
         Some(
@@ -3217,6 +3262,19 @@ impl LinesCache {
         self.bounds.retain(|k, _| alive.contains(k));
     }
 
+    /// Drops what is kept under these solids' keys.
+    fn forget(&mut self, keys: &[usize]) {
+        for k in keys {
+            for cull in [false, true] {
+                self.lines.remove(&(*k, cull));
+                self.edges.remove(&(*k, cull));
+            }
+            self.silhouettes.remove(k);
+            self.simplified.remove(k);
+            self.bounds.remove(k);
+        }
+    }
+
     /// The tolerance level a part's plain edges are drawn at in the view `v`: while the view
     /// moves, the one they have (simplifying a large assembly's edges again takes a frame or
     /// more); when it rests, the one the view asks for ([`edge_level`]).
@@ -4400,8 +4458,14 @@ fn draw_part_edges(
     // (With the solids that placements are of: their lines are kept under those.)
     // (The parts are gone through for what is no longer drawn only when they changed, and
     // not when some were only placed again: nothing went.)
-    let placed_only = cache.placed_since(lines_cache.generation).is_some();
+    let since = lines_cache.generation;
+    let placed_only = cache.placed_since(since).is_some();
     lines_cache.generation = cache.generation;
+    // (What the parts placed again were kept under is dropped: a solid made later at the
+    // address one of them had would be drawn with its lines, where it stood.)
+    if placed_only {
+        lines_cache.forget(&cache.replaced_since(since));
+    }
     let alive: Option<HashSet<usize>> = (cache.is_changed() && !placed_only).then(|| {
         // (A placement not made into a solid has its lines under its seed's: only the
         // seeds, of which there are few, and the solids there are.)
@@ -4428,12 +4492,9 @@ fn draw_part_edges(
     // work and, a few pixels each, they read as noise. A part hovered, selected or failing
     // keeps its outline whatever its size.
     // Not where the edges are all there is to see of a part (the hidden-line modes, a
-    // simulation's results), nor in perspective, where a part's size on screen depends on
-    // how near it is.
-    let many = cache.parts.len() > EDGE_LOD_FROM
-        && mode.shaded()
-        && !edges_only.0
-        && !view.view.perspective;
+    // simulation's results). In perspective a part's size on screen is its size where it is
+    // nearest.
+    let many = cache.parts.len() > EDGE_LOD_FROM && mode.shaded() && !edges_only.0;
     let reach = rect.0.size().length() / 2.0 + EDGE_MIN_PX;
     let shows_edges = |part: &Part| -> bool {
         if !many {
@@ -4442,7 +4503,8 @@ fn draw_part_edges(
         let Some(b) = part.solid.pick_bounds() else {
             return true;
         };
-        let across = (v3(b.1) - v3(b.0)).length() / view.view.scale.max(1e-9);
+        let across = (v3(b.1) - v3(b.0)).length() / view.view.scale.max(1e-9)
+            * most_magnified(&view.view, &b);
         across >= EDGE_MIN_PX && near_on_screen(&view.view, &b, Vec2::ZERO, reach)
     };
     // (Changed only from outside: reset when a document closes.)
@@ -4517,17 +4579,10 @@ fn draw_part_edges(
             // from 1 (a few may be missing where a source part is).
             let mut inside: Vec<PartId> = Vec::new();
             for p in marked.iter().filter(|p| p.index == 0) {
-                let mut missing = 0;
-                for k in 1u32.. {
+                for k in 1..=cache.last_part_index(p.feature) {
                     let id = PartId::new(p.feature, k);
                     if cache.part(id).is_some() {
-                        missing = 0;
                         inside.push(id);
-                    } else {
-                        missing += 1;
-                        if missing > 8 {
-                            break;
-                        }
                     }
                 }
             }
@@ -5811,6 +5866,20 @@ pub(crate) fn hover_tinted(
     at
 }
 
+/// The most anything in the box is magnified in the view (1 in an orthographic one): what
+/// its nearest corner is.
+fn most_magnified(view: &ViewState, (lo, hi): &cadrs_core::solid::Bounds) -> f32 {
+    if !view.perspective {
+        return 1.0;
+    }
+    (0..8)
+        .map(|k| {
+            let c = |i: usize| (if k >> i & 1 == 0 { lo[i] } else { hi[i] }) as f32;
+            view.magnification(Vec3::new(c(0), c(1), c(2)))
+        })
+        .fold(0.0f32, f32::max)
+}
+
 /// The solid a pick reads `part` as, and the placement to read it through: a placement not
 /// made into a solid is its seed and its pose ([`cadrs_core::SolidRef::unmade`]); any other
 /// part its own solid, where it is.
@@ -5874,6 +5943,32 @@ fn near_on_screen(
 ) -> bool {
     let (lo, hi) = (v3(*lo), v3(*hi));
     let (c, h) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+    // In perspective a box is where its corners are drawn: the extent of the eight, which
+    // holds every box inside it (a big box, a tree's node round many parts, isn't its middle
+    // with a size about it: parts at its near end are drawn far outside that). A box with a
+    // corner at or behind the eye is taken to be near everything.
+    if view.perspective {
+        let (mut a, mut b) = (Vec2::splat(f32::INFINITY), Vec2::splat(f32::NEG_INFINITY));
+        for i in 0..8 {
+            let p = c + Vec3::new(
+                if i & 1 == 0 { -h.x } else { h.x },
+                if i & 2 == 0 { -h.y } else { h.y },
+                if i & 4 == 0 { -h.z } else { h.z },
+            );
+            // (At or behind the eye, the magnification is at its most: `ViewState::magnification`.)
+            let (m, q) = (view.magnification(p), view.project(p));
+            if !m.is_finite() || m >= 900.0 || !q.is_finite() {
+                return true;
+            }
+            a = a.min(q);
+            b = b.max(q);
+        }
+        let reach = px + 1.0;
+        return offset.x >= a.x - reach
+            && offset.x <= b.x + reach
+            && offset.y >= a.y - reach
+            && offset.y <= b.y + reach;
+    }
     // In perspective, the box's nearest corner is drawn largest (P3E.3a).
     let mag = if view.perspective {
         (0..8)

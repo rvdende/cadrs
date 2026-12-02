@@ -1169,7 +1169,18 @@ pub fn instance_dofs(
     // Only the instances that mates, groups and replicates tie together are counted: one
     // that nothing ties has its six, which is what an instance not listed has. (Every
     // instance of a big assembly was given to the solver to find that out.)
-    let tied: Vec<InstanceId> = asm.mates.iter().flat_map(|f| f.instances()).collect();
+    let tied: Vec<InstanceId> = asm
+        .mates
+        .iter()
+        .flat_map(|f| {
+            let mut tied = f.instances();
+            // (A Replicate's copies are mated to its targets.)
+            if let mate::MateKind::Replicate(r) = &f.kind {
+                tied.extend(r.targets.iter().map(|c| c.instance));
+            }
+            tied
+        })
+        .collect();
     if tied.is_empty() {
         return std::collections::HashMap::new();
     }

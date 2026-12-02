@@ -244,11 +244,17 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
             cadrs_core::parts::PLACEMENTS_MADE.load(std::sync::atomic::Ordering::Relaxed) as f64,
         );
     }
+    // (Measured from the document as it is now, every mate of it: not what the app keeps up
+    // to date as instances move, which is what a run that asks this is checking.)
     if what == "mates-unsatisfied" {
-        return Ok(world
-            .resource::<crate::assembly::mates_list::MateErrors>()
-            .unsatisfied
-            .len() as f64);
+        let (flat, solids) = crate::assembly::mate_dialog::model_and_solids(world)
+            .ok_or_else(|| "no assembly is open".to_string())?;
+        return Ok(cadrs_core::assembly::unsatisfied_mates(&flat, &solids).len() as f64);
+    }
+    // `mate-errors`: the mates the app shows as not holding or lost (its list's red rows).
+    if what == "mate-errors" {
+        let e = world.resource::<crate::assembly::mates_list::MateErrors>();
+        return Ok((e.unsatisfied.len() + e.lost.len()) as f64);
     }
     if what == "undo-steps" {
         return world
@@ -778,6 +784,33 @@ fn run_script_commands(
         if let Some(when) = m.0.strip_prefix("bench-made") {
             let when = when.trim().to_string();
             commands.queue(move |world: &mut World| crate::bench::made(world, &when));
+            continue;
+        }
+        // `bench-perspective on|off`: the 3D view in perspective, or back.
+        if let Some(arg) = m.0.strip_prefix("bench-perspective") {
+            let on = arg.trim() != "off";
+            commands.queue(move |world: &mut World| {
+                crate::view_options::set_perspective(world, on);
+            });
+            continue;
+        }
+        if let Some(args) = m.0.strip_prefix("bench-array") {
+            let args = args.to_string();
+            commands.queue(move |world: &mut World| {
+                if let Err(e) = crate::bench::array(world, &args) {
+                    warn!("bench-array: {e}");
+                }
+            });
+            continue;
+        }
+        if let Some(args) = m.0.strip_prefix("bench-export") {
+            let args = args.to_string();
+            commands.queue(move |world: &mut World| {
+                if let Err(e) = crate::bench::export(world, &args) {
+                    warn!("bench-export: {e}");
+                    println!("bench export failed: {e}");
+                }
+            });
             continue;
         }
         if m.0.trim() == "bench-edit" {

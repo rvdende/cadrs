@@ -1005,6 +1005,20 @@ pub fn update_assembly_parts(
         if cache.rebuilding != waiting {
             cache.rebuilding = waiting;
         }
+        // The key's lists are the document's own from here (equal ones, as these are, may be
+        // other copies: a list put in order again), and the document placed for is this one
+        // (a mate added, a name changed: nothing the parts show). The next move is told from
+        // this document, not from one a few changes back.
+        if !waiting
+            && key.3.same(&model.instances)
+            && let Some(seen) = asm.seen.as_mut().filter(|s| s.element == el.id)
+        {
+            if seen.doc != doc.doc {
+                seen.doc = doc.doc.clone();
+            }
+            seen.tick = asm.doc_tick;
+        }
+        asm.key = Some(key);
         return;
     }
     let by_part: HashMap<PartId, InstanceId> = occ
@@ -1585,26 +1599,13 @@ fn assembly_keys(
 /// The parts of the view that show instances (a subassembly instance: all of its parts).
 pub fn view_parts(cache: &PartCache, instances: &[InstanceId]) -> Vec<PartId> {
     // Each instance's parts looked up (its own, `PartId(i, 0)`, or a subassembly's,
-    // `PartId(i, k)` from 1; a few may be missing where a source part is), in the view's
-    // order: every part of the view was asked whether it is one of them, for each of them.
+    // `PartId(i, k)` from 1 to the last it has), in the view's order: every part of the view was asked whether it is one of them, for each of them.
     let mut at: Vec<usize> = Vec::new();
     for i in instances {
         let own = i.part_id();
         at.extend(cache.place_of(own));
-        let mut missing = 0;
-        for k in 1u32.. {
-            match cache.place_of(PartId::new(own.feature, k)) {
-                Some(p) => {
-                    at.push(p);
-                    missing = 0;
-                }
-                None => {
-                    missing += 1;
-                    if missing > 8 {
-                        break;
-                    }
-                }
-            }
+        for k in 1..=cache.last_part_index(own.feature) {
+            at.extend(cache.place_of(PartId::new(own.feature, k)));
         }
     }
     at.sort_unstable();
@@ -1636,6 +1637,171 @@ mod rebuild_tests {
         let again = asm.build(&doc, studio).unwrap();
         assert!(!Arc::ptr_eq(&first, &again));
         assert!(Arc::ptr_eq(&again, &asm.build(&doc, studio).unwrap()));
+    }
+}
+
+#[cfg(test)]
+mod moved_tests {
+    use super::*;
+    use cadrs_core::samples::bench;
+
+    /// The view's parts of `doc`'s benchmark assembly, placed from nothing.
+    fn placed(doc: &ActiveDocument) -> (PartCache, AssemblyParts) {
+        let (mut cache, mut asm) = (PartCache::default(), AssemblyParts::default());
+        // (The document's change tick, as the part cache tells it: 0 is "not told".)
+        asm.doc_tick = 5;
+        let el = doc.doc.element(bench::ASSEMBLY).unwrap().clone();
+        update_assembly_parts(doc, &el, &mut cache, &mut asm, None);
+        (cache, asm)
+    }
+
+    /// Where every part is, and what it is of.
+    fn layout(
+        cache: &PartCache,
+    ) -> Vec<(PartId, usize, cadrs_core::assembly::Pose, Option<String>)> {
+        cache
+            .parts
+            .iter()
+            .map(|p| {
+                let (seed, pose) = p.solid.placement().expect("a placement");
+                (
+                    p.id,
+                    Arc::as_ptr(seed) as usize,
+                    *pose,
+                    p.mass.as_ref().map(|m| format!("{:?}", m.center_of_mass)),
+                )
+            })
+            .collect()
+    }
+
+    /// Issue 400: a change that only moves instances places those instances' parts where
+    /// they stand, and gives what placing every instance again gives: for a part instance
+    /// and for a subassembly's (all of its parts), for the move and for its undo. A change
+    /// of anything else places everything again.
+    #[test]
+    fn moved_instances_are_placed_as_placing_them_all_again_would() {
+        for nest in [0, 20] {
+            let spec = bench::Spec {
+                nest,
+                ..bench::Spec::flat(120)
+            };
+            let mut doc = ActiveDocument::new(bench::document(spec));
+            doc.active = Some(bench::ASSEMBLY);
+            let (mut cache, mut asm) = placed(&doc);
+            assert_eq!(cache.parts.len(), 120, "nest {nest}");
+            assert!(asm.seen.is_some());
+            let before = layout(&cache);
+            let (generation, shape) = (cache.generation, cache.parts.shape());
+
+            // Two instances moved (the document changed as a command would change it).
+            let moved = [bench::instance(1, false), bench::instance(3, false)];
+            let at = doc
+                .doc
+                .elements
+                .iter()
+                .position(|e| e.id == bench::ASSEMBLY)
+                .unwrap();
+            for (k, id) in moved.iter().enumerate() {
+                let i = doc.doc.elements[at].assembly.instance_mut(*id).unwrap();
+                i.pose = i.pose.then(&cadrs_core::assembly::Pose {
+                    rotation: [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+                    translation: [7.0 + k as f64, -3.0, 11.0],
+                });
+            }
+            asm.doc_tick += 1;
+            let el = doc.doc.elements[at].clone();
+            update_assembly_parts(&doc, &el, &mut cache, &mut asm, None);
+            // Placed where they stand: one more generation, the same list, and the parts
+            // of the two said to be the ones placed again.
+            assert_eq!(cache.generation, generation + 1, "nest {nest}");
+            assert_eq!(cache.parts.shape(), shape, "nest {nest}");
+            let patched = cache.placed_since(generation).expect("a move alone");
+            let per = if nest == 0 { 1 } else { nest };
+            assert_eq!(patched.len(), 2 * per, "nest {nest}");
+            assert!(asm.only_moved(asm.doc_tick - 1, asm.doc_tick));
+            // As placing every instance again from nothing.
+            let (fresh, _) = placed(&doc);
+            assert_eq!(layout(&cache), layout(&fresh), "nest {nest}");
+            assert_ne!(layout(&cache), before);
+            // (And found where they are: the tree of boxes has them at their new places.)
+            for id in &patched {
+                let part = cache.part(*id).unwrap();
+                let b = part.solid.bounds().unwrap();
+                let mid = [0, 1, 2].map(|a| (b.0[a] + b.1[a]) / 2.0);
+                let inside = |q: &cadrs_core::solid::Bounds| {
+                    (0..3).all(|a| q.0[a] <= mid[a] && mid[a] <= q.1[a])
+                };
+                assert!(
+                    cache.shown_passing(inside).any(|p| p.id == *id),
+                    "nest {nest}"
+                );
+            }
+
+            // The undo: the placements back, placed the same way.
+            for id in moved {
+                let was = bench::document(spec)
+                    .element(bench::ASSEMBLY)
+                    .unwrap()
+                    .assembly
+                    .instance(id)
+                    .unwrap()
+                    .pose;
+                doc.doc.elements[at].assembly.instance_mut(id).unwrap().pose = was;
+            }
+            asm.doc_tick += 1;
+            let el = doc.doc.elements[at].clone();
+            update_assembly_parts(&doc, &el, &mut cache, &mut asm, None);
+            assert_eq!(cache.generation, generation + 2, "nest {nest}");
+            assert_eq!(layout(&cache), before, "nest {nest}");
+
+            // Something else changed with a move (an instance hidden): everything is
+            // placed again, and nothing says only placements changed.
+            let first = bench::instance(0, false);
+            {
+                let i = doc.doc.elements[at].assembly.instance_mut(first).unwrap();
+                i.pose.translation[0] += 5.0;
+                i.hidden = true;
+            }
+            asm.doc_tick += 1;
+            let el = doc.doc.elements[at].clone();
+            let generation = cache.generation;
+            update_assembly_parts(&doc, &el, &mut cache, &mut asm, None);
+            assert!(cache.placed_since(generation).is_none(), "nest {nest}");
+            assert!(!asm.only_moved(asm.doc_tick - 1, asm.doc_tick));
+            let (fresh, _) = placed(&doc);
+            assert_eq!(layout(&cache), layout(&fresh), "nest {nest}");
+        }
+    }
+
+    /// Issue 400: what follows the parts by their generation is told which were placed
+    /// again, and what they were kept under before; anything else that changed, or a
+    /// generation too long ago, and it is told to read everything.
+    #[test]
+    fn placements_placed_again_are_named_by_generation() {
+        let mut doc = ActiveDocument::new(bench::document(bench::Spec::flat(40)));
+        doc.active = Some(bench::ASSEMBLY);
+        let (mut cache, _) = placed(&doc);
+        let start = cache.generation;
+        assert_eq!(cache.placed_since(start), Some(vec![]));
+        assert_eq!(cache.placed_since(start + 1), None);
+        let ids = [cache.parts[2].id, cache.parts[5].id];
+        let keys: Vec<usize> = ids
+            .iter()
+            .map(|id| cache.part(*id).unwrap().solid.key())
+            .collect();
+        cache.patch_placements(vec![ids[0]], |_| {});
+        cache.patch_placements(vec![ids[1]], |_| {});
+        assert_eq!(cache.placed_since(start), Some(ids.to_vec()));
+        assert_eq!(cache.placed_since(start + 1), Some(vec![ids[1]]));
+        assert_eq!(cache.replaced_since(start), keys);
+        assert_eq!(cache.replaced_since(start + 1), keys[1..].to_vec());
+        // The parts are found by id as before: their places didn't change.
+        assert_eq!(cache.part(ids[1]).map(|p| p.id), Some(ids[1]));
+        // Another change of the parts between: no longer placements alone.
+        cache.generation += 1;
+        cache.patch_placements(vec![ids[0]], |_| {});
+        assert_eq!(cache.placed_since(start), None);
+        assert_eq!(cache.placed_since(cache.generation - 1), Some(vec![ids[0]]));
     }
 }
 

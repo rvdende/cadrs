@@ -189,6 +189,14 @@ impl PartTree {
     /// [`Self::passing`], of the items at least `size` across ([`across`]): a part too small
     /// on screen to show its edges is not come to at all.
     pub fn passing_from(&self, size: f64, test: impl Fn(&Bounds) -> bool) -> Vec<u32> {
+        self.passing_sized(|b, largest| largest >= size && test(b))
+    }
+
+    /// The items whose box and size across pass `test`, which is asked of a node with the
+    /// largest size of anything in it: it must pass a box, at a size, whenever it passes a
+    /// box inside it at a size no larger. (How large a part has to be to show its edges
+    /// depends, in perspective, on how near its box is.)
+    pub fn passing_sized(&self, test: impl Fn(&Bounds, f64) -> bool) -> Vec<u32> {
         let mut out = Vec::new();
         let mut stack: Vec<u32> = Vec::with_capacity(64);
         if !self.nodes.is_empty() {
@@ -196,7 +204,7 @@ impl PartTree {
         }
         while let Some(n) = stack.pop() {
             let node = &self.nodes[n as usize];
-            if node.largest < size || !test(&node.bounds) {
+            if !test(&node.bounds, node.largest) {
                 continue;
             }
             if node.leaf {
@@ -204,7 +212,7 @@ impl PartTree {
                 out.extend(
                     self.items[first..first + count]
                         .iter()
-                        .filter(|(_, b)| across(b) >= size && test(b))
+                        .filter(|(_, b)| test(b, across(b)))
                         .map(|(i, _)| *i),
                 );
             } else {

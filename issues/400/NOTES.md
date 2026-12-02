@@ -72,6 +72,25 @@ windowed list, and the script reading the app's output late.
   ten times. The file is back to what it was (checked by its size and content); the script
   now only writes inside `crates/`.
 
+## What a review of the second round found (rated 6 of 10), and what was done
+
+Fixed: the kernel process no longer stripped or shared part meshes (`each_solid` changed a
+copy: a regression of this branch); the frame-rate governor took an app at rest for a slow
+view (its quarter-second ticks) and would have turned a view left alone into boxes; lines
+kept under a solid's address could be given to a later solid at that address after a move;
+edge and vertex picks through the tree could miss in perspective; the next move after a
+change that isn't one fell back to placing everything; a Replicate's targets weren't tied to
+its copies; a subassembly's parts were found by guessing where their numbers stop; a
+thumbnail made a solid of every instance; GPU buffers were never dropped; the benchmark's
+mates check asked the app's own tally. Tests added: the moved-instances path against placing
+everything again (parts and subassemblies, move and undo), the named generations, the mesh
+transfer's sharing. And, found by trying it in a window: a perspective view worked every
+part's edges out on every frame (1.3 to 2.5 s at 100,000).
+
+Not done, and said so in the plan: sparse solving for one big tied group; benchmark runs on
+a stored document, zoomed in, or of thousands of different heavy parts; the full path for
+changes that aren't moves.
+
 ## Left as it is, on purpose
 
 - The edge threshold (2,000 parts, 14 px) is a constant, not a preference: a good default

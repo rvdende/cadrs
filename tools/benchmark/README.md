@@ -89,6 +89,26 @@ prints them (they are in `results.json` under `bench`): **build**, **occurrences
 the assembly into the parts it shows), **clone** (a copy of the document: an undo step keeps
 two), **save** and **load**.
 
+## Trying a size by hand
+
+`--export <folder>` writes each size's document as a `.cadrs` file and measures nothing:
+
+```
+tools/benchmark/bench.py --export target/benchmark/docs --sizes 10000,100000,1000000
+tools/benchmark/bench.py --export target/benchmark/docs --sizes 100000 --part-holes 8 --mates chain:10
+cargo run -r -- target/benchmark/docs/assembly-100000.cadrs
+```
+
+The file opens as any document does (it is imported into the documents page; open it and
+its **Assembly 1** tab). The options that shape the assembly (`--kinds`, `--nest`,
+`--part-holes`, `--mates`) apply. A million instances are a file of about 8 MB.
+
+A real assembly can be tried the same way: with its Assembly tab open, the script command
+`bench-array <n> [flexible]` (`cadrs_app::bench::array`; a scenario's `Custom("bench-array
+100 flexible")`, or the MCP server's script tool) adds a tab with `n` instances of it in a
+grid, as one undo step. They are instances of the assembly, so a change to it shows in every
+one; `flexible` makes each one's mates act in the new tab, so each is posed by itself.
+
 ## What it does not measure
 
 - **The GPU's own time**, apart from `--gpu-cost`'s difference: there are no timer queries.

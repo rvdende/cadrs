@@ -1092,7 +1092,7 @@ pub fn selected_parts(cache: &PartCache, selection: &crate::viewport::Selection)
     if cache.assembly.is_some() {
         let whole: HashSet<cadrs_core::FeatureId> = out
             .iter()
-            .filter(|p| p.index == 0 && cache.part(PartId::new(p.feature, 1)).is_some())
+            .filter(|p| p.index == 0 && cache.last_part_index(p.feature) > 0)
             .map(|p| p.feature)
             .collect();
         if !whole.is_empty() {

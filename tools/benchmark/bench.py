@@ -11,9 +11,13 @@ run needed, and the largest size at which each stays inside its limit.
     tools/benchmark/bench.py --nest 1000              the same parts through nested modules
     tools/benchmark/bench.py --part-holes 8           parts of a few thousand triangles each
     tools/benchmark/bench.py --mates chain:10         instances mated in chains (or: loops)
+    tools/benchmark/bench.py --perspective            the same in a perspective view
     tools/benchmark/bench.py --profile                and what each stretch's slowest frame was spent on
     tools/benchmark/bench.py --gpu-cost               and the same frames with nothing drawn
     tools/benchmark/bench.py --studio --sizes 10,50   Part Studios of that many parts
+    tools/benchmark/bench.py --export docs --sizes 100000
+                                                      writes docs/assembly-100000.cadrs instead: a
+                                                      document to open and try by hand
 
 It needs a release build (`cargo build -r`); `--build` makes one first. Results go to
 `target/benchmark/<time>/` as `results.json` and `results.md`, and the table is printed.
@@ -125,7 +129,7 @@ def aim(count, kinds, nest):
     return (mx / PITCH * pitch + x, my / PITCH * pitch + y, mz / PITCH * pitch + z)
 
 
-def scenario(commands, timeout, studio, mated=False, at=None, reach=600.0):
+def scenario(commands, timeout, studio, mated=False, at=None, reach=600.0, perspective=False):
     """The scenario: open the document, then one measured stretch per thing a person does.
     Each press is checked: a run in which the click selected nothing, the drag changed
     nothing or the undo undid nothing fails instead of reporting how quick nothing was."""
@@ -142,6 +146,7 @@ def scenario(commands, timeout, studio, mated=False, at=None, reach=600.0):
         f'Custom("{opening}")',
         "Wait(3)",
         "MeasureEnd",
+        *(['Custom("bench-perspective on")', "Wait(3)"] if perspective else []),
         # All of it in view, and at rest before the frames are counted.
         'Key("F")',
         "Wait(40)",
@@ -241,7 +246,9 @@ def run_once(binary, work, label, commands, args, studio, profile=False, no_gpu=
     mated = bool(args.mates) and not studio
     at = None if studio else aim(args.size, args.kinds, args.nest)
     reach = 600.0 if studio else across(args.size, args.nest)
-    (case / "scenarios" / "bench.ron").write_text(scenario(commands, args.step_timeout, studio, mated, at, reach))
+    (case / "scenarios" / "bench.ron").write_text(
+        scenario(commands, args.step_timeout, studio, mated, at, reach, args.perspective)
+    )
     cmd = [str(binary), "--headless", "--scenario", "bench", "--out", str(case / "out")]
     cmd += ["--data-dir", str(case / "data"), "--window-size", args.window]
     if args.no_gpu or no_gpu:
@@ -462,6 +469,31 @@ def limits(results, names, sizes):
     return out
 
 
+def export(binary, folder, sizes, args):
+    """Writes each size's document as a .cadrs file: the assembly the benchmark measures, to
+    open by hand (`cadrs <file>`)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for n in sizes:
+        spec = f"{n} kinds={args.kinds}" + (f" nest={args.nest}" if args.nest else "")
+        spec += f" holes={args.part_holes}" if args.part_holes else ""
+        spec += f" mates={args.mates}" if args.mates else ""
+        name = f"assembly-{n}" + (f"-nest{args.nest}" if args.nest else "")
+        name += (f"-holes{args.part_holes}" if args.part_holes else "") + (f"-{args.mates.replace(':', '')}" if args.mates else "")
+        target = folder / f"{name}.cadrs"
+        work = folder / f".{name}"
+        shutil.rmtree(work, ignore_errors=True)
+        (work / "scenarios").mkdir(parents=True)
+        steps = ['WaitFor("document-shell")', f"SetTimeout({args.step_timeout})", f'Custom("bench-export {target} {spec}")', "Wait(3)"]
+        (work / "scenarios" / "export.ron").write_text(wrap(steps, args.step_timeout))
+        cmd = [str(binary), "--headless", "--no-gpu", "--scenario", "export", "--out", str(work / "out"), "--data-dir", str(work / "data")]
+        done = subprocess.run(cmd, cwd=work, capture_output=True, text=True)
+        shutil.rmtree(work, ignore_errors=True)
+        if target.exists():
+            print(f"{target}  ({target.stat().st_size / 1e6:.1f} MB)   open it: {binary} {target}")
+        else:
+            print(f"{n:,}: not written (is {binary} built from this branch? cargo build -r)\n{done.stdout[-600:]}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument(
@@ -473,6 +505,7 @@ def main():
     ap.add_argument("--mates", default="", help="mates between a flat assembly's instances: chain:<length> or loops")
     ap.add_argument("--profile", action="store_true", help="run each size again, timing every system: what the slowest frames were spent on")
     ap.add_argument("--profile-over", type=int, default=20, help="with --profile: frames slower than this (ms) are listed")
+    ap.add_argument("--perspective", action="store_true", help="the view in perspective (parts near the eye are large, far ones small)")
     ap.add_argument("--gpu-cost", action="store_true", help="run each size again with nothing drawn, to set the drawing's cost apart")
     ap.add_argument("--kinds", type=int, default=6, help="how many different parts (1-6)")
     ap.add_argument("--nest", type=int, default=0, help="instances per module (0: a flat assembly)")
@@ -487,6 +520,7 @@ def main():
     ap.add_argument("--build", action="store_true", help="cargo build -r first")
     ap.add_argument("--bin", default=str(ROOT / "target/release/cadrs"))
     ap.add_argument("--out", default=None, help="where the results go: a new or empty folder (default target/benchmark/<time>)")
+    ap.add_argument("--export", default=None, metavar="DIR", help="write each size's document into DIR as a .cadrs file, and measure nothing")
     args = ap.parse_args()
 
     if args.build:
@@ -495,6 +529,8 @@ def main():
     if not binary.exists():
         sys.exit(f"{binary} isn't built: cargo build -r (or --build)")
     sizes = [int(s.replace("_", "")) for s in args.sizes.split(",") if s]
+    if args.export:
+        return export(binary, Path(args.export).resolve(), sizes, args)
     work = Path(args.out).resolve() if args.out else ROOT / "target/benchmark" / time.strftime("%Y%m%d-%H%M%S")
     # Only ever a folder of this tool's own is emptied.
     if work.exists() and any(work.iterdir()):
