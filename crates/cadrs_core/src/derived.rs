@@ -58,7 +58,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::command::{Command, CommandError, Scope};
-use crate::document::{Document, Element, ElementKind, Feature, FeatureKind, PartProps};
+use crate::document::{
+    Document, Element, ElementKind, Feature, FeatureFolder, FeatureKind, PartFolder, PartProps,
+};
 use crate::external::{LinkError, LinkedElement, RefAt, Resolver, SourceRef, check_cycle};
 use crate::history_log::HistoryLog;
 use crate::ids::{DocumentId, ElementId, FeatureId, PartId};
@@ -230,6 +232,12 @@ pub struct DerivedFeature {
     /// The source's part settings at the reference.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub props: Vec<PartProps>,
+    /// The source's Feature list folders and Parts list folders at the reference: the Derived
+    /// row's children are grouped in them, as in the source (#453).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<FeatureFolder>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub part_folders: Vec<PartFolder>,
     #[serde(default)]
     pub selection: DerivedSelection,
     /// Mate connectors of this Part Studio (explicit or implicit, the origin included); one copy
@@ -282,6 +290,10 @@ struct DerivedRepr {
     #[serde(default)]
     props: Vec<PartProps>,
     #[serde(default)]
+    folders: Vec<FeatureFolder>,
+    #[serde(default)]
+    part_folders: Vec<PartFolder>,
+    #[serde(default)]
     selection: DerivedSelection,
     #[serde(default)]
     locations: Vec<ConnectorRef>,
@@ -326,6 +338,8 @@ impl From<DerivedRepr> for DerivedFeature {
             version_name: r.version_name,
             studio: r.studio,
             props: r.props,
+            folders: r.folders,
+            part_folders: r.part_folders,
             selection: r.selection,
             locations: r.locations,
             placement: r.placement,
@@ -375,6 +389,8 @@ impl Default for DerivedFeature {
             version_name: String::new(),
             studio: Vec::new(),
             props: Vec::new(),
+            folders: Vec::new(),
+            part_folders: Vec::new(),
             selection: DerivedSelection::default(),
             locations: Vec::new(),
             placement: DerivedPlacement::BaseOrigin,
@@ -468,6 +484,8 @@ impl DerivedFeature {
         self.board = Some(Box::new(db));
         self.studio = Vec::new();
         self.props = Vec::new();
+        self.folders = Vec::new();
+        self.part_folders = Vec::new();
         self.source_name = el.name.clone();
         self.document_name = document.to_string();
         self.version_name = version.to_string();
@@ -503,6 +521,8 @@ impl DerivedFeature {
     pub fn fill_from(&mut self, el: &Element, document: &str, version: &str) {
         self.studio = el.active_features();
         self.props = el.part_props().to_vec();
+        self.folders = el.folders().to_vec();
+        self.part_folders = el.part_folders().to_vec();
         self.source_name = el.name.clone();
         self.document_name = document.to_string();
         self.version_name = version.to_string();
@@ -997,7 +1017,8 @@ pub fn refresh(doc: &mut Document) {
     }
     let this = doc.id;
     for _ in 0..8 {
-        type Update = (usize, usize, Vec<Feature>, Vec<PartProps>, String);
+        type Folders = (Vec<FeatureFolder>, Vec<PartFolder>);
+        type Update = (usize, usize, Vec<Feature>, Vec<PartProps>, Folders, String);
         let mut updates: Vec<Update> = Vec::new();
         for (i, el) in doc.elements.iter().enumerate() {
             for (j, f) in el.features().iter().enumerate() {
@@ -1018,20 +1039,27 @@ pub fn refresh(doc: &mut Document) {
                     continue;
                 };
                 let (features, props) = source_state(src, d.configuration.as_ref(), &doc.units);
-                if d.studio != features || d.props != props || d.source_name != src.name {
-                    updates.push((i, j, features, props, src.name.clone()));
+                let folders = (src.folders().to_vec(), src.part_folders().to_vec());
+                if d.studio != features
+                    || d.props != props
+                    || d.source_name != src.name
+                    || (&d.folders, &d.part_folders) != (&folders.0, &folders.1)
+                {
+                    updates.push((i, j, features, props, folders, src.name.clone()));
                 }
             }
         }
         if updates.is_empty() {
             break;
         }
-        for (i, j, features, props, name) in updates {
+        for (i, j, features, props, (folders, part_folders), name) in updates {
             if let ElementKind::PartStudio { features: list, .. } = &mut doc.elements[i].kind
                 && let FeatureKind::Derived(d) = &mut list[j].kind
             {
                 d.studio = features;
                 d.props = props;
+                d.folders = folders;
+                d.part_folders = part_folders;
                 d.source_name = name;
             }
         }

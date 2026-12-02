@@ -998,6 +998,14 @@ view-derived-heading-studios = 파트 스튜디오
 view-derived-derive-named = { $name } 파생
 view-derived-board-view = 보기
 view-derived-components-count = 부품 ({ $count })
+view-derived-summary-parts-one = 부품 1
+view-derived-summary-parts-many = 부품 { $count }
+view-derived-summary-sketches-one = 스케치 1
+view-derived-summary-sketches-many = 스케치 { $count }
+view-derived-summary-planes-one = 평면 1
+view-derived-summary-planes-many = 평면 { $count }
+view-derived-summary-connectors-one = 메이트 커넥터 1
+view-derived-summary-connectors-many = 메이트 커넥터 { $count }
 
 ## crates/cadrs_app/src/feature_folders.rs
 view-folder-toggle = 폴더 열기/닫기
