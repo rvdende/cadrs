@@ -620,3 +620,49 @@ fn new_view_operations_undo() {
     let back: cadrs_drawing::Drawing = ron::from_str(&text).unwrap();
     assert_eq!(back, states[states.len() - 1]);
 }
+
+/// Issue #318: a section through a frame. The frames sample's Part Studios hold a body for
+/// each member, so a cut anywhere takes some of them away whole, which failed every section
+/// of a frame ("the result is empty") until #413's fix. Cut across its middle, through a
+/// member's end and off-centre: each view builds, shows fewer parts than the frame has, and
+/// hatches what it cuts.
+#[test]
+fn a_frame_is_sectioned() {
+    let doc = cadrs_core::samples::frames::document().unwrap();
+    let mut studios = 0;
+    for el in &doc.elements {
+        let f = el.features().to_vec();
+        if f.is_empty() {
+            continue;
+        }
+        studios += 1;
+        let front = View::base(
+            reference(),
+            NamedView::Front,
+            Scale::new(1, 1),
+            [100.0, 100.0],
+        );
+        let whole = views::project(&f, request(&front)).unwrap();
+        assert!(whole.parts.len() >= 12, "{}: one part a member", el.name);
+        let (lo, hi) = whole.bounds.unwrap();
+        let mid = (lo[0] + hi[0]) / 2.0;
+        for x in [mid, lo[0] + 5.0, mid + 13.0] {
+            let s = section_view(
+                &front,
+                [x, lo[1] - 5.0],
+                [x, hi[1] + 5.0],
+                [300.0, 100.0],
+                Projection::Third,
+                "A",
+            )
+            .unwrap();
+            let g = views::project(&f, request(&s))
+                .unwrap_or_else(|e| panic!("{} cut at x = {x}: {e}", el.name));
+            assert!(!g.parts.is_empty() && g.parts.len() < whole.parts.len());
+            assert!(!g.hatch.is_empty(), "{} cut at x = {x}", el.name);
+            assert!(region_area(&g.hatch) > 1.0);
+            assert!(!g.projection.edges.is_empty());
+        }
+    }
+    assert_eq!(studios, 2);
+}
