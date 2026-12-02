@@ -298,6 +298,8 @@ fn revolve_types_and_torus() {
     let solid = &parts[0].solid;
     assert_eq!(solid.faces.len(), 1);
     assert_eq!(solid.grids.len(), 1);
+    // The face is all of its grid: nothing of its silhouette is left out.
+    assert!(solid.grids[0].cover.is_none());
     // Seen slightly off the axis, so the silhouettes don't run through the grid's own points.
     let v = {
         let (x, z): (f64, f64) = (0.01, 1.0);
@@ -321,6 +323,45 @@ fn revolve_types_and_torus() {
     }
     // Round both circles: a segment between every two of the 72 meridians.
     assert!(inner >= 2 * 72 && outer >= 2 * 72, "{inner} {outer}");
+
+    // A ball: a half disc of radius 10 about the centreline. Its face meets the axis at both
+    // poles, where a meridian's points are one point; it is all of its grid too, and seen from
+    // the side its outline is a whole circle of that radius.
+    let mut doc = Doc::new();
+    let s = doc.sketch(
+        PlaneRef::Front,
+        vec![
+            polygon(&[Vec2::new(0.0, 0.0), Vec2::new(0.0, 30.0)], true),
+            polygon(&[Vec2::new(0.0, 25.0), Vec2::new(0.0, 5.0)], false),
+            SketchOp::AddArc {
+                center: Vec2::new(0.0, 15.0),
+                start: Vec2::new(0.0, 5.0),
+                end: Vec2::new(0.0, 25.0),
+                construction: false,
+            },
+        ],
+    );
+    doc.revolve(revolve_of(
+        &doc,
+        s,
+        &[Vec2::new(5.0, 15.0)],
+        RevolveType::Full,
+        90.0,
+    ));
+    let parts = doc.parts();
+    close(volume(&parts[0]), 4.0 / 3.0 * PI * 1000.0, 1e-6);
+    let solid = &parts[0].solid;
+    assert_eq!(solid.grids.len(), 1);
+    assert!(solid.grids[0].cover.is_none());
+    let l = (1.0f64 + 0.01 * 0.01).sqrt();
+    let segs = solid.grids[0].silhouette([1.0 / l, 0.01 / l, 0.0]);
+    let length: f64 = segs
+        .iter()
+        .map(|[(a, _), (b, _)]| {
+            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+        })
+        .sum();
+    close(length, 2.0 * PI * 10.0, 0.2);
 }
 
 /// PS7.4, PS7.5 through the feature list: a groove cut by a revolve (Remove), a Surface

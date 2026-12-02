@@ -559,42 +559,151 @@ pub struct SurfaceGrid {
     pub face: usize,
     /// Each row's points and normals (every row as long as the first).
     pub rows: Vec<Vec<(Vec3, Vec3)>>,
+    /// Where the face is, of what the rows span: `None` when it is all of it. A face a later
+    /// feature cut (a slot through a torus) is only part of its meridians, and a silhouette is
+    /// drawn only where the face is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<GridCover>,
+}
+
+/// How much of a [`SurfaceGrid`]'s cells its face covers. A cell is between two neighbouring
+/// rows and two neighbouring points along them; one the face's outline crosses is sampled
+/// [`GridCover::SUB`] times each way.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GridCover {
+    /// A cell's state, row by row (a row of cells is one shorter than a row of points):
+    /// [`GridCover::NONE`], [`GridCover::ALL`], or [`GridCover::PART`] plus its index in
+    /// `part`.
+    pub cells: Vec<u32>,
+    /// The cells the face's outline crosses: bit `a * SUB + b` is the sample `a` along the
+    /// rows' direction (from the first row to the second) and `b` along the row.
+    pub part: Vec<u64>,
+}
+
+impl GridCover {
+    /// Samples each way across a cell the face covers part of.
+    pub const SUB: usize = 8;
+    /// The face doesn't reach the cell.
+    pub const NONE: u32 = 0;
+    /// The face covers the cell.
+    pub const ALL: u32 = 1;
+    /// The first of the states that are an index in [`GridCover::part`].
+    pub const PART: u32 = 2;
+
+    /// The cover of a grid whose cells' samples are `bits` (row by row, as [`Self::part`]'s):
+    /// `None` when the face covers every cell.
+    pub fn from_samples(bits: &[u64]) -> Option<Self> {
+        if bits.iter().all(|b| *b == u64::MAX) {
+            return None;
+        }
+        let mut part = Vec::new();
+        let cells = bits
+            .iter()
+            .map(|&b| match b {
+                0 => Self::NONE,
+                u64::MAX => Self::ALL,
+                _ => {
+                    part.push(b);
+                    Self::PART + part.len() as u32 - 1
+                }
+            })
+            .collect();
+        Some(Self { cells, part })
+    }
+
+    /// Whether the face is at (`a`, `b`) of cell `cell` (each from 0 to 1: `a` from the cell's
+    /// first row to its second, `b` along the row).
+    fn at(&self, cell: usize, a: f64, b: f64) -> bool {
+        match self.cells.get(cell).copied() {
+            None | Some(Self::NONE) => false,
+            Some(Self::ALL) => true,
+            Some(i) => {
+                let sub = |x: f64| ((x * Self::SUB as f64) as usize).min(Self::SUB - 1);
+                let bit = sub(a) * Self::SUB + sub(b);
+                self.part
+                    .get((i - Self::PART) as usize)
+                    .is_some_and(|m| m >> bit & 1 == 1)
+            }
+        }
+    }
 }
 
 impl SurfaceGrid {
     /// The silhouette seen along `back` (the unit direction to the viewer) as short segments,
-    /// with the normal at each end.
+    /// with the normal at each end; only where the face is ([`Self::cover`]).
     pub fn silhouette(&self, back: Vec3) -> Vec<[(Vec3, Vec3); 2]> {
+        /// A point of the silhouette: where it is, the normal there, and where in its cell.
+        type Hit = ((Vec3, Vec3), [f64; 2]);
         let f = |p: &(Vec3, Vec3)| dot(p.1, back);
-        let lerp = |a: &(Vec3, Vec3), b: &(Vec3, Vec3)| -> (Vec3, Vec3) {
-            let (fa, fb) = (f(a), f(b));
-            let t = if (fa - fb).abs() < 1e-300 {
-                0.5
-            } else {
-                fa / (fa - fb)
-            };
-            let mix = |x: Vec3, y: Vec3| add(x, scale(sub(y, x), t));
-            (mix(a.0, b.0), normalize(mix(a.1, b.1)))
+        let mix = |x: Vec3, y: Vec3, t: f64| add(x, scale(sub(y, x), t));
+        let between = |a: &(Vec3, Vec3), b: &(Vec3, Vec3), t: f64| -> (Vec3, Vec3) {
+            (mix(a.0, b.0, t), normalize(mix(a.1, b.1, t)))
         };
+        // Where the corners are in their cell, round it as `c` below.
+        const AT: [[f64; 2]; 4] = [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+        // Steps along a segment in a cell the face covers part of: finer than its samples.
+        const STEPS: usize = 2 * GridCover::SUB;
+        let width = self.rows.first().map_or(0, |r| r.len().saturating_sub(1));
         let mut out = Vec::new();
-        for w in self.rows.windows(2) {
+        for (i, w) in self.rows.windows(2).enumerate() {
             let (r0, r1) = (&w[0], &w[1]);
             let n = r0.len().min(r1.len());
             for j in 0..n.saturating_sub(1) {
+                let cell = i * width + j;
+                let state = self
+                    .cover
+                    .as_ref()
+                    .map_or(GridCover::ALL, |c| c.cells.get(cell).copied().unwrap_or(0));
+                if state == GridCover::NONE {
+                    continue;
+                }
                 // The cell's corners, round it.
                 let c = [&r0[j], &r0[j + 1], &r1[j + 1], &r1[j]];
-                let mut hits = Vec::new();
+                let mut hits: Vec<Hit> = Vec::new();
                 for k in 0..4 {
                     let (a, b) = (c[k], c[(k + 1) % 4]);
                     if (f(a) >= 0.0) != (f(b) >= 0.0) {
-                        hits.push(lerp(a, b));
+                        let (fa, fb) = (f(a), f(b));
+                        let t = if (fa - fb).abs() < 1e-300 {
+                            0.5
+                        } else {
+                            fa / (fa - fb)
+                        };
+                        let (p, q) = (AT[k], AT[(k + 1) % 4]);
+                        let at = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+                        hits.push((between(a, b, t), at));
                     }
                 }
+                let mut segment = |a: &Hit, b: &Hit| {
+                    let cover = match (&self.cover, state) {
+                        (Some(cover), s) if s != GridCover::ALL => cover,
+                        _ => return out.push([a.0, b.0]),
+                    };
+                    // The stretches of it on the face, by the middles of its steps.
+                    let on = |k: usize| {
+                        let t = (k as f64 + 0.5) / STEPS as f64;
+                        let at = |x: usize| a.1[x] + (b.1[x] - a.1[x]) * t;
+                        cover.at(cell, at(0), at(1))
+                    };
+                    let mut k = 0;
+                    while k < STEPS {
+                        if !on(k) {
+                            k += 1;
+                            continue;
+                        }
+                        let from = k;
+                        while k < STEPS && on(k) {
+                            k += 1;
+                        }
+                        let end = |k: usize| between(&a.0, &b.0, k as f64 / STEPS as f64);
+                        out.push([end(from), end(k)]);
+                    }
+                };
                 if hits.len() == 2 {
-                    out.push([hits[0], hits[1]]);
+                    segment(&hits[0], &hits[1]);
                 } else if hits.len() == 4 {
-                    out.push([hits[0], hits[1]]);
-                    out.push([hits[2], hits[3]]);
+                    segment(&hits[0], &hits[1]);
+                    segment(&hits[2], &hits[3]);
                 }
             }
         }
