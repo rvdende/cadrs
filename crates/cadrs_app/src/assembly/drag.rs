@@ -670,7 +670,7 @@ mod movement_tests {
     fn nested_rows_resolve_to_occurrences_without_duplicate_moves() {
         let (mut doc, ids) = scene();
         let mut child = cadrs_core::Element::assembly("Child");
-        child.assembly.instances = doc.doc.elements[1].assembly.instances[2..].to_vec();
+        child.assembly.instances = doc.doc.elements[1].assembly.instances[2..].to_vec().into();
         let child_id = child.id;
         doc.doc.elements.push(child);
         doc.doc.elements[1].assembly.instances.truncate(2);

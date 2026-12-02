@@ -2035,7 +2035,8 @@ mod movement_tests {
         doc.elements[1].assembly.instances = vec![
             Instance::new(ids[0], source, Pose::IDENTITY),
             Instance::new(ids[1], source, Pose::translation([20.0, 0.0, 0.0])),
-        ];
+        ]
+        .into();
         doc.elements[1].assembly.instances[1].fixed = true;
         let mut doc = ActiveDocument::new(doc);
         doc.active = Some(assembly);

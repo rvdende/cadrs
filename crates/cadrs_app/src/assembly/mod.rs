@@ -310,14 +310,7 @@ pub struct AssemblyParts {
     /// Each assembly's view parts with the key they were placed for: going back to its tab
     /// reuses them (the same meshes, [`crate::parts`] keeps theirs) instead of placing every
     /// instance's parts again.
-    placed: HashMap<
-        ElementId,
-        (
-            AssemblyKey,
-            Vec<cadrs_core::Part>,
-            Vec<cadrs_core::PartProps>,
-        ),
-    >,
+    placed: HashMap<ElementId, PlacedParts>,
     /// Poses shown instead of the document's (a triad drag in progress).
     pub preview: HashMap<InstanceId, Pose>,
     /// P3B.8: the top-level instances' placements of the exploded view shown (a view state:
@@ -372,11 +365,21 @@ fn pose_matrix(p: &Pose) -> Mat4 {
     )
 }
 
+/// An assembly's view parts and their settings, with what they were placed from.
+type PlacedParts = (
+    AssemblyKey,
+    Arc<Vec<cadrs_core::Part>>,
+    Arc<Vec<cadrs_core::PartProps>>,
+);
+
+/// What an assembly's view parts are placed from. Held twice (the one in force, and with each
+/// tab's parts), so what is long is shared: the occurrences, and the instances (the
+/// document's own list while nothing is previewed).
 type AssemblyKey = (
     ElementId,
-    Vec<cadrs_core::assembly::structure::Occurrence>,
+    Arc<Vec<cadrs_core::assembly::structure::Occurrence>>,
     Vec<(ElementId, usize, Vec<cadrs_core::PartProps>, String)>,
-    Vec<Instance>,
+    cadrs_core::Shared<Vec<Instance>>,
 );
 
 /// The parts of the view that are parts inside subassemblies, and the occurrences they stand for
@@ -627,7 +630,8 @@ pub fn update_assembly_parts(
     if cache.assembly_progress != progress {
         cache.assembly_progress = progress;
     }
-    let key = (el.id, occ.clone(), srcs, view.instances.clone());
+    let occ = Arc::new(occ);
+    let key: AssemblyKey = (el.id, occ.clone(), srcs, view.instances.clone());
     if cache.assembly == Some(el.id) && asm.key.as_ref() == Some(&key) {
         if cache.rebuilding != waiting {
             cache.rebuilding = waiting;
@@ -656,6 +660,8 @@ pub fn update_assembly_parts(
                 |e| builds.get(&e).cloned(),
                 &mut asm.placed_solids,
             );
+            // (Shared with the part cache: one list, not a copy for each.)
+            let (parts, props) = (Arc::new(parts), Arc::new(props));
             asm.placed.retain(|e, _| doc.doc.element(*e).is_some());
             asm.placed
                 .insert(el.id, (key.clone(), parts.clone(), props.clone()));
@@ -1246,7 +1252,8 @@ mod deletion_tests {
                 },
                 Pose::IDENTITY,
             ),
-        ];
+        ]
+        .into();
         let mut active = ActiveDocument::new(doc);
         active.active = Some(assembly);
         let mut app = App::new();

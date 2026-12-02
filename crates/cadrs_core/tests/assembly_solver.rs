@@ -57,7 +57,7 @@ fn two(t: MateType, a_pose: Pose) -> Assembly {
         MateConnector::at(InstanceId::from_u128(2), fb),
     );
     Assembly {
-        instances: vec![inst(1, a_pose, false), inst(2, Pose::IDENTITY, true)],
+        instances: vec![inst(1, a_pose, false), inst(2, Pose::IDENTITY, true)].into(),
         mates: vec![feature(1, MateKind::Mate(m))],
         ..Default::default()
     }
@@ -178,7 +178,8 @@ fn offset_z_moves_the_rod_by_the_offset() {
         instances: vec![
             inst(1, Pose::translation([100.0, 50.0, 0.0]), false),
             inst(2, Pose::IDENTITY, true),
-        ],
+        ]
+        .into(),
         mates: vec![feature(1, MateKind::Mate(m.clone()))],
         ..Default::default()
     };
@@ -233,7 +234,8 @@ fn a_limit_clamps_a_drag() {
         instances: vec![
             inst(1, Pose::IDENTITY, false),
             inst(2, Pose::IDENTITY, true),
-        ],
+        ]
+        .into(),
         mates: vec![feature(1, MateKind::Mate(m))],
         ..Default::default()
     };
@@ -296,7 +298,8 @@ fn a_group_keeps_relative_transforms() {
             inst(1, p1, false),
             inst(2, p2, false),
             inst(3, Pose::IDENTITY, true),
-        ],
+        ]
+        .into(),
         mates: vec![
             feature(
                 1,
@@ -382,7 +385,7 @@ fn a_fifty_instance_chain_solves_fast() {
         }
     }
     let asm = Assembly {
-        instances,
+        instances: instances.into(),
         mates,
         ..Default::default()
     };
@@ -439,7 +442,8 @@ fn a_new_mate_keeps_the_movers_other_mates() {
             inst(2, Pose::IDENTITY, false),
             inst(3, Pose::translation([10.0, 0.0, 0.0]), false),
             inst(4, Pose::translation([50.0, 0.0, 0.0]), false),
-        ],
+        ]
+        .into(),
         mates: vec![
             revolute(1, (2, [0.0; 3]), (1, [0.0; 3])),
             revolute(2, (3, [0.0; 3]), (2, [10.0, 0.0, 0.0])),
@@ -506,7 +510,7 @@ fn a_picks_snap_keeps_the_free_motion_where_it_is() {
     let turned = Pose::rotation_about([0.0; 3], [0.0, 0.0, 1.0], 30f64.to_radians());
     let start = Pose::translation([40.0, 25.0, 7.0]).then(&turned);
     let mut asm = Assembly {
-        instances: vec![inst(1, Pose::IDENTITY, true), inst(2, start, false)],
+        instances: vec![inst(1, Pose::IDENTITY, true), inst(2, start, false)].into(),
         mates: vec![revolute(1, (1, [10.0, 0.0, 0.0]), (2, [0.0; 3]))],
         ..Default::default()
     };
@@ -585,7 +589,8 @@ fn a_chain_of_cylindrical_and_planar_mates_doesnt_flip() {
             inst(1, Pose::IDENTITY, true),
             inst(2, Pose::translation([30.0, 60.0, 0.0]), false),
             inst(3, Pose::translation([60.0, 140.0, 0.0]), false),
-        ],
+        ]
+        .into(),
         ..Default::default()
     };
     let b = InstanceId::from_u128(2);
@@ -667,7 +672,8 @@ fn a_chain_of_cylindrical_and_planar_mates_goes_to_its_named_position() {
             inst(1, Pose::IDENTITY, true),
             inst(2, Pose::translation([0.0, 0.0, 5.0]), false),
             inst(3, Pose::translation([100.0, 0.0, 10.0]), false),
-        ],
+        ]
+        .into(),
         mates,
         ..Default::default()
     };
@@ -724,7 +730,8 @@ fn a_mate_that_doesnt_hold_is_found_with_how_far_it_misses() {
             inst(1, Pose::IDENTITY, true),
             inst(2, Pose::translation([0.0, 0.0, 10.0]), true),
             inst(3, Pose::translation([100.0, 0.0, 5.0]), false),
-        ],
+        ]
+        .into(),
         mates: vec![revolute, planar],
         ..Default::default()
     };
@@ -750,7 +757,8 @@ fn closed_triangle() -> (Assembly, Pose, Pose) {
             inst(1, Pose::IDENTITY, true),
             inst(2, p2, false),
             inst(3, p3, false),
-        ],
+        ]
+        .into(),
         mates: vec![
             mate(1, MateType::Cylindrical, link_end(2, 0.0), link_end(1, 0.0)),
             mate(2, MateType::Planar, link_bottom(2), link_top(1)),
@@ -816,7 +824,8 @@ fn one_mate_breaks_rather_than_the_two_it_conflicts_with() {
             inst(1, Pose::IDENTITY, true),
             inst(2, Pose::translation([50.0, 80.0, 0.0]), false),
             inst(3, Pose::translation([200.0, 0.0, 0.0]), true),
-        ],
+        ]
+        .into(),
         mates: vec![
             mate(1, MateType::Fastened, link_end(2, 0.0), link_end(1, 0.0)),
             mate(2, MateType::Cylindrical, link_end(2, 0.0), link_end(3, 0.0)),

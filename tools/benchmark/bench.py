@@ -69,9 +69,11 @@ def scenario(commands, timeout, studio):
     view = lambda x, y: f'ui_at("viewport-area", {x:.3f}, {y:.3f})'
     times, opening = commands
     steps = ['WaitFor("document-shell")', f"SetTimeout({timeout})"]
-    if times:
-        # The document's own operations, timed by themselves before anything is opened.
+    if opening is None:
+        # The document's own operations alone (a run of their own, so what they hold for a
+        # moment isn't counted as what the app needs with the document open).
         steps += [f'Custom("{times}")', "Wait(2)"]
+        return wrap(steps, timeout)
     steps += [
         'MeasureStart("open")',
         f'Custom("{opening}")',
@@ -124,12 +126,25 @@ def scenario(commands, timeout, studio):
             'ExpectValue("undo-steps", 0.0)',
             'Custom("bench-made at the end")',
         ]
+    return wrap(steps, timeout)
+
+
+def wrap(steps, timeout):
     body = "".join(f"        {s},\n" for s in steps)
     return f'Scenario(\n    start: Some("document"),\n    timeout: {timeout},\n    steps: [\n{body}    ],\n)\n'
 
 
 def run(binary, work, label, commands, args, studio):
     """Runs one size. Returns its numbers, with "stopped" naming where it gave up."""
+    result = run_once(binary, work, label, commands, args, studio)
+    if commands[0] and "stopped" not in result:
+        times = run_once(binary, work, label + " times", (commands[0], None), args, studio)
+        result["bench"].update(times["bench"])
+        result["seconds"] += times["seconds"]
+    return result
+
+
+def run_once(binary, work, label, commands, args, studio):
     case = work / label
     (case / "scenarios").mkdir(parents=True)
     (case / "scenarios" / "bench.ron").write_text(scenario(commands, args.step_timeout, studio))

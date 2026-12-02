@@ -426,7 +426,7 @@ impl Instance {
 pub struct Assembly {
     /// The instances, in the Instances list's order (insertion order).
     #[serde(default)]
-    pub instances: Vec<Instance>,
+    pub instances: crate::Shared<Vec<Instance>>,
     /// The Mate Features list: mates and groups, in creation order (P3B.2).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mates: Vec<mate::MateFeature>,
@@ -809,6 +809,11 @@ pub fn instance_parts_placed(
         let src_props = doc
             .element(element)
             .and_then(|e| crate::parts::effective_props(src, e.part_props()));
+        // Settings only for an instance that has some to show: hidden, an appearance, or its
+        // part's (appearance, material, properties). The others are as a part without any
+        // (their name is the part's own, below): most of a big assembly's instances, each of
+        // which had a copy of an empty one.
+        let plain = !o.hidden && o.appearance.is_none() && src_props.is_none();
         let mut p = PartProps::new(id);
         p.name = Some(name.clone());
         p.hidden = o.hidden;
@@ -844,7 +849,9 @@ pub fn instance_parts_placed(
             source: None,
             derived: None,
         });
-        props.push(p);
+        if !plain {
+            props.push(p);
+        }
     }
     (parts, props)
 }

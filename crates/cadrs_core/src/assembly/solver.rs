@@ -1824,7 +1824,7 @@ pub fn mate_rank(mate: &Mate, f1: ConnectorFrame, f2: ConnectorFrame) -> usize {
     ];
     m.tabs.clear();
     let asm = Assembly {
-        instances: vec![ia, ib],
+        instances: vec![ia, ib].into(),
         mates: vec![super::mate::MateFeature::new(
             MateId::from_u128(1),
             "m",

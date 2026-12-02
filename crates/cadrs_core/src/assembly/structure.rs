@@ -356,7 +356,7 @@ fn solver_model_at(doc: &Document, asm: &Assembly, depth: usize) -> Assembly {
         Vec::new()
     };
     Assembly {
-        instances,
+        instances: instances.into(),
         mates,
         connectors,
         ..Default::default()

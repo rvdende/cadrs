@@ -94,6 +94,18 @@ pub fn made(when: &str) {
     let n = cadrs_core::parts::PLACEMENTS_MADE.load(std::sync::atomic::Ordering::Relaxed);
     info!("bench made {when}: {n} parts");
     println!("bench made {when}: {n} parts");
+    // The memory held now (Linux: the resident pages of `/proc/self/statm`), where the peak
+    // the benchmark reports for the whole run doesn't say when.
+    if let Some(mb) = resident_mb() {
+        println!("bench memory {when}: {mb:.0} MB");
+    }
+}
+
+/// The memory the process holds now, in MB, where the system says (Linux).
+fn resident_mb() -> Option<f64> {
+    let statm = cadrs_fs::read_to_string(std::path::Path::new("/proc/self/statm")).ok()?;
+    let pages: f64 = statm.split_whitespace().nth(1)?.parse().ok()?;
+    Some(pages * 4096.0 / 1e6)
 }
 
 /// `bench-studio <parts> [holes=<n>]`: opens a Part Studio of that many plates, each with `holes`

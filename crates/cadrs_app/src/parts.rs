@@ -533,7 +533,9 @@ pub type Arrow = ([f64; 3], [f64; 3]);
 /// mutably, or putting another in its place with [`Tracked::set`]) gives it a new version.
 #[derive(Debug, Clone)]
 pub struct Tracked<T> {
-    value: T,
+    /// (Shared: an assembly's parts are held here and with its tab, as one list. Taking it
+    /// to change gives this holder a copy of its own if the other still has it.)
+    value: std::sync::Arc<T>,
     version: u64,
 }
 
@@ -545,6 +547,11 @@ fn next_version() -> u64 {
 
 impl<T> Tracked<T> {
     pub fn new(value: T) -> Self {
+        Self::shared(std::sync::Arc::new(value))
+    }
+
+    /// A list held elsewhere too.
+    pub fn shared(value: std::sync::Arc<T>) -> Self {
         Self {
             value,
             version: next_version(),
@@ -556,6 +563,11 @@ impl<T> Tracked<T> {
         *self = Self::new(value);
     }
 
+    /// Puts a list held elsewhere too in the list's place.
+    pub fn set_shared(&mut self, value: std::sync::Arc<T>) {
+        *self = Self::shared(value);
+    }
+
     pub fn version(&self) -> u64 {
         self.version
     }
@@ -563,7 +575,7 @@ impl<T> Tracked<T> {
     /// The list itself, taken out (an empty one is left).
     pub fn take(&mut self) -> T
     where
-        T: Default,
+        T: Default + Clone,
     {
         std::mem::take(&mut **self)
     }
@@ -588,10 +600,10 @@ impl<T> std::ops::Deref for Tracked<T> {
     }
 }
 
-impl<T> std::ops::DerefMut for Tracked<T> {
+impl<T: Clone> std::ops::DerefMut for Tracked<T> {
     fn deref_mut(&mut self) -> &mut T {
         self.version = next_version();
-        &mut self.value
+        std::sync::Arc::make_mut(&mut self.value)
     }
 }
 
@@ -1407,8 +1419,8 @@ impl PartCache {
     pub fn set_assembly_parts(
         &mut self,
         element: ElementId,
-        parts: Vec<Part>,
-        props: Vec<cadrs_core::PartProps>,
+        parts: std::sync::Arc<Vec<Part>>,
+        props: std::sync::Arc<Vec<cadrs_core::PartProps>>,
         appearances: Vec<(FeatureId, cadrs_core::Appearance)>,
     ) {
         if self.key.as_ref().is_some_and(|(id, ..)| *id != element)
@@ -1421,8 +1433,8 @@ impl PartCache {
         self.pending = None;
         self.superseded = None;
         self.assembly = Some(element);
-        self.parts.set(parts);
-        self.props.set(props);
+        self.parts.set_shared(parts);
+        self.props.set_shared(props);
         self.appearances = appearances;
         self.curve_appearances.clear();
         self.errors.clear();

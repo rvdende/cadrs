@@ -252,14 +252,14 @@ pub fn document(spec: Spec) -> Document {
     let mut top = Element::assembly("Assembly 1");
     top.id = ASSEMBLY;
     if spec.nest == 0 {
-        top.assembly.instances = part_instances(spec.instances, spec.kinds, false);
+        top.assembly.instances = part_instances(spec.instances, spec.kinds, false).into();
         doc.elements.push(top);
         return doc;
     }
     let per = spec.nest.min(spec.instances.max(1));
     let mut module = Element::assembly("Module");
     module.id = MODULE;
-    module.assembly.instances = part_instances(per, spec.kinds, true);
+    module.assembly.instances = part_instances(per, spec.kinds, true).into();
     // A module is a cube of cells; the modules stand in a cube of such cubes.
     let modules = spec.instances.div_ceil(per);
     let side = ((per as f64).cbrt().ceil()).max(1.0);

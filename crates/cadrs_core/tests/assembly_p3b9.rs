@@ -47,7 +47,7 @@ fn relation(n: u128, r: Relation) -> MateFeature {
 /// The ground and instances 2, 3 placed where their mates put them at zero.
 fn assembly(mates: Vec<MateFeature>) -> Assembly {
     let mut asm = Assembly {
-        instances: vec![inst(GROUND, true), inst(2, false), inst(3, false)],
+        instances: vec![inst(GROUND, true), inst(2, false), inst(3, false)].into(),
         mates,
         ..Default::default()
     };

@@ -77,6 +77,7 @@ pub mod sketch3d;
 pub mod wrap;
 // Starts programs: not in a browser.
 pub mod gear;
+pub mod shared;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod slicer;
 pub mod solid;
@@ -112,5 +113,6 @@ pub use library::{
 };
 pub use material::Material;
 pub use parts::{Part, PartKind, SolidRef};
+pub use shared::Shared;
 pub use solid::{EdgeTag, Solid, SolidEdge, SolidFace};
 pub use store::{DocumentFile, Store, StoreError};
