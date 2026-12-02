@@ -12,7 +12,10 @@
 //!   (picked in the feature list); its *Sweep path*: part edges, sketch curves, a whole sketch;
 //! - a Loft's *Profiles*, in the order picked: regions (a region of a sketch already listed joins
 //!   that profile: "Faces of Sketch 2"), a whole sketch, planar faces, a sketch point or vertex
-//!   (first or last);
+//!   (first or last); and on Surface, open curves for a loft through curves (#390): sketch
+//!   curves and part edges (one continues the chain of the same sketch or part whose free end it
+//!   meets, or starts a profile), or a whole sketch with no closed region (which also switches
+//!   the Loft to Surface);
 //! - a Split's *Parts to split* (any face or edge of a part) and *Entity to split with* (a plane,
 //!   a Plane feature, a face, a sketch).
 
@@ -20,7 +23,7 @@ use bevy::prelude::*;
 use cadrs_core::advanced::{
     LoftFeature, LoftProfile, PathRef, SplitFeature, SplitToolRef, SweepFeature,
 };
-use cadrs_core::document::{DirectionRef, EdgeRef, FaceRef, RegionRef, VertexRef};
+use cadrs_core::document::{BodyType, DirectionRef, EdgeRef, FaceRef, RegionRef, VertexRef};
 use cadrs_core::plane::{PlaneEntity, PlaneFeature};
 use cadrs_core::{Feature, FeatureId, FeatureKind, PartId};
 use cadrs_sketch::PlaneRef;
@@ -245,8 +248,30 @@ fn add_loft_profile(
                 });
             }
         }
+        // A sketch of open curves (no closed region), picked in the list, is a curve profile,
+        // and the loft goes to Surface, the only body that makes.
+        Pick::Feature(f) if is_sketch(features, f) && open_sketch(features, f) => {
+            let wire = LoftProfile::Wire(vec![PathRef::Sketch(f)]);
+            if !x.profiles.contains(&wire) {
+                x.body = BodyType::Surface;
+            }
+            toggle(&mut x.profiles, wire)
+        }
         Pick::Feature(f) if is_sketch(features, f) => {
             toggle(&mut x.profiles, LoftProfile::Sketch(f))
+        }
+        // #390: on Surface, sketch curves and edges are curve profiles. (On Solid and Thin they
+        // aren't: the pick filter offers curves only on Surface, and an edge pick there is a
+        // vertex's or nothing.)
+        Pick::SketchCurve(..) | Pick::Edge(..) if x.body != BodyType::Surface => return false,
+        Pick::SketchCurve(sketch, curve) => {
+            pick_curve(features, cache, x, PathRef::SketchCurve { sketch, curve })
+        }
+        Pick::Edge(..) => {
+            let Some(e) = edge_ref(cache, pick) else {
+                return false;
+            };
+            pick_curve(features, cache, x, PathRef::Edge(e))
         }
         Pick::Face(..) => {
             let Some(f) = face_ref(cache, pick) else {
@@ -292,6 +317,155 @@ fn add_loft_profile(
         _ => return false,
     }
     true
+}
+
+/// How near two curve ends must be to meet, in mm.
+const JOIN_MM: f64 = 1e-3;
+
+/// Whether two points meet (are within [`JOIN_MM`]).
+fn meet(a: [f64; 3], b: [f64; 3]) -> bool {
+    let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() < JOIN_MM
+}
+
+/// A sketch with curves but no closed region (only open curves).
+fn open_sketch(features: &[Feature], sketch: FeatureId) -> bool {
+    features
+        .iter()
+        .find(|f| f.id == sketch)
+        .and_then(|f| f.sketch())
+        .is_some_and(|s| {
+            !s.geometry.curves.is_empty()
+                && cadrs_core::rebuild::whole_sketch_regions(&s.geometry).is_empty()
+        })
+}
+
+/// Where a curve of a curve profile comes from: curves join a profile only from the same
+/// sketch, or edges of the same part.
+#[derive(PartialEq)]
+enum Source {
+    Sketch(FeatureId),
+    Part(PartId),
+    Other,
+}
+
+fn source(c: &PathRef) -> Source {
+    match c {
+        PathRef::SketchCurve { sketch, .. } | PathRef::Sketch(sketch) => Source::Sketch(*sketch),
+        PathRef::Edge(e) => Source::Part(e.part),
+        PathRef::Curve(_) => Source::Other,
+    }
+}
+
+/// A curve's two ends: an edge's as the part's tessellation has them, a sketch curve's in its
+/// sketch (the same sketch's curves are compared, so its plane doesn't matter).
+fn path_ends(features: &[Feature], cache: &PartCache, c: &PathRef) -> Option<([f64; 3], [f64; 3])> {
+    match c {
+        PathRef::Edge(e) => {
+            let points = &cache.part(e.part)?.solid.edge(&e.edge)?.points;
+            Some((*points.first()?, *points.last()?))
+        }
+        PathRef::SketchCurve { sketch, curve } => {
+            let g = &features
+                .iter()
+                .find(|f| f.id == *sketch)?
+                .sketch()?
+                .geometry;
+            let (a, b) = g.curve_ends(*curve)?;
+            let at = |p| g.points.get(p).map(|p| [p.pos.x, p.pos.y, 0.0]);
+            Some((at(a)?, at(b)?))
+        }
+        _ => None,
+    }
+}
+
+/// The ends of a chain of curves that no other curve of it meets.
+fn free_ends(ends: &[([f64; 3], [f64; 3])]) -> Vec<[f64; 3]> {
+    let all: Vec<[f64; 3]> = ends.iter().flat_map(|(a, b)| [*a, *b]).collect();
+    all.iter()
+        .copied()
+        .filter(|p| all.iter().filter(|q| meet(*p, **q)).count() == 1)
+        .collect()
+}
+
+/// The curves of `w` in pieces that meet end to end, in their order.
+fn connected_pieces(features: &[Feature], cache: &PartCache, w: Vec<PathRef>) -> Vec<Vec<PathRef>> {
+    let ends: Vec<_> = w.iter().map(|c| path_ends(features, cache, c)).collect();
+    let touch = |i: usize, j: usize| match (ends[i], ends[j]) {
+        (Some((a, b)), Some((p, q))) => meet(a, p) || meet(a, q) || meet(b, p) || meet(b, q),
+        _ => false,
+    };
+    let mut piece: Vec<usize> = (0..w.len()).collect();
+    // Join pieces until nothing changes (the lists are short).
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for i in 0..w.len() {
+            for j in 0..w.len() {
+                if piece[i] != piece[j] && touch(i, j) {
+                    let (from, to) = (piece[i].max(piece[j]), piece[i].min(piece[j]));
+                    piece
+                        .iter_mut()
+                        .filter(|k| **k == from)
+                        .for_each(|k| *k = to);
+                    changed = true;
+                }
+            }
+        }
+    }
+    let mut out: Vec<(usize, Vec<PathRef>)> = Vec::new();
+    for (c, k) in w.into_iter().zip(piece) {
+        match out.iter_mut().find(|(p, _)| *p == k) {
+            Some((_, v)) => v.push(c),
+            None => out.push((k, vec![c])),
+        }
+    }
+    out.into_iter().map(|(_, v)| v).collect()
+}
+
+/// A curve picked for a curve profile: picked again, it leaves its profile (which splits where
+/// it was, if it was inside the chain); otherwise it continues the profile from the same sketch
+/// or part whose free end it meets, or starts a profile of its own. So two profiles that only
+/// touch (at a shared point, or a fan's tip) stay two.
+fn pick_curve(features: &[Feature], cache: &PartCache, x: &mut LoftFeature, c: PathRef) {
+    let same = |a: &PathRef| match (a, &c) {
+        (PathRef::Edge(g), PathRef::Edge(e)) => g.edge == e.edge,
+        (a, c) => a == c,
+    };
+    if let Some(k) = x
+        .profiles
+        .iter()
+        .position(|p| matches!(p, LoftProfile::Wire(w) if w.iter().any(same)))
+    {
+        let LoftProfile::Wire(w) = x.profiles.remove(k) else {
+            return;
+        };
+        let rest: Vec<PathRef> = w.into_iter().filter(|a| !same(a)).collect();
+        for (n, piece) in connected_pieces(features, cache, rest)
+            .into_iter()
+            .enumerate()
+        {
+            x.profiles.insert(k + n, LoftProfile::Wire(piece));
+        }
+        return;
+    }
+    let ends = path_ends(features, cache, &c);
+    let from = source(&c);
+    let continues = x.profiles.iter_mut().find_map(|p| match p {
+        LoftProfile::Wire(w) if w.iter().all(|a| source(a) == from) => {
+            let (a, b) = ends?;
+            let chain: Option<Vec<_>> = w.iter().map(|a| path_ends(features, cache, a)).collect();
+            free_ends(&chain?)
+                .into_iter()
+                .any(|p| meet(p, a) || meet(p, b))
+                .then_some(w)
+        }
+        _ => None,
+    });
+    match continues {
+        Some(w) => w.push(c),
+        None => x.profiles.push(LoftProfile::Wire(vec![c])),
+    }
 }
 
 /// A pick into one of the new features' fields (see the module docs). Returns false if the
@@ -662,5 +836,149 @@ pub fn tangent_connected(
             .map(|e| e.name)
             .collect(),
         None => crate::applied::tangent_chain(&p.solid, &edge),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cadrs_core::SketchFeature;
+    use cadrs_sketch::{CurveId, Vec2};
+
+    /// A line from one point to another.
+    type Line = ((f64, f64), (f64, f64));
+
+    /// A sketch on Top with the given lines, and the lines' ids.
+    fn sketch(name: &str, lines: &[Line]) -> (Feature, Vec<CurveId>) {
+        let mut s = SketchFeature::new(Some(PlaneRef::Top));
+        let ids = lines
+            .iter()
+            .map(|((ax, ay), (bx, by))| {
+                s.geometry
+                    .add_line(Vec2::new(*ax, *ay), Vec2::new(*bx, *by))
+            })
+            .collect();
+        (
+            Feature::new(FeatureId::new(), name, FeatureKind::Sketch(s)),
+            ids,
+        )
+    }
+
+    fn surface_loft() -> LoftFeature {
+        LoftFeature {
+            body: BodyType::Surface,
+            ..LoftFeature::default()
+        }
+    }
+
+    /// The profiles as lists of the curves in them.
+    fn wires(x: &LoftFeature) -> Vec<Vec<CurveId>> {
+        x.profiles
+            .iter()
+            .map(|p| match p {
+                LoftProfile::Wire(w) => w
+                    .iter()
+                    .map(|c| match c {
+                        PathRef::SketchCurve { curve, .. } => *curve,
+                        c => panic!("not a sketch curve: {c:?}"),
+                    })
+                    .collect(),
+                p => panic!("not a curve profile: {p:?}"),
+            })
+            .collect()
+    }
+
+    /// #390: curves that meet end to end are one profile, one that doesn't starts another, and
+    /// a curve picked again leaves its profile, which splits where it was.
+    #[test]
+    fn sketch_curves_join_chains_and_split_when_one_leaves() {
+        let (f, l) = sketch(
+            "Sketch 1",
+            &[
+                ((0.0, 0.0), (10.0, 0.0)),
+                ((10.0, 0.0), (10.0, 10.0)),
+                ((10.0, 10.0), (0.0, 10.0)),
+                ((30.0, 0.0), (40.0, 0.0)),
+            ],
+        );
+        let s = f.id;
+        let features = vec![f];
+        let cache = PartCache::default();
+        let mut x = surface_loft();
+        for c in [l[0], l[1], l[2], l[3]] {
+            assert!(add_loft_profile(
+                &features,
+                &cache,
+                &mut x,
+                Pick::SketchCurve(s, c)
+            ));
+        }
+        assert_eq!(wires(&x), vec![vec![l[0], l[1], l[2]], vec![l[3]]]);
+        // The middle line leaves: its chain is two profiles, where it was.
+        add_loft_profile(&features, &cache, &mut x, Pick::SketchCurve(s, l[1]));
+        assert_eq!(wires(&x), vec![vec![l[0]], vec![l[2]], vec![l[3]]]);
+        // And the last one: its profile goes.
+        add_loft_profile(&features, &cache, &mut x, Pick::SketchCurve(s, l[3]));
+        assert_eq!(wires(&x), vec![vec![l[0]], vec![l[2]]]);
+    }
+
+    /// Two profiles that only touch (a fan's tip, a shared corner) stay two: curves join only
+    /// a chain of their own sketch, at its free end.
+    #[test]
+    fn profiles_of_two_sketches_that_touch_stay_two() {
+        let (a, la) = sketch("Sketch 1", &[((0.0, 0.0), (10.0, 0.0))]);
+        let (b, lb) = sketch("Sketch 2", &[((10.0, 0.0), (20.0, 5.0))]);
+        let (sa, sb) = (a.id, b.id);
+        let features = vec![a, b];
+        let cache = PartCache::default();
+        let mut x = surface_loft();
+        add_loft_profile(&features, &cache, &mut x, Pick::SketchCurve(sa, la[0]));
+        add_loft_profile(&features, &cache, &mut x, Pick::SketchCurve(sb, lb[0]));
+        assert_eq!(wires(&x), vec![vec![la[0]], vec![lb[0]]]);
+        assert_eq!(x.problem(), None);
+    }
+
+    /// On Solid (and Thin) a curve isn't a profile: the region stays what a click picks.
+    #[test]
+    fn a_curve_is_no_profile_of_a_solid_loft() {
+        let (f, l) = sketch("Sketch 1", &[((0.0, 0.0), (10.0, 0.0))]);
+        let s = f.id;
+        let mut x = LoftFeature::default();
+        assert!(!add_loft_profile(
+            &[f],
+            &PartCache::default(),
+            &mut x,
+            Pick::SketchCurve(s, l[0])
+        ));
+        assert!(x.profiles.is_empty());
+    }
+
+    /// A sketch of open curves picked in the list is a curve profile, and makes the loft a
+    /// surface; a closed one stays a sketch profile.
+    #[test]
+    fn an_open_sketch_is_a_curve_profile() {
+        let (open, _) = sketch("Sketch 1", &[((0.0, 0.0), (10.0, 0.0))]);
+        let (closed, _) = sketch(
+            "Sketch 2",
+            &[
+                ((0.0, 0.0), (10.0, 0.0)),
+                ((10.0, 0.0), (0.0, 10.0)),
+                ((0.0, 10.0), (0.0, 0.0)),
+            ],
+        );
+        let (so, sc) = (open.id, closed.id);
+        let features = vec![open, closed];
+        assert!(open_sketch(&features, so));
+        assert!(!open_sketch(&features, sc));
+        let cache = PartCache::default();
+        let mut x = LoftFeature::default();
+        add_loft_profile(&features, &cache, &mut x, Pick::Feature(so));
+        assert_eq!(x.body, BodyType::Surface);
+        assert_eq!(
+            x.profiles,
+            vec![LoftProfile::Wire(vec![PathRef::Sketch(so)])]
+        );
+        add_loft_profile(&features, &cache, &mut x, Pick::Feature(sc));
+        assert_eq!(x.profiles[1], LoftProfile::Sketch(sc));
     }
 }
