@@ -1287,11 +1287,17 @@ fn section_drag_preview(
         [drag.start.x as f64, drag.start.y as f64],
         [p.x as f64, p.y as f64],
         snap,
-        pad / 2.0,
+        // An end keeps the line's angle (only its length changes) until it is pulled well
+        // aside: a wide band, so that a hand following the line doesn't turn it.
+        SECTION_KEEPS_ANGLE * pad,
         d.projection,
     );
     (view, held)
 }
+
+/// How far aside of its cutting line (in pick distances) a dragged end still only changes the
+/// line's length. Further off, the line turns to it.
+const SECTION_KEEPS_ANGLE: f64 = 6.0;
 
 #[allow(clippy::too_many_arguments)]
 fn view_pointer(

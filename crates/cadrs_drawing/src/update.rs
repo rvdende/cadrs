@@ -786,6 +786,22 @@ mod tests {
             Some(SectionGrip::Line)
         );
         assert_eq!(marks.grip_at([mid[0] + 5.0, mid[1]], 1.0), None);
+        // An end is caught from further off than the line, past the tip and beside it.
+        let out = {
+            let d = [a[0] - b[0], a[1] - b[1]];
+            let l = d[0].hypot(d[1]);
+            [d[0] / l, d[1] / l]
+        };
+        let past = |by: f64| [a[0] + out[0] * by, a[1] + out[1] * by];
+        let beside = |by: f64| [a[0] - out[1] * by, a[1] + out[0] * by];
+        for p in [past(2.5), beside(2.5), beside(-2.5)] {
+            assert_eq!(marks.grip_at(p, 1.0), Some(SectionGrip::End(0)), "{p:?}");
+            assert!(marks.hit(p, 1.0), "{p:?}");
+        }
+        // (Further out there is nothing to drag; the letter beside the arrow still clicks.)
+        assert_eq!(marks.grip_at(past(3.5), 1.0), None);
+        // (Along the line, further from the end than that, it is the line.)
+        assert_eq!(marks.grip_at(past(-4.0), 1.0), Some(SectionGrip::Line));
         // An old drawing's line (no `trimmed`, no `ends`) reads as before.
         let text = ron::to_string(s.section.as_ref().unwrap()).unwrap();
         assert!(

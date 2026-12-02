@@ -119,13 +119,17 @@ hatched.
 - The section stays in line with its parent, has its scale, shows no hidden lines and is
   labelled with the next free letter, as in SECTION A-A.
 - The parent view shows the cutting line with its arrows and letters.
+- The cut faces are hatched at 45°, 3.175 mm apart. Thin walls get closer lines (down to
+  0.8 mm) so they are crossed by several, and where the cut faces themselves run at about 45°
+  on the sheet the hatch is turned to stay at 45° to them.
 
 The cutting line can be changed afterwards. Point at it: it turns blue, with a grip at each
 end.
 
 - Drag the line to move it sideways. The section cuts where the line now is.
-- Drag an end to turn the line, or along the line to make it longer or shorter. The end snaps
-  to horizontal or vertical from the other end. The section is cut along the turned line and
+- Drag an end along the line to make it longer or shorter: the line keeps its angle, and the
+  end is caught from a little way off, past the tip too. Pull the end well aside to turn the
+  line; it then snaps to horizontal or vertical from the other end. The section is cut along the turned line and
   seen from the side it was seen from; the view stays where it is on the sheet and doesn't
   turn, and is no longer kept in line with its parent (**Suppress alignment** in its menu
   shows this; turn it off to put the view back in line).

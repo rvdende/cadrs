@@ -37,9 +37,13 @@ pub type P2 = [f64; 2];
 
 /// The gap a break leaves on paper (mm).
 pub const BREAK_GAP: f64 = 8.0;
-/// ANSI31 hatch spacing on paper (mm): 1/8 in.
+/// ANSI31 hatch spacing on paper (mm): 1/8 in. The widest; thin cut faces get it halved
+/// ([`hatch_style`]).
 pub const HATCH_SPACING: f64 = 3.175;
-/// ANSI31 hatch angle on the sheet (degrees).
+/// The closest hatch lines get on paper (mm): 1/32 in.
+pub const HATCH_SPACING_MIN: f64 = HATCH_SPACING / 4.0;
+/// ANSI31 hatch angle on the sheet (degrees), unless the cut faces' outline runs that way
+/// ([`hatch_style`]).
 pub const HATCH_ANGLE: f64 = 45.0;
 
 /// Material removed before a view is projected (P3C.8): everything nearer the eye than `depth`
@@ -473,19 +477,75 @@ pub fn hatch_segments(loops: &[Vec<P2>], spacing: f64, angle: f64) -> Vec<(P2, P
     out
 }
 
-/// A view's hatch lines on the sheet (paper mm): the model's hatch region, ANSI31 at 45° on the
-/// sheet and 3.175 mm apart on paper, clipped like the view's lines.
+/// How the hatch region `loops` (in a view's frame, drawn at `scale` and turned by `rotation`
+/// on the sheet) is hatched: the lines' spacing on paper (mm) and their angle on the sheet
+/// (radians), so that it reads as cut material whatever its shape:
+///
+/// - **Spacing.** ANSI31's 3.175 mm, halved (to 1.59, then 0.79) while it is wider than the
+///   cut faces are thick, so a thin wall is crossed by several lines instead of one or none.
+///   The thickness is the region's area over half its outline's length, on paper: a strip's
+///   width, a disc's half radius.
+/// - **Angle.** 45°, unless most of the outline runs within 15° of that or square to it (a
+///   part drawn on the slant): hatch lines along or square across the walls read as edges
+///   and rungs, so they are then drawn at 45° to the outline's main direction instead.
+pub fn hatch_style(loops: &[Vec<P2>], scale: f64, rotation: f64) -> (f64, f64) {
+    let (mut length, mut bins) = (0.0, [0.0_f64; 18]);
+    for l in loops {
+        let n = l.len();
+        for i in 0..n {
+            let (a, b) = (l[i], l[(i + 1) % n]);
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let len = dx.hypot(dy);
+            if len <= 0.0 {
+                continue;
+            }
+            length += len;
+            // The edge's direction on the sheet, square directions counted as one (0…90°),
+            // in bins of 5°.
+            let on_sheet = (dy.atan2(dx) + rotation).to_degrees().rem_euclid(90.0);
+            bins[(on_sheet / 5.0) as usize % 18] += len;
+        }
+    }
+    let mut spacing = HATCH_SPACING;
+    if length > 0.0 {
+        let thick = 2.0 * region_area(loops) / length * scale;
+        while spacing > thick && spacing > HATCH_SPACING_MIN {
+            spacing /= 2.0;
+        }
+    }
+    // The outline's main direction: the 15° window (three bins, wrapping) holding the most.
+    let window = |i: usize| bins[i] + bins[(i + 1) % 18] + bins[(i + 2) % 18];
+    let main = (0..18)
+        .max_by(|a, b| window(*a).total_cmp(&window(*b)))
+        .unwrap_or(0);
+    let main_deg = (main as f64 * 5.0 + 7.5).rem_euclid(90.0);
+    let mut angle = HATCH_ANGLE;
+    if length > 0.0 && window(main) > 0.5 * length && (main_deg - HATCH_ANGLE).abs() <= 15.0 {
+        // (The window's weighted middle, for an outline exactly on the slant.)
+        let mid = (0..3)
+            .map(|j| bins[(main + j) % 18] * (main + j) as f64 * 5.0 + bins[(main + j) % 18] * 2.5)
+            .sum::<f64>()
+            / window(main);
+        angle = mid + 45.0;
+    }
+    (spacing, angle.to_radians())
+}
+
+/// A view's hatch lines on the sheet (paper mm): the model's hatch region, ANSI31 (45° on the
+/// sheet, 3.175 mm apart on paper) or finer and at another angle where the region asks for it
+/// ([`hatch_style`]), clipped like the view's lines.
 pub fn hatch_lines(view: &View, m: &dyn ViewModel) -> Vec<Vec<P2>> {
     let loops = m.hatch();
     if loops.is_empty() {
         return Vec::new();
     }
     let k = view.scale.factor().max(1e-9);
-    // 45° on the sheet is 45° − rotation in the view's frame.
-    let angle = HATCH_ANGLE.to_radians() - view.rotation;
+    let (spacing, on_sheet) = hatch_style(loops, k, view.rotation);
+    // An angle on the sheet is that − rotation in the view's frame.
+    let angle = on_sheet - view.rotation;
     let clip = view_clip(view);
     let mut out = Vec::new();
-    for (a, b) in hatch_segments(loops, HATCH_SPACING / k, angle) {
+    for (a, b) in hatch_segments(loops, spacing / k, angle) {
         for piece in clip.apply(&[a, b]) {
             out.push(piece.iter().map(|p| view.to_sheet(*p)).collect());
         }
@@ -1055,10 +1115,15 @@ fn text_box(t: &PlacedText) -> (P2, P2) {
     )
 }
 
+/// How much further than the line itself an end of a cutting line is caught from, in every
+/// direction (past the tip too): the end is a point, and the one place the line's length is
+/// changed from.
+pub const SECTION_END_REACH: f64 = 3.0;
+
 impl SectionMarks {
     /// What of the cutting line a drag from the sheet point `p` takes hold of: an end within
-    /// `tol` of it, else the line. `None` on the arrows, the letters and the label, which
-    /// only click.
+    /// [`SECTION_END_REACH`] × `tol` of it (the nearer one), else the line within `tol`. `None`
+    /// on the rest of the arrows, the letters and the label, which only click.
     pub fn grip_at(&self, p: P2, tol: f64) -> Option<SectionGrip> {
         let ends = self.ends?;
         let d = |q: P2| (p[0] - q[0]).hypot(p[1] - q[1]);
@@ -1067,7 +1132,7 @@ impl SectionMarks {
         } else {
             (1, d(ends[1]))
         };
-        if near <= tol {
+        if near <= SECTION_END_REACH * tol {
             Some(SectionGrip::End(i))
         } else if seg_dist(p, ends[0], ends[1]) <= tol {
             Some(SectionGrip::Line)
@@ -1077,9 +1142,13 @@ impl SectionMarks {
     }
 
     /// Whether the sheet point `p` is on the marks: within `tol` of the cutting line, of one of
-    /// its letters or of the label.
+    /// its letters or of the label, or as near one of the line's ends as takes hold of it
+    /// ([`SectionMarks::grip_at`]).
     pub fn hit(&self, p: P2, tol: f64) -> bool {
-        self.path.iter().any(|[a, b]| seg_dist(p, *a, *b) <= tol)
+        self.ends.is_some_and(|ends| {
+            ends.iter()
+                .any(|e| (p[0] - e[0]).hypot(p[1] - e[1]) <= SECTION_END_REACH * tol)
+        }) || self.path.iter().any(|[a, b]| seg_dist(p, *a, *b) <= tol)
             || self.line.texts.iter().chain(&self.label).any(|t| {
                 let (lo, hi) = text_box(t);
                 p[0] >= lo[0] - tol
@@ -1420,6 +1489,57 @@ mod tests {
             .filter(|(a, _)| (a[1] - 5.0).abs() < 1e-9)
             .count();
         assert_eq!(through_hole, 2);
+    }
+
+    #[test]
+    fn hatch_is_finer_on_thin_faces_and_never_along_them() {
+        let strip = |w: f64, turn: f64| -> Vec<Vec<P2>> {
+            let (sin, cos) = turn.to_radians().sin_cos();
+            vec![
+                [[0.0, 0.0], [200.0, 0.0], [200.0, w], [0.0, w]]
+                    .iter()
+                    .map(|p| [p[0] * cos - p[1] * sin, p[0] * sin + p[1] * cos])
+                    .collect(),
+            ]
+        };
+        let deg = |a: f64| a.to_degrees().rem_euclid(180.0);
+        // A thick face, level: ANSI31 as it is.
+        let (spacing, angle) = hatch_style(&strip(40.0, 0.0), 1.0, 0.0);
+        assert_eq!(spacing, HATCH_SPACING);
+        assert!((deg(angle) - 45.0).abs() < 1e-9);
+        // Thinner faces: the spacing halved until it is no wider than the face, to a floor.
+        assert_eq!(
+            hatch_style(&strip(2.0, 0.0), 1.0, 0.0).0,
+            HATCH_SPACING / 2.0
+        );
+        assert_eq!(
+            hatch_style(&strip(1.0, 0.0), 1.0, 0.0).0,
+            HATCH_SPACING / 4.0
+        );
+        assert_eq!(hatch_style(&strip(0.1, 0.0), 1.0, 0.0).0, HATCH_SPACING_MIN);
+        // (On paper: a 4 mm wall at 1:2 is 2 mm.)
+        assert_eq!(
+            hatch_style(&strip(4.0, 0.0), 0.5, 0.0).0,
+            HATCH_SPACING / 2.0
+        );
+        // A face on the slant, by its geometry or by the view's rotation: the hatch at 45°
+        // to it, not along or square across it. A little off level, it stays ANSI31's.
+        for (turn, rotation) in [(45.0, 0.0), (0.0, 45.0_f64), (50.0, 0.0), (-45.0, 0.0)] {
+            let (_, angle) = hatch_style(&strip(40.0, turn), 1.0, rotation.to_radians());
+            let to_wall = (deg(angle) - (turn + rotation)).rem_euclid(90.0);
+            assert!(
+                (to_wall - 45.0).abs() < 8.0,
+                "{turn} {rotation}: {}",
+                deg(angle)
+            );
+        }
+        let (_, angle) = hatch_style(&strip(40.0, 20.0), 1.0, 0.0);
+        assert!((deg(angle) - 45.0).abs() < 1e-9);
+        // Nothing to hatch: the defaults.
+        assert_eq!(
+            hatch_style(&[], 1.0, 0.0),
+            (HATCH_SPACING, 45.0_f64.to_radians())
+        );
     }
 
     #[test]

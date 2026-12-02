@@ -27,6 +27,10 @@ attach to view geometry with relations)".
   its alignment (its arrows now point elsewhere; the view's menu shows it and can put it
   back in line). The first version swung the view round its parent and turned it with the
   line, which moved everything dimensioned in it across the sheet.
+- *An end keeps the line's angle.* Dragging an end changes the length only, until it is
+  pulled well aside (six pick distances) or dropped on a point of the view; a hand following
+  the line no longer turns it. The end is caught from three times as far as the line, past
+  the tip too.
 - *Length is how the line is drawn, not what is cut.* The whole part is cut along the line,
   as before. Until an end has been dragged the line is drawn right across its parent (as
   every existing section is); after that it is as long as its ends say (`trimmed`).
@@ -35,6 +39,14 @@ attach to view geometry with relations)".
 - *A click still opens the section in its Part Studio*; only a press that moves is a drag.
   Where a dimension or note lies over the line, the press goes to that, as before.
 - Saved drawings read as before: the two new fields are left out when unset.
+
+**Also here: the hatch** (asked for while trying this on the benchcad drawing, whose section
+is drawn on the slant with walls about a millimetre thick). ANSI31's 45° at 3.175 mm ran
+square across those walls, one line every few millimetres, and didn't read as cut material.
+`hatch_style` now halves the spacing (to 1.59, then 0.79 mm) while it is wider than the cut
+faces are thick (area over half the outline's length, on paper), and turns the hatch to 45°
+from the outline's main direction where that is within 15° of the hatch's own. Level, thick
+sections are hatched as before; thin or slanted ones change in existing drawings.
 
 **Checked.**
 - `cadrs_drawing` unit tests (`update.rs`): moved sideways, an end along the line, an end
