@@ -1522,10 +1522,10 @@ fn contour(s: &Solid, outline: &Outline, back: Vec3) -> Vec<[Vec3; 2]> {
     out
 }
 
-#[allow(clippy::too_many_arguments)]
 /// The most parts a selection outlines ([`draw_silhouettes`]).
 const SILHOUETTES_MOST: usize = 64;
 
+#[allow(clippy::too_many_arguments)]
 fn draw_silhouettes(
     triad: Res<Triad>,
     selection: Res<Selection>,

@@ -205,6 +205,36 @@ fn curve_under(
     best.map(|(_, _, l, p)| (l, p))
 }
 
+/// A straight part edge (or another sketch's line) under the pointer that a sketch pattern can
+/// step along: its projection in the sketch plane is a line with a length.
+fn edge_line_hover(
+    features: &[Feature],
+    sketch: FeatureId,
+    frame: PlaneFrame,
+    cache: &PartCache,
+    view: &ViewState,
+    rect: &ViewportRect,
+    cursor: Vec2,
+) -> Option<LinkHover> {
+    let (earlier, solids) = before(features, sketch, cache);
+    let ctx = LinkContext {
+        solids: solids.clone(),
+        features: earlier,
+    };
+    let line = |l: Link| match ctx.shape(l, &frame) {
+        Some(Projected::Line(a, b)) => a.distance(b) > 1e-6,
+        _ => false,
+    };
+    let (link, pts) = curve_under(earlier, &solids, cache, view, rect, cursor, &line)?;
+    let shape = ctx.shape(link, &frame)?;
+    Some(LinkHover {
+        items: vec![(shape, link)],
+        source: vec![pts],
+        frame,
+        face: None,
+    })
+}
+
 /// What Use would take under the pointer.
 #[allow(clippy::too_many_arguments)]
 fn use_hover(
@@ -409,10 +439,18 @@ fn link_pointer(
     rect: Res<ViewportRect>,
     mut selection: ResMut<SketchSelection>,
     mut pick: ResMut<LinkPick>,
+    pattern: Res<crate::sketch_pattern::PatternTool>,
     mut commands: Commands,
 ) {
     let pierce = tool.tool == SketchTool::Constrain(ConstraintKind::Pierce);
     let using = tool.tool == SketchTool::Use;
+    // A sketch pattern's direction field taking a pick: a straight part edge will do.
+    let direction = pattern.draft.as_ref().is_some_and(|d| {
+        matches!(
+            d.field,
+            crate::sketch_pattern::Field::Direction | crate::sketch_pattern::Field::SecondDirection
+        )
+    });
     if pick.last_tool != tool.tool {
         pick.last_tool = tool.tool;
         pick.pending = None;
@@ -421,7 +459,7 @@ fn link_pointer(
         inputs.clear();
         return;
     };
-    if !(pierce || using) || s.waiting_for_plane {
+    if !(pierce || using || direction) || s.waiting_for_plane {
         inputs.clear();
         if pick.hover.is_some() {
             pick.hover = None;
@@ -479,16 +517,25 @@ fn link_pointer(
             &view.view,
             &rect,
         );
-        sketch.and_then(|sk| {
+        let own = sketch.and_then(|sk| {
             cadrs_sketch::hit::hit_test(
                 &sk.geometry,
                 cadrs_sketch::Vec2::new(c.x as f64, c.y as f64),
                 |p| map.to_screen64(p),
             )
-        })
+        });
+        // A direction also takes the sketch's axes, which win over a part edge along them as
+        // its own lines do.
+        let axis = direction && map.axis_at(c).is_some();
+        own.map(|_| ()).or(axis.then_some(()))
     };
     let hover = match pick.cursor.filter(|_| over) {
         Some(c) if using => use_hover(features, s.feature, frame, &cache, &view.view, &rect, c),
+        // (The sketch's own lines and axes are picked as ever.)
+        Some(c) if direction => match own_point(c) {
+            None => edge_line_hover(features, s.feature, frame, &cache, &view.view, &rect, c),
+            Some(_) => None,
+        },
         Some(c) if own_point(c).is_none() => {
             pierce_hover(features, s.feature, frame, &cache, &view.view, &rect, c).map(|(_, h)| h)
         }
@@ -502,6 +549,16 @@ fn link_pointer(
         _ => None,
     };
     if let Some(c) = clicked {
+        if direction {
+            if let Some(h) = pick.hover.clone()
+                && let Some((shape, link)) = h.items.into_iter().next()
+            {
+                commands.queue(move |world: &mut World| {
+                    crate::sketch_pattern::use_edge_as_direction(world, shape, link);
+                });
+            }
+            return;
+        }
         if using {
             if let Some(h) = pick.hover.clone() {
                 execute(&mut commands, target, use_op(h.items, tool.construction));

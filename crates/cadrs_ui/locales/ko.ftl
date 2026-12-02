@@ -153,6 +153,9 @@ ui-file-picker-types = 파일 형식: { $types }
 ui-file-picker-select-folder = 폴더 선택
 ui-file-picker-empty = 이 폴더에 일치하는 파일이 없습니다
 
+## crates/cadrs_ui/src/menu.rs
+ui-menu-no-match = 일치하는 항목이 없습니다
+
 ## crates/cadrs_ui/src/name_popup.rs
 ui-name-popup-accept = 확인
 
@@ -547,6 +550,7 @@ shell-loc-created-by-me = 내가 만든 문서
 shell-loc-label = 레이블
 shell-linked-loading = 불러오는 중…
 shell-linked-no-documents = 문서 없음
+shell-linked-import-file = 파일 가져오기…
 shell-linked-newest-version = 최신 버전: { $version }
 shell-linked-no-versions-yet = 아직 버전이 없습니다: 링크된 문서에는 버전이 필요합니다 (문서를 연 다음 만드세요)
 shell-linked-one-version = 버전 1개
@@ -1226,6 +1230,8 @@ sketch-tool-circular-pattern = 원형 패턴
 sketch-pattern-entities = 패턴할 엔티티
 sketch-pattern-entity-count = { $count }개 선택됨
 sketch-pattern-center = 중심점
+sketch-pattern-edit = 패턴 편집
+sketch-pattern-rotate = 인스턴스 회전
 sketch-constraint-coincident = 일치
 sketch-constraint-concentric = 동심
 sketch-constraint-parallel = 평행
@@ -3024,7 +3030,7 @@ render-section-tilt-1 = 기울기 1 ({ $axis })
 render-section-tilt-2 = 기울기 2 ({ $axis })
 render-section-tilt-help = 파랑: 기울기 1 · 주황: 기울기 2\n로컬 축 · 순서: 기울기 1, 그다음 기울기 2
 
-## crates/cadrs_app/src/cam/compute.rs
+## crates/cadrs_app_cam/src/compute.rs
 cam-status-not-calculated = 계산 안 됨
 cam-status-out-of-date = 오래됨
 cam-status-calculating = 계산 중…
@@ -3032,7 +3038,7 @@ cam-status-failed = 실패
 cam-strategy-failed-unexpectedly = 전략이 예기치 않게 실패했습니다
 cam-strategy-stopped-unexpectedly = 전략이 예기치 않게 중지되었습니다
 
-## crates/cadrs_app/src/cam/dialogs/fields.rs
+## crates/cadrs_app_cam/src/dialogs/fields.rs
 cam-world = 월드
 cam-origin-component-box-point = 파트 상자 점
 cam-origin-stock-box-point = 소재 상자 점
@@ -3205,7 +3211,7 @@ cam-microjoint-width = 마이크로 조인트 폭
 cam-small-holes-under = 작은 구멍 기준 (이하)
 cam-small-hole-feed = 작은 구멍 이송 속도
 
-## crates/cadrs_app/src/cam/dialogs/set.rs
+## crates/cadrs_app_cam/src/dialogs/set.rs
 cam-import-tool-library-title = 공구 라이브러리 가져오기
 cam-saved-template = 라이브러리에 템플릿을 저장했습니다: "{ $name }"
 cam-nowhere-to-export = 내보낼 위치가 없습니다
@@ -3214,7 +3220,7 @@ cam-couldnt-write-tool-library = 공구 라이브러리를 쓸 수 없습니다:
 cam-couldnt-read-file = { $path }을(를) 읽을 수 없습니다: { $error }
 cam-imported-tools = 새 공구 { $count }개를 가져왔습니다
 
-## crates/cadrs_app/src/cam/dialogs/toolpath_fields.rs
+## crates/cadrs_app_cam/src/dialogs/toolpath_fields.rs
 cam-tool-axis = 공구 축
 cam-work-plane-z = 작업 평면 Z
 cam-tool-axis-work-plane-note = 공구는 공구 경로 위의 작업 평면(또는 셋업)의 Z를 따라 절삭합니다.
@@ -3316,7 +3322,7 @@ cam-centre-y = 중심 Y
 cam-angle-between = 사이 각도
 cam-repeat-note = 공구 경로의 작업 평면 기준입니다. 각 사본도 첫 번째처럼 충돌 검사를 합니다.
 
-## crates/cadrs_app/src/cam/export.rs
+## crates/cadrs_app_cam/src/export.rs
 cam-select-setup-to-post = 포스트할 셋업이나 공구 경로를 선택하세요
 cam-setup-no-toolpaths-to-post = 셋업에 포스트할 공구 경로가 없습니다
 cam-calculating-toolpaths-first = 먼저 공구 경로를 계산하는 중입니다: 끝나면 다시 포스트하세요
@@ -3343,7 +3349,7 @@ cam-posted-with-sheet = 포스트 완료: { $path }, 셋업 시트 { $sheet }
 cam-posted = 포스트 완료: { $path }
 cam-couldnt-write-file = { $path }을(를) 쓸 수 없습니다: { $error }
 
-## crates/cadrs_app/src/cam/preview/analysis.rs
+## crates/cadrs_app_cam/src/preview/analysis.rs
 cam-verify-cut-length = 절단 { $length } mm
 cam-verify-part-free = 파트 { $count }개 분리됨
 cam-verify-parts-free = 파트 { $count }개 분리됨
@@ -3361,7 +3367,7 @@ cam-collision-holder-meets-stock = { $operation }: 생크나 홀더가 소재에
 cam-collision-rapid-through-part = { $operation }: 급속 이송이 파트를 통과합니다
 cam-collision-holder-meets-part = { $operation }: 생크나 홀더가 파트에 닿습니다
 
-## crates/cadrs_app/src/cam/preview/mod.rs
+## crates/cadrs_app_cam/src/preview/mod.rs
 cam-select-toolpath-to-preview = 미리 볼 공구 경로나 셋업을 선택하세요
 cam-calculating-toolpaths-first-preview = 먼저 공구 경로를 계산하는 중입니다: 끝나면 다시 미리 보세요
 cam-setup-has-no-toolpaths = 셋업에 공구 경로가 없습니다
@@ -3390,7 +3396,7 @@ cam-readout-feed = 이송 { $feed } mm/min
 cam-readout-rapid = 급속
 cam-readout-paused = 일시 중지됨: { $reason }
 
-## crates/cadrs_app/src/cam/toolbar.rs
+## crates/cadrs_app_cam/src/toolbar.rs
 cam-insert-tooltip = 파트, 고정구, 소재 삽입
 cam-create-job = 작업 만들기
 cam-create-machine = 기계 만들기
@@ -3403,7 +3409,7 @@ cam-preview-tooltip = 가공 미리 보기: 백 플롯, 검증, 시뮬레이션
 cam-post-tooltip = 셋업을 G-code로 포스트
 cam-show-hide-stock = 활성 작업의 소재 표시/숨기기
 
-## crates/cadrs_app/src/cam/tree.rs
+## crates/cadrs_app_cam/src/tree.rs
 cam-no-machine-create-machine = 기계 없음: 기계 만들기
 cam-component-workspace = 작업 공간
 cam-jobs-count = 작업 ({ $count })
@@ -3819,6 +3825,8 @@ io-import-summary-one-part = { $format } 파일: 파트 1개
 io-import-summary-parts = { $format } 파일: 파트 { $parts }개
 io-import-into-new = 새 문서로: "{ $name }"
 io-import-into-tabs = 이 문서의 새 탭으로
+io-import-into-library = 라이브러리의 새 문서로: "{ $name }" (바로 삽입 가능)
+io-import-into-library-in = 라이브러리의 "{ $place }"에 있는 새 문서로: "{ $name }" (바로 삽입 가능)
 io-import-parts-list = 파트: { $list }
 io-import-parts-list-more = 파트: { $list } 외 { $more }개
 io-import-as = 가져오기 방식
@@ -4426,7 +4434,7 @@ pcb-fit-run-into = ⚠ 부품이 충돌함: { $parts }
 pcb-sketch-no-region = 스케치에 보드를 만들 닫힌 영역이 없습니다
 pcb-no-sketch-before-board = 보드 앞에 닫힌 영역이 있는 스케치가 없습니다
 
-## crates/cadrs_app/src/cam/dialogs/mod.rs
+## crates/cadrs_app_cam/src/dialogs/mod.rs
 cam-no-part-studio = 파트를 가져올 파트 스튜디오가 없습니다
 cam-create-machine-first = 먼저 작업의 기계를 만드세요
 cam-create-setup-first = 먼저 셋업을 만드세요

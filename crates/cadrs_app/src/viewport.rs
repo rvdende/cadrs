@@ -400,7 +400,7 @@ pub enum ActiveKind {
     PcbStudio,
     /// A Render Studio tab (P3F.6): the path-traced view of `crate::render_ui` replaces it.
     Render,
-    /// A CAM Studio tab: its components' parts, stock and toolpaths (`crate::cam`), no planes.
+    /// A CAM Studio tab: its components' parts, stock and toolpaths (`cadrs_app_cam`), no planes.
     CamStudio,
     /// A Variable Studio tab: its table (`crate::variable_studio_ui`) replaces the 3D view.
     VariableStudio,

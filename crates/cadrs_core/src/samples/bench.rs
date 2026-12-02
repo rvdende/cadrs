@@ -574,6 +574,34 @@ mod tests {
         }
     }
 
+    /// A solid crosses from the kernel process as bincode, which can't have a field left
+    /// out: a doubly curved face's grid with no cover (all of the face is there) is read back
+    /// as it was written. (Left out when `None`, every solid with such a face failed to be
+    /// read: no part of its Part Studio reached the app.)
+    #[test]
+    fn a_surface_grid_without_a_cover_crosses_as_bincode() {
+        use crate::solid::{GridCover, Solid, SurfaceGrid};
+        for cover in [
+            None,
+            Some(GridCover {
+                cells: vec![GridCover::ALL, GridCover::PART],
+                part: vec![0xf0f0],
+            }),
+        ] {
+            let solid = Solid {
+                grids: vec![SurfaceGrid {
+                    face: 0,
+                    rows: vec![vec![([0.0; 3], [0.0, 0.0, 1.0]); 2]; 2],
+                    cover,
+                }],
+                ..Default::default()
+            };
+            let bytes = bincode::serialize(&solid).unwrap();
+            let back: Solid = bincode::deserialize(&bytes).expect("the solid reads back");
+            assert_eq!(back.grids, solid.grids);
+        }
+    }
+
     /// Issue 400: a document's hash is the hash of its text, made without the text being
     /// kept (a million instances are hundreds of megabytes of it).
     #[test]

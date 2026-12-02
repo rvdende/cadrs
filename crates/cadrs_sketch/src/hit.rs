@@ -16,6 +16,8 @@ pub enum Entity {
     Dimension(DimensionId),
     /// A constraint (its glyph).
     Constraint(ConstraintId),
+    /// A sketch pattern as a whole ([`crate::pattern`]): its marker, or one of its labels.
+    Pattern(crate::PatternId),
     /// The sketch origin (the plane's origin, not a sketch point).
     Origin,
     /// A text entity (S16), picked on its outlines.

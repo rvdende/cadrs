@@ -2362,18 +2362,36 @@ impl Rebuilder {
         // the view (one body each) and released after.
         let made = self.view_solids(features, &state, &parts);
         // (A component whose model can't be made stays out of the view.)
+        let every = parts.clone();
         let parts: Vec<&Part> = parts
             .into_iter()
             .filter(|p| {
                 state.part(p.id).is_some_and(|s| s.body.is_some()) || made.contains_key(&p.id)
             })
             .collect();
-        out.parts = parts.iter().map(|p| p.id).collect();
         let r = self.project_parts(&state, &parts, req, &made);
         for b in made.values() {
             self.release(*b);
         }
-        let (projection, hatch) = r?;
+        let (projection, hatch, from) = r?;
+        // (A cut leaves a part out, or in pieces: the parts in the order of what was
+        // projected.)
+        out.parts = from.iter().map(|&i| parts[i].id).collect();
+        // A part the cut took away whole isn't painted either, nor are its threads drawn.
+        let gone: Vec<PartId> = (0..parts.len())
+            .filter(|i| !from.contains(i))
+            .map(|i| parts[i].id)
+            .collect();
+        if !gone.is_empty() {
+            let left: Vec<&Part> = every
+                .into_iter()
+                .filter(|p| !gone.contains(&p.id))
+                .collect();
+            if req.shaded {
+                out.shaded = crate::views::shade(&left, &req.frame, &req.props, &req.appearances);
+            }
+            out.threads = crate::views::threads(&left, features);
+        }
         out.projection = projection;
         out.hatch = hatch;
         Ok(out)
@@ -2542,6 +2560,8 @@ impl Rebuilder {
         // (temporary bodies, released after), and hatch the faces the cut leaves (P3C.8).
         let mut hatch = Vec::new();
         let mut temps = Vec::new();
+        // Which part each projected body is of.
+        let mut from: Vec<usize> = (0..bodies.len()).collect();
         if let Some(cut) = &req.cut {
             let named: Vec<(cadrs_kernel::BodyId, &cadrs_kernel::naming::BodyNames)> = bodies
                 .iter()
@@ -2553,6 +2573,7 @@ impl Rebuilder {
             names = c.names.into_iter().map(Arc::new).collect();
             hatch = c.hatch;
             temps = c.temps;
+            from = c.from;
         }
         let projected = self
             .kernel
@@ -2570,7 +2591,7 @@ impl Rebuilder {
                 src.face_name = src.face.and_then(|id| n.face(id));
             }
         }
-        Ok((proj, hatch))
+        Ok((proj, hatch, from))
     }
 
     #[cfg(not(feature = "brep"))]
@@ -6400,8 +6421,8 @@ fn sub_polyline(pts: &[nalgebra::Point2<f64>], s0: f64, s1: f64) -> Vec<nalgebra
     out
 }
 
-/// A view's projection and its hatch loops (P3C.8).
-type ProjectedParts = (cadrs_kernel::Projection, Vec<Vec<[f64; 2]>>);
+/// A view's projection, its hatch loops (P3C.8), and which of the parts each projected body is of.
+type ProjectedParts = (cadrs_kernel::Projection, Vec<Vec<[f64; 2]>>, Vec<usize>);
 
 /// The layout of a derived board among `features` (or in the features of Part Studios they
 /// derive, at any depth) that has the footprint `fp`.

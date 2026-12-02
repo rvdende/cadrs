@@ -108,12 +108,33 @@ dimensions hold while you drag.
 | **Offset** (<kbd>O</kbd>) | Click curves (or drag along one to take its chain), then click empty space or press <kbd>Enter</kbd>, choose the side with the pointer and type the distance. In a sketch on a face, clicking inside the face offsets its outline. |
 | **Slot** | Click a line or arc (usually construction) to make it the centre line of a slot, then type the width. Further picks make slots of the same width. |
 | **Mirror** | Pick the mirror line first, then each curve to mirror (or drag a box around several). Each copy is held to its original by a Symmetric constraint. <kbd>Enter</kbd> or <kbd>Esc</kbd> ends the tool. |
-| **Linear pattern** (Pattern ▾) | Select what to pattern (click, or drag a box), then choose the tool. Set the instance count and the distance along the direction (the sketch X axis; click the field, then a line or axis, for another), and a second direction's count above 1 for a grid. The copies are previewed; ✓ makes them as one undo step. |
-| **Circular pattern** (Pattern ▾) | The same, round a centre point (the origin; click the field, then a point, or a circle or arc for its centre) with the instance count and the angle they span (360° spaces them evenly). |
+| **Linear pattern** (Pattern ▾) | Select what to pattern (click, or drag a box), then choose the tool. Set the instance count and the distance along the direction (the sketch X axis; click the field, then a line or axis, for another, or a part's straight edge: it is used as a construction line, linked to the edge, which ✓ keeps and undoes with the pattern), and a second direction's count above 1 for a grid. **Centered** puts the original in the middle of its row instead of at the start (with an even count, one more on the far side); each direction has its own. The copies are previewed; ✓ makes them as one undo step. |
+| **Circular pattern** (Pattern ▾) | The same, round a centre point (the origin; click the field, then a point, a circle or arc for its centre, or a part's corner, which is used as a point held where the corner is) with the instance count and the angle they span (360° spaces them evenly). Clear **Equal spacing** to give the angle from one instance to the next instead; the angle shown changes to match, so the pattern stays as it is. Each copy is the original turned round the centre; clear **Rotate instances** for copies that keep the original's orientation (slots that must all stay upright, say): each only moves, as far as the original's first point (a circle's or arc's centre) goes round (with this cleared, the original can't touch the centre point). |
 
 The copies of a pattern follow their original: change its dimensions or drag it and every copy
-changes with it. To change a pattern, select one of its entities and choose the Pattern tool
-again; a count of 1 deletes the pattern's copies.
+changes with it.
+
+A pattern shows on the sketch, beside its original, so it can be changed later. Its **marker**
+is a small box with the pattern's icon (shown with the pattern's numbers, whatever *Show
+constraints* says, until the pattern is only a few pixels on screen): point at it and
+the original and its copies light up; right-click it and choose **Edit pattern**, or double-click
+it, for the pattern's dialog; select it and press Delete to delete the pattern (the copies go,
+the original stays). Its numbers are drawn in green: the count of each direction as `4×` with an
+arrow onto the original, the distance between instances as a dimension from the original to its
+first neighbour, and a circular pattern's angle as an arc round its centre (the whole span with
+Equal spacing, otherwise one step). **Double-click a number to change it in place**, as a
+dimension's value; a count of 1 in every direction deletes the pattern's copies. These numbers
+are the pattern's own, not dimensions: they do not constrain the sketch. Selecting one of a
+pattern's entities and choosing the Pattern tool again opens its dialog too.
+
+While the pattern's dialog is open, for a new pattern or one being changed, the same numbers
+show for the pattern as the dialog has it and can be changed in the same way, and each direction
+has a **drag arrow** just beyond the original's first copy: drag it along its direction to set
+the distance (rounded to a step that suits the zoom; type the value for an exact one). Dragged
+back through the original, the direction flips. The second direction shows `1×` and an arrow
+at the original until it has a count: drag that arrow (a copy follows the pointer) or set the
+`1×` to 2 or more to make a grid. A circular
+pattern's arrow is dragged round the centre to set the angle.
 
 <kbd>Esc</kbd> leaves the active tool; pressed again, it clears the selection. It never leaves
 the sketch itself.

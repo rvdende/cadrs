@@ -714,6 +714,14 @@ fn scenario_course_s1_new_sketch_context_menu() {
     run_scenario("course_s1_new_sketch_context_menu");
 }
 
+/// #229: an open menu is narrowed by typing and worked with the arrows and Enter, and the keys
+/// it takes fire no shortcut.
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_menu_type_to_narrow() {
+    run_scenario("menu_type_to_narrow");
+}
+
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_course_s1_plane_visibility() {
@@ -833,6 +841,36 @@ fn scenario_mirror_box_select() {
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_sketch_pattern() {
     run_scenario("sketch_pattern");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_sketch_pattern_centered() {
+    run_scenario("sketch_pattern_centered");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_sketch_pattern_part_edge() {
+    run_scenario("sketch_pattern_part_edge");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_sketch_pattern_rotate() {
+    run_scenario("sketch_pattern_rotate");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_sketch_pattern_marker() {
+    run_scenario("sketch_pattern_marker");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_sketch_pattern_arrows() {
+    run_scenario("sketch_pattern_arrows");
 }
 
 #[test]
@@ -1283,6 +1321,13 @@ fn scenario_course_ps20_loft() {
     run_scenario("course_ps20_loft");
 }
 
+/// #390: a surface loft through open sketch curves, then through part edges.
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_loft_surface_curves() {
+    run_scenario("loft_surface_curves");
+}
+
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_course_ps22_skip_instances() {
@@ -1691,6 +1736,25 @@ fn scenario_course_td_documents_details() {
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_course_td_documents_samples() {
     run_scenario("course_td_documents_samples");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_derived_import_file() {
+    run_scenario("derived_import_file");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_drawing_import_file() {
+    run_scenario("drawing_import_file");
+}
+
+// #265: Insert › Other documents › Import file…, a STEP into the library and placed.
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_insert_import_file() {
+    run_scenario("insert_import_file");
 }
 
 #[test]

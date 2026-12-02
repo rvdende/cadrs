@@ -657,7 +657,7 @@ fn top_bar(root: &mut ChildSpawnerCommands, t: &Theme, doc_name: &str, profile: 
 /// The feature list's toggle at a toolbar's left end, and a separator after it: the list
 /// icon with a chevron, ▲ while the panel is shown (a click hides it), ▼ while it is hidden
 /// ([`sync_feature_list_toggle`]).
-pub(crate) fn feature_list_toggle(tb: &mut ChildSpawnerCommands, t: &Theme) {
+pub fn feature_list_toggle(tb: &mut ChildSpawnerCommands, t: &Theme) {
     tb.spawn((
         ToolButton::new("feature-list-toggle", "list-details")
             .icon_size(18.0)
@@ -1256,6 +1256,20 @@ impl TabKind {
         }
     }
 
+    /// The same kind as the view knows it (what an area registers its tab by).
+    fn active(self) -> crate::viewport::ActiveKind {
+        use crate::viewport::ActiveKind;
+        match self {
+            TabKind::PartStudio => ActiveKind::PartStudio,
+            TabKind::Assembly => ActiveKind::Assembly,
+            TabKind::Drawing => ActiveKind::Drawing,
+            TabKind::PcbStudio => ActiveKind::PcbStudio,
+            TabKind::Render => ActiveKind::Render,
+            TabKind::CamStudio => ActiveKind::CamStudio,
+            TabKind::VariableStudio => ActiveKind::VariableStudio,
+        }
+    }
+
     /// The kind in a tab's `Name` when two tabs' names read the same.
     fn slug(self) -> &'static str {
         match self {
@@ -1417,11 +1431,15 @@ fn rebuild_element_ui(
     q_panel: Query<Entity, With<PanelContent>>,
     theme: Res<Theme>,
     split: Res<FeatureSplit>,
+    areas: Res<crate::areas::Areas>,
     mut commands: Commands,
 ) {
     let Some(doc) = doc else {
         return;
     };
+    // A kind of tab that is an area's (`crate::areas`: a crate above this one, like the CAM
+    // Studio's `cadrs_app_cam`) has the toolbar and panel its area gives it.
+    let area_of = |kind: TabKind| areas.tab(kind.active());
     let (Ok(toolbar), Ok(panel)) = (q_toolbar.single(), q_panel.single()) else {
         return;
     };
@@ -1435,6 +1453,13 @@ fn rebuild_element_ui(
         snapshot.toolbar = new_toolbar;
         commands.entity(toolbar).despawn_children();
         match new_toolbar {
+            Some((_, kind, _)) if area_of(kind).is_some() => {
+                if let Some(area) = area_of(kind) {
+                    commands
+                        .entity(toolbar)
+                        .with_children(|tb| (area.toolbar)(tb, &t));
+                }
+            }
             Some((_, TabKind::Assembly, _)) => {
                 commands
                     .entity(toolbar)
@@ -1455,11 +1480,8 @@ fn rebuild_element_ui(
                     .entity(toolbar)
                     .with_children(|tb| crate::render_ui::render_toolbar(tb, &t));
             }
-            Some((_, TabKind::CamStudio, _)) => {
-                commands
-                    .entity(toolbar)
-                    .with_children(|tb| crate::cam::toolbar(tb, &t));
-            }
+            // An area's (above): empty in a build without it.
+            Some((_, TabKind::CamStudio, _)) => {}
             Some((_, TabKind::VariableStudio, _)) => {
                 commands
                     .entity(toolbar)
@@ -1486,7 +1508,13 @@ fn rebuild_element_ui(
         return;
     };
     commands.entity(panel).despawn_children();
-    if kind == TabKind::Drawing || kind == TabKind::VariableStudio {
+    if let Some(area) = area_of(kind) {
+        if let Some(p) = area.panel {
+            commands
+                .entity(panel)
+                .with_children(|parent| (p.fill)(parent, &t));
+        }
+    } else if kind == TabKind::Drawing || kind == TabKind::VariableStudio {
         // The feature panel is hidden on a drawing (the Sheets flyout takes its place) and on
         // a Variable Studio (its table fills the tab).
     } else if kind == TabKind::PcbStudio {
@@ -1498,9 +1526,7 @@ fn rebuild_element_ui(
             .entity(panel)
             .with_children(|p| crate::render_ui::render_panel(p, &t));
     } else if kind == TabKind::CamStudio {
-        commands
-            .entity(panel)
-            .with_children(|p| crate::cam::panel(p, &t));
+        // An area's (above): empty in a build without it.
     } else if kind == TabKind::Assembly {
         commands
             .entity(panel)
@@ -1630,7 +1656,8 @@ pub(crate) fn search_tools(tb: &mut ChildSpawnerCommands, t: &Theme) {
             height: Val::Px(30.0),
             width: Val::Px(166.0),
             flex_shrink: 0.0,
-            margin: UiRect::left(Val::Px(12.0)),
+            // At the toolbar's right end, whatever the tab's tools: always in the same place.
+            margin: UiRect::left(Val::Auto),
             padding: UiRect::horizontal(Val::Px(8.0)),
             align_items: AlignItems::Center,
             column_gap: Val::Px(3.0),

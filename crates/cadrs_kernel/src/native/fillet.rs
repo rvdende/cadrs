@@ -113,6 +113,31 @@ impl Budget {
     }
 }
 
+/// Why the local fillet leaves a vertex to the blend tool, where asked to ([`leaving_apart`]):
+/// two of its edges are rounded and share no face, the edges are straight, their faces flat,
+/// and the solid is convex round the vertex (see `plan`).
+pub(crate) const APART: &str = "two fillets meeting at an angle with no face in common";
+
+thread_local! {
+    /// Whether such a vertex is left to the blend tool ([`leaving_apart`]); else it gets a
+    /// set-back corner.
+    static LEAVE_APART: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `f` with the local fillet giving up with [`APART`] at a vertex the blend tool builds
+/// exactly, rather than setting a corner back there.
+pub(crate) fn leaving_apart<R>(f: impl FnOnce() -> R) -> R {
+    /// Puts the flag back, also when `f` panics and the panic is caught.
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LEAVE_APART.with(|x| x.set(self.0));
+        }
+    }
+    let _restore = Restore(LEAVE_APART.with(|x| x.replace(true)));
+    f()
+}
+
 fn unsupported(why: &'static str) -> KernelError {
     KernelError::Unsupported(why)
 }
@@ -6755,6 +6780,30 @@ fn plan(
                                 all, ea.e, eb.e
                             )
                         });
+                        // Two rounds with no face in common, of straight edges between
+                        // flat faces, at a vertex the solid is convex round (the long edge
+                        // of a block and the edge between the chamfers of its end's edges;
+                        // opposite edges of a pyramid at its apex). The solid there lies
+                        // inside each edge's two faces, so each round, run on past the
+                        // vertex, takes off what it takes off alone, and the two meet in a
+                        // crease where their cylinders cross, as strips sharing a face
+                        // mitre. That is exact, and no patch between sections set back along
+                        // the edges is; the blend tool builds it, so where the caller can
+                        // turn to that tool ([`leaving_apart`]) the vertex is left to it.
+                        if LEAVE_APART.with(|x| x.get()) && !ea.flat && !eb.flat {
+                            let flat =
+                                |f: &usize| matches!(b.faces[*f].surf, Surface::Plane { .. });
+                            let straight =
+                                |e: usize| matches!(b.edges[e].curve, Curve::Line { .. });
+                            if !ea.faces.iter().any(|f| eb.faces.contains(f))
+                                && ea.faces.iter().chain(&eb.faces).all(flat)
+                                && straight(ea.e)
+                                && straight(eb.e)
+                                && all.iter().all(|&e| edge_convexity(b, e) == Some(true))
+                            {
+                                return Err(unsupported(APART));
+                            }
+                        }
                         set_back(b, &efs, &mut ends, &mut inside, here, v, &mut holes)?;
                         continue;
                     }
@@ -16649,6 +16698,72 @@ mod tests {
             let id2 = k.insert(out);
             let a = k.mass_properties(id2).unwrap().surface_area;
             assert!(((a - area) / area).abs() < 1e-2, "{pick:?}: {a} vs {area}");
+        }
+    }
+
+    /// Two rounds with no face in common meeting at a vertex (issue #410: a block's long edge
+    /// and the edge between the chamfers of its end's edges; and a pyramid's opposite edges at
+    /// its apex): the local fillet sets a corner back there, sound, unless its caller can turn
+    /// to the blend tool ([`leaving_apart`]), which builds the corner exactly: then it gives up
+    /// with [`APART`]. The kernel's Fillet does that (`tests/issue_reports.rs`), and falls back
+    /// on this set-back corner where the tool fails.
+    #[test]
+    fn rounds_with_no_face_in_common_are_set_back_or_left_to_the_blend_tool() {
+        use crate::native::draw::Shape;
+        use crate::{ChamferSpec, Kernel};
+        let mut k = NativeKernel::new();
+        let Shape::Body(bx) = k.box_at(-75.0, -37.5, 0.0, 150.0, 75.0, 50.0).unwrap() else {
+            unreachable!()
+        };
+        let ends: Vec<EdgeId> = k
+            .edges(bx)
+            .unwrap()
+            .into_iter()
+            .filter(|e| e.mid.x.abs() > 75.0 - 1e-9)
+            .map(|e| e.id)
+            .collect();
+        let block = k
+            .chamfer(bx, &ends, ChamferSpec::EqualDistance(10.0))
+            .unwrap()
+            .bodies[0];
+        let b = (**k.get(block).unwrap()).clone();
+        let block_pair = vec![
+            edge_near(&b, P3::new(0.0, -37.5, 50.0)),
+            edge_near(&b, P3::new(-70.0, -32.5, 45.0)),
+        ];
+
+        let s = k.wedge(10.0, 7.0, 10.0, [5.0, 5.0, 5.0, 5.0]).unwrap();
+        let Shape::Body(pyramid) = k.tscale(&s, 0.0, 0.0, 0.0, 5.0).unwrap() else {
+            unreachable!()
+        };
+        let p = (**k.get(pyramid).unwrap()).clone();
+        let apex = P3::new(25.0, 35.0, 25.0);
+        let at_apex = |foot: P3| edge_near(&p, apex + (foot - apex) * 0.5);
+        let opposite = vec![
+            at_apex(P3::new(0.0, 0.0, 0.0)),
+            at_apex(P3::new(50.0, 0.0, 50.0)),
+        ];
+
+        for (what, body, id, pick, r) in [
+            ("block", &b, block, &block_pair, 5.0),
+            ("pyramid", &p, pyramid, &opposite, 2.5),
+        ] {
+            let (out, _) = fillet_edges(body, id, pick, r)
+                .map_err(|e| format!("{what}: {e}"))
+                .unwrap();
+            assert_eq!(
+                out.check_with(CheckLevel::Full),
+                Vec::<String>::new(),
+                "{what}"
+            );
+            let left = leaving_apart(|| fillet_edges(body, id, pick, r));
+            assert!(
+                matches!(&left, Err(KernelError::Unsupported(why)) if *why == APART),
+                "{what}: {:?}",
+                left.map(|_| ())
+            );
+            // (And the flag is put back.)
+            assert!(fillet_edges(body, id, pick, r).is_ok(), "{what}");
         }
     }
 

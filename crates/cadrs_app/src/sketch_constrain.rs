@@ -510,7 +510,10 @@ pub fn pick_for_constraint(
     session: &SketchSession,
     at: impl Fn(cadrs_sketch::Link) -> Option<SVec2>,
 ) {
-    if matches!(e, SketchEntity::Constraint(_) | SketchEntity::Dimension(_)) {
+    if matches!(
+        e,
+        SketchEntity::Constraint(_) | SketchEntity::Dimension(_) | SketchEntity::Pattern(_)
+    ) {
         return;
     }
     if !selection.0.contains(&e) {

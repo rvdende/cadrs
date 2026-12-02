@@ -386,8 +386,8 @@ pub(crate) fn run(world: &mut World, call: &Call) -> Result<Value, String> {
         Call::GetMachine(p) => crate::mcp_machine::get_machine(world, p),
         Call::SetMachine(p) => crate::mcp_machine::set_machine(world, p),
         Call::JogMachine(p) => crate::mcp_machine::jog_machine(world, p),
-        Call::GetCam(p) => crate::mcp_machine::get_cam(world, p),
-        Call::SetCamMachine(p) => crate::mcp_machine::set_cam_machine(world, p),
+        // The CAM Studio's calls are its area's (`crate::areas`).
+        Call::GetCam(_) | Call::SetCamMachine(_) => area_call(world, call),
         Call::GetBoard(p) => crate::mcp_board::get_board(world, p),
         Call::GetBoardFit(p) => crate::mcp_board::get_board_fit(world, p),
         Call::DeriveBoard(p) => crate::mcp_board::derive_board(world, p),
@@ -403,6 +403,17 @@ pub(crate) fn run(world: &mut World, call: &Call) -> Result<Value, String> {
             crate::mcp_config::set_instance_configuration(world, p)
         }
     }
+}
+
+/// A call an area of the app answers (`crate::areas`, a crate above this one).
+fn area_call(world: &mut World, call: &Call) -> Result<Value, String> {
+    let areas = world.resource::<crate::areas::Areas>().mcp();
+    areas
+        .into_iter()
+        .find_map(|run| run(world, call))
+        .unwrap_or_else(|| {
+            Err("this build of cadrs doesn't have that tool's part of the app".into())
+        })
 }
 
 /// The sheet template a drawing uses when the call names none: third angle, as the course's

@@ -153,6 +153,9 @@ ui-file-picker-types = Dateityp: { $types }
 ui-file-picker-select-folder = Ordner auswählen
 ui-file-picker-empty = Keine passenden Dateien in diesem Ordner
 
+## crates/cadrs_ui/src/menu.rs
+ui-menu-no-match = Keine Treffer
+
 ## crates/cadrs_ui/src/name_popup.rs
 ui-name-popup-accept = Übernehmen
 
@@ -547,6 +550,7 @@ shell-loc-created-by-me = Von mir erstellt
 shell-loc-label = Label
 shell-linked-loading = Wird geladen…
 shell-linked-no-documents = Keine Dokumente
+shell-linked-import-file = Datei importieren…
 shell-linked-newest-version = Neueste Version: { $version }
 shell-linked-no-versions-yet = Noch keine Versionen: Ein verknüpftes Dokument benötigt eine Version (nach dem Öffnen eine erstellen)
 shell-linked-one-version = 1 Version
@@ -1226,6 +1230,8 @@ sketch-tool-circular-pattern = Kreismuster
 sketch-pattern-entities = Zu musternde Elemente
 sketch-pattern-entity-count = { $count } ausgewählt
 sketch-pattern-center = Mittelpunkt
+sketch-pattern-edit = Muster bearbeiten
+sketch-pattern-rotate = Instanzen drehen
 sketch-constraint-coincident = Koinzident
 sketch-constraint-concentric = Konzentrisch
 sketch-constraint-parallel = Parallel
@@ -3024,7 +3030,7 @@ render-section-tilt-1 = Neigung 1 ({ $axis })
 render-section-tilt-2 = Neigung 2 ({ $axis })
 render-section-tilt-help = Blau: Neigung 1 · Orange: Neigung 2\nLokale Achsen · Reihenfolge: Neigung 1, dann Neigung 2
 
-## crates/cadrs_app/src/cam/compute.rs
+## crates/cadrs_app_cam/src/compute.rs
 cam-status-not-calculated = nicht berechnet
 cam-status-out-of-date = veraltet
 cam-status-calculating = wird berechnet…
@@ -3032,7 +3038,7 @@ cam-status-failed = fehlgeschlagen
 cam-strategy-failed-unexpectedly = Die Strategie ist unerwartet fehlgeschlagen
 cam-strategy-stopped-unexpectedly = Die Strategie wurde unerwartet beendet
 
-## crates/cadrs_app/src/cam/dialogs/fields.rs
+## crates/cadrs_app_cam/src/dialogs/fields.rs
 cam-world = Welt
 cam-origin-component-box-point = Punkt der Bauteilbox
 cam-origin-stock-box-point = Punkt der Rohteilbox
@@ -3205,7 +3211,7 @@ cam-microjoint-width = Mikrostegbreite
 cam-small-holes-under = Kleine Bohrungen unter
 cam-small-hole-feed = Vorschub für kleine Bohrungen
 
-## crates/cadrs_app/src/cam/dialogs/set.rs
+## crates/cadrs_app_cam/src/dialogs/set.rs
 cam-import-tool-library-title = Werkzeugbibliothek importieren
 cam-saved-template = Vorlage „{ $name }“ in der Bibliothek gespeichert
 cam-nowhere-to-export = Kein Exportziel
@@ -3214,7 +3220,7 @@ cam-couldnt-write-tool-library = Die Werkzeugbibliothek konnte nicht geschrieben
 cam-couldnt-read-file = { $path } konnte nicht gelesen werden: { $error }
 cam-imported-tools = { $count } neue Werkzeuge importiert
 
-## crates/cadrs_app/src/cam/dialogs/toolpath_fields.rs
+## crates/cadrs_app_cam/src/dialogs/toolpath_fields.rs
 cam-tool-axis = Werkzeugachse
 cam-work-plane-z = Z der Arbeitsebene
 cam-tool-axis-work-plane-note = Das Werkzeug schneidet entlang der Z-Achse der Arbeitsebene über dem Werkzeugweg (oder der der Aufspannung).
@@ -3316,7 +3322,7 @@ cam-centre-y = Mitte Y
 cam-angle-between = Winkel dazwischen
 cam-repeat-note = In der Arbeitsebene des Werkzeugwegs; jede Kopie wird wie die erste auf Kollisionen geprüft.
 
-## crates/cadrs_app/src/cam/export.rs
+## crates/cadrs_app_cam/src/export.rs
 cam-select-setup-to-post = Eine Aufspannung oder Werkzeugwege zum Postprozessieren auswählen
 cam-setup-no-toolpaths-to-post = Die Aufspannung hat keine Werkzeugwege zum Postprozessieren
 cam-calculating-toolpaths-first = Die Werkzeugwege werden zuerst berechnet: danach erneut postprozessieren
@@ -3343,7 +3349,7 @@ cam-posted-with-sheet = { $path } und das Einrichteblatt { $sheet } ausgegeben
 cam-posted = { $path } ausgegeben
 cam-couldnt-write-file = { $path } konnte nicht geschrieben werden: { $error }
 
-## crates/cadrs_app/src/cam/preview/analysis.rs
+## crates/cadrs_app_cam/src/preview/analysis.rs
 cam-verify-cut-length = Schnittlänge { $length } mm
 cam-verify-part-free = { $count } Teil frei
 cam-verify-parts-free = { $count } Teile frei
@@ -3361,7 +3367,7 @@ cam-collision-holder-meets-stock = { $operation }: Schaft oder Halter berührt d
 cam-collision-rapid-through-part = { $operation }: Eine Eilgangbewegung fährt durch das Teil
 cam-collision-holder-meets-part = { $operation }: Schaft oder Halter berührt das Teil
 
-## crates/cadrs_app/src/cam/preview/mod.rs
+## crates/cadrs_app_cam/src/preview/mod.rs
 cam-select-toolpath-to-preview = Einen Werkzeugweg oder eine Aufspannung für die Vorschau auswählen
 cam-calculating-toolpaths-first-preview = Die Werkzeugwege werden zuerst berechnet: danach die Vorschau erneut öffnen
 cam-setup-has-no-toolpaths = Die Aufspannung hat keine Werkzeugwege
@@ -3390,7 +3396,7 @@ cam-readout-feed = Vorschub { $feed } mm/min
 cam-readout-rapid = Eilgang
 cam-readout-paused = Angehalten: { $reason }
 
-## crates/cadrs_app/src/cam/toolbar.rs
+## crates/cadrs_app_cam/src/toolbar.rs
 cam-insert-tooltip = Teil, Spannmittel und Rohteil einfügen
 cam-create-job = Auftrag erstellen
 cam-create-machine = Maschine erstellen
@@ -3403,7 +3409,7 @@ cam-preview-tooltip = Bearbeitungsvorschau: Bahnanzeige, Verifizieren und Simuli
 cam-post-tooltip = Aufspannung als G-code postprozessieren
 cam-show-hide-stock = Rohteil des aktiven Auftrags ein- oder ausblenden
 
-## crates/cadrs_app/src/cam/tree.rs
+## crates/cadrs_app_cam/src/tree.rs
 cam-no-machine-create-machine = Keine Maschine: Maschine erstellen
 cam-component-workspace = Arbeitsbereich
 cam-jobs-count = Aufträge ({ $count })
@@ -3819,6 +3825,8 @@ io-import-summary-one-part = { $format }-Datei: 1 Teil
 io-import-summary-parts = { $format }-Datei: { $parts } Teile
 io-import-into-new = In ein neues Dokument, „{ $name }“
 io-import-into-tabs = In neue Registerkarten dieses Dokuments
+io-import-into-library = In ein neues Dokument Ihrer Bibliothek, „{ $name }“, bereit zum Einfügen
+io-import-into-library-in = In ein neues Dokument Ihrer Bibliothek, „{ $name }“, in „{ $place }“, bereit zum Einfügen
 io-import-parts-list = Teile: { $list }
 io-import-parts-list-more = Teile: { $list } und { $more } weitere
 io-import-as = Importieren als
@@ -4426,7 +4434,7 @@ pcb-fit-run-into = ⚠ Bauteile stoßen an { $parts }
 pcb-sketch-no-region = Die Skizze hat keinen geschlossenen Bereich, aus dem eine Platine erstellt werden kann
 pcb-no-sketch-before-board = Vor der Platine kommt keine Skizze mit geschlossenem Bereich
 
-## crates/cadrs_app/src/cam/dialogs/mod.rs
+## crates/cadrs_app_cam/src/dialogs/mod.rs
 cam-no-part-studio = Kein Part Studio, aus dem Teile übernommen werden können
 cam-create-machine-first = Zuerst die Maschine des Auftrags erstellen
 cam-create-setup-first = Zuerst eine Aufspannung erstellen

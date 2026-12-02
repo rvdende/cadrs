@@ -174,13 +174,24 @@ impl Plugin for ScriptPlugin {
 ///   tooltip's card (`cadrs_app::tool_details`); it logs their names, and with
 ///   `CADRS_TOOL_DUMP` set prints every button with its tooltip;
 /// - `hover-look <name>`: 1 while the UI element of that name is drawn as hovered (the pointer
-///   is on it, or on its tooltip's card), else 0;
+///   is on it, or on its tooltip's card, or it is an open menu's keyboard highlight), else 0;
+/// - `sketch-min-x`, `sketch-max-x`, `sketch-min-y`, `sketch-max-y` (mm): the box round the
+///   points of the sketch being edited (a circle's point is its centre);
 /// - `volume` (mm³), `area` (mm²): of all its parts together, or of one: `volume Part 1`;
 /// - `cx`, `cy`, `cz` (mm): the centre of mass of all its parts, or of one: `cz Part 1`;
 /// - `sketch-curves`, `sketch-circles`, `sketch-patterns`: how many curves, circles and sketch
 ///   patterns (#346) the sketch being edited has;
+/// - `instances`: how many instances the shown Assembly has; `drawing-views`: how many views
+///   the shown Drawing has, on all its sheets; `dialogs-open`: how many dialogs are open (the
+///   file picker is one); `library-documents`: how many documents the library has outside
+///   its trash;
 /// - `planes-shown`: how many of the default planes are shown; `plane-shown Front`: 1 if that
 ///   one (`Top`, `Front`, `Right`) is, else 0 (#204).
+/// - `menus-open`: how many menus are open (a submenu counts); `menu-typed`: how many
+///   characters are typed into an open menu to narrow it (#229); `menu-rows-shown`: how many
+///   item rows the menu that has the keys (the deepest open one) displays, narrowed or not
+///   (0 with no menu open); `menu-no-match-shown`: 1 while that menu displays its "No matches"
+///   line, else 0. (`ExpectText` can't tell: it finds the text of rows that are not displayed.)
 fn probe(world: &mut World, query: &str) -> Result<f64, String> {
     let (what, part) = match query.trim().split_once(' ') {
         Some((w, p)) => (w, Some(p.trim())),
@@ -192,11 +203,17 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
             &Name,
             Option<&bevy::picking::hover::Hovered>,
             Has<cadrs_ui::KeepHover>,
+            Option<&cadrs_ui::HoverLook>,
         )>();
         return q
             .iter(world)
             .find(|(n, ..)| n.as_str() == name)
-            .map(|(_, hovered, kept)| f64::from(kept || hovered.is_some_and(|h| h.get())))
+            .map(|(_, hovered, kept, look)| {
+                f64::from(match look {
+                    Some(look) => look.0,
+                    None => kept || hovered.is_some_and(|h| h.get()),
+                })
+            })
             .ok_or_else(|| format!("no UI element named {name:?}"));
     }
     // What a scripted press did (`tools/benchmark` checks its own steps with these):
@@ -304,6 +321,23 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
         }
         return Ok(without.len() as f64);
     }
+    if let "sketch-min-x" | "sketch-max-x" | "sketch-min-y" | "sketch-max-y" = what {
+        let s = crate::sketch_tools::session_sketch(
+            world.get_resource::<SketchSession>(),
+            world.get_resource::<ActiveDocument>(),
+        )
+        .ok_or("no sketch is being edited")?;
+        let values = s.points.values().map(|p| match what {
+            "sketch-min-x" | "sketch-max-x" => p.pos.x,
+            _ => p.pos.y,
+        });
+        return if what.contains("min") {
+            values.reduce(f64::min)
+        } else {
+            values.reduce(f64::max)
+        }
+        .ok_or_else(|| "the sketch has no points".into());
+    }
     if let "sketch-curves" | "sketch-circles" | "sketch-patterns" = what {
         let s = crate::sketch_tools::session_sketch(
             world.get_resource::<SketchSession>(),
@@ -320,6 +354,25 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
             _ => s.patterns.len(),
         } as f64);
     }
+    if let "menus-open" | "menu-typed" = what {
+        let mut q = world.query_filtered::<&cadrs_ui::MenuNav, With<cadrs_ui::menu::MenuPopup>>();
+        return Ok(if what == "menus-open" {
+            q.iter(world).count()
+        } else {
+            q.iter(world)
+                .map(|nav| nav.filter().chars().count())
+                .max()
+                .unwrap_or(0)
+        } as f64);
+    }
+    if let "menu-rows-shown" | "menu-no-match-shown" = what {
+        let (rows, no_match) = cadrs_ui::menu::keyed_menu_rows(world).unwrap_or_default();
+        return Ok(if what == "menu-rows-shown" {
+            rows as f64
+        } else {
+            f64::from(no_match)
+        });
+    }
     if let "planes-shown" | "plane-shown" = what {
         let planes = world.resource::<crate::viewport::PlanesVisible>();
         return match (what, part) {
@@ -331,6 +384,34 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
                 .ok_or_else(|| format!("no default plane named {name:?}")),
             _ => Err("plane-shown takes a plane's name: Top, Front or Right".into()),
         };
+    }
+    // The shown Assembly's instances (#265).
+    if what == "instances" {
+        return world
+            .get_resource::<ActiveDocument>()
+            .and_then(|d| d.active_element())
+            .and_then(|e| e.assembly_model())
+            .map(|m| m.instances.len() as f64)
+            .ok_or_else(|| "no Assembly is shown".into());
+    }
+    // Open dialogs (the file picker and the Import dialog are ones), the shown Drawing's
+    // views, and the library's documents that are not in the trash (#265).
+    if what == "dialogs-open" {
+        let mut q = world.query_filtered::<(), With<cadrs_ui::DialogRoot>>();
+        return Ok(q.iter(world).count() as f64);
+    }
+    if what == "drawing-views" {
+        return world
+            .get_resource::<ActiveDocument>()
+            .and_then(|d| d.active_element())
+            .and_then(|e| e.drawing_data())
+            .map(|d| d.sheets.iter().map(|s| s.views.len()).sum::<usize>() as f64)
+            .ok_or_else(|| "no Drawing is shown".into());
+    }
+    if what == "library-documents" {
+        let (lib, _) = world.resource::<crate::DocumentStore>().0.list();
+        let n = lib.entries.iter().filter(|e| e.meta.trashed.is_none());
+        return Ok(n.count() as f64);
     }
     if what == "features" {
         return world
@@ -405,7 +486,11 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
     }
 }
 
-fn run_script_commands(mut msgs: MessageReader<ScriptCommand>, mut commands: Commands) {
+fn run_script_commands(
+    mut msgs: MessageReader<ScriptCommand>,
+    areas: Res<crate::areas::Areas>,
+    mut commands: Commands,
+) {
     for m in msgs.read() {
         if let Some(rest) = m.0.strip_prefix("sketch ") {
             let spec = rest.to_string();
@@ -888,10 +973,10 @@ fn run_script_commands(mut msgs: MessageReader<ScriptCommand>, mut commands: Com
             });
             continue;
         }
-        // CAM Studio's own steps (`crate::cam::script`).
-        if let Some(rest) = m.0.trim().strip_prefix("cam ") {
-            let rest = rest.to_string();
-            commands.queue(move |world: &mut World| crate::cam::script(world, &rest));
+        // An area's own steps (`crate::areas`): `cam …` is the CAM Studio's.
+        if let Some(run) = areas.step(&m.0) {
+            let step = m.0.clone();
+            commands.queue(move |world: &mut World| run(world, &step));
             continue;
         }
         let mut parts = m.0.split_whitespace();

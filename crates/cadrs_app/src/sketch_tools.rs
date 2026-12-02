@@ -810,6 +810,7 @@ fn prune_selection(
         SketchEntity::Curve(c) => sketch.curves.contains_key(c),
         SketchEntity::Dimension(d) => sketch.dimensions.contains_key(d),
         SketchEntity::Constraint(c) => sketch.constraints.contains_key(c),
+        SketchEntity::Pattern(p) => sketch.patterns.contains_key(p),
         SketchEntity::Text(t) => sketch.texts.contains_key(t),
         // A part vertex: drawn while it exists (`sketch_links`).
         SketchEntity::Origin
@@ -1033,6 +1034,17 @@ pub(crate) fn sketch_pointer(
             .then(|| crate::sketch_glyphs::glyph_at(&overlay, pos))
             .flatten()
             .map(SketchEntity::Constraint)
+            // A sketch pattern: its marker, or one of its numbers (`sketch_pattern_labels`).
+            .or_else(|| {
+                select
+                    .then(|| {
+                        crate::sketch_glyphs::marker_at(&overlay, pos).or_else(|| {
+                            crate::sketch_pattern_labels::label_at(&overlay, pos)?.owner
+                        })
+                    })
+                    .flatten()
+                    .map(SketchEntity::Pattern)
+            })
             .or_else(|| {
                 (select || dimension_tool)
                     .then(|| crate::sketch_dimension::dim_at(&overlay, pos))
@@ -1075,7 +1087,7 @@ pub(crate) fn sketch_pointer(
                 // Dragging a constraint glyph moves its group.
                 if select
                     && let Some(p) = draw.press
-                    && let Some(SketchEntity::Constraint(_)) = p.hit
+                    && let Some(SketchEntity::Constraint(_) | SketchEntity::Pattern(_)) = p.hit
                     && (draw.glyph_drag.is_some() || p.screen.distance(pos) > DRAG_THRESHOLD)
                 {
                     if draw.glyph_drag.is_none() {
@@ -1163,6 +1175,12 @@ pub(crate) fn sketch_pointer(
                 }
                 // A click in the viewport closes quick-dimension boxes.
                 close_quick_dims(&mut flow, &mut commands);
+                // The pattern dialog's own: a drag arrow, or one of its numbers on the sketch
+                // (`sketch_pattern`), not a pick for its fields.
+                if select && crate::sketch_pattern::takes_press(&overlay, pos) {
+                    draw.press = None;
+                    continue;
+                }
                 // A spline's end handle is dragged to set its tangent.
                 if select
                     && draw.state == DrawState::Idle
@@ -1418,6 +1436,18 @@ pub(crate) fn sketch_pointer(
                     {
                         commands.queue(move |world: &mut World| {
                             crate::sketch_constrain::open_glyph_menu(world, id, pos)
+                        });
+                    } else if let Some(id) = select
+                        .then(|| {
+                            crate::sketch_glyphs::marker_at(&overlay, pos).or_else(|| {
+                                crate::sketch_pattern_labels::label_at(&overlay, pos)?.owner
+                            })
+                        })
+                        .flatten()
+                    {
+                        // A sketch pattern's marker or number: Edit pattern, Delete.
+                        commands.queue(move |world: &mut World| {
+                            crate::sketch_pattern_labels::open_pattern_menu(world, id, pos)
                         });
                     } else if let Some(id) = (select || dimension_tool)
                         .then(|| crate::sketch_dimension::dim_at(&overlay, pos))
@@ -2809,8 +2839,10 @@ fn sketch_edit_keys(
                 let mut points = Vec::new();
                 let mut dimensions = Vec::new();
                 let mut constraints = Vec::new();
+                let mut patterns = Vec::new();
                 for e in &selection.0 {
                     match *e {
+                        SketchEntity::Pattern(p) => patterns.push(p),
                         SketchEntity::Curve(c) => curves.push(c),
                         SketchEntity::Point(p) => points.push(p),
                         SketchEntity::Dimension(d) => dimensions.push(d),
@@ -2834,16 +2866,13 @@ fn sketch_edit_keys(
                     points.retain(|p| !sk.curves_at(*p).any(|c| curves.contains(&c)));
                 }
                 selection.0.clear();
-                execute(
-                    &mut commands,
-                    target,
-                    SketchOp::Delete {
-                        curves,
-                        points,
-                        dimensions,
-                        constraints,
-                    },
-                );
+                if let Some(sk) = sketch {
+                    execute(
+                        &mut commands,
+                        target,
+                        delete_op(sk, curves, points, dimensions, constraints, &patterns),
+                    );
+                }
             }
             KeyCode::KeyQ if !shift => commands.queue(toggle_construction),
             KeyCode::KeyA if shift => {
@@ -2865,6 +2894,54 @@ fn sketch_edit_keys(
             KeyCode::Space => selection.0.clear(),
             _ => {}
         }
+    }
+}
+
+/// The edit Delete makes of what is selected, one undo step: the curves, points, dimensions
+/// and constraints, and the sketch patterns selected by their marker or one of their numbers
+/// (#346): such a pattern is deleted as a pattern ([`SketchOp::DeletePattern`]: its copies go,
+/// its seed stays).
+pub fn delete_op(
+    s: &Sketch,
+    mut curves: Vec<CurveId>,
+    mut points: Vec<PointId>,
+    dimensions: Vec<cadrs_sketch::DimensionId>,
+    constraints: Vec<cadrs_sketch::ConstraintId>,
+    patterns: &[cadrs_sketch::PatternId],
+) -> SketchOp {
+    let mut ops = Vec::new();
+    for id in patterns {
+        let Some(p) = s.patterns.get(*id) else {
+            continue;
+        };
+        // Its copies go with it: not deleted a second time.
+        let copies: Vec<CurveId> = p.copies().collect();
+        let copied: Vec<PointId> = copies
+            .iter()
+            .flat_map(|c| s.curve_points(*c))
+            .chain(p.instances.iter().flat_map(|i| i.points.iter().copied()))
+            .filter(|q| !p.curves.iter().any(|c| s.curve_points(*c).contains(q)))
+            .collect();
+        curves.retain(|c| !copies.contains(c));
+        points.retain(|q| !copied.contains(q));
+        ops.push(SketchOp::DeletePattern { id: *id });
+    }
+    let rest = !(curves.is_empty()
+        && points.is_empty()
+        && dimensions.is_empty()
+        && constraints.is_empty());
+    if rest || ops.is_empty() {
+        ops.push(SketchOp::Delete {
+            curves,
+            points,
+            dimensions,
+            constraints,
+        });
+    }
+    if ops.len() == 1 {
+        ops.remove(0)
+    } else {
+        SketchOp::Batch(ops)
     }
 }
 
@@ -3722,6 +3799,58 @@ pub fn quick_dim_op(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #346: Delete with a sketch pattern selected (by its marker or one of its numbers)
+    /// deletes the pattern, not a hidden constraint: its copies go, its seed stays, in one
+    /// undo step with whatever else was selected.
+    #[test]
+    fn delete_takes_a_selected_pattern_as_a_whole() {
+        use cadrs_sketch::pattern::{Direction, PatternKind};
+        let mut s = Sketch::new();
+        let hole = |s: &mut Sketch, x: f64| {
+            let before: Vec<CurveId> = s.curves.keys().collect();
+            SketchOp::AddCircle {
+                center: SVec2::new(x, 0.0),
+                radius: 2.0,
+                construction: false,
+            }
+            .apply(s)
+            .unwrap();
+            s.curves.keys().find(|k| !before.contains(k)).unwrap()
+        };
+        let seed = hole(&mut s, 0.0);
+        let other = hole(&mut s, -20.0);
+        let kind = PatternKind::Linear {
+            first: Direction {
+                axis: cadrs_sketch::CurveRef::XAxis,
+                spacing: 10.0,
+                count: 4,
+                centered: false,
+            },
+            second: None,
+        };
+        let id = cadrs_sketch::pattern::add(&mut s, kind, &[seed], &[]).unwrap();
+        assert_eq!(s.curves.len(), 5);
+        // The pattern alone: one DeletePattern.
+        let op = delete_op(&s, vec![], vec![], vec![], vec![], &[id]);
+        assert_eq!(op, SketchOp::DeletePattern { id });
+        let mut alone = s.clone();
+        op.apply(&mut alone).unwrap();
+        assert!(alone.patterns.is_empty());
+        assert_eq!(alone.curves.keys().collect::<Vec<_>>(), [seed, other]);
+        assert!(alone.constraints.is_empty());
+        // With a copy of its own and another hole selected too: the copy goes with the
+        // pattern, the hole with the rest, all in one step.
+        let copy = s.patterns[id].copies().next().unwrap();
+        let op = delete_op(&s, vec![copy, other], vec![], vec![], vec![], &[id]);
+        assert!(matches!(&op, SketchOp::Batch(ops) if ops.len() == 2));
+        op.apply(&mut s).unwrap();
+        assert!(s.patterns.is_empty());
+        assert_eq!(s.curves.keys().collect::<Vec<_>>(), [seed]);
+        // Nothing of a pattern: the plain Delete, as before.
+        let op = delete_op(&s, vec![seed], vec![], vec![], vec![], &[]);
+        assert!(matches!(op, SketchOp::Delete { .. }));
+    }
 
     fn rect_sketch(first: SVec2, second: SVec2, centered: bool) -> (Sketch, RectRef) {
         let mut s = Sketch::new();

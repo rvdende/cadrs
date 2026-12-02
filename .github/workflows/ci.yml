@@ -28,6 +28,14 @@ jobs:
   # tests, Build and test (Linux)); the jobs marked `if: github.event_name != 'pull_request'`
   # (docs, scenarios, the browser check and macOS) run on pushes to main and kernel-* branches,
   # the merge queue and by hand.
+  #
+  # The cache (Swatinem/rust-cache: the dependencies' builds, not our own crates') is saved by
+  # main's runs only (`save-if` in each job); every other run reads main's, which any branch
+  # and pull request can. When each pull request saved a set of its own as well (3 GB: test,
+  # kernel, core tests), three of them filled the repository's 10 GB, GitHub dropped the least
+  # recently used, main's among them, and runs started from nothing: an hour of building in
+  # the Linux job instead of half of one.
+
   # Per push and pull request: every crate is rustfmt-clean (default style; run `cargo fmt --all`
   # before committing). Mark "Format" as a required status check too.
   fmt:
@@ -88,6 +96,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           key: kernel
 
       # The library without the tests' `testkit` feature (every test enables it), and the
@@ -152,6 +161,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           key: core-tests
 
       - name: Test (cadrs_core, integration)
@@ -209,6 +219,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # With the kernel's `testkit`, which the tests' dev-dependencies turn on: the kernel and
       # what is built on it are then the same build for the tests below, not built twice.
@@ -230,6 +241,18 @@ jobs:
       # the tests reuse it: `cadrs` stays in (it has no library to test, and without it Bevy
       # loses `trace` and is built again, all of it), and the kernel keeps the `cadquery`
       # cadrs_py turns on. (The runner was lost in this step while it built everything again.)
+      #
+      # In two steps, so that cadrs_app is never compiled twice at once. The areas of the app
+      # that are crates above it (`cadrs_app_*`, issue #412) need cadrs_app itself for their
+      # tests, and cadrs_app's own tests need its test build: the two become ready together,
+      # so cargo starts both, 14 GB each on a runner with 16 (the runner was lost that way).
+      # The first step builds every test but the areas', so cadrs_app's test build; the second
+      # then has cadrs_app itself and the areas' tests left to build (on a pull request; after
+      # the Build step above only the areas' tests), and runs them all. Leaving the areas out
+      # changes no features (`cadrs` still names them), so nothing is built twice.
+      - name: Build the tests
+        run: cargo test --workspace --exclude cadrs_py --exclude 'cadrs_app_*' --lib -F cadrs_kernel/cadquery --no-run
+
       - name: Test
         run: cargo test --workspace --exclude cadrs_py --lib -F cadrs_kernel/cadquery
 
@@ -266,6 +289,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           key: scenarios
 
       - name: Build
@@ -299,6 +323,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           key: web
 
       # With tools/web/build.sh's features: the WebGPU build, then the WebGL2 one.
@@ -327,6 +352,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Build only: the tests run on Linux, and building them again here took the job past its
       # two hours on a cold cache.

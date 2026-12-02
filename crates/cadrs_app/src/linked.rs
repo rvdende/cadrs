@@ -61,7 +61,8 @@ impl Plugin for LinkedPlugin {
             })
             .add_observer(on_version_dialog_button)
             .add_observer(on_browser_location)
-            .add_observer(on_browser_document);
+            .add_observer(on_browser_document)
+            .add_observer(on_browser_import);
     }
 }
 
@@ -671,6 +672,14 @@ pub enum Owner {
 }
 
 impl Owner {
+    pub const ALL: [Owner; 5] = [
+        Owner::Insert,
+        Owner::InsertView,
+        Owner::Move,
+        Owner::Derived,
+        Owner::VariableStudio,
+    ];
+
     /// The browser's name prefix.
     pub fn prefix(self) -> &'static str {
         match self {
@@ -695,6 +704,36 @@ pub enum Location {
     Folder(FolderId),
     /// P3E.1 (ER1.2): the documents with a label.
     Label(cadrs_core::LabelId),
+}
+
+impl Location {
+    /// A word for it that [`Location::of_code`] reads back (the file picker's tag carries where
+    /// an import goes, #265).
+    pub fn code(self) -> String {
+        match self {
+            Location::Top => "top".into(),
+            Location::Mine => "mine".into(),
+            Location::Recent => "recent".into(),
+            Location::Created => "created".into(),
+            Location::Folder(f) => format!("folder={f}"),
+            Location::Label(l) => format!("label={l}"),
+        }
+    }
+
+    pub fn of_code(code: &str) -> Option<Self> {
+        let id = |s: &str| uuid::Uuid::parse_str(s).ok();
+        Some(match code {
+            "top" => Location::Top,
+            "mine" => Location::Mine,
+            "recent" => Location::Recent,
+            "created" => Location::Created,
+            _ => match code.split_once('=')? {
+                ("folder", f) => Location::Folder(FolderId(id(f)?)),
+                ("label", l) => Location::Label(cadrs_core::LabelId(id(l)?)),
+                _ => return None,
+            },
+        })
+    }
 }
 
 /// An Other documents browser's state.
@@ -741,6 +780,11 @@ pub struct LibrarySnapshot {
     decoding: Option<Pending<Vec<Decoded>>>,
     /// Thumbnails asked for while a decode was running.
     wanted: Vec<DocumentId>,
+    /// [`LibrarySnapshot::invalidate`] came while a read was running: what that read brings
+    /// may be from before the change, so another follows it.
+    stale: bool,
+    /// Thumbnails being made for documents this session added ([`add_to_library`]).
+    making: Vec<(DocumentId, Pending<()>)>,
     /// Bumped when a read or a batch of thumbnails lands.
     pub generation: u64,
 }
@@ -780,6 +824,23 @@ impl LibrarySnapshot {
     /// version; P3E.2 merge).
     pub fn invalidate(&mut self) {
         self.read_at = None;
+        self.stale = self.reading.is_some();
+    }
+
+    /// Makes `doc`'s thumbnail on a thread of its own (it rebuilds the document's parts, which
+    /// takes a while for a large file) and has the browsers show it once it is saved.
+    fn make_thumbnail(&mut self, store: &cadrs_core::Store, doc: Document) {
+        let (store, id) = (store.clone(), doc.id);
+        let made = spawn_read(move || {
+            // Not for a document that was deleted meanwhile: saving would bring its folder back.
+            if let Some(img) = crate::script::studio_thumbnail(&doc)
+                && cadrs_fs::is_file(store.document_path(id))
+                && let Err(e) = store.write_thumbnail(id, &img)
+            {
+                warn!("cannot save the imported document's thumbnail: {e}");
+            }
+        });
+        self.making.push((id, made));
     }
 
     /// Starts a new read of `store` unless one is running or the last is fresh.
@@ -830,6 +891,25 @@ impl LibrarySnapshot {
 
 /// Takes in the library reads and thumbnails that finished.
 fn land_library_reads(world: &mut World) {
+    // A new document's thumbnail is saved: read it in place of the placeholder shown so far.
+    let made: Vec<DocumentId> = {
+        let mut snap = world.resource_mut::<LibrarySnapshot>();
+        let mut made = Vec::new();
+        snap.making.retain(|(id, p)| {
+            let done = take(p).is_some();
+            if done {
+                made.push(*id);
+            }
+            !done
+        });
+        made
+    };
+    for id in &made {
+        world.resource_mut::<DocThumbs>().forget(*id);
+    }
+    if !made.is_empty() {
+        world.resource_mut::<LibrarySnapshot>().generation += 1;
+    }
     let (read, decoded) = {
         let mut snap = world.resource_mut::<LibrarySnapshot>();
         let read = snap.reading.as_ref().and_then(take);
@@ -859,7 +939,7 @@ fn land_library_reads(world: &mut World) {
     let mut snap = world.resource_mut::<LibrarySnapshot>();
     let mut changed = decoded_any;
     if let Some(d) = read {
-        snap.read_at = Some(web_time::Instant::now());
+        snap.read_at = (!std::mem::take(&mut snap.stale)).then(web_time::Instant::now);
         // The same as before: nothing to rebuild (a browser keeps its focus while typing).
         if snap.data.as_deref() != Some(&d) {
             snap.data = Some(Arc::new(d));
@@ -1057,6 +1137,89 @@ pub struct BrowserDoc {
     pub id: DocumentId,
 }
 
+/// The browser's **Import file…** row (#265): a file from outside (a supplier's STEP of a
+/// bought-in part, say) becomes a document of the library, in the location the row is shown
+/// in, and is opened at its first version.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct BrowserImport {
+    pub owner: Owner,
+    pub location: Location,
+}
+
+impl Owner {
+    /// True for the browsers that take a document's parts, and so offer **Import file…**.
+    pub fn imports(self) -> bool {
+        matches!(self, Owner::Insert | Owner::InsertView | Owner::Derived)
+    }
+}
+
+fn on_browser_import(a: On<Activate>, q: Query<&BrowserImport>, mut commands: Commands) {
+    let Ok(i) = q.get(a.entity).copied() else {
+        return;
+    };
+    commands.queue(move |world: &mut World| {
+        let target = crate::import_file::ImportTarget::Library(i.owner, i.location);
+        crate::import_file::start(world, target);
+    });
+}
+
+/// Stores `doc` (made from an imported file) as a document of the library, in the folder or
+/// with the label `location` (where `owner`'s browser was when **Import file…** was chosen;
+/// the browser may have moved on, or closed, while the file was read), gives it its first
+/// version and opens it in that browser if it is still there
+/// ([`crate::import_file::ImportTarget::Library`]). Its thumbnail follows.
+pub fn add_to_library(
+    world: &mut World,
+    owner: Owner,
+    location: Location,
+    doc: Document,
+) -> Result<(), String> {
+    let store = world.resource::<DocumentStore>().0.clone();
+    let now = world.resource::<AppClock>().now();
+    let user = world.resource::<UserProfile>().id.clone();
+    let mut meta = cadrs_core::DocumentMeta::new(&user, now);
+    match location {
+        Location::Folder(f) => meta.folder = Some(f),
+        Location::Label(l) => meta.labels = vec![l],
+        // Listed where it was imported: it counts as opened.
+        Location::Recent => meta.last_opened = Some(now),
+        Location::Top | Location::Mine | Location::Created => {}
+    }
+    store.create(&doc, &meta).map_err(|e| e.to_string())?;
+    let id = doc.id;
+    // The document is in the library from here on, whatever happens to its version: it is
+    // listed and opened either way (without one the browser offers Create version), so that a
+    // second try doesn't make a second document.
+    let version = match resolver(world).0.create_version(id, "V1", "", now, &user) {
+        Ok(v) => Some(v),
+        Err(e) => {
+            warn!("cannot make the first version of the imported document: {e}");
+            None
+        }
+    };
+    let mut snap = world.resource_mut::<LibrarySnapshot>();
+    snap.make_thumbnail(&store, doc);
+    snap.invalidate();
+    with_browse(world, owner, |b| {
+        b.location = location;
+        b.search.clear();
+    });
+    open_in(world, owner, id, version);
+    Ok(())
+}
+
+/// The name of the folder or label `location` is, as far as the library has been read (`None`
+/// for the other locations).
+pub fn location_name(world: &World, location: Location) -> Option<String> {
+    let data = world.resource::<LibrarySnapshot>().data.clone()?;
+    match location {
+        Location::Folder(f) => data.lib.folders.iter().find(|x| x.id == f).map(|x| &x.name),
+        Location::Label(l) => data.lib.labels.iter().find(|x| x.id == l).map(|x| &x.name),
+        _ => None,
+    }
+    .cloned()
+}
+
 /// A name slug ("Block source" → "block-source").
 pub fn slug(s: &str) -> String {
     crate::assembly::insert::slug(s)
@@ -1102,6 +1265,23 @@ pub fn spawn_browser_list(
     };
     p.spawn((Name::new(format!("{prefix}-list")), body))
         .with_children(|l| {
+            // A file from outside, into the library where the browser is (#265).
+            let import = |l: &mut ChildSpawnerCommands| {
+                if owner.imports() {
+                    l.spawn((
+                        location_row(
+                            format!("{prefix}-import"),
+                            "file-import",
+                            tr("shell-linked-import-file"),
+                            t,
+                        ),
+                        BrowserImport {
+                            owner,
+                            location: b.location,
+                        },
+                    ));
+                }
+            };
             if b.search.trim().is_empty() && b.location == Location::Top {
                 let mut locs: Vec<(String, &'static str, String, Location)> = vec![
                     (
@@ -1148,6 +1328,7 @@ pub fn spawn_browser_list(
                         },
                     ));
                 }
+                import(l);
                 return;
             }
             if b.search.trim().is_empty() {
@@ -1176,6 +1357,7 @@ pub fn spawn_browser_list(
                         location: Location::Top,
                     },
                 ));
+                import(l);
             }
             if list.rows.is_empty() {
                 let empty = if list.loading {

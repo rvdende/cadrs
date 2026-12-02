@@ -582,6 +582,20 @@ mod tests {
         let mut hits = Vec::new();
         scan(&root.join("src"), &mut hits);
         scan(&root.join("../cadrs_ui/src"), &mut hits);
+        // And the areas of the app that are crates of their own (`crate::areas`).
+        let mut areas = 0;
+        for entry in cadrs_fs::read_dir(root.join("..")).unwrap() {
+            let dir = entry.unwrap().path();
+            let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+            if name.starts_with("cadrs_app_") {
+                scan(&dir.join("src"), &mut hits);
+                areas += 1;
+            }
+        }
+        assert!(
+            areas >= 1,
+            "the areas' crates (cadrs_app_cam) are beside this one"
+        );
         assert!(
             hits.is_empty(),
             "use ShortcutKey::shortcut_code() instead of {NEEDLE}: {hits:#?}"

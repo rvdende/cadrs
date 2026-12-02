@@ -1,0 +1,8 @@
+thread 'issue_reports::fillets_with_no_face_in_common_meet_where_they_cross' (2415388) panicked at crates/cadrs_kernel/tests/issue_reports.rs:1252:9:
+assertion `left == right` failed: chamfer 10, radius 10
+  left: (16, 3, 19)
+ right: (14, 3, 17)
+--
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1456 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p cadrs_kernel --test kernel`

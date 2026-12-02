@@ -153,6 +153,9 @@ ui-file-picker-types = ファイルの種類：{ $types }
 ui-file-picker-select-folder = フォルダーを選択
 ui-file-picker-empty = このフォルダーに該当するファイルはありません
 
+## crates/cadrs_ui/src/menu.rs
+ui-menu-no-match = 一致する項目がありません
+
 ## crates/cadrs_ui/src/name_popup.rs
 ui-name-popup-accept = 確定
 
@@ -547,6 +550,7 @@ shell-loc-created-by-me = 自分が作成
 shell-loc-label = ラベル
 shell-linked-loading = 読み込み中…
 shell-linked-no-documents = ドキュメントがありません
+shell-linked-import-file = ファイルをインポート…
 shell-linked-newest-version = 最新バージョン：{ $version }
 shell-linked-no-versions-yet = バージョンがまだありません：リンクするドキュメントにはバージョンが必要です（開いてから作成してください）
 shell-linked-one-version = 1 バージョン
@@ -1226,6 +1230,8 @@ sketch-tool-circular-pattern = 円形パターン
 sketch-pattern-entities = パターン化するエンティティ
 sketch-pattern-entity-count = { $count } 個選択
 sketch-pattern-center = 中心点
+sketch-pattern-edit = パターンを編集
+sketch-pattern-rotate = インスタンスを回転
 sketch-constraint-coincident = 一致
 sketch-constraint-concentric = 同心
 sketch-constraint-parallel = 平行
@@ -3024,7 +3030,7 @@ render-section-tilt-1 = 傾き 1 ({ $axis })
 render-section-tilt-2 = 傾き 2 ({ $axis })
 render-section-tilt-help = 青：傾き 1 · オレンジ：傾き 2\nローカル軸 · 順序：傾き 1、次に傾き 2
 
-## crates/cadrs_app/src/cam/compute.rs
+## crates/cadrs_app_cam/src/compute.rs
 cam-status-not-calculated = 未計算
 cam-status-out-of-date = 要更新
 cam-status-calculating = 計算中…
@@ -3032,7 +3038,7 @@ cam-status-failed = 失敗
 cam-strategy-failed-unexpectedly = ストラテジーが予期せず失敗しました
 cam-strategy-stopped-unexpectedly = ストラテジーが予期せず停止しました
 
-## crates/cadrs_app/src/cam/dialogs/fields.rs
+## crates/cadrs_app_cam/src/dialogs/fields.rs
 cam-world = ワールド
 cam-origin-component-box-point = コンポーネントボックスの点
 cam-origin-stock-box-point = ストックボックスの点
@@ -3205,7 +3211,7 @@ cam-microjoint-width = マイクロジョイント幅
 cam-small-holes-under = 小穴とみなす径
 cam-small-hole-feed = 小穴の送り速度
 
-## crates/cadrs_app/src/cam/dialogs/set.rs
+## crates/cadrs_app_cam/src/dialogs/set.rs
 cam-import-tool-library-title = 工具ライブラリをインポート
 cam-saved-template = テンプレート「{ $name }」をライブラリに保存しました
 cam-nowhere-to-export = エクスポート先がありません
@@ -3214,7 +3220,7 @@ cam-couldnt-write-tool-library = 工具ライブラリを書き込めません�
 cam-couldnt-read-file = { $path }を読み込めませんでした：{ $error }
 cam-imported-tools = { $count } 個の新しい工具をインポートしました
 
-## crates/cadrs_app/src/cam/dialogs/toolpath_fields.rs
+## crates/cadrs_app_cam/src/dialogs/toolpath_fields.rs
 cam-tool-axis = 工具軸
 cam-work-plane-z = 作業平面の Z
 cam-tool-axis-work-plane-note = 工具は、ツールパスの上にある作業平面（またはセットアップ）の Z に沿って切削します。
@@ -3316,7 +3322,7 @@ cam-centre-y = 中心 Y
 cam-angle-between = 間の角度
 cam-repeat-note = ツールパスの作業平面内で繰り返します。各コピーも最初と同様に干渉チェックされます。
 
-## crates/cadrs_app/src/cam/export.rs
+## crates/cadrs_app_cam/src/export.rs
 cam-select-setup-to-post = ポスト処理するセットアップまたはツールパスを選択してください
 cam-setup-no-toolpaths-to-post = セットアップにポスト処理するツールパスがありません
 cam-calculating-toolpaths-first = 先にツールパスを計算しています：完了したら、もう一度ポスト処理してください
@@ -3343,7 +3349,7 @@ cam-posted-with-sheet = { $path }とセットアップシート { $sheet }を出
 cam-posted = { $path }を出力しました
 cam-couldnt-write-file = { $path }を書き込めませんでした：{ $error }
 
-## crates/cadrs_app/src/cam/preview/analysis.rs
+## crates/cadrs_app_cam/src/preview/analysis.rs
 cam-verify-cut-length = 切断長 { $length } mm
 cam-verify-part-free = 切り離されたパーツ { $count } 個
 cam-verify-parts-free = 切り離されたパーツ { $count } 個
@@ -3361,7 +3367,7 @@ cam-collision-holder-meets-stock = { $operation }：シャンクまたはホル�
 cam-collision-rapid-through-part = { $operation }：早送りがパーツを通過します
 cam-collision-holder-meets-part = { $operation }：シャンクまたはホルダーがパーツに接触します
 
-## crates/cadrs_app/src/cam/preview/mod.rs
+## crates/cadrs_app_cam/src/preview/mod.rs
 cam-select-toolpath-to-preview = プレビューするツールパスまたはセットアップを選択してください
 cam-calculating-toolpaths-first-preview = 先にツールパスを計算しています：完了したら、もう一度プレビューしてください
 cam-setup-has-no-toolpaths = セットアップにツールパスがありません
@@ -3390,7 +3396,7 @@ cam-readout-feed = 送り { $feed } mm/min
 cam-readout-rapid = 早送り
 cam-readout-paused = 一時停止：{ $reason }
 
-## crates/cadrs_app/src/cam/toolbar.rs
+## crates/cadrs_app_cam/src/toolbar.rs
 cam-insert-tooltip = パーツ、治具、ストックを挿入
 cam-create-job = ジョブを作成
 cam-create-machine = 機械を作成
@@ -3403,7 +3409,7 @@ cam-preview-tooltip = 加工のプレビュー：バックプロット、検証�
 cam-post-tooltip = セットアップを G-code にポスト処理
 cam-show-hide-stock = アクティブなジョブのストックの表示/非表示
 
-## crates/cadrs_app/src/cam/tree.rs
+## crates/cadrs_app_cam/src/tree.rs
 cam-no-machine-create-machine = 機械なし：機械を作成
 cam-component-workspace = ワークスペース
 cam-jobs-count = ジョブ ({ $count })
@@ -3819,6 +3825,8 @@ io-import-summary-one-part = { $format } ファイル：1 個のパーツ
 io-import-summary-parts = { $format } ファイル：{ $parts } 個のパーツ
 io-import-into-new = 新しいドキュメント「{ $name }」へ
 io-import-into-tabs = このドキュメントの新しいタブへ
+io-import-into-library = ライブラリの新しいドキュメント「{ $name }」へ（すぐに挿入できます）
+io-import-into-library-in = ライブラリの「{ $place }」内の新しいドキュメント「{ $name }」へ（すぐに挿入できます）
 io-import-parts-list = パーツ：{ $list }
 io-import-parts-list-more = パーツ：{ $list }、ほか { $more } 個
 io-import-as = インポート形式
@@ -4426,7 +4434,7 @@ pcb-fit-run-into = ⚠ 部品が{ $parts }に干渉しています
 pcb-sketch-no-region = スケッチに、基板を作成できる閉じた領域がありません
 pcb-no-sketch-before-board = 基板より前に、閉じた領域を持つスケッチがありません
 
-## crates/cadrs_app/src/cam/dialogs/mod.rs
+## crates/cadrs_app_cam/src/dialogs/mod.rs
 cam-no-part-studio = パーツを取り込む Part Studio がありません
 cam-create-machine-first = 先にジョブの機械を作成してください
 cam-create-setup-first = 先にセットアップを作成してください

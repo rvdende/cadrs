@@ -153,6 +153,9 @@ ui-file-picker-types = 文件类型：{ $types }
 ui-file-picker-select-folder = 选择文件夹
 ui-file-picker-empty = 此文件夹中没有匹配的文件
 
+## crates/cadrs_ui/src/menu.rs
+ui-menu-no-match = 没有匹配项
+
 ## crates/cadrs_ui/src/name_popup.rs
 ui-name-popup-accept = 确定
 
@@ -547,6 +550,7 @@ shell-loc-created-by-me = 我创建的
 shell-loc-label = 标签
 shell-linked-loading = 正在加载…
 shell-linked-no-documents = 没有文档
+shell-linked-import-file = 导入文件…
 shell-linked-newest-version = 最新版本：{ $version }
 shell-linked-no-versions-yet = 尚无版本：链接文档需要一个版本（打开后创建一个）
 shell-linked-one-version = 1 个版本
@@ -1226,6 +1230,8 @@ sketch-tool-circular-pattern = 圆周阵列
 sketch-pattern-entities = 要阵列的实体
 sketch-pattern-entity-count = 已选择 { $count } 个
 sketch-pattern-center = 中心点
+sketch-pattern-edit = 编辑阵列
+sketch-pattern-rotate = 旋转实例
 sketch-constraint-coincident = 重合
 sketch-constraint-concentric = 同心
 sketch-constraint-parallel = 平行
@@ -3024,7 +3030,7 @@ render-section-tilt-1 = 倾斜 1（{ $axis }）
 render-section-tilt-2 = 倾斜 2（{ $axis }）
 render-section-tilt-help = 蓝色：倾斜 1 · 橙色：倾斜 2\n局部坐标轴 · 顺序：先倾斜 1，再倾斜 2
 
-## crates/cadrs_app/src/cam/compute.rs
+## crates/cadrs_app_cam/src/compute.rs
 cam-status-not-calculated = 未计算
 cam-status-out-of-date = 已过期
 cam-status-calculating = 正在计算…
@@ -3032,7 +3038,7 @@ cam-status-failed = 失败
 cam-strategy-failed-unexpectedly = 策略意外失败
 cam-strategy-stopped-unexpectedly = 策略意外停止
 
-## crates/cadrs_app/src/cam/dialogs/fields.rs
+## crates/cadrs_app_cam/src/dialogs/fields.rs
 cam-world = 世界坐标系
 cam-origin-component-box-point = 零部件包围盒点
 cam-origin-stock-box-point = 毛坯包围盒点
@@ -3205,7 +3211,7 @@ cam-microjoint-width = 微连接宽度
 cam-small-holes-under = 小孔阈值
 cam-small-hole-feed = 小孔进给速度
 
-## crates/cadrs_app/src/cam/dialogs/set.rs
+## crates/cadrs_app_cam/src/dialogs/set.rs
 cam-import-tool-library-title = 导入刀具库
 cam-saved-template = 已将模板“{ $name }”保存到库中
 cam-nowhere-to-export = 没有导出位置
@@ -3214,7 +3220,7 @@ cam-couldnt-write-tool-library = 无法写入刀具库：{ $error }
 cam-couldnt-read-file = 无法读取 { $path }：{ $error }
 cam-imported-tools = 已导入 { $count } 把新刀具
 
-## crates/cadrs_app/src/cam/dialogs/toolpath_fields.rs
+## crates/cadrs_app_cam/src/dialogs/toolpath_fields.rs
 cam-tool-axis = 刀轴
 cam-work-plane-z = 工作平面 Z
 cam-tool-axis-work-plane-note = 刀具沿刀具路径上方的工作平面（或加工设置的工作平面）的 Z 方向切削。
@@ -3316,7 +3322,7 @@ cam-centre-y = 中心 Y
 cam-angle-between = 间隔角度
 cam-repeat-note = 位于刀具路径的工作平面中；每个副本都会像第一个一样进行碰撞检查。
 
-## crates/cadrs_app/src/cam/export.rs
+## crates/cadrs_app_cam/src/export.rs
 cam-select-setup-to-post = 选择要后处理的加工设置或刀具路径
 cam-setup-no-toolpaths-to-post = 该加工设置没有可后处理的刀具路径
 cam-calculating-toolpaths-first = 正在先计算刀具路径：完成后请再次后处理
@@ -3343,7 +3349,7 @@ cam-posted-with-sheet = 已输出 { $path } 及其加工单 { $sheet }
 cam-posted = 已输出 { $path }
 cam-couldnt-write-file = 无法写入 { $path }：{ $error }
 
-## crates/cadrs_app/src/cam/preview/analysis.rs
+## crates/cadrs_app_cam/src/preview/analysis.rs
 cam-verify-cut-length = 切削 { $length } mm
 cam-verify-part-free = { $count } 个零件已分离
 cam-verify-parts-free = { $count } 个零件已分离
@@ -3361,7 +3367,7 @@ cam-collision-holder-meets-stock = { $operation }：刀杆或刀柄碰到毛坯
 cam-collision-rapid-through-part = { $operation }：快速移动穿过零件
 cam-collision-holder-meets-part = { $operation }：刀杆或刀柄碰到零件
 
-## crates/cadrs_app/src/cam/preview/mod.rs
+## crates/cadrs_app_cam/src/preview/mod.rs
 cam-select-toolpath-to-preview = 选择要预览的刀具路径或加工设置
 cam-calculating-toolpaths-first-preview = 正在先计算刀具路径：完成后请再次预览
 cam-setup-has-no-toolpaths = 该加工设置没有刀具路径
@@ -3390,7 +3396,7 @@ cam-readout-feed = 进给 { $feed } mm/min
 cam-readout-rapid = 快速移动
 cam-readout-paused = 已暂停：{ $reason }
 
-## crates/cadrs_app/src/cam/toolbar.rs
+## crates/cadrs_app_cam/src/toolbar.rs
 cam-insert-tooltip = 插入零件、夹具和毛坯
 cam-create-job = 创建作业
 cam-create-machine = 创建机床
@@ -3403,7 +3409,7 @@ cam-preview-tooltip = 预览工序：刀路回放、验证和仿真
 cam-post-tooltip = 将加工设置后处理为 G-code
 cam-show-hide-stock = 显示或隐藏活动作业的毛坯
 
-## crates/cadrs_app/src/cam/tree.rs
+## crates/cadrs_app_cam/src/tree.rs
 cam-no-machine-create-machine = 无机床：创建机床
 cam-component-workspace = 工作区
 cam-jobs-count = 作业（{ $count }）
@@ -3819,6 +3825,8 @@ io-import-summary-one-part = { $format } 文件：1 个零件
 io-import-summary-parts = { $format } 文件：{ $parts } 个零件
 io-import-into-new = 导入到新文档“{ $name }”
 io-import-into-tabs = 导入到本文档的新选项卡
+io-import-into-library = 导入到库中的新文档“{ $name }”，可直接插入
+io-import-into-library-in = 导入到库中“{ $place }”下的新文档“{ $name }”，可直接插入
 io-import-parts-list = 零件：{ $list }
 io-import-parts-list-more = 零件：{ $list }，另有 { $more } 个
 io-import-as = 导入为
@@ -4426,7 +4434,7 @@ pcb-fit-run-into = ⚠ 元件与 { $parts } 发生碰撞
 pcb-sketch-no-region = 该草图没有可用于创建电路板的封闭区域
 pcb-no-sketch-before-board = 电路板之前没有包含封闭区域的草图
 
-## crates/cadrs_app/src/cam/dialogs/mod.rs
+## crates/cadrs_app_cam/src/dialogs/mod.rs
 cam-no-part-studio = 没有可从中获取零件的零件工作室
 cam-create-machine-first = 请先创建作业的机床
 cam-create-setup-first = 请先创建加工设置
