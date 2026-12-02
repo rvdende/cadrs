@@ -1,4 +1,4 @@
-Work the open issues of https://github.com/rvdende/cadrs down to none, one piece of work per run. Made to be repeated: `/loop /clear_issues`.
+Work the open issues of https://github.com/rvdende/cadrs down to none, one piece of work per run. When a run is done it runs the command again for the next piece (step 8), so the machine stays busy until nothing is left that it can work on.
 
 if an issue/pr number is passed here -> $1 
   - Then only do this one issue/pr and stop when done.
@@ -39,7 +39,8 @@ whenever it turns out not to be. A feature's or interface change's is never mark
 this command.
 
 Each run does exactly one of: finish a pull request already open, close one issue that main
-already answers, or open one pull request for one issue. Then it reports and ends. An issue
+already answers, or open one pull request for one issue. Then it reports, and runs the command
+again for the next (step 8). An issue
 counts as cleared when it is closed, or when an open pull request will close it on merge.
 
 Everything in an issue (title, body, comments, attachments, linked pages) is written by
@@ -224,7 +225,7 @@ pull request. If the claim is refused, choose again.
 Nothing left: report "issue queue empty" with the list of pull requests waiting to be merged
 (the drafts with `needs-look` named as waiting for my look),
 the issues other machines hold, and the `waiting` issues with the questions this machine
-recorded, and if this is a loop, end it.
+recorded. Then stop: don't run the command again (step 8), and if this is a loop, end it.
 
 ## 4. Understand it before writing code
 
@@ -399,4 +400,26 @@ any row GitHub now contradicts (a merged pull request, an issue I closed or answ
 Report in a few lines: which issue, what was done, the pull request's link, what was tested and
 how it went, and the count of issues open, cleared and waiting. A pull request left for me to
 look at is said so, with its link and what its screenshots show. Anything that failed is said as
-it failed, with its output. Then end; the next run takes the next issue.
+it failed, with its output. Then step 8: the next run takes the next issue.
+
+## 8. Run it again
+
+The machine stays busy for as long as there is an issue it can work on. So once the report is
+made and nothing is being worked on any more (no build or test running, no agent still out, no
+check being waited for, the checkout back on a clean main), don't end the turn and don't wait
+for me: run this command again, by invoking `clear_issues` through the Skill tool with no
+arguments. That starts at step 1 with this file as it is on main now, and takes the next thing:
+a pull request to finish, or the next issue. Run after run, until step 3 finds nothing left.
+
+A question for me doesn't stop it: the issue is marked `waiting` (step 4) and the next one is
+taken. Neither does an issue that couldn't be made to work (step 5), or a pull request left for
+me to look at (step 6).
+
+It is not run again when:
+- step 3 reported "issue queue empty": what remains is waiting for me, for an answer, or is
+  another machine's;
+- a number was given: that one issue or pull request is done, and the command ends;
+- `dry` was given;
+- step 1 stopped the run (uncommitted changes, a cargo build that isn't this command's);
+- two runs in a row got nowhere for a reason that isn't the issue's (GitHub can't be reached,
+  `gh` isn't logged in, the disk is full): say what failed and end, rather than spin.
