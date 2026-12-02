@@ -1295,6 +1295,7 @@ view-menu-named-views = Vues nommées…
 view-menu-previous-view = Vue précédente
 view-menu-perspective = Vue en perspective
 view-menu-keep-up = Garder la caméra droite
+view-menu-snap-to-grid = Aimanter les esquisses à la grille
 view-menu-walk-mode = Mode marche (W A S D, Q E, Esc)
 view-menu-orient-normal = Orienter normal à l'esquisse en modification
 view-menu-tangent-edges = Arêtes tangentes visibles

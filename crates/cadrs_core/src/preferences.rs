@@ -608,6 +608,10 @@ pub struct Preferences {
     /// rolling it away from you zooms in. Every view the wheel zooms follows it.
     #[serde(default)]
     pub invert_wheel_zoom: bool,
+    /// Sketch points snap to the 3D view's grid (its step follows the zoom) where nothing else
+    /// snaps (issue #140). Off unless the user turns it on.
+    #[serde(default)]
+    pub snap_to_grid: bool,
     /// The ground grid's look, or none ([`GridStyle`]).
     #[serde(default)]
     pub grid: GridStyle,
@@ -778,6 +782,7 @@ impl Default for Preferences {
             orbit_about_pointer: true,
             sketch_view_normal: false,
             invert_wheel_zoom: false,
+            snap_to_grid: false,
             grid: GridStyle::default(),
             frame_stats: FrameStatsMode::default(),
             origin: OriginStyle::default(),
@@ -1063,6 +1068,7 @@ mod tests {
             orbit_about_pointer: false,
             sketch_view_normal: true,
             invert_wheel_zoom: true,
+            snap_to_grid: true,
             grid: GridStyle::Off,
             frame_stats: FrameStatsMode::Fps,
             origin: OriginStyle::Axes,

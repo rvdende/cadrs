@@ -1295,6 +1295,7 @@ view-menu-named-views = Benannte Ansichten…
 view-menu-previous-view = Vorherige Ansicht
 view-menu-perspective = Perspektivische Ansicht
 view-menu-keep-up = Kamera aufrecht halten
+view-menu-snap-to-grid = Skizzen am Raster fangen
 view-menu-walk-mode = Gehmodus (W A S D, Q E, Esc)
 view-menu-orient-normal = Beim Bearbeiten normal zur Skizze ausrichten
 view-menu-tangent-edges = Tangentiale Kanten sichtbar

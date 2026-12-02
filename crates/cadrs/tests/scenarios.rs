@@ -2843,3 +2843,11 @@ fn scenario_origin_not_on_a_drawing() {
     // The origin's bullseye isn't shown on a drawing's sheet (`origin-shown`).
     run_scenario("origin_not_on_a_drawing");
 }
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_sketch_snap_reported() {
+    // #140: an aligned rectangle's width click snaps to a point; Snap sketches to grid puts a
+    // line's ends on the grid.
+    run_scenario("sketch_snap_reported");
+}

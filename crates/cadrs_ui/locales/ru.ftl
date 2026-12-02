@@ -1295,6 +1295,7 @@ view-menu-named-views = Именованные виды…
 view-menu-previous-view = Предыдущий вид
 view-menu-perspective = Перспективный вид
 view-menu-keep-up = Сохранять вертикаль камеры
+view-menu-snap-to-grid = Привязывать эскизы к сетке
 view-menu-walk-mode = Режим прогулки (W A S D, Q E, Esc)
 view-menu-orient-normal = Поворачивать вид перпендикулярно эскизу при редактировании
 view-menu-tangent-edges = Показывать касательные ребра

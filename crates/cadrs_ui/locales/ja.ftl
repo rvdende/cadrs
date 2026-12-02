@@ -1295,6 +1295,7 @@ view-menu-named-views = 名前付きビュー…
 view-menu-previous-view = 前のビュー
 view-menu-perspective = 透視投影ビュー
 view-menu-keep-up = カメラの上方向を維持
+view-menu-snap-to-grid = スケッチをグリッドにスナップ
 view-menu-walk-mode = ウォークモード (W A S D、Q E、Esc)
 view-menu-orient-normal = 編集時にスケッチの法線方向に表示
 view-menu-tangent-edges = 正接エッジを表示
