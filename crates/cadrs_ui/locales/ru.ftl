@@ -1005,6 +1005,14 @@ view-derived-heading-studios = Part Studio
 view-derived-derive-named = Перенести { $name }
 view-derived-board-view = Вид
 view-derived-components-count = Детали ({ $count })
+view-derived-summary-parts-one = 1 деталь
+view-derived-summary-parts-many = { $count } деталей
+view-derived-summary-sketches-one = 1 эскиз
+view-derived-summary-sketches-many = { $count } эскизов
+view-derived-summary-planes-one = 1 плоскость
+view-derived-summary-planes-many = { $count } плоскостей
+view-derived-summary-connectors-one = 1 соединитель сопряжения
+view-derived-summary-connectors-many = { $count } соединителей сопряжения
 
 ## crates/cadrs_app/src/feature_folders.rs
 view-folder-toggle = Открыть / закрыть папку

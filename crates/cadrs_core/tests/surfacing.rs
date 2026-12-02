@@ -362,7 +362,9 @@ fn fill_caps_a_tube_into_a_solid() {
     assert_eq!(tube.kind, PartKind::Surface);
     let bottom = edge_near(&tube, [5.0, 0.0, 0.0]);
     let top = edge_near(&tube, [5.0, 0.0, 10.0]);
-    // The first cap: a flat disc, a surface of its own (the tube stays open).
+    // The first cap, a flat disc, is joined to the tube it is added to: one surface, still
+    // open, a cup (as Onshape's Add does; it used to stay a surface of its own, and a fillet
+    // of the edge between them had nothing to round).
     st.add(
         "Fill",
         FeatureKind::Fill(FillFeature {
@@ -372,10 +374,15 @@ fn fill_caps_a_tube_into_a_solid() {
         }),
     );
     let b = rebuild::build(&st.features());
-    assert_eq!(b.parts.len(), 2);
-    let disc = b.parts.iter().find(|p| p.id != tube.id).unwrap();
-    let area: f64 = disc.solid.faces.iter().filter_map(|f| f.area).sum();
-    assert!(close(area, std::f64::consts::PI * 25.0, 1e-6), "{area}");
+    assert!(b.errors.is_empty(), "{:?}", b.errors);
+    assert_eq!(b.parts.len(), 1);
+    assert_eq!(b.parts[0].kind, PartKind::Surface);
+    assert_eq!(b.parts[0].id, tube.id, "the tube, with a floor");
+    let area: f64 = b.parts[0].solid.faces.iter().filter_map(|f| f.area).sum();
+    assert!(
+        close(area, std::f64::consts::PI * (25.0 + 100.0), 1e-6),
+        "{area}"
+    );
     // The second closes it: one solid of π r² h.
     st.add(
         "Fill",
@@ -588,8 +595,10 @@ fn thicken_an_open_box_of_surfaces() {
             ..Default::default()
         }),
     );
+    // The fill is added to the tube: one open surface of five faces, as in Onshape.
     let parts = st.parts();
-    assert_eq!(parts.len(), 2);
+    assert_eq!(parts.len(), 1);
+    assert_eq!(parts[0].kind, PartKind::Surface);
     let faces: Vec<FaceRef> = parts
         .iter()
         .flat_map(|p| {

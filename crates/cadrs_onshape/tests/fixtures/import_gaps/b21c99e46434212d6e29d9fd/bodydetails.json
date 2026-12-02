@@ -1,0 +1,733 @@
+{
+ "bodies": [
+  {
+   "id": "J6D",
+   "vertices": [
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.005,
+      "y": 0.020000000000000018,
+      "x": 0.53
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.005,
+      "y": 0.0,
+      "x": 0.53
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.005,
+      "y": 0.0,
+      "x": 0.52
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.005,
+      "y": 0.020000000000000018,
+      "x": 0.52
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.020000000000000018,
+      "x": 0.53
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.0,
+      "x": 0.53
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.0,
+      "x": 0.52
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.020000000000000018,
+      "x": 0.52
+     }
+    }
+   ]
+  },
+  {
+   "id": "J5D",
+   "vertices": [
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.005,
+      "y": 0.01,
+      "x": 0.5
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.005,
+      "y": 0.01,
+      "x": 0.52
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.005,
+      "y": 0.0,
+      "x": 0.52
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.005,
+      "y": 0.0,
+      "x": 0.5
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.01,
+      "x": 0.5
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.01,
+      "x": 0.52
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.0,
+      "x": 0.52
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.0,
+      "x": 0.5
+     }
+    }
+   ]
+  },
+  {
+   "id": "J0D",
+   "vertices": [
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.008,
+      "y": 0.11246114900256439,
+      "x": -0.0002635137157510825
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.11246114900256439,
+      "x": -0.0002635137157510825
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.008,
+      "y": 0.11146887112585072,
+      "x": 0.0
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.11146887112585072,
+      "x": 0.0
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.008,
+      "y": 0.126,
+      "x": -0.008
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.008,
+      "y": 0.126,
+      "x": 0.0
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.126,
+      "x": -0.008
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.126,
+      "x": 0.0
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.02,
+      "y": 0.11,
+      "x": 0.006
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.02,
+      "y": 0.13,
+      "x": 0.006
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.13,
+      "x": 0.006
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.11,
+      "x": 0.006
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.02,
+      "y": 0.11,
+      "x": 0.0
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.02,
+      "y": 0.13,
+      "x": 0.0
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.13,
+      "x": 0.0
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.11,
+      "x": 0.0
+     }
+    }
+   ]
+  },
+  {
+   "id": "JtD",
+   "vertices": [
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.01,
+      "y": 0.0,
+      "x": 0.39787867965644036
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.0,
+      "x": 0.39787867965644036
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.01,
+      "y": 0.0021213203435596403,
+      "x": 0.4
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.0021213203435596403,
+      "x": 0.4
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.01,
+      "y": 0.02,
+      "x": 0.38
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.01,
+      "y": 0.02,
+      "x": 0.4
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.01,
+      "y": 0.0,
+      "x": 0.38
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.02,
+      "x": 0.38
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.02,
+      "x": 0.4
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.0,
+      "x": 0.38
+     }
+    }
+   ]
+  },
+  {
+   "id": "JpD",
+   "vertices": [
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.01,
+      "y": 0.0,
+      "x": 0.356
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.0,
+      "x": 0.356
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.01,
+      "y": 0.004,
+      "x": 0.36
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.004,
+      "x": 0.36
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.01,
+      "y": 0.02,
+      "x": 0.33999999999999997
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.01,
+      "y": 0.02,
+      "x": 0.36
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.01,
+      "y": 0.0,
+      "x": 0.33999999999999997
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.02,
+      "x": 0.33999999999999997
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.02,
+      "x": 0.36
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.0,
+      "x": 0.33999999999999997
+     }
+    }
+   ]
+  },
+  {
+   "id": "JlD",
+   "vertices": [
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.01,
+      "y": 0.0,
+      "x": 0.316
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.0,
+      "x": 0.31599999999999984
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.01,
+      "y": 0.004,
+      "x": 0.32
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.004,
+      "x": 0.32
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.01,
+      "y": 0.02,
+      "x": 0.3
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.01,
+      "y": 0.02,
+      "x": 0.32
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.01,
+      "y": 0.0,
+      "x": 0.3
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.02,
+      "x": 0.3
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.02,
+      "x": 0.32
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.0,
+      "x": 0.3
+     }
+    }
+   ]
+  },
+  {
+   "id": "JhD",
+   "vertices": [
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.0,
+      "x": 0.2
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.0,
+      "x": 0.22
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": -0.02,
+      "x": 0.22
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": -0.02,
+      "x": 0.2
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.02,
+      "y": 0.0,
+      "x": 0.2
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.02,
+      "y": 0.0,
+      "x": 0.22
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.02,
+      "y": -0.02,
+      "x": 0.22
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.02,
+      "y": -0.02,
+      "x": 0.2
+     }
+    }
+   ]
+  },
+  {
+   "id": "JYD",
+   "vertices": [
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.030000000000000002,
+      "y": -6.938893903907228e-18,
+      "x": 0.11
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.02,
+      "x": 0.1
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.02,
+      "x": 0.12
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.0,
+      "x": 0.12
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.0,
+      "x": 0.1
+     }
+    }
+   ]
+  },
+  {
+   "id": "JUH",
+   "vertices": []
+  },
+  {
+   "id": "JUD",
+   "vertices": []
+  },
+  {
+   "id": "JTD",
+   "vertices": []
+  },
+  {
+   "id": "JPD",
+   "vertices": []
+  },
+  {
+   "id": "JLD",
+   "vertices": []
+  },
+  {
+   "id": "JHD",
+   "vertices": [
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.01,
+      "y": 0.02,
+      "x": 0.03
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.01,
+      "y": 0.02,
+      "x": 0.0
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.01,
+      "y": 0.0,
+      "x": 0.0
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.01,
+      "y": 0.0,
+      "x": 0.03
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.02,
+      "x": 0.0
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.02,
+      "x": 0.03
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.0,
+      "x": 0.03
+     }
+    },
+    {
+     "point": {
+      "btType": "BTVector3d-389",
+      "z": 0.0,
+      "y": 0.0,
+      "x": 0.0
+     }
+    }
+   ]
+  }
+ ]
+}

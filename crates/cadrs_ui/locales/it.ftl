@@ -1005,6 +1005,14 @@ view-derived-heading-studios = Part Studio
 view-derived-derive-named = Deriva { $name }
 view-derived-board-view = Vista
 view-derived-components-count = Parti ({ $count })
+view-derived-summary-parts-one = 1 parte
+view-derived-summary-parts-many = { $count } parti
+view-derived-summary-sketches-one = 1 schizzo
+view-derived-summary-sketches-many = { $count } schizzi
+view-derived-summary-planes-one = 1 piano
+view-derived-summary-planes-many = { $count } piani
+view-derived-summary-connectors-one = 1 connettore di accoppiamento
+view-derived-summary-connectors-many = { $count } connettori di accoppiamento
 
 ## crates/cadrs_app/src/feature_folders.rs
 view-folder-toggle = Apri / chiudi cartella

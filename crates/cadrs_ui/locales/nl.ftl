@@ -1005,6 +1005,14 @@ view-derived-heading-studios = Part Studios
 view-derived-derive-named = { $name } afleiden
 view-derived-board-view = Weergave
 view-derived-components-count = Onderdelen ({ $count })
+view-derived-summary-parts-one = 1 onderdeel
+view-derived-summary-parts-many = { $count } onderdelen
+view-derived-summary-sketches-one = 1 schets
+view-derived-summary-sketches-many = { $count } schetsen
+view-derived-summary-planes-one = 1 vlak
+view-derived-summary-planes-many = { $count } vlakken
+view-derived-summary-connectors-one = 1 koppelconnector
+view-derived-summary-connectors-many = { $count } koppelconnectoren
 
 ## crates/cadrs_app/src/feature_folders.rs
 view-folder-toggle = Map openen/sluiten

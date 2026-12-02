@@ -1005,6 +1005,14 @@ view-derived-heading-studios = 零件工作室
 view-derived-derive-named = 派生 { $name }
 view-derived-board-view = 视图
 view-derived-components-count = 零件（{ $count }）
+view-derived-summary-parts-one = 零件 1
+view-derived-summary-parts-many = 零件 { $count }
+view-derived-summary-sketches-one = 草图 1
+view-derived-summary-sketches-many = 草图 { $count }
+view-derived-summary-planes-one = 平面 1
+view-derived-summary-planes-many = 平面 { $count }
+view-derived-summary-connectors-one = 配合连接器 1
+view-derived-summary-connectors-many = 配合连接器 { $count }
 
 ## crates/cadrs_app/src/feature_folders.rs
 view-folder-toggle = 打开/关闭文件夹

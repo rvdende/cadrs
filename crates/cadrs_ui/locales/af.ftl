@@ -1005,6 +1005,14 @@ view-derived-heading-studios = Part Studios
 view-derived-derive-named = Lei { $name } af
 view-derived-board-view = Aansig
 view-derived-components-count = Onderdele ({ $count })
+view-derived-summary-parts-one = 1 onderdeel
+view-derived-summary-parts-many = { $count } onderdele
+view-derived-summary-sketches-one = 1 skets
+view-derived-summary-sketches-many = { $count } sketse
+view-derived-summary-planes-one = 1 vlak
+view-derived-summary-planes-many = { $count } vlakke
+view-derived-summary-connectors-one = 1 koppelpunt
+view-derived-summary-connectors-many = { $count } koppelpunte
 
 ## crates/cadrs_app/src/feature_folders.rs
 view-folder-toggle = Maak vouer oop / toe

@@ -315,6 +315,9 @@ impl Rebuilder {
                 return Err("An asymmetric fillet takes the Distance control".into());
             }
             FilletControl::Conic => FilletProfile::Conic { rho: x.rho },
+            FilletControl::Curvature if x.magnitude_at_middle => FilletProfile::CurvatureShoulder {
+                shoulder: x.magnitude,
+            },
             FilletControl::Curvature => FilletProfile::Curvature {
                 magnitude: x.magnitude,
             },

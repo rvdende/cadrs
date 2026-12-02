@@ -1979,7 +1979,9 @@ pub fn consumed_sketches(features: &[Feature], editing: Option<FeatureId>) -> Ha
 
 /// The sketches hidden in the view: the ones a feature (other than `editing`) uses, unless their
 /// eye shows them, and the ones their eye hides (PS1.4, PS1.5). A Derived feature's sketches
-/// (not in the list) start hidden, as Onshape's do (`18-…/t0062.6.png`): their eyes show them.
+/// (not in the list) are as the tab's own: shown until a feature here uses them or their eye
+/// (under the Derived feature's row) hides them. They started hidden, and a Derived feature
+/// seemed to bring in no sketches (#453).
 pub fn hidden_sketches(
     el: &cadrs_core::Element,
     features: &[Feature],
@@ -1992,7 +1994,7 @@ pub fn hidden_sketches(
         .filter(|f| f.sketch().is_some() || matches!(f.kind, cadrs_core::FeatureKind::Form(_)))
         .filter(|f| match el.sketch_visibility(f.id) {
             Some(shown) => !shown,
-            None => consumed.contains(&f.id) || el.feature(f.id).is_none(),
+            None => consumed.contains(&f.id),
         })
         .map(|f| f.id)
         .collect()
@@ -6555,6 +6557,56 @@ mod tests {
                 6.0
             ));
         }
+    }
+
+    /// A Derived feature's sketches show as the tab's own do (#453: they started hidden, and a
+    /// Derived feature seemed to bring in none): shown until a feature here uses them or their
+    /// eye hides them.
+    #[test]
+    fn derived_sketches_show_until_used_or_hidden() {
+        use cadrs_core::samples::linked_block as lb;
+        let mut doc = lb::document().unwrap();
+        let el = doc.element(lb::STUDIO).unwrap().clone();
+        // The block's own sketch, which its extrude uses, as a derived copy (not in the list).
+        let mut derived = el.feature(lb::SKETCH).unwrap().clone();
+        derived.id = FeatureId::from_u128(0x0453_0000_0000_0000_0000_0000_0000_0001);
+        let own: Vec<Feature> = el.features().to_vec();
+        let with = [own.clone(), vec![derived.clone()]].concat();
+        let hidden = hidden_sketches(&el, &with, None);
+        assert!(
+            hidden.contains(&lb::SKETCH),
+            "the extruded sketch is hidden"
+        );
+        assert!(!hidden.contains(&derived.id), "the derived sketch shows");
+        // Extruded here: hidden, as the tab's own.
+        let sk = derived.sketch().unwrap();
+        let regions = cadrs_core::samples::region_refs(
+            derived.id,
+            &sk.geometry,
+            &[cadrs_sketch::Vec2::new(lb::LENGTH / 2.0, lb::WIDTH / 2.0)],
+        );
+        assert_eq!(regions.len(), 1);
+        let extrude = Feature {
+            id: FeatureId::from_u128(0x0453_0000_0000_0000_0000_0000_0000_0002),
+            name: "Extrude 2".into(),
+            kind: cadrs_core::FeatureKind::Extrude(cadrs_core::samples::extrude_of(regions, 5.0)),
+            suppress_by: None,
+        };
+        let used = [with.clone(), vec![extrude]].concat();
+        assert!(hidden_sketches(&el, &used, None).contains(&derived.id));
+        // Its eye off: hidden.
+        let mut h = cadrs_core::History::default();
+        h.execute(
+            &mut doc,
+            &cadrs_core::commands::SetSketchVisibility {
+                element: lb::STUDIO,
+                sketch: derived.id,
+                visible: Some(false),
+            },
+        )
+        .unwrap();
+        let el = doc.element(lb::STUDIO).unwrap();
+        assert!(hidden_sketches(el, &with, None).contains(&derived.id));
     }
 
     /// An assembly's placements of one part are drawn from one mesh, each at its placement:

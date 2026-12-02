@@ -1005,6 +1005,14 @@ view-derived-heading-studios = Part Studios
 view-derived-derive-named = { $name } ableiten
 view-derived-board-view = Ansicht
 view-derived-components-count = Teile ({ $count })
+view-derived-summary-parts-one = 1 Teil
+view-derived-summary-parts-many = { $count } Teile
+view-derived-summary-sketches-one = 1 Skizze
+view-derived-summary-sketches-many = { $count } Skizzen
+view-derived-summary-planes-one = 1 Ebene
+view-derived-summary-planes-many = { $count } Ebenen
+view-derived-summary-connectors-one = 1 Verknüpfungskonnektor
+view-derived-summary-connectors-many = { $count } Verknüpfungskonnektoren
 
 ## crates/cadrs_app/src/feature_folders.rs
 view-folder-toggle = Ordner öffnen / schließen

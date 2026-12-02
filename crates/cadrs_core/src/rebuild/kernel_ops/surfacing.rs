@@ -607,6 +607,20 @@ impl Rebuilder {
                     o.state = Arc::new(next);
                     return Ok(o);
                 }
+                // Still open (a box's walls given their floor): joined into one surface along
+                // the edges they share.
+                let merge = Merge {
+                    op: BooleanOp::Add,
+                    merge_all: false,
+                    scope: &scope,
+                    scope_set: true,
+                    surface: true,
+                };
+                if let Ok(o) = self.combine(id, &merge, tool.clone(), state, state.geoms.clone())
+                    && o.state.parts.len() < state.parts.len() + 1
+                {
+                    return Ok(o);
+                }
             }
         }
         let merge = Merge {

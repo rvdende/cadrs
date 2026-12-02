@@ -94,12 +94,37 @@ pub fn picks(param: Option<&Json>) -> Vec<Pick> {
                     return Pick::WholeSketch(rest[..end].to_string());
                 }
             }
+            if let Some(v) = created_body(s) {
+                return Pick::Query(v);
+            }
             match query::decode(s) {
                 Ok(Some(v)) => Pick::Query(v),
                 _ => Pick::Opaque(ids),
             }
         })
         .collect()
+}
+
+/// The bodies a feature made, as FeatureScript says it (`qCreatedBy(id + "<feature>",
+/// EntityType.BODY)`, or with `makeId("<feature>")`): what a feature written through the API
+/// or by a custom feature selects. Read as the query the dialog would have stored.
+fn created_body(s: &str) -> Option<Value> {
+    let rest = s.split("qCreatedBy(").nth(1)?;
+    let (target, kind) = rest.split_once(',')?;
+    if !kind.trim_start().starts_with("EntityType.BODY") {
+        return None;
+    }
+    let feature = target.split('"').nth(1)?;
+    if !(target.contains("id +") || target.contains("makeId(")) || feature.is_empty() {
+        return None;
+    }
+    query::decode(&format!(
+        "query=qCompressed(1.0,\"%B5$QueryM4Sa$entityTypeBa$EntityTypeS4$BODYSb$historyTypeS8$\
+         CREATIONSb$operationIdB2$IdA1S{:x}${feature}S9$queryTypeSa$SWEPT_BODY\",id);",
+        feature.len()
+    ))
+    .ok()
+    .flatten()
 }
 
 /// The Onshape feature id an operation id belongs to (`"FmJm…_0.opExtrude"` → `"FmJm…_0"`).
@@ -407,7 +432,11 @@ pub fn region_with_sides(
             // Sides are a vote: a line cadrs split or runs the other way can disagree on its own.
             // Onshape lists every edge around the region: a boundary of that many edges fits.
             let size_fit = entries > 0 && b.len() == entries;
-            (hits > 0 && disagree <= agree).then_some((r, tier, agree as i64 - disagree as i64, size_fit, direct_hits, hits, b.len() - hits))
+            // A region bounded by every edge Onshape names and no other is the one, whatever
+            // the sides say: they can disagree where two of its edges touch (an arc tangent
+            // to a line), and a region with half the edges would win on them.
+            let whole = size_fit && !direct.is_empty() && direct_hits == direct.len() && hits == b.len();
+            (hits > 0 && disagree <= agree).then_some((r, (tier, whole), agree as i64 - disagree as i64, size_fit, direct_hits, hits, b.len() - hits))
         })
         .max_by(|(a, ta, sa, fa, da, ha, xa), (b, tb, sb, fb, db, hb, xb)| {
             ta.cmp(tb).then(sa.cmp(sb)).then(fa.cmp(fb)).then(da.cmp(db)).then(ha.cmp(hb)).then(xb.cmp(xa)).then(region_area(b).total_cmp(&region_area(a)))
@@ -824,4 +853,37 @@ pub fn parts_of(q: &Value, features: &HashMap<String, FeatureId>, parts: &[Part]
         .filter(|p| p.id.feature == *f)
         .map(|p| p.id)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cadrs_sketch::Vec2;
+
+    /// A rectangle with a wedge against its corner, the two sharing parts of two of the
+    /// rectangle's lines. Onshape names the wedge by its four edges; the sides it gives for the
+    /// two shared lines are the rectangle's. The region with all four edges is the wedge,
+    /// though the rectangle has two of them and no side against it.
+    #[test]
+    fn a_region_with_every_named_edge_beats_one_the_sides_favour() {
+        let mut g = Sketch::new();
+        let p = Vec2::new;
+        let bottom = g.add_line(p(-2.8, 9.55), p(2.8, 9.55));
+        let right = g.add_line(p(2.8, 9.55), p(2.8, 36.95));
+        g.add_line(p(2.8, 36.95), p(-2.8, 36.95));
+        g.add_line(p(-2.8, 36.95), p(-2.8, 9.55));
+        let slant = g.add_line(p(2.8, 15.29), p(8.47, 4.41));
+        let under = g.add_line(p(8.47, 4.41), p(0.0, 9.55));
+        let named: BTreeSet<CurveId> = [bottom, right, slant, under].into();
+        let sides = [(bottom, 1.0), (right, 1.0), (slant, -1.0), (under, -1.0)];
+        let sketch = FeatureId(uuid::Uuid::nil());
+        let found = region_with_sides(sketch, &g, &named, &named, &sides, 4)
+            .and_then(|r| r.resolve(&g))
+            .expect("a region");
+        assert!(
+            found.curves.contains(&slant) && found.curves.contains(&under),
+            "the wedge, not the rectangle (area {:.1})",
+            found.area()
+        );
+    }
 }
