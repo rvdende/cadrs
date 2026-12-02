@@ -14,8 +14,13 @@ struct View {
     eye: vec4<f32>,
     // The section view's planes (zero for none).
     clip: array<vec4<f32>, 4>,
-    // x 1 in the hidden-line modes, z their faces' grey.
+    // x 1 in the hidden-line modes, z their faces' grey; w 1 where the parts' edges are
+    // drawn with them (`edge.wgsl`), and the outlines of their curved faces here.
     style: vec4<f32>,
+    // The edges' colour (sRGB) and, in w, their width (px).
+    edge: vec4<f32>,
+    // The view's size (px).
+    size: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -118,6 +123,22 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     // A hovered instance: the hover's tint over its faces (`INSTANCE_HOVER_TINT`).
     if (in.flags.y > 0.5) {
         lin = mix(lin, srgb_to_linear(HOVER_TINT.rgb), HOVER_TINT.a);
+    }
+    // The outline of a curved face (a cylinder's sides, a ball): where the face turns away
+    // from the eye, a line as wide as the edges. How fast `facing` changes across a pixel
+    // says how many pixels from the turn this one is; a flat face has no turn (and no
+    // change). A face curved too tightly for a line that wide (a few pixels' radius) gets a
+    // thinner one, down to none: small parts aren't darkened whole.
+    if (view.style.w > 0.5 && !selected && in.flags.y <= 0.5) {
+        let to_eye = select(normalize(view.eye.xyz - in.world), back, view.eye.w > 0.5);
+        let facing = abs(dot(n, to_eye));
+        let change = fwidth(facing);
+        if (change > 1e-5) {
+            let px = facing / change;
+            let line = (1.0 - smoothstep(view.edge.w - 1.0, view.edge.w, px))
+                * (1.0 - smoothstep(0.25, 0.4, facing));
+            lin = mix(lin, srgb_to_linear(view.edge.rgb), line);
+        }
     }
     return vec4(lin, 1.0);
 }

@@ -43,6 +43,14 @@ pub const BATCH_FROM: usize = crate::parts::EDGE_LOD_FROM;
 /// The most placements in a region.
 const CHUNK: usize = 1024;
 
+/// How wide a part's edges are drawn (px): as the part edges of a small scene.
+pub const EDGE_WIDTH_PX: f32 = 1.6;
+
+/// The most pieces of edge a view draws of the batches (two triangles each). (Measured on
+/// an RX 6700 XT, a view of a hundred thousand parts turned from among them: 6 ms a frame
+/// with none or half a million, 9 ms with three million.)
+pub const EDGE_BUDGET: usize = 1_000_000;
+
 /// The most triangles a view draws of the batches while the quality is left to cadrs
 /// ([`BatchScene::draws`]): a million boxes, or ten thousand parts of a thousand triangles.
 pub const TRIANGLE_BUDGET: usize = 12_000_000;
@@ -56,6 +64,65 @@ pub struct BatchVertex {
     pub position: [f32; 3],
     pub normal: [f32; 3],
     pub color: [u8; 4],
+}
+
+/// A corner of an edge's stroke: the two ends of the piece of edge it is of (in the seed's
+/// frame), and which corner (x: 0 at the first end, 1 at the second; y: −1 or 1, the side).
+/// The stroke is given its width on screen where it is drawn (`edge.wgsl`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub struct EdgeVertex {
+    pub a: [f32; 3],
+    pub b: [f32; 3],
+    pub corner: [f32; 2],
+}
+
+/// A seed's edges as strokes: six corners (two triangles) a piece.
+#[derive(Debug, Default, PartialEq)]
+pub struct EdgeData {
+    pub vertices: Vec<EdgeVertex>,
+}
+
+impl EdgeData {
+    pub fn pieces(&self) -> usize {
+        self.vertices.len() / 6
+    }
+}
+
+/// A solid's edges (those that are drawn: not the seams inside a smooth face), each without
+/// the points that lie within `tolerance` of the line through their neighbours.
+pub fn edge_data(solid: &Solid, tolerance: f32) -> EdgeData {
+    edge_strokes(
+        solid.edges.iter().filter(|e| !e.smooth).map(|e| {
+            e.points
+                .iter()
+                .map(|p| Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32))
+                .collect()
+        }),
+        tolerance,
+    )
+}
+
+/// Lines as strokes, each without the points within `tolerance` of the line through their
+/// neighbours.
+pub fn edge_strokes(lines: impl Iterator<Item = Vec<Vec3>>, tolerance: f32) -> EdgeData {
+    let mut out = EdgeData::default();
+    for pts in lines {
+        for w in crate::parts::simplify_polyline(&pts, tolerance).windows(2) {
+            let (a, b) = (w[0].to_array(), w[1].to_array());
+            for corner in [
+                [0.0, -1.0],
+                [0.0, 1.0],
+                [1.0, 1.0],
+                [0.0, -1.0],
+                [1.0, 1.0],
+                [1.0, -1.0],
+            ] {
+                out.vertices.push(EdgeVertex { a, b, corner });
+            }
+        }
+    }
+    out
 }
 
 /// A placement: the rows of its matrix (the seed's frame to the scene's), and in `flags` x 1
@@ -236,6 +303,8 @@ pub struct SceneMesh {
     /// The seed's size: its box's diagonal (mm).
     pub across: f32,
     pub levels: [Option<Arc<MeshData>>; 5],
+    /// Its edges, drawn over a region whose parts are large enough on screen to show them.
+    pub edges: Arc<EdgeData>,
 }
 
 impl SceneMesh {
@@ -330,6 +399,9 @@ impl BatchView {
 pub struct Draw {
     pub chunk: u32,
     pub level: DisplayLevel,
+    /// Whether its parts are large enough on screen for their edges
+    /// ([`crate::parts::EDGE_MIN_PX`]).
+    pub edges: bool,
 }
 
 impl BatchScene {
@@ -360,6 +432,9 @@ impl BatchScene {
                 out.push(Draw {
                     chunk: i as u32,
                     level,
+                    // (A view drawn coarser to keep its frame rate shows fewer parts' edges.)
+                    edges: px >= crate::parts::EDGE_MIN_PX * coarser.max(1.0)
+                        && mesh.edges.pieces() > 0,
                 });
                 let mid = view.clip_from_world * ((c.lo + c.hi) * 0.5).extend(1.0);
                 let off = if mid.w.abs() > 1e-9 {
@@ -368,6 +443,29 @@ impl BatchScene {
                     0.0
                 };
                 rank.push((px, off));
+            }
+        }
+        // The edges have a budget of their own, at any setting: over it, the regions whose
+        // parts are smallest on screen lose theirs first.
+        let pieces = |d: &Draw| -> usize {
+            let c = &self.chunks[d.chunk as usize];
+            self.meshes[c.mesh as usize].edges.pieces() * c.instances.len()
+        };
+        let mut edge_total: usize = out.iter().filter(|d| d.edges).map(pieces).sum();
+        if edge_total > EDGE_BUDGET {
+            let mut order: Vec<usize> = (0..out.len()).filter(|i| out[*i].edges).collect();
+            order.sort_by(|a, b| {
+                rank[*a]
+                    .0
+                    .total_cmp(&rank[*b].0)
+                    .then(rank[*b].1.total_cmp(&rank[*a].1))
+            });
+            for at in order {
+                if edge_total <= EDGE_BUDGET {
+                    break;
+                }
+                out[at].edges = false;
+                edge_total -= pieces(&out[at]);
             }
         }
         if setting != DisplaySetting::Automatic {
@@ -427,6 +525,18 @@ impl BatchScene {
             .sum()
     }
 
+    /// How many pieces of edge `draws` are (two triangles each).
+    pub fn edge_pieces(&self, draws: &[Draw]) -> usize {
+        draws
+            .iter()
+            .filter(|d| d.edges)
+            .filter_map(|d| {
+                let c = self.chunks.get(d.chunk as usize)?;
+                Some(self.meshes.get(c.mesh as usize)?.edges.pieces() * c.instances.len())
+            })
+            .sum()
+    }
+
     /// How many placements it holds.
     pub fn instances(&self) -> usize {
         self.chunks.iter().map(|c| c.instances.len()).sum()
@@ -438,7 +548,11 @@ impl BatchScene {
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct BatchParams {
     pub clip: [Vec4; crate::section_view::MAX_PLANES],
+    /// x 1 in the hidden-line modes, z their faces' grey; w 1 where the batches draw their
+    /// parts' edges themselves ([`PartBatches::draws_edges`]).
     pub style: Vec4,
+    /// The edges' colour (sRGB) and, in w, their width (px).
+    pub edge: Vec4,
 }
 
 fn next_uid() -> u64 {
@@ -472,6 +586,7 @@ struct BatchMesh {
     uid: u64,
     across: f32,
     levels: [Option<Arc<MeshData>>; 5],
+    edges: Arc<EdgeData>,
     asked: Asked,
 }
 
@@ -520,6 +635,8 @@ pub struct PartBatches {
     chunks: Vec<Chunk>,
     /// By a part's place in [`PartCache::parts`]: its region (`u32::MAX`: not in a batch).
     chunk_of: Vec<u32>,
+    /// How many of them have none.
+    unbatched: usize,
     /// The parts in a batch drawn apart for now (one with a picked face): an entity each.
     apart: HashSet<PartId>,
     key: Option<Key>,
@@ -557,6 +674,21 @@ impl PartBatches {
     /// no mesh entity then).
     pub fn holds(&self, place: usize, id: PartId) -> bool {
         self.chunk_of.get(place).is_some_and(|c| *c != u32::MAX) && !self.apart.contains(&id)
+    }
+
+    /// Whether the batches draw their parts' edges themselves, on the graphics card (a
+    /// stroke a piece of edge, placed by each instance: `edge.wgsl`), and the outlines of
+    /// their curved faces where they are shaded (`batch.wgsl`). [`crate::parts`]' lines
+    /// are then only of the parts that aren't in a batch and of those hovered, selected or
+    /// failing. (Working a hundred thousand parts' lines out, and sending them, whenever the
+    /// view moved was most of a second.)
+    pub fn draws_edges(&self) -> bool {
+        self.params.style.w > 0.5 && !self.chunks.is_empty()
+    }
+
+    /// How many of the scene's parts aren't in a batch (a look that isn't drawn in one).
+    pub fn unbatched(&self) -> usize {
+        self.unbatched
     }
 
     /// How many parts are drawn in batches.
@@ -752,6 +884,7 @@ impl PartBatches {
             self.meshes.drain(..).map(|m| (m.key, m)).collect();
         self.chunks.clear();
         self.chunk_of.clear();
+        self.unbatched = 0;
         if !on {
             return;
         }
@@ -848,6 +981,19 @@ impl PartBatches {
                 self.place_chunk(c as usize, cache);
             }
         }
+        let unheld = || {
+            self.chunk_of
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| **c == u32::MAX)
+        };
+        self.unbatched = if cache.nothing_hidden() {
+            unheld().count()
+        } else {
+            unheld()
+                .filter(|(i, _)| cache.parts.get(*i).is_some_and(|p| !cache.is_hidden(p.id)))
+                .count()
+        };
     }
 
     /// A region's placements and box, from its parts as they are placed, moved and selected
@@ -918,6 +1064,7 @@ impl PartBatches {
                     uid: m.uid,
                     across: m.across,
                     levels: m.levels.clone(),
+                    edges: m.edges.clone(),
                 })
                 .collect(),
             chunks: self
@@ -1029,6 +1176,8 @@ fn new_mesh(key: MeshKey, seed: &Arc<Solid>, bases: Vec<FaceBase>) -> BatchMesh 
         uid: next_uid(),
         across: (hi - lo).length(),
         levels,
+        // (Within a two-thousandth of the part's size: a pixel when it fills the view.)
+        edges: Arc::new(edge_data(seed, (hi - lo).length() * 5e-4)),
         asked: Asked::No,
     }
 }
@@ -1217,8 +1366,28 @@ pub(crate) fn sync_batches(
             if mode.shaded() { 0.0 } else { 1.0 },
             1.0,
             if cadrs_ui::dark_in_force() { 0.27 } else { 1.0 },
-            0.0,
+            // (Not the hidden-line modes: there the edges are all there is to see of a
+            // part, every part keeps them and its outlines, and `draw_part_edges` draws them.)
+            if mode.edges() && mode.shaded() {
+                1.0
+            } else {
+                0.0
+            },
         ),
+        // As the part edges are drawn (`crate::parts::draw_part_edges`): near black; in the
+        // hidden-line modes, where they lie on the viewport's grey, light in a dark scheme.
+        edge: {
+            let c = if mode.shaded() {
+                Color::srgb_u8(0x14, 0x14, 0x14)
+            } else {
+                cadrs_ui::by_scheme(
+                    Color::srgb_u8(0x14, 0x14, 0x14),
+                    Color::srgb_u8(0xd6, 0xd9, 0xde),
+                )
+            }
+            .to_srgba();
+            Vec4::new(c.red, c.green, c.blue, EDGE_WIDTH_PX)
+        },
     });
     batches.frame(time.delta_secs() * 1000.0);
     if !batches.chunks.is_empty() {
@@ -1237,6 +1406,7 @@ mod tests {
             levels: levels.map(|has| {
                 has.then(|| Arc::new(box_data(Vec3::ZERO, Vec3::ONE, FaceBase::default())))
             }),
+            edges: Arc::default(),
         }
     }
 
@@ -1274,6 +1444,117 @@ mod tests {
             Vec4::new(0.0, 0.0, 0.1, 0.0),
         );
         BatchView::new(Mat4::from_translation(at), proj, 1000.0)
+    }
+
+    /// A mesh whose seed has `pieces` pieces of edge.
+    fn edged(across: f32, pieces: usize) -> SceneMesh {
+        // (A zigzag: no point of it is on the line through its neighbours.)
+        let line: Vec<Vec3> = (0..=pieces)
+            .map(|i| Vec3::new(i as f32, (i % 2) as f32, 0.0))
+            .collect();
+        SceneMesh {
+            edges: Arc::new(edge_strokes(std::iter::once(line), 1e-3)),
+            ..mesh(across, [true; 5])
+        }
+    }
+
+    #[test]
+    fn an_edge_is_a_stroke_a_piece_of_two_triangles() {
+        // An L of two straight runs, the first with a point on the way that says nothing.
+        let line = vec![
+            Vec3::ZERO,
+            Vec3::new(5.0, 0.0, 0.0),
+            Vec3::new(10.0, 0.0, 0.0),
+            Vec3::new(10.0, 4.0, 0.0),
+        ];
+        let e = edge_strokes(std::iter::once(line), 1e-3);
+        assert_eq!(e.pieces(), 2);
+        assert_eq!(e.vertices.len(), 12);
+        assert_eq!(std::mem::size_of::<EdgeVertex>(), 32);
+        // Each piece: its two ends on every corner, and the four corners of a quad (both
+        // ends, both sides) over its two triangles.
+        for (piece, (a, b)) in e.vertices.chunks(6).zip([
+            (Vec3::ZERO, Vec3::new(10.0, 0.0, 0.0)),
+            (Vec3::new(10.0, 0.0, 0.0), Vec3::new(10.0, 4.0, 0.0)),
+        ]) {
+            let mut corners: Vec<[i32; 2]> = Vec::new();
+            for v in piece {
+                assert_eq!((Vec3::from(v.a), Vec3::from(v.b)), (a, b));
+                corners.push(v.corner.map(|c| c as i32));
+            }
+            corners.sort_unstable();
+            corners.dedup();
+            assert_eq!(corners, vec![[0, -1], [0, 1], [1, -1], [1, 1]]);
+        }
+    }
+
+    #[test]
+    fn edges_are_drawn_of_the_parts_large_enough_on_screen() {
+        let size = Vec3::splat(10.0);
+        let scene = BatchScene {
+            meshes: vec![edged(size.length(), 12)],
+            chunks: vec![chunk(
+                0,
+                Vec3::new(-5.0, -5.0, -105.0),
+                Vec3::new(5.0, 5.0, -95.0),
+                8,
+            )],
+        };
+        let at = Vec3::ZERO;
+        // 17 mm across at 4 px a millimetre: edges. At a third of a pixel a millimetre
+        // (under 6 px across): none, and the part is still drawn.
+        let near = scene.draws(&ortho(4.0, at), DisplaySetting::Automatic, 1.0);
+        assert_eq!(near.len(), 1);
+        assert!(near[0].edges);
+        assert_eq!(scene.edge_pieces(&near), 12 * 8);
+        let far = scene.draws(&ortho(0.3, at), DisplaySetting::Automatic, 1.0);
+        assert_eq!(far.len(), 1);
+        assert!(!far[0].edges);
+        assert_eq!(scene.edge_pieces(&far), 0);
+        // A view drawn coarser to keep up asks for a larger part: 17 px across has its
+        // edges at rest, and not at three times coarser.
+        assert!(scene.draws(&ortho(1.0, at), DisplaySetting::Automatic, 1.0)[0].edges);
+        assert!(!scene.draws(&ortho(1.0, at), DisplaySetting::Automatic, 3.0)[0].edges);
+        // A seed with no edges (a ball) has none to draw.
+        let ball = BatchScene {
+            meshes: vec![mesh(size.length(), [true; 5])],
+            chunks: scene.chunks.clone(),
+        };
+        assert!(!ball.draws(&ortho(4.0, at), DisplaySetting::Automatic, 1.0)[0].edges);
+    }
+
+    #[test]
+    fn a_view_draws_no_more_edges_than_its_budget_and_the_largest_parts_keep_theirs() {
+        // Two regions of 1024 parts with 600 pieces of edge each (614,400 pieces a region:
+        // both are over the budget, one is under it), one of parts twice the size.
+        let scene = BatchScene {
+            meshes: vec![edged(10.0, 600), edged(20.0, 600)],
+            chunks: vec![
+                chunk(
+                    0,
+                    Vec3::new(-50.0, -5.0, -105.0),
+                    Vec3::new(-40.0, 5.0, -95.0),
+                    1024,
+                ),
+                chunk(
+                    1,
+                    Vec3::new(40.0, -5.0, -105.0),
+                    Vec3::new(50.0, 5.0, -95.0),
+                    1024,
+                ),
+            ],
+        };
+        for setting in [
+            DisplaySetting::Automatic,
+            DisplaySetting::Fixed(DisplayQuality::Full),
+        ] {
+            let draws = scene.draws(&ortho(4.0, Vec3::ZERO), setting, 1.0);
+            assert_eq!(draws.len(), 2);
+            assert!(scene.edge_pieces(&draws) <= EDGE_BUDGET);
+            let of = |chunk: u32| draws.iter().find(|d| d.chunk == chunk).unwrap().edges;
+            assert!(!of(0), "the smaller parts lose their edges first");
+            assert!(of(1));
+        }
     }
 
     #[test]
@@ -1428,6 +1709,7 @@ mod tests {
                 uid: next_uid(),
                 across: 50.0,
                 levels,
+                edges: Arc::default(),
             }],
             chunks: (0..20)
                 .map(|k| {

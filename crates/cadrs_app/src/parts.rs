@@ -3461,7 +3461,7 @@ fn simplified_edges(s: &cadrs_core::solid::Solid, tolerance: f32) -> Vec<Vec<Vec
 }
 
 /// `pts` without the points that lie within `tol` of the line through their kept neighbours.
-fn simplify_polyline(pts: &[Vec3], tol: f32) -> Vec<Vec3> {
+pub(crate) fn simplify_polyline(pts: &[Vec3], tol: f32) -> Vec<Vec3> {
     if pts.len() <= 2 {
         return pts.to_vec();
     }
@@ -3488,7 +3488,9 @@ fn simplify_polyline(pts: &[Vec3], tol: f32) -> Vec<Vec3> {
                 at = i;
             }
         }
-        if worst > tol {
+        // (`at != a`: no point between them is off the line at all. With a tolerance
+        // below zero that still passed, and the same span was put back without end.)
+        if worst > tol && at != a {
             keep[at] = true;
             spans.push((a, at));
             spans.push((at, b));
@@ -4374,14 +4376,20 @@ fn draw_part_edges(
         MessageWriter<bevy::window::RequestRedraw>,
         Res<crate::viewport::ViewportRect>,
     ),
-    (section, mut retained, mut gizmo_assets, gizmo_store, mut commands): (
+    (section, mut retained, mut gizmo_assets, gizmo_store, mut commands, batches): (
         Res<crate::section_view::SectionClip>,
         ResMut<RetainedEdges>,
         ResMut<Assets<GizmoAsset>>,
         Res<GizmoConfigStore>,
         Commands,
+        Option<Res<crate::part_batches::PartBatches>>,
     ),
 ) {
+    // The parts drawn in batches have their edges drawn with them, on the graphics card
+    // ([`crate::part_batches::PartBatches::draws_edges`]): no lines of theirs are made here
+    // unless they are hovered, selected or failing.
+    let gpu_edges = batches.as_ref().filter(|b| b.draws_edges());
+    let batch_version = batches.as_ref().map_or(0, |b| b.drawn_version());
     // P3E.3a: the tab's render mode, and the section view's plane (the edges are cut by it).
     let mode = view.view.render;
     // Each part's lines for this view direction, kept while neither changes (working them out for
@@ -4442,7 +4450,8 @@ fn draw_part_edges(
         || retained.is_changed()
         // (Which parts are in view, for the edges of a big scene.)
         || rect.is_changed()
-        || last.edge_color != Some(edge_color);
+        || last.edge_color != Some(edge_color)
+        || last.batches != (gpu_edges.is_some(), batch_version);
     if !changed && !last.immediate && turning == last.turning && moving == last.moving {
         return;
     }
@@ -4452,6 +4461,7 @@ fn draw_part_edges(
         edge_color: Some(edge_color),
         turning,
         moving,
+        batches: (gpu_edges.is_some(), batch_version),
         ..*last
     };
     // (After the look above: on a frame with nothing new, the parts aren't gone through.)
@@ -4561,7 +4571,12 @@ fn draw_part_edges(
     // (found through the tree of their boxes) and those marked, moved or previewed, which are
     // few. A hover in an assembly of 300,000 went through all of them to draw one outline.
     let lines_only = !mode.shaded() || edges_only.0;
-    let seen = cache.with_edges(&view.view, rect.0.size().length() / 2.0, lines_only);
+    let seen = match gpu_edges {
+        // (Every part in a batch: none is looked for by its size on screen. Zoomed in on a
+        // hundred thousand parts, that was tens of thousands of parts a frame.)
+        Some(b) if b.unbatched() == 0 => Some(Vec::new()),
+        _ => cache.with_edges(&view.view, rect.0.size().length() / 2.0, lines_only),
+    };
     let through: Vec<&Part> = match seen {
         // (A feature's row hovered marks parts by what they are made of, and an open composite
         // part or a subassembly's instance marks other parts than the one picked: every part
@@ -4712,7 +4727,13 @@ fn draw_part_edges(
             let outlined = part_hovered
                 || part_selected
                 || (failed_parts.contains(&part.id) && failed.2.is_empty());
-            let detailed = moved.is_some() || shows_edges(part);
+            // (In a batch: its edges are drawn with it, where it is drawn moved too.)
+            let held = gpu_edges.is_some_and(|b| {
+                cache
+                    .place_of(part.id)
+                    .is_some_and(|at| b.holds(at, part.id))
+            });
+            let detailed = !held && (moved.is_some() || shows_edges(part));
             if !outlined && mode.edges() && detailed {
                 let cull = opaque && !mode.translucent();
                 match moved {
@@ -5013,6 +5034,9 @@ struct LastEdges {
     moved_at: f64,
     /// Whether the view was moving (turning, zooming or panning) or had not rested yet.
     moving: bool,
+    /// Whether the batches drew their parts' edges, and which parts they held
+    /// ([`crate::part_batches::PartBatches::drawn_version`]).
+    batches: (bool, u64),
 }
 
 /// The plain part edges and the free edges, drawn as retained gizmos: [`draw_part_edges`] makes
@@ -5943,31 +5967,47 @@ fn near_on_screen(
 ) -> bool {
     let (lo, hi) = (v3(*lo), v3(*hi));
     let (c, h) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
-    // In perspective a box is where its corners are drawn: the extent of the eight, which
-    // holds every box inside it (a big box, a tree's node round many parts, isn't its middle
-    // with a size about it: parts at its near end are drawn far outside that). A box with a
-    // corner at or behind the eye is taken to be near everything.
+    // In perspective: whether the line of sight through the offset comes within `px`, as
+    // drawn at the box's far end (where a pixel is the most millimetres), of the box. That
+    // holds for every box inside one it holds for (a tree's node round many parts), and
+    // for a box the eye is in or beside: only what is in front of the eye, along that line,
+    // is near it. (Taking every box with a corner behind the eye as near everything made a
+    // hover from inside a hundred thousand parts read half of them: over a second.)
     if view.perspective {
-        let (mut a, mut b) = (Vec2::splat(f32::INFINITY), Vec2::splat(f32::NEG_INFINITY));
-        for i in 0..8 {
-            let p = c + Vec3::new(
-                if i & 1 == 0 { -h.x } else { h.x },
-                if i & 2 == 0 { -h.y } else { h.y },
-                if i & 4 == 0 { -h.z } else { h.z },
-            );
-            // (At or behind the eye, the magnification is at its most: `ViewState::magnification`.)
-            let (m, q) = (view.magnification(p), view.project(p));
-            if !m.is_finite() || m >= 900.0 || !q.is_finite() {
-                return true;
-            }
-            a = a.min(q);
-            b = b.max(q);
+        let (eye, dir) = view.ray(offset);
+        let back = view.back();
+        let far = (0..8)
+            .map(|i| {
+                let p = c + Vec3::new(
+                    if i & 1 == 0 { -h.x } else { h.x },
+                    if i & 2 == 0 { -h.y } else { h.y },
+                    if i & 4 == 0 { -h.z } else { h.z },
+                );
+                (eye - p).dot(back)
+            })
+            .fold(f32::NEG_INFINITY, f32::max);
+        if far.is_nan() || !dir.is_finite() {
+            return true;
         }
-        let reach = px + 1.0;
-        return offset.x >= a.x - reach
-            && offset.x <= b.x + reach
-            && offset.y >= a.y - reach
-            && offset.y <= b.y + reach;
+        // (All of it behind the eye.)
+        if far <= 0.0 {
+            return false;
+        }
+        let r = (px + 1.0) * view.scale * far / view.eye_distance().max(1e-9);
+        let (lo, hi) = (lo - Vec3::splat(r), hi + Vec3::splat(r));
+        let (mut t0, mut t1) = (0.0f32, f32::INFINITY);
+        for k in 0..3 {
+            if dir[k].abs() < 1e-12 {
+                if eye[k] < lo[k] || eye[k] > hi[k] {
+                    return false;
+                }
+                continue;
+            }
+            let (a, b) = ((lo[k] - eye[k]) / dir[k], (hi[k] - eye[k]) / dir[k]);
+            t0 = t0.max(a.min(b));
+            t1 = t1.min(a.max(b));
+        }
+        return t0 <= t1;
     }
     // In perspective, the box's nearest corner is drawn largest (P3E.3a).
     let mag = if view.perspective {
@@ -6413,6 +6453,82 @@ pub fn studio_parts(world: &World, element: ElementId) -> Option<Vec<Part>> {
 mod tests {
     use super::*;
     use crate::camera::StandardView;
+
+    /// A tolerance that nothing is within (zero, or below it) keeps the points off the line
+    /// and ends: a straight run's spans were put back without end below zero.
+    #[test]
+    fn simplifying_a_line_ends_at_any_tolerance() {
+        let straight: Vec<Vec3> = (0..=50).map(|i| Vec3::X * i as f32).collect();
+        let zigzag: Vec<Vec3> = (0..=50)
+            .map(|i| Vec3::new(i as f32, (i % 2) as f32, 0.0))
+            .collect();
+        for tol in [1e-3, f32::NAN] {
+            assert_eq!(simplify_polyline(&straight, tol).len(), 2, "{tol}");
+        }
+        // (At zero or below, a point off the line by rounding alone is kept: what matters
+        // is that it ends, with the line's ends.)
+        for tol in [-1.0, 0.0] {
+            let kept = simplify_polyline(&straight, tol);
+            assert!((2..=51).contains(&kept.len()), "{tol}");
+            assert_eq!(
+                (kept[0], *kept.last().unwrap()),
+                (straight[0], straight[50])
+            );
+        }
+        for tol in [-1.0, 0.0, 1e-3] {
+            assert_eq!(simplify_polyline(&zigzag, tol).len(), 51, "{tol}");
+        }
+        assert_eq!(simplify_polyline(&zigzag, 10.0).len(), 2);
+    }
+
+    /// In perspective a box is near a point of the screen when the line of sight through
+    /// it passes the box, in front of the eye: not for having a corner beside or behind
+    /// the eye (a hover from inside an assembly read half its parts).
+    #[test]
+    fn in_perspective_only_what_the_line_of_sight_passes_is_near_the_pointer() {
+        let view = ViewState {
+            perspective: true,
+            ..ViewState::standard(StandardView::Front)
+        };
+        let (eye, dir) = view.ray(Vec2::ZERO);
+        let (right, back) = (view.right(), view.back());
+        let cube = |c: Vec3, half: f32| -> cadrs_core::solid::Bounds {
+            let (lo, hi) = (c - Vec3::splat(half), c + Vec3::splat(half));
+            (lo.to_array().map(f64::from), hi.to_array().map(f64::from))
+        };
+        let ahead = eye + dir * view.eye_distance();
+        // On the line of sight: near. As far off it as a thousand pixels: not.
+        assert!(near_on_screen(&view, &cube(ahead, 5.0), Vec2::ZERO, 6.0));
+        let aside = ahead + right * (1000.0 * view.scale);
+        assert!(!near_on_screen(&view, &cube(aside, 5.0), Vec2::ZERO, 6.0));
+        // …but near the place on screen it is drawn at.
+        assert!(near_on_screen(
+            &view,
+            &cube(aside, 5.0),
+            view.project(aside),
+            6.0
+        ));
+        // Behind the eye, and beside it (a corner behind the eye, off the line): not.
+        assert!(!near_on_screen(
+            &view,
+            &cube(eye + back * 50.0, 5.0),
+            Vec2::ZERO,
+            6.0
+        ));
+        let beside = eye + right * 40.0;
+        assert!(!near_on_screen(&view, &cube(beside, 5.0), Vec2::ZERO, 6.0));
+        // The eye inside it (a tree's node round the parts the view is among): near.
+        assert!(near_on_screen(&view, &cube(eye, 500.0), Vec2::ZERO, 6.0));
+        // A box that holds a near one is near too: the tree's nodes pass what their parts do.
+        for half in [5.0f32, 50.0, 500.0, 5000.0] {
+            assert!(near_on_screen(
+                &view,
+                &cube(ahead + right * (half - 5.0), half),
+                Vec2::ZERO,
+                6.0
+            ));
+        }
+    }
 
     /// An assembly's placements of one part are drawn from one mesh, each at its placement:
     /// three placements of the motor mount's bracket make one mesh, not three.

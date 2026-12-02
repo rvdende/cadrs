@@ -44,6 +44,8 @@ ROOT = Path(__file__).resolve().parents[2]
 LIMITS = {
     "idle": 16.7,
     "orbit": 33.4,
+    # (The view turned again, zoomed in until the parts are large enough to show their edges.)
+    "near": 33.4,
     "hover": 50.0,
     "select": 250.0,
     "drag": 50.0,
@@ -129,7 +131,7 @@ def aim(count, kinds, nest):
     return (mx / PITCH * pitch + x, my / PITCH * pitch + y, mz / PITCH * pitch + z)
 
 
-def scenario(commands, timeout, studio, mated=False, at=None, reach=600.0, perspective=False):
+def scenario(commands, timeout, studio, mated=False, at=None, reach=600.0, perspective=False, parts=0):
     """The scenario: open the document, then one measured stretch per thing a person does.
     Each press is checked: a run in which the click selected nothing, the drag changed
     nothing or the undo undid nothing fails instead of reporting how quick nothing was."""
@@ -211,6 +213,14 @@ def scenario(commands, timeout, studio, mated=False, at=None, reach=600.0, persp
             *held,
             'Custom("bench-made at the end")',
         ]
+        # Zoomed in from the whole of it until a part is some tens of pixels across (the
+        # more parts, the further), then turned: the view with every part's edges in it.
+        closer = max(1, round(math.log(max(parts, 1) ** (1 / 3) / 8 + 1) / math.log(1.3)))
+        steps += ['Key("F")', "Wait(20)"]
+        steps += [f"Scroll({view(0.5, 0.5)}, 3)" for _ in range(closer)]
+        steps += ["Wait(40)", 'MeasureStart("near")', f'PressWith("right", {view(0.35, 0.5)})']
+        steps += [f"Hover({view(x, y)})" for x, y in moves(40, 0.35, 0.5, 0.65, 0.42)]
+        steps += ['ReleaseWith("right")', "MeasureEnd"]
     return wrap(steps, timeout)
 
 
@@ -247,7 +257,7 @@ def run_once(binary, work, label, commands, args, studio, profile=False, no_gpu=
     at = None if studio else aim(args.size, args.kinds, args.nest)
     reach = 600.0 if studio else across(args.size, args.nest)
     (case / "scenarios" / "bench.ron").write_text(
-        scenario(commands, args.step_timeout, studio, mated, at, reach, args.perspective)
+        scenario(commands, args.step_timeout, studio, mated, at, reach, args.perspective, args.size)
     )
     cmd = [str(binary), "--headless", "--scenario", "bench", "--out", str(case / "out")]
     cmd += ["--data-dir", str(case / "data"), "--window-size", args.window]
@@ -539,7 +549,7 @@ def main():
         shutil.rmtree(work)
     work.mkdir(parents=True, exist_ok=True)
 
-    names = ["open", "idle", "orbit", "hover"] + (["edit"] if args.studio else ["select", "drag", "undo"])
+    names = ["open", "idle", "orbit", "hover"] + (["edit"] if args.studio else ["select", "drag", "undo", "near"])
     results, done = [], []
     for n in sizes:
         if args.studio:

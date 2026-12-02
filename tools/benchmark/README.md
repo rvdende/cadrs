@@ -50,6 +50,7 @@ and `bench-made` (`cadrs_app::bench`), which a scenario of your own can use too.
 | select | A click on a part (a solid spot on one's top face, found from the sample's layout) | the frame that did it (the slowest) | 250 ms |
 | drag | That part is dragged, 30 steps | a frame (p95) | 50 ms |
 | undo | Ctrl+Z | the frame that did it (the slowest) | 1 s |
+| near | The view is zoomed in until a part is some tens of pixels across (every part in view shows its edges), then turned, 40 steps | a frame (p95) | 33.4 ms |
 | edit | `--studio`: the first plate's thickness is changed | the frame the rebuild is done in | 1 s |
 
 The limits are what a person will put up with: 60 frames a second at rest, 30 while turning,

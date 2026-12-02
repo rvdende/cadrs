@@ -24,6 +24,9 @@ Scenario(
         // view draws of them is within its budget of triangles.
         ExpectValue("display-levels", 6.0),
         ExpectNear("batch-triangles", 6000000.0, 6000000.0),
+        // The parts' edges are drawn with them (strokes on the graphics card, not lines
+        // worked out for each part): some, and within their budget.
+        ExpectNear("batch-edges", 500500.0, 499500.0),
         // A click picks the part under the pointer, among the three thousand.
         Click(ui_at("viewport-area", 0.5, 0.5)),
         Wait(2),

@@ -8,6 +8,11 @@
 //! goes through the view's regions ([`ViewBatchDraws`], chosen each frame from the scene:
 //! [`super::BatchScene::draws`]). The pipeline and the shader (`batch.wgsl`) are its own:
 //! the view's matrices, the section's planes and the render mode in one uniform.
+//!
+//! The parts' edges are drawn the same way, after the faces: a seed's edges are a buffer of
+//! strokes ([`super::EdgeData`]), drawn once a region whose parts are large enough on screen
+//! with the region's placements, and given their width on screen by `edge.wgsl`. Nothing is
+//! worked out or sent when the view moves.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -32,11 +37,11 @@ use bevy::render::render_phase::{
 use bevy::render::render_resource::binding_types::uniform_buffer;
 use bevy::render::render_resource::{
     BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, Buffer,
-    BufferInitDescriptor, BufferUsages, Canonical, ColorTargetState, ColorWrites, CompareFunction,
-    DepthStencilState, DynamicUniformBuffer, FragmentState, IndexFormat, PipelineCache,
-    RenderPipeline, RenderPipelineDescriptor, ShaderStages, ShaderType, Specializer,
-    SpecializerKey, TextureFormat, Variants, VertexAttribute, VertexFormat, VertexState,
-    VertexStepMode,
+    BufferInitDescriptor, BufferUsages, CachedRenderPipelineId, Canonical, ColorTargetState,
+    ColorWrites, CompareFunction, DepthStencilState, DynamicUniformBuffer, FragmentState,
+    IndexFormat, PipelineCache, RenderPipeline, RenderPipelineDescriptor, ShaderStages, ShaderType,
+    Specializer, SpecializerKey, TextureFormat, Variants, VertexAttribute, VertexFormat,
+    VertexState, VertexStepMode,
 };
 use bevy::render::renderer::{RenderDevice, RenderQueue};
 use bevy::render::sync_world::MainEntityHashSet;
@@ -44,13 +49,16 @@ use bevy::render::view::{ExtractedView, RenderVisibleEntities};
 use bevy::render::{Extract, ExtractSchedule, Render, RenderApp, RenderSystems};
 use cadrs_core::display::{DisplayQuality, DisplaySetting};
 
-use super::{BatchInstance, BatchParams, BatchScene, BatchVertex, BatchView, PartBatches};
+use super::{
+    BatchInstance, BatchParams, BatchScene, BatchVertex, BatchView, EdgeVertex, PartBatches,
+};
 
 pub struct PartBatchRenderPlugin;
 
 impl Plugin for PartBatchRenderPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "batch.wgsl");
+        embedded_asset!(app, "edge.wgsl");
         app.add_plugins((
             ExtractComponentPlugin::<BatchDrawer>::default(),
             ExtractComponentPlugin::<DrawsPartBatches>::default(),
@@ -135,6 +143,17 @@ struct BatchViewUniform {
     eye: Vec4,
     clip: [Vec4; crate::section_view::MAX_PLANES],
     style: Vec4,
+    /// The edges' colour and, in w, their width (px).
+    edge: Vec4,
+    /// The view's size (px).
+    size: Vec4,
+}
+
+/// A seed's edges as strokes.
+struct GpuEdges {
+    vertices: Buffer,
+    count: u32,
+    used: u32,
 }
 
 struct GpuMesh {
@@ -166,6 +185,8 @@ struct GpuBatches {
     /// The scene the buffers were last cleaned for (its address).
     scene: usize,
     meshes: HashMap<MeshAt, GpuMesh>,
+    /// By [`super::SceneMesh::uid`].
+    edges: HashMap<u64, GpuEdges>,
     chunks: HashMap<u64, GpuChunk>,
     uniforms: DynamicUniformBuffer<BatchViewUniform>,
     bind_group: Option<BindGroup>,
@@ -178,6 +199,10 @@ struct GpuBatches {
 struct ViewBatchDraws {
     offset: u32,
     draws: Vec<(MeshAt, u64)>,
+    /// The regions whose parts' edges are drawn, by seed, and the pipeline they are drawn
+    /// with.
+    edges: Vec<(u64, u64)>,
+    edge_pipeline: Option<CachedRenderPipelineId>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -185,11 +210,11 @@ fn prepare_batches(
     mut commands: Commands,
     extracted: Res<ExtractedBatches>,
     mut gpu: ResMut<GpuBatches>,
-    pipeline: Res<BatchPipeline>,
+    mut pipeline: ResMut<BatchPipeline>,
     pipeline_cache: Res<PipelineCache>,
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
-    views: Query<(Entity, &ExtractedView, &DrawsPartBatches)>,
+    views: Query<(Entity, &ExtractedView, &DrawsPartBatches, &Msaa)>,
 ) {
     let scene = &extracted.scene;
     // What the scene no longer has is dropped.
@@ -199,12 +224,14 @@ fn prepare_batches(
         let meshes: HashSet<u64> = scene.meshes.iter().map(|m| m.uid).collect();
         let chunks: HashSet<u64> = scene.chunks.iter().map(|c| c.uid).collect();
         gpu.meshes.retain(|(uid, _), _| meshes.contains(uid));
+        gpu.edges.retain(|uid, _| meshes.contains(uid));
         gpu.chunks.retain(|uid, _| chunks.contains(uid));
     }
+    let with_edges = extracted.params.style.w > 0.5;
     gpu.uniforms.clear();
     gpu.frame = gpu.frame.wrapping_add(1);
     let frame = gpu.frame;
-    for (entity, view, draws_for) in &views {
+    for (entity, view, draws_for, msaa) in &views {
         let world_from_view = view.world_from_view.to_matrix();
         let mut batch_view =
             BatchView::new(world_from_view, view.clip_from_view, view.viewport.z as f32);
@@ -217,6 +244,7 @@ fn prepare_batches(
             (extracted.setting, extracted.coarser)
         };
         let mut draws = Vec::new();
+        let mut edges = Vec::new();
         for d in scene.draws(&batch_view, setting, coarser) {
             let Some(chunk) = scene.chunks.get(d.chunk as usize) else {
                 continue;
@@ -262,9 +290,39 @@ fn prepare_batches(
                     used: frame,
                 });
             draws.push(((mesh.uid, level), chunk.uid));
+            if with_edges && d.edges && !mesh.edges.vertices.is_empty() {
+                gpu.edges
+                    .entry(mesh.uid)
+                    .and_modify(|e| e.used = frame)
+                    .or_insert_with(|| GpuEdges {
+                        vertices: device.create_buffer_with_data(&BufferInitDescriptor {
+                            label: Some("part batch edges"),
+                            contents: bytemuck::cast_slice::<EdgeVertex, u8>(&mesh.edges.vertices),
+                            usage: BufferUsages::VERTEX,
+                        }),
+                        count: mesh.edges.vertices.len() as u32,
+                        used: frame,
+                    });
+                edges.push((mesh.uid, chunk.uid));
+            }
         }
         // By mesh: its buffers are bound once for its regions.
         draws.sort_unstable();
+        edges.sort_unstable();
+        let edge_pipeline = (!edges.is_empty())
+            .then(|| {
+                pipeline
+                    .edge_variants
+                    .specialize(
+                        &pipeline_cache,
+                        BatchKey {
+                            samples: msaa.samples(),
+                            format: view.target_format,
+                        },
+                    )
+                    .ok()
+            })
+            .flatten();
         let offset = gpu.uniforms.push(&BatchViewUniform {
             clip_from_world: batch_view.clip_from_world,
             right: world_from_view.x_axis,
@@ -276,14 +334,21 @@ fn prepare_batches(
                 .extend(if batch_view.orthographic { 1.0 } else { 0.0 }),
             clip: extracted.params.clip,
             style: extracted.params.style,
+            edge: extracted.params.edge,
+            size: Vec4::new(view.viewport.z as f32, view.viewport.w as f32, 0.0, 0.0),
         });
-        commands
-            .entity(entity)
-            .insert(ViewBatchDraws { offset, draws });
+        commands.entity(entity).insert(ViewBatchDraws {
+            offset,
+            draws,
+            edges,
+            edge_pipeline,
+        });
     }
     // What no view has drawn for a while goes.
     gpu.meshes
         .retain(|_, m| frame.wrapping_sub(m.used) < KEEP_FRAMES);
+    gpu.edges
+        .retain(|_, e| frame.wrapping_sub(e.used) < KEEP_FRAMES);
     gpu.chunks
         .retain(|_, c| frame.wrapping_sub(c.used) < KEEP_FRAMES);
     gpu.uniforms.write_buffer(&device, &queue);
@@ -296,11 +361,12 @@ fn prepare_batches(
     });
 }
 
-/// Draws a view's regions: each mesh's buffers bound once, a call a region.
+/// Draws a view's regions: each mesh's buffers bound once, a call a region; then the edges
+/// of the regions that show them, the same way with their own pipeline.
 struct DrawBatches;
 
 impl<P: PhaseItem> RenderCommand<P> for DrawBatches {
-    type Param = SRes<GpuBatches>;
+    type Param = (SRes<GpuBatches>, SRes<PipelineCache>);
     type ViewQuery = Read<ViewBatchDraws>;
     type ItemQuery = ();
 
@@ -308,10 +374,11 @@ impl<P: PhaseItem> RenderCommand<P> for DrawBatches {
         _: &P,
         view: ROQueryItem<'w, '_, Self::ViewQuery>,
         _: Option<ROQueryItem<'w, '_, Self::ItemQuery>>,
-        gpu: SystemParamItem<'w, '_, Self::Param>,
+        (gpu, pipeline_cache): SystemParamItem<'w, '_, Self::Param>,
         pass: &mut TrackedRenderPass<'w>,
     ) -> RenderCommandResult {
         let gpu = gpu.into_inner();
+        let pipeline_cache = pipeline_cache.into_inner();
         let Some(bind_group) = &gpu.bind_group else {
             return RenderCommandResult::Success;
         };
@@ -331,6 +398,27 @@ impl<P: PhaseItem> RenderCommand<P> for DrawBatches {
             }
             pass.set_vertex_buffer(1, chunk.instances.slice(..));
             pass.draw_indexed(0..mesh.count, 0, 0..chunk.count);
+        }
+        // (Not yet while the pipeline is being made: a frame or two without edges.)
+        let Some(edge_pipeline) = view
+            .edge_pipeline
+            .and_then(|id| pipeline_cache.get_render_pipeline(id))
+        else {
+            return RenderCommandResult::Success;
+        };
+        pass.set_render_pipeline(edge_pipeline);
+        pass.set_bind_group(0, bind_group, &[view.offset]);
+        let mut bound = None;
+        for (seed, chunk) in &view.edges {
+            let (Some(edges), Some(chunk)) = (gpu.edges.get(seed), gpu.chunks.get(chunk)) else {
+                continue;
+            };
+            if bound != Some(*seed) {
+                pass.set_vertex_buffer(0, edges.vertices.slice(..));
+                bound = Some(*seed);
+            }
+            pass.set_vertex_buffer(1, chunk.instances.slice(..));
+            pass.draw(0..edges.count, 0..chunk.count);
         }
         RenderCommandResult::Success
     }
@@ -405,6 +493,8 @@ fn queue_batches(
 struct BatchPipeline {
     layout: BindGroupLayoutDescriptor,
     variants: Variants<RenderPipeline, BatchSpecializer>,
+    /// The edges' pipeline (`edge.wgsl`).
+    edge_variants: Variants<RenderPipeline, BatchSpecializer>,
 }
 
 struct BatchSpecializer;
@@ -439,6 +529,9 @@ impl FromWorld for BatchPipeline {
         let shader = world
             .resource::<AssetServer>()
             .load("embedded://cadrs_app/part_batches/batch.wgsl");
+        let edge_shader = world
+            .resource::<AssetServer>()
+            .load("embedded://cadrs_app/part_batches/edge.wgsl");
         let layout = BindGroupLayoutDescriptor::new(
             "part_batches_view_layout",
             &BindGroupLayoutEntries::single(
@@ -505,9 +598,39 @@ impl FromWorld for BatchPipeline {
             }),
             ..default()
         };
+        // The edges: a stroke's corner a vertex (its piece's two ends and which corner), the
+        // same placements, the same target and depth.
+        let mut edge_descriptor = descriptor.clone();
+        edge_descriptor.label = Some("part batch edges".into());
+        edge_descriptor.vertex.shader = edge_shader.clone();
+        edge_descriptor.vertex.buffers[0] = VertexBufferLayout {
+            array_stride: size_of::<EdgeVertex>() as u64,
+            step_mode: VertexStepMode::Vertex,
+            attributes: vec![
+                VertexAttribute {
+                    format: VertexFormat::Float32x3,
+                    offset: 0,
+                    shader_location: 0,
+                },
+                VertexAttribute {
+                    format: VertexFormat::Float32x3,
+                    offset: 12,
+                    shader_location: 1,
+                },
+                VertexAttribute {
+                    format: VertexFormat::Float32x2,
+                    offset: 24,
+                    shader_location: 2,
+                },
+            ],
+        };
+        if let Some(fragment) = edge_descriptor.fragment.as_mut() {
+            fragment.shader = edge_shader;
+        }
         Self {
             layout,
             variants: Variants::new(BatchSpecializer, descriptor),
+            edge_variants: Variants::new(BatchSpecializer, edge_descriptor),
         }
     }
 }

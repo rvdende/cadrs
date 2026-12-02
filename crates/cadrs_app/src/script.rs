@@ -225,6 +225,16 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
     // ([`crate::part_batches`]); `display-levels`, the batches' seeds that have their coarser
     // meshes; `batch-triangles`, the triangles the view draws of the batches now;
     // `mates-unsatisfied`, the mates that don't hold.
+    // `batch-edges`: the pieces of edge the view draws with the batches now (0 where the
+    // batches don't draw their parts' edges).
+    if what == "batch-edges" {
+        let view = crate::part_batches::main_view(world);
+        let batches = world.resource::<crate::part_batches::PartBatches>();
+        return Ok(view.filter(|_| batches.draws_edges()).map_or(0.0, |v| {
+            let scene = batches.scene();
+            scene.edge_pieces(&scene.draws(&v, batches.setting(), batches.coarser())) as f64
+        }));
+    }
     if what == "batched" || what == "display-levels" || what == "batch-triangles" {
         let view = crate::part_batches::main_view(world);
         let batches = world.resource::<crate::part_batches::PartBatches>();
