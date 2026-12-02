@@ -3000,9 +3000,13 @@ fn sync_grid(prefs: Res<LocalPreferences>, mut q: Query<&mut Visibility, With<Gr
 
 /// The origin as Preferences › Interface › Origin says: the bullseye (Dot); the axes alone,
 /// with the bullseye while the origin is hovered or selected (Axes); or nothing (Hidden, also
-/// not picked in the view: [`crate::parts::PartCache::origin_hidden`]).
+/// not picked in the view: [`crate::parts::PartCache::origin_hidden`]). Never on a tab with no
+/// 3D view (a drawing's sheet, a render, a schematic): the model's origin is nowhere there, and
+/// the bullseye sat in the middle of the sheet.
 fn sync_origin(
     prefs: Res<LocalPreferences>,
+    kind: Res<ActiveKind>,
+    eda2d: Res<crate::eda::Eda2d>,
     highlight: Res<PlaneHighlight>,
     selection: Res<Selection>,
     mut cache: ResMut<crate::parts::PartCache>,
@@ -3010,11 +3014,13 @@ fn sync_origin(
 ) {
     let style = prefs.0.origin;
     let marked = highlight.is_hovered(Pick::Origin) || selection.contains(Pick::Origin);
-    let shown = match style {
-        OriginStyle::Hidden => false,
-        OriginStyle::Dot => true,
-        OriginStyle::Axes => marked,
-    };
+    let flat = kind.is_flat() || eda2d.flat();
+    let shown = !flat
+        && match style {
+            OriginStyle::Hidden => false,
+            OriginStyle::Dot => true,
+            OriginStyle::Axes => marked,
+        };
     let vis = if shown {
         Visibility::Inherited
     } else {
@@ -3027,6 +3033,12 @@ fn sync_origin(
     if cache.origin_hidden != hidden {
         cache.origin_hidden = hidden;
     }
+}
+
+/// Whether the origin's bullseye is shown now (scenarios ask: `origin-shown`).
+pub fn origin_shown(world: &mut World) -> bool {
+    let mut q = world.query_filtered::<&Visibility, With<OriginMarker>>();
+    q.iter(world).any(|v| *v != Visibility::Hidden)
 }
 
 /// The origin's axes (Preferences › Interface › Origin › Axes).
