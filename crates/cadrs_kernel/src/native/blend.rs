@@ -3269,14 +3269,28 @@ pub fn chamfer(
         // Rims (whole circles between faces turned about their axes): each contact `d` from
         // the edge in a straight line, in closed form ([`super::rim_blend::rims_chamfer_at`]);
         // exact on a face curving across the rim, where the local chamfer's ball isn't.
-        if !sharp.is_empty()
-            && std::env::var_os("CADRS_NO_RIM_BLEND").is_none()
-            && let Some((out, src)) = super::rim_blend::rims_chamfer_at(&b, body, &sharp, d)
-        {
-            if crate::native::env_flag!("CADRS_BLEND_DEBUG") {
-                eprintln!("chamfer: the rim's in closed form, {d} from the edge");
+        if !sharp.is_empty() && std::env::var_os("CADRS_NO_RIM_BLEND").is_none() {
+            match super::rim_blend::rims_chamfer_at(&b, body, &sharp, d) {
+                Ok((out, src)) => {
+                    if crate::native::env_flag!("CADRS_BLEND_DEBUG") {
+                        eprintln!("chamfer: the rim's in closed form, {d} from the edge");
+                    }
+                    return Ok(Tracked { body: out, src }.into_result(k, body));
+                }
+                // A rim whose chamfer is wider than a face beside it (a countersink beside
+                // a wall): the neighbouring faces trim it. The blend tool cuts it off with
+                // a solid, so its trims are the boolean's exact curves; the local chamfer's
+                // are looser, and has it only where the tool fails.
+                Err(super::rim_blend::NotCut::LeavesFace) => {
+                    if let Ok(r) = chamfer_tool(k, body, edges, opts) {
+                        if crate::native::env_flag!("CADRS_BLEND_DEBUG") {
+                            eprintln!("chamfer: a rim wider than its face, by the blend tool");
+                        }
+                        return Ok(r);
+                    }
+                }
+                Err(super::rim_blend::NotCut::NoRim) => {}
             }
-            return Ok(Tracked { body: out, src }.into_result(k, body));
         }
         if let Some(local) = super::fillet::chamfer_equal_edges(&b, body, &sharp, d) {
             let local = local.and_then(|(out, src)| {
