@@ -58,6 +58,7 @@ impl Plugin for AppliedPlugin {
                 Update,
                 (
                     crate::sheetmetal_ui::sm_flip_arrow_pointer,
+                    follow_loft_body,
                     applied_picks,
                     applied_keys,
                     radius_arrow_pointer,
@@ -349,6 +350,9 @@ pub struct AppliedSession {
     /// P3I.2: which of the Sheet metal model dialog's sections are open (Selections, General,
     /// Material, Relief).
     pub sections: [bool; 4],
+    /// A Loft on its Surface tab: its Profiles take sketch curves and edges too (#390). On
+    /// Solid and Thin a click near a region's outline stays the region's.
+    pub surface: bool,
 }
 
 impl AppliedSession {
@@ -450,11 +454,13 @@ impl AppliedSession {
                 connectors: true,
                 ..none
             },
-            // P3.10 (PS20.1): non-planar faces are profiles too.
+            // P3.10 (PS20.1): non-planar faces are profiles too; sketch curves and edges make
+            // a surface loft through curves (#390).
             AppliedField::Profiles => PickFilter {
                 faces: true,
                 regions: true,
                 sketch_points: true,
+                sketch_curves: self.surface,
                 edges: true,
                 ..none
             },
@@ -1010,6 +1016,25 @@ pub fn edit(world: &mut World, feature: FeatureId) {
     );
 }
 
+/// Keeps [`AppliedSession::surface`] as the Loft being edited is: on its Surface tab or not.
+fn follow_loft_body(session: Option<ResMut<AppliedSession>>, doc: Option<Res<ActiveDocument>>) {
+    let (Some(mut session), Some(doc)) = (session, doc) else {
+        return;
+    };
+    if session.kind != AppliedKind::Loft {
+        return;
+    }
+    let surface = doc
+        .active_element()
+        .and_then(|e| e.feature(session.feature))
+        .is_some_and(|f| {
+            matches!(&f.kind, FeatureKind::Loft(x) if x.body == cadrs_core::document::BodyType::Surface)
+        });
+    if session.surface != surface {
+        session.surface = surface;
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn start(
     world: &mut World,
@@ -1032,6 +1057,7 @@ fn start(
         field,
         show_final: false,
         scope_auto: is_new && kind == AppliedKind::Hole,
+        surface: false,
         // P3I.9: the loft's General open, Material and Relief closed (its help dialog).
         sections: if matches!(kind, AppliedKind::Sm9(_)) {
             [true, true, false, false]
