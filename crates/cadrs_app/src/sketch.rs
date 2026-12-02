@@ -636,17 +636,21 @@ pub fn accept_sketch(world: &mut World) {
         return;
     };
     let name = feature_name(world, &s);
-    let Some(mut doc) = world.get_resource_mut::<ActiveDocument>() else {
-        return;
-    };
-    let valid = doc
-        .doc
-        .element(s.element)
-        .and_then(|e| e.feature(s.feature))
-        .is_some_and(|f| f.is_valid());
+    let valid = world.get_resource::<ActiveDocument>().is_some_and(|doc| {
+        doc.doc
+            .element(s.element)
+            .and_then(|e| e.feature(s.feature))
+            .is_some_and(|f| f.is_valid())
+    });
     if !valid {
         return;
     }
+    // A sketch pattern dialog left open: the part edges it used go first, while they are
+    // still the last undo steps.
+    crate::sketch_pattern::abandon(world);
+    let Some(mut doc) = world.get_resource_mut::<ActiveDocument>() else {
+        return;
+    };
     let label = if s.is_new {
         format!("Insert {name}")
     } else {
@@ -658,6 +662,9 @@ pub fn accept_sketch(world: &mut World) {
 
 /// ✕ / Esc: removes a new sketch or reverts an edit, as an undoable step.
 pub fn cancel_sketch(world: &mut World) {
+    // A sketch pattern dialog left open: the part edges it used go first, while they are
+    // still the last undo steps.
+    crate::sketch_pattern::abandon(world);
     let Some(s) = world.get_resource::<SketchSession>().cloned() else {
         return;
     };

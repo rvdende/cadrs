@@ -1220,6 +1220,7 @@ sketch-pattern-entities = Zu musternde Elemente
 sketch-pattern-entity-count = { $count } ausgewählt
 sketch-pattern-center = Mittelpunkt
 sketch-pattern-edit = Muster bearbeiten
+sketch-pattern-rotate = Instanzen drehen
 sketch-constraint-coincident = Koinzident
 sketch-constraint-concentric = Konzentrisch
 sketch-constraint-parallel = Parallel

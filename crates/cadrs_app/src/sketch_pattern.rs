@@ -68,6 +68,7 @@ impl Plugin for SketchPatternPlugin {
                 (
                     arrow_pointer,
                     follow_tool,
+                    drop_unused_edges,
                     settle_second,
                     sync_dialog,
                     sync_arrows,
@@ -120,6 +121,13 @@ pub struct Draft {
     pub angle: f64,
     /// The angle is the whole span (the usual), not the turn between instances.
     pub equal_spacing: bool,
+    /// The copies are the seed turned (the usual); cleared, they keep its orientation.
+    pub rotate: bool,
+    /// The part edges the first and second directions were picked from
+    /// ([`use_edge_as_direction`]), used again on ✓.
+    pub edges: [Option<(cadrs_sketch::projection::Projected, cadrs_sketch::Link)>; 2],
+    /// The part vertex the centre was picked from ([`use_vertex_as_center`]), used again on ✓.
+    pub vertex: Option<(cadrs_sketch::projection::Projected, cadrs_sketch::Link)>,
 }
 
 impl Draft {
@@ -155,6 +163,9 @@ impl Draft {
             count: 3,
             angle: 360.0,
             equal_spacing: true,
+            rotate: true,
+            edges: [None, None],
+            vertex: None,
         }
     }
 
@@ -175,12 +186,14 @@ impl Draft {
                 count,
                 angle,
                 equal_spacing,
+                rotate,
             } => {
                 d.circular = true;
                 d.center = center;
                 d.count = count;
                 d.angle = angle;
                 d.equal_spacing = equal_spacing;
+                d.rotate = rotate;
             }
         }
         Some(d)
@@ -193,6 +206,7 @@ impl Draft {
                 count: self.count.max(1),
                 angle: self.angle,
                 equal_spacing: self.equal_spacing,
+                rotate: self.rotate,
             }
         } else {
             PatternKind::Linear {
@@ -334,6 +348,17 @@ pub struct PatternTool {
     pub hot: Option<PatternField>,
     /// The tool last frame (a Pattern tool chosen opens the dialog).
     last: SketchTool,
+    /// The part edges and vertices this dialog used (an edge for a direction,
+    /// [`use_edge_as_direction`]; a vertex for the centre, [`use_vertex_as_center`]): those
+    /// the pattern doesn't name are removed when it closes ([`drop_made`]).
+    made: Vec<(cadrs_sketch::projection::Projected, cadrs_sketch::Link)>,
+    /// How many undo steps those uses added, and the history's revision after the last: while
+    /// it is still the revision, they are the last steps, which ✓ squashes into the
+    /// pattern's and closing otherwise undoes. (A count, not an undo length: at the history's
+    /// limit the length stops growing. If anything else happened since, an undo or another
+    /// edit, they are left as steps of their own and unused ones removed by an edit.)
+    used_steps: usize,
+    used_rev: u64,
 }
 
 fn is_pattern_tool(t: SketchTool) -> bool {
@@ -373,6 +398,7 @@ fn follow_tool(
     mut selection: ResMut<SketchSelection>,
     session: Option<Res<SketchSession>>,
     doc: Option<Res<ActiveDocument>>,
+    mut commands: Commands,
 ) {
     let Some(sketch) = session_sketch(session.as_deref(), doc.as_deref()) else {
         state.draft = None;
@@ -449,6 +475,36 @@ fn follow_tool(
         state.draft = Some(draft);
         return;
     }
+    // A line or point this dialog used from a part, picked again: still that edge or vertex.
+    let made_of = |k: Option<cadrs_sketch::Link>| {
+        k.and_then(|k| state.made.iter().find(|(_, l)| *l == k).cloned())
+    };
+    let line_link = |c: CurveRef| match c {
+        CurveRef::Curve(c) => sketch.constraints.values().find_map(|x| match *x {
+            cadrs_sketch::ConstraintOf::Use(CurveRef::Curve(k), l) if k == c => Some(l),
+            _ => None,
+        }),
+        _ => None,
+    };
+    let point_link = |c: PointRef| match c {
+        PointRef::Point(p) => sketch.constraints.values().find_map(|x| match *x {
+            cadrs_sketch::ConstraintOf::Pierce(PointRef::Point(q), l) if q == p => Some(l),
+            _ => None,
+        }),
+        _ => None,
+    };
+    let picked_axis = selection
+        .0
+        .iter()
+        .rev()
+        .find_map(|e| direction_of(sketch, *e))
+        .map(|a| made_of(line_link(a)));
+    let picked_center = selection
+        .0
+        .iter()
+        .rev()
+        .find_map(|e| center_of(sketch, *e))
+        .map(|c| made_of(point_link(c)));
     let Some(draft) = state.draft.as_mut() else {
         return;
     };
@@ -486,10 +542,12 @@ fn follow_tool(
             match (field, axis, pick) {
                 (Field::Direction, Some(a), _) => {
                     draft.first.axis = a;
+                    draft.edges[0] = picked_axis.flatten();
                     done = true;
                 }
                 (Field::SecondDirection, Some(a), _) => {
                     draft.second.axis = a;
+                    draft.edges[1] = picked_axis.flatten();
                     if draft.second.count < 2 {
                         draft.second.count = 2;
                     }
@@ -497,7 +555,18 @@ fn follow_tool(
                 }
                 (Field::Center, _, Some(c)) => {
                     draft.center = c;
+                    draft.vertex = picked_center.flatten();
                     done = true;
+                }
+                // A part vertex: used as a point of the sketch, which is the centre.
+                (Field::Center, _, None) => {
+                    if let Some(link) = selection.0.iter().rev().find_map(|e| match *e {
+                        SketchEntity::Link(l @ cadrs_sketch::Link::Vertex { .. }) => Some(l),
+                        _ => None,
+                    }) {
+                        selection.0.clear();
+                        commands.queue(move |world: &mut World| use_vertex_as_center(world, link));
+                    }
                 }
                 _ => {}
             }
@@ -597,6 +666,12 @@ fn dialog(t: &Theme, d: &Draft) -> impl Bundle {
                     )
                     .checked(d.equal_spacing)
                     .build(&tb),
+                );
+                // Cleared, each copy keeps the original's orientation and only moves round.
+                b.spawn(
+                    OptionRow::new("sketch-pattern-rotate", tr("sketch-pattern-rotate"))
+                        .checked(d.rotate)
+                        .build(&tb),
                 );
             } else {
                 b.spawn(
@@ -729,6 +804,9 @@ fn close(
     for e in q.iter().chain(&q_arrows) {
         commands.entity(e).try_despawn();
     }
+    // (The sketch's ✓ or ✕ took the dialog's uses back before it ended: `abandon`.)
+    state.used_steps = 0;
+    state.made.clear();
 }
 
 /// Back to Select, with nothing selected.
@@ -752,19 +830,429 @@ fn on_accept(ev: On<FeatureDialogAccept>, mut commands: Commands) {
 }
 
 /// ✓: makes, changes or deletes the pattern.
+///
+/// The part edges and vertices picked while the dialog was open were used as soon as they
+/// were picked (so the preview has a line or point to go by). An edge picked and replaced (by
+/// another, a sketch line or axis, a switch to Circular) is removed here, as is everything
+/// used when no pattern comes of it; what the pattern names stays, as one undo step with it.
 pub fn accept(world: &mut World) {
+    let target = world
+        .get_resource::<SketchSession>()
+        .map(|s| (s.element, s.feature));
+    let ours = uses_on_top(world);
+    let mut pushed = 0;
+    // A use undone while the dialog was open (Ctrl+Z): used again.
+    if let Some(target) = target {
+        let (edges, vertex) = world
+            .resource::<PatternTool>()
+            .draft
+            .as_ref()
+            .map(|d| {
+                (
+                    if d.circular {
+                        [None, None]
+                    } else {
+                        d.edges.clone()
+                    },
+                    d.vertex.clone().filter(|_| d.circular),
+                )
+            })
+            .unwrap_or_default();
+        for (second, edge) in [false, true].into_iter().zip(edges) {
+            let Some((shape, link)) = edge else { continue };
+            let Some((line, used)) = use_edge(world, target, shape, link) else {
+                continue;
+            };
+            pushed += usize::from(used);
+            if let Some(d) = world.resource_mut::<PatternTool>().draft.as_mut() {
+                if second {
+                    d.second.axis = CurveRef::Curve(line);
+                } else {
+                    d.first.axis = CurveRef::Curve(line);
+                }
+            }
+        }
+        if let Some((shape, link)) = vertex
+            && let Some((center, used)) = use_vertex(world, target, shape, link)
+        {
+            pushed += usize::from(used);
+            if let Some(d) = world.resource_mut::<PatternTool>().draft.as_mut() {
+                d.center = PointRef::Point(center);
+            }
+        }
+    }
     let op = world
         .resource::<PatternTool>()
         .draft
         .as_ref()
         .and_then(Draft::op);
-    let target = world
-        .get_resource::<SketchSession>()
-        .map(|s| (s.element, s.feature));
-    if let (Some(op), Some(target)) = (op, target) {
-        crate::sketch_tools::execute_now(world, target, op);
+    // An existing pattern accepted as it was opened is no edit (and no undo step).
+    let unchanged = match &op {
+        Some(SketchOp::EditPattern { id, kind }) => crate::sketch_tools::world_sketch(world)
+            .and_then(|s| s.patterns.get(*id))
+            .is_some_and(|p| p.kind == *kind),
+        _ => false,
+    };
+    let made = match (op, target) {
+        (Some(op), Some(target)) if !unchanged => {
+            let label = op.label();
+            let patterns =
+                |world: &World| -> Vec<(PatternId, cadrs_sketch::pattern::SketchPattern)> {
+                    crate::sketch_tools::world_sketch(world)
+                        .map(|s| s.patterns.iter().map(|(k, p)| (k, p.clone())).collect())
+                        .unwrap_or_default()
+                };
+            let before = patterns(world);
+            crate::sketch_tools::execute_now(world, target, op);
+            let after = patterns(world);
+            (before != after).then_some(label)
+        }
+        _ => None,
+    };
+    let used = world.resource::<PatternTool>().used_steps + pushed;
+    match made {
+        Some(label) => {
+            // The uses the pattern doesn't name go; the rest and the pattern undo as one.
+            let removed = remove_unnamed(world);
+            if ours && used > 0 {
+                let mut doc = world.resource_mut::<ActiveDocument>();
+                let mark = doc
+                    .history
+                    .undo_len()
+                    .saturating_sub(used + 1 + usize::from(removed));
+                doc.squash_since(mark, label);
+            }
+        }
+        // No pattern came of it: none of the uses either.
+        None if ours => take_back(world, used),
+        None => {
+            remove_unnamed(world);
+        }
     }
+    clear_uses(world);
     finish(world);
+}
+
+/// True if the dialog's uses are the last undo steps: nothing has happened since the last.
+fn uses_on_top(world: &World) -> bool {
+    let state = world.resource::<PatternTool>();
+    state.used_steps > 0
+        && world
+            .get_resource::<ActiveDocument>()
+            .is_some_and(|d| d.history.revision() == state.used_rev)
+}
+
+fn clear_uses(world: &mut World) {
+    let mut state = world.resource_mut::<PatternTool>();
+    state.used_steps = 0;
+    state.made.clear();
+}
+
+/// Records a use the dialog made (one undo step).
+fn note_use(
+    world: &mut World,
+    shape: cadrs_sketch::projection::Projected,
+    link: cadrs_sketch::Link,
+) {
+    let rev = world.resource::<ActiveDocument>().history.revision();
+    let mut state = world.resource_mut::<PatternTool>();
+    state.used_steps += 1;
+    state.used_rev = rev;
+    if !state.made.iter().any(|(_, l)| *l == link) {
+        state.made.push((shape, link));
+    }
+}
+
+/// Undoes the last `steps` undo steps (the dialog's uses, checked by [`uses_on_top`]) and
+/// forgets them.
+fn take_back(world: &mut World, steps: usize) {
+    if steps == 0 {
+        return;
+    }
+    let mut doc = world.resource_mut::<ActiveDocument>();
+    for _ in 0..steps {
+        if doc.undo().is_none() {
+            break;
+        }
+    }
+    let mark = doc.history.undo_len();
+    doc.discard_since(mark);
+}
+
+/// Removes, as an edit, the lines and points of the dialog's uses that no pattern, dimension
+/// or constraint of the sketch names (beyond the Use or Pierce that holds them). True if an
+/// edit was made.
+fn remove_unnamed(world: &mut World) -> bool {
+    let made: Vec<cadrs_sketch::Link> = world
+        .resource::<PatternTool>()
+        .made
+        .iter()
+        .map(|(_, l)| *l)
+        .collect();
+    let Some(target) = world
+        .get_resource::<SketchSession>()
+        .map(|s| (s.element, s.feature))
+    else {
+        return false;
+    };
+    let Some(s) = crate::sketch_tools::world_sketch(world) else {
+        return false;
+    };
+    let (mut curves, mut points) = (Vec::new(), Vec::new());
+    for link in made {
+        if let Some(c) = used_line(s, link)
+            && !named(s, |c2| c2.uses_curve(c), Some(c), None)
+        {
+            curves.push(c);
+        }
+        if let Some(p) = s.linked_point(link)
+            && !named(s, |c2| c2.uses_point(p), None, Some(p))
+        {
+            points.push(p);
+        }
+    }
+    if curves.is_empty() && points.is_empty() {
+        return false;
+    }
+    let op = SketchOp::Delete {
+        curves,
+        points,
+        dimensions: Vec::new(),
+        constraints: Vec::new(),
+    };
+    crate::sketch_tools::execute_now(world, target, op);
+    true
+}
+
+/// True if anything in the sketch but the link holding it names a used line `c` or point `p`:
+/// a pattern (its seed or copies, an axis, the centre), a dimension, or a constraint.
+fn named(
+    s: &Sketch,
+    constraint_uses: impl Fn(&cadrs_sketch::constraint::Constraint) -> bool,
+    c: Option<CurveId>,
+    p: Option<PointId>,
+) -> bool {
+    let in_pattern = s.patterns.values().any(|x| {
+        c.is_some_and(|c| x.has_curve(c) || x.kind.axes().contains(&CurveRef::Curve(c)))
+            || p.is_some_and(|p| x.has_point(p) || x.kind.center_point() == Some(p))
+    });
+    let in_constraint = s.constraints.values().any(|k| {
+        !matches!(
+            k,
+            cadrs_sketch::ConstraintOf::Use(..) | cadrs_sketch::ConstraintOf::Pierce(..)
+        ) && constraint_uses(k)
+    });
+    let in_dimension = s.dimensions.values().any(|d| {
+        c.is_some_and(|c| d.kind.uses_curve(c)) || p.is_some_and(|p| d.kind.uses_point(p))
+    });
+    in_pattern || in_constraint || in_dimension
+}
+
+/// The dialog closed without ✓ (cancelled, or another tool chosen): its uses are taken back.
+fn drop_unused_edges(world: &mut World) {
+    if world.resource::<PatternTool>().draft.is_some() {
+        return;
+    }
+    drop_made(world);
+}
+
+/// Takes the dialog's uses back: undone while they are the last steps, else removed.
+fn drop_made(world: &mut World) {
+    if world.resource::<PatternTool>().made.is_empty() {
+        return;
+    }
+    if uses_on_top(world) {
+        let steps = world.resource::<PatternTool>().used_steps;
+        take_back(world, steps);
+    } else {
+        remove_unnamed(world);
+    }
+    clear_uses(world);
+}
+
+/// The sketch's own ✓ or ✕ with the dialog open: its uses are taken back first, while they
+/// are still the last undo steps (`sketch::accept_sketch`, `cancel_sketch`).
+pub fn abandon(world: &mut World) {
+    if world.get_resource::<PatternTool>().is_some() {
+        drop_made(world);
+    }
+}
+
+/// The sketch line used from part edge `link` (a Use constraint ties it), if any.
+fn used_line(s: &Sketch, link: cadrs_sketch::Link) -> Option<CurveId> {
+    s.constraints.values().find_map(|c| match *c {
+        cadrs_sketch::ConstraintOf::Use(CurveRef::Curve(k), l)
+            if l == link
+                && s.curves
+                    .get(k)
+                    .is_some_and(|x| matches!(x.kind, CurveKind::Line { .. })) =>
+        {
+            Some(k)
+        }
+        _ => None,
+    })
+}
+
+/// The construction line of part edge `link`: the one the sketch has already, or a new use of
+/// the edge (`true`: an undo step was added).
+fn use_edge(
+    world: &mut World,
+    target: (cadrs_core::ElementId, cadrs_core::FeatureId),
+    shape: cadrs_sketch::projection::Projected,
+    link: cadrs_sketch::Link,
+) -> Option<(CurveId, bool)> {
+    let linked =
+        |world: &World| crate::sketch_tools::world_sketch(world).and_then(|s| used_line(s, link));
+    if let Some(c) = linked(world) {
+        return Some((c, false));
+    }
+    crate::sketch_tools::execute_now(
+        world,
+        target,
+        SketchOp::UseConstruction {
+            items: vec![(shape, link)],
+        },
+    );
+    let c = linked(world);
+    if c.is_none() {
+        warn!("the part edge was not used for the pattern direction");
+    }
+    c.map(|c| (c, true))
+}
+
+/// The sketch point of part vertex `link`: the one the sketch has already, or a new use of the
+/// vertex at `shape` (`true`: an undo step was added).
+fn use_vertex(
+    world: &mut World,
+    target: (cadrs_core::ElementId, cadrs_core::FeatureId),
+    shape: cadrs_sketch::projection::Projected,
+    link: cadrs_sketch::Link,
+) -> Option<(PointId, bool)> {
+    let linked =
+        |world: &World| crate::sketch_tools::world_sketch(world).and_then(|s| s.linked_point(link));
+    if let Some(p) = linked(world) {
+        return Some((p, false));
+    }
+    crate::sketch_tools::execute_now(
+        world,
+        target,
+        SketchOp::UseConstruction {
+            items: vec![(shape, link)],
+        },
+    );
+    let p = linked(world);
+    if p.is_none() {
+        warn!("the part vertex was not used for the pattern centre");
+    }
+    p.map(|p| (p, true))
+}
+
+/// A part vertex picked for a circular pattern's centre: used as a point of the sketch, held
+/// where the vertex is (as the dimension and constraint tools use one), and the centre is that
+/// point. ✓ keeps the use with the pattern ([`accept`]); closing the dialog otherwise takes it
+/// back.
+pub fn use_vertex_as_center(world: &mut World, link: cadrs_sketch::Link) {
+    if !world
+        .resource::<PatternTool>()
+        .draft
+        .as_ref()
+        .is_some_and(|d| d.field == Field::Center)
+    {
+        return;
+    }
+    let Some(s) = world.get_resource::<SketchSession>().cloned() else {
+        return;
+    };
+    let at = {
+        let (Some(doc), Some(cache)) = (
+            world.get_resource::<ActiveDocument>(),
+            world.get_resource::<crate::parts::PartCache>(),
+        ) else {
+            return;
+        };
+        crate::sketch_links::sketch_vertex_at(doc, &s, cache)(link)
+    };
+    let Some(at) = at else {
+        warn!("the part vertex is not in the sketch's view");
+        return;
+    };
+    let shape = cadrs_sketch::projection::Projected::Point(at);
+    let Some((point, used)) = use_vertex(world, (s.element, s.feature), shape.clone(), link) else {
+        return;
+    };
+    if used {
+        note_use(world, shape.clone(), link);
+    }
+    let mut state = world.resource_mut::<PatternTool>();
+    // (A vertex the sketch had used before is a point of the sketch like any other.)
+    let ours = state.made.iter().any(|(_, l)| *l == link);
+    let Some(d) = state.draft.as_mut() else {
+        return;
+    };
+    d.center = PointRef::Point(point);
+    d.vertex = ours.then_some((shape, link));
+    d.field = Field::Entities;
+    let sel = d.selection();
+    world.resource_mut::<SketchSelection>().0 = sel;
+}
+
+/// A part edge picked for the direction field being filled (`sketch_links`, which finds the
+/// straight edges under the pointer): it is used as a construction line, linked to the edge
+/// (as the dimension tool uses an edge it measures to), and the direction is that line. An
+/// edge the sketch used already is the line it made. ✓ keeps the use with the pattern
+/// ([`accept`]); closing the dialog otherwise takes it back.
+pub fn use_edge_as_direction(
+    world: &mut World,
+    shape: cadrs_sketch::projection::Projected,
+    link: cadrs_sketch::Link,
+) {
+    let Some(field) = world
+        .resource::<PatternTool>()
+        .draft
+        .as_ref()
+        .map(|d| d.field)
+    else {
+        return;
+    };
+    if !matches!(field, Field::Direction | Field::SecondDirection) {
+        return;
+    }
+    let Some(target) = world
+        .get_resource::<SketchSession>()
+        .map(|s| (s.element, s.feature))
+    else {
+        return;
+    };
+    let Some((line, used)) = use_edge(world, target, shape.clone(), link) else {
+        return;
+    };
+    if used {
+        note_use(world, shape.clone(), link);
+    }
+    let mut state = world.resource_mut::<PatternTool>();
+    // (An edge the sketch had used before is a line of the sketch like any other; one this
+    // dialog used is its edge, picked again.)
+    let edge = state.made.iter().find(|(_, l)| *l == link).cloned();
+    let Some(d) = state.draft.as_mut() else {
+        return;
+    };
+    match field {
+        Field::Direction => {
+            d.first.axis = CurveRef::Curve(line);
+            d.edges[0] = edge;
+        }
+        _ => {
+            d.second.axis = CurveRef::Curve(line);
+            d.edges[1] = edge;
+            if d.second.count < 2 {
+                d.second.count = 2;
+            }
+        }
+    }
+    // Back to the entities, selected again.
+    d.field = Field::Entities;
+    let sel = d.selection();
+    world.resource_mut::<SketchSelection>().0 = sel;
 }
 
 fn on_cancel(ev: On<FeatureDialogCancel>, mut commands: Commands) {
@@ -821,7 +1309,8 @@ fn on_number(ev: On<NumberFieldCommit>, q: Query<&Name>, mut state: ResMut<Patte
     }
 }
 
-/// An option ticked or cleared: Centered (each direction's) and Equal spacing.
+/// An option ticked or cleared: Centered (each direction's), Equal spacing and Rotate
+/// instances.
 fn on_checkbox(ev: On<CheckboxChange>, q: Query<&Name>, mut state: ResMut<PatternTool>) {
     let Ok(name) = q.get(ev.entity) else {
         return;
@@ -833,6 +1322,7 @@ fn on_checkbox(ev: On<CheckboxChange>, q: Query<&Name>, mut state: ResMut<Patter
         "sketch-pattern-centered-checkbox" => d.first.centered = ev.checked,
         "sketch-pattern-centered-2-checkbox" => d.second.centered = ev.checked,
         "sketch-pattern-equal-spacing-checkbox" => d.set_equal_spacing(ev.checked),
+        "sketch-pattern-rotate-checkbox" => d.rotate = ev.checked,
         _ => {}
     }
 }
@@ -884,9 +1374,18 @@ fn on_remove(
             d.points.clear();
             selection.0.clear();
         }
-        "sketch-pattern-direction" => d.first.axis = CurveRef::XAxis,
-        "sketch-pattern-direction-2" => d.second.count = 1,
-        "sketch-pattern-center" => d.center = PointRef::Origin,
+        "sketch-pattern-direction" => {
+            d.first.axis = CurveRef::XAxis;
+            d.edges[0] = None;
+        }
+        "sketch-pattern-direction-2" => {
+            d.second.count = 1;
+            d.edges[1] = None;
+        }
+        "sketch-pattern-center" => {
+            d.center = PointRef::Origin;
+            d.vertex = None;
+        }
         _ => {}
     }
 }
@@ -1488,7 +1987,7 @@ mod tests {
     /// the seed, the angle is the whole span), go into the pattern, and come back when the
     /// dialog opens on it.
     #[test]
-    fn the_draft_keeps_centered_and_equal_spacing() {
+    fn the_draft_keeps_its_options() {
         let mut s = Sketch::new();
         SketchOp::AddCircle {
             center: Vec2::new(10.0, 0.0),
@@ -1531,5 +2030,15 @@ mod tests {
         let back = Draft::of_pattern(&s, id).unwrap();
         assert!(back.circular && !back.equal_spacing);
         assert_eq!(back.kind(), s.patterns[id].kind);
+
+        // Rotate instances is on for a new pattern, and cleared it stays cleared when the
+        // pattern is opened again.
+        assert!(back.rotate);
+        let mut k = back;
+        k.rotate = false;
+        k.op().unwrap().apply(&mut s).unwrap();
+        let again = Draft::of_pattern(&s, id).unwrap();
+        assert!(!again.rotate);
+        assert_eq!(again.kind(), s.patterns[id].kind);
     }
 }

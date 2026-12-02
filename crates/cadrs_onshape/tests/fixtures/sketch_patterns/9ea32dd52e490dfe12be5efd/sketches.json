@@ -1,0 +1,1037 @@
+{
+ "jsonType": "BTSketchInfo",
+ "sketches": [
+  {
+   "jsonType": "BTSketchInfoEntry",
+   "name": "Sketch 3",
+   "featureId": "Fo7qsb0z0cp78dN_0",
+   "sketchMatrix": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "sketchSolveStatus": "UNDERDEFINED",
+   "featuresUsingSketch": [],
+   "entities": [
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "AbdLkEx48USr.bottom.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.06638526916503906,
+      "x": 0.0668441578745842
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "AbdLkEx48USr.bottom.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.06638526916503906,
+      "x": 0.05965496972203255
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "AbdLkEx48USr.bottom",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "endParameter": 0.0035945940762758255,
+     "startParameter": -0.0035945940762758255,
+     "startPointId": "AbdLkEx48USr.bottom.start",
+     "endPointId": "AbdLkEx48USr.bottom.end",
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": -0.06638526916503906,
+       "x": 0.06324956379830837
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.0,
+       "x": -1.0
+      }
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "AbdLkEx48USr.top.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.057666461914777756,
+      "x": 0.0668441578745842
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "AbdLkEx48USr.top.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.057666461914777756,
+      "x": 0.05965496972203255
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "AbdLkEx48USr.top",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "endParameter": 0.0035945940762758255,
+     "startParameter": -0.0035945940762758255,
+     "startPointId": "AbdLkEx48USr.top.start",
+     "endPointId": "AbdLkEx48USr.top.end",
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": -0.057666461914777756,
+       "x": 0.06324956379830837
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.0,
+       "x": -1.0
+      }
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "AbdLkEx48USr.left.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.06638526916503906,
+      "x": 0.0668441578745842
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "AbdLkEx48USr.left.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.057666461914777756,
+      "x": 0.0668441578745842
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "AbdLkEx48USr.left",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "endParameter": 0.004359403625130653,
+     "startParameter": -0.004359403625130653,
+     "startPointId": "AbdLkEx48USr.left.start",
+     "endPointId": "AbdLkEx48USr.left.end",
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": -0.06202586553990841,
+       "x": 0.0668441578745842
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 1.0,
+       "x": 0.0
+      }
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "AbdLkEx48USr.right.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.06638526916503906,
+      "x": 0.05965496972203255
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "AbdLkEx48USr.right.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.057666461914777756,
+      "x": 0.05965496972203255
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "AbdLkEx48USr.right",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "endParameter": 0.004359403625130653,
+     "startParameter": -0.004359403625130653,
+     "startPointId": "AbdLkEx48USr.right.start",
+     "endPointId": "AbdLkEx48USr.right.end",
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": -0.06202586553990841,
+       "x": 0.05965496972203255
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 1.0,
+       "x": 0.0
+      }
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.0.1.0.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.06638526916503906,
+      "x": 0.09184415787458419
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.0.1.0.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.057666461914777756,
+      "x": 0.09184415787458419
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.0.1.0",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "endParameter": 0.004359403625130653,
+     "startParameter": -0.004359403625130653,
+     "startPointId": "CwDOcCnB5s2f.0.1.0.start",
+     "endPointId": "CwDOcCnB5s2f.0.1.0.end",
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": -0.06202586553990841,
+       "x": 0.09184415787458419
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 1.0,
+       "x": 0.0
+      }
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.1.1.0.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.06638526916503906,
+      "x": 0.08465496972203254
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.1.1.0.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.057666461914777756,
+      "x": 0.08465496972203254
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.1.1.0",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "endParameter": 0.004359403625130653,
+     "startParameter": -0.004359403625130653,
+     "startPointId": "CwDOcCnB5s2f.1.1.0.start",
+     "endPointId": "CwDOcCnB5s2f.1.1.0.end",
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": -0.06202586553990841,
+       "x": 0.08465496972203254
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 1.0,
+       "x": 0.0
+      }
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.2.1.0.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.06638526916503906,
+      "x": 0.09184415787458419
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.2.1.0.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.06638526916503906,
+      "x": 0.08465496972203254
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.2.1.0",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "endParameter": 0.0035945940762758255,
+     "startParameter": -0.0035945940762758255,
+     "startPointId": "CwDOcCnB5s2f.2.1.0.start",
+     "endPointId": "CwDOcCnB5s2f.2.1.0.end",
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": -0.06638526916503906,
+       "x": 0.08824956379830837
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.0,
+       "x": -1.0
+      }
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.3.1.0.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.057666461914777756,
+      "x": 0.09184415787458419
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.3.1.0.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.057666461914777756,
+      "x": 0.08465496972203254
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.3.1.0",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "endParameter": 0.0035945940762758255,
+     "startParameter": -0.0035945940762758255,
+     "startPointId": "CwDOcCnB5s2f.3.1.0.start",
+     "endPointId": "CwDOcCnB5s2f.3.1.0.end",
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": -0.057666461914777756,
+       "x": 0.08824956379830837
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.0,
+       "x": -1.0
+      }
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.0.2.0.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.06638526916503906,
+      "x": 0.11684415787458419
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.0.2.0.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.057666461914777756,
+      "x": 0.11684415787458419
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.0.2.0",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "endParameter": 0.004359403625130653,
+     "startParameter": -0.004359403625130653,
+     "startPointId": "CwDOcCnB5s2f.0.2.0.start",
+     "endPointId": "CwDOcCnB5s2f.0.2.0.end",
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": -0.06202586553990841,
+       "x": 0.11684415787458419
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 1.0,
+       "x": 0.0
+      }
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.1.2.0.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.06638526916503906,
+      "x": 0.10965496972203254
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.1.2.0.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.057666461914777756,
+      "x": 0.10965496972203254
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.1.2.0",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "endParameter": 0.004359403625130653,
+     "startParameter": -0.004359403625130653,
+     "startPointId": "CwDOcCnB5s2f.1.2.0.start",
+     "endPointId": "CwDOcCnB5s2f.1.2.0.end",
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": -0.06202586553990841,
+       "x": 0.10965496972203254
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 1.0,
+       "x": 0.0
+      }
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.2.2.0.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.06638526916503906,
+      "x": 0.11684415787458419
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.2.2.0.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.06638526916503906,
+      "x": 0.10965496972203254
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.2.2.0",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "endParameter": 0.0035945940762758255,
+     "startParameter": -0.0035945940762758255,
+     "startPointId": "CwDOcCnB5s2f.2.2.0.start",
+     "endPointId": "CwDOcCnB5s2f.2.2.0.end",
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": -0.06638526916503906,
+       "x": 0.11324956379830836
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.0,
+       "x": -1.0
+      }
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.3.2.0.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.057666461914777756,
+      "x": 0.11684415787458419
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.3.2.0.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.057666461914777756,
+      "x": 0.10965496972203254
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.3.2.0",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "endParameter": 0.0035945940762758255,
+     "startParameter": -0.0035945940762758255,
+     "startPointId": "CwDOcCnB5s2f.3.2.0.start",
+     "endPointId": "CwDOcCnB5s2f.3.2.0.end",
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": -0.057666461914777756,
+       "x": 0.11324956379830836
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.0,
+       "x": -1.0
+      }
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.direction1.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.06638526916503906,
+      "x": 0.0668441578745842
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.direction1.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.06638526916503906,
+      "x": 0.09184415787458419
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "CwDOcCnB5s2f.direction1",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": true,
+     "entitySolveStatus": "UNDERDEFINED",
+     "endParameter": 0.012499999999999997,
+     "startParameter": -0.012499999999999997,
+     "startPointId": "CwDOcCnB5s2f.direction1.start",
+     "endPointId": "CwDOcCnB5s2f.direction1.end",
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": -0.06638526916503906,
+       "x": 0.0793441578745842
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.0,
+       "x": 1.0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "jsonType": "BTSketchInfoEntry",
+   "name": "Sketch 1",
+   "featureId": "FB3HmADluSm4Jyg_0",
+   "sketchMatrix": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "sketchSolveStatus": "UNDERDEFINED",
+   "featuresUsingSketch": [],
+   "entities": [
+    {
+     "jsonType": "BTSketchCurveInfo",
+     "sketchEntityId": "fMCluv2YdRPc",
+     "sketchEntityType": "skCircle",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "geometry": {
+      "clockWise": false,
+      "center2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.03533409535884857,
+       "x": 0.02340310625731945
+      },
+      "radius": 0.008718803524971008
+     },
+     "centerId": "fMCluv2YdRPc.center"
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "fMCluv2YdRPc.center",
+     "sketchEntityType": "skPoint",
+     "isConstruction": true,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.03533409535884857,
+      "x": 0.02340310625731945
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "iOGLmIrSSYgj.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.025085678324103355,
+      "x": 0.04359401762485504
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "iOGLmIrSSYgj.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.04405289888381958,
+      "x": 0.04650028422474861
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "iOGLmIrSSYgj",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "endParameter": 0.009594293112452041,
+     "startParameter": -0.009594293112452041,
+     "startPointId": "iOGLmIrSSYgj.start",
+     "endPointId": "iOGLmIrSSYgj.end",
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.03456928860396147,
+       "x": 0.045047150924801826
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.9884636803048804,
+       "x": 0.15145808898217028
+      }
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveInfo",
+     "sketchEntityId": "WL0fgK6tniE5.0.1.0",
+     "sketchEntityType": "skCircle",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "geometry": {
+      "clockWise": false,
+      "center2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.002600636866880921,
+       "x": -0.04230177732916442
+      },
+      "radius": 0.008718803524971008
+     },
+     "centerId": "WL0fgK6tniE5.0.1.0.center"
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "WL0fgK6tniE5.0.1.0.center",
+     "sketchEntityType": "skPoint",
+     "isConstruction": true,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.002600636866880921,
+      "x": -0.04230177732916442
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "WL0fgK6tniE5.1.1.0.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.025210687554099352,
+      "x": -0.04352184351226566
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "WL0fgK6tniE5.1.1.0.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.0182439779799193,
+      "x": -0.06140107165610919
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "WL0fgK6tniE5.1.1.0",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "endParameter": 0.009594293112452041,
+     "startParameter": -0.009594293112452041,
+     "startPointId": "WL0fgK6tniE5.1.1.0.start",
+     "endPointId": "WL0fgK6tniE5.1.1.0.end",
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.021727332767009326,
+       "x": -0.052461457584187424
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": -0.3630652874852366,
+       "x": -0.9317637023533717
+      }
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveInfo",
+     "sketchEntityId": "WL0fgK6tniE5.0.2.0",
+     "sketchEntityType": "skCircle",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "geometry": {
+      "clockWise": false,
+      "center2d": {
+       "btType": "BTVector2d-1812",
+       "y": -0.037934732225729496,
+       "x": 0.01889867107184495
+      },
+      "radius": 0.008718803524971008
+     },
+     "centerId": "WL0fgK6tniE5.0.2.0.center"
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "WL0fgK6tniE5.0.2.0.center",
+     "sketchEntityType": "skPoint",
+     "isConstruction": true,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.037934732225729496,
+      "x": 0.01889867107184495
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "WL0fgK6tniE5.1.2.0.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.0502963658782027,
+      "x": -7.217411258939911e-05
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "WL0fgK6tniE5.1.2.0.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.06229687686373887,
+      "x": 0.014900787431360559
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "WL0fgK6tniE5.1.2.0",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "endParameter": 0.009594293112452041,
+     "startParameter": -0.009594293112452041,
+     "startPointId": "WL0fgK6tniE5.1.2.0.start",
+     "endPointId": "WL0fgK6tniE5.1.2.0.end",
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": -0.05629662137097079,
+       "x": 0.00741430665938558
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": -0.6253983928196442,
+       "x": 0.780305613371201
+      }
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "WL0fgK6tniE5.center",
+     "sketchEntityType": "skPoint",
+     "isConstruction": true,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.0,
+      "x": 0.0
+     }
+    }
+   ]
+  },
+  {
+   "jsonType": "BTSketchInfoEntry",
+   "name": "Sketch 2",
+   "featureId": "FlfxB6Bw92FDgx6_0",
+   "sketchMatrix": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "sketchSolveStatus": "UNDERDEFINED",
+   "featuresUsingSketch": [],
+   "entities": [
+    {
+     "jsonType": "BTSketchCurveInfo",
+     "sketchEntityId": "5rVUfSjTLQp5",
+     "sketchEntityType": "skCircle",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "geometry": {
+      "clockWise": false,
+      "center2d": {
+       "btType": "BTVector2d-1812",
+       "y": -0.048947665840387344,
+       "x": -0.04634731262922287
+      },
+      "radius": 0.004435885697603226
+     },
+     "centerId": "5rVUfSjTLQp5.center"
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "5rVUfSjTLQp5.center",
+     "sketchEntityType": "skPoint",
+     "isConstruction": true,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.048947665840387344,
+      "x": -0.04634731262922287
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveInfo",
+     "sketchEntityId": "NhuKQTveAPs5.0.1.0",
+     "sketchEntityType": "skCircle",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "geometry": {
+      "clockWise": false,
+      "center2d": {
+       "btType": "BTVector2d-1812",
+       "y": -0.015664117213852687,
+       "x": 0.06556357838833865
+      },
+      "radius": 0.004435885697603226
+     },
+     "centerId": "NhuKQTveAPs5.0.1.0.center"
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "NhuKQTveAPs5.0.1.0.center",
+     "sketchEntityType": "skPoint",
+     "isConstruction": true,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.015664117213852687,
+      "x": 0.06556357838833865
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveInfo",
+     "sketchEntityId": "NhuKQTveAPs5.0.2.0",
+     "sketchEntityType": "skCircle",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "geometry": {
+      "clockWise": false,
+      "center2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.06461178305424004,
+       "x": -0.019216265759115753
+      },
+      "radius": 0.004435885697603226
+     },
+     "centerId": "NhuKQTveAPs5.0.2.0.center"
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "NhuKQTveAPs5.0.2.0.center",
+     "sketchEntityType": "skPoint",
+     "isConstruction": true,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.06461178305424004,
+      "x": -0.019216265759115753
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "NhuKQTveAPs5.center",
+     "sketchEntityType": "skPoint",
+     "isConstruction": true,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.0,
+      "x": 0.0
+     }
+    }
+   ]
+  }
+ ],
+ "unreportedSketches": {}
+}

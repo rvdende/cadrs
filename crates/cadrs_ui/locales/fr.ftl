@@ -1220,6 +1220,7 @@ sketch-pattern-entities = Entités à répéter
 sketch-pattern-entity-count = Sélection : { $count }
 sketch-pattern-center = Point central
 sketch-pattern-edit = Modifier la répétition
+sketch-pattern-rotate = Faire pivoter les instances
 sketch-constraint-coincident = Coïncidence
 sketch-constraint-concentric = Concentricité
 sketch-constraint-parallel = Parallélisme

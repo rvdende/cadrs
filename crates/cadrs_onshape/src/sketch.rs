@@ -2649,7 +2649,7 @@ impl Ctx<'_> {
             // direction too), each row of points equally spaced along its construction line, the
             // rows' lines alike. (The step is the pattern's own direction line, already tied to
             // a seed and its first copy.)
-            "LINEAR_PATTERN"
+            "LINEAR_PATTERN" | "CIRCULAR_PATTERN"
                 if c["entityId"]
                     .as_str()
                     .is_some_and(|k| self.native.contains(k)) =>
@@ -3010,8 +3010,9 @@ impl Ctx<'_> {
     }
 }
 
-/// A sketch Linear pattern's instances: `localInstance<entity>,<i>,<j>` → its entity id, with
-/// the pattern's counts.
+/// A sketch pattern's instances: `localInstance<entity>,<i>,<j>` (a Linear pattern's) or
+/// `localInstance<entity>,<i>` (a Circular one's, `j` 0) → its entity id, with the pattern's
+/// counts.
 fn pattern_instances(
     c: &Value,
 ) -> (
@@ -3024,14 +3025,22 @@ fn pattern_instances(
     for p in c["parameters"].as_array().into_iter().flatten() {
         let pid = p["parameterId"].as_str().unwrap_or_default();
         if let Some(rest) = pid.strip_prefix("localInstance")
-            && let [g, i, j] = rest
+            && let Some(v) = p["value"].as_str()
+        {
+            match rest
                 .split(',')
                 .filter_map(|x| x.parse::<usize>().ok())
                 .collect::<Vec<_>>()
                 .as_slice()
-            && let Some(v) = p["value"].as_str()
-        {
-            out.insert((*g, *i, *j), v.to_string());
+            {
+                [g, i, j] => {
+                    out.insert((*g, *i, *j), v.to_string());
+                }
+                [g, i] => {
+                    out.insert((*g, *i, 0), v.to_string());
+                }
+                _ => {}
+            }
         }
         let n = || {
             p["expression"]
@@ -3045,6 +3054,14 @@ fn pattern_instances(
             "patternc2" => counts.1 = n(),
             _ => {}
         }
+    }
+    // A count that is not a plain number (a variable, `#n`, or an expression of them): the
+    // instances say it, as the last one's index.
+    if counts.0 == 0 {
+        counts.0 = out.keys().map(|k| k.1 + 1).max().unwrap_or(0);
+    }
+    if counts.1 == 0 {
+        counts.1 = out.keys().map(|k| k.2 + 1).max().unwrap_or(0);
     }
     (out, counts.0, counts.1)
 }
@@ -3112,9 +3129,9 @@ fn pattern_lines(
     Ok(out)
 }
 
-/// A sketch Linear pattern that can be a native cadrs one (#346): every instance a curve, each
-/// copy where the seed moved `i` steps along the first direction and `j` along the second puts
-/// it.
+/// A sketch pattern that can be a native cadrs one (#346): every instance a curve, each copy
+/// where its slot puts the seed (a Linear pattern's `i` steps along the first direction and `j`
+/// along the second, a Circular one's turned `i` steps round the centre).
 #[derive(Debug, Clone)]
 struct NativePattern {
     /// The constraint's entity id.
@@ -3123,24 +3140,41 @@ struct NativePattern {
     seeds: Vec<(String, CurveId)>,
     /// Each copy: its Onshape id, its seed's, and its slot.
     copies: Vec<(String, String, i32, i32)>,
-    d1: Vec2,
-    n1: u32,
-    d2: Option<(Vec2, u32)>,
+    placement: Placement,
 }
 
-/// The sketch Linear patterns of `feature` that can be native ([`NativePattern`]).
+#[derive(Debug, Clone)]
+enum Placement {
+    Linear {
+        d1: Vec2,
+        n1: u32,
+        d2: Option<(Vec2, u32)>,
+    },
+    /// Round the pattern's own centre point (Onshape's `localPivot`), `step` radians
+    /// (anticlockwise in the cadrs sketch) from one instance to the next; `full`: spread over a
+    /// whole turn (Onshape's pattern not `openPattern`).
+    Circular {
+        center: PointId,
+        count: u32,
+        step: f64,
+        full: bool,
+    },
+}
+
+/// The sketch Linear and Circular patterns of `feature` that can be native
+/// ([`NativePattern`]).
 fn native_patterns(g: &Sketch, feature: &Value, map: &SketchMap) -> Vec<NativePattern> {
     let mut out = Vec::new();
-    for c in feature["constraints"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|c| c["constraintType"].as_str() == Some("LINEAR_PATTERN"))
-    {
+    for c in feature["constraints"].as_array().into_iter().flatten() {
         let Some(key) = c["entityId"].as_str() else {
             continue;
         };
-        if let Some(n) = native_pattern(g, c, map) {
+        let n = match c["constraintType"].as_str() {
+            Some("LINEAR_PATTERN") => native_pattern(g, c, map),
+            Some("CIRCULAR_PATTERN") => native_circular(g, c, map),
+            _ => continue,
+        };
+        if let Some(n) = n {
             out.push(NativePattern {
                 key: key.to_string(),
                 ..n
@@ -3148,6 +3182,113 @@ fn native_patterns(g: &Sketch, feature: &Value, map: &SketchMap) -> Vec<NativePa
         }
     }
     out
+}
+
+/// The curve groups of a pattern's instances (`localInstance<g>,…`), each a seed curve; `None`
+/// if a group is something else than a curve or one of a seed curve's own points
+/// (`<curve>.start`), which the curves' copies cover.
+fn curve_groups(
+    instances: &std::collections::BTreeMap<(usize, usize, usize), String>,
+    map: &SketchMap,
+) -> Option<Vec<usize>> {
+    let all: std::collections::BTreeSet<usize> = instances.keys().map(|k| k.0).collect();
+    let seed_oids: Vec<&String> = all
+        .iter()
+        .filter_map(|g| instances.get(&(*g, 0, 0)))
+        .collect();
+    let mut groups = Vec::new();
+    for &grp in &all {
+        let oid = instances.get(&(grp, 0, 0))?;
+        if map.curves.contains_key(oid) {
+            groups.push(grp);
+        } else {
+            let (base, _) = oid.rsplit_once('.')?;
+            if !seed_oids.iter().any(|o| o.as_str() == base) {
+                return None;
+            }
+        }
+    }
+    (!groups.is_empty()).then_some(groups)
+}
+
+/// An Onshape circular sketch pattern as a native one: round its centre point, each copy its
+/// seed turned `i` steps (Onshape turns the copies with the pattern, as cadrs does). The step
+/// is read off the solved copies (Onshape keeps no angle: a closed pattern spreads its
+/// instances over a whole turn, an open one's angle is a dimension of its own), and every copy
+/// must lie where it puts it.
+fn native_circular(g: &Sketch, c: &Value, map: &SketchMap) -> Option<NativePattern> {
+    let (instances, n, _) = pattern_instances(c);
+    if n < 2 {
+        return None;
+    }
+    let pivot = c["parameters"]
+        .as_array()?
+        .iter()
+        .find(|p| p["parameterId"] == "localPivot")?["value"]
+        .as_str()?;
+    let center = *map.points.get(pivot)?;
+    let at = g.points.get(center)?.pos;
+    let open = c["parameters"]
+        .as_array()?
+        .iter()
+        .find(|p| p["parameterId"] == "openPattern")
+        .and_then(|p| p["value"].as_bool())
+        .unwrap_or(false);
+    let groups = curve_groups(&instances, map)?;
+    let curve = |oid: &String| map.curves.get(oid).copied();
+    let pts = |k: CurveId| -> Vec<Vec2> { g.curve_points(k).iter().map(|p| g.pos(*p)).collect() };
+    let turn = |p: Vec2, a: f64| -> Vec2 {
+        let (s, c) = a.sin_cos();
+        let v = p - at;
+        at + Vec2::new(v.x * c - v.y * s, v.x * s + v.y * c)
+    };
+    // The step: from the seed's first point not on the centre to its first copy's.
+    let first = groups[0];
+    let seed0 = pts(curve(instances.get(&(first, 0, 0))?)?);
+    let copy1 = pts(curve(instances.get(&(first, 1, 0))?)?);
+    let k = seed0.iter().position(|p| p.distance(at) > 1e-9)?;
+    let (a, b) = (seed0[k] - at, *copy1.get(k)? - at);
+    let step = a.cross(b).atan2(a.dot(b));
+    if step.abs() < 1e-9 {
+        return None;
+    }
+    // A closed pattern spreads its instances over a whole turn.
+    let full = !open && (step.abs() * n as f64 - std::f64::consts::TAU).abs() < 1e-6;
+    if !open && !full {
+        return None;
+    }
+    let mut seeds = Vec::new();
+    let mut copies = Vec::new();
+    for &grp in &groups {
+        let seed_oid = instances.get(&(grp, 0, 0))?;
+        let seed = curve(seed_oid)?;
+        let sp = pts(seed);
+        seeds.push((seed_oid.clone(), seed));
+        for i in 1..n {
+            let oid = instances.get(&(grp, i, 0))?;
+            let cp = pts(curve(oid)?);
+            if cp.len() != sp.len()
+                || cp
+                    .iter()
+                    .zip(&sp)
+                    .any(|(p, q)| p.distance(turn(*q, step * i as f64)) > 1e-6)
+            {
+                return None;
+            }
+            copies.push((oid.clone(), seed_oid.clone(), i as i32, 0));
+        }
+    }
+    Some(NativePattern {
+        key: String::new(),
+        seeds,
+        copies,
+        placement: Placement::Circular {
+            center,
+            count: n as u32,
+            step,
+            full,
+        },
+    })
 }
 
 fn native_pattern(g: &Sketch, c: &Value, map: &SketchMap) -> Option<NativePattern> {
@@ -3158,26 +3299,8 @@ fn native_pattern(g: &Sketch, c: &Value, map: &SketchMap) -> Option<NativePatter
     }
     let curve = |oid: &String| map.curves.get(oid).copied();
     let pts = |k: CurveId| -> Vec<Vec2> { g.curve_points(k).iter().map(|p| g.pos(*p)).collect() };
-    // The groups of curves; a group of a seed curve's own ends (`<curve>.start`) is covered by
-    // the curves' copies, another point can't be a native pattern's.
-    let all: std::collections::BTreeSet<usize> = instances.keys().map(|k| k.0).collect();
-    let seed_oids: Vec<&String> = all
-        .iter()
-        .filter_map(|g| instances.get(&(*g, 0, 0)))
-        .collect();
-    let mut groups = Vec::new();
-    for &grp in &all {
-        let oid = instances.get(&(grp, 0, 0))?;
-        if curve(oid).is_some() {
-            groups.push(grp);
-        } else {
-            let (base, _) = oid.rsplit_once('.')?;
-            if !seed_oids.iter().any(|o| o.as_str() == base) {
-                return None;
-            }
-        }
-    }
-    let first = *groups.first()?;
+    let groups = curve_groups(&instances, map)?;
+    let first = groups[0];
     let seed0 = curve(instances.get(&(first, 0, 0))?)?;
     let step = |i: usize, j: usize| -> Option<Vec2> {
         let k = curve(instances.get(&(first, i, j))?)?;
@@ -3240,9 +3363,7 @@ fn native_pattern(g: &Sketch, c: &Value, map: &SketchMap) -> Option<NativePatter
         key: String::new(),
         seeds,
         copies,
-        d1,
-        n1: n_1,
-        d2,
+        placement: Placement::Linear { d1, n1: n_1, d2 },
     })
 }
 
@@ -3312,17 +3433,40 @@ fn make_native(
             centered: false,
         })
     };
-    let first = direction(n.d1, n.n1)?;
-    let second = match n.d2 {
-        Some((d, c)) => Some(direction(d, c)?),
-        None => None,
+    let kind = match n.placement {
+        Placement::Linear { d1, n1, d2 } => {
+            let first = direction(d1, n1)?;
+            let second = match d2 {
+                Some((d, c)) => Some(direction(d, c)?),
+                None => None,
+            };
+            PatternKind::Linear { first, second }
+        }
+        // Equal spacing over the whole turn, or over the open pattern's span.
+        Placement::Circular {
+            center,
+            count,
+            step,
+            full,
+        } => PatternKind::Circular {
+            center: cadrs_sketch::PointRef::Point(center),
+            count,
+            angle: if full {
+                360f64.copysign(step)
+            } else {
+                (step * (count - 1) as f64).to_degrees()
+            },
+            equal_spacing: true,
+            // (Onshape turns the copies with the pattern.)
+            rotate: true,
+        },
     };
     let seeds: Vec<CurveId> = n.seeds.iter().map(|x| x.1).collect();
     s.run(&EditSketch {
         element: el,
         feature: id,
         op: SketchOp::AddPattern {
-            kind: PatternKind::Linear { first, second },
+            kind,
             curves: seeds.clone(),
             points: Vec::new(),
         },

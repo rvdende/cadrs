@@ -1220,6 +1220,7 @@ sketch-pattern-entities = 要阵列的实体
 sketch-pattern-entity-count = 已选择 { $count } 个
 sketch-pattern-center = 中心点
 sketch-pattern-edit = 编辑阵列
+sketch-pattern-rotate = 旋转实例
 sketch-constraint-coincident = 重合
 sketch-constraint-concentric = 同心
 sketch-constraint-parallel = 平行

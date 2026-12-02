@@ -1220,6 +1220,7 @@ sketch-pattern-entities = 패턴할 엔티티
 sketch-pattern-entity-count = { $count }개 선택됨
 sketch-pattern-center = 중심점
 sketch-pattern-edit = 패턴 편집
+sketch-pattern-rotate = 인스턴스 회전
 sketch-constraint-coincident = 일치
 sketch-constraint-concentric = 동심
 sketch-constraint-parallel = 평행
