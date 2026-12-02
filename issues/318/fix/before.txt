@@ -1,0 +1,10 @@
+With crates/cadrs_core/src/{section,rebuild,views}.rs as at e237ca09 (before #423), the frames sample:
+
+Frames
+  section at x=840.0: Err("Section cut failed: operation failed: the result is empty")
+  section at x=-15.0: Err("Section cut failed: operation failed: the result is empty")
+  section at x=853.0: Err("Section cut failed: operation failed: the result is empty")
+2020 workbench
+  section at x=400.0: Err("Section cut failed: operation failed: the result is empty")
+  section at x=-5.0: Err("Section cut failed: operation failed: the result is empty")
+  section at x=413.0: Err("Section cut failed: operation failed: the result is empty")
