@@ -11,9 +11,15 @@ use cadrs_onshape::{Options, import_document};
 use cadrs_sketch::pattern::PatternKind;
 use cadrs_sketch::{CurveKind, Sketch, Vec2};
 
+fn fixture() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sketch_patterns")
+}
+
 fn sketches() -> Vec<(String, Sketch, Vec<String>)> {
-    let dir =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sketch_patterns");
+    sketches_in(fixture())
+}
+
+fn sketches_in(dir: std::path::PathBuf) -> Vec<(String, Sketch, Vec<String>)> {
     let raw = RawDocument {
         dir,
         id: "1878b21b1200c4068877962e".into(),
@@ -201,4 +207,59 @@ fn an_onshape_linear_sketch_pattern_arrives_as_a_pattern() {
             inst.i
         );
     }
+}
+
+/// An open circular pattern (Onshape's `openPattern`: its instances spread over a part of a
+/// turn) keeps its span: the fixture's Sketch 2 marked open, its three instances 120° apart
+/// are a 240° pattern.
+#[test]
+fn an_open_onshape_circular_pattern_keeps_its_span() {
+    let dir =
+        std::env::temp_dir().join(format!("cadrs_onshape_open_pattern_{}", std::process::id()));
+    let el = "9ea32dd52e490dfe12be5efd";
+    std::fs::create_dir_all(dir.join(el)).unwrap();
+    for f in [
+        "document.json",
+        "elements.json",
+        &format!("{el}/sketches.json"),
+    ] {
+        std::fs::copy(fixture().join(f), dir.join(f)).unwrap();
+    }
+    let text = std::fs::read_to_string(fixture().join(el).join("features.json")).unwrap();
+    let mut features: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let sketch2 = features["features"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|f| f["name"] == "Sketch 2")
+        .unwrap();
+    for c in sketch2["constraints"].as_array_mut().unwrap() {
+        if c["constraintType"] == "CIRCULAR_PATTERN" {
+            for p in c["parameters"].as_array_mut().unwrap() {
+                if p["parameterId"] == "openPattern" {
+                    p["value"] = serde_json::Value::Bool(true);
+                }
+            }
+        }
+    }
+    std::fs::write(dir.join(el).join("features.json"), features.to_string()).unwrap();
+    let all = sketches_in(dir.clone());
+    let _ = std::fs::remove_dir_all(&dir);
+    let (name, s, notes) = &all[1];
+    imported_whole(name, notes);
+    let p = s.patterns.values().next().expect("a native pattern");
+    let PatternKind::Circular {
+        count,
+        angle,
+        equal_spacing,
+        ..
+    } = p.kind
+    else {
+        panic!("{:?}", p.kind);
+    };
+    assert_eq!(count, 3);
+    assert!(equal_spacing);
+    assert!((angle.abs() - 240.0).abs() < 1e-6, "{angle}");
+    // The copies stay where Onshape put them.
+    assert_eq!(places(s, true).len(), 3);
 }
