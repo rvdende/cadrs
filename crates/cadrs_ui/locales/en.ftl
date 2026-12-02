@@ -3989,6 +3989,7 @@ drawing-view-properties-title = View properties: { $name }
 drawing-view-props-reference = Reference
 # A drawing scale (e.g. 1:2), a field's label.
 drawing-scale = Scale
+drawing-scale-custom = Or type one, e.g. 1:3
 drawing-view-props-inherited = Inherited from the parent view
 # A drawing sheet, a field's label.
 drawing-sheet = Sheet

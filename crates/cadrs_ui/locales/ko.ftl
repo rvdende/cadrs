@@ -2694,6 +2694,7 @@ drawing-view-menu-remove-broken-out = 부분 단면 제거
 drawing-view-properties-title = 뷰 속성: { $name }
 drawing-view-props-reference = 참조
 drawing-scale = 척도
+drawing-scale-custom = 또는 직접 입력 (예: 1:3)
 drawing-view-props-inherited = 상위 뷰에서 상속
 drawing-sheet = 시트
 drawing-move-view-to-sheet-title = { $name } 뷰를 시트로 이동

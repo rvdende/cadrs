@@ -2694,6 +2694,7 @@ drawing-view-menu-remove-broken-out = Убрать местный разрез
 drawing-view-properties-title = Свойства вида: { $name }
 drawing-view-props-reference = Объект
 drawing-scale = Масштаб
+drawing-scale-custom = Или введите, например 1:3
 drawing-view-props-inherited = Наследуется от родительского вида
 drawing-sheet = Лист
 drawing-move-view-to-sheet-title = Перемещение вида { $name } на лист

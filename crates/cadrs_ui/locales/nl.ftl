@@ -2694,6 +2694,7 @@ drawing-view-menu-remove-broken-out = Gedeeltelijke doorsnede verwijderen
 drawing-view-properties-title = Eigenschappen van aanzicht: { $name }
 drawing-view-props-reference = Verwijzing
 drawing-scale = Schaal
+drawing-scale-custom = Of typ er een, bv. 1:3
 drawing-view-props-inherited = Overgenomen van het ouderaanzicht
 drawing-sheet = Blad
 drawing-move-view-to-sheet-title = Aanzicht { $name } naar blad verplaatsen

@@ -2694,6 +2694,7 @@ drawing-view-menu-remove-broken-out = Remover corte parcial
 drawing-view-properties-title = Propriedades da vista: { $name }
 drawing-view-props-reference = Referência
 drawing-scale = Escala
+drawing-scale-custom = Ou digite uma, p. ex. 1:3
 drawing-view-props-inherited = Herdada da vista pai
 drawing-sheet = Folha
 drawing-move-view-to-sheet-title = Mover a vista { $name } para a folha

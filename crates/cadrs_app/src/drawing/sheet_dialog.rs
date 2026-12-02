@@ -213,6 +213,14 @@ pub fn open_sheet_properties(world: &mut World, sheet: SheetId) {
                     lw,
                 ))
                 .with_child(sc.selected(scale_selected).build(t));
+                // Any other ratio, typed (#330): it wins over the list when it reads as one.
+                b.spawn(form_row(t, "sheet-props-scale-custom-row", "", lw))
+                    .with_child(
+                        TextInput::new("sheet-props-scale-custom")
+                            .placeholder(tr("drawing-scale-custom"))
+                            .width(Val::Px(220.0))
+                            .build(t),
+                    );
                 let mut sz = Select::new("sheet-props-size").width(Val::Px(220.0));
                 for x in SheetSize::ALL {
                     sz = sz.option(x.oriented_label(s.format.orientation), true);
@@ -369,6 +377,10 @@ fn apply_sheet_properties(world: &mut World) {
         .iter(world)
         .find(|(n, _)| n.as_str() == "sheet-props-name-field")
         .map(|(_, t)| t.value().to_string());
+    let typed_scale = qt
+        .iter(world)
+        .find(|(n, _)| n.as_str() == "sheet-props-scale-custom-field")
+        .and_then(|(_, t)| Scale::parse(t.value().to_string().as_str()));
     let Some((element, sheet)) = world.get_resource::<ActiveDocument>().and_then(|doc| {
         let (id, d) = active_drawing(doc)?;
         Some((id, d.sheet(dialog.sheet)?.clone()))
@@ -385,9 +397,11 @@ fn apply_sheet_properties(world: &mut World) {
                 .and_then(|i| Orientation::ALL.get(i).copied())
                 .unwrap_or(sheet.format.orientation),
         ),
-        scale: get("sheet-props-scale")
-            .and_then(|i| dialog.scales.get(i).copied())
-            .unwrap_or(sheet.scale),
+        scale: typed_scale.unwrap_or(
+            get("sheet-props-scale")
+                .and_then(|i| dialog.scales.get(i).copied())
+                .unwrap_or(sheet.scale),
+        ),
         border: checks
             .get("sheet-props-border")
             .copied()

@@ -2694,6 +2694,7 @@ drawing-view-menu-remove-broken-out = Verwyder uitbreeksnit
 drawing-view-properties-title = Aansigeienskappe: { $name }
 drawing-view-props-reference = Verwysing
 drawing-scale = Skaal
+drawing-scale-custom = Of tik een, bv. 1:3
 drawing-view-props-inherited = Oorgeërf van die oueraansig
 drawing-sheet = Blad
 drawing-move-view-to-sheet-title = Skuif aansig { $name } na blad
