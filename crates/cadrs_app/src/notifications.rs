@@ -213,7 +213,7 @@ pub(crate) fn notice_action(commands: &mut Commands, item: &str) {
         commands.queue(crate::update::show_release_notes);
     } else if item.starts_with("notice-letter-c-") {
         // News of a request this user sent.
-        commands.queue(crate::request_quote::open_requests);
+        commands.queue(|world: &mut World| crate::social_area::run(world, |c| c.open_requests));
     } else if let Some(rest) = item.strip_prefix("notice-letter-s-") {
         // A shop's news: open its organization document.
         let doc = rest.rsplit_once('-').map(|(doc, _)| doc.to_owned());

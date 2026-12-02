@@ -539,7 +539,7 @@ pub(super) fn open_request_document(world: &mut World, request: cadrs_org::Id) {
         .snapshot_blob()
         .and_then(|blob| cadrs_org::blob::get(&open.dir(), &blob.hash))
     else {
-        crate::linked::toast(world, tr("org-request-no-document"));
+        cadrs_app::linked::toast(world, tr("org-request-no-document"));
         return;
     };
     let name = tr_with(
@@ -703,7 +703,7 @@ pub fn deliver(world: &mut World, request: cadrs_org::Id) {
         return;
     };
     let Some(key) = crate::social::org_key(world, &account) else {
-        crate::linked::toast(world, tr("org-needs-org-key"));
+        cadrs_app::linked::toast(world, tr("org-needs-org-key"));
         return;
     };
     // What was held for it is used up.
@@ -773,7 +773,7 @@ pub(crate) fn tell_client(
                 tr("social-what-reply"),
             );
         }
-        None => crate::linked::toast(world, tr("social-no-client-card")),
+        None => cadrs_app::linked::toast(world, tr("social-no-client-card")),
     }
 }
 
@@ -787,7 +787,7 @@ pub fn instant_quote(world: &mut World, request: cadrs_org::Id) {
     };
     let org = open.session.org();
     let Some(rates) = org.rates.clone() else {
-        crate::linked::toast(world, tr("org-no-rates"));
+        cadrs_app::linked::toast(world, tr("org-no-rates"));
         return;
     };
     let Some(r) = org.requests.get(&request) else {
@@ -816,7 +816,7 @@ pub fn instant_quote(world: &mut World, request: cadrs_org::Id) {
             }
         }
         Err(cadrs_org::quote::NoPrice::NoMachine { part, why }) => {
-            crate::linked::toast(
+            cadrs_app::linked::toast(
                 world,
                 tr_with(
                     "org-no-machine-for",
@@ -825,7 +825,7 @@ pub fn instant_quote(world: &mut World, request: cadrs_org::Id) {
             );
         }
         Err(cadrs_org::quote::NoPrice::NoRate(what)) => {
-            crate::linked::toast(world, format!("{}: {what}", tr("org-no-rates")));
+            cadrs_app::linked::toast(world, format!("{}: {what}", tr("org-no-rates")));
         }
     }
 }

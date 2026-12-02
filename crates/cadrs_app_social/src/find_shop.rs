@@ -270,7 +270,7 @@ pub fn open(world: &mut World) {
                                     commands.queue(move |w: &mut World| {
                                         let name = card.value.name.clone();
                                         crate::social::add_contact(w, card);
-                                        crate::linked::toast(
+                                        cadrs_app::linked::toast(
                                             w,
                                             tr_with("social-added", &[("name", &name)]),
                                         );
@@ -300,7 +300,7 @@ pub fn open(world: &mut World) {
             })
             .build(&t),
         FindDialog,
-        DespawnOnExit(crate::AppState::Landing),
+        DespawnOnExit(cadrs_app::AppState::Landing),
     ));
 }
 

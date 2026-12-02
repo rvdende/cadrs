@@ -56,6 +56,7 @@ use crate::{ActiveDocument, AppClock, AppState, DocumentStore, UserProfile};
 mod details;
 #[path = "landing_market.rs"]
 mod market;
+pub use market::Market;
 #[path = "landing_organize.rs"]
 mod organize;
 #[path = "landing_public.rs"]
@@ -372,16 +373,21 @@ struct LandingRoot;
 /// The documents page made again when the interface's language changes (Preferences ›
 /// Language): it is built at once, so all of it follows.
 /// So is it when shops, quotes and orders (an experimental feature) are turned on or off.
+/// The social area's calls, if it is there (`crate::social_area`).
+type SocialCallsParam<'w> = Option<Res<'w, crate::social_area::SocialCalls>>;
+
+#[allow(clippy::type_complexity)]
 fn relanguage(
     mut last: Local<(&'static str, bool)>,
     q_root: Query<Entity, With<LandingRoot>>,
-    (commands, theme, profile, panel, market, features): (
+    (commands, theme, profile, panel, market, features, social): (
         Commands,
         Res<Theme>,
         Res<UserProfile>,
         Res<public_panel::PublicPanel>,
         Res<market::Market>,
         crate::feature_flags::InForce,
+        SocialCallsParam,
     ),
 ) {
     let now = (cadrs_ui::i18n::language(), features.social());
@@ -393,7 +399,7 @@ fn relanguage(
     for root in &q_root {
         commands.entity(root).despawn();
     }
-    spawn_landing(commands, theme, profile, panel, market, features);
+    spawn_landing(commands, theme, profile, panel, market, features, social);
 }
 
 fn spawn_landing(
@@ -403,9 +409,11 @@ fn spawn_landing(
     panel: Res<public_panel::PublicPanel>,
     market: Res<market::Market>,
     features: crate::feature_flags::InForce,
+    social: SocialCallsParam,
 ) {
     let t = theme.clone();
-    let social = features.social();
+    // The Shops pane, while shops are on and the social area is there.
+    let shops = social.filter(|_| features.social()).map(|c| c.shops_pane);
     commands
         .spawn((
             Name::new("landing"),
@@ -452,7 +460,7 @@ fn spawn_landing(
                 })
                 .with_children(|body| {
                     documents_card(body, &t);
-                    market::market_card(body, &t, &panel, &market, social);
+                    market::market_card(body, &t, &panel, &market, shops);
                 });
             });
         });
@@ -460,7 +468,7 @@ fn spawn_landing(
 
 /// The bar across the top: the app menu, then the version, notifications, the color scheme
 /// and the account.
-pub(crate) fn top_bar(p: &mut ChildSpawnerCommands, t: &Theme, profile: &UserProfile) {
+pub fn top_bar(p: &mut ChildSpawnerCommands, t: &Theme, profile: &UserProfile) {
     // Floating, as a document's top bar is.
     p.spawn((
         Name::new("top-bar"),
@@ -1753,10 +1761,11 @@ pub(crate) fn app_action(world: &mut World, item: &str) -> bool {
         "app-shared-with-me" => show_filter(world, Filter::SharedWithMe),
         "app-public" => show_filter(world, Filter::Public),
         "app-trash" => show_filter(world, Filter::Trash),
-        "app-quote-requests" => crate::request_quote::open_requests(world),
-        "app-find-shop" => crate::find_shop::open(world),
-        "app-public-chat" => crate::public_chat_ui::show(world),
-        "app-add-contact" => crate::request_quote::open_add_contact(world),
+        // The social area's (`crate::social_area`).
+        "app-quote-requests" => crate::social_area::run(world, |c| c.open_requests),
+        "app-find-shop" => crate::social_area::run(world, |c| c.find_shop),
+        "app-public-chat" => crate::social_area::run(world, |c| c.public_chat),
+        "app-add-contact" => crate::social_area::run(world, |c| c.add_contact),
         "app-empty-trash" => {
             let theme = world.resource::<Theme>().clone();
             let lib = world.resource::<DocLibrary>().lib.clone();
@@ -1803,8 +1812,11 @@ pub(crate) fn open_document(world: &mut World, id: DocumentId) {
     if let Err(e) = store.save(&file.document, &file.meta) {
         warn!("cannot record the open time: {e}");
     }
+    // An organization's document opens in its own page (the social area's).
     if file.meta.organization.is_some() {
-        crate::organization::open(world, &file);
+        if let Some(c) = crate::social_area::calls(world) {
+            (c.open_organization)(world, &file);
+        }
         return;
     }
     let read_only = file

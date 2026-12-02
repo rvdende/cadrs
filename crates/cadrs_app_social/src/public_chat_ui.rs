@@ -18,7 +18,7 @@ pub struct PublicChatPlugin;
 
 impl Plugin for PublicChatPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, hear.run_if(crate::feature_flags::social_on));
+        app.add_systems(Update, hear.run_if(cadrs_app::feature_flags::social_on));
     }
 }
 
@@ -76,7 +76,7 @@ pub fn show(world: &mut World) {
         .get_resource::<cadrs_net::public_chat::PublicChat>()
         .is_none()
     {
-        crate::linked::toast(world, tr("public-chat-offline"));
+        cadrs_app::linked::toast(world, tr("public-chat-offline"));
     }
     let social = world.resource::<Social>();
     let me = social.keys().map(|k| k.account_id());
@@ -92,7 +92,10 @@ pub fn show(world: &mut World) {
     let theme = world.resource::<Theme>().clone();
     let t = theme.clone();
     let tb = theme.clone();
-    let state = world.resource::<State<crate::AppState>>().get().to_owned();
+    let state = world
+        .resource::<State<cadrs_app::AppState>>()
+        .get()
+        .to_owned();
     world.spawn((
         Dialog::new("public-chat-dialog")
             .title(tr("public-chat-title"))
@@ -196,12 +199,12 @@ pub fn say_text(world: &mut World, text: &str) -> bool {
         .add(line.clone(), now)
         .is_err()
     {
-        crate::linked::toast(world, tr("public-chat-slow-down"));
+        cadrs_app::linked::toast(world, tr("public-chat-slow-down"));
         return false;
     }
     save(world);
     if !world.contains_resource::<cadrs_net::bevy_iroh::Iroh>() {
-        crate::network::connect(world);
+        cadrs_app::network::connect(world);
     }
     if let Some(mut out) = world.get_resource_mut::<cadrs_net::public_chat::PublicChat>() {
         out.to_say.push(chat::encode(&line));

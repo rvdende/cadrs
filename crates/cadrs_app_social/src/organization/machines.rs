@@ -464,7 +464,7 @@ pub(super) fn save_machine(world: &mut World) {
         return;
     };
     let retry = |world: &mut World, why: &str| {
-        crate::linked::toast(world, tr(why));
+        cadrs_app::linked::toast(world, tr(why));
         world.insert_resource(EditingMachine(editing));
     };
     let name = field(world, "org-machine-name");
