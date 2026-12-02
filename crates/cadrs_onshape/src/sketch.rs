@@ -3181,6 +3181,29 @@ fn native_patterns(g: &Sketch, feature: &Value, map: &SketchMap) -> Vec<NativePa
             });
         }
     }
+    // Only a pattern that stands alone (#435): one whose seeds are another's copies (a chain),
+    // or that shares a seed or a copy with another, stays as Onshape's solved copies. Making
+    // one native replaces its copies with new curves, and the other pattern named the old ones.
+    let mut uses: HashMap<String, usize> = HashMap::new();
+    for c in feature["constraints"].as_array().into_iter().flatten() {
+        if c["constraintType"]
+            .as_str()
+            .is_some_and(|t| t.ends_with("_PATTERN"))
+        {
+            let named: std::collections::BTreeSet<String> =
+                pattern_instances(c).0.into_values().collect();
+            for oid in named {
+                *uses.entry(oid).or_default() += 1;
+            }
+        }
+    }
+    out.retain(|n| {
+        n.seeds
+            .iter()
+            .map(|s| &s.0)
+            .chain(n.copies.iter().map(|c| &c.0))
+            .all(|oid| uses.get(oid).copied().unwrap_or(0) <= 1)
+    });
     out
 }
 
@@ -3370,6 +3393,34 @@ fn native_pattern(g: &Sketch, c: &Value, map: &SketchMap) -> Option<NativePatter
 /// Replaces a pattern's imported copies with a native sketch pattern, the copies' Onshape ids
 /// pointing at its copies.
 fn make_native(
+    s: &mut dyn Studio,
+    el: ElementId,
+    id: FeatureId,
+    n: &NativePattern,
+    map: &mut SketchMap,
+) -> Result<(), CommandError> {
+    // The sketch as imported: put back whole if the pattern can't be made, its copies with it
+    // (#435: they were deleted first and stayed gone).
+    let before = s
+        .document()
+        .element(el)
+        .and_then(|e| e.feature(id))
+        .cloned();
+    let made = make_native_unchecked(s, el, id, n, map);
+    if made.is_err()
+        && let Some(feature) = before
+    {
+        s.run(&cadrs_core::commands::ReplaceFeature {
+            element: el,
+            feature,
+            label: "Keep the pattern's copies".into(),
+        })?;
+    }
+    made
+}
+
+/// [`make_native`]'s steps; on an error the sketch is left part way.
+fn make_native_unchecked(
     s: &mut dyn Studio,
     el: ElementId,
     id: FeatureId,

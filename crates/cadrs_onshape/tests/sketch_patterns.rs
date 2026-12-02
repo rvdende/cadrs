@@ -300,3 +300,121 @@ fn an_open_onshape_circular_pattern_keeps_its_span() {
     // The copies stay where Onshape put them.
     assert_eq!(places(s, true).len(), 3);
 }
+
+/// A copy of the fixture with `edit` applied to Sketch `sketch`'s constraints, imported.
+fn with_constraints(
+    tag: &str,
+    sketch: &str,
+    edit: impl Fn(&mut Vec<serde_json::Value>),
+) -> Vec<(String, Sketch, Vec<String>)> {
+    let dir = std::env::temp_dir().join(format!("cadrs_onshape_{tag}_{}", std::process::id()));
+    let el = "9ea32dd52e490dfe12be5efd";
+    std::fs::create_dir_all(dir.join(el)).unwrap();
+    for f in [
+        "document.json",
+        "elements.json",
+        &format!("{el}/sketches.json"),
+    ] {
+        std::fs::copy(fixture().join(f), dir.join(f)).unwrap();
+    }
+    let text = std::fs::read_to_string(fixture().join(el).join("features.json")).unwrap();
+    let mut features: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let feature = features["features"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|f| f["name"] == sketch)
+        .unwrap();
+    edit(feature["constraints"].as_array_mut().unwrap());
+    std::fs::write(dir.join(el).join("features.json"), features.to_string()).unwrap();
+    let all = sketches_in(dir.clone());
+    let _ = std::fs::remove_dir_all(&dir);
+    all
+}
+
+/// The sketch's pattern constraint.
+fn pattern_constraint(constraints: &[serde_json::Value]) -> serde_json::Value {
+    constraints
+        .iter()
+        .find(|c| {
+            c["constraintType"]
+                .as_str()
+                .is_some_and(|t| t.ends_with("_PATTERN"))
+        })
+        .unwrap()
+        .clone()
+}
+
+/// Every curve Onshape drew is there (`curves` of them, construction lines aside), and every curve a native pattern names exists (#435:
+/// making one pattern native deleted curves another needed, and nothing put them back).
+fn nothing_lost(name: &str, s: &Sketch, curves: usize, notes: &[String]) {
+    let drawn = s.curves.values().filter(|c| !c.construction).count();
+    assert_eq!(drawn, curves, "{name}: its curves ({notes:?})");
+    for p in s.patterns.values() {
+        for c in p
+            .curves
+            .iter()
+            .chain(p.instances.iter().flat_map(|i| &i.curves))
+        {
+            assert!(
+                s.curves.contains_key(*c),
+                "{name}: a pattern's curve is gone"
+            );
+        }
+    }
+    assert!(
+        !notes
+            .iter()
+            .any(|n| n.contains("nothing to pattern") || n.contains("was not made")),
+        "{name}: {notes:?}"
+    );
+}
+
+/// #435: two Onshape patterns with the same seed. Neither is made native (one's copies would
+/// be the other's): the copies stay as geometry, all of them.
+#[test]
+fn patterns_that_share_a_seed_keep_their_copies() {
+    let all = with_constraints("shared_seed", "Sketch 2", |constraints| {
+        let mut twin = pattern_constraint(constraints);
+        twin["entityId"] = "Twin.pattern".into();
+        constraints.push(twin);
+    });
+    let (name, s, notes) = all.iter().find(|(n, ..)| n == "Sketch 2").unwrap();
+    // Three circles: the seed and its two copies.
+    nothing_lost(name, s, 3, notes);
+    assert!(s.patterns.is_empty(), "{name}: neither is native");
+}
+
+/// #435: a chain of Onshape patterns, the second's seeds the first's copies. Neither is made
+/// native, and every copy stays.
+#[test]
+fn a_pattern_of_another_pattern_s_copies_keeps_them() {
+    let all = with_constraints("chained", "Sketch 3", |constraints| {
+        let mut chain = pattern_constraint(constraints);
+        chain["entityId"] = "Chain.pattern".into();
+        let params = chain["parameters"].as_array_mut().unwrap();
+        // Its seeds are the first pattern's first copies, its copies the second ones.
+        params.retain(|p| {
+            !p["parameterId"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("localInstance") && id.ends_with(",0,0"))
+        });
+        for p in params.iter_mut() {
+            let Some(id) = p["parameterId"].as_str().map(str::to_string) else {
+                continue;
+            };
+            if let Some(g) = id.strip_suffix(",1,0") {
+                p["parameterId"] = format!("{g},0,0").into();
+            } else if let Some(g) = id.strip_suffix(",2,0") {
+                p["parameterId"] = format!("{g},1,0").into();
+            } else if id == "patternc1" || id == "previouspatternc1" {
+                p["expression"] = "2.0".into();
+            }
+        }
+        constraints.push(chain);
+    });
+    let (name, s, notes) = all.iter().find(|(n, ..)| n == "Sketch 3").unwrap();
+    // Three rectangles of four lines: the seed and its two copies.
+    nothing_lost(name, s, 12, notes);
+    assert!(s.patterns.is_empty(), "{name}: neither is native");
+}
