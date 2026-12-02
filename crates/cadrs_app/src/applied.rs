@@ -137,6 +137,7 @@ pub enum AppliedKind {
     Thicken,
     Helix,
     Fill,
+    Enclose,
     /// The Thread feature (`crate::thread_ui`).
     Thread,
     /// The Gear feature (`crate::gear_ui`).
@@ -182,6 +183,7 @@ impl AppliedKind {
             FeatureKind::Thicken(_) => Some(Self::Thicken),
             FeatureKind::Helix(_) => Some(Self::Helix),
             FeatureKind::Fill(_) => Some(Self::Fill),
+            FeatureKind::Enclose(_) => Some(Self::Enclose),
             FeatureKind::Thread(_) => Some(Self::Thread),
             FeatureKind::Gear(_) => Some(Self::Gear),
             FeatureKind::Frame(_) => Some(Self::Frame),
@@ -283,6 +285,8 @@ pub enum AppliedField {
     ThickenEntities,
     HelixEntity,
     FillEdges,
+    /// An Enclose's surfaces (a face picks the surface it is of).
+    EncloseSurfaces,
     /// The Thread's cylinder or hole edge.
     ThreadEdge,
     /// The Gear's cylinder, hole, cone or flat face.
@@ -637,6 +641,10 @@ impl AppliedSession {
                 connectors: true,
                 ..none
             },
+            AppliedField::EncloseSurfaces => PickFilter {
+                faces: true,
+                ..none
+            },
             AppliedField::FillEdges => PickFilter {
                 edges: true,
                 sketch_curves: true,
@@ -896,6 +904,7 @@ pub fn begin(world: &mut World, kind: AppliedKind) {
         | AppliedKind::Thicken
         | AppliedKind::Helix
         | AppliedKind::Fill
+        | AppliedKind::Enclose
         | AppliedKind::Thread
         | AppliedKind::Gear
         | AppliedKind::Frame
@@ -986,6 +995,7 @@ pub fn edit(world: &mut World, feature: FeatureId) {
         AppliedKind::Thicken => AppliedField::ThickenEntities,
         AppliedKind::Helix => AppliedField::HelixEntity,
         AppliedKind::Fill => AppliedField::FillEdges,
+        AppliedKind::Enclose => AppliedField::EncloseSurfaces,
         AppliedKind::Thread => AppliedField::ThreadEdge,
         AppliedKind::Gear => AppliedField::GearFace,
         AppliedKind::Frame => AppliedField::FramePath,
@@ -1384,7 +1394,10 @@ fn applied_picks(
                     }
                 }
                 (
-                    k @ (FeatureKind::Thicken(_) | FeatureKind::Helix(_) | FeatureKind::Fill(_)),
+                    k @ (FeatureKind::Thicken(_)
+                    | FeatureKind::Helix(_)
+                    | FeatureKind::Fill(_)
+                    | FeatureKind::Enclose(_)),
                     _,
                 ) => {
                     if !crate::surfacing_ui::pick(world, k, field, pick) {
@@ -1811,9 +1824,10 @@ fn show_references(
         }
         k @ FeatureKind::Draft(_) => want.extend(crate::draft_ui::references(k, &cache)),
         k @ FeatureKind::Transform(_) => want.extend(crate::transform_ui::references(k, &cache)),
-        k @ (FeatureKind::Thicken(_) | FeatureKind::Helix(_) | FeatureKind::Fill(_)) => {
-            want.extend(crate::surfacing_ui::references(k, &cache))
-        }
+        k @ (FeatureKind::Thicken(_)
+        | FeatureKind::Helix(_)
+        | FeatureKind::Fill(_)
+        | FeatureKind::Enclose(_)) => want.extend(crate::surfacing_ui::references(k, &cache)),
         k @ FeatureKind::Thread(_) => want.extend(crate::thread_ui::references(k, &cache)),
         k @ FeatureKind::Gear(_) => want.extend(crate::gear_ui::references(k, &cache)),
         k @ FeatureKind::Frame(_) => want.extend(crate::frame_ui::references(k, &cache)),

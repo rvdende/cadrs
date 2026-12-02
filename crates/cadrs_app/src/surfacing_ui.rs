@@ -16,7 +16,8 @@
 use bevy::prelude::*;
 use cadrs_core::document::{AxisRef, BooleanOp, FaceRef, RegionRef};
 use cadrs_core::surfacing::{
-    Continuity, FillEdge, FillFeature, HelixFeature, HelixPath, HelixType, ThickenFeature,
+    Continuity, EncloseFeature, FillEdge, FillFeature, HelixFeature, HelixPath, HelixType,
+    ThickenFeature,
 };
 use cadrs_core::{Feature, FeatureId, FeatureKind};
 use cadrs_ui::i18n::{tr, tr_with};
@@ -121,8 +122,35 @@ pub fn initial(
             x.continuity = vec![Continuity::Position; x.edges.len()];
             ("Fill", FeatureKind::Fill(x), AppliedField::FillEdges)
         }
+        AppliedKind::Enclose => {
+            let mut x = EncloseFeature::default();
+            for p in picked {
+                if let Some(part) = surface_of(cache, *p)
+                    && !x.parts.contains(&part)
+                {
+                    x.parts.push(part);
+                }
+            }
+            (
+                "Enclose",
+                FeatureKind::Enclose(x),
+                AppliedField::EncloseSurfaces,
+            )
+        }
         _ => return None,
     })
+}
+
+/// The surface a pick is, or is a face of.
+fn surface_of(cache: &PartCache, pick: Pick) -> Option<cadrs_core::ids::PartId> {
+    let part = match pick {
+        Pick::Part(p) | Pick::Face(p, _) => p,
+        _ => return None,
+    };
+    cache
+        .part(part)
+        .is_some_and(|p| p.kind == cadrs_core::PartKind::Surface)
+        .then_some(part)
 }
 
 /// A pick into the surfacing features' fields. Returns false if it doesn't fit.
@@ -217,6 +245,14 @@ pub fn pick(world: &mut World, kind: &mut FeatureKind, field: AppliedField, pick
             Some(p) => toggle(&mut x.merge_scope, p),
             None => return false,
         },
+        (FeatureKind::Enclose(x), AppliedField::EncloseSurfaces) => match surface_of(cache, pick) {
+            Some(p) => toggle(&mut x.parts, p),
+            None => return false,
+        },
+        (FeatureKind::Enclose(x), AppliedField::MergeScope) => match pick.part() {
+            Some(p) => toggle(&mut x.merge_scope, p),
+            None => return false,
+        },
         _ => return false,
     }
     true
@@ -265,6 +301,7 @@ pub fn references(kind: &FeatureKind, cache: &PartCache) -> Vec<Pick> {
                 FillEdge::SketchCurve { sketch, curve } => Some(Pick::SketchCurve(*sketch, *curve)),
             })
             .collect(),
+        FeatureKind::Enclose(x) => x.parts.iter().map(|p| Pick::Part(*p)).collect(),
         _ => Vec::new(),
     }
 }
@@ -277,6 +314,7 @@ pub(crate) fn name(kind: &FeatureKind) -> Option<&'static str> {
         FeatureKind::Thicken(_) => "thicken",
         FeatureKind::Helix(_) => "helix",
         FeatureKind::Fill(_) => "fill",
+        FeatureKind::Enclose(_) => "enclose",
         // P3I.6: the flat pattern extrude ends the chain.
         k => return crate::flat_ui::name(k),
     })
@@ -293,6 +331,7 @@ pub(crate) fn layout(kind: &FeatureKind) -> Option<String> {
             x.helix_type, x.path, x.clockwise, x.flip
         ),
         FeatureKind::Fill(x) => format!("fill {} {:?}", x.add, x.continuity.first()),
+        FeatureKind::Enclose(x) => format!("enclose {:?} {} {}", x.op, x.keep_tools, x.merge_all),
         k => return crate::flat_ui::layout(k),
     })
 }
@@ -368,6 +407,12 @@ pub(crate) fn items(
         (FeatureKind::Fill(x), Role::MergeScope) => {
             crate::applied::part_names(cache, &x.merge_scope)
         }
+        (FeatureKind::Enclose(x), Role::EncloseSurfaces) => {
+            crate::applied::part_names(cache, &x.parts)
+        }
+        (FeatureKind::Enclose(x), Role::MergeScope) => {
+            crate::applied::part_names(cache, &x.merge_scope)
+        }
         (k, r) => return crate::flat_ui::items(features, k, r),
     })
 }
@@ -377,6 +422,7 @@ pub(crate) fn list_field(role: Role) -> Option<AppliedField> {
         Role::ThickenEntities => AppliedField::ThickenEntities,
         Role::HelixEntity => AppliedField::HelixEntity,
         Role::FillEdges => AppliedField::FillEdges,
+        Role::EncloseSurfaces => AppliedField::EncloseSurfaces,
         r => return crate::flat_ui::list_field(r),
     })
 }
@@ -680,6 +726,47 @@ pub(crate) fn body(
                 }
             });
         }
+        FeatureKind::Enclose(x) => {
+            let labels: Vec<String> = BooleanOp::ALL
+                .iter()
+                .map(|o| crate::extrude_dialog::boolean_op_text(*o))
+                .collect();
+            op_tabs(b, t, "enclose", &labels, index_of(&BooleanOp::ALL, &x.op));
+            body_column(b, |b| {
+                list(
+                    b,
+                    t,
+                    "enclose-surfaces-field",
+                    &tr("model-enclose-surfaces"),
+                    Role::EncloseSurfaces,
+                    items_of(Role::EncloseSurfaces),
+                    field == AppliedField::EncloseSurfaces,
+                );
+                b.spawn(
+                    OptionRow::new("enclose-keep-tools", tr("model-keep-tools"))
+                        .checked(x.keep_tools)
+                        .build(t),
+                );
+                if x.op != BooleanOp::New {
+                    b.spawn(
+                        OptionRow::new("enclose-merge-all", tr("common-merge-with-all"))
+                            .checked(x.merge_all)
+                            .build(t),
+                    );
+                    if !x.merge_all {
+                        list(
+                            b,
+                            t,
+                            "enclose-merge-scope-field",
+                            &tr("common-merge-scope"),
+                            Role::MergeScope,
+                            items_of(Role::MergeScope),
+                            field == AppliedField::MergeScope,
+                        );
+                    }
+                }
+            });
+        }
         k => crate::flat_ui::body(b, t, k, field, items_of),
     }
 }
@@ -743,6 +830,7 @@ pub(crate) fn tab(k: &mut FeatureKind, role: Role, i: usize) {
     match k {
         FeatureKind::Thicken(x) => x.op = BooleanOp::ALL[i.min(3)],
         FeatureKind::Fill(x) => x.add = i == 1,
+        FeatureKind::Enclose(x) => x.op = BooleanOp::ALL[i.min(3)],
         k => crate::flat_ui::tab(k, role, i),
     }
 }
@@ -750,11 +838,28 @@ pub(crate) fn tab(k: &mut FeatureKind, role: Role, i: usize) {
 pub(crate) fn is_checkbox(name: &str) -> bool {
     matches!(
         name,
-        "thicken-mid-plane-checkbox" | "thicken-keep-tools-checkbox" | "thicken-merge-all-checkbox"
+        "thicken-mid-plane-checkbox"
+            | "thicken-keep-tools-checkbox"
+            | "thicken-merge-all-checkbox"
+            | "enclose-keep-tools-checkbox"
+            | "enclose-merge-all-checkbox"
     ) || crate::dome_ui::is_checkbox(name)
 }
 
 pub(crate) fn checkbox(k: &mut FeatureKind, name: &str, on: bool) -> Option<&'static str> {
+    if let FeatureKind::Enclose(x) = k {
+        return Some(match name {
+            "enclose-keep-tools-checkbox" => {
+                x.keep_tools = on;
+                "Keep tools"
+            }
+            "enclose-merge-all-checkbox" => {
+                x.merge_all = on;
+                "Merge with all"
+            }
+            _ => return None,
+        });
+    }
     let FeatureKind::Thicken(x) = k else {
         return crate::dome_ui::checkbox(k, name, on);
     };
@@ -868,6 +973,12 @@ pub(crate) fn remove(k: &mut FeatureKind, role: Role, i: usize) {
             }
         }
         (FeatureKind::Fill(x), Role::MergeScope) if i < x.merge_scope.len() => {
+            x.merge_scope.remove(i);
+        }
+        (FeatureKind::Enclose(x), Role::EncloseSurfaces) if i < x.parts.len() => {
+            x.parts.remove(i);
+        }
+        (FeatureKind::Enclose(x), Role::MergeScope) if i < x.merge_scope.len() => {
             x.merge_scope.remove(i);
         }
         (k, r) => crate::flat_ui::remove(k, r, i),

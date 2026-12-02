@@ -339,6 +339,76 @@ impl PartStudio<'_> {
         Ok(())
     }
 
+    /// Onshape's Enclose: the solid its surfaces close. cadrs encloses whole surfaces that close
+    /// a volume by themselves; a plane or a face of a part as one of the walls is not taken.
+    pub(crate) fn enclose(
+        &mut self,
+        f: &Value,
+        fid: &str,
+        fr: &mut FeatureReport,
+    ) -> Result<(), CommandError> {
+        let picks = refs::picks(param(f, "entities"));
+        let bodies = picks
+            .iter()
+            .filter(|p| {
+                matches!(p, Pick::Query(q) if q.get("entityType").and_then(Q::as_str) == Some("BODY"))
+            })
+            .count();
+        let mut lost = 0;
+        let parts = self.parts_param_where(f, "entities", "BODY", &mut lost);
+        // The faces picked one by one: the whole surface each is of, when it is a surface's.
+        let mut x = cadrs_core::surfacing::EncloseFeature {
+            parts,
+            op: op_of(&Self::text(f, "operationType")),
+            keep_tools: Self::flag(f, "keepTools"),
+            ..Default::default()
+        };
+        let mut walls = 0;
+        let all = self.parts();
+        for p in &picks {
+            let Pick::Query(q) = p else {
+                walls += 1;
+                continue;
+            };
+            if q.get("entityType").and_then(Q::as_str) == Some("BODY") {
+                continue;
+            }
+            match self.model(&all).face(q) {
+                Some(face)
+                    if all
+                        .iter()
+                        .any(|p| p.id == face.part && p.kind == cadrs_core::PartKind::Surface) =>
+                {
+                    if !x.parts.contains(&face.part) {
+                        x.parts.push(face.part);
+                    }
+                }
+                _ => walls += 1,
+            }
+        }
+        if x.parts.is_empty() {
+            return Err(CommandError::Invalid(format!(
+                "none of its {} selections is a surface cadrs can enclose with",
+                picks.len()
+            )));
+        }
+        Self::lost_note(fr, lost.min(bodies), "surfaces");
+        if walls > 0 {
+            fr.notes.push(format!(
+                "{walls} plane(s) or part face(s) among its walls not imported (cadrs encloses \
+                 with surfaces)"
+            ));
+        }
+        if x.op != BooleanOp::New {
+            let mut l = 0;
+            x.merge_scope = self.parts_param(f, "booleanScope", &mut l);
+            x.merge_all = Self::flag(f, "defaultScope");
+        }
+        self.add(f, fid, "Enclose", FeatureKind::Enclose(x), fr)?;
+        self.debug_parts(f);
+        Ok(())
+    }
+
     /// The parts a parameter's picks of `entity_type` name.
     fn parts_param_where(
         &mut self,

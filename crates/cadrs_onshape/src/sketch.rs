@@ -596,7 +596,7 @@ pub fn import(
                     .find_map(|p| p["expression"].as_str())
                     .filter(|e| e.contains('#'))
                 {
-                    formulas.push((d.clone(), e.to_string()));
+                    formulas.push((d, e.to_string()));
                 }
                 dims.push(d)
             }

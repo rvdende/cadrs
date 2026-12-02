@@ -1868,6 +1868,7 @@ fn template(kind: &str) -> Option<FeatureKind> {
             "transform" => FeatureKind::Transform(transform::TransformFeature::default()),
             "thicken" => FeatureKind::Thicken(surfacing::ThickenFeature::default()),
             "helix" => FeatureKind::Helix(surfacing::HelixFeature::default()),
+            "enclose" => FeatureKind::Enclose(surfacing::EncloseFeature::default()),
             "thread" => FeatureKind::Thread(cadrs_core::thread::ThreadFeature::default()),
             "gear" => FeatureKind::Gear(cadrs_core::gear::GearFeature::default()),
             "frame" => FeatureKind::Frame(cadrs_core::frame::FrameFeature::default()),

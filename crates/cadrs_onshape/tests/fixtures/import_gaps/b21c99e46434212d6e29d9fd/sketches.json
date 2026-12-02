@@ -218,6 +218,223 @@
   },
   {
    "jsonType": "BTSketchInfoEntry",
+   "name": "Sketch tube",
+   "featureId": "FDuhn6oZ5zI5RKE_5",
+   "sketchMatrix": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "sketchSolveStatus": "UNDERDEFINED",
+   "featuresUsingSketch": [
+    "Tube"
+   ],
+   "entities": [
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "tubelineAAA1.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.02,
+      "x": 0.2
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "tubelineAAA1.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.02,
+      "x": 0.22
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "tubelineAAA1",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "startPointId": "tubelineAAA1.start",
+     "endPointId": "tubelineAAA1.end",
+     "endParameter": 0.01999999999999999,
+     "startParameter": 0.0,
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": -0.02,
+       "x": 0.2
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.0,
+       "x": 1.0
+      }
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "tubelineAAA2.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.02,
+      "x": 0.22
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "tubelineAAA2.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.0,
+      "x": 0.22
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "tubelineAAA2",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "startPointId": "tubelineAAA2.start",
+     "endPointId": "tubelineAAA2.end",
+     "endParameter": 0.02,
+     "startParameter": 0.0,
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": -0.02,
+       "x": 0.22
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 1.0,
+       "x": 0.0
+      }
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "tubelineAAA3.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.0,
+      "x": 0.22
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "tubelineAAA3.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.0,
+      "x": 0.2
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "tubelineAAA3",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "startPointId": "tubelineAAA3.start",
+     "endPointId": "tubelineAAA3.end",
+     "endParameter": 0.01999999999999999,
+     "startParameter": 0.0,
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.0,
+       "x": 0.22
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.0,
+       "x": -1.0
+      }
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "tubelineAAA4.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.0,
+      "x": 0.2
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "tubelineAAA4.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": -0.02,
+      "x": 0.2
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "tubelineAAA4",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "startPointId": "tubelineAAA4.start",
+     "endPointId": "tubelineAAA4.end",
+     "endParameter": 0.02,
+     "startParameter": 0.0,
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.0,
+       "x": 0.2
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": -1.0,
+       "x": 0.0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "jsonType": "BTSketchInfoEntry",
    "name": "Sketch peg",
    "featureId": "Fo6GbkBHH3RtzVJ_3",
    "sketchMatrix": [
@@ -311,6 +528,82 @@
       "btType": "BTVector2d-1812",
       "y": 0.03,
       "x": 0.11
+     }
+    }
+   ]
+  },
+  {
+   "jsonType": "BTSketchInfoEntry",
+   "name": "Sketch lid",
+   "featureId": "FG7znUH82OOvdrw_6",
+   "sketchMatrix": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    -1.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "sketchSolveStatus": "UNDERDEFINED",
+   "featuresUsingSketch": [
+    "Lid"
+   ],
+   "entities": [
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "lidAlineAAA1.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.02,
+      "x": 0.2
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "lidAlineAAA1.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.02,
+      "x": 0.22
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "lidAlineAAA1",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "startPointId": "lidAlineAAA1.start",
+     "endPointId": "lidAlineAAA1.end",
+     "endParameter": 0.01999999999999999,
+     "startParameter": 0.0,
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.02,
+       "x": 0.2
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.0,
+       "x": 1.0
+      }
      }
     }
    ]
@@ -528,6 +821,82 @@
        "btType": "BTVector2d-1812",
        "y": -1.0,
        "x": 0.0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "jsonType": "BTSketchInfoEntry",
+   "name": "Sketch floor",
+   "featureId": "FKVMdHTcBUCAbDX_5",
+   "sketchMatrix": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    -1.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "sketchSolveStatus": "UNDERDEFINED",
+   "featuresUsingSketch": [
+    "Floor"
+   ],
+   "entities": [
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "florlineAAA1.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.0,
+      "x": 0.2
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "florlineAAA1.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.0,
+      "x": 0.22
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "florlineAAA1",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "startPointId": "florlineAAA1.start",
+     "endPointId": "florlineAAA1.end",
+     "endParameter": 0.01999999999999999,
+     "startParameter": 0.0,
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.0,
+       "x": 0.2
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.0,
+       "x": 1.0
       }
      }
     }

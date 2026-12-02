@@ -1277,6 +1277,7 @@ impl<'a> PartStudio<'a> {
                 "importForeign" => self.import_foreign(f, &fid, &mut fr),
                 "importDerived" => self.import_derived(f, &fid, &mut fr),
                 "thicken" => self.thicken(f, &fid, &mut fr),
+                "enclose" => self.enclose(f, &fid, &mut fr),
                 "helix" => self.helix(f, &fid, &mut fr),
                 "projectCurves" => self.project_curves(f, &fid, &mut fr),
                 "deleteFace" => self.delete_face(f, &fid, &mut fr),
@@ -2492,15 +2493,27 @@ impl<'a> PartStudio<'a> {
             .regions
             .first()
             .map(|r| r.sketch)
-            .or_else(|| x.sketches.first().copied())?;
-        let from = self
-            .s
-            .doc
-            .element(self.el)?
-            .feature(sketch)?
-            .sketch()?
-            .plane?
-            .frame();
+            .or_else(|| x.sketches.first().copied());
+        let from = match sketch {
+            Some(sketch) => self
+                .s
+                .doc
+                .element(self.el)?
+                .feature(sketch)?
+                .sketch()?
+                .plane?
+                .frame(),
+            // A flat face of the model extruded: from its plane.
+            None => {
+                let face = x.faces.first()?;
+                self.parts()
+                    .iter()
+                    .find(|p| p.id == face.part)?
+                    .solid
+                    .face(&face.face)?
+                    .plane?
+            }
+        };
         let to = target.frame();
         let nt = cross(to.u, to.v);
         let mut d = cross(from.u, from.v);
@@ -2517,6 +2530,12 @@ impl<'a> PartStudio<'a> {
             to.origin[2] - from.origin[2],
         ];
         let t = dot(gap, nt) / along;
+        if std::env::var_os("CADRS_ONSHAPE_DEBUG").is_some() {
+            eprintln!(
+                "UPTO plane: from {:?} normal {d:?}, to {:?} normal {nt:?}: {t}",
+                from.origin, to.origin
+            );
+        }
         if t.abs() < 1e-9 {
             return None;
         }

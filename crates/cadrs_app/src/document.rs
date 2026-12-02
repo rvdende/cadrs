@@ -1941,6 +1941,9 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                                             crate::applied::AppliedKind::Thicken
                                         }
                                         "surfacing-menu-fill" => crate::applied::AppliedKind::Fill,
+                                        "surfacing-menu-enclose" => {
+                                            crate::applied::AppliedKind::Enclose
+                                        }
                                         "surfacing-menu-helix" => {
                                             crate::applied::AppliedKind::Helix
                                         }
@@ -2200,12 +2203,14 @@ pub(crate) fn sync_edge_tool_button(
     }
 }
 
-/// The Thicken button's menu: Thicken, Fill and Helix (cadrs_icons has no fill or helix icon yet).
+/// The Thicken button's menu: Thicken, Fill, Enclose and Helix (cadrs_icons has no fill or helix
+/// icon yet).
 fn surfacing_menu() -> Menu {
     Menu::new("surfacing-menu")
         .min_width(160.0)
         .item(MenuItem::new("surfacing-menu-thicken", tr("shell-tool-thicken")).icon("thicken"))
         .item(MenuItem::new("surfacing-menu-fill", tr("shell-tool-fill")).icon("surface"))
+        .item(MenuItem::new("surfacing-menu-enclose", tr("shell-tool-enclose")).icon("enclose"))
         .item(MenuItem::new("surfacing-menu-helix", tr("shell-tool-helix")).icon("thread"))
 }
 
@@ -3913,6 +3918,7 @@ enum RowKind {
     FrameTrim,
     CutList,
     Fill,
+    Enclose,
     /// Move face, Delete face, Simplify (their icon).
     DirectEdit(&'static str),
     /// P3F.4: a Variable.
@@ -3972,6 +3978,7 @@ fn row_kind(kind: &cadrs_core::FeatureKind) -> RowKind {
         cadrs_core::FeatureKind::FrameTrim(_) => RowKind::FrameTrim,
         cadrs_core::FeatureKind::CutList(_) => RowKind::CutList,
         cadrs_core::FeatureKind::Fill(_) => RowKind::Fill,
+        cadrs_core::FeatureKind::Enclose(_) => RowKind::Enclose,
         cadrs_core::FeatureKind::Variable(_) => RowKind::Variable,
         cadrs_core::FeatureKind::SheetMetalModel(_) => RowKind::SheetMetalModel,
         cadrs_core::FeatureKind::ModifyJoint(_) => RowKind::ModifyJoint,
@@ -4037,6 +4044,7 @@ impl RowKind {
             RowKind::FrameTrim => "frame-trim",
             RowKind::CutList => "cut-list-feature",
             RowKind::Fill => "surface",
+            RowKind::Enclose => "enclose",
             RowKind::Variable => "variables",
             RowKind::SheetMetalModel => "sheet-metal-model",
             RowKind::ModifyJoint => "sheet-metal-modify-joint",

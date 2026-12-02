@@ -1,5 +1,6 @@
 //! What an Onshape import used to lose (#446): variables, an extrude up to a vertex and with a
-//! start offset to one, a full round fillet, a feature pattern and a solid loft to a point.
+//! start offset to one, a full round fillet, a feature pattern, a solid loft to a point and
+//! Enclose.
 //!
 //! The fixture (`tests/fixtures/import_gaps`) is an Onshape Part Studio drawn for this test:
 //!
@@ -10,7 +11,9 @@
 //! - **Raised**: a r 5 circle extruded 5 mm from a start offset up to that corner;
 //! - **Peg**: a r 3 x 10 mm cylinder, and **Pegs**, a linear pattern of that feature, `#count`
 //!   of them `#side/2` apart along the box's first edge;
-//! - **Pyramid**: a solid loft from a 20 x 20 square to a point 30 mm above its edge.
+//! - **Pyramid**: a solid loft from a 20 x 20 square to a point 30 mm above its edge;
+//! - **Enclosed**: three surfaces (**Tube**, a square extruded as a surface, and **Floor** and
+//!   **Lid**, a line each extruded across its ends) made the 20 mm cube they close.
 //!
 //! The volumes are Onshape's own (`massproperties`), in mm3. Its `document.json` and
 //! `elements.json` are cut down to what the importer reads.
@@ -20,7 +23,7 @@ use cadrs_onshape::raw::RawDocument;
 use cadrs_onshape::{Options, import_document};
 
 /// What Onshape's parts measure, in the order they are made.
-const ONSHAPE: [(&str, f64); 7] = [
+const ONSHAPE: [(&str, f64); 8] = [
     ("Box, rounded", 10712.388980384689),
     ("Post", 1570.7963267948971),
     ("Raised", 392.69908169872497),
@@ -28,6 +31,7 @@ const ONSHAPE: [(&str, f64); 7] = [
     ("Peg 2", 282.7433388230814),
     ("Peg 3", 282.7433388230814),
     ("Pyramid", 4000.0),
+    ("Enclosed", 7999.999999999996),
 ];
 
 struct Imported {
@@ -147,6 +151,24 @@ fn extrude_ends_at_a_vertex() {
         panic!("Raised is an extrude");
     };
     assert_eq!(raised.start_offset.as_ref().map(|o| o.value), Some(20.0));
+}
+
+#[test]
+fn enclose_makes_the_solid_its_surfaces_close() {
+    let got = imported();
+    got.whole("Enclosed");
+    let FeatureKind::Enclose(x) = &got.feature("Enclosed").kind else {
+        panic!("Enclosed is an Enclose");
+    };
+    assert_eq!(x.parts.len(), 3, "the tube, the floor and the lid");
+    assert!(!x.keep_tools);
+    // The surfaces are used up: only solids are left.
+    assert!(
+        got.build
+            .parts
+            .iter()
+            .all(|p| p.kind == cadrs_core::PartKind::Solid)
+    );
 }
 
 #[test]

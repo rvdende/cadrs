@@ -26,10 +26,47 @@
     there (`fix/01`), then its own angle and flip (`fix/02`), or none (`fix/03`).
   - `fixtures/cnc_machines.cadrs` regenerated: only its four machine keys differ (a hash of the
     source's features, which gained a field).
-- [ ] Variables as cadrs variables (10)
-- [ ] Up to face past the face's edges (10), start offset to an entity (9), up to vertex (4)
-- [ ] Full round fillet (5), linear feature pattern (2)
-- [ ] Solid loft to a point or curve (4), Enclose (1), 3MF (2), composite parts (2)
-- [ ] Kernel rebuild errors (fillet 21, extrude remove 10, a loft that hangs): need the
-  reporter's test documents
-- [ ] Sketches losing their link to model edges (44)
+- [x] Variables (10): `assignVariable` is a cadrs Variable feature, and what used it keeps
+  Onshape's expression where cadrs reads it to the same value (`#tall*2`, a sketch dimension's
+  `#side`, a pattern's `#count`); otherwise the value, as before.
+- [x] Up to vertex (4): a model vertex, a merged one, or a cap's corner over a sketch point. When
+  the model differs earlier and the vertex found doesn't rebuild, Onshape's stored depth is used
+  and the report says so.
+- [x] Start offset to an entity (9): to a plane, a parallel flat face or a vertex, as the blind
+  offset to where it is (cadrs has no start offset to an entity; the report says so).
+- [x] Full round fillet (5), feature and face patterns (2).
+- [x] Solid loft to a point or with wire profiles (4).
+- [x] Composite parts (2): a closed Composite feature over the file's parts; Derived takes the
+  composite and not its members beside it.
+- [x] 3MF (2): `cadrs_core::threemf`, a new Import format (File > Import takes it too): the
+  mesh, in mm, with components, item transforms and base material colours.
+- [x] Enclose (1): cadrs had no such feature. `EncloseFeature` (surfaces that close a volume
+  are sewn into the solid; New / Add / Remove / Intersect, Keep tools, Merge scope), in the
+  Thicken button's menu with its own icon (`fix/04` to `fix/06`), documented in the help.
+  Planes and faces of solids as walls are not taken yet: the import says how many it left out.
+- [x] Up to face (10): of the 10 notes left in my corpus of 117 documents, 3 are the blind
+  depth past the face's edges (right shape, said so), 6 follow from a feature that failed
+  earlier (a skipped Transform or sketch), and 1 was a flat model face extruded up to a default
+  plane, now blind to the plane.
+
+All of it is checked on an Onshape Part Studio drawn for the purpose
+(`crates/cadrs_onshape/tests/fixtures/import_gaps`, `tests/import_gaps.rs`): its eight parts
+rebuild to Onshape's own volumes. Across the 117 documents: 1961 -> 1971 features whole, 276 ->
+268 partial, 174 -> 172 skipped, no document worse (before Enclose and the plane end).
+
+## Not done here, and why
+
+- **Kernel rebuild errors** (fillet 21, extrude remove 10, a loft that hangs): they need the
+  failing geometry. The reporter offered small test documents; asked for in the issue comment.
+  Each is a kernel issue of its own once there is a case to trace.
+- **Sketches losing their link to model edges** (44): traced over the corpus. Of 293 model
+  edges not found, 248 have no cadrs edge, vertex or extension at Onshape's hint points at all:
+  the model differs there because an earlier feature failed (27 times a mate connector whose
+  origin wasn't translated, so its Transform is skipped). About 35 are real matching misses. So
+  the count falls with the features above more than with matching; a distance to a round edge
+  now finds it.
+
+## Interface
+
+Enclose is a new tool (a feature, not a bugfix): one more row in the Thicken menu, a dialog like
+Thicken's. Nothing that existed moved. 3MF is one more file type in Import.

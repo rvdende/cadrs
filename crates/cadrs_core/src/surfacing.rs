@@ -132,6 +132,45 @@ impl ThickenFeature {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Enclose
+
+/// An Enclose: surfaces that close a volume between them, made the solid they enclose
+/// (Onshape's dialog: New / Add / Remove / Intersect, the surfaces, Keep tools, Merge scope).
+/// The surfaces are sewn where their edges meet; they must close the volume by themselves
+/// (planes and faces of solids as boundaries are not taken yet).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct EncloseFeature {
+    /// The surface parts.
+    #[serde(default)]
+    pub parts: Vec<PartId>,
+    #[serde(default)]
+    pub op: BooleanOp,
+    #[serde(default)]
+    pub merge_all: bool,
+    #[serde(default)]
+    pub merge_scope: Vec<PartId>,
+    /// Keep the surfaces (else they are consumed, as in Onshape).
+    #[serde(default)]
+    pub keep_tools: bool,
+}
+
+impl EncloseFeature {
+    pub fn problem(&self) -> Option<&'static str> {
+        self.parts
+            .is_empty()
+            .then_some("Select the surfaces that enclose a volume")
+    }
+
+    pub fn parents(&self) -> Vec<FeatureId> {
+        self.parts
+            .iter()
+            .chain(&self.merge_scope)
+            .map(|p| p.feature)
+            .collect()
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Face blend
 
 /// How a Face blend's ball is sized (Onshape's blend control).
