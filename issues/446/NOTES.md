@@ -82,7 +82,23 @@ other documents): 2082 features whole, 247 partial, 82 skipped on main after #45
   geometry ids) and on a sketch circle's face. 7 of the 14 connectors without an origin now
   have one, and the Transforms and sketches after them follow.
 
-After it: 2094 or more whole (the count before the cap fix), no document worse.
+- [x] A rotation about an edge or a face's axis turns the way Onshape's did. The edge's
+  direction is Onshape's to choose and isn't in the document, so both ways round are tried and
+  the one that puts more of the moved or copied parts on vertices of Onshape's finished model
+  (`bodydetails.json`) is kept. One document: 3 whole and 17 skipped -> 21 whole and 2 skipped.
+
+After it: 2102 whole, 228 partial, 81 skipped before the rotation fix (which adds 18 whole in
+its document); no document worse.
+
+Still open, each traced to its cause:
+- A 2 mm fillet along the edge between a curvature fillet and a plane tangent to the cylinder
+  under it (document 621006f6, Fillet 2): the kernel's ball runs back on that edge.
+- #457's chamfer over a fillet: with the fillet imported as the curvature one it is, the face
+  beyond is a spline surface of revolution, which `rim_blend::cut_over` doesn't take, and the
+  lip is back (85 mm2). Belongs with #457's follow-up (Onshape's tangent rule).
+- A region Onshape names by a sketch line and edges of the face on both sides of an imprinted
+  edge (58343f51, Sketch 5's plane), and regions of a sketch whose constraints conflict
+  (4544df73).
 
 ## Not done here, and why
 
