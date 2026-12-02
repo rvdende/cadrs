@@ -620,3 +620,35 @@ fn new_view_operations_undo() {
     let back: cadrs_drawing::Drawing = ron::from_str(&text).unwrap();
     assert_eq!(back, states[states.len() - 1]);
 }
+
+/// The benchcad case 1 document's drawing (`fixtures/benchcad_case1.cadrs`): its section A-A
+/// cuts the part along a line at 45° through its bore. The cut failed with "the boolean's
+/// result is invalid".
+#[test]
+fn the_benchcad_drawing_s_section_builds() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/benchcad_case1.cadrs");
+    let doc = cadrs_core::Store::load_path(&path).unwrap().document;
+    let mut sections = 0;
+    for d in doc.elements.iter().filter_map(|e| e.drawing_data()) {
+        for v in d.sheets.iter().flat_map(|s| &s.views) {
+            if v.section.is_none() {
+                continue;
+            }
+            sections += 1;
+            let studio = doc
+                .element(cadrs_core::ElementId(v.reference.element))
+                .unwrap();
+            let mut req = request(v);
+            req.part = v.reference.part.map(|(f, index)| cadrs_core::PartId {
+                feature: cadrs_core::FeatureId(f),
+                index,
+            });
+            let g = views::project(studio.features(), req)
+                .unwrap_or_else(|e| panic!("{}: {e}", v.name));
+            assert!(!g.hatch.is_empty(), "{}", v.name);
+            assert!(region_area(&g.hatch) > 1.0, "{}", v.name);
+        }
+    }
+    assert!(sections >= 1);
+}
