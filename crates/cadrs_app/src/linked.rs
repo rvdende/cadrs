@@ -1453,6 +1453,18 @@ pub fn spawn_no_version(p: &mut ChildSpawnerCommands, t: &Theme, owner: Owner) {
     });
 }
 
+/// The Insert view dialog's browser, which is the Drawing tab's (`cadrs_app_drawing`, an area
+/// above this crate): its area registers how to reach it.
+#[derive(Resource, Clone, Copy)]
+pub struct InsertViewBrowser {
+    /// The browser's state, while the dialog is open.
+    pub browse: for<'w> fn(&'w mut World) -> Option<Mut<'w, Browse>>,
+    /// Whether it shows a version of this document (or this document's version graph).
+    pub shows_current: fn(&World) -> bool,
+    /// Shows that version of this document instead.
+    pub show_current: fn(&mut World, Opened),
+}
+
 /// Mutable access to a browser's state (the dialog's resource).
 pub fn with_browse<R>(
     world: &mut World,
@@ -1463,9 +1475,10 @@ pub fn with_browse<R>(
         Owner::Insert => world
             .get_resource_mut::<crate::assembly::insert::InsertSession>()
             .map(|mut s| f(&mut s.browse)),
-        Owner::InsertView => world
-            .get_resource_mut::<crate::drawing::view_tools::InsertViewState>()
-            .map(|mut s| f(&mut s.browse)),
+        Owner::InsertView => {
+            let browser = *world.get_resource::<InsertViewBrowser>()?;
+            (browser.browse)(world).map(|mut b| f(&mut b))
+        }
         Owner::Move => world
             .get_resource_mut::<crate::move_document::MoveSession>()
             .map(|mut s| f(&mut s.browse)),
@@ -1773,14 +1786,11 @@ fn commit_version_dialog(world: &mut World, edit: bool) {
                 s.current_graph = false;
             }
             if let Some(v) = newest
-                && world
-                    .get_resource::<crate::drawing::view_tools::InsertViewState>()
-                    .is_some_and(|s| s.current_graph || s.current.is_some())
+                && let Some(browser) = world.get_resource::<InsertViewBrowser>().copied()
+                && (browser.shows_current)(world)
                 && let Ok(o) = open(world, doc_id, Some(v))
             {
-                let mut s = world.resource_mut::<crate::drawing::view_tools::InsertViewState>();
-                s.current = Some(o);
-                s.current_graph = false;
+                (browser.show_current)(world, o);
             }
         }
         VersionTarget::Other(d, owner) => {

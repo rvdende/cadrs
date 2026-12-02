@@ -1,0 +1,49 @@
+[package]
+name = "cadrs_app_eda"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The PCB Studio and its Schematic and Layout views, with boards in Part Studios and
+# assemblies, as a crate above cadrs_app (issue #412): an edit here rebuilds this crate and the
+# link, not the app's shared part. cadrs_app reaches it through what it registers
+# (`cadrs_app::areas`, `cadrs_app::eda_area`); the `cadrs` binary adds its plugin. cadrs_eda,
+# cadrs_pcb and cadrs_router are the boards' model, without Bevy.
+[dependencies]
+bevy.workspace = true
+cadrs_app.workspace = true
+cadrs_core.workspace = true
+cadrs_drawing.workspace = true
+cadrs_eda.workspace = true
+cadrs_fs.workspace = true
+cadrs_idf.workspace = true
+cadrs_kernel.workspace = true
+cadrs_kicad = { workspace = true, optional = true }
+cadrs_pcb.workspace = true
+cadrs_router.workspace = true
+cadrs_sketch.workspace = true
+cadrs_ui.workspace = true
+chrono.workspace = true
+directories.workspace = true
+nalgebra.workspace = true
+resvg.workspace = true
+serde.workspace = true
+uuid.workspace = true
+web-time.workspace = true
+
+[features]
+default = ["kicad", "easyeda"]
+# KiCad project import (`pcb::kicad`): a crutch that can be dropped (remove the feature and
+# the module).
+kicad = ["dep:cadrs_kicad"]
+# The online part search (JLCPCB/LCSC, EasyEDA parts) in the library browser; not in the
+# browser build.
+easyeda = ["dep:cadrs_easyeda"]
+
+# The MCP server's board tools (`mcp_board`) and the online part search: neither is in the
+# browser build.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+cadrs_easyeda = { workspace = true, optional = true }
+cadrs_mcp.workspace = true
+serde_json.workspace = true

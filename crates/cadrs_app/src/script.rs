@@ -175,7 +175,8 @@ impl Plugin for ScriptPlugin {
 /// - `cx`, `cy`, `cz` (mm): the centre of mass of all its parts, or of one: `cz Part 1`;
 /// - `sketch-curves`, `sketch-circles`, `sketch-patterns`, `sketch-constraints`: how many
 ///   curves, circles, sketch patterns (#346) and constraints the sketch being edited has;
-/// - `section-ax A` and the like: a drawing section's cutting line (see the code below);
+/// - `section-ax A` and the like: a drawing section's cutting line (the Drawing tab's,
+///   `cadrs_app_drawing`);
 /// - `sheet-scale`, `views-at-scale 1:3`: a drawing's first sheet's scale as a factor, and how
 ///   many of its views are drawn at a scale (#330);
 /// - `origin-shown`: 1 while the model origin's bullseye is shown in the view;
@@ -394,83 +395,11 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
             .filter(|v| d.effective_scale(v.id).is_some_and(|s| s.label() == label))
             .count() as f64);
     }
-    // A section view's cutting line, by its letter (#424): `section-ax A`, `-ay`, `-bx`, `-by`
-    // (its ends in the parent view's millimetres), `section-depth A` (where it cuts, along
-    // the section's direction of sight), `section-held A` (how many of its ends are held on
-    // the parent's geometry), `section-trimmed A` (1 once an end was dragged), and
-    // `section-end-ax A`, `-ay`, `-bx`, `-by` (its ends as drawn, in sheet millimetres).
-    // `section-aligned A` (1 while it is kept in line with its parent), `section-x A`, `-y`
-    // (its anchor on the sheet) and `section-live-depth A` (where the sheet shows it cut
-    // while its line is being dragged).
-    if let Some(field) = what.strip_prefix("section-") {
-        let letter = part.ok_or("which section? `section-ax A`")?;
-        let doc = world
-            .get_resource::<ActiveDocument>()
-            .ok_or("no document is open")?;
-        let d = doc
-            .active_element()
-            .and_then(|e| e.drawing_data())
-            .ok_or("no Drawing is shown")?;
-        let (view, line) = d
-            .sheets
-            .iter()
-            .flat_map(|s| &s.views)
-            .find_map(|v| Some((v, v.section.as_ref().filter(|l| l.letter == letter)?)))
-            .ok_or_else(|| format!("no section {letter:?} in the drawing"))?;
-        // (`section-end-ax A` and so on: the line's ends as drawn, in sheet millimetres.)
-        if let Some(end) = field.strip_prefix("end-") {
-            let ends = world
-                .get_resource::<crate::drawing::views::ViewScene>()
-                .and_then(|s| s.section_marks.iter().find(|(id, _)| *id == view.id))
-                .and_then(|(_, m)| m.ends)
-                .ok_or("the section's cutting line is not drawn")?;
-            return match end {
-                "ax" => Ok(ends[0][0]),
-                "ay" => Ok(ends[0][1]),
-                "bx" => Ok(ends[1][0]),
-                "by" => Ok(ends[1][1]),
-                _ => Err(format!(
-                    "unknown query {query:?} (section-end-ax, -ay, -bx, -by)"
-                )),
-            };
+    // An area's queries (`crate::areas`): the Drawing tab's `section-…`, for one.
+    for run in world.resource::<crate::areas::Areas>().probes() {
+        if let Some(answer) = run(world, what, part) {
+            return answer;
         }
-        return match field {
-            "ax" => Ok(line.a[0]),
-            "ay" => Ok(line.a[1]),
-            "bx" => Ok(line.b[0]),
-            "by" => Ok(line.b[1]),
-            "depth" => view
-                .cut
-                .as_ref()
-                .map(|c| c.depth)
-                .ok_or_else(|| "the section has no cut".into()),
-            // (Whether it is kept in line with its parent, and its anchor on the sheet.)
-            "aligned" => Ok(f64::from(!view.align_suppressed)),
-            "x" => Ok(view.anchor[0]),
-            "y" => Ok(view.anchor[1]),
-            // (Where the sheet shows it cut while its line is being dragged.)
-            "live-depth" => world
-                .get_resource::<crate::drawing::DrawingUi>()
-                .and_then(|ui| ui.section_live.as_ref())
-                .filter(|l| l.id == view.id)
-                .and_then(|l| l.cut.as_ref())
-                .map(|c| c.depth)
-                .ok_or_else(|| "the section's line is not being dragged".into()),
-            // (How many outlines of cut material the section, as drawn now, hatches.)
-            "hatch" => world
-                .get_resource::<crate::drawing::views::ViewCache>()
-                .and_then(|c| c.geometry(view))
-                .map(|g| g.hatch.len() as f64)
-                .ok_or_else(|| "the section isn't drawn yet".into()),
-            "held" => Ok(line.ends.iter().flatten().count() as f64),
-            // (1 while the line is held through a point of the parent's geometry.)
-            "through" => Ok(f64::from(line.through.is_some())),
-            "trimmed" => Ok(f64::from(line.trimmed)),
-            _ => Err(format!(
-                "unknown query {query:?} (section-ax, -ay, -bx, -by, -depth, -held, -trimmed, \
-                 -aligned, -x, -y, -live-depth)"
-            )),
-        };
     }
     if what == "library-documents" {
         let (lib, _) = world.resource::<crate::DocumentStore>().0.list();
@@ -698,23 +627,10 @@ fn run_script_commands(
             commands.queue(move |world: &mut World| linked_block(world, &arg));
             continue;
         }
-        // P3I.7: flat pattern drawings (see [`crate::drawing::flat_views::script`]).
-        if let Some(rest) = m.0.strip_prefix("flat-drawing ") {
-            let arg = rest.trim().to_string();
-            commands
-                .queue(move |world: &mut World| crate::drawing::flat_views::script(world, &arg));
-            continue;
-        }
         // P3I.9: the sheet metal loft and form set-ups (see [`crate::sheetmetal_p3i9_ui::script`]).
         if let Some(rest) = m.0.strip_prefix("sm9 ") {
             let arg = rest.trim().to_string();
             commands.queue(move |world: &mut World| crate::sheetmetal_p3i9_ui::script(world, &arg));
-            continue;
-        }
-        // PCB boards in Part Studios (see [`crate::board_in_studio::script`]).
-        if let Some(rest) = m.0.strip_prefix("board ") {
-            let arg = rest.trim().to_string();
-            commands.queue(move |world: &mut World| crate::board_in_studio::script(world, &arg));
             continue;
         }
         // The Variable Studio's table (see [`crate::variable_studio_ui::script`]).
@@ -1085,9 +1001,6 @@ fn run_script_commands(
             (Some("selection-readout"), None) => {
                 commands.insert_resource(crate::selection_readout::SelectionReadoutEnabled(true));
             }
-            // P3H.3: `pcb-studio`, `pcb-import …` and `pcb-choose …` are `crate::pcb`'s.
-            _ if crate::pcb::is_script_command(&m.0) => {}
-            _ if crate::eda::is_script_command(&m.0) => {}
             // P3I.6: `crate::sketch_dxf` reads its own folder command.
             _ if m.0.starts_with("sketch-dxf-dir ") => {}
             _ => warn!("unknown script command {:?}", m.0),

@@ -947,7 +947,7 @@ fn mcp_port(r: &mut ChildSpawner, t: &Theme, port: String) {
         observe(move |_: On<Activate>, mut commands: Commands| {
             let default = default.clone();
             commands.queue(move |w: &mut World| {
-                crate::pcb::dialogs::set_text(w, "pref-mcp-port-field", &default);
+                cadrs_ui::input::set_field_text(w, "pref-mcp-port-field", &default);
             });
         }),
     ));
@@ -1596,7 +1596,7 @@ fn show_section(world: &mut World, section: Section) {
         s.section = section;
         s.query.clear();
     });
-    crate::pcb::dialogs::set_text(world, "pref-search-field", "");
+    cadrs_ui::input::set_field_text(world, "pref-search-field", "");
     rebuild(world);
 }
 

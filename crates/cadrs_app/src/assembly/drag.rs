@@ -291,8 +291,8 @@ fn instance_drag(
         Option<Res<super::animate::Playback>>,
         Option<Res<super::connector_tool::ConnectorSession>>,
         Res<super::explode::ExplodeUi>,
-        // A board's layout edited in context takes the presses (`crate::board_in_studio`).
-        Res<crate::eda::Eda2d>,
+        // A board's layout edited in context takes the presses (`cadrs_app_eda`'s `board_in_studio`).
+        Res<crate::eda_area::Eda2d>,
         Res<crate::section_view::SectionViews>,
     ),
     mut state: ResMut<InstanceDrag>,
@@ -726,7 +726,7 @@ mod movement_tests {
                 .init_resource::<super::super::AssemblyParts>()
                 .init_resource::<super::super::ViewportGrab>()
                 .init_resource::<super::super::explode::ExplodeUi>()
-                .init_resource::<crate::eda::Eda2d>()
+                .init_resource::<crate::eda_area::Eda2d>()
                 .init_resource::<crate::section_view::SectionViews>()
                 .insert_resource(ViewportView {
                     view: crate::camera::ViewState {

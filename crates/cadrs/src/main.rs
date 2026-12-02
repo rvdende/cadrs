@@ -367,7 +367,7 @@ fn main() -> AppExit {
         app.insert_resource(DocumentStore(Store::new(dir)));
     }
     if let Some(dir) = user_libraries {
-        app.insert_resource(cadrs_app::eda::libraries::UserLibraries::load(Some(dir)));
+        app.insert_resource(cadrs_app_eda::UserLibraries::load(Some(dir)));
     }
     if scripted {
         let user = UserProfile {
@@ -408,7 +408,7 @@ fn main() -> AppExit {
 #[cfg(not(target_arch = "wasm32"))]
 fn share_sketch_mapping(
     screen: Res<cadrs_app::sketch_tools::SketchScreen>,
-    sheet: Res<cadrs_app::drawing::SheetScreen>,
+    sheet: Res<cadrs_app_drawing::SheetScreen>,
     out: Option<ResMut<cadrs_harness::WorldToScreen>>,
 ) {
     let Some(mut out) = out else {
@@ -437,8 +437,8 @@ fn share_sketch_mapping(
 #[cfg(not(target_arch = "wasm32"))]
 fn share_flat_mapping(
     table: Res<cadrs_app::sheetmetal_table::SmTable>,
-    eda: Res<cadrs_app::eda::Eda2d>,
-    eda_ui: Res<cadrs_app::eda::EdaUi>,
+    eda: Res<cadrs_app::eda_area::Eda2d>,
+    eda_ui: Res<cadrs_app::eda_area::EdaUi>,
     rect: Res<cadrs_app::viewport::ViewportRect>,
     out: Option<ResMut<cadrs_harness::FlatToScreen>>,
 ) {

@@ -1,6 +1,6 @@
 //! The ground grid under the 3D view, in the style Preferences › Interface › *Grid* picks
 //! ([`cadrs_core::preferences::GridStyle`]): a faint line on every step and either a small cross
-//! on every fifth line (*Crossed*, like the schematic's grid in `crate::eda`) or a stronger line
+//! on every fifth line (*Crossed*, like the schematic's grid in `cadrs_app_eda`) or a stronger line
 //! on every tenth (*Lines*, the default), with the X and Y axes in their colours
 //! (`ground_grid.wesl`); or none (*Off*). It is a quad on the XY plane around the focus, as wide
 //! as the grid is seen, with a material that draws the pattern per pixel, so the lines stay one

@@ -2880,7 +2880,7 @@ fn create_flat_drawing(world: &mut World) {
     let Some((el, part, _)) = flat_part(world) else {
         return;
     };
-    crate::drawing::flat_views::open_create_drawing_of_flat(
+    crate::drawing_area::open_create_drawing_of_flat(
         world,
         cadrs_drawing::ObjectRef {
             element: el.0,

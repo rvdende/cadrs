@@ -1465,23 +1465,13 @@ fn rebuild_element_ui(
                     .entity(toolbar)
                     .with_children(|tb| assembly_toolbar(tb, &t));
             }
-            Some((_, TabKind::Drawing, _)) => {
-                commands
-                    .entity(toolbar)
-                    .with_children(|tb| crate::drawing::toolbar::drawing_toolbar(tb, &t));
-            }
-            Some((_, TabKind::PcbStudio, _)) => {
-                commands
-                    .entity(toolbar)
-                    .with_children(|tb| crate::pcb::toolbar(tb, &t));
-            }
             Some((_, TabKind::Render, _)) => {
                 commands
                     .entity(toolbar)
                     .with_children(|tb| crate::render_ui::render_toolbar(tb, &t));
             }
             // An area's (above): empty in a build without it.
-            Some((_, TabKind::CamStudio, _)) => {}
+            Some((_, TabKind::CamStudio | TabKind::Drawing | TabKind::PcbStudio, _)) => {}
             Some((_, TabKind::VariableStudio, _)) => {
                 commands
                     .entity(toolbar)
@@ -1517,10 +1507,6 @@ fn rebuild_element_ui(
     } else if kind == TabKind::Drawing || kind == TabKind::VariableStudio {
         // The feature panel is hidden on a drawing (the Sheets flyout takes its place) and on
         // a Variable Studio (its table fills the tab).
-    } else if kind == TabKind::PcbStudio {
-        commands
-            .entity(panel)
-            .with_children(|p| crate::pcb::panel(p, &t));
     } else if kind == TabKind::Render {
         commands
             .entity(panel)
@@ -3410,9 +3396,7 @@ fn on_tab_menu_action(
         "tab-properties" => open_properties_dialog(&mut commands, &theme, id, &el),
         "tab-copy" => commands.queue(move |w: &mut World| crate::tab_clipboard::copy(w, id)),
         "tab-export" if matches!(el.kind, cadrs_core::ElementKind::Drawing(_)) => {
-            commands.queue(move |w: &mut World| {
-                crate::drawing::export_dialog::open_drawing_export(w, id)
-            });
+            commands.queue(move |w: &mut World| crate::drawing_area::open_drawing_export(w, id));
         }
         // P3F.2: the tab's parts or instances, once its parts are built.
         "tab-export" => {
@@ -3451,10 +3435,9 @@ fn on_tab_menu_action(
             commands.queue(move |w: &mut World| crate::reference_manager::open_for_tab(w, id, true))
         }
         "tab-create-drawing" => {
-            let r = crate::drawing::create_dialog::reference_to(id);
-            commands.queue(move |w: &mut World| {
-                crate::drawing::create_dialog::open_create_drawing(w, Some(r))
-            });
+            let r = crate::drawing_area::reference_to(id);
+            commands
+                .queue(move |w: &mut World| crate::drawing_area::open_create_drawing(w, Some(r)));
         }
         _ => {}
     }
@@ -3611,8 +3594,7 @@ fn on_insert_menu_action(
             NewElementKind::RenderStudio(crate::render_ui::default_source(&doc))
         }
         "create-drawing" => {
-            commands
-                .queue(|w: &mut World| crate::drawing::create_dialog::open_create_drawing(w, None));
+            commands.queue(|w: &mut World| crate::drawing_area::open_create_drawing(w, None));
             return;
         }
         // P3E.2 (TD5.3): a new folder in the tab bar's level, named in place.
@@ -5505,19 +5487,23 @@ fn on_feature_menu_action(
         }
         "feature-dependencies" => commands
             .queue(move |world: &mut World| crate::feature_list::show_dependencies(world, id)),
-        "feature-board-edit" => commands
-            .queue(move |world: &mut World| crate::board_in_studio::begin_edit(world, id, 0)),
-        "feature-create-board" => commands
-            .queue(move |world: &mut World| crate::board_in_studio::create_from_sketch(world, id)),
-        "feature-board-unlink" => commands
-            .queue(move |world: &mut World| crate::board_in_studio::unlink_outline(world, id)),
-        "feature-board-link" => commands
-            .queue(move |world: &mut World| crate::board_in_studio::link_outline_menu(world, id)),
+        "feature-board-edit" => {
+            commands.queue(move |world: &mut World| crate::eda_area::begin_edit(world, id, 0))
+        }
+        "feature-create-board" => {
+            commands.queue(move |world: &mut World| crate::eda_area::create_from_sketch(world, id))
+        }
+        "feature-board-unlink" => {
+            commands.queue(move |world: &mut World| crate::eda_area::unlink_outline(world, id))
+        }
+        "feature-board-link" => {
+            commands.queue(move |world: &mut World| crate::eda_area::link_outline(world, id))
+        }
         "feature-board-show-layout" => commands.queue(move |world: &mut World| {
-            crate::board_in_studio::set_view(world, id, cadrs_core::pcb::board3d::BoardView::Layout)
+            crate::eda_area::set_view(world, id, cadrs_core::pcb::board3d::BoardView::Layout)
         }),
         "feature-board-show-3d" => commands.queue(move |world: &mut World| {
-            crate::board_in_studio::set_view(world, id, cadrs_core::pcb::board3d::BoardView::ThreeD)
+            crate::eda_area::set_view(world, id, cadrs_core::pcb::board3d::BoardView::ThreeD)
         }),
         // P3G.4: a Derived feature's reference.
         "feature-open-linked" => commands.queue(move |world: &mut World| {

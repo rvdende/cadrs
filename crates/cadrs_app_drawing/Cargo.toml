@@ -1,0 +1,30 @@
+[package]
+name = "cadrs_app_drawing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The Drawing tab, as a crate above cadrs_app (issue #412): an edit here rebuilds this crate
+# and the link, not the app's shared part. cadrs_app reaches it through what it registers
+# (`cadrs_app::areas`, `cadrs_app::drawing_area`); the `cadrs` binary adds its plugin.
+# cadrs_drawing is the drawings' model, without Bevy.
+[dependencies]
+bevy.workspace = true
+cadrs_app.workspace = true
+cadrs_core.workspace = true
+cadrs_drawing.workspace = true
+cadrs_fs.workspace = true
+cadrs_kernel.workspace = true
+cadrs_sketch.workspace = true
+cadrs_ui.workspace = true
+chrono.workspace = true
+nalgebra.workspace = true
+ron.workspace = true
+serde.workspace = true
+uuid.workspace = true
+
+# The MCP server's drawing tools (`mcp`): the server isn't in the browser build.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+cadrs_mcp.workspace = true
+serde_json.workspace = true
