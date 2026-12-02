@@ -365,9 +365,10 @@ step 4 with the branch's name in `docs/ISSUES.md`, return to main, and report it
   with the work finished, step 5's tests passing and the review's findings fixed.
 - A feature or interface change (see the top of this file) stays a draft: no `gh pr ready`.
   With the work finished, step 5's tests passing and the review's findings fixed, it gets the
-  label that says so: `gh label create needs-look --color 5319E7 --description "A feature or
-  interface change, finished: waits for the owner to look at it, mark it ready and merge it"
-  2>/dev/null; gh pr edit <pr> --add-label needs-look`.
+  label that says so: `gh label create needs-look --color 5319E7 --description "A finished
+  feature or interface change: the owner looks at it, marks it ready and merges it"
+  2>/dev/null; gh pr edit <pr> --add-label needs-look` (GitHub refuses a label description
+  over 100 characters).
 - `gh issue edit <n> --add-label Testing`.
 - One comment on the issue: what the pull request does, in the words of someone using cadrs,
   and that it will be in the browser build at https://cadrs.net/app/ once merged. Thank the
