@@ -513,7 +513,11 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
     }
 }
 
-fn run_script_commands(mut msgs: MessageReader<ScriptCommand>, mut commands: Commands) {
+fn run_script_commands(
+    mut msgs: MessageReader<ScriptCommand>,
+    areas: Res<crate::areas::Areas>,
+    mut commands: Commands,
+) {
     for m in msgs.read() {
         if let Some(rest) = m.0.strip_prefix("sketch ") {
             let spec = rest.to_string();
@@ -956,10 +960,10 @@ fn run_script_commands(mut msgs: MessageReader<ScriptCommand>, mut commands: Com
             });
             continue;
         }
-        // CAM Studio's own steps (`crate::cam::script`).
-        if let Some(rest) = m.0.trim().strip_prefix("cam ") {
-            let rest = rest.to_string();
-            commands.queue(move |world: &mut World| crate::cam::script(world, &rest));
+        // An area's own steps (`crate::areas`): `cam …` is the CAM Studio's.
+        if let Some(run) = areas.step(&m.0) {
+            let step = m.0.clone();
+            commands.queue(move |world: &mut World| run(world, &step));
             continue;
         }
         let mut parts = m.0.split_whitespace();

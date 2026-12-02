@@ -20,7 +20,7 @@
 //! - **Enclosure**: the instances the CAM view draws see-through.
 //! - **Controller**: the catalogue machine it starts from, its dialect, spindle, tool changer
 //!   and post settings (the CAM Machine dialog's own fields,
-//!   [`crate::cam::dialogs::controller_fields`]).
+//!   [`crate::machine_form::controller_fields`]).
 //! - **Issues**: what keeps the assembly from being a machine (errors) and what the machine
 //!   leaves out (warnings); a click selects the mates and instances an issue is about.
 //! - The footer: Home, Reset pose, Remove machine, ✓ and ✗.
@@ -585,7 +585,7 @@ fn tool_change_fields(d: &Draft) -> Vec<Field> {
 fn controller_fields(b: &MachineBuilder) -> Vec<Field> {
     let mut f = Vec::new();
     let rotary = b.draft.def.axes.iter().any(|a| a.is_rotary());
-    crate::cam::dialogs::controller_fields(
+    crate::machine_form::controller_fields(
         &mut f,
         &b.draft.def.controller,
         b.by_kind,
@@ -639,7 +639,7 @@ fn build_panel(
         n.width = Val::Px(340.0);
         n.flex_direction = FlexDirection::Column;
     });
-    let prefix = crate::cam::FORM_PREFIX;
+    let prefix = crate::machine_form::FORM_PREFIX;
     let mut commands = world.commands();
     commands.entity(panel).with_children(|p| {
         side_panel_header(
@@ -1540,7 +1540,7 @@ fn run(world: &mut World, act: Act) {
         Act::EnclosureAdd => {
             let picked = super::selected_instances(world.resource::<Selection>());
             if picked.is_empty() {
-                crate::cam::toast(world, &tr("asm-machine-enclosure-select-first"));
+                crate::machine_form::toast(world, &tr("asm-machine-enclosure-select-first"));
                 return;
             }
             let mut b = world.resource_mut::<MachineBuilder>();
@@ -1617,7 +1617,7 @@ pub fn accept(world: &mut World) {
             b.touch();
         }
         // A definition the assembly cannot take (two axes of one name): why.
-        Err(e) => crate::cam::toast(world, &e.to_string()),
+        Err(e) => crate::machine_form::toast(world, &e.to_string()),
     }
 }
 
@@ -1688,7 +1688,7 @@ fn set_field(b: &mut MachineBuilder, key: &str, v: &Value) {
         _ => {
             let mut from = None;
             let c = &mut b.draft.def.controller;
-            crate::cam::dialogs::set_controller(c, &mut b.by_kind, &mut from, key, v);
+            crate::machine_form::set_controller(c, &mut b.by_kind, &mut from, key, v);
             // (A catalogue machine's travel is not the assembly's: its axes give it.)
             c.chain = None;
         }

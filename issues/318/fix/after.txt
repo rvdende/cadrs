@@ -1,0 +1,5 @@
+test drawing_sections::a_frame_is_sectioned ... ok <3.796s>
+test drawing_sections::the_other_frames_are_sectioned ... ok <6.749s>
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 937 filtered out; finished in 10.55s
+

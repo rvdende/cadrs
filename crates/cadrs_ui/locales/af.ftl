@@ -3027,7 +3027,7 @@ render-section-tilt-1 = Kanteling 1 ({ $axis })
 render-section-tilt-2 = Kanteling 2 ({ $axis })
 render-section-tilt-help = Blou: kanteling 1 · Oranje: kanteling 2\nPlaaslike asse · volgorde: kanteling 1, dan kanteling 2
 
-## crates/cadrs_app/src/cam/compute.rs
+## crates/cadrs_app_cam/src/compute.rs
 cam-status-not-calculated = nie bereken nie
 cam-status-out-of-date = verouderd
 cam-status-calculating = bereken tans…
@@ -3035,7 +3035,7 @@ cam-status-failed = misluk
 cam-strategy-failed-unexpectedly = Die strategie het onverwags misluk
 cam-strategy-stopped-unexpectedly = Die strategie het onverwags gestop
 
-## crates/cadrs_app/src/cam/dialogs/fields.rs
+## crates/cadrs_app_cam/src/dialogs/fields.rs
 cam-world = Wêreld
 cam-origin-component-box-point = Komponentblokpunt
 cam-origin-stock-box-point = Rumateriaalblokpunt
@@ -3208,7 +3208,7 @@ cam-microjoint-width = Mikroverbindingwydte
 cam-small-holes-under = Klein gate onder
 cam-small-hole-feed = Voer vir klein gate
 
-## crates/cadrs_app/src/cam/dialogs/set.rs
+## crates/cadrs_app_cam/src/dialogs/set.rs
 cam-import-tool-library-title = Voer gereedskapbiblioteek in
 cam-saved-template = Sjabloon "{ $name }" in die biblioteek gestoor
 cam-nowhere-to-export = Nêrens om na uit te voer nie
@@ -3217,7 +3217,7 @@ cam-couldnt-write-tool-library = Kon nie die gereedskapbiblioteek skryf nie: { $
 cam-couldnt-read-file = Kon { $path } nie lees nie: { $error }
 cam-imported-tools = { $count } nuwe gereedskapstukke ingevoer
 
-## crates/cadrs_app/src/cam/dialogs/toolpath_fields.rs
+## crates/cadrs_app_cam/src/dialogs/toolpath_fields.rs
 cam-tool-axis = Gereedskapas
 cam-work-plane-z = Werkvlak-Z
 cam-tool-axis-work-plane-note = Die gereedskap sny langs die Z van die werkvlak bo die gereedskapbaan (of die opstelling s'n).
@@ -3319,7 +3319,7 @@ cam-centre-y = Middelpunt Y
 cam-angle-between = Hoek tussenin
 cam-repeat-note = In die gereedskapbaan se werkvlak; elke kopie word soos die eerste vir botsings gekontroleer.
 
-## crates/cadrs_app/src/cam/export.rs
+## crates/cadrs_app_cam/src/export.rs
 cam-select-setup-to-post = Kies 'n opstelling of gereedskapbane om na te verwerk
 cam-setup-no-toolpaths-to-post = Die opstelling het geen gereedskapbane om na te verwerk nie
 cam-calculating-toolpaths-first = Bereken eers die gereedskapbane: verwerk weer na wanneer hulle klaar is
@@ -3346,7 +3346,7 @@ cam-posted-with-sheet = { $path } en sy opstellingsblad { $sheet } geskryf
 cam-posted = { $path } geskryf
 cam-couldnt-write-file = Kon { $path } nie skryf nie: { $error }
 
-## crates/cadrs_app/src/cam/preview/analysis.rs
+## crates/cadrs_app_cam/src/preview/analysis.rs
 cam-verify-cut-length = Gesny { $length } mm
 cam-verify-part-free = { $count } onderdeel los
 cam-verify-parts-free = { $count } onderdele los
@@ -3364,7 +3364,7 @@ cam-collision-holder-meets-stock = { $operation }: die skag of houer raak die ru
 cam-collision-rapid-through-part = { $operation }: 'n snelbeweging loop deur die onderdeel
 cam-collision-holder-meets-part = { $operation }: die skag of houer raak die onderdeel
 
-## crates/cadrs_app/src/cam/preview/mod.rs
+## crates/cadrs_app_cam/src/preview/mod.rs
 cam-select-toolpath-to-preview = Kies 'n gereedskapbaan of opstelling om voor te skou
 cam-calculating-toolpaths-first-preview = Bereken eers die gereedskapbane: skou weer voor wanneer hulle klaar is
 cam-setup-has-no-toolpaths = Die opstelling het geen gereedskapbane nie
@@ -3393,7 +3393,7 @@ cam-readout-feed = voer { $feed } mm/min
 cam-readout-rapid = snelbeweging
 cam-readout-paused = Gepouseer: { $reason }
 
-## crates/cadrs_app/src/cam/toolbar.rs
+## crates/cadrs_app_cam/src/toolbar.rs
 cam-insert-tooltip = Voeg onderdeel, werkstukhouer en rumateriaal in
 cam-create-job = Skep werk
 cam-create-machine = Skep masjien
@@ -3406,7 +3406,7 @@ cam-preview-tooltip = Skou bewerking voor: baanplot, verifieer en simuleer
 cam-post-tooltip = Naverwerk die opstelling tot G-code
 cam-show-hide-stock = Wys of versteek die aktiewe werk se rumateriaal
 
-## crates/cadrs_app/src/cam/tree.rs
+## crates/cadrs_app_cam/src/tree.rs
 cam-no-machine-create-machine = Geen masjien nie: Skep masjien
 cam-component-workspace = werkruimte
 cam-jobs-count = Werke ({ $count })
@@ -4431,7 +4431,7 @@ pcb-fit-run-into = ⚠ Komponente bots met { $parts }
 pcb-sketch-no-region = Die skets het geen geslote gebied om 'n bord van te maak nie
 pcb-no-sketch-before-board = Geen skets met 'n geslote gebied kom voor die bord nie
 
-## crates/cadrs_app/src/cam/dialogs/mod.rs
+## crates/cadrs_app_cam/src/dialogs/mod.rs
 cam-no-part-studio = Geen Part Studio om onderdele uit te neem nie
 cam-create-machine-first = Skep eers die werk se masjien
 cam-create-setup-first = Skep eers 'n opstelling

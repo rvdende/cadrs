@@ -1191,6 +1191,7 @@ pub fn on_panel_resized(
 fn list_width(
     kind: Res<crate::viewport::ActiveKind>,
     widths: Res<PanelWidths>,
+    areas: Res<crate::areas::Areas>,
     mut q: Query<(&Name, &mut cadrs_ui::dock::DockPanelState)>,
     q_grip: Query<&cadrs_ui::DockGrip>,
 ) {
@@ -1207,8 +1208,11 @@ fn list_width(
             // P3H.3: the PCB Studio's Boards/Components panel.
             crate::viewport::ActiveKind::PcbStudio => crate::pcb::PANEL_W,
             crate::viewport::ActiveKind::Render => crate::render_ui::PANEL_W,
-            crate::viewport::ActiveKind::CamStudio => crate::cam::PANEL_W,
-            _ => PART_STUDIO_LIST_W,
+            // (An area's own kind of tab: the CAM Studio's panel.)
+            k => areas
+                .tab(k)
+                .and_then(|a| a.panel)
+                .map_or(PART_STUDIO_LIST_W, |p| p.width),
         });
     for (n, mut st) in &mut q {
         if n.as_str() == "feature-panel" && st.width() != want {

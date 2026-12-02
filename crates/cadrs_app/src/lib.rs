@@ -13,12 +13,12 @@ pub mod app_menu;
 pub mod appearance;
 pub mod applied;
 pub mod applied_dialog;
+pub mod areas;
 pub mod assembly;
 pub mod awake;
 pub mod board_fit;
 pub mod board_in_studio;
 pub mod boolean;
-pub mod cam;
 pub mod camera;
 pub mod change_preview;
 pub mod chat_ui;
@@ -28,6 +28,7 @@ pub mod config_table;
 pub mod configuration_ui;
 pub mod crash;
 pub mod create_selection;
+pub mod credits;
 pub mod cursor;
 pub mod cut_list;
 pub mod debug_tools;
@@ -73,6 +74,7 @@ pub mod landing;
 pub mod linked;
 pub mod linked_exercises;
 pub mod linked_session;
+pub mod machine_form;
 pub mod manipulator;
 pub mod mass_props;
 pub mod material_dialog;
@@ -80,7 +82,6 @@ pub mod sketch3d_ui;
 pub mod solidworks_import;
 pub mod wrap_ui;
 // The MCP server listens on a port: not in the browser build (`tools/web`).
-pub mod credits;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
 #[cfg(not(target_arch = "wasm32"))]
@@ -1148,7 +1149,7 @@ impl Plugin for CadrsAppPlugin {
                 simulation_ui::SimulationPlugin,
                 render_ui::RenderUiPlugin,
                 export_image::ExportImagePlugin,
-                cam::CamUiPlugin,
+                machine_form::MachineFormPlugin,
             ))
             .add_plugins(native_document::NativeDocumentPlugin)
             .add_plugins(tab_clipboard::TabClipboardPlugin)
@@ -1164,6 +1165,7 @@ impl Plugin for CadrsAppPlugin {
                 window_title::WindowTitlePlugin,
             ))
             .init_resource::<ExportDirOverride>()
+            .init_resource::<areas::Areas>()
             // A long menu that has to be capped keeps clear of the tab strip (Final part 3:
             // `course_asm_triad` 08, `course_asm_std_bulk_edit` 02).
             .insert_resource(cadrs_ui::menu::MenuInsets {

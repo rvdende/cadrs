@@ -704,7 +704,7 @@ fn on_check(
 
 /// The configuration a workspace Part Studio source of this document is derived in: its
 /// configuration and the values (`None` when it has none, or for a version or a board).
-pub(crate) fn source_configuration(
+pub fn source_configuration(
     doc: &cadrs_core::Document,
     d: &DerivedFeature,
 ) -> Option<(

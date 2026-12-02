@@ -3027,7 +3027,7 @@ render-section-tilt-1 = 倾斜 1（{ $axis }）
 render-section-tilt-2 = 倾斜 2（{ $axis }）
 render-section-tilt-help = 蓝色：倾斜 1 · 橙色：倾斜 2\n局部坐标轴 · 顺序：先倾斜 1，再倾斜 2
 
-## crates/cadrs_app/src/cam/compute.rs
+## crates/cadrs_app_cam/src/compute.rs
 cam-status-not-calculated = 未计算
 cam-status-out-of-date = 已过期
 cam-status-calculating = 正在计算…
@@ -3035,7 +3035,7 @@ cam-status-failed = 失败
 cam-strategy-failed-unexpectedly = 策略意外失败
 cam-strategy-stopped-unexpectedly = 策略意外停止
 
-## crates/cadrs_app/src/cam/dialogs/fields.rs
+## crates/cadrs_app_cam/src/dialogs/fields.rs
 cam-world = 世界坐标系
 cam-origin-component-box-point = 零部件包围盒点
 cam-origin-stock-box-point = 毛坯包围盒点
@@ -3208,7 +3208,7 @@ cam-microjoint-width = 微连接宽度
 cam-small-holes-under = 小孔阈值
 cam-small-hole-feed = 小孔进给速度
 
-## crates/cadrs_app/src/cam/dialogs/set.rs
+## crates/cadrs_app_cam/src/dialogs/set.rs
 cam-import-tool-library-title = 导入刀具库
 cam-saved-template = 已将模板“{ $name }”保存到库中
 cam-nowhere-to-export = 没有导出位置
@@ -3217,7 +3217,7 @@ cam-couldnt-write-tool-library = 无法写入刀具库：{ $error }
 cam-couldnt-read-file = 无法读取 { $path }：{ $error }
 cam-imported-tools = 已导入 { $count } 把新刀具
 
-## crates/cadrs_app/src/cam/dialogs/toolpath_fields.rs
+## crates/cadrs_app_cam/src/dialogs/toolpath_fields.rs
 cam-tool-axis = 刀轴
 cam-work-plane-z = 工作平面 Z
 cam-tool-axis-work-plane-note = 刀具沿刀具路径上方的工作平面（或加工设置的工作平面）的 Z 方向切削。
@@ -3319,7 +3319,7 @@ cam-centre-y = 中心 Y
 cam-angle-between = 间隔角度
 cam-repeat-note = 位于刀具路径的工作平面中；每个副本都会像第一个一样进行碰撞检查。
 
-## crates/cadrs_app/src/cam/export.rs
+## crates/cadrs_app_cam/src/export.rs
 cam-select-setup-to-post = 选择要后处理的加工设置或刀具路径
 cam-setup-no-toolpaths-to-post = 该加工设置没有可后处理的刀具路径
 cam-calculating-toolpaths-first = 正在先计算刀具路径：完成后请再次后处理
@@ -3346,7 +3346,7 @@ cam-posted-with-sheet = 已输出 { $path } 及其加工单 { $sheet }
 cam-posted = 已输出 { $path }
 cam-couldnt-write-file = 无法写入 { $path }：{ $error }
 
-## crates/cadrs_app/src/cam/preview/analysis.rs
+## crates/cadrs_app_cam/src/preview/analysis.rs
 cam-verify-cut-length = 切削 { $length } mm
 cam-verify-part-free = { $count } 个零件已分离
 cam-verify-parts-free = { $count } 个零件已分离
@@ -3364,7 +3364,7 @@ cam-collision-holder-meets-stock = { $operation }：刀杆或刀柄碰到毛坯
 cam-collision-rapid-through-part = { $operation }：快速移动穿过零件
 cam-collision-holder-meets-part = { $operation }：刀杆或刀柄碰到零件
 
-## crates/cadrs_app/src/cam/preview/mod.rs
+## crates/cadrs_app_cam/src/preview/mod.rs
 cam-select-toolpath-to-preview = 选择要预览的刀具路径或加工设置
 cam-calculating-toolpaths-first-preview = 正在先计算刀具路径：完成后请再次预览
 cam-setup-has-no-toolpaths = 该加工设置没有刀具路径
@@ -3393,7 +3393,7 @@ cam-readout-feed = 进给 { $feed } mm/min
 cam-readout-rapid = 快速移动
 cam-readout-paused = 已暂停：{ $reason }
 
-## crates/cadrs_app/src/cam/toolbar.rs
+## crates/cadrs_app_cam/src/toolbar.rs
 cam-insert-tooltip = 插入零件、夹具和毛坯
 cam-create-job = 创建作业
 cam-create-machine = 创建机床
@@ -3406,7 +3406,7 @@ cam-preview-tooltip = 预览工序：刀路回放、验证和仿真
 cam-post-tooltip = 将加工设置后处理为 G-code
 cam-show-hide-stock = 显示或隐藏活动作业的毛坯
 
-## crates/cadrs_app/src/cam/tree.rs
+## crates/cadrs_app_cam/src/tree.rs
 cam-no-machine-create-machine = 无机床：创建机床
 cam-component-workspace = 工作区
 cam-jobs-count = 作业（{ $count }）
@@ -4431,7 +4431,7 @@ pcb-fit-run-into = ⚠ 元件与 { $parts } 发生碰撞
 pcb-sketch-no-region = 该草图没有可用于创建电路板的封闭区域
 pcb-no-sketch-before-board = 电路板之前没有包含封闭区域的草图
 
-## crates/cadrs_app/src/cam/dialogs/mod.rs
+## crates/cadrs_app_cam/src/dialogs/mod.rs
 cam-no-part-studio = 没有可从中获取零件的零件工作室
 cam-create-machine-first = 请先创建作业的机床
 cam-create-setup-first = 请先创建加工设置

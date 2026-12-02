@@ -1,0 +1,15 @@
+//! The areas of the app that are crates of their own, above `cadrs_app` (issue #412): an edit
+//! in one rebuilds that crate and this link, not the app's shared part. Their plugins go in
+//! after [`cadrs_app::CadrsAppPlugin`], and register with it what it calls in them
+//! (`cadrs_app::areas`).
+
+use bevy::prelude::*;
+
+/// Every area's plugin: the CAM Studio (`cadrs_app_cam`).
+pub struct AreaPlugins;
+
+impl Plugin for AreaPlugins {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(cadrs_app_cam::CamUiPlugin);
+    }
+}

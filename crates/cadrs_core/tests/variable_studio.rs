@@ -611,6 +611,22 @@ fn no_rebuild_takes_the_bare_feature_list() {
     let mut found = Vec::new();
     scan(&root.join("src"), &mut found);
     scan(&root.join("../cadrs_app/src"), &mut found);
+    // And the areas of the app that are crates of their own (`cadrs_app::areas`).
+    let mut areas = 0;
+    for entry in std::fs::read_dir(root.join("..")).unwrap() {
+        let dir = entry.unwrap().path();
+        if dir
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("cadrs_app_"))
+        {
+            scan(&dir.join("src"), &mut found);
+            areas += 1;
+        }
+    }
+    assert!(
+        areas >= 1,
+        "the areas' crates (cadrs_app_cam) are beside cadrs_app"
+    );
     assert!(
         found.is_empty(),
         "rebuilds of the bare feature list: {found:?}"

@@ -3027,7 +3027,7 @@ render-section-tilt-1 = Наклон 1 ({ $axis })
 render-section-tilt-2 = Наклон 2 ({ $axis })
 render-section-tilt-help = Синий: наклон 1 · Оранжевый: наклон 2\nЛокальные оси · порядок: наклон 1, затем наклон 2
 
-## crates/cadrs_app/src/cam/compute.rs
+## crates/cadrs_app_cam/src/compute.rs
 cam-status-not-calculated = не рассчитано
 cam-status-out-of-date = устарело
 cam-status-calculating = расчет…
@@ -3035,7 +3035,7 @@ cam-status-failed = ошибка
 cam-strategy-failed-unexpectedly = Стратегия неожиданно завершилась с ошибкой
 cam-strategy-stopped-unexpectedly = Стратегия неожиданно остановилась
 
-## crates/cadrs_app/src/cam/dialogs/fields.rs
+## crates/cadrs_app_cam/src/dialogs/fields.rs
 cam-world = Мировая
 cam-origin-component-box-point = Точка габарита компонентов
 cam-origin-stock-box-point = Точка габарита заготовки
@@ -3208,7 +3208,7 @@ cam-microjoint-width = Ширина микроперемычки
 cam-small-holes-under = Малые отверстия менее
 cam-small-hole-feed = Подача для малых отверстий
 
-## crates/cadrs_app/src/cam/dialogs/set.rs
+## crates/cadrs_app_cam/src/dialogs/set.rs
 cam-import-tool-library-title = Импорт библиотеки инструментов
 cam-saved-template = Шаблон «{ $name }» сохранен в библиотеке
 cam-nowhere-to-export = Некуда экспортировать
@@ -3217,7 +3217,7 @@ cam-couldnt-write-tool-library = Не удалось записать библи
 cam-couldnt-read-file = Не удалось прочитать { $path }: { $error }
 cam-imported-tools = Импортировано новых инструментов: { $count }
 
-## crates/cadrs_app/src/cam/dialogs/toolpath_fields.rs
+## crates/cadrs_app_cam/src/dialogs/toolpath_fields.rs
 cam-tool-axis = Ось инструмента
 cam-work-plane-z = Z рабочей плоскости
 cam-tool-axis-work-plane-note = Инструмент режет вдоль оси Z рабочей плоскости над траекторией (или установа).
@@ -3319,7 +3319,7 @@ cam-centre-y = Центр Y
 cam-angle-between = Угол между
 cam-repeat-note = В рабочей плоскости траектории; каждая копия проверяется на столкновения, как первая.
 
-## crates/cadrs_app/src/cam/export.rs
+## crates/cadrs_app_cam/src/export.rs
 cam-select-setup-to-post = Выберите установ или траектории для постобработки
 cam-setup-no-toolpaths-to-post = В установе нет траекторий для постобработки
 cam-calculating-toolpaths-first = Сначала рассчитываются траектории: запустите постобработку снова, когда расчет завершится
@@ -3346,7 +3346,7 @@ cam-posted-with-sheet = Создана программа { $path } и карт�
 cam-posted = Создана программа { $path }
 cam-couldnt-write-file = Не удалось записать { $path }: { $error }
 
-## crates/cadrs_app/src/cam/preview/analysis.rs
+## crates/cadrs_app_cam/src/preview/analysis.rs
 cam-verify-cut-length = Длина реза { $length } mm
 cam-verify-part-free = { $count } деталь вырезана
 cam-verify-parts-free = вырезано деталей: { $count }
@@ -3364,7 +3364,7 @@ cam-collision-holder-meets-stock = { $operation }: хвостовик или о�
 cam-collision-rapid-through-part = { $operation }: ускоренный ход проходит через деталь
 cam-collision-holder-meets-part = { $operation }: хвостовик или оправка касается детали
 
-## crates/cadrs_app/src/cam/preview/mod.rs
+## crates/cadrs_app_cam/src/preview/mod.rs
 cam-select-toolpath-to-preview = Выберите траекторию или установ для предпросмотра
 cam-calculating-toolpaths-first-preview = Сначала рассчитываются траектории: запустите предпросмотр снова, когда расчет завершится
 cam-setup-has-no-toolpaths = В установе нет траекторий
@@ -3393,7 +3393,7 @@ cam-readout-feed = подача { $feed } mm/min
 cam-readout-rapid = ускоренный ход
 cam-readout-paused = Пауза: { $reason }
 
-## crates/cadrs_app/src/cam/toolbar.rs
+## crates/cadrs_app_cam/src/toolbar.rs
 cam-insert-tooltip = Вставить деталь, оснастку и заготовку
 cam-create-job = Создать задание
 cam-create-machine = Создать станок
@@ -3406,7 +3406,7 @@ cam-preview-tooltip = Предпросмотр операции: прорисо�
 cam-post-tooltip = Постобработка установа в G-code
 cam-show-hide-stock = Показать или скрыть заготовку активного задания
 
-## crates/cadrs_app/src/cam/tree.rs
+## crates/cadrs_app_cam/src/tree.rs
 cam-no-machine-create-machine = Нет станка: «Создать станок»
 cam-component-workspace = рабочая область
 cam-jobs-count = Задания ({ $count })
@@ -4431,7 +4431,7 @@ pcb-fit-run-into = ⚠ Компоненты упираются в { $parts }
 pcb-sketch-no-region = В эскизе нет замкнутой области для создания платы
 pcb-no-sketch-before-board = Перед платой нет эскиза с замкнутой областью
 
-## crates/cadrs_app/src/cam/dialogs/mod.rs
+## crates/cadrs_app_cam/src/dialogs/mod.rs
 cam-no-part-studio = Нет Part Studio, из которой можно взять детали
 cam-create-machine-first = Сначала создайте станок для задания
 cam-create-setup-first = Сначала создайте установ

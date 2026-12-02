@@ -1,8 +1,6 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-# Patched dependencies (see each one's CADRS.md), not ours to lint or format.
-exclude = ["vendor"]
 # `cargo build -r` / `cargo run -r` build and run the app (crates/cadrs); `cargo test -r` runs
 # the fast tests of the crates without Bevy. The app's own tests need the `app-tests` feature
 # (`cargo test -r -p cadrs -F app-tests`); the scenario tests are also `#[ignore]`d.
@@ -229,6 +227,7 @@ cadrs_vars = { path = "crates/cadrs_vars" }
 cadrs_ui = { path = "crates/cadrs_ui" }
 cadrs_net = { path = "crates/cadrs_net" }
 cadrs_app = { path = "crates/cadrs_app" }
+cadrs_app_cam = { path = "crates/cadrs_app_cam" }
 cadrs_harness = { path = "crates/cadrs_harness" }
 cadrs_kernel = { path = "crates/cadrs_kernel" }
 cadrs_cadmpeg = { path = "crates/cadrs_cadmpeg" }
@@ -441,8 +440,12 @@ incremental = true
 codegen-units = 64
 
 [patch.crates-io]
-# wgpu's upload staging in system memory, not the PCIe BAR (vendor/gpu-allocator/CADRS.md).
-gpu-allocator = { path = "vendor/gpu-allocator" }
+# wgpu's upload staging in system memory, not the PCIe BAR: gpu-allocator 0.28.0 with one
+# change, from the `cadrs` branch of our fork (its CADRS.md says what and why). A git branch,
+# not a copy in this repository: cargo rebuilds a path crate whenever its files are newer than
+# its build, as after every checkout in CI, and wgpu and Bevy's renderer with it; a git
+# dependency is rebuilt when Cargo.lock's revision of it changes.
+gpu-allocator = { git = "https://github.com/rvdende/gpu-allocator", branch = "cadrs" }
 
 # bevy_iroh on Bevy main (branch `bevy-main`): the release on crates.io needs Bevy 0.20.
 bevy_iroh = { git = "https://github.com/rvdende/bevy_iroh", branch = "bevy-main" }

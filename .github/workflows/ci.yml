@@ -24,15 +24,30 @@ env:
   CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=mold -Zshare-generics=y
 
 jobs:
+  # On GitHub's runners, or on the self-hosted one. With the repository variable CI_SELF_HOSTED
+  # set to `true` (Settings > Secrets and variables > Actions > Variables), Format runs on the
+  # self-hosted runner and "Build and test (self-hosted)" there replaces Kernel, Core integration
+  # tests and Build and test (Linux); otherwise those three run on GitHub's runners, as below.
+  # Delete the variable, or set it to anything else, while that machine is off: jobs for
+  # self-hosted runners wait for one.
+  #
   # Pull requests run the cargo tests and the format check only (Format, Kernel, Core integration
   # tests, Build and test (Linux)); the jobs marked `if: github.event_name != 'pull_request'`
   # (docs, scenarios, the browser check and macOS) run on pushes to main and kernel-* branches,
   # the merge queue and by hand.
+  #
+  # The cache (Swatinem/rust-cache: the dependencies' builds, not our own crates') is saved by
+  # main's runs only (`save-if` in each job); every other run reads main's, which any branch
+  # and pull request can. When each pull request saved a set of its own as well (3 GB: test,
+  # kernel, core tests), three of them filled the repository's 10 GB, GitHub dropped the least
+  # recently used, main's among them, and runs started from nothing: an hour of building in
+  # the Linux job instead of half of one.
+
   # Per push and pull request: every crate is rustfmt-clean (default style; run `cargo fmt --all`
   # before committing). Mark "Format" as a required status check too.
   fmt:
     name: Format
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_SELF_HOSTED == 'true' && fromJSON('["self-hosted", "linux", "x64"]') || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -72,6 +87,7 @@ jobs:
   # with "Build and test (Linux)" for main.
   kernel:
     name: Kernel (checks, clippy, fast gate)
+    if: vars.CI_SELF_HOSTED != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -88,6 +104,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           key: kernel
 
       # The library without the tests' `testkit` feature (every test enables it), and the
@@ -125,6 +142,7 @@ jobs:
   # first test binary's alone (--no-fail-fast).
   core-tests:
     name: Core integration tests
+    if: vars.CI_SELF_HOSTED != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -152,6 +170,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           key: core-tests
 
       - name: Test (cadrs_core, integration)
@@ -163,6 +182,7 @@ jobs:
 
   test:
     name: Build and test (Linux)
+    if: vars.CI_SELF_HOSTED != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -209,6 +229,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # So the fontconfig build script, and Bevy's text and UI crates with it, aren't built
+      # again on every runner (the script says why, and what it checks first).
+      - name: The cache is newer than the runner
+        run: tools/ci/cache_is_current.sh
 
       # With the kernel's `testkit`, which the tests' dev-dependencies turn on: the kernel and
       # what is built on it are then the same build for the tests below, not built twice.
@@ -230,8 +256,120 @@ jobs:
       # the tests reuse it: `cadrs` stays in (it has no library to test, and without it Bevy
       # loses `trace` and is built again, all of it), and the kernel keeps the `cadquery`
       # cadrs_py turns on. (The runner was lost in this step while it built everything again.)
+      #
+      # In two steps, so that cadrs_app is never compiled twice at once. The areas of the app
+      # that are crates above it (`cadrs_app_*`, issue #412) need cadrs_app itself for their
+      # tests, and cadrs_app's own tests need its test build: the two become ready together,
+      # so cargo starts both, 14 GB each on a runner with 16 (the runner was lost that way).
+      # The first step builds every test but the areas', so cadrs_app's test build; the second
+      # then has cadrs_app itself and the areas' tests left to build (on a pull request; after
+      # the Build step above only the areas' tests), and runs them all. Leaving the areas out
+      # changes no features (`cadrs` still names them), so nothing is built twice.
+      - name: Build the tests
+        run: cargo test --workspace --exclude cadrs_py --exclude 'cadrs_app_*' --lib -F cadrs_kernel/cadquery --no-run
+
       - name: Test
         run: cargo test --workspace --exclude cadrs_py --lib -F cadrs_kernel/cadquery
+
+  # With CI_SELF_HOSTED (see the top): Kernel, Core integration tests and Build and test (Linux)
+  # as one job on the self-hosted runner: checked, its tests built and run, then the app built.
+  #
+  # Two profiles, each thing built in one of them. `kernel` (Cargo.toml: release optimisation,
+  # incremental, 64 codegen units), the gate's, for the checks, clippy, the gate and the core
+  # integration tests, which need the optimised geometry (on GitHub's runners the core tests
+  # build in `release`, a third profile). `dev` for the unit tests, the icons' generator and the
+  # app, as on GitHub's runners: the unit tests build every crate of the workspace a second
+  # time, as its own test program, which at release optimisation took far longer.
+  #
+  # Each runner on that machine keeps its own build folder from run to run ($HOME/ci-target/
+  # <runner>, outside the checkout, which actions/checkout cleans), so cargo builds only what a
+  # change touched. The machine has the system packages installed and the job no sudo, so it
+  # has no package, disk or swap steps and no cache.
+  self-hosted:
+    name: Build and test (self-hosted)
+    if: vars.CI_SELF_HOSTED == 'true'
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 150
+    env:
+      # 32 threads and 64 GB; the runners' services share a 44 GB limit. Sixteen compilers at a
+      # time, each with the 8-thread front end .cargo/config.toml has locally.
+      CARGO_BUILD_JOBS: 16
+      CARGO_INCREMENTAL: 1
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=mold -Zshare-generics=y -Zthreads=8
+      # Cargo tells a changed source file by its contents, not its time (nightly's
+      # `-Zchecksum-freshness`; it takes both settings, either alone is ignored): a file that
+      # git or actions/checkout writes again unchanged doesn't rebuild its crate and every
+      # crate above it.
+      CARGO_UNSTABLE_CHECKSUM_FRESHNESS: true
+      CARGO_BUILD_FINGERPRINT: content
+      PROFILE: kernel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build folder
+        run: echo "CARGO_TARGET_DIR=$HOME/ci-target/$RUNNER_NAME" >> "$GITHUB_ENV"
+
+      - name: Rust toolchain
+        run: rustup toolchain install && rustc -V
+
+      # First the checks, which fail in a minute or two where the tests' build would take far
+      # longer: as the gate's checks and tools/kernel_clippy.sh, in this job's profile (the kernel
+      # without the tests' `testkit` feature, cadrs_core, and the kernel clippy-clean).
+      - name: Check (kernel without features, cadrs_core, clippy)
+        run: |
+          cargo check --profile $PROFILE -p cadrs_kernel
+          cargo check --profile $PROFILE -p cadrs_core
+          cargo clippy --profile $PROFILE -p cadrs_kernel --all-targets -- -D warnings
+
+      # Every test binary the steps below run, built here, so they build nothing: the kernel's
+      # tests as the gate builds them and cadrs_core's integration tests (in `kernel`), and the
+      # unit tests (in `dev`, in two parts, so cadrs_app is never compiled twice at once: see
+      # "Build the tests" in Build and test (Linux)) and the icons' generator.
+      - name: Build the tests
+        run: |
+          cargo test --profile $PROFILE -p cadrs_kernel --no-run
+          cargo test --profile $PROFILE -p cadrs_core --tests --no-run
+          cargo test --workspace --exclude cadrs_py --exclude 'cadrs_app_*' --lib -F cadrs_kernel/cadquery --no-run
+          cargo test --workspace --exclude cadrs_py --lib -F cadrs_kernel/cadquery --no-run
+          cargo build -p cadrs_icons_gen
+
+      - name: Kernel fast gate (lib, conformance, smlib_booleans, validity, determinism, issue_reports)
+        env:
+          RUST_TEST_THREADS: 8
+        run: |
+          tools/kernel_gate.sh --tree . --commit "$GITHUB_SHA" --out "$GITHUB_WORKSPACE/kernel_gate" \
+            --no-checks --only lib,conformance,smlib_booleans,validity,determinism,issue_reports --hang 600
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kernel-fast-gate
+          path: |
+            kernel_gate/results.json
+            kernel_gate/summary.txt
+            kernel_gate/stderr.log
+
+      - name: Core integration tests
+        if: ${{ !cancelled() }}
+        run: cargo test --profile $PROFILE -p cadrs_core --tests --no-fail-fast
+
+      - name: Icons up to date
+        if: ${{ !cancelled() }}
+        run: cargo run -q -p cadrs_icons_gen -- --check
+
+      - name: Unit tests
+        if: ${{ !cancelled() }}
+        run: cargo test --workspace --exclude cadrs_py --lib -F cadrs_kernel/cadquery
+
+      # Last, and not on pull requests: the app and everything else, with the kernel's `testkit`
+      # as Build and test (Linux) builds them.
+      - name: Build
+        if: github.event_name != 'pull_request'
+        run: cargo build --workspace -F cadrs_kernel/testkit
+
+      - name: Disk used
+        if: always()
+        run: df -h "$CARGO_TARGET_DIR" && du -sh "$CARGO_TARGET_DIR"
 
   # Per push and pull request: every app scenario (scenarios/*.ron) run headless with no GPU
   # (`cadrs --headless --no-gpu`: nothing is drawn, the UI, input and the document run as usual),
@@ -266,7 +404,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           key: scenarios
+
+      # So the fontconfig build script, and Bevy's text and UI crates with it, aren't built
+      # again on every runner (the script says why, and what it checks first).
+      - name: The cache is newer than the runner
+        run: tools/ci/cache_is_current.sh
 
       - name: Build
         run: cargo test -r -p cadrs --no-default-features -F app-tests,gpu,profiler --test scenarios --no-run
@@ -299,6 +443,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           key: web
 
       # With tools/web/build.sh's features: the WebGPU build, then the WebGL2 one.
@@ -327,6 +472,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Build only: the tests run on Linux, and building them again here took the job past its
       # two hours on a cold cache.

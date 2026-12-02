@@ -83,8 +83,12 @@ Onshape-style CAD in Rust + Bevy (main, 0.21-dev). Notes in `docs/` (tracked): t
 
 ## Layout
 - Crates in `crates/*`; shared versions in root `[workspace.dependencies]`.
-- `vendor/`: patched copies of dependencies (`[patch.crates-io]`), each with a `CADRS.md` saying
-  what changed and why: gpu-allocator stages wgpu's uploads in system memory.
+- A patched dependency is a branch of our fork of it (`[patch.crates-io]` in the root
+  `Cargo.toml`), with a `CADRS.md` on the branch saying what changed and why; never a copy in
+  this repository, which cargo and CI's cache rebuild on every run with all that depends on it.
+  gpu-allocator (https://github.com/rvdende/gpu-allocator, branch `cadrs`) stages wgpu's
+  uploads in system memory. After a change to such a branch, `cargo update -p <crate>` moves
+  `Cargo.lock` to it.
 - Bevy comes from our fork, https://github.com/rvdende/bevy, branch `cadrs-main` (Bevy's main
   branch, versioned `0.20.0-dev` until 0.21 is released, plus the fixes we need before Bevy
   merges them; the root `Cargo.toml` asks for exactly `=0.20.0-dev`, or crates.io's 0.20.1 would
@@ -94,6 +98,13 @@ Onshape-style CAD in Rust + Bevy (main, 0.21-dev). Notes in `docs/` (tracked): t
   `Cargo.lock` to the branch's head. bevy_iroh comes from its `bevy-main` branch, which asks
   for the same Bevy.
 - `cadrs_core` and `cadrs_sketch` don't depend on bevy.
+- `cadrs_app` is the app's shared part. An area that can stand apart from it is a crate above
+  it, `cadrs_app_<area>`, so an edit there rebuilds that crate and the link, not `cadrs_app`
+  (issue #412; `issues/412/PLAN.md` says which are done): `cadrs_app_cam` is the CAM Studio tab
+  (`cadrs_cam` is CAM's maths, without Bevy). `cadrs_app` can't use an area's code: the area's
+  plugin registers what the shared part calls in it (`cadrs_app::areas`: its kind of tab's
+  toolbar and panel, scenario steps, MCP calls), and `crates/cadrs/src/areas.rs` adds the
+  plugin. A test that scans the app's source scans `crates/cadrs_app_*/src` too.
 - Feature flags (Preferences › Feature flags, `cadrs_core::preferences::FeatureFlags`,
   `cadrs_app::feature_flags`): experimental work ships off for everyone unless they opt in.
   `CADRS_FEATURE_FLAGS=social` turns one on for a run without saving it; a scenario says

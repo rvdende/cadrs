@@ -2671,6 +2671,7 @@ version = "0.2.10"
 dependencies = [
  "bevy",
  "cadrs_app",
+ "cadrs_app_cam",
  "cadrs_core",
  "cadrs_fs",
  "cadrs_harness",
@@ -2739,6 +2740,23 @@ dependencies = [
  "web-time",
  "winit",
  "zip",
+]
+
+[[package]]
+name = "cadrs_app_cam"
+version = "0.2.10"
+dependencies = [
+ "bevy",
+ "blake3",
+ "cadrs_app",
+ "cadrs_core",
+ "cadrs_fs",
+ "cadrs_mcp",
+ "cadrs_ui",
+ "ron",
+ "serde_json",
+ "uuid",
+ "web-time",
 ]
 
 [[package]]
@@ -5259,6 +5277,7 @@ dependencies = [
 [[package]]
 name = "gpu-allocator"
 version = "0.28.0"
+source = "git+https://github.com/rvdende/gpu-allocator?branch=cadrs#d15262618392c4ba44b17a6be86646c977517949"
 dependencies = [
  "ash",
  "hashbrown 0.16.1",

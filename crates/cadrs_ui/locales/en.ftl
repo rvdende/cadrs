@@ -4496,7 +4496,7 @@ render-section-tilt-2 = Tilt 2 ({ $axis })
 # Explains the tilt gizmo's colours (\n is a line break).
 render-section-tilt-help = Blue: tilt 1 · Orange: tilt 2\nLocal axes · order: tilt 1, then tilt 2
 
-## crates/cadrs_app/src/cam/compute.rs
+## crates/cadrs_app_cam/src/compute.rs
 # The status shown at the end of a CAM operation's row in the tree (lowercase).
 cam-status-not-calculated = not calculated
 cam-status-out-of-date = out of date
@@ -4506,7 +4506,7 @@ cam-status-failed = failed
 cam-strategy-failed-unexpectedly = The strategy failed unexpectedly
 cam-strategy-stopped-unexpectedly = The strategy stopped unexpectedly
 
-## crates/cadrs_app/src/cam/dialogs/fields.rs
+## crates/cadrs_app_cam/src/dialogs/fields.rs
 # The world coordinate system (a work plane's origin, a stock's direction).
 cam-world = World
 # A work plane origin option: a point of the box round the parts to machine.
@@ -4792,7 +4792,7 @@ cam-rotary-retract = Rewind retract
 # A count field in the Machine dialog: decimals the rotary axes' angles are written with.
 cam-angle-decimal-places = Decimal places of angles
 
-## crates/cadrs_app/src/cam/dialogs/set.rs
+## crates/cadrs_app_cam/src/dialogs/set.rs
 # The title of the file picker that imports a tool library.
 cam-import-tool-library-title = Import tool library
 # { $name } is the template's name (a toolpath's name).
@@ -4807,7 +4807,7 @@ cam-couldnt-read-file = Couldn't read { $path }: { $error }
 # { $count } is how many tools were added to the library.
 cam-imported-tools = Imported { $count } new tools
 
-## crates/cadrs_app/src/cam/dialogs/toolpath_fields.rs
+## crates/cadrs_app_cam/src/dialogs/toolpath_fields.rs
 # The direction the cutting tool points along (section heading and field).
 cam-tool-axis = Tool axis
 cam-work-plane-z = Work plane Z
@@ -5024,7 +5024,7 @@ cam-holes-at-any-angle-note = Each hole is drilled down its own axis, the machin
 # An error under that checkbox: it is ticked but the job's machine is 3-axis.
 cam-any-angle-needs-rotary-axes = The machine has no rotary axes to turn the tool to the holes
 
-## crates/cadrs_app/src/cam/export.rs
+## crates/cadrs_app_cam/src/export.rs
 # "Post" is to write a setup's toolpaths as an NC (G-code) program for the machine.
 cam-select-setup-to-post = Select a setup or toolpaths to post
 cam-setup-no-toolpaths-to-post = The setup has no toolpaths to post
@@ -5071,7 +5071,7 @@ cam-posted = Posted { $path }
 # { $path } is the file; { $error } is the system's error message.
 cam-couldnt-write-file = Couldn't write { $path }: { $error }
 
-## crates/cadrs_app/src/cam/preview/analysis.rs
+## crates/cadrs_app_cam/src/preview/analysis.rs
 # Items of the line that sums up a checked run (joined by " · ").
 # { $length } is the length cut in mm.
 cam-verify-cut-length = Cut { $length } mm
@@ -5104,7 +5104,7 @@ cam-collision-rapid-through-part = { $operation }: a rapid runs through the part
 # A collision found in the run: { $operation } is the toolpath's name.
 cam-collision-holder-meets-part = { $operation }: the shank or holder meets the part
 
-## crates/cadrs_app/src/cam/preview/mod.rs
+## crates/cadrs_app_cam/src/preview/mod.rs
 cam-select-toolpath-to-preview = Select a toolpath or setup to preview
 cam-calculating-toolpaths-first-preview = Calculating the toolpaths first: preview again when they're done
 cam-setup-has-no-toolpaths = The setup has no toolpaths
@@ -5146,7 +5146,7 @@ cam-readout-paused = Paused: { $reason }
 # In the preview's readout, after the first few warnings about what the machine's axes cannot do. { $count } is how many more there are.
 cam-machine-warnings-more = { $count } more
 
-## crates/cadrs_app/src/cam/toolbar.rs
+## crates/cadrs_app_cam/src/toolbar.rs
 # Toolbar tooltips of a CAM Studio.
 cam-insert-tooltip = Insert part, workholding and stock
 cam-create-job = Create job
@@ -5160,7 +5160,7 @@ cam-preview-tooltip = Preview operation: back plot, verify and simulate
 cam-post-tooltip = Post the setup to G-code
 cam-show-hide-stock = Show or hide the active job's stock
 
-## crates/cadrs_app/src/cam/tree.rs
+## crates/cadrs_app_cam/src/tree.rs
 # The machine row of a job that has none yet.
 cam-no-machine-create-machine = No machine: Create machine
 # Shown after a component that follows its Part Studio's workspace (not a version); lowercase.
@@ -6664,7 +6664,7 @@ pcb-fit-run-into = ⚠ Components run into { $parts }
 pcb-sketch-no-region = The sketch has no closed region to make a board from
 pcb-no-sketch-before-board = No sketch with a closed region comes before the board
 
-## crates/cadrs_app/src/cam/dialogs/mod.rs
+## crates/cadrs_app_cam/src/dialogs/mod.rs
 cam-no-part-studio = No Part Studio to take parts from
 cam-create-machine-first = Create the job's machine first
 cam-create-setup-first = Create a setup first
@@ -7464,7 +7464,7 @@ asm-machine-no-magazine = None
 # A select: the actuator that brings a tool pocket to the spindle (a carousel, a chain).
 asm-machine-magazine = Magazine
 
-## crates/cadrs_app/src/cam/dialogs/fields.rs (the machine from an assembly)
+## crates/cadrs_app_cam/src/dialogs/fields.rs (the machine from an assembly)
 # A select in the Machine Builder: the family of the machine's CNC controller (Fanuc, LinuxCNC…).
 cam-controller = Controller
 # A select at the top of the Machine dialog: where the job's machine comes from.
@@ -7493,7 +7493,7 @@ cam-machine-edit-in-builder = Set in the assembly's Machine Builder.
 # A button in the Machine dialog: opens the assembly's tab with the Machine Builder panel.
 cam-open-machine-builder = Open Machine Builder
 
-## crates/cadrs_app/src/cam/machine_view.rs
+## crates/cadrs_app_cam/src/machine_view.rs
 # Tooltip of a CAM Studio toolbar button: shows or hides the job's machine (an assembly of the document) in the 3D view.
 cam-show-hide-machine = Show or hide the machine
 # Tooltip of a CAM Studio toolbar button, lit while it is on: while the preview moves the job's machine, the 3D view keeps the machine still and the part turns with the machine's table; off, the part stays still and the machine moves round it.
@@ -7512,7 +7512,7 @@ cam-collision-machine = { $a } hits { $b } ({ $operation })
 # In a collision found by Simulate, the name of a tool's holder (with its arbor) when it is what runs into something: "D10 flat end mill holder hits Vise (Rough 1)". { $tool } is the tool's name.
 cam-collision-holder = { $tool } holder
 
-## crates/cadrs_app/src/cam/dialogs/fields.rs (the form tools)
+## crates/cadrs_app_cam/src/dialogs/fields.rs (the form tools)
 # The Tool dialog, a tapered ball mill: the diameter of its shank, which the taper widens to.
 cam-shank-diameter = Shank diameter
 # The Tool dialog, a tapered ball mill: the diameter of the ball at its tip.
