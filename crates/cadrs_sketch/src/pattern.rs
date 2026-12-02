@@ -326,7 +326,7 @@ impl PatternKind {
     }
 
     /// The point the pattern turns round, if a sketch point.
-    fn center_point(&self) -> Option<PointId> {
+    pub fn center_point(&self) -> Option<PointId> {
         match *self {
             PatternKind::Circular {
                 center: PointRef::Point(p),

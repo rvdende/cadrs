@@ -130,11 +130,15 @@ settings can be changed later.
 
 ## From review of the last three pieces
 
-- A part edge used for a direction is used when picked (the preview needs its line) and taken
-  back on ✓, which uses again only the edges the directions still name, as one undo step with
-  the pattern (`sketch_pattern::accept`, `take_back`, `use_edge`). So an edge picked and
-  replaced is never left behind. The dialog counts the undo steps it added (`used_steps`), not
-  an undo length, which stops growing at the history's 200-step limit.
+- A part edge (or vertex) used by the dialog is used when picked (the preview needs its line)
+  and remembered (`PatternTool::made`). On ✓ the ones nothing in the sketch names are removed
+  by an edit (`remove_unnamed`), never by undoing, so ids stay valid and an edge picked and
+  replaced is never left behind; the rest and the pattern squash into one undo step only while
+  the dialog's uses are still the last steps (`uses_on_top`: the history's revision after the
+  last use). Closing without ✓ undoes them in that case, and otherwise removes them, so a
+  Ctrl+Z or another edit while the dialog is open is never undone by mistake (the second review
+  found the first version undoing the hole after a Ctrl+Z in the dialog). The steps are
+  counted (`used_steps`), not an undo length, which stops growing at the 200-step limit.
 - The sketch's own ✓ and ✕ call `sketch_pattern::abandon` first: before, ✕ with an edge
   picked undid the sketch's own Cancel step after it was pushed, bringing a cancelled sketch
   back (scenario `sketch_pattern_part_edge` now checks that).

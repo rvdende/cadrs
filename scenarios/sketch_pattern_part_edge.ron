@@ -5,8 +5,9 @@
 // copies step along it, to (-28, -14) and (-36, -8). ✓ is one undo step with the use; undone,
 // the line goes with the pattern. Cancelled after picking the edge, the line is taken back;
 // picked and then replaced by the X axis, it is not left behind; and the sketch's own ✕ with the
-// dialog open still cancels the sketch. A circular pattern takes a part vertex as its centre
-// the same way.
+// dialog open still cancels the sketch; Ctrl+Z in the dialog, an edge replaced by another, and
+// one edge for both directions are each kept or dropped as the pattern names them. A circular
+// pattern takes a part vertex as its centre the same way.
 Scenario(
     start: Some("document"),
     steps: [
@@ -93,6 +94,53 @@ Scenario(
         Click(ui("sketch-pattern-dialog-accept")),
         ExpectValue("sketch-patterns", 1),
         ExpectValue("sketch-curves", 3),
+        Key("Ctrl+Z"),
+        ExpectValue("sketch-curves", 1),
+        // Ctrl+Z inside the dialog takes the use back; ✕ then leaves the hole alone.
+        DragWorld(-24, -24, -16, -16),
+        Click(ui("sketch-pattern")),
+        WaitFor("sketch-pattern-dialog"),
+        Click(ui("sketch-pattern-direction")),
+        Click(world(30, 25)),
+        ExpectValue("sketch-curves", 2),
+        Key("Ctrl+Z"),
+        ExpectValue("sketch-curves", 1),
+        Click(ui("sketch-pattern-dialog-cancel")),
+        ExpectValue("sketch-curves", 1),
+        ExpectValue("sketch-circles", 1),
+        ExpectValue("features", 3),
+        // The long edge picked, then the top edge along X instead: only the second stays.
+        DragWorld(-24, -24, -16, -16),
+        Click(ui("sketch-pattern")),
+        WaitFor("sketch-pattern-dialog"),
+        Click(ui("sketch-pattern-direction")),
+        Click(world(30, 25)),
+        Click(ui("sketch-pattern-direction")),
+        Click(xyz(30, 10, 10)),
+        ExpectValue("sketch-curves", 3),
+        Click(ui("sketch-pattern-dialog-accept")),
+        ExpectValue("sketch-patterns", 1),
+        ExpectValue("sketch-curves", 4),
+        ExpectNear("sketch-min-x", -20, 0.3),
+        Key("Ctrl+Z"),
+        ExpectValue("sketch-curves", 1),
+        ExpectValue("sketch-patterns", 0),
+        // One edge for both directions, then the first set to the X axis: the second still
+        // steps along the edge, a 3 × 2 grid.
+        DragWorld(-24, -24, -16, -16),
+        Click(ui("sketch-pattern")),
+        WaitFor("sketch-pattern-dialog"),
+        Click(ui("sketch-pattern-direction")),
+        Click(world(30, 25)),
+        Click(ui("sketch-pattern-direction-2")),
+        Click(world(30, 25)),
+        ExpectValue("sketch-curves", 2),
+        Click(ui("sketch-pattern-direction-item-0-remove")),
+        ExpectText("sketch-pattern-direction", "X"),
+        Click(ui("sketch-pattern-dialog-accept")),
+        ExpectValue("sketch-patterns", 1),
+        ExpectValue("sketch-circles", 6),
+        ExpectValue("sketch-curves", 7),
         Key("Ctrl+Z"),
         ExpectValue("sketch-curves", 1),
         // A circular pattern round a part vertex, the triangle's corner at (50, 10): used as a
