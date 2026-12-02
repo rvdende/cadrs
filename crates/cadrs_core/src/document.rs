@@ -889,6 +889,7 @@ impl Feature {
             FeatureKind::Image(x) => x.problem().is_none(),
             FeatureKind::Derived(x) => x.problem().is_none(),
             FeatureKind::Thicken(x) => x.problem().is_none(),
+            FeatureKind::Enclose(x) => x.problem().is_none(),
             FeatureKind::Helix(x) => x.problem().is_none(),
             FeatureKind::Sketch3d(x) => x.problem().is_none(),
             FeatureKind::Wrap(x) => x.problem().is_none(),
@@ -940,6 +941,7 @@ impl Feature {
             FeatureKind::Image(x) => x.problem(),
             FeatureKind::Derived(x) => x.problem(),
             FeatureKind::Thicken(x) => x.problem(),
+            FeatureKind::Enclose(x) => x.problem(),
             FeatureKind::Helix(x) => x.problem(),
             FeatureKind::Sketch3d(x) => x.problem(),
             FeatureKind::Wrap(x) => x.problem(),
@@ -972,6 +974,7 @@ impl Feature {
             FeatureKind::Sweep(x) => &x.merge_scope,
             FeatureKind::Loft(x) => &x.merge_scope,
             FeatureKind::Thicken(x) => &x.merge_scope,
+            FeatureKind::Enclose(x) => &x.merge_scope,
             FeatureKind::Fill(x) => &x.merge_scope,
             FeatureKind::Hole(x) => &x.merge_scope,
             FeatureKind::Pattern(x) => &x.merge_scope,
@@ -997,6 +1000,7 @@ impl Feature {
             FeatureKind::Sweep(x) => x.merge_scope.clear(),
             FeatureKind::Loft(x) => x.merge_scope.clear(),
             FeatureKind::Thicken(x) => x.merge_scope.clear(),
+            FeatureKind::Enclose(x) => x.merge_scope.clear(),
             FeatureKind::Fill(x) => x.merge_scope.clear(),
             FeatureKind::Hole(x) => x.merge_scope.clear(),
             FeatureKind::Pattern(x) => x.merge_scope.clear(),
@@ -1187,6 +1191,7 @@ impl Feature {
                 .filter(|p| !crate::assembly::context::is_context(p.feature))
                 .for_each(|p| add(p.feature)),
             FeatureKind::Thicken(x) => x.parents().into_iter().for_each(&mut add),
+            FeatureKind::Enclose(x) => x.parents().into_iter().for_each(&mut add),
             FeatureKind::Helix(x) => x.parents().into_iter().for_each(&mut add),
             FeatureKind::ProjectCurve(x) => x.parents().into_iter().for_each(&mut add),
             FeatureKind::FaceBlend(x) => x.parents().into_iter().for_each(&mut add),
@@ -1369,6 +1374,8 @@ pub enum FeatureKind {
     Composite(crate::transform::CompositeFeature),
     /// Surfaces and faces made solid with a thickness (Onshape's Thicken).
     Thicken(crate::surfacing::ThickenFeature),
+    /// Surfaces that close a volume, made the solid they enclose (Onshape's Enclose).
+    Enclose(crate::surfacing::EncloseFeature),
     /// A helical curve (Onshape's Helix), usable as a sweep path.
     Helix(crate::surfacing::HelixFeature),
     /// A Projected curve: curves projected onto faces, a curve feature like a Helix.

@@ -580,12 +580,26 @@ pub fn import(
     };
     let mut specs = Vec::new();
     let mut dims = Vec::new();
+    // The dimensions Onshape gives as a formula of variables, with the formula.
+    let mut formulas: Vec<(Dimension, String)> = Vec::new();
     let mut dropped: HashMap<String, usize> = HashMap::new();
     for c in feature["constraints"].as_array().into_iter().flatten() {
         let kind = c["constraintType"].as_str().unwrap_or_default();
         match ctx.constraint(kind, c) {
             Converted::Specs(v) => specs.extend(v),
-            Converted::Dimension(d) => dims.push(d),
+            Converted::Dimension(d) => {
+                if let Some(e) = c["parameters"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|p| matches!(p["parameterId"].as_str(), Some("length" | "angle")))
+                    .find_map(|p| p["expression"].as_str())
+                    .filter(|e| e.contains('#'))
+                {
+                    formulas.push((d, e.to_string()));
+                }
+                dims.push(d)
+            }
             Converted::Nothing => {}
             Converted::Dropped(why) => *dropped.entry(format!("{kind} ({why})")).or_default() += 1,
         }
@@ -645,6 +659,41 @@ pub fn import(
             op,
         }) {
             report.notes.push(format!("dimension: {e}"));
+        }
+    }
+    // A dimension Onshape drives by variables keeps its formula where cadrs reads it to the
+    // value the dimension has, so the sketch follows the variables.
+    if !formulas.is_empty()
+        && let Ok(now) = sketch_of(s, el, id)
+    {
+        let env = s
+            .document()
+            .element(el)
+            .map(|e| {
+                cadrs_core::variables::defined_with(
+                    &e.variable_base(),
+                    e.features(),
+                    &cadrs_sketch::units::Units::default(),
+                )
+            })
+            .unwrap_or_default();
+        for (d, formula) in formulas {
+            let Some((dim, at)) = now.dimensions.iter().find(|(_, x)| x.kind.same(&d.kind)) else {
+                continue;
+            };
+            let kept = crate::import::keep_expr(&formula, at.kind.quantity(), at.value, &env);
+            if cadrs_sketch::units::names_variable(&kept)
+                && let Err(e) = s.run(&EditSketch {
+                    element: el,
+                    feature: id,
+                    op: SketchOp::SetDimensionExpr {
+                        id: dim,
+                        expr: Some(kept),
+                    },
+                })
+            {
+                report.notes.push(format!("dimension formula: {e}"));
+            }
         }
     }
     let mut dropped: Vec<_> = dropped.into_iter().collect();
@@ -2110,6 +2159,24 @@ fn model_edges(
                 for (p, want, axis) in &off {
                     // A straight edge: its line that far from the point (then the one whose
                     // segment the point is beside).
+                    // A round edge: its circle that far from the point (no axis to be along).
+                    let round = match shape {
+                        cadrs_sketch::projection::Projected::Circle(c, r) => Some((c, r)),
+                        cadrs_sketch::projection::Projected::Arc { center, start, .. } => {
+                            Some((center, center.distance(start)))
+                        }
+                        _ => None,
+                    };
+                    if let Some((c, r)) = round {
+                        if axis.is_none() {
+                            let d = ((p.distance(c) - r).abs() - want).abs();
+                            if d < tol {
+                                hits += 1;
+                            }
+                            err += d.min(1.0);
+                        }
+                        continue;
+                    }
                     let cadrs_sketch::projection::Projected::Line(a, b) = shape else {
                         continue;
                     };
@@ -2191,9 +2258,50 @@ fn model_edges(
                         }
                     }
                 }
+                // ... any vertex, seen along the normal; and any edge's whole line or circle.
+                let (mut near_vertex, mut near_whole) = (f64::MAX, f64::MAX);
+                for part in parts {
+                    for v in &part.solid.vertices {
+                        let q = frame.to_sketch(v.point);
+                        for p in on.iter().chain(&mids) {
+                            near_vertex = near_vertex.min(q.distance(*p));
+                        }
+                    }
+                    for e in &part.solid.edges {
+                        let Some(shape) = cadrs_core::links::edge_curve(e)
+                            .and_then(|c| cadrs_core::links::project(c, &frame))
+                        else {
+                            continue;
+                        };
+                        for p in on.iter().chain(&mids) {
+                            let d = match shape {
+                                cadrs_sketch::projection::Projected::Line(a, b)
+                                    if a.distance(b) > 1e-9 =>
+                                {
+                                    let t = (b - a).normalize();
+                                    let r = *p - a;
+                                    (r.x * t.y - r.y * t.x).abs()
+                                }
+                                cadrs_sketch::projection::Projected::Circle(c, r) => {
+                                    (c.distance(*p) - r).abs()
+                                }
+                                cadrs_sketch::projection::Projected::Arc {
+                                    center, start, ..
+                                } => (center.distance(*p) - center.distance(start)).abs(),
+                                _ => f64::MAX,
+                            };
+                            near_whole = near_whole.min(d);
+                        }
+                    }
+                }
                 eprintln!(
-                    "EDGE {eid}: {} hints, nearest edge {near:.6} mm, {} parts",
+                    "EDGE {eid}: {} hints ({} on, {} mid, {} centre, {} dist, {} square), nearest edge {near:.6} mm, vertex {near_vertex:.6}, whole {near_whole:.6}, {} parts",
                     on.len() + mids.len(),
+                    on.len(),
+                    mids.len(),
+                    centres.len(),
+                    dists.len(),
+                    squares.len(),
                     parts.len()
                 );
             }

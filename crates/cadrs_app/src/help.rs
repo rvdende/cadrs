@@ -52,6 +52,7 @@ pub const PAGES: &[(&str, &str)] = &[
     ("helix", "features/more-part-studio.html#helix"),
     ("sketch-3d", "features/more-part-studio.html#3d-sketch"),
     ("fill", "features/more-part-studio.html#fill"),
+    ("enclose", "features/more-part-studio.html#enclose"),
     ("move-face", "features/more-part-studio.html#move-face"),
     ("delete-face", "features/more-part-studio.html#delete-face"),
     ("simplify", "features/more-part-studio.html#simplify"),

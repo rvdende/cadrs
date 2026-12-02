@@ -55,6 +55,7 @@ pub fn type_label(kind: &FeatureKind) -> &'static str {
         FeatureKind::Image(_) => "Image",
         FeatureKind::Derived(_) => "Derived",
         FeatureKind::Thicken(_) => "Thicken",
+        FeatureKind::Enclose(_) => "Enclose",
         FeatureKind::Helix(_) => "Helix",
         FeatureKind::Sketch3d(_) => "3D sketch",
         FeatureKind::Wrap(_) => "Wrap",

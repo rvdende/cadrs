@@ -737,6 +737,7 @@ pub(crate) fn body(
         FeatureKind::Thicken(_)
             | FeatureKind::Helix(_)
             | FeatureKind::Fill(_)
+            | FeatureKind::Enclose(_)
             | FeatureKind::Thread(_)
             | FeatureKind::Gear(_)
             | FeatureKind::Frame(_)
