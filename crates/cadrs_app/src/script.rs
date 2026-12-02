@@ -175,6 +175,7 @@ impl Plugin for ScriptPlugin {
 /// - `cx`, `cy`, `cz` (mm): the centre of mass of all its parts, or of one: `cz Part 1`;
 /// - `sketch-curves`, `sketch-circles`, `sketch-patterns`: how many curves, circles and sketch
 ///   patterns (#346) the sketch being edited has;
+/// - `origin-shown`: 1 while the model origin's bullseye is shown in the view;
 /// - `instances`: how many instances the shown Assembly has; `drawing-views`: how many views
 ///   the shown Drawing has, on all its sheets; `dialogs-open`: how many dialogs are open (the
 ///   file picker is one); `library-documents`: how many documents the library has outside
@@ -353,6 +354,10 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
     if what == "dialogs-open" {
         let mut q = world.query_filtered::<(), With<cadrs_ui::DialogRoot>>();
         return Ok(q.iter(world).count() as f64);
+    }
+    // Whether the model origin's bullseye is shown in the view (1) or not (0).
+    if what == "origin-shown" {
+        return Ok(f64::from(crate::viewport::origin_shown(world)));
     }
     if what == "drawing-views" {
         return world
