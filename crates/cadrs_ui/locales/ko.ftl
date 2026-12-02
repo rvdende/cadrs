@@ -1736,6 +1736,7 @@ model-transform-to = 대상 메이트 커넥터
 model-transform-reorient-secondary = 2차 축 방향 바꾸기 ({ $axis })
 model-transform-axis = 회전 축
 model-transform-scale-point = 배율 기준점 (원점)
+model-transform-scale-centroid = 무게 중심 기준 배율
 model-transform-scale = 배율
 model-transform-copy-part = 파트 복사
 model-transform-by-line = 선으로 이동

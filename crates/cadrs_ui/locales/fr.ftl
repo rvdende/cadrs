@@ -1736,6 +1736,7 @@ model-transform-to = Vers le connecteur de liaison
 model-transform-reorient-secondary = Réorienter l'axe secondaire ({ $axis })
 model-transform-axis = Axe de rotation
 model-transform-scale-point = Point de mise à l'échelle (origine)
+model-transform-scale-centroid = Mettre à l'échelle autour du centroïde
 model-transform-scale = Échelle
 model-transform-copy-part = Copier la pièce
 model-transform-by-line = Translation par ligne

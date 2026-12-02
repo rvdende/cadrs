@@ -1736,6 +1736,7 @@ model-transform-to = Para o conector de posicionamento
 model-transform-reorient-secondary = Reorientar eixo secundário ({ $axis })
 model-transform-axis = Eixo de rotação
 model-transform-scale-point = Ponto de referência da escala (origem)
+model-transform-scale-centroid = Escalar em torno do centroide
 model-transform-scale = Escala
 model-transform-copy-part = Copiar peça
 model-transform-by-line = Transladar por linha

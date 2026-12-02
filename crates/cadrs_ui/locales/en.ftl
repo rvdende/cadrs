@@ -223,7 +223,7 @@ rename-document = Rename document
 
 ## The feature list (a Part Studio's history of modelling operations).
 # { $count } is how many features the list has.
-features-count = FeatureFlags ({ $count })
+features-count = Features ({ $count })
 filter-placeholder = Filter by name or type
 # The solid bodies a Part Studio makes.
 parts = Parts
@@ -2500,10 +2500,10 @@ model-loft-tangent-direction = Tangent direction
 
 ## crates/cadrs_app/src/pattern_dialog.rs
 model-pattern-parts = Parts to pattern
-model-pattern-features = FeatureFlags to pattern
+model-pattern-features = Features to pattern
 model-pattern-faces = Faces to pattern
 model-mirror-parts = Parts to mirror
-model-mirror-features = FeatureFlags to mirror
+model-mirror-features = Features to mirror
 model-mirror-faces = Faces to mirror
 # A pattern's type: it copies parts.
 model-pattern-type-part = Part pattern
@@ -2563,6 +2563,8 @@ model-transform-to = To mate connector
 model-transform-reorient-secondary = Reorient secondary axis ({ $axis })
 model-transform-axis = Axis of rotation
 model-transform-scale-point = Point to scale about (origin)
+# A checkbox: scale about the centroid of the parts together, not a point.
+model-transform-scale-centroid = Scale about centroid
 # A scale factor (a number field's label).
 model-transform-scale = Scale
 # A checkbox: the Transform moves a copy of the part.
@@ -3387,7 +3389,7 @@ asm-missing-part = Missing part <{ $index }>
 # Stands in for a part's name; { $index } is its number.
 asm-part-index = Part <{ $index }>
 # The heading of an assembly's mates (joints between parts); { $count } is how many.
-asm-mate-features-count = Mate FeatureFlags ({ $count })
+asm-mate-features-count = Mate Features ({ $count })
 # The heading of an assembly's instances (placed parts); { $count } is how many.
 asm-instances-count = Instances ({ $count })
 asm-list-open-subassembly-tooltip = Open the subassembly's tab to edit it
@@ -5402,7 +5404,7 @@ sheet-second-radius = Second radius
 sheet-flip-asymmetric = Flip asymmetric
 sheet-allow-edge-overflow = Allow edge overflow
 sheet-sheet-metal-parts = Sheet metal parts
-sheet-finish-warning = FeatureFlags after this one act on the parts as ordinary solids and don't show in the flat pattern
+sheet-finish-warning = Features after this one act on the parts as ordinary solids and don't show in the flat pattern
 # Undo step names.
 sheet-angle-control = Angle control
 sheet-corner-break-type = Corner break type

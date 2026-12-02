@@ -1736,6 +1736,7 @@ model-transform-to = Naar koppelconnector
 model-transform-reorient-secondary = Secundaire as heroriënteren ({ $axis })
 model-transform-axis = Rotatieas
 model-transform-scale-point = Schaalpunt (oorsprong)
+model-transform-scale-centroid = Schalen rond het zwaartepunt
 model-transform-scale = Schaal
 model-transform-copy-part = Onderdeel kopiëren
 model-transform-by-line = Verschuiven langs lijn

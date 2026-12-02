@@ -1736,6 +1736,7 @@ model-transform-to = К соединителю сопряжения
 model-transform-reorient-secondary = Повернуть вторичную ось ({ $axis })
 model-transform-axis = Ось вращения
 model-transform-scale-point = Точка масштабирования (начало координат)
+model-transform-scale-centroid = Масштабировать относительно центра масс
 model-transform-scale = Масштаб
 model-transform-copy-part = Копировать деталь
 model-transform-by-line = Перемещение по линии

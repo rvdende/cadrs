@@ -11,8 +11,8 @@
 //! | [`TransformType::MateConnectors`] | `TRANSFORM_MATE_CONNECTOR` | Transform by mate connectors | `from`, `to`, `flip_primary`, `secondary` |
 //! | [`TransformType::Rotate`] | `ROTATION` | Rotate | `axis`, `angle`, `flip` |
 //! | [`TransformType::CopyInPlace`] | `COPY` | Copy in place | (none; always copies) |
-//! | [`TransformType::ScaleUniformly`] | `SCALE_UNIFORMLY` | Scale uniformly | `scale_point`, `scale` |
-//! | [`TransformType::ScaleXyz`] | `SCALE_NON_UNIFORMLY` (none in Onshape; SolidWorks' Scale) | Scale by XYZ | `scale_point`, `scale_xyz` |
+//! | [`TransformType::ScaleUniformly`] | `SCALE_UNIFORMLY` | Scale uniformly | `scale_point` or `scale_centroid`, `scale` |
+//! | [`TransformType::ScaleXyz`] | `SCALE_NON_UNIFORMLY` (none in Onshape; SolidWorks' Scale) | Scale by XYZ | `scale_point` or `scale_centroid`, `scale_xyz` |
 //!
 //! plus `parts` ("Parts to transform", Onshape's `entities`) and `copy` ("Copy part",
 //! `makeCopy`).
@@ -246,6 +246,11 @@ pub struct TransformFeature {
     /// usually `ConnectorRef::Implicit(ConnectorOrigin::Vertex(..))`); `None` is the origin.
     #[serde(default)]
     pub scale_point: Option<ConnectorRef>,
+    /// Scale about the parts' centroid instead of `scale_point` (SolidWorks' Scale about
+    /// Centroid; none in Onshape): the centroid of all the parts to transform together, each
+    /// weighted by its volume, so parts scaled together keep their places relative to it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scale_centroid: bool,
     /// The scale factor (greater than zero).
     #[serde(default = "one")]
     pub scale: f64,
@@ -333,6 +338,7 @@ impl Default for TransformFeature {
             angle: 0.0,
             angle_expr: zero_deg(),
             scale_point: None,
+            scale_centroid: false,
             scale: 1.0,
             scale_expr: one_expr(),
             scale_xyz: ones(),

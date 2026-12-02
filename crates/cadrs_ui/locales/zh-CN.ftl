@@ -1736,6 +1736,7 @@ model-transform-to = 目标配合连接器
 model-transform-reorient-secondary = 重新定向次轴（{ $axis }）
 model-transform-axis = 旋转轴
 model-transform-scale-point = 缩放基准点（原点）
+model-transform-scale-centroid = 绕质心缩放
 model-transform-scale = 比例
 model-transform-copy-part = 复制零件
 model-transform-by-line = 沿直线平移
