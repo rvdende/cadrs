@@ -83,6 +83,12 @@ That is the trade of this layout, and what to expect of the pieces to come:
 - Pull requests' CI pays once for this: the Linux test job builds the tests of every crate,
   and the tests of an area need `cadrs_app` built as a library as well as for its own tests,
   where before only the second was built. Later areas add only their own, small, builds.
+  The two builds of `cadrs_app` become ready together, so cargo started both at once: 14 GB
+  each on a runner with 16. The first run got through on swap (41 min, `cadrs_app` 15 of
+  them), the second lost the runner after an hour. CI's Linux job now builds the tests in
+  two steps (every test but the areas', then the rest), so `cadrs_app` is compiled once at
+  a time; the same units either way (`cargo test … --no-run --unit-graph -Z
+  unstable-options`: 1072 of the 1074).
 
 ## Noticed while moving it
 
