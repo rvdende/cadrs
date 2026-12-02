@@ -2,7 +2,8 @@
 //!
 //! The fixture (`tests/fixtures/sketch_patterns`) is an Onshape document drawn for this test:
 //! Sketch 1 has a circle and a line patterned 3 times round the origin with Onshape's circular
-//! sketch pattern, Sketch 2 one circle the same way from another place. Its `document.json` and
+//! sketch pattern, Sketch 2 one circle the same way from another place, Sketch 3 a rectangle
+//! patterned 3 times 25 mm apart with its linear sketch pattern. Its `document.json` and
 //! `elements.json` are cut down to what the importer reads.
 
 use cadrs_onshape::raw::RawDocument;
@@ -19,12 +20,17 @@ fn sketches() -> Vec<(String, Sketch, Vec<String>)> {
         name: "Sketch patterns".into(),
     };
     let imported = import_document(&raw, "test", &Options::default());
-    let notes: Vec<String> = imported
-        .report
-        .elements
-        .iter()
-        .flat_map(|e| e.features.iter().flat_map(|f| f.notes.clone()))
-        .collect();
+    // What the import says about each feature, by name.
+    let notes = |name: &str| -> Vec<String> {
+        imported
+            .report
+            .elements
+            .iter()
+            .flat_map(|e| e.features.iter())
+            .filter(|f| f.name == name)
+            .flat_map(|f| f.notes.clone())
+            .collect()
+    };
     let studio = imported
         .doc
         .elements
@@ -34,8 +40,21 @@ fn sketches() -> Vec<(String, Sketch, Vec<String>)> {
     studio
         .features()
         .iter()
-        .filter_map(|f| Some((f.name.clone(), f.sketch()?.geometry.clone(), notes.clone())))
+        .filter_map(|f| Some((f.name.clone(), f.sketch()?.geometry.clone(), notes(&f.name))))
         .collect()
+}
+
+/// Nothing about the sketch's patterns was dropped, and its geometry is where Onshape solved
+/// it.
+fn imported_whole(name: &str, notes: &[String]) {
+    assert!(
+        !notes.iter().any(|n| n.to_lowercase().contains("pattern")),
+        "{name}: nothing about the pattern dropped: {notes:?}"
+    );
+    assert!(
+        !notes.iter().any(|n| n.contains("moved")),
+        "{name}: the geometry stays where Onshape solved it: {notes:?}"
+    );
 }
 
 /// Where the curves of a kind are (a circle by its centre, a line by its midpoint), sorted.
@@ -57,12 +76,9 @@ fn places(s: &Sketch, circles: bool) -> Vec<Vec2> {
 #[test]
 fn an_onshape_circular_sketch_pattern_arrives_as_a_pattern() {
     let all = sketches();
-    assert_eq!(all.len(), 2, "two sketches");
-    for (name, s, notes) in &all {
-        assert!(
-            !notes.iter().any(|n| n.contains("pattern")),
-            "{name}: nothing about the pattern dropped: {notes:?}"
-        );
+    assert_eq!(all.len(), 3, "three sketches");
+    for (name, s, notes) in &all[..2] {
+        imported_whole(name, notes);
         assert_eq!(s.patterns.len(), 1, "{name}: one native pattern");
         let p = s.patterns.values().next().unwrap();
         let PatternKind::Circular {
@@ -129,6 +145,60 @@ fn an_imported_circular_pattern_follows_its_seed() {
         let CurveKind::Circle { radius: r, .. } = s.curves[inst.curves[0]].kind else {
             panic!("a copied circle");
         };
-        assert!((r - radius * 2.0).abs() < 1e-6, "the copy follows: {r}");
+        let now = match s.curves[seed].kind {
+            CurveKind::Circle { radius, .. } => radius,
+            _ => 0.0,
+        };
+        // (Nothing holds the seed's radius, so the solve settles it between the old and the
+        // new; the copies keep up with it.)
+        assert!(
+            (now - radius).abs() > 1.0,
+            "the seed grew: {radius} → {now}"
+        );
+        assert!(
+            (r - now).abs() < 1e-6,
+            "the copy follows: {r}, the seed {now}"
+        );
+    }
+}
+
+#[test]
+fn an_onshape_linear_sketch_pattern_arrives_as_a_pattern() {
+    let all = sketches();
+    let (name, s, notes) = &all[2];
+    imported_whole(name, notes);
+    assert_eq!(s.patterns.len(), 1, "{name}: one native pattern");
+    let p = s.patterns.values().next().unwrap();
+    let PatternKind::Linear { first, second } = p.kind else {
+        panic!("{name}: a linear pattern, not {:?}", p.kind);
+    };
+    assert_eq!(first.count, 3);
+    assert!(second.is_none_or(|d| d.count == 1), "{second:?}");
+    assert!(
+        (first.spacing.abs() - 25.0).abs() < 1e-6,
+        "25 mm: {}",
+        first.spacing
+    );
+    assert_eq!(p.curves.len(), 4, "the rectangle's four lines");
+    assert_eq!(p.instances.len(), 2);
+    // Three rectangles, each 25 mm on from the last.
+    assert_eq!(places(s, false).len(), 12, "three rectangles");
+    let middle = |curves: &[cadrs_sketch::CurveId]| -> Vec2 {
+        let mut sum = Vec2::ZERO;
+        for c in curves {
+            if let CurveKind::Line { a, b } = s.curves[*c].kind {
+                sum += (s.pos(a) + s.pos(b)) * 0.5;
+            }
+        }
+        sum / curves.len() as f64
+    };
+    let seed = middle(&p.curves);
+    for inst in &p.instances {
+        let d = middle(&inst.curves).distance(seed);
+        assert!(
+            (d - 25.0 * inst.i as f64).abs() < 1e-6,
+            "instance {}: {d} mm",
+            inst.i
+        );
     }
 }
