@@ -1,0 +1,33 @@
+// #265: Import file… in the Derived dialog's Other documents browser. The two-bracket STEP
+// (`step-fixture`) becomes the document "bracket_pair" in the library with its first version,
+// opened in the dialog; its Part Studio is derived from: three parts more in this one.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Custom("derived setup"),
+        Custom("step-fixture target/imports/bracket_pair.step"),
+        ExpectValue("parts", 0),
+        Click(ui("derived")),
+        WaitFor("derived-dialog"),
+        Click(ui("derived-source-tabs-1")),
+        WaitFor("derived-other-import"),
+        Click(ui("derived-other-import")),
+        WaitFor("import-picker"),
+        Click(ui("import-picker-folder")),
+        Key("Ctrl+A"),
+        Type("target/imports"),
+        Key("Enter"),
+        WaitFor("import-picker-row-bracket_pair.step"),
+        Click(ui("import-picker-row-bracket_pair.step")),
+        Click(ui("import-picker-open")),
+        WaitFor("import-dialog"),
+        Click(ui("import-as-studio")),
+        Click(ui("import-ok")),
+        WaitFor("derived-studio-bracket-pair"),
+        Click(ui("derived-studio-bracket-pair")),
+        Click(ui("derived-dialog-accept")),
+        Wait(30),
+        ExpectValue("parts", 3),
+    ],
+)

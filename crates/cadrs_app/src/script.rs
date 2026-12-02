@@ -175,6 +175,7 @@ impl Plugin for ScriptPlugin {
 /// - `cx`, `cy`, `cz` (mm): the centre of mass of all its parts, or of one: `cz Part 1`;
 /// - `sketch-curves`, `sketch-circles`, `sketch-patterns`: how many curves, circles and sketch
 ///   patterns (#346) the sketch being edited has;
+/// - `instances`: how many instances the shown Assembly has;
 /// - `planes-shown`: how many of the default planes are shown; `plane-shown Front`: 1 if that
 ///   one (`Top`, `Front`, `Right`) is, else 0 (#204).
 /// - `menus-open`: how many menus are open (a submenu counts); `menu-typed`: how many
@@ -334,6 +335,15 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
                 .ok_or_else(|| format!("no default plane named {name:?}")),
             _ => Err("plane-shown takes a plane's name: Top, Front or Right".into()),
         };
+    }
+    // The shown Assembly's instances (#265).
+    if what == "instances" {
+        return world
+            .get_resource::<ActiveDocument>()
+            .and_then(|d| d.active_element())
+            .and_then(|e| e.assembly_model())
+            .map(|m| m.instances.len() as f64)
+            .ok_or_else(|| "no Assembly is shown".into());
     }
     if what == "features" {
         return world

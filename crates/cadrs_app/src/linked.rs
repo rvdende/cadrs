@@ -61,7 +61,8 @@ impl Plugin for LinkedPlugin {
             })
             .add_observer(on_version_dialog_button)
             .add_observer(on_browser_location)
-            .add_observer(on_browser_document);
+            .add_observer(on_browser_document)
+            .add_observer(on_browser_import);
     }
 }
 
@@ -1057,6 +1058,65 @@ pub struct BrowserDoc {
     pub id: DocumentId,
 }
 
+/// The browser's **Import file…** row (#265): a file from outside (a supplier's STEP of a
+/// bought-in part, say) becomes a document of the library, where the browser is, and is opened
+/// at its first version.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct BrowserImport {
+    pub owner: Owner,
+}
+
+impl Owner {
+    /// True for the browsers that take a document's parts, and so offer **Import file…**.
+    pub fn imports(self) -> bool {
+        matches!(self, Owner::Insert | Owner::InsertView | Owner::Derived)
+    }
+}
+
+fn on_browser_import(a: On<Activate>, q: Query<&BrowserImport>, mut commands: Commands) {
+    let Ok(i) = q.get(a.entity).copied() else {
+        return;
+    };
+    commands.queue(move |world: &mut World| {
+        crate::import_file::start(world, crate::import_file::ImportTarget::Library(i.owner));
+    });
+}
+
+/// Stores `doc` (made from an imported file) as a document of the library, in the folder or
+/// with the label `owner`'s browser shows, gives it its first version and opens it there
+/// ([`crate::import_file::ImportTarget::Library`]). Its thumbnail is made on a thread of its
+/// own.
+pub fn add_to_library(world: &mut World, owner: Owner, doc: Document) -> Result<(), String> {
+    let store = world.resource::<DocumentStore>().0.clone();
+    let now = world.resource::<AppClock>().now();
+    let user = world.resource::<UserProfile>().id.clone();
+    let mut meta = cadrs_core::DocumentMeta::new(&user, now);
+    match with_browse(world, owner, |b| b.location) {
+        Some(Location::Folder(f)) => meta.folder = Some(f),
+        Some(Location::Label(l)) => meta.labels = vec![l],
+        _ => {}
+    }
+    store.create(&doc, &meta).map_err(|e| e.to_string())?;
+    let id = doc.id;
+    let version = resolver(world)
+        .0
+        .create_version(id, "V1", "", now, &user)
+        .map_err(|e| e.to_string())?;
+    // (The thumbnail rebuilds the document's parts: off this thread, as a large file takes a
+    // while. The browsers show it at their next read of the library.)
+    let _ = cadrs_core::background::spawn("import-thumbnail", move || {
+        if let Some(img) = crate::script::studio_thumbnail(&doc)
+            && let Err(e) = store.write_thumbnail(id, &img)
+        {
+            warn!("cannot save the imported document's thumbnail: {e}");
+        }
+    });
+    world.resource_mut::<LibrarySnapshot>().invalidate();
+    with_browse(world, owner, |b| b.search.clear());
+    open_in(world, owner, id, Some(version));
+    Ok(())
+}
+
 /// A name slug ("Block source" → "block-source").
 pub fn slug(s: &str) -> String {
     crate::assembly::insert::slug(s)
@@ -1102,6 +1162,20 @@ pub fn spawn_browser_list(
     };
     p.spawn((Name::new(format!("{prefix}-list")), body))
         .with_children(|l| {
+            // A file from outside, into the library where the browser is (#265).
+            let import = |l: &mut ChildSpawnerCommands| {
+                if owner.imports() {
+                    l.spawn((
+                        location_row(
+                            format!("{prefix}-import"),
+                            "file-import",
+                            tr("shell-linked-import-file"),
+                            t,
+                        ),
+                        BrowserImport { owner },
+                    ));
+                }
+            };
             if b.search.trim().is_empty() && b.location == Location::Top {
                 let mut locs: Vec<(String, &'static str, String, Location)> = vec![
                     (
@@ -1148,6 +1222,7 @@ pub fn spawn_browser_list(
                         },
                     ));
                 }
+                import(l);
                 return;
             }
             if b.search.trim().is_empty() {
@@ -1176,6 +1251,7 @@ pub fn spawn_browser_list(
                         location: Location::Top,
                     },
                 ));
+                import(l);
             }
             if list.rows.is_empty() {
                 let empty = if list.loading {

@@ -62,14 +62,40 @@ pub enum ImportTarget {
     NewDocument,
     /// New tabs of the open document.
     ActiveDocument,
+    /// A new document of the library that is not opened: a bought-in part's file, say, brought
+    /// in from an Other documents browser ([`crate::linked`], #265). It goes in the folder (or
+    /// gets the label) the browser shows, gets its first version, and the browser opens it at
+    /// that version, ready to insert.
+    Library(crate::linked::Owner),
 }
 
 impl ImportTarget {
     fn tag(self) -> &'static str {
+        use crate::linked::Owner;
         match self {
             ImportTarget::NewDocument => "import-new",
             ImportTarget::ActiveDocument => "import-here",
+            ImportTarget::Library(Owner::Insert) => "import-library-insert",
+            ImportTarget::Library(Owner::InsertView) => "import-library-insert-view",
+            ImportTarget::Library(Owner::Derived) => "import-library-derived",
+            ImportTarget::Library(Owner::Move) => "import-library-move",
+            ImportTarget::Library(Owner::VariableStudio) => "import-library-variable-studio",
         }
+    }
+
+    fn of_tag(tag: &str) -> Option<Self> {
+        use crate::linked::Owner;
+        [
+            ImportTarget::NewDocument,
+            ImportTarget::ActiveDocument,
+            ImportTarget::Library(Owner::Insert),
+            ImportTarget::Library(Owner::InsertView),
+            ImportTarget::Library(Owner::Derived),
+            ImportTarget::Library(Owner::Move),
+            ImportTarget::Library(Owner::VariableStudio),
+        ]
+        .into_iter()
+        .find(|t| t.tag() == tag)
     }
 }
 
@@ -132,8 +158,12 @@ fn start_dir() -> PathBuf {
 pub fn start(world: &mut World, target: ImportTarget) {
     let theme = world.resource::<Theme>().clone();
     let mut commands = world.commands();
-    // A cadrs file: a new document there, new tabs with their features here.
-    let mut groups = vec![cadrs_ui::FileGroup::new("cadrs", &["cadrs"])];
+    // A cadrs file: a new document there, new tabs with their features here. (Not into the
+    // library from a browser: that takes the files the kernel reads.)
+    let mut groups = Vec::new();
+    if !matches!(target, ImportTarget::Library(_)) {
+        groups.push(cadrs_ui::FileGroup::new("cadrs", &["cadrs"]));
+    }
     // A new document also takes an STL or GLB mesh (P3E.1, TD3.1: the documents page's Import
     // files…).
     groups.extend(picker_groups(matches!(target, ImportTarget::NewDocument)));
@@ -183,19 +213,18 @@ fn on_file_picked(
     mut commands: Commands,
 ) {
     for m in msgs.read() {
-        let target = match m.tag.as_str() {
-            "import-new" => ImportTarget::NewDocument,
-            "import-here" => ImportTarget::ActiveDocument,
-            _ => continue,
+        let Some(target) = ImportTarget::of_tag(&m.tag) else {
+            continue;
         };
         if m.path
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("cadrs"))
+            && !matches!(target, ImportTarget::Library(_))
         {
             let path = m.path.clone();
             commands.queue(move |w: &mut World| match target {
                 ImportTarget::NewDocument => crate::native_document::import(w, &path),
-                ImportTarget::ActiveDocument => crate::tab_clipboard::import_file(w, &path),
+                _ => crate::tab_clipboard::import_file(w, &path),
             });
             continue;
         }
@@ -401,6 +430,7 @@ fn open_dialog(world: &mut World, file: ReadFile, plan: ImportPlan) {
     let into = match file.target {
         ImportTarget::NewDocument => tr_with("io-import-into-new", &[("name", &stem)]),
         ImportTarget::ActiveDocument => tr("io-import-into-tabs"),
+        ImportTarget::Library(_) => tr_with("io-import-into-library", &[("name", &stem)]),
     };
     let names: Vec<String> = plan
         .parts
@@ -655,6 +685,19 @@ fn run_import(world: &mut World) {
                 Err(e) => Err(e.to_string()),
             }
         }
+        ImportTarget::Library(owner) => {
+            let mut doc = imported_document(
+                &d.plan,
+                &d.file.file_name,
+                d.file.data.to_vec(),
+                d.how,
+                ImportIds::fresh(),
+            );
+            if y_up {
+                cadrs_core::import::file_is_y_up(&mut doc.elements);
+            }
+            crate::linked::add_to_library(world, owner, doc)
+        }
         ImportTarget::ActiveDocument => match world.get_resource_mut::<ActiveDocument>() {
             Some(mut doc) => {
                 let mut els = import_elements(
@@ -705,4 +748,33 @@ fn run_import(world: &mut World) {
     let mut commands = world.commands();
     show_notification(&mut commands, &theme, note.name("import-toast"));
     world.flush();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::linked::Owner;
+
+    /// A picked file finds its way back to the import that asked for it, each browser's own
+    /// (#265).
+    #[test]
+    fn a_picker_tag_names_its_target() {
+        let targets = [
+            ImportTarget::NewDocument,
+            ImportTarget::ActiveDocument,
+            ImportTarget::Library(Owner::Insert),
+            ImportTarget::Library(Owner::InsertView),
+            ImportTarget::Library(Owner::Derived),
+            ImportTarget::Library(Owner::Move),
+            ImportTarget::Library(Owner::VariableStudio),
+        ];
+        for t in targets {
+            assert_eq!(ImportTarget::of_tag(t.tag()), Some(t));
+            assert_eq!(targets.iter().filter(|o| o.tag() == t.tag()).count(), 1);
+        }
+        assert_eq!(ImportTarget::of_tag("landing-import"), None);
+        // The browsers that take a document's parts offer Import file…; the others don't.
+        assert!(Owner::Insert.imports() && Owner::InsertView.imports() && Owner::Derived.imports());
+        assert!(!Owner::Move.imports() && !Owner::VariableStudio.imports());
+    }
 }

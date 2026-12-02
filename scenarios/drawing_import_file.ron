@@ -1,0 +1,36 @@
+// #265: Import file… in a drawing's Insert view browser (Other documents). The two-bracket
+// STEP (`step-fixture`) becomes the document "bracket_pair" in the library at V1, opened in
+// the dialog with its parts to make a view of.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Custom("linked-block"),
+        Custom("step-fixture target/imports/bracket_pair.step"),
+        Click(ui("insert-tab")),
+        WaitFor("create-drawing"),
+        Click(ui("create-drawing")),
+        WaitFor("create-drawing-dialog"),
+        Click(ui("template-filter-1")),
+        Click(ui("template-row-ANSI_A_MM.dwt")),
+        Click(ui("create-drawing-ok")),
+        WaitFor("insert-view-dialog"),
+        Click(ui("insert-view-source-tabs-1")),
+        WaitFor("insert-view-other-import"),
+        Click(ui("insert-view-other-import")),
+        WaitFor("import-picker"),
+        Click(ui("import-picker-folder")),
+        Key("Ctrl+A"),
+        Type("target/imports"),
+        Key("Enter"),
+        WaitFor("import-picker-row-bracket_pair.step"),
+        Click(ui("import-picker-row-bracket_pair.step")),
+        Click(ui("import-picker-open")),
+        WaitFor("import-dialog"),
+        Click(ui("import-as-studio")),
+        Click(ui("import-ok")),
+        WaitFor("insert-view-other-header"),
+        ExpectText("insert-view-other-header", "bracket_pair"),
+        ExpectText("insert-view-other-header", "V1"),
+    ],
+)

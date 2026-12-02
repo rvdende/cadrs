@@ -1,0 +1,71 @@
+// #265: a bought-in part's file brought into the library from the Insert dialog. The assembly
+// "Block consumer" (`linked-block`), Insert › Other documents, the folder "Linked parts", then
+// Import file…: the two-bracket STEP (`step-fixture`) becomes the document "bracket_pair" in
+// that folder with its first version, opened in the browser at V1, and a part of it is
+// inserted: one instance more.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Custom("linked-block"),
+        Custom("step-fixture target/imports/bracket_pair.step"),
+        ExpectValue("instances", 0),
+        Click(ui("insert")),
+        WaitFor("insert-dialog"),
+        Click(ui("insert-source-1")),
+        WaitFor("insert-other-import"),
+        Click(ui("insert-other-loc-folder-linked-parts")),
+        WaitFor("insert-other-doc-block-source"),
+        Hover(ui("insert-other-import")),
+        Wait(5),
+        Screenshot("01-import-file-in-the-folder"),
+        Click(ui("insert-other-import")),
+        WaitFor("import-picker"),
+        Click(ui("import-picker-folder")),
+        Key("Ctrl+A"),
+        Type("target/imports"),
+        Key("Enter"),
+        WaitFor("import-picker-row-bracket_pair.step"),
+        Click(ui("import-picker-row-bracket_pair.step")),
+        Click(ui("import-picker-open")),
+        WaitFor("import-dialog"),
+        ExpectText("import-into", "library"),
+        Screenshot("02-import-dialog"),
+        Click(ui("import-as-studio")),
+        Click(ui("import-ok")),
+        WaitFor("insert-other-header"),
+        ExpectText("insert-other-header", "bracket_pair"),
+        ExpectText("insert-other-header", "V1"),
+        Wait(10),
+        Screenshot("03-opened-at-v1"),
+        // A part of it placed: an instance linked to the new document's V1.
+        Click(ui("insert-part-shaft")),
+        Click(world(80, 40)),
+        ExpectValue("instances", 1),
+        Click(ui("insert-part-bracket-1")),
+        Click(world(-60, 20)),
+        ExpectValue("instances", 2),
+        Hover(world(150, -80)),
+        Wait(10),
+        Screenshot("04-two-parts-placed"),
+        Click(ui("insert-dialog-accept")),
+        ExpectValue("instances", 2),
+        // The document stays in the folder it was imported into, with its version.
+        Click(ui("insert")),
+        WaitFor("insert-dialog"),
+        Click(ui("insert-source-1")),
+        WaitFor("insert-other-loc-folder-linked-parts"),
+        Click(ui("insert-other-loc-folder-linked-parts")),
+        WaitFor("insert-other-doc-bracket-pair"),
+        ExpectText("insert-other-doc-bracket-pair", "V1"),
+        // Not listed at the top level's My documents only by accident: the folder has three
+        // documents now.
+        Hover(ui("insert-other-doc-bracket-pair")),
+        Wait(40),
+        Screenshot("05-in-the-folder"),
+        Click(ui("insert-dialog-cancel")),
+        // One undo step an insert; the imported document is not the assembly's to undo.
+        Key("Ctrl+Z"),
+        ExpectValue("instances", 1),
+    ],
+)
