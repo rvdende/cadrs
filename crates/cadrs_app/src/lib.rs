@@ -109,6 +109,7 @@ pub mod org_sync;
 pub mod org_tabs;
 pub mod organization;
 pub mod pairing_ui;
+pub mod part_batches;
 pub mod part_folders;
 pub mod part_shading;
 pub mod part_tree;

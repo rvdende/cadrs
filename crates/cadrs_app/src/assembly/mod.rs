@@ -456,6 +456,22 @@ pub fn first_part_of(doc: &ActiveDocument, instance: InstanceId) -> Option<(Inst
 }
 
 impl AssemblyParts {
+    /// The Part Studio part a solid is the build of: the studio's features and the part.
+    /// What the kernel needs to mesh it again at another quality
+    /// ([`crate::part_batches`]).
+    pub fn source_of(
+        &self,
+        seed: &Arc<cadrs_core::solid::Solid>,
+    ) -> Option<(Vec<Feature>, PartId)> {
+        self.builds.values().find_map(|(features, build)| {
+            let part = build
+                .parts
+                .iter()
+                .find(|p| p.solid.is_made() && Arc::ptr_eq(p.solid.as_arc(), seed))?;
+            Some((features.clone(), part.id))
+        })
+    }
+
     /// Rebuilds every source Part Studio though nothing changed (the Document menu's Full
     /// rebuild, after [`cadrs_core::rebuild::clear_cache`]); the instances keep their parts on
     /// screen meanwhile.

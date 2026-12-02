@@ -5656,6 +5656,72 @@ impl task::Task for StageOf {
     }
 }
 
+/// The part `part` of the Part Studio `features` meshed at the coarser display qualities
+/// ([`crate::display::DisplayQuality::COARSER`], in that order), on the kernel thread: what a
+/// big scene draws of a part that is small on screen. Empty for a part with no exact geometry
+/// (an imported mesh), which has only the mesh it is.
+pub fn request_display_levels(
+    features: Vec<Feature>,
+    part: PartId,
+) -> PendingJob<Vec<crate::solid::Solid>> {
+    task::run(DisplayLevels {
+        features: process::Features::of(features),
+        part,
+    })
+}
+
+/// [`request_display_levels`] as a [`task::Task`].
+#[derive(Serialize, Deserialize)]
+pub(crate) struct DisplayLevels {
+    features: process::Features,
+    part: PartId,
+}
+
+impl task::Task for DisplayLevels {
+    const NAME: &'static str = "display-levels";
+    type Output = Vec<crate::solid::Solid>;
+    fn run(self, r: &mut Rebuilder) -> Self::Output {
+        r.display_levels(&self.features.into_list(), self.part)
+    }
+}
+
+impl Rebuilder {
+    /// See [`request_display_levels`].
+    #[cfg(feature = "brep")]
+    pub fn display_levels(
+        &mut self,
+        features: &[Feature],
+        part: PartId,
+    ) -> Vec<crate::solid::Solid> {
+        self.rebuild(features);
+        let state = self.last.clone();
+        let Some(p) = state.part(part) else {
+            return Vec::new();
+        };
+        let Some(body) = p.body else {
+            return Vec::new();
+        };
+        let op = p.part.features.last().map(|f| f.0);
+        let levels: Vec<crate::solid::Solid> = crate::display::DisplayQuality::COARSER
+            .into_iter()
+            .filter_map(|q| {
+                crate::brep::solid_of_at(&self.kernel, body, &p.names, &state.geoms, op, q).ok()
+            })
+            .collect();
+        // All of them or none: they are told apart by their place.
+        if levels.len() == crate::display::DisplayQuality::COARSER.len() {
+            levels
+        } else {
+            Vec::new()
+        }
+    }
+
+    #[cfg(not(feature = "brep"))]
+    pub fn display_levels(&mut self, _: &[Feature], _: PartId) -> Vec<crate::solid::Solid> {
+        Vec::new()
+    }
+}
+
 /// The Document menu's Full rebuild: drops everything the rebuild thread has cached (it starts
 /// a new kernel session) and no longer restores the session snapshots written so far, so the
 /// next rebuild of each Part Studio (and its Derived sources) computes every feature.

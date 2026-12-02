@@ -523,6 +523,8 @@ fn start(world: &mut World) {
     let camera = world
         .spawn((
             Name::new("export-image-camera"),
+            // (An image is of the parts in full, whatever their size in it.)
+            crate::part_batches::render::DrawsPartBatches { full: true },
             Camera3d::default(),
             RenderTarget::Image(target.clone().into()),
             Camera {

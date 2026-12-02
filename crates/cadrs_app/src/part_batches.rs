@@ -1,0 +1,1281 @@
+//! Many placements of a part drawn from one mesh and one list of placements (issue 400).
+//!
+//! An entity a part costs a big assembly memory for each instance and work on every frame
+//! (its visibility, its extraction, its place in a batch): a few kilobytes and a few
+//! microseconds each, which at a million is gigabytes and a frame of seconds. In a big scene
+//! ([`BATCH_FROM`] parts and up) the parts that are placements of a seed part
+//! ([`cadrs_core::SolidRef::placement`]: an assembly's instances, a pattern's copies) are
+//! drawn here instead, with no entity of their own:
+//!
+//! - **Batches.** The placements of one seed with one look share a [`MeshData`]; they are cut
+//!   into regions ([`CHUNK`] placements near each other), each a list of [`BatchInstance`]s
+//!   the GPU draws in one call ([`render`]).
+//! - **Levels.** A seed has its mesh at each [`DisplayLevel`]: its box, three coarser meshes
+//!   of its exact geometry the kernel makes when the scene asks
+//!   ([`cadrs_core::rebuild::request_display_levels`]) and the full one its solid is. A
+//!   region is drawn at the level its parts' size on screen asks for ([`BatchScene::draws`]),
+//!   coarser while the view is slow ([`cadrs_core::display::Governor`]); a region outside the
+//!   view isn't drawn.
+//! - **What stays an entity.** A part with a picked face, a see-through one, a surface, a
+//!   preview: [`crate::parts`] draws those as before. A selected part stays in its batch (its
+//!   placement says it is selected), and so does one being dragged (its placement moves).
+//!
+//! Only the drawing changes: a part's solid, its edges, picks and everything else read the
+//! parts as before.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use bevy::prelude::*;
+use bytemuck::{Pod, Zeroable};
+use cadrs_core::PartId;
+use cadrs_core::display::{DisplayLevel, DisplayQuality, DisplaySetting, Governor};
+use cadrs_core::solid::Solid;
+
+use crate::parts::{FaceBase, PartCache};
+
+pub mod render;
+
+/// From this many parts a scene's placements are drawn in batches.
+pub const BATCH_FROM: usize = crate::parts::EDGE_LOD_FROM;
+
+/// The most placements in a region.
+const CHUNK: usize = 1024;
+
+/// A vertex of a batch's mesh: its face's base colour (sRGB) as the part meshes carry it,
+/// the fourth byte set on a face whose colour is near the selection's
+/// ([`crate::parts::warm`]: it is selected in the deeper orange).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub struct BatchVertex {
+    pub position: [f32; 3],
+    pub normal: [f32; 3],
+    pub color: [u8; 4],
+}
+
+/// A placement: the rows of its matrix (the seed's frame to the scene's), and in `flags` x 1
+/// when it is selected.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub struct BatchInstance {
+    pub rows: [[f32; 4]; 3],
+    pub flags: [f32; 4],
+}
+
+impl BatchInstance {
+    pub fn new(m: &Mat4, selected: bool) -> Self {
+        let r = m.transpose().to_cols_array_2d();
+        Self {
+            rows: [r[0], r[1], r[2]],
+            flags: [if selected { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0],
+        }
+    }
+
+    /// Where the placement puts a point of the seed.
+    pub fn place(&self, p: Vec3) -> Vec3 {
+        let row = |r: [f32; 4]| Vec3::new(r[0], r[1], r[2]).dot(p) + r[3];
+        Vec3::new(row(self.rows[0]), row(self.rows[1]), row(self.rows[2]))
+    }
+}
+
+/// A mesh the GPU draws many placements of.
+#[derive(Debug, Default, PartialEq)]
+pub struct MeshData {
+    pub vertices: Vec<BatchVertex>,
+    pub indices: Vec<u32>,
+}
+
+impl MeshData {
+    pub fn triangles(&self) -> usize {
+        self.indices.len() / 3
+    }
+}
+
+fn color_of(base: FaceBase) -> [u8; 4] {
+    let c = |v: f32| v.round().clamp(0.0, 255.0) as u8;
+    [
+        c(base.rgb[0]),
+        c(base.rgb[1]),
+        c(base.rgb[2]),
+        if crate::parts::warm(base) { 255 } else { 0 },
+    ]
+}
+
+/// A solid's mesh with its faces' colours (`bases`, by face).
+pub fn mesh_data(solid: &Solid, bases: &[FaceBase]) -> MeshData {
+    let mut colors = vec![color_of(FaceBase::default()); solid.positions.len()];
+    for (fi, f) in solid.faces.iter().enumerate() {
+        let c = color_of(bases.get(fi).copied().unwrap_or_default());
+        let tris = solid
+            .indices
+            .get(3 * f.first_triangle..3 * (f.first_triangle + f.triangle_count))
+            .unwrap_or(&[]);
+        for i in tris {
+            if let Some(v) = colors.get_mut(*i as usize) {
+                *v = c;
+            }
+        }
+    }
+    let vertices = solid
+        .positions
+        .iter()
+        .zip(&solid.normals)
+        .zip(colors)
+        .map(|((p, n), color)| BatchVertex {
+            position: p.map(|v| v as f32),
+            normal: n.map(|v| v as f32),
+            color,
+        })
+        .collect();
+    MeshData {
+        vertices,
+        indices: solid.indices.clone(),
+    }
+}
+
+/// A box in one colour: what a part too small on screen to tell its shape is drawn as.
+pub fn box_data(lo: Vec3, hi: Vec3, base: FaceBase) -> MeshData {
+    let color = color_of(base);
+    let mut out = MeshData::default();
+    for axis in 0..3 {
+        for side in [0.0f32, 1.0] {
+            let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+            let mut normal = [0.0; 3];
+            normal[axis] = side * 2.0 - 1.0;
+            let first = out.vertices.len() as u32;
+            for (a, b) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
+                let mut t = [0.0; 3];
+                t[axis] = side;
+                t[u] = a;
+                t[v] = b;
+                out.vertices.push(BatchVertex {
+                    position: [
+                        lo.x + (hi.x - lo.x) * t[0],
+                        lo.y + (hi.y - lo.y) * t[1],
+                        lo.z + (hi.z - lo.z) * t[2],
+                    ],
+                    normal,
+                    color,
+                });
+            }
+            // Counter-clockwise seen from outside.
+            let quad = if side > 0.5 {
+                [0, 1, 2, 0, 2, 3]
+            } else {
+                [0, 2, 1, 0, 3, 2]
+            };
+            out.indices.extend(quad.map(|i| first + i));
+        }
+    }
+    out
+}
+
+/// The colour most of a solid is: its faces' colours by how many triangles they have.
+pub fn main_base(solid: &Solid, bases: &[FaceBase]) -> FaceBase {
+    let mut most: Vec<(FaceBase, usize)> = Vec::new();
+    for (fi, f) in solid.faces.iter().enumerate() {
+        let b = bases.get(fi).copied().unwrap_or_default();
+        match most.iter_mut().find(|(m, _)| m.rgb == b.rgb) {
+            Some((_, n)) => *n += f.triangle_count.max(1),
+            None => most.push((b, f.triangle_count.max(1))),
+        }
+    }
+    most.into_iter()
+        .max_by_key(|(_, n)| *n)
+        .map(|(b, _)| b)
+        .unwrap_or_default()
+}
+
+/// The colours of a coarser mesh's faces: each face's by its name in the full solid (the
+/// kernel names them alike at every quality), a face it doesn't know in the part's main one.
+pub fn level_bases(level: &Solid, full: &Solid, bases: &[FaceBase]) -> Vec<FaceBase> {
+    if level.faces.len() == full.faces.len()
+        && level
+            .faces
+            .iter()
+            .zip(&full.faces)
+            .all(|(a, b)| a.name == b.name)
+    {
+        return bases.to_vec();
+    }
+    let by_name: HashMap<_, usize> = full
+        .faces
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (f.name, i))
+        .collect();
+    let main = main_base(full, bases);
+    level
+        .faces
+        .iter()
+        .map(|f| {
+            by_name
+                .get(&f.name)
+                .and_then(|i| bases.get(*i))
+                .copied()
+                .unwrap_or(main)
+        })
+        .collect()
+}
+
+/// A seed's meshes in a [`BatchScene`], by [`DisplayLevel::index`].
+#[derive(Clone)]
+pub struct SceneMesh {
+    /// Its own for as long as its meshes are these.
+    pub uid: u64,
+    /// The seed's size: its box's diagonal (mm).
+    pub across: f32,
+    pub levels: [Option<Arc<MeshData>>; 5],
+}
+
+impl SceneMesh {
+    pub fn has(&self) -> [bool; 5] {
+        [0, 1, 2, 3, 4].map(|i| self.levels[i].is_some())
+    }
+}
+
+/// A region of a batch: placements near each other, in a box.
+#[derive(Clone)]
+pub struct SceneChunk {
+    /// Its own for as long as its placements are these.
+    pub uid: u64,
+    pub mesh: u32,
+    pub lo: Vec3,
+    pub hi: Vec3,
+    pub instances: Arc<Vec<BatchInstance>>,
+}
+
+/// What is drawn in batches: the render world's copy of it is this one, shared.
+#[derive(Default)]
+pub struct BatchScene {
+    pub meshes: Vec<SceneMesh>,
+    pub chunks: Vec<SceneChunk>,
+}
+
+/// What a view needs to say which regions it sees and how large their parts are in it.
+#[derive(Debug, Clone, Copy)]
+pub struct BatchView {
+    pub clip_from_world: Mat4,
+    pub eye: Vec3,
+    /// The way it looks.
+    pub forward: Vec3,
+    pub orthographic: bool,
+    /// Pixels a millimetre takes: in an orthographic view; in a perspective one, at 1 mm
+    /// from the eye.
+    pub px_per_mm: f32,
+}
+
+impl BatchView {
+    /// A view from its camera's matrices and its width in pixels.
+    pub fn new(world_from_view: Mat4, clip_from_view: Mat4, width_px: f32) -> Self {
+        Self {
+            clip_from_world: clip_from_view * world_from_view.inverse(),
+            eye: world_from_view.w_axis.truncate(),
+            forward: -world_from_view.z_axis.truncate(),
+            orthographic: clip_from_view.w_axis.w > 0.5,
+            px_per_mm: clip_from_view.x_axis.x.abs() * width_px / 2.0,
+        }
+    }
+
+    /// Whether any of the box can be in the view: not when all of it is off one side.
+    pub fn sees(&self, lo: Vec3, hi: Vec3) -> bool {
+        let mut off = [true; 5];
+        for i in 0..8 {
+            let p = Vec3::new(
+                if i & 1 == 0 { lo.x } else { hi.x },
+                if i & 2 == 0 { lo.y } else { hi.y },
+                if i & 4 == 0 { lo.z } else { hi.z },
+            );
+            let c = self.clip_from_world * p.extend(1.0);
+            off[0] &= c.x < -c.w;
+            off[1] &= c.x > c.w;
+            off[2] &= c.y < -c.w;
+            off[3] &= c.y > c.w;
+            // Behind the eye (a perspective view's; an orthographic one has w 1).
+            off[4] &= c.w <= 0.0;
+        }
+        !off.contains(&true)
+    }
+
+    /// How many pixels something `across` (mm) in the box takes at its nearest.
+    pub fn px(&self, across: f32, lo: Vec3, hi: Vec3) -> f32 {
+        if self.orthographic {
+            return across * self.px_per_mm;
+        }
+        let mut depth = f32::INFINITY;
+        for i in 0..8 {
+            let p = Vec3::new(
+                if i & 1 == 0 { lo.x } else { hi.x },
+                if i & 2 == 0 { lo.y } else { hi.y },
+                if i & 4 == 0 { lo.z } else { hi.z },
+            );
+            depth = depth.min((p - self.eye).dot(self.forward));
+        }
+        across * self.px_per_mm / depth.max(across * 0.5).max(1e-3)
+    }
+}
+
+/// A region to draw and the level to draw it at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Draw {
+    pub chunk: u32,
+    pub level: DisplayLevel,
+}
+
+impl BatchScene {
+    /// The regions `view` sees, each at the level its parts' size on screen asks for
+    /// ([`cadrs_core::display::level_for`]), of those its seed has
+    /// ([`cadrs_core::display::nearest_level`]).
+    pub fn draws(&self, view: &BatchView, setting: DisplaySetting, coarser: f32) -> Vec<Draw> {
+        let mut out = Vec::new();
+        for (i, c) in self.chunks.iter().enumerate() {
+            let Some(mesh) = self.meshes.get(c.mesh as usize) else {
+                continue;
+            };
+            if c.instances.is_empty() || !view.sees(c.lo, c.hi) {
+                continue;
+            }
+            let px = view.px(mesh.across, c.lo, c.hi);
+            let want = cadrs_core::display::level_for(px, setting, coarser);
+            if let Some(level) = cadrs_core::display::nearest_level(want, mesh.has()) {
+                out.push(Draw {
+                    chunk: i as u32,
+                    level,
+                });
+            }
+        }
+        out
+    }
+
+    /// How many triangles `draws` are.
+    pub fn triangles(&self, draws: &[Draw]) -> usize {
+        draws
+            .iter()
+            .filter_map(|d| {
+                let c = self.chunks.get(d.chunk as usize)?;
+                let m = self.meshes.get(c.mesh as usize)?.levels[d.level.index()].as_ref()?;
+                Some(m.triangles() * c.instances.len())
+            })
+            .sum()
+    }
+
+    /// How many placements it holds.
+    pub fn instances(&self) -> usize {
+        self.chunks.iter().map(|c| c.instances.len()).sum()
+    }
+}
+
+/// The section planes and the render mode the batches are drawn with: what
+/// [`crate::part_shading::PartShadingParams`] gives the part meshes' material.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct BatchParams {
+    pub clip: [Vec4; crate::section_view::MAX_PLANES],
+    pub style: Vec4,
+}
+
+fn next_uid() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// How a batch's parts are coloured: as their seed is with the palette colour of this
+/// number, or by colours of their own (a hash of them).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Look {
+    Seed(u32),
+    Own(u64),
+}
+
+type MeshKey = (usize, Look);
+
+/// Whether a seed's coarser meshes were asked of the kernel.
+#[derive(Default)]
+enum Asked {
+    #[default]
+    No,
+    Pending(cadrs_core::rebuild::PendingJob<Vec<Solid>>),
+    Done,
+}
+
+struct BatchMesh {
+    key: MeshKey,
+    seed: Arc<Solid>,
+    bases: Vec<FaceBase>,
+    uid: u64,
+    across: f32,
+    levels: [Option<Arc<MeshData>>; 5],
+    asked: Asked,
+}
+
+struct Chunk {
+    uid: u64,
+    mesh: u32,
+    /// Its parts, by their place in [`PartCache::parts`].
+    parts: Vec<u32>,
+    lo: Vec3,
+    hi: Vec3,
+    instances: Arc<Vec<BatchInstance>>,
+}
+
+/// What the batches were made for.
+#[derive(PartialEq)]
+struct Key {
+    parts: u64,
+    props: u64,
+    generation: u64,
+    preview: u64,
+    editing: Option<cadrs_core::FeatureId>,
+    ghosts: (Vec<PartId>, Vec<(PartId, u32)>),
+    excluded: Vec<PartId>,
+    on: bool,
+}
+
+/// The selected parts: all of them (the assembly's root row), or these.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SelectedParts {
+    pub all: bool,
+    pub parts: HashSet<PartId>,
+}
+
+impl SelectedParts {
+    pub fn has(&self, id: PartId) -> bool {
+        self.all || self.parts.contains(&id)
+    }
+}
+
+/// The scene's batches (see the module docs).
+#[derive(Resource, Default)]
+pub struct PartBatches {
+    meshes: Vec<BatchMesh>,
+    chunks: Vec<Chunk>,
+    /// By a part's place in [`PartCache::parts`]: its region (`u32::MAX`: not in a batch).
+    chunk_of: Vec<u32>,
+    /// The parts in a batch drawn apart for now (one with a picked face): an entity each.
+    apart: HashSet<PartId>,
+    key: Option<Key>,
+    selected: SelectedParts,
+    moved: HashMap<PartId, Mat4>,
+    scene: Arc<BatchScene>,
+    /// Goes up whenever the parts drawn here change: the part meshes are made for it.
+    drawn_version: u64,
+    params: BatchParams,
+    setting: DisplaySetting,
+    governor: Governor,
+}
+
+/// What a scene's parts say of how they may be drawn, for [`PartBatches::sync`].
+pub struct BatchInput<'a> {
+    pub cache: &'a PartCache,
+    pub over: &'a crate::parts::PartOverride,
+    pub ghosts: &'a crate::parts::PartGhosts,
+    /// The parts a section leaves whole.
+    pub excluded: &'a [PartId],
+    /// Whether the scene can be drawn in batches at all (not see-through, not under an
+    /// analysis's colours, not as edges only).
+    pub allowed: bool,
+    /// The parts with a picked face.
+    pub apart: &'a HashSet<PartId>,
+    pub selected: &'a SelectedParts,
+}
+
+impl PartBatches {
+    /// Whether the part at this place in [`PartCache::parts`] is drawn in a batch (it has
+    /// no mesh entity then).
+    pub fn holds(&self, place: usize, id: PartId) -> bool {
+        self.chunk_of.get(place).is_some_and(|c| *c != u32::MAX) && !self.apart.contains(&id)
+    }
+
+    /// How many parts are drawn in batches.
+    pub fn held(&self) -> usize {
+        self.chunks.iter().map(|c| c.instances.len()).sum()
+    }
+
+    /// See [`Self::drawn_version`].
+    pub fn drawn_version(&self) -> u64 {
+        self.drawn_version
+    }
+
+    pub fn scene(&self) -> &Arc<BatchScene> {
+        &self.scene
+    }
+
+    pub fn params(&self) -> BatchParams {
+        self.params
+    }
+
+    pub fn setting(&self) -> DisplaySetting {
+        self.setting
+    }
+
+    /// How much coarser the view is drawn to keep its frame rate.
+    pub fn coarser(&self) -> f32 {
+        self.governor.coarser()
+    }
+
+    /// How many seeds have their coarser meshes.
+    pub fn with_levels(&self) -> usize {
+        self.meshes.iter().filter(|m| m.levels[1].is_some()).count()
+    }
+
+    /// How many meshes the batches draw from.
+    pub fn mesh_count(&self) -> usize {
+        self.meshes.len()
+    }
+
+    /// Brings the batches up to the scene. `true` when what is drawn changed.
+    pub fn sync(&mut self, input: BatchInput) -> bool {
+        let cache = input.cache;
+        let on = input.allowed && cache.parts.len() > BATCH_FROM;
+        let key = Key {
+            parts: cache.parts.version(),
+            props: cache.props.version(),
+            generation: cache.generation,
+            preview: cache.preview_generation,
+            editing: input.over.editing,
+            ghosts: (
+                input.ghosts.parts.clone(),
+                input
+                    .ghosts
+                    .alpha
+                    .iter()
+                    .map(|(p, a)| (*p, a.to_bits()))
+                    .collect(),
+            ),
+            excluded: input.excluded.to_vec(),
+            on,
+        };
+        let mut changed = false;
+        if self.key.as_ref() != Some(&key) {
+            let had = !self.chunks.is_empty();
+            self.selected.clone_from(input.selected);
+            self.moved.clone_from(&cache.moved);
+            self.apart.clone_from(input.apart);
+            self.rebuild(&input, on);
+            self.key = Some(key);
+            if had || !self.chunks.is_empty() {
+                self.drawn_version += 1;
+                changed = true;
+            }
+        } else if !self.chunks.is_empty() {
+            // The parts whose placement, selection or drawing apart changed: their regions'
+            // placements are made again.
+            let mut dirty: HashSet<u32> = HashSet::new();
+            let touch = |dirty: &mut HashSet<u32>, chunk_of: &[u32], id: &PartId| {
+                if let Some(c) = cache
+                    .place_of(*id)
+                    .and_then(|at| chunk_of.get(at))
+                    .filter(|c| **c != u32::MAX)
+                {
+                    dirty.insert(*c);
+                }
+            };
+            if self.moved != cache.moved {
+                for (id, m) in &cache.moved {
+                    if self.moved.get(id) != Some(m) {
+                        touch(&mut dirty, &self.chunk_of, id);
+                    }
+                }
+                for id in self.moved.keys() {
+                    if !cache.moved.contains_key(id) {
+                        touch(&mut dirty, &self.chunk_of, id);
+                    }
+                }
+                self.moved.clone_from(&cache.moved);
+            }
+            if self.selected != *input.selected {
+                if self.selected.all != input.selected.all {
+                    dirty.extend(0..self.chunks.len() as u32);
+                } else {
+                    for id in self
+                        .selected
+                        .parts
+                        .symmetric_difference(&input.selected.parts)
+                    {
+                        touch(&mut dirty, &self.chunk_of, id);
+                    }
+                }
+                self.selected.clone_from(input.selected);
+            }
+            if self.apart != *input.apart {
+                for id in self.apart.symmetric_difference(input.apart) {
+                    touch(&mut dirty, &self.chunk_of, id);
+                }
+                self.apart.clone_from(input.apart);
+                self.drawn_version += 1;
+            }
+            if !dirty.is_empty() {
+                for c in dirty {
+                    self.place_chunk(c as usize, cache);
+                }
+                changed = true;
+            }
+        }
+        if changed {
+            self.publish();
+        }
+        changed
+    }
+
+    /// Makes the batches again: which parts, of which meshes, in which regions.
+    fn rebuild(&mut self, input: &BatchInput, on: bool) {
+        let cache = input.cache;
+        let mut old: HashMap<MeshKey, BatchMesh> =
+            self.meshes.drain(..).map(|m| (m.key, m)).collect();
+        self.chunks.clear();
+        self.chunk_of.clear();
+        if !on {
+            return;
+        }
+        self.chunk_of.resize(cache.parts.len(), u32::MAX);
+        let ghosts = input.ghosts;
+        let no_ghosts = ghosts.parts.is_empty() && ghosts.alpha.is_empty();
+        // The meshes by key (`None`: a look that isn't drawn in a batch, a see-through one),
+        // and each one's parts with their boxes.
+        let mut keys: HashMap<MeshKey, Option<u32>> = HashMap::new();
+        let mut members: Vec<Vec<(u32, Vec3, Vec3)>> = Vec::new();
+        let (mut lo, mut hi) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+        for (i, part) in cache.parts.iter().enumerate() {
+            let Some((seed, _)) = part.solid.placement() else {
+                continue;
+            };
+            if part.kind == cadrs_core::parts::PartKind::Surface
+                || cache.is_hidden(part.id)
+                || input.excluded.contains(&part.id)
+                || input.over.previews(part)
+                || crate::assembly::standard::is_ghost(part.id)
+            {
+                continue;
+            }
+            let ptr = Arc::as_ptr(seed) as usize;
+            let plain = cache.plain_look(part) && (no_ghosts || !ghosts.faded(part.id));
+            let (key, bases) = if plain {
+                ((ptr, Look::Seed(part.palette)), None)
+            } else {
+                let bases = crate::parts::ghosted_bases(cache, input.over, ghosts, part);
+                let mut h = 0xcbf2_9ce4_8422_2325u64;
+                for b in &bases {
+                    for v in [b.rgb[0], b.rgb[1], b.rgb[2], b.alpha] {
+                        h = (h ^ v.to_bits() as u64).wrapping_mul(0x0000_0100_0000_01b3);
+                    }
+                }
+                ((ptr, Look::Own(h)), Some(bases))
+            };
+            let mesh = match keys.get(&key) {
+                Some(m) => *m,
+                None => {
+                    let bases = bases.unwrap_or_else(|| {
+                        crate::parts::ghosted_bases(cache, input.over, ghosts, part)
+                    });
+                    let m = if bases.iter().any(|b| b.alpha < 1.0) {
+                        None
+                    } else {
+                        let kept = old
+                            .remove(&key)
+                            .filter(|m| Arc::ptr_eq(&m.seed, seed) && m.bases == bases);
+                        self.meshes.push(match kept {
+                            Some(m) => m,
+                            None => new_mesh(key, seed, bases),
+                        });
+                        members.push(Vec::new());
+                        Some(self.meshes.len() as u32 - 1)
+                    };
+                    keys.insert(key, m);
+                    m
+                }
+            };
+            let Some(mesh) = mesh else { continue };
+            let Some((a, b)) = part.solid.pick_bounds() else {
+                continue;
+            };
+            let (a, b) = (
+                Vec3::new(a[0] as f32, a[1] as f32, a[2] as f32),
+                Vec3::new(b[0] as f32, b[1] as f32, b[2] as f32),
+            );
+            lo = lo.min(a);
+            hi = hi.max(b);
+            members[mesh as usize].push((i as u32, a, b));
+        }
+        // Each mesh's parts along a curve through space (their boxes' middles, Morton
+        // order), cut into regions: the parts of a region are near each other.
+        let size = (hi - lo).max(Vec3::splat(1e-3));
+        for (mesh, mut parts) in members.into_iter().enumerate() {
+            parts.sort_by_cached_key(|(_, a, b)| {
+                let t = ((*a + *b) * 0.5 - lo) / size;
+                morton(t)
+            });
+            for run in parts.chunks(CHUNK) {
+                let c = self.chunks.len() as u32;
+                for (i, _, _) in run {
+                    self.chunk_of[*i as usize] = c;
+                }
+                self.chunks.push(Chunk {
+                    uid: 0,
+                    mesh: mesh as u32,
+                    parts: run.iter().map(|(i, _, _)| *i).collect(),
+                    lo: Vec3::ZERO,
+                    hi: Vec3::ZERO,
+                    instances: Arc::default(),
+                });
+                self.place_chunk(c as usize, cache);
+            }
+        }
+    }
+
+    /// A region's placements and box, from its parts as they are placed, moved and selected
+    /// now.
+    fn place_chunk(&mut self, at: usize, cache: &PartCache) {
+        let Some(chunk) = self.chunks.get_mut(at) else {
+            return;
+        };
+        let (mut lo, mut hi) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+        let mut instances = Vec::with_capacity(chunk.parts.len());
+        for i in &chunk.parts {
+            let Some(part) = cache.parts.get(*i as usize) else {
+                continue;
+            };
+            let Some((_, pose)) = part.solid.placement() else {
+                continue;
+            };
+            let moved = self.moved.get(&part.id);
+            if let Some((a, b)) = part.solid.pick_bounds() {
+                let (a, b) = (
+                    Vec3::new(a[0] as f32, a[1] as f32, a[2] as f32),
+                    Vec3::new(b[0] as f32, b[1] as f32, b[2] as f32),
+                );
+                match moved {
+                    None => {
+                        lo = lo.min(a);
+                        hi = hi.max(b);
+                    }
+                    Some(m) => {
+                        for k in 0..8 {
+                            let p = m.transform_point3(Vec3::new(
+                                if k & 1 == 0 { a.x } else { b.x },
+                                if k & 2 == 0 { a.y } else { b.y },
+                                if k & 4 == 0 { a.z } else { b.z },
+                            ));
+                            lo = lo.min(p);
+                            hi = hi.max(p);
+                        }
+                    }
+                }
+            }
+            if self.apart.contains(&part.id) {
+                continue;
+            }
+            let m = match moved {
+                Some(m) => *m * crate::parts::pose_matrix(pose),
+                None => crate::parts::pose_matrix(pose),
+            };
+            instances.push(BatchInstance::new(&m, self.selected.has(part.id)));
+        }
+        chunk.lo = lo;
+        chunk.hi = hi;
+        chunk.instances = Arc::new(instances);
+        chunk.uid = next_uid();
+    }
+
+    /// The scene as it is now, for the render world.
+    fn publish(&mut self) {
+        self.scene = Arc::new(BatchScene {
+            meshes: self
+                .meshes
+                .iter()
+                .map(|m| SceneMesh {
+                    uid: m.uid,
+                    across: m.across,
+                    levels: m.levels.clone(),
+                })
+                .collect(),
+            chunks: self
+                .chunks
+                .iter()
+                .map(|c| SceneChunk {
+                    uid: c.uid,
+                    mesh: c.mesh,
+                    lo: c.lo,
+                    hi: c.hi,
+                    instances: c.instances.clone(),
+                })
+                .collect(),
+        });
+    }
+
+    /// Asks the kernel for the coarser meshes of the seeds that have none yet (a few at a
+    /// time), and takes those that came. `source` says which Part Studio's part a seed is
+    /// (its features and the part), `None` for one with no exact geometry to mesh again.
+    pub fn levels(
+        &mut self,
+        source: impl Fn(&Arc<Solid>) -> Option<(Vec<cadrs_core::Feature>, PartId)>,
+    ) -> bool {
+        // (None are needed while every part is drawn in full.)
+        if self.setting == DisplaySetting::Fixed(DisplayQuality::Full) {
+            return false;
+        }
+        let mut pending = self
+            .meshes
+            .iter()
+            .filter(|m| matches!(m.asked, Asked::Pending(_)))
+            .count();
+        let mut changed = false;
+        for m in &mut self.meshes {
+            match &m.asked {
+                Asked::Done => {}
+                Asked::No => {
+                    if pending >= 2 {
+                        continue;
+                    }
+                    m.asked = match source(&m.seed) {
+                        Some((features, part)) => {
+                            pending += 1;
+                            Asked::Pending(cadrs_core::rebuild::request_display_levels(
+                                features, part,
+                            ))
+                        }
+                        None => Asked::Done,
+                    };
+                }
+                Asked::Pending(job) => {
+                    let Some(got) = job.poll() else { continue };
+                    if let Some(solids) = got.filter(|s| s.len() == DisplayQuality::COARSER.len()) {
+                        for (q, solid) in DisplayQuality::COARSER.into_iter().zip(&solids) {
+                            let bases = level_bases(solid, &m.seed, &m.bases);
+                            m.levels[DisplayLevel::Mesh(q).index()] =
+                                Some(Arc::new(mesh_data(solid, &bases)));
+                        }
+                        m.uid = next_uid();
+                        changed = true;
+                    }
+                    m.asked = Asked::Done;
+                }
+            }
+        }
+        if changed {
+            self.publish();
+        }
+        changed
+    }
+
+    /// Takes the frame's time, for the view's frame rate ([`Governor`]): only while there
+    /// is something to draw coarser.
+    pub fn frame(&mut self, ms: f32) {
+        if self.chunks.is_empty() || self.setting != DisplaySetting::Automatic {
+            self.governor = Governor::default();
+        } else {
+            self.governor.frame(ms);
+        }
+    }
+
+    pub fn set_params(&mut self, params: BatchParams) {
+        self.params = params;
+    }
+
+    pub fn set_setting(&mut self, setting: DisplaySetting) {
+        if self.setting != setting {
+            self.setting = setting;
+            self.governor = Governor::default();
+        }
+    }
+}
+
+fn new_mesh(key: MeshKey, seed: &Arc<Solid>, bases: Vec<FaceBase>) -> BatchMesh {
+    let (lo, hi) = seed.bounds().map_or((Vec3::ZERO, Vec3::ZERO), |(a, b)| {
+        (
+            Vec3::new(a[0] as f32, a[1] as f32, a[2] as f32),
+            Vec3::new(b[0] as f32, b[1] as f32, b[2] as f32),
+        )
+    });
+    let mut levels: [Option<Arc<MeshData>>; 5] = Default::default();
+    levels[DisplayLevel::Box.index()] = Some(Arc::new(box_data(lo, hi, main_base(seed, &bases))));
+    levels[DisplayLevel::Mesh(DisplayQuality::Full).index()] =
+        Some(Arc::new(mesh_data(seed, &bases)));
+    BatchMesh {
+        key,
+        seed: seed.clone(),
+        bases,
+        uid: next_uid(),
+        across: (hi - lo).length(),
+        levels,
+        asked: Asked::No,
+    }
+}
+
+/// A point of the unit cube along the Morton curve (ten bits an axis).
+fn morton(t: Vec3) -> u32 {
+    let spread = |v: f32| {
+        let mut x = (v.clamp(0.0, 1.0) * 1023.0) as u32;
+        x = (x | (x << 16)) & 0x0300_00FF;
+        x = (x | (x << 8)) & 0x0300_F00F;
+        x = (x | (x << 4)) & 0x030C_30C3;
+        x = (x | (x << 2)) & 0x0924_9249;
+        x
+    };
+    spread(t.x) | (spread(t.y) << 1) | (spread(t.z) << 2)
+}
+
+/// The parts selected as wholes ([`crate::viewport::Pick::Part`], an open composite part's
+/// members, a subassembly instance's parts, or all under the assembly's root row): what the
+/// part meshes and the batches colour as selected.
+pub fn selected_parts(cache: &PartCache, selection: &crate::viewport::Selection) -> SelectedParts {
+    use crate::viewport::Pick;
+    if cache.assembly.is_some() && selection.contains(Pick::Assembly) {
+        // The assembly's root row: every instance (P3B.1).
+        return SelectedParts {
+            all: true,
+            parts: HashSet::new(),
+        };
+    }
+    let mut out: HashSet<PartId> = selection
+        .0
+        .iter()
+        .filter_map(|p| match p {
+            Pick::Part(id) => Some(*id),
+            _ => None,
+        })
+        .collect();
+    if out.is_empty() {
+        return SelectedParts::default();
+    }
+    // An open composite part selected: its members.
+    let members: Vec<PartId> = cache
+        .composites
+        .iter()
+        .filter(|c| !c.closed && out.contains(&c.part))
+        .flat_map(|c| c.members.iter().copied())
+        .collect();
+    out.extend(members);
+    // P3B.4: a subassembly instance's row selects all of its parts (`PartId(instance, k)`,
+    // k from 1; a part instance has only its part 0).
+    if cache.assembly.is_some() {
+        let whole: HashSet<cadrs_core::FeatureId> = out
+            .iter()
+            .filter(|p| p.index == 0 && cache.part(PartId::new(p.feature, 1)).is_some())
+            .map(|p| p.feature)
+            .collect();
+        if !whole.is_empty() {
+            out.extend(
+                cache
+                    .parts
+                    .iter()
+                    .filter(|p| p.id.index > 0 && whole.contains(&p.id.feature))
+                    .map(|p| p.id),
+            );
+        }
+    }
+    SelectedParts {
+        all: false,
+        parts: out,
+    }
+}
+
+/// The preference's display quality, kept where the batches read it.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Default)]
+pub struct DisplayQualitySetting(pub DisplaySetting);
+
+pub struct PartBatchesPlugin;
+
+impl Plugin for PartBatchesPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<PartBatches>()
+            .init_resource::<DisplayQualitySetting>()
+            .add_plugins(render::PartBatchRenderPlugin);
+    }
+}
+
+/// Keeps [`PartBatches`] with the scene: run before the part meshes are made (they leave out
+/// what is drawn here).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sync_batches(
+    cache: Res<PartCache>,
+    over: Res<crate::parts::PartOverride>,
+    ghosts: Res<crate::parts::PartGhosts>,
+    view: Res<crate::viewport::ViewportView>,
+    section: Res<crate::section_view::SectionClip>,
+    (selection, faces): (
+        Res<crate::viewport::Selection>,
+        Res<crate::parts::FaceSelection>,
+    ),
+    (analysis, edges_only, kind, setting): (
+        Res<crate::analysis::ShadingAnalysis>,
+        Res<crate::parts::EdgesOnly>,
+        Res<crate::viewport::ActiveKind>,
+        Res<DisplayQualitySetting>,
+    ),
+    asm: Option<Res<crate::assembly::AssemblyParts>>,
+    time: Res<Time<Real>>,
+    mut batches: ResMut<PartBatches>,
+    mut last: Local<Option<(SelectedParts, HashSet<PartId>)>>,
+) {
+    let batches = batches.bypass_change_detection();
+    batches.set_setting(setting.0);
+    // (A scene that isn't big has nothing here, and nothing to keep.)
+    if cache.parts.len() <= BATCH_FROM && batches.key.is_none() {
+        return;
+    }
+    let mode = view.view.render;
+    let modeling = matches!(
+        *kind,
+        crate::viewport::ActiveKind::PartStudio | crate::viewport::ActiveKind::Assembly
+    );
+    let (analysis_v, _) = analysis.uniforms();
+    let allowed = !mode.translucent()
+        && analysis_v.x == 0.0
+        && !edges_only.0
+        && crate::debug_tools::batches();
+    let excluded: &[PartId] = if section.plane.is_some() {
+        &section.excluded
+    } else {
+        &[]
+    };
+    // The selection and the picked faces are read again only when they or the parts changed.
+    if last.is_none() || selection.is_changed() || faces.is_changed() || cache.is_changed() {
+        *last = Some((
+            selected_parts(&cache, &selection),
+            faces.0.iter().filter_map(|p| p.part()).collect(),
+        ));
+    }
+    let Some((selected, apart)) = last.as_ref() else {
+        return;
+    };
+    batches.sync(BatchInput {
+        cache: &cache,
+        over: &over,
+        ghosts: &ghosts,
+        excluded,
+        allowed,
+        apart,
+        selected,
+    });
+    let cut = section.plane.filter(|_| modeling);
+    batches.set_params(BatchParams {
+        clip: cut.map_or([Vec4::ZERO; crate::section_view::MAX_PLANES], |c| {
+            c.uniforms()
+        }),
+        style: Vec4::new(
+            if mode.shaded() { 0.0 } else { 1.0 },
+            1.0,
+            if cadrs_ui::dark_in_force() { 0.27 } else { 1.0 },
+            0.0,
+        ),
+    });
+    batches.frame(time.delta_secs() * 1000.0);
+    if !batches.chunks.is_empty() {
+        batches.levels(|seed| asm.as_ref().and_then(|a| a.source_of(seed)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mesh(across: f32, levels: [bool; 5]) -> SceneMesh {
+        SceneMesh {
+            uid: next_uid(),
+            across,
+            levels: levels.map(|has| {
+                has.then(|| Arc::new(box_data(Vec3::ZERO, Vec3::ONE, FaceBase::default())))
+            }),
+        }
+    }
+
+    fn chunk(mesh: u32, lo: Vec3, hi: Vec3, n: usize) -> SceneChunk {
+        SceneChunk {
+            uid: next_uid(),
+            mesh,
+            lo,
+            hi,
+            instances: Arc::new(vec![BatchInstance::new(&Mat4::IDENTITY, false); n]),
+        }
+    }
+
+    /// An orthographic view down −Z, `px_per_mm` pixels a millimetre, 1000 px wide.
+    fn ortho(px_per_mm: f32, at: Vec3) -> BatchView {
+        let half = 500.0 / px_per_mm;
+        // (Right-handed, depth 0 to 1, 0.1 to 10,000 mm.)
+        let depth = 10_000.0 - 0.1;
+        let proj = Mat4::from_cols(
+            Vec4::new(1.0 / half, 0.0, 0.0, 0.0),
+            Vec4::new(0.0, 1.0 / half, 0.0, 0.0),
+            Vec4::new(0.0, 0.0, -1.0 / depth, 0.0),
+            Vec4::new(0.0, 0.0, -0.1 / depth, 1.0),
+        );
+        BatchView::new(Mat4::from_translation(at), proj, 1000.0)
+    }
+
+    fn perspective(at: Vec3) -> BatchView {
+        // (Right-handed, reversed and without a far plane: a field of view of 1 rad.)
+        let f = 1.0 / (0.5f32).tan();
+        let proj = Mat4::from_cols(
+            Vec4::new(f, 0.0, 0.0, 0.0),
+            Vec4::new(0.0, f, 0.0, 0.0),
+            Vec4::new(0.0, 0.0, 0.0, -1.0),
+            Vec4::new(0.0, 0.0, 0.1, 0.0),
+        );
+        BatchView::new(Mat4::from_translation(at), proj, 1000.0)
+    }
+
+    #[test]
+    fn a_box_is_twelve_triangles_facing_out() {
+        let b = box_data(
+            Vec3::new(-1.0, -2.0, -3.0),
+            Vec3::new(1.0, 2.0, 3.0),
+            FaceBase::default(),
+        );
+        assert_eq!(b.triangles(), 12);
+        assert_eq!(b.vertices.len(), 24);
+        for t in b.indices.chunks(3) {
+            let [p, q, r] = [0, 1, 2].map(|k| Vec3::from(b.vertices[t[k] as usize].position));
+            let n = (q - p).cross(r - p).normalize();
+            let want = Vec3::from(b.vertices[t[0] as usize].normal);
+            assert!(n.dot(want) > 0.99, "{n} {want}");
+            // Outward: away from the middle.
+            assert!(want.dot(p) > 0.0);
+        }
+    }
+
+    #[test]
+    fn a_placement_carries_its_matrix_and_whether_it_is_selected() {
+        let m = Mat4::from_rotation_translation(
+            Quat::from_rotation_z(0.7) * Quat::from_rotation_x(-0.3),
+            Vec3::new(10.0, -20.0, 30.0),
+        );
+        let i = BatchInstance::new(&m, true);
+        let p = Vec3::new(1.0, 2.0, 3.0);
+        assert!((i.place(p) - m.transform_point3(p)).length() < 1e-4);
+        assert_eq!(i.flags[0], 1.0);
+        assert_eq!(BatchInstance::new(&m, false).flags[0], 0.0);
+        assert_eq!(std::mem::size_of::<BatchInstance>(), 64);
+        assert_eq!(std::mem::size_of::<BatchVertex>(), 28);
+    }
+
+    #[test]
+    fn a_region_outside_the_view_is_not_drawn() {
+        let scene = BatchScene {
+            meshes: vec![mesh(50.0, [true; 5])],
+            chunks: vec![
+                chunk(0, Vec3::splat(-10.0), Vec3::splat(10.0), 3),
+                chunk(
+                    0,
+                    Vec3::new(5000.0, 0.0, 0.0),
+                    Vec3::new(5020.0, 9.0, 9.0),
+                    3,
+                ),
+                // (An empty one draws nothing.)
+                chunk(0, Vec3::splat(-10.0), Vec3::splat(10.0), 0),
+            ],
+        };
+        let view = ortho(1.0, Vec3::new(0.0, 0.0, 100.0));
+        let draws = scene.draws(&view, DisplaySetting::Automatic, 1.0);
+        assert_eq!(draws.len(), 1);
+        assert_eq!(draws[0].chunk, 0);
+        // Seen from where the second one is.
+        let view = ortho(1.0, Vec3::new(5010.0, 0.0, 100.0));
+        let draws = scene.draws(&view, DisplaySetting::Automatic, 1.0);
+        assert_eq!(draws.len(), 1);
+        assert_eq!(draws[0].chunk, 1);
+        // A perspective view doesn't draw what is behind it.
+        let view = perspective(Vec3::new(0.0, 0.0, -100.0));
+        assert!(
+            scene
+                .draws(&view, DisplaySetting::Automatic, 1.0)
+                .is_empty()
+        );
+        let view = perspective(Vec3::new(0.0, 0.0, 100.0));
+        assert_eq!(scene.draws(&view, DisplaySetting::Automatic, 1.0).len(), 1);
+        assert_eq!(scene.instances(), 6);
+    }
+
+    #[test]
+    fn a_region_is_drawn_at_the_level_its_parts_size_on_screen_asks() {
+        use DisplayLevel::*;
+        use DisplayQuality::*;
+        let scene = BatchScene {
+            meshes: vec![mesh(50.0, [true; 5])],
+            chunks: vec![chunk(0, Vec3::splat(-10.0), Vec3::splat(10.0), 4)],
+        };
+        let level = |px_per_mm: f32, coarser: f32| {
+            scene.draws(
+                &ortho(px_per_mm, Vec3::new(0.0, 0.0, 100.0)),
+                DisplaySetting::Automatic,
+                coarser,
+            )[0]
+            .level
+        };
+        // 50 mm across at 0.1 px/mm is 5 px: a box; zoomed in, finer and finer.
+        assert_eq!(level(0.1, 1.0), Box);
+        assert_eq!(level(0.5, 1.0), Mesh(Draft));
+        assert_eq!(level(2.0, 1.0), Mesh(Low));
+        assert_eq!(level(8.0, 1.0), Mesh(Medium));
+        assert_eq!(level(20.0, 1.0), Mesh(Full));
+        // A slow view draws coarser.
+        assert_eq!(level(20.0, 4.0), Mesh(Medium));
+        assert_eq!(level(1.0, 16.0), Box);
+        // A quality asked for is drawn whatever the size.
+        let fixed = scene.draws(
+            &ortho(0.1, Vec3::new(0.0, 0.0, 100.0)),
+            DisplaySetting::Fixed(Low),
+            1.0,
+        );
+        assert_eq!(fixed[0].level, Mesh(Low));
+        // In a perspective view the near region is finer than the far one.
+        let scene = BatchScene {
+            meshes: vec![mesh(50.0, [true; 5])],
+            chunks: vec![
+                chunk(
+                    0,
+                    Vec3::new(-10.0, -10.0, -220.0),
+                    Vec3::new(10.0, 10.0, -200.0),
+                    1,
+                ),
+                chunk(
+                    0,
+                    Vec3::new(-10.0, -10.0, -90_020.0),
+                    Vec3::new(10.0, 10.0, -90_000.0),
+                    1,
+                ),
+            ],
+        };
+        let draws = scene.draws(&perspective(Vec3::ZERO), DisplaySetting::Automatic, 1.0);
+        assert_eq!(draws.len(), 2);
+        assert!(draws[0].level > draws[1].level, "{draws:?}");
+        assert_eq!(draws[1].level, Box);
+        // The triangles drawn: each region's placements times its level's.
+        assert_eq!(scene.triangles(&draws), 24);
+    }
+
+    #[test]
+    fn a_seed_without_its_coarser_meshes_is_drawn_in_full_meanwhile() {
+        use DisplayLevel::*;
+        let scene = BatchScene {
+            meshes: vec![mesh(50.0, [true, false, false, false, true])],
+            chunks: vec![chunk(0, Vec3::splat(-10.0), Vec3::splat(10.0), 2)],
+        };
+        let level = |px_per_mm: f32| {
+            scene.draws(
+                &ortho(px_per_mm, Vec3::new(0.0, 0.0, 100.0)),
+                DisplaySetting::Automatic,
+                1.0,
+            )[0]
+            .level
+        };
+        assert_eq!(level(0.1), Box);
+        assert_eq!(level(0.5), Mesh(DisplayQuality::Full));
+        assert_eq!(level(20.0), Mesh(DisplayQuality::Full));
+    }
+
+    #[test]
+    fn the_morton_curve_keeps_neighbours_together() {
+        assert_eq!(morton(Vec3::ZERO), 0);
+        assert_eq!(morton(Vec3::ONE), 0x3FFF_FFFF);
+        // The eight corners of the cube come in the curve's order: x, then y, then z.
+        let corner = |x: f32, y: f32, z: f32| morton(Vec3::new(x, y, z));
+        assert!(corner(1.0, 0.0, 0.0) < corner(0.0, 1.0, 0.0));
+        assert!(corner(0.0, 1.0, 0.0) < corner(0.0, 0.0, 1.0));
+        // Two points in one small cell are nearer on the curve than one across the cube.
+        let a = corner(0.10, 0.10, 0.10);
+        let b = corner(0.11, 0.10, 0.10);
+        let c = corner(0.90, 0.90, 0.90);
+        assert!(a.abs_diff(b) < a.abs_diff(c));
+    }
+}

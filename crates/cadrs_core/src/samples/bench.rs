@@ -317,6 +317,70 @@ mod tests {
         assert!(v < 40.0 * 40.0 * 8.0 - 1500.0, "{v}");
     }
 
+    /// Issue 400: a part is meshed at four qualities, from a few triangles to what a Part
+    /// Studio shows, with the same faces under the same names at each.
+    #[test]
+    fn a_part_is_meshed_at_four_qualities() {
+        let features = part_features(KINDS);
+        let built = crate::rebuild::build(&features);
+        let triangles = |s: &crate::solid::Solid| s.indices.len() / 3;
+        // The bar (a cylinder) and the plate (a slab with a round hole): fewer triangles the
+        // coarser.
+        for k in [1, 3] {
+            let full = &built.parts.iter().find(|p| p.id == part(k)).unwrap().solid;
+            let coarser = crate::rebuild::request_display_levels(features.clone(), part(k))
+                .wait()
+                .expect("the kernel answers");
+            assert_eq!(coarser.len(), 3, "part {k}");
+            let counts: Vec<usize> = coarser
+                .iter()
+                .map(triangles)
+                .chain([triangles(full)])
+                .collect();
+            for pair in counts.windows(2) {
+                assert!(pair[0] < pair[1], "part {k}: {counts:?}");
+            }
+            assert!(counts[0] * 6 <= counts[3], "part {k}: {counts:?}");
+            for level in &coarser {
+                let names = |s: &crate::solid::Solid| -> Vec<_> {
+                    s.faces.iter().map(|f| f.name).collect()
+                };
+                assert_eq!(names(level), names(full), "part {k}");
+                assert_eq!(level.edges.len(), full.edges.len(), "part {k}");
+                // Every triangle is some face's.
+                let of_faces: usize = level.faces.iter().map(|f| f.triangle_count).sum();
+                assert_eq!(of_faces, triangles(level), "part {k}");
+                // And the mesh is the part's: inside its box.
+                let (lo, hi) = full.bounds().unwrap();
+                for q in &level.positions {
+                    for a in 0..3 {
+                        assert!(q[a] > lo[a] - 1e-6 && q[a] < hi[a] + 1e-6, "part {k}");
+                    }
+                }
+            }
+        }
+        // The bar's points are on its cylinder at any quality (radius 12).
+        let coarser = crate::rebuild::request_display_levels(features.clone(), part(1))
+            .wait()
+            .unwrap();
+        for q in &coarser[0].positions {
+            let r = (q[0] * q[0] + q[1] * q[1]).sqrt();
+            assert!(r < 12.0 + 1e-6, "{q:?}");
+        }
+        // A block has flat faces only: twelve triangles at every quality.
+        let block = crate::rebuild::request_display_levels(features.clone(), part(0))
+            .wait()
+            .unwrap();
+        let full = &built.parts.iter().find(|p| p.id == part(0)).unwrap().solid;
+        assert_eq!(triangles(full), 12);
+        assert!(block.iter().all(|s| triangles(s) == 12));
+        // A part that isn't there has none.
+        let none = crate::rebuild::request_display_levels(features, PartId::new(feature(999), 0))
+            .wait()
+            .unwrap();
+        assert!(none.is_empty());
+    }
+
     /// Issue 400: an assembly's parts are placements of their parts' solids, made into
     /// solids of their own only when read; their boxes, their names and what they place are
     /// known without.

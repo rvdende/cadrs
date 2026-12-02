@@ -6,6 +6,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+bytemuck = { workspace = true, features = ["derive"] }
 cadrs_fs.workspace = true
 blake3.workspace = true
 resvg.workspace = true

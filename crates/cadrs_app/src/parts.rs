@@ -81,6 +81,7 @@ impl Plugin for PartsPlugin {
             // A page's kernel: a slice of each frame for the rebuilds under way.
             .add_systems(First, kernel_slice)
             .add_plugins(crate::part_shading::PartShadingPlugin)
+            .add_plugins(crate::part_batches::PartBatchesPlugin)
             .add_systems(Startup, (configure_gizmos, defer_regeneration))
             .add_systems(
                 Update,
@@ -92,6 +93,7 @@ impl Plugin for PartsPlugin {
                     take_regenerated_sketches,
                     update_part_cache,
                     crate::assembly::in_context::sync_context_parts,
+                    crate::part_batches::sync_batches,
                     sync_part_meshes,
                     place_moved_parts,
                     sync_ghost_meshes,
@@ -292,7 +294,7 @@ const GHOST_ALPHA: f32 = 0.22;
 pub const ACCENT_TINT: Color = Color::srgba(38.0 / 255.0, 110.0 / 255.0, 230.0 / 255.0, 0.6);
 
 /// The part's face colours, faint when the part is ghosted.
-fn ghosted_bases(
+pub(crate) fn ghosted_bases(
     cache: &PartCache,
     over: &PartOverride,
     ghosts: &PartGhosts,
@@ -918,6 +920,23 @@ impl PartCache {
     pub fn part(&self, id: PartId) -> Option<&Part> {
         let at = self.index().part.get(&id).copied()?;
         self.parts.get(at)
+    }
+
+    /// Where the part is in [`Self::parts`].
+    pub(crate) fn place_of(&self, id: PartId) -> Option<usize> {
+        self.index().part.get(&id).copied()
+    }
+
+    /// True if the part is coloured as its seed is and by nothing of its own: no settings,
+    /// no tint, not see-through, no appearance being tried. The parts of one seed that are
+    /// have one look ([`Self::bases`] the same for each, but for their palette colour).
+    pub(crate) fn plain_look(&self, part: &Part) -> bool {
+        part.source.is_none()
+            && part.derived.is_none()
+            && (self.tints.is_empty() || !self.tints.contains_key(&part.id))
+            && (self.transparent.is_empty() || !self.transparent.contains(&part.id))
+            && self.appearance_preview.is_none()
+            && !self.index().props.contains_key(&part.id)
     }
 
     /// The settings a look-up for `part` searches (its appearance, its material, its name):
@@ -3427,7 +3446,7 @@ pub(crate) struct PartMesh {
 }
 
 /// A pattern copy's pose ([`cadrs_core::solid::SolidInstance`]) as a matrix.
-fn pose_matrix(pose: &cadrs_core::assembly::Pose) -> Mat4 {
+pub(crate) fn pose_matrix(pose: &cadrs_core::assembly::Pose) -> Mat4 {
     let r = pose.rotation;
     let t = pose.translation;
     Mat4::from_cols(
@@ -3455,7 +3474,16 @@ struct PartMaterials {
 /// the edited extrude, the ghosted parts, the Translucent mode and the parts a section leaves
 /// whole.
 type GhostKey = (Vec<PartId>, Vec<(PartId, u32)>);
-type MeshKey = (u64, u64, Option<FeatureId>, GhostKey, bool, Vec<PartId>);
+type MeshKey = (
+    u64,
+    u64,
+    Option<FeatureId>,
+    GhostKey,
+    bool,
+    Vec<PartId>,
+    // What is drawn in batches ([`crate::part_batches::PartBatches::drawn_version`]).
+    u64,
+);
 
 /// The part meshes of the last few tabs shown, so going back to a tab (or rebuilding with most
 /// parts unchanged) reuses their meshes, uploaded to the GPU already, instead of making them
@@ -3629,15 +3657,18 @@ fn sync_part_meshes(
     (mut store, doc): (ResMut<PartMeshStore>, Option<Res<ActiveDocument>>),
     mut commands: Commands,
     mut shared: Local<(u64, SharedFaces)>,
+    batches: Res<crate::part_batches::PartBatches>,
 ) {
-    // Nothing to do while the parts, their overrides, the render mode and the section are as
-    // they were.
+    // Nothing to do while the parts, their overrides, the render mode, the section and what
+    // is drawn in batches are as they were.
     if !(cache.is_changed()
         || over.is_changed()
         || ghosts.is_changed()
         || view.is_changed()
         || section.is_changed())
-        && last.is_some()
+        && last
+            .as_ref()
+            .is_some_and(|k| k.6 == batches.drawn_version())
     {
         return;
     }
@@ -3655,8 +3686,21 @@ fn sync_part_meshes(
         ghosts.key(),
         see_through,
         excluded.clone(),
+        batches.drawn_version(),
     );
-    if last.as_ref() == Some(&key) && q.iter().count() == cache.shown().count() + cache.tool.len() {
+    // (A scene drawn in batches: only the parts that aren't have a mesh entity each.)
+    let batched = batches.held() > 0;
+    let wanted = if batched {
+        cache
+            .parts
+            .iter()
+            .enumerate()
+            .filter(|(i, p)| !batches.holds(*i, p.id) && !cache.is_hidden(p.id))
+            .count()
+    } else {
+        cache.shown().count()
+    };
+    if last.as_ref() == Some(&key) && q.iter().count() == wanted + cache.tool.len() {
         return;
     }
     *last = Some(key);
@@ -3741,9 +3785,11 @@ fn sync_part_meshes(
         };
         *shared = (cache.generation, faces);
     }
+    let in_batch =
+        |id: PartId| batched && cache.place_of(id).is_some_and(|at| batches.holds(at, id));
     let mut have: HashMap<PartId, Entity> = HashMap::new();
     for (e, mut pm, mut mesh, mut mat) in &mut q {
-        let Some(part) = cache.drawn(pm.id) else {
+        let Some(part) = cache.drawn(pm.id).filter(|p| !in_batch(p.id)) else {
             commands.entity(e).try_despawn();
             continue;
         };
@@ -3777,7 +3823,15 @@ fn sync_part_meshes(
         }
         have.insert(pm.id, e);
     }
-    for part in cache.shown().chain(cache.tool.iter()) {
+    let own = cache
+        .parts
+        .iter()
+        .enumerate()
+        .filter(|(i, p)| !(batched && batches.holds(*i, p.id)) && !cache.is_hidden(p.id))
+        .map(|(_, p)| p);
+    let mut shown: HashSet<PartId> = HashSet::new();
+    for part in own.chain(cache.tool.iter()) {
+        shown.insert(part.id);
         if have.contains_key(&part.id) {
             continue;
         }
@@ -3813,11 +3867,6 @@ fn sync_part_meshes(
             e.insert(RenderLayers::layer(crate::viewport::OVERLAY_LAYER));
         }
     }
-    let shown: HashSet<PartId> = cache
-        .shown()
-        .chain(cache.tool.iter())
-        .map(|p| p.id)
-        .collect();
     store.keep(element, &shown);
 }
 
@@ -3853,6 +3902,17 @@ fn place_moved_parts(
         t.set_if_neq(Transform::from_matrix(moved(&h.0)));
     }
 }
+
+/// What [`shade_parts`] last coloured the part meshes for.
+type ShadeKey = (
+    u64,
+    Option<FeatureId>,
+    crate::part_batches::SelectedParts,
+    GhostKey,
+    Vec<Pick>,
+    // Which parts have a mesh entity ([`crate::part_batches::PartBatches::drawn_version`]).
+    u64,
+);
 
 /// A mesh of [`PartCache::ghost`].
 #[derive(Component)]
@@ -3997,56 +4057,31 @@ fn shade_parts(
     faces: Res<FaceSelection>,
     mut q: Query<(&mut PartMesh, &mut Mesh3d)>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut last: Local<Option<(u64, Option<FeatureId>, Vec<PartId>, GhostKey, Vec<Pick>)>>,
+    mut last: Local<Option<ShadeKey>>,
     (mut store, doc): (ResMut<PartMeshStore>, Option<Res<ActiveDocument>>),
+    batches: Res<crate::part_batches::PartBatches>,
 ) {
-    let selected: Vec<PartId> = if cache.assembly.is_some() && selection.contains(Pick::Assembly) {
-        // The assembly's root row: every instance (P3B.1).
-        cache.parts.iter().map(|p| p.id).collect()
-    } else {
-        let mut out: Vec<PartId> = selection
-            .0
-            .iter()
-            .filter_map(|p| match p {
-                Pick::Part(id) => Some(*id),
-                _ => None,
-            })
-            .collect();
-        // An open composite part selected: its members.
-        let members: Vec<PartId> = cache
-            .composites
-            .iter()
-            .filter(|c| !c.closed && out.contains(&c.part))
-            .flat_map(|c| c.members.iter().copied())
-            .collect();
-        for m in members {
-            if !out.contains(&m) {
-                out.push(m);
-            }
-        }
-        // P3B.4: a subassembly instance's row selects all of its parts (`PartId(instance, k)`).
-        if cache.assembly.is_some() {
-            let whole: Vec<FeatureId> = out
-                .iter()
-                .filter(|p| p.index == 0)
-                .map(|p| p.feature)
-                .collect();
-            out.extend(
-                cache
-                    .parts
-                    .iter()
-                    .filter(|p| p.id.index > 0 && whole.contains(&p.id.feature))
-                    .map(|p| p.id),
-            );
-        }
-        out
-    };
+    // (Read again only when the parts, the selection or which parts have a mesh entity
+    // changed: the selected parts of a big assembly were worked out on every frame.)
+    if !(cache.is_changed()
+        || over.is_changed()
+        || ghosts.is_changed()
+        || selection.is_changed()
+        || faces.is_changed())
+        && last
+            .as_ref()
+            .is_some_and(|k| k.5 == batches.drawn_version())
+    {
+        return;
+    }
+    let selected = crate::part_batches::selected_parts(&cache, &selection);
     let key = (
         cache.generation,
         over.editing,
         selected.clone(),
         ghosts.key(),
         faces.0.clone(),
+        batches.drawn_version(),
     );
     if last.as_ref() == Some(&key) {
         return;
@@ -4058,7 +4093,7 @@ fn shade_parts(
         let Some(part) = cache.drawn(pm.id) else {
             continue;
         };
-        let sel = selected.contains(&part.id);
+        let sel = selected.has(part.id);
         // (Only a part with a picked face is read for which of its faces they are.)
         let picked: Vec<usize> = if face_parts.contains(&part.id) {
             part.solid

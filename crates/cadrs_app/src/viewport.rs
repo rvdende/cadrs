@@ -943,6 +943,8 @@ fn spawn_main_camera(mut commands: Commands, surface: Res<RenderSurface>) {
     commands.spawn((
         Name::new("main-camera"),
         MainCamera,
+        // The parts a big scene draws in batches are drawn in this view.
+        crate::part_batches::render::DrawsPartBatches::default(),
         Camera3d::default(),
         surface.target.clone(),
         // The `ClearColor` resource: the scheme's viewport background (`cadrs_ui::color_scheme`).

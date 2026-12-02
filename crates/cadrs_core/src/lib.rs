@@ -22,6 +22,7 @@ pub mod commands;
 pub mod configuration;
 pub mod derived;
 pub mod direct_edit;
+pub mod display;
 pub mod document;
 pub mod documents_page;
 pub mod draft;
