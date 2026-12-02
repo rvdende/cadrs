@@ -179,8 +179,13 @@ impl Plugin for ScriptPlugin {
 ///   points of the sketch being edited (a circle's point is its centre);
 /// - `volume` (mm³), `area` (mm²): of all its parts together, or of one: `volume Part 1`;
 /// - `cx`, `cy`, `cz` (mm): the centre of mass of all its parts, or of one: `cz Part 1`;
-/// - `sketch-curves`, `sketch-circles`, `sketch-patterns`: how many curves, circles and sketch
-///   patterns (#346) the sketch being edited has;
+/// - `sketch-curves`, `sketch-circles`, `sketch-patterns`, `sketch-constraints`: how many
+///   curves, circles, sketch patterns (#346) and constraints the sketch being edited has;
+/// - `section-ax A` and the like: a drawing section's cutting line (the Drawing tab's,
+///   `cadrs_app_drawing`);
+/// - `sheet-scale`, `views-at-scale 1:3`: a drawing's first sheet's scale as a factor, and how
+///   many of its views are drawn at a scale (#330);
+/// - `origin-shown`: 1 while the model origin's bullseye is shown in the view;
 /// - `instances`: how many instances the shown Assembly has; `drawing-views`: how many views
 ///   the shown Drawing has, on all its sheets; `dialogs-open`: how many dialogs are open (the
 ///   file picker is one); `library-documents`: how many documents the library has outside
@@ -354,7 +359,7 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
         }
         .ok_or_else(|| "the sketch has no points".into());
     }
-    if let "sketch-curves" | "sketch-circles" | "sketch-patterns" = what {
+    if let "sketch-curves" | "sketch-circles" | "sketch-patterns" | "sketch-constraints" = what {
         let s = crate::sketch_tools::session_sketch(
             world.get_resource::<SketchSession>(),
             world.get_resource::<ActiveDocument>(),
@@ -362,6 +367,7 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
         .ok_or("no sketch is being edited")?;
         return Ok(match what {
             "sketch-curves" => s.curves.len(),
+            "sketch-constraints" => s.constraints.len(),
             "sketch-circles" => s
                 .curves
                 .values()
@@ -416,6 +422,10 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
         let mut q = world.query_filtered::<(), With<cadrs_ui::DialogRoot>>();
         return Ok(q.iter(world).count() as f64);
     }
+    // Whether the model origin's bullseye is shown in the view (1) or not (0).
+    if what == "origin-shown" {
+        return Ok(f64::from(crate::viewport::origin_shown(world)));
+    }
     if what == "drawing-views" {
         return world
             .get_resource::<ActiveDocument>()
@@ -423,6 +433,35 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
             .and_then(|e| e.drawing_data())
             .map(|d| d.sheets.iter().map(|s| s.views.len()).sum::<usize>() as f64)
             .ok_or_else(|| "no Drawing is shown".into());
+    }
+    // #330: `sheet-scale` is the first sheet's scale as a factor (1:2 is 0.5), and
+    // `views-at-scale 1:3` how many views are drawn at that scale.
+    if what == "sheet-scale" || what == "views-at-scale" {
+        let d = world
+            .get_resource::<ActiveDocument>()
+            .and_then(|d| d.active_element())
+            .and_then(|e| e.drawing_data())
+            .ok_or("no Drawing is shown")?;
+        if what == "sheet-scale" {
+            return d
+                .sheets
+                .first()
+                .map(|s| s.scale.factor())
+                .ok_or_else(|| "the drawing has no sheet".into());
+        }
+        let label = part.ok_or("views-at-scale takes a scale: 1:3")?;
+        return Ok(d
+            .sheets
+            .iter()
+            .flat_map(|s| &s.views)
+            .filter(|v| d.effective_scale(v.id).is_some_and(|s| s.label() == label))
+            .count() as f64);
+    }
+    // An area's queries (`crate::areas`): the Drawing tab's `section-…`, for one.
+    for run in world.resource::<crate::areas::Areas>().probes() {
+        if let Some(answer) = run(world, what, part) {
+            return answer;
+        }
     }
     if what == "library-documents" {
         let (lib, _) = world.resource::<crate::DocumentStore>().0.list();
@@ -650,23 +689,10 @@ fn run_script_commands(
             commands.queue(move |world: &mut World| linked_block(world, &arg));
             continue;
         }
-        // P3I.7: flat pattern drawings (see [`crate::drawing::flat_views::script`]).
-        if let Some(rest) = m.0.strip_prefix("flat-drawing ") {
-            let arg = rest.trim().to_string();
-            commands
-                .queue(move |world: &mut World| crate::drawing::flat_views::script(world, &arg));
-            continue;
-        }
         // P3I.9: the sheet metal loft and form set-ups (see [`crate::sheetmetal_p3i9_ui::script`]).
         if let Some(rest) = m.0.strip_prefix("sm9 ") {
             let arg = rest.trim().to_string();
             commands.queue(move |world: &mut World| crate::sheetmetal_p3i9_ui::script(world, &arg));
-            continue;
-        }
-        // PCB boards in Part Studios (see [`crate::board_in_studio::script`]).
-        if let Some(rest) = m.0.strip_prefix("board ") {
-            let arg = rest.trim().to_string();
-            commands.queue(move |world: &mut World| crate::board_in_studio::script(world, &arg));
             continue;
         }
         // The Variable Studio's table (see [`crate::variable_studio_ui::script`]).
@@ -1104,9 +1130,6 @@ fn run_script_commands(
             (Some("selection-readout"), None) => {
                 commands.insert_resource(crate::selection_readout::SelectionReadoutEnabled(true));
             }
-            // P3H.3: `pcb-studio`, `pcb-import …` and `pcb-choose …` are `crate::pcb`'s.
-            _ if crate::pcb::is_script_command(&m.0) => {}
-            _ if crate::eda::is_script_command(&m.0) => {}
             // P3I.6: `crate::sketch_dxf` reads its own folder command.
             _ if m.0.starts_with("sketch-dxf-dir ") => {}
             _ => warn!("unknown script command {:?}", m.0),

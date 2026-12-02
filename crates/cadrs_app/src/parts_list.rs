@@ -800,7 +800,7 @@ fn on_part_context_menu(
         .and_then(|d| {
             d.active_element()
                 .map(|e| e.id)
-                .map(|e| crate::drawing::flat_views::is_sheet_metal_part(&d.doc, e, row.0))
+                .map(|e| crate::drawing_area::is_sheet_metal_part(&d.doc, e, row.0))
         })
         .unwrap_or(false);
     let menu = if sheet_metal {
@@ -1001,7 +1001,7 @@ fn on_part_menu_action(
                 element: element.0,
                 part: Some((part.feature.0, part.index)),
             };
-            crate::drawing::create_dialog::open_create_drawing_of_part(world, r);
+            crate::drawing_area::open_create_drawing_of_part(world, r);
         }),
         "part-flat-drawing" => commands.queue(move |world: &mut World| {
             let Some(element) = world
@@ -1014,7 +1014,7 @@ fn on_part_menu_action(
                 element: element.0,
                 part: Some((part.feature.0, part.index)),
             };
-            crate::drawing::flat_views::open_create_drawing_of_flat(world, r);
+            crate::drawing_area::open_create_drawing_of_flat(world, r);
         }),
         "part-export" => commands.queue(move |world: &mut World| {
             let parts = targets(world, part);

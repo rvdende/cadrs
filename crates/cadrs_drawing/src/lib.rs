@@ -133,6 +133,10 @@ pub struct ViewUpdate {
     pub source_hash: Option<u64>,
     /// Its annotations with their references refreshed (see [`update::refreshed`]).
     pub annotations: Vec<annotation::Annotation>,
+    /// A section view as its cutting line now lies, where the line is held on its parent's
+    /// geometry and that moved ([`view_kinds::section_refreshed`]): its cut, direction of
+    /// sight and place.
+    pub section: Option<Box<View>>,
 }
 
 /// One sheet of a drawing.
@@ -715,6 +719,13 @@ impl Drawing {
                 }
                 for u in views {
                     let v = self.view_mut(u.id).ok_or("no such view")?;
+                    if let Some(s) = &u.section {
+                        v.section = s.section.clone();
+                        v.cut = s.cut.clone();
+                        v.frame = s.frame;
+                        v.fold = s.fold;
+                        v.anchor = s.anchor;
+                    }
                     v.source_hash = u.source_hash;
                     v.annotations = u.annotations.clone();
                 }

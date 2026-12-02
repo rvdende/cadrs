@@ -1302,6 +1302,7 @@ view-menu-named-views = Именованные виды…
 view-menu-previous-view = Предыдущий вид
 view-menu-perspective = Перспективный вид
 view-menu-keep-up = Сохранять вертикаль камеры
+view-menu-snap-to-grid = Привязывать эскизы к сетке
 view-menu-walk-mode = Режим прогулки (W A S D, Q E, Esc)
 view-menu-orient-normal = Поворачивать вид перпендикулярно эскизу при редактировании
 view-menu-tangent-edges = Показывать касательные ребра
@@ -2637,6 +2638,10 @@ drawing-hint-auxiliary-place = Дополнительный вид: щелкни
 drawing-hint-align-vertical = Выровнять вид по вертикали: щелкните ребро вида
 drawing-hint-align-horizontal = Выровнять вид по горизонтали: щелкните ребро вида
 drawing-hint-section-click = Щёлкните, чтобы увидеть { $section } в { $name }
+drawing-hint-cutting-line = Перетащите, чтобы сдвинуть линию сечения · щёлкните, чтобы увидеть { $section } в { $name }
+drawing-hint-cutting-end = Перетащите, чтобы повернуть или укоротить линию сечения; отпустите на точке вида, чтобы закрепить её там · щёлкните, чтобы увидеть { $section } в { $name }
+drawing-hint-cutting-line-drag = Перемещение линии сечения { $section } · Esc — отмена
+drawing-hint-cutting-end-drag = Изменение линии сечения { $section }: отпустите на точке вида, чтобы закрепить там конец · Esc — отмена
 drawing-hint-section-jump = Дважды щёлкните, чтобы увидеть { $section } в { $name }
 
 ## crates/cadrs_app/src/drawing/flat_views.rs
@@ -2696,6 +2701,7 @@ drawing-view-menu-remove-broken-out = Убрать местный разрез
 drawing-view-properties-title = Свойства вида: { $name }
 drawing-view-props-reference = Объект
 drawing-scale = Масштаб
+drawing-scale-custom = Или введите, например 1:3
 drawing-view-props-inherited = Наследуется от родительского вида
 drawing-sheet = Лист
 drawing-move-view-to-sheet-title = Перемещение вида { $name } на лист

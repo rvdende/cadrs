@@ -1302,6 +1302,7 @@ view-menu-named-views = Vistas con nombre…
 view-menu-previous-view = Vista anterior
 view-menu-perspective = Vista en perspectiva
 view-menu-keep-up = Mantener la cámara vertical
+view-menu-snap-to-grid = Ajustar bocetos a la cuadrícula
 view-menu-walk-mode = Modo de paseo (W A S D, Q E, Esc)
 view-menu-orient-normal = Orientar normal al croquis al editarlo
 view-menu-tangent-edges = Aristas tangentes visibles
@@ -2637,6 +2638,10 @@ drawing-hint-auxiliary-place = Vista auxiliar: haga clic para colocar la vista
 drawing-hint-align-vertical = Alinear vista verticalmente: haga clic en una arista de la vista
 drawing-hint-align-horizontal = Alinear vista horizontalmente: haga clic en una arista de la vista
 drawing-hint-section-click = Haz clic para ver { $section } en { $name }
+drawing-hint-cutting-line = Arrastra para mover la línea de corte · haz clic para ver { $section } en { $name }
+drawing-hint-cutting-end = Arrastra para girar o acortar la línea de corte; suéltala sobre un punto de la vista para fijarla ahí · haz clic para ver { $section } en { $name }
+drawing-hint-cutting-line-drag = Moviendo la línea de corte de { $section } · Esc para cancelar
+drawing-hint-cutting-end-drag = Cambiando la línea de corte de { $section }: suelta sobre un punto de la vista para fijar ahí el extremo · Esc para cancelar
 drawing-hint-section-jump = Doble clic para ver { $section } en { $name }
 
 ## crates/cadrs_app/src/drawing/flat_views.rs
@@ -2696,6 +2701,7 @@ drawing-view-menu-remove-broken-out = Quitar sección local
 drawing-view-properties-title = Propiedades de la vista: { $name }
 drawing-view-props-reference = Referencia
 drawing-scale = Escala
+drawing-scale-custom = O escriba una, p. ej. 1:3
 drawing-view-props-inherited = Heredada de la vista padre
 drawing-sheet = Hoja
 drawing-move-view-to-sheet-title = Mover la vista { $name } a la hoja

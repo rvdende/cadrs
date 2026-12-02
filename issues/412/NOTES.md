@@ -95,3 +95,81 @@ That is the trade of this layout, and what to expect of the pieces to come:
 With `cam` a crate whose modules are private, the compiler found what nothing used:
 `MachineView::work` and `shown_axes`, `machine_view::place` (its test now spells the
 composition out) and a re-export. They are gone.
+
+## Measured, piece 2 (`drawing`)
+
+Main has built by the files' contents since the cam piece (`.cargo/config.toml`,
+`checksum-freshness`), so a touch rebuilds nothing: each file had a comment appended, then
+`cargo build -r --timings`, and was put back (`fix/drawing-before.txt`,
+`fix/drawing-after.txt`; one run each, same machine). Seconds.
+
+| file changed | before | after | what is rebuilt after |
+|---|---:|---:|---|
+| a Drawing file (`drawing/toolbar.rs`) | 14.7 | **4.2** | cadrs_app_drawing 1.5, link 2.1 |
+| `cadrs_app/src/transform_ui.rs` | 14.7 | 13.9 | cadrs_app 11.1, cadrs_app_drawing 1.5, cadrs_app_cam 1.2, link 2.2 |
+| `cadrs_core/src/transform.rs` | 23.4 | 35.4 | cadrs_core 20.8, cadrs_app 12.8, … |
+| `cadrs_kernel/src/lib.rs` | 29.8 | 35.2 | cadrs_core 13.5, cadrs_app 12.3, cadrs_kernel 11.2, … |
+
+An edit in Drawing code is three and a half times faster. The last two rows are noise, not
+this change: `cadrs_core`, which this didn't touch, took 14.0 s in one run and 20.8 s in the
+other. `cadrs_app` lost another 22k lines (260k left of the 297k) and takes about 11–12 s.
+
+What the shared part called in `drawing`, and what it calls now:
+
+| the shared part's | called | now |
+|---|---|---|
+| `document` (the tab's toolbar; Create Drawing, Export) | `drawing::toolbar`, `create_dialog`, `export_dialog` | `areas::TabArea`; `drawing_area::DrawingCalls` |
+| `parts_list`, `sheetmetal_table`, `assembly::menu` | Create Drawing (of a part, of a flat pattern) | `drawing_area::DrawingCalls` |
+| `parts_list` | `flat_views::is_sheet_metal_part` | `drawing_area::is_sheet_metal_part` (it only reads the document) |
+| `collab` (others' pointers on a sheet, the view they point at, what someone is doing) | `DrawingUi`, `current_view`, `sheet_area`, `views::ViewCache` | `drawing_area::DrawingShown`, which the area keeps up to date |
+| `reference_manager` (its place, right of the Sheets pane) | `DrawingUi::sheets_open`, `panels::SHEETS_WIDTH` | `DrawingShown::left_pane` |
+| `linked` (the Insert view dialog's version browser) | `view_tools::InsertViewState` | `linked::InsertViewBrowser` |
+| `script` (`flat-drawing …` steps; `section-…` queries) | `flat_views::script`, `views::ViewScene`, `DrawingUi` | `areas::Steps`; `areas::Probe` (new) |
+| `mcp` (`create_drawing`, `add_view`, `edit_view`, `add_section_view`, `add_note`, `add_annotation`, `show_section`) | the view tools | the calls moved to `cadrs_app_drawing::mcp` |
+
+With the area's modules private, five unused things showed up: `insert_bom_from_menu`,
+`view_center`, `center_of`, `create_dialog::reference_to` (now `drawing_area`'s) and the
+`Thumbs` alias. They are gone.
+
+Eleven scenarios fail on this branch, all assembly and revolve ones whose parts don't build
+(`course_asm_*`, `course_ps7_revolve_types`, `course_tips_scale`, `issue389_mate_limits_reversed`);
+the two tried fail the same way on main at 3f85a048.
+
+
+## Measured, piece 3 (`eda` and `pcb`)
+
+One crate, `cadrs_app_eda`, not two: `eda` and `pcb` use each other throughout, and
+`board_in_studio` and `board_fit` (boards in Part Studios and assemblies) use both. With
+`mcp_board` that is 24k lines; `cadrs_app` has 236k left. Measured as before
+(`fix/eda-before.txt`, `fix/eda-after.txt`). Seconds.
+
+| file changed | before | after | what is rebuilt after |
+|---|---:|---:|---|
+| `eda/ui.rs` | 11.6 | **4.1** | cadrs_app_eda 1.6, link 2.0 |
+| `pcb/panes.rs` | 11.3 | **5.3** | cadrs_app_eda 1.6, link 2.8 |
+| `cadrs_app/src/transform_ui.rs` | 11.3 | 11.8 | cadrs_app 9.2, the three areas 1.2–1.8, link 2.0 |
+
+The last row was 25.1 and 19.9 s in two earlier runs with the machine's load average about 10;
+11.8 s is the run on a quiet machine. An edit in the PCB Studio or the boards' views is two
+to three times faster. An edit in the shared part costs what it did.
+
+What the rest of the app read or called in them, and what it does now:
+
+| the shared part's | read or called | now |
+|---|---|---|
+| `viewport`, `assembly`, `collab::pointers`, `rename_key`, `spacemouse`, … | `Eda2d`, `EdaUi`, `EdaPointer`, `Mode`, `Subject`, `PlaneHost` | moved down to `eda_area` (state, no behaviour; the area keeps them) |
+| `assembly`, `derived_ui`, `document` | `board_in_studio`'s `instance_board`, `board_of_occurrence`, `boards_inside`, `set_view`, `BoardEditing`, `BoardTarget` | moved down to `eda_area` (they only read or change the document) |
+| `document` (Feature list's board items), `assembly::menu` (Edit layout, Show layout) | `begin_edit`, `create_from_sketch`, `unlink_outline`, `link_outline_menu`, `pcb::show_board`, `eda::set_mode_of` | `eda_area::EdaCalls` |
+| `document` (the PCB Studio's toolbar and panel), `assembly::list` (its width) | `pcb::toolbar`, `pcb::panel`, `pcb::PANEL_W` | `areas::TabArea` |
+| `viewport` (F flips a selected footprint; Align's pick; zoom to fit on a board) | `LayoutState`, `FitState`, `PcbScene` | `eda_area::EdaShown`, which the area keeps up to date; `EdaCalls::fit_points` |
+| `collab::presence` (what someone is doing, drawing, has selected) | `SchState`, `LayoutState` | `eda_area::Presence` |
+| `thumbnail` (a board's thumbnail) | `pcb::view`, `eda::design` | `eda_area::BoardThumbnail` |
+| `script` (`board …`, `pcb-…`, `eda-…` steps) | `board_in_studio::script`, `is_script_command` | `areas::Steps` |
+| `mcp` (the board tools) | `mcp_board` | `areas::McpCalls` |
+| `collab::comments`, `share_dialog`, `preferences_dialog` | `pcb::dialogs::set_text` | `cadrs_ui::input::set_field_text` |
+
+`cadrs_app`'s `kicad` and `easyeda` features went with the code that used them: they are
+`cadrs_app_eda`'s now, and the other areas depend on plain `cadrs_app`.
+
+With the area's modules private, four unused things showed up: `PcbManip::dragging`,
+`Online::busy`, `PcbBodyMesh::name` and `EdaClick::Secondary`'s point. They are gone.

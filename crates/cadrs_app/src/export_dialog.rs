@@ -1,6 +1,6 @@
 //! The Export dialog for 3D tabs, parts, instances, sketches and faces (P3.x STEP; P3F.2:
 //! `essential-tips.md` T6/T8, `intro-to-parametric-cad.md` P3.2–P3.4, X7), laid out like the
-//! drawings' Export dialog (`crate::drawing::export_dialog`, P3C.7):
+//! drawings' Export dialog (`cadrs_app_drawing`'s `export_dialog`, P3C.7):
 //!
 //! - **Opened from**: the Parts list's Export… (the selected parts), an assembly instance's
 //!   Export… (its parts where the assembly has them), the tab menu's Export… (every part of a

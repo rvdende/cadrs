@@ -272,7 +272,7 @@ pub struct ViewportView {
     /// view moved meanwhile.
     pub fit_pending: Option<(ElementId, ViewState)>,
     /// The point a drag orbits about, when not the focus (the PCB Studio's selected
-    /// components' centre, [`crate::pcb::view`]; the selection Zoom to selection framed,
+    /// components' centre, (`cadrs_app_eda`'s `pcb::view`); the selection Zoom to selection framed,
     /// [`crate::view_options::zoom_to_selection`]).
     pub pivot: Option<Vec3>,
     /// The pivot is the framed selection's (issue #97): it stays through zooms, until the view
@@ -396,7 +396,7 @@ pub enum ActiveKind {
     Assembly,
     /// A Drawing tab (P3C): the 2D sheet of `crate::drawing` replaces the 3D view.
     Drawing,
-    /// A PCB Studio tab (P3H.3): the active board in 3D (`crate::pcb::view`), no planes.
+    /// A PCB Studio tab (P3H.3): the active board in 3D (`cadrs_app_eda`'s `pcb::view`), no planes.
     PcbStudio,
     /// A Render Studio tab (P3F.6): the path-traced view of `crate::render_ui` replaces it.
     Render,
@@ -897,7 +897,7 @@ fn cpu_light_clusters(settings: Option<ResMut<bevy::light::cluster::GlobalCluste
 #[allow(clippy::type_complexity)]
 fn occluded_camera_when_drawn(
     kind: Res<ActiveKind>,
-    eda2d: Res<crate::eda::Eda2d>,
+    eda2d: Res<crate::eda_area::Eda2d>,
     store: Res<GizmoConfigStore>,
     handles: Res<bevy::gizmos::GizmoHandles>,
     drawn: Query<
@@ -1322,10 +1322,7 @@ fn alias_backdrop(
 }
 
 /// True while the mouse pointer is over the viewport area (not a panel, menu or dialog).
-pub(crate) fn pointer_over_viewport(
-    hover: &HoverMap,
-    q_area: &Query<Entity, With<ViewportArea>>,
-) -> bool {
+pub fn pointer_over_viewport(hover: &HoverMap, q_area: &Query<Entity, With<ViewportArea>>) -> bool {
     let Some(hits) = hover.get(&PointerId::Mouse) else {
         return false;
     };
@@ -1364,7 +1361,7 @@ fn viewport_pointer(
         Option<Res<crate::applied::AppliedSession>>,
         Option<Res<crate::create_selection::CreateSelection>>,
         Res<PickFilterOverride>,
-        Res<crate::eda::Eda2d>,
+        Res<crate::eda_area::Eda2d>,
         Res<Selection>,
     ),
     (mut focus, q_number, mut grab, zoom_window, time): (
@@ -1511,7 +1508,7 @@ fn viewport_pointer(
                     let grabbed = std::mem::take(&mut grab.0);
                     let down = drag.primary_down.take();
                     // A board's layout edited in the view takes the clicks
-                    // (`crate::board_in_studio`).
+                    // (`cadrs_app_eda`'s `board_in_studio`).
                     if let Some(down) = down
                         && over
                         && !grabbed
@@ -1891,12 +1888,11 @@ fn view_shortcuts(
     mut planes: ResMut<PlanesVisible>,
     inset: Res<DialogInset>,
     mut commands: Commands,
-    (cache, asm_parts, pcb_scene, eda2d, layout, in_sketch, over_nodes): (
+    (cache, asm_parts, eda_shown, eda2d, in_sketch, over_nodes): (
         Res<crate::parts::PartCache>,
         Res<crate::assembly::AssemblyParts>,
-        Option<Res<crate::pcb::view::PcbScene>>,
-        Res<crate::eda::Eda2d>,
-        Res<crate::eda::layout_tools::LayoutState>,
+        Res<crate::eda_area::EdaShown>,
+        Res<crate::eda_area::Eda2d>,
         Option<Res<crate::sketch_tools::SketchSelection>>,
         Option<Res<crate::node_view::PointerOverNodes>>,
     ),
@@ -2045,14 +2041,8 @@ fn view_shortcuts(
             // Over the node view: F fits its nodes (`crate::node_view`), not the 3D view.
             KeyCode::KeyF if !shift && over_nodes.as_ref().is_some_and(|o| o.0) => {}
             // A board's layout edited in the view: F flips the selected footprint
-            // (`crate::eda::layout_tools`).
-            KeyCode::KeyF
-                if !shift
-                    && eda2d.plane().is_some()
-                    && layout
-                        .selection
-                        .iter()
-                        .any(|i| matches!(i, cadrs_eda::board_edit::BoardItem::Footprint(_))) => {}
+            // (`cadrs_app_eda`'s layout tools).
+            KeyCode::KeyF if !shift && eda2d.plane().is_some() && eda_shown.footprint_selected => {}
             // Part of a sketch selected (its curves or points, in the sketch being edited or
             // in the view): F frames that alone, as Zoom to selection does.
             KeyCode::KeyF
@@ -2080,10 +2070,8 @@ fn view_shortcuts(
                 }
                 // PCB Studio: the board shown (as the zoom-to-fit button does; P3H.6 fix round 1,
                 // F framed the origin).
-                if *kind == ActiveKind::PcbStudio
-                    && let Some(scene) = pcb_scene.as_deref()
-                {
-                    pts = scene.fit_points();
+                if *kind == ActiveKind::PcbStudio {
+                    pts = eda_shown.fit_points.clone();
                 }
                 let to = view
                     .target()
@@ -2133,7 +2121,9 @@ fn fit_points(world: &World) -> Vec<Vec3> {
     }
     if kind == ActiveKind::PcbStudio {
         // P3H.3: the board shown.
-        pts = world.resource::<crate::pcb::view::PcbScene>().fit_points();
+        if let Some(c) = crate::eda_area::calls(world) {
+            pts = (c.fit_points)(world);
+        }
     }
     pts
 }
@@ -2377,7 +2367,7 @@ fn arrow_keys_held(
     q_fields: Query<(), With<cadrs_ui::KeyboardField>>,
     q_dialogs: Query<(), With<cadrs_ui::DialogRoot>>,
     kind: Res<ActiveKind>,
-    eda2d: Res<crate::eda::Eda2d>,
+    eda2d: Res<crate::eda_area::Eda2d>,
     time: Res<Time>,
     mut view: ResMut<ViewportView>,
     mut hold: ResMut<ArrowHold>,
@@ -2449,7 +2439,7 @@ pub fn scene_points(
 ) -> Vec<Vec3> {
     let mut pts = Vec::new();
     if kind == ActiveKind::PcbStudio {
-        // The board is framed by `crate::pcb::view` (zoom_to_fit uses its box).
+        // The board is framed by `cadrs_app_eda`'s `pcb::view` (zoom_to_fit uses its box).
         return vec![Vec3::ZERO];
     }
     let active = doc.and_then(|d| d.active);
@@ -2565,8 +2555,8 @@ fn update_hover(
     (zoom_window, section_arrow, eda2d, fit, asm_parts): (
         Option<Res<crate::view_options::ZoomWindow>>,
         Res<crate::section_view::SectionArrow>,
-        Res<crate::eda::Eda2d>,
-        Res<crate::board_fit::FitState>,
+        Res<crate::eda_area::Eda2d>,
+        Res<crate::eda_area::EdaShown>,
         Res<crate::assembly::AssemblyParts>,
     ),
     mut last: Local<Option<(Vec2, crate::parts::PickFilter, Option<Pick>)>>,
@@ -2598,7 +2588,7 @@ fn update_hover(
     // Zoom to window's box and the section plane's arrow own the pointer: nothing under it
     // highlights (P3E.3a).
     // A board's layout edited in the view owns the pointer too, unless Align waits for a pick.
-    let layout_edit = eda2d.plane().is_some() && fit.align == crate::board_fit::AlignStep::Off;
+    let layout_edit = eda2d.plane().is_some() && !fit.align_waits;
     let over = pointer_over_viewport(&hover, &q_area)
         && zoom_window.is_none()
         && section_arrow.drag.is_none()
@@ -2977,9 +2967,13 @@ fn sync_grid(prefs: Res<LocalPreferences>, mut q: Query<&mut Visibility, With<Gr
 
 /// The origin as Preferences › Interface › Origin says: the bullseye (Dot); the axes alone,
 /// with the bullseye while the origin is hovered or selected (Axes); or nothing (Hidden, also
-/// not picked in the view: [`crate::parts::PartCache::origin_hidden`]).
+/// not picked in the view: [`crate::parts::PartCache::origin_hidden`]). Never on a tab with no
+/// 3D view (a drawing's sheet, a render, a schematic): the model's origin is nowhere there, and
+/// the bullseye sat in the middle of the sheet.
 fn sync_origin(
     prefs: Res<LocalPreferences>,
+    kind: Res<ActiveKind>,
+    eda2d: Res<crate::eda_area::Eda2d>,
     highlight: Res<PlaneHighlight>,
     selection: Res<Selection>,
     mut cache: ResMut<crate::parts::PartCache>,
@@ -2987,11 +2981,13 @@ fn sync_origin(
 ) {
     let style = prefs.0.origin;
     let marked = highlight.is_hovered(Pick::Origin) || selection.contains(Pick::Origin);
-    let shown = match style {
-        OriginStyle::Hidden => false,
-        OriginStyle::Dot => true,
-        OriginStyle::Axes => marked,
-    };
+    let flat = kind.is_flat() || eda2d.flat();
+    let shown = !flat
+        && match style {
+            OriginStyle::Hidden => false,
+            OriginStyle::Dot => true,
+            OriginStyle::Axes => marked,
+        };
     let vis = if shown {
         Visibility::Inherited
     } else {
@@ -3004,6 +3000,12 @@ fn sync_origin(
     if cache.origin_hidden != hidden {
         cache.origin_hidden = hidden;
     }
+}
+
+/// Whether the origin's bullseye is shown now (scenarios ask: `origin-shown`).
+pub fn origin_shown(world: &mut World) -> bool {
+    let mut q = world.query_filtered::<&Visibility, With<OriginMarker>>();
+    q.iter(world).any(|v| *v != Visibility::Hidden)
 }
 
 /// The origin's axes (Preferences › Interface › Origin › Axes).

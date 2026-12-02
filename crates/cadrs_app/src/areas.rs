@@ -1,12 +1,13 @@
 //! Areas of the app that are crates of their own, above this one (issue #412): the CAM Studio
-//! (`cadrs_app_cam`), and others as they are split out. An edit in an area then rebuilds that
-//! crate and the link, not this one.
+//! (`cadrs_app_cam`), the Drawing tab (`cadrs_app_drawing`, which also keeps
+//! [`crate::drawing_area`] up to date), and others as they are split out. An edit in an area
+//! then rebuilds that crate and the link, not this one.
 //!
 //! This crate can't name what is above it, so an area's plugin registers here what the shared
 //! part calls ([`RegisterArea`]): what its kind of tab shows ([`TabArea`]), its scenario steps
-//! ([`Steps`]), and the MCP calls it answers. The `cadrs` binary adds the areas' plugins after
-//! [`crate::CadrsAppPlugin`]. A build without an area (this crate's own tests) shows its kind of
-//! tab with an empty toolbar and panel.
+//! ([`Steps`]) and queries ([`Probe`]), and the MCP calls it answers. The `cadrs` binary adds
+//! the areas' plugins after [`crate::CadrsAppPlugin`]. A build without an area (this crate's
+//! own tests) shows its kind of tab with an empty toolbar and panel.
 
 use bevy::prelude::*;
 use cadrs_ui::Theme;
@@ -42,6 +43,10 @@ pub struct Steps {
     pub run: fn(&mut World, &str),
 }
 
+/// An area's answer to a scenario's `ExpectValue` query, given its first word and the rest:
+/// `None` for a query that isn't its own.
+pub type Probe = fn(&mut World, &str, Option<&str>) -> Option<Result<f64, String>>;
+
 /// An area's answer to an MCP call: `None` for a call that isn't its own.
 #[cfg(not(target_arch = "wasm32"))]
 pub type McpCalls = fn(&mut World, &cadrs_mcp::Call) -> Option<Result<serde_json::Value, String>>;
@@ -51,6 +56,7 @@ pub type McpCalls = fn(&mut World, &cadrs_mcp::Call) -> Option<Result<serde_json
 pub struct Areas {
     tabs: Vec<(ActiveKind, TabArea)>,
     steps: Vec<Steps>,
+    probes: Vec<Probe>,
     #[cfg(not(target_arch = "wasm32"))]
     mcp: Vec<McpCalls>,
 }
@@ -66,6 +72,11 @@ impl Areas {
         self.steps.iter().find(|s| (s.mine)(text)).map(|s| s.run)
     }
 
+    /// The `ExpectValue` queries' handlers, in the order registered.
+    pub fn probes(&self) -> Vec<Probe> {
+        self.probes.clone()
+    }
+
     /// The MCP calls' handlers, in the order registered.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn mcp(&self) -> Vec<McpCalls> {
@@ -79,6 +90,8 @@ pub trait RegisterArea {
     fn tab_area(&mut self, kind: ActiveKind, area: TabArea) -> &mut Self;
     /// The area's scenario steps.
     fn script_steps(&mut self, steps: Steps) -> &mut Self;
+    /// The area's `ExpectValue` queries.
+    fn script_probe(&mut self, probe: Probe) -> &mut Self;
     /// The MCP calls the area answers.
     #[cfg(not(target_arch = "wasm32"))]
     fn mcp_calls(&mut self, run: McpCalls) -> &mut Self;
@@ -97,6 +110,14 @@ impl RegisterArea for App {
             .get_resource_or_init::<Areas>()
             .steps
             .push(steps);
+        self
+    }
+
+    fn script_probe(&mut self, probe: Probe) -> &mut Self {
+        self.world_mut()
+            .get_resource_or_init::<Areas>()
+            .probes
+            .push(probe);
         self
     }
 

@@ -20,7 +20,7 @@ use cadrs_core::preferences::{Preferences, SpaceMouseZoom};
 
 use crate::camera::ViewState;
 use crate::viewport::{ActiveKind, ViewportView};
-use crate::{AppState, eda::Eda2d};
+use crate::{AppState, eda_area::Eda2d};
 
 // Rates at full deflection, tuned on a SpaceNavigator.
 const PAN_PIXELS_PER_SECOND: f32 = 480.0;

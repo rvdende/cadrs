@@ -2502,13 +2502,43 @@ impl Rebuilder {
         #[cfg(feature = "brep")]
         {
             use cadrs_kernel::Kernel;
-            let ids: Vec<BodyId> = bodies.iter().map(|(b, _)| *b).collect();
+            let moved_ids: Vec<BodyId> = bodies.iter().map(|(b, _)| *b).collect();
+            // A section or broken-out section (#267): the placed bodies with the cut material
+            // removed, and the faces the cut leaves hatched, as a Part Studio's parts are
+            // (`project_parts`). `names[i]` and `out.parts[i]` are of projected body `i`.
+            let mut ids = moved_ids.clone();
+            let mut names: Vec<Arc<cadrs_kernel::BodyNames>> =
+                bodies.iter().map(|(_, n)| n.clone()).collect();
+            let mut temps = Vec::new();
+            if let Some(cut) = &req.cut {
+                let named: Vec<(BodyId, &cadrs_kernel::BodyNames)> =
+                    bodies.iter().map(|(b, n)| (*b, &**n)).collect();
+                match crate::section::cut_bodies(&mut self.kernel, &named, &req.frame, cut) {
+                    Ok(c) => {
+                        ids = c.bodies;
+                        names = c.names.into_iter().map(Arc::new).collect();
+                        out.hatch = c.hatch;
+                        out.parts = c.from.iter().map(|&i| out.parts[i]).collect();
+                        temps = c.temps;
+                    }
+                    Err(e) => {
+                        for b in &moved_ids {
+                            self.kernel.release(*b);
+                        }
+                        return Err(e);
+                    }
+                }
+            }
             let projected = self
                 .kernel
                 .project(&ids, &req.frame, &req.options)
                 .map_err(|e| e.to_string());
             let mut projected = projected;
-            if let Ok(p) = &mut projected {
+            // (Not in a cut view: the triangles are of the whole parts, and would hide what
+            // shows where the cut took material away.)
+            if let Ok(p) = &mut projected
+                && req.cut.is_none()
+            {
                 hide_occluded_pieces(&self.kernel, &ids, &req.frame, &tris, Some(&owners), p);
                 if req.intersections {
                     let extra =
@@ -2516,13 +2546,13 @@ impl Rebuilder {
                     p.edges.extend(extra);
                 }
             }
-            for b in &ids {
+            for b in moved_ids.iter().chain(&temps) {
                 self.kernel.release(*b);
             }
             let mut proj = projected?;
             for e in &mut proj.edges {
                 if let Some(src) = &mut e.source
-                    && let Some((_, n)) = bodies.get(src.body)
+                    && let Some(n) = names.get(src.body)
                 {
                     src.edge_name = src.edge.and_then(|id| n.edge(id));
                     src.face_name = src.face.and_then(|id| n.face(id));
@@ -2530,7 +2560,8 @@ impl Rebuilder {
             }
             out.projection = proj;
         }
-        if req.shaded {
+        // (A cut view isn't shaded: the triangles are of the whole parts.)
+        if req.shaded && req.cut.is_none() {
             out.shaded = tris;
         }
         Ok(out)
@@ -3292,9 +3323,19 @@ mod kernel_ops {
                     Ok((body, naming::name_body(k, body, op, &r.history, &inputs)?))
                 };
                 // P3.10 (PS4.9): Draft leans the sides of a solid extrude.
-                let made_body = match (&e.draft, e.body) {
-                    (Some(d), BodyType::Solid) => self.drafted_extrude(profile, &spec, d.signed()),
-                    _ => self.kernel.extrude_with(profile, &spec),
+                // (The second end's is the first's unless it has its own, or none.)
+                let first_draft = e.draft.as_ref().map(|d| d.signed());
+                let second_draft = match (e.symmetric, &e.second) {
+                    (true, _) => first_draft,
+                    (false, Some(_)) => e.second_end_draft().map(|d| d.signed()),
+                    (false, None) => None,
+                };
+                let made_body = if e.body == BodyType::Solid
+                    && (first_draft.is_some() || second_draft.is_some())
+                {
+                    self.drafted_extrude(profile, &spec, first_draft, second_draft)
+                } else {
+                    self.kernel.extrude_with(profile, &spec)
                 };
                 match made_body.and_then(|r| names_of(&mut self.kernel, &r)) {
                     Ok(b) => made.push(b),

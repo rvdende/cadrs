@@ -757,7 +757,7 @@ pub struct PartCache {
     /// Isolate, not saved and not undone.
     pub transparent: HashSet<PartId>,
     /// Derived boards shown as their layout: their
-    /// components are not drawn or picked ([`crate::board_in_studio`] keeps this).
+    /// components are not drawn or picked (`cadrs_app_eda`'s `board_in_studio` keeps this).
     pub layout_hidden: HashSet<PartId>,
     /// Derived boards whose faces don't show their skins (shown as their layout).
     pub skinless: HashSet<PartId>,

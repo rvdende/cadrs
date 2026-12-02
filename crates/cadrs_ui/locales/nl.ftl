@@ -1302,6 +1302,7 @@ view-menu-named-views = Benoemde aanzichten…
 view-menu-previous-view = Vorige weergave
 view-menu-perspective = Perspectiefweergave
 view-menu-keep-up = Camera rechtop houden
+view-menu-snap-to-grid = Schetsen aan raster vastklikken
 view-menu-walk-mode = Loopmodus (W A S D, Q E, Esc)
 view-menu-orient-normal = Bij bewerken loodrecht op schets richten
 view-menu-tangent-edges = Rakende randen zichtbaar
@@ -2637,6 +2638,10 @@ drawing-hint-auxiliary-place = Hulpaanzicht: klik om het aanzicht te plaatsen
 drawing-hint-align-vertical = Aanzicht verticaal uitlijnen: klik op een rand van het aanzicht
 drawing-hint-align-horizontal = Aanzicht horizontaal uitlijnen: klik op een rand van het aanzicht
 drawing-hint-section-click = Klik om { $section } in { $name } te zien
+drawing-hint-cutting-line = Sleep om de snijlijn te verplaatsen · klik om { $section } in { $name } te zien
+drawing-hint-cutting-end = Sleep om de snijlijn te draaien of in te korten; laat los op een punt van het aanzicht om hem daar vast te houden · klik om { $section } in { $name } te zien
+drawing-hint-cutting-line-drag = Snijlijn van { $section } verplaatsen · Esc om te annuleren
+drawing-hint-cutting-end-drag = Snijlijn van { $section } wijzigen: laat los op een punt van het aanzicht om het uiteinde daar vast te houden · Esc om te annuleren
 drawing-hint-section-jump = Dubbelklik om { $section } in { $name } te zien
 
 ## crates/cadrs_app/src/drawing/flat_views.rs
@@ -2696,6 +2701,7 @@ drawing-view-menu-remove-broken-out = Gedeeltelijke doorsnede verwijderen
 drawing-view-properties-title = Eigenschappen van aanzicht: { $name }
 drawing-view-props-reference = Verwijzing
 drawing-scale = Schaal
+drawing-scale-custom = Of typ er een, bv. 1:3
 drawing-view-props-inherited = Overgenomen van het ouderaanzicht
 drawing-sheet = Blad
 drawing-move-view-to-sheet-title = Aanzicht { $name } naar blad verplaatsen

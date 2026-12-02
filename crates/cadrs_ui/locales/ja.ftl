@@ -1302,6 +1302,7 @@ view-menu-named-views = 名前付きビュー…
 view-menu-previous-view = 前のビュー
 view-menu-perspective = 透視投影ビュー
 view-menu-keep-up = カメラの上方向を維持
+view-menu-snap-to-grid = スケッチをグリッドにスナップ
 view-menu-walk-mode = ウォークモード (W A S D、Q E、Esc)
 view-menu-orient-normal = 編集時にスケッチの法線方向に表示
 view-menu-tangent-edges = 正接エッジを表示
@@ -2637,6 +2638,10 @@ drawing-hint-auxiliary-place = 補助ビュー：クリックしてビューを�
 drawing-hint-align-vertical = ビューを垂直に整列：ビューのエッジをクリック
 drawing-hint-align-horizontal = ビューを水平に整列：ビューのエッジをクリック
 drawing-hint-section-click = クリックで { $section } を { $name } に表示
+drawing-hint-cutting-line = ドラッグで切断線を移動 · クリックで { $section } を { $name } に表示
+drawing-hint-cutting-end = ドラッグで切断線を回転または短縮、ビューの点にドロップするとそこに固定 · クリックで { $section } を { $name } に表示
+drawing-hint-cutting-line-drag = { $section } の切断線を移動中 · Esc でキャンセル
+drawing-hint-cutting-end-drag = { $section } の切断線を変更中: ビューの点にドロップすると端をそこに固定 · Esc でキャンセル
 drawing-hint-section-jump = ダブルクリックで { $section } を { $name } に表示
 
 ## crates/cadrs_app/src/drawing/flat_views.rs
@@ -2696,6 +2701,7 @@ drawing-view-menu-remove-broken-out = 部分断面を除去
 drawing-view-properties-title = ビューのプロパティ：{ $name }
 drawing-view-props-reference = 参照
 drawing-scale = 尺度
+drawing-scale-custom = または入力（例: 1:3）
 drawing-view-props-inherited = 親ビューから継承
 drawing-sheet = シート
 drawing-move-view-to-sheet-title = ビュー{ $name }をシートへ移動

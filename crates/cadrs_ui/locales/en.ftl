@@ -1955,6 +1955,7 @@ view-menu-named-views = Named views…
 view-menu-previous-view = Previous view
 view-menu-perspective = Perspective view
 view-menu-keep-up = Keep camera up
+view-menu-snap-to-grid = Snap sketches to grid
 # W A S D, Q E and Esc are keys.
 view-menu-walk-mode = Walk mode (W A S D, Q E, Esc)
 view-menu-orient-normal = Orient normal to sketch on edit
@@ -3916,6 +3917,10 @@ drawing-hint-auxiliary-place = Auxiliary view: click to place the view
 drawing-hint-align-vertical = Align view vertical: click an edge of the view
 drawing-hint-align-horizontal = Align view horizontal: click an edge of the view
 drawing-hint-section-click = Click to see { $section } in { $name }
+drawing-hint-cutting-line = Drag to move the cutting line · click to see { $section } in { $name }
+drawing-hint-cutting-end = Drag to turn or shorten the cutting line; drop on a point of the view to hold it there · click to see { $section } in { $name }
+drawing-hint-cutting-line-drag = Moving the cutting line of { $section } · Esc to cancel
+drawing-hint-cutting-end-drag = Changing the cutting line of { $section }: drop on a point of the view to hold the end there · Esc to cancel
 drawing-hint-section-jump = Double-click to see { $section } in { $name }
 
 ## crates/cadrs_app/src/drawing/flat_views.rs
@@ -3991,6 +3996,7 @@ drawing-view-properties-title = View properties: { $name }
 drawing-view-props-reference = Reference
 # A drawing scale (e.g. 1:2), a field's label.
 drawing-scale = Scale
+drawing-scale-custom = Or type one, e.g. 1:3
 drawing-view-props-inherited = Inherited from the parent view
 # A drawing sheet, a field's label.
 drawing-sheet = Sheet

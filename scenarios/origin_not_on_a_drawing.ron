@@ -1,0 +1,18 @@
+// The model origin's bullseye belongs to the 3D view: a drawing's sheet has none (it sat in
+// the middle of the sheet), a Part Studio has it again.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Custom("ujoint-drawing"),
+        Wait(10),
+        ExpectValue("drawing-views", 4),
+        ExpectValue("origin-shown", 0),
+        Click(ui("tab-universal-joint")),
+        Wait(10),
+        ExpectValue("origin-shown", 1),
+        Click(ui("tab-universal-joint-flange-drawing")),
+        Wait(10),
+        ExpectValue("origin-shown", 0),
+    ],
+)

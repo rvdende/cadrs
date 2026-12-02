@@ -52,7 +52,7 @@ The sketch toolbar's tools are grouped under buttons; a button with ▾ holds re
 | **Midpoint line** | The first click is the line's middle, the second its end. |
 | **Corner rectangle** (<kbd>G</kbd>) | Two opposite corners. Hold <kbd>Alt</kbd> for a square. |
 | **Center point rectangle** (<kbd>R</kbd>) | The centre, then a corner. |
-| **Aligned rectangle** | The first side, then the width. |
+| **Aligned rectangle** | The first side, then the width. Snapped to a point, the far side stays on it. |
 | **Center point circle** (<kbd>C</kbd>) | The centre, then a point on the circle. |
 | **3 point circle** | Three points on the circle. |
 | **Ellipse** | Under the Circle button. |
@@ -87,6 +87,12 @@ As you draw, the pointer snaps to points, midpoints, intersections, curves, and 
 vertical guides lined up with points you passed over. Each snap adds the matching constraint
 (coincident, horizontal, and so on) along with the new geometry; the small grey glyph beside the
 pointer shows what will be added. Hold <kbd>Shift</kbd> to draw without inference.
+
+**Snap sketches to grid** (the view menu at the bottom right, off unless you turn it on) puts a
+point on the nearest crossing of the grid wherever nothing else snaps. The step is the grid's as
+drawn, so it gets finer as you zoom in. Along a horizontal or vertical guide or an axis the
+point keeps to the guide and takes the grid's spacing along it. It does nothing while the grid is
+hidden, and <kbd>Shift</kbd> turns it off for one point.
 
 ## Editing geometry
 

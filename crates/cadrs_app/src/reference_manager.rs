@@ -701,11 +701,10 @@ pub fn open(world: &mut World, scope: Scope, tab: usize) {
         .resource::<ActiveDocument>()
         .active_element()
         .is_some_and(|e| e.drawing_data().is_some());
-    let left = if drawing && world.resource::<crate::drawing::DrawingUi>().sheets_open {
-        crate::drawing::panels::SHEETS_WIDTH + 8.0
-    } else {
-        8.0
-    };
+    let pane = world
+        .get_resource::<crate::drawing_area::DrawingShown>()
+        .map_or(0.0, |s| s.left_pane);
+    let left = if drawing { pane } else { 0.0 } + 8.0;
     let at = world
         .get_resource::<RefManager>()
         .map(|m| m.at)

@@ -203,11 +203,23 @@ pub fn assembly_hash(
                 _ => None,
             };
             bytes.extend_from_slice(&h.unwrap_or(crate::drawing_source::GONE).to_le_bytes());
+            // All its properties, the custom ones too: a BOM column can show any of them, and
+            // `info` holds only the fixed ones (#267: a changed custom property left the table
+            // as it was, with nothing saying the drawing was out of date).
+            let props = crate::properties::properties(
+                doc,
+                crate::properties::PropertyOwner::Part {
+                    element: o.element,
+                    part: o.part,
+                },
+            );
+            bytes.extend_from_slice(format!("{props:?}").as_bytes());
         }
     }
     bytes.extend_from_slice(format!("{info:?}").as_bytes());
     if let Some(a) = doc.element(element).and_then(|e| e.assembly_model()) {
-        bytes.extend_from_slice(format!("{:?}{:?}", a.bom, a.properties).as_bytes());
+        // Its Items are rows of the BOM with no geometry: nothing else here sees them.
+        bytes.extend_from_slice(format!("{:?}{:?}{:?}", a.bom, a.properties, a.items).as_bytes());
     }
     cadrs_kernel::naming::stable_hash(&bytes)
 }
@@ -248,7 +260,7 @@ pub fn live_source(doc: &Document, element: ElementId) -> Option<ModelSource> {
 }
 
 /// The request that projects assembly view `v` (hidden lines computed; shaded triangles if the
-/// view is shaded). Sections and broken-out sections of assemblies are not supported: no cut.
+/// view is shaded), cut where it is a section or has a broken-out section (#267).
 pub fn view_request(v: &cadrs_drawing::View) -> crate::views::ViewRequest {
     crate::views::ViewRequest {
         part: None,
@@ -260,7 +272,7 @@ pub fn view_request(v: &cadrs_drawing::View) -> crate::views::ViewRequest {
         shaded: v.shaded,
         props: Vec::new(),
         appearances: Vec::new(),
-        cut: None,
+        cut: v.effective_cut(),
         intersections: v.part_intersections,
         flat: false,
     }

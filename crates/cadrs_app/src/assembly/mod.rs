@@ -598,7 +598,7 @@ static OCCURRENCES: std::sync::RwLock<Option<OccurrenceTable>> = std::sync::RwLo
 
 /// The board instances the active assembly's view hosts (Edit layout in context), at any depth:
 /// by assembly: [(id as a feature's, PCB Studio, board)]. Set with the view's parts, so the
-/// per-frame lookups ([`crate::board_in_studio::instance_board`]) don't walk the assembly.
+/// per-frame lookups ([`crate::eda_area::instance_board`]) don't walk the assembly.
 pub type BoardHosts = HashMap<ElementId, Vec<(FeatureId, ElementId, cadrs_core::pcb::BoardId)>>;
 pub static BOARD_HOSTS: std::sync::RwLock<Option<BoardHosts>> = std::sync::RwLock::new(None);
 
@@ -1061,9 +1061,9 @@ pub fn update_assembly_parts(
     cache.set_assembly_parts(el.id, parts, props, appearances);
     // Each board instance as a derived board's output (its frame where the instance puts it,
     // its parts the instance's), keyed by the instance's id: Edit layout in context works on it
-    // as on a Part Studio's derived board (`crate::board_in_studio`).
+    // as on a Part Studio's derived board (`cadrs_app_eda`'s `board_in_studio`).
     // (Top-level instances by their own id; one inside a subassembly by its board part's
-    // occurrence, `crate::board_in_studio::instance_board`.)
+    // occurrence, `crate::eda_area::instance_board`.)
     // (key, PCB Studio, board, pose, source part → view part)
     type Host = (
         FeatureId,
@@ -1089,7 +1089,7 @@ pub fn update_assembly_parts(
         hosts.push((FeatureId(i.id.0), element, b, i.pose, ids));
     }
     for o in occ.iter().filter(|o| o.child.is_some()) {
-        let Some(b) = crate::board_in_studio::board_of_occurrence(d, o) else {
+        let Some(b) = crate::eda_area::board_of_occurrence(d, o) else {
             continue;
         };
         // Its parts: those of the same board instance (same subassembly instance, studio, board

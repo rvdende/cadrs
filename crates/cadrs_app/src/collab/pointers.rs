@@ -32,7 +32,7 @@ use super::live::Live;
 use super::presence::{People, color_of};
 use crate::ActiveDocument;
 use crate::camera::ViewState;
-use crate::eda::{Eda2d, EdaPointer, EdaUi, Mode, Subject};
+use crate::eda_area::{Eda2d, EdaPointer, EdaUi, Mode, Subject};
 use crate::viewport::{
     ActiveKind, OVERLAY_LAYER, ViewportArea, ViewportDrag, ViewportRect, ViewportView,
 };
@@ -198,12 +198,11 @@ fn here(world: &mut World) -> Option<PointerAt> {
         });
     }
     if kind == ActiveKind::Drawing {
-        let doc = world.get_resource::<ActiveDocument>()?;
-        let ui = world.get_resource::<crate::drawing::DrawingUi>()?;
-        let ((_, sheet), _) = crate::drawing::current_view(doc, ui)?;
-        let at = ui.pointer?;
+        let shown = world.get_resource::<crate::drawing_area::DrawingShown>()?;
+        let sheet = shown.sheet.as_ref()?;
+        let (sheet, at) = (sheet.sheet.0.as_u128(), sheet.pointer?);
         return over_view(world).then_some(PointerAt::Sheet {
-            sheet: sheet.0.as_u128(),
+            sheet,
             at: at.to_array(),
         });
     }
@@ -495,8 +494,8 @@ struct Here<'a> {
     tab: Option<ElementId>,
     kind: ActiveKind,
     eda: Option<(Subject, Mode, cadrs_eda::view::View)>,
-    /// The sheet shown, its view and where on the screen it is drawn.
-    sheet: Option<(u128, crate::drawing::SheetView, Rect)>,
+    /// The sheet shown, and where on the screen it is drawn.
+    sheet: Option<(u128, &'a crate::drawing_area::ShownSheet)>,
     view: &'a ViewState,
     rect: Rect,
 }
@@ -544,14 +543,11 @@ impl Here<'_> {
                 (self.rect.min + Vec2::new(s[0] as f32, s[1] as f32), false)
             }
             PointerAt::Sheet { sheet, at } => {
-                let (id, view, area) = self.sheet?;
+                let (id, shown) = self.sheet?;
                 if id != sheet {
                     return None;
                 }
-                (
-                    crate::drawing::sheet_to_screen(view, area, Vec2::from_array(at)),
-                    false,
-                )
+                (shown.to_screen(Vec2::from_array(at)), false)
             }
         };
         p.is_finite().then_some((p, model))
@@ -752,7 +748,7 @@ fn sync_badges(
         Res<ActiveKind>,
         Res<Eda2d>,
         Res<EdaUi>,
-        Option<Res<crate::drawing::DrawingUi>>,
+        Option<Res<crate::drawing_area::DrawingShown>>,
     ),
     (view, rect, cache, following, time): (
         Res<ViewportView>,
@@ -1051,7 +1047,7 @@ fn sync_edge_chips(
         Res<ActiveKind>,
         Res<Eda2d>,
         Res<EdaUi>,
-        Option<Res<crate::drawing::DrawingUi>>,
+        Option<Res<crate::drawing_area::DrawingShown>>,
     ),
     (view, rect, time): (Res<ViewportView>, Res<ViewportRect>, Res<Time<Real>>),
     area: Query<Entity, With<ViewportArea>>,
@@ -1222,7 +1218,7 @@ fn sync_overlays(
         Res<ActiveKind>,
         Res<Eda2d>,
         Res<EdaUi>,
-        Option<Res<crate::drawing::DrawingUi>>,
+        Option<Res<crate::drawing_area::DrawingShown>>,
     ),
     (view, rect, time, cache, iroh): (
         Res<ViewportView>,
@@ -1233,7 +1229,6 @@ fn sync_overlays(
     ),
     area: Query<Entity, With<ViewportArea>>,
     old: Query<Entity, With<Overlay>>,
-    views: Option<Res<crate::drawing::views::ViewCache>>,
     theme: Res<Theme>,
     mut commands: Commands,
 ) {
@@ -1319,14 +1314,7 @@ fn sync_overlays(
         }
     }
     // On a drawing: the view someone points at, tinted faintly in their colour, with its name.
-    if let (Some((sheet_id, sv, area_rect)), Some(doc), Some(ui), Some(views)) = (
-        here.sheet,
-        doc.as_deref(),
-        drawing.as_deref(),
-        views.as_deref(),
-    ) && let Some((did, d)) = crate::drawing::active_drawing(doc)
-    {
-        let index = ui.sheet_index(did, d);
+    if let Some((sheet_id, shown)) = here.sheet {
         for (id, r) in &pointers.by_id {
             let Some(PointerAt::Sheet { sheet, at }) = r.shown.filter(|_| !r.idle(t)) else {
                 continue;
@@ -1334,16 +1322,11 @@ fn sync_overlays(
             if sheet != sheet_id || Some(r.tab) != here.tab {
                 continue;
             }
-            let Some(v) =
-                crate::drawing::views::view_at(d, index, views, Vec2::from_array(at), 2.0)
-                    .and_then(|vid| d.sheets.get(index)?.views.iter().find(|v| v.id == vid))
-            else {
+            let Some(v) = shown.view_at(Vec2::from_array(at), 2.0) else {
                 continue;
             };
-            let (lo, hi) = crate::drawing::views::sheet_bounds(v, views.geometry(v).as_deref());
-            let corner = |c: [f64; 2]| {
-                crate::drawing::sheet_to_screen(sv, area_rect, Vec2::new(c[0] as f32, c[1] as f32))
-            };
+            let (lo, hi) = (v.lo, v.hi);
+            let corner = |c: [f64; 2]| shown.to_screen(Vec2::new(c[0] as f32, c[1] as f32));
             let (a, b) = (corner(lo), corner(hi));
             let (min, max) = (a.min(b) - Vec2::splat(1.0), a.max(b) + Vec2::splat(1.0));
             let color = color_of(id);
@@ -1506,7 +1489,7 @@ fn here_of<'a>(
     kind: ActiveKind,
     eda: &Eda2d,
     eda_ui: &EdaUi,
-    drawing: Option<&crate::drawing::DrawingUi>,
+    drawing: Option<&'a crate::drawing_area::DrawingShown>,
     view: &'a ViewportView,
     rect: &ViewportRect,
 ) -> Here<'a> {
@@ -1516,12 +1499,10 @@ fn here_of<'a>(
         Some((subject, mode, v))
     });
     let sheet = (kind == ActiveKind::Drawing)
-        .then(|| doc.zip(drawing))
+        .then(|| drawing?.sheet.as_ref())
         .flatten()
-        .and_then(|(doc, ui)| {
-            let ((_, id), v) = crate::drawing::current_view(doc, ui)?;
-            Some((id.0.as_u128(), v, crate::drawing::sheet_area(rect, ui)))
-        });
+        .filter(|s| doc.and_then(|d| d.active) == Some(s.drawing))
+        .map(|s| (s.sheet.0.as_u128(), s));
     Here {
         tab,
         kind,

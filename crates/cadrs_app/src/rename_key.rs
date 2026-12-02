@@ -27,7 +27,7 @@ fn rename_key(
     q_dialogs: Query<(), With<cadrs_ui::DialogRoot>>,
     kind: Res<crate::viewport::ActiveKind>,
     sketch: Option<Res<crate::sketch::SketchSession>>,
-    eda2d: Res<crate::eda::Eda2d>,
+    eda2d: Res<crate::eda_area::Eda2d>,
     buttons: Res<ButtonInput<KeyCode>>,
     selection: Res<Selection>,
     mut commands: Commands,

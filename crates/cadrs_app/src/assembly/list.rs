@@ -1381,8 +1381,6 @@ fn list_width(
         .copied()
         .unwrap_or(match *kind {
             crate::viewport::ActiveKind::Assembly => ASSEMBLY_LIST_W,
-            // P3H.3: the PCB Studio's Boards/Components panel.
-            crate::viewport::ActiveKind::PcbStudio => crate::pcb::PANEL_W,
             crate::viewport::ActiveKind::Render => crate::render_ui::PANEL_W,
             // (An area's own kind of tab: the CAM Studio's panel.)
             k => areas

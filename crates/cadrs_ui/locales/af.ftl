@@ -1302,6 +1302,7 @@ view-menu-named-views = Benoemde aansigte…
 view-menu-previous-view = Vorige aansig
 view-menu-perspective = Perspektiefaansig
 view-menu-keep-up = Hou kamera regop
+view-menu-snap-to-grid = Snap sketse aan rooster
 view-menu-walk-mode = Loopmodus (W A S D, Q E, Esc)
 view-menu-orient-normal = Draai loodreg op skets tydens wysiging
 view-menu-tangent-edges = Raaklynrande sigbaar
@@ -2637,6 +2638,10 @@ drawing-hint-auxiliary-place = Hulpaansig: klik om die aansig te plaas
 drawing-hint-align-vertical = Belyn aansig vertikaal: klik op 'n rand van die aansig
 drawing-hint-align-horizontal = Belyn aansig horisontaal: klik op 'n rand van die aansig
 drawing-hint-section-click = Klik om { $section } in { $name } te sien
+drawing-hint-cutting-line = Sleep om die snylyn te skuif · klik om { $section } in { $name } te sien
+drawing-hint-cutting-end = Sleep om die snylyn te draai of te verkort; laat val op 'n punt van die aansig om dit daar te hou · klik om { $section } in { $name } te sien
+drawing-hint-cutting-line-drag = Skuif die snylyn van { $section } · Esc om te kanselleer
+drawing-hint-cutting-end-drag = Verander die snylyn van { $section }: laat val op 'n punt van die aansig om die ent daar te hou · Esc om te kanselleer
 drawing-hint-section-jump = Dubbelklik om { $section } in { $name } te sien
 
 ## crates/cadrs_app/src/drawing/flat_views.rs
@@ -2696,6 +2701,7 @@ drawing-view-menu-remove-broken-out = Verwyder uitbreeksnit
 drawing-view-properties-title = Aansigeienskappe: { $name }
 drawing-view-props-reference = Verwysing
 drawing-scale = Skaal
+drawing-scale-custom = Of tik een, bv. 1:3
 drawing-view-props-inherited = Oorgeërf van die oueraansig
 drawing-sheet = Blad
 drawing-move-view-to-sheet-title = Skuif aansig { $name } na blad

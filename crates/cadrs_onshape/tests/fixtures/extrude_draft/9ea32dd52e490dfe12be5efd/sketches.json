@@ -1,0 +1,528 @@
+{
+ "jsonType": "BTSketchInfo",
+ "sketches": [
+  {
+   "jsonType": "BTSketchInfoEntry",
+   "name": "Sketch Draft second only",
+   "featureId": "FXOVycYd5IpzrpZ_5",
+   "sketchMatrix": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "sketchSolveStatus": "UNDERDEFINED",
+   "featuresUsingSketch": [
+    "Draft second only"
+   ],
+   "entities": [
+    {
+     "jsonType": "BTSketchCurveInfo",
+     "sketchEntityId": "c1",
+     "sketchEntityType": "skCircle",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "centerId": "c1.center",
+     "geometry": {
+      "clockWise": false,
+      "center2d": {
+       "btType": "BTVector2d-1812",
+       "x": 0.24,
+       "y": 0.0
+      },
+      "radius": 0.01
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "c1.center",
+     "sketchEntityType": "skPoint",
+     "isConstruction": true,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "x": 0.24,
+      "y": 0.0
+     }
+    }
+   ]
+  },
+  {
+   "jsonType": "BTSketchInfoEntry",
+   "name": "Sketch Draft two ends",
+   "featureId": "FzONt5SXbnDcr7k_3",
+   "sketchMatrix": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "sketchSolveStatus": "UNDERDEFINED",
+   "featuresUsingSketch": [
+    "Draft two ends"
+   ],
+   "entities": [
+    {
+     "jsonType": "BTSketchCurveInfo",
+     "sketchEntityId": "c1",
+     "sketchEntityType": "skCircle",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "centerId": "c1.center",
+     "geometry": {
+      "clockWise": false,
+      "center2d": {
+       "btType": "BTVector2d-1812",
+       "x": 0.12,
+       "y": 0.0
+      },
+      "radius": 0.01
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "c1.center",
+     "sketchEntityType": "skPoint",
+     "isConstruction": true,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "x": 0.12,
+      "y": 0.0
+     }
+    }
+   ]
+  },
+  {
+   "jsonType": "BTSketchInfoEntry",
+   "name": "Sketch Draft two ends both",
+   "featureId": "F3A60KQPkMN0yNz_4",
+   "sketchMatrix": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "sketchSolveStatus": "UNDERDEFINED",
+   "featuresUsingSketch": [
+    "Draft two ends both"
+   ],
+   "entities": [
+    {
+     "jsonType": "BTSketchCurveInfo",
+     "sketchEntityId": "c1",
+     "sketchEntityType": "skCircle",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "centerId": "c1.center",
+     "geometry": {
+      "clockWise": false,
+      "center2d": {
+       "btType": "BTVector2d-1812",
+       "x": 0.16,
+       "y": 0.0
+      },
+      "radius": 0.01
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "c1.center",
+     "sketchEntityType": "skPoint",
+     "isConstruction": true,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "x": 0.16,
+      "y": 0.0
+     }
+    }
+   ]
+  },
+  {
+   "jsonType": "BTSketchInfoEntry",
+   "name": "Sketch Draft",
+   "featureId": "FLfq57nzCrQ0qUu_1",
+   "sketchMatrix": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "sketchSolveStatus": "UNDERDEFINED",
+   "featuresUsingSketch": [
+    "Draft"
+   ],
+   "entities": [
+    {
+     "jsonType": "BTSketchCurveInfo",
+     "sketchEntityId": "c1",
+     "sketchEntityType": "skCircle",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "centerId": "c1.center",
+     "geometry": {
+      "clockWise": false,
+      "center2d": {
+       "btType": "BTVector2d-1812",
+       "x": 0.04,
+       "y": 0.0
+      },
+      "radius": 0.01
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "c1.center",
+     "sketchEntityType": "skPoint",
+     "isConstruction": true,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "x": 0.04,
+      "y": 0.0
+     }
+    }
+   ]
+  },
+  {
+   "jsonType": "BTSketchInfoEntry",
+   "name": "Sketch Draft remove",
+   "featureId": "Fc11YAirlnoH7C3_8",
+   "sketchMatrix": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "sketchSolveStatus": "UNDERDEFINED",
+   "featuresUsingSketch": [
+    "Draft remove"
+   ],
+   "entities": [
+    {
+     "jsonType": "BTSketchCurveInfo",
+     "sketchEntityId": "c1",
+     "sketchEntityType": "skCircle",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "centerId": "c1.center",
+     "geometry": {
+      "clockWise": false,
+      "center2d": {
+       "btType": "BTVector2d-1812",
+       "x": 0.0,
+       "y": 0.08
+      },
+      "radius": 0.01
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "c1.center",
+     "sketchEntityType": "skPoint",
+     "isConstruction": true,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "x": 0.0,
+      "y": 0.08
+     }
+    }
+   ]
+  },
+  {
+   "jsonType": "BTSketchInfoEntry",
+   "name": "Sketch Draft opposite",
+   "featureId": "F8PhXd0CVmDGVwG_2",
+   "sketchMatrix": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "sketchSolveStatus": "UNDERDEFINED",
+   "featuresUsingSketch": [
+    "Draft opposite"
+   ],
+   "entities": [
+    {
+     "jsonType": "BTSketchCurveInfo",
+     "sketchEntityId": "c1",
+     "sketchEntityType": "skCircle",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "centerId": "c1.center",
+     "geometry": {
+      "clockWise": false,
+      "center2d": {
+       "btType": "BTVector2d-1812",
+       "x": 0.08,
+       "y": 0.0
+      },
+      "radius": 0.01
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "c1.center",
+     "sketchEntityType": "skPoint",
+     "isConstruction": true,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "x": 0.08,
+      "y": 0.0
+     }
+    }
+   ]
+  },
+  {
+   "jsonType": "BTSketchInfoEntry",
+   "name": "Sketch Plain",
+   "featureId": "FG6pnHq0D9PoXQU_0",
+   "sketchMatrix": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "sketchSolveStatus": "UNDERDEFINED",
+   "featuresUsingSketch": [
+    "Plain"
+   ],
+   "entities": [
+    {
+     "jsonType": "BTSketchCurveInfo",
+     "sketchEntityId": "c1",
+     "sketchEntityType": "skCircle",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "centerId": "c1.center",
+     "geometry": {
+      "clockWise": false,
+      "center2d": {
+       "btType": "BTVector2d-1812",
+       "x": 0.0,
+       "y": 0.0
+      },
+      "radius": 0.01
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "c1.center",
+     "sketchEntityType": "skPoint",
+     "isConstruction": true,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "x": 0.0,
+      "y": 0.0
+     }
+    }
+   ]
+  },
+  {
+   "jsonType": "BTSketchInfoEntry",
+   "name": "Sketch Draft symmetric",
+   "featureId": "FRNDP9YEW5UE17k_6",
+   "sketchMatrix": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "sketchSolveStatus": "UNDERDEFINED",
+   "featuresUsingSketch": [
+    "Draft symmetric"
+   ],
+   "entities": [
+    {
+     "jsonType": "BTSketchCurveInfo",
+     "sketchEntityId": "c1",
+     "sketchEntityType": "skCircle",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "centerId": "c1.center",
+     "geometry": {
+      "clockWise": false,
+      "center2d": {
+       "btType": "BTVector2d-1812",
+       "x": 0.2,
+       "y": 0.0
+      },
+      "radius": 0.01
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "c1.center",
+     "sketchEntityType": "skPoint",
+     "isConstruction": true,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "x": 0.2,
+      "y": 0.0
+     }
+    }
+   ]
+  },
+  {
+   "jsonType": "BTSketchInfoEntry",
+   "name": "Sketch Block",
+   "featureId": "FtEKBnea1E7X6K3_7",
+   "sketchMatrix": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "sketchSolveStatus": "UNDERDEFINED",
+   "featuresUsingSketch": [
+    "Block"
+   ],
+   "entities": [
+    {
+     "jsonType": "BTSketchCurveInfo",
+     "sketchEntityId": "c1",
+     "sketchEntityType": "skCircle",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "centerId": "c1.center",
+     "geometry": {
+      "clockWise": false,
+      "center2d": {
+       "btType": "BTVector2d-1812",
+       "x": 0.0,
+       "y": 0.08
+      },
+      "radius": 0.02
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "c1.center",
+     "sketchEntityType": "skPoint",
+     "isConstruction": true,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "x": 0.0,
+      "y": 0.08
+     }
+    }
+   ]
+  }
+ ],
+ "unreportedSketches": {}
+}

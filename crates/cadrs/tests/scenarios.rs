@@ -2846,3 +2846,48 @@ fn scenario_gizmo_and_icon_styles() {
     // check that only the look in force is shown.
     run_scenario("gizmo_and_icon_styles");
 }
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_drawing_section_line() {
+    // #424: a section's cutting line dragged sideways, an end pulled along it and dropped on a
+    // hole's centre, then undone; its `Expect…` steps read the line and the cut.
+    run_scenario("drawing_section_line");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_extrude_draft_each_end() {
+    // #446: an extrude's Draft leans out, and its second end has a Draft of its own (the
+    // volume of both, by its `ExpectNear`).
+    run_scenario("extrude_draft_each_end");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_origin_not_on_a_drawing() {
+    // The origin's bullseye isn't shown on a drawing's sheet (`origin-shown`).
+    run_scenario("origin_not_on_a_drawing");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_sketch_snap_reported() {
+    // #140: an aligned rectangle's width click snaps to a point; Snap sketches to grid puts a
+    // line's ends on the grid.
+    run_scenario("sketch_snap_reported");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_drawing_typed_scale() {
+    // #330: a typed scale in the Insert view card and in a view's properties.
+    run_scenario("drawing_typed_scale");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_drawing_assembly_section() {
+    // #267: an assembly's section view is cut and hatched (`section-hatch A`).
+    run_scenario("drawing_assembly_section");
+}

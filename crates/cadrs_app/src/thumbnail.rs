@@ -541,15 +541,13 @@ fn prepare_thumbnail_scene(world: &mut World, content: Content) {
                 .map(|q| Vec3::new(q[0] as f32, q[1] as f32, q[2] as f32))
         })
         .collect();
-    let board_bodies = match &board {
-        Some((e, b, board)) => crate::pcb::view::board_view_bodies(
-            world,
-            *e,
-            *b,
-            board,
-            &mut std::collections::hash_map::DefaultHasher::new(),
-        ),
-        None => vec![],
+    // A board is drawn by the PCB Studio's area (`crate::eda_area::BoardThumbnail`): none
+    // without it.
+    let board_calls = crate::eda_area::calls(world).map(|c| c.thumbnail);
+    let board = board.filter(|_| board_calls.is_some());
+    let board_bodies = match (&board, board_calls) {
+        (Some((e, b, board)), Some(c)) => (c.bodies)(world, *e, *b, board),
+        _ => vec![],
     };
     part_pts.extend(
         board_bodies
@@ -557,7 +555,7 @@ fn prepare_thumbnail_scene(world: &mut World, content: Content) {
             .flat_map(|b| b.positions.iter().map(|p| Vec3::from_array(*p))),
     );
     let v = thumbnail_view_with(&sketches, &part_pts);
-    if let Some((e, b, board)) = &board {
+    if let (Some((e, b, board)), Some(calls)) = (&board, board_calls) {
         let (opaque, blended) = {
             let mut mats = world.resource_mut::<Assets<StandardMaterial>>();
             (
@@ -577,7 +575,7 @@ fn prepare_thumbnail_scene(world: &mut World, content: Content) {
             };
             let mesh = world
                 .resource_mut::<Assets<Mesh>>()
-                .add(crate::pcb::view::body_mesh(body, &v, base, 0));
+                .add((calls.body_mesh)(body, &v, base));
             let material = if base.alpha < 1.0 {
                 blended.clone()
             } else {
@@ -593,11 +591,7 @@ fn prepare_thumbnail_scene(world: &mut World, content: Content) {
             ));
         }
         // A native board's mask, copper, pads and silkscreen.
-        let design = crate::eda::design(world.resource::<ActiveDocument>(), *e, *b).cloned();
-        for (_, mesh, material) in design
-            .map(|d| crate::pcb::view::skins(world, &d, board.thickness()))
-            .unwrap_or_default()
-        {
+        for (mesh, material) in (calls.skins)(world, *e, *b, board.thickness()) {
             world.spawn((
                 Name::new("thumbnail-board-skin"),
                 ThumbSketch,

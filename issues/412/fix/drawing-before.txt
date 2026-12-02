@@ -1,0 +1,9 @@
+# Before (main at 3f85a048): a comment appended to one file, then cargo build -r --timings. i9-13900KF, 32 threads.
+crates/cadrs_app/src/drawing/toolbar.rs 14.7
+crates/cadrs_app/src/transform_ui.rs 14.7
+crates/cadrs_core/src/transform.rs 23.4
+crates/cadrs_kernel/src/lib.rs 29.8
+toolbar.rs: cadrs_app 12.1 cadrs(bin) 2.0 cadrs_app_cam 1.2
+transform_ui.rs: cadrs_app 11.7 cadrs(bin) 2.0 cadrs_app_cam 1.2
+transform.rs: cadrs_core 14.0 cadrs_app 12.2 cadrs_net 2.0 cadrs(bin) 2.0 cadrs_app_cam 1.2 cadrs_solidworks 0.9 cadrs_cadir 0.7
+lib.rs: cadrs_core 13.2 cadrs_app 12.0 cadrs_kernel 9.9 cadrs_sketch 2.9 cadrs_drawing 2.6 cadrs(bin) 2.1 cadrs_net 1.5 cadrs_app_cam 1.2 cadrs_pcb 0.7 cadrs_cadir 0.6

@@ -19,10 +19,10 @@ use cadrs_core::applied::{
 };
 use cadrs_core::commands::{AddExtrude, AddFeature, AddSketch, EditSketch, SetExtrude, SetFeature};
 use cadrs_core::document::{
-    BooleanFeature, BooleanKind, BooleanOffset, BooleanOp, Document, EdgeRef, ExtrudeFeature,
-    FaceRef, FeatureKind, VertexRef,
+    BooleanFeature, BooleanKind, BooleanOffset, BooleanOp, Document, EdgeRef, EndCondition,
+    ExtrudeFeature, FaceRef, FeatureKind, VertexRef,
 };
-use cadrs_core::draft::{DraftFeature, ExtrudeDraft};
+use cadrs_core::draft::{DraftFeature, ExtrudeDraft, SecondDraft};
 use cadrs_core::hole::{HoleEnd, HoleSpec, HoleStart, Length};
 use cadrs_core::parts::{MassOptions, mass_report_with};
 use cadrs_core::pattern::MirrorPlane;
@@ -408,6 +408,50 @@ fn extrude_with_draft() {
         square_frustum(100.0, 100.0 + 200.0 * t, 100.0),
         1e-4,
     );
+    // A second end 100 the other way takes the first end's draft (as every extrude did before
+    // the second end could have its own): two frustums widening away from the sketch plane.
+    set(&mut d, &|x| {
+        x.second = Some(EndCondition {
+            depth: 100.0,
+            depth_expr: "100 mm".into(),
+            ..EndCondition::default()
+        })
+    });
+    close(
+        d.volume(),
+        2.0 * square_frustum(100.0, 100.0 + 200.0 * t, 100.0),
+        1e-4,
+    );
+    assert_eq!(d.parts().len(), 1);
+    // No draft there: a cube under the frustum.
+    set(&mut d, &|x| x.second_draft = SecondDraft::None);
+    close(
+        d.volume(),
+        1e6 + square_frustum(100.0, 100.0 + 200.0 * t, 100.0),
+        1e-4,
+    );
+    // Its own draft, leaning in while the first end's leans out.
+    set(&mut d, &|x| {
+        x.second_draft = SecondDraft::Own(draft.clone())
+    });
+    close(
+        d.volume(),
+        square_frustum(100.0, 100.0 + 200.0 * t, 100.0)
+            + square_frustum(100.0, 100.0 - 200.0 * t, 100.0),
+        1e-4,
+    );
+    // Only the second end drafted.
+    set(&mut d, &|x| x.draft = None);
+    close(
+        d.volume(),
+        1e6 + square_frustum(100.0, 100.0 - 200.0 * t, 100.0),
+        1e-4,
+    );
+    set(&mut d, &|x| {
+        x.draft = Some(draft.clone());
+        x.second = None;
+        x.second_draft = SecondDraft::AsFirst;
+    });
     // Symmetric 100: 50 each way, both ends narrowing away from the sketch plane: two frustums
     // 100 → 100 − 2·50·tan 5°, 50 high.
     set(&mut d, &|x| {

@@ -382,6 +382,12 @@ pub fn set_keep_camera_up(world: &mut World, on: bool) {
     }
 }
 
+/// Whether sketch points snap to the grid, saved (the view menu's Snap sketches to grid).
+pub fn set_snap_to_grid(world: &mut World, on: bool) {
+    world.resource_mut::<LocalPreferences>().0.snap_to_grid = on;
+    save(world);
+}
+
 /// Sets and saves the ground grid's look (scenarios, `set_preferences`).
 pub fn set_grid(world: &mut World, grid: GridStyle) {
     world.resource_mut::<LocalPreferences>().0.grid = grid;

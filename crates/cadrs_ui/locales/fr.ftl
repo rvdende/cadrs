@@ -1302,6 +1302,7 @@ view-menu-named-views = Vues nommées…
 view-menu-previous-view = Vue précédente
 view-menu-perspective = Vue en perspective
 view-menu-keep-up = Garder la caméra droite
+view-menu-snap-to-grid = Aimanter les esquisses à la grille
 view-menu-walk-mode = Mode marche (W A S D, Q E, Esc)
 view-menu-orient-normal = Orienter normal à l'esquisse en modification
 view-menu-tangent-edges = Arêtes tangentes visibles
@@ -2637,6 +2638,10 @@ drawing-hint-auxiliary-place = Vue auxiliaire : cliquez pour placer la vue
 drawing-hint-align-vertical = Aligner la vue verticalement : cliquez sur une arête de la vue
 drawing-hint-align-horizontal = Aligner la vue horizontalement : cliquez sur une arête de la vue
 drawing-hint-section-click = Cliquez pour voir { $section } dans { $name }
+drawing-hint-cutting-line = Faites glisser pour déplacer la ligne de coupe · cliquez pour voir { $section } dans { $name }
+drawing-hint-cutting-end = Faites glisser pour tourner ou raccourcir la ligne de coupe ; déposez sur un point de la vue pour l'y maintenir · cliquez pour voir { $section } dans { $name }
+drawing-hint-cutting-line-drag = Déplacement de la ligne de coupe de { $section } · Échap pour annuler
+drawing-hint-cutting-end-drag = Modification de la ligne de coupe de { $section } : déposez sur un point de la vue pour y maintenir l'extrémité · Échap pour annuler
 drawing-hint-section-jump = Double-cliquez pour voir { $section } dans { $name }
 
 ## crates/cadrs_app/src/drawing/flat_views.rs
@@ -2696,6 +2701,7 @@ drawing-view-menu-remove-broken-out = Retirer la coupe locale
 drawing-view-properties-title = Propriétés de la vue : { $name }
 drawing-view-props-reference = Référence
 drawing-scale = Échelle
+drawing-scale-custom = Ou saisissez-en une, p. ex. 1:3
 drawing-view-props-inherited = Héritée de la vue parente
 drawing-sheet = Feuille
 drawing-move-view-to-sheet-title = Déplacer la vue { $name } vers une feuille
