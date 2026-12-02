@@ -1219,11 +1219,23 @@ impl Model<'_> {
         match qtype {
             "CAP_FACE" => {
                 let end = is_start.map(|s| !s);
-                cands = narrow(cands, &|e| {
-                    self.face_name(e)
-                        .and_then(|n| cap_end(&n))
-                        .is_some_and(|x| end.is_none_or(|end| end == x))
-                });
+                // A face a boolean merged from several keeps all their names: the cap is
+                // this operation's, not another's on a face that also has a side of this one.
+                let own = |e: Ent| {
+                    self.face_names(e).iter().any(|n| {
+                        Some(n.op) == op_id
+                            && cap_end(n).is_some_and(|x| end.is_none_or(|end| end == x))
+                    })
+                };
+                cands = if cands.iter().any(|e| own(*e)) {
+                    narrow(cands, &own)
+                } else {
+                    narrow(cands, &|e| {
+                        self.face_name(e)
+                            .and_then(|n| cap_end(&n))
+                            .is_some_and(|x| end.is_none_or(|end| end == x))
+                    })
+                };
             }
             "SWEPT_FACE" => {
                 cands = narrow(cands, &|e| {

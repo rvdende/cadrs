@@ -6,7 +6,10 @@ use crate::ids::stable_u128;
 use cadrs_core::advanced::{
     LoftCondition, LoftFeature, LoftProfile, PathRef, SplitFeature, SplitToolRef, SplitType,
 };
-use cadrs_core::applied::{ChamferFeature, ChamferType, EdgeOrFace, FilletFeature, FilletType};
+use cadrs_core::applied::{
+    ChamferFeature, ChamferType, EdgeOrFace, FilletControl, FilletFeature, FilletMeasurement,
+    FilletType,
+};
 use cadrs_core::command::CommandError;
 use cadrs_core::commands::{AddFeature, RenameFeature};
 use cadrs_core::derived::DerivedFeature;
@@ -528,24 +531,74 @@ impl PartStudio<'_> {
             ));
         }
         Self::lost_note(fr, lost, "edge selections");
-        if Self::text(f, "crossSection") != "CIRCULAR" {
-            fr.notes.push(format!(
-                "{} cross section imported as circular",
-                Self::text(f, "crossSection").to_lowercase()
-            ));
-        }
-        let (size, size_expr) = self.quantity(f, "radius", Quantity::Length)?;
+        // A conic or curvature section keeps its radius apart from the circular one's, and a
+        // fillet by width its width.
+        let section = Self::text(f, "crossSection");
+        let control = match section.as_str() {
+            "CONIC" => FilletControl::Conic,
+            "CURVATURE" => FilletControl::Curvature,
+            _ => FilletControl::Distance,
+        };
+        let by_width = Self::text(f, "blendControlType") == "WIDTH";
+        let (size, size_expr) = self.quantity(
+            f,
+            if by_width {
+                "width"
+            } else if control == FilletControl::Distance {
+                "radius"
+            } else {
+                "nonCircularRadius"
+            },
+            Quantity::Length,
+        )?;
+        let number = |id: &str| {
+            eval_expr(&Self::expr(f, id), Quantity::Count, &self.vars).filter(|v| *v > 0.0)
+        };
         let x = FilletFeature {
             entities,
             size,
             size_expr,
+            measurement: if by_width {
+                FilletMeasurement::Width
+            } else {
+                FilletMeasurement::Radius
+            },
+            control,
+            rho: number("rho").filter(|r| *r < 1.0).unwrap_or(0.5),
+            magnitude: number("magnitude").filter(|m| *m <= 1.0).unwrap_or(0.5),
             tangent_propagation: Self::flag(f, "tangentPropagation"),
             allow_overflow: param(f, "allowEdgeOverflow")
                 .and_then(|p| p["value"].as_bool())
                 .unwrap_or(true),
             ..FilletFeature::default()
         };
-        self.add(f, fid, "Fillet", FeatureKind::Fillet(x), fr)
+        self.add(f, fid, "Fillet", FeatureKind::Fillet(x.clone()), fr)?;
+        // cadrs builds conic and curvature sections on straight edges between flat faces:
+        // elsewhere the same fillet with a circular section, said so.
+        let id = self.feature_id(fid);
+        if control != FilletControl::Distance && self.rebuild_error(id).is_some() {
+            let circular = FilletFeature {
+                control: FilletControl::Distance,
+                ..x
+            };
+            self.s.run(&cadrs_core::commands::SetFeature {
+                element: self.el,
+                feature: id,
+                kind: FeatureKind::Fillet(circular),
+                label: "Fillet".into(),
+            })?;
+            self.parts();
+            fr.notes.retain(|n| !n.starts_with("rebuild error"));
+            fr.notes.push(format!(
+                "{} cross section imported as circular",
+                section.to_lowercase()
+            ));
+            if let Some(e) = self.rebuild_error(id) {
+                fr.notes.push(format!("rebuild error: {e}"));
+            }
+            fr.outcome = Outcome::Partial;
+        }
+        Ok(())
     }
 
     pub(crate) fn chamfer(
@@ -1120,6 +1173,25 @@ impl PartStudio<'_> {
             return map.curves.get(id).map(|c| ConnectorOrigin::SketchCurve {
                 sketch: map.feature,
                 curve: *c,
+            });
+        }
+        // A sketch region bounded by one circle: the circle (its centre is the region's).
+        if q.get("queryType").and_then(Q::as_str) == Some("IMPRINT")
+            && q.get("entityType").and_then(Q::as_str) == Some("FACE")
+            && let [region] = self.region_of(q).as_slice()
+            && let [curve] = region.curves.as_slice()
+            && self
+                .s
+                .doc
+                .element(self.el)
+                .and_then(|e| e.feature(region.sketch))
+                .and_then(|f| f.sketch())
+                .and_then(|s| s.geometry.curves.get(*curve))
+                .is_some_and(|c| matches!(c.kind, cadrs_sketch::CurveKind::Circle { .. }))
+        {
+            return Some(ConnectorOrigin::SketchCurve {
+                sketch: region.sketch,
+                curve: *curve,
             });
         }
         let parts = self.parts();
@@ -2890,6 +2962,58 @@ impl PartStudio<'_> {
                 point: v.point,
             }));
         }
+        // An edge: the cadrs edge through its start, quarter, middle and end, of its length.
+        if let Some(e) = entity("edges", &id) {
+            let g = &e["geometry"];
+            let on: Vec<[f64; 3]> = ["startPoint", "quarterPoint", "midPoint", "endPoint"]
+                .iter()
+                .filter_map(|k| mm(&g[*k]))
+                .collect();
+            let length = g["length"].as_f64().map(|l| l * 1000.0);
+            if on.len() < 3 {
+                return None;
+            }
+            let mut best: Option<(f64, ConnectorOrigin)> = None;
+            for part in &parts {
+                for edge in &part.solid.edges {
+                    if edge.smooth || edge.points.len() < 2 {
+                        continue;
+                    }
+                    let along: f64 = edge
+                        .points
+                        .windows(2)
+                        .map(|w| {
+                            (0..3)
+                                .map(|i| (w[1][i] - w[0][i]).powi(2))
+                                .sum::<f64>()
+                                .sqrt()
+                        })
+                        .sum();
+                    // (A curve's points are chords: a little short of its length.)
+                    if length.is_some_and(|l| (along - l).abs() > 0.02 * l + 1e-3) {
+                        continue;
+                    }
+                    let off = on
+                        .iter()
+                        .map(|p| polyline_distance(&edge.points, *p))
+                        .fold(0.0, f64::max);
+                    if off > 0.05 + 0.002 * along {
+                        continue;
+                    }
+                    if best.as_ref().is_none_or(|(d, _)| off < *d) {
+                        best = Some((
+                            off,
+                            ConnectorOrigin::Edge(cadrs_core::document::EdgeRef {
+                                part: part.id,
+                                edge: edge.name,
+                                seed: edge.points[edge.points.len() / 2],
+                            }),
+                        ));
+                    }
+                }
+            }
+            return best.map(|(_, o)| o);
+        }
         let face = entity("faces", &id)?;
         let s = &face["surface"];
         if !s["type"]
@@ -2948,6 +3072,26 @@ impl PartStudio<'_> {
     }
 }
 
+/// How far `p` is from a polyline (mm).
+fn polyline_distance(points: &[[f64; 3]], p: [f64; 3]) -> f64 {
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    points
+        .windows(2)
+        .map(|w| {
+            let (d, r) = (sub(w[1], w[0]), sub(p, w[0]));
+            let len = dot(d, d);
+            let t = if len > 0.0 {
+                (dot(r, d) / len).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let off = sub(r, [d[0] * t, d[1] * t, d[2] * t]);
+            dot(off, off).sqrt()
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
 impl PartStudio<'_> {
     /// The mate connectors a parameter's queries pick: a Mate connector feature's
     /// (`<id>.mateConnectorOp`), or the copy a Transform made of one (`<id>.opPattern`).
@@ -2993,6 +3137,17 @@ impl PartStudio<'_> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// A mate connector on an edge is matched to cadrs's edge by Onshape's points on it: the
+    /// distance is to the polyline's nearest segment, not to its nearest vertex.
+    #[test]
+    fn a_point_s_distance_from_a_polyline_is_to_its_segments() {
+        let line = [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0]];
+        assert!((polyline_distance(&line, [5.0, 0.0, 3.0]) - 3.0).abs() < 1e-12);
+        assert!((polyline_distance(&line, [12.0, 5.0, 0.0]) - 2.0).abs() < 1e-12);
+        assert!((polyline_distance(&line, [-3.0, 4.0, 0.0]) - 5.0).abs() < 1e-12);
+        assert!(polyline_distance(&line[..1], [1.0, 0.0, 0.0]).is_infinite());
+    }
 
     /// A tapped hole comes across tapped, with the thread cadrs' tables name; a clearance hole
     /// as one; a custom size, or a thread the tables lack, drilled (and the import says so).

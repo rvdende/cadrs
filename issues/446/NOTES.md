@@ -54,6 +54,36 @@ All of it is checked on an Onshape Part Studio drawn for the purpose
 rebuild to Onshape's own volumes. Across the 117 documents: 1961 -> 1971 features whole, 276 ->
 268 partial, 174 -> 172 skipped, no document worse (before Enclose and the plane end).
 
+## Second round (branch `issue-446-kernel-and-links`)
+
+Measured by importing all 117 documents for real (a dry run can't resolve Derived features from
+other documents): 2082 features whole, 247 partial, 82 skipped on main after #455.
+
+- [x] A fillet's cross section and measurement. Onshape keeps a conic's or curvature's radius
+  in `nonCircularRadius` and a width in `width`; the import read `radius` (the circular one,
+  which Onshape keeps but doesn't use) and made every fillet circular.
+  - Onshape's Magnitude is not what cadrs's was. Sampled on the test document at five
+    magnitudes: its section's middle lies exactly `magnitude` of the way from the contact
+    chord's middle to the corner; cadrs's inner poles reached `magnitude` of the way, which at
+    0.5 takes 35.4 mm3 off 10 mm of a r 4 edge where Onshape takes 26.1.
+  - So the kernel has the quintic given by its middle (`FilletProfile::CurvatureShoulder`:
+    within 0.2 mm3 of Onshape's at all five), and `FilletFeature::magnitude_at_middle` says
+    which a fillet means: true for new and imported fillets, false for documents saved before,
+    which keep their shape.
+- [x] A sketch region bounded by every edge Onshape names wins over one with half of them that
+  the edges' sides favour (two wedges touching at a point made the sides disagree; the wrong
+  region was extruded and two fillet edges were lost with it).
+- [x] An extrude's cap is found by that extrude's own cap name on a face a boolean merged from
+  several (another feature's cap on a face that also had a side of the extrude was taken for
+  it, and the fillet went on the wrong edges).
+- [x] `qCreatedBy(id + "<feature>", EntityType.BODY)`: the bodies a feature made, as a feature
+  written through the API or by a custom feature selects them.
+- [x] A mate connector on an edge (matched by Onshape's points on the edge, from the scraped
+  geometry ids) and on a sketch circle's face. 7 of the 14 connectors without an origin now
+  have one, and the Transforms and sketches after them follow.
+
+After it: 2094 or more whole (the count before the cap fix), no document worse.
+
 ## Not done here, and why
 
 - **Kernel rebuild errors** (fillet 21, extrude remove 10, a loft that hangs): they need the

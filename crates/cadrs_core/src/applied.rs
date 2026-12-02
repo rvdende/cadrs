@@ -136,6 +136,11 @@ pub struct FilletFeature {
     /// A curvature section's Magnitude (0 < m ≤ 1).
     #[serde(default = "half")]
     pub magnitude: f64,
+    /// What the Magnitude measures. True (every fillet made since, and Onshape's): how far the
+    /// section's middle lies from the contact chord's middle towards the corner, as a conic's
+    /// Rho does. False (documents saved before): how far the section's inner poles reach.
+    #[serde(default)]
+    pub magnitude_at_middle: bool,
     #[serde(default)]
     pub measurement: FilletMeasurement,
     #[serde(default)]
@@ -283,6 +288,7 @@ impl Default for FilletFeature {
             side2: Vec::new(),
             rho: 0.5,
             magnitude: 0.5,
+            magnitude_at_middle: true,
             measurement: FilletMeasurement::Radius,
             control: FilletControl::Distance,
             size: 5.0,

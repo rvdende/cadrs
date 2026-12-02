@@ -1,6 +1,6 @@
 //! What an Onshape import used to lose (#446): variables, an extrude up to a vertex and with a
-//! start offset to one, a full round fillet, a feature pattern, a solid loft to a point and
-//! Enclose.
+//! start offset to one, a full round fillet, a feature pattern, a solid loft to a point,
+//! Enclose, and a fillet's conic or curvature section and width.
 //!
 //! The fixture (`tests/fixtures/import_gaps`) is an Onshape Part Studio drawn for this test:
 //!
@@ -13,7 +13,15 @@
 //!   of them `#side/2` apart along the box's first edge;
 //! - **Pyramid**: a solid loft from a 20 x 20 square to a point 30 mm above its edge;
 //! - **Enclosed**: three surfaces (**Tube**, a square extruded as a surface, and **Floor** and
-//!   **Lid**, a line each extruded across its ends) made the 20 mm cube they close.
+//!   **Lid**, a line each extruded across its ends) made the 20 mm cube they close;
+//! - three 20 x 20 x 10 blocks with one upright edge filleted: **Curvature** (radius 4 mm,
+//!   magnitude 0.5), **Conic** (radius 4 mm, rho 0.6) and **By width** (3 mm). The first two
+//!   also hold a circular radius of 2 mm, which Onshape keeps but doesn't use;
+//! - **Plate** (20 x 20 x 6) joined with **Wedge** (a triangle 8 high against the plate's
+//!   start face, their undersides in one plane), and the upright edge between that face and
+//!   the wedge's slanted side filleted 2 mm (**Between plate and wedge**). Onshape names the
+//!   edge by the plate's cap and the wedge's side; the joined underside has the wedge's cap
+//!   and a side of the plate in it, and is not the plate's cap.
 //!
 //! The volumes are Onshape's own (`massproperties`), in mm3. Its `document.json` and
 //! `elements.json` are cut down to what the importer reads.
@@ -23,7 +31,7 @@ use cadrs_onshape::raw::RawDocument;
 use cadrs_onshape::{Options, import_document};
 
 /// What Onshape's parts measure, in the order they are made.
-const ONSHAPE: [(&str, f64); 8] = [
+const ONSHAPE: [(&str, f64); 12] = [
     ("Box, rounded", 10712.388980384689),
     ("Post", 1570.7963267948971),
     ("Raised", 392.69908169872497),
@@ -32,6 +40,10 @@ const ONSHAPE: [(&str, f64); 8] = [
     ("Peg 3", 282.7433388230814),
     ("Pyramid", 4000.0),
     ("Enclosed", 7999.999999999996),
+    ("Curvature", 3973.861416968524),
+    ("Conic", 3981.344449962836),
+    ("By width", 3990.3429173528903),
+    ("Joined", 2848.1917241584447),
 ];
 
 struct Imported {
@@ -95,9 +107,18 @@ fn the_parts_measure_what_onshape_s_do() {
     let volumes: Vec<f64> = got.build.parts.iter().map(|p| p.solid.volume()).collect();
     assert_eq!(volumes.len(), ONSHAPE.len(), "a part for each of Onshape's");
     for ((name, onshape), ours) in ONSHAPE.iter().zip(&volumes) {
-        // (A mesh's volume: a cylinder's facets are a little inside it.)
+        // (A mesh's volume: a cylinder's facets are a little inside it. The fillets take 9.7
+        // to 26.1 mm3 off their blocks, so they are held to 1 mm3.)
+        let within = if *onshape < 4000.0 && *onshape > 3900.0 {
+            1.0
+        } else if *name == "Joined" {
+            // Its fillet adds 0.19 mm3; one on the wrong edge would take 13.8 off.
+            0.05
+        } else {
+            0.01 * onshape
+        };
         assert!(
-            (ours - onshape).abs() < 0.01 * onshape,
+            (ours - onshape).abs() < within,
             "{name}: Onshape's is {onshape:.1} mm3, ours {ours:.1}"
         );
     }
@@ -169,6 +190,42 @@ fn enclose_makes_the_solid_its_surfaces_close() {
             .iter()
             .all(|p| p.kind == cadrs_core::PartKind::Solid)
     );
+}
+
+#[test]
+fn a_fillet_keeps_its_section_and_measurement() {
+    use cadrs_core::applied::{FilletControl, FilletMeasurement};
+    let got = imported();
+    let fillet = |name: &str| {
+        got.whole(name);
+        match &got.feature(name).kind {
+            FeatureKind::Fillet(x) => x.clone(),
+            other => panic!("{name} is a fillet, not {other:?}"),
+        }
+    };
+    // A conic's or curvature's radius is its own (4 mm), not the circular one's (2 mm).
+    let x = fillet("Curvature");
+    assert_eq!(
+        (x.control, x.size, x.magnitude),
+        (FilletControl::Curvature, 4.0, 0.5)
+    );
+    let x = fillet("Conic");
+    assert_eq!((x.control, x.size, x.rho), (FilletControl::Conic, 4.0, 0.6));
+    let x = fillet("By width");
+    assert_eq!(
+        (x.control, x.measurement, x.size),
+        (FilletControl::Distance, FilletMeasurement::Width, 3.0)
+    );
+}
+
+#[test]
+fn an_edge_between_a_cap_and_a_side_is_found_on_joined_parts() {
+    let got = imported();
+    got.whole("Between plate and wedge");
+    let FeatureKind::Fillet(x) = &got.feature("Between plate and wedge").kind else {
+        panic!("a fillet");
+    };
+    assert_eq!(x.entities.len(), 1, "the one edge: {:?}", x.entities);
 }
 
 #[test]
