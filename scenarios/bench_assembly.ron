@@ -11,12 +11,19 @@ Scenario(
         Custom("bench-assembly 3000"),
         Wait(5),
         ExpectText("instances-header", "Instances (3000)"),
-        // Every instance is a part in the view.
+        // Every instance is a part in the view, drawn in batches (no entity each), and none
+        // was made into a solid of its own to open the assembly.
         ExpectValue("parts", 3000.0),
+        ExpectValue("batched", 3000.0),
+        ExpectValue("placements-made", 0.0),
         // The list is long: the first rows, then the rest as a spacer.
         WaitFor("instance-rows-below"),
         Key("F"),
         Wait(10),
+        // The six parts have their coarser meshes by now (the kernel made them), and what the
+        // view draws of them is within its budget of triangles.
+        ExpectValue("display-levels", 6.0),
+        ExpectNear("batch-triangles", 6000000.0, 6000000.0),
         // A click picks the part under the pointer, among the three thousand.
         Click(ui_at("viewport-area", 0.5, 0.5)),
         Wait(2),

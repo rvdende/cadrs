@@ -1221,9 +1221,10 @@ pub fn active_assembly(doc: &ActiveDocument) -> Option<ElementId> {
 /// The instances selected (in the list or the view; a face or edge selects its instance).
 pub fn selected_instances(selection: &Selection) -> Vec<InstanceId> {
     let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for p in &selection.0 {
         if let Some(i) = instance_of(p)
-            && !out.contains(&i)
+            && seen.insert(i)
         {
             out.push(i);
         }
@@ -1583,11 +1584,33 @@ fn assembly_keys(
 
 /// The parts of the view that show instances (a subassembly instance: all of its parts).
 pub fn view_parts(cache: &PartCache, instances: &[InstanceId]) -> Vec<PartId> {
-    cache
-        .parts
-        .iter()
-        .map(|p| p.id)
-        .filter(|p| instances.contains(&InstanceId::of_part(*p)))
+    // Each instance's parts looked up (its own, `PartId(i, 0)`, or a subassembly's,
+    // `PartId(i, k)` from 1; a few may be missing where a source part is), in the view's
+    // order: every part of the view was asked whether it is one of them, for each of them.
+    let mut at: Vec<usize> = Vec::new();
+    for i in instances {
+        let own = i.part_id();
+        at.extend(cache.place_of(own));
+        let mut missing = 0;
+        for k in 1u32.. {
+            match cache.place_of(PartId::new(own.feature, k)) {
+                Some(p) => {
+                    at.push(p);
+                    missing = 0;
+                }
+                None => {
+                    missing += 1;
+                    if missing > 8 {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    at.sort_unstable();
+    at.dedup();
+    at.into_iter()
+        .filter_map(|k| cache.parts.get(k).map(|p| p.id))
         .collect()
 }
 

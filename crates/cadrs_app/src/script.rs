@@ -220,6 +220,13 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
             }),
         });
     }
+    // `placements-made`: how many of an assembly's placements have been made into solids of
+    // their own since the app started ([`cadrs_core::parts::PLACEMENTS_MADE`]).
+    if what == "placements-made" {
+        return Ok(
+            cadrs_core::parts::PLACEMENTS_MADE.load(std::sync::atomic::Ordering::Relaxed) as f64,
+        );
+    }
     if what == "mates-unsatisfied" {
         return Ok(world
             .resource::<crate::assembly::mates_list::MateErrors>()

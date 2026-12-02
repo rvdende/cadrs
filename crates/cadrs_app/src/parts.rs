@@ -4469,6 +4469,20 @@ fn draw_part_edges(
         .chain(highlight.list.iter())
         .filter_map(|p| p.part())
         .collect();
+    // Of those, the parts with a face, an edge or a vertex of theirs hovered or selected:
+    // only these are read face by face and edge by edge. A part hovered or selected as a
+    // whole is outlined from its lines; reading it made a solid of every selected instance
+    // of an assembly (a box drawn round a thousand, a thousand solids).
+    let deep: std::collections::HashSet<PartId> = selection
+        .0
+        .iter()
+        .chain(extra.selected.iter())
+        .chain(extra.hovered.iter())
+        .chain(highlight.viewport.iter())
+        .chain(highlight.list.iter())
+        .filter(|p| !matches!(p, Pick::Part(_)))
+        .filter_map(|p| p.part())
+        .collect();
     // The plain edges (a part neither hovered, selected nor failing) and the free edges go to
     // retained gizmos, made again only when what they show changes.
     let mut plain: Vec<(
@@ -4701,7 +4715,7 @@ fn draw_part_edges(
         let hovered_pick = |p: Pick| highlight.is_hovered(p) || extra.hovered.contains(&p);
         // Only a part with something hovered or selected on it (or any part while a feature's
         // row is hovered) is looked at face by face and edge by edge.
-        let touched = marked.contains(&part.id) || list_feature.is_some();
+        let touched = deep.contains(&part.id) || list_feature.is_some();
         let only_touched = if touched { usize::MAX } else { 0 };
         let bases = if touched
             && part

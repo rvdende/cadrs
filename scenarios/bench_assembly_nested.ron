@@ -1,0 +1,33 @@
+// Issue 400: 3,000 parts shown through thirty instances of a module of a hundred
+// (`cadrs_core::samples::bench`, nested). A click on a part picks its module's instance; a
+// drag of a part moves the module it is in, all hundred parts as one, as one undo step that
+// names the module's instance; Ctrl+Z puts it back.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Custom("bench-assembly 3000 nest=100"),
+        Wait(5),
+        ExpectText("instances-header", "Instances (30)"),
+        ExpectValue("parts", 3000.0),
+        ExpectValue("batched", 3000.0),
+        Key("F"),
+        Wait(10),
+        // A part of the last module (a solid spot on a bar's top face).
+        Click(xyz(486.75, 1320, 576)),
+        Wait(2),
+        ExpectValue("selected", 1.0),
+        Key("Escape"),
+        Wait(2),
+        Drag(xyz(486.75, 1320, 576), xyz(530, 1350, 576)),
+        Wait(5),
+        ExpectValue("undo-steps", 1.0),
+        // (The parts are still placements: a module moved is a hundred placements placed
+        // again, not a hundred solids.)
+        ExpectValue("batched", 3000.0),
+        Key("Ctrl+Z"),
+        Wait(3),
+        ExpectValue("undo-steps", 0.0),
+        ExpectValue("parts", 3000.0),
+    ],
+)

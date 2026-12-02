@@ -301,6 +301,22 @@ fn compute(
     if out.key.as_ref() == Some(&key) {
         return;
     }
+    // More than two things with a whole part among them have nothing to measure between
+    // them: the parts aren't read for it (every triangle of every selected instance was, each
+    // made into a solid of its own: a box drawn round a thousand, a thousand solids).
+    if key.0.len() > 2 && key.0.iter().any(|p| matches!(p, Pick::Part(_))) {
+        out.count = key
+            .0
+            .iter()
+            .filter(|p| match p {
+                Pick::Part(id) => cache.part(*id).is_some(),
+                other => entity_of(**other, &cache).is_some(),
+            })
+            .count();
+        out.measurement = measure::measure(&[], mode.0);
+        out.key = Some(key);
+        return;
+    }
     let entities: Vec<Measured> = key.0.iter().filter_map(|p| entity_of(*p, &cache)).collect();
     out.count = entities.len();
     out.measurement = measure::measure(&entities, mode.0);

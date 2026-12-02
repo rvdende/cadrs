@@ -24,7 +24,6 @@
 //!   ([`super::menu`]).
 
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 
 use crate::GizmoGroups;
 use bevy::camera::visibility::RenderLayers;
@@ -459,13 +458,22 @@ fn whole_selection_frame(
         .or_else(|| ids.iter().rev().find_map(|id| model.instance(*id)))?;
     let mut lo = Vec3::splat(f32::INFINITY);
     let mut hi = Vec3::splat(f32::NEG_INFINITY);
-    for id in super::view_parts(cache, &ids) {
-        if let Some(part) = cache.part(id) {
-            for p in &part.solid.positions {
-                let p = v3(*p);
+    // The selection's box: of a few parts, of their points (read through their placements);
+    // of many, of their boxes. (Every point of every selected part was read, each instance
+    // made into a solid of its own for it: a box drawn round a thousand, a thousand solids.)
+    let parts = super::view_parts(cache, &ids);
+    let few = parts.len() <= 32;
+    for id in parts {
+        let Some(part) = cache.part(id) else { continue };
+        if few {
+            part.solid.for_each_point(|p| {
+                let p = v3(p);
                 lo = lo.min(p);
                 hi = hi.max(p);
-            }
+            });
+        } else if let Some((a, b)) = part.solid.pick_bounds() {
+            lo = lo.min(v3(a));
+            hi = hi.max(v3(b));
         }
     }
     let center = if lo.is_finite() && hi.is_finite() {
@@ -1488,8 +1496,7 @@ impl Outline {
 
 /// The outline of a part seen along `back`: the pieces of its edges where a face toward the
 /// viewer meets one facing away, and the silhouettes of its curved faces.
-fn contour(part: &Part, outline: &Outline, back: Vec3) -> Vec<[Vec3; 2]> {
-    let s = &part.solid;
+fn contour(s: &Solid, outline: &Outline, back: Vec3) -> Vec<[Vec3; 2]> {
     let mut out: Vec<[Vec3; 2]> = outline
         .segments
         .iter()
@@ -1516,6 +1523,9 @@ fn contour(part: &Part, outline: &Outline, back: Vec3) -> Vec<[Vec3; 2]> {
 }
 
 #[allow(clippy::too_many_arguments)]
+/// The most parts a selection outlines ([`draw_silhouettes`]).
+const SILHOUETTES_MOST: usize = 64;
+
 fn draw_silhouettes(
     triad: Res<Triad>,
     selection: Res<Selection>,
@@ -1524,8 +1534,9 @@ fn draw_silhouettes(
     view: Res<ViewportView>,
     mut gizmos: Gizmos<SilhouetteGizmos>,
     section: Res<crate::section_view::SectionClip>,
-    // Each outlined part's [`Outline`], with the mesh it was worked out from.
-    mut outlines: Local<HashMap<cadrs_core::PartId, (cadrs_core::SolidRef, Outline)>>,
+    // Each outlined solid's [`Outline`] (by the solid's address, which it keeps while it is
+    // held here): a placement's is its seed's, drawn where the placement puts it.
+    mut outlines: Local<HashMap<usize, (std::sync::Arc<Solid>, Outline)>>,
 ) {
     let Some(doc) = doc else { return };
     if super::active_assembly(&doc).is_none() {
@@ -1538,46 +1549,50 @@ fn draw_silhouettes(
     ids.sort();
     ids.dedup();
     let back = view.view.back();
-    let mut seen = Vec::new();
-    for id in ids {
-        // A subassembly: each of its parts.
-        for pid in super::view_parts(&cache, &[id]) {
-            let Some(part) = cache.part(pid) else {
-                continue;
-            };
-            if cache.is_hidden_part(part.id) {
-                continue;
-            }
-            // Drawn moved (a drag, `PartCache::moved`): seen from the view turned back into its
-            // solid's frame, its outline moved as drawn.
-            let moved = cache.moved.get(&part.id).copied();
-            let look = moved.map_or(back, |m| {
-                m.inverse().transform_vector3(back).normalize_or_zero()
-            });
-            let xf = |p: Vec3| moved.map_or(p, |m| m.transform_point3(p));
-            let entry = match outlines.entry(part.id) {
-                Entry::Occupied(o) if o.get().0.ptr_eq(&part.solid) => o.into_mut(),
-                e => {
-                    let outline = (part.solid.clone(), Outline::of(&part.solid));
-                    match e {
-                        Entry::Occupied(mut o) => {
-                            o.insert(outline);
-                            o.into_mut()
-                        }
-                        Entry::Vacant(v) => v.insert(outline),
-                    }
-                }
-            };
-            seen.push(part.id);
-            for [a, b] in contour(part, &entry.1, look) {
-                let (a, b) = (xf(a), xf(b));
-                // P3E.3a: cut by a section view.
-                match section.plane {
-                    None => gizmos.line(a, b, OUTLINE),
-                    Some(plane) => {
-                        for piece in crate::section_view::clip_polyline([a, b], plane) {
-                            gizmos.linestrip(piece, OUTLINE);
-                        }
+    // (A subassembly: each of its parts.)
+    let parts = super::view_parts(&cache, &ids);
+    // Many instances selected (a box drawn round them) read as selected by their colour and
+    // their edges: an outline of each, worked out and drawn line by line on every frame, is
+    // for the few a triad moves.
+    if parts.len() > SILHOUETTES_MOST {
+        outlines.clear();
+        return;
+    }
+    let mut seen = std::collections::HashSet::new();
+    for pid in parts {
+        let Some(part) = cache.part(pid) else {
+            continue;
+        };
+        if cache.is_hidden_part(part.id) {
+            continue;
+        }
+        // The solid outlined and where it is drawn: a placement not made into a solid is
+        // its seed, put where the placement puts it (it stays a placement); and a part drawn
+        // moved (a drag, `PartCache::moved`) is moved as drawn. The outline is seen from the
+        // view turned back into the solid's frame.
+        let (solid, placed) = match part.solid.unmade() {
+            Some((seed, pose)) => (seed.clone(), crate::parts::pose_matrix(pose)),
+            None => (part.solid.arc(), Mat4::IDENTITY),
+        };
+        let m = cache.moved.get(&part.id).map_or(placed, |mv| *mv * placed);
+        let look = if m == Mat4::IDENTITY {
+            back
+        } else {
+            m.inverse().transform_vector3(back).normalize_or_zero()
+        };
+        let key = std::sync::Arc::as_ptr(&solid) as usize;
+        let entry = outlines
+            .entry(key)
+            .or_insert_with(|| (solid.clone(), Outline::of(&solid)));
+        seen.insert(key);
+        for [a, b] in contour(&entry.0, &entry.1, look) {
+            let (a, b) = (m.transform_point3(a), m.transform_point3(b));
+            // P3E.3a: cut by a section view.
+            match section.plane {
+                None => gizmos.line(a, b, OUTLINE),
+                Some(plane) => {
+                    for piece in crate::section_view::clip_polyline([a, b], plane) {
+                        gizmos.linestrip(piece, OUTLINE);
                     }
                 }
             }
