@@ -1,0 +1,31 @@
+Onshape's circular sketch pattern arriving as a cadrs pattern (#346).
+
+Fixture: crates/cadrs_onshape/tests/fixtures/sketch_patterns, an Onshape document drawn for the
+test on 2026-12-02 (Sketch 1: a circle and a line, circular pattern ×3 round the origin;
+Sketch 2: a circle, circular pattern ×3; Sketch 3: a rectangle, linear pattern ×3, 25 mm).
+
+Before (commit aafa205a, the test alone):
+
+    $ cargo test -r -p cadrs_onshape --test sketch_patterns
+    test an_onshape_circular_sketch_pattern_arrives_as_a_pattern ... FAILED
+    test an_imported_circular_pattern_follows_its_seed ... FAILED
+    assertion `left == right` failed: Sketch 1: one native pattern
+      left: 0
+     right: 1
+    test result: FAILED. 0 passed; 2 failed
+
+After (commit 7af90219 and on):
+
+    $ cargo test -r -p cadrs_onshape --test sketch_patterns
+    test an_onshape_linear_sketch_pattern_arrives_as_a_pattern ... ok
+    test an_imported_circular_pattern_follows_its_seed ... ok
+    test an_onshape_circular_sketch_pattern_arrives_as_a_pattern ... ok
+    test an_open_onshape_circular_pattern_keeps_its_span ... ok
+    test result: ok. 4 passed; 0 failed
+
+The same document imported into the app with the importer:
+
+    $ cargo run -r -p cadrs_onshape -- import 1878b21b1200c4068877962e
+    # tests (1878b21b1200c4068877962e)
+      [partstudio] Part Studio 1: 3 full, 0 partial, 0 skipped
+      [assembly] Assembly 1

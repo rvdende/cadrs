@@ -93,3 +93,37 @@ settings can be changed later.
 - A hovered or selected pattern's highlight asks sets (`sketch_draw::pattern_members`).
 - The marker and the numbers show by one test (`pattern::readable`,
   `sketch_pattern_labels::shown`), not by Show constraints.
+
+## The last three pieces (run on gray, 2026-12-02)
+
+#403 was taken over from casper's claim to finish #346 in the one pull request.
+
+1. **The problem**: the same as the issue's: repeated sketch geometry should be one editable
+   operation. The three pieces left were a circular pattern whose copies don't turn (slots or
+   text that must stay upright round a bolt circle), stepping along a part's edge rather than
+   only a sketch line or axis, and Onshape documents whose circular sketch patterns arrived as
+   loose copies.
+2. **Does it fit?** Yes: all three make a sketch pattern describe what is being made, and the
+   Onshape one keeps imported designs editable instead of frozen copies.
+3. **The way chosen**:
+   - **Rotate instances** (on by default) on the sketch's Circular pattern, not a new tool:
+     cleared, each copy moves as far as the seed's anchor (its first curve's centre, else
+     first point) goes round the centre (`pattern::anchor`, solver residual `PatternOrbit`).
+     Written only when cleared, so saved documents are unchanged. A seed anchored on the centre
+     is refused (every copy would lie on it). The part Pattern has no such option; it could
+     take the same one later, but #346 is about the sketch.
+   - **A part's edge** as a direction works the way the dimension tool already measures to one:
+     the edge (any straight part edge, or an earlier sketch's line, projected into the plane)
+     is used as a construction line linked to it, and the pattern steps along that line, so it
+     follows the part. The use and the pattern are one undo step; a cancel takes the use back.
+     Hover and pick come from `sketch_links` (as Use's), only while a direction field is
+     active, and the sketch's own lines win under the pointer.
+   - **Onshape's CIRCULAR_PATTERN**: instances keyed `localInstance<g>,<i>`, centre
+     `localPivot` (a point of the pattern's own), `openPattern` for a part turn; no angle is
+     stored, so the step is read off the solved copies and every copy checked against it
+     (`native_circular`, sharing `curve_groups` with the linear one). The fixture was drawn in
+     Onshape for the test and cut down to what the importer reads (no account data). The open
+     case is tested by marking the fixture's Sketch 2 open, as the angle handle could not be
+     dragged through the browser automation.
+- Accepting a pattern's dialog unchanged no longer records an empty undo step (found by the
+  Rotate instances scenario).
