@@ -40,9 +40,9 @@ use cadrs_ui::{Button, Checkbox, CheckboxChange, Slider, SliderChange};
 use super::machine_view::{MachineView, OnWork, Relative};
 use super::view::{fill_motion, v3};
 use super::{CamUi, Computed, active_cam_owned, toast};
-use crate::AppState;
-use crate::part_shading::PartShading;
-use crate::viewport::ViewportArea;
+use cadrs_app::AppState;
+use cadrs_app::part_shading::PartShading;
+use cadrs_app::viewport::ViewportArea;
 
 mod analysis;
 mod solid;
@@ -62,7 +62,7 @@ impl Plugin for PreviewPlugin {
                 advance,
                 // Where the work is drawn at the time just reached, before the parts are
                 // placed and the tool and stock drawn.
-                super::machine_view::place_work.before(crate::parts::PartsSet),
+                super::machine_view::place_work.before(cadrs_app::parts::PartsSet),
                 sync_bar,
                 sync_readout,
                 draw,
@@ -124,7 +124,7 @@ struct MachineRun {
 }
 
 /// Where the machine is at the preview's time.
-pub(in crate::cam) struct MachineNow {
+pub(crate) struct MachineNow {
     /// Its axis values, in its chain's order.
     pub q: Vec<f64>,
     /// The number of the tool in the spindle.
@@ -222,7 +222,7 @@ impl PreviewState {
     /// move, and within a move the cutter's place at this instant solved on from the move's
     /// start ([`super::machine_view::axes_at`]). `None` for a machine known by its travel
     /// alone.
-    pub(in crate::cam) fn machine_now(&self) -> Option<MachineNow> {
+    pub(crate) fn machine_now(&self) -> Option<MachineNow> {
         let run = self.machine_run.as_ref()?;
         let (tip, i) = self.timeline.at(self.t)?;
         let op = self.op_at(i)?;
@@ -245,12 +245,12 @@ impl PreviewState {
     }
 
     /// Where the machine runs into itself or the work during the run.
-    pub(in crate::cam) fn machine_hits(&self) -> &[super::machine_view::MachineHit] {
+    pub(crate) fn machine_hits(&self) -> &[super::machine_view::MachineHit] {
         &self.machine_hits
     }
 
     /// Whether the run moves a machine the view can show.
-    pub(in crate::cam) fn has_machine(&self) -> bool {
+    pub(crate) fn has_machine(&self) -> bool {
         self.machine_run.is_some()
     }
 
@@ -465,7 +465,7 @@ pub fn open_for_selection(world: &mut World) {
     let Some(element) = super::active_cam_id(world) else {
         return;
     };
-    let Some(parts) = super::compute::studio_parts(world, element) else {
+    let Some(parts) = cadrs_app::parts::studio_parts(world, element) else {
         toast(world, &tr("cam-parts-still-being-built"));
         return;
     };
@@ -752,7 +752,7 @@ pub fn open_for_selection(world: &mut World) {
 fn draw_stock_edges(
     state: Option<Res<PreviewState>>,
     q: Query<&GlobalTransform, With<SolidMesh>>,
-    mut g: Gizmos<crate::parts::PartEdgeGizmos>,
+    mut g: Gizmos<cadrs_app::parts::PartEdgeGizmos>,
 ) {
     let Some(s) = state else { return };
     if !s.shows_live() || s.mode == Mode::BackPlot || (s.at_end() && s.solid_end.is_some()) {
@@ -911,9 +911,9 @@ fn sync_cache_strip(
 /// unchecked): where the part and the stock share faces (a stock that is the part's own box)
 /// the two would show through each other.
 fn hide_part(
-    doc: Option<Res<crate::ActiveDocument>>,
+    doc: Option<Res<cadrs_app::ActiveDocument>>,
     state: Option<Res<PreviewState>>,
-    mut cache: ResMut<crate::parts::PartCache>,
+    mut cache: ResMut<cadrs_app::parts::PartCache>,
 ) {
     let want: std::collections::HashSet<cadrs_core::PartId> = match (doc, state) {
         (Some(doc), Some(s)) if !s.show_part => super::active_cam(&doc)

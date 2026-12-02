@@ -25,7 +25,7 @@ use cadrs_core::cam::{CamId, OpKind};
 
 use super::machine_view::{MachineView, OnWork};
 use super::{CamUi, Computed, Status, active_cam};
-use crate::{ActiveDocument, AppState};
+use cadrs_app::{ActiveDocument, AppState};
 
 pub struct ViewPlugin;
 
@@ -35,7 +35,7 @@ impl Plugin for ViewPlugin {
             Update,
             (sync_toolpaths, sync_stock, draw_frames)
                 .in_set(ViewSet)
-                .after(crate::parts::PartsSet)
+                .after(cadrs_app::parts::PartsSet)
                 .run_if(in_state(AppState::Document)),
         );
     }
@@ -242,7 +242,7 @@ struct StockMesh;
 fn sync_stock(
     doc: Option<Res<ActiveDocument>>,
     ui: Res<CamUi>,
-    cache: Res<crate::parts::PartCache>,
+    cache: Res<cadrs_app::parts::PartCache>,
     preview: Option<Res<super::preview::PreviewState>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -318,7 +318,7 @@ pub fn triad(g: &mut Gizmos, f: &Frame, size: f32) {
 /// The setups' and shown work planes' triads, and the stock's outline.
 fn draw_frames(
     doc: Option<Res<ActiveDocument>>,
-    cache: Res<crate::parts::PartCache>,
+    cache: Res<cadrs_app::parts::PartCache>,
     ui: Res<CamUi>,
     dialog: Option<Res<super::dialogs::CamDialog>>,
     machine: Res<MachineView>,

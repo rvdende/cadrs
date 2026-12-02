@@ -18,7 +18,7 @@ use cadrs_ui::{
 };
 
 use super::{CamUi, Computed, active_cam_owned, toast};
-use crate::{ActiveDocument, AppState};
+use cadrs_app::{ActiveDocument, AppState};
 
 pub struct ExportPlugin;
 
@@ -169,8 +169,10 @@ fn collisions_of(world: &World) -> Vec<String> {
     let Some((element, cam)) = super::active_cam(doc) else {
         return Vec::new();
     };
-    let (Some(job), Some(parts)) = (cam.job(s.job), super::compute::studio_parts(world, element))
-    else {
+    let (Some(job), Some(parts)) = (
+        cam.job(s.job),
+        cadrs_app::parts::studio_parts(world, element),
+    ) else {
         return Vec::new();
     };
     let Some(setup) = job.setups.iter().find(|x| x.id == s.setup) else {
@@ -195,7 +197,7 @@ fn program_text(world: &World, s: &ExportSession) -> Result<Program, String> {
         .iter()
         .find(|x| x.id == s.setup)
         .ok_or_else(|| tr("cam-setup-is-gone"))?;
-    let parts = super::compute::studio_parts(
+    let parts = cadrs_app::parts::studio_parts(
         world,
         super::active_cam(doc)
             .ok_or_else(|| tr("cam-no-cam-studio"))?
@@ -340,7 +342,7 @@ fn open_dialog(world: &mut World) {
             .and_then(|(_, c)| c.setup(s.setup).map(|(_, st)| st.program_number))
             .unwrap_or(1)
     };
-    let dir = crate::export_dir(world)
+    let dir = cadrs_app::export_dir(world)
         .map(|d| d.display().to_string())
         .unwrap_or_default();
     let summary = tr_with(

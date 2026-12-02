@@ -13,7 +13,6 @@ use bevy::prelude::*;
 use cadrs_core::cam::cadrs_cam::cutter::{FormPoint, FormProfile};
 use cadrs_core::cam::cadrs_cam::feeds::{self, WorkMaterial};
 use cadrs_core::cam::cadrs_cam::machine::{Machine, MachineKind, catalog};
-use cadrs_core::cam::cadrs_cam::post::LaserMode;
 use cadrs_core::cam::cadrs_cam::strategy::{
     Compensation, CuttingMethod, Direction, Entry, HeightRef, HoleSelect, LeadKind, LinkAction,
     MachineBy, Params, Pattern, Side, SubPattern, Type,
@@ -33,17 +32,17 @@ use cadrs_ui::prelude::*;
 use cadrs_ui::{FeatureDialog, FeatureDialogAccept, FeatureDialogCancel, FeatureDialogState};
 
 use super::{CamRow, CamUi, active_cam_owned, edit, target_setup, toast};
-use crate::viewport::{Pick, PickRequest, ViewportArea};
-use crate::{ActiveDocument, AppState};
+use cadrs_app::viewport::{Pick, PickRequest, ViewportArea};
+use cadrs_app::{ActiveDocument, AppState};
 use cadrs_ui::form::{self, Field, FieldChange, FieldUnits, Unit, Value};
 
 mod fields;
 mod machine_from;
 mod set;
-pub(crate) use fields::{axes_summary, controller_fields};
+pub(crate) use cadrs_app::machine_form::{controller_fields, set_controller};
+pub(crate) use fields::axes_summary;
+pub use machine_from::MachineFrom;
 pub(crate) use machine_from::machine_assemblies;
-pub use machine_from::{MachineFrom, OtherMachines};
-pub(crate) use set::set_controller;
 #[cfg(test)]
 mod tests;
 mod toolpath_fields;
@@ -184,14 +183,14 @@ pub struct OtherDoc {
 /// The library's other documents that have a version to take parts from (`None` while the
 /// library is still being read).
 fn other_documents(world: &mut World) -> Option<Vec<(cadrs_core::DocumentId, String)>> {
-    let b = crate::linked::Browse {
-        location: crate::linked::Location::Mine,
+    let b = cadrs_app::linked::Browse {
+        location: cadrs_app::linked::Location::Mine,
         search: String::new(),
         opened: None,
         graph: false,
     };
     let this = world.resource::<ActiveDocument>().doc.id;
-    let list = crate::linked::browser_list(world, &b);
+    let list = cadrs_app::linked::browser_list(world, &b);
     (!list.loading).then(|| {
         list.rows
             .into_iter()
@@ -209,11 +208,11 @@ fn load_other(
     version: Option<cadrs_core::history_log::VersionId>,
 ) -> Option<OtherDoc> {
     let versions: Vec<(cadrs_core::history_log::VersionId, String)> =
-        crate::linked::versions_of(world, document)
+        cadrs_app::linked::versions_of(world, document)
             .into_iter()
             .map(|(id, name, _)| (id, name))
             .collect();
-    let opened = match crate::linked::open(world, document, version) {
+    let opened = match cadrs_app::linked::open(world, document, version) {
         Ok(o) => o,
         Err(e) => {
             toast(world, &e);
@@ -272,13 +271,13 @@ impl Ctx<'_> {
 
 fn ctx_parts(world: &World) -> Vec<cadrs_core::Part> {
     super::active_cam_id(world)
-        .and_then(|e| super::compute::studio_parts(world, e))
+        .and_then(|e| cadrs_app::parts::studio_parts(world, e))
         .unwrap_or_default()
 }
 
 fn versions(world: &World) -> Vec<(String, cadrs_core::history_log::VersionId)> {
     world
-        .get_resource::<crate::history_panel::DocLog>()
+        .get_resource::<cadrs_app::history_panel::DocLog>()
         .and_then(|l| l.log.as_ref())
         .map(|l| {
             l.versions()
@@ -313,7 +312,7 @@ pub fn close(world: &mut World) {
     }
     world.remove_resource::<CamDialog>();
     world
-        .resource_mut::<crate::viewport::PickFilterOverride>()
+        .resource_mut::<cadrs_app::viewport::PickFilterOverride>()
         .0 = None;
     world
         .resource_mut::<super::compute::Computed>()
@@ -463,9 +462,12 @@ fn source_of(
         let o = d.other.as_ref()?;
         let element = o.studios.get(d.studio)?.0;
         let vid = o.versions.get(d.version)?.0;
-        let log = world.resource::<crate::history_panel::DocLog>().log.clone();
+        let log = world
+            .resource::<cadrs_app::history_panel::DocLog>()
+            .log
+            .clone();
         let got = {
-            let mut res = crate::linked::resolver(world);
+            let mut res = cadrs_app::linked::resolver(world);
             cadrs_core::derived::resolve(
                 &mut res.0,
                 &doc,
@@ -502,9 +504,12 @@ fn source_of(
     }
     let vs = versions(world);
     let (_, vid) = vs.get(d.version - 1)?.clone();
-    let log = world.resource::<crate::history_panel::DocLog>().log.clone();
+    let log = world
+        .resource::<cadrs_app::history_panel::DocLog>()
+        .log
+        .clone();
     let got = {
-        let mut res = crate::linked::resolver(world);
+        let mut res = cadrs_app::linked::resolver(world);
         cadrs_core::derived::resolve(
             &mut res.0,
             &doc,
@@ -851,9 +856,12 @@ pub fn update_component(world: &mut World, id: CamId) {
         return;
     }
     let doc = world.resource::<ActiveDocument>().doc.clone();
-    let log = world.resource::<crate::history_panel::DocLog>().log.clone();
+    let log = world
+        .resource::<cadrs_app::history_panel::DocLog>()
+        .log
+        .clone();
     let got = {
-        let mut res = crate::linked::resolver(world);
+        let mut res = cadrs_app::linked::resolver(world);
         cadrs_core::derived::resolve(
             &mut res.0,
             &doc,
@@ -946,7 +954,7 @@ fn apply_changes(world: &mut World, changes: Vec<FieldChange>, files: Vec<std::p
                 world.insert_resource(d);
                 if let Some(element) = element {
                     close(world);
-                    crate::assembly::machine_builder::open_on(world, element);
+                    cadrs_app::assembly::machine_builder::open_on(world, element);
                 }
                 return;
             }
@@ -1088,9 +1096,13 @@ fn sync_dialog(world: &mut World) {
     }
     // Picks go to the dialog while a pick list takes them.
     let want = filter;
-    if world.resource::<crate::viewport::PickFilterOverride>().0 != want {
+    if world
+        .resource::<cadrs_app::viewport::PickFilterOverride>()
+        .0
+        != want
+    {
         world
-            .resource_mut::<crate::viewport::PickFilterOverride>()
+            .resource_mut::<cadrs_app::viewport::PickFilterOverride>()
             .0 = want;
     }
     let mut q = world.query_filtered::<Entity, With<CamDialogRoot>>();

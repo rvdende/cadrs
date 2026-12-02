@@ -230,6 +230,18 @@ jobs:
       # the tests reuse it: `cadrs` stays in (it has no library to test, and without it Bevy
       # loses `trace` and is built again, all of it), and the kernel keeps the `cadquery`
       # cadrs_py turns on. (The runner was lost in this step while it built everything again.)
+      #
+      # In two steps, so that cadrs_app is never compiled twice at once. The areas of the app
+      # that are crates above it (`cadrs_app_*`, issue #412) need cadrs_app itself for their
+      # tests, and cadrs_app's own tests need its test build: the two become ready together,
+      # so cargo starts both, 14 GB each on a runner with 16 (the runner was lost that way).
+      # The first step builds every test but the areas', so cadrs_app's test build; the second
+      # then has cadrs_app itself and the areas' tests left to build (on a pull request; after
+      # the Build step above only the areas' tests), and runs them all. Leaving the areas out
+      # changes no features (`cadrs` still names them), so nothing is built twice.
+      - name: Build the tests
+        run: cargo test --workspace --exclude cadrs_py --exclude 'cadrs_app_*' --lib -F cadrs_kernel/cadquery --no-run
+
       - name: Test
         run: cargo test --workspace --exclude cadrs_py --lib -F cadrs_kernel/cadquery
 

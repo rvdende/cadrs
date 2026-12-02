@@ -1,0 +1,32 @@
+# #412 Build times: splitting cadrs_app into crates: plan
+
+One area per pull request, each merged to main before the next is started, so no pull request
+grows large enough to collide with the others in flight. Each is measured before and after
+(`issues/412/fix/`).
+
+- [x] The registry an area fills in, so the shared part can call it without naming it
+  (`cadrs_app::areas`: a kind of tab's toolbar and panel; the scenario steps it says are its
+  own; MCP calls)
+- [x] `cam` → `crates/cadrs_app_cam`
+- [ ] `drawing` → `crates/cadrs_app_drawing`. Called from outside it by collab (other people's
+  pointers on a sheet), mcp, document, linked, parts_list, reference_manager; it uses
+  `drawing_sections`, which comes with it or stays below.
+- [ ] `eda` and `pcb` → `crates/cadrs_app_eda`, `crates/cadrs_app_pcb`, or one crate if they
+  can't be parted: each uses the other, and `board_in_studio` and `board_fit` use both. Their
+  scenario steps are read by systems of their own today, with `script` asking each whether a
+  step is its (`is_script_command`): that becomes `areas::Steps`.
+- [ ] Measure again, and decide on `assembly` (it uses 37 modules, 27 use it) and `collab`,
+  and on cutting the shared part itself into layers: the four areas above are 19 % of
+  `cadrs_app`, so until then an edit outside an area costs nearly what it does today
+  (`NOTES.md`, "Where the plan ends").
+
+The layout: `cadrs_app` stays what it is, the app's shared part; an area is a crate above it,
+`cadrs_app_<area>`, beside the area's Bevy-free crate where there is one (`cadrs_cam`,
+`cadrs_app_cam`); the `cadrs` binary adds the areas' plugins (`crates/cadrs/src/areas.rs`).
+
+Not planned:
+
+- A new core crate below `cadrs_app` with `cadrs_app` left as a thin top, as the issue drew it.
+  It gives the same build graph, but moves 280k lines to a new path, which every open pull
+  request would then conflict with.
+- cadmpeg's share of a cold build: the issue leaves it out, and so does this.

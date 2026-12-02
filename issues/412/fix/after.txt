@@ -1,0 +1,9 @@
+# After (cam in crates/cadrs_app_cam): the same, with the cam file at its new path.
+crates/cadrs_app/src/transform_ui.rs 12.053776799
+crates/cadrs_app_cam/src/toolbar.rs 3.228028337
+crates/cadrs_core/src/transform.rs 18.048807321
+crates/cadrs_kernel/src/lib.rs 21.092160613
+cadrs_app_cam toolbar.rs: cadrs(cadrs "bin") 1.8 cadrs_app_cam 1.0
+cadrs_app transform_ui.rs: cadrs_app 9.8 cadrs(cadrs "bin") 1.8 cadrs_app_cam 1.1
+cadrs_core transform.rs: cadrs_app 9.8 cadrs_core 6.3 cadrs(cadrs "bin") 1.8 cadrs_net 1.5 cadrs_app_cam 1.1 cadrs_solidworks 0.6 cadrs_cadir 0.5
+cadrs_kernel lib.rs: cadrs_app 9.9 cadrs_core 5.5 cadrs_kernel 3.8 cadrs(cadrs "bin") 1.8 cadrs_net 1.3 cadrs_app_cam 1.1 cadrs_drawing 0.8 cadrs_sketch 0.8 cadrs_pcb 0.6

@@ -3023,7 +3023,7 @@ render-section-tilt-1 = Inclinazione 1 ({ $axis })
 render-section-tilt-2 = Inclinazione 2 ({ $axis })
 render-section-tilt-help = Blu: inclinazione 1 · Arancione: inclinazione 2\nAssi locali · ordine: inclinazione 1, poi inclinazione 2
 
-## crates/cadrs_app/src/cam/compute.rs
+## crates/cadrs_app_cam/src/compute.rs
 cam-status-not-calculated = non calcolato
 cam-status-out-of-date = non aggiornato
 cam-status-calculating = calcolo in corso…
@@ -3031,7 +3031,7 @@ cam-status-failed = non riuscito
 cam-strategy-failed-unexpectedly = La strategia non è riuscita in modo imprevisto
 cam-strategy-stopped-unexpectedly = La strategia si è interrotta in modo imprevisto
 
-## crates/cadrs_app/src/cam/dialogs/fields.rs
+## crates/cadrs_app_cam/src/dialogs/fields.rs
 cam-world = Globale
 cam-origin-component-box-point = Punto del box dei componenti
 cam-origin-stock-box-point = Punto del box del grezzo
@@ -3204,7 +3204,7 @@ cam-microjoint-width = Larghezza microgiunzione
 cam-small-holes-under = Fori piccoli sotto
 cam-small-hole-feed = Avanzamento fori piccoli
 
-## crates/cadrs_app/src/cam/dialogs/set.rs
+## crates/cadrs_app_cam/src/dialogs/set.rs
 cam-import-tool-library-title = Importa libreria utensili
 cam-saved-template = Modello "{ $name }" salvato nella libreria
 cam-nowhere-to-export = Nessuna posizione in cui esportare
@@ -3213,7 +3213,7 @@ cam-couldnt-write-tool-library = Impossibile scrivere la libreria utensili: { $e
 cam-couldnt-read-file = Impossibile leggere { $path }: { $error }
 cam-imported-tools = { $count } nuovi utensili importati
 
-## crates/cadrs_app/src/cam/dialogs/toolpath_fields.rs
+## crates/cadrs_app_cam/src/dialogs/toolpath_fields.rs
 cam-tool-axis = Asse utensile
 cam-work-plane-z = Z del piano di lavoro
 cam-tool-axis-work-plane-note = L'utensile taglia lungo la Z del piano di lavoro sopra il percorso utensile (o di quello dell'impostazione).
@@ -3315,7 +3315,7 @@ cam-centre-y = Centro Y
 cam-angle-between = Angolo tra le copie
 cam-repeat-note = Nel piano di lavoro del percorso utensile; ogni copia viene verificata per le collisioni come la prima.
 
-## crates/cadrs_app/src/cam/export.rs
+## crates/cadrs_app_cam/src/export.rs
 cam-select-setup-to-post = Selezionare un'impostazione o dei percorsi utensile da post-elaborare
 cam-setup-no-toolpaths-to-post = L'impostazione non ha percorsi utensile da post-elaborare
 cam-calculating-toolpaths-first = Calcolo preliminare dei percorsi utensile: post-elaborare di nuovo al termine
@@ -3342,7 +3342,7 @@ cam-posted-with-sheet = Post-elaborato { $path } con la scheda di impostazione {
 cam-posted = Post-elaborato { $path }
 cam-couldnt-write-file = Impossibile scrivere { $path }: { $error }
 
-## crates/cadrs_app/src/cam/preview/analysis.rs
+## crates/cadrs_app_cam/src/preview/analysis.rs
 cam-verify-cut-length = Taglio di { $length } mm
 cam-verify-part-free = { $count } parte liberata
 cam-verify-parts-free = { $count } parti liberate
@@ -3360,7 +3360,7 @@ cam-collision-holder-meets-stock = { $operation }: il gambo o il portautensile t
 cam-collision-rapid-through-part = { $operation }: un rapido attraversa la parte
 cam-collision-holder-meets-part = { $operation }: il gambo o il portautensile tocca la parte
 
-## crates/cadrs_app/src/cam/preview/mod.rs
+## crates/cadrs_app_cam/src/preview/mod.rs
 cam-select-toolpath-to-preview = Selezionare un percorso utensile o un'impostazione da visualizzare in anteprima
 cam-calculating-toolpaths-first-preview = Calcolo preliminare dei percorsi utensile: riaprire l'anteprima al termine
 cam-setup-has-no-toolpaths = L'impostazione non ha percorsi utensile
@@ -3389,7 +3389,7 @@ cam-readout-feed = avanzamento { $feed } mm/min
 cam-readout-rapid = rapido
 cam-readout-paused = In pausa: { $reason }
 
-## crates/cadrs_app/src/cam/toolbar.rs
+## crates/cadrs_app_cam/src/toolbar.rs
 cam-insert-tooltip = Inserisci parte, staffaggio e grezzo
 cam-create-job = Crea lavoro
 cam-create-machine = Crea macchina
@@ -3402,7 +3402,7 @@ cam-preview-tooltip = Anteprima operazione: traccia percorso, verifica e simulaz
 cam-post-tooltip = Post-elabora l'impostazione in G-code
 cam-show-hide-stock = Mostra o nascondi il grezzo del lavoro attivo
 
-## crates/cadrs_app/src/cam/tree.rs
+## crates/cadrs_app_cam/src/tree.rs
 cam-no-machine-create-machine = Nessuna macchina: Crea macchina
 cam-component-workspace = area di lavoro
 cam-jobs-count = Lavori ({ $count })
@@ -4427,7 +4427,7 @@ pcb-fit-run-into = ⚠ Componenti in collisione con { $parts }
 pcb-sketch-no-region = Lo schizzo non ha una regione chiusa da cui creare una scheda
 pcb-no-sketch-before-board = Nessuno schizzo con una regione chiusa precede la scheda
 
-## crates/cadrs_app/src/cam/dialogs/mod.rs
+## crates/cadrs_app_cam/src/dialogs/mod.rs
 cam-no-part-studio = Nessun Part Studio da cui prendere le parti
 cam-create-machine-first = Creare prima la macchina del lavoro
 cam-create-setup-first = Creare prima un'impostazione

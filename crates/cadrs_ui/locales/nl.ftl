@@ -3023,7 +3023,7 @@ render-section-tilt-1 = Kanteling 1 ({ $axis })
 render-section-tilt-2 = Kanteling 2 ({ $axis })
 render-section-tilt-help = Blauw: kanteling 1 · Oranje: kanteling 2\nLokale assen · volgorde: kanteling 1, dan kanteling 2
 
-## crates/cadrs_app/src/cam/compute.rs
+## crates/cadrs_app_cam/src/compute.rs
 cam-status-not-calculated = niet berekend
 cam-status-out-of-date = verouderd
 cam-status-calculating = berekenen…
@@ -3031,7 +3031,7 @@ cam-status-failed = mislukt
 cam-strategy-failed-unexpectedly = De strategie is onverwacht mislukt
 cam-strategy-stopped-unexpectedly = De strategie is onverwacht gestopt
 
-## crates/cadrs_app/src/cam/dialogs/fields.rs
+## crates/cadrs_app_cam/src/dialogs/fields.rs
 cam-world = Wereld
 cam-origin-component-box-point = Punt van componentkader
 cam-origin-stock-box-point = Punt van ruwdeelkader
@@ -3204,7 +3204,7 @@ cam-microjoint-width = Breedte microverbinding
 cam-small-holes-under = Kleine gaten onder
 cam-small-hole-feed = Voeding kleine gaten
 
-## crates/cadrs_app/src/cam/dialogs/set.rs
+## crates/cadrs_app_cam/src/dialogs/set.rs
 cam-import-tool-library-title = Gereedschapsbibliotheek importeren
 cam-saved-template = Het sjabloon "{ $name }" is in de bibliotheek opgeslagen
 cam-nowhere-to-export = Geen locatie om naar te exporteren
@@ -3213,7 +3213,7 @@ cam-couldnt-write-tool-library = Kan de gereedschapsbibliotheek niet schrijven: 
 cam-couldnt-read-file = Kan { $path } niet lezen: { $error }
 cam-imported-tools = { $count } nieuwe gereedschappen geïmporteerd
 
-## crates/cadrs_app/src/cam/dialogs/toolpath_fields.rs
+## crates/cadrs_app_cam/src/dialogs/toolpath_fields.rs
 cam-tool-axis = Gereedschapsas
 cam-work-plane-z = Z van werkvlak
 cam-tool-axis-work-plane-note = Het gereedschap snijdt langs de Z van het werkvlak boven de gereedschapsbaan (of dat van de opspanning).
@@ -3315,7 +3315,7 @@ cam-centre-y = Middelpunt Y
 cam-angle-between = Tussenhoek
 cam-repeat-note = In het werkvlak van de gereedschapsbaan; elke kopie wordt net als de eerste op botsingen gecontroleerd.
 
-## crates/cadrs_app/src/cam/export.rs
+## crates/cadrs_app_cam/src/export.rs
 cam-select-setup-to-post = Selecteer een opspanning of gereedschapsbanen om te posten
 cam-setup-no-toolpaths-to-post = De opspanning heeft geen gereedschapsbanen om te posten
 cam-calculating-toolpaths-first = Eerst worden de gereedschapsbanen berekend: post opnieuw wanneer ze klaar zijn
@@ -3342,7 +3342,7 @@ cam-posted-with-sheet = { $path } gepost met opspanblad { $sheet }
 cam-posted = { $path } gepost
 cam-couldnt-write-file = Kan { $path } niet schrijven: { $error }
 
-## crates/cadrs_app/src/cam/preview/analysis.rs
+## crates/cadrs_app_cam/src/preview/analysis.rs
 cam-verify-cut-length = Gesneden { $length } mm
 cam-verify-part-free = { $count } onderdeel los
 cam-verify-parts-free = { $count } onderdelen los
@@ -3360,7 +3360,7 @@ cam-collision-holder-meets-stock = { $operation }: de schacht of houder raakt he
 cam-collision-rapid-through-part = { $operation }: een ijlgang loopt door het onderdeel
 cam-collision-holder-meets-part = { $operation }: de schacht of houder raakt het onderdeel
 
-## crates/cadrs_app/src/cam/preview/mod.rs
+## crates/cadrs_app_cam/src/preview/mod.rs
 cam-select-toolpath-to-preview = Selecteer een gereedschapsbaan of opspanning voor een voorbeeld
 cam-calculating-toolpaths-first-preview = Eerst worden de gereedschapsbanen berekend: bekijk het voorbeeld opnieuw wanneer ze klaar zijn
 cam-setup-has-no-toolpaths = De opspanning heeft geen gereedschapsbanen
@@ -3389,7 +3389,7 @@ cam-readout-feed = voeding { $feed } mm/min
 cam-readout-rapid = ijlgang
 cam-readout-paused = Gepauzeerd: { $reason }
 
-## crates/cadrs_app/src/cam/toolbar.rs
+## crates/cadrs_app_cam/src/toolbar.rs
 cam-insert-tooltip = Onderdeel, opspanmiddel en ruwdeel invoegen
 cam-create-job = Opdracht maken
 cam-create-machine = Machine maken
@@ -3402,7 +3402,7 @@ cam-preview-tooltip = Voorbeeld van bewerking: baanweergave, verifiëren en simu
 cam-post-tooltip = De opspanning naar G-code posten
 cam-show-hide-stock = Ruwdeel van de actieve opdracht weergeven of verbergen
 
-## crates/cadrs_app/src/cam/tree.rs
+## crates/cadrs_app_cam/src/tree.rs
 cam-no-machine-create-machine = Geen machine: Machine maken
 cam-component-workspace = werkruimte
 cam-jobs-count = Opdrachten ({ $count })
@@ -4427,7 +4427,7 @@ pcb-fit-run-into = ⚠ Componenten lopen tegen { $parts }
 pcb-sketch-no-region = De schets heeft geen gesloten gebied om een printplaat van te maken
 pcb-no-sketch-before-board = Er staat geen schets met een gesloten gebied vóór de printplaat
 
-## crates/cadrs_app/src/cam/dialogs/mod.rs
+## crates/cadrs_app_cam/src/dialogs/mod.rs
 cam-no-part-studio = Geen Part Studio om onderdelen uit te halen
 cam-create-machine-first = Maak eerst de machine van de opdracht
 cam-create-setup-first = Maak eerst een opspanning

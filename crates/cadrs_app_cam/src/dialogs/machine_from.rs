@@ -3,7 +3,7 @@
 //! This document's assemblies are followed at its workspace
 //! ([`MachineSource::workspace`]). Another document's are taken at one of its versions, as
 //! the Insert dialog takes parts ([`super::InsertDraft`]): the document is opened at the
-//! version ([`crate::linked::open`]), its assemblies that are set up as machines are listed,
+//! version ([`cadrs_app::linked::open`]), its assemblies that are set up as machines are listed,
 //! and the one chosen comes with the frozen copies of itself and everything it is made of
 //! (its Part Studios, its sub-assemblies: [`cadrs_core::external::LinkSnapshot`]). ✓ stores
 //! them with the reference ([`cadrs_core::cam::Edit::SetMachineSource`]); until then the
@@ -19,7 +19,7 @@ use cadrs_core::history_log::VersionId;
 use cadrs_core::{Document, DocumentId, ElementId};
 
 use super::toast;
-use crate::ActiveDocument;
+use cadrs_app::ActiveDocument;
 
 /// What an assembly makes as a machine: the machine and its warnings, or what stands in the
 /// way ([`cadrs_core::cam::machine_of`]).
@@ -52,7 +52,7 @@ pub struct OtherMachines {
     pub version: usize,
     /// Its assemblies set up as machines there, in tab order.
     pub assemblies: Vec<(ElementId, String)>,
-    pub opened: crate::linked::Opened,
+    pub opened: cadrs_app::linked::Opened,
 }
 
 /// The assemblies of `doc` set up as machines (their Machine Builder's work), in tab order.
@@ -66,7 +66,10 @@ pub(crate) fn machine_assemblies(doc: &Document) -> Vec<(ElementId, String)> {
 
 impl OtherMachines {
     /// A document opened at a version, with its versions: its machines there.
-    pub fn of(opened: crate::linked::Opened, versions: Vec<(VersionId, String)>) -> OtherMachines {
+    pub fn of(
+        opened: cadrs_app::linked::Opened,
+        versions: Vec<(VersionId, String)>,
+    ) -> OtherMachines {
         let at = opened.version.as_ref().map(|v| v.0);
         let assemblies = machine_assemblies(&opened.doc)
             .into_iter()
@@ -93,7 +96,7 @@ impl OtherMachines {
         let (element, name) = self.assemblies.get(i)?;
         let snap = self.opened.snapshot(*element)?;
         let reference = self.opened.reference(*element)?;
-        let with = crate::linked::with_links(doc, &snap.links);
+        let with = cadrs_app::linked::with_links(doc, &snap.links);
         let taken = cadrs_core::cam::machine_of(&with, snap.root);
         let source = MachineSource {
             reference,
@@ -114,11 +117,11 @@ pub(super) fn load_other(
     document: DocumentId,
     version: Option<VersionId>,
 ) -> Option<OtherMachines> {
-    let versions: Vec<(VersionId, String)> = crate::linked::versions_of(world, document)
+    let versions: Vec<(VersionId, String)> = cadrs_app::linked::versions_of(world, document)
         .into_iter()
         .map(|(id, name, _)| (id, name))
         .collect();
-    match crate::linked::open(world, document, version) {
+    match cadrs_app::linked::open(world, document, version) {
         Ok(o) => Some(OtherMachines::of(o, versions)),
         Err(e) => {
             toast(world, &e);

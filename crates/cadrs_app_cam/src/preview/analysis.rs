@@ -18,7 +18,7 @@ pub(super) struct Analysis {
     /// A cut sheet's pieces, each with whether it's a part cut free.
     pub(super) sheet: Option<Vec<(cadrs_core::cam::cadrs_cam::region::Region, bool)>>,
     /// Where the machine runs into itself, the workholding or the part ([`check_machine`]).
-    pub(super) machine_hits: Vec<crate::cam::machine_view::MachineHit>,
+    pub(super) machine_hits: Vec<crate::machine_view::MachineHit>,
     /// The solid stock at the run's end, for a run simulated solid ([`super::solid`]).
     pub(super) solid: Option<cadrs_core::cam::cadrs_cam::dexel::SimMesh>,
 }
@@ -83,14 +83,14 @@ fn axis_events(
 
 /// What the machine's own collision check needs (worked out on the worker).
 pub(super) struct MachineCheck {
-    pub(super) scene: crate::cam::machine_view::MachineScene,
+    pub(super) scene: crate::machine_view::MachineScene,
     /// The setup's frame in the model, and in the table mount's coordinates.
     pub(super) setup: Frame,
     pub(super) work: Frame,
     /// The axis values before the first move, then at the end of each.
     pub(super) rows: Vec<Vec<f64>>,
     /// The workholding and the parts, in the model's coordinates.
-    pub(super) fixed: Vec<crate::cam::machine_view::Fixed>,
+    pub(super) fixed: Vec<crate::machine_view::Fixed>,
 }
 
 /// The most positions of the machine a run is checked at.
@@ -103,11 +103,8 @@ pub(super) fn machine_hits(
     check: &MachineCheck,
     segments: &[Segment],
     spans: &[OpSpan],
-) -> (
-    Vec<crate::cam::machine_view::MachineHit>,
-    Vec<(f64, String)>,
-) {
-    use crate::cam::machine_view::{Sample, ToolShape, machine_collisions};
+) -> (Vec<crate::machine_view::MachineHit>, Vec<(f64, String)>) {
+    use crate::machine_view::{Sample, ToolShape, machine_collisions};
     let tl = Timeline::new(segments.to_vec());
     let op_of = |segment: usize| spans.iter().rposition(|o| o.first <= segment).unwrap_or(0);
     // The tools of the run, each once, and which of them every operation has.
@@ -408,7 +405,7 @@ pub(super) fn time_near(tl: &Timeline, spans: &[OpSpan], k: usize, p: P3) -> f64
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cam::machine_view::tests::{boxed, held_mill, resolved, tip_at};
+    use crate::machine_view::tests::{boxed, held_mill, resolved, tip_at};
     use cadrs_core::samples::cnc_machines as cnc;
 
     /// A run of two operations on the sample's 5-axis mill: the first stays over the

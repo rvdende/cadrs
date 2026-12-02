@@ -92,7 +92,7 @@ pub fn check(world: &mut World) {
         return;
     };
     let paths = computed.paths();
-    let Some(parts) = super::compute::studio_parts(world, element) else {
+    let Some(parts) = cadrs_app::parts::studio_parts(world, element) else {
         return;
     };
     if paths.is_empty() {

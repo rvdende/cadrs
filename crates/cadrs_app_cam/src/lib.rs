@@ -26,15 +26,17 @@
 //!   it, gouges red) and Simulate (with the collisions found).
 //! - **Post** ([`export`]): G-code for the job's machine, saved to a file.
 
-pub mod collisions;
-pub mod compute;
-pub mod dialogs;
-pub mod export;
-pub mod machine_view;
-pub mod preview;
+mod collisions;
+mod compute;
+mod dialogs;
+mod export;
+mod machine_view;
+#[cfg(not(target_arch = "wasm32"))]
+mod mcp;
+mod preview;
 mod toolbar;
 mod tree;
-pub mod view;
+mod view;
 pub use toolbar::*;
 pub use tree::*;
 
@@ -48,46 +50,47 @@ use cadrs_core::{ElementId, ElementKind};
 use cadrs_ui::menu::ContextMenuAnchor;
 use cadrs_ui::prelude::*;
 use cadrs_ui::{
-    ContextMenuRequested, MenuAction, Notification, TreeItem, TreeRowToggled, TreeToggle,
-    open_context_menu, show_notification, toolbar_separator,
+    ContextMenuRequested, MenuAction, TreeItem, TreeRowToggled, TreeToggle, open_context_menu,
+    toolbar_separator,
 };
 
-use crate::{ActiveDocument, AppState};
+use cadrs_app::areas::{RegisterArea, Steps, TabArea, TabPanel};
+// The `cam-f-` forms and the warning toast, shared with the Machine Builder.
+use cadrs_app::machine_form::{FORM_PREFIX, toast};
+use cadrs_app::viewport::ActiveKind;
+use cadrs_app::{ActiveDocument, AppState};
 
 pub use compute::{Computed, Status};
 
 /// The panel's width on a CAM Studio tab.
 pub const PANEL_W: f32 = 290.0;
 
-/// The CAM Studio dialogs' widget names: `cam-f-<key>`.
-pub const FORM_PREFIX: &str = "cam-f-";
-
-/// A number typed into a CAM Studio dialog, as the sketch's dimension fields read it:
-/// expressions and units (`6*2`, `1/4 in`, `10 mm + 2`, `30 deg`).
-fn read_number(text: &str, unit: cadrs_ui::form::Unit) -> Option<f64> {
-    use cadrs_sketch::units::{Quantity, eval};
-    use cadrs_ui::form::Unit;
-    let v = match unit {
-        Unit::Mm => eval(text, Quantity::Length).ok()?,
-        Unit::Deg => eval(text, Quantity::Angle).ok()?,
-        // (Its own suffix off: what's left is a plain expression.)
-        _ => {
-            let t = text.trim();
-            let body = [" mm/min", "mm/min", " rpm", "rpm", " %", "%", " s", "s"]
-                .iter()
-                .find_map(|s| t.strip_suffix(s))
-                .unwrap_or(t);
-            eval(body, Quantity::Length).ok()?
-        }
-    };
-    v.is_finite().then_some(v)
-}
-
 pub struct CamUiPlugin;
 
 impl Plugin for CamUiPlugin {
     fn build(&self, app: &mut App) {
         cadrs_core::cam::geometry::register_tasks();
+        // What the app's shared part calls here (`cadrs_app::areas`).
+        app.tab_area(
+            ActiveKind::CamStudio,
+            TabArea {
+                toolbar,
+                panel: Some(TabPanel {
+                    fill: panel,
+                    width: PANEL_W,
+                }),
+            },
+        )
+        .script_steps(Steps {
+            mine: |step| step.trim().starts_with("cam "),
+            run: |world, step| {
+                if let Some(rest) = step.trim().strip_prefix("cam ") {
+                    script(world, rest);
+                }
+            },
+        });
+        #[cfg(not(target_arch = "wasm32"))]
+        app.mcp_calls(mcp::calls);
         app.init_resource::<CamUi>()
             .init_resource::<Computed>()
             .init_resource::<collisions::Collisions>()
@@ -96,7 +99,6 @@ impl Plugin for CamUiPlugin {
                 collisions::check.run_if(in_state(AppState::Document)),
             )
             .add_plugins((
-                cadrs_ui::form::FormPlugin::new(FORM_PREFIX).eval(read_number),
                 dialogs::DialogsPlugin,
                 view::ViewPlugin,
                 machine_view::MachineViewPlugin,
@@ -107,7 +109,7 @@ impl Plugin for CamUiPlugin {
                 Update,
                 (compute::drive, rebuild_tree, sync_toolbar, sync_parts)
                     .chain()
-                    .after(crate::parts::PartsSet)
+                    .after(cadrs_app::parts::PartsSet)
                     .run_if(in_state(AppState::Document)),
             )
             .add_systems(
@@ -252,7 +254,7 @@ pub fn script(world: &mut World, arg: &str) {
             Some(mut s) => s.settle_cache(),
             None => warn!("cam {arg}: no preview"),
         },
-        ["fit"] => crate::viewport::zoom_to_fit(world),
+        ["fit"] => cadrs_app::viewport::zoom_to_fit(world),
         ["machine", "view", az, el] => {
             if let (Ok(az), Ok(el)) = (az.parse::<f32>(), el.parse::<f32>()) {
                 machine_view::view_machine(world, az, el);
@@ -328,18 +330,6 @@ pub fn edit(world: &mut World, e: Edit) -> bool {
     }
 }
 
-/// A warning toast.
-pub fn toast(world: &mut World, text: &str) {
-    let theme = world.resource::<Theme>().clone();
-    let mut commands = world.commands();
-    show_notification(
-        &mut commands,
-        &theme,
-        Notification::warning(text.to_string()).name("cam-toast"),
-    );
-    world.flush();
-}
-
 /// The setup new tools and toolpaths go into, and the operation they go after: the selected
 /// setup or operation's, else the active job's last setup (at its end).
 pub fn target_setup(cam: &CamStudio, ui: &CamUi) -> Option<(CamId, Option<CamId>)> {
@@ -362,12 +352,12 @@ type PartsKey = (Vec<CamId>, Vec<CamId>, u64);
 /// Hidden components' parts are left out of the view; stock components are see-through.
 fn sync_parts(
     doc: Option<Res<ActiveDocument>>,
-    mut cache: ResMut<crate::parts::PartCache>,
+    mut cache: ResMut<cadrs_app::parts::PartCache>,
     ui: Res<CamUi>,
     mut last: Local<Option<PartsKey>>,
     mut commands: Commands,
 ) {
-    let ui_fit = |c: &crate::parts::PartCache| ui.fit_pending && !c.parts.is_empty();
+    let ui_fit = |c: &cadrs_app::parts::PartCache| ui.fit_pending && !c.parts.is_empty();
     let Some(doc) = doc else { return };
     let Some((el, cam)) = active_cam(&doc) else {
         *last = None;
@@ -411,7 +401,7 @@ fn sync_parts(
     if ui_fit(&cache) {
         commands.queue(|w: &mut World| {
             if std::mem::take(&mut w.resource_mut::<CamUi>().fit_pending) {
-                crate::viewport::zoom_to_fit(w);
+                cadrs_app::viewport::zoom_to_fit(w);
             }
         });
     }
@@ -419,46 +409,4 @@ fn sync_parts(
         cache.set_transparent(&see, true);
     }
     *last = Some((hidden, stock, cache.generation));
-}
-
-#[cfg(test)]
-mod number_tests {
-    use super::read_number;
-    use cadrs_ui::form::Unit;
-
-    #[test]
-    fn typed_numbers_read_as_expressions() {
-        // As the dialogs read them: the expression first, the plain reading after.
-        let f = cadrs_ui::form::FormSettings {
-            prefix: super::FORM_PREFIX.into(),
-            eval: Some(read_number),
-        };
-        let near = |a: Option<f64>, b: f64| a.is_some_and(|a| (a - b).abs() < 1e-9);
-        assert!(near(f.read("6*2", Unit::Mm), 12.0));
-        assert!(near(f.read("1/4 in", Unit::Mm), 6.35));
-        assert!(near(f.read("0.25 in", Unit::Mm), 6.35));
-        assert!(near(f.read("10 mm + 2", Unit::Mm), 12.0));
-        assert!(near(f.read("30 deg", Unit::Deg), 30.0));
-        assert!(near(f.read("1200 mm/min", Unit::Feed), 1200.0));
-        assert!(near(f.read("2000*1.5 rpm", Unit::Rpm), 3000.0));
-        assert_eq!(f.read("six", Unit::Mm), None);
-    }
-}
-
-#[cfg(test)]
-mod icon_tests {
-    use cadrs_core::cam::cadrs_cam::{MachineKind, Pattern, ToolKind};
-
-    /// Every pattern, tool and machine names an icon cadrs_icons has.
-    #[test]
-    fn cam_icons_exist() {
-        let names = Pattern::ALL
-            .iter()
-            .map(|p| p.icon())
-            .chain(ToolKind::ALL.iter().map(|t| t.icon()))
-            .chain(MachineKind::ALL.iter().map(|m| m.icon()));
-        for n in names {
-            assert!(cadrs_ui::icon::has_icon(n), "{n}");
-        }
-    }
 }

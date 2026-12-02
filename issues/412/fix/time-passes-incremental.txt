@@ -1,0 +1,25 @@
+# cargo rustc -r -p cadrs_app --lib -- -Ztime-passes, after touching crates/cadrs_app/src/transform_ui.rs (main at cd569310)
+time:  10.100; rss:   27MB ->  808MB ( +781MB)	total
+time:   3.640; rss: 2721MB -> 4741MB (+2019MB)	generate_crate_metadata
+time:   1.845; rss: 4729MB -> 4656MB (  -73MB)	serialize_dep_graph
+time:   1.844; rss: 4729MB -> 4656MB (  -73MB)	incr_comp_persist_result_cache
+time:   1.811; rss: 4214MB -> 4890MB ( +676MB)	partition_and_assert_distinct_symbols
+time:   1.189; rss: 2922MB -> 4212MB (+1290MB)	monomorphization_collector_graph_walk
+time:   1.073; rss: 1386MB -> 2233MB ( +847MB)	macro_expand_crate
+time:   1.073; rss: 1386MB -> 2233MB ( +847MB)	expand_crate
+time:   0.811; rss: 4653MB -> 4656MB (   +2MB)	incr_comp_serialize_result_cache
+time:   0.782; rss: 4654MB -> 4723MB (  +69MB)	encode_query_values
+time:   0.592; rss: 2233MB -> 2398MB ( +164MB)	resolve_crate
+time:   0.491; rss: 2268MB -> 2396MB ( +127MB)	late_resolve_crate
+time:   0.297; rss: 2933MB -> 1276MB (-1657MB)	link
+time:   0.278; rss: 2732MB -> 2922MB ( +190MB)	monomorphization_collector_root_collections
+time:   0.278; rss: 2507MB -> 2625MB ( +118MB)	MIR_borrow_checking
+time:   0.162; rss: 2481MB -> 2507MB (  +27MB)	type_check_crate
+time:   0.127; rss: 4741MB -> 4729MB (  -11MB)	codegen_crate
+time:   0.127; rss: 1307MB -> 1276MB (  -31MB)	link_crate
+time:   0.126; rss: 1307MB -> 1308MB (   +1MB)	link_binary
+time:   0.125; rss: 1307MB -> 1308MB (   +1MB)	link_rlib
+time:   0.117; rss: 2481MB -> 2496MB (  +15MB)	coherence_checking
+time:   0.115; rss: 4741MB -> 4741MB (   +0MB)	find_cgu_reuse
+time:   0.109; rss: 2625MB -> 2721MB (  +96MB)	misc_checking_3
+time:   0.069; rss: 1307MB -> 1307MB (   +0MB)	incr_comp_finalize_session_directory
