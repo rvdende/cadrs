@@ -126,7 +126,10 @@ hatched.
 The cutting line can be changed afterwards. Point at it: it turns blue, with a grip at each
 end.
 
-- Drag the line to move it sideways. The section cuts where the line now is.
+- Drag the line to move it sideways; it keeps its angle. The section cuts where the line
+  now is. Near a point of the view (a circle's centre, the end or the middle of an edge) the
+  line goes through that point and is held through it: when the part changes, the line moves
+  with the point.
 - Drag an end along the line to make it longer or shorter: the line keeps its angle, and the
   end is caught from a little way off, past the tip too. Pull the end well aside to turn the
   line; it then snaps to horizontal or vertical from the other end. The section is cut along the turned line and

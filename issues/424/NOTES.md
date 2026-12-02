@@ -9,7 +9,9 @@ attach to view geometry with relations)".
 2. **Does it fit.** Yes. Drawings are what gets handed to whoever makes the part, and a
    section through a feature has to stay through it when the part changes.
 3. **The way.** No dialog, mode or tool: the line is taken hold of where it is.
-   - Drag the line: it moves sideways, the cut with it.
+   - Drag the line: it moves sideways, the cut with it. Near a point of the parent view it
+     goes through the point, keeping its angle, and is held through it
+     (`SectionLine::through`): the line then moves sideways with the point.
    - Drag an end along the line: longer or shorter. Aside: the line turns (level or upright
      from the other end when nearly so).
    - Drop an end on a point of the parent view (a circle's centre, an edge's end or middle,

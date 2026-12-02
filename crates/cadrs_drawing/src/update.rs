@@ -748,6 +748,42 @@ mod tests {
         let after = d.view(v.id).unwrap().1;
         assert_eq!(after.section, r.section);
         assert_eq!(after.cut, r.cut);
+        // The line itself dragged near the hole's centre goes through it, keeping its angle,
+        // and is held through it: it follows the hole sideways from then on.
+        let through = drag(
+            &front,
+            &s,
+            SectionGrip::Line,
+            [0.0, 10.0],
+            [18.0, 3.0],
+            Some((centre, [20.0, 0.0])),
+        );
+        let tl = through.section.as_ref().unwrap();
+        assert!(near(tl.a, [20.0, -5.0]) && near(tl.b, [20.0, 40.0]));
+        assert!(tl.through.is_some() && tl.ends == [None, None]);
+        assert!(section_refreshed(&front, &m, &through, Projection::Third).is_none());
+        let r = section_refreshed(&front, &moved, &through, Projection::Third).unwrap();
+        let rl = r.section.as_ref().unwrap();
+        assert!(near(rl.a, [35.0, -5.0]) && near(rl.b, [35.0, 40.0]));
+        // An end pulled along it keeps it through the hole; an end turned lets go.
+        let longer = drag(
+            &front,
+            &through,
+            SectionGrip::End(1),
+            [20.0, 40.0],
+            [20.2, 50.0],
+            None,
+        );
+        assert!(longer.section.as_ref().unwrap().through.is_some());
+        let turned = drag(
+            &front,
+            &through,
+            SectionGrip::End(1),
+            [20.0, 40.0],
+            [45.0, 30.0],
+            None,
+        );
+        assert!(turned.section.as_ref().unwrap().through.is_none());
         // Dragging the line itself lets go of the hole.
         let free = drag(
             &front,

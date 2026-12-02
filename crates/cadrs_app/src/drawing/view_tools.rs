@@ -1263,8 +1263,10 @@ fn section_drag_preview(
     let Some((_, parent)) = section.parent.and_then(|id| d.view(id)) else {
         return (None, None);
     };
+    // An end goes onto the point of the parent's geometry under the pointer, the line
+    // through it.
     let snap = match drag.grip {
-        SectionGrip::End(_) => cache.geometry(parent).and_then(|g| {
+        SectionGrip::End(_) | SectionGrip::Line => cache.geometry(parent).and_then(|g| {
             let h = super::annotations::hover_in(parent, &g, p, 0.0, pad, |h| h.snap.is_some())?;
             let (of, at) = h.snap?;
             Some((
@@ -1276,7 +1278,6 @@ fn section_drag_preview(
                 at,
             ))
         }),
-        SectionGrip::Line => None,
     };
     let held = snap.as_ref().map(|(_, at)| parent.to_sheet(*at));
     let view = section_dragged(

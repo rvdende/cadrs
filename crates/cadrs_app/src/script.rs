@@ -426,6 +426,8 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
                 .map(|c| c.depth)
                 .ok_or_else(|| "the section's line is not being dragged".into()),
             "held" => Ok(line.ends.iter().flatten().count() as f64),
+            // (1 while the line is held through a point of the parent's geometry.)
+            "through" => Ok(f64::from(line.through.is_some())),
             "trimmed" => Ok(f64::from(line.trimmed)),
             _ => Err(format!(
                 "unknown query {query:?} (section-ax, -ay, -bx, -by, -depth, -held, -trimmed, \

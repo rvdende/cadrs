@@ -71,6 +71,10 @@ pub struct SectionLine {
     /// held the line keeps its direction and length.
     #[serde(default, skip_serializing_if = "no_ends")]
     pub ends: [Option<crate::annotation::PointRef>; 2],
+    /// A point of the parent's geometry the line is held through, as it was dragged onto it:
+    /// the line moves sideways with the point when the model changes, keeping its angle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub through: Option<crate::annotation::PointRef>,
 }
 
 fn no_ends(e: &[Option<crate::annotation::PointRef>; 2]) -> bool {
@@ -651,6 +655,7 @@ pub fn section_view(
         b,
         trimmed: false,
         ends: [None, None],
+        through: None,
     });
     v.anchor = aligned_anchor(parent.anchor, rotate(n, parent.rotation), cursor, None);
     v.name = format!("Section {letter}-{letter}");
@@ -713,7 +718,9 @@ pub fn section_along(
 /// (sheet mm). `drawn` are the line's ends as drawn on the sheet when the drag began
 /// ([`SectionMarks::ends`]).
 ///
-/// The line itself moves sideways and lets go of the geometry its ends were held on. An end
+/// The line itself moves sideways, keeping its angle, and lets go of the geometry its ends
+/// were held on: with the pointer, or through `snap` where there is one, and it is then held
+/// through that point. An end
 /// moves to `to`: onto `snap` (a point of the parent's geometry and where it is, in the
 /// parent's 2D frame) where there is one, and it is then held there; otherwise along the line
 /// while `to` is within `near` (sheet mm) of it, so only its length changes, or level or
@@ -736,7 +743,10 @@ pub fn section_dragged(
         SectionGrip::Line => {
             let along = unit(sub(line.b, line.a));
             let n = [-along[1], along[0]];
-            let d = sub(parent.from_sheet(to), parent.from_sheet(from));
+            let d = match &snap {
+                Some((_, at)) => sub(*at, line.a),
+                None => sub(parent.from_sheet(to), parent.from_sheet(from)),
+            };
             let shift = mul(n, d[0] * n[0] + d[1] * n[1]);
             let mut v = section_along(
                 parent,
@@ -747,6 +757,7 @@ pub fn section_dragged(
             )?;
             if let Some(l) = &mut v.section {
                 l.ends = [None, None];
+                l.through = snap.map(|(r, _)| r);
             }
             Some(v)
         }
@@ -765,10 +776,16 @@ pub fn section_dragged(
                 }
                 None => level_or_upright(other, free),
             };
+            // (A line that turned no longer goes through the point it was held through.)
+            let now = unit(sub(ends[1], ends[0]));
+            let turned = (along[0] * now[1] - along[1] * now[0]).abs() > 1e-9;
             let mut v = section_along(parent, section, ends[0], ends[1], projection)?;
             if let Some(l) = &mut v.section {
                 l.trimmed = true;
                 l.ends[i] = snap.map(|(r, _)| r);
+                if turned || l.ends[i].is_some() {
+                    l.through = None;
+                }
             }
             Some(v)
         }
@@ -790,8 +807,9 @@ pub fn level_or_upright(a: P2, b: P2) -> P2 {
 
 /// The section view `section` after its parent's model changed to `m`: each end of its
 /// cutting line that is held on the parent's geometry is where its point now is (with one end
-/// held, the line keeps its direction and length), and the references are brought up to date.
-/// `None` when no end is held or nothing moved.
+/// held, the line keeps its direction and length; held through a point, it moves sideways to
+/// stay through it), and the references are brought up to date. `None` when it is held on
+/// nothing or nothing moved.
 pub fn section_refreshed(
     parent: &View,
     m: &dyn ViewModel,
@@ -799,18 +817,30 @@ pub fn section_refreshed(
     projection: Projection,
 ) -> Option<View> {
     let line = section.section.as_ref()?;
-    if no_ends(&line.ends) {
+    if no_ends(&line.ends) && line.through.is_none() {
         return None;
     }
     let at = |i: usize| {
         let r = line.ends[i].as_ref()?;
         crate::annotation::resolve_point(parent, m, r).map(|(p, _)| p)
     };
-    let (a, b) = match (at(0), at(1)) {
-        (Some(a), Some(b)) => (a, b),
-        (Some(a), None) => (a, add(line.b, sub(a, line.a))),
-        (None, Some(b)) => (add(line.a, sub(b, line.b)), b),
-        (None, None) => return None,
+    let through = line
+        .through
+        .as_ref()
+        .and_then(|r| crate::annotation::resolve_point(parent, m, r))
+        .map(|(p, _)| p);
+    let (a, b) = match (at(0), at(1), through) {
+        (Some(a), Some(b), _) => (a, b),
+        (Some(a), None, _) => (a, add(line.b, sub(a, line.a))),
+        (None, Some(b), _) => (add(line.a, sub(b, line.b)), b),
+        (None, None, Some(p)) => {
+            let along = unit(sub(line.b, line.a));
+            let n = [-along[1], along[0]];
+            let off = sub(p, line.a);
+            let shift = mul(n, off[0] * n[0] + off[1] * n[1]);
+            (add(line.a, shift), add(line.b, shift))
+        }
+        (None, None, None) => return None,
     };
     let d = |p: P2, q: P2| (p[0] - q[0]).hypot(p[1] - q[1]);
     if d(a, line.a) < 1e-9 && d(b, line.b) < 1e-9 {
@@ -823,6 +853,10 @@ pub fn section_refreshed(
                 crate::update::refresh_point(parent, m, r);
                 r.hint = p;
             }
+        }
+        if let (Some(r), Some(p)) = (&mut l.through, through) {
+            crate::update::refresh_point(parent, m, r);
+            r.hint = p;
         }
     }
     Some(v)
