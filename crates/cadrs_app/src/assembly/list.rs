@@ -348,7 +348,9 @@ fn rows(
             return Vec::new();
         };
         let el = doc.doc.element(i.source.element());
+        // (Which connectors it has doesn't depend on where it is placed.)
         p.solid
+            .names()
             .connectors
             .iter()
             .map(|c| {

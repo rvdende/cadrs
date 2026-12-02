@@ -111,6 +111,6 @@ pub use library::{
     LibraryHistory, SortDir, SortKey, Timestamp,
 };
 pub use material::Material;
-pub use parts::{Part, PartKind};
+pub use parts::{Part, PartKind, SolidRef};
 pub use solid::{EdgeTag, Solid, SolidEdge, SolidFace};
 pub use store::{DocumentFile, Store, StoreError};

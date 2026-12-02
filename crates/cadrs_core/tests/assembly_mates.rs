@@ -671,7 +671,7 @@ fn gear_cover() -> Arc<cadrs_core::Solid> {
             .unwrap()
             .features(),
     );
-    b.part(gc::PART).unwrap().solid.clone()
+    b.part(gc::PART).unwrap().solid.arc()
 }
 
 #[test]
@@ -791,7 +791,7 @@ fn mates_parts() -> (
     let b = cadrs_core::rebuild::build(doc.element(ms::STUDIO).unwrap().features());
     let parts = ms::PARTS
         .iter()
-        .map(|(p, _)| (*p, b.part(*p).unwrap().solid.clone()))
+        .map(|(p, _)| (*p, b.part(*p).unwrap().solid.arc()))
         .collect();
     (parts, doc)
 }

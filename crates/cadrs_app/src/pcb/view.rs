@@ -215,7 +215,7 @@ pub fn studio_parts(
                 p.id,
                 cadrs_core::parts::display_name(p, &state.props).to_string(),
                 [a.rgb[0], a.rgb[1], a.rgb[2], a.alpha],
-                p.solid.clone(),
+                p.solid.arc(),
             )
         })
         .collect()

@@ -87,6 +87,15 @@ pub fn assembly(world: &mut World, spec: Spec) {
     world.insert_resource(active);
 }
 
+/// `bench-made <when>`: how many of an assembly's placements have been made into solids of
+/// their own so far ([`cadrs_core::parts::PLACEMENTS_MADE`]): looking at an assembly should
+/// make few, the ones under the pointer and the ones touched.
+pub fn made(when: &str) {
+    let n = cadrs_core::parts::PLACEMENTS_MADE.load(std::sync::atomic::Ordering::Relaxed);
+    info!("bench made {when}: {n} parts");
+    println!("bench made {when}: {n} parts");
+}
+
 /// `bench-studio <parts> [holes=<n>]`: opens a Part Studio of that many plates, each with `holes`
 /// pockets ([`cadrs_core::samples::scale::studio_features`]: 3 + 2 per hole features a plate).
 /// The rebuild is the frames' to measure: the document is open when it has finished.

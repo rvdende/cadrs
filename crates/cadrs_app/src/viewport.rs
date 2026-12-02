@@ -1225,15 +1225,7 @@ fn built_points(
     } else if cache.rebuilding || cache.settled().map(|(id, ..)| id) != Some(element) {
         return None;
     }
-    let pts: Vec<Vec3> = cache
-        .shown()
-        .flat_map(|p| {
-            p.solid
-                .positions
-                .iter()
-                .map(|q| Vec3::new(q[0] as f32, q[1] as f32, q[2] as f32))
-        })
-        .collect();
+    let pts: Vec<Vec3> = cache.shown_points();
     Some(if pts.is_empty() && kind == ActiveKind::Assembly {
         vec![Vec3::ZERO]
     } else {
@@ -2079,15 +2071,7 @@ fn view_shortcuts(
                 // before the pick); else the shown occurrences, as before (Final part 4: the
                 // drawn parts include hidden ones, so the fit shrank).
                 if *kind == ActiveKind::Assembly && !asm_parts.preview.is_empty() {
-                    let drawn: Vec<Vec3> = cache
-                        .shown()
-                        .flat_map(|p| {
-                            p.solid
-                                .positions
-                                .iter()
-                                .map(|q| Vec3::new(q[0] as f32, q[1] as f32, q[2] as f32))
-                        })
-                        .collect();
+                    let drawn: Vec<Vec3> = cache.shown_points();
                     if !drawn.is_empty() {
                         pts = drawn;
                     }
@@ -2140,15 +2124,7 @@ fn fit_points(world: &World) -> Vec<Vec3> {
     if kind == ActiveKind::Assembly {
         // The instances as drawn: a mate dialog's or a drag's placements included.
         let cache = world.resource::<crate::parts::PartCache>();
-        let drawn: Vec<Vec3> = cache
-            .shown()
-            .flat_map(|p| {
-                p.solid
-                    .positions
-                    .iter()
-                    .map(|q| Vec3::new(q[0] as f32, q[1] as f32, q[2] as f32))
-            })
-            .collect();
+        let drawn: Vec<Vec3> = cache.shown_points();
         if !drawn.is_empty() {
             pts = drawn;
         }
@@ -2476,16 +2452,15 @@ pub fn scene_points(
     }
     let active = doc.and_then(|d| d.active);
     let to_vec3 = |p: &cadrs_core::Part| -> Vec<Vec3> {
+        let mut out = Vec::new();
         p.solid
-            .positions
-            .iter()
-            .map(|q| Vec3::new(q[0] as f32, q[1] as f32, q[2] as f32))
-            .collect()
+            .for_each_point(|q| out.push(Vec3::new(q[0] as f32, q[1] as f32, q[2] as f32)));
+        out
     };
     if kind == ActiveKind::Assembly {
         // The shown instances, so they fill the view; the origin only when there are none.
         match cache.filter(|c| c.assembly.is_some() && c.assembly == active && !c.rebuilding) {
-            Some(c) => pts.extend(c.shown().flat_map(to_vec3)),
+            Some(c) => pts.extend(c.shown_points()),
             None => {
                 if let Some(d) = doc {
                     pts.extend(crate::assembly::shown_points(d));

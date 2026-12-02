@@ -230,11 +230,11 @@ fn mesh_from_bytes(bytes: &[u8]) -> Result<crate::solid::Solid, String> {
 /// Every mesh of `b` the app tells changes by (the parts', the stage's), in one order.
 fn each_solid(b: &mut Build, mut f: impl FnMut(&mut Arc<crate::solid::Solid>)) {
     for p in &mut b.parts {
-        f(&mut p.solid);
+        f(&mut p.solid.arc());
     }
     if let Some((_, st)) = &mut b.stage {
         for p in &mut st.before {
-            f(&mut p.solid);
+            f(&mut p.solid.arc());
         }
         f(&mut st.tool);
         for m in &mut st.more {
@@ -1291,7 +1291,7 @@ mod tests {
         let seed = build.parts[0].clone();
         let pose = crate::assembly::Pose::translation([0.0, 0.0, 100.0]);
         let op = crate::ids::FeatureId::new().0;
-        let solid = crate::solid::Solid::instance(&seed.solid, &pose, op, 1);
+        let solid = crate::solid::Solid::instance(seed.solid.as_arc(), &pose, op, 1);
         assert!(solid.instance_of.0.is_some());
         assert!(solid.clone().instance_of.0.is_none());
         assert!(solid.faces.iter().all(|f| {
@@ -1300,7 +1300,7 @@ mod tests {
         assert_eq!(solid.positions[0][2], seed.solid.positions[0][2] + 100.0);
         let mut copy = seed.clone();
         copy.id = crate::ids::PartId::new(seed.id.feature, 7);
-        copy.solid = Arc::new(solid);
+        copy.solid = Arc::new(solid).into();
         build.parts.push(copy);
 
         let (stripped, meshes) = SentSolids::default().strip(&build);
@@ -1330,7 +1330,7 @@ mod tests {
             v: [0.0, 5.0, 0.0],
             facing: None,
         }];
-        build.parts[0].solid = Arc::new(solid);
+        build.parts[0].solid = solid.into();
         let (stripped, meshes) = SentSolids::default().strip(&build);
         let mut back: Build = decode(&encode(&stripped).unwrap()).unwrap();
         let meshes: SentMeshes = decode(&encode(&meshes).unwrap()).unwrap();

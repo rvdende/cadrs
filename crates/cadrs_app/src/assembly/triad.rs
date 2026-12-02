@@ -25,7 +25,6 @@
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::sync::Arc;
 
 use crate::GizmoGroups;
 use bevy::camera::visibility::RenderLayers;
@@ -1526,7 +1525,7 @@ fn draw_silhouettes(
     mut gizmos: Gizmos<SilhouetteGizmos>,
     section: Res<crate::section_view::SectionClip>,
     // Each outlined part's [`Outline`], with the mesh it was worked out from.
-    mut outlines: Local<HashMap<cadrs_core::PartId, (Arc<Solid>, Outline)>>,
+    mut outlines: Local<HashMap<cadrs_core::PartId, (cadrs_core::SolidRef, Outline)>>,
 ) {
     let Some(doc) = doc else { return };
     if super::active_assembly(&doc).is_none() {
@@ -1557,7 +1556,7 @@ fn draw_silhouettes(
             });
             let xf = |p: Vec3| moved.map_or(p, |m| m.transform_point3(p));
             let entry = match outlines.entry(part.id) {
-                Entry::Occupied(o) if Arc::ptr_eq(&o.get().0, &part.solid) => o.into_mut(),
+                Entry::Occupied(o) if o.get().0.ptr_eq(&part.solid) => o.into_mut(),
                 e => {
                     let outline = (part.solid.clone(), Outline::of(&part.solid));
                     match e {
@@ -2057,7 +2056,8 @@ mod movement_tests {
                 solid: std::sync::Arc::new(Solid {
                     positions: vec![[x - 1.0, -1.0, -1.0], [x + 1.0, 1.0, 1.0]],
                     ..default()
-                }),
+                })
+                .into(),
             });
         }
         let selection = Selection(ids.iter().map(|i| Pick::Part(i.part_id())).collect());

@@ -661,6 +661,10 @@ fn run_script_commands(mut msgs: MessageReader<ScriptCommand>, mut commands: Com
             });
             continue;
         }
+        if let Some(when) = m.0.strip_prefix("bench-made") {
+            crate::bench::made(when.trim());
+            continue;
+        }
         if let Some(args) = m.0.strip_prefix("bench-times") {
             match crate::bench::parse(args) {
                 Ok(spec) => crate::bench::times(spec),

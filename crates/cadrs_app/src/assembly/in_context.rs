@@ -500,7 +500,7 @@ pub fn sync_context_parts(
         let builds = ghost.builds.clone();
         let (parts, _) = context::parts_of(&doc.doc, &ctx, |e, _| builds.get(&e).cloned());
         if let Ok(mut s) = SOLIDS.write() {
-            *s = parts.iter().map(|p| (p.feature, p.solid.clone())).collect();
+            *s = parts.iter().map(|p| (p.feature, p.solid.arc())).collect();
         }
         ghost.parts = parts;
     }
@@ -556,7 +556,7 @@ pub fn sync_context_parts(
             .iter()
             .filter(|p| context::is_context(p.feature))
             .zip(parts)
-            .any(|(a, b)| !Arc::ptr_eq(&a.solid, &b.solid));
+            .any(|(a, b)| !a.solid.ptr_eq(&b.solid));
     if fresh {
         cache.parts.retain(|p| !context::is_context(p.feature));
         cache.parts.extend(parts.iter().cloned());

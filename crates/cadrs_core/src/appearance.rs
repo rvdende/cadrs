@@ -176,10 +176,10 @@ pub fn part_appearance(part: &Part, props: &[PartProps]) -> Appearance {
         .or_else(|| {
             // Partial face styles must leave unstyled faces at the palette color, including
             // after a transform or pattern changes the imported faces' names.
-            if part.solid.looks.len() < part.solid.faces.len() {
+            if part.solid.names().looks.len() < part.solid.names().faces.len() {
                 None
             } else {
-                part.solid.looks.first().map(|(_, a)| *a)
+                part.solid.names().looks.first().map(|(_, a)| *a)
             }
         })
         .unwrap_or_else(|| default_appearance(part, props))
@@ -235,7 +235,7 @@ pub fn face_appearance(
     // P3H.6: the rebuild's own colour for the face (a copied context part, a composite's member),
     // unless the part has its own appearance.
     if prop.and_then(|p| p.appearance).is_none()
-        && let Some((_, a)) = part.solid.looks.iter().find(|(f, _)| f == face)
+        && let Some((_, a)) = part.solid.names().looks.iter().find(|(f, _)| f == face)
     {
         return (*a, Source::Part);
     }
@@ -251,13 +251,13 @@ pub fn has_face_overrides(
     props
         .iter()
         .any(|p| p.part == part.id && !p.faces.is_empty())
-        || (!part.solid.looks.is_empty()
+        || (!part.solid.names().looks.is_empty()
             && !props
                 .iter()
                 .any(|p| p.part == part.id && p.appearance.is_some()))
         || features
             .iter()
-            .any(|(f, _)| part.solid.faces.iter().any(|x| x.name.op == f.0))
+            .any(|(f, _)| part.solid.names().faces.iter().any(|x| x.name.op == f.0))
 }
 
 #[cfg(test)]

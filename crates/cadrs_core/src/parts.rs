@@ -22,6 +22,248 @@ use crate::ids::{FeatureId, PartId};
 use crate::rebuild;
 use crate::solid::Solid;
 
+/// A part's display solid: a solid, or one still to be made by moving another (an assembly's
+/// instance of a part: the part's solid and where the instance is).
+///
+/// It reads as the solid it stands for (`part.solid.faces`), and a placement is made the first
+/// time it is read that way. Until then it costs a pointer and a pose, not a copy of the
+/// part's geometry: an assembly of a hundred thousand instances made a hundred thousand
+/// copies, most of them never looked at (issue 400). What can be said without the copy is
+/// asked of the reference itself: its box ([`SolidRef::bounds`]), what it is a placement of
+/// ([`SolidRef::placement`]), and what doesn't depend on where it is ([`SolidRef::names`]).
+#[derive(Clone)]
+pub struct SolidRef(Repr);
+
+#[derive(Clone)]
+enum Repr {
+    Made(Arc<Solid>),
+    Placed(Arc<Placement>),
+}
+
+/// A solid to be made by moving another.
+struct Placement {
+    seed: Arc<Solid>,
+    pose: crate::assembly::Pose,
+    made: std::sync::OnceLock<Arc<Solid>>,
+    bounds: std::sync::OnceLock<Option<crate::solid::Bounds>>,
+}
+
+/// How many placements have been made into solids of their own since the program started
+/// (the benchmark's and the tests' check that looking at an assembly doesn't make them all).
+pub static PLACEMENTS_MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn trace_at() -> Option<usize> {
+    static AT: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
+    *AT.get_or_init(|| std::env::var("CADRS_PLACEMENT_TRACE").ok()?.parse().ok())
+}
+
+impl SolidRef {
+    pub fn new(solid: Arc<Solid>) -> Self {
+        Self(Repr::Made(solid))
+    }
+
+    /// `seed` moved by `pose`, made when first read ([`Solid::placed`]).
+    pub fn placed(seed: &Arc<Solid>, pose: &crate::assembly::Pose) -> Self {
+        Self(Repr::Placed(Arc::new(Placement {
+            seed: seed.clone(),
+            pose: *pose,
+            made: std::sync::OnceLock::new(),
+            bounds: std::sync::OnceLock::new(),
+        })))
+    }
+
+    /// The solid itself, shared (a placement is made).
+    pub fn as_arc(&self) -> &Arc<Solid> {
+        match &self.0 {
+            Repr::Made(s) => s,
+            Repr::Placed(p) => p.made.get_or_init(|| {
+                let n = PLACEMENTS_MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                // `CADRS_PLACEMENT_TRACE=<n>`: who made the n-th placement (what reads every
+                // instance of an assembly shows as the one that made the hundredth).
+                if trace_at() == Some(n + 1) {
+                    eprintln!(
+                        "placement {} made by:\n{}",
+                        n + 1,
+                        std::backtrace::Backtrace::force_capture()
+                    );
+                }
+                Arc::new(Solid::placed(&p.seed, &p.pose))
+            }),
+        }
+    }
+
+    /// [`Self::as_arc`], as a share of its own.
+    pub fn arc(&self) -> Arc<Solid> {
+        self.as_arc().clone()
+    }
+
+    /// The solid's `Arc`, to put another in its place or change it (a placement is made).
+    pub fn arc_mut(&mut self) -> &mut Arc<Solid> {
+        if let Repr::Placed(_) = &self.0 {
+            self.0 = Repr::Made(self.arc());
+        }
+        match &mut self.0 {
+            Repr::Made(s) => s,
+            Repr::Placed(_) => unreachable!("made above"),
+        }
+    }
+
+    /// The solid, to change: its own copy if it is shared (`Arc::make_mut`).
+    pub fn make_mut(&mut self) -> &mut Solid {
+        Arc::make_mut(self.arc_mut())
+    }
+
+    /// Whether it is a solid already (not a placement still to be made).
+    pub fn is_made(&self) -> bool {
+        match &self.0 {
+            Repr::Made(_) => true,
+            Repr::Placed(p) => p.made.get().is_some(),
+        }
+    }
+
+    /// What tells this reference from every other, the same for its copies: what the view
+    /// keeps a part's mesh and edges by.
+    pub fn key(&self) -> usize {
+        match &self.0 {
+            Repr::Made(s) => Arc::as_ptr(s) as usize,
+            Repr::Placed(p) => Arc::as_ptr(p) as usize,
+        }
+    }
+
+    /// Whether the two are one reference.
+    pub fn ptr_eq(&self, other: &SolidRef) -> bool {
+        match (&self.0, &other.0) {
+            (Repr::Made(a), Repr::Made(b)) => Arc::ptr_eq(a, b),
+            (Repr::Placed(a), Repr::Placed(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+
+    /// The solid it is a copy of and where the copy is: an assembly's placement (made or
+    /// not), or a pattern's copy ([`Solid::instance_of`]). The view draws such a part from
+    /// the other's mesh.
+    pub fn placement(&self) -> Option<(&Arc<Solid>, &crate::assembly::Pose)> {
+        match &self.0 {
+            Repr::Placed(p) => Some((&p.seed, &p.pose)),
+            Repr::Made(s) => s.instance_of.0.as_ref().map(|i| (&i.seed, &i.pose)),
+        }
+    }
+
+    /// A solid with this one's faces, edges and vertices by name, its connectors, pictures
+    /// and looks, as many of each: the solid itself, or for a placement not made the solid
+    /// it places. **Not where they are**: for what doesn't depend on the placement (a
+    /// face's name or kind, whether there are connectors), without making the copy.
+    pub fn names(&self) -> &Solid {
+        match &self.0 {
+            Repr::Made(s) => s,
+            Repr::Placed(p) => p.made.get().unwrap_or(&p.seed),
+        }
+    }
+
+    /// The box a pick asks first ([`Solid::pick_bounds`], kept by the solid from its first
+    /// use), without making a placement.
+    pub fn pick_bounds(&self) -> Option<crate::solid::Bounds> {
+        match &self.0 {
+            Repr::Made(s) => s.pick_bounds(),
+            Repr::Placed(_) => self.bounds(),
+        }
+    }
+
+    /// Every point of its mesh, where it is, without making a placement.
+    pub fn for_each_point(&self, mut f: impl FnMut(cadrs_sketch::Vec3)) {
+        match &self.0 {
+            Repr::Placed(p) if p.made.get().is_none() => {
+                p.seed.positions.iter().for_each(|q| f(p.pose.apply(*q)))
+            }
+            _ => self.as_arc().positions.iter().for_each(|q| f(*q)),
+        }
+    }
+
+    /// The box around it, where it is, without making a placement: the placed solid's own
+    /// box (every point of the solid it places, moved).
+    pub fn bounds(&self) -> Option<crate::solid::Bounds> {
+        match &self.0 {
+            // (Worked out each time, as a solid's own is: one changed in place has no stale
+            // box. A placement's is kept: what it places is never changed.)
+            Repr::Made(s) => s.bounds(),
+            Repr::Placed(p) => *p.bounds.get_or_init(|| {
+                let mut points = p.seed.positions.iter().map(|q| p.pose.apply(*q));
+                let first = points.next()?;
+                Some(points.fold((first, first), |(mut lo, mut hi), q| {
+                    for i in 0..3 {
+                        lo[i] = lo[i].min(q[i]);
+                        hi[i] = hi[i].max(q[i]);
+                    }
+                    (lo, hi)
+                }))
+            }),
+        }
+    }
+}
+
+impl std::ops::Deref for SolidRef {
+    type Target = Solid;
+    fn deref(&self) -> &Solid {
+        self.as_arc()
+    }
+}
+
+impl From<Arc<Solid>> for SolidRef {
+    fn from(solid: Arc<Solid>) -> Self {
+        Self::new(solid)
+    }
+}
+
+impl From<Solid> for SolidRef {
+    fn from(solid: Solid) -> Self {
+        Self::new(Arc::new(solid))
+    }
+}
+
+impl Default for SolidRef {
+    fn default() -> Self {
+        Solid::default().into()
+    }
+}
+
+impl std::fmt::Debug for SolidRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.0 {
+            Repr::Placed(p) if p.made.get().is_none() => {
+                write!(f, "a placement at {:?}", p.pose)
+            }
+            _ => self.as_arc().fmt(f),
+        }
+    }
+}
+
+impl PartialEq for SolidRef {
+    fn eq(&self, other: &Self) -> bool {
+        if self.ptr_eq(other) {
+            return true;
+        }
+        // Two placements of one solid: the same where their poses are (without making them).
+        if let (Repr::Placed(a), Repr::Placed(b)) = (&self.0, &other.0)
+            && Arc::ptr_eq(&a.seed, &b.seed)
+        {
+            return a.pose == b.pose;
+        }
+        **self == **other
+    }
+}
+
+impl Serialize for SolidRef {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        (**self).serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for SolidRef {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Solid::deserialize(deserializer).map(Into::into)
+    }
+}
+
 /// A solid part or a surface (the Parts list's groups, PS2.8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PartKind {
@@ -43,8 +285,9 @@ pub struct Part {
     /// 8-colour palette (PS9.1, [`crate::appearance::palette`]), so it keeps its colour when
     /// another part is deleted.
     pub palette: u32,
-    /// Its display mesh (shared with the rebuild cache).
-    pub solid: Arc<Solid>,
+    /// Its display mesh (shared with the rebuild cache; for an assembly's instance, a
+    /// placement of its part's, made when read: [`SolidRef`]).
+    pub solid: SolidRef,
     /// Volume, area and centroid from the exact geometry (`None` without a kernel).
     pub mass: Option<cadrs_kernel::MassProperties>,
     /// Every feature that made or changed it, in order.

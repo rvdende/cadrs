@@ -327,7 +327,7 @@ pub fn solid_of(
     let (pose, element, part) = super::occurrence_source(doc, parts, i)?;
     let pose = parts.preview.get(&i).copied().unwrap_or(pose);
     let b = parts.build(&doc.doc, element)?;
-    Some((pose, b.part(part)?.solid.clone()))
+    Some((pose, b.part(part)?.solid.arc()))
 }
 
 /// A connector's frame in the assembly (its instance's placement now; the Origin at the
@@ -457,11 +457,11 @@ pub fn explicit_connectors(
         let b = parts
             .build_within(&doc.doc, element, Some(std::time::Duration::ZERO))
             .0?;
-        Some((pose, b.part(part)?.solid.clone()))
+        Some((pose, b.part(part)?.solid.arc()))
     };
     let mut out = Vec::new();
     for p in &cache.parts {
-        if cache.is_hidden(p.id) || p.solid.connectors.is_empty() {
+        if p.solid.names().connectors.is_empty() || cache.is_hidden(p.id) {
             continue;
         }
         let i = super::occurrence_of(p.id);

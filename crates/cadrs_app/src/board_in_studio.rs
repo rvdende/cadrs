@@ -1827,9 +1827,7 @@ fn sync_drag_ghosts(
         .filter(|(pid, (ptr, _))| {
             changed
                 && !moved.iter().any(|m| m.0 == **pid)
-                && cache
-                    .part(**pid)
-                    .is_some_and(|p| std::sync::Arc::as_ptr(&p.solid) as usize == *ptr)
+                && cache.part(**pid).is_some_and(|p| p.solid.key() == *ptr)
                 && host.is_some()
         })
         .map(|(p, _)| *p)
@@ -1863,9 +1861,7 @@ fn sync_drag_ghosts(
         let Some(part) = world.resource::<PartCache>().part(*pid).cloned() else {
             continue;
         };
-        ghosts
-            .parts
-            .insert(*pid, (std::sync::Arc::as_ptr(&part.solid) as usize, *fp));
+        ghosts.parts.insert(*pid, (part.solid.key(), *fp));
         // Drawn as the part is (its faces' colours, the parts' shading).
         let bases = world.resource::<PartCache>().bases(&part);
         let mesh = world

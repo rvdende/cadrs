@@ -766,7 +766,9 @@ pub fn instance_parts(
 /// and pose are the same again is the same `Arc` (a drag moves a few instances of many; the view
 /// keeps the others' meshes and edges, which it knows by their solid).
 #[derive(Debug, Default)]
-pub struct PlacedSolids(std::collections::HashMap<PartId, (Arc<Solid>, Pose, Arc<Solid>)>);
+pub struct PlacedSolids(
+    std::collections::HashMap<PartId, (Arc<Solid>, Pose, crate::parts::SolidRef)>,
+);
 
 /// `build_of` asked once per source studio: it may be dear (the app's checks that a build is
 /// current by comparing the studio's features), and an assembly has many occurrences of few
@@ -827,13 +829,13 @@ pub fn instance_parts_placed(
             kind: src.kind,
             palette: src.palette,
             solid: {
+                // (A placement, made into a solid of its own only when something reads it.)
+                let seed = src.solid.arc();
                 let solid = match last.remove(&id) {
-                    Some((from, pose, s)) if Arc::ptr_eq(&from, &src.solid) && pose == o.pose => s,
-                    _ => Arc::new(Solid::placed(&src.solid, &o.pose)),
+                    Some((from, pose, s)) if Arc::ptr_eq(&from, &seed) && pose == o.pose => s,
+                    _ => crate::parts::SolidRef::placed(&seed, &o.pose),
                 };
-                placed
-                    .0
-                    .insert(id, (src.solid.clone(), o.pose, solid.clone()));
+                placed.0.insert(id, (seed, o.pose, solid.clone()));
                 solid
             },
             mass: src.mass.as_ref().map(|m| transform_mass(m, &o.pose)),
@@ -860,7 +862,7 @@ pub fn source_solids(
             && let Some(b) = build_of(inst.source.element())
             && let Some(p) = b.part(part)
         {
-            out.insert(inst.id, p.solid.clone());
+            out.insert(inst.id, p.solid.arc());
         }
     }
     out
@@ -880,7 +882,7 @@ pub fn occurrence_solids(
         if let Some(b) = build_of(o.element)
             && let Some(p) = b.part(o.part)
         {
-            out.insert(o.id, p.solid.clone());
+            out.insert(o.id, p.solid.arc());
         }
     }
     out

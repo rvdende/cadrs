@@ -347,9 +347,11 @@ impl Rebuilder {
             let (one, names) = (skipped.len() == 1, skipped.join(", "));
             // Nothing but components picked: nothing changed, which is a failure.
             let unchanged = o.state.parts.len() == state.parts.len()
-                && o.state.parts.iter().zip(&state.parts).all(|(a, b)| {
-                    a.part.id == b.part.id && Arc::ptr_eq(&a.part.solid, &b.part.solid)
-                });
+                && o.state
+                    .parts
+                    .iter()
+                    .zip(&state.parts)
+                    .all(|(a, b)| a.part.id == b.part.id && a.part.solid.ptr_eq(&b.part.solid));
             if o.error.is_some() || unchanged {
                 o.error = Some(if one {
                     format!(
@@ -957,7 +959,7 @@ type Changed<'a> = (PartId, Option<&'a PartState>, Option<&'a PartState>);
 #[cfg(feature = "brep")]
 fn same_part(x: &PartState, y: &PartState) -> bool {
     x.body == y.body
-        && Arc::ptr_eq(&x.part.solid, &y.part.solid)
+        && x.part.solid.ptr_eq(&y.part.solid)
         && Arc::ptr_eq(&x.names, &y.names)
         && x.part.name == y.part.name
 }
@@ -1895,16 +1897,16 @@ impl Rebuilder {
             let Some(connectors) = owned.remove(&p.id) else {
                 continue;
             };
-            let at = Arc::as_ptr(&p.solid) as usize;
+            let at = p.solid.key();
             let with = match self.with_connectors.remove(&at) {
                 Some((base, c, with, _)) if c == connectors => (base, c, with, generation),
                 _ => {
                     let mut with = (*p.solid).clone();
                     with.connectors.extend(connectors.iter().copied());
-                    (p.solid.clone(), connectors, Arc::new(with), generation)
+                    (p.solid.arc(), connectors, Arc::new(with), generation)
                 }
             };
-            p.solid = with.2.clone();
+            p.solid = with.2.clone().into();
             self.with_connectors.insert(at, with);
         }
         self.with_connectors
@@ -2411,7 +2413,7 @@ impl Rebuilder {
                     continue;
                 };
                 let mut q = p.clone();
-                q.solid = Arc::new(crate::assembly::transform_solid(&p.solid, &o.pose));
+                q.solid = Arc::new(crate::assembly::transform_solid(&p.solid, &o.pose)).into();
                 // The triangles shade a shaded view, and give every assembly view the depths
                 // that check its edges' visibility (`hide_occluded_pieces`).
                 let shaded =
@@ -3665,7 +3667,7 @@ mod kernel_ops {
                         p.body = Some(piece.body);
                         p.names = names;
                         let part = p.part_mut();
-                        part.solid = Arc::new(solid);
+                        part.solid = Arc::new(solid).into();
                         part.mass = Some(mass);
                         if !part.features.contains(&id) {
                             part.features.push(id);
@@ -3689,7 +3691,7 @@ mod kernel_ops {
                                 name,
                                 kind,
                                 palette: next.next_part + next.next_surface - 1,
-                                solid: Arc::new(solid),
+                                solid: Arc::new(solid).into(),
                                 mass: Some(mass),
                                 features: vec![id],
                                 source: None,

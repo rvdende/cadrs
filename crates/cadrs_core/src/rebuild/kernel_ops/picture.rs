@@ -60,7 +60,7 @@ impl Rebuilder {
         let st = Arc::make_mut(&mut out.state);
         for p in st.parts.iter_mut().filter(|p| p.part.feature == id) {
             p.part_mut().name = x.stem();
-            Arc::make_mut(&mut p.part_mut().solid).images = vec![x.placement()];
+            p.part_mut().solid.make_mut().images = vec![x.placement()];
         }
         Ok(out)
     }

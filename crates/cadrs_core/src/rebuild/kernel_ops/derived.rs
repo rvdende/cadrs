@@ -158,7 +158,7 @@ impl Rebuilder {
                             id: pid,
                             feature: id,
                             name,
-                            solid: Arc::new(solid),
+                            solid: Arc::new(solid).into(),
                             mass: None,
                             features: vec![id],
                             source: None,
@@ -224,7 +224,7 @@ impl Rebuilder {
                         name,
                         kind: sp.part.kind,
                         palette: sp.part.palette,
-                        solid: Arc::new(solid),
+                        solid: Arc::new(solid).into(),
                         mass: Some(mass),
                         features: vec![id],
                         source: None,
@@ -535,7 +535,7 @@ impl Rebuilder {
                     name,
                     kind: PartKind::Solid,
                     palette,
-                    solid: Arc::new(solid),
+                    solid: Arc::new(solid).into(),
                     mass: Some(mass),
                     features: vec![id],
                     source: None,
@@ -563,11 +563,11 @@ impl Rebuilder {
             let before_parts: Vec<(PartId, Arc<crate::solid::Solid>)> = state
                 .parts
                 .iter()
-                .map(|p| (p.part.id, p.part.solid.clone()))
+                .map(|p| (p.part.id, p.part.solid.arc()))
                 .chain(earlier.iter().cloned())
                 .collect();
             if let Some(p) = next.parts.last() {
-                earlier.push((p.part.id, p.part.solid.clone()));
+                earlier.push((p.part.id, p.part.solid.arc()));
             }
             let frame = PlaneFrame {
                 origin: board3d::apply(&m, [0.0; 3]),
@@ -595,7 +595,7 @@ impl Rebuilder {
                         name,
                         kind: PartKind::Solid,
                         palette,
-                        solid,
+                        solid: solid.into(),
                         mass,
                         features: vec![id],
                         source: None,
@@ -626,7 +626,7 @@ impl Rebuilder {
                     next.parts
                         .iter()
                         .find(|p| p.part.id == b.part)
-                        .map(|p| (b.part, &p.part.solid))
+                        .map(|p| (b.part, p.part.solid.as_arc()))
                 })
                 .collect();
             if later.is_empty() {

@@ -104,7 +104,7 @@ impl Rebuilder {
             name: ps.part.name.clone(),
             kind: ps.part.kind,
             palette: ps.part.palette,
-            solid: Arc::new(crate::assembly::transform_solid(&ps.part.solid, &t.pose)),
+            solid: Arc::new(crate::assembly::transform_solid(&ps.part.solid, &t.pose)).into(),
             mass: None,
             features: vec![t.part],
             source: None,

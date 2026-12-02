@@ -935,7 +935,7 @@ fn load_machine(
         scene_parts.push(ScenePart {
             instance: o.id,
             name,
-            solid: part.solid.clone(),
+            solid: part.solid.arc(),
         });
         shown.push(Shown {
             instance: o.id,
@@ -1336,7 +1336,7 @@ pub(crate) mod tests {
                 Some(ScenePart {
                     instance: o.id,
                     name: cadrs_core::parts::display_name(p, studio.part_props()).to_string(),
-                    solid: p.solid.clone(),
+                    solid: p.solid.arc(),
                 })
             })
             .collect();

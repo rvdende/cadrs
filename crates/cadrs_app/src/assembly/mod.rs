@@ -766,7 +766,7 @@ pub fn update_assembly_parts(
                 .parts
                 .iter()
                 .find(|x| x.id == *p)
-                .map(|x| (x.id, x.solid.clone()))
+                .map(|x| (x.id, x.solid.arc()))
         };
         let comps: Vec<(PartId, Arc<cadrs_core::solid::Solid>)> = mine
             .footprints
@@ -777,7 +777,7 @@ pub fn update_assembly_parts(
             .parts
             .iter()
             .filter(|x| !ids.values().any(|v| *v == x.id))
-            .map(|x| (x.id, x.solid.clone()))
+            .map(|x| (x.id, x.solid.arc()))
             .collect();
         if let Some(frame) = mine.boards.first().map(|b| b.frame) {
             let c: Vec<(PartId, &Arc<cadrs_core::solid::Solid>)> =
@@ -1433,7 +1433,7 @@ mod live_tests {
             "a live drag regenerates nothing"
         );
         for (p, s) in cache.parts.iter().zip(&before) {
-            assert!(Arc::ptr_eq(&p.solid, s), "{}", p.name);
+            assert!(p.solid.ptr_eq(s), "{}", p.name);
         }
         let part = inst.id.part_id();
         assert_eq!(cache.moved.keys().collect::<Vec<_>>(), vec![&part]);

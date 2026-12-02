@@ -111,6 +111,7 @@ pub mod organization;
 pub mod pairing_ui;
 pub mod part_folders;
 pub mod part_shading;
+pub mod part_tree;
 pub mod parts;
 pub mod parts_list;
 pub mod pattern;

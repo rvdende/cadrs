@@ -317,6 +317,60 @@ mod tests {
         assert!(v < 40.0 * 40.0 * 8.0 - 1500.0, "{v}");
     }
 
+    /// Issue 400: an assembly's parts are placements of their parts' solids, made into
+    /// solids of their own only when read; their boxes, their names and what they place are
+    /// known without.
+    #[test]
+    fn an_assemblys_parts_are_placements_until_they_are_read() {
+        use crate::parts::SolidRef;
+        let doc = document(Spec::flat(60));
+        let built = crate::rebuild::build(doc.element(PARTS).unwrap().features());
+        let asm = &doc.element(ASSEMBLY).unwrap().assembly;
+        let (parts, _) = crate::assembly::instance_parts(&doc, asm, |_| Some(built.clone()));
+        assert_eq!(parts.len(), 60);
+        assert!(parts.iter().all(|p| !p.solid.is_made()));
+        for (i, p) in parts.iter().enumerate() {
+            let seed = &built.part(part(i % KINDS)).unwrap().solid;
+            // What it places, and where.
+            let (of, pose) = p.solid.placement().expect("a placement");
+            assert!(std::sync::Arc::ptr_eq(of, seed.as_arc()));
+            assert_eq!(pose.translation, cell(i, 60));
+            // Its faces by name, as its part's.
+            assert_eq!(p.solid.names().faces.len(), seed.faces.len());
+            assert!(!p.solid.is_made(), "names() made instance {i}");
+        }
+        // The box of a placement is the box of the solid it would be made into; so are its
+        // points.
+        let p = &parts[7];
+        let boxed = p.solid.bounds().unwrap();
+        let mut points = Vec::new();
+        p.solid.for_each_point(|q| points.push(q));
+        assert!(!p.solid.is_made());
+        let made = SolidRef::from(crate::solid::Solid::placed(
+            p.solid.placement().unwrap().0,
+            p.solid.placement().unwrap().1,
+        ));
+        assert_eq!(Some(boxed), made.bounds());
+        assert_eq!(points, made.positions);
+        // Two placements of one solid at one place are the same; elsewhere they are not.
+        let again = SolidRef::placed(
+            p.solid.placement().unwrap().0,
+            p.solid.placement().unwrap().1,
+        );
+        assert!(p.solid == again && !p.solid.ptr_eq(&again));
+        assert!(parts[7].solid != parts[13].solid);
+        assert!(!p.solid.is_made() && !again.is_made());
+        // Read, it is the solid moved there, once.
+        assert_eq!(p.solid.positions, made.positions);
+        assert!(p.solid.is_made());
+        assert!(std::sync::Arc::ptr_eq(
+            p.solid.as_arc(),
+            p.solid.clone().as_arc()
+        ));
+        // The others are still placements.
+        assert_eq!(parts.iter().filter(|p| p.solid.is_made()).count(), 1);
+    }
+
     #[test]
     fn nested_shows_as_many_parts_from_few_instances() {
         let spec = Spec {

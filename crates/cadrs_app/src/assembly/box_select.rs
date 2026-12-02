@@ -310,7 +310,8 @@ mod tests {
                 solid: std::sync::Arc::new(Solid {
                     positions: vec![[x - 1.0, y - 1.0, 0.0], [x + 1.0, y + 1.0, 0.0]],
                     ..default()
-                }),
+                })
+                .into(),
             });
         }
         let existing = Pick::Part(PartId::new(FeatureId::new(), 0));

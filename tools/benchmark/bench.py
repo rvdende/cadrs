@@ -83,6 +83,7 @@ def scenario(commands, timeout, studio):
         'MeasureStart("idle")',
         "Wait(60)",
         "MeasureEnd",
+        'Custom("bench-made after open")',
         'MeasureStart("orbit")',
         f'PressWith("right", {view(0.35, 0.5)})',
     ]
@@ -96,7 +97,7 @@ def scenario(commands, timeout, studio):
         'MeasureStart("hover")',
     ]
     steps += [f"Hover({view(x, y)})" for x, y in moves(40, 0.3, 0.35, 0.7, 0.65)]
-    steps += ["MeasureEnd"]
+    steps += ["MeasureEnd", 'Custom("bench-made after hover")']
     if not studio:
         steps += [
             'MeasureStart("select")',
@@ -121,6 +122,7 @@ def scenario(commands, timeout, studio):
             "Wait(2)",
             "MeasureEnd",
             'ExpectValue("undo-steps", 0.0)',
+            'Custom("bench-made at the end")',
         ]
     body = "".join(f"        {s},\n" for s in steps)
     return f'Scenario(\n    start: Some("document"),\n    timeout: {timeout},\n    steps: [\n{body}    ],\n)\n'
@@ -169,6 +171,7 @@ def run(binary, work, label, commands, args, studio):
         os.set_blocking(fd, False)
         pending = b""
         over = False
+        reaped = None
         # Read what the app prints as it prints it (the bytes themselves: a line reader keeps
         # what it read ahead to itself), so a run that is stopped still says how far it got.
         while True:
@@ -182,7 +185,13 @@ def run(binary, work, label, commands, args, studio):
                 for line in lines:
                     take(line.decode("utf-8", "replace"), log)
                 continue
-            if chunk == b"" or proc.poll() is not None:
+            if chunk == b"":
+                break
+            # (Asked of the system directly, with what the process used: `poll` would reap it
+            # and lose that.)
+            pid, status, usage = os.wait4(proc.pid, os.WNOHANG)
+            if pid:
+                reaped = (status, usage)
                 break
             if time.time() - started > args.budget:
                 over = True
@@ -198,7 +207,7 @@ def run(binary, work, label, commands, args, studio):
         if pending:
             take(pending.decode("utf-8", "replace"), log)
         # This run's own peak (KiB on Linux), as the system counted it for the process.
-        _, status, usage = os.wait4(proc.pid, 0)
+        status, usage = reaped or os.wait4(proc.pid, 0)[1:]
         proc.returncode = os.waitstatus_to_exitcode(status)
     result["seconds"] = time.time() - started
     result["peak_rss_mb"] = usage.ru_maxrss / 1024

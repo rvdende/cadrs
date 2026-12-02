@@ -308,7 +308,7 @@ fn ghosted_bases(
         Some(first) if over.previews(part) && first.id != part.id => {
             let b = cache.bases(first).first().copied();
             match b {
-                Some(b) => vec![b; part.solid.faces.len()],
+                Some(b) => vec![b; part.solid.names().faces.len()],
                 None => cache.bases(part),
             }
         }
@@ -329,7 +329,7 @@ fn ghosted_bases(
         if cache.faint {
             base.alpha = FAINT_CHANGE_ALPHA;
         }
-        bases = vec![base; part.solid.faces.len()];
+        bases = vec![base; part.solid.names().faces.len()];
     }
     bases
 }
@@ -616,24 +616,15 @@ struct PartIndex {
     hidden: HashSet<PartId>,
 }
 
-/// The shown parts near a place on screen, as last asked for ([`PartCache::shown_near`]).
-#[derive(Debug)]
-struct Near {
-    /// The lists' versions and the cache's generation they were found at.
-    of: (u64, u64, u64),
-    view: ViewState,
-    offset: Vec2,
-    /// Every shown part whose box comes within this many px of `offset` is in `parts`.
-    reach: f32,
-    /// Their places in [`PartCache::parts`].
-    parts: std::sync::Arc<Vec<u32>>,
-}
+/// The tree of the shown parts' boxes ([`crate::part_tree`]) and what it was built from: the
+/// lists' versions and the cache's generation.
+type ShownTree = Option<((u64, u64, u64), std::sync::Arc<crate::part_tree::PartTree>)>;
 
 /// The parts of the active Part Studio, regenerated when its features change.
 #[derive(Resource, Default)]
 pub struct PartCache {
     index: std::sync::RwLock<PartIndex>,
-    near: std::sync::Mutex<Option<Near>>,
+    tree: std::sync::Mutex<ShownTree>,
     key: Option<(ElementId, Vec<Feature>, PartOverride, ActiveKey)>,
     pending: Option<PendingRebuild>,
     /// The rebuild a newer one replaced while it ran: its parts show when it finishes before
@@ -1037,62 +1028,123 @@ impl PartCache {
         self.parts.iter().filter(|p| !self.is_hidden(p.id))
     }
 
+    /// The points a view is fitted to: every point of the shown parts' meshes, or in a big
+    /// scene the corners of their boxes (a fit to a hundred thousand parts' every point is no
+    /// closer than one to their boxes, and reading the points made a solid of every placement).
+    pub fn shown_points(&self) -> Vec<Vec3> {
+        let many = self.parts.len() > EDGE_LOD_FROM;
+        let mut out = Vec::new();
+        for p in self.shown() {
+            if many {
+                if let Some((lo, hi)) = p.solid.bounds() {
+                    out.extend((0..8).map(|k| {
+                        let c = |i: usize| if k >> i & 1 == 0 { lo[i] } else { hi[i] };
+                        Vec3::new(c(0) as f32, c(1) as f32, c(2) as f32)
+                    }));
+                }
+            } else {
+                p.solid.for_each_point(|q| out.push(v3(q)));
+            }
+        }
+        out
+    }
+
+    /// The tree of the shown parts' boxes, made again when the parts or what is shown change.
+    fn shown_tree(&self) -> std::sync::Arc<crate::part_tree::PartTree> {
+        let of = (self.parts.version(), self.props.version(), self.generation);
+        let mut tree = self.tree.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((key, t)) = tree.as_ref()
+            && *key == of
+        {
+            return t.clone();
+        }
+        let built = std::sync::Arc::new(crate::part_tree::PartTree::build(
+            self.parts
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| !self.is_hidden(p.id))
+                .filter_map(|(i, p)| Some((i as u32, p.solid.pick_bounds()?)))
+                .collect(),
+        ));
+        *tree = Some((of, built.clone()));
+        built
+    }
+
+    /// The shown parts whose boxes pass `test` ([`crate::part_tree::PartTree::passing`]), in
+    /// the parts' order.
+    fn shown_passing(
+        &self,
+        test: impl Fn(&cadrs_core::solid::Bounds) -> bool,
+    ) -> std::vec::IntoIter<&Part> {
+        let mut at = self.shown_tree().passing(test);
+        at.sort_unstable();
+        at.into_iter()
+            .filter_map(|i| self.parts.get(i as usize))
+            .collect::<Vec<_>>()
+            .into_iter()
+    }
+
     /// The shown parts whose boxes come within `px` of a screen offset: what a pick there can
-    /// land on. One pointer position is asked about several times over (a vertex, an edge, a
-    /// face, whether each is in view), each going through every part; the parts near it are
-    /// found once, a little wider than asked, and kept while the view and the parts stay
-    /// (issue 400).
+    /// land on, found through the tree of their boxes.
     pub fn shown_near(
         &self,
         view: &ViewState,
         offset: Vec2,
         px: f32,
     ) -> impl Iterator<Item = &Part> + use<'_> {
-        /// How much further than asked the parts are gathered (px): the next asks, a few
-        /// pixels away, are answered from the same parts.
-        const WIDER: f32 = 24.0;
-        let of = (self.parts.version(), self.props.version(), self.generation);
-        let mut near = self.near.lock().unwrap_or_else(|e| e.into_inner());
-        let kept = near
-            .as_ref()
-            .filter(|n| n.of == of && n.view == *view && n.offset.distance(offset) + px <= n.reach);
-        let parts = match kept {
-            Some(n) => n.parts.clone(),
-            None => {
-                // In perspective a box's place on screen is only roughly known (its near
-                // corner is drawn larger and further out than its middle): every shown part
-                // then, as before, rather than a pick that misses one.
-                let reach = if view.perspective {
-                    f32::INFINITY
-                } else {
-                    px + WIDER
-                };
-                let parts: std::sync::Arc<Vec<u32>> = std::sync::Arc::new(
-                    self.parts
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, p)| {
-                            !self.is_hidden(p.id)
-                                && (reach.is_infinite()
-                                    || p.solid
-                                        .pick_bounds()
-                                        .is_some_and(|b| near_on_screen(view, &b, offset, reach)))
-                        })
-                        .map(|(i, _)| i as u32)
-                        .collect(),
-                );
-                *near = Some(Near {
-                    of,
-                    view: *view,
-                    offset,
-                    reach,
-                    parts: parts.clone(),
-                });
-                parts
-            }
+        let view = *view;
+        self.shown_passing(move |b| near_on_screen(&view, b, offset, px))
+    }
+
+    /// The shown parts the line from `o` along `d` passes through the boxes of, with where it
+    /// enters each (the distance along `d`), nearest first: a pick takes them in turn and
+    /// stops at the first hit nearer than the next one's box.
+    pub fn shown_along(&self, o: Vec3, d: Vec3) -> Vec<(&Part, f32)> {
+        let (o, d) = (to64(o), to64(d));
+        let mut out: Vec<(&Part, f32)> = self
+            .shown_passing(|b| cadrs_core::solid::line_hits_box(o, d, b))
+            .filter_map(|p| {
+                let enters = crate::part_tree::line_enters(o, d, &p.solid.pick_bounds()?)?;
+                Some((p, enters as f32))
+            })
+            .collect();
+        out.sort_by(|a, b| a.1.total_cmp(&b.1));
+        out
+    }
+
+    /// In a big scene, how far along the pick ray at `offset` an edge or vertex may be and
+    /// still be picked: as far as the first opaque face under the pointer (`None`: no limit,
+    /// a scene that isn't big, or nothing there). A dense assembly has hundreds of parts
+    /// behind the one under the pointer and within a few pixels of it; all of them were read
+    /// to find that the nearest one hides them.
+    fn pick_reach(&self, view: &ViewState, offset: Vec2) -> Option<f32> {
+        if self.parts.len() <= EDGE_LOD_FROM || !self.ghost.is_empty() || self.section.is_some() {
+            return None;
+        }
+        pick_opaque_face(self, view, offset, None).map(|(.., t)| t)
+    }
+
+    /// [`Self::pickable_near`], of the parts no further than [`Self::pick_reach`]: those whose
+    /// boxes (grown by the pick's radius) the pick ray enters before it.
+    pub fn pickable_in_reach(
+        &self,
+        view: &ViewState,
+        offset: Vec2,
+        px: f32,
+    ) -> Box<dyn Iterator<Item = &Part> + '_> {
+        let Some(reach) = self.pick_reach(view, offset) else {
+            return self.pickable_near(view, offset, px);
         };
-        drop(near);
-        (0..parts.len()).filter_map(move |k| self.parts.get(parts[k] as usize))
+        let (o, d) = view.ray(offset);
+        let (o, d) = (to64(o), to64(d));
+        // (In perspective a pixel is wider further off: the radius at the reach's distance.)
+        let r = (px * view.scale) as f64 * 2.0;
+        Box::new(self.pickable_near(view, offset, px).filter(move |p| {
+            p.solid.pick_bounds().is_none_or(|(lo, hi)| {
+                let grown = (lo.map(|c| c - r), hi.map(|c| c + r));
+                crate::part_tree::line_enters(o, d, &grown).is_none_or(|t| t as f32 <= reach)
+            })
+        }))
     }
 
     /// [`Self::pickable`], of the parts near a screen offset ([`Self::shown_near`]).
@@ -1286,7 +1338,7 @@ impl PartCache {
                 Some(p) => cadrs_core::appearance::part_appearance(p, &self.props_now()),
                 None => cadrs_core::appearance::palette(self.parts.len() as u32),
             };
-            return vec![FaceBase::of(a); part.solid.faces.len()];
+            return vec![FaceBase::of(a); part.solid.names().faces.len()];
         }
         if let Some(t) = self.tints.get(&part.id) {
             let alpha = if self.transparent.contains(&part.id) {
@@ -1294,7 +1346,7 @@ impl PartCache {
             } else {
                 t.alpha
             };
-            return vec![FaceBase { alpha, ..*t }; part.solid.faces.len()];
+            return vec![FaceBase { alpha, ..*t }; part.solid.names().faces.len()];
         }
         // (Without a live preview, the part's own settings: see [`Self::props_for`].)
         let mut bases = match self.looks_now() {
@@ -1449,9 +1501,11 @@ impl PartCache {
     /// errors, times and a dialog's stage wait for the finished build, [`Self::apply`]).
     fn apply_partial(&mut self, parts: &[Part]) {
         let same = self.parts.len() == parts.len()
-            && self.parts.iter().zip(parts).all(|(a, b)| {
-                a.id == b.id && a.name == b.name && std::sync::Arc::ptr_eq(&a.solid, &b.solid)
-            });
+            && self
+                .parts
+                .iter()
+                .zip(parts)
+                .all(|(a, b)| a.id == b.id && a.name == b.name && a.solid.ptr_eq(&b.solid));
         if same {
             return;
         }
@@ -1492,15 +1546,17 @@ impl PartCache {
             None => (build.parts.clone(), Vec::new()),
         };
         let same = self.parts.len() == parts.len()
-            && self.parts.iter().zip(&parts).all(|(a, b)| {
-                a.id == b.id && a.name == b.name && std::sync::Arc::ptr_eq(&a.solid, &b.solid)
-            })
+            && self
+                .parts
+                .iter()
+                .zip(&parts)
+                .all(|(a, b)| a.id == b.id && a.name == b.name && a.solid.ptr_eq(&b.solid))
             && self.tool.len() == tool.len()
             && self
                 .tool
                 .iter()
                 .zip(&tool)
-                .all(|(a, b)| std::sync::Arc::ptr_eq(&a.solid, &b.solid));
+                .all(|(a, b)| a.solid.ptr_eq(&b.solid));
         if !same {
             self.generation += 1;
             self.bounds = parts.iter().filter_map(|p| p.solid.bounds()).collect();
@@ -1605,7 +1661,7 @@ pub(crate) fn stage_bodies(f: FeatureId, st: &cadrs_core::rebuild::Stage, top: u
             name: String::new(),
             kind: cadrs_core::parts::PartKind::Solid,
             palette: 0,
-            solid: solid.clone(),
+            solid: solid.clone().into(),
             mass: None,
             features: vec![f],
             source: None,
@@ -2263,7 +2319,9 @@ pub fn face_bases(
     props: &[cadrs_core::PartProps],
     features: &[(FeatureId, cadrs_core::Appearance)],
 ) -> Vec<FaceBase> {
+    // (A face's colour goes by its name, the same wherever the part is placed.)
     part.solid
+        .names()
         .faces
         .iter()
         .map(|f| {
@@ -2936,6 +2994,43 @@ pub struct LinesCache {
     simplified: HashMap<usize, (i32, Polylines)>,
     /// Each part's box (its edges' points).
     bounds: HashMap<usize, (Vec3, Vec3)>,
+    /// The silhouettes of a part that placements are of, in its own coordinates, by its solid
+    /// and the side it is seen from there.
+    seed_silhouettes: HashMap<(usize, [i32; 3]), Polylines>,
+}
+
+/// For a part that is an assembly's placement not yet made into a solid of its own: the part
+/// it places (in its own coordinates), the direction `back` in those coordinates, and the way
+/// from them to where the placement is. Its lines are worked out there, once for every
+/// placement turned the same way, and moved into place.
+fn unplaced(part: &Part, back: Vec3) -> Option<(Part, Vec3, Mat4)> {
+    if part.solid.is_made() {
+        return None;
+    }
+    let (seed, pose) = part.solid.placement()?;
+    let to_world = pose_matrix(pose);
+    let local_back = to_world
+        .inverse()
+        .transform_vector3(back)
+        .normalize_or_zero();
+    Some((
+        Part {
+            solid: seed.clone().into(),
+            ..part.clone()
+        },
+        local_back,
+        to_world,
+    ))
+}
+
+/// Lines moved by `m`.
+fn moved_lines(lines: &[Vec<Vec3>], m: &Mat4) -> Polylines {
+    std::sync::Arc::new(
+        lines
+            .iter()
+            .map(|l| l.iter().map(|p| m.transform_point3(*p)).collect())
+            .collect(),
+    )
 }
 
 impl LinesCache {
@@ -2946,6 +3041,7 @@ impl LinesCache {
             self.scale = scale;
             self.lines.clear();
             self.silhouettes.clear();
+            self.seed_silhouettes.clear();
         }
         self.lines.retain(|(k, _), _| alive.contains(k));
         self.edges.retain(|(k, _), _| alive.contains(k));
@@ -2958,14 +3054,17 @@ impl LinesCache {
     /// moves, the one they have (simplifying a large assembly's edges again takes a frame or
     /// more); when it rests, the one the view asks for ([`edge_level`]).
     fn edge_level(&mut self, part: &Part, v: &ViewState, resting: bool) -> i32 {
-        let key = std::sync::Arc::as_ptr(&part.solid) as usize;
+        let key = part.solid.key();
         match self.simplified.get(&key) {
             Some((level, _)) if !resting => *level,
             _ => {
-                let bounds = *self
-                    .bounds
-                    .entry(key)
-                    .or_insert_with(|| edge_bounds(&part.solid));
+                let bounds = *self.bounds.entry(key).or_insert_with(|| {
+                    // (A placement not made: its box, which it has without being read.)
+                    match part.solid.bounds().filter(|_| !part.solid.is_made()) {
+                        Some((lo, hi)) => (v3(lo), v3(hi)),
+                        None => edge_bounds(&part.solid),
+                    }
+                });
                 edge_level(v, bounds)
             }
         }
@@ -2974,7 +3073,7 @@ impl LinesCache {
     /// A part's lines (edges and silhouettes) in the view `v`.
     fn lines(&mut self, part: &Part, v: &ViewState, cull: bool) -> Polylines {
         self.lines
-            .entry((std::sync::Arc::as_ptr(&part.solid) as usize, cull))
+            .entry((part.solid.key(), cull))
             .or_insert_with(|| std::sync::Arc::new(part_lines_culled(part, v, cull)))
             .clone()
     }
@@ -2982,9 +3081,16 @@ impl LinesCache {
     /// A part's edges ([`part_edge_lines`]) seen from `back`, simplified to `level`
     /// ([`edge_level`]).
     fn edges(&mut self, part: &Part, back: Vec3, cull: bool, level: i32) -> Polylines {
-        let key = (std::sync::Arc::as_ptr(&part.solid) as usize, cull);
+        let key = (part.solid.key(), cull);
         match self.edges.get(&key) {
             Some((seen, at, lines)) if *at == level && (!cull || *seen == back) => lines.clone(),
+            // A placement: its part's edges, kept under the part's own solid, moved.
+            _ if let Some((seed, local_back, to_world)) = unplaced(part, back) => {
+                let local = self.edges(&seed, local_back, cull, level);
+                let lines = moved_lines(&local, &to_world);
+                self.edges.insert(key, (back, level, lines.clone()));
+                lines
+            }
             _ => {
                 let simplified = match self.simplified.get(&key.0) {
                     Some((at, lines)) if *at == level => lines.clone(),
@@ -3008,10 +3114,27 @@ impl LinesCache {
     /// A part's silhouettes ([`part_silhouettes`]) at the kept view.
     fn silhouettes(&mut self, part: &Part) -> Polylines {
         let (back, scale) = (self.back, self.scale);
-        self.silhouettes
-            .entry(std::sync::Arc::as_ptr(&part.solid) as usize)
-            .or_insert_with(|| std::sync::Arc::new(part_silhouettes(part, back, scale)))
-            .clone()
+        if let Some(lines) = self.silhouettes.get(&part.solid.key()) {
+            return lines.clone();
+        }
+        let lines = match unplaced(part, back) {
+            // A placement: its part's silhouettes seen from the same side, moved. (Kept by
+            // the part's solid and that side: placements turned alike share them.)
+            Some((seed, local_back, to_world)) => {
+                let side = local_back.to_array().map(|c| (c * 1e4).round() as i32);
+                let local = self
+                    .seed_silhouettes
+                    .entry((seed.solid.key(), side))
+                    .or_insert_with(|| {
+                        std::sync::Arc::new(part_silhouettes(&seed, local_back, scale))
+                    })
+                    .clone();
+                moved_lines(&local, &to_world)
+            }
+            None => std::sync::Arc::new(part_silhouettes(part, back, scale)),
+        };
+        self.silhouettes.insert(part.solid.key(), lines.clone());
+        lines
     }
 }
 
@@ -3205,7 +3328,9 @@ fn part_edge_lines(
 
 /// Whether a part has silhouettes (curved faces' outlines, which follow the view).
 fn has_silhouettes(part: &Part) -> bool {
-    !part.solid.rulings.is_empty() || !part.solid.grids.is_empty()
+    // (As many of each wherever it is placed.)
+    let s = part.solid.names();
+    !s.rulings.is_empty() || !s.grids.is_empty()
 }
 
 /// The silhouettes of a part's curved faces seen from `back` at `scale` mm per pixel.
@@ -3324,7 +3449,7 @@ struct SharedMesh {
 const KEEP_TABS: usize = 4;
 
 struct StoredMesh {
-    solid: std::sync::Arc<cadrs_core::solid::Solid>,
+    solid: cadrs_core::SolidRef,
     preview: bool,
     bases: Vec<FaceBase>,
     handle: Handle<Mesh>,
@@ -3349,33 +3474,34 @@ impl PartMeshStore {
         bases: Vec<FaceBase>,
     ) -> (Handle<Mesh>, Option<Mat4>) {
         if let Some(m) = self.meshes.get(&(element, part.id))
-            && std::sync::Arc::ptr_eq(&m.solid, &part.solid)
+            && m.solid.ptr_eq(&part.solid)
             && m.preview == preview
             && m.bases == bases
         {
             return (m.handle.clone(), m.pose);
         }
-        let (handle, pose) = match &part.solid.instance_of.0 {
-            Some(inst) => {
+        // (Asked of the reference: a placement not yet made into a solid stays one.)
+        let (handle, pose) = match part.solid.placement() {
+            Some((seed_solid, seed_pose)) => {
                 let key = (
                     element,
-                    std::sync::Arc::as_ptr(&inst.seed) as usize,
+                    std::sync::Arc::as_ptr(seed_solid) as usize,
                     preview,
                 );
                 let handle = match self.shared.get(&key) {
-                    Some(s) if std::sync::Arc::ptr_eq(&s.seed, &inst.seed) && s.bases == bases => {
+                    Some(s) if std::sync::Arc::ptr_eq(&s.seed, seed_solid) && s.bases == bases => {
                         s.handle.clone()
                     }
                     _ => {
                         // The seed's mesh coloured as the copy is (its colours are its seed's,
                         // face by face, and the curvature turns with it).
                         let mut seed = part.clone();
-                        seed.solid = inst.seed.clone();
+                        seed.solid = seed_solid.clone().into();
                         let handle = meshes.add(part_base_mesh(&seed, preview, &bases));
                         self.shared.insert(
                             key,
                             SharedMesh {
-                                seed: inst.seed.clone(),
+                                seed: seed_solid.clone(),
                                 bases: bases.clone(),
                                 handle: handle.clone(),
                             },
@@ -3383,7 +3509,7 @@ impl PartMeshStore {
                         handle
                     }
                 };
-                (handle, Some(pose_matrix(&inst.pose)))
+                (handle, Some(pose_matrix(seed_pose)))
             }
             None => (meshes.add(part_base_mesh(part, preview, &bases)), None),
         };
@@ -3568,7 +3694,16 @@ fn sync_part_meshes(
     let element = doc.and_then(|d| d.active);
     // The faces that lie on another part's face (worked out again when the parts change).
     if shared.0 != cache.generation || cache.generation == 0 {
-        *shared = (cache.generation, shared_faces(cache.shown()));
+        // Not in a big scene: marking a face apart from its part's other copies gives that
+        // copy a mesh of its own, and finding them reads every part where it stands. What is
+        // lost is the stripes where two parts' faces lie in one plane over each other (parts
+        // run into each other); faces that meet back to back are never seen.
+        let faces = if cache.parts.len() > EDGE_LOD_FROM {
+            SharedFaces::default()
+        } else {
+            shared_faces(cache.shown())
+        };
+        *shared = (cache.generation, faces);
     }
     let mut have: HashMap<PartId, Entity> = HashMap::new();
     for (e, mut pm, mut mesh, mut mat) in &mut q {
@@ -3882,19 +4017,24 @@ fn shade_parts(
     }
     *last = Some(key);
     let element = doc.and_then(|d| d.active);
+    let face_parts: HashSet<PartId> = faces.0.iter().filter_map(|p| p.part()).collect();
     for (mut pm, mut mesh) in &mut q {
         let Some(part) = cache.drawn(pm.id) else {
             continue;
         };
         let sel = selected.contains(&part.id);
-        let picked: Vec<usize> = part
-            .solid
-            .faces
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| faces.0.contains(&Pick::Face(part.id, f.name)))
-            .map(|(i, _)| i)
-            .collect();
+        // (Only a part with a picked face is read for which of its faces they are.)
+        let picked: Vec<usize> = if face_parts.contains(&part.id) {
+            part.solid
+                .faces
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| faces.0.contains(&Pick::Face(part.id, f.name)))
+                .map(|(i, _)| i)
+                .collect()
+        } else {
+            Vec::new()
+        };
         // Only the parts whose colouring changes (writing every part's colours re-sent every
         // mesh to the GPU).
         let Some(stored) = store
@@ -4074,11 +4214,18 @@ fn draw_part_edges(
         ..*last
     };
     // (After the look above: on a frame with nothing new, the parts aren't gone through.)
+    // (With the solids that placements are of: their lines are kept under those.)
     let alive: HashSet<usize> = cache
         .parts
         .iter()
         .chain(cache.tool.iter())
-        .map(|p| std::sync::Arc::as_ptr(&p.solid) as usize)
+        .flat_map(|p| {
+            let seed = p
+                .solid
+                .placement()
+                .map(|(s, _)| std::sync::Arc::as_ptr(s) as usize);
+            std::iter::once(p.solid.key()).chain(seed)
+        })
         .collect();
     lines_cache.keep(back, view.view.scale, &alive);
     // In a big scene, the edges of a part too small on screen to show them, or outside the
@@ -4287,7 +4434,17 @@ fn draw_part_edges(
                         );
                     }
                 } else {
-                    free.push((part.solid.clone(), clip));
+                    // (Only a part that has free edges: a surface's. Which edges it has
+                    // doesn't depend on where it is placed.)
+                    if part
+                        .solid
+                        .names()
+                        .edges
+                        .iter()
+                        .any(|e| e.name.faces[0] == e.name.faces[1] && !e.smooth)
+                    {
+                        free.push((part.solid.arc(), clip));
+                    }
                 }
             }
         }
@@ -4310,6 +4467,11 @@ fn draw_part_edges(
             Vec::new()
         };
         // Hover and selection on the ghost while a dialog shows one (picks land there).
+        // (An untouched part is not read at all: an assembly's placement that nobody has
+        // looked at is not yet a solid of its own.)
+        if !touched {
+            continue;
+        }
         let hp = cache.picked_geometry(part);
         for (fi, face) in hp.solid.faces.iter().enumerate().take(only_touched) {
             let pick = Pick::Face(part.id, face.name);
@@ -4888,7 +5050,15 @@ fn tint_selection(
         (&hovered, INSTANCE_HOVER_TINT),
     ] {
         let mut positions: Vec<[f32; 3]> = Vec::new();
-        for part in cache.shown() {
+        // (The parts the picks are on, not every part: nothing to do for no picks.)
+        let mut on: Vec<PartId> = picks.iter().filter_map(|p| p.part()).collect();
+        on.sort_unstable();
+        on.dedup();
+        for part in on
+            .iter()
+            .filter_map(|id| cache.part(*id))
+            .filter(|p| !cache.is_hidden(p.id))
+        {
             for face in &part.solid.faces {
                 if !picks.contains(&Pick::Face(part.id, face.name)) {
                     continue;
@@ -5174,7 +5344,12 @@ pub fn pick_opaque_face(
 ) -> Option<(PartId, FaceName, f32)> {
     let (o, d) = view.ray(offset);
     let mut best: Option<(PartId, FaceName, f32)> = None;
-    for part in cache.shown_near(view, offset, 0.0) {
+    // Nearest box first; nothing behind a hit can be nearer than it (a section view cuts hits
+    // away, so there every part on the ray is asked).
+    for (part, enters) in cache.shown_along(o, d) {
+        if cache.section.is_none() && best.is_some_and(|(.., t)| t < enters) {
+            break;
+        }
         let clear = cache.transparent.contains(&part.id)
             || cadrs_core::appearance::part_appearance(part, cache.props_for(part)).alpha < 255;
         if clear {
@@ -5219,7 +5394,7 @@ pub fn pick_edge_skipping(
         Vec3,
         Option<cadrs_core::solid::EdgeCircle>,
     )> = Vec::new();
-    for part in cache.pickable_near(view, offset, EDGE_PICK_PX) {
+    for part in cache.pickable_in_reach(view, offset, EDGE_PICK_PX) {
         if !part
             .solid
             .pick_bounds()
@@ -5316,7 +5491,7 @@ pub fn pick_vertex(
     offset: Vec2,
 ) -> Option<(PartId, VertexName, f32)> {
     let mut near: Vec<(f32, PartId, VertexName, Vec3)> = cache
-        .pickable_near(view, offset, VERTEX_PICK_PX)
+        .pickable_in_reach(view, offset, VERTEX_PICK_PX)
         .filter(|part| {
             part.solid
                 .pick_bounds()
@@ -5431,7 +5606,26 @@ pub fn pick_face_preferring(
     };
     // The nearest hit, and its rank.
     let mut best: Option<(PartId, FaceName, f32, u8)> = None;
-    for part in cache.pickable_near(view, offset, 0.0) {
+    // Nearest box first: a part whose box starts further than the best hit (and than a face
+    // lying on it, [`SAME_DEPTH`]) can't have a nearer one. Not with a ghost (its parts are
+    // the ones picked) or a section view (which cuts hits away).
+    let ordered = cache.ghost.is_empty() && cache.section.is_none();
+    let candidates: Vec<(&Part, f32)> = if ordered {
+        cache
+            .shown_along(o, d)
+            .into_iter()
+            .filter(|(p, _)| !cache.unpickable.contains(&p.id))
+            .collect()
+    } else {
+        cache
+            .pickable_near(view, offset, 0.0)
+            .map(|p| (p, f32::NEG_INFINITY))
+            .collect()
+    };
+    for (part, enters) in candidates {
+        if best.is_some_and(|(.., t, _)| t + SAME_DEPTH < enters) {
+            break;
+        }
         if let Some((f, t)) = sectioned_hit(cache.section.as_ref(), part.id, o, d, |o| {
             part.solid
                 .pick_where(to64(o), to64(d), |f| Some(f.name.op) != skip)
@@ -5760,10 +5954,7 @@ pub fn edge_maker(features: &[Feature], edge: &EdgeName) -> cadrs_sketch::OpId {
 
 /// Every point of the parts (for zoom to fit).
 pub fn part_points(cache: &PartCache) -> Vec<Vec3> {
-    cache
-        .shown()
-        .flat_map(|p| p.solid.positions.iter().map(|q| v3(*q)))
-        .collect()
+    cache.shown_points()
 }
 
 /// The render layer parts are on (the main camera's).
@@ -6119,10 +6310,11 @@ mod tests {
         let near = extruded(circle, &[10.0]).remove(0);
         let mut far = near.clone();
         far.id = PartId::new(FeatureId::new(), 0);
-        far.solid = std::sync::Arc::new(cadrs_core::assembly::transform_solid(
+        far.solid = cadrs_core::assembly::transform_solid(
             &near.solid,
             &cadrs_core::assembly::Pose::translation([500.0, 0.0, 0.0]),
-        ));
+        )
+        .into();
         let mut cache = PartCache {
             parts: vec![near.clone(), far.clone()].into(),
             ..Default::default()
