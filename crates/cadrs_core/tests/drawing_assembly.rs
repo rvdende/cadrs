@@ -393,6 +393,39 @@ fn assembly_changes_mark_only_its_views() {
     )
     .unwrap();
     assert_eq!(cadrs_core::drawing_source::out_of_date(&doc, &d), vec![vid]);
+    h.undo(&mut doc).unwrap();
+    assert!(cadrs_core::drawing_source::out_of_date(&doc, &d).is_empty());
+    // A custom property of one of its parts (#267: a BOM column of one stayed as it was, and
+    // nothing said the drawing was out of date).
+    h.execute(
+        &mut doc,
+        &cadrs_core::properties::AddPropertyDefinition {
+            name: "Finish".into(),
+            kind: cadrs_core::properties::PropertyKind::Text,
+        },
+    )
+    .unwrap();
+    let finish = PropertyKey::Custom(doc.properties.definitions[0].id);
+    assert!(
+        cadrs_core::drawing_source::out_of_date(&doc, &d).is_empty(),
+        "a property nothing has a value of yet"
+    );
+    h.execute(
+        &mut doc,
+        &cadrs_core::properties::SetProperties {
+            owners: vec![cadrs_core::properties::PropertyOwner::Part {
+                element: ua::COMPONENTS,
+                part: ua::AXLE,
+            }],
+            values: vec![(
+                finish,
+                cadrs_core::properties::PropertyValue::Text("Anodized".into()),
+            )],
+            label: "Finish".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(cadrs_core::drawing_source::out_of_date(&doc, &d), vec![vid]);
     // An instance moved: out of date too.
     h.undo(&mut doc).unwrap();
     assert!(cadrs_core::drawing_source::out_of_date(&doc, &d).is_empty());
