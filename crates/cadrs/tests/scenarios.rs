@@ -1722,6 +1722,25 @@ fn scenario_course_td_documents_samples() {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_derived_import_file() {
+    run_scenario("derived_import_file");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_drawing_import_file() {
+    run_scenario("drawing_import_file");
+}
+
+// #265: Insert › Other documents › Import file…, a STEP into the library and placed.
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_insert_import_file() {
+    run_scenario("insert_import_file");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_course_td_documents_import() {
     run_scenario("course_td_documents_import");
 }

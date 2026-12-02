@@ -33,7 +33,8 @@ use nalgebra::{Point2, Point3, Unit, Vector3};
 use slotmap::Key;
 
 use crate::solid::{
-    EdgeCircle, EdgeEllipse, Ruling, Solid, SolidEdge, SolidFace, SolidVertex, SurfaceGrid,
+    EdgeCircle, EdgeEllipse, GridCover, Ruling, Solid, SolidEdge, SolidFace, SolidVertex,
+    SurfaceGrid,
 };
 
 /// The regions of one sketch an extrude uses (with their keys, [`crate::RegionRef::key`]), and
@@ -1031,7 +1032,15 @@ pub fn solid_of(
                         v.dedup();
                         v
                     };
-                    meridians(&mut out, face_index, gr, rv, p, &verts, &pos, &nrm);
+                    let tris: Vec<[usize; 3]> = fis
+                        .iter()
+                        .flat_map(|&fi| {
+                            face_tris[fi]
+                                .iter()
+                                .map(|&t| mesh.indices[t].map(|v| v as usize))
+                        })
+                        .collect();
+                    meridians(&mut out, face_index, gr, rv, p, &verts, &tris, &pos, &nrm);
                 }
             } else if !matches!(p, Piece::Line(..)) {
                 let verts: Vec<usize> = {
@@ -1463,6 +1472,7 @@ fn meridians(
     rv: Revolution,
     piece: &Piece,
     verts: &[usize],
+    tris: &[[usize; 3]],
     pos: &[Vec3],
     nrm: &[Vec3],
 ) {
@@ -1600,22 +1610,60 @@ fn meridians(
     let closed = full && angles.len() == n;
     if closed {
         angles.push(angles[0]);
+    } else if full {
+        // A whole turn with a gap: the face runs on through where the sweep started, so the
+        // angles past the gap come first, a turn back.
+        let first = angles.iter().position(|t| *t >= gap_hi - 1e-6);
+        if let Some(first) = first.filter(|_| gap_hi - gap_lo > 2.5 * step) {
+            angles.rotate_left(first);
+            let wrapped = angles.len() - first;
+            for t in &mut angles[..wrapped] {
+                *t -= TAU;
+            }
+        }
     }
     if !matches!(piece, Piece::Line(..)) {
         // A doubly curved face (a torus, a sphere): a grid of rows, one per angle, split where
         // the face has a gap.
+        // Where the face is on them: its triangles, by angle and by place along the profile.
+        let place = MeridianPlace::new(&profile, rv);
+        let at: std::collections::HashMap<usize, (Option<f64>, f64)> = verts
+            .iter()
+            .map(|&v| {
+                let (radius, along) = place.along(pos[v]);
+                // On the axis (a sphere's pole) a point has no angle of its own.
+                let t = (radius > 1e-9).then(|| rel(angle(pos[v])));
+                (v, (t, along))
+            })
+            .collect();
+        let cover = |first: f64, rows: &[Vec<(Vec3, Vec3)>]| {
+            grid_cover(
+                tris,
+                &at,
+                first,
+                step,
+                rows.len(),
+                profile.len(),
+                place.closed,
+            )
+        };
         let mut rows: Vec<Vec<(Vec3, Vec3)>> = Vec::new();
+        let mut first = angles[0];
         let mut prev: Option<f64> = None;
-        for &t in &angles {
-            let gap =
-                prev.is_some_and(|p| (t - p).abs() > 1.5 * step && !(closed && t == angles[0]));
+        for (k, &t) in angles.iter().enumerate() {
+            let again = closed && k + 1 == angles.len();
+            let gap = prev.is_some_and(|p| (t - p).abs() > 1.5 * step && !again);
             if gap && rows.len() > 1 {
                 out.grids.push(SurfaceGrid {
                     face: face_index,
+                    cover: cover(first, &rows),
                     rows: std::mem::take(&mut rows),
                 });
             } else if gap {
                 rows.clear();
+            }
+            if rows.is_empty() {
+                first = t;
             }
             prev = Some(t);
             let theta = rv.start + sign * t;
@@ -1629,31 +1677,324 @@ fn meridians(
         if rows.len() > 1 {
             out.grids.push(SurfaceGrid {
                 face: face_index,
+                cover: cover(first, &rows),
                 rows,
             });
         }
         return;
     }
-    for j in 0..profile.len() - 1 {
-        let (a, b) = (profile[j], profile[j + 1]);
-        let nm = normalize(add(a.1, b.1));
-        let mut run = out.rulings.last().map_or(0, |r| r.run + 1);
-        let mut prev: Option<f64> = None;
-        for &t in &angles {
-            if prev.is_some_and(|p| (t - p).abs() > 1.5 * step && !(closed && t == angles[0])) {
-                run += 1;
+    // A cone or cylinder: a ruling at each angle, as much of the profile's line as the face
+    // reaches there (a slot cut through leaves the rulings beside it short, or in two runs).
+    // Where the face is, as a grid's: the line in `PARTS` pieces, so a ruling's ends are found
+    // to a part in `PARTS * GridCover::SUB` of it.
+    const PARTS: usize = 32;
+    let (a, b) = (profile[0], profile[1]);
+    let nm = normalize(add(a.1, b.1));
+    let on_line = |u: f64| add(a.0, scale(sub(b.0, a.0), u));
+    let fine: Vec<(Vec3, Vec3)> = (0..=PARTS)
+        .map(|k| (on_line(k as f64 / PARTS as f64), nm))
+        .collect();
+    let place = MeridianPlace::new(&fine, rv);
+    let at: std::collections::HashMap<usize, (Option<f64>, f64)> = verts
+        .iter()
+        .map(|&v| {
+            let (radius, along) = place.along(pos[v]);
+            // On the axis (a cone's tip) a point has no angle of its own.
+            let t = (radius > 1e-9).then(|| rel(angle(pos[v])));
+            (v, (t, along))
+        })
+        .collect();
+    // Each angle's column of that grid (the angles are whole steps apart).
+    let first = angles[0];
+    let column = |k: usize| {
+        if closed && k + 1 == angles.len() {
+            n
+        } else {
+            ((angles[k] - first) / step).round() as usize
+        }
+    };
+    let columns = column(angles.len() - 1) + 1;
+    let cover = grid_cover(tris, &at, first, step, columns, PARTS + 1, false);
+    // The stretches of the line the face is on at a column, by its samples either side of the
+    // column: one where the face is whole, none where it isn't, two where a cut crosses the
+    // line and leaves it on both sides.
+    let stretches = |cover: &GridCover, x: usize| -> Vec<(f64, f64)> {
+        const SUB: usize = GridCover::SUB;
+        let samples = PARTS * SUB;
+        let edge = 0.5 / SUB as f64;
+        let on = |s: usize| {
+            let (j, v) = (s / SUB, (s % SUB) as f64 / SUB as f64 + edge);
+            (x > 0 && cover.at((x - 1) * PARTS + j, 1.0 - edge, v))
+                || (x + 1 < columns && cover.at(x * PARTS + j, edge, v))
+        };
+        let mut found = Vec::new();
+        let mut s = 0;
+        while s < samples {
+            if !on(s) {
+                s += 1;
+                continue;
             }
-            prev = Some(t);
-            let theta = rv.start + sign * t;
-            out.rulings.push(Ruling {
-                start: rv.turn_point(a.0, theta),
-                end: rv.turn_point(b.0, theta),
-                normal: rv.turn(nm, theta),
-                face: face_index,
-                run,
-            });
+            let from = s;
+            while s < samples && on(s) {
+                s += 1;
+            }
+            found.push((from as f64 / samples as f64, s as f64 / samples as f64));
+        }
+        found
+    };
+    // Rulings follow one another in a run where their stretches overlap from one angle to the
+    // next. Where a stretch splits in two, or two join, the ruling they share is in both runs,
+    // so a silhouette between it and either is found.
+    struct Run {
+        rulings: Vec<Ruling>,
+        /// The last ruling's stretch, while the next angle may still follow it.
+        open: Option<(f64, f64)>,
+    }
+    let mut runs: Vec<Run> = Vec::new();
+    let mut prev: Option<f64> = None;
+    for (k, &t) in angles.iter().enumerate() {
+        let again = closed && k + 1 == angles.len();
+        if prev.is_some_and(|p| (t - p).abs() > 1.5 * step && !again) {
+            runs.iter_mut().for_each(|r| r.open = None);
+        }
+        prev = Some(t);
+        let theta = rv.start + sign * t;
+        let ruling = |(lo, hi): (f64, f64)| Ruling {
+            start: rv.turn_point(on_line(lo), theta),
+            end: rv.turn_point(on_line(hi), theta),
+            normal: rv.turn(nm, theta),
+            face: face_index,
+            // Numbered once all are known.
+            run: 0,
+        };
+        let here = match &cover {
+            None => vec![(0.0, 1.0)],
+            Some(cover) => stretches(cover, column(k)),
+        };
+        let overlap = |a: (f64, f64), b: (f64, f64)| a.0 < b.1 && b.0 < a.1;
+        let before: Vec<Option<(f64, f64)>> = runs.iter().map(|r| r.open).collect();
+        let mut followed = vec![false; runs.len()];
+        for &s in &here {
+            let from: Vec<usize> = (0..before.len())
+                .filter(|i| before[*i].is_some_and(|b| overlap(b, s)))
+                .collect();
+            match from.iter().find(|i| !followed[**i]) {
+                Some(&i) => {
+                    followed[i] = true;
+                    runs[i].rulings.push(ruling(s));
+                    runs[i].open = Some(s);
+                }
+                None => {
+                    // A new run: from the ruling it split from, if there is one.
+                    let mut rulings: Vec<Ruling> = from
+                        .first()
+                        .and_then(|i| {
+                            let at = runs[*i].rulings.len() - 2;
+                            runs[*i].rulings.get(at).copied()
+                        })
+                        .into_iter()
+                        .collect();
+                    rulings.push(ruling(s));
+                    runs.push(Run {
+                        rulings,
+                        open: Some(s),
+                    });
+                }
+            }
+        }
+        // A run nothing followed ends: with the ruling it joined, if it met one.
+        for i in 0..before.len() {
+            if followed[i] {
+                continue;
+            }
+            if let Some(joined) = before[i].and_then(|b| here.iter().find(|s| overlap(b, **s))) {
+                runs[i].rulings.push(ruling(*joined));
+            }
+            runs[i].open = None;
         }
     }
+    let base = out.rulings.last().map_or(0, |r| r.run + 1);
+    for (i, run) in runs.into_iter().enumerate() {
+        out.rulings.extend(
+            run.rulings
+                .into_iter()
+                .map(|r| Ruling { run: base + i, ..r }),
+        );
+    }
+}
+
+/// Where a point of a revolved face is along the profile that swept it: the profile's points by
+/// their distance from the axis and their height along it, which turning leaves alone.
+struct MeridianPlace {
+    origin: Vec3,
+    axis: Vec3,
+    /// The profile's points: distance from the axis, height along it.
+    points: Vec<[f64; 2]>,
+    /// The profile ends where it starts (a whole circle: a torus's tube).
+    closed: bool,
+}
+
+impl MeridianPlace {
+    fn new(profile: &[(Vec3, Vec3)], rv: Revolution) -> Self {
+        let mut place = Self {
+            origin: rv.origin,
+            axis: rv.axis,
+            points: Vec::new(),
+            closed: false,
+        };
+        place.points = profile.iter().map(|(p, _)| place.flat(*p)).collect();
+        let (a, b) = (place.points[0], place.points[place.points.len() - 1]);
+        let size = place
+            .points
+            .iter()
+            .map(|p| (p[0] - a[0]).hypot(p[1] - a[1]))
+            .fold(0.0, f64::max);
+        place.closed = place.points.len() > 3 && (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-9 * size;
+        place
+    }
+
+    /// `p`'s distance from the axis and height along it.
+    fn flat(&self, p: Vec3) -> [f64; 2] {
+        let v = sub(p, self.origin);
+        let h = dot(v, self.axis);
+        let r = sub(v, scale(self.axis, h));
+        [dot(r, r).sqrt(), h]
+    }
+
+    /// `p`'s distance from the axis, and where it is along the profile: the index of the
+    /// profile's point there, with the fraction of the way to the next.
+    fn along(&self, p: Vec3) -> (f64, f64) {
+        let q = self.flat(p);
+        let mut best = (f64::INFINITY, 0.0);
+        for (j, w) in self.points.windows(2).enumerate() {
+            let (a, b) = (w[0], w[1]);
+            let (d, e) = ([b[0] - a[0], b[1] - a[1]], [q[0] - a[0], q[1] - a[1]]);
+            let len2 = d[0] * d[0] + d[1] * d[1];
+            let t = if len2 > 0.0 {
+                ((d[0] * e[0] + d[1] * e[1]) / len2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let off = (e[0] - d[0] * t).hypot(e[1] - d[1] * t);
+            if off < best.0 {
+                best = (off, j as f64 + t);
+            }
+        }
+        (q[0], best.1)
+    }
+}
+
+/// Where a revolved face is on the grid of its meridians ([`GridCover`]): `rows` meridians
+/// `step` apart from the angle `first`, each of `points` points. The face is its mesh's
+/// triangles `tris`, whose vertices are `at` an angle (none on the axis) and a place along the
+/// profile ([`MeridianPlace::along`]); a profile that is `closed` meets itself across its ends.
+/// `None` when the face covers all of the grid.
+fn grid_cover(
+    tris: &[[usize; 3]],
+    at: &std::collections::HashMap<usize, (Option<f64>, f64)>,
+    first: f64,
+    step: f64,
+    rows: usize,
+    points: usize,
+    closed: bool,
+) -> Option<GridCover> {
+    use std::f64::consts::TAU;
+    const SUB: usize = GridCover::SUB;
+    if rows < 2 || points < 2 {
+        return None;
+    }
+    let (wide, high) = (rows - 1, points - 1);
+    let mut bits = vec![0u64; wide * high];
+    // A turn, and once round a closed profile, in cells.
+    let turn = TAU / step;
+    let round = high as f64;
+    // A triangle on the grid (x across the rows, y along them, in cells) fills the samples
+    // inside it. Samples are at the middles of a cell's SUB by SUB squares.
+    let mut fill = |c: [[f64; 2]; 3]| {
+        let area =
+            (c[1][0] - c[0][0]) * (c[2][1] - c[0][1]) - (c[2][0] - c[0][0]) * (c[1][1] - c[0][1]);
+        if area.abs() < 1e-12 {
+            return;
+        }
+        let range = |x: usize, cells: usize| {
+            let lo = c.iter().map(|p| p[x]).fold(f64::INFINITY, f64::min);
+            let hi = c.iter().map(|p| p[x]).fold(f64::NEG_INFINITY, f64::max);
+            let top = (cells * SUB) as f64;
+            // (A sample on the triangle's side counts, however the side's place rounded.)
+            let from = (lo * SUB as f64 - 0.5 - 1e-6).ceil().clamp(0.0, top) as usize;
+            let to = ((hi * SUB as f64 - 0.5 + 1e-6).floor() + 1.0).clamp(0.0, top) as usize;
+            from..to
+        };
+        for i in range(0, wide) {
+            let x = (i as f64 + 0.5) / SUB as f64;
+            for j in range(1, high) {
+                let y = (j as f64 + 0.5) / SUB as f64;
+                // Inside, or on an edge (a sample on the edge two triangles share is in both).
+                let side = |a: [f64; 2], b: [f64; 2]| {
+                    ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) * area.signum()
+                };
+                if side(c[0], c[1]) >= -1e-9
+                    && side(c[1], c[2]) >= -1e-9
+                    && side(c[2], c[0]) >= -1e-9
+                {
+                    bits[(i / SUB) * high + j / SUB] |= 1 << ((i % SUB) * SUB + j % SUB);
+                }
+            }
+        }
+    };
+    for tri in tris {
+        let Some(v) = tri
+            .iter()
+            .map(|i| at.get(i).copied())
+            .collect::<Option<Vec<_>>>()
+        else {
+            continue;
+        };
+        // Its corners near one another: angles within half a turn of the first that has one,
+        // places round a closed profile within half of it.
+        let Some(t0) = v.iter().find_map(|p| p.0) else {
+            continue;
+        };
+        let x = |t: f64| {
+            let d = (t - t0 + TAU / 2.0).rem_euclid(TAU) - TAU / 2.0;
+            ((t0 - first).rem_euclid(TAU) + d) / step
+        };
+        let y = |along: f64| {
+            if closed {
+                v[0].1 + (along - v[0].1 + round / 2.0).rem_euclid(round) - round / 2.0
+            } else {
+                along
+            }
+        };
+        // A corner on the axis is at every angle: the triangle is there as wide as its other
+        // corners are apart.
+        let mut corners: Vec<[[f64; 2]; 3]> = Vec::new();
+        let on_axis: Vec<usize> = (0..3).filter(|k| v[*k].0.is_none()).collect();
+        match on_axis[..] {
+            [] => corners.push([0, 1, 2].map(|k| [x(v[k].0.unwrap_or(t0)), y(v[k].1)])),
+            [k] => {
+                let (a, b) = (v[(k + 1) % 3], v[(k + 2) % 3]);
+                let (xa, xb) = (x(a.0.unwrap_or(t0)), x(b.0.unwrap_or(t0)));
+                let pole = y(v[k].1);
+                corners.push([[xa, y(a.1)], [xb, y(b.1)], [xb, pole]]);
+                corners.push([[xa, y(a.1)], [xb, pole], [xa, pole]]);
+            }
+            _ => continue,
+        }
+        // And wherever else on the grid that is: a turn on, once more round the profile.
+        for c in corners {
+            for dx in [-turn, 0.0, turn] {
+                for dy in if closed {
+                    vec![-round, 0.0, round]
+                } else {
+                    vec![0.0]
+                } {
+                    fill(c.map(|p| [p[0] + dx, p[1] + dy]));
+                }
+            }
+        }
+    }
+    GridCover::from_samples(&bits)
 }
 
 /// Edges shorter than this (mm) are slivers: OCCT's fillet can leave one about 1e-6 mm long

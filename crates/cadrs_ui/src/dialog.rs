@@ -34,8 +34,10 @@ pub struct DialogPlugin;
 
 impl Plugin for DialogPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(on_close_button)
+        app.init_resource::<DialogOpen>()
+            .add_observer(on_close_button)
             .add_observer(on_dialog_close)
+            .add_systems(PreUpdate, note_dialog_open)
             .add_systems(
                 Update,
                 (stack_new_dialogs, close_on_escape, dismiss_toasts_on_open),
@@ -53,6 +55,20 @@ pub struct DialogClose {
 /// The root (backdrop) entity of a dialog.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct DialogRoot;
+
+/// True in the frames that began with a dialog open: the frame's keys are the dialog's. A tool
+/// under a dialog asks this, not whether a [`DialogRoot`] exists: the Esc that closes the
+/// dialog takes it away in the same frame, and a tool that ran after that would take the same
+/// Esc as its own (a file picker's Esc cancelling the Insert dialog under it, #265).
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct DialogOpen(pub bool);
+
+fn note_dialog_open(q: Query<(), With<DialogRoot>>, mut open: ResMut<DialogOpen>) {
+    let now = !q.is_empty();
+    if open.0 != now {
+        open.0 = now;
+    }
+}
 
 /// The ✕ button of a dialog; points at its root.
 #[derive(Component, Debug, Clone, Copy)]

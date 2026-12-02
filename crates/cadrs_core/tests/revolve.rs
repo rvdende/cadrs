@@ -298,6 +298,8 @@ fn revolve_types_and_torus() {
     let solid = &parts[0].solid;
     assert_eq!(solid.faces.len(), 1);
     assert_eq!(solid.grids.len(), 1);
+    // The face is all of its grid: nothing of its silhouette is left out.
+    assert!(solid.grids[0].cover.is_none());
     // Seen slightly off the axis, so the silhouettes don't run through the grid's own points.
     let v = {
         let (x, z): (f64, f64) = (0.01, 1.0);
@@ -321,6 +323,135 @@ fn revolve_types_and_torus() {
     }
     // Round both circles: a segment between every two of the 72 meridians.
     assert!(inner >= 2 * 72 && outer >= 2 * 72, "{inner} {outer}");
+
+    // A ball: a half disc of radius 10 about the centreline. Its face meets the axis at both
+    // poles, where a meridian's points are one point; it is all of its grid too, and seen from
+    // the side its outline is a whole circle of that radius.
+    let mut doc = Doc::new();
+    let s = doc.sketch(
+        PlaneRef::Front,
+        vec![
+            polygon(&[Vec2::new(0.0, 0.0), Vec2::new(0.0, 30.0)], true),
+            polygon(&[Vec2::new(0.0, 25.0), Vec2::new(0.0, 5.0)], false),
+            SketchOp::AddArc {
+                center: Vec2::new(0.0, 15.0),
+                start: Vec2::new(0.0, 5.0),
+                end: Vec2::new(0.0, 25.0),
+                construction: false,
+            },
+        ],
+    );
+    doc.revolve(revolve_of(
+        &doc,
+        s,
+        &[Vec2::new(5.0, 15.0)],
+        RevolveType::Full,
+        90.0,
+    ));
+    let parts = doc.parts();
+    close(volume(&parts[0]), 4.0 / 3.0 * PI * 1000.0, 1e-6);
+    let solid = &parts[0].solid;
+    assert_eq!(solid.grids.len(), 1);
+    assert!(solid.grids[0].cover.is_none());
+    let l = (1.0f64 + 0.01 * 0.01).sqrt();
+    let segs = solid.grids[0].silhouette([1.0 / l, 0.01 / l, 0.0]);
+    let length: f64 = segs
+        .iter()
+        .map(|[(a, _), (b, _)]| {
+            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+        })
+        .sum();
+    close(length, 2.0 * PI * 10.0, 0.2);
+}
+
+/// A revolved cone and cylinder a later feature cut into: their silhouettes are drawn from
+/// rulings, one at every 5°, and a ruling is as long as the face is there. A ring whose outside
+/// is a cone (r 12 at z 0 to r 8 at z 20) and whose bore is a cylinder (r 5), with a slot
+/// |x| < 3, y > 0 cut 10 mm up from its base: over the slot both faces start at z 10.
+#[test]
+fn rulings_of_a_cut_cone_and_cylinder_stop_at_the_cut() {
+    let mut doc = Doc::new();
+    let s = doc.sketch(
+        PlaneRef::Front,
+        vec![
+            polygon(&[v(0.0, 0.0), v(0.0, 30.0)], true),
+            polygon(
+                &[v(5.0, 0.0), v(12.0, 0.0), v(8.0, 20.0), v(5.0, 20.0)],
+                false,
+            ),
+        ],
+    );
+    doc.revolve(revolve_of(
+        &doc,
+        s,
+        &[v(7.0, 10.0)],
+        RevolveType::Full,
+        90.0,
+    ));
+    // Uncut, every ruling runs the whole height.
+    let whole = doc.parts()[0].solid.rulings.clone();
+    assert!(whole.len() >= 2 * 72, "{} rulings", whole.len());
+    for r in &whole {
+        assert!((r.start[2] - r.end[2]).abs() > 20.0 - 1e-9, "{r:?}");
+    }
+    let slot = doc.sketch(
+        PlaneRef::Top,
+        vec![polygon(
+            &[v(-3.0, 0.0), v(3.0, 0.0), v(3.0, 20.0), v(-3.0, 20.0)],
+            false,
+        )],
+    );
+    doc.extrude(ExtrudeFeature {
+        sketches: vec![slot],
+        op: BooleanOp::Remove,
+        depth: 10.0,
+        depth_expr: "10 mm".into(),
+        ..ExtrudeFeature::default()
+    });
+    let parts = doc.parts();
+    assert_eq!(parts.len(), 1);
+    let rulings = &parts[0].solid.rulings;
+    // A ruling's ends are found to 1/256 of it; allow a few of those.
+    let m = 0.3;
+    let (mut over, mut clear) = (0, 0);
+    for r in rulings {
+        let (lo, hi) = if r.start[2] < r.end[2] {
+            (r.start, r.end)
+        } else {
+            (r.end, r.start)
+        };
+        // None of it is in the slot.
+        for k in 0..=16 {
+            let t = k as f64 / 16.0;
+            let p = [0, 1, 2].map(|i| lo[i] + (hi[i] - lo[i]) * t);
+            let inside = p[0].abs() < 3.0 - m && p[1] > 0.0 && p[2] < 10.0 - m;
+            assert!(!inside, "a ruling through the slot at {p:?}: {r:?}");
+        }
+        if lo[1] > 0.0 && lo[0].abs() < 2.0 && hi[0].abs() < 2.0 {
+            // Over the slot: from its top up.
+            assert!(
+                (lo[2] - 10.0).abs() < m && (hi[2] - 20.0).abs() < 1e-9,
+                "{r:?}"
+            );
+            over += 1;
+        } else if lo[1] < 0.0 || lo[0].abs().min(hi[0].abs()) > 4.0 {
+            // Clear of it: whole.
+            assert!(lo[2].abs() < 1e-9 && (hi[2] - 20.0).abs() < 1e-9, "{r:?}");
+            clear += 1;
+        }
+    }
+    // Beside the slot the cone's rulings lean across its side: the slot takes their middles
+    // and leaves a stub below it and the rest above, each a ruling of its own.
+    let stubs = rulings
+        .iter()
+        .filter(|r| r.start[2].max(r.end[2]) < 10.0 - m && r.start[1] > 0.0)
+        .count();
+    assert!(stubs >= 2, "{stubs} stubs under the slot's sides");
+    // Both faces have rulings over the slot, 5° apart (the cone's are within 2 mm of its
+    // middle for 19° at its base, the bore's for 47°); the rest but those within 4 mm of it
+    // (60° of the cone, 106° of the bore) are clear.
+    assert!(over >= 8, "{over} rulings over the slot");
+    assert!(clear >= 2 * 72 - 36, "{clear} rulings clear of the slot");
 }
 
 /// PS7.4, PS7.5 through the feature list: a groove cut by a revolve (Remove), a Surface
