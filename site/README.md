@@ -18,6 +18,10 @@ no dependencies.
 - `images/`: the screenshots and the three moving pictures (`tour`, at the top; `cam`; `arm`),
   each an animated WebP for the light and the dark theme with its first frame as a still for a
   visitor who asked for less motion; `tour.gif` is the README's. `screenshots.sh` takes them.
+- `social/`: the repository's social preview on GitHub (the picture Explore and link previews
+  show): `banner.html`, made from the dark screenshots in `images/`, and `render.sh`, which
+  draws it to `preview.png` (1280×640). GitHub has no API for it: upload `preview.png` in the
+  repository's Settings › General › Social preview. Not part of the built site.
 - `rankings.json`: the numbers of the two kernel charts, fetched by `rankings.py` from
   [brep-bench](https://brepbench.org) and
   [brep-conformance](https://springcraft-ai.github.io/brep-conformance/): the median time of a
