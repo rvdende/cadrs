@@ -1627,6 +1627,36 @@ impl<'a> PartStudio<'a> {
                                 .is_some()
                             );
                         }
+                        // What the model has in the plane Onshape drew on.
+                        for p in &parts {
+                            for face in &p.solid.faces {
+                                let Some(pl) = face.plane else { continue };
+                                let m = cross(pl.u, pl.v);
+                                let off = dot(
+                                    [
+                                        o[0] - pl.origin[0],
+                                        o[1] - pl.origin[1],
+                                        o[2] - pl.origin[2],
+                                    ],
+                                    m,
+                                );
+                                if dot(m, n).abs() > 0.999 && off.abs() < 1e-3 {
+                                    eprintln!(
+                                        "      in the plane: normal {m:?} {:?}",
+                                        std::iter::once(face.name)
+                                            .chain(
+                                                p.solid
+                                                    .face_aliases
+                                                    .iter()
+                                                    .filter(|a| a.face == face.name)
+                                                    .map(|a| a.name)
+                                            )
+                                            .map(|x| (x.op.to_string()[..4].to_string(), x.origin))
+                                            .collect::<Vec<_>>()
+                                    );
+                                }
+                            }
+                        }
                     }
                 }
                 // Made in context: the face of the assembly context it lies on.
