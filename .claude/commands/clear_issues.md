@@ -10,14 +10,25 @@ Arguments (`$ARGUMENTS`, all optional, any order):
 - a number: work on that issue this run instead of choosing one.
 - `dry`: do steps 1 to 3, report what would be done, change nothing.
 
-A fix that passed its local tests (step 5), was pushed, and whose pull request passed CI is
-merged by this command: it does not wait for me. Only this command's own pull requests, and
-only with every check green; one that is red, conflicting, or has a review asking for a change
-is fixed first, never merged as it is.
+Only bugfixes are merged by this command. A bugfix that passed its local tests (step 5), was
+pushed, and whose pull request passed CI is merged: it does not wait for me. Only this
+command's own pull requests, and only with every check green; one that is red, conflicting, or
+has a review asking for a change is fixed first, never merged as it is.
 
-Anyone else may merge a pull request too, as soon as it is green and passes CI: me, or another
-machine's run. So a pull request that should not be merged yet is a draft, and stays a draft
-until it should be. That is how "not yet" is said; a note in the body is not enough. The draft
+A feature or a change to the interface is never merged by this command, or by another
+machine's run: I look at its screenshots first and merge it myself. A bugfix makes cadrs do
+what it was already meant to do: a crash, wrong geometry, a control that doesn't work, a
+setting that isn't saved, a failing build or test. It adds no tool, option or text, and doesn't
+change how anything looks or where anything is. Anything else is a feature or interface
+change: a feature request, a new tool or option, a change in looks, layout, wording or
+behaviour that people will notice. A pull request that holds both, or one where it is not
+plain which it is, is a feature. Such a pull request is still finished, marked ready and
+brought to green; then it gets the `needs-look` label and waits for me (step 6). The label is
+how every machine knows to leave it.
+
+Anyone else may merge a bugfix's pull request too, as soon as it is green and passes CI: me, or
+another machine's run. So a pull request that should not be merged yet is a draft, and stays a
+draft until it should be. That is how "not yet" is said; a note in the body is not enough. The draft
 goes up early, while the work is still being done, so that it is plain on GitHub that the issue
 is being worked on and how far it has got. It is marked ready (`gh pr ready <pr>`) only when the
 work is finished and step 5's tests pass; back to draft (`gh pr ready <pr> --undo`) whenever it
@@ -167,8 +178,11 @@ merged or closed is given up here. Oldest first:
   check the branch out, fix it (merge main in; never rebase or force-push), run the tests of
   step 5, push, mark it ready again. That is this run's work: go to step 7.
 - Checks still running: leave it.
-- Green and mergeable: `gh pr merge --merge`, give up the claim, then `git pull --ff-only` on
-  main and go on.
+- Green and mergeable, a bugfix (no `needs-look` label): `gh pr merge --merge`, give up the
+  claim, then `git pull --ff-only` on main and go on.
+- Green and mergeable with the `needs-look` label (a feature or interface change): leave it. It
+  is mine to look at and merge. The claim stays until it is merged or closed, so that a comment
+  of mine asking for a change is picked up here.
 
 A check that is red on main too is not the pull request's fault: note it and go on.
 
@@ -192,7 +206,8 @@ small ones wait.
 Claim it before doing anything else with it: the ref, the label, and the branch with its draft
 pull request. If the claim is refused, choose again.
 
-Nothing left: report "issue queue empty" with the list of pull requests waiting to be merged,
+Nothing left: report "issue queue empty" with the list of pull requests waiting to be merged
+(those with `needs-look` named as waiting for my look),
 the issues other machines hold, and the `waiting` issues with the questions this machine
 recorded, and if this is a loop, end it.
 
@@ -327,7 +342,10 @@ step 4 with the branch's name in `docs/ISSUES.md`, return to main, and report it
 - `gh pr edit <pr>`: the title says what changed; the body says what the issue asked, what was
   done, what was left out and why, how it was tested, and shows the proof image (link it from
   the branch: `https://github.com/rvdende/cadrs/blob/<branch>/issues/<n>/fix/<file>?raw=true`).
-  `Fixes #<n>` or `Part of #<n>` on a line of its own.
+  `Fixes #<n>` or `Part of #<n>` on a line of its own. For a feature or interface change the
+  screenshots come first in the body, each with a line saying what it shows (and the one from
+  before the change beside it, where there is one), since they are what I decide the merge by:
+  everything a person will see that is new or different is in one of them.
 - `gh pr ready <pr>`: from here anyone may merge it once it is green, so only now, with the
   work finished, step 5's tests passing and the review's findings fixed.
 - `gh issue edit <n> --add-label Testing`.
@@ -335,9 +353,15 @@ step 4 with the branch's name in `docs/ISSUES.md`, return to main, and report it
   and that it will be in the browser build at https://cadrs.net/app/ once merged. Thank the
   author for the specific thing they reported. Don't mention authors of other comments by
   `@name` unless their request is what was built. No boilerplate.
-- Wait for CI on the pushed head (`gh pr checks <pr> --watch`). Green: `gh pr merge --merge`
-  (unless someone already has) and give up the claim. Red and the pull request's fault: back to
-  draft, fix, run step 5's tests, push, mark it ready, and wait again. Red on main too: not this pull request's fault, so leave it open and report it.
+- A feature or interface change (see the top of this file): `gh label create needs-look
+  --color 5319E7 --description "A feature or interface change: waits for the owner to look at
+  it before it is merged" 2>/dev/null; gh pr edit <pr> --add-label needs-look`. A bugfix gets
+  no such label.
+- Wait for CI on the pushed head (`gh pr checks <pr> --watch`). Red and the pull request's
+  fault: back to draft, fix, run step 5's tests, push, mark it ready, and wait again. Red on
+  main too: not this pull request's fault, so leave it open and report it. Green, a bugfix:
+  `gh pr merge --merge` (unless someone already has) and give up the claim. Green, with
+  `needs-look`: never merge it; leave it open for me and keep the claim.
 - `git checkout main && git pull --ff-only`.
 
 ## 7. Record and report
@@ -349,5 +373,6 @@ number, title, state (`pr #x`, `part k of m, pr #x`, `closed`, `waiting`), the d
 any row GitHub now contradicts (a merged pull request, an issue I closed or answered).
 
 Report in a few lines: which issue, what was done, the pull request's link, what was tested and
-how it went, and the count of issues open, cleared and waiting. Anything that failed is said as
+how it went, and the count of issues open, cleared and waiting. A pull request left for me to
+look at is said so, with its link and what its screenshots show. Anything that failed is said as
 it failed, with its output. Then end; the next run takes the next issue.
