@@ -1783,6 +1783,7 @@ fn view_keys(
     focus: Res<InputFocus>,
     q_fields: Query<(), With<cadrs_ui::KeyboardField>>,
     q_dialogs: Query<(), With<cadrs_ui::DialogRoot>>,
+    dialog: Res<cadrs_ui::DialogOpen>,
     q_menus: Query<(), With<cadrs_ui::menu::MenuDismissLayer>>,
     mut ui: ResMut<DrawingUi>,
     mut commands: Commands,
@@ -1793,8 +1794,10 @@ fn view_keys(
     }
     let typing = focus.get().is_some_and(|e| q_fields.contains(e));
     for k in keys_in.read() {
+        // (A dialog over the tool, or one this frame's Esc has just closed.)
         if k.state != bevy::input::ButtonState::Pressed
             || typing
+            || dialog.0
             || !q_dialogs.is_empty()
             || !q_menus.is_empty()
         {

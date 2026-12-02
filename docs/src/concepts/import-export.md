@@ -30,6 +30,10 @@ Where it goes depends on where you bring it in:
   tab): new tabs.
 - **In a Part Studio** (drop it on the window): an **Import** feature in the feature list, which
   can be edited, and built on, like any other.
+- **In an Other documents browser** (**Import file…** in the assembly's Insert dialog, a
+  drawing's Insert view and the Derived dialog): a new document in your library, in the folder
+  you are browsing, with a first version, opened in the browser to insert from. See
+  [A library of components](linking.md#a-library-of-components).
 
 For a STEP assembly, the import asks whether to put every part where the file places it in one
 Part Studio, or to keep the assembly structure: each distinct part once, and an Assembly tab with
