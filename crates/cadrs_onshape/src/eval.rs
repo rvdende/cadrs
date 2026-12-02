@@ -2020,6 +2020,26 @@ impl Model<'_> {
         if q.get("queryType").and_then(Value::as_str) == Some("IMPRINT_ON_FACE") {
             return self.imprint_vertex(q);
         }
+        // A vertex a boolean merged of several: any of them, where it is now.
+        if q.get("queryType").and_then(Value::as_str) == Some("MERGE") {
+            let from = q.get("derivedFrom")?;
+            let from = from.items();
+            return from.iter().find_map(|v| self.vertex(v)).or_else(|| {
+                // None left a vertex of its own: the vertex at the place one was.
+                let at = from.iter().find_map(|v| self.cap_corner(v))?;
+                self.parts.iter().find_map(|part| {
+                    part.solid
+                        .vertices
+                        .iter()
+                        .find(|v| (0..3).map(|i| (v.point[i] - at[i]).powi(2)).sum::<f64>() < 1e-12)
+                        .map(|v| VertexRef {
+                            part: part.id,
+                            vertex: v.name,
+                            point: v.point,
+                        })
+                })
+            });
+        }
         let mut sets: Vec<HashSet<Ent>> = match self.blend_vertex_faces(q) {
             Some(sets) => sets,
             None => vertex_faces(q, 0)?
@@ -2042,13 +2062,6 @@ impl Model<'_> {
                     .iter()
                     .any(|n| Some(n.op) == op_id && matches!(n.origin, FaceOrigin::Cap { end, .. } if is_start.is_none_or(|s| s != end)))
             });
-        }
-        if std::env::var_os("CADRS_ONSHAPE_DEBUG_VERTEX").is_some() {
-            eprintln!(
-                "VERTEX {:?} start {is_start:?}: faces per set {:?}",
-                q.get("queryType").and_then(Value::as_str),
-                sets.iter().map(HashSet::len).collect::<Vec<_>>()
-            );
         }
         let on = |p: usize, v: &cadrs_core::solid::SolidVertex, s: &HashSet<Ent>| {
             s.iter().any(|e| {

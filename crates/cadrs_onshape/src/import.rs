@@ -2209,6 +2209,27 @@ impl<'a> PartStudio<'a> {
         // profile to land on the face itself: to a parallel plane, the same extrude is a blind
         // one that deep.
         self.parts();
+        // Up to a vertex that doesn't build (the vertex found is not the one meant: the model
+        // before it differs from Onshape's): the depth Onshape last had for it.
+        if self.rebuild_error(id).is_some()
+            && x.end == EndType::UpToVertex
+            && let Some(d) = eval_expr(&depth, Quantity::Length, &self.vars).filter(|d| *d > 1e-6)
+        {
+            let mut blind = x.clone();
+            blind.end = EndType::Blind;
+            blind.up_to = None;
+            blind.depth = d;
+            blind.depth_expr = format!("{d} mm");
+            self.s.run(&SetExtrude {
+                element: self.el,
+                feature: id,
+                extrude: blind,
+                label: "Extrude".into(),
+            })?;
+            self.parts();
+            fr.notes
+                .push("up-to vertex not translated: blind instead".into());
+        }
         if self.rebuild_error(id).is_some()
             && let Some(blind) = self
                 .up_to_as_blind(&x)

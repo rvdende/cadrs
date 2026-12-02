@@ -1489,8 +1489,11 @@ impl PartStudio<'_> {
             .and_then(|p| p["items"].as_array())
             .cloned()
             .unwrap_or_default();
+        // (A solid loft's profiles are the sheet profiles alone, a point among them too: its
+        // wire profiles are what a surface loft of the same feature had, kept but not used.)
         let wires: Vec<Value> = param(f, "wireProfilesArray")
             .and_then(|p| p["items"].as_array())
+            .filter(|_| surface)
             .cloned()
             .unwrap_or_default();
         let mut lost = 0;
@@ -1537,10 +1540,6 @@ impl PartStudio<'_> {
                     x.guides.push(curves);
                 }
             }
-        } else if !wires.is_empty() {
-            return Err(CommandError::Invalid(
-                "wire (point or curve) profiles of a solid loft are not imported yet".into(),
-            ));
         }
         for item in &items {
             let mut regions: Vec<(FeatureId, cadrs_core::document::RegionRef)> = Vec::new();
@@ -1554,6 +1553,8 @@ impl PartStudio<'_> {
                         let rs = self.region_of(&q);
                         if !rs.is_empty() {
                             regions.extend(rs.into_iter().map(|r| (r.sketch, r)));
+                        } else if let Some(point) = self.point_profile(&q) {
+                            profile = Some(point);
                         } else if let Some(face) = self.face_of(&q) {
                             profile = Some(LoftProfile::Face(face));
                         }
@@ -1981,6 +1982,25 @@ impl PartStudio<'_> {
             }
         }
         Ok(())
+    }
+
+    /// A loft's point profile: a sketch's point, or a vertex of the model.
+    fn point_profile(&mut self, q: &Q) -> Option<LoftProfile> {
+        if q.get("entityType").and_then(Q::as_str) != Some("VERTEX") {
+            return None;
+        }
+        if q.get("queryType").and_then(Q::as_str) == Some("SKETCH_ENTITY") {
+            let (map, _) = self
+                .sketches
+                .get(refs::op_feature(q.get("operationId")?.as_str()?))?;
+            let point = *map.points.get(q.get("sketchEntityId")?.as_str()?)?;
+            return Some(LoftProfile::SketchPoint {
+                sketch: map.feature,
+                point,
+            });
+        }
+        let parts = self.parts();
+        self.model(&parts).vertex(q).map(LoftProfile::Vertex)
     }
 
     /// Onshape's Derived (`importDerived`): parts of another Part Studio, of this document or
