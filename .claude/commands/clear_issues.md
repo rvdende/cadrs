@@ -23,8 +23,9 @@ change how anything looks or where anything is. Anything else is a feature or in
 change: a feature request, a new tool or option, a change in looks, layout, wording or
 behaviour that people will notice. A pull request that holds both, or one where it is not
 plain which it is, is a feature. Such a pull request is still finished, marked ready and
-brought to green; then it gets the `needs-look` label and waits for me (step 6). The label is
-how every machine knows to leave it.
+brought to green; then it gets the `needs-look` label and the comment "Ready for human review",
+and waits for me (step 6). The label is how every machine knows to leave it; the comment is how
+I know that nothing more is coming and it is my turn.
 
 Anyone else may merge a bugfix's pull request too, as soon as it is green and passes CI: me, or
 another machine's run. So a pull request that should not be merged yet is a draft, and stays a
@@ -181,8 +182,10 @@ merged or closed is given up here. Oldest first:
 - Green and mergeable, a bugfix (no `needs-look` label): `gh pr merge --merge`, give up the
   claim, then `git pull --ff-only` on main and go on.
 - Green and mergeable with the `needs-look` label (a feature or interface change): leave it. It
-  is mine to look at and merge. The claim stays until it is merged or closed, so that a comment
-  of mine asking for a change is picked up here.
+  is mine to look at and merge. If its last comment is not "Ready for human review" (a run
+  that ended before saying so, or work pushed since), add it now, as step 6 does. The claim
+  stays until it is merged or closed, so that a comment of mine asking for a change is picked
+  up here.
 
 A check that is red on main too is not the pull request's fault: note it and go on.
 
@@ -362,6 +365,11 @@ step 4 with the branch's name in `docs/ISSUES.md`, return to main, and report it
   main too: not this pull request's fault, so leave it open and report it. Green, a bugfix:
   `gh pr merge --merge` (unless someone already has) and give up the claim. Green, with
   `needs-look`: never merge it; leave it open for me and keep the claim.
+- A pull request left for me (`needs-look`), once it is finished, marked ready and green, gets
+  one comment that says so: `gh pr comment <pr> --body "Ready for human review"`. Not before:
+  not while it is a draft, a check is running or red, or a review finding is still open. If
+  it later goes back to draft for a fix, the comment is added again when it is ready and
+  green again, so the newest one always means the pull request as it stands.
 - `git checkout main && git pull --ff-only`.
 
 ## 7. Record and report
