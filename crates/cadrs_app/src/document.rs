@@ -1630,7 +1630,8 @@ pub(crate) fn search_tools(tb: &mut ChildSpawnerCommands, t: &Theme) {
             height: Val::Px(30.0),
             width: Val::Px(166.0),
             flex_shrink: 0.0,
-            margin: UiRect::left(Val::Px(12.0)),
+            // At the toolbar's right end, whatever the tab's tools: always in the same place.
+            margin: UiRect::left(Val::Auto),
             padding: UiRect::horizontal(Val::Px(8.0)),
             align_items: AlignItems::Center,
             column_gap: Val::Px(3.0),
