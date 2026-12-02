@@ -178,6 +178,14 @@ impl Rim {
     }
 }
 
+/// Where a face beside a rim ends away from it ([`Read::far_end`]): the far circle's point in
+/// the half-plane, the circle's edges, and the face beyond them.
+struct FarEnd {
+    at: V2,
+    edges: Vec<usize>,
+    beyond: usize,
+}
+
 /// One arc of a rim: its edge, the angle round the axis its start is at (from the rim's first
 /// vertex), how much its circle's parameter is behind that angle, and where it is in the two
 /// faces' loops (loop, coedge).
@@ -357,21 +365,466 @@ impl<'a> Read<'a> {
     /// Whether the point `x` of face k's meridian is inside the face (asked clear of the
     /// faces' seams).
     fn within(&self, k: usize, x: &V2) -> bool {
+        self.within_face(self.faces[k], &self.polys[k], x)
+    }
+
+    /// [`Self::within`] for any face `fi` of the body (its polygons `polys`).
+    fn within_face(&self, fi: usize, polys: &[Vec<P2>], x: &V2) -> bool {
         let p = self.rim.lift_at(x, self.aside);
-        let s = &self.b.faces[self.faces[k]].surf;
+        let s = &self.b.faces[fi].surf;
         let (u, v) = s.project(&p, None);
         (s.eval(u, v) - p).norm() <= self.near
-            && classify::in_face(&self.polys[k], s, P2::new(u, v), tol::CONFUSION) == InFace::Inside
+            && classify::in_face(polys, s, P2::new(u, v), tol::CONFUSION) == InFace::Inside
+    }
+
+    /// The angle round the axis of the point `p`, from the rim's first vertex, in [0, 2π).
+    fn angle(&self, p: &P3) -> f64 {
+        let d = p - self.rim.c;
+        let a = d
+            .dot(&self.rim.z.cross(&self.rim.m))
+            .atan2(d.dot(&self.rim.m))
+            .rem_euclid(TAU);
+        if a > TAU - tol::ANGULAR { 0.0 } else { a }
     }
 
     /// The body with the rim cut off between `feet`, a point of each face's meridian: the
-    /// faces cut back to the circles through them, the cone between. None where a foot isn't
-    /// inside its face along from the rim, something else hangs on a vertex of the rim, or
-    /// the body made isn't sound.
+    /// faces cut back to the circles through them, the cone between. Where a foot reaches the
+    /// far end of its face (a chamfer wider than the flat beside a fillet), the chamfer runs on
+    /// across it to the face beyond ([`Self::cut_over`]). None where a foot isn't inside its
+    /// face along from the rim, something else hangs on a vertex of the rim, or the body made
+    /// isn't sound.
     fn cut(&self, input: BodyId, feet: [V2; 2]) -> Result<(Body, Vec<Vec<FaceSrc>>), NotCut> {
+        for k in 0..2 {
+            if let Some(end) = self.far_end(k)
+                && (feet[k] - self.e2).dot(&self.runs[k])
+                    >= (end.at - self.e2).dot(&self.runs[k]) - self.near
+            {
+                return self.cut_over(input, feet, k, &end).ok_or(NotCut::NoRim);
+            }
+        }
         self.cut_whole(input, feet)
             .ok_or(NotCut::NoRim)?
             .ok_or(NotCut::LeavesFace)
+    }
+
+    /// Where face k ends away from the rim, when it is a band whose meridian is straight (a
+    /// flat ring, a cylinder's or a cone's band about the axis): its far circle's point in the
+    /// half-plane, the circle's edges and the one face beyond them.
+    fn far_end(&self, k: usize) -> Option<FarEnd> {
+        let (b, rim, near) = (self.b, &self.rim, self.near);
+        let Meridian::Line { p, n } = self.lines[k] else {
+            return None;
+        };
+        let fi = self.faces[k];
+        let mut uses: Vec<(usize, usize)> = Vec::new();
+        for co in b.faces[fi].loops.iter().flatten() {
+            match uses.iter_mut().find(|u| u.0 == co.edge) {
+                Some(u) => u.1 += 1,
+                None => uses.push((co.edge, 1)),
+            }
+        }
+        // (Not the rim's, not the face's own seams.)
+        let edges: Vec<usize> = uses
+            .iter()
+            .filter(|&&(e, count)| {
+                count == 1 && !b.edges[e].degenerate && self.pieces.iter().all(|x| x.edge != e)
+            })
+            .map(|u| u.0)
+            .collect();
+        let mut at: Option<V2> = None;
+        for &e in &edges {
+            let Curve::Circle { c, x, y, r } = &b.edges[e].curve else {
+                return None;
+            };
+            let d = c - rim.c;
+            if x.cross(y).cross(&rim.z).norm() > tol::ANGULAR
+                || (d - rim.z * d.dot(&rim.z)).norm() > near
+            {
+                return None;
+            }
+            let here = V2::new(*r, d.dot(&rim.z));
+            match at {
+                Some(a) if (a - here).norm() > near => return None,
+                _ => at = Some(here),
+            }
+        }
+        let at = at?;
+        if (at - p).dot(&n).abs() > near || (at - self.e2).dot(&self.runs[k]) <= near {
+            return None;
+        }
+        // The one face beyond, each of the circle's edges used once in it.
+        let mut beyond: Option<usize> = None;
+        for &e in &edges {
+            let users: Vec<usize> = b
+                .faces
+                .iter()
+                .enumerate()
+                .flat_map(|(g, f)| {
+                    f.loops
+                        .iter()
+                        .flatten()
+                        .filter(move |co| co.edge == e)
+                        .map(move |_| g)
+                })
+                .filter(|&g| g != fi)
+                .collect();
+            match (users.as_slice(), beyond) {
+                ([g], None) => beyond = Some(*g),
+                ([g], Some(h)) if *g == h => {}
+                _ => return None,
+            }
+        }
+        let beyond = beyond?;
+        (!self.faces.contains(&beyond)).then_some(FarEnd { at, edges, beyond })
+    }
+
+    /// The rim cut off along the line through `feet` where foot k reaches the far end of its
+    /// face (`end`): that face is cut away whole, the line runs on to where it meets the face
+    /// beyond, which is cut back to the circle there, and the cone between that circle and the
+    /// other face's takes the cut-away face's place. A ridge's only.
+    fn cut_over(
+        &self,
+        input: BodyId,
+        feet: [V2; 2],
+        k: usize,
+        end: &FarEnd,
+    ) -> Option<(Body, Vec<Vec<FaceSrc>>)> {
+        let (b, rim, near, e2, faces) = (self.b, &self.rim, self.near, self.e2, self.faces);
+        let j = 1 - k;
+        if self.side < 0.0 {
+            return no("a groove's chamfer past its face");
+        }
+        let d = feet[k] - feet[j];
+        let line = Meridian::Line {
+            p: feet[j],
+            n: V2::new(-d.y, d.x).try_normalize(tol::TINY)?,
+        };
+        let nf = end.beyond;
+        let across = rim.meridian(&b.faces[nf], &rim.lift_at(&end.at, 0.0))?;
+        let Some(far) = across.meets(&line, &end.at) else {
+            return no("the chamfer past its face misses the face beyond");
+        };
+        let at_end = (far - end.at).norm() <= near;
+        let polys = classify::face_polygons(b, &b.faces[nf]);
+        if (feet[j] - e2).dot(&self.runs[j]) <= near
+            || feet[j].x <= near
+            || far.x <= near
+            || (feet[j].y - far.y).abs() <= near
+            || !self.within(j, &feet[j])
+            || !(at_end || self.within_face(nf, &polys, &far))
+        {
+            return no("a contact off its face, past the face beyond");
+        }
+        // Everything on the rim's and the far circle's vertices is theirs: the two circles,
+        // face j's and the beyond face's own seams, and the cut-away face's.
+        let rim_v: Vec<usize> = self.pieces.iter().map(|p| b.edges[p.edge].v[0]).collect();
+        let far_v: Vec<usize> = end.edges.iter().flat_map(|&e| b.edges[e].v).collect();
+        let owners = |e: usize| -> Vec<usize> {
+            (0..b.faces.len())
+                .filter(|&g| b.faces[g].loops.iter().flatten().any(|co| co.edge == e))
+                .collect()
+        };
+        let rim_edge = |e: usize| self.pieces.iter().any(|p| p.edge == e);
+        for (g, f) in b.faces.iter().enumerate() {
+            for co in f.loops.iter().flatten() {
+                let e = co.edge;
+                let ed = &b.edges[e];
+                if rim_edge(e) || end.edges.contains(&e) {
+                    continue;
+                }
+                let on_rim = ed.v.iter().any(|v| rim_v.contains(v));
+                let on_far = ed.v.iter().any(|v| far_v.contains(v));
+                if !(on_rim || on_far) {
+                    continue;
+                }
+                let own = owners(e);
+                let fine = own == [faces[k]]
+                    || (own == [faces[j]] && on_rim && !on_far && g == faces[j])
+                    || (own == [nf] && on_far && !on_rim && g == nf);
+                if !fine {
+                    return no("another edge on a vertex of the cut");
+                }
+            }
+        }
+
+        let mut nb = b.clone();
+        let n = self.pieces.len();
+        // Face j cut back to its circle, as `cut_whole` does.
+        let nvj: Vec<usize> = self
+            .pieces
+            .iter()
+            .map(|p| nb.add_vertex(rim.lift_at(&feet[j], p.from)))
+            .collect();
+        let nej: Vec<usize> = (0..n)
+            .map(|i| {
+                let ed = &b.edges[self.pieces[i].edge];
+                let Curve::Circle { x, y, .. } = &ed.curve else {
+                    unreachable!("a rim's arcs are circles")
+                };
+                let arc = Curve::Circle {
+                    c: rim.c + rim.z * feet[j].y,
+                    x: *x,
+                    y: *y,
+                    r: feet[j].x,
+                };
+                nb.add_edge(arc, ed.t[0], ed.t[1], nvj[i], nvj[(i + 1) % n])
+            })
+            .collect();
+        let fj = faces[j];
+        let surf_j = b.faces[fj].surf.clone();
+        for (i, p) in self.pieces.iter().enumerate() {
+            let (li, ci) = p.place[j];
+            let ed = &b.edges[p.edge];
+            let mid = b.faces[fj].loops[li][ci]
+                .pc
+                .point(0.5 * (ed.t[0] + ed.t[1]));
+            let pc = super::pcurve::pcurve(
+                &surf_j,
+                &nb.edges[nej[i]].curve,
+                ed.t[0],
+                ed.t[1],
+                Some(P2::new(mid.x, mid.y)),
+            );
+            nb.faces[fj].loops[li][ci] = Coedge {
+                edge: nej[i],
+                fwd: j == 0,
+                pc,
+            };
+        }
+        // Face j's and the beyond face's seams: the end on a vertex of the cut moved to the
+        // new circle's vertex at its angle.
+        let mut seams: Vec<usize> = Vec::new();
+        let mut move_seams =
+            |nb: &mut Body, g: usize, old: &[usize], new: &dyn Fn(f64) -> usize| {
+                for co in b.faces[g].loops.iter().flatten() {
+                    let se = co.edge;
+                    if rim_edge(se) || end.edges.contains(&se) || seams.contains(&se) {
+                        continue;
+                    }
+                    let s = &b.edges[se];
+                    for endi in 0..2 {
+                        if !old.contains(&s.v[endi]) {
+                            continue;
+                        }
+                        if s.degenerate || s.v[0] == s.v[1] {
+                            return no::<()>("a closed edge on a vertex of the cut");
+                        }
+                        let nv = new(self.angle(&b.verts[s.v[endi]].p));
+                        let at = nb.verts[nv].p;
+                        let t = s.curve.closest(&at, s.t[0], s.t[1]);
+                        if (s.curve.point(t) - at).norm() > near {
+                            return no("a seam off the contact");
+                        }
+                        nb.edges[se].v[endi] = nv;
+                        nb.edges[se].t[endi] = t;
+                    }
+                    if !(nb.edges[se].t[0] < nb.edges[se].t[1]) {
+                        return no("a seam shorter than the cut");
+                    }
+                    seams.push(se);
+                }
+                Some(())
+            };
+        let from: Vec<f64> = self.pieces.iter().map(|p| p.from).collect();
+        let nvj_at = |a: f64| {
+            let i = from
+                .iter()
+                .position(|f| (f - a).abs() <= tol::ANGULAR || (f - a).abs() >= TAU - tol::ANGULAR)
+                .unwrap_or(0);
+            nvj[i]
+        };
+        move_seams(&mut nb, fj, &rim_v, &nvj_at)?;
+
+        // The beyond face's circle at `far`, in arcs between its old vertices' angles and the
+        // rim's first vertex's (where the cone's seam runs), each from its angle to the next.
+        let mut cuts: Vec<f64> = vec![0.0];
+        for &v in &far_v {
+            let a = self.angle(&b.verts[v].p);
+            if cuts.iter().all(|c| (c - a).abs() > tol::ANGULAR) {
+                cuts.push(a);
+            }
+        }
+        cuts.sort_by(f64::total_cmp);
+        let m = cuts.len();
+        let span = |i: usize| (cuts[i], if i + 1 < m { cuts[i + 1] } else { TAU });
+        let nvn: Vec<usize> = cuts
+            .iter()
+            .map(|&a| nb.add_vertex(rim.lift_at(&far, a)))
+            .collect();
+        let circle = Curve::Circle {
+            c: rim.c + rim.z * far.y,
+            x: rim.m,
+            y: rim.z.cross(&rim.m),
+            r: far.x,
+        };
+        let nen: Vec<usize> = (0..m)
+            .map(|i| {
+                let (a0, a1) = span(i);
+                nb.add_edge(circle.clone(), a0, a1, nvn[i], nvn[(i + 1) % m])
+            })
+            .collect();
+        let at_cut = |a: f64| {
+            cuts.iter()
+                .position(|c| (c - a).abs() <= tol::ANGULAR || (c - a).abs() >= TAU - tol::ANGULAR)
+        };
+        // Its loops: each coedge on the old circle in the new arcs it spans, the same way round.
+        let surf_n = b.faces[nf].surf.clone();
+        let mut rising: Option<bool> = None;
+        for li in 0..b.faces[nf].loops.len() {
+            let mut out: Vec<Coedge> = Vec::new();
+            for co in &b.faces[nf].loops[li] {
+                if !end.edges.contains(&co.edge) {
+                    out.push(co.clone());
+                    continue;
+                }
+                let ed = &b.edges[co.edge];
+                let Curve::Circle { x, y, .. } = &ed.curve else {
+                    return None;
+                };
+                let up = (x.cross(y).dot(&rim.z) > 0.0) == co.fwd;
+                if rising.is_some_and(|r| r != up) {
+                    return no("the face beyond runs both ways round");
+                }
+                rising = Some(up);
+                let first = b.verts[nb.co_start(co)].p;
+                let mut i = at_cut(self.angle(&first))?;
+                let mut left = ed.t[1] - ed.t[0];
+                while left > tol::ANGULAR {
+                    let piece = if up { i } else { (i + m - 1) % m };
+                    let (a0, a1) = span(piece);
+                    let mid = rim.lift_at(&end.at, 0.5 * (a0 + a1));
+                    let t = ed.curve.closest(&mid, ed.t[0], ed.t[1]);
+                    let hint = co.pc.point(t);
+                    let pc = super::pcurve::pcurve(
+                        &surf_n,
+                        &circle,
+                        a0,
+                        a1,
+                        Some(P2::new(hint.x, hint.y)),
+                    );
+                    out.push(Coedge {
+                        edge: nen[piece],
+                        fwd: up,
+                        pc,
+                    });
+                    left -= a1 - a0;
+                    i = if up { (i + 1) % m } else { piece };
+                    if out.len() > b.faces[nf].loops[li].len() + m {
+                        return no("the face beyond's circle doesn't add up");
+                    }
+                }
+            }
+            nb.faces[nf].loops[li] = out;
+        }
+        let rising = rising?;
+        let nvn_at = |a: f64| nvn[at_cut(a).unwrap_or(0)];
+        move_seams(&mut nb, nf, &far_v, &nvn_at)?;
+
+        // The chamfer's cone between face j's circle and the beyond face's, in the cut-away
+        // face's place, its normal out of the solid (towards the rim's point).
+        let out2 = {
+            let d = far - feet[j];
+            let n = V2::new(-d.y, d.x).normalize();
+            n * (e2 - 0.5 * (feet[j] + far)).dot(&n).signum()
+        };
+        let sense = out2.x > 0.0;
+        let j_lo = feet[j].y < far.y;
+        let (lo, hi) = if j_lo { (feet[j], far) } else { (far, feet[j]) };
+        // Each circle run against its face's own: face j's rim ran forward in face 0.
+        let (j_up, n_up) = (j == 1, !rising);
+        if (j_up == sense) != j_lo || (n_up == sense) == j_lo {
+            return no("a cone the wrong way round");
+        }
+        let dd = hi - lo;
+        let length = dd.norm();
+        let frame = Frame {
+            o: rim.c + rim.z * lo.y,
+            x: rim.m,
+            y: rim.z.cross(&rim.m),
+            z: rim.z,
+        };
+        let surf = if dd.x.abs() <= near {
+            Surface::Cylinder { f: frame, r: lo.x }
+        } else {
+            Surface::Cone {
+                f: frame,
+                r: lo.x,
+                a: dd.x.atan2(dd.y),
+            }
+        };
+        let line_pc = |o: (f64, f64), d: (f64, f64)| Curve::Line {
+            o: P3::new(o.0, o.1, 0.0),
+            d: V3::new(d.0, d.1, 0.0),
+        };
+        let j_ring = |v: f64| -> Vec<Coedge> {
+            let order: Vec<usize> = if j_up {
+                (0..n).collect()
+            } else {
+                (0..n).rev().collect()
+            };
+            order
+                .into_iter()
+                .map(|i| Coedge {
+                    edge: nej[i],
+                    fwd: j_up,
+                    pc: line_pc((self.pieces[i].behind, v), (1.0, 0.0)),
+                })
+                .collect()
+        };
+        let n_ring = |v: f64| -> Vec<Coedge> {
+            let order: Vec<usize> = if n_up {
+                (0..m).collect()
+            } else {
+                (0..m).rev().collect()
+            };
+            order
+                .into_iter()
+                .map(|i| Coedge {
+                    edge: nen[i],
+                    fwd: n_up,
+                    pc: line_pc((0.0, v), (1.0, 0.0)),
+                })
+                .collect()
+        };
+        let (v_lo, v_hi) = (nvj[0], nvn[0]);
+        let (v_lo, v_hi) = if j_lo { (v_lo, v_hi) } else { (v_hi, v_lo) };
+        let (seam_curve, _) = Curve::line(nb.verts[v_lo].p, nb.verts[v_hi].p);
+        let seam = nb.add_edge(seam_curve, 0.0, length, v_lo, v_hi);
+        let up = |u: f64, fwd: bool| Coedge {
+            edge: seam,
+            fwd,
+            pc: line_pc((u, 0.0), (0.0, 1.0)),
+        };
+        let mut l = if j_lo { j_ring(0.0) } else { n_ring(0.0) };
+        l.push(up(if sense { TAU } else { 0.0 }, true));
+        l.extend(if j_lo { n_ring(length) } else { j_ring(length) });
+        l.push(up(if sense { 0.0 } else { TAU }, false));
+        nb.faces[faces[k]] = Face {
+            surf,
+            sense,
+            loops: vec![l],
+        };
+        let problems = nb.check_structure();
+        if !problems.is_empty() {
+            return no(&format!("not sound past its face: {problems:?}"));
+        }
+        for f in [fj, nf] {
+            let crossed = nb.check_face_domain(f);
+            if !crossed.is_empty() && b.check_face_domain(f).is_empty() {
+                return no(&format!("a contact's circle leaves its face: {crossed:?}"));
+            }
+        }
+        let mut src: Vec<Vec<FaceSrc>> = (0..b.faces.len())
+            .map(|i| vec![FaceSrc::Input(i)])
+            .collect();
+        src[faces[k]] = vec![FaceSrc::New(Origin::FromEdge {
+            body: input,
+            edge: EdgeId(self.pieces[0].edge as u64),
+        })];
+        if crate::native::env_flag!("CADRS_BLEND_DEBUG") {
+            eprintln!("rim chamfer: past its face, onto face {nf}");
+        }
+        Some((nb, src))
     }
 
     /// [`Read::cut`]: None where it can't be made, `Some(None)` where it was and a contact's
