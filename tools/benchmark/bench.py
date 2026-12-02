@@ -98,6 +98,17 @@ def on_top(count, kinds):
     return (0.0, 0.0, HEIGHTS[0])
 
 
+def across(count, nest):
+    """How far the assembly reaches along an axis (mm): what a drag is a fraction of, so it is
+    as long on screen at any size."""
+    if not nest:
+        return max(1, math.ceil(math.cbrt(count))) * PITCH
+    per = min(nest, max(1, count))
+    modules = -(-count // per)
+    pitch = max(1, math.ceil(math.cbrt(per))) * PITCH + PITCH
+    return max(1, math.ceil(math.cbrt(modules))) * pitch
+
+
 def aim(count, kinds, nest):
     """A point of the assembly (mm) that is on a part's top face, in the open, whatever the
     size: what the run clicks and drags. (The middle of the view can be a gap or a hole.)"""
@@ -114,7 +125,7 @@ def aim(count, kinds, nest):
     return (mx / PITCH * pitch + x, my / PITCH * pitch + y, mz / PITCH * pitch + z)
 
 
-def scenario(commands, timeout, studio, mated=False, at=None):
+def scenario(commands, timeout, studio, mated=False, at=None, reach=600.0):
     """The scenario: open the document, then one measured stretch per thing a person does.
     Each press is checked: a run in which the click selected nothing, the drag changed
     nothing or the undo undid nothing fails instead of reporting how quick nothing was."""
@@ -166,7 +177,8 @@ def scenario(commands, timeout, studio, mated=False, at=None):
     if not studio:
         # A part's top face, by where it is in space (`aim`), and from there across the view.
         x0, y0, z0 = at or (0.0, 0.0, 0.0)
-        spot = lambda t: f"xyz({x0 + 45.0 * t:.2f}, {y0 + 30.0 * t:.2f}, {z0:.2f})"
+        # (A twelfth of the assembly's reach: the same stretch of the view at any size.)
+        spot = lambda t: f"xyz({x0 + 0.08 * reach * t:.2f}, {y0 + 0.05 * reach * t:.2f}, {z0:.2f})"
         steps += [
             'MeasureStart("select")',
             f"Click({spot(0)})",
@@ -228,7 +240,8 @@ def run_once(binary, work, label, commands, args, studio, profile=False, no_gpu=
     (case / "scenarios").mkdir(parents=True)
     mated = bool(args.mates) and not studio
     at = None if studio else aim(args.size, args.kinds, args.nest)
-    (case / "scenarios" / "bench.ron").write_text(scenario(commands, args.step_timeout, studio, mated, at))
+    reach = 600.0 if studio else across(args.size, args.nest)
+    (case / "scenarios" / "bench.ron").write_text(scenario(commands, args.step_timeout, studio, mated, at, reach))
     cmd = [str(binary), "--headless", "--scenario", "bench", "--out", str(case / "out")]
     cmd += ["--data-dir", str(case / "data"), "--window-size", args.window]
     if args.no_gpu or no_gpu:

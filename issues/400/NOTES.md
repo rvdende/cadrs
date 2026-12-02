@@ -4,8 +4,8 @@
 assembly of 300,000 to 500,000 parts needs to keep working in it: turn the view, find and pick
 a part, move one. Nobody knew at what size cadrs stops allowing that. It stopped at about 1,000
 instances, with parts of tens of triangles: bookkeeping that went through every instance for
-every instance, on every frame, long before graphics memory could matter. (What happens with
-heavier parts is not measured yet.)
+every instance, on every frame, long before graphics memory could matter. (With heavier parts, of thousands of triangles each, drawing them does matter: a
+view now draws each part as finely as its size on screen needs.)
 
 **2. Does solving it serve what cadrs is, and does it fit where it is heading?** Yes. Nested
 assemblies multiply instance counts, and the scale to design for is a factory. Usable before
@@ -45,6 +45,32 @@ of all: the whole assembly solved for one part. Also fixed from it: meshes that 
 following a live drag (my own gate), face picks that could miss in perspective, edges dropped
 where edges are all there is to see (the hidden-line modes), a Shift+click range in the
 windowed list, and the script reading the app's output late.
+
+## The second round (to a million)
+
+- **Entities were the frame.** At 300,000 the idle frame was 38 ms, most of it Bevy's own work
+  per entity. The placements of a seed are drawn in batches now (`part_batches`), with levels
+  of detail from the kernel (the same conversion from exact geometry at coarser settings, so a
+  hole becomes a hexagon, never a different shape) down to a box.
+- **Every change started over.** A move of one instance of a million copied the instance list
+  (344 MB), flattened the assembly twice, placed a million parts and rebuilt every list. The
+  instance list is in shared pieces now, and a change that only moved instances is told apart
+  (the document, with the old instances put back, is the document last placed) and applied to
+  what moved.
+- **Reading made solids.** A pick, a box select, a selection's outline, the triad's place and
+  the measurement each read every point of the parts they touched, which made an instance
+  into a solid of its own (tens to hundreds of kilobytes). They read the seed through the
+  placement now. `CADRS_PLACEMENT_TRACE=<n>` says who makes the n-th.
+- **The benchmark lied twice.** Its drag pressed the selected part's triad and moved nothing
+  (round one), and its click landed on a hole's edge at one size, so the drag became a box
+  select (this round). It aims at a known solid spot now and checks every press.
+- **Main was broken by its own commit while this was merged** (091102b9: a field skipped when
+  empty in a mesh that crosses as bincode). Fixed in the merge, with a test, since the
+  assembly scenarios can't pass without it.
+- **A mistake of mine, undone**: a script that added `.into()` where the compiler asked for it
+  followed the compiler's span into the toolchain's own `alloc/src/macros.rs` and wrote there
+  ten times. The file is back to what it was (checked by its size and content); the script
+  now only writes inside `crates/`.
 
 ## Left as it is, on purpose
 

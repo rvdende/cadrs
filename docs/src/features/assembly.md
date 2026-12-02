@@ -343,9 +343,9 @@ the total quantity and mass), **Reset sort** and **Generate missing part numbers
 
 ## Large assemblies
 
-An assembly of tens of thousands of instances stays workable by showing less where less can be
-seen. Nothing about the model changes: every instance keeps its exact geometry, and mates,
-measurements and exports use it.
+An assembly of a million instances stays workable by showing less where less can be seen, and
+by doing for a change only what the change touches. Nothing about the model changes: every
+instance keeps its exact geometry, and mates, measurements and exports use it.
 
 - The **Instances** list builds the rows near what it shows. Scroll, or type in **Filter by
   name**, to reach the others; **Find in instance list** on a part in the view scrolls to its
@@ -353,7 +353,18 @@ measurements and exports use it.
 - In an assembly of more than 2,000 parts, a part smaller than about 14 pixels across is drawn
   without its edges, as is a part outside the view. Zoom in and its edges are back. A part
   that is hovered, selected or failing keeps its outline at any size.
+- In an assembly of more than 2,000 parts, a part is drawn as finely as its size on screen
+  needs: in full when it fills the view, coarser as it gets smaller (its holes with fewer
+  sides, its curves with fewer steps), and as its box below about 6 pixels. When the view
+  falls under 30 frames a second it draws coarser still until it keeps up, and a view never
+  draws more than twelve million triangles: beyond that the parts smallest on screen and
+  furthest from its middle give way first. **Preferences › Interface › Display quality** sets
+  one quality for every part instead (Draft, Low, Medium or Full), whatever it costs. An
+  exported image is always drawn in full.
+- The **Mate Features** list builds the rows near what it shows, as the Instances list does.
 - Building a big assembly from **subassemblies** keeps the document small: a module placed a
   hundred times is stored once.
+- A document with more than 5,000 instances is stored with each instance on a line of its
+  own, about half the size.
 
 `tools/benchmark` in the source tree measures how far this goes on a given computer.

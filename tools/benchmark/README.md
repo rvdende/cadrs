@@ -26,11 +26,18 @@ app's output.
 - **Nested** (`--nest m`): the top assembly places a **Module** assembly of `m` instances
   `n / m` times. As many parts on screen, from far fewer instances in the document, which is how
   a master assembly is built.
+- **Heavier parts** (`--part-holes k`, up to 15): `k` small holes through every part. A part
+  of a dozen triangles becomes one of thousands (8 holes: 7,000 to 19,000 each), as real parts
+  are, so the run says what drawing them costs.
+- **Mates** (`--mates chain:<length>` or `--mates loops`, a flat assembly's): revolute mates
+  between neighbouring instances, in rows of `length` (chains, free to fold) or round squares
+  of four (closed loops, with more mates than they need). Every mate holds where the
+  instances stand; the run fails if one doesn't after the drag or after its undo.
 - **A Part Studio** (`--studio`): `n` plates in a row, each with `--holes` pockets (3 + 2 per
   hole features a plate), from `cadrs_core::samples::scale`.
 
-The app commands behind it are `bench-assembly`, `bench-times` and `bench-studio`
-(`cadrs_app::bench`), which a scenario of your own can use too.
+The app commands behind it are `bench-assembly`, `bench-times`, `bench-studio`, `bench-edit`
+and `bench-made` (`cadrs_app::bench`), which a scenario of your own can use too.
 
 ## What it does, and the limits
 
@@ -40,9 +47,10 @@ The app commands behind it are `bench-assembly`, `bench-times` and `bench-studio
 | idle | Nothing, for 60 frames | a frame (p95) | 16.7 ms |
 | orbit | The view is turned with the right button, 40 steps | a frame (p95) | 33.4 ms |
 | hover | The pointer crosses the view, 40 steps | a frame (p95) | 50 ms |
-| select | A click on the part in the middle of the view | the frame that did it (the slowest) | 250 ms |
+| select | A click on a part (a solid spot on one's top face, found from the sample's layout) | the frame that did it (the slowest) | 250 ms |
 | drag | That part is dragged, 30 steps | a frame (p95) | 50 ms |
 | undo | Ctrl+Z | the frame that did it (the slowest) | 1 s |
+| edit | `--studio`: the first plate's thickness is changed | the frame the rebuild is done in | 1 s |
 
 The limits are what a person will put up with: 60 frames a second at rest, 30 while turning,
 20 under the pointer or while dragging, a quarter of a second for a click to show, a second for
@@ -54,7 +62,20 @@ thing is selected, after the drag there is one undo step, after Ctrl+Z none (the
 
 Also reported: **shown** (how many parts the assembly shows), **peak RSS** (the most memory the
 app's own process held; the kernel's process, small here, is not in it), **stored** (the size
-of the document as it is saved), and **wall** (the whole run; ✗ where it was stopped).
+of the document as it is saved), **drawn** (the triangles the view draws of the assembly at
+rest, all of it in view), **GPU buffers** (what the assembly's meshes and placements take on
+the graphics card), and **wall** (the whole run; ✗ where it was stopped). The log of a size
+(`<size>/log.txt`) also says, after the opening, after the pointer's pass and at the end, how
+much memory is held and how many instances have been made into solids of their own
+(`bench made`: looking at an assembly should make few).
+
+Two more runs of each size can be asked for:
+
+- `--profile`: the size again with every system timed (which costs a fifth of each frame, so
+  it is a run of its own). The report then lists, for each stretch, its slowest frame and the
+  systems it was spent on: where to look when a number is over its limit.
+- `--gpu-cost`: the size again with nothing drawn (`--no-gpu`). The report sets the two side
+  by side: what is left is the app's own work, the difference is the drawing's.
 
 A size that takes longer than `--budget` seconds in all (300) is stopped, and the report says
 after which step: that step is where that size got stuck. The sizes after it are not run unless
@@ -68,19 +89,18 @@ prints them (they are in `results.json` under `bench`): **build**, **occurrences
 the assembly into the parts it shows), **clone** (a copy of the document: an undo step keeps
 two), **save** and **load**.
 
-## What it does not measure yet
+## What it does not measure
 
-- **Graphics memory and the GPU's time.** The parts are tens of triangles each, so the limits
-  found are the app's bookkeeping, not what a scene of heavy parts costs to draw.
-- **Mates.** The assemblies have none.
+- **The GPU's own time**, apart from `--gpu-cost`'s difference: there are no timer queries.
+- **Replicated mates and relations**: the mates are plain ones, in chains and loops.
 - **Sizes between** those given: the largest size inside a limit is the largest of the sizes
-  run. Give `--sizes` with the steps wanted.
-- **Editing in a Part Studio** (a feature changed, the rebuild after it).
+  run. The default has the steps between the decades; give `--sizes` for others.
 
 ## Reading a result
 
 Numbers depend on the machine: compare runs on one machine, before and after a change. To see
-what a slow frame was spent on, run the size's scenario by hand with the app's own tools:
+what a slow frame was spent on, give `--profile`, or run the size's scenario by hand with the
+app's own tools:
 
 ```
 cd target/benchmark/<time>/<size> && CADRS_SLOW_FRAMES=50 CADRS_FRAME_PROFILE=1 \

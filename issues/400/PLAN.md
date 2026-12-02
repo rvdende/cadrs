@@ -2,40 +2,66 @@
 
 Where cadrs stops being usable as an assembly grows, and what moves that. Each piece is useful
 by itself; the benchmark says what each one bought (`tools/benchmark`, `fix/results.md`).
+Measured on a Ryzen 5 5600X, 16 GB, Radeon RX 6700 XT.
 
 - [x] **The benchmark.** `tools/benchmark/bench.py`: assemblies (flat and nested) and Part
   Studios of growing size in the real app, the frames of what a person does against limits, the
   memory and the stored size, and the largest size inside each limit.
 - [x] **Nothing quadratic, nothing on an idle frame.** Parts found by id; the instance list
   built through a window and only when it changes; touching faces found by a sweep; a pick
-  that asks a part's box first and looks at the parts near the pointer once; the systems that
-  went through every instance each frame gated on change; edges only where they can be seen; a
-  drag that solves what the dragged part is tied to, not the whole assembly.
-  100 → 10,000 instances inside every limit; 100,000 opens (7.6 s) and can be looked at.
-- [ ] **An instance is its part and a placement until it is touched.** Today every instance has
-  its own copy of its part's geometry and its own part, settings and entity: about 50 KB each, so a
-  million needs 50 GB. Keep an instance as (source part, pose) and make its world-space solid
-  only when it is hovered, picked, mated, measured or dragged. This is the piece that decides
-  whether a million opens at all.
-- [ ] **One draw for many instances.** An entity a part is Bevy's own cost per frame (visibility,
-  extraction, batching): 13 ms of the 22 ms idle frame at 100,000. Draw the instances of one
-  part from one buffer of placements, and merge what is far away into stand-ins (a box, then
-  nothing) by size on screen, as the edges already are.
-- [ ] **Picks through a tree.** A pick still tests every part's box (once per pointer
-  position): 5 ms at 100,000, 50 ms at a million. A tree over the parts' boxes, kept with the
-  index.
-- [ ] **A change costs what changed.** At 100,000 a click is 0.7 s, a drag's frame 0.3 s and an
-  undo 1.9 s, because each starts everything over for every instance: the placements, the
-  list's rows, the bounds, the degrees of freedom, the connectors. Each of them should take
-  what changed. An undo step also keeps two copies of the assembly, the history another, and
-  saving writes every instance as text (70 MB at 100,000, over the package's 512 MiB cap at
-  about 700,000): keep what a command changed, and store placements compactly.
-- [ ] **Many interacting mates.** The benchmark's assemblies have no mates yet: add chains,
-  loops and replicated mates to it, then measure solve time and what stays exact. A drag now
-  solves one tied group, still with dense matrices: a group of thousands needs sparse ones.
-- [ ] **The benchmark's own gaps.** Parts of 300 to 5,000 triangles and the GPU's memory and
-  time (what the issue names first); sizes between the decades; an edit and its rebuild in a
-  Part Studio; a run that says what a frame was spent on by itself.
-- [ ] **The other lists.** The Bill of materials and the mates list still go through every
-  instance when they rebuild; Find in instance list works on a long list, box select projects
-  every vertex of every part.
+  that asks a part's box first; the systems that went through every instance each frame gated
+  on change; edges only where they can be seen; a drag that solves what the dragged part is
+  tied to. 100 → 10,000 instances inside every limit.
+- [x] **An instance is its part and a placement until it is touched.** `SolidRef`: a part of
+  an assembly is its seed's solid and a pose; a solid of its own is made only when something
+  reads it there. Picks (faces, edges, vertices), box select, the triad, the outlines and the
+  hover tint read it through the placement, so looking at an assembly makes none: 45 of a
+  million after the pointer's pass, 50 after a click, a drag and an undo.
+- [x] **One draw for many instances.** `cadrs_app::part_batches`: the placements of a seed are
+  drawn from one mesh and a buffer of placements a region, with no entity each, in a pipeline
+  of its own. A region is culled, and drawn at the level its parts' size on screen asks for:
+  the box, three coarser meshes the kernel makes of the exact geometry
+  (`cadrs_core::display::DisplayQuality`: Draft, Low, Medium) or the full one a Part Studio
+  shows. A view that falls behind draws coarser (`Governor`), and never more than twelve
+  million triangles. **Preferences › Interface › Display quality** fixes one quality instead.
+- [x] **Picks through a tree.** `part_tree::PartTree` over the shown parts' boxes, kept with
+  the index and refitted when parts move; a pick walks the parts along its ray nearest first.
+- [x] **A change costs what changed.** The instances are a list in pieces shared by every copy
+  of the document (`InstanceList`: a move copies one piece of 1,024, an undo step keeps that
+  piece) with an index by id; the mates are one shared list (`Shared`). A change that only
+  moved instances places those instances' parts where they stand (`place_moved_instances`),
+  and what follows the parts takes the few that moved: the index, the tree, the batches, the
+  edges, the rows, the mate errors. A drag starts from what the dragged instances are tied
+  to. A big document is stored an instance a line: 326 MB for a million (700 before, over the
+  package's 512 MiB cap). At a million: a click 73 ms, a drag's frame 6 ms, an undo 76 ms.
+- [x] **Many interacting mates**, as far as measured. The benchmark mates instances in chains
+  or closed loops (`--mates`) and fails a run whose mates don't hold after the drag and after
+  its undo. 300,000 instances in chains of ten (270,000 mates) are inside every limit. The
+  mates list builds the rows near what it shows; degrees of freedom are counted for the
+  instances whose rows are built; after a move the mates of what moved are measured again.
+  **Not done: sparse matrices for one big tied group.** The solver is still dense: a drag's
+  frame is 19 ms for a chain of 30 moving links and 57 ms for one of 50 (over the 50 ms
+  limit), and grows with the cube. Replicated mates and relations are not in the benchmark.
+- [x] **The benchmark's own gaps.** Parts with holes (`--part-holes`: 7,000 to 19,000
+  triangles each); triangles drawn and GPU buffers in the table, and `--gpu-cost` for the
+  frames with nothing drawn; sizes between the decades by default; a Part Studio's edit
+  (`edit`); `--profile` lists what each stretch's slowest frame was spent on. The click and
+  the drag aim at a known solid spot (the middle of the view can be a hole).
+- [x] **The other lists.** The mates list is windowed and made only when what it shows
+  changes; box select asks the parts whose boxes reach the box, through the tree, and reads
+  points through placements; Find in instance list scrolls to a row that isn't built. The Bill
+  of materials is as it was: worked out while its panel is open, a pass through the instances
+  on each change.
+
+## What limits it now
+
+- **Memory**: about 2.3 KB an instance (2.8 GB at a million, 5.1 GB at two million), in the
+  document's instance (344 bytes), its occurrence (408), its part (272), its placement and the
+  maps that find them. Two million instances run here (every limit but the idle frame, 17.7 ms
+  against 16.7); more needs more memory than this computer has.
+- **One big tied group** (above): the dense solver.
+- **An early edit in a long Part Studio**: changing the first of 200 plates' thickness
+  rebuilds every feature after it, 6 s (50 plates: 0.7 s). The benchmark measures it now; it
+  is the Part Studio's rebuild, not the assembly's.
+- **A new or changed mate in an assembly of hundreds of thousands of mates**: the mates' rows
+  and errors are worked out for every mate (a move is not: it takes what moved).
