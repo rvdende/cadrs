@@ -1,5 +1,11 @@
 Work the open issues of https://github.com/rvdende/cadrs down to none, one piece of work per run. Made to be repeated: `/loop /clear_issues`.
 
+if an issue/pr number is passed here -> $1 
+  - Then only do this one issue/pr and stop when done.
+  - take over/rewrite the claim if needed.
+
+In all cases do not stop work part way if you know what is to be done next. Do no leave work for a future PR. The goal is to complete the work completely to the best possible. (An agent must rate the work done 10 out of 10).
+
 Arguments (`$ARGUMENTS`, all optional, any order):
 - a number: work on that issue this run instead of choosing one.
 - `merge`: merge this command's own pull requests once CI is green. Without it, never merge;
@@ -88,6 +94,10 @@ answers to the three questions in `issues/<n>/NOTES.md` and in the pull request'
 - If the working tree has uncommitted changes, or a cargo build is running, stop and say so.
 - `git checkout main && git pull --ff-only`. Work in this checkout: no worktrees, no second
   clone, one cargo build at a time, always in release.
+- This command is loaded when the run starts, before that pull. If the pull changed
+  `.claude/commands/clear_issues.md` (`git diff --stat HEAD@{1} HEAD -- .claude/commands/clear_issues.md`
+  shows it), read the file again now and follow it as it is on main; what was loaded is out of
+  date.
 - Read `docs/ISSUES.md` if it exists (step 7 describes it). It is a local file: if
   `git check-ignore docs/ISSUES.md` says it isn't ignored, add it to `.git/info/exclude`.
 - This machine's name is `hostname -s`. Other machines may be running this command against the
@@ -271,6 +281,11 @@ step 4 with the branch's name in `docs/ISSUES.md`, return to main, and report it
 
 ## 6. Open the pull request
 
+- Main may have moved while this run worked. Before pushing: `git fetch origin && git merge
+  origin/main` (a merge, never a rebase). Resolve conflicts in favour of what main does now,
+  keeping this change's intent. If the merge brought anything in, build and run step 5's tests
+  again on the result; if main now holds the same work (step 4's check, done again on what
+  came in), stop and treat the issue as already done.
 - Commit messages end with the co-author line CLAUDE.md gives. `git push -u origin <branch>`.
 - `gh pr create`: the title says what changed; the body says what the issue asked, what was
   done, what was left out and why, how it was tested, and shows the proof image (link it from

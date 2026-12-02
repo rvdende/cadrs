@@ -1734,6 +1734,7 @@ model-transform-to = 移動先の合致コネクタ
 model-transform-reorient-secondary = 第 2 軸の向きを変更 ({ $axis })
 model-transform-axis = 回転軸
 model-transform-scale-point = 拡大縮小の基点（原点）
+model-transform-scale-centroid = 重心を基点に拡大縮小
 model-transform-scale = スケール
 model-transform-copy-part = パーツをコピー
 model-transform-by-line = 線で移動

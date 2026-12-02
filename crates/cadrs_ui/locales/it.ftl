@@ -1734,6 +1734,7 @@ model-transform-to = Al connettore di accoppiamento
 model-transform-reorient-secondary = Riorienta asse secondario ({ $axis })
 model-transform-axis = Asse di rotazione
 model-transform-scale-point = Punto attorno a cui scalare (origine)
+model-transform-scale-centroid = Scala attorno al baricentro
 model-transform-scale = Scala
 model-transform-copy-part = Copia parte
 model-transform-by-line = Trasla lungo una linea

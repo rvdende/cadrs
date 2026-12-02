@@ -289,7 +289,9 @@ Transform moves, turns, copies or scales **Parts to transform**. Its type:
 - **Rotate**: about an **Axis of rotation** by an **Angle**.
 - **Copy in place**: a copy, where the parts are.
 - **Scale uniformly**: by a **Scale** factor, about a **Point to scale about** (the origin if
-  none).
+  none). Check **Scale about centroid** to scale about the parts' centroid instead: the parts
+  then grow or shrink where they are. Parts scaled together share one centroid, so they keep
+  their places relative to each other.
 
 **Copy part** moves a copy and leaves the original where it was.
 

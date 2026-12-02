@@ -1734,6 +1734,7 @@ model-transform-to = Na koppelpunt
 model-transform-reorient-secondary = Heroriënteer sekondêre as ({ $axis })
 model-transform-axis = Rotasie-as
 model-transform-scale-point = Punt om oor te skaal (oorsprong)
+model-transform-scale-centroid = Skaal om die swaartepunt
 model-transform-scale = Skaal
 model-transform-copy-part = Kopieer onderdeel
 model-transform-by-line = Verskuif langs lyn
