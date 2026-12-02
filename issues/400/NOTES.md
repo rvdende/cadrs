@@ -144,11 +144,30 @@ A third read of those fixes (7 out of 10) found what they had brought, mended to
 - the shaders' test compares the view's fields by name and order, not only its size, and
   looks for a derivative under a branch or after a return.
 
+A fourth read (8 out of 10) found one fault in those, and smaller things, mended too:
+
+- the rule in use while a view moves (on its way to the new one) gave the regions past
+  twice the budget their edges back: the cap held only at rest, and the far regions lost
+  their edges whole a moment after the view stopped. Which regions have edges is worked
+  out from the rule in use, cap and all (`BatchScene::edged`, tested with rules on the way);
+- a selected part under the pointer, with more than a hundred selected, had the batch's
+  stroke under the lines' hover outline. A placement says when the lines outline its part
+  (the part under the pointer, or its row's), and it has no stroke of the batch's then;
+- a row of many occurrences hovered was still gone through part by part, each looked for
+  in a list: the ones the batches outline are left out, and the rest are looked up;
+- one shown part outside the batches (a see-through cover, a surface) brought back the
+  search for every part large enough on screen, on each move of the view: up to two
+  thousand such parts are asked one by one, and nothing else is looked through;
+- seen in perspective the budget's cut was a step (a share of the edges at one distance,
+  none past it): edges come in from none there;
+- the rule is come to by time (two thirds of the way in 60 ms), not by frames.
+
 Left: back edges behind a thin face show at a distance (the lines hid them at rest); a
-line drawn over a batch's edge (a failing part's outline, a feature's row hovered) is in
-front of it by a small margin of depth, thin close to the eye in a view straight on; a
-stroke crossing both a section's cut and the near plane is cut a little off; the hard cap
-on edges goes by region.
+line drawn over a batch's edge (a failing part's outline, a feature's row hovered, a
+member of an open composite part) is in front of it by a small margin of depth, thin close
+to the eye in a view straight on; a stroke crossing both a section's cut and the near
+plane is cut a little off; the hard cap on edges goes by region, and a region past it
+keeps the outlines of its curved faces.
 
 A mistake of mine on the way: a test asked `simplify_polyline` for a tolerance below zero,
 which put a straight run's span back without end and took the machine's memory (the

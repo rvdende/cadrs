@@ -66,6 +66,17 @@ pub const EDGE_KEEP_PX: f32 = 56.0;
 /// straight on; regions that are large and mostly far in a view from among the parts).
 pub const EDGE_HARD_BUDGET: usize = 2 * EDGE_BUDGET;
 
+/// Whether [`crate::parts`] outlines a batch's part with lines of its own as hovered, so
+/// that it has no stroke of the batch's under them: it is under the pointer (`pointed`:
+/// selected or not), and not one of the many hovered parts the batches outline (`by_batch`).
+fn lined(pointed: &HashSet<PartId>, id: PartId, by_batch: bool) -> bool {
+    !by_batch && !pointed.is_empty() && pointed.contains(&id)
+}
+
+/// The most parts outside the batches that [`crate::parts`] goes through one by one for
+/// their lines (more are looked for by their size on screen, as in a scene with no batch).
+pub const UNBATCHED_LISTED: usize = 2_000;
+
 /// The most parts selected, or hovered, that [`crate::parts`] outlines with lines of their
 /// own (at any size, the edges behind left out). More than that are outlined by the batches'
 /// strokes, in the same colour, where they are large enough for edges: a thousand parts'
@@ -156,7 +167,8 @@ pub fn edge_strokes(lines: impl Iterator<Item = Vec<Vec3>>, tolerance: f32) -> E
 /// A placement: the rows of its matrix (the seed's frame to the scene's), and in `flags` x 1
 /// when it is selected, y 1 when it is hovered (tinted, as an instance under the pointer is),
 /// z how far across its seed is (mm: the shaders tell from it how large the part is on
-/// screen, for its edges).
+/// screen, for its edges), w 1 when [`crate::parts`] outlines it with lines of its own (the
+/// part under the pointer): it has no stroke of the batch's under those.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct BatchInstance {
@@ -181,6 +193,12 @@ impl BatchInstance {
     /// The placement of a seed `across` mm across.
     pub fn across(mut self, across: f32) -> Self {
         self.flags[2] = across;
+        self
+    }
+
+    /// The placement of a part the lines outline, or not.
+    pub fn lined(mut self, lined: bool) -> Self {
+        self.flags[3] = if lined { 1.0 } else { 0.0 };
         self
     }
 
@@ -616,6 +634,12 @@ impl BatchScene {
                 // (No size partly inside: the edges come in from the first size past it.)
                 (from, least) = (stop, 0.0);
             }
+            if !view.orthographic {
+                // Seen in perspective the sizes run on from one to the next with the
+                // distance: the edges come in from none at the cut, not from a share of
+                // them (a line across the scene where they began).
+                least = 0.0;
+            }
             // (A size shown in part is not shown whole a hair above it: the shader's
             // arithmetic and this one's differ by that much.)
             let all = if all.is_finite() {
@@ -624,38 +648,10 @@ impl BatchScene {
                 from * EDGE_FADE
             };
             (rule.from, rule.all, rule.least) = (from, all, least);
-            for at in &order {
-                out[*at].edges = rule.shows(out[*at].px) > 0.0;
-            }
-            // With the parts that keep theirs for their size, a view can still be past
-            // all sense: the regions furthest from the eye go without, whole.
-            order.retain(|at| out[*at].edges);
-            let mut total: usize = order.iter().map(|at| pieces(&out[*at])).sum();
-            if total > EDGE_HARD_BUDGET {
-                let far = |d: &Draw| {
-                    let c = &self.chunks[d.chunk as usize];
-                    view.depth((c.lo + c.hi) * 0.5)
-                };
-                order.sort_by(|a, b| far(&out[*b]).total_cmp(&far(&out[*a])));
-                for at in order {
-                    if total <= EDGE_HARD_BUDGET {
-                        break;
-                    }
-                    out[at].edges = false;
-                    total -= pieces(&out[at]);
-                }
-            }
         }
-        // (What follows only changes the levels: a region drawn as its parts' boxes has no
-        // edges of theirs over them.)
-        let boxes_have_none = |mut out: Vec<Draw>| -> Vec<Draw> {
-            for d in out.iter_mut() {
-                d.edges &= d.level != DisplayLevel::Box;
-            }
-            out
-        };
         if setting != DisplaySetting::Automatic {
-            return (boxes_have_none(out), rule);
+            self.edged(view, &mut out, &rule);
+            return (out, rule);
         }
         let triangles = |d: &Draw| -> usize {
             let c = &self.chunks[d.chunk as usize];
@@ -665,7 +661,8 @@ impl BatchScene {
         };
         let mut total: usize = out.iter().map(triangles).sum();
         if total <= TRIANGLE_BUDGET {
-            return (boxes_have_none(out), rule);
+            self.edged(view, &mut out, &rule);
+            return (out, rule);
         }
         // The order they give way in: smallest on screen first, then furthest off the middle.
         let mut order: Vec<usize> = (0..out.len()).collect();
@@ -680,7 +677,8 @@ impl BatchScene {
             let mut any = false;
             for &at in &order {
                 if total <= TRIANGLE_BUDGET {
-                    return (boxes_have_none(out), rule);
+                    self.edged(view, &mut out, &rule);
+                    return (out, rule);
                 }
                 let d = out[at];
                 let has = self.meshes[self.chunks[d.chunk as usize].mesh as usize].has();
@@ -696,7 +694,41 @@ impl BatchScene {
                 break;
             }
         }
-        (boxes_have_none(out), rule)
+        self.edged(view, &mut out, &rule);
+        (out, rule)
+    }
+
+    /// Says which of `draws` have edges under `rule` (the one [`Self::draws_edged`] found,
+    /// or the one a view is drawn with on its way there): a region with a part that shows
+    /// any, but not one drawn as its parts' boxes (no edges of theirs over those), and not,
+    /// past [`EDGE_HARD_BUDGET`], the regions furthest from the eye.
+    pub fn edged(&self, view: &BatchView, draws: &mut [Draw], rule: &EdgeRule) {
+        let pieces = |d: &Draw| -> usize {
+            let c = &self.chunks[d.chunk as usize];
+            self.meshes[c.mesh as usize].edges.pieces() * c.instances.len()
+        };
+        for d in draws.iter_mut() {
+            d.edges = d.level != DisplayLevel::Box && rule.shows(d.px) > 0.0 && pieces(d) > 0;
+        }
+        let mut total: usize = draws.iter().filter(|d| d.edges).map(pieces).sum();
+        if total <= EDGE_HARD_BUDGET {
+            return;
+        }
+        // With the parts that keep theirs for their size, a view can still be past all
+        // sense: the regions furthest from the eye go without, whole.
+        let far = |d: &Draw| {
+            let c = &self.chunks[d.chunk as usize];
+            view.depth((c.lo + c.hi) * 0.5)
+        };
+        let mut order: Vec<usize> = (0..draws.len()).filter(|i| draws[*i].edges).collect();
+        order.sort_by(|a, b| far(&draws[*b]).total_cmp(&far(&draws[*a])));
+        for at in order {
+            if total <= EDGE_HARD_BUDGET {
+                break;
+            }
+            draws[at].edges = false;
+            total -= pieces(&draws[at]);
+        }
     }
 
     /// How many triangles `draws` are.
@@ -828,14 +860,22 @@ pub struct PartBatches {
     chunks: Vec<Chunk>,
     /// By a part's place in [`PartCache::parts`]: its region (`u32::MAX`: not in a batch).
     chunk_of: Vec<u32>,
-    /// How many of them have none.
-    unbatched: usize,
+    /// Those shown that have none, by their place.
+    unbatched: Vec<u32>,
     /// The parts in a batch drawn apart for now (one with a picked face): an entity each.
     apart: HashSet<PartId>,
     key: Option<Key>,
     selected: SelectedParts,
     /// The parts tinted as hovered ([`crate::parts::hover_tinted`]).
     hovered: HashSet<PartId>,
+    /// The parts under the pointer, selected ones too: those [`crate::parts`] outlines as
+    /// hovered.
+    pointed: HashSet<PartId>,
+    /// Whether the batches outlined the hovered parts when [`Self::pointed`]'s were last
+    /// placed ([`Self::outlines_marked`]).
+    hover_by_batch: bool,
+    /// The last frame's time (ms).
+    frame_ms: f32,
     moved: HashMap<PartId, Mat4>,
     scene: Arc<BatchScene>,
     /// Goes up whenever the parts drawn here change: the part meshes are made for it.
@@ -860,6 +900,8 @@ pub struct BatchInput<'a> {
     pub selected: &'a SelectedParts,
     /// The parts tinted as hovered.
     pub hovered: &'a HashSet<PartId>,
+    /// The parts under the pointer, selected ones too.
+    pub pointed: &'a HashSet<PartId>,
 }
 
 impl PartBatches {
@@ -906,7 +948,14 @@ impl PartBatches {
 
     /// How many of the scene's parts aren't in a batch (a look that isn't drawn in one).
     pub fn unbatched(&self) -> usize {
-        self.unbatched
+        self.unbatched.len()
+    }
+
+    /// The shown parts that aren't in a batch, by their place in [`PartCache::parts`], when
+    /// they are few enough to go through one by one ([`UNBATCHED_LISTED`]): what
+    /// [`crate::parts`] still works lines out for, without looking through the rest.
+    pub fn unbatched_places(&self) -> Option<&[u32]> {
+        (self.unbatched.len() <= UNBATCHED_LISTED).then_some(self.unbatched.as_slice())
     }
 
     /// How many parts are drawn in batches.
@@ -1026,6 +1075,7 @@ impl PartBatches {
             let had = !self.chunks.is_empty();
             self.selected.clone_from(input.selected);
             self.hovered.clone_from(input.hovered);
+            self.pointed.clone_from(input.pointed);
             self.moved.clone_from(&cache.moved);
             self.apart.clone_from(input.apart);
             self.rebuild(&input, on);
@@ -1080,6 +1130,17 @@ impl PartBatches {
                 }
                 self.hovered.clone_from(input.hovered);
             }
+            // (Who outlines the hovered parts goes by how many there are, and by the display
+            // mode: when that turns, the parts under the pointer are placed again whether
+            // or not they changed.)
+            let by_batch = self.outlines_marked().1;
+            if self.pointed != *input.pointed || self.hover_by_batch != by_batch {
+                for id in self.pointed.union(input.pointed) {
+                    touch(&mut dirty, &self.chunk_of, id);
+                }
+                self.pointed.clone_from(input.pointed);
+                self.hover_by_batch = by_batch;
+            }
             if self.apart != *input.apart {
                 for id in self.apart.symmetric_difference(input.apart) {
                     touch(&mut dirty, &self.chunk_of, id);
@@ -1107,7 +1168,7 @@ impl PartBatches {
             self.meshes.drain(..).map(|m| (m.key, m)).collect();
         self.chunks.clear();
         self.chunk_of.clear();
-        self.unbatched = 0;
+        self.unbatched.clear();
         if !on {
             return;
         }
@@ -1211,17 +1272,19 @@ impl PartBatches {
                 .filter(|(_, c)| **c == u32::MAX)
         };
         self.unbatched = if cache.nothing_hidden() {
-            unheld().count()
+            unheld().map(|(i, _)| i as u32).collect()
         } else {
             unheld()
                 .filter(|(i, _)| cache.parts.get(*i).is_some_and(|p| !cache.is_hidden(p.id)))
-                .count()
+                .map(|(i, _)| i as u32)
+                .collect()
         };
     }
 
     /// A region's placements and box, from its parts as they are placed, moved and selected
     /// now.
     fn place_chunk(&mut self, at: usize, cache: &PartCache) {
+        let hover_by_batch = self.hover_by_batch;
         let Some(chunk) = self.chunks.get_mut(at) else {
             return;
         };
@@ -1269,13 +1332,12 @@ impl PartBatches {
                 Some(m) => *m * crate::parts::pose_matrix(pose),
                 None => crate::parts::pose_matrix(pose),
             };
+            let hovered = !self.hovered.is_empty() && self.hovered.contains(&part.id);
+            let lined = lined(&self.pointed, part.id, hovered && hover_by_batch);
             instances.push(
-                BatchInstance::marked(
-                    &m,
-                    self.selected.has(part.id),
-                    !self.hovered.is_empty() && self.hovered.contains(&part.id),
-                )
-                .across(across),
+                BatchInstance::marked(&m, self.selected.has(part.id), hovered)
+                    .across(across)
+                    .lined(lined),
             );
         }
         chunk.lo = lo;
@@ -1369,11 +1431,17 @@ impl PartBatches {
     /// Takes the frame's time, for the view's frame rate ([`Governor`]): only while there
     /// is something to draw coarser.
     pub fn frame(&mut self, ms: f32) {
+        self.frame_ms = ms;
         if self.chunks.is_empty() || self.setting != DisplaySetting::Automatic {
             self.governor = Governor::default();
         } else {
             self.governor.frame(ms);
         }
+    }
+
+    /// How long the last frame took (ms).
+    pub fn frame_ms(&self) -> f32 {
+        self.frame_ms
     }
 
     pub fn set_params(&mut self, params: BatchParams) {
@@ -1530,6 +1598,7 @@ pub(crate) fn sync_batches(
     mut batches: ResMut<PartBatches>,
     mut last: Local<Option<(SelectedParts, HashSet<PartId>)>>,
     mut hovered: Local<HashSet<PartId>>,
+    mut pointed: Local<HashSet<PartId>>,
 ) {
     let batches = batches.bypass_change_detection();
     // (Preferences › Interface › Display quality.)
@@ -1581,6 +1650,20 @@ pub(crate) fn sync_batches(
         if *hovered != now {
             *hovered = now;
         }
+        // Those under the pointer, in any tab and selected or not: the lines' to outline.
+        let now: HashSet<PartId> = [highlight.viewport, highlight.list]
+            .into_iter()
+            .flatten()
+            .filter_map(|p| match p {
+                crate::viewport::Pick::Part(id) => Some(id),
+                _ => None,
+            })
+            .chain(hover_parts.0.iter().copied())
+            .chain(hover_parts.1.iter().copied())
+            .collect();
+        if *pointed != now {
+            *pointed = now;
+        }
     }
     batches.sync(BatchInput {
         cache: &cache,
@@ -1591,6 +1674,7 @@ pub(crate) fn sync_batches(
         apart,
         selected,
         hovered: &hovered,
+        pointed: &pointed,
     });
     let cut = section.plane.filter(|_| modeling);
     let outline = |c: Color| {
@@ -1925,14 +2009,40 @@ mod tests {
                 })
                 .collect(),
         };
-        let (draws, rule) =
-            scene.draws_edged(&ortho(25.0, Vec3::ZERO), DisplaySetting::Automatic, 1.0);
+        let view = ortho(25.0, Vec3::ZERO);
+        let (draws, rule) = scene.draws_edged(&view, DisplaySetting::Automatic, 1.0);
         assert_eq!(rule.shows(250.0), 1.0);
-        assert_eq!(
-            draws.iter().map(|d| (d.chunk, d.edges)).collect::<Vec<_>>(),
-            vec![(0, false), (1, true), (2, true)]
-        );
+        let which = |draws: &[Draw]| draws.iter().map(|d| (d.chunk, d.edges)).collect::<Vec<_>>();
+        assert_eq!(which(&draws), vec![(0, false), (1, true), (2, true)]);
         assert!(scene.edge_pieces(&draws) <= EDGE_HARD_BUDGET);
+        // The same under a rule on its way to that one (a view is drawn with those while
+        // it moves): the furthest region is not given its edges back for those frames.
+        for from in [rule.from * 0.9, rule.from * 1.1, 0.0] {
+            let mut moving = draws.clone();
+            scene.edged(&view, &mut moving, &EdgeRule { from, ..rule });
+            assert_eq!(which(&moving), which(&draws), "{from}");
+            assert!(scene.edge_pieces(&moving) <= EDGE_HARD_BUDGET);
+        }
+        // In perspective too, the parts large in the view from in front of them: the
+        // nearest two.
+        let scene = BatchScene {
+            meshes: scene.meshes.clone(),
+            chunks: [60.0, 40.0, 50.0]
+                .into_iter()
+                .map(|far| {
+                    chunk(
+                        0,
+                        Vec3::new(-5.0, -5.0, -far - 10.0),
+                        Vec3::new(5.0, 5.0, -far),
+                        1024,
+                    )
+                })
+                .collect(),
+        };
+        let (draws, _) =
+            scene.draws_edged(&perspective(Vec3::ZERO), DisplaySetting::Automatic, 1.0);
+        assert!(draws.iter().all(|d| d.px >= EDGE_KEEP_PX), "{draws:?}");
+        assert_eq!(which(&draws), vec![(0, false), (1, true), (2, true)]);
     }
 
     #[test]
@@ -2031,7 +2141,7 @@ mod tests {
         };
         // (Every one of them is large enough for its edges, were there no budget.)
         assert!(draws.iter().all(|d| size(d) > rule.full));
-        assert_eq!(draws.iter().filter(|d| d.edges).count(), 3);
+        assert_eq!(draws.iter().filter(|d| d.edges).count(), 2);
         for d in &draws {
             assert_eq!(
                 d.edges,
@@ -2040,12 +2150,32 @@ mod tests {
                 size(d)
             );
         }
-        // The two nearest are whole inside it; the third is at its end, nearly whole.
+        // The nearest has all its edges, the next some, and at the third, where the budget
+        // ends, they begin from none: seen in perspective the sizes run on from one to the
+        // next with the distance, and no line shows across the scene where edges start.
         assert_eq!(rule.shows(size(&draws[0])), 1.0);
-        assert!(rule.shows(size(&draws[2])) > 0.9);
+        let some = rule.shows(size(&draws[1]));
+        assert!(some > 0.3 && some < 1.0, "{some}");
+        assert_eq!(rule.shows(size(&draws[2])), 0.0);
+        assert_eq!(rule.least, 0.0);
         // A placement says how large its seed is, for the shader to tell the same.
         let i = BatchInstance::new(&Mat4::IDENTITY, false).across(10.0);
         assert_eq!(i.flags, [0.0, 0.0, 10.0, 0.0]);
+    }
+
+    #[test]
+    fn the_few_parts_outside_the_batches_are_listed() {
+        let mut batches = PartBatches::default();
+        assert_eq!(batches.unbatched_places(), Some(&[][..]));
+        batches.unbatched = (0..UNBATCHED_LISTED as u32).collect();
+        assert_eq!(
+            batches.unbatched_places().map(<[u32]>::len),
+            Some(UNBATCHED_LISTED)
+        );
+        // More than that are looked for by their size on screen, as without batches.
+        batches.unbatched.push(9);
+        assert_eq!(batches.unbatched_places(), None);
+        assert_eq!(batches.unbatched(), UNBATCHED_LISTED + 1);
     }
 
     #[test]
@@ -2070,15 +2200,33 @@ mod tests {
         assert_eq!(batches.outlines(id(0)), Some(false));
         assert_eq!(batches.outlines(id(5000)), None, "not selected");
         assert_eq!(batches.params().marks, Vec4::new(1.0, 0.0, 0.0, 0.0));
-        // The one under the pointer is still the lines' to outline, in the hover's colour.
-        batches.hovered.insert(id(0));
-        assert_eq!(batches.outlines(id(0)), None);
-        assert_eq!(batches.outlines(id(1)), Some(false));
-        // Many hovered (a subassembly's parts): the batches' too.
+        // One of them under the pointer is the lines' to outline, in the hover's colour (a
+        // selected part isn't tinted as hovered, so it is not in the batches' hovered
+        // ones): its placement says so, and the batch draws no stroke under that outline.
+        batches.pointed.insert(id(0));
+        assert_eq!(batches.outlines(id(0)), Some(false));
+        assert!(lined(&batches.pointed, id(0), false));
+        assert!(!lined(&batches.pointed, id(1), false));
+        assert_eq!(
+            BatchInstance::new(&Mat4::IDENTITY, true).lined(true).flags,
+            [1.0, 0.0, 0.0, 1.0]
+        );
+        // One that isn't selected, under the pointer: hovered, and the lines' too.
+        batches.hovered.insert(id(7000));
+        batches.pointed.insert(id(7000));
+        assert_eq!(batches.outlines(id(7000)), None);
+        assert!(lined(&batches.pointed, id(7000), false));
+        // Many hovered (a row of many occurrences): the batches', and not the lines'.
         batches.hovered = (2000..2000 + LINE_OUTLINES_MOST as u32 + 1)
             .map(id)
             .collect();
+        batches.pointed.clone_from(&batches.hovered.clone());
         assert_eq!(batches.outlines(id(2000)), Some(true));
+        assert!(!lined(
+            &batches.pointed,
+            id(2000),
+            batches.outlines_marked().1
+        ));
         assert_eq!(batches.params().marks, Vec4::new(1.0, 1.0, 0.0, 0.0));
         // The assembly's root row: every instance.
         batches.hovered.clear();

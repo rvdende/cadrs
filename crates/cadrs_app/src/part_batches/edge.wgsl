@@ -44,7 +44,7 @@ struct Corner {
     // x: 0 at `a`, 1 at `b`; y: the side, -1 or 1.
     @location(2) corner: vec2<f32>,
     // The placement: the rows of its matrix, and x 1 when it is selected, y 1 when hovered,
-    // z how far across its part is (mm).
+    // z how far across its part is (mm), w 1 when the lines outline it.
     @location(3) row0: vec4<f32>,
     @location(4) row1: vec4<f32>,
     @location(5) row2: vec4<f32>,
@@ -89,6 +89,10 @@ struct Look {
 }
 
 fn look_of(flags: vec4<f32>) -> Look {
+    // (The part under the pointer, which the lines outline: no stroke of its own here.)
+    if (flags.w > 0.5) {
+        return Look(view.edge, false);
+    }
     if (flags.y > 0.5) {
         return Look(view.hover_edge, view.mark.z > 0.5);
     }

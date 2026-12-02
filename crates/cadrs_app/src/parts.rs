@@ -1290,6 +1290,23 @@ impl PartCache {
         )
     }
 
+    /// [`Self::with_edges`] of the parts at `places` alone (the few of a big scene that
+    /// aren't drawn in a batch): asked one by one, the rest not looked through.
+    pub fn with_edges_of(&self, view: &ViewState, reach: f32, places: &[u32]) -> Vec<&Part> {
+        let size = (EDGE_MIN_PX * view.scale) as f64;
+        places
+            .iter()
+            .filter_map(|at| self.parts.get(*at as usize))
+            .filter(|p| !self.is_hidden(p.id))
+            .filter(|p| {
+                p.solid.pick_bounds().is_some_and(|b| {
+                    crate::part_tree::across(&b) * most_magnified(view, &b) as f64 >= size
+                        && near_on_screen(view, &b, Vec2::ZERO, reach + EDGE_MIN_PX)
+                })
+            })
+            .collect()
+    }
+
     /// The shown parts whose boxes come within `px` of a screen offset: what a pick there can
     /// land on, found through the tree of their boxes.
     pub fn shown_near(
@@ -4502,7 +4519,8 @@ fn draw_part_edges(
     // In a big scene, the edges of a part too small on screen to show them, or outside the
     // view, aren't drawn (issue 400): at a hundred thousand parts they are most of the frame's
     // work and, a few pixels each, they read as noise. A part hovered, selected or failing
-    // keeps its outline whatever its size.
+    // keeps its outline whatever its size (more than a hundred selected at once: those large
+    // enough on screen, by the batches' strokes).
     // Not where the edges are all there is to see of a part (the hidden-line modes, a
     // simulation's results). In perspective a part's size on screen is its size where it is
     // nearest.
@@ -4576,7 +4594,11 @@ fn draw_part_edges(
     let seen = match gpu_edges {
         // (Every part in a batch: none is looked for by its size on screen. Zoomed in on a
         // hundred thousand parts, that was tens of thousands of parts a frame.)
-        Some(b) if b.unbatched() == 0 => Some(Vec::new()),
+        // The few parts that aren't in one (a see-through cover, a surface) are gone through
+        // themselves; the rest is not looked through for them.
+        Some(b) if b.unbatched_places().is_some() => b
+            .unbatched_places()
+            .map(|places| cache.with_edges_of(&view.view, rect.0.size().length() / 2.0, places)),
         _ => cache.with_edges(&view.view, rect.0.size().length() / 2.0, lines_only),
     };
     // How the batches outline a part of theirs, where they do (many parts selected, or
@@ -4607,8 +4629,14 @@ fn draw_part_edges(
                         || deep.contains(id)
                         || hovering.contains(id)
                 })
-                .chain(hover_parts.0.iter())
-                .chain(hover_parts.1.iter())
+                // (Nor the hovered ones they outline: a row of ten thousand occurrences.)
+                .chain(
+                    hover_parts
+                        .0
+                        .iter()
+                        .chain(hover_parts.1.iter())
+                        .filter(|id| batch_outlines(**id) != Some(true)),
+                )
                 .chain(failed_parts.iter())
                 .chain(cache.moved.keys())
                 .copied()
@@ -4642,6 +4670,13 @@ fn draw_part_edges(
         }
         _ => cache.shown().chain(cache.tool.iter()).collect(),
     };
+    // (A row of ten thousand occurrences hovered: looked up, not searched for each part.)
+    let hover_rows: HashSet<PartId> = hover_parts
+        .0
+        .iter()
+        .chain(hover_parts.1.iter())
+        .copied()
+        .collect();
     for part in through {
         // A part drawn moved: its points moved as drawn; seen turned, its lines are worked out
         // for the view's direction turned back into its solid's frame (not kept: they change
@@ -4668,8 +4703,7 @@ fn draw_part_edges(
             || cache
                 .open_composites_of(part.id)
                 .any(|c| highlight.is_hovered(Pick::Part(c)))
-            || hover_parts.0.contains(&part.id)
-            || hover_parts.1.contains(&part.id)
+            || (!hover_rows.is_empty() && hover_rows.contains(&part.id))
             || list_feature.is_some_and(|f| !feature_faces && part.features.contains(&f));
         let xray = cache.xray(part);
         if let Some(c) = xray {
@@ -7016,6 +7050,56 @@ mod tests {
             let beside = v.project(Vec3::new(60.0, 60.0, 0.0));
             assert_eq!(crate::viewport::part_point(&cache, &v, beside), None);
         }
+    }
+
+    /// The few parts of a big assembly that aren't drawn in a batch (a see-through cover) are
+    /// asked for their edges one by one, by the rule the tree's search has: large enough on
+    /// screen, in the view, shown.
+    #[test]
+    fn a_part_outside_the_batches_has_its_edges_by_its_size_on_screen() {
+        let circle = cadrs_sketch::SketchOp::AddCircle {
+            center: cadrs_sketch::Vec2::new(0.0, 0.0),
+            radius: 10.0,
+            construction: false,
+        };
+        let mut cache = PartCache {
+            parts: extruded(circle, &[10.0, 20.0]).into(),
+            ..Default::default()
+        };
+        let ids = |c: &PartCache, v: &ViewState| -> Vec<PartId> {
+            let found = c.with_edges_of(v, 500.0, &[1, 7]);
+            found.into_iter().map(|p| p.id).collect()
+        };
+        let second = cache.parts.get(1).unwrap().id;
+        for perspective in [false, true] {
+            let near = ViewState {
+                perspective,
+                scale: 1.0,
+                ..ViewState::default()
+            };
+            // (Only the places asked for, and none that isn't there.)
+            assert_eq!(ids(&cache, &near), [second], "perspective {perspective}");
+            // A few pixels across: no edges. Off to the side of the view: none either.
+            let far = ViewState {
+                scale: 10.0,
+                ..near
+            };
+            assert_eq!(ids(&cache, &far), [], "perspective {perspective}");
+            let aside = ViewState {
+                focus: near.right() * 5000.0,
+                ..near
+            };
+            assert_eq!(ids(&cache, &aside), [], "perspective {perspective}");
+        }
+        cache.props.set(vec![cadrs_core::document::PartProps {
+            hidden: true,
+            ..cadrs_core::document::PartProps::new(second)
+        }]);
+        let near = ViewState {
+            scale: 1.0,
+            ..ViewState::default()
+        };
+        assert_eq!(ids(&cache, &near), []);
     }
 
     /// While a feature's dialog is open picks land on the ghost (the parts before the feature):

@@ -47,7 +47,7 @@ use bevy::render::renderer::{RenderDevice, RenderQueue};
 use bevy::render::sync_world::MainEntityHashSet;
 use bevy::render::view::{ExtractedView, RenderVisibleEntities};
 use bevy::render::{Extract, ExtractSchedule, Render, RenderApp, RenderSystems};
-use cadrs_core::display::{DisplayLevel, DisplayQuality, DisplaySetting};
+use cadrs_core::display::{DisplayQuality, DisplaySetting};
 
 use super::{
     BatchInstance, BatchParams, BatchScene, BatchVertex, BatchView, EDGE_FADE, EDGE_KEEP_PX,
@@ -123,6 +123,8 @@ struct ExtractedBatches {
     params: BatchParams,
     setting: DisplaySetting,
     coarser: f32,
+    /// How long the last frame took (ms).
+    frame_ms: f32,
 }
 
 fn extract_batches(mut extracted: ResMut<ExtractedBatches>, batches: Extract<Res<PartBatches>>) {
@@ -132,6 +134,7 @@ fn extract_batches(mut extracted: ResMut<ExtractedBatches>, batches: Extract<Res
     extracted.params = batches.params();
     extracted.setting = batches.setting();
     extracted.coarser = batches.coarser();
+    extracted.frame_ms = batches.frame_ms();
 }
 
 /// What `batch.wgsl` knows of a view.
@@ -193,8 +196,9 @@ struct GpuChunk {
 /// of every mesh and every region ever looked at.
 const KEEP_FRAMES: u32 = 600;
 
-/// How much of the way to its new edge rule a view goes in a frame: most of it in ten.
-const EASE: f32 = 0.25;
+/// How long a view takes to come most of the way (two thirds) to a new edge rule (ms): it is
+/// there, to the eye, in a fifth of a second, whatever the frame rate.
+const EASE_MS: f32 = 60.0;
 
 /// A mesh of the scene at a level ([`super::SceneMesh::uid`], [`DisplayLevel::index`]).
 ///
@@ -271,19 +275,22 @@ fn prepare_batches(
         };
         let mut draws = Vec::new();
         let mut edges = Vec::new();
-        let (regions, wanted) = scene.draws_edged(&batch_view, setting, coarser);
+        let (mut regions, wanted) = scene.draws_edged(&batch_view, setting, coarser);
         // The rule is come to over a few frames from the one the view was last drawn with
         // (not a picture drawn once, and not after frames without the view).
         let rule = match gpu.rules.get(&entity) {
             Some((last, at)) if !draws_for.full && frame.wrapping_sub(*at) == 1 => {
-                last.toward(&wanted, EASE)
+                let by = 1.0 - (-extracted.frame_ms.clamp(1.0, 250.0) / EASE_MS).exp();
+                last.toward(&wanted, by)
             }
             _ => wanted,
         };
         gpu.rules.insert(entity, (rule, frame));
-        for mut d in regions {
-            // (On the way there, a region the rule still shows edges in has them.)
-            d.edges |= rule != wanted && d.level != DisplayLevel::Box && rule.shows(d.px) > 0.0;
+        if rule != wanted {
+            // (On the way there the regions are those the rule in use shows edges in.)
+            scene.edged(&batch_view, &mut regions, &rule);
+        }
+        for d in regions {
             let Some(chunk) = scene.chunks.get(d.chunk as usize) else {
                 continue;
             };
