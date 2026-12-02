@@ -2,6 +2,7 @@
 // two triangles between its ends, placed by its instance's matrix and made as wide on screen
 // as the part edges are (`view.edge.w` px) here, so nothing is worked out when the view moves.
 // Drawn after the faces, a little nearer than they are (as the line gizmos' depth bias).
+// A selected or hovered part's are its outline: in that colour, and that wide.
 
 struct View {
     clip_from_world: mat4x4<f32>,
@@ -15,8 +16,18 @@ struct View {
     // The edges' colour (sRGB) and, in w, their width (px).
     edge: vec4<f32>,
     // The view's size (px); z the pixels a millimetre takes (in a perspective view at 1 mm
-    // from the eye), w the size on screen (px) a part's edges begin to show at.
+    // from the eye).
     size: vec4<f32>,
+    // Which parts have their edges, by their size on screen (px;
+    // `crate::part_batches::EdgeRule`): they begin at x and are all there at y; and, where
+    // the view has more edges than its budget, there are none under z, `mark.x` of them at
+    // it and all of them from w.
+    fade: vec4<f32>,
+    // y: 1 when a selected or hovered part is outlined at any size.
+    mark: vec4<f32>,
+    // A selected part's outline, and a hovered one's: colour (sRGB) and width (px).
+    selected_edge: vec4<f32>,
+    hover_edge: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -38,17 +49,31 @@ struct Corner {
 struct Varyings {
     @builtin(position) position: vec4<f32>,
     @location(0) world: vec3<f32>,
-    // How much of the edge shows (0 to 1): by its part's size on screen.
-    @location(1) show: f32,
+    // The stroke's colour (linear) and how much of it shows (0 to 1: by its part's size
+    // on screen).
+    @location(1) color: vec4<f32>,
 }
 
-// A part's edges come in from none at `view.size.w` px across to all of them at this many
-// times it (`crate::part_batches::EDGE_FADE`).
-const FADE: f32 = 1.25;
-
-// How much nearer than its faces an edge is drawn: `PartEdgeGizmos`' depth bias.
-const BIAS: f32 = 4e-5;
+// How much nearer than its faces an edge is drawn: a little less than the line gizmos'
+// depth bias (`crate::parts::configure_gizmos`: 4e-5), so a line `crate::parts` draws over
+// a part in a batch (the outline of a failing part, or of one hovered by its feature's row)
+// is over the batch's edge under it.
+const BIAS: f32 = 3.6e-5;
 const EPSILON: f32 = 4.88e-04;
+
+// 0 at or under `lo`, 1 from `hi`, smooth between (a step where they are equal).
+fn ramp(lo: f32, hi: f32, x: f32) -> f32 {
+    let t = clamp((x - lo) / max(hi - lo, 1e-6), 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+// How much of its edges (0 to 1) a part `px` across on screen shows
+// (`crate::part_batches::EdgeRule::shows`).
+fn shows(px: f32) -> f32 {
+    let size = ramp(view.fade.x, view.fade.y, px);
+    let budget = mix(view.mark.x, 1.0, ramp(view.fade.z, view.fade.w, px));
+    return size * select(0.0, budget, px >= view.fade.z * 0.999);
+}
 
 // `a`, brought to the near plane along the piece when it is behind it and `b` is not (a
 // point behind the eye has no place on screen).
@@ -68,10 +93,7 @@ fn vertex(in: Corner) -> Varyings {
     // edges under that.
     out.position = vec4(2.0, 2.0, 2.0, 1.0);
     out.world = vec3(0.0);
-    out.show = 0.0;
-    if (in.flags.x > 0.5 || in.flags.y > 0.5) {
-        return out;
-    }
+    out.color = vec4(0.0);
     let pa = vec4(in.a, 1.0);
     let pb = vec4(in.b, 1.0);
     let wa = vec3(dot(in.row0, pa), dot(in.row1, pa), dot(in.row2, pa));
@@ -82,7 +104,12 @@ fn vertex(in: Corner) -> Varyings {
     // is, 1 in an orthographic view): each part has its edges by its own size, so the
     // regions they are drawn in don't show.
     let px = in.flags.z * view.size.z / max(0.5 * (ca.w + cb.w), 1e-6);
-    let show = smoothstep(view.size.w, view.size.w * FADE, px);
+    // A selected or hovered part is outlined in its colour, at any size unless most of the
+    // scene is (`view.mark.y`).
+    let hovered = in.flags.y > 0.5;
+    let marked = hovered || in.flags.x > 0.5;
+    let look = select(view.edge, select(view.selected_edge, view.hover_edge, hovered), marked);
+    let show = select(shows(px), 1.0, marked && view.mark.y > 0.5);
     if (show <= 0.0) {
         return out;
     }
@@ -95,7 +122,7 @@ fn vertex(in: Corner) -> Varyings {
     let len = length(run);
     let along = select(vec2(1.0, 0.0), run / max(len, 1e-9), len > 1e-6);
     let across = vec2(-along.y, along.x);
-    let half = 0.5 * view.edge.w;
+    let half = 0.5 * look.w;
     // (Half a width past each end, so the pieces of a curve leave no gaps where they meet.)
     let screen = mix(sa, sb, in.corner.x)
         + across * (in.corner.y * half)
@@ -107,7 +134,7 @@ fn vertex(in: Corner) -> Varyings {
     }
     out.position = vec4(clip.w * (2.0 * screen / size - 1.0), depth, clip.w);
     out.world = mix(wa, wb, in.corner.x);
-    out.show = show;
+    out.color = vec4(srgb_to_linear(look.rgb), show);
     return out;
 }
 
@@ -138,5 +165,5 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     if (section_removed(in.world)) {
         discard;
     }
-    return vec4(srgb_to_linear(view.edge.rgb), in.show);
+    return in.color;
 }

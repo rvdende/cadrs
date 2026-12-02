@@ -4869,7 +4869,18 @@ fn draw_part_edges(
                 }
             }
         }
-        if part_hovered || part_selected || part_failed {
+        // (In a batch that outlines it the same way: the batch's own strokes are its outline,
+        // drawn with it. A thousand instances selected were a thousand parts' lines made on
+        // every move of the view.)
+        let by_batch = gpu_edges
+            .filter(|b| {
+                cache
+                    .place_of(part.id)
+                    .is_some_and(|at| b.holds(at, part.id))
+            })
+            .and_then(|b| b.outlines(part.id))
+            .is_some_and(|as_hovered| as_hovered == part_hovered && (part_hovered || !part_failed));
+        if (part_hovered || part_selected || part_failed) && !by_batch {
             let color = if part_hovered {
                 HOVER
             } else if part_failed {

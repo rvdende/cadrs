@@ -2720,6 +2720,7 @@ dependencies = [
  "hidapi",
  "image",
  "js-sys",
+ "naga",
  "nalgebra",
  "postcard",
  "raw-window-handle",

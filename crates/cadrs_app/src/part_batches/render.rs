@@ -145,9 +145,21 @@ struct BatchViewUniform {
     style: Vec4,
     /// The edges' colour and, in w, their width (px).
     edge: Vec4,
-    /// The view's size (px); z the pixels a millimetre takes ([`BatchView::px_per_mm`]), w
-    /// the size on screen a part's edges begin to show at ([`BatchScene::draws_edged`]).
+    /// The view's size (px); z the pixels a millimetre takes ([`BatchView::px_per_mm`]).
     size: Vec4,
+    /// Which parts have their edges ([`super::EdgeRule`]): `begin`, `full`, `from`, `all`.
+    fade: Vec4,
+    /// x: its `least`; y: 1 when selected and hovered parts are outlined at any size.
+    mark: Vec4,
+    /// A selected part's outline, and a hovered one's: colour (sRGB) and width (px).
+    selected_edge: Vec4,
+    hover_edge: Vec4,
+}
+
+/// How many bytes the view's uniform is, for the test that the shaders declare the same.
+#[cfg(test)]
+pub(super) fn view_uniform_size() -> u64 {
+    BatchViewUniform::min_size().get()
 }
 
 /// A seed's edges as strokes.
@@ -246,7 +258,7 @@ fn prepare_batches(
         };
         let mut draws = Vec::new();
         let mut edges = Vec::new();
-        let (regions, edges_from) = scene.draws_edged(&batch_view, setting, coarser);
+        let (regions, rule) = scene.draws_edged(&batch_view, setting, coarser);
         for d in regions {
             let Some(chunk) = scene.chunks.get(d.chunk as usize) else {
                 continue;
@@ -341,8 +353,17 @@ fn prepare_batches(
                 view.viewport.z as f32,
                 view.viewport.w as f32,
                 batch_view.px_per_mm,
-                edges_from,
+                0.0,
             ),
+            fade: Vec4::new(rule.begin, rule.full, rule.from, rule.all),
+            mark: Vec4::new(
+                rule.least,
+                if rule.keep_marked { 1.0 } else { 0.0 },
+                0.0,
+                0.0,
+            ),
+            selected_edge: extracted.params.selected_edge,
+            hover_edge: extracted.params.hover_edge,
         });
         commands.entity(entity).insert(ViewBatchDraws {
             offset,

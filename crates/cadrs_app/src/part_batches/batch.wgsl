@@ -20,8 +20,18 @@ struct View {
     // The edges' colour (sRGB) and, in w, their width (px).
     edge: vec4<f32>,
     // The view's size (px); z the pixels a millimetre takes (in a perspective view at 1 mm
-    // from the eye), w the size on screen (px) a part's edges begin to show at.
+    // from the eye).
     size: vec4<f32>,
+    // Which parts have their edges, by their size on screen (px;
+    // `crate::part_batches::EdgeRule`): they begin at x and are all there at y; and, where
+    // the view has more edges than its budget, there are none under z, `mark.x` of them at
+    // it and all of them from w.
+    fade: vec4<f32>,
+    // y: 1 when a selected or hovered part is outlined at any size.
+    mark: vec4<f32>,
+    // A selected part's outline, and a hovered one's: colour (sRGB) and width (px).
+    selected_edge: vec4<f32>,
+    hover_edge: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -45,13 +55,23 @@ struct Varyings {
     @location(1) normal: vec3<f32>,
     @location(2) color: vec4<f32>,
     // The placement's, but z: how much of the part's edges show (0 to 1), by its size on
-    // screen.
+    // screen (all of them on a selected or hovered part, while few are).
     @location(3) flags: vec4<f32>,
 }
 
-// A part's edges come in from none at `view.size.w` px across to all of them at this many
-// times it (`crate::part_batches::EDGE_FADE`).
-const FADE: f32 = 1.25;
+// 0 at or under `lo`, 1 from `hi`, smooth between (a step where they are equal).
+fn ramp(lo: f32, hi: f32, x: f32) -> f32 {
+    let t = clamp((x - lo) / max(hi - lo, 1e-6), 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+// How much of its edges (0 to 1) a part `px` across on screen shows
+// (`crate::part_batches::EdgeRule::shows`).
+fn shows(px: f32) -> f32 {
+    let size = ramp(view.fade.x, view.fade.y, px);
+    let budget = mix(view.mark.x, 1.0, ramp(view.fade.z, view.fade.w, px));
+    return size * select(0.0, budget, px >= view.fade.z * 0.999);
+}
 
 @vertex
 fn vertex(in: Vertex) -> Varyings {
@@ -68,7 +88,9 @@ fn vertex(in: Vertex) -> Varyings {
     out.color = in.color;
     // (w is how far in front of the eye the point is, 1 in an orthographic view.)
     let px = in.flags.z * view.size.z / max(out.position.w, 1e-6);
-    out.flags = vec4(in.flags.xy, smoothstep(view.size.w, view.size.w * FADE, px), in.flags.w);
+    let marked = in.flags.x > 0.5 || in.flags.y > 0.5;
+    let show = select(shows(px), 1.0, marked && view.mark.y > 0.5);
+    out.flags = vec4(in.flags.xy, show, in.flags.w);
     return out;
 }
 
@@ -139,17 +161,19 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     // says how many pixels from the turn this one is; a flat face has no turn (and no
     // change). A face curved too tightly for a line that wide (a few pixels' radius) gets a
     // thinner one, down to none: small parts aren't darkened whole. It comes in with the
-    // part's edges (`edge.wgsl`).
-    if (view.style.w > 0.5 && !selected && in.flags.y <= 0.5 && in.flags.z > 0.0) {
-        let to_eye = select(normalize(view.eye.xyz - in.world), back, view.eye.w > 0.5);
-        let facing = abs(dot(n, to_eye));
-        let change = fwidth(facing);
-        if (change > 1e-5) {
-            let px = facing / change;
-            let line = (1.0 - smoothstep(view.edge.w - 1.0, view.edge.w, px))
-                * (1.0 - smoothstep(0.25, 0.4, facing));
-            lin = mix(lin, srgb_to_linear(view.edge.rgb), line * in.flags.z);
-        }
-    }
+    // part's edges (`edge.wgsl`), in a selected or hovered part's outline colour on those.
+    // (The change is asked of every pixel, not only where the line is drawn: WebGPU wants
+    // a derivative taken in uniform control flow.)
+    let to_eye = select(normalize(view.eye.xyz - in.world), back, view.eye.w > 0.5);
+    let facing = abs(dot(n, to_eye));
+    let change = fwidth(facing);
+    let hovered = in.flags.y > 0.5;
+    let look = select(view.edge, select(view.selected_edge, view.hover_edge, hovered), selected || hovered);
+    let px = facing / max(change, 1e-5);
+    let line = (1.0 - smoothstep(look.w - 1.0, look.w, px))
+        * (1.0 - smoothstep(0.25, 0.4, facing))
+        * in.flags.z
+        * select(0.0, 1.0, view.style.w > 0.5 && change > 1e-5);
+    lin = mix(lin, srgb_to_linear(look.rgb), line);
     return vec4(lin, 1.0);
 }
