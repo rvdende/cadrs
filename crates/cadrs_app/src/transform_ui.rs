@@ -3,7 +3,7 @@
 //! connectors, Rotate, Copy in place, Scale uniformly); *Parts to transform*; the type's fields
 //! (*Line or axis*; *Direction* and *Distance*; *X*, *Y*, *Z*; *From* and *To* mate connectors
 //! with the flip primary / reorient secondary buttons; *Axis of rotation* and *Angle*; *Point to
-//! scale about* and *Scale*), the opposite-direction flips; and **Copy part**. The toolbar's
+//! scale about* or *Scale about centroid*, and *Scale*), the opposite-direction flips; and **Copy part**. The toolbar's
 //! Transform button starts it with the selected parts. The result shows while the dialog is
 //! open, with the parts' outlines where they were before it.
 //!
@@ -164,6 +164,8 @@ pub fn pick(world: &mut World, kind: &mut FeatureKind, field: AppliedField, pick
             Some(a) => set_or_clear(&mut x.axis, a),
             None => return false,
         },
+        // The point is hidden while it scales about the centroid.
+        AppliedField::TransformScalePoint if x.scale_centroid => return false,
         AppliedField::TransformScalePoint => {
             match crate::pattern::connector_of(&features, cache, pick) {
                 Some(c) => set_or_clear(&mut x.scale_point, c),
@@ -243,11 +245,12 @@ pub fn references(kind: &FeatureKind, cache: &PartCache) -> Vec<Pick> {
             AxisRef::Connector(c) => crate::pattern::connector_pick(c),
             AxisRef::Origin(o) => Some(Pick::OriginAxis(*o)),
         })),
-        TransformType::ScaleUniformly | TransformType::ScaleXyz => out.extend(
+        TransformType::ScaleUniformly | TransformType::ScaleXyz if !x.scale_centroid => out.extend(
             x.scale_point
                 .iter()
                 .filter_map(crate::pattern::connector_pick),
         ),
+        TransformType::ScaleUniformly | TransformType::ScaleXyz => {}
         TransformType::TranslateXyz | TransformType::CopyInPlace => {}
     }
     out
@@ -278,8 +281,8 @@ pub(crate) fn name(kind: &FeatureKind) -> Option<&'static str> {
 pub(crate) fn layout(kind: &FeatureKind) -> Option<String> {
     match kind {
         FeatureKind::Transform(x) => Some(format!(
-            "transform {:?} {} {} {} {:?}",
-            x.transform_type, x.copy, x.flip, x.flip_primary, x.secondary
+            "transform {:?} {} {} {} {:?} {}",
+            x.transform_type, x.copy, x.flip, x.flip_primary, x.secondary, x.scale_centroid
         )),
         k => crate::thread_ui::layout(k),
     }
@@ -424,6 +427,36 @@ fn list_with_flip(
             );
         });
     });
+}
+
+/// The scales' *Scale about centroid* checkbox, and unless it's checked the point to scale
+/// about.
+fn scale_about(
+    b: &mut ChildSpawner,
+    t: &Theme,
+    x: &TransformFeature,
+    items_of: &dyn Fn(Role) -> Vec<String>,
+    active: bool,
+) {
+    b.spawn(
+        OptionRow::new(
+            "transform-scale-centroid",
+            tr("model-transform-scale-centroid"),
+        )
+        .checked(x.scale_centroid)
+        .build(t),
+    );
+    if !x.scale_centroid {
+        list(
+            b,
+            t,
+            "transform-scale-point-field",
+            &tr("model-transform-scale-point"),
+            Role::TransformScalePoint,
+            items_of(Role::TransformScalePoint),
+            active,
+        );
+    }
 }
 
 /// A transform type, in the current language (the core's label is English).
@@ -583,15 +616,7 @@ pub(crate) fn body(
             }
             TransformType::CopyInPlace => {}
             TransformType::ScaleUniformly => {
-                list(
-                    b,
-                    t,
-                    "transform-scale-point-field",
-                    &tr("model-transform-scale-point"),
-                    Role::TransformScalePoint,
-                    items_of(Role::TransformScalePoint),
-                    active(AppliedField::TransformScalePoint),
-                );
+                scale_about(b, t, x, items_of, active(AppliedField::TransformScalePoint));
                 number(
                     b,
                     t,
@@ -603,15 +628,7 @@ pub(crate) fn body(
                 );
             }
             TransformType::ScaleXyz => {
-                list(
-                    b,
-                    t,
-                    "transform-scale-point-field",
-                    &tr("model-transform-scale-point"),
-                    Role::TransformScalePoint,
-                    items_of(Role::TransformScalePoint),
-                    active(AppliedField::TransformScalePoint),
-                );
+                scale_about(b, t, x, items_of, active(AppliedField::TransformScalePoint));
                 for (i, (name, key, role)) in [
                     (
                         "transform-scale-x",
@@ -686,7 +703,10 @@ pub(crate) fn select(k: &mut FeatureKind, role: Role, i: usize) {
 }
 
 pub(crate) fn is_checkbox(name: &str) -> bool {
-    name == "transform-copy-checkbox" || crate::thread_ui::is_checkbox(name)
+    matches!(
+        name,
+        "transform-copy-checkbox" | "transform-scale-centroid-checkbox"
+    ) || crate::thread_ui::is_checkbox(name)
 }
 
 pub(crate) fn checkbox(k: &mut FeatureKind, name: &str, on: bool) -> Option<&'static str> {
@@ -694,6 +714,10 @@ pub(crate) fn checkbox(k: &mut FeatureKind, name: &str, on: bool) -> Option<&'st
         (FeatureKind::Transform(x), "transform-copy-checkbox") => {
             x.copy = on;
             Some("Copy part")
+        }
+        (FeatureKind::Transform(x), "transform-scale-centroid-checkbox") => {
+            x.scale_centroid = on;
+            Some("Scale about centroid")
         }
         (k, n) => crate::thread_ui::checkbox(k, n, on),
     }
