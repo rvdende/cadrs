@@ -451,7 +451,10 @@ fn classify(s: &Sketch, e: SketchEntity) -> Option<Pick> {
         SketchEntity::Link(l) => Pick::Point(PointRef::Point(s.linked_point(l)?)),
         SketchEntity::XAxis => Pick::Line(CurveRef::XAxis),
         SketchEntity::YAxis => Pick::Line(CurveRef::YAxis),
-        SketchEntity::Dimension(_) | SketchEntity::Constraint(_) | SketchEntity::Text(_) => {
+        SketchEntity::Dimension(_)
+        | SketchEntity::Constraint(_)
+        | SketchEntity::Pattern(_)
+        | SketchEntity::Text(_) => {
             return None;
         }
     })
@@ -1126,62 +1129,7 @@ pub fn layout(s: &Sketch, d: &Dimension, st: LayoutStyle) -> Option<Layout> {
             let r = d.offset.max(px(10.0));
             let way = if angle_ccw(s, d.kind)? { 1.0 } else { -1.0 };
             let sweep = (way * angle_sweep(s, d)?).to_radians();
-            let arc = ArcGeom {
-                center: x,
-                radius: r,
-                start_angle: ra.angle(),
-                sweep,
-            }
-            .to_ccw();
-            let mid_angle = arc.start_angle + arc.sweep / 2.0;
-            let mid_dir = Vec2::from_angle(mid_angle);
-            // The arc breaks where it passes under the value's box (plus the gap).
-            let label_on = arc.point_at(mid_angle);
-            let (hw, hh) = (
-                px(st.label_half.0 + st.label_gap),
-                px(st.label_half.1 + st.label_gap),
-            );
-            let inside = |a: f64| {
-                let p = arc.point_at(a);
-                (p.x - label_on.x).abs() < hw && (p.y - label_on.y).abs() < hh
-            };
-            let end_angle = arc.start_angle + arc.sweep;
-            let step = arc.sweep / 400.0;
-            let mut a0 = mid_angle;
-            while a0 > arc.start_angle && inside(a0) {
-                a0 -= step;
-            }
-            let mut a1 = mid_angle;
-            while a1 < end_angle && inside(a1) {
-                a1 += step;
-            }
-            // Room for an arrowhead either side of the value.
-            let arrow_room = px(16.0) / r;
-            if a0 - arc.start_angle > arrow_room && end_angle - a1 > arrow_room {
-                out.label = label_on;
-                out.arcs.push(ArcGeom {
-                    sweep: a0 - arc.start_angle,
-                    ..arc
-                });
-                out.arcs.push(ArcGeom {
-                    start_angle: a1,
-                    sweep: end_angle - a1,
-                    ..arc
-                });
-            } else {
-                // Too tight for the value: it sits outside the arc.
-                out.label = x + mid_dir * (r + px(st.extent(mid_dir) - st.label_gap + 6.0));
-                out.arcs.push(arc);
-            }
-            // The arrow tips stop 3 px short of the lines they point at.
-            let back = (px(3.0) / r).min(arc.sweep.abs() / 4.0);
-            out.arrows.push((
-                arc.point_at(arc.start_angle + back),
-                -Vec2::from_angle(arc.start_angle + back).perp(),
-            ));
-            let end = arc.start_angle + arc.sweep - back;
-            out.arrows
-                .push((arc.point_at(end), Vec2::from_angle(end).perp()));
+            finish_arc(&mut out, &st, x, ra.angle(), sweep, r);
             // Extension lines where the arc ends beyond a line.
             for (line, ray) in [(a, ra), (b, rb)] {
                 let Some((p1, p2)) = line_ends(s, line) else {
@@ -1237,80 +1185,208 @@ pub fn layout(s: &Sketch, d: &Dimension, st: LayoutStyle) -> Option<Layout> {
                 let q = e2 + n * (Vec2::ZERO - e2).dot(n);
                 from2 = (q.distance(e2) > px(1.0)).then_some(q);
             }
-            // Extension lines from the geometry (a small gap) to just past the dimension line.
-            for (p, e) in [(Some(p1), e1), (from2, e2)] {
-                let Some(p) = p else { continue };
-                let len = (e - p).dot(n);
-                if len.abs() > px(st.ext_gap + 1.0) {
-                    let sgn = len.signum();
-                    out.lines.push((
-                        p + n * (sgn * px(st.ext_gap)),
-                        e + n * (sgn * px(st.ext_over)),
-                    ));
-                }
-            }
-            let (lo, hi) = if (e2 - e1).dot(u) >= 0.0 {
-                (e1, e2)
-            } else {
-                (e2, e1)
-            };
-            let mid = lo.midpoint(hi);
-            let half_len = lo.distance(hi) / 2.0;
-            let half = px(st.extent(u));
-            // Inside or outside is decided once for the dimension, from its length against the
-            // two arrowheads (not the value): too short for both inside, both go outside,
-            // pointing in (`entity_tools/chamfer-creation-01.png` has them inside down to about
-            // 40 px). A value that does not fit between the arrowheads moves out past the second
-            // extension line; both arrowheads stay.
-            let arrow = px(out.arrow_len);
-            let outside_arrows = 2.0 * half_len < 2.0 * arrow + px(4.0);
-            let room = if outside_arrows {
-                2.0 * half_len
-            } else {
-                2.0 * half_len - 2.0 * arrow
-            };
-            let clear = half_len + px(4.0) + half + if outside_arrows { arrow } else { 0.0 };
-            let along = if d.along == 0.0 && room < 2.0 * half {
-                clear
-            } else if room < 2.0 * half && d.along.abs() + half > half_len && d.along.abs() < clear
-            {
-                // A short dimension's value placed across an end would sit on the geometry
-                // there (T5 judge: an offset's "5" on the offset line): past that end instead.
-                clear * d.along.signum()
-            } else {
-                d.along
-            };
-            out.label = mid + u * along;
-            let (g0, g1) = (along - half, along + half);
-            if g1 < -half_len || g0 > half_len {
-                // The value is outside the extension lines: the line runs on to it.
-                out.lines.push((lo, hi));
-                if g0 > half_len {
-                    out.lines.push((hi, mid + u * g0));
-                } else {
-                    out.lines.push((mid + u * g1, lo));
-                }
-            } else {
-                if g0 > -half_len {
-                    out.lines.push((lo, mid + u * g0));
-                }
-                if g1 < half_len {
-                    out.lines.push((mid + u * g1, hi));
-                }
-            }
-            if outside_arrows {
-                let stub = arrow + px(6.0);
-                out.lines.push((lo - u * stub, lo));
-                out.lines.push((hi, hi + u * stub));
-                out.arrows.push((lo, u));
-                out.arrows.push((hi, -u));
-            } else {
-                out.arrows.push((lo, -u));
-                out.arrows.push((hi, u));
-            }
+            finish_linear(&mut out, &st, [(Some(p1), e1), (from2, e2)], u, n, d.along);
         }
     }
     Some(out)
+}
+
+/// The rest of a straight dimension's layout: the extension lines, from where each starts
+/// (`None`: none) to the dimension line's ends, the line itself along `u` with a gap for the
+/// value `along0` from its middle, and the arrowheads. `n` is the side the line is on.
+fn finish_linear(
+    out: &mut Layout,
+    st: &LayoutStyle,
+    ends: [(Option<Vec2>, Vec2); 2],
+    u: Vec2,
+    n: Vec2,
+    along0: f64,
+) {
+    let px = |v: f64| v / st.px_per_mm;
+    // Extension lines from the geometry (a small gap) to just past the dimension line.
+    for (p, e) in ends {
+        let Some(p) = p else { continue };
+        let len = (e - p).dot(n);
+        if len.abs() > px(st.ext_gap + 1.0) {
+            let sgn = len.signum();
+            out.lines.push((
+                p + n * (sgn * px(st.ext_gap)),
+                e + n * (sgn * px(st.ext_over)),
+            ));
+        }
+    }
+    let (e1, e2) = (ends[0].1, ends[1].1);
+    let (lo, hi) = if (e2 - e1).dot(u) >= 0.0 {
+        (e1, e2)
+    } else {
+        (e2, e1)
+    };
+    let mid = lo.midpoint(hi);
+    let half_len = lo.distance(hi) / 2.0;
+    let half = px(st.extent(u));
+    // Inside or outside is decided once for the dimension, from its length against the
+    // two arrowheads (not the value): too short for both inside, both go outside,
+    // pointing in (`entity_tools/chamfer-creation-01.png` has them inside down to about
+    // 40 px). A value that does not fit between the arrowheads moves out past the second
+    // extension line; both arrowheads stay.
+    let arrow = px(out.arrow_len);
+    let outside_arrows = 2.0 * half_len < 2.0 * arrow + px(4.0);
+    let room = if outside_arrows {
+        2.0 * half_len
+    } else {
+        2.0 * half_len - 2.0 * arrow
+    };
+    let clear = half_len + px(4.0) + half + if outside_arrows { arrow } else { 0.0 };
+    let along = if along0 == 0.0 && room < 2.0 * half {
+        clear
+    } else if room < 2.0 * half && along0.abs() + half > half_len && along0.abs() < clear {
+        // A short dimension's value placed across an end would sit on the geometry
+        // there (T5 judge: an offset's "5" on the offset line): past that end instead.
+        clear * along0.signum()
+    } else {
+        along0
+    };
+    out.label = mid + u * along;
+    let (g0, g1) = (along - half, along + half);
+    if g1 < -half_len || g0 > half_len {
+        // The value is outside the extension lines: the line runs on to it.
+        out.lines.push((lo, hi));
+        if g0 > half_len {
+            out.lines.push((hi, mid + u * g0));
+        } else {
+            out.lines.push((mid + u * g1, lo));
+        }
+    } else {
+        if g0 > -half_len {
+            out.lines.push((lo, mid + u * g0));
+        }
+        if g1 < half_len {
+            out.lines.push((mid + u * g1, hi));
+        }
+    }
+    if outside_arrows {
+        let stub = arrow + px(6.0);
+        out.lines.push((lo - u * stub, lo));
+        out.lines.push((hi, hi + u * stub));
+        out.arrows.push((lo, u));
+        out.arrows.push((hi, -u));
+    } else {
+        out.arrows.push((lo, -u));
+        out.arrows.push((hi, u));
+    }
+}
+
+/// The layout of the distance from `a` to `b` drawn as an aligned dimension's, its line
+/// `offset` to the left of the way from `a` to `b` (negative: to the right). For what is drawn
+/// like a dimension without being one (a sketch pattern's spacing, [`crate::pattern`]).
+pub fn span_layout(a: Vec2, b: Vec2, offset: f64, st: LayoutStyle) -> Option<Layout> {
+    if a.distance(b) < 1e-9 {
+        return None;
+    }
+    let mut out = Layout {
+        arrow_len: 13.0,
+        ..Layout::default()
+    };
+    let u = (b - a).normalize();
+    let n = u.perp();
+    let ends = [(Some(a), a + n * offset), (Some(b), b + n * offset)];
+    finish_linear(&mut out, &st, ends, u, n, 0.0);
+    Some(out)
+}
+
+/// The layout of a turn of `sweep` radians (anticlockwise; negative: clockwise) round `center`
+/// from the direction `start` (radians), drawn as an angle dimension's arc of `radius`, with a
+/// line along each of its two directions from `from` out past the arc (none where `from` is
+/// beyond it). For a sketch pattern's angle ([`crate::pattern`]).
+pub fn sweep_layout(
+    center: Vec2,
+    start: f64,
+    sweep: f64,
+    radius: f64,
+    from: f64,
+    st: LayoutStyle,
+) -> Layout {
+    let px = |v: f64| v / st.px_per_mm;
+    let mut out = Layout {
+        arrow_len: 13.0,
+        ..Layout::default()
+    };
+    let r = radius.max(px(10.0));
+    finish_arc(&mut out, &st, center, start, sweep, r);
+    let whole = (sweep.abs() - std::f64::consts::TAU).abs() < 1e-9;
+    for a in [Some(start), (!whole).then_some(start + sweep)]
+        .into_iter()
+        .flatten()
+    {
+        let ray = Vec2::from_angle(a);
+        if from < r {
+            out.lines
+                .push((center + ray * from, center + ray * (r + px(st.ext_over))));
+        }
+    }
+    out
+}
+
+/// An angle dimension's arc of radius `r` round `x`, from the direction `start` on through
+/// `sweep` (radians), broken where the value sits on it, and its arrowheads.
+fn finish_arc(out: &mut Layout, st: &LayoutStyle, x: Vec2, start: f64, sweep: f64, r: f64) {
+    let px = |v: f64| v / st.px_per_mm;
+    let arc = ArcGeom {
+        center: x,
+        radius: r,
+        start_angle: start,
+        sweep,
+    }
+    .to_ccw();
+    let mid_angle = arc.start_angle + arc.sweep / 2.0;
+    let mid_dir = Vec2::from_angle(mid_angle);
+    // The arc breaks where it passes under the value's box (plus the gap).
+    let label_on = arc.point_at(mid_angle);
+    let (hw, hh) = (
+        px(st.label_half.0 + st.label_gap),
+        px(st.label_half.1 + st.label_gap),
+    );
+    let inside = |a: f64| {
+        let p = arc.point_at(a);
+        (p.x - label_on.x).abs() < hw && (p.y - label_on.y).abs() < hh
+    };
+    let end_angle = arc.start_angle + arc.sweep;
+    let step = arc.sweep / 400.0;
+    let mut a0 = mid_angle;
+    while a0 > arc.start_angle && inside(a0) {
+        a0 -= step;
+    }
+    let mut a1 = mid_angle;
+    while a1 < end_angle && inside(a1) {
+        a1 += step;
+    }
+    // Room for an arrowhead either side of the value.
+    let arrow_room = px(16.0) / r;
+    if a0 - arc.start_angle > arrow_room && end_angle - a1 > arrow_room {
+        out.label = label_on;
+        out.arcs.push(ArcGeom {
+            sweep: a0 - arc.start_angle,
+            ..arc
+        });
+        out.arcs.push(ArcGeom {
+            start_angle: a1,
+            sweep: end_angle - a1,
+            ..arc
+        });
+    } else {
+        // Too tight for the value: it sits outside the arc.
+        out.label = x + mid_dir * (r + px(st.extent(mid_dir) - st.label_gap + 6.0));
+        out.arcs.push(arc);
+    }
+    // The arrow tips stop 3 px short of the lines they point at.
+    let back = (px(3.0) / r).min(arc.sweep.abs() / 4.0);
+    out.arrows.push((
+        arc.point_at(arc.start_angle + back),
+        -Vec2::from_angle(arc.start_angle + back).perp(),
+    ));
+    let end = arc.start_angle + arc.sweep - back;
+    out.arrows
+        .push((arc.point_at(end), Vec2::from_angle(end).perp()));
 }
 
 #[cfg(test)]

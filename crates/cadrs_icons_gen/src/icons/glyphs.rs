@@ -85,6 +85,18 @@ pub fn icons() -> Vec<Def> {
             constraint_use,
         ),
         def(
+            "pattern-marker-linear",
+            Glyph,
+            "Linear pattern (sketch marker)",
+            pattern_marker_linear,
+        ),
+        def(
+            "pattern-marker-circular",
+            Glyph,
+            "Circular pattern (sketch marker)",
+            pattern_marker_circular,
+        ),
+        def(
             "manipulator-arrow-line",
             Glyph,
             "Manipulator arrow",
@@ -172,6 +184,31 @@ fn ground() -> Vec<String> {
         .iter()
         .map(|&x| line(x, 16.5, x - 3.5, 21.0, ""))
         .collect()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sketch pattern markers: the original as the bigger dot, its copies as the smaller ones.
+
+fn pattern_marker_linear() -> Vec<String> {
+    // The original and two copies in a row.
+    els![
+        dot(5.1, 12.0, 3.6, INK),
+        dot(12.5, 12.0, 2.9, ACCENT),
+        dot(19.5, 12.0, 2.9, ACCENT),
+    ]
+}
+
+fn pattern_marker_circular() -> Vec<String> {
+    // The original at the top and two copies a third of a turn on each, round a ring.
+    let r = 7.4;
+    let at = |deg: f64| (12.0 + r * rad(deg).cos(), 12.6 + r * rad(deg).sin());
+    let ((x0, y0), (x1, y1), (x2, y2)) = (at(-90.0), at(30.0), at(150.0));
+    els![
+        arc(12.0, 12.6, r, -58.0, 6.0, ""),
+        dot(x0, y0, 3.6, INK),
+        dot(x1, y1, 2.9, ACCENT),
+        dot(x2, y2, 2.9, ACCENT),
+    ]
 }
 
 // ---------------------------------------------------------------------------------------------

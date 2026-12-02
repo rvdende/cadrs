@@ -51,6 +51,7 @@ pub fn sketch_cursor(
                 | SketchEntity::Curve(_)
                 | SketchEntity::Dimension(_)
                 | SketchEntity::Text(_)
+                | SketchEntity::Pattern(_)
                 | SketchEntity::Constraint(_),
             ),
         ) => Some(CursorKind::Move),

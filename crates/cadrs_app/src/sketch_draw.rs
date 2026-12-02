@@ -224,7 +224,7 @@ fn corner_mark() -> Color {
 /// origin, axes or outside geometry blue; hovered, selected and conflicting as elsewhere.
 fn glyph_color(style: GlyphStyle) -> Color {
     match style {
-        GlyphStyle::Constraint | GlyphStyle::Inference => corner_mark(),
+        GlyphStyle::Constraint | GlyphStyle::Inference | GlyphStyle::Marker => corner_mark(),
         GlyphStyle::External => by_scheme(
             Color::srgb_u8(0x2f, 0x7f, 0xc1),
             Color::srgb_u8(0x7f, 0xb6, 0xe8),
@@ -630,6 +630,9 @@ pub struct LabelSpec {
     /// The variables icon (ƒx) before the text: a dimension driven by variables, as Onshape
     /// marks one.
     pub variable: bool,
+    /// Its UI node's `Name`, where [`label_name`]'s own would not do (a sketch pattern's
+    /// number, #346).
+    pub name: Option<String>,
 }
 
 /// About where a live label ends up (its box, from its estimated size and push).
@@ -678,6 +681,8 @@ fn draw_sketches(
         dim_editor,
         mut glyph_memory,
         mut region_cache,
+        pattern_tool,
+        pattern_editor,
     ): (
         Res<SketchViewSettings>,
         ResMut<SketchOverlay>,
@@ -687,6 +692,8 @@ fn draw_sketches(
         Res<crate::sketch_dimension::DimensionEditor>,
         ResMut<crate::sketch_glyphs::GlyphMemory>,
         ResMut<RegionCache>,
+        Res<crate::sketch_pattern::PatternTool>,
+        Res<crate::sketch_pattern_labels::PatternValueEditor>,
     ),
     mut labels: ResMut<SketchLabels>,
     area: Res<crate::sketch_tools::SketchArea>,
@@ -951,6 +958,19 @@ fn draw_sketches(
                 sel_points.extend(points);
             }
         }
+        // A hovered sketch pattern (its marker, or one of its numbers) highlights its seed and
+        // copies; a selected one's are yellow (#346).
+        // (Sets: a pattern has up to 2500 copies, and every curve and point drawn asks.)
+        let (mut pattern_hot, mut pattern_hot_points) = Default::default();
+        let (mut pattern_sel, mut pattern_sel_points) = Default::default();
+        if let Some(SketchEntity::Pattern(id)) = hover.0 {
+            pattern_members(sketch, id, &mut pattern_hot, &mut pattern_hot_points);
+        }
+        for e in &selection.0 {
+            if let SketchEntity::Pattern(id) = *e {
+                pattern_members(sketch, id, &mut pattern_sel, &mut pattern_sel_points);
+            }
+        }
         // Snapped and hovered axes get the hover band over the axis line (the edge-on planes'
         // extent); selected ones (picked as a line reference, #31) the selection colour.
         if let Some(r) = hover.0.and_then(SketchEntity::axis)
@@ -1114,6 +1134,7 @@ fn draw_sketches(
             let is_sel = selection.contains(e);
             let is_hover = hover.0 == Some(e)
                 || hot.contains(&CurveRef::Curve(id))
+                || pattern_hot.contains(&id)
                 || modify.hovered_curve(tool.tool) == Some(id);
             if picked(e) {
                 // Picked by the Dimension tool: a strong orange band (`screens/16a`).
@@ -1141,7 +1162,7 @@ fn draw_sketches(
                 });
                 continue;
             }
-            let color = if is_sel || sel_curves.contains(&id) {
+            let color = if is_sel || sel_curves.contains(&id) || pattern_sel.contains(&id) {
                 selected()
             } else if sketch.curve_is_orphaned(id) {
                 // Its source is gone (S20.2).
@@ -1233,10 +1254,14 @@ fn draw_sketches(
                 continue;
             }
             let e = SketchEntity::Point(id);
-            let hovered = hover.0 == Some(e) || hot_points.contains(&id);
+            let hovered =
+                hover.0 == Some(e) || hot_points.contains(&id) || pattern_hot_points.contains(&id);
             let (color, r) = if hovered {
                 (hover_core(), 1.5)
-            } else if selection.contains(e) || sel_points.contains(&id) {
+            } else if selection.contains(e)
+                || sel_points.contains(&id)
+                || pattern_sel_points.contains(&id)
+            {
                 (selected(), 2.0)
             } else if sketch.point_is_orphaned(id) {
                 (conflict(), 1.5)
@@ -1331,6 +1356,13 @@ fn draw_sketches(
                 );
             }
         }
+        // The sketch patterns' numbers (#346): those of the pattern in the pattern dialog as the
+        // dialog has them, the others as they are.
+        let pattern_fields = pattern_fields(sketch, &map, pattern_tool.draft.as_ref());
+        // ... and the dialog's drag arrows (drawn by `sketch_pattern`; here for picking).
+        if let Some(d) = pattern_tool.draft.as_ref() {
+            new_overlay.arrows = crate::sketch_pattern::arrow_spans(sketch, &map, d);
+        }
         // Constraint glyphs: all of them, or only the hovered entity's when "Show
         // constraints" is off.
         let hovered = hover.0;
@@ -1373,6 +1405,12 @@ fn draw_sketches(
                 let d = clear_of_arrows(sketch, &map, d, &text);
                 dimension_obstacles(sketch, &map, &d, &text)
             }))
+            // ... and from the sketch patterns' numbers, drawn as dimensions are.
+            .chain(
+                pattern_fields
+                    .iter()
+                    .flat_map(|f| layout_obstacles(&map, &f.layout, &f.text)),
+            )
             .collect();
         let obstacles = crate::sketch_glyphs::GlyphObstacles {
             thin: &rubber_segments,
@@ -1402,9 +1440,15 @@ fn draw_sketches(
             .0
             .iter()
             .copied()
-            .filter(|e| matches!(e, SketchEntity::Constraint(_)))
+            .filter(|e| matches!(e, SketchEntity::Constraint(_) | SketchEntity::Pattern(_)))
             .collect();
         let show = |h: Host| {
+            // A pattern's marker shows with its numbers, by the one test.
+            if let Host::Pattern(k) = h {
+                return sketch.patterns.get(k).is_some_and(|p| {
+                    crate::sketch_pattern_labels::shown(sketch, &map, &p.kind, &p.curves, &p.points)
+                });
+            }
             (settings.show_constraints && !dense)
                 || glyphs_shown_for(sketch, h, hovered)
                 || glyphs_shown_for(sketch, h, kept)
@@ -1485,6 +1529,15 @@ fn draw_sketches(
         // Constraint glyph states: conflicting, hovered, selected.
         let mut glyphs = layout.glyphs;
         for g in &mut glyphs {
+            // A pattern's marker: selected or hovered with its pattern.
+            if let Some((id, _)) = g.pattern {
+                if selection.contains(SketchEntity::Pattern(id)) {
+                    g.style = GlyphStyle::Selected;
+                } else if hover.0 == Some(SketchEntity::Pattern(id)) {
+                    g.style = GlyphStyle::Hover;
+                }
+                continue;
+            }
             let Some(id) = g.constraint else { continue };
             // Selected wins over hovered, so a clicked glyph shows it is selected at once.
             if selection.contains(SketchEntity::Constraint(id)) {
@@ -1587,6 +1640,41 @@ fn draw_sketches(
                     half,
                 });
             }
+        }
+        // The sketch patterns' numbers, drawn as dimensions are, in the markers' colour.
+        for f in pattern_fields {
+            let editing = pattern_editor
+                .open
+                .is_some_and(|o| o.owner == f.owner.map(|(id, _)| id) && o.field == f.field);
+            let e = f.owner.map(|(id, _)| SketchEntity::Pattern(id));
+            let style = if e.is_some() && hover.0 == e && !editing {
+                DimStyle::hover()
+            } else if e.is_some_and(|e| selection.contains(e)) {
+                DimStyle::selected()
+            } else if f.owner.is_none() {
+                DimStyle::pattern_draft()
+            } else {
+                DimStyle::pattern()
+            };
+            let (center, half) =
+                draw_layout(&map, &f.layout, f.text, style, &knock, &mut thin, &mut out);
+            if let Some(l) = out.last_mut() {
+                if editing {
+                    l.text.clear();
+                }
+                l.name = Some(crate::sketch_pattern_labels::label_name(
+                    f.owner.map(|(_, i)| i),
+                    f.field,
+                ));
+            }
+            new_overlay
+                .patterns
+                .push(crate::sketch_pattern_labels::PatternLabel {
+                    owner: f.owner.map(|(id, _)| id),
+                    field: f.field,
+                    center,
+                    half,
+                });
         }
         // The Dimension tool's dimension following the cursor, with its live value (measured on the
         // copy with the face's part edges, which it may measure to).
@@ -1788,6 +1876,7 @@ pub fn glyphs_shown_for(sketch: &Sketch, h: Host, e: Option<SketchEntity>) -> bo
             .get(k)
             .is_some_and(|x| x.curves().contains(&CurveRef::Curve(d))),
         (Host::Touch(k), Some(SketchEntity::Constraint(j))) => k == j,
+        // (A pattern's marker shows by its own test: `sketch_pattern_labels::shown`.)
         _ => false,
     }
 }
@@ -1820,6 +1909,7 @@ fn live_label(text: String, at: Vec2, push: Option<(Vec2, f32)>) -> LabelSpec {
         angle: 0.0,
         avoid_axes: true,
         variable: false,
+        name: None,
     }
 }
 
@@ -2597,6 +2687,21 @@ impl DimStyle {
             text: dimension_driven(),
         }
     }
+    /// A sketch pattern's numbers: the green of what the sketch makes itself (the corner
+    /// marks, the glyphs), since they are the pattern's and not dimensions (#346).
+    fn pattern() -> Self {
+        Self {
+            line: corner_mark(),
+            text: corner_mark(),
+        }
+    }
+    /// ... and those of the pattern in the pattern dialog: the preview's blue.
+    fn pattern_draft() -> Self {
+        Self {
+            line: rubber(),
+            text: rubber(),
+        }
+    }
 }
 
 /// Dimension values: 15 px Inter (`screens/16a`, `17a`: digits 11 px tall).
@@ -2704,6 +2809,85 @@ pub(crate) fn clear_of_arrows(
     d
 }
 
+/// Adds a sketch pattern's curves (seed and copies) and its lone points to the sets, for the
+/// highlight of a hovered or selected pattern: each curve and point drawn then asks a set.
+fn pattern_members(
+    s: &Sketch,
+    id: cadrs_sketch::PatternId,
+    curves: &mut std::collections::HashSet<cadrs_sketch::CurveId>,
+    points: &mut std::collections::HashSet<cadrs_sketch::PointId>,
+) {
+    let Some(p) = s.patterns.get(id) else {
+        return;
+    };
+    curves.extend(p.curves.iter().copied().chain(p.copies()));
+    points.extend(
+        p.points
+            .iter()
+            .chain(p.instances.iter().flat_map(|i| i.points.iter()))
+            .copied(),
+    );
+}
+
+/// One of a sketch pattern's numbers to draw (#346, `sketch_pattern_labels`): whose it is (the
+/// pattern and its place among the sketch's; `None` for the pattern dialog's draft), which,
+/// its text and where it goes.
+struct PatternFieldDraw {
+    owner: Option<(cadrs_sketch::PatternId, usize)>,
+    field: cadrs_sketch::pattern::PatternField,
+    text: String,
+    layout: cadrs_sketch::dimension::Layout,
+}
+
+/// The numbers of the sketch's patterns: each as it is, but the one in the pattern dialog
+/// (`draft`, being made or edited) as the dialog has it.
+fn pattern_fields(
+    s: &Sketch,
+    map: &ScreenMap,
+    draft: Option<&crate::sketch_pattern::Draft>,
+) -> Vec<PatternFieldDraw> {
+    use cadrs_sketch::dimension::LayoutStyle;
+    use cadrs_sketch::pattern::{PatternKind, Seed, field_layout};
+    let ppm = map.px_per_mm() as f64;
+    let mut out = Vec::new();
+    let mut push = |owner,
+                    kind: &PatternKind,
+                    curves: &[cadrs_sketch::CurveId],
+                    points: &[cadrs_sketch::PointId]| {
+        let Some(seed) = Seed::of(s, curves, points) else {
+            return;
+        };
+        // Too small to read: none, and no marker either (`sketch_pattern_labels::shown`).
+        if !cadrs_sketch::pattern::readable(s, kind, &seed, ppm) {
+            return;
+        }
+        for field in kind.fields() {
+            let Some(text) = crate::sketch_pattern_labels::field_text(kind, field) else {
+                continue;
+            };
+            let st = LayoutStyle::new(ppm, (dim_text_width(&text) / 2.0, 6.5));
+            if let Some(layout) = field_layout(s, kind, &seed, field, st) {
+                out.push(PatternFieldDraw {
+                    owner,
+                    field,
+                    text,
+                    layout,
+                });
+            }
+        }
+    };
+    for (i, (id, p)) in s.patterns.iter().enumerate() {
+        if draft.is_some_and(|d| d.edit == Some(id)) {
+            continue;
+        }
+        push(Some((id, i)), &p.kind, &p.curves, &p.points);
+    }
+    if let Some(d) = draft {
+        push(None, &d.shown_kind(), &d.curves, &d.points);
+    }
+    out
+}
+
 /// A dimension's lines, arrowheads and value box as screen segments, for glyphs to keep clear
 /// of.
 fn dimension_obstacles(
@@ -2719,17 +2903,7 @@ fn dimension_obstacles(
         return Vec::new();
     };
     let sc = |p: SVec2| map.to_screen64(p);
-    let mut out: Vec<(SVec2, SVec2)> = lay.lines.iter().map(|(a, b)| (sc(*a), sc(*b))).collect();
-    for arc in &lay.arcs {
-        let pts = arc.tessellate(std::f64::consts::PI / 36.0, 4);
-        out.extend(pts.windows(2).map(|w| (sc(w[0]), sc(w[1]))));
-    }
-    for (tip, dir) in &lay.arrows {
-        let back = *tip - *dir * (lay.arrow_len / ppm);
-        let n = dir.perp() * (lay.arrow_len * 0.27 / ppm);
-        let (t, l, r) = (sc(*tip), sc(back + n), sc(back - n));
-        out.extend([(t, l), (l, r), (r, t)]);
-    }
+    let mut out = layout_obstacles(map, &lay, text);
     // A narrow band between two measured points and the dimension line is the dimension's
     // too (glyphs placed there read as belonging to it): hatched with lines 10 px apart. (A
     // deep one, such as an overall length under a whole part, is not.)
@@ -2755,6 +2929,30 @@ fn dimension_obstacles(
             let f = i as f64 / n as f64;
             out.push((p1 + (t1 - p1) * f, p2 + (t2 - p2) * f));
         }
+    }
+    out
+}
+
+/// What a drawn layout ([`draw_layout`]) covers, as screen segments: its lines, arcs,
+/// arrowheads and the value's box.
+fn layout_obstacles(
+    map: &ScreenMap,
+    lay: &cadrs_sketch::dimension::Layout,
+    text: &str,
+) -> Vec<(SVec2, SVec2)> {
+    let width = dim_text_width(text);
+    let ppm = map.px_per_mm() as f64;
+    let sc = |p: SVec2| map.to_screen64(p);
+    let mut out: Vec<(SVec2, SVec2)> = lay.lines.iter().map(|(a, b)| (sc(*a), sc(*b))).collect();
+    for arc in &lay.arcs {
+        let pts = arc.tessellate(std::f64::consts::PI / 36.0, 4);
+        out.extend(pts.windows(2).map(|w| (sc(w[0]), sc(w[1]))));
+    }
+    for (tip, dir) in &lay.arrows {
+        let back = *tip - *dir * (lay.arrow_len / ppm);
+        let n = dir.perp() * (lay.arrow_len * 0.27 / ppm);
+        let (t, l, r) = (sc(*tip), sc(back + n), sc(back - n));
+        out.extend([(t, l), (l, r), (r, t)]);
     }
     let c = map.to_screen64(lay.label);
     let h = SVec2::new(width / 2.0 + 3.0, 10.0);
@@ -2817,12 +3015,28 @@ fn draw_dimension(
     labels: &mut Vec<LabelSpec>,
 ) -> Option<(Vec2, Vec2)> {
     use cadrs_sketch::dimension::{LayoutStyle, layout};
+    let ppm = map.px_per_mm() as f64;
+    let width = dim_text_width(&text);
+    // The line keeps a 7 px gap around the value (`screens/17a`).
+    let lay = layout(s, d, LayoutStyle::new(ppm, (width / 2.0, 6.5)))?;
+    Some(draw_layout(map, &lay, text, style, knock, g, labels))
+}
+
+/// Draws a dimension's layout (a dimension's, or what is drawn as one: a sketch pattern's
+/// spacing, angle and count) and returns the value's screen box (center, half size).
+fn draw_layout(
+    map: &ScreenMap,
+    lay: &cadrs_sketch::dimension::Layout,
+    text: String,
+    style: DimStyle,
+    knock: &dyn Fn(SVec2) -> Color,
+    g: &mut Gizmos<SketchThinGizmos>,
+    labels: &mut Vec<LabelSpec>,
+) -> (Vec2, Vec2) {
     let frame = map.plane.frame();
     let ppm = map.px_per_mm() as f64;
     let px = |v: f64| v / ppm;
     let width = dim_text_width(&text);
-    // The line keeps a 7 px gap around the value (`screens/17a`).
-    let lay = layout(s, d, LayoutStyle::new(ppm, (width / 2.0, 6.5)))?;
     let color = style.line;
     // Straight lines that run along the screen's axes sit on whole pixels (with the half-pixel
     // nudge, pixel centres): a 1 px line between two pixel rows draws as a 2 px grey smear
@@ -2889,14 +3103,15 @@ fn draw_dimension(
         angle,
         avoid_axes: false,
         variable: false,
+        name: None,
     });
     // The rotated box's bounds (for picking the value).
     let half = Vec2::new(width as f32 / 2.0 + 3.0, 10.0);
     let (c, s) = (angle.cos().abs(), angle.sin().abs());
-    Some((
+    (
         at,
         Vec2::new(c * half.x + s * half.y, s * half.x + c * half.y),
-    ))
+    )
 }
 
 /// The clockwise screen rotation (radians) that makes text read along `dir` without being
@@ -3647,7 +3862,9 @@ fn sync_labels(
 /// `dim-label-<value>` (e.g. `dim-label-50`, `dim-label-Ø20`) so scenarios can target them;
 /// live values are `sketch-value-label`.
 fn label_name(spec: &LabelSpec) -> String {
-    if spec.background.is_some() {
+    if let Some(name) = &spec.name {
+        name.clone()
+    } else if spec.background.is_some() {
         format!("dim-label-{}", spec.text)
     } else {
         "sketch-value-label".into()
@@ -3697,6 +3914,39 @@ fn sync_box_select(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #346: a hovered or selected pattern's highlight asks sets, not lists: the 2500 curves
+    /// of a 50 × 50 pattern are gathered once, each then found in one lookup.
+    #[test]
+    fn a_big_patterns_members_are_sets() {
+        use cadrs_sketch::pattern::{Direction, PatternKind};
+        let mut s = Sketch::new();
+        cadrs_sketch::SketchOp::AddCircle {
+            center: SVec2::new(0.0, 0.0),
+            radius: 1.0,
+            construction: false,
+        }
+        .apply(&mut s)
+        .unwrap();
+        let hole = s.curves.keys().next().unwrap();
+        let dir = |axis| Direction {
+            axis,
+            spacing: 3.0,
+            count: 50,
+            centered: false,
+        };
+        let kind = PatternKind::Linear {
+            first: dir(CurveRef::XAxis),
+            second: Some(dir(CurveRef::YAxis)),
+        };
+        let id = cadrs_sketch::pattern::add(&mut s, kind, &[hole], &[]).unwrap();
+        let (mut curves, mut points) = Default::default();
+        pattern_members(&s, id, &mut curves, &mut points);
+        assert_eq!(curves.len(), 2500);
+        assert!(s.curves.keys().all(|c| curves.contains(&c)));
+        // (A hole's centre is its curve's point, not a lone one.)
+        assert!(points.is_empty());
+    }
 
     #[test]
     fn only_what_is_in_the_view_is_dashed() {
