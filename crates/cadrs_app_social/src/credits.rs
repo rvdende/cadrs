@@ -28,8 +28,8 @@ use cadrs_social::keys::{AccountId, DeviceId};
 use cadrs_social::post::Post;
 use cadrs_ui::i18n::{tr, tr_with};
 
-use crate::notifications::{Notice, Notifications};
 use crate::social::Social;
+use cadrs_app::notifications::{Notice, Notifications};
 
 /// How often the wallets on screen are asked for again, in seconds.
 const REFRESH_EVERY: f64 = 60.0;
@@ -50,7 +50,7 @@ impl Plugin for CreditsPlugin {
             Update,
             (poll, tell, keep_fresh)
                 .chain()
-                .run_if(crate::feature_flags::social_on),
+                .run_if(cadrs_app::feature_flags::social_on),
         );
     }
 }
@@ -676,10 +676,10 @@ fn keep_fresh(world: &mut World, mut last: Local<Option<f64>>) {
 fn say(done: String) -> Then {
     Box::new(
         move |world: &mut World, answer: Result<&Answer, &str>| match answer {
-            Ok(_) => crate::linked::toast(world, done),
+            Ok(_) => cadrs_app::linked::toast(world, done),
             Err(why) => {
                 let why = reason(why);
-                crate::linked::toast(world, why);
+                cadrs_app::linked::toast(world, why);
             }
         },
     )
@@ -689,7 +689,7 @@ fn say(done: String) -> Then {
 pub fn faucet(world: &mut World) {
     crate::social::ensure_loaded(world);
     let Some(me) = me(world) else {
-        crate::linked::toast(world, tr("social-no-keys"));
+        cadrs_app::linked::toast(world, tr("social-no-keys"));
         return;
     };
     let done = tr_with(
@@ -797,7 +797,7 @@ pub fn release_quietly(world: &mut World, payer: AccountId, hold: cadrs_credits:
     };
     let then: Then = Box::new(|world: &mut World, answer: Result<&Answer, &str>| {
         if answer.is_ok() {
-            crate::linked::toast(world, tr("credits-released"));
+            cadrs_app::linked::toast(world, tr("credits-released"));
         }
     });
     ask(world, payer, release, Some(then))
@@ -1036,7 +1036,7 @@ fn arrived(world: &mut World, wallet: AccountId, movement: &Movement) {
             .map(|a| a.label.clone())
             .filter(|l| !l.is_empty())
             .unwrap_or_else(|| movement.note.clone());
-        crate::linked::toast(world, title.clone());
+        cadrs_app::linked::toast(world, title.clone());
         world.resource_mut::<Notifications>().push(Notice {
             id: format!("credits-{}-{}", short(&wallet), movement.seq),
             icon: "wallet",

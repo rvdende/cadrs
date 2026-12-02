@@ -20,12 +20,12 @@ use cadrs_ui::switch::{Switch, SwitchChange};
 use cadrs_ui::theme::Theme;
 use cadrs_ui::{Button, Column};
 
-use crate::AppState;
 use crate::organization::{
     ModuleView, OpenOrg, OrgDialog, OrgTab, ask_remove, cell_button, close_dialogs, dialog_buttons,
     field, input, label, muted, number, page_head, row, status_tag, subheading, switch_on, t_text,
     table, text_row, write,
 };
+use cadrs_app::AppState;
 
 fn checked(world: &mut World, name: &str) -> bool {
     let mut q = world.query::<(&Name, &CheckboxState)>();
@@ -358,7 +358,7 @@ pub(crate) fn overview(b: &mut ChildSpawnerCommands, t: &Theme, v: &ModuleView) 
                         if let Some(mut clip) = w.get_resource_mut::<bevy::clipboard::Clipboard>() {
                             let _ = clip.set_text(link);
                         }
-                        crate::linked::toast(w, tr("org-share-copied"));
+                        cadrs_app::linked::toast(w, tr("org-share-copied"));
                     });
                 }),
             ));
@@ -587,10 +587,10 @@ fn save_profile(world: &mut World) {
         .and_then(|made| made.profile.clone())
         .unwrap_or_else(|| open.session.org().profile.clone());
     match form_edit(&baseline, &form) {
-        Err(why) => crate::linked::toast(world, why),
+        Err(why) => cadrs_app::linked::toast(world, why),
         Ok(edit) => {
             if edit.is_empty() || write(world, Op::EditProfile(edit)) {
-                crate::linked::toast(world, tr("org-saved"));
+                cadrs_app::linked::toast(world, tr("org-saved"));
             }
         }
     }
@@ -964,7 +964,7 @@ fn save_location(world: &mut World) {
     let location = match made {
         Ok(location) => location,
         Err(why) => {
-            crate::linked::toast(world, why);
+            cadrs_app::linked::toast(world, why);
             world.insert_resource(EditingLocation(editing));
             return;
         }

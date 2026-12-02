@@ -215,7 +215,7 @@ pub(super) fn add_member(world: &mut World) {
         }
     };
     let Some(card) = card else {
-        crate::linked::toast(world, tr("org-member-bad-account"));
+        cadrs_app::linked::toast(world, tr("org-member-bad-account"));
         return;
     };
     let role = ROLES[strip_selected(world, "org-member-role").min(2)];

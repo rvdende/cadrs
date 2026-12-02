@@ -158,15 +158,15 @@ enum Line {
 pub fn open_link(world: &mut World) {
     crate::social::ensure_loaded(world);
     let Some(keys) = world.resource::<Social>().keys.clone() else {
-        crate::linked::toast(world, tr("social-no-keys"));
+        cadrs_app::linked::toast(world, tr("social-no-keys"));
         return;
     };
     let Some(account) = keys.account.as_ref() else {
-        crate::linked::toast(world, tr("pair-not-the-account"));
+        cadrs_app::linked::toast(world, tr("pair-not-the-account"));
         return;
     };
     // The answer comes over the network.
-    if !crate::network::connect(world) {
+    if !cadrs_app::network::connect(world) {
         return;
     }
     let offer = PairingOffer::new(
@@ -255,7 +255,7 @@ pub fn confirm(world: &mut World) {
             );
             close(world);
         }
-        Err(e) => crate::linked::toast(world, format!("{e:?}")),
+        Err(e) => cadrs_app::linked::toast(world, format!("{e:?}")),
     }
 }
 
@@ -286,25 +286,25 @@ pub fn join_with(world: &mut World, text: &str) {
     let offer = match PairingOffer::from_text(text) {
         Ok(o) => o,
         Err(_) => {
-            crate::linked::toast(world, tr("pair-bad-code"));
+            cadrs_app::linked::toast(world, tr("pair-bad-code"));
             return;
         }
     };
     crate::social::ensure_loaded(world);
     let Some(keys) = world.resource::<Social>().keys.clone() else {
-        crate::linked::toast(world, tr("social-no-keys"));
+        cadrs_app::linked::toast(world, tr("social-no-keys"));
         return;
     };
     let name = crate::social::my_name(world);
     let request = match offer.request(&keys.device, &name, cadrs_social::wall_millis()) {
         Ok(r) => r,
         Err(_) => {
-            crate::linked::toast(world, tr("pair-expired"));
+            cadrs_app::linked::toast(world, tr("pair-expired"));
             return;
         }
     };
     let Ok(address) = <[u8; 32]>::try_from(offer.address.as_slice()) else {
-        crate::linked::toast(world, tr("pair-bad-code"));
+        cadrs_app::linked::toast(world, tr("pair-bad-code"));
         return;
     };
     let code = offer.code(&keys.device_id());
@@ -344,6 +344,6 @@ pub(crate) fn granted(world: &mut World, cert: Signed<DeviceCert>) -> Result<(),
     world.resource_mut::<Social>().keys = Some(keys);
     world.remove_resource::<Joining>();
     close(world);
-    crate::linked::toast(world, tr("pair-joined"));
+    cadrs_app::linked::toast(world, tr("pair-joined"));
     Ok(())
 }

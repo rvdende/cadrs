@@ -16,11 +16,11 @@ use cadrs_ui::tab_strip::TabStrip;
 use cadrs_ui::theme::Theme;
 use cadrs_ui::{Button, Column};
 
-use crate::AppState;
 use crate::organization::{
     ModuleView, Names, OpenOrg, OrgDialog, cell_button, choice, close_dialogs, dialog_buttons,
     field, page_head, request_number, status_tag, strip_selected, t_text, table, text_row, write,
 };
+use cadrs_app::AppState;
 
 const STATUSES: [IssueStatus; 3] = [
     IssueStatus::Open,
@@ -234,7 +234,7 @@ fn add_issue(world: &mut World) {
     };
     let title = field(world, "org-issue-title").trim().to_owned();
     if title.is_empty() {
-        crate::linked::toast(world, tr("org-issue-needs-title"));
+        cadrs_app::linked::toast(world, tr("org-issue-needs-title"));
         world.insert_resource(NewIssueAbout(about));
         return;
     }

@@ -22,7 +22,7 @@ use cadrs_ui::input::{TextInput, TextInputField};
 use cadrs_ui::tab_strip::{TabStrip, TabStripState};
 use cadrs_ui::theme::Theme;
 
-use crate::{ActiveDocument, AppState};
+use cadrs_app::{ActiveDocument, AppState};
 
 /// What the open dialog will send.
 #[derive(Resource)]
@@ -71,20 +71,20 @@ pub(crate) fn open_snapshot(world: &mut World, bytes: &[u8], name: &str) {
     let mut doc: cadrs_core::Document = match cadrs_core::collab::unpack(bytes) {
         Ok(doc) => doc,
         Err(e) => {
-            crate::linked::toast(world, format!("{}: {e}", tr("org-request-no-document")));
+            cadrs_app::linked::toast(world, format!("{}: {e}", tr("org-request-no-document")));
             return;
         }
     };
     doc.id = cadrs_core::DocumentId::new();
     doc.name = name.trim().to_owned();
-    let store = world.resource::<crate::DocumentStore>().0.clone();
-    let user = world.resource::<crate::UserProfile>().id.clone();
-    let meta = cadrs_core::DocumentMeta::new(&user, world.resource::<crate::AppClock>().now());
+    let store = world.resource::<cadrs_app::DocumentStore>().0.clone();
+    let user = world.resource::<cadrs_app::UserProfile>().id.clone();
+    let meta = cadrs_core::DocumentMeta::new(&user, world.resource::<cadrs_app::AppClock>().now());
     if let Err(e) = store.create(&doc, &meta) {
-        crate::linked::toast(world, format!("{}: {e}", tr("org-request-no-document")));
+        cadrs_app::linked::toast(world, format!("{}: {e}", tr("org-request-no-document")));
         return;
     }
-    crate::move_document::open_document(world, doc.id);
+    cadrs_app::move_document::open_document(world, doc.id);
 }
 
 /// Opens the dialog for the open Part Studio's parts.
@@ -97,19 +97,19 @@ pub fn open(world: &mut World) {
         return;
     };
     let ElementKind::PartStudio { parts: props, .. } = &element.kind else {
-        crate::linked::toast(world, tr("rfq-not-part-studio"));
+        cadrs_app::linked::toast(world, tr("rfq-not-part-studio"));
         return;
     };
     let props = props.clone();
     let snapshot = match cadrs_core::collab::pack(&doc.doc) {
         Ok(b) => b,
         Err(e) => {
-            crate::linked::toast(world, e);
+            cadrs_app::linked::toast(world, e);
             return;
         }
     };
-    let Some(parts) = crate::parts::studio_parts(world, element.id) else {
-        crate::linked::toast(world, tr("rfq-still-building"));
+    let Some(parts) = cadrs_app::parts::studio_parts(world, element.id) else {
+        cadrs_app::linked::toast(world, tr("rfq-still-building"));
         return;
     };
     let doc_materials: Vec<String> = doc
@@ -129,7 +129,7 @@ pub fn open(world: &mut World) {
         })
         .collect();
     if summaries.is_empty() {
-        crate::linked::toast(world, tr("rfq-no-parts"));
+        cadrs_app::linked::toast(world, tr("rfq-no-parts"));
         return;
     }
     let shops: Vec<Signed<Card>> =
@@ -290,13 +290,13 @@ fn send(world: &mut World) {
                 Some(card)
             }
             _ => {
-                crate::linked::toast(world, tr("rfq-bad-link"));
+                cadrs_app::linked::toast(world, tr("rfq-bad-link"));
                 return;
             }
         }
     };
     let Some(shop) = shop else {
-        crate::linked::toast(world, tr("rfq-pick-shop"));
+        cadrs_app::linked::toast(world, tr("rfq-pick-shop"));
         return;
     };
     let quantity: u32 = field(world, "rfq-quantity")
@@ -308,7 +308,7 @@ fn send(world: &mut World) {
     let notes = field(world, "rfq-notes");
     let name = crate::social::my_name(world);
     let Some(card) = world.resource::<crate::social::Social>().my_card(&name) else {
-        crate::linked::toast(world, tr("social-no-keys"));
+        cadrs_app::linked::toast(world, tr("social-no-keys"));
         return;
     };
     let Some(draft) = world.get_resource::<Draft>() else {
@@ -339,7 +339,7 @@ fn send(world: &mut World) {
     // What no shop would take is said here, before anything is sent: the dialog stays open
     // to take parts out or shorten the notes.
     if let Some(why) = cadrs_org::letters::request_problem(&message) {
-        crate::linked::toast(world, tr_with("rfq-cannot-send", &[("why", why)]));
+        cadrs_app::linked::toast(world, tr_with("rfq-cannot-send", &[("why", why)]));
         return;
     }
     // Recorded once on its way: a failure to start leaves the dialog open to try again. (A
@@ -737,7 +737,7 @@ pub fn accept_and_pay(world: &mut World, id: cadrs_org::Id) {
     // bank holds once.
     let hold_id = cadrs_credits::order_hold_id(id, sent.quote.as_ref().map_or(0, |q| q.id));
     let Some(me) = crate::credits::me(world) else {
-        crate::linked::toast(world, tr("social-no-keys"));
+        cadrs_app::linked::toast(world, tr("social-no-keys"));
         return;
     };
     // Nothing to pay, or held already (the acceptance didn't get through the last time): only
@@ -793,14 +793,14 @@ pub fn accept(world: &mut World, id: cadrs_org::Id) {
         return;
     };
     let Some(card) = social.contacts.get(&shop).cloned() else {
-        crate::linked::toast(world, tr("social-no-devices"));
+        cadrs_app::linked::toast(world, tr("social-no-devices"));
         return;
     };
     let mut book = social.book.clone();
     let message = match book.accept(id) {
         Ok(m) => m,
         Err(e) => {
-            crate::linked::toast(world, format!("{e:?}"));
+            cadrs_app::linked::toast(world, format!("{e:?}"));
             return;
         }
     };
@@ -845,7 +845,7 @@ pub fn open_add_contact(world: &mut World) {
                                 Ok(card) => {
                                     let name = card.value.name.clone();
                                     crate::social::add_contact(w, card);
-                                    crate::linked::toast(
+                                    cadrs_app::linked::toast(
                                         w,
                                         tr_with("social-added", &[("name", &name)]),
                                     );
@@ -854,7 +854,7 @@ pub fn open_add_contact(world: &mut World) {
                                         w.trigger(DialogClose { entity: e });
                                     }
                                 }
-                                Err(_) => crate::linked::toast(w, tr("rfq-bad-link")),
+                                Err(_) => cadrs_app::linked::toast(w, tr("rfq-bad-link")),
                             }
                         });
                     }),
@@ -891,21 +891,21 @@ enum Action {
 pub fn sign_delivery(world: &mut World, id: cadrs_org::Id) {
     let social = world.resource::<crate::social::Social>();
     let Some(account) = social.keys().and_then(|k| k.account.clone()) else {
-        crate::linked::toast(world, tr("rfq-sign-needs-account"));
+        cadrs_app::linked::toast(world, tr("rfq-sign-needs-account"));
         return;
     };
     let Some(shop) = social.book.sent.get(&id).map(|s| s.shop) else {
         return;
     };
     let Some(card) = social.contacts.get(&shop).cloned() else {
-        crate::linked::toast(world, tr("social-no-devices"));
+        cadrs_app::linked::toast(world, tr("social-no-devices"));
         return;
     };
     let mut book = social.book.clone();
     let message = match book.sign_delivery(id, account.key()) {
         Ok(m) => m,
         Err(e) => {
-            crate::linked::toast(world, format!("{e:?}"));
+            cadrs_app::linked::toast(world, format!("{e:?}"));
             return;
         }
     };
@@ -934,14 +934,14 @@ pub fn review(world: &mut World, id: cadrs_org::Id, stars: u8, text: &str) -> bo
         return false;
     };
     let Some(card) = social.contacts.get(&shop).cloned() else {
-        crate::linked::toast(world, tr("social-no-devices"));
+        cadrs_app::linked::toast(world, tr("social-no-devices"));
         return false;
     };
     let mut book = social.book.clone();
     let message = match book.review(id, stars, text) {
         Ok(m) => m,
         Err(e) => {
-            crate::linked::toast(world, format!("{e:?}"));
+            cadrs_app::linked::toast(world, format!("{e:?}"));
             return false;
         }
     };

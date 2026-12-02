@@ -1,0 +1,7 @@
+# main ac5e98ef, before the social split
+crates/cadrs_app/src/organization.rs 13.3
+crates/cadrs_app/src/wallet_ui.rs 20.3
+crates/cadrs_app/src/transform_ui.rs 29.6
+organization.rs: cadrs_app 9.2 cadrs(bin) 2.1 cadrs_app_eda 1.6 cadrs_app_drawing 1.6 cadrs_app_cam 1.2
+wallet_ui.rs: cadrs_app 9.7 cadrs(bin) 2.0 cadrs_app_eda 1.6 cadrs_app_drawing 1.6 cadrs_app_cam 1.2
+transform_ui.rs: cadrs_app 16.5 cadrs_app_eda 4.0 cadrs(bin) 3.9 cadrs_app_drawing 3.4 cadrs_app_cam 2.6

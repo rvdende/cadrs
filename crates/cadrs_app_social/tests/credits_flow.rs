@@ -9,11 +9,13 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
-use cadrs_app::credits::{self, Credits, CreditsPlugin, Payment};
 use cadrs_app::notifications::Notifications;
-use cadrs_app::organization::{NewOrg, OpenOrg, advance, create, deliver, instant_quote, write};
-use cadrs_app::social::{PeerAddrs, Social, SocialPlugin, add_contact, ensure_loaded, send};
 use cadrs_app::{AppClock, AppState, DocumentStore, UserProfile};
+use cadrs_app_social::credits::{self, Credits, CreditsPlugin, Payment};
+use cadrs_app_social::organization::{
+    NewOrg, OpenOrg, advance, create, deliver, instant_quote, write,
+};
+use cadrs_app_social::social::{PeerAddrs, Social, SocialPlugin, add_contact, ensure_loaded, send};
 use cadrs_core::Store;
 use cadrs_credits::{About, Kind};
 use cadrs_net::NetPlugin;
@@ -47,7 +49,7 @@ fn app(name: &str) -> (App, PathBuf) {
         },
         SocialPlugin,
         CreditsPlugin,
-        cadrs_app::wallet_ui::WalletUiPlugin,
+        cadrs_app_social::wallet_ui::WalletUiPlugin,
     ))
     .init_state::<AppState>()
     .insert_resource(DocumentStore(Store::new(root.join("documents"))))
@@ -98,7 +100,7 @@ fn balance(app: &App, wallet: &AccountId) -> Option<u64> {
     app.world().resource::<Credits>().balance(wallet)
 }
 
-fn logo() -> cadrs_app::org_logo::Processed {
+fn logo() -> cadrs_app_social::org_logo::Processed {
     let mut picture = Vec::new();
     image::RgbaImage::from_fn(512, 512, |x, y| {
         image::Rgba([(x / 2) as u8, (y / 2) as u8, 180, 255])
@@ -108,7 +110,7 @@ fn logo() -> cadrs_app::org_logo::Processed {
         image::ImageFormat::Png,
     )
     .unwrap();
-    cadrs_app::org_logo::process(&picture).expect("a logo")
+    cadrs_app_social::org_logo::process(&picture).expect("a logo")
 }
 
 fn introduce(a: &mut App, b: &App) {
@@ -307,7 +309,7 @@ fn credits_move_between_a_person_and_a_shop_as_they_happen() {
 /// it, and the credits are the shop's. A payment held for an order that won't be made goes back.
 #[test]
 fn an_order_is_paid_for_when_it_is_signed_for() {
-    use cadrs_app::credits::OrderPayment;
+    use cadrs_app_social::credits::OrderPayment;
     use cadrs_org::capability::{MachineCaps, MaterialLimit, PartSummary, Process};
     use cadrs_org::letters::{Delivery, Message, Sent};
     use cadrs_org::quote::{Money, RateCard};
@@ -460,7 +462,7 @@ fn an_order_is_paid_for_when_it_is_signed_for() {
     credits::name_holds(shop.world_mut(), org, vec![order_hold]);
 
     // Accept and pay: asked once; nothing moves before the answer.
-    cadrs_app::request_quote::accept_and_pay(designer.world_mut(), id);
+    cadrs_app_social::request_quote::accept_and_pay(designer.world_mut(), id);
     for _ in 0..5 {
         designer.update();
         shop.update();
@@ -470,10 +472,10 @@ fn an_order_is_paid_for_when_it_is_signed_for() {
         designer.world().resource::<Social>().book.sent[&id].stage,
         Stage::Quoted
     );
-    cadrs_app::wallet_ui::confirmed(designer.world_mut());
+    cadrs_app_social::wallet_ui::confirmed(designer.world_mut());
     // Pressed again before anything came back: the order's hold has one id, so it is held once.
-    cadrs_app::request_quote::accept_and_pay(designer.world_mut(), id);
-    cadrs_app::wallet_ui::confirmed(designer.world_mut());
+    cadrs_app_social::request_quote::accept_and_pay(designer.world_mut(), id);
+    cadrs_app_social::wallet_ui::confirmed(designer.world_mut());
     // Held for the shop, and only then is the shop told: it sees the order and the payment.
     until(
         &mut [&mut designer, &mut shop],
@@ -525,7 +527,7 @@ fn an_order_is_paid_for_when_it_is_signed_for() {
             )
         },
     );
-    cadrs_app::request_quote::sign_delivery(designer.world_mut(), id);
+    cadrs_app_social::request_quote::sign_delivery(designer.world_mut(), id);
     until(
         &mut [&mut designer, &mut shop],
         "signed for and paid",

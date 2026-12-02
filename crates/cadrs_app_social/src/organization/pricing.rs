@@ -128,11 +128,11 @@ pub(super) fn stock(b: &mut ChildSpawnerCommands, t: &Theme, v: &ModuleView) {
 pub(super) fn add_material(world: &mut World) {
     let name = picked(world, "org-material-name").unwrap_or_default();
     let Some(thickness) = number(world, "org-material-thickness").filter(|t| *t > 0.0) else {
-        crate::linked::toast(world, tr("org-material-needs-thickness"));
+        cadrs_app::linked::toast(world, tr("org-material-needs-thickness"));
         return;
     };
     if name.trim().is_empty() {
-        crate::linked::toast(world, tr("org-material-needs-name"));
+        cadrs_app::linked::toast(world, tr("org-material-needs-name"));
         return;
     }
     let sheet = [
@@ -264,7 +264,7 @@ pub(super) fn save_prices(world: &mut World) {
             .map(Money::from_major)
     };
     let Some(currency) = currency_code(&field(world, "org-rates-currency")) else {
-        crate::linked::toast(world, tr("org-rates-needs-currency"));
+        cadrs_app::linked::toast(world, tr("org-rates-needs-currency"));
         return;
     };
     let setup = money(world, "org-rates-setup").unwrap_or_default();
@@ -302,6 +302,6 @@ pub(super) fn save_prices(world: &mut World) {
         nesting_allowance: nesting,
     };
     if write(world, Op::SetRates(rates)) {
-        crate::linked::toast(world, tr("org-saved"));
+        cadrs_app::linked::toast(world, tr("org-saved"));
     }
 }

@@ -19,6 +19,12 @@ grows large enough to collide with the others in flight. Each is measured before
   rest reads (`Eda2d`, `EdaUi`, `EdaPointer`, the boards an assembly holds) moved down to
   `eda_area`; what it calls is `eda_area::EdaCalls`, what the 3D view reads
   `eda_area::EdaShown`; the scenario steps are `areas::Steps`.
+- [x] The social side (accounts, organizations, shops, quotes, credits, the wallet, chat;
+  behind the `social` feature flag) → `crates/cadrs_app_social`, one crate, chosen after the
+  eda piece as the next most separate area (seven modules of the shared part used it). What
+  the shared part opens in it is `social_area::SocialCalls`; the account menu
+  (`identity`) stays below and asks it for its entries; the start page's Marketplace panel
+  stays below, and the area fills its Shops pane. Its two-app tests went with it.
 - [ ] Measure again, and decide on `assembly` (it uses 37 modules, 27 use it) and `collab`,
   and on cutting the shared part itself into layers: the four areas above are 19 % of
   `cadrs_app`, so until then an edit outside an area costs nearly what it does today

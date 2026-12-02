@@ -2674,6 +2674,7 @@ dependencies = [
  "cadrs_app_cam",
  "cadrs_app_drawing",
  "cadrs_app_eda",
+ "cadrs_app_social",
  "cadrs_core",
  "cadrs_fs",
  "cadrs_harness",
@@ -2693,7 +2694,6 @@ dependencies = [
  "blake3",
  "cadrs_cadir",
  "cadrs_core",
- "cadrs_credits",
  "cadrs_drawing",
  "cadrs_eda",
  "cadrs_fea",
@@ -2701,7 +2701,6 @@ dependencies = [
  "cadrs_icons",
  "cadrs_kernel",
  "cadrs_mcp",
- "cadrs_mobile",
  "cadrs_net",
  "cadrs_org",
  "cadrs_pcb",
@@ -2711,7 +2710,6 @@ dependencies = [
  "cadrs_sheetmetal",
  "cadrs_sketch",
  "cadrs_social",
- "cadrs_social_net",
  "cadrs_solidworks",
  "cadrs_ui",
  "cadrs_vars",
@@ -2730,7 +2728,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tar",
- "tokio",
  "ureq",
  "uuid",
  "wasm-bindgen-futures",
@@ -2806,6 +2803,28 @@ dependencies = [
  "serde_json",
  "uuid",
  "web-time",
+]
+
+[[package]]
+name = "cadrs_app_social"
+version = "0.2.10"
+dependencies = [
+ "bevy",
+ "blake3",
+ "cadrs_app",
+ "cadrs_core",
+ "cadrs_credits",
+ "cadrs_fs",
+ "cadrs_mobile",
+ "cadrs_net",
+ "cadrs_org",
+ "cadrs_social",
+ "cadrs_social_net",
+ "cadrs_ui",
+ "chrono",
+ "image",
+ "serde",
+ "tokio",
 ]
 
 [[package]]
