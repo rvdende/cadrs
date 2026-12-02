@@ -120,6 +120,24 @@ hatched.
   labelled with the next free letter, as in SECTION A-A.
 - The parent view shows the cutting line with its arrows and letters.
 
+The cutting line can be changed afterwards. Point at it: it turns blue, with a grip at each
+end.
+
+- Drag the line to move it sideways. The section cuts where the line now is.
+- Drag an end to turn the line, or along the line to make it longer or shorter. The end snaps
+  to horizontal or vertical from the other end. The section turns with the line and stays on
+  the side it was on, as far from its parent as before.
+- Drop an end on a point of the view (a circle's centre, the end or the middle of an edge) to
+  hold it there: when the part changes and the drawing is updated, the line follows that
+  point. With one end held, the line keeps its direction and length. Dragging the line itself
+  lets go of the points.
+- Until an end has been dragged, the line is drawn right across its parent. After that it is
+  as long as its ends say. Either way the whole part is cut along it.
+- Press **Esc** while dragging to leave the line as it was. **Undo** takes a change back.
+
+Where a dimension or note lies over the line, the press goes to that; take hold of the line
+elsewhere.
+
 Click the cutting line or the section's label, or double-click the section view, to open the
 Part Studio cut at the same place. The Part Studio's **Named views** panel lists the drawing's
 sections too.

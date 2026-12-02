@@ -1675,6 +1675,8 @@ struct SceneKey {
     view_selected: Vec<ViewId>,
     /// The section view whose cutting line and label are lit (`DrawingUi::section_hover`).
     section_hover: Option<ViewId>,
+    /// That section as a drag of its cutting line would leave it (the line is drawn so).
+    section_preview: Option<View>,
     guides: Vec<([f64; 2], [f64; 2])>,
     /// The sheet's tables and the drawing's sources (callouts read them, P3C.5).
     tables: Vec<cadrs_drawing::Table>,
@@ -1729,6 +1731,7 @@ fn rebuild_scene(
             .map(|g| Arc::as_ptr(&g) as usize),
         view_selected: dui.selected.clone(),
         section_hover: dui.section_hover.map(|h| h.view),
+        section_preview: dui.section_preview.clone(),
         guides: ui.guides.clone(),
         tables: active_drawing(&doc)
             .and_then(|(id, d)| d.sheets.get(dui.sheet_index(id, d)))
@@ -1877,6 +1880,12 @@ fn rebuild_scene(
             .section_hover
             .and_then(|h| views.iter().find(|(v, _)| v.id == h.view));
         let marks = lit.and_then(|(s, g)| {
+            // (Its cutting line where a drag has it, while one is dragged: #424.)
+            let s = dui
+                .section_preview
+                .as_ref()
+                .filter(|p| p.id == s.id)
+                .unwrap_or(s);
             let parent = s
                 .parent
                 .and_then(|p| views.iter().find(|(v, _)| v.id == p))

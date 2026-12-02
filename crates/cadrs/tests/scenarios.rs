@@ -2828,3 +2828,11 @@ fn scenario_gizmo_and_icon_styles() {
     // check that only the look in force is shown.
     run_scenario("gizmo_and_icon_styles");
 }
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_drawing_section_line() {
+    // #424: a section's cutting line dragged sideways, an end pulled along it and dropped on a
+    // hole's centre, then undone; its `Expect…` steps read the line and the cut.
+    run_scenario("drawing_section_line");
+}

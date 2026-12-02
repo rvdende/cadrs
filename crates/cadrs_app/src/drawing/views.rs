@@ -685,6 +685,26 @@ impl ViewScene {
             .find(|(_, m)| m.hit([p.x as f64, p.y as f64], tol))
             .map(|(id, _)| *id)
     }
+
+    /// What of that section's cutting line a drag from `p` takes hold of, and the line's ends
+    /// as drawn: `None` off the marks, and on the arrows, letters and label, which only click.
+    pub fn section_grip_at(
+        &self,
+        p: Vec2,
+        tol: f64,
+    ) -> Option<(
+        ViewId,
+        cadrs_drawing::view_kinds::SectionGrip,
+        [[f64; 2]; 2],
+    )> {
+        let q = [p.x as f64, p.y as f64];
+        let (id, m) = self
+            .section_marks
+            .iter()
+            .rev()
+            .find(|(_, m)| m.hit(q, tol))?;
+        Some((*id, m.grip_at(q, tol)?, m.ends?))
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -693,6 +713,8 @@ struct SceneKey {
     geometry: Vec<Option<usize>>,
     hovered: Option<ViewId>,
     section_hover: Option<ViewId>,
+    section_preview: Option<View>,
+    section_snap: Option<[f64; 2]>,
     selected: Vec<ViewId>,
     ghost: Option<View>,
     ghost_geometry: Option<usize>,
@@ -701,6 +723,20 @@ struct SceneKey {
     errors: Vec<Option<String>>,
     style: cadrs_drawing::DrawingStyle,
     tool_strokes: Vec<Vec<[f64; 2]>>,
+}
+
+/// Half the side of the grip drawn at each end of a lit cutting line (sheet mm).
+const SECTION_GRIP: f64 = 0.9;
+
+/// The outline of a square about `c`, closed.
+fn square(c: [f64; 2], h: f64) -> [[f64; 2]; 5] {
+    [
+        [c[0] - h, c[1] - h],
+        [c[0] + h, c[1] - h],
+        [c[0] + h, c[1] + h],
+        [c[0] - h, c[1] + h],
+        [c[0] - h, c[1] - h],
+    ]
 }
 
 /// The views of the active sheet as drawn now: the drag preview's anchors applied.
@@ -887,6 +923,8 @@ fn rebuild_view_scene(
         geometry: geometry.iter().map(geom_ptr).collect(),
         hovered: ui.hovered,
         section_hover: ui.section_hover.map(|h| h.view),
+        section_preview: ui.section_preview.clone(),
+        section_snap: ui.section_snap,
         selected: ui.selected.clone(),
         ghost: ui.ghost.clone(),
         ghost_geometry: geom_ptr(&ghost_geometry),
@@ -941,9 +979,12 @@ fn rebuild_view_scene(
             Some((v.id, marks))
         })
         .collect();
+    // (The section whose cutting line is being dragged stays lit wherever the pointer goes.)
     let lit = ui
-        .section_hover
-        .and_then(|h| views.iter().find(|v| v.id == h.view));
+        .section_drag
+        .map(|d| d.view)
+        .or(ui.section_hover.map(|h| h.view))
+        .and_then(|id| views.iter().find(|v| v.id == id));
     let without_lit: Vec<View> = decor_views
         .iter()
         .filter(|v| Some(v.id) != lit.map(|l| l.id))
@@ -1038,8 +1079,47 @@ fn rebuild_view_scene(
     for l in &ui.tool_strokes {
         push_line(&mut strokes, l, LineKind::Visible, ghost_color());
     }
-    if let Some((_, marks)) = lit.and_then(|l| section_marks.iter().find(|(id, _)| *id == l.id)) {
-        decor_strokes(&mut strokes, &marks.line, super::annotations::blue());
+    // The lit section's cutting line in blue, with a grip at each end: as a drag would leave
+    // it while it is being dragged (#424).
+    let dragged = ui
+        .section_preview
+        .as_ref()
+        .filter(|p| lit.is_some_and(|l| l.id == p.id))
+        .and_then(|p| {
+            cadrs_drawing::view_kinds::section_marks(
+                &d.style,
+                p.parent.and_then(model),
+                p,
+                None,
+                &avoid,
+            )
+        });
+    let lit_marks = dragged.as_ref().or_else(|| {
+        lit.and_then(|l| section_marks.iter().find(|(id, _)| *id == l.id))
+            .map(|(_, m)| m)
+    });
+    if let Some(marks) = lit_marks {
+        let blue = super::annotations::blue();
+        decor_strokes(&mut strokes, &marks.line, blue);
+        if ui.tool == super::view_tools::ViewTool::None {
+            for e in marks.ends.iter().flatten() {
+                push_line(
+                    &mut strokes,
+                    &square(*e, SECTION_GRIP),
+                    LineKind::Visible,
+                    blue,
+                );
+            }
+        }
+    }
+    if let Some(p) = ui.section_snap {
+        let blue = super::annotations::blue();
+        push_line(
+            &mut strokes,
+            &square(p, SECTION_GRIP * 1.6),
+            LineKind::Visible,
+            blue,
+        );
     }
     scene.section_marks = section_marks;
     scene.key = Some(key);

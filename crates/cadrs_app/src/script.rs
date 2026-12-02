@@ -175,6 +175,7 @@ impl Plugin for ScriptPlugin {
 /// - `cx`, `cy`, `cz` (mm): the centre of mass of all its parts, or of one: `cz Part 1`;
 /// - `sketch-curves`, `sketch-circles`, `sketch-patterns`: how many curves, circles and sketch
 ///   patterns (#346) the sketch being edited has;
+/// - `section-ax A` and the like: a drawing section's cutting line (see the code below);
 /// - `instances`: how many instances the shown Assembly has; `drawing-views`: how many views
 ///   the shown Drawing has, on all its sheets; `dialogs-open`: how many dialogs are open (the
 ///   file picker is one); `library-documents`: how many documents the library has outside
@@ -361,6 +362,60 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
             .and_then(|e| e.drawing_data())
             .map(|d| d.sheets.iter().map(|s| s.views.len()).sum::<usize>() as f64)
             .ok_or_else(|| "no Drawing is shown".into());
+    }
+    // A section view's cutting line, by its letter (#424): `section-ax A`, `-ay`, `-bx`, `-by`
+    // (its ends in the parent view's millimetres), `section-depth A` (where it cuts, along
+    // the section's direction of sight), `section-held A` (how many of its ends are held on
+    // the parent's geometry), `section-trimmed A` (1 once an end was dragged), and
+    // `section-end-ax A`, `-ay`, `-bx`, `-by` (its ends as drawn, in sheet millimetres).
+    if let Some(field) = what.strip_prefix("section-") {
+        let letter = part.ok_or("which section? `section-ax A`")?;
+        let doc = world
+            .get_resource::<ActiveDocument>()
+            .ok_or("no document is open")?;
+        let d = doc
+            .active_element()
+            .and_then(|e| e.drawing_data())
+            .ok_or("no Drawing is shown")?;
+        let (view, line) = d
+            .sheets
+            .iter()
+            .flat_map(|s| &s.views)
+            .find_map(|v| Some((v, v.section.as_ref().filter(|l| l.letter == letter)?)))
+            .ok_or_else(|| format!("no section {letter:?} in the drawing"))?;
+        // (`section-end-ax A` and so on: the line's ends as drawn, in sheet millimetres.)
+        if let Some(end) = field.strip_prefix("end-") {
+            let ends = world
+                .get_resource::<crate::drawing::views::ViewScene>()
+                .and_then(|s| s.section_marks.iter().find(|(id, _)| *id == view.id))
+                .and_then(|(_, m)| m.ends)
+                .ok_or("the section's cutting line is not drawn")?;
+            return match end {
+                "ax" => Ok(ends[0][0]),
+                "ay" => Ok(ends[0][1]),
+                "bx" => Ok(ends[1][0]),
+                "by" => Ok(ends[1][1]),
+                _ => Err(format!(
+                    "unknown query {query:?} (section-end-ax, -ay, -bx, -by)"
+                )),
+            };
+        }
+        return match field {
+            "ax" => Ok(line.a[0]),
+            "ay" => Ok(line.a[1]),
+            "bx" => Ok(line.b[0]),
+            "by" => Ok(line.b[1]),
+            "depth" => view
+                .cut
+                .as_ref()
+                .map(|c| c.depth)
+                .ok_or_else(|| "the section has no cut".into()),
+            "held" => Ok(line.ends.iter().flatten().count() as f64),
+            "trimmed" => Ok(f64::from(line.trimmed)),
+            _ => Err(format!(
+                "unknown query {query:?} (section-ax, -ay, -bx, -by, -depth, -held, -trimmed)"
+            )),
+        };
     }
     if what == "library-documents" {
         let (lib, _) = world.resource::<crate::DocumentStore>().0.list();

@@ -2630,6 +2630,10 @@ drawing-hint-auxiliary-place = Vue auxiliaire : cliquez pour placer la vue
 drawing-hint-align-vertical = Aligner la vue verticalement : cliquez sur une arête de la vue
 drawing-hint-align-horizontal = Aligner la vue horizontalement : cliquez sur une arête de la vue
 drawing-hint-section-click = Cliquez pour voir { $section } dans { $name }
+drawing-hint-cutting-line = Faites glisser pour déplacer la ligne de coupe · cliquez pour voir { $section } dans { $name }
+drawing-hint-cutting-end = Faites glisser pour tourner ou raccourcir la ligne de coupe ; déposez sur un point de la vue pour l'y maintenir · cliquez pour voir { $section } dans { $name }
+drawing-hint-cutting-line-drag = Déplacement de la ligne de coupe de { $section } · Échap pour annuler
+drawing-hint-cutting-end-drag = Modification de la ligne de coupe de { $section } : déposez sur un point de la vue pour y maintenir l'extrémité · Échap pour annuler
 drawing-hint-section-jump = Double-cliquez pour voir { $section } dans { $name }
 
 ## crates/cadrs_app/src/drawing/flat_views.rs

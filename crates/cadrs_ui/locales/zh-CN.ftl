@@ -2630,6 +2630,10 @@ drawing-hint-auxiliary-place = 辅助视图：单击以放置视图
 drawing-hint-align-vertical = 竖直对齐视图：单击视图的一条边
 drawing-hint-align-horizontal = 水平对齐视图：单击视图的一条边
 drawing-hint-section-click = 单击以在 { $name } 中查看 { $section }
+drawing-hint-cutting-line = 拖动以移动剖切线 · 单击以在 { $name } 中查看 { $section }
+drawing-hint-cutting-end = 拖动以旋转或缩短剖切线；放到视图的某个点上可将其固定在该处 · 单击以在 { $name } 中查看 { $section }
+drawing-hint-cutting-line-drag = 正在移动 { $section } 的剖切线 · 按 Esc 取消
+drawing-hint-cutting-end-drag = 正在更改 { $section } 的剖切线：放到视图的某个点上可将端点固定在该处 · 按 Esc 取消
 drawing-hint-section-jump = 双击以在 { $name } 中查看 { $section }
 
 ## crates/cadrs_app/src/drawing/flat_views.rs

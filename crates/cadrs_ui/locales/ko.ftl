@@ -2630,6 +2630,10 @@ drawing-hint-auxiliary-place = 보조도: 클릭하여 뷰 배치
 drawing-hint-align-vertical = 뷰 수직 정렬: 뷰의 모서리를 클릭하세요
 drawing-hint-align-horizontal = 뷰 수평 정렬: 뷰의 모서리를 클릭하세요
 drawing-hint-section-click = 클릭하여 { $name }에서 { $section } 보기
+drawing-hint-cutting-line = 드래그하여 절단선 이동 · 클릭하여 { $name }에서 { $section } 보기
+drawing-hint-cutting-end = 드래그하여 절단선을 돌리거나 줄이기, 뷰의 점에 놓으면 그곳에 고정 · 클릭하여 { $name }에서 { $section } 보기
+drawing-hint-cutting-line-drag = { $section }의 절단선 이동 중 · Esc로 취소
+drawing-hint-cutting-end-drag = { $section }의 절단선 변경 중: 뷰의 점에 놓으면 끝을 그곳에 고정 · Esc로 취소
 drawing-hint-section-jump = 두 번 클릭하여 { $name }에서 { $section } 보기
 
 ## crates/cadrs_app/src/drawing/flat_views.rs
