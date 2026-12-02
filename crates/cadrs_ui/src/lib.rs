@@ -161,8 +161,8 @@ pub use jog_slider::{JogSlider, JogSliderChange, JogSliderState};
 pub use list::{GridItem, ListItem};
 pub use menu::{
     ContextMenuRequested, ContextMenuTarget, HoverMenu, HoverMenuAnchor, HoverMenuOnly,
-    HoverMenuRequested, Menu, MenuAction, MenuEntry, MenuHeader, MenuItem, MenuItemLabel,
-    close_all_menus, open_context_menu, open_hover_menu, open_menu,
+    HoverMenuRequested, Menu, MenuAction, MenuEntry, MenuHeader, MenuItem, MenuItemLabel, MenuKeys,
+    MenuNav, close_all_menus, menu_has_keys, open_context_menu, open_hover_menu, open_menu,
 };
 pub use name_popup::{NamePopup, NamePopupCancel, NamePopupCommit};
 pub use path_field::{
@@ -195,7 +195,9 @@ pub use spinner::Spinner;
 pub use splitter::{
     HoverCursor, Splitter, SplitterMoved, horizontal_splitter, left_edge, top_edge,
 };
-pub use style::{ForceState, InheritFg, KeepHover, Selected, StateColors, VisualState, Visuals};
+pub use style::{
+    ForceState, HoverLook, InheritFg, KeepHover, Selected, StateColors, VisualState, Visuals,
+};
 pub use surface::RenderSurface;
 pub use switch::{Switch, SwitchChange, SwitchState};
 pub use tab_strip::{TabStrip, TabStripSelect, TabStripState, select_tab};

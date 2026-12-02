@@ -168,13 +168,15 @@ impl Plugin for ScriptPlugin {
 ///   tooltip's card (`cadrs_app::tool_details`); it logs their names, and with
 ///   `CADRS_TOOL_DUMP` set prints every button with its tooltip;
 /// - `hover-look <name>`: 1 while the UI element of that name is drawn as hovered (the pointer
-///   is on it, or on its tooltip's card), else 0;
+///   is on it, or on its tooltip's card, or it is an open menu's keyboard highlight), else 0;
 /// - `volume` (mm³), `area` (mm²): of all its parts together, or of one: `volume Part 1`;
 /// - `cx`, `cy`, `cz` (mm): the centre of mass of all its parts, or of one: `cz Part 1`;
 /// - `sketch-curves`, `sketch-circles`, `sketch-patterns`: how many curves, circles and sketch
 ///   patterns (#346) the sketch being edited has;
 /// - `planes-shown`: how many of the default planes are shown; `plane-shown Front`: 1 if that
 ///   one (`Top`, `Front`, `Right`) is, else 0 (#204).
+/// - `menus-open`: how many menus are open (a submenu counts); `menu-typed`: how many
+///   characters are typed into an open menu to narrow it (#229).
 fn probe(world: &mut World, query: &str) -> Result<f64, String> {
     let (what, part) = match query.trim().split_once(' ') {
         Some((w, p)) => (w, Some(p.trim())),
@@ -186,11 +188,17 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
             &Name,
             Option<&bevy::picking::hover::Hovered>,
             Has<cadrs_ui::KeepHover>,
+            Option<&cadrs_ui::HoverLook>,
         )>();
         return q
             .iter(world)
             .find(|(n, ..)| n.as_str() == name)
-            .map(|(_, hovered, kept)| f64::from(kept || hovered.is_some_and(|h| h.get())))
+            .map(|(_, hovered, kept, look)| {
+                f64::from(match look {
+                    Some(look) => look.0,
+                    None => kept || hovered.is_some_and(|h| h.get()),
+                })
+            })
             .ok_or_else(|| format!("no UI element named {name:?}"));
     }
     if what == "tools-without-detail" {
@@ -272,6 +280,17 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
                 .filter(|c| matches!(c.kind, cadrs_sketch::CurveKind::Circle { .. }))
                 .count(),
             _ => s.patterns.len(),
+        } as f64);
+    }
+    if let "menus-open" | "menu-typed" = what {
+        let mut q = world.query_filtered::<&cadrs_ui::MenuNav, With<cadrs_ui::menu::MenuPopup>>();
+        return Ok(if what == "menus-open" {
+            q.iter(world).count()
+        } else {
+            q.iter(world)
+                .map(|nav| nav.filter().chars().count())
+                .max()
+                .unwrap_or(0)
         } as f64);
     }
     if let "planes-shown" | "plane-shown" = what {

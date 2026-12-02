@@ -153,6 +153,9 @@ ui-file-picker-types = Bestanden van type: { $types }
 ui-file-picker-select-folder = Map selecteren
 ui-file-picker-empty = Geen overeenkomende bestanden in deze map
 
+## crates/cadrs_ui/src/menu.rs
+ui-menu-no-match = Geen overeenkomsten
+
 ## crates/cadrs_ui/src/name_popup.rs
 ui-name-popup-accept = Accepteren
 

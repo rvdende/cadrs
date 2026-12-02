@@ -1,0 +1,76 @@
+// #229: typing in an open menu narrows it, the arrows move a highlight, Enter chooses.
+// 01 The Top plane's menu, as it opens. 02 "hid" typed: the text shows in a row at the menu's
+// top and only "Hide Top plane" is left, highlighted, with no separator lines around it. Enter
+// chooses it: the menu closes and the Top plane is hidden, as a click on the item does.
+// 03 The empty space's menu with "p" typed: P is the app's shortcut for the planes, and they
+// stay as they were (two shown); the menu is narrowed to its items with a p instead.
+// 04 "pzz": nothing matches, and the menu says so. Escape clears the text (the menu stays, whole
+// again), Escape again closes it; with no menu open P is the app's again (hides the planes left,
+// then shows all three).
+// 05 The Top plane's menu again: Arrow Down highlights its first item, New sketch; down once
+// more and back up, then Enter starts the sketch on the Top plane.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        ExpectValue("planes-shown", 3),
+        RightClick(world(-30, -30)),
+        WaitFor("viewport-context-menu"),
+        WaitFor("viewport-hide-plane"),
+        ExpectValue("menus-open", 1),
+        Screenshot("01-top-plane-menu"),
+        Type("hid"),
+        ExpectText("menu-filter", "hid"),
+        ExpectValue("menu-typed", 3),
+        ExpectText("viewport-context-menu", "Hide Top plane"),
+        ExpectValue("hover-look viewport-hide-plane", 1),
+        Screenshot("02-typed-hid-narrows-to-hide-top-plane"),
+        Key("Enter"),
+        ExpectValue("menus-open", 0),
+        ExpectValue("plane-shown Top", 0),
+        ExpectValue("planes-shown", 2),
+        // A letter that is a shortcut: the menu's, not the app's.
+        RightClick(ui_at("viewport-area", 0.785, 0.884)),
+        WaitFor("viewport-context-menu"),
+        WaitFor("viewport-toggle-planes"),
+        Key("P"),
+        ExpectValue("planes-shown", 2),
+        ExpectValue("menus-open", 1),
+        ExpectText("menu-filter", "p"),
+        Screenshot("03-p-typed-narrows-and-planes-stay"),
+        Type("zz"),
+        ExpectText("menu-filter", "pzz"),
+        ExpectText("menu-no-match", "No matches"),
+        Screenshot("04-nothing-matches"),
+        Key("Backspace"),
+        ExpectValue("menu-typed", 2),
+        Key("Escape"),
+        ExpectValue("menu-typed", 0),
+        ExpectValue("menus-open", 1),
+        Key("Escape"),
+        ExpectValue("menus-open", 0),
+        ExpectValue("planes-shown", 2),
+        Key("P"),
+        ExpectValue("planes-shown", 0),
+        Key("P"),
+        ExpectValue("planes-shown", 3),
+        // The arrows and Enter, with nothing typed.
+        RightClick(world(-30, -30)),
+        WaitFor("viewport-context-menu"),
+        WaitFor("viewport-hide-plane"),
+        Key("ArrowDown"),
+        ExpectValue("hover-look viewport-new-sketch", 1),
+        Screenshot("05-arrow-down-highlights-the-first-item"),
+        Key("ArrowDown"),
+        ExpectValue("hover-look viewport-hide-plane", 1),
+        ExpectValue("hover-look viewport-new-sketch", 0),
+        Key("ArrowUp"),
+        ExpectValue("hover-look viewport-new-sketch", 1),
+        Key("Enter"),
+        WaitFor("sketch-dialog"),
+        ExpectText("sketch-dialog", "Top plane"),
+        ExpectValue("menus-open", 0),
+        ExpectValue("planes-shown", 3),
+        Screenshot("06-enter-started-the-sketch"),
+    ],
+)

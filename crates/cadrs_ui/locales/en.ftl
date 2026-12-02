@@ -295,6 +295,10 @@ ui-file-picker-types = Files of type: { $types }
 ui-file-picker-select-folder = Select folder
 ui-file-picker-empty = No matching files in this folder
 
+## crates/cadrs_ui/src/menu.rs
+# An open menu narrowed by typing (issue #229), when no item has the typed text.
+ui-menu-no-match = No matches
+
 ## crates/cadrs_ui/src/name_popup.rs
 # Tooltip of the check-mark button that accepts a typed name.
 ui-name-popup-accept = Accept

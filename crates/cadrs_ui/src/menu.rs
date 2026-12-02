@@ -5,19 +5,32 @@
 //! Open a menu with [`open_menu`], which spawns it below an anchor (usually the button that was
 //! clicked) together with an invisible layer that closes it on any click outside. Choosing an
 //! item triggers [`MenuAction`] on the item; it bubbles to the menu and the anchor, so observe it
-//! on the anchor or globally. Escape closes the innermost menu.
+//! on the anchor or globally.
+//!
+//! The keyboard (issue #229): while a menu is open, typing narrows it to the items whose label
+//! has the typed text (shown in a row at its top), the arrows move a highlight through them,
+//! Enter chooses the highlighted item (or the only one left), Arrow Right or Enter opens a
+//! submenu and Arrow Left goes back (Escape too, in a submenu the keyboard opened), Escape clears
+//! the typed text and then closes the menu.
+//! Those keys are the menu's alone: [`menu_keys`] takes them out of the frame's input before the
+//! rest of the app reads it, so no shortcut also fires ([`MenuKeys`] says when). A menu takes
+//! the keys if it was opened by a click or a right-click; one that opened because the pointer
+//! came over its button ([`HoverMenu`]) only once the pointer has been on one of its items, so
+//! resting on a toolbar button costs no shortcut. Never while a text field has the focus, and
+//! never a chord with Ctrl, Alt or the Super key.
 //!
 //! Context menus: mark an entity [`ContextMenuTarget`] and a right-click on it triggers
 //! [`ContextMenuRequested`] with the pointer position. Answer it with [`open_context_menu`],
 //! which opens a menu at that position; its invisible anchor entity receives the bubbling
 //! [`MenuAction`], so put whatever the handler needs (such as the clicked row's id) on it.
 
-use crate::shortcut_key::ShortcutKey;
 use std::borrow::Cow;
 
+use bevy::ecs::message::MessageCursor;
 use bevy::ecs::spawn::SpawnWith;
 use bevy::input::ButtonState;
-use bevy::input::keyboard::KeyboardInput;
+use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::input_focus::{InputFocus, InputFocusSystems};
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
@@ -27,7 +40,7 @@ use bevy::ui_widgets::popover::{Popover, PopoverAlign, PopoverPlacement, Popover
 use bevy::ui_widgets::{Activate, Button as WidgetButton};
 
 use crate::icon::icon;
-use crate::style::{InheritFg, InitState, StateColors, VisualState, Visuals};
+use crate::style::{HoverLook, InheritFg, InitState, StateColors, VisualState, Visuals};
 use crate::theme::Theme;
 use crate::z;
 
@@ -37,6 +50,7 @@ impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LastPointerButton>()
             .init_resource::<MenuInsets>()
+            .init_resource::<MenuKeys>()
             .add_observer(record_pointer_button)
             .add_observer(on_item_activate)
             .add_observer(on_dismiss_press)
@@ -45,11 +59,17 @@ impl Plugin for MenuPlugin {
             .add_systems(
                 Update,
                 (
-                    update_submenus,
-                    close_on_escape,
+                    (pointer_moves_highlight, sync_menu_nav, update_submenus).chain(),
                     request_hover_menus,
                     close_hover_menus,
                 ),
+            )
+            // Before anything reads the frame's keys (the focused element's included).
+            .add_systems(
+                PreUpdate,
+                menu_keys
+                    .after(bevy::input::InputSystems)
+                    .before(InputFocusSystems::Dispatch),
             )
             .add_systems(
                 PostUpdate,
@@ -407,6 +427,8 @@ pub struct Menu {
     gap: f32,
     /// A submenu that opens upward from its item first (its menu opened upward).
     upward: bool,
+    /// Opened with the keyboard: its first item starts highlighted.
+    keyed: bool,
 }
 
 /// How a menu's rows look.
@@ -446,6 +468,7 @@ impl Menu {
             max_height: None,
             gap: 2.0,
             upward: false,
+            keyed: false,
         }
     }
 
@@ -602,9 +625,15 @@ impl Menu {
         let vertical = matches!(self.side, PopoverSide::Top | PopoverSide::Bottom);
         // Its submenus open upward too.
         let up = self.upward || matches!(self.side, PopoverSide::Top);
+        // Onshape's menus indent icons 16 px (`screens/02`); the rows `item_bundle` makes too.
+        let pad = if icon_column { theme.space[6] } else { 14.0 };
         (
             Name::new(self.name.into_owned()),
             MenuPopup,
+            MenuNav {
+                first: self.keyed,
+                ..default()
+            },
             MenuFit {
                 cap: max_height,
                 vertical,
@@ -649,10 +678,47 @@ impl Menu {
             ),
             GlobalZIndex(z::MENU),
             Children::spawn(SpawnWith(move |p: &mut ChildSpawner| {
+                // What was typed to narrow the menu: hidden until the first character.
+                p.spawn((
+                    Name::new("menu-filter"),
+                    MenuFilterRow,
+                    Node {
+                        display: Display::None,
+                        flex_shrink: 0.0,
+                        align_items: AlignItems::Center,
+                        column_gap: Val::Px(theme.space[3]),
+                        padding: UiRect::new(
+                            Val::Px(pad),
+                            Val::Px(theme.space[5]),
+                            Val::Px(1.0),
+                            Val::Px(theme.space[2] + 1.0),
+                        ),
+                        margin: UiRect::bottom(Val::Px(theme.space[2])),
+                        border: UiRect::bottom(Val::Px(1.0)),
+                        ..default()
+                    },
+                    BorderColor::all(theme.separator),
+                    Pickable::IGNORE,
+                ))
+                .with_children(|row| {
+                    row.spawn((
+                        Name::new("menu-filter-icon"),
+                        icon("search", 13.0, theme.muted_foreground),
+                        Pickable::IGNORE,
+                    ));
+                    row.spawn((
+                        Name::new("menu-filter-text"),
+                        MenuFilterText,
+                        theme.text("", theme.font_sm, FontWeight::MEDIUM, theme.foreground),
+                        Pickable::IGNORE,
+                    ));
+                });
                 for entry in entries {
                     match entry {
                         MenuEntry::Separator => {
                             p.spawn((
+                                Name::new("menu-separator"),
+                                MenuSeparator,
                                 Node {
                                     height: Val::Px(1.0),
                                     flex_shrink: 0.0,
@@ -664,7 +730,7 @@ impl Menu {
                             ));
                         }
                         MenuEntry::Header(h) => {
-                            p.spawn(header_bundle(&theme, h));
+                            p.spawn((header_bundle(&theme, h), MenuHeaderRow));
                         }
                         MenuEntry::Item(mut item) => {
                             let tip = item.tooltip.take();
@@ -684,6 +750,29 @@ impl Menu {
                         }
                     }
                 }
+                // One quiet line when the typed text leaves no item.
+                p.spawn((
+                    Name::new("menu-no-match"),
+                    MenuNoMatch,
+                    theme.text(
+                        crate::i18n::tr("ui-menu-no-match"),
+                        theme.font_sm,
+                        FontWeight::NORMAL,
+                        theme.muted_foreground,
+                    ),
+                    Node {
+                        display: Display::None,
+                        flex_shrink: 0.0,
+                        margin: UiRect::new(
+                            Val::Px(pad),
+                            Val::Px(theme.space[5]),
+                            Val::Px(3.0),
+                            Val::Px(3.0),
+                        ),
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                ));
             })),
         )
     }
@@ -741,6 +830,7 @@ fn placement(side: PopoverSide, align: PopoverAlign, gap: f32) -> PopoverPlaceme
 
 /// Marks a menu popup.
 #[derive(Component, Debug, Clone, Copy, Default)]
+#[require(MenuNav)]
 pub struct MenuPopup;
 
 /// The entries a menu shows: [planned](MenuItem::planned) items left out (and a submenu left
@@ -1142,6 +1232,10 @@ pub struct HoverMenuRequested {
 pub struct HoverMenuAnchor {
     pub button: Entity,
     away: u8,
+    /// The pointer has been on one of the menu's items: from then on the menu takes the keys
+    /// ([`menu_keys`]). Until then it is open only because the pointer rests on its button, and
+    /// the app's shortcuts stay the app's.
+    engaged: bool,
 }
 
 /// How many frames the pointer may be off a hover menu and its button before the menu closes
@@ -1162,7 +1256,11 @@ pub fn open_hover_menu(
         .spawn((
             Name::new("hover-menu-anchor"),
             ContextMenuAnchor,
-            HoverMenuAnchor { button, away: 0 },
+            HoverMenuAnchor {
+                button,
+                away: 0,
+                engaged: false,
+            },
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(position.x),
@@ -1329,8 +1427,10 @@ fn on_item_activate(
     commands.queue(close_all_menus);
 }
 
-/// A submenu is open exactly while its item is hovered (hovering the submenu keeps the item
-/// hovered, because the submenu is the item's child).
+/// A submenu is open while its item is hovered (hovering the submenu keeps the item hovered,
+/// because the submenu is the item's child), or since the keyboard opened it ([`SubmenuKeyed`]).
+/// Not while the keyboard's highlight is on another row, nor after the keyboard closed it, until
+/// the pointer moves ([`SubmenuShut`]).
 #[allow(clippy::type_complexity)]
 fn update_submenus(
     mut commands: Commands,
@@ -1340,25 +1440,31 @@ fn update_submenus(
         &Hovered,
         Option<&Children>,
         Has<InteractionDisabled>,
+        Has<SubmenuKeyed>,
+        Has<SubmenuShut>,
+        Option<&HoverLook>,
     )>,
     q_popups: Query<(), With<MenuPopup>>,
 ) {
-    for (entity, item, hovered, children, disabled) in &q_items {
+    for (entity, item, hovered, children, disabled, keyed, shut, look) in &q_items {
         let Some(entries) = &item.submenu else {
             continue;
         };
         let open: Vec<Entity> = children
             .map(|c| c.iter().filter(|e| q_popups.contains(*e)).collect())
             .unwrap_or_default();
-        let want = hovered.get() && !disabled;
+        let pointed = hovered.get() && !shut && look != Some(&HoverLook(false));
+        let want = !disabled && (keyed || pointed);
         if want && open.is_empty() {
-            let menu = Menu::new(format!("{}-submenu", item.item))
+            let mut menu = Menu::new(format!("{}-submenu", item.item))
                 .entries(entries.clone())
                 .side(PopoverSide::Right)
                 .upward(item.up)
-                .item_height(item.height)
-                .build(&item.theme);
-            commands.spawn(menu).insert(ChildOf(entity));
+                .item_height(item.height);
+            menu.keyed = keyed;
+            commands
+                .spawn(menu.build(&item.theme))
+                .insert(ChildOf(entity));
         } else if !want {
             for e in open {
                 commands.entity(e).try_despawn();
@@ -1367,17 +1473,801 @@ fn update_submenus(
     }
 }
 
-fn close_on_escape(
-    mut keys: MessageReader<KeyboardInput>,
+// The keyboard in an open menu (issue #229): type to narrow, arrows to move, Enter to choose.
+
+/// A menu's typed filter and its keyboard highlight. On every [`MenuPopup`].
+#[derive(Component, Debug, Clone, Default, PartialEq)]
+pub struct MenuNav {
+    filter: String,
+    highlight: Option<Entity>,
+    /// Opened with the keyboard: the first item is highlighted once the rows are there.
+    first: bool,
+    /// The menu's own minimum width, while the typed text holds it at the width it had (so it
+    /// doesn't narrow with its rows).
+    unlocked: Option<Val>,
+    scroll: Reveal,
+}
+
+impl MenuNav {
+    /// What was typed to narrow the menu.
+    pub fn filter(&self) -> &str {
+        &self.filter
+    }
+
+    /// The item the keyboard highlights: the one Enter chooses.
+    pub fn highlight(&self) -> Option<Entity> {
+        self.highlight
+    }
+}
+
+/// Where a capped menu scrolls to after a key.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Reveal {
+    #[default]
+    Keep,
+    Top,
+    Highlight,
+}
+
+/// A separator line of a menu.
+#[derive(Component, Debug, Clone, Copy)]
+struct MenuSeparator;
+
+/// A [`MenuHeader`]'s row.
+#[derive(Component, Debug, Clone, Copy)]
+struct MenuHeaderRow;
+
+/// The row at a menu's top that shows the typed filter.
+#[derive(Component, Debug, Clone, Copy)]
+struct MenuFilterRow;
+
+/// The typed filter's text, in the [`MenuFilterRow`].
+#[derive(Component, Debug, Clone, Copy)]
+struct MenuFilterText;
+
+/// The line a menu shows when no item has the typed text.
+#[derive(Component, Debug, Clone, Copy)]
+struct MenuNoMatch;
+
+/// On an item whose submenu the keyboard opened: it stays open though the pointer is elsewhere.
+#[derive(Component, Debug, Clone, Copy)]
+struct SubmenuKeyed;
+
+/// On an item whose submenu the keyboard closed with the pointer still on it: it stays closed
+/// until the pointer moves.
+#[derive(Component, Debug, Clone, Copy)]
+struct SubmenuShut;
+
+/// Whether an open menu has the keyboard. While it does, [`menu_keys`] takes every key the menu
+/// uses out of the frame's input ([`KeyboardInput`] and `ButtonInput`) before the app's systems
+/// read it, so a shortcut needs no check of its own; a system that reads the keyboard some other
+/// way asks [`MenuKeys::active`] (or runs unless [`menu_has_keys`]).
+#[derive(Resource, Debug, Default)]
+pub struct MenuKeys {
+    active: bool,
+    /// Keys a menu took that are still down: their repeats stay the menu's after it closes
+    /// (Enter held on an item must not also accept the dialog behind).
+    held: Vec<KeyCode>,
+    /// Frames still to draw after a key (the idle loop saw no input: the menu took it).
+    wake: u8,
+}
+
+impl MenuKeys {
+    /// An open menu takes the keys this frame.
+    pub fn active(&self) -> bool {
+        self.active
+    }
+}
+
+/// Run condition: an open menu takes the keys ([`MenuKeys`]).
+pub fn menu_has_keys(keys: Option<Res<MenuKeys>>) -> bool {
+    keys.is_some_and(|k| k.active)
+}
+
+/// A row of a menu, as narrowing and the highlight see it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuRow<'a> {
+    Item { label: &'a str, enabled: bool },
+    Separator,
+    Header,
+}
+
+/// `text` as narrowing compares it: lowercase, without accents (`é` as `e`, `ё` as `е`), by
+/// character, so a label in any script matches what is typed.
+pub fn fold(text: &str) -> String {
+    text.chars()
+        .flat_map(char::to_lowercase)
+        // Combining marks (an accent typed or stored apart from its letter).
+        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
+        .map(unaccent)
+        .collect()
+}
+
+/// A lowercase letter without its accent: the Latin ones of the app's languages, and `ё`.
+fn unaccent(c: char) -> char {
+    match c {
+        'à'..='å' | 'ā' | 'ă' | 'ą' => 'a',
+        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => 'c',
+        'ď' | 'đ' => 'd',
+        'è'..='ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => 'e',
+        'ĝ' | 'ğ' | 'ġ' | 'ģ' => 'g',
+        'ì'..='ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' => 'i',
+        'ĺ' | 'ļ' | 'ľ' | 'ł' => 'l',
+        'ñ' | 'ń' | 'ņ' | 'ň' => 'n',
+        'ò'..='ö' | 'ø' | 'ō' | 'ŏ' | 'ő' => 'o',
+        'ŕ' | 'ŗ' | 'ř' => 'r',
+        'ś' | 'ŝ' | 'ş' | 'š' => 's',
+        'ţ' | 'ť' => 't',
+        'ù'..='ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => 'u',
+        'ý' | 'ÿ' => 'y',
+        'ź' | 'ż' | 'ž' => 'z',
+        'ё' => 'е',
+        c => c,
+    }
+}
+
+/// Which rows a menu narrowed to `filter` shows: the items whose label has the typed text, a
+/// header with an item under it (before the next header), and a separator with something shown
+/// on both sides (one, however many rows went between). Everything, with nothing typed.
+pub fn rows_shown(rows: &[MenuRow], filter: &str) -> Vec<bool> {
+    let needle = fold(filter);
+    if needle.is_empty() {
+        return vec![true; rows.len()];
+    }
+    let mut shown: Vec<bool> = rows
+        .iter()
+        .map(|row| matches!(row, MenuRow::Item { label, .. } if fold(label).contains(&needle)))
+        .collect();
+    let mut header = None;
+    for (i, row) in rows.iter().enumerate() {
+        match row {
+            MenuRow::Header => header = Some(i),
+            MenuRow::Item { .. } if shown[i] => {
+                if let Some(h) = header.take() {
+                    shown[h] = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    let (mut above, mut pending) = (false, None);
+    for (i, row) in rows.iter().enumerate() {
+        match row {
+            MenuRow::Separator if above => pending = Some(i),
+            MenuRow::Separator => {}
+            _ if shown[i] => {
+                if let Some(s) = pending.take() {
+                    shown[s] = true;
+                }
+                above = true;
+            }
+            _ => {}
+        }
+    }
+    shown
+}
+
+/// The rows Enter can choose: the shown, enabled items.
+pub fn rows_choosable(rows: &[MenuRow], filter: &str) -> Vec<bool> {
+    rows_shown(rows, filter)
+        .into_iter()
+        .zip(rows)
+        .map(|(shown, row)| shown && matches!(row, MenuRow::Item { enabled: true, .. }))
+        .collect()
+}
+
+/// A move of the keyboard highlight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HighlightStep {
+    Next,
+    Previous,
+    First,
+    Last,
+}
+
+/// Where the highlight goes from `current` among the `choosable` rows: to the next or the
+/// previous one, around the ends; with no highlight yet, Next starts at the first and Previous at
+/// the last. `None` when no row can be chosen.
+pub fn step_highlight(
+    choosable: &[bool],
+    current: Option<usize>,
+    step: HighlightStep,
+) -> Option<usize> {
+    let n = choosable.len();
+    let can = |i: &usize| choosable[*i];
+    match (step, current.filter(|c| *c < n)) {
+        (HighlightStep::First, _) | (HighlightStep::Next, None) => (0..n).find(can),
+        (HighlightStep::Last, _) | (HighlightStep::Previous, None) => (0..n).rev().find(can),
+        (HighlightStep::Next, Some(c)) => (c + 1..n).chain(0..=c).find(can),
+        (HighlightStep::Previous, Some(c)) => (0..c).rev().chain((c..n).rev()).find(can),
+    }
+}
+
+/// The row Enter chooses: the highlighted one, or with no highlight the only one that can be
+/// chosen. `None` with several and no highlight, or none.
+pub fn enter_choice(choosable: &[bool], highlight: Option<usize>) -> Option<usize> {
+    if let Some(h) = highlight.filter(|h| choosable.get(*h) == Some(&true)) {
+        return Some(h);
+    }
+    let mut rows = (0..choosable.len()).filter(|i| choosable[*i]);
+    match (rows.next(), rows.next()) {
+        (Some(only), None) => Some(only),
+        _ => None,
+    }
+}
+
+/// How many frames are drawn after a key the menu took.
+const WAKE_FRAMES: u8 = 6;
+
+type RowQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Option<(
+            &'static MenuItemState,
+            &'static MenuItemLabel,
+            Has<InteractionDisabled>,
+            Has<SubmenuKeyed>,
+        )>,
+        Has<MenuSeparator>,
+        Has<MenuHeaderRow>,
+    ),
+>;
+
+/// A popup's rows, top to bottom (not its filter row or its no-match line).
+fn rows_of<'a>(children: &Children, q_rows: &'a RowQuery) -> Vec<(Entity, MenuRow<'a>)> {
+    children
+        .iter()
+        .filter_map(|e| {
+            let (item, separator, header) = q_rows.get(e).ok()?;
+            let row = match item {
+                Some((_, label, disabled, _)) => MenuRow::Item {
+                    label: &label.0,
+                    enabled: !disabled,
+                },
+                None if separator => MenuRow::Separator,
+                None if header => MenuRow::Header,
+                None => return None,
+            };
+            Some((e, row))
+        })
+        .collect()
+}
+
+/// The text a key press types, if it types any.
+fn typed(k: &KeyboardInput) -> Option<&str> {
+    let text = k.text.as_deref().or(match &k.logical_key {
+        Key::Character(c) => Some(c.as_str()),
+        Key::Space => Some(" "),
+        _ => None,
+    })?;
+    (!text.is_empty() && !text.chars().any(char::is_control)).then_some(text)
+}
+
+/// The physical key of a press: what `ButtonInput` and the held keys go by. (Never what a key
+/// is matched by: that follows the layout, as the logical key here does.)
+fn physical(k: &KeyboardInput) -> KeyCode {
+    let KeyboardInput { key_code, .. } = k;
+    *key_code
+}
+
+/// The keys an open menu uses: those it acts on, the text that narrows it, and Delete and Tab,
+/// which do nothing in a menu but must not act behind it.
+fn menu_wants(k: &KeyboardInput) -> bool {
+    matches!(
+        k.logical_key,
+        Key::Escape
+            | Key::Enter
+            | Key::ArrowUp
+            | Key::ArrowDown
+            | Key::ArrowLeft
+            | Key::ArrowRight
+            | Key::Home
+            | Key::End
+            | Key::Backspace
+            | Key::Delete
+            | Key::Tab
+            | Key::Space
+    ) || typed(k).is_some()
+}
+
+type PopupNavQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut MenuNav,
+        Option<&'static Children>,
+        &'static ChildOf,
+    ),
+    With<MenuPopup>,
+>;
+
+/// Gives the frame's key presses to the open menu, if one has the keys ([`MenuKeys`]), and takes
+/// them out of the frame's input, so nothing else acts on them: not the [`KeyboardInput`]
+/// messages, not `ButtonInput`'s pressed keys. Chords with Ctrl, Alt or Super, the modifiers
+/// themselves and keys a menu has no use for (F1) pass. With a text field focused the menu only
+/// closes on Escape, as it always did.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn menu_keys(
+    mut cursor: Local<MessageCursor<KeyboardInput>>,
+    messages: Option<ResMut<Messages<KeyboardInput>>>,
+    mut pressed: Option<ResMut<ButtonInput<KeyCode>>>,
+    mut logical: Option<ResMut<ButtonInput<Key>>>,
+    mut redraw: Option<ResMut<Messages<bevy::window::RequestRedraw>>>,
+    mut state: ResMut<MenuKeys>,
+    focus: Option<Res<InputFocus>>,
+    q_fields: Query<(), With<crate::input::KeyboardField>>,
     q_layer: Query<(), With<MenuDismissLayer>>,
+    q_hover: Query<&HoverMenuAnchor>,
+    mut q_popups: PopupNavQuery,
+    q_parents: Query<&ChildOf>,
+    q_rows: RowQuery,
     mut commands: Commands,
 ) {
-    for k in keys.read() {
-        if k.state == ButtonState::Pressed
-            && k.shortcut_code() == KeyCode::Escape
-            && !q_layer.is_empty()
-        {
+    let Some(mut messages) = messages else {
+        return;
+    };
+    if state.wake > 0 {
+        state.wake -= 1;
+        if let Some(redraw) = redraw.as_mut() {
+            redraw.write(bevy::window::RequestRedraw);
+        }
+    }
+    let typing = focus
+        .as_ref()
+        .and_then(|f| f.get())
+        .is_some_and(|e| q_fields.contains(e));
+    // Opened by a click or a right-click (those have the layer that closes them), or a hover
+    // menu the pointer has been in.
+    let clicked_open = !q_layer.is_empty();
+    let open = !q_popups.is_empty() && (clicked_open || q_hover.iter().any(|a| a.engaged));
+    let active = open && !typing;
+    if state.active != active {
+        state.active = active;
+    }
+    let new: Vec<KeyboardInput> = cursor.read(&messages).cloned().collect();
+    if new.is_empty() {
+        return;
+    }
+    let chord = pressed.as_ref().is_some_and(|p| {
+        p.any_pressed([
+            KeyCode::ControlLeft,
+            KeyCode::ControlRight,
+            KeyCode::AltLeft,
+            KeyCode::AltRight,
+            KeyCode::SuperLeft,
+            KeyCode::SuperRight,
+        ])
+    });
+    let mut kept = Vec::with_capacity(new.len());
+    let mut taken = Vec::new();
+    let mut closed = false;
+    for k in new {
+        if k.state == ButtonState::Released {
+            state.held.retain(|c| *c != physical(&k));
+            kept.push(k);
+            continue;
+        }
+        // A key the menu took, still down after the menu closed: its repeats aren't the app's.
+        let repeated = k.repeat && state.held.contains(&physical(&k));
+        if !k.repeat {
+            state.held.retain(|c| *c != physical(&k));
+        }
+        if closed || !active {
+            if !closed && clicked_open && k.logical_key == Key::Escape {
+                commands.queue(close_all_menus);
+            }
+            if closed || repeated {
+                taken.push(k);
+            } else {
+                kept.push(k);
+            }
+            continue;
+        }
+        if chord || !menu_wants(&k) {
+            kept.push(k);
+            continue;
+        }
+        match menu_key(
+            &k,
+            clicked_open,
+            &mut q_popups,
+            &q_parents,
+            &q_rows,
+            &mut commands,
+        ) {
+            // (Escape in a menu the pointer opened: the app's, as it was.)
+            KeyTaken::No => {
+                kept.push(k);
+                continue;
+            }
+            KeyTaken::Yes => {}
+            KeyTaken::Closed => closed = true,
+        }
+        state.held.push(physical(&k));
+        taken.push(k);
+    }
+    if taken.is_empty() {
+        return;
+    }
+    // Only the keys that passed stay for the frame's other readers (the ones before this frame
+    // were read by them already).
+    messages.clear();
+    for k in kept {
+        messages.write(k);
+    }
+    cursor.clear(&messages);
+    for k in &taken {
+        if let Some(pressed) = pressed.as_mut() {
+            pressed.reset(physical(k));
+        }
+        if let Some(logical) = logical.as_mut() {
+            logical.reset(k.logical_key.clone());
+        }
+    }
+    state.wake = WAKE_FRAMES;
+}
+
+/// What the menu did with a key press.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KeyTaken {
+    /// Left to the app.
+    No,
+    Yes,
+    /// And the menus closed with it (an item chosen, or Escape with nothing typed).
+    Closed,
+}
+
+/// One key press in the menu that has the keys: the deepest open one.
+///
+/// Escape with nothing typed does what it did before menus took keys, so nothing a person or a
+/// scenario relied on changes: it closes every menu opened by a click (`clicked_open`), whatever
+/// submenu the pointer has open, and is the app's while a hover menu is open. Only a submenu the
+/// keyboard opened goes back to its parent on it, as on Arrow Left.
+fn menu_key(
+    k: &KeyboardInput,
+    clicked_open: bool,
+    q_popups: &mut PopupNavQuery,
+    q_parents: &Query<&ChildOf>,
+    q_rows: &RowQuery,
+    commands: &mut Commands,
+) -> KeyTaken {
+    let depth = |popup: Entity| {
+        let mut depth = 0;
+        let mut e = popup;
+        while let Ok(parent) = q_parents.get(e) {
+            e = parent.parent();
+            depth += usize::from(q_popups.contains(e));
+        }
+        depth
+    };
+    let Some(popup) = q_popups.iter().map(|(e, ..)| e).max_by_key(|e| depth(*e)) else {
+        return KeyTaken::No;
+    };
+    let Ok((_, mut nav, children, parent)) = q_popups.get_mut(popup) else {
+        return KeyTaken::No;
+    };
+    // The item this menu is the submenu of, if it is one, and whether the keyboard opened it.
+    let (owner, keyed) = match q_rows.get(parent.parent()) {
+        Ok((Some((.., keyed)), ..)) => (Some(parent.parent()), keyed),
+        _ => (None, false),
+    };
+    let rows = children.map(|c| rows_of(c, q_rows)).unwrap_or_default();
+    let kinds: Vec<MenuRow> = rows.iter().map(|(_, row)| *row).collect();
+    let can = rows_choosable(&kinds, &nav.filter);
+    let at = nav
+        .highlight
+        .and_then(|h| rows.iter().position(|(e, _)| *e == h));
+    let has_submenu = |i: usize| {
+        q_rows
+            .get(rows[i].0)
+            .is_ok_and(|(item, ..)| item.is_some_and(|(state, ..)| state.submenu.is_some()))
+    };
+    let refilter = |nav: &mut MenuNav| {
+        nav.highlight = if nav.filter.is_empty() {
+            None
+        } else {
+            // "Type, Enter": the first item that can be chosen.
+            let can = rows_choosable(&kinds, &nav.filter);
+            can.iter().position(|c| *c).map(|i| rows[i].0)
+        };
+        nav.scroll = Reveal::Top;
+    };
+    let step = |nav: &mut Mut<MenuNav>, step: HighlightStep| {
+        let to = step_highlight(&can, at, step).map(|i| rows[i].0);
+        if nav.highlight != to {
+            nav.highlight = to;
+            nav.scroll = Reveal::Highlight;
+        }
+    };
+    let mut open = None;
+    let mut back = false;
+    match &k.logical_key {
+        Key::Escape if !nav.filter.is_empty() => {
+            nav.filter.clear();
+            refilter(&mut nav);
+        }
+        Key::Escape if keyed => back = true,
+        Key::Escape if clicked_open => {
             commands.queue(close_all_menus);
+            return KeyTaken::Closed;
+        }
+        Key::Escape => return KeyTaken::No,
+        Key::ArrowLeft => back = owner.is_some(),
+        Key::ArrowRight => open = at.filter(|i| can[*i] && has_submenu(*i)),
+        Key::Enter => match enter_choice(&can, at) {
+            Some(i) if has_submenu(i) => open = Some(i),
+            // What a click on the item does: `on_item_activate` sends its action and closes.
+            Some(i) => {
+                commands.trigger(Activate { entity: rows[i].0 });
+                return KeyTaken::Closed;
+            }
+            None => {}
+        },
+        Key::ArrowDown => step(&mut nav, HighlightStep::Next),
+        Key::ArrowUp => step(&mut nav, HighlightStep::Previous),
+        Key::Home => step(&mut nav, HighlightStep::First),
+        Key::End => step(&mut nav, HighlightStep::Last),
+        Key::Backspace => {
+            if nav.filter.pop().is_some() {
+                refilter(&mut nav);
+            }
+        }
+        Key::Delete | Key::Tab => {}
+        _ => {
+            if let Some(text) = typed(k) {
+                // (A menu's filter doesn't start with a space.)
+                let text = if nav.filter.is_empty() {
+                    text.trim_start()
+                } else {
+                    text
+                };
+                if !text.is_empty() {
+                    nav.filter.push_str(text);
+                    refilter(&mut nav);
+                }
+            }
+        }
+    }
+    if let Some(i) = open {
+        // The submenu opens (`update_submenus`) with its first item highlighted, and has the
+        // keys from then on.
+        let item = rows[i].0;
+        if nav.highlight != Some(item) {
+            nav.highlight = Some(item);
+        }
+        commands
+            .entity(item)
+            .try_remove::<SubmenuShut>()
+            .try_insert(SubmenuKeyed);
+    }
+    if back && let Some(owner) = owner {
+        // Back to the parent menu, on the item this one opened from.
+        commands.entity(popup).try_despawn();
+        commands
+            .entity(owner)
+            .try_remove::<SubmenuKeyed>()
+            .try_insert(SubmenuShut);
+        if let Ok(parent) = q_parents.get(owner)
+            && let Ok((_, mut nav, ..)) = q_popups.get_mut(parent.parent())
+        {
+            nav.highlight = Some(owner);
+            nav.scroll = Reveal::Highlight;
+        }
+    }
+    KeyTaken::Yes
+}
+
+/// The pointer in an open menu: a hover menu takes the keys once the pointer has been on one of
+/// its items, and in a menu with a keyboard highlight a pointer that moves onto another item
+/// takes the highlight there (one highlight, not two). Only a pointer that moved: rows that slide
+/// under a still pointer as the menu narrows don't take it.
+#[allow(clippy::type_complexity)]
+fn pointer_moves_highlight(
+    // Where the pointer was, and for how many more frames it counts as having just moved.
+    mut moved: Local<(Option<Vec2>, u8)>,
+    pointers: Query<(
+        &bevy::picking::pointer::PointerId,
+        &bevy::picking::pointer::PointerLocation,
+    )>,
+    mut q_popups: Query<(&mut MenuNav, &Children), With<MenuPopup>>,
+    q_items: Query<(&Hovered, Has<InteractionDisabled>, &Node), With<MenuItemState>>,
+    q_shut: Query<Entity, With<SubmenuShut>>,
+    mut q_hover: Query<&mut HoverMenuAnchor>,
+    mut commands: Commands,
+) {
+    if q_popups.is_empty() {
+        return;
+    }
+    if q_hover.iter().any(|a| !a.engaged) && q_items.iter().any(|(h, ..)| h.get()) {
+        for mut anchor in &mut q_hover {
+            anchor.engaged = true;
+        }
+    }
+    let at = pointers
+        .iter()
+        .find(|(id, _)| id.is_mouse())
+        .and_then(|(_, at)| at.location.as_ref())
+        .map(|l| l.position);
+    let (last, fresh) = &mut *moved;
+    if at != *last {
+        *last = at;
+        // (The hover follows the pointer within a frame or two.)
+        *fresh = 2;
+    }
+    if *fresh == 0 {
+        return;
+    }
+    *fresh -= 1;
+    for e in &q_shut {
+        commands.entity(e).try_remove::<SubmenuShut>();
+    }
+    for (mut nav, children) in &mut q_popups {
+        let Some(highlight) = nav.highlight else {
+            continue;
+        };
+        let pointed = children.iter().find(|e| {
+            *e != highlight
+                && q_items.get(*e).is_ok_and(|(hovered, disabled, node)| {
+                    hovered.get() && !disabled && node.display != Display::None
+                })
+        });
+        if let Some(e) = pointed {
+            nav.highlight = Some(e);
+        }
+    }
+}
+
+/// Shows a menu's [`MenuNav`]: the rows the typed text leaves, the text itself in the row at the
+/// top, the line that says nothing matches, and the highlight, drawn as a hovered row is.
+#[allow(clippy::type_complexity)]
+fn sync_menu_nav(
+    mut q_popups: Query<
+        (
+            &mut MenuNav,
+            &Children,
+            &mut Node,
+            &ComputedNode,
+            &UiGlobalTransform,
+            &mut ScrollPosition,
+        ),
+        (With<MenuPopup>, Changed<MenuNav>),
+    >,
+    mut q_rows: Query<
+        (
+            &mut Node,
+            Option<(
+                &MenuItemLabel,
+                Has<InteractionDisabled>,
+                Option<&HoverLook>,
+                Has<SubmenuKeyed>,
+            )>,
+            Has<MenuSeparator>,
+            Has<MenuHeaderRow>,
+            Has<MenuFilterRow>,
+            Has<MenuNoMatch>,
+            Option<&Children>,
+        ),
+        Without<MenuPopup>,
+    >,
+    mut q_text: Query<&mut Text, With<MenuFilterText>>,
+    q_geometry: Query<(&ComputedNode, &UiGlobalTransform), Without<MenuPopup>>,
+    mut commands: Commands,
+) {
+    for (mut nav, children, mut node, computed, transform, mut scroll) in &mut q_popups {
+        // (Labels copied: the rows are changed below.)
+        let rows: Vec<(Entity, Option<(String, bool)>, bool)> = children
+            .iter()
+            .filter_map(|e| {
+                let (_, item, separator, header, ..) = q_rows.get(e).ok()?;
+                let item = item.map(|(label, disabled, ..)| (label.0.clone(), !disabled));
+                (item.is_some() || separator || header).then_some((e, item, separator))
+            })
+            .collect();
+        let kinds: Vec<MenuRow> = rows
+            .iter()
+            .map(|(_, item, separator)| match item {
+                Some((label, enabled)) => MenuRow::Item {
+                    label,
+                    enabled: *enabled,
+                },
+                None if *separator => MenuRow::Separator,
+                None => MenuRow::Header,
+            })
+            .collect();
+        let shown = rows_shown(&kinds, &nav.filter);
+        if nav.first {
+            let nav = nav.bypass_change_detection();
+            nav.first = false;
+            if nav.highlight.is_none() {
+                let can = rows_choosable(&kinds, &nav.filter);
+                nav.highlight = can.iter().position(|c| *c).map(|i| rows[i].0);
+            }
+        }
+        for ((e, ..), show) in rows.iter().zip(&shown) {
+            let Ok((mut row, item, ..)) = q_rows.get_mut(*e) else {
+                continue;
+            };
+            let display = if *show { Display::Flex } else { Display::None };
+            if row.display != display {
+                row.display = display;
+            }
+            let Some((_, _, look, keyed)) = item else {
+                continue;
+            };
+            // One highlight: the keyboard's row looks hovered, the row under the pointer doesn't.
+            let want = nav.highlight.map(|h| HoverLook(h == *e));
+            match want {
+                Some(want) if look != Some(&want) => {
+                    commands.entity(*e).try_insert(want);
+                }
+                None if look.is_some() => {
+                    commands.entity(*e).try_remove::<HoverLook>();
+                }
+                _ => {}
+            }
+            if keyed && nav.highlight != Some(*e) {
+                commands.entity(*e).try_remove::<SubmenuKeyed>();
+            }
+        }
+        let typed = !nav.filter.is_empty();
+        let any = kinds
+            .iter()
+            .zip(&shown)
+            .any(|(row, shown)| *shown && matches!(row, MenuRow::Item { .. }));
+        for e in children.iter() {
+            let Ok((mut row, .., filter_row, no_match, kids)) = q_rows.get_mut(e) else {
+                continue;
+            };
+            let show = match (filter_row, no_match) {
+                (true, _) => typed,
+                (_, true) => typed && !any,
+                _ => continue,
+            };
+            let display = if show { Display::Flex } else { Display::None };
+            if row.display != display {
+                row.display = display;
+            }
+            for kid in kids.into_iter().flatten().filter(|_| filter_row) {
+                if let Ok(mut text) = q_text.get_mut(*kid)
+                    && text.0 != nav.filter
+                {
+                    text.0.clone_from(&nav.filter);
+                }
+            }
+        }
+        // The menu keeps the width it had while it is narrowed, so it doesn't jump about.
+        if typed && nav.unlocked.is_none() {
+            let width = computed.size().x * computed.inverse_scale_factor();
+            if width > 0.0 {
+                nav.bypass_change_detection().unlocked = Some(node.min_width);
+                node.min_width = Val::Px(width);
+            }
+        } else if !typed && let Some(width) = nav.bypass_change_detection().unlocked.take() {
+            node.min_width = width;
+        }
+        // A capped menu scrolls to its highlight; narrowed anew, back to its top.
+        match std::mem::take(&mut nav.bypass_change_detection().scroll) {
+            Reveal::Keep => {}
+            Reveal::Top => {
+                if scroll.0.y != 0.0 {
+                    scroll.0.y = 0.0;
+                }
+            }
+            Reveal::Highlight => {
+                if let Some((item, at)) = nav.highlight.and_then(|h| q_geometry.get(h).ok()) {
+                    let s = computed.inverse_scale_factor();
+                    let (half, item_half) = (computed.size().y / 2.0, item.size().y / 2.0);
+                    let above = (transform.translation.y - half) - (at.translation.y - item_half);
+                    let below = (at.translation.y + item_half) - (transform.translation.y + half);
+                    if above > 0.0 {
+                        scroll.0.y = (scroll.0.y - above * s).max(0.0);
+                    } else if below > 0.0 {
+                        scroll.0.y += below * s;
+                    }
+                }
+            }
         }
     }
 }
@@ -1413,7 +2303,409 @@ mod tests {
         assert_eq!(names(&shown(entries)), ["rename", "-", "export"]);
     }
 
-    use super::{MenuEntry, MenuItem, menu_cap, shown};
+    use super::{
+        HighlightStep, Menu, MenuDismissLayer, MenuEntry, MenuItem, MenuKeys, MenuNav, MenuPlugin,
+        MenuPopup, MenuRow, enter_choice, fold, menu_cap, rows_choosable, rows_shown, shown,
+        step_highlight,
+    };
+    use bevy::input::ButtonState;
+    use bevy::input::keyboard::{Key, KeyboardInput};
+    use bevy::prelude::*;
+
+    fn item(label: &str) -> MenuRow<'_> {
+        MenuRow::Item {
+            label,
+            enabled: true,
+        }
+    }
+
+    fn off(label: &str) -> MenuRow<'_> {
+        MenuRow::Item {
+            label,
+            enabled: false,
+        }
+    }
+
+    /// The labels (`-` a separator, `#` a header) a filter leaves.
+    fn left(rows: &[MenuRow], filter: &str) -> Vec<String> {
+        rows.iter()
+            .zip(rows_shown(rows, filter))
+            .filter(|(_, shown)| *shown)
+            .map(|(row, _)| match row {
+                MenuRow::Item { label, .. } => label.to_string(),
+                MenuRow::Separator => "-".into(),
+                MenuRow::Header => "#".into(),
+            })
+            .collect()
+    }
+
+    // Issue #229: the typed text keeps the items whose label has it, whatever the case.
+    #[test]
+    fn typing_narrows_to_the_matching_items() {
+        use MenuRow::Separator as Sep;
+        let rows = [
+            item("New sketch"),
+            Sep,
+            item("Hide Top plane"),
+            item("Section view"),
+            Sep,
+            item("Normal to"),
+            item("Zoom to fit"),
+        ];
+        assert_eq!(left(&rows, "").len(), rows.len());
+        assert_eq!(left(&rows, "hid"), ["Hide Top plane"]);
+        assert_eq!(left(&rows, "HID"), ["Hide Top plane"]);
+        // In the middle of a label, and across its words.
+        assert_eq!(left(&rows, "o f"), ["Zoom to fit"]);
+        // Groups that keep an item keep one line between them, and no line first or last.
+        assert_eq!(left(&rows, "s"), ["New sketch", "-", "Section view"]);
+        assert_eq!(
+            left(&rows, "t"),
+            [
+                "New sketch",
+                "-",
+                "Hide Top plane",
+                "Section view",
+                "-",
+                "Normal to",
+                "Zoom to fit"
+            ]
+        );
+        // The last group gone: no line left hanging under the second.
+        assert_eq!(left(&rows, "ne"), ["New sketch", "-", "Hide Top plane"]);
+        assert_eq!(
+            left(&rows, "o"),
+            [
+                "Hide Top plane",
+                "Section view",
+                "-",
+                "Normal to",
+                "Zoom to fit"
+            ]
+        );
+        assert_eq!(left(&rows, "k"), ["New sketch"]);
+        assert_eq!(left(&rows, "zz"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_narrowed_menu_keeps_one_line_between_distant_groups() {
+        use MenuRow::Separator as Sep;
+        let rows = [
+            item("Rename"),
+            Sep,
+            item("Copy"),
+            Sep,
+            item("Paste"),
+            Sep,
+            item("Delete"),
+        ];
+        assert_eq!(left(&rows, "e"), ["Rename", "-", "Paste", "-", "Delete"]);
+        assert_eq!(left(&rows, "re"), ["Rename"]);
+        assert_eq!(left(&rows, "le"), ["Delete"]);
+        // The group between gone, with its two lines: one line is left, not two.
+        let rows = [item("Rename"), Sep, item("Copy"), Sep, item("Remove")];
+        assert_eq!(left(&rows, "re"), ["Rename", "-", "Remove"]);
+    }
+
+    #[test]
+    fn a_header_shows_only_over_an_item() {
+        use MenuRow::{Header, Separator as Sep};
+        let rows = [
+            Header,
+            Sep,
+            item("Profile"),
+            item("Sign out"),
+            Header,
+            item("Teams"),
+        ];
+        assert_eq!(left(&rows, "sign"), ["#", "-", "Sign out"]);
+        assert_eq!(left(&rows, "team"), ["#", "Teams"]);
+        assert_eq!(left(&rows, "zz"), Vec::<String>::new());
+    }
+
+    // Labels are translated: matched by character, in any script, accents or not.
+    #[test]
+    fn narrowing_matches_translated_labels() {
+        let rows = [
+            item("Скрыть плоскость «Сверху»"),
+            item("Вид в разрезе"),
+            item("平面を非表示"),
+            item("새 스케치"),
+            item("Sélection"),
+            item("Ansicht ändern"),
+            item("Ещё"),
+        ];
+        assert_eq!(left(&rows, "скрыть"), ["Скрыть плоскость «Сверху»"]);
+        assert_eq!(left(&rows, "РАЗРЕЗ"), ["Вид в разрезе"]);
+        assert_eq!(left(&rows, "非表示"), ["平面を非表示"]);
+        assert_eq!(left(&rows, "스케"), ["새 스케치"]);
+        assert_eq!(left(&rows, "selec"), ["Sélection"]);
+        assert_eq!(left(&rows, "É"), ["Sélection", "Ansicht ändern"]);
+        assert_eq!(left(&rows, "andern"), ["Ansicht ändern"]);
+        assert_eq!(left(&rows, "еще"), ["Ещё"]);
+        assert_eq!(fold("ÀÉÎõü Ž"), "aeiou z");
+        // An accent stored apart from its letter.
+        assert_eq!(fold("e\u{301}"), "e");
+    }
+
+    #[test]
+    fn the_highlight_wraps_and_skips_what_cannot_be_chosen() {
+        use HighlightStep::{First, Last, Next, Previous};
+        let rows = [
+            item("Rename"),
+            MenuRow::Separator,
+            off("Edit"),
+            item("Copy"),
+            item("Delete"),
+        ];
+        let can = rows_choosable(&rows, "");
+        assert_eq!(can, [true, false, false, true, true]);
+        assert_eq!(step_highlight(&can, None, Next), Some(0));
+        assert_eq!(step_highlight(&can, Some(0), Next), Some(3));
+        assert_eq!(step_highlight(&can, Some(3), Next), Some(4));
+        assert_eq!(step_highlight(&can, Some(4), Next), Some(0));
+        assert_eq!(step_highlight(&can, None, Previous), Some(4));
+        assert_eq!(step_highlight(&can, Some(0), Previous), Some(4));
+        assert_eq!(step_highlight(&can, Some(3), Previous), Some(0));
+        assert_eq!(step_highlight(&can, Some(4), First), Some(0));
+        assert_eq!(step_highlight(&can, Some(0), Last), Some(4));
+        // Narrowed: only the rows left; the disabled one is never reached.
+        let can = rows_choosable(&rows, "e");
+        assert_eq!(can, [true, false, false, false, true]);
+        assert_eq!(step_highlight(&can, Some(0), Next), Some(4));
+        assert_eq!(step_highlight(&can, Some(4), Next), Some(0));
+        let can = rows_choosable(&rows, "edit");
+        assert_eq!(step_highlight(&can, None, Next), None);
+        assert_eq!(step_highlight(&can, Some(2), Previous), None);
+        // One row: it stays there.
+        assert_eq!(step_highlight(&[true], Some(0), Next), Some(0));
+        assert_eq!(step_highlight(&[], None, Next), None);
+    }
+
+    #[test]
+    fn enter_chooses_the_highlight_or_the_only_item() {
+        let rows = [item("Rename"), off("Edit"), item("Copy"), item("Delete")];
+        let can = rows_choosable(&rows, "");
+        assert_eq!(enter_choice(&can, Some(2)), Some(2));
+        // Several and no highlight: none.
+        assert_eq!(enter_choice(&can, None), None);
+        // A disabled item is never chosen, highlighted or the only one left.
+        assert_eq!(enter_choice(&can, Some(1)), None);
+        assert_eq!(enter_choice(&rows_choosable(&rows, "edit"), None), None);
+        assert_eq!(enter_choice(&rows_choosable(&rows, "edit"), Some(1)), None);
+        // Narrowed to one: that one.
+        assert_eq!(enter_choice(&rows_choosable(&rows, "cop"), None), Some(2));
+        assert_eq!(enter_choice(&rows_choosable(&rows, "zz"), None), None);
+    }
+
+    fn key(app: &mut App, code: KeyCode, logical: Key, text: Option<&str>) {
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            app.world_mut().write_message(KeyboardInput {
+                key_code: code,
+                logical_key: logical.clone(),
+                state,
+                text: text
+                    .filter(|_| state == ButtonState::Pressed)
+                    .map(Into::into),
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            });
+            app.update();
+        }
+    }
+
+    fn letter(app: &mut App, code: KeyCode, c: &str) {
+        key(app, code, Key::Character(c.into()), Some(c));
+    }
+
+    /// The key presses the rest of the app saw since the last call.
+    #[derive(Resource, Default)]
+    struct Seen(Vec<KeyCode>);
+
+    fn see(
+        mut keys: MessageReader<KeyboardInput>,
+        pressed: Res<ButtonInput<KeyCode>>,
+        mut seen: ResMut<Seen>,
+    ) {
+        for k in keys.read() {
+            if k.state == ButtonState::Pressed {
+                seen.0.push(super::physical(k));
+            }
+        }
+        seen.0.extend(pressed.get_just_pressed().copied());
+    }
+
+    fn keyboard_app() -> App {
+        let mut app = App::new();
+        app.add_plugins((bevy::input::InputPlugin, MenuPlugin))
+            .init_resource::<Seen>()
+            .add_systems(Update, see);
+        app
+    }
+
+    fn open(app: &mut App, clicked: bool) -> Entity {
+        let theme = crate::theme::Theme::default();
+        let menu = Menu::new("test-menu")
+            .item(MenuItem::new("rename", "Rename"))
+            .separator()
+            .item(MenuItem::new("hide", "Hide Top plane"))
+            .item(MenuItem::new("planes", "Hide all planes").disabled(true))
+            .build(&theme);
+        let anchor = app.world_mut().spawn(Node::default()).id();
+        let popup = app.world_mut().spawn(menu).insert(ChildOf(anchor)).id();
+        if clicked {
+            app.world_mut().spawn(MenuDismissLayer);
+        }
+        app.update();
+        popup
+    }
+
+    fn seen(app: &mut App) -> Vec<KeyCode> {
+        std::mem::take(&mut app.world_mut().resource_mut::<Seen>().0)
+    }
+
+    // Issue #229: the keys an open menu takes reach nothing else, so no shortcut also fires.
+    #[test]
+    fn an_open_menu_takes_its_keys_from_the_app() {
+        let mut app = keyboard_app();
+        letter(&mut app, KeyCode::KeyP, "p");
+        assert_eq!(seen(&mut app), [KeyCode::KeyP, KeyCode::KeyP]);
+        let popup = open(&mut app, true);
+        assert!(app.world().resource::<MenuKeys>().active());
+        letter(&mut app, KeyCode::KeyP, "p");
+        letter(&mut app, KeyCode::KeyL, "L");
+        key(&mut app, KeyCode::ArrowDown, Key::ArrowDown, None);
+        assert!(seen(&mut app).is_empty());
+        let nav = app.world().get::<MenuNav>(popup).unwrap();
+        assert_eq!(nav.filter(), "pL");
+        // The first item with the text that can be chosen: not the disabled one.
+        let highlight = nav.highlight().unwrap();
+        assert_eq!(app.world().get::<Name>(highlight).unwrap().as_str(), "hide");
+        // A chord is the app's.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::ControlLeft);
+        letter(&mut app, KeyCode::KeyZ, "z");
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::ControlLeft);
+        assert!(seen(&mut app).contains(&KeyCode::KeyZ));
+        assert_eq!(app.world().get::<MenuNav>(popup).unwrap().filter(), "pL");
+        // Escape clears the text, and only then closes the menu.
+        key(&mut app, KeyCode::Escape, Key::Escape, None);
+        assert_eq!(app.world().get::<MenuNav>(popup).unwrap().filter(), "");
+        assert!(
+            app.world()
+                .get::<MenuNav>(popup)
+                .unwrap()
+                .highlight()
+                .is_none()
+        );
+        key(&mut app, KeyCode::Escape, Key::Escape, None);
+        assert!(app.world().get_entity(popup).is_err());
+        assert!(seen(&mut app).is_empty());
+        assert!(!app.world().resource::<MenuKeys>().active());
+        letter(&mut app, KeyCode::KeyP, "p");
+        assert_eq!(seen(&mut app), [KeyCode::KeyP, KeyCode::KeyP]);
+    }
+
+    /// The items chosen ([`super::MenuAction`]).
+    #[derive(Resource, Default)]
+    struct Chosen(Vec<String>);
+
+    // Arrow Right or Enter opens a submenu and the keys act in it; Arrow Left goes back; Enter
+    // on an item does what a click does.
+    #[test]
+    fn the_keys_work_a_submenu() {
+        let mut app = keyboard_app();
+        // (Once, where it starts: it goes on up through the menus to the anchor.)
+        app.init_resource::<Chosen>().add_observer(
+            |ev: On<super::MenuAction>, mut chosen: ResMut<Chosen>| {
+                if ev.original_event_target() == ev.entity {
+                    chosen.0.push(ev.item.clone());
+                }
+            },
+        );
+        let theme = crate::theme::Theme::default();
+        let menu = Menu::new("test-menu")
+            .item(MenuItem::new("rename", "Rename"))
+            .item(MenuItem::new("select", "Select").submenu(vec![
+                MenuItem::new("all", "Select all").into(),
+                MenuItem::new("none", "Select none").into(),
+            ]))
+            .build(&theme);
+        let anchor = app.world_mut().spawn(Node::default()).id();
+        let root = app.world_mut().spawn(menu).insert(ChildOf(anchor)).id();
+        app.world_mut().spawn(MenuDismissLayer);
+        app.update();
+        let popups = |app: &mut App| {
+            let world = app.world_mut();
+            let mut q = world.query_filtered::<Entity, With<MenuPopup>>();
+            q.iter(world).collect::<Vec<_>>()
+        };
+        let highlight = |app: &App, popup: Entity| {
+            let at = app.world().get::<MenuNav>(popup).unwrap().highlight()?;
+            Some(app.world().get::<Name>(at).unwrap().to_string())
+        };
+        key(&mut app, KeyCode::ArrowDown, Key::ArrowDown, None);
+        key(&mut app, KeyCode::ArrowDown, Key::ArrowDown, None);
+        assert_eq!(highlight(&app, root).as_deref(), Some("select"));
+        assert_eq!(popups(&mut app).len(), 1);
+        key(&mut app, KeyCode::ArrowRight, Key::ArrowRight, None);
+        let open = popups(&mut app);
+        assert_eq!(open.len(), 2);
+        let sub = *open.iter().find(|e| **e != root).unwrap();
+        // Opened with the keyboard: its first item is highlighted, and the keys are its own.
+        assert_eq!(highlight(&app, sub).as_deref(), Some("all"));
+        key(&mut app, KeyCode::ArrowDown, Key::ArrowDown, None);
+        assert_eq!(highlight(&app, sub).as_deref(), Some("none"));
+        assert_eq!(highlight(&app, root).as_deref(), Some("select"));
+        key(&mut app, KeyCode::ArrowLeft, Key::ArrowLeft, None);
+        assert_eq!(popups(&mut app), [root]);
+        assert_eq!(highlight(&app, root).as_deref(), Some("select"));
+        // Escape goes back from a submenu the keyboard opened, too.
+        key(&mut app, KeyCode::ArrowRight, Key::ArrowRight, None);
+        assert_eq!(popups(&mut app).len(), 2);
+        key(&mut app, KeyCode::Escape, Key::Escape, None);
+        assert_eq!(popups(&mut app), [root]);
+        // Enter opens it too, and then chooses in it.
+        key(&mut app, KeyCode::Enter, Key::Enter, None);
+        assert_eq!(popups(&mut app).len(), 2);
+        assert!(app.world().resource::<Chosen>().0.is_empty());
+        key(&mut app, KeyCode::Enter, Key::Enter, None);
+        assert_eq!(app.world().resource::<Chosen>().0, ["all"]);
+        assert!(popups(&mut app).is_empty());
+        assert!(seen(&mut app).is_empty());
+    }
+
+    // A menu that is open only because the pointer rests on its button leaves the keys alone.
+    #[test]
+    fn a_hover_menu_the_pointer_has_not_entered_takes_no_keys() {
+        let mut app = keyboard_app();
+        let popup = open(&mut app, false);
+        let anchor = app
+            .world_mut()
+            .spawn(super::HoverMenuAnchor {
+                button: Entity::PLACEHOLDER,
+                away: 0,
+                engaged: false,
+            })
+            .id();
+        app.world_mut().entity_mut(popup).insert(ChildOf(anchor));
+        app.update();
+        letter(&mut app, KeyCode::KeyS, "s");
+        assert_eq!(seen(&mut app), [KeyCode::KeyS, KeyCode::KeyS]);
+        assert_eq!(app.world().get::<MenuNav>(popup).unwrap().filter(), "");
+        // The pointer on one of its items: the menu's from then on.
+        app.world_mut()
+            .get_mut::<super::HoverMenuAnchor>(anchor)
+            .unwrap()
+            .engaged = true;
+        letter(&mut app, KeyCode::KeyS, "s");
+        assert!(seen(&mut app).is_empty());
+        assert_eq!(app.world().get::<MenuNav>(popup).unwrap().filter(), "s");
+        assert!(app.world().get::<MenuPopup>(popup).is_some());
+    }
 
     #[test]
     fn a_long_menu_is_capped_and_stays_capped() {

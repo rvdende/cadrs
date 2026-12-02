@@ -696,6 +696,14 @@ fn scenario_course_s1_new_sketch_context_menu() {
     run_scenario("course_s1_new_sketch_context_menu");
 }
 
+/// #229: an open menu is narrowed by typing and worked with the arrows and Enter, and the keys
+/// it takes fire no shortcut.
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_menu_type_to_narrow() {
+    run_scenario("menu_type_to_narrow");
+}
+
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_course_s1_plane_visibility() {

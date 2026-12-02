@@ -18,6 +18,17 @@ buttons that belong to the document as a whole:
 A button that opens a panel stays pressed while its panel is open, and a second click closes the
 panel. The panels of the tab bar and of the rail dock on the right of the view, one at a time.
 
+## Menus
+
+A menu can be worked from the keyboard. While one is open, typing narrows it to the items that
+have the typed text, which shows at the top of the menu; **Backspace** takes a character back.
+The **arrow keys** move a highlight through the items, **Enter** chooses the highlighted item
+(or the only one left), and **Arrow Right** opens a submenu, **Arrow Left** closes it again.
+**Escape** clears the typed text, and closes the menu when there is none (a submenu opened with
+the keyboard first). The keys go to the menu alone, so a letter typed there starts no tool. A
+toolbar menu that opened because the pointer came over its button takes the keys once the
+pointer is on one of its items, and leaves Escape to the tool at hand.
+
 ## Comments
 
 Comments opens the Comments panel beside the feature list, where the people working on a
