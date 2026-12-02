@@ -23,8 +23,8 @@ use cadrs_social::post::{Blobs, Collected, Post};
 use cadrs_social::receipts::Ledger;
 use cadrs_ui::i18n::{tr, tr_with};
 
-use crate::notifications::{Notice, Notifications};
-use crate::{DocumentStore, UserProfile};
+use cadrs_app::notifications::{Notice, Notifications};
+use cadrs_app::{DocumentStore, UserProfile};
 
 pub struct SocialPlugin;
 
@@ -43,7 +43,7 @@ impl Plugin for SocialPlugin {
                         crate::chat_ui::refresh,
                     )
                         .chain()
-                        .run_if(crate::feature_flags::social_on),
+                        .run_if(cadrs_app::feature_flags::social_on),
                 )
                     .chain(),
             );
@@ -597,7 +597,7 @@ pub fn send(
     ensure_loaded(world);
     let social = world.resource::<Social>();
     let Some(keys) = social.keys.clone() else {
-        crate::linked::toast(world, tr("social-no-keys"));
+        cadrs_app::linked::toast(world, tr("social-no-keys"));
         return false;
     };
     let cert = match as_org {
@@ -606,7 +606,7 @@ pub fn send(
                 cert: Some(cert), ..
             }) => cert.clone(),
             Some(_) | None => {
-                crate::linked::toast(world, tr("social-not-a-member"));
+                cadrs_app::linked::toast(world, tr("social-not-a-member"));
                 return false;
             }
         },
@@ -684,7 +684,7 @@ fn refused(world: &mut World, what: &str, why: &str, request: Option<cadrs_org::
     // shown and kept, whatever the transport let through.
     let why: String = why.chars().take(cadrs_social::post::MAX_REASON).collect();
     let reason = crate::organization::refusal(&why);
-    crate::linked::toast(
+    cadrs_app::linked::toast(
         world,
         tr_with("social-refused", &[("what", what), ("why", &reason)]),
     );
@@ -723,7 +723,7 @@ pub(crate) fn start(
     what: String,
     kind: SendKind,
 ) -> bool {
-    if !world.contains_resource::<Iroh>() && !crate::network::connect(world) {
+    if !world.contains_resource::<Iroh>() && !cadrs_app::network::connect(world) {
         return false;
     }
     let Some(iroh) = world.get_resource::<Iroh>() else {
@@ -742,7 +742,7 @@ pub(crate) fn start(
         })
         .collect();
     if tasks.is_empty() {
-        crate::linked::toast(world, tr("social-no-devices"));
+        cadrs_app::linked::toast(world, tr("social-no-devices"));
         return false;
     }
     world.resource_mut::<Outbox>().0.push(Sending {
@@ -874,15 +874,15 @@ fn poll_outbox(world: &mut World) {
     for d in done {
         match d {
             Done::Delivered(what) => {
-                crate::linked::toast(world, tr_with("social-sent", &[("what", &what)]))
+                cadrs_app::linked::toast(world, tr_with("social-sent", &[("what", &what)]))
             }
-            Done::Failed(what, why) => crate::linked::toast(
+            Done::Failed(what, why) => cadrs_app::linked::toast(
                 world,
                 tr_with("social-not-sent", &[("what", &what), ("why", &why)]),
             ),
             Done::Refused(what, why, request) => refused(world, &what, &why, request),
             Done::Deposited(what) => {
-                crate::linked::toast(world, tr_with("social-left", &[("what", &what)]))
+                cadrs_app::linked::toast(world, tr_with("social-left", &[("what", &what)]))
             }
             Done::Deposit(what, fallback) => {
                 // Nobody online: leave it at their mailboxes, one envelope per device.
@@ -907,7 +907,7 @@ fn poll_outbox(world: &mut World) {
             Done::Blobs(log, answer) => crate::org_sync::took_blobs(world, log, &answer),
             Done::Logo(blob, answer) => took_logo(world, &blob, &answer),
             Done::Granted(what, device) => {
-                crate::linked::toast(world, tr_with("social-sent", &[("what", &what)]));
+                cadrs_app::linked::toast(world, tr_with("social-sent", &[("what", &what)]));
                 // The account's organizations come along to the new device.
                 crate::org_sync::invite_linked(world, device);
             }
@@ -1191,7 +1191,7 @@ fn receive(world: &mut World) {
         return;
     }
     // Shops, quotes and orders are an experimental feature: off, nothing is taken.
-    if !crate::feature_flags::social(world) {
+    if !cadrs_app::feature_flags::social(world) {
         for letter in arrived {
             letter.refuse("this cadrs has shops, quotes and orders turned off");
         }

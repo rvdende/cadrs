@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use cadrs_app::notifications::Notifications;
-use cadrs_app::organization::{NewOrg, OpenOrg, create, instant_quote, write};
-use cadrs_app::social::{PeerAddrs, Social, SocialPlugin, add_contact, ensure_loaded, send};
 use cadrs_app::{AppClock, AppState, DocumentStore, UserProfile};
+use cadrs_app_social::organization::{NewOrg, OpenOrg, create, instant_quote, write};
+use cadrs_app_social::social::{PeerAddrs, Social, SocialPlugin, add_contact, ensure_loaded, send};
 use cadrs_core::Store;
 use cadrs_net::NetPlugin;
 use cadrs_net::bevy_iroh::{Iroh, Relays};
@@ -51,7 +51,7 @@ fn app_starting(name: &str, online: bool) -> App {
             autostart: online,
         },
         SocialPlugin,
-        cadrs_app::public_chat_ui::PublicChatPlugin,
+        cadrs_app_social::public_chat_ui::PublicChatPlugin,
     ))
     .init_state::<AppState>()
     .insert_resource(DocumentStore(Store::new(root.join("documents"))))
@@ -144,7 +144,7 @@ fn founded(name: &str) -> NewOrg {
             designs: false,
         },
         email: "sales@shop.example".into(),
-        logo: cadrs_app::org_logo::process(&picture).expect("a logo"),
+        logo: cadrs_app_social::org_logo::process(&picture).expect("a logo"),
         location: Some(cadrs_org::Location {
             name: "Workshop".into(),
             production: true,
@@ -329,7 +329,7 @@ fn a_request_for_a_quote_goes_from_designer_to_shop_and_back() {
     assert!(designer.world().resource::<Notifications>().unread());
 
     // The designer accepts; the shop's document has the order.
-    cadrs_app::request_quote::accept(designer.world_mut(), id);
+    cadrs_app_social::request_quote::accept(designer.world_mut(), id);
     until(
         &mut [&mut shop, &mut designer],
         "the acceptance reaches the shop",
@@ -341,7 +341,7 @@ fn a_request_for_a_quote_goes_from_designer_to_shop_and_back() {
 /// code, the laptop confirms, and the phone's keys now carry the laptop's account.
 #[test]
 fn a_second_device_joins_the_account() {
-    use cadrs_app::pairing_ui::{OfferText, ShownCode, confirm, join_with, open_link};
+    use cadrs_app_social::pairing_ui::{OfferText, ShownCode, confirm, join_with, open_link};
     let mut laptop = app("Laptop");
     let mut phone = app("Phone");
     introduce(&mut laptop, &phone);
@@ -379,7 +379,7 @@ fn a_second_device_joins_the_account() {
 /// gets a receipt for keeping it.
 #[test]
 fn a_request_waits_at_a_mailbox_while_the_shop_is_offline() {
-    use cadrs_app::social::{MyMailboxes, collect_now};
+    use cadrs_app_social::social::{MyMailboxes, collect_now};
     use cadrs_social::keys::{PublicKey, SecretKey};
 
     // A mailbox node: just the network, keeping a mailbox under its own key.
@@ -605,12 +605,12 @@ fn a_listed_shop_is_found_in_the_marketplace() {
     // Its logo isn't in the listing: the designer's cadrs fetches it from the shop, and what
     // arrives is the picture the listing names.
     let logo = listing.logo.expect("a listed shop has a logo");
-    assert!(cadrs_app::social::logo_bytes(designer.world(), &logo).is_none());
-    cadrs_app::social::want_logo(designer.world_mut(), &listing.card.value, logo);
+    assert!(cadrs_app_social::social::logo_bytes(designer.world(), &logo).is_none());
+    cadrs_app_social::social::want_logo(designer.world_mut(), &listing.card.value, logo);
     until(&mut [&mut shop, &mut designer], "the logo arrives", |a| {
-        cadrs_app::social::logo_bytes(a[1].world(), &logo).is_some()
+        cadrs_app_social::social::logo_bytes(a[1].world(), &logo).is_some()
     });
-    let bytes = cadrs_app::social::logo_bytes(designer.world(), &logo).unwrap();
+    let bytes = cadrs_app_social::social::logo_bytes(designer.world(), &logo).unwrap();
     assert_eq!(cadrs_org::BlobRef::of(&bytes), logo);
     let picture = image::load_from_memory(&bytes).unwrap();
     assert_eq!((picture.width(), picture.height()), (128, 128));
@@ -631,7 +631,7 @@ fn a_listed_shop_is_found_in_the_marketplace() {
 /// device adds it) and syncs the document; the worker adds a client, and it syncs back.
 #[test]
 fn a_new_member_syncs_the_organization() {
-    use cadrs_app::org_sync::sync_now;
+    use cadrs_app_social::org_sync::sync_now;
     use cadrs_org::{Client, Role};
 
     let mut owner = app("Owner");
@@ -653,7 +653,7 @@ fn a_new_member_syncs_the_organization() {
             role: Some(Role::Member),
         }
     ));
-    assert!(cadrs_app::org_sync::invite(
+    assert!(cadrs_app_social::org_sync::invite(
         owner.world_mut(),
         &worker_card.value
     ));
@@ -665,7 +665,7 @@ fn a_new_member_syncs_the_organization() {
         |a| {
             !a[1]
                 .world()
-                .resource::<cadrs_app::org_sync::Invitations>()
+                .resource::<cadrs_app_social::org_sync::Invitations>()
                 .0
                 .is_empty()
         },
@@ -674,7 +674,7 @@ fn a_new_member_syncs_the_organization() {
     assert!(worker.world().resource::<Notifications>().unread());
     let invitation = worker
         .world()
-        .resource::<cadrs_app::org_sync::Invitations>()
+        .resource::<cadrs_app_social::org_sync::Invitations>()
         .0[0]
         .clone();
     assert_eq!(invitation.name, "Growing Shop");
@@ -686,14 +686,14 @@ fn a_new_member_syncs_the_organization() {
             .keys()
             .map(|k| k.account_id())
     );
-    assert!(cadrs_app::org_sync::join(
+    assert!(cadrs_app_social::org_sync::join(
         worker.world_mut(),
         invitation.log
     ));
     assert!(
         worker
             .world()
-            .resource::<cadrs_app::org_sync::Invitations>()
+            .resource::<cadrs_app_social::org_sync::Invitations>()
             .0
             .is_empty()
     );
@@ -738,7 +738,7 @@ fn a_new_member_syncs_the_organization() {
 
     // The worker opens it and adds a client; the owner's copy gets it.
     let file = store.load(doc).unwrap();
-    cadrs_app::organization::open(worker.world_mut(), &file);
+    cadrs_app_social::organization::open(worker.world_mut(), &file);
     assert!(write(
         worker.world_mut(),
         Op::SetClient {
@@ -768,7 +768,7 @@ fn a_new_member_syncs_the_organization() {
 /// the letter isn't left at the shop's mailbox to be refused again later.
 #[test]
 fn a_refused_request_is_said_to_the_client() {
-    use cadrs_app::social::MyMailboxes;
+    use cadrs_app_social::social::MyMailboxes;
     use cadrs_social::keys::{PublicKey, SecretKey};
 
     // A reached device's refusal is told apart from not reaching it, by both transports alike.
@@ -1141,7 +1141,7 @@ fn blobs_in(answer: &[u8]) -> Vec<Vec<u8>> {
 /// with invitations by a certificate the stranger copied.
 #[test]
 fn a_stranger_gets_nothing_and_leaves_little() {
-    use cadrs_app::org_sync::Invitations;
+    use cadrs_app_social::org_sync::Invitations;
     use cadrs_social::post::Post;
 
     let mut shop = app("CarefulShop");
@@ -1307,7 +1307,7 @@ fn a_line_in_the_public_chat_is_heard() {
     let mut sam = app("Sam");
     // Both in the room before anyone speaks.
     into_the_room(&mut alex, &mut sam);
-    assert!(cadrs_app::public_chat_ui::say_text(
+    assert!(cadrs_app_social::public_chat_ui::say_text(
         alex.world_mut(),
         "Hello, makers"
     ));
@@ -1323,7 +1323,7 @@ fn a_line_in_the_public_chat_is_heard() {
 /// document, quotes a client's request from it, and the desktop's document has the quote.
 #[test]
 fn an_owners_phone_quotes_for_the_shop() {
-    use cadrs_app::pairing_ui::{OfferText, ShownCode, confirm, open_link};
+    use cadrs_app_social::pairing_ui::{OfferText, ShownCode, confirm, open_link};
     use cadrs_mobile::state::Phone;
     use cadrs_social::post::Post;
     use std::sync::{Arc, Mutex};

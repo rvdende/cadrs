@@ -13,12 +13,12 @@ use cadrs_ui::tab_strip::TabStrip;
 use cadrs_ui::theme::Theme;
 use cadrs_ui::{Button, Column, TableRow};
 
-use crate::AppState;
 use crate::organization::{
     ModuleView, OpenOrg, OrgDialog, ask_remove, cell_button, choice, close_dialogs, dialog_buttons,
     field, muted, number, page_head, request_number, row, status_tag, strip_selected, t_text,
     table, text_row, write,
 };
+use cadrs_app::AppState;
 
 /// "2026-11-14 08:00" in local time ↔ milliseconds since the Unix epoch.
 fn parse_when(text: &str) -> Option<u64> {
@@ -249,7 +249,7 @@ fn add_job(world: &mut World) {
     let (Some(request), Some(machine), Some(start), Some(minutes)) =
         (order, machine, start, minutes)
     else {
-        crate::linked::toast(world, tr("org-job-bad"));
+        cadrs_app::linked::toast(world, tr("org-job-bad"));
         return;
     };
     let job = Job {
@@ -384,7 +384,7 @@ pub(crate) fn clients(b: &mut ChildSpawnerCommands, t: &Theme, v: &ModuleView) {
 fn add_client(world: &mut World) {
     let name = field(world, "org-client-name");
     if name.trim().is_empty() {
-        crate::linked::toast(world, tr("org-client-needs-name"));
+        cadrs_app::linked::toast(world, tr("org-client-needs-name"));
         return;
     }
     let client = Client {
@@ -523,7 +523,7 @@ fn parse_bom(text: &str, org: &cadrs_org::Org) -> Vec<BomLine> {
 fn add_part(world: &mut World) {
     let name = field(world, "org-part-name");
     if name.trim().is_empty() {
-        crate::linked::toast(world, tr("org-part-needs-name"));
+        cadrs_app::linked::toast(world, tr("org-part-needs-name"));
         return;
     }
     let revision = field(world, "org-part-revision");

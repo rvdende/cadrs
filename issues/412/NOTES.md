@@ -173,3 +173,36 @@ What the rest of the app read or called in them, and what it does now:
 
 With the area's modules private, four unused things showed up: `PcbManip::dragging`,
 `Online::busy`, `PcbBodyMesh::name` and `EdaClick::Secondary`'s point. They are gone.
+
+## Measured, piece 4 (the social side)
+
+Not in the first plan: picked after the eda piece by measuring every group of modules left in
+`cadrs_app`, by size and by how many of the shared part's modules use it. The social side
+(18 modules, 14k lines) was used by 7: the start page, the account menu, the app and document
+menus, the notices, `script` and `network`. Everything else that size was used by 15 or more
+(sheet metal's dialogs, `collab`, `sketch*`), except the Simulation, Render and Variable Studio
+tabs (7.6k lines between them), the next candidates. One crate, `cadrs_app_social` (15k lines
+with its tests); `cadrs_app` has 222k left. Measured as before (`fix/social-before.txt`,
+`fix/social-after.txt`), on a busy machine (load average 8 to 34 through both): the crates'
+own times are the steadier numbers. Seconds.
+
+| file changed | before | after | what is rebuilt after |
+|---|---:|---:|---|
+| `organization.rs` | 13.3 (cadrs_app 9.2) | **5.3** | cadrs_app_social 2.5, link 2.2 |
+| `wallet_ui.rs` | 20.3 (cadrs_app 9.7) | **7.0** | cadrs_app_social 1.4, link 3.9 |
+| `cadrs_app/src/transform_ui.rs` | 29.6 (cadrs_app 16.5) | 15.8 (cadrs_app 13.1) | cadrs_app, the four areas, link |
+
+What the shared part called in it, and what it calls now:
+
+| the shared part's | called | now |
+|---|---|---|
+| `identity` (the account menu: organizations, invitations, New organization…, the wallet, Link a device, Join an account) | `social`, `credits`, `org_logo`, `org_sync`, `organization`, `org_create`, `wallet_ui`, `pairing_ui` | `SocialCalls::account_entries`, `account_action`; the menu itself (identities, preferences, the folded top bar) stays below |
+| `landing` (Quote requests, Find a shop, Public chat, Add contact; opening an organization's document) | `request_quote`, `find_shop`, `public_chat_ui`, `organization::open` | `SocialCalls` |
+| `landing`'s Marketplace panel | its Shops pane (`landing_market.rs`, all of it) | the panel, its Designs and the `Market` state stay below (`landing_market.rs`, 157 lines); the area fills the Shops pane (`SocialCalls::shops_pane`, its `market.rs`) |
+| `app_menu` (Request a quote…), `notifications` (a letter's news) | `request_quote::open`, `open_requests` | `SocialCalls` |
+| `script` (`org …` steps) | `org_script::script` | `areas::Steps` |
+| `network` | `identity::IdentityList` | unchanged: `identity` stayed |
+
+`tests/social_flow.rs` and `tests/credits_flow.rs` drive the area's plugins directly, so they
+moved to `crates/cadrs_app_social/tests`, and the modules they use are public there.
+`cadrs_app` no longer needs `cadrs_credits`, nor the phone's crates and tokio for its tests.

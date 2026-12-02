@@ -31,8 +31,8 @@ use cadrs_social::post::{Blobs, Post, Synced};
 use cadrs_ui::i18n::{tr, tr_with};
 use serde::{Deserialize, Serialize};
 
-use crate::DocumentStore;
 use crate::social::{MyOrg, SendKind, Social, ensure_loaded};
+use cadrs_app::DocumentStore;
 
 /// How often member devices sync, in seconds.
 const SYNC_EVERY: f64 = 20.0;
@@ -50,7 +50,7 @@ impl Plugin for OrgSyncPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Invitations>().add_systems(
             Update,
-            sync_sometimes.run_if(crate::feature_flags::social_on),
+            sync_sometimes.run_if(cadrs_app::feature_flags::social_on),
         );
     }
 }
@@ -477,8 +477,8 @@ pub(crate) fn invited(
     waiting.0.push(invitation);
     save_invitations(world);
     world
-        .resource_mut::<crate::notifications::Notifications>()
-        .push(crate::notifications::Notice {
+        .resource_mut::<cadrs_app::notifications::Notifications>()
+        .push(cadrs_app::notifications::Notice {
             id: format!("invite-{}", cadrs_social::keys::PublicKey(log.0)),
             icon: "shop",
             title: tr_with("org-invited", &[("name", &name)]),
@@ -506,7 +506,7 @@ pub fn join(world: &mut World, log: LogId) -> bool {
             true
         }
         Err(why) => {
-            crate::linked::toast(world, why);
+            cadrs_app::linked::toast(world, why);
             false
         }
     }
@@ -538,9 +538,9 @@ fn join_invitation(world: &mut World, invitation: Invitation) -> Result<(), Stri
         return Ok(());
     }
     let store = world.resource::<DocumentStore>().0.clone();
-    let user = world.resource::<crate::UserProfile>().id.clone();
+    let user = world.resource::<cadrs_app::UserProfile>().id.clone();
     let doc = Document::empty(name.clone());
-    let mut meta = DocumentMeta::new(&user, world.resource::<crate::AppClock>().now());
+    let mut meta = DocumentMeta::new(&user, world.resource::<cadrs_app::AppClock>().now());
     meta.organization = Some(cadrs_core::library::OrgRef { log: log.0 });
     store.create(&doc, &meta).map_err(|e| e.to_string())?;
     let dir = store.doc_dir(doc.id);

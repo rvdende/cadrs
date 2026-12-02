@@ -32,7 +32,6 @@ cadrs_eda.workspace = true
 cadrs_router.workspace = true
 cadrs_router_kernels.workspace = true
 cadrs_net.workspace = true
-cadrs_credits.workspace = true
 cadrs_org.workspace = true
 cadrs_social.workspace = true
 postcard.workspace = true
@@ -59,10 +58,6 @@ ureq.workspace = true
 tar.workspace = true
 
 [dev-dependencies]
-# The phone (its state and node) against the desktop, in tests/social_flow.rs.
-cadrs_mobile.workspace = true
-cadrs_social_net.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread"] }
 # The network button's icons exist (`network`).
 cadrs_icons.workspace = true
 

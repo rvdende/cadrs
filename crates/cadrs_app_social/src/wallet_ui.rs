@@ -44,7 +44,7 @@ impl Plugin for WalletUiPlugin {
                 crate::request_quote::follow_wallet,
                 crate::request_quote::release_signed,
             )
-                .run_if(crate::feature_flags::social_on),
+                .run_if(cadrs_app::feature_flags::social_on),
         );
     }
 }
@@ -385,7 +385,7 @@ pub(crate) fn page(b: &mut ChildSpawnerCommands, t: &Theme, v: &WalletView, pref
                 .ghost(),
             move |world| {
                 copy(world, account.to_string());
-                crate::linked::toast(world, tr("wallet-address-copied"));
+                cadrs_app::linked::toast(world, tr("wallet-address-copied"));
             },
         ));
     });
@@ -452,7 +452,7 @@ pub(crate) fn page(b: &mut ChildSpawnerCommands, t: &Theme, v: &WalletView, pref
                 move |world| {
                     let csv = csv(&WalletView::read(world, account, organization));
                     copy(world, csv);
-                    crate::linked::toast(world, tr("wallet-csv-copied"));
+                    cadrs_app::linked::toast(world, tr("wallet-csv-copied"));
                 },
             ));
         }
@@ -761,7 +761,7 @@ fn dialog_button(f: &mut ChildSpawner, button: Button, act: fn(&mut World)) {
 pub fn open(world: &mut World) {
     crate::social::ensure_loaded(world);
     let Some(me) = credits::me(world) else {
-        crate::linked::toast(world, tr("social-no-keys"));
+        cadrs_app::linked::toast(world, tr("social-no-keys"));
         return;
     };
     close(world);
@@ -1110,7 +1110,7 @@ fn review(world: &mut World) {
     let (to, amount) = match problem(from, to, &field(world, "wallet-amount"), balance) {
         Ok(ok) => ok,
         Err(why) => {
-            crate::linked::toast(world, tr(why));
+            cadrs_app::linked::toast(world, tr(why));
             return;
         }
     };
