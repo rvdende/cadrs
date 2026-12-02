@@ -176,6 +176,8 @@ impl Plugin for ScriptPlugin {
 /// - `sketch-curves`, `sketch-circles`, `sketch-patterns`, `sketch-constraints`: how many
 ///   curves, circles, sketch patterns (#346) and constraints the sketch being edited has;
 /// - `section-ax A` and the like: a drawing section's cutting line (see the code below);
+/// - `sheet-scale`, `views-at-scale 1:3`: a drawing's first sheet's scale as a factor, and how
+///   many of its views are drawn at a scale (#330);
 /// - `origin-shown`: 1 while the model origin's bullseye is shown in the view;
 /// - `instances`: how many instances the shown Assembly has; `drawing-views`: how many views
 ///   the shown Drawing has, on all its sheets; `dialogs-open`: how many dialogs are open (the
@@ -368,6 +370,29 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
             .and_then(|e| e.drawing_data())
             .map(|d| d.sheets.iter().map(|s| s.views.len()).sum::<usize>() as f64)
             .ok_or_else(|| "no Drawing is shown".into());
+    }
+    // #330: `sheet-scale` is the first sheet's scale as a factor (1:2 is 0.5), and
+    // `views-at-scale 1:3` how many views are drawn at that scale.
+    if what == "sheet-scale" || what == "views-at-scale" {
+        let d = world
+            .get_resource::<ActiveDocument>()
+            .and_then(|d| d.active_element())
+            .and_then(|e| e.drawing_data())
+            .ok_or("no Drawing is shown")?;
+        if what == "sheet-scale" {
+            return d
+                .sheets
+                .first()
+                .map(|s| s.scale.factor())
+                .ok_or_else(|| "the drawing has no sheet".into());
+        }
+        let label = part.ok_or("views-at-scale takes a scale: 1:3")?;
+        return Ok(d
+            .sheets
+            .iter()
+            .flat_map(|s| &s.views)
+            .filter(|v| d.effective_scale(v.id).is_some_and(|s| s.label() == label))
+            .count() as f64);
     }
     // A section view's cutting line, by its letter (#424): `section-ax A`, `-ay`, `-bx`, `-by`
     // (its ends in the parent view's millimetres), `section-depth A` (where it cuts, along

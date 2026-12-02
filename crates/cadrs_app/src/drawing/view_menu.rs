@@ -640,6 +640,14 @@ pub fn open_view_properties(world: &mut World, id: ViewId) {
                 }
                 b.spawn(form_row(t, "view-props-scale-row", tr("drawing-scale"), lw))
                     .with_child(sc.selected(scale_selected).build(t));
+                // Any other ratio, typed (#330): it wins over the list when it reads as one.
+                b.spawn(form_row(t, "view-props-scale-custom-row", "", lw))
+                    .with_child(
+                        cadrs_ui::TextInput::new("view-props-scale-custom")
+                            .placeholder(tr("drawing-scale-custom"))
+                            .width(Val::Px(200.0))
+                            .build(t),
+                    );
                 if inherited {
                     b.spawn((
                         Name::new("view-props-inherited-hint"),
@@ -731,7 +739,15 @@ fn apply_view_properties(world: &mut World) {
     let Some((entity, dialog)) = q.iter(world).next().map(|(e, d)| (e, d.clone())) else {
         return;
     };
-    let scale = select_value(world, "view-props-scale").and_then(|i| dialog.scales.get(i).copied());
+    let typed = {
+        let mut q = world.query::<(&Name, &bevy::text::EditableText)>();
+        q.iter(world)
+            .find(|(n, _)| n.as_str() == "view-props-scale-custom-field")
+            .and_then(|(_, t)| cadrs_drawing::Scale::parse(t.value().to_string().as_str()))
+    };
+    let scale = typed.or_else(|| {
+        select_value(world, "view-props-scale").and_then(|i| dialog.scales.get(i).copied())
+    });
     let sheet = select_value(world, "view-props-sheet").and_then(|i| dialog.sheets.get(i).copied());
     if let (Some(s), Some(doc)) = (scale, world.get_resource::<ActiveDocument>())
         && let Some((_, d)) = active_drawing(doc)

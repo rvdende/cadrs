@@ -2694,6 +2694,7 @@ drawing-view-menu-remove-broken-out = Retirer la coupe locale
 drawing-view-properties-title = Propriétés de la vue : { $name }
 drawing-view-props-reference = Référence
 drawing-scale = Échelle
+drawing-scale-custom = Ou saisissez-en une, p. ex. 1:3
 drawing-view-props-inherited = Héritée de la vue parente
 drawing-sheet = Feuille
 drawing-move-view-to-sheet-title = Déplacer la vue { $name } vers une feuille

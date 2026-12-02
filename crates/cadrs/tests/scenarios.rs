@@ -2851,3 +2851,10 @@ fn scenario_sketch_snap_reported() {
     // line's ends on the grid.
     run_scenario("sketch_snap_reported");
 }
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_drawing_typed_scale() {
+    // #330: a typed scale in the Insert view card and in a view's properties.
+    run_scenario("drawing_typed_scale");
+}

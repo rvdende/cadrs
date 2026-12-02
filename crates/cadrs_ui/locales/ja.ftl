@@ -2694,6 +2694,7 @@ drawing-view-menu-remove-broken-out = 部分断面を除去
 drawing-view-properties-title = ビューのプロパティ：{ $name }
 drawing-view-props-reference = 参照
 drawing-scale = 尺度
+drawing-scale-custom = または入力（例: 1:3）
 drawing-view-props-inherited = 親ビューから継承
 drawing-sheet = シート
 drawing-move-view-to-sheet-title = ビュー{ $name }をシートへ移動

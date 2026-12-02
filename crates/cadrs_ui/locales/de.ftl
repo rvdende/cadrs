@@ -2694,6 +2694,7 @@ drawing-view-menu-remove-broken-out = Ausbruch entfernen
 drawing-view-properties-title = Ansichtseigenschaften: { $name }
 drawing-view-props-reference = Referenz
 drawing-scale = Maßstab
+drawing-scale-custom = Oder eingeben, z. B. 1:3
 drawing-view-props-inherited = Von der übergeordneten Ansicht übernommen
 drawing-sheet = Blatt
 drawing-move-view-to-sheet-title = Ansicht { $name } auf Blatt verschieben
