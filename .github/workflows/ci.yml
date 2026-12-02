@@ -267,14 +267,14 @@ jobs:
         run: cargo test --workspace --exclude cadrs_py --lib -F cadrs_kernel/cadquery
 
   # With CI_SELF_HOSTED (see the top): Kernel, Core integration tests and Build and test (Linux)
-  # as one job on the self-hosted runner, checked, its tests built and run, then the app
-  # built, all in one profile.
+  # as one job on the self-hosted runner: checked, its tests built and run, then the app built.
   #
-  # The profile is `kernel` (Cargo.toml: release optimisation, incremental, 64 codegen units),
-  # the kernel gate's, for every build here: the checks, clippy, the test binaries and the app.
-  # On GitHub's runners the core tests build in `release` and the unit tests in `dev`; here they
-  # build once, in the gate's profile, so cargo builds every dependency and our own crates once.
-  # (The unit tests then run without debug assertions, as the core tests and the gate do.)
+  # Two profiles, each thing built in one of them. `kernel` (Cargo.toml: release optimisation,
+  # incremental, 64 codegen units), the gate's, for the checks, clippy, the gate and the core
+  # integration tests, which need the optimised geometry (on GitHub's runners the core tests
+  # build in `release`, a third profile). `dev` for the unit tests, the icons' generator and the
+  # app, as on GitHub's runners: the unit tests build every crate of the workspace a second
+  # time, as its own test program, which at release optimisation took far longer.
   #
   # Each runner on that machine keeps its own build folder from run to run ($HOME/ci-target/
   # <runner>, outside the checkout, which actions/checkout cleans), so cargo builds only what a
@@ -311,16 +311,16 @@ jobs:
           cargo clippy --profile $PROFILE -p cadrs_kernel --all-targets -- -D warnings
 
       # Every test binary the steps below run, built here, so they build nothing: the kernel's
-      # tests as the gate builds them, cadrs_core's integration tests, the unit tests (in two
-      # parts, so cadrs_app is never compiled twice at once: see "Build the tests" in Build and
-      # test (Linux)) and the icons' generator.
+      # tests as the gate builds them and cadrs_core's integration tests (in `kernel`), and the
+      # unit tests (in `dev`, in two parts, so cadrs_app is never compiled twice at once: see
+      # "Build the tests" in Build and test (Linux)) and the icons' generator.
       - name: Build the tests
         run: |
           cargo test --profile $PROFILE -p cadrs_kernel --no-run
           cargo test --profile $PROFILE -p cadrs_core --tests --no-run
-          cargo test --profile $PROFILE --workspace --exclude cadrs_py --exclude 'cadrs_app_*' --lib -F cadrs_kernel/cadquery --no-run
-          cargo test --profile $PROFILE --workspace --exclude cadrs_py --lib -F cadrs_kernel/cadquery --no-run
-          cargo build --profile $PROFILE -p cadrs_icons_gen
+          cargo test --workspace --exclude cadrs_py --exclude 'cadrs_app_*' --lib -F cadrs_kernel/cadquery --no-run
+          cargo test --workspace --exclude cadrs_py --lib -F cadrs_kernel/cadquery --no-run
+          cargo build -p cadrs_icons_gen
 
       - name: Kernel fast gate (lib, conformance, smlib_booleans, validity, determinism, issue_reports)
         env:
@@ -344,17 +344,17 @@ jobs:
 
       - name: Icons up to date
         if: ${{ !cancelled() }}
-        run: cargo run -q --profile $PROFILE -p cadrs_icons_gen -- --check
+        run: cargo run -q -p cadrs_icons_gen -- --check
 
       - name: Unit tests
         if: ${{ !cancelled() }}
-        run: cargo test --profile $PROFILE --workspace --exclude cadrs_py --lib -F cadrs_kernel/cadquery
+        run: cargo test --workspace --exclude cadrs_py --lib -F cadrs_kernel/cadquery
 
       # Last, and not on pull requests: the app and everything else, with the kernel's `testkit`
       # as Build and test (Linux) builds them.
       - name: Build
         if: github.event_name != 'pull_request'
-        run: cargo build --profile $PROFILE --workspace -F cadrs_kernel/testkit
+        run: cargo build --workspace -F cadrs_kernel/testkit
 
       - name: Disk used
         if: always()
