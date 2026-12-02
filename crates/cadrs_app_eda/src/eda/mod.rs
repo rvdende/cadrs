@@ -27,16 +27,15 @@ pub mod schematic_tools;
 pub mod ui;
 
 use cadrs_ui::ShortcutKey;
-use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
-use crate::GizmoGroups;
 use bevy::camera::ScalingMode;
 use bevy::camera::visibility::RenderLayers;
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::picking::hover::HoverMap;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
+use cadrs_app::GizmoGroups;
 use cadrs_core::ElementId;
 use cadrs_core::pcb::BoardId;
 use cadrs_eda::Design;
@@ -47,114 +46,13 @@ use cadrs_ui::RenderSurface;
 use cadrs_ui::prelude::*;
 
 use crate::pcb::{PcbUi, PcbView, active_studio};
-use crate::viewport::{ActiveKind, ViewportArea, ViewportRect};
-use crate::{ActiveDocument, AppState};
+// The views' state the shared part reads too (`cadrs_app::eda_area`).
+pub use cadrs_app::eda_area::{Eda2d, EdaPointer, EdaUi, LayoutHost, Mode, PlaneHost, Subject};
+use cadrs_app::viewport::{ActiveKind, ViewportArea, ViewportRect};
+use cadrs_app::{ActiveDocument, AppState};
 
 /// The render layer the 2D views draw on.
 pub const EDA_LAYER: usize = 8;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Mode {
-    #[default]
-    Schematic,
-    Layout,
-    ThreeD,
-    /// A component's symbol editor.
-    Symbol,
-    /// A component's footprint editor.
-    Footprint,
-}
-
-/// What a view shows: a native board, or a component being edited.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Subject {
-    Board(BoardId),
-    Component(cadrs_core::pcb::ComponentId),
-}
-
-/// The board or component whose view is shown this frame, and in which mode (`None`: not a
-/// native board, or not the PCB Studio). Read by the 3D viewport to keep its hands off in 2D.
-/// The second field is set when the Layout's tools run **on a board in the 3D view** instead
-/// (a derived board's layout edited in a Part Studio): the
-/// view stays 3D and the pointer is mapped onto the board's face
-/// ([`crate::board_in_studio`]).
-#[derive(Resource, Default, Clone, Copy, Debug, PartialEq)]
-pub struct Eda2d(pub Option<(ElementId, Subject, Mode)>, pub LayoutHost);
-
-/// Where the Layout's tools work: the PCB Studio's flat
-/// view, or a board in a 3D view (a Part Studio's derived board, an assembly's board instance),
-/// the pointer mapped onto its face. Either way they commit `SetDesign` on the PCB Studio.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum LayoutHost {
-    #[default]
-    Flat,
-    Plane(PlaneHost),
-}
-
-/// A board copy in a Part Studio whose layout the Layout's tools edit: the copy, its board
-/// frame (the layout's origin and axes on its bottom face) and its thickness (mm).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PlaneHost {
-    pub target: crate::board_in_studio::BoardTarget,
-    pub frame: cadrs_sketch::PlaneFrame,
-    pub thickness: f64,
-}
-
-impl Eda2d {
-    /// A 2D view (not the 3D one) is on screen.
-    pub fn flat(&self) -> bool {
-        self.1 == LayoutHost::Flat && matches!(self.0, Some((_, _, m)) if m != Mode::ThreeD)
-    }
-
-    /// The Layout's tools run on a board in a Part Studio's 3D view.
-    pub fn plane(&self) -> Option<&PlaneHost> {
-        match &self.1 {
-            LayoutHost::Plane(h) => Some(h),
-            LayoutHost::Flat => None,
-        }
-    }
-
-    /// The shown native board: (tab, board, mode).
-    pub fn board(&self) -> Option<(ElementId, BoardId, Mode)> {
-        match self.0? {
-            (el, Subject::Board(b), m) => Some((el, b, m)),
-            _ => None,
-        }
-    }
-
-    /// The component being edited: (tab, component, mode).
-    pub fn component(&self) -> Option<(ElementId, cadrs_core::pcb::ComponentId, Mode)> {
-        match self.0? {
-            (el, Subject::Component(c), m) => Some((el, c, m)),
-            _ => None,
-        }
-    }
-}
-
-/// View state of the 2D views (not saved, not undone).
-#[derive(Resource, Default, Debug)]
-pub struct EdaUi {
-    pub modes: HashMap<(ElementId, Subject), Mode>,
-    /// Per subject and mode: the view, and whether it is still the fitted one.
-    pub views: HashMap<(ElementId, Subject, Mode), (View, bool)>,
-    /// The box each fitted schematic view was fitted to: it stays fitted to that box (as the
-    /// area resizes) while what is drawn grows, until fit (F) takes the drawing's box again.
-    fit_boxes: HashMap<(ElementId, Subject, Mode), cadrs_eda::units::Bounds>,
-    /// The component being edited in a studio (a click on it under Components); a click on a
-    /// board goes back to the board.
-    pub editing: HashMap<ElementId, cadrs_core::pcb::ComponentId>,
-    /// A right- or middle-drag in progress: where the pointer was.
-    pan_from: Option<Vec2>,
-}
-
-impl EdaUi {
-    pub fn mode(&self, el: ElementId, s: Subject) -> Mode {
-        self.modes.get(&(el, s)).copied().unwrap_or(match s {
-            Subject::Board(_) => Mode::Schematic,
-            Subject::Component(_) => Mode::Symbol,
-        })
-    }
-}
 
 /// The marker of the 2D camera.
 #[derive(Component)]
@@ -334,7 +232,7 @@ fn track_context(
     pcb: Res<PcbUi>,
     ui: Res<EdaUi>,
     editing: Res<crate::board_in_studio::BoardEditing>,
-    cache: Res<crate::parts::PartCache>,
+    cache: Res<cadrs_app::parts::PartCache>,
     mut eda: ResMut<Eda2d>,
 ) {
     let plane = doc
@@ -569,16 +467,6 @@ pub fn fit(world: &mut World) {
     };
 }
 
-/// Where the pointer is on the shown 2D view (updated by [`navigate`]).
-#[derive(Resource, Default, Clone, Copy, Debug)]
-pub struct EdaPointer {
-    /// Screen position (logical px).
-    pub screen: Vec2,
-    /// Design point under it (nm).
-    pub at: cadrs_eda::units::Pt,
-    pub over: bool,
-}
-
 /// The last left press (when, where: a second one soon after is a double-click) and where the
 /// right button went down (let go there: a right-click, not a pan).
 type Presses<'a> = (Local<'a, Option<(f64, Vec2)>>, Local<'a, Option<Vec2>>);
@@ -600,9 +488,7 @@ pub enum EdaClick {
         shift: bool,
     },
     /// A right-click (pressed and let go without panning): ends what is being drawn.
-    Secondary {
-        at: cadrs_eda::units::Pt,
-    },
+    Secondary,
 }
 
 /// Pans (right or middle drag), zooms about the pointer (wheel) and fits (F); records the
@@ -626,8 +512,8 @@ pub(crate) fn navigate(
     (mut last_press, mut right_press): Presses,
     (time, live, prefs): (
         Res<Time>,
-        Option<Res<crate::collab::live::Live>>,
-        Option<Res<crate::preferences_ui::LocalPreferences>>,
+        Option<Res<cadrs_app::collab::live::Live>>,
+        Option<Res<cadrs_app::preferences_ui::LocalPreferences>>,
     ),
     layout: Res<layout_tools::LayoutState>,
     mut ui: ResMut<EdaUi>,
@@ -644,7 +530,7 @@ pub(crate) fn navigate(
     let Some((mut view, mut fitted)) = ui.views.get(&key).copied() else {
         return;
     };
-    let over = crate::viewport::pointer_over_viewport(&hover, &q_area);
+    let over = cadrs_app::viewport::pointer_over_viewport(&hover, &q_area);
     let local = |c: Vec2| [(c.x - rect.0.min.x) as f64, (c.y - rect.0.min.y) as f64];
     let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
@@ -672,7 +558,7 @@ pub(crate) fn navigate(
                 }
                 PointerButton::Primary if over && pings => {
                     commands.queue(|world: &mut World| {
-                        crate::collab::pointers::ping(world);
+                        cadrs_app::collab::pointers::ping(world);
                     });
                 }
                 PointerButton::Primary if over => {
@@ -696,9 +582,7 @@ pub(crate) fn navigate(
                     if b == PointerButton::Secondary
                         && right_press.take().is_some_and(|p| p.distance(pos) < 4.0)
                     {
-                        clicks.write(EdaClick::Secondary {
-                            at: view.to_design_pt(local(pos)),
-                        });
+                        clicks.write(EdaClick::Secondary);
                     }
                 }
                 PointerButton::Primary if !pings => {
@@ -710,7 +594,7 @@ pub(crate) fn navigate(
                 PointerButton::Primary => {}
             },
             PointerAction::Scroll { unit, y, .. } if over => {
-                let lines = crate::preferences_ui::wheel_zoom_lines(prefs.as_deref(), unit, y);
+                let lines = cadrs_app::preferences_ui::wheel_zoom_lines(prefs.as_deref(), unit, y);
                 if lines != 0.0 {
                     view.zoom_at(local(pos), 1.2f64.powf(lines as f64));
                     fitted = false;
@@ -1227,7 +1111,7 @@ fn draw_grid_mesh(
 }
 
 /// What the window shows of `v`: its own rect and the gaps and panels around it, since the
-/// canvas runs on under the floating panels (`crate::document`).
+/// canvas runs on under the floating panels (`cadrs_app::document`).
 fn window_bounds(v: &View, rect: &ViewportRect, window: Option<Vec2>) -> Bounds {
     let Some(w) = window else {
         return v.visible();

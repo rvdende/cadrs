@@ -47,7 +47,7 @@ use cadrs_ui::{
 };
 
 use super::{CustomEdit, PcbPane, PcbUi, PcbView};
-use crate::{ActiveDocument, AppState};
+use cadrs_app::{ActiveDocument, AppState};
 
 /// The panes' width (px).
 pub const PANE_W: f32 = 360.0;
@@ -118,8 +118,8 @@ fn subject(world: &World) -> Option<Subject> {
 /// BOM's rows, so a double click's two clicks land on the same cell).
 pub fn sync_panes(world: &mut World, q_panes: &mut QueryState<Entity, With<PaneRoot>>) {
     let pane = world.resource::<PcbUi>().pane;
-    let pcb =
-        *world.resource::<crate::viewport::ActiveKind>() == crate::viewport::ActiveKind::PcbStudio;
+    let pcb = *world.resource::<cadrs_app::viewport::ActiveKind>()
+        == cadrs_app::viewport::ActiveKind::PcbStudio;
     let key = if !pcb {
         None
     } else {
@@ -170,7 +170,7 @@ pub fn sync_panes(world: &mut World, q_panes: &mut QueryState<Entity, With<PaneR
         return;
     }
     let mut q_area =
-        world.query_filtered::<(Entity, &ChildOf), With<crate::side_panel::SideDock>>();
+        world.query_filtered::<(Entity, &ChildOf), With<cadrs_app::side_panel::SideDock>>();
     let Some((area, parent)) = q_area.iter(world).next().map(|(e, c)| (e, c.parent())) else {
         return;
     };

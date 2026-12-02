@@ -38,10 +38,10 @@ pub mod view;
 
 use std::collections::{HashMap, HashSet};
 
-use crate::GizmoGroups;
 use bevy::prelude::*;
 use bevy::text::{EditableText, FontWeight};
 use bevy::ui_widgets::{Activate, observe};
+use cadrs_app::GizmoGroups;
 use cadrs_core::ElementId;
 use cadrs_core::pcb::search::{Hit, SearchState};
 use cadrs_core::pcb::{BoardId, DeleteBoard, ItemId, PartTransform, PcbStudio};
@@ -51,10 +51,10 @@ use cadrs_ui::menu::{ContextMenuAnchor, LastPointerButton};
 use cadrs_ui::prelude::*;
 use cadrs_ui::{DoubleClickable, ScriptCommand, TextSubmit, TreeToggle};
 
-use crate::viewport::{
+use cadrs_app::viewport::{
     ActiveKind, PickRequest, ViewportArea, ViewportDrag, ViewportRect, ViewportView,
 };
-use crate::{ActiveDocument, AppState};
+use cadrs_app::{ActiveDocument, AppState};
 
 /// The left panel's width in a PCB Studio (px): about a fifth of the window, as in the course.
 pub const PANEL_W: f32 = 250.0;
@@ -343,9 +343,9 @@ struct NeedsBoard;
 #[derive(Component)]
 struct SearchStep;
 
-/// The toolbar of a PCB Studio tab (built by `crate::document` for the active tab).
+/// The toolbar of a PCB Studio tab (built by `cadrs_app::document` for the active tab).
 pub fn toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
-    crate::document::feature_list_toggle(tb, t);
+    cadrs_app::document::feature_list_toggle(tb, t);
     // (`tip` is a catalog key.)
     let tool = |name: &'static str, icon: &'static str, tip: &'static str| {
         ToolButton::new(name, icon)
@@ -648,7 +648,7 @@ struct NativeComponentRow(ElementId, cadrs_core::pcb::ComponentId);
 #[derive(Resource, Default)]
 struct ComponentsOpen(HashSet<(ElementId, BoardId)>);
 
-/// The panel of a PCB Studio tab (built by `crate::document` for the active tab).
+/// The panel of a PCB Studio tab (built by `cadrs_app::document` for the active tab).
 pub fn panel(p: &mut ChildSpawnerCommands, _t: &Theme) {
     p.spawn((
         Name::new("pcb-tree"),
@@ -1137,7 +1137,7 @@ fn on_board_menu_action(
             keep_parts: link.is_some(),
             link,
         }) {
-            crate::linked::error_toast(w, e.to_string());
+            cadrs_app::linked::error_toast(w, e.to_string());
         }
     };
     match ev.item.as_str() {
@@ -1740,13 +1740,13 @@ fn run_script_commands(mut msgs: MessageReader<ScriptCommand>, mut commands: Com
             let name = name.trim().to_string();
             commands.queue(move |w: &mut World| {
                 let Some(store) = w
-                    .get_resource::<crate::DocumentStore>()
+                    .get_resource::<cadrs_app::DocumentStore>()
                     .map(|s| s.0.clone())
                 else {
                     return;
                 };
-                let now = w.resource::<crate::AppClock>().now();
-                let user = w.resource::<crate::UserProfile>().id.clone();
+                let now = w.resource::<cadrs_app::AppClock>().now();
+                let user = w.resource::<cadrs_app::UserProfile>().id.clone();
                 let Some(mut doc) = w.get_resource::<ActiveDocument>().map(|d| d.doc.clone())
                 else {
                     return;

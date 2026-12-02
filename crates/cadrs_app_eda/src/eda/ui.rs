@@ -14,8 +14,8 @@ use cadrs_ui::input::TextInputField;
 use cadrs_ui::prelude::*;
 
 use super::{Eda2d, Mode};
-use crate::ActiveDocument;
-use crate::viewport::ViewportArea;
+use cadrs_app::ActiveDocument;
+use cadrs_app::viewport::ViewportArea;
 
 /// The shown board's design (a copy to edit).
 pub fn current(world: &World) -> Option<(ElementId, BoardId, Design)> {
@@ -365,7 +365,7 @@ pub struct ToolStrip(pub Mode);
 /// (name, icon, tooltip, action) of each button, `None` for a separator.
 pub type StripSpec = &'static [Option<(&'static str, &'static str, &'static str, &'static str)>];
 
-/// While a tool strip is on the view's right edge, the panel strip (`crate::document`) sits at
+/// While a tool strip is on the view's right edge, the panel strip (`cadrs_app::document`) sits at
 /// the bottom of that edge, above the readouts, so the two make one column.
 fn lower_panel_strip(world: &mut World) {
     let mut q = world.query::<&ToolStrip>();

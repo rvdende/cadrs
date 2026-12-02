@@ -39,7 +39,7 @@ use cadrs_ui::{
 
 use cadrs_ui::i18n::{Translated, tr, tr_with};
 
-use crate::{ActiveDocument, AppClock, AppState};
+use cadrs_app::{ActiveDocument, AppClock, AppState};
 
 pub fn register(app: &mut App) {
     app.add_systems(Update, finish_syncs.run_if(in_state(AppState::Document)))
@@ -436,7 +436,7 @@ pub fn export_shown(world: &mut World, version: IdfVersion) {
     let mut board = b.board.clone();
     board.header.date = idf_date(world);
     let dir = world
-        .get_resource::<crate::ExportDirOverride>()
+        .get_resource::<cadrs_app::ExportDirOverride>()
         .and_then(|d| d.0.clone())
         .or_else(cadrs_core::export::default_dir);
     let Some(dir) = dir else {

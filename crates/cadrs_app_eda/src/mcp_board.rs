@@ -12,10 +12,25 @@ use cadrs_core::pcb::ops;
 use cadrs_core::pcb::{BoardId, SetDesign};
 use cadrs_core::{ElementId, FeatureId};
 use cadrs_eda::layer::Side;
-use cadrs_mcp::tools;
+use cadrs_mcp::{Call, tools};
 use serde_json::{Value, json};
 
-use crate::ActiveDocument;
+use cadrs_app::ActiveDocument;
+
+/// The boards' MCP calls, registered with the shared part (`cadrs_app::areas`).
+pub(crate) fn calls(world: &mut World, call: &Call) -> Option<Result<Value, String>> {
+    Some(match call {
+        Call::GetBoard(p) => get_board(world, p),
+        Call::GetBoardFit(p) => get_board_fit(world, p),
+        Call::DeriveBoard(p) => derive_board(world, p),
+        Call::CreateBoardFromSketch(p) => create_board_from_sketch(world, p),
+        Call::MoveFootprint(p) => move_footprint(world, p),
+        Call::AddFootprint(p) => add_footprint(world, p),
+        Call::RemoveFootprint(p) => remove_footprint(world, p),
+        Call::LinkOutline(p) => link_outline(world, p),
+        _ => return None,
+    })
+}
 
 fn doc(world: &World) -> Result<&ActiveDocument, String> {
     world
@@ -89,12 +104,12 @@ fn edit(
     report(world, (el, id))
 }
 
-pub fn get_board(world: &mut World, p: &tools::BoardName) -> Result<Value, String> {
+fn get_board(world: &mut World, p: &tools::BoardName) -> Result<Value, String> {
     let b = board(world, p)?;
     report(world, b)
 }
 
-pub fn get_board_fit(world: &mut World, p: &tools::BoardFit) -> Result<Value, String> {
+fn get_board_fit(world: &mut World, p: &tools::BoardFit) -> Result<Value, String> {
     let (pcb, id) = board(world, &p.board)?;
     let ps = studio(world, p.part_studio.as_deref())?;
     let d = &doc(world)?.doc;
@@ -182,7 +197,7 @@ fn seat(s: Option<&str>) -> Result<BoardSeat, String> {
     }
 }
 
-pub fn derive_board(world: &mut World, p: &tools::DeriveBoard) -> Result<Value, String> {
+fn derive_board(world: &mut World, p: &tools::DeriveBoard) -> Result<Value, String> {
     let (pcb, id) = board(world, &p.board)?;
     let ps = studio(world, p.part_studio.as_deref())?;
     let location = p
@@ -216,7 +231,7 @@ pub fn derive_board(world: &mut World, p: &tools::DeriveBoard) -> Result<Value, 
     };
     let doc_now = doc(world)?.doc.clone();
     let got = {
-        let mut res = crate::linked::resolver(world);
+        let mut res = cadrs_app::linked::resolver(world);
         cadrs_core::derived::resolve(&mut res.0, &doc_now, None, d, r).map_err(|e| e.to_string())?
     };
     let mut derived = got.derived;
@@ -259,7 +274,7 @@ pub fn derive_board(world: &mut World, p: &tools::DeriveBoard) -> Result<Value, 
     }))
 }
 
-pub fn create_board_from_sketch(
+fn create_board_from_sketch(
     world: &mut World,
     p: &tools::CreateBoardFromSketch,
 ) -> Result<Value, String> {
@@ -321,7 +336,7 @@ fn side(s: Option<&str>) -> Result<Option<Side>, String> {
     }
 }
 
-pub fn move_footprint(world: &mut World, p: &tools::MoveFootprint) -> Result<Value, String> {
+fn move_footprint(world: &mut World, p: &tools::MoveFootprint) -> Result<Value, String> {
     let at = match (p.x, p.y) {
         (Some(x), Some(y)) => Some([x, y]),
         (None, None) => None,
@@ -404,7 +419,7 @@ pub fn move_footprint(world: &mut World, p: &tools::MoveFootprint) -> Result<Val
     })
 }
 
-pub fn add_footprint(world: &mut World, p: &tools::AddFootprint) -> Result<Value, String> {
+fn add_footprint(world: &mut World, p: &tools::AddFootprint) -> Result<Value, String> {
     let nets: Vec<(String, String)> = p.nets.iter().map(|(a, b)| (a.clone(), b.clone())).collect();
     let (from, r, v, at) = (
         p.copy_of.clone(),
@@ -417,7 +432,7 @@ pub fn add_footprint(world: &mut World, p: &tools::AddFootprint) -> Result<Value
     })
 }
 
-pub fn remove_footprint(world: &mut World, p: &tools::RemoveFootprint) -> Result<Value, String> {
+fn remove_footprint(world: &mut World, p: &tools::RemoveFootprint) -> Result<Value, String> {
     let r = p.reference.clone();
     edit(
         world,
@@ -427,7 +442,7 @@ pub fn remove_footprint(world: &mut World, p: &tools::RemoveFootprint) -> Result
     )
 }
 
-pub fn link_outline(world: &mut World, p: &tools::LinkOutline) -> Result<Value, String> {
+fn link_outline(world: &mut World, p: &tools::LinkOutline) -> Result<Value, String> {
     let (pcb, id) = board(world, &p.board)?;
     let Some(sketch_name) = &p.sketch else {
         execute(
@@ -472,7 +487,7 @@ mod tests {
     /// A world with the mains-sensor sample open on its Enclosure tab.
     fn world() -> World {
         let mut w = World::new();
-        w.insert_resource(crate::DocumentStore(cadrs_core::Store::new(
+        w.insert_resource(cadrs_app::DocumentStore(cadrs_core::Store::new(
             std::env::temp_dir().join("cadrs-mcp-board-tests"),
         )));
         let mut d = ActiveDocument::new(pe::document().unwrap());

@@ -84,9 +84,9 @@ pub fn run() -> AppExit {
     app.insert_resource(DocumentStore(Store::new(DOCUMENTS)))
         .insert_resource(ExportDirOverride(Some(DOWNLOADS.into())))
         .insert_resource(cadrs_ui::file_picker::NativeFileDialogs(true))
-        .insert_resource(cadrs_app::eda::libraries::UserLibraries::load(Some(
-            PathBuf::from(LIBRARIES),
-        )));
+        .insert_resource(cadrs_app_eda::UserLibraries::load(Some(PathBuf::from(
+            LIBRARIES,
+        ))));
     if quick_start() {
         app.insert_resource(cadrs_app::QuickStart);
     }

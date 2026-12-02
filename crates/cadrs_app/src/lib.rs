@@ -16,8 +16,6 @@ pub mod applied_dialog;
 pub mod areas;
 pub mod assembly;
 pub mod awake;
-pub mod board_fit;
-pub mod board_in_studio;
 pub mod boolean;
 pub mod camera;
 pub mod change_preview;
@@ -42,7 +40,7 @@ pub mod draft_ui;
 pub mod drawing_area;
 pub mod drawing_sections;
 pub mod drop_import;
-pub mod eda;
+pub mod eda_area;
 pub mod export_dialog;
 pub mod export_image;
 pub mod extrude;
@@ -87,8 +85,6 @@ pub mod mcp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp_assembly;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod mcp_board;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod mcp_button;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp_config;
@@ -115,7 +111,6 @@ pub mod parts;
 pub mod parts_list;
 pub mod pattern;
 pub mod pattern_dialog;
-pub mod pcb;
 pub mod picture;
 pub mod plane_display;
 mod preferences_dialog;
@@ -1110,12 +1105,8 @@ impl Plugin for CadrsAppPlugin {
                 linked_session::LinkedSessionPlugin,
                 move_document::MoveDocumentPlugin,
                 derived_ui::DerivedPlugin,
-                board_in_studio::BoardInStudioPlugin,
-                board_fit::BoardFitPlugin,
             ))
             .add_plugins((
-                pcb::PcbPlugin,
-                eda::EdaPlugin,
                 measure::MeasurePlugin,
                 view_options::ViewOptionsPlugin,
                 section_view::SectionViewPlugin,
@@ -1166,6 +1157,11 @@ impl Plugin for CadrsAppPlugin {
             .init_resource::<ExportDirOverride>()
             .init_resource::<areas::Areas>()
             .init_resource::<drawing_area::DrawingShown>()
+            .init_resource::<eda_area::Eda2d>()
+            .init_resource::<eda_area::EdaUi>()
+            .init_resource::<eda_area::EdaPointer>()
+            .init_resource::<eda_area::EdaShown>()
+            .init_resource::<eda_area::BoardEditing>()
             // A long menu that has to be capped keeps clear of the tab strip (Final part 3:
             // `course_asm_triad` 08, `course_asm_std_bulk_edit` 02).
             .insert_resource(cadrs_ui::menu::MenuInsets {

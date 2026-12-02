@@ -45,7 +45,7 @@ use cadrs_ui::i18n::{tr, tr_with};
 
 use super::ui::{self, StripAction};
 use super::{EdaClick, EdaPointer, Mode, Preview, SceneInputs};
-use crate::AppState;
+use cadrs_app::AppState;
 
 // The tooltips are catalog keys ([`ui::sync_strip`] translates them).
 const STRIP: ui::StripSpec = &[
@@ -542,7 +542,7 @@ fn linked_outline(w: &World) -> Vec<uuid::Uuid> {
     let Some((el, b, _)) = w.resource::<super::Eda2d>().board() else {
         return vec![];
     };
-    let doc = w.resource::<crate::ActiveDocument>();
+    let doc = w.resource::<cadrs_app::ActiveDocument>();
     doc.doc
         .element(el)
         .and_then(|e| e.pcb())
@@ -557,7 +557,7 @@ fn outline_link_note(w: &World) -> String {
     let Some((el, b, _)) = w.resource::<super::Eda2d>().board() else {
         return String::new();
     };
-    let doc = &w.resource::<crate::ActiveDocument>().doc;
+    let doc = &w.resource::<cadrs_app::ActiveDocument>().doc;
     let Some(link) = doc
         .element(el)
         .and_then(|e| e.pcb())
@@ -599,7 +599,7 @@ fn board_of(w: &World) -> Option<Design> {
 /// A footprint of the shown board as stored (a copy of it alone).
 fn board_of_footprint(w: &World, fp: uuid::Uuid) -> Option<cadrs_eda::board::PlacedFootprint> {
     let (el, b, _) = w.resource::<super::Eda2d>().board()?;
-    super::design(w.resource::<crate::ActiveDocument>(), el, b)?
+    super::design(w.resource::<cadrs_app::ActiveDocument>(), el, b)?
         .board
         .footprints
         .iter()
@@ -675,7 +675,7 @@ fn on_click(mut reader: MessageReader<EdaClick>, mut commands: Commands) {
                 EdaClick::Press { at, shift, .. } => press(world, at, shift),
                 EdaClick::Double { at, shift } => double(world, at, shift),
                 EdaClick::Release { at } => release(world, at),
-                EdaClick::Secondary { .. } => {
+                EdaClick::Secondary => {
                     finish_drawing(world);
                 }
             }
@@ -1502,7 +1502,7 @@ fn follow_pointer(world: &mut World, mut last: Local<Option<Pt>>, mut base: Loca
         .board()
         .and_then(|(el, b, _)| {
             world
-                .resource::<crate::ActiveDocument>()
+                .resource::<cadrs_app::ActiveDocument>()
                 .doc
                 .element(el)?
                 .pcb()?
@@ -1690,7 +1690,10 @@ fn track_hover(world: &mut World, mut last: Local<Option<(Pt, usize)>>) {
     let at = world.resource::<EdaPointer>().at;
     let key = (
         at,
-        world.resource::<crate::ActiveDocument>().history.undo_len(),
+        world
+            .resource::<cadrs_app::ActiveDocument>()
+            .history
+            .undo_len(),
     );
     if *last == Some(key) {
         return;
@@ -1703,7 +1706,7 @@ fn track_hover(world: &mut World, mut last: Local<Option<(Pt, usize)>>) {
     let Some((el, b, _)) = world.resource::<super::Eda2d>().board() else {
         return;
     };
-    let Some(d) = super::design(world.resource::<crate::ActiveDocument>(), el, b) else {
+    let Some(d) = super::design(world.resource::<cadrs_app::ActiveDocument>(), el, b) else {
         return;
     };
     let corner = if over {
@@ -1750,7 +1753,8 @@ fn preview_box(world: &mut World, mut last: Local<Option<(Pt, Pt)>>) {
                 Some(k) => k,
                 None => return,
             };
-            let Some(d) = super::design(world.resource::<crate::ActiveDocument>(), el, b) else {
+            let Some(d) = super::design(world.resource::<cadrs_app::ActiveDocument>(), el, b)
+            else {
                 return;
             };
             be::box_select(&d.board, box_of(start, at), at.x < start.x)
@@ -1773,8 +1777,8 @@ fn draw_box(
     eda: Res<super::Eda2d>,
     ui_state: Res<super::EdaUi>,
     pointer: Res<EdaPointer>,
-    rect: Res<crate::viewport::ViewportRect>,
-    q_area: Query<Entity, With<crate::viewport::ViewportArea>>,
+    rect: Res<cadrs_app::viewport::ViewportRect>,
+    q_area: Query<Entity, With<cadrs_app::viewport::ViewportArea>>,
     mut boxes: cadrs_ui::selection_box::Boxes,
     mut commands: Commands,
 ) {

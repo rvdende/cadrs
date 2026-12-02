@@ -135,3 +135,41 @@ Eleven scenarios fail on this branch, all assembly and revolve ones whose parts 
 (`course_asm_*`, `course_ps7_revolve_types`, `course_tips_scale`, `issue389_mate_limits_reversed`);
 the two tried fail the same way on main at 3f85a048.
 
+
+## Measured, piece 3 (`eda` and `pcb`)
+
+One crate, `cadrs_app_eda`, not two: `eda` and `pcb` use each other throughout, and
+`board_in_studio` and `board_fit` (boards in Part Studios and assemblies) use both. With
+`mcp_board` that is 24k lines; `cadrs_app` has 236k left. Measured as before
+(`fix/eda-before.txt`, `fix/eda-after.txt`). Seconds.
+
+| file changed | before | after | what is rebuilt after |
+|---|---:|---:|---|
+| `eda/ui.rs` | 11.6 | **4.1** | cadrs_app_eda 1.6, link 2.0 |
+| `pcb/panes.rs` | 11.3 | **5.3** | cadrs_app_eda 1.6, link 2.8 |
+| `cadrs_app/src/transform_ui.rs` | 11.3 | 11.8 | cadrs_app 9.2, the three areas 1.2–1.8, link 2.0 |
+
+The last row was 25.1 and 19.9 s in two earlier runs with the machine's load average about 10;
+11.8 s is the run on a quiet machine. An edit in the PCB Studio or the boards' views is two
+to three times faster. An edit in the shared part costs what it did.
+
+What the rest of the app read or called in them, and what it does now:
+
+| the shared part's | read or called | now |
+|---|---|---|
+| `viewport`, `assembly`, `collab::pointers`, `rename_key`, `spacemouse`, … | `Eda2d`, `EdaUi`, `EdaPointer`, `Mode`, `Subject`, `PlaneHost` | moved down to `eda_area` (state, no behaviour; the area keeps them) |
+| `assembly`, `derived_ui`, `document` | `board_in_studio`'s `instance_board`, `board_of_occurrence`, `boards_inside`, `set_view`, `BoardEditing`, `BoardTarget` | moved down to `eda_area` (they only read or change the document) |
+| `document` (Feature list's board items), `assembly::menu` (Edit layout, Show layout) | `begin_edit`, `create_from_sketch`, `unlink_outline`, `link_outline_menu`, `pcb::show_board`, `eda::set_mode_of` | `eda_area::EdaCalls` |
+| `document` (the PCB Studio's toolbar and panel), `assembly::list` (its width) | `pcb::toolbar`, `pcb::panel`, `pcb::PANEL_W` | `areas::TabArea` |
+| `viewport` (F flips a selected footprint; Align's pick; zoom to fit on a board) | `LayoutState`, `FitState`, `PcbScene` | `eda_area::EdaShown`, which the area keeps up to date; `EdaCalls::fit_points` |
+| `collab::presence` (what someone is doing, drawing, has selected) | `SchState`, `LayoutState` | `eda_area::Presence` |
+| `thumbnail` (a board's thumbnail) | `pcb::view`, `eda::design` | `eda_area::BoardThumbnail` |
+| `script` (`board …`, `pcb-…`, `eda-…` steps) | `board_in_studio::script`, `is_script_command` | `areas::Steps` |
+| `mcp` (the board tools) | `mcp_board` | `areas::McpCalls` |
+| `collab::comments`, `share_dialog`, `preferences_dialog` | `pcb::dialogs::set_text` | `cadrs_ui::input::set_field_text` |
+
+`cadrs_app`'s `kicad` and `easyeda` features went with the code that used them: they are
+`cadrs_app_eda`'s now, and the other areas depend on plain `cadrs_app`.
+
+With the area's modules private, four unused things showed up: `PcbManip::dragging`,
+`Online::busy`, `PcbBodyMesh::name` and `EdaClick::Secondary`'s point. They are gone.

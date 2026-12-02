@@ -57,12 +57,6 @@ pub struct Online {
     then_accept: bool,
 }
 
-impl Online {
-    pub fn busy(&self) -> bool {
-        self.search.is_some() || self.import.is_some()
-    }
-}
-
 pub fn register(app: &mut App) {
     let fixtures = std::env::var_os("CADRS_LCSC_FIXTURES")
         .filter(|d| !d.is_empty())

@@ -30,8 +30,8 @@
 
 use std::hash::{Hash, Hasher};
 
-use crate::GizmoGroups;
 use bevy::prelude::*;
+use cadrs_app::GizmoGroups;
 use cadrs_core::pcb::fit::{self, Entity as FitEntity};
 use cadrs_core::{PartId, Solid};
 use cadrs_eda::poly::Region;
@@ -39,9 +39,9 @@ use cadrs_eda::units::Pt;
 use cadrs_sketch::PlaneFrame;
 use cadrs_ui::i18n::{tr, tr_with};
 
-use crate::AppState;
 use crate::board_in_studio::{LIFT, component_parts};
-use crate::parts::PartCache;
+use cadrs_app::AppState;
+use cadrs_app::parts::PartCache;
 
 pub struct BoardFitPlugin;
 
@@ -62,7 +62,7 @@ impl Plugin for BoardFitPlugin {
                 Update,
                 (room, draw_fit, sync_labels)
                     .chain()
-                    .after(crate::parts::PartsSet)
+                    .after(cadrs_app::parts::PartsSet)
                     .run_if(in_state(AppState::Document)),
             )
             .add_systems(
@@ -183,13 +183,13 @@ fn sync_ghosts(
     eda: Res<crate::eda::Eda2d>,
     cache: Res<PartCache>,
     state: Res<FitState>,
-    mut ghosts: ResMut<crate::parts::PartGhosts>,
+    mut ghosts: ResMut<cadrs_app::parts::PartGhosts>,
     mut had: Local<bool>,
 ) {
     let Some(host) = eda.plane().copied() else {
         if *had {
             *had = false;
-            *ghosts = crate::parts::PartGhosts::default();
+            *ghosts = cadrs_app::parts::PartGhosts::default();
         }
         return;
     };
@@ -199,7 +199,7 @@ fn sync_ghosts(
         .get(&host.target.feature)
         .map(|o| component_parts(o, host.target.copy))
         .unwrap_or_default();
-    let want = crate::parts::PartGhosts {
+    let want = cadrs_app::parts::PartGhosts {
         parts: if state.solid { vec![] } else { comps },
         faces: vec![],
         alpha: if state.context_alpha < 1.0 {
@@ -326,7 +326,7 @@ fn snap_move(world: &mut World) {
             .exact = None;
         return;
     };
-    let Some(fp) = crate::derived_ui::derived_board_ref(world, host.target.feature)
+    let Some(fp) = cadrs_app::derived_ui::derived_board_ref(world, host.target.feature)
         .and_then(|b| b.layout.footprints.iter().find(|f| f.id == m.fp).cloned())
     else {
         return;
@@ -420,7 +420,9 @@ fn snap_move(world: &mut World) {
                 );
                 // The parts around, and the other footprints' courtyards on its side.
                 let mut edges = st.context.around.clone();
-                if let Some(b) = crate::derived_ui::derived_board_ref(world, host.target.feature) {
+                if let Some(b) =
+                    cadrs_app::derived_ui::derived_board_ref(world, host.target.feature)
+                {
                     for f in b
                         .layout
                         .footprints
@@ -681,8 +683,8 @@ struct FitLabel(usize);
 /// Keeps a label at the middle of each room line ("4.20 mm") and "In the way" at the part.
 fn sync_labels(world: &mut World, q: &mut QueryState<(Entity, &FitLabel)>) {
     let state = world.resource::<FitState>().clone();
-    let view = world.resource::<crate::viewport::ViewportView>().view;
-    let rect = *world.resource::<crate::viewport::ViewportRect>();
+    let view = world.resource::<cadrs_app::viewport::ViewportView>().view;
+    let rect = *world.resource::<cadrs_app::viewport::ViewportRect>();
     // (index, text, screen position, colour)
     let mut want: Vec<(usize, String, Vec2, Color)> = vec![];
     if let (Some(room), Some(_)) = (&state.room, state.context.frame) {
@@ -853,8 +855,8 @@ pub fn align_prompt(state: &FitState) -> Option<String> {
 
 /// The entity a pick is, for Align: a planar face's plane, a round face's axis, a circular
 /// edge's axis (its centre, square to its plane), another edge's middle, a vertex.
-fn entity_of(part: &cadrs_core::Part, pick: &crate::viewport::Pick) -> Option<FitEntity> {
-    use crate::viewport::Pick;
+fn entity_of(part: &cadrs_core::Part, pick: &cadrs_app::viewport::Pick) -> Option<FitEntity> {
+    use cadrs_app::viewport::Pick;
     match pick {
         Pick::Face(_, f) => {
             let face = part.solid.face(f)?;
@@ -894,7 +896,7 @@ pub fn align_press(world: &mut World, offset: Vec2) -> bool {
     let Some(host) = world.resource::<crate::eda::Eda2d>().plane().copied() else {
         return false;
     };
-    let view = world.resource::<crate::viewport::ViewportView>().view;
+    let view = world.resource::<cadrs_app::viewport::ViewportView>().view;
     // The target can be an axis mark of the parts around (a pin under the board).
     if let AlignStep::To(fp, from) = step {
         let c = world.resource::<FitState>().context.clone();
@@ -910,17 +912,17 @@ pub fn align_press(world: &mut World, offset: Vec2) -> bool {
     }
     // (The target can also be a mate connector: its Z axis or the plane it is normal to.)
     let to = matches!(step, AlignStep::To(..));
-    let filter = crate::parts::PickFilter {
+    let filter = cadrs_app::parts::PickFilter {
         faces: true,
         edges: true,
         connectors: to,
-        ..crate::parts::PickFilter::none()
+        ..cadrs_app::parts::PickFilter::none()
     };
     let cache = world.resource::<PartCache>();
-    let Some(pick) = crate::parts::pick_scene(cache, &view, offset, filter) else {
+    let Some(pick) = cadrs_app::parts::pick_scene(cache, &view, offset, filter) else {
         return true;
     };
-    if let (crate::viewport::Pick::Feature(id), AlignStep::To(fp, from)) = (&pick, step)
+    if let (cadrs_app::viewport::Pick::Feature(id), AlignStep::To(fp, from)) = (&pick, step)
         && let Some(c) = cache.connectors.get(id).copied()
     {
         finish_align(
@@ -933,9 +935,9 @@ pub fn align_press(world: &mut World, offset: Vec2) -> bool {
         return true;
     }
     let part_id = match pick {
-        crate::viewport::Pick::Face(p, _)
-        | crate::viewport::Pick::Edge(p, _)
-        | crate::viewport::Pick::Vertex(p, _) => p,
+        cadrs_app::viewport::Pick::Face(p, _)
+        | cadrs_app::viewport::Pick::Edge(p, _)
+        | cadrs_app::viewport::Pick::Vertex(p, _) => p,
         _ => return true,
     };
     let Some(part) = cache.part(part_id).cloned() else {
@@ -978,7 +980,7 @@ fn finish_align(
     to: FitEntity,
 ) {
     world.resource_mut::<FitState>().align = AlignStep::Off;
-    let Some(pivot) = crate::derived_ui::derived_board_ref(world, host.target.feature)
+    let Some(pivot) = cadrs_app::derived_ui::derived_board_ref(world, host.target.feature)
         .and_then(|b| b.layout.footprints.iter().find(|f| f.id == fp))
         .map(|f| cadrs_core::pcb::frames::layout_to_board(f.placement.at))
     else {
@@ -1015,7 +1017,7 @@ fn finish_align(
             ],
         ));
     }
-    if let Some(b) = crate::derived_ui::derived_board_ref(world, host.target.feature) {
+    if let Some(b) = cadrs_app::derived_ui::derived_board_ref(world, host.target.feature) {
         use cadrs_eda::drc::Rule;
         let report = cadrs_eda::drc::check(&b.layout);
         // Its items: "J5" (a courtyard) or "PTH pad 1 [/NEUTRAL] of J5" (copper).
@@ -1061,7 +1063,7 @@ fn finish_align(
 }
 
 fn footprint_reference(world: &World, feature: cadrs_core::FeatureId, fp: uuid::Uuid) -> String {
-    crate::derived_ui::derived_board_ref(world, feature)
+    cadrs_app::derived_ui::derived_board_ref(world, feature)
         .and_then(|b| {
             b.layout
                 .footprints
@@ -1121,8 +1123,8 @@ pub fn keepouts_from_parts(world: &mut World) {
         return;
     };
     let c = world.resource::<FitState>().context.clone();
-    let Some(layout) =
-        crate::derived_ui::derived_board_ref(world, host.target.feature).map(|b| b.layout.clone())
+    let Some(layout) = cadrs_app::derived_ui::derived_board_ref(world, host.target.feature)
+        .map(|b| b.layout.clone())
     else {
         return;
     };

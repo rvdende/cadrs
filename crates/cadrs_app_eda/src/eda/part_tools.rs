@@ -28,7 +28,7 @@ use cadrs_ui::i18n::{tr, tr_with};
 
 use super::ui::{self, StripAction};
 use super::{EdaClick, EdaPointer, Mode, Preview, SceneInputs};
-use crate::{ActiveDocument, AppState};
+use cadrs_app::{ActiveDocument, AppState};
 
 // The tooltips are catalog keys ([`ui::sync_strip`] translates them).
 const SYMBOL_STRIP: ui::StripSpec = &[
@@ -329,7 +329,7 @@ fn on_click(mut reader: MessageReader<EdaClick>, mut commands: Commands) {
             match c {
                 EdaClick::Press { at, shift, .. } => press(world, m, at, shift),
                 EdaClick::Double { at, .. } => double(world, m, at),
-                EdaClick::Release { .. } | EdaClick::Secondary { .. } => {}
+                EdaClick::Release { .. } | EdaClick::Secondary => {}
             }
         }
     });

@@ -31,7 +31,7 @@ use cadrs_ui::i18n::{Translated, tr, tr_with};
 
 use super::part_tools::{commit, current};
 use super::ui;
-use crate::AppState;
+use cadrs_app::AppState;
 
 #[derive(Component)]
 struct PartDialog;

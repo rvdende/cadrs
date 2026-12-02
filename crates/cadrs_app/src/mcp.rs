@@ -389,14 +389,15 @@ pub(crate) fn run(world: &mut World, call: &Call) -> Result<Value, String> {
         Call::JogMachine(p) => crate::mcp_machine::jog_machine(world, p),
         // The CAM Studio's calls are its area's (`crate::areas`).
         Call::GetCam(_) | Call::SetCamMachine(_) => area_call(world, call),
-        Call::GetBoard(p) => crate::mcp_board::get_board(world, p),
-        Call::GetBoardFit(p) => crate::mcp_board::get_board_fit(world, p),
-        Call::DeriveBoard(p) => crate::mcp_board::derive_board(world, p),
-        Call::CreateBoardFromSketch(p) => crate::mcp_board::create_board_from_sketch(world, p),
-        Call::MoveFootprint(p) => crate::mcp_board::move_footprint(world, p),
-        Call::AddFootprint(p) => crate::mcp_board::add_footprint(world, p),
-        Call::RemoveFootprint(p) => crate::mcp_board::remove_footprint(world, p),
-        Call::LinkOutline(p) => crate::mcp_board::link_outline(world, p),
+        // The boards' calls are the PCB Studio area's (`cadrs_app_eda`).
+        Call::GetBoard(_)
+        | Call::GetBoardFit(_)
+        | Call::DeriveBoard(_)
+        | Call::CreateBoardFromSketch(_)
+        | Call::MoveFootprint(_)
+        | Call::AddFootprint(_)
+        | Call::RemoveFootprint(_)
+        | Call::LinkOutline(_) => area_call(world, call),
         Call::GetConfiguration(p) => crate::mcp_config::get_configuration(world, p),
         Call::SetConfiguration(p) => crate::mcp_config::set_configuration(world, p),
         Call::SetActiveConfiguration(p) => crate::mcp_config::set_active_configuration(world, p),

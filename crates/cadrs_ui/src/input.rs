@@ -878,6 +878,15 @@ fn apply_caret_blink(
     }
 }
 
+/// Replaces the text of the text field whose editable text is named `name`.
+pub fn set_field_text(world: &mut World, name: &str, value: &str) {
+    let mut q = world.query_filtered::<(&Name, &mut EditableText), With<TextInputField>>();
+    if let Some((_, mut t)) = q.iter_mut(world).find(|(n, _)| n.as_str() == name) {
+        t.queue_edit(TextEdit::SelectAll);
+        t.queue_edit(TextEdit::Insert(value.to_string().into()));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::chip_runs;

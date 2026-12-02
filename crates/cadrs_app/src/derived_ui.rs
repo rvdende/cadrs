@@ -2237,7 +2237,7 @@ pub fn on_board_view_segment(
     commands.queue(move |w: &mut World| {
         let now = derived_board_ref(w, f).map(|b| b.options.view);
         if now.is_some_and(|v| v != view) {
-            crate::board_in_studio::set_view(w, f, view);
+            crate::eda_area::set_view(w, f, view);
         }
     });
 }
@@ -2270,7 +2270,7 @@ pub fn toggle_child(world: &mut World, child: DerivedChild) {
             let layout = derived_in_active(world, f)
                 .and_then(|d| d.board)
                 .is_some_and(|b| b.options.view == BoardView::Layout);
-            crate::board_in_studio::set_view(
+            crate::eda_area::set_view(
                 world,
                 f,
                 if layout {
@@ -2357,7 +2357,7 @@ pub fn derived_ref(world: &World, feature: FeatureId) -> Option<&DerivedFeature>
     let el = doc.active_element()?;
     // (An assembly's board instance: its board as its PCB Studio derives it.)
     cadrs_core::derived::derived_of(&doc.doc, el.id, feature)
-        .or_else(|| crate::board_in_studio::instance_board(doc, feature).map(|(_, _, d)| d))
+        .or_else(|| crate::eda_area::instance_board(doc, feature).map(|(_, _, d)| d))
 }
 
 /// The derived board of the Derived feature `feature` in the shown Part Studio.

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 use cadrs_core::pcb::AddBoard;
 
-use crate::ActiveDocument;
+use cadrs_app::ActiveDocument;
 
 /// The file extensions Import ECAD files offers for KiCad.
 pub const EXTENSIONS: [&str; 3] = ["kicad_pro", "kicad_pcb", "kicad_sch"];

@@ -398,7 +398,7 @@ fn deactivate_outside_documents(mut q: Query<&mut Camera, With<DrawingCamera>>) 
 #[allow(clippy::type_complexity)]
 fn sync_drawing_chrome(
     kind: Res<ActiveKind>,
-    eda2d: Res<cadrs_app::eda::Eda2d>,
+    eda2d: Res<cadrs_app::eda_area::Eda2d>,
     mut q_cam: Query<&mut Camera, With<DrawingCamera>>,
     mut q_nodes: ParamSet<(
         Query<(&Name, &mut Node, &mut Visibility)>,
@@ -406,7 +406,7 @@ fn sync_drawing_chrome(
     )>,
 ) {
     let drawing = *kind == ActiveKind::Drawing;
-    // A native board's Schematic or Layout view is flat too (`cadrs_app::eda`, its own camera).
+    // A native board's Schematic or Layout view is flat too (`cadrs_app_eda`, its own camera).
     let flat2d = eda2d.flat();
     for mut cam in &mut q_cam {
         if cam.is_active != drawing {

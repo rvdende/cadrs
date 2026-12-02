@@ -22,10 +22,10 @@ use cadrs_core::pcb::PartTransform;
 use nalgebra::{Matrix3, Point3, Vector3};
 
 use super::{PcbPane, PcbUi, PcbView};
-use crate::assembly::ViewportGrab;
-use crate::assembly::triad::{TriadGizmos, TriadHaloGizmos};
-use crate::viewport::{ActiveKind, ViewportArea, ViewportRect, ViewportView};
-use crate::{ActiveDocument, AppState};
+use cadrs_app::assembly::ViewportGrab;
+use cadrs_app::assembly::triad::{TriadGizmos, TriadHaloGizmos};
+use cadrs_app::viewport::{ActiveKind, ViewportArea, ViewportRect, ViewportView};
+use cadrs_app::{ActiveDocument, AppState};
 
 pub fn register(app: &mut App) {
     app.init_resource::<PcbManip>().add_systems(
@@ -89,13 +89,6 @@ pub struct PcbManip {
     pub frame: Option<ManipFrame>,
     pub hover: Option<ManipHandle>,
     drag: Option<ManipDrag>,
-}
-
-impl PcbManip {
-    /// True while a handle is dragged.
-    pub fn dragging(&self) -> bool {
-        self.drag.is_some()
-    }
 }
 
 fn v3(v: Vector3<f64>) -> Vec3 {
@@ -202,7 +195,7 @@ struct Screen {
     rings: [Vec2; 3],
 }
 
-fn screen(view: &crate::camera::ViewState, rect: &ViewportRect, f: &ManipFrame) -> Screen {
+fn screen(view: &cadrs_app::camera::ViewState, rect: &ViewportRect, f: &ManipFrame) -> Screen {
     let s = view.scale;
     let to = |p: Vec3| rect.to_screen(view.project(p));
     let o = f.origin;
@@ -246,7 +239,7 @@ fn manip_pointer(
     mut inputs: MessageReader<PointerInput>,
     view: Res<ViewportView>,
     rect: Res<ViewportRect>,
-    vdrag: Res<crate::viewport::ViewportDrag>,
+    vdrag: Res<cadrs_app::viewport::ViewportDrag>,
     mut manip: ResMut<PcbManip>,
     mut ui: ResMut<PcbUi>,
     mut grab: ResMut<ViewportGrab>,
@@ -274,7 +267,7 @@ fn manip_pointer(
         match input.action {
             PointerAction::Press(PointerButton::Primary) => {
                 // A press over a pane, menu or dialog on top of the view isn't the handle's.
-                if !crate::viewport::pointer_over_viewport(&hover_map, &q_area) {
+                if !cadrs_app::viewport::pointer_over_viewport(&hover_map, &q_area) {
                     continue;
                 }
                 let Some(h) = hit(&sc, pos) else { continue };
@@ -315,7 +308,7 @@ fn manip_pointer(
                 match d.handle {
                     ManipHandle::Arrow(i) => {
                         let along = (pos - d.start).dot(d.dir_px.normalize()) / d.dir_px.length();
-                        let step = crate::extrude::snap_step(d.dir_px.length());
+                        let step = cadrs_app::extrude::snap_step(d.dir_px.length());
                         let v = ((d.from.translate[i] + along as f64) / step).round() * step;
                         t.translate[i] = (v * 1e6).round() / 1e6 + 0.0;
                     }

@@ -21,7 +21,7 @@
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
-use bevy::text::{EditableText, FontWeight, TextEdit};
+use bevy::text::FontWeight;
 use bevy::ui_widgets::{Activate, observe};
 use cadrs_core::ElementId;
 use cadrs_core::history_log::VersionId;
@@ -31,7 +31,6 @@ use cadrs_core::pcb::{
     PartTransform, PcbSettings, Representation, SetPcbSettings, SetRepresentation,
 };
 use cadrs_ui::file_picker::{FilePicked, FilesPicked, open_files_picker};
-use cadrs_ui::input::TextInputField;
 use cadrs_ui::{
     Button, Dialog, DialogClose, ListItem, Notification, PathField, PathFieldBrowse, Select,
     SelectChange, Theme, set_path_field_display, show_notification,
@@ -39,7 +38,7 @@ use cadrs_ui::{
 
 use cadrs_ui::i18n::{Translated, tr, tr_with};
 
-use crate::{ActiveDocument, AppClock, AppState, DocumentStore, UserProfile};
+use cadrs_app::{ActiveDocument, AppClock, AppState, DocumentStore, UserProfile};
 
 /// The dialogs' state.
 #[derive(Resource, Default, Debug)]
@@ -70,11 +69,7 @@ struct HelpDialog;
 
 /// Replaces the text of the text field whose editable text is named `name`.
 pub fn set_text(world: &mut World, name: &str, value: &str) {
-    let mut q = world.query_filtered::<(&Name, &mut EditableText), With<TextInputField>>();
-    if let Some((_, mut t)) = q.iter_mut(world).find(|(n, _)| n.as_str() == name) {
-        t.queue_edit(TextEdit::SelectAll);
-        t.queue_edit(TextEdit::Insert(value.to_string().into()));
-    }
+    cadrs_ui::input::set_field_text(world, name, value);
 }
 
 fn set_label(world: &mut World, name: &str, value: &str) {

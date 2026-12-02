@@ -32,7 +32,7 @@ use super::live::Live;
 use super::presence::{People, color_of};
 use crate::ActiveDocument;
 use crate::camera::ViewState;
-use crate::eda::{Eda2d, EdaPointer, EdaUi, Mode, Subject};
+use crate::eda_area::{Eda2d, EdaPointer, EdaUi, Mode, Subject};
 use crate::viewport::{
     ActiveKind, OVERLAY_LAYER, ViewportArea, ViewportDrag, ViewportRect, ViewportView,
 };

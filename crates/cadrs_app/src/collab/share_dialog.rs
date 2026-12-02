@@ -280,7 +280,7 @@ fn field(world: &mut World, name: &str) -> String {
 }
 
 fn set_field(world: &mut World, name: &str, value: &str) {
-    crate::pcb::dialogs::set_text(world, &format!("{name}-field"), value);
+    cadrs_ui::input::set_field_text(world, &format!("{name}-field"), value);
 }
 
 fn selected(world: &mut World, name: &str) -> usize {

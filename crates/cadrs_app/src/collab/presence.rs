@@ -495,71 +495,32 @@ fn tell(world: &mut World, mut last: Local<Option<(Presence, f64)>>) {
     *last = Some((p, t));
 }
 
+/// The Schematic or Layout view shown (the PCB Studio's, or a board's layout edited in a 3D
+/// view), if one is.
+fn eda_mode(world: &World) -> Option<crate::eda_area::Mode> {
+    use crate::eda_area::Mode;
+    world
+        .get_resource::<crate::eda_area::Eda2d>()
+        .and_then(|e| e.0)
+        .map(|(_, _, m)| m)
+        .filter(|m| matches!(m, Mode::Schematic | Mode::Layout))
+}
+
 /// What this user is doing, in a few words, for the others' cues: the sketch tool, the
 /// schematic's or layout's tool or move, the drawing's view tool, else how much is selected;
 /// empty while nothing in particular.
 fn doing_now(world: &World) -> String {
-    use crate::eda::Mode;
-    use crate::eda::layout_tools::{DrawKind, LayoutState, Tool as LayTool};
-    use crate::eda::schematic_tools::{SchState, Tool as SchTool};
-    let selected = |n: usize| match n {
-        0 => String::new(),
-        n => format!("{n} selected"),
-    };
     if world.contains_resource::<crate::sketch::SketchSession>()
         && let Some(t) = world.get_resource::<crate::sketch::ActiveSketchTool>()
         && t.tool != crate::sketch::SketchTool::Select
     {
         return t.tool.label().to_string();
     }
-    let mode = world
-        .get_resource::<crate::eda::Eda2d>()
-        .and_then(|e| e.0)
-        .map(|(_, _, m)| m);
-    match mode {
-        Some(Mode::Schematic) => {
-            let Some(s) = world.get_resource::<SchState>() else {
-                return String::new();
-            };
-            if s.moving.is_some() {
-                return "Moving".into();
-            }
-            return match &s.tool {
-                SchTool::Select => selected(s.selection.len()),
-                SchTool::Place(sym) => {
-                    let name = sym.id.rsplit(':').next().unwrap_or(&sym.id);
-                    format!("Placing {name}")
-                }
-                SchTool::Wire(_) => "Wiring".into(),
-                SchTool::Label(_) | SchTool::GlobalLabel(_) => "Placing a label".into(),
-                SchTool::NoConnect => "Marking no-connects".into(),
-                SchTool::Paste(_) => "Pasting".into(),
-                SchTool::Text(_) => "Placing text".into(),
-            };
-        }
-        Some(Mode::Layout) => {
-            let Some(s) = world.get_resource::<LayoutState>() else {
-                return String::new();
-            };
-            return match &s.tool {
-                LayTool::Select => selected(s.selection.len()),
-                LayTool::Outline(_) => "Drawing the outline".into(),
-                LayTool::Route { net, .. } if net.is_empty() => "Routing".into(),
-                LayTool::Route { net, .. } => format!("Routing {net}"),
-                LayTool::Zone { net, .. } => format!("Drawing a {net} zone"),
-                LayTool::Draw { kind, .. } => match kind {
-                    DrawKind::Line => "Drawing a line".into(),
-                    DrawKind::Rect => "Drawing a rectangle".into(),
-                    DrawKind::Circle => "Drawing a circle".into(),
-                },
-                LayTool::Polygon(_) => "Drawing a polygon".into(),
-                LayTool::Text(_) => "Placing text".into(),
-                LayTool::Graphic(_) => "Placing artwork".into(),
-                LayTool::Keepout { .. } => "Drawing a keep-out".into(),
-                LayTool::Measure { .. } => "Measuring".into(),
-            };
-        }
-        _ => {}
+    // The schematic's or layout's tool (`crate::eda_area::EdaCalls::presence`).
+    if let Some(mode) = eda_mode(world)
+        && let Some(c) = crate::eda_area::calls(world)
+    {
+        return (c.presence.doing)(world, mode);
     }
     if *world.resource::<crate::viewport::ActiveKind>() == crate::viewport::ActiveKind::Drawing
         && let Some(what) = world
@@ -644,7 +605,6 @@ fn plane_now(world: &World) -> Option<SketchPlane> {
 /// The shape this user is drawing, not made yet: a sketch tool's points so far (model mm), or
 /// the schematic's wire or the layout's route, zone or outline so far (design nm).
 fn draft_now(world: &World) -> Option<Draft> {
-    use crate::eda::Mode;
     use crate::sketch_tools::{DrawState as S, SVec2, SketchDraw, SketchScreen};
     if world.contains_resource::<crate::sketch::SketchSession>() {
         let f = world.get_resource::<SketchScreen>()?.active?.plane.frame();
@@ -685,40 +645,9 @@ fn draft_now(world: &World) -> Option<Draft> {
             )),
         };
     }
-    let mode = world
-        .get_resource::<crate::eda::Eda2d>()
-        .and_then(|e| e.0)
-        .map(|(_, _, m)| m);
-    let design = |pts: &[cadrs_eda::units::Pt]| {
-        (!pts.is_empty()).then(|| Draft::Design(pts.iter().map(|p| [p.x, p.y]).collect()))
-    };
-    match mode {
-        Some(Mode::Schematic) => {
-            use crate::eda::schematic_tools::{SchState, Tool};
-            match &world.get_resource::<SchState>()?.tool {
-                Tool::Wire(pts) => design(pts),
-                _ => None,
-            }
-        }
-        Some(Mode::Layout) => {
-            use crate::eda::layout_tools::{LayoutState, Tool};
-            match &world.get_resource::<LayoutState>()?.tool {
-                Tool::Route { runs, .. } => {
-                    let pts: Vec<_> = runs.iter().flat_map(|(_, p)| p.iter().copied()).collect();
-                    design(&pts)
-                }
-                Tool::Zone { pts, .. } | Tool::Polygon(pts) | Tool::Keepout { pts, .. } => {
-                    design(pts)
-                }
-                Tool::Outline(Some(p)) | Tool::Draw { start: Some(p), .. } => design(&[*p]),
-                Tool::Measure { a: Some(a), b } => {
-                    design(&[Some(*a), *b].into_iter().flatten().collect::<Vec<_>>())
-                }
-                _ => None,
-            }
-        }
-        _ => None,
-    }
+    let mode = eda_mode(world)?;
+    let pts = (crate::eda_area::calls(world)?.presence.draft)(world, mode)?;
+    (!pts.is_empty()).then(|| Draft::Design(pts.iter().map(|p| [p.x, p.y]).collect()))
 }
 
 /// The most picks a selection travels with (a box selection can hold thousands).
@@ -727,42 +656,13 @@ const MAX_PICKED: usize = 64;
 /// What this user has selected in their tab, as it travels: the 3D selection (features, parts,
 /// faces, edges, vertices), or the schematic's or layout's items.
 fn selected_now(world: &World) -> Vec<Picked> {
-    use crate::eda::Mode;
     use crate::viewport::Pick;
-    let mode = world
-        .get_resource::<crate::eda::Eda2d>()
-        .and_then(|e| e.0)
-        .map(|(_, _, m)| m);
-    let mut out: Vec<Picked> = match mode {
-        Some(Mode::Schematic) => world
-            .get_resource::<crate::eda::schematic_tools::SchState>()
-            .map(|s| {
-                use cadrs_eda::sch_edit::SchItem as I;
-                s.selection
-                    .iter()
-                    .map(|i| match i {
-                        I::Symbol(u)
-                        | I::Field(u, _)
-                        | I::Wire(u)
-                        | I::Bus(u)
-                        | I::Junction(u)
-                        | I::NoConnect(u)
-                        | I::Label(u)
-                        | I::Note(u)
-                        | I::Drawing(u) => Picked::Item(u.as_u128()),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default(),
-        Some(Mode::Layout) => world
-            .get_resource::<crate::eda::layout_tools::LayoutState>()
-            .map(|s| {
-                s.selection
-                    .iter()
-                    .map(|i| Picked::Item(i.id().as_u128()))
-                    .collect()
-            })
-            .unwrap_or_default(),
+    let eda = eda_mode(world).and_then(|m| {
+        let c = crate::eda_area::calls(world)?;
+        Some((c.presence.selected)(world, m))
+    });
+    let mut out: Vec<Picked> = match eda {
+        Some(items) => items.into_iter().map(Picked::Item).collect(),
         _ => world
             .get_resource::<crate::viewport::Selection>()
             .map(|s| {
