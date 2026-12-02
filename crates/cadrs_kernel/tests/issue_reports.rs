@@ -1107,3 +1107,161 @@ fn slots_wider_than_a_torus_hole_filled_and_joined() {
         a_filled_slot_joins(w);
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// #410: a block's long edge filleted together with the edges between the chamfers of its ends.
+
+/// The reporter's block (150 × 75 × 50 about the origin's X and Y, on z = 0), the four edges
+/// of each end face (x = ±75) chamfered by `c`.
+fn ends_chamfered_block(k: &mut NativeKernel, c: f64) -> BodyId {
+    let b = polygon(
+        k,
+        &[(-75.0, -37.5), (75.0, -37.5), (75.0, 37.5), (-75.0, 37.5)],
+        50.0,
+    );
+    let edges: Vec<EdgeId> = k
+        .edges(b)
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.mid.x.abs() > 75.0 - 1e-9)
+        .map(|e| e.id)
+        .collect();
+    assert_eq!(edges.len(), 8);
+    k.chamfer(b, &edges, ChamferSpec::EqualDistance(c))
+        .unwrap()
+        .bodies[0]
+}
+
+/// The volume both rounds of #410's corner at x < 0 take off: the long edge's (top and front)
+/// and that of the edge between the top and front chamfers `c` of the end, of radius `r`.
+/// Integrated over the short round's section (the wedge between the chamfers, 120° wide, up to
+/// the ball's contacts and outside the ball), in cells of `r`/`n`: the length, of the line
+/// along the edge through each cell, that lies in the solid and in the long round (within `r`
+/// of the top and of the front, outside its cylinder).
+fn rounds_overlap(c: f64, r: f64, n: usize) -> f64 {
+    // Where the four faces meet, the short edge's direction, and across it: into the solid
+    // midway between the chamfers, and square to that.
+    let p = Point3::new(c - 75.0, -37.5, 50.0);
+    let along = Vector3::new(-1.0, 1.0, -1.0).normalize();
+    let inward = Vector3::new(2.0, 1.0, -1.0).normalize();
+    let across = Vector3::new(0.0, 1.0, 1.0).normalize();
+    // The short round's axis and contacts, from the edge.
+    let (axis, contact) = (2.0 * r / 3f64.sqrt(), r / (2.0 * 3f64.sqrt()));
+    // The long round's axis.
+    let (yc, zc) = (r - 37.5, 50.0 - r);
+    let h = r / n as f64;
+    let mut sum = 0.0;
+    for i in 0..(contact / h).ceil() as usize {
+        let a = (i as f64 + 0.5) * h;
+        let wide = a * 3f64.sqrt();
+        for j in 0..(2.0 * wide / h).ceil() as usize {
+            let b = -wide + (j as f64 + 0.5) * h;
+            if a > contact || b > wide || (a - axis).powi(2) + b * b <= r * r {
+                continue;
+            }
+            let q = p + inward * a + across * b;
+            // The stretch of q + s·along past the end face, under the top and behind the
+            // front, within r of each.
+            let (mut s0, mut s1) = (f64::NEG_INFINITY, f64::INFINITY);
+            for (at, d, lo, hi) in [
+                (q.x, along.x, -75.0, f64::INFINITY),
+                (q.y, along.y, -37.5, yc),
+                (q.z, along.z, zc, 50.0),
+            ] {
+                let (x, y) = ((lo - at) / d, (hi - at) / d);
+                s0 = s0.max(x.min(y));
+                s1 = s1.min(x.max(y));
+            }
+            if s1 <= s0 {
+                continue;
+            }
+            // Less its stretch inside the long round's cylinder.
+            let (u, v) = (q.y - yc, q.z - zc);
+            let (qa, qb, qc) = (
+                along.y.powi(2) + along.z.powi(2),
+                u * along.y + v * along.z,
+                u * u + v * v - r * r,
+            );
+            let disc = qb * qb - qa * qc;
+            let inside = if disc > 0.0 {
+                let (x, y) = ((-qb - disc.sqrt()) / qa, (-qb + disc.sqrt()) / qa);
+                (y.min(s1) - x.max(s0)).max(0.0)
+            } else {
+                0.0
+            };
+            sum += (s1 - s0 - inside) * h * h;
+        }
+    }
+    sum
+}
+
+/// #410: the long top edge of a block filleted together with the short edges at its ends that
+/// lie between the chamfers of the end faces. At each end two rounds meet that share no face
+/// (the long one lies between the top and the front, the short one between two chamfers): each
+/// takes off what it takes off alone, and they meet where their cylinders cross. The corner was
+/// a creased patch between sections set back along the edges (a radius of 5), or the rounds
+/// stopped at a flat face across the corner (10, the reporter's).
+#[test]
+fn fillets_with_no_face_in_common_meet_where_they_cross() {
+    for (c, r) in [(10.0, 10.0), (10.0, 5.0), (10.0, 2.0), (6.0, 4.0)] {
+        let mut k = NativeKernel::new();
+        let b = ends_chamfered_block(&mut k, c);
+        let edges = k.edges(b).unwrap();
+        let at = |x: f64, y: f64, z: f64| {
+            edges
+                .iter()
+                .find(|e| (e.mid - Point3::new(x, y, z)).norm() < 1e-6)
+                .expect("an edge there")
+                .id
+        };
+        let long = at(0.0, -37.5, 50.0);
+        let m = c / 2.0;
+        let left = at(m - 75.0, m - 37.5, 50.0 - m);
+        let right = at(75.0 - m, m - 37.5, 50.0 - m);
+        let v0 = volume(&k, b);
+        let mut removes = |set: &[EdgeId]| {
+            let f = k
+                .fillet_with(b, set, &FilletSpec::radius(r))
+                .unwrap()
+                .bodies[0];
+            sound(
+                &k,
+                f,
+                &format!("chamfer {c}, radius {r}, {} edges", set.len()),
+            );
+            (v0 - volume(&k, f), f)
+        };
+        let (v_long, _) = removes(&[long]);
+        let (v_left, _) = removes(&[left]);
+        let (v_right, _) = removes(&[right]);
+        close(v_left, v_right, 1e-9 * v0, "the two ends' rounds");
+        let (v_two, _) = removes(&[long, left]);
+        let (v_all, f) = removes(&[long, left, right]);
+        // Nothing but the block's faces and the three rounds, each a cylinder of the radius:
+        // no patch and no flat face in the corners.
+        let faces = k.faces(f).unwrap();
+        let what = format!("chamfer {c}, radius {r}");
+        let planes = faces
+            .iter()
+            .filter(|f| f.kind == SurfaceKind::Plane)
+            .count();
+        let rounds: Vec<_> = faces
+            .iter()
+            .filter(|f| f.kind == SurfaceKind::Cylinder)
+            .collect();
+        assert_eq!((planes, rounds.len(), faces.len()), (14, 3, 17), "{what}");
+        for f in &rounds {
+            close(f.radius.expect("a cylinder's radius"), r, 1e-9, &what);
+        }
+        // Together they take off what each takes off alone, less what both do.
+        let both = rounds_overlap(c, r, 1000);
+        let tol = 1e-3 * both;
+        close(v_two, v_long + v_left - both, tol, &what);
+        close(
+            v_all,
+            v_long + v_left + v_right - 2.0 * both,
+            2.0 * tol,
+            &what,
+        );
+    }
+}
