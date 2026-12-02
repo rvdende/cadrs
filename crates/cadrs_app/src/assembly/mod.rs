@@ -337,7 +337,7 @@ pub struct AssemblyParts {
     pub doc_tick: u32,
     /// The document changes that only moved instances, each from the tick before to the
     /// tick after ([`Self::only_moved`]); the last few.
-    moves: Vec<(u32, u32)>,
+    moves: Vec<(u32, u32, Arc<Vec<InstanceId>>)>,
     /// The preview changes every frame (an instance or triad drag, an animation playing,
     /// [`mark_live`]): it is drawn by moving the parts' meshes and edges
     /// ([`PartCache::moved`]), not by placing their solids again. Picking meanwhile sees them
@@ -574,7 +574,11 @@ fn place_moved_instances(
     key.3 = model.instances.clone();
     seen.doc = doc.doc.clone();
     let from = std::mem::replace(&mut seen.tick, asm.doc_tick);
-    asm.moves.push((from, asm.doc_tick));
+    let moved_ids: Vec<InstanceId> = changed
+        .iter()
+        .filter_map(|at| model.instances.get(*at).map(|i| i.id))
+        .collect();
+    asm.moves.push((from, asm.doc_tick, Arc::new(moved_ids)));
     if asm.moves.len() > 16 {
         asm.moves.remove(0);
     }
@@ -721,14 +725,27 @@ impl AssemblyParts {
     /// some instances of the open assembly are: what shows the instances without their
     /// placements (their rows) has nothing new to show.
     pub fn only_moved(&self, from: u32, to: u32) -> bool {
+        self.moved_between(from, to).is_some()
+    }
+
+    /// The instances moved between the document's change ticks `from` and `to`, when moving
+    /// them is all that happened to it ([`Self::only_moved`]); `None` when anything else did.
+    pub fn moved_between(&self, from: u32, to: u32) -> Option<Vec<InstanceId>> {
+        if from == 0 {
+            return None;
+        }
+        let mut out = Vec::new();
         let mut at = from;
         while at != to {
-            match self.moves.iter().find(|(a, _)| *a == at) {
-                Some((_, b)) if *b != at => at = *b,
-                _ => return false,
+            match self.moves.iter().find(|(a, ..)| *a == at) {
+                Some((_, b, ids)) if *b != at => {
+                    out.extend(ids.iter().copied());
+                    at = *b;
+                }
+                _ => return None,
             }
         }
-        from != 0
+        Some(out)
     }
 
     /// The Part Studio part a solid is the build of: the studio's features and the part.
@@ -860,17 +877,16 @@ pub fn update_assembly_parts(
             .key
             .as_ref()
             .is_some_and(|k| k.0 == el.id && k.3.same(&model.instances))
+        && let Some(moved) = live_moves(model, asm)
     {
-        if let Some(moved) = live_moves(model, asm) {
-            let moved: HashMap<PartId, Mat4> = moved
-                .into_iter()
-                .filter(|(_, m)| *m != Mat4::IDENTITY)
-                .collect();
-            if cache.moved != moved {
-                cache.moved = moved;
-            }
-            return;
+        let moved: HashMap<PartId, Mat4> = moved
+            .into_iter()
+            .filter(|(_, m)| *m != Mat4::IDENTITY)
+            .collect();
+        if cache.moved != moved {
+            cache.moved = moved;
         }
+        return;
     }
     if place_moved_instances(doc, el, cache, asm) {
         return;
@@ -1719,7 +1735,7 @@ mod deletion_tests {
         };
         let mut active = app.world_mut().resource_mut::<ActiveDocument>();
         let asm = &mut active.doc.elements[1].assembly;
-        asm.mates = vec![MateFeature::new(mate, "Group 1", group)];
+        asm.mates = vec![MateFeature::new(mate, "Group 1", group)].into();
         app.world_mut().resource_mut::<Selection>().0.clear();
         app.insert_resource(mate_display::MateSelection(Some(mate)));
         press(&mut app, KeyCode::Delete, false);
@@ -1742,7 +1758,7 @@ mod deletion_tests {
         };
         let mut active = app.world_mut().resource_mut::<ActiveDocument>();
         let asm = &mut active.doc.elements[1].assembly;
-        asm.mates = vec![MateFeature::new(mate, "Group 1", group)];
+        asm.mates = vec![MateFeature::new(mate, "Group 1", group)].into();
         app.insert_resource(mate_display::MateSelection(Some(mate)));
         press(&mut app, KeyCode::Delete, false);
         let asm = &app.world().resource::<ActiveDocument>().doc;

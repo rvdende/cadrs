@@ -984,7 +984,7 @@ impl Cadrs {
     }
 
     #[tool(
-        description = "Change this machine's preferences, as the Preferences dialog's OK does (they are saved): vsync (true: frames wait for the display's refresh; false: drawn as fast as they are made, so get_frame_stats shows what a frame costs); grid (off, crossed, lines); origin (hidden, dot, axes); frame_stats (off, fps, details: the panel at the view's bottom left). Give only what changes; it answers with all the preferences in force."
+        description = "Change this machine's preferences, as the Preferences dialog's OK does (they are saved): vsync (true: frames wait for the display's refresh; false: drawn as fast as they are made, so get_frame_stats shows what a frame costs); grid (off, crossed, lines); origin (hidden, dot, axes); frame_stats (off, fps, details: the panel at the view's bottom left); display_quality (automatic, draft, low, medium, full: how finely a big assembly's parts are drawn). Give only what changes; it answers with all the preferences in force."
     )]
     async fn set_preferences(
         &self,

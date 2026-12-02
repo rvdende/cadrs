@@ -43,6 +43,10 @@ pub const BATCH_FROM: usize = crate::parts::EDGE_LOD_FROM;
 /// The most placements in a region.
 const CHUNK: usize = 1024;
 
+/// The most triangles a view draws of the batches while the quality is left to cadrs
+/// ([`BatchScene::draws`]): a million boxes, or ten thousand parts of a thousand triangles.
+pub const TRIANGLE_BUDGET: usize = 12_000_000;
+
 /// A vertex of a batch's mesh: its face's base colour (sRGB) as the part meshes carry it,
 /// the fourth byte set on a face whose colour is near the selection's
 /// ([`crate::parts::warm`]: it is selected in the deeper orange).
@@ -332,8 +336,17 @@ impl BatchScene {
     /// The regions `view` sees, each at the level its parts' size on screen asks for
     /// ([`cadrs_core::display::level_for`]), of those its seed has
     /// ([`cadrs_core::display::nearest_level`]).
+    ///
+    /// With the quality left to cadrs ([`DisplaySetting::Automatic`]) the view draws at most
+    /// [`TRIANGLE_BUDGET`] triangles: over it, regions are drawn a level coarser, those whose
+    /// parts are smallest on screen first and, of parts of a size, those furthest from the
+    /// view's middle, until it fits (or every region is boxes). Parts of thousands of
+    /// triangles each don't cost the frame for being many.
     pub fn draws(&self, view: &BatchView, setting: DisplaySetting, coarser: f32) -> Vec<Draw> {
         let mut out = Vec::new();
+        // (Each one's size on screen and how far off the view's middle it is, for the
+        // budget.)
+        let mut rank: Vec<(f32, f32)> = Vec::new();
         for (i, c) in self.chunks.iter().enumerate() {
             let Some(mesh) = self.meshes.get(c.mesh as usize) else {
                 continue;
@@ -348,6 +361,55 @@ impl BatchScene {
                     chunk: i as u32,
                     level,
                 });
+                let mid = view.clip_from_world * ((c.lo + c.hi) * 0.5).extend(1.0);
+                let off = if mid.w.abs() > 1e-9 {
+                    (mid.truncate().truncate() / mid.w).length()
+                } else {
+                    0.0
+                };
+                rank.push((px, off));
+            }
+        }
+        if setting != DisplaySetting::Automatic {
+            return out;
+        }
+        let triangles = |d: &Draw| -> usize {
+            let c = &self.chunks[d.chunk as usize];
+            self.meshes[c.mesh as usize].levels[d.level.index()]
+                .as_ref()
+                .map_or(0, |m| m.triangles() * c.instances.len())
+        };
+        let mut total: usize = out.iter().map(triangles).sum();
+        if total <= TRIANGLE_BUDGET {
+            return out;
+        }
+        // The order they give way in: smallest on screen first, then furthest off the middle.
+        let mut order: Vec<usize> = (0..out.len()).collect();
+        order.sort_by(|a, b| {
+            rank[*a]
+                .0
+                .total_cmp(&rank[*b].0)
+                .then(rank[*b].1.total_cmp(&rank[*a].1))
+        });
+        // A level at a time, so nothing is a box while something else is still in full.
+        for _ in 0..DisplayLevel::ALL.len() {
+            let mut any = false;
+            for &at in &order {
+                if total <= TRIANGLE_BUDGET {
+                    return out;
+                }
+                let d = out[at];
+                let has = self.meshes[self.chunks[d.chunk as usize].mesh as usize].has();
+                let Some(lower) = (0..d.level.index()).rev().find(|i| has[*i]) else {
+                    continue;
+                };
+                let before = triangles(&d);
+                out[at].level = DisplayLevel::ALL[lower];
+                total = total - before + triangles(&out[at]);
+                any = true;
+            }
+            if !any {
+                break;
             }
         }
         out
@@ -527,6 +589,26 @@ impl PartBatches {
     /// How many seeds have their coarser meshes.
     pub fn with_levels(&self) -> usize {
         self.meshes.iter().filter(|m| m.levels[1].is_some()).count()
+    }
+
+    /// The bytes the batches hold in GPU buffers when all of them are drawn: every region's
+    /// placements and every mesh at every level it has.
+    pub fn gpu_bytes(&self) -> usize {
+        let placements: usize = self
+            .chunks
+            .iter()
+            .map(|c| c.instances.len() * std::mem::size_of::<BatchInstance>())
+            .sum();
+        let meshes: usize = self
+            .meshes
+            .iter()
+            .flat_map(|m| m.levels.iter().flatten())
+            .map(|d| {
+                d.vertices.len() * std::mem::size_of::<BatchVertex>()
+                    + d.indices.len() * std::mem::size_of::<u32>()
+            })
+            .sum();
+        placements + meshes
     }
 
     /// How many meshes the batches draw from.
@@ -964,6 +1046,16 @@ fn morton(t: Vec3) -> u32 {
     spread(t.x) | (spread(t.y) << 1) | (spread(t.z) << 2)
 }
 
+/// The main 3D view, as the batches are culled and levelled for it: from its camera.
+pub fn main_view(world: &mut World) -> Option<BatchView> {
+    let mut q =
+        world.query_filtered::<(&Camera, &GlobalTransform), With<crate::viewport::MainCamera>>();
+    let (camera, at) = q.iter(world).next()?;
+    let width = camera.physical_viewport_size()?.x as f32;
+    let v = BatchView::new(at.to_matrix(), camera.clip_from_view(), width);
+    Some(v)
+}
+
 /// The parts selected as wholes ([`crate::viewport::Pick::Part`], an open composite part's
 /// members, a subassembly instance's parts, or all under the assembly's root row): what the
 /// part meshes and the batches colour as selected.
@@ -1019,16 +1111,11 @@ pub fn selected_parts(cache: &PartCache, selection: &crate::viewport::Selection)
     }
 }
 
-/// The preference's display quality, kept where the batches read it.
-#[derive(Resource, Debug, Clone, Copy, PartialEq, Default)]
-pub struct DisplayQualitySetting(pub DisplaySetting);
-
 pub struct PartBatchesPlugin;
 
 impl Plugin for PartBatchesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PartBatches>()
-            .init_resource::<DisplayQualitySetting>()
             .add_plugins(render::PartBatchRenderPlugin);
     }
 }
@@ -1052,7 +1139,7 @@ pub(crate) fn sync_batches(
         Res<crate::analysis::ShadingAnalysis>,
         Res<crate::parts::EdgesOnly>,
         Res<crate::viewport::ActiveKind>,
-        Res<DisplayQualitySetting>,
+        Option<Res<crate::preferences_ui::LocalPreferences>>,
     ),
     asm: Option<Res<crate::assembly::AssemblyParts>>,
     time: Res<Time<Real>>,
@@ -1061,7 +1148,9 @@ pub(crate) fn sync_batches(
     mut hovered: Local<HashSet<PartId>>,
 ) {
     let batches = batches.bypass_change_detection();
-    batches.set_setting(setting.0);
+    // (Preferences › Interface › Display quality.)
+    batches
+        .set_setting(setting.map_or(DisplaySetting::Automatic, |p| p.0.display_quality.setting()));
     // (A scene that isn't big has nothing here, and nothing to keep.)
     if cache.parts.len() <= BATCH_FROM && batches.key.is_none() {
         return;
@@ -1314,6 +1403,73 @@ mod tests {
         assert_eq!(draws[1].level, Box);
         // The triangles drawn: each region's placements times its level's.
         assert_eq!(scene.triangles(&draws), 24);
+    }
+
+    /// A mesh of `n` triangles (the same box over and over).
+    fn heavy(n: usize) -> Arc<MeshData> {
+        let b = box_data(Vec3::ZERO, Vec3::ONE, FaceBase::default());
+        Arc::new(MeshData {
+            vertices: b.vertices.clone(),
+            indices: b.indices.iter().copied().cycle().take(3 * n).collect(),
+        })
+    }
+
+    #[test]
+    fn a_view_draws_no_more_triangles_than_its_budget() {
+        use DisplayLevel::*;
+        // Parts of 20,000 triangles in full, 2,000 at the draft, 12 as boxes: 2,000 of them
+        // in 20 regions along X, all the same size on screen.
+        let mut levels: [Option<Arc<MeshData>>; 5] = Default::default();
+        levels[0] = Some(heavy(12));
+        levels[1] = Some(heavy(2_000));
+        levels[4] = Some(heavy(20_000));
+        let scene = BatchScene {
+            meshes: vec![SceneMesh {
+                uid: next_uid(),
+                across: 50.0,
+                levels,
+            }],
+            chunks: (0..20)
+                .map(|k| {
+                    let x = (k as f32 - 9.5) * 40.0;
+                    chunk(
+                        0,
+                        Vec3::new(x - 10.0, -10.0, -10.0),
+                        Vec3::new(x + 10.0, 10.0, 10.0),
+                        100,
+                    )
+                })
+                .collect(),
+        };
+        let view = ortho(0.8, Vec3::new(0.0, 0.0, 100.0));
+        // 40 px across: the draft, 2,000 × 2,000 = 4 million triangles: inside the budget.
+        let draws = scene.draws(&view, DisplaySetting::Automatic, 1.0);
+        assert_eq!(draws.len(), 20);
+        assert!(draws.iter().all(|d| d.level == Mesh(DisplayQuality::Draft)));
+        assert_eq!(scene.triangles(&draws), 4_000_000);
+        // Ten times closer: in full they would be 40 million. The regions furthest from the
+        // view's middle give way first, and what is drawn fits the budget.
+        let view = ortho(13.0, Vec3::new(0.0, 0.0, 100.0));
+        let wide = BatchView {
+            // (Wide enough to see them all at that size.)
+            clip_from_world: Mat4::from_scale(Vec3::new(1.0 / 500.0, 1.0 / 500.0, 1e-4)),
+            ..view
+        };
+        let draws = scene.draws(&wide, DisplaySetting::Automatic, 1.0);
+        assert_eq!(draws.len(), 20);
+        let total = scene.triangles(&draws);
+        assert!(total <= TRIANGLE_BUDGET, "{total}");
+        assert!(total > TRIANGLE_BUDGET / 2, "{total}");
+        let level_at = |k: u32| draws.iter().find(|d| d.chunk == k).unwrap().level;
+        assert_eq!(level_at(9), Mesh(DisplayQuality::Full));
+        assert_eq!(level_at(10), Mesh(DisplayQuality::Full));
+        assert!(level_at(0) < Mesh(DisplayQuality::Full));
+        assert!(level_at(19) < Mesh(DisplayQuality::Full));
+        // (None is a box while another is still in full: a level at a time.)
+        assert!(draws.iter().all(|d| d.level != Box));
+        // A quality asked for is drawn, whatever it costs.
+        let fixed = scene.draws(&wide, DisplaySetting::Fixed(DisplayQuality::Full), 1.0);
+        assert_eq!(scene.triangles(&fixed), 40_000_000);
     }
 
     #[test]

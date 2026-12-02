@@ -1212,7 +1212,7 @@ impl PartCache {
 
     /// The shown parts whose boxes pass `test` ([`crate::part_tree::PartTree::passing`]), in
     /// the parts' order.
-    fn shown_passing(
+    pub(crate) fn shown_passing(
         &self,
         test: impl Fn(&cadrs_core::solid::Bounds) -> bool,
     ) -> std::vec::IntoIter<&Part> {

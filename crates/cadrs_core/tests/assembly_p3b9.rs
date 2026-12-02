@@ -48,7 +48,7 @@ fn relation(n: u128, r: Relation) -> MateFeature {
 fn assembly(mates: Vec<MateFeature>) -> Assembly {
     let mut asm = Assembly {
         instances: vec![inst(GROUND, true), inst(2, false), inst(3, false)].into(),
-        mates,
+        mates: mates.into(),
         ..Default::default()
     };
     let s = solver::solve(&asm, &frame_of, &SolveOptions::default());

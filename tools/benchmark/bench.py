@@ -9,6 +9,10 @@ run needed, and the largest size at which each stays inside its limit.
     tools/benchmark/bench.py                          assemblies of 100 … 1,000,000 instances
     tools/benchmark/bench.py --sizes 1000,50000       those sizes
     tools/benchmark/bench.py --nest 1000              the same parts through nested modules
+    tools/benchmark/bench.py --part-holes 8           parts of a few thousand triangles each
+    tools/benchmark/bench.py --mates chain:10         instances mated in chains (or: loops)
+    tools/benchmark/bench.py --profile                and what each stretch's slowest frame was spent on
+    tools/benchmark/bench.py --gpu-cost               and the same frames with nothing drawn
     tools/benchmark/bench.py --studio --sizes 10,50   Part Studios of that many parts
 
 It needs a release build (`cargo build -r`); `--build` makes one first. Results go to
@@ -18,6 +22,7 @@ See README.md beside this file for what each column means and how the limits are
 
 import argparse
 import json
+import math
 import os
 import re
 import shutil
@@ -40,18 +45,23 @@ LIMITS = {
     "drag": 50.0,
     "undo": 1000.0,
     "open": 10000.0,
+    # (A Part Studio's: the frame a dimension's edit is rebuilt in.)
+    "edit": 1000.0,
 }
 
 # What is judged of a stretch's frames. Where every frame should be quick: a typical bad one
 # (p95, so one slow frame in a turn doesn't hide). Where one press is one piece of work: the
 # frame that did it (the slowest). An opening is several frames of work: all of them.
-JUDGED = {"select": "max", "undo": "max", "open": "total"}
+JUDGED = {"select": "max", "undo": "max", "edit": "max", "open": "total"}
 
 PERF = re.compile(
     r"^perf (\S+): frames (\d+), mean ([\d.]+) ms, median ([\d.]+) ms, "
     r"p95 ([\d.]+) ms, max ([\d.]+) ms"
 )
-BENCH = re.compile(r"^bench ([a-z ]+): ([\d.]+) (ms|MB|parts|features)")
+BENCH = re.compile(r"^bench ([a-z ]+): ([\d.]+) (ms|MB|parts|features|triangles|mates)")
+# A frame the app says was slow (`CADRS_SLOW_FRAMES`), and a line of what it was spent on.
+SLOW = re.compile(r"slow frame: (\d+) ms")
+SPENT = re.compile(r"^\s+([\d.]+) ms\s+x\d+\s+(?:system|commands of) (\S+)")
 
 
 def moves(count, x0, y0, x1, y1):
@@ -62,7 +72,49 @@ def moves(count, x0, y0, x1, y1):
     ]
 
 
-def scenario(commands, timeout, studio):
+# The sample's layout (`cadrs_core::samples::bench`): cells 60 mm apart, along X, then Y, then
+# up; the parts' heights; and a place on each one's top face that is solid whatever holes it
+# has (the block's and the bar's: the two a run can aim at).
+PITCH = 60.0
+HEIGHTS = [20.0, 36.0, 30.0, 8.0, 30.0, 36.0]
+SOLID = {0: (3.5, 4.5), 1: (6.75, 0.0)}
+
+
+def cell(i, count):
+    side = max(1, math.ceil(math.cbrt(count)))
+    return (i % side * PITCH, i // side % side * PITCH, i // (side * side) * PITCH), side
+
+
+def on_top(count, kinds):
+    """The instance of `count` to aim at, and where on it: the last bar (the tallest part,
+    which no neighbour hides; the block when it is the only part) with nothing above it."""
+    kind = 1 if kinds >= 2 else 0
+    side = max(1, math.ceil(math.cbrt(count)))
+    for i in range(count - 1, -1, -1):
+        if i % kinds == kind and i + side * side >= count:
+            (x, y, z), _ = cell(i, count)
+            dx, dy = SOLID[kind]
+            return (x + dx, y + dy, z + HEIGHTS[kind])
+    return (0.0, 0.0, HEIGHTS[0])
+
+
+def aim(count, kinds, nest):
+    """A point of the assembly (mm) that is on a part's top face, in the open, whatever the
+    size: what the run clicks and drags. (The middle of the view can be a gap or a hole.)"""
+    if not nest:
+        return on_top(count, kinds)
+    per = min(nest, max(1, count))
+    modules = -(-count // per)
+    _, side = cell(0, per)
+    pitch = side * PITCH + PITCH
+    m_side = max(1, math.ceil(math.cbrt(modules)))
+    module = max(m for m in range(modules) if m + m_side * m_side >= modules)
+    (mx, my, mz), _ = cell(module, modules)
+    x, y, z = on_top(per, kinds)
+    return (mx / PITCH * pitch + x, my / PITCH * pitch + y, mz / PITCH * pitch + z)
+
+
+def scenario(commands, timeout, studio, mated=False, at=None):
     """The scenario: open the document, then one measured stretch per thing a person does.
     Each press is checked: a run in which the click selected nothing, the drag changed
     nothing or the undo undid nothing fails instead of reporting how quick nothing was."""
@@ -100,10 +152,24 @@ def scenario(commands, timeout, studio):
     ]
     steps += [f"Hover({view(x, y)})" for x, y in moves(40, 0.3, 0.35, 0.7, 0.65)]
     steps += ["MeasureEnd", 'Custom("bench-made after hover")']
+    if studio:
+        # A dimension changed (the first plate's thickness) and the rebuild that follows.
+        steps += [
+            'MeasureStart("edit")',
+            'Custom("bench-edit")',
+            "Wait(3)",
+            "MeasureEnd",
+            'ExpectValue("undo-steps", 1.0)',
+        ]
+    # (With mates: they hold after the drag and after its undo, or the run fails.)
+    held = ['ExpectValue("mates-unsatisfied", 0.0)'] if mated else []
     if not studio:
+        # A part's top face, by where it is in space (`aim`), and from there across the view.
+        x0, y0, z0 = at or (0.0, 0.0, 0.0)
+        spot = lambda t: f"xyz({x0 + 45.0 * t:.2f}, {y0 + 30.0 * t:.2f}, {z0:.2f})"
         steps += [
             'MeasureStart("select")',
-            f"Click({view(0.5, 0.5)})",
+            f"Click({spot(0)})",
             "Wait(2)",
             "MeasureEnd",
             'ExpectValue("selected", 1.0)',
@@ -111,19 +177,21 @@ def scenario(commands, timeout, studio):
             'Key("Escape")',
             "Wait(3)",
             'MeasureStart("drag")',
-            f"Press({view(0.5, 0.5)})",
+            f"Press({spot(0)})",
         ]
-        steps += [f"Hover({view(x, y)})" for x, y in moves(30, 0.5, 0.5, 0.58, 0.44)]
+        steps += [f"Hover({spot(i / 29)})" for i in range(30)]
         steps += [
             "Release",
             "MeasureEnd",
             "Wait(5)",
             'ExpectValue("undo-steps", 1.0)',
+            *held,
             'MeasureStart("undo")',
             'Key("Ctrl+Z")',
             "Wait(2)",
             "MeasureEnd",
             'ExpectValue("undo-steps", 0.0)',
+            *held,
             'Custom("bench-made at the end")',
         ]
     return wrap(steps, timeout)
@@ -141,25 +209,58 @@ def run(binary, work, label, commands, args, studio):
         times = run_once(binary, work, label + " times", (commands[0], None), args, studio)
         result["bench"].update(times["bench"])
         result["seconds"] += times["seconds"]
+    # The same again with the app saying what its slow frames were spent on (runs of their
+    # own: timing every system costs a fifth of each frame).
+    if args.profile and "stopped" not in result:
+        again = run_once(binary, work, label + " profile", commands, args, studio, profile=True)
+        result["spent"] = again.get("spent", {})
+        result["seconds"] += again["seconds"]
+    # And with nothing drawn: what is left is what the app computes, the rest is the GPU's.
+    if args.gpu_cost and not args.no_gpu and "stopped" not in result:
+        bare = run_once(binary, work, label + " not drawn", commands, args, studio, no_gpu=True)
+        result["not_drawn"] = bare["perf"]
+        result["seconds"] += bare["seconds"]
     return result
 
 
-def run_once(binary, work, label, commands, args, studio):
+def run_once(binary, work, label, commands, args, studio, profile=False, no_gpu=False):
     case = work / label
     (case / "scenarios").mkdir(parents=True)
-    (case / "scenarios" / "bench.ron").write_text(scenario(commands, args.step_timeout, studio))
+    mated = bool(args.mates) and not studio
+    at = None if studio else aim(args.size, args.kinds, args.nest)
+    (case / "scenarios" / "bench.ron").write_text(scenario(commands, args.step_timeout, studio, mated, at))
     cmd = [str(binary), "--headless", "--scenario", "bench", "--out", str(case / "out")]
     cmd += ["--data-dir", str(case / "data"), "--window-size", args.window]
-    if args.no_gpu:
+    if args.no_gpu or no_gpu:
         cmd.append("--no-gpu")
     env = dict(os.environ, CADRS_NO_VSYNC="1")
+    if profile:
+        env.update(CADRS_SLOW_FRAMES=str(args.profile_over), CADRS_FRAME_PROFILE="1")
     started = time.time()
     result = {"label": label, "perf": {}, "bench": {}}
     last = "start"
+    # The slow frames since the last stretch ended: [ms, {system: ms}].
+    slow = []
 
     def take(line, log):
-        nonlocal last
+        nonlocal last, slow
         log.write(line + "\n")
+        line = re.sub(r"\x1b\[[0-9;]*m", "", line)
+        if profile:
+            if m := SLOW.search(line):
+                slow.append([int(m.group(1)), {}])
+                return
+            if slow and (m := SPENT.match(line)):
+                name = m.group(2).split("::")[-1]
+                slow[-1][1][name] = slow[-1][1].get(name, 0.0) + float(m.group(1))
+                return
+        if (m := re.search(r"perf (\S+): frames", line)) and profile:
+            # The stretch's slowest frame, and what it was spent on.
+            if slow:
+                ms, systems = max(slow, key=lambda f: f[0])
+                top = sorted(systems.items(), key=lambda kv: -kv[1])[:6]
+                result.setdefault("spent", {})[m.group(1)] = {"ms": ms, "frames": len(slow), "systems": top}
+            slow = []
         if m := PERF.match(line):
             name, frames = m.group(1), int(m.group(2))
             mean, median, p95, worst = (float(m.group(i)) for i in range(3, 7))
@@ -258,8 +359,21 @@ def needed_mb(done):
     return lambda n: m1 + each * (n - n1)
 
 
+def count(n):
+    """A count as a person reads it: 12, 3.4 k, 5.6 M."""
+    if n is None:
+        return ""
+    for unit, size in (("M", 1e6), ("k", 1e3)):
+        if n >= size:
+            return f"{n / size:.1f} {unit}"
+    return f"{n:.0f}"
+
+
 def table(results, names):
+    drawn = any("drawn after open" in r["bench"] for r in results)
     head = ["size", "shown"] + names + ["peak RSS", "stored", "wall"]
+    if drawn:
+        head[-1:-1] = ["drawn", "GPU buffers"]
     rows = [head, ["---"] * len(head)]
     for r in results:
         cells = [r["label"], f'{int(r["bench"].get("shown", 0)):,}' if "shown" in r["bench"] else ""]
@@ -274,9 +388,51 @@ def table(results, names):
         cells.append(f"{rss / 1024:.1f} GB" if rss and rss >= 1024 else (f"{rss:.0f} MB" if rss else ""))
         size = r["bench"].get("save size")
         cells.append(f"{size:.1f} MB" if size is not None else "")
+        if drawn:
+            triangles = r["bench"].get("drawn after open")
+            cells.append(count(triangles) + " tri" if triangles is not None else "")
+            buffers = r["bench"].get("buffers after open")
+            cells.append(f"{buffers:.1f} MB" if buffers is not None else "")
         cells.append(f'{r["seconds"]:.0f} s' + (" ✗" if "stopped" in r else ""))
         rows.append(cells)
     return "\n".join("| " + " | ".join(c) + " |" for c in rows)
+
+
+def spent(results):
+    """Each stretch's slowest frame and what it was spent on (--profile)."""
+    lines = []
+    for r in results:
+        if not r.get("spent"):
+            continue
+        lines += ["", f"{r['label']}: the slowest frame of each stretch (with every system timed), and its systems:", ""]
+        for stretch, s in r["spent"].items():
+            systems = ", ".join(f"{name} {ms:.0f} ms" for name, ms in s["systems"])
+            lines.append(f"- {stretch}: {s['ms']} ms ({s['frames']} slow frames): {systems}")
+    return lines
+
+
+def not_drawn(results, names):
+    """The frames with nothing drawn beside the frames as drawn (--gpu-cost)."""
+    rows = []
+    for r in results:
+        bare = r.get("not_drawn")
+        if not bare:
+            continue
+        cells = [r["label"]]
+        for n in names:
+            if n not in bare or value(r, n) is None:
+                cells.append("—")
+                continue
+            a, b = value(r, n), bare[n][JUDGED.get(n, "p95")]
+            cells.append(f"{a:.1f} → {b:.1f} ms")
+        rows.append(cells)
+    if not rows:
+        return []
+    head = ["size"] + names
+    out = [head, ["---"] * len(head)] + rows
+    return ["", "Drawn → not drawn (what is left is the app's own work; the difference is the drawing's):", ""] + [
+        "| " + " | ".join(c) + " |" for c in out
+    ]
 
 
 def limits(results, names, sizes):
@@ -295,7 +451,16 @@ def limits(results, names, sizes):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--sizes", default="100,1000,10000,100000,1000000", help="instance counts (parts, with --studio)")
+    ap.add_argument(
+        "--sizes",
+        default="100,300,1000,3000,10000,30000,100000,300000,1000000",
+        help="instance counts (parts, with --studio)",
+    )
+    ap.add_argument("--part-holes", type=int, default=0, help="small holes through every part (0-15): parts of thousands of triangles")
+    ap.add_argument("--mates", default="", help="mates between a flat assembly's instances: chain:<length> or loops")
+    ap.add_argument("--profile", action="store_true", help="run each size again, timing every system: what the slowest frames were spent on")
+    ap.add_argument("--profile-over", type=int, default=20, help="with --profile: frames slower than this (ms) are listed")
+    ap.add_argument("--gpu-cost", action="store_true", help="run each size again with nothing drawn, to set the drawing's cost apart")
     ap.add_argument("--kinds", type=int, default=6, help="how many different parts (1-6)")
     ap.add_argument("--nest", type=int, default=0, help="instances per module (0: a flat assembly)")
     ap.add_argument("--studio", action="store_true", help="Part Studios of that many parts instead")
@@ -325,13 +490,15 @@ def main():
         shutil.rmtree(work)
     work.mkdir(parents=True, exist_ok=True)
 
-    names = ["open", "idle", "orbit", "hover"] + ([] if args.studio else ["select", "drag", "undo"])
+    names = ["open", "idle", "orbit", "hover"] + (["edit"] if args.studio else ["select", "drag", "undo"])
     results, done = [], []
     for n in sizes:
         if args.studio:
             commands = (None, f"bench-studio {n} holes={args.holes}")
         else:
             spec = f"{n} kinds={args.kinds}" + (f" nest={args.nest}" if args.nest else "")
+            spec += f" holes={args.part_holes}" if args.part_holes else ""
+            spec += f" mates={args.mates}" if args.mates else ""
             commands = (f"bench-times {spec}", f"bench-assembly {spec}")
         print(f"{n:>10,} … ", end="", flush=True)
         # A size that won't fit this computer isn't started: it would take the desktop down
@@ -350,6 +517,7 @@ def main():
                 }
             )
             break
+        args.size = n
         r = run(binary, work, f"{n:,}", commands, args, args.studio)
         results.append(r)
         done.append((n, r))
@@ -364,7 +532,7 @@ def main():
         "",
         table(results, names),
         "",
-        "Bold is over the limit. Frames: p95 of the stretch; select and undo: the frame that did it; open: all of it.",
+        "Bold is over the limit. Frames: p95 of the stretch; select, undo and edit: the frame that did it; open: all of it.",
         "",
         "Largest size inside each limit (of the sizes run):",
     ]
@@ -374,6 +542,8 @@ def main():
     for r in results:
         if "stopped" in r:
             lines.append(f"\n{r['label']}: {r['stopped']}")
+    lines += not_drawn(results, names)
+    lines += spent(results)
     report = "\n".join(lines)
     print(report)
     (work / "results.md").write_text(report + "\n")

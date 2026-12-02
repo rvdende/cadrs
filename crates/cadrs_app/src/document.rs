@@ -2919,6 +2919,10 @@ fn instance_list(p: &mut ChildSpawnerCommands, t: &Theme, assembly_name: &str) {
                         pane.spawn((
                             Name::new("mate-rows"),
                             crate::assembly::mates_list::MateRows,
+                            // (A long list builds the rows near what it shows.)
+                            cadrs_ui::virtual_rows::VirtualRows::new(
+                                crate::assembly::mates_list::MATE_ROW_PITCH,
+                            ),
                             Node {
                                 flex_direction: FlexDirection::Column,
                                 ..default()

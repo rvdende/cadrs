@@ -371,7 +371,7 @@ fn solver_model_at(doc: &Document, asm: &Assembly, depth: usize) -> Assembly {
     };
     Assembly {
         instances: instances.into(),
-        mates,
+        mates: mates.into(),
         connectors,
         ..Default::default()
     }
@@ -642,7 +642,7 @@ fn move_into(
         f.relation()
             .is_some_and(|r| r.mates.iter().all(|m| moved_mates.contains(m)))
     });
-    parent.mates = keep;
+    parent.mates = keep.into();
     parent.drop_orphan_relations();
     // In the subassembly's list the moved mates come as Onshape lists them (`ex3-step8.png`:
     // Fastened 3, Fastened 4, Revolute 1): the fastened ones first, then by how much motion
@@ -804,7 +804,7 @@ fn move_out(
             }
         }
     }
-    child.mates = stay;
+    child.mates = stay.into();
     // P3B.9: a relation whose mates came out comes out too.
     let out_ids: Vec<MateId> = parent.mates.iter().map(|f| f.id).collect();
     let (out, stay): (Vec<MateFeature>, Vec<MateFeature>) =
@@ -812,7 +812,7 @@ fn move_out(
             f.relation()
                 .is_some_and(|r| r.mates.iter().all(|m| out_ids.contains(m)))
         });
-    child.mates = stay;
+    child.mates = stay.into();
     parent.mates.extend(out);
     child.drop_orphan_relations();
     super::folders::tidy(&mut parent);

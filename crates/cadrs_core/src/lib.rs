@@ -66,6 +66,7 @@ pub mod render;
 pub mod repair;
 pub mod samples;
 pub mod section;
+pub mod shared;
 pub mod sheetmetal;
 pub mod sheetmetal_features;
 pub mod sheetmetal_flat;
@@ -113,5 +114,6 @@ pub use library::{
 };
 pub use material::Material;
 pub use parts::{Part, PartKind, SolidRef};
+pub use shared::Shared;
 pub use solid::{EdgeTag, Solid, SolidEdge, SolidFace};
 pub use store::{DocumentFile, Store, StoreError};

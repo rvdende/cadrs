@@ -123,6 +123,35 @@ fn dragging_a_chain_fastened_to_the_origin_keeps_its_mates() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
+/// Issue 400: the instances tied to a dragged one are found in an assembly as it is when
+/// its mates name only its own instances, and that is said: a mate that names a part inside
+/// a subassembly needs the flattened assembly.
+#[test]
+fn the_tied_instances_say_whether_the_mates_name_only_the_assemblys_own() {
+    let doc = document();
+    let (model, _) = flat(&doc, "serial_3_break");
+    let end = model.instances[2].id;
+    let (part, own) = assembly::solver::coupled_with(&model, &[end]);
+    assert!(own);
+    assert_eq!(part.instances.len(), model.instances.len());
+    assert_eq!(part.mates.len(), model.mates.len());
+    // With an instance a mate names gone from the list, the mates no longer name only the
+    // list's own.
+    let mut fewer = model.clone();
+    let gone = model.instances[1].id;
+    fewer.instances.retain(|i| i.id != gone);
+    let (part, own) = assembly::solver::coupled_with(&fewer, &[end]);
+    assert!(!own);
+    assert!(part.instances.iter().all(|i| i.id != gone));
+    // An instance the assembly doesn't have is tied to nothing.
+    let stranger = InstanceId(uuid::Uuid::from_u128(0x5712a));
+    assert!(
+        assembly::solver::coupled(&model, &[stranger])
+            .instances
+            .is_empty()
+    );
+}
+
 /// Issue 400: a drag solves what the dragged instance is tied to, not the whole assembly.
 /// The chain with a thousand unmated instances beside it drags as the chain alone does: the
 /// same placements for its links, the others where they were, every instance answered for.

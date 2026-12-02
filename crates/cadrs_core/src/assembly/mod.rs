@@ -431,8 +431,9 @@ pub struct Assembly {
     #[serde(default)]
     pub instances: InstanceList,
     /// The Mate Features list: mates and groups, in creation order (P3B.2).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub mates: Vec<mate::MateFeature>,
+    /// (Shared between the document's copies until one changes it: [`crate::Shared`].)
+    #[serde(default, skip_serializing_if = "crate::Shared::is_empty")]
+    pub mates: crate::Shared<Vec<mate::MateFeature>>,
     /// Folders of the Instances list (P3B.4, A18): the P3.9 folder model, each a run of
     /// instances (their ids as [`FeatureId`]s, see [`folders`]); an empty folder is listed last.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

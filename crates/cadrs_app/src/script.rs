@@ -204,6 +204,28 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
     if what == "selected" {
         return Ok(world.resource::<crate::viewport::Selection>().0.len() as f64);
     }
+    // What a big scene draws and holds: `batched`, the parts drawn in batches
+    // ([`crate::part_batches`]); `display-levels`, the batches' seeds that have their coarser
+    // meshes; `batch-triangles`, the triangles the view draws of the batches now;
+    // `mates-unsatisfied`, the mates that don't hold.
+    if what == "batched" || what == "display-levels" || what == "batch-triangles" {
+        let view = crate::part_batches::main_view(world);
+        let batches = world.resource::<crate::part_batches::PartBatches>();
+        return Ok(match what {
+            "batched" => batches.held() as f64,
+            "display-levels" => batches.with_levels() as f64,
+            _ => view.map_or(0.0, |v| {
+                let scene = batches.scene();
+                scene.triangles(&scene.draws(&v, batches.setting(), batches.coarser())) as f64
+            }),
+        });
+    }
+    if what == "mates-unsatisfied" {
+        return Ok(world
+            .resource::<crate::assembly::mates_list::MateErrors>()
+            .unsatisfied
+            .len() as f64);
+    }
     if what == "undo-steps" {
         return world
             .get_resource::<ActiveDocument>()
@@ -662,7 +684,16 @@ fn run_script_commands(mut msgs: MessageReader<ScriptCommand>, mut commands: Com
             continue;
         }
         if let Some(when) = m.0.strip_prefix("bench-made") {
-            crate::bench::made(when.trim());
+            let when = when.trim().to_string();
+            commands.queue(move |world: &mut World| crate::bench::made(world, &when));
+            continue;
+        }
+        if m.0.trim() == "bench-edit" {
+            commands.queue(|world: &mut World| {
+                if let Err(e) = crate::bench::edit(world) {
+                    warn!("bench-edit: {e}");
+                }
+            });
             continue;
         }
         if let Some(args) = m.0.strip_prefix("bench-times") {

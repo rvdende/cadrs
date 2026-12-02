@@ -39,7 +39,28 @@ pub struct Spec {
     /// 0: every instance is the top assembly's. Otherwise the instances per module, the top
     /// assembly placing as many modules as it takes.
     pub nest: usize,
+    /// Small holes drilled through every part (0 to [`HOLES_MOST`]): a part of a dozen
+    /// triangles becomes one of hundreds to thousands, as real parts are.
+    pub holes: usize,
+    /// Mates between the top assembly's instances (a flat assembly's).
+    pub mates: Mates,
 }
+
+/// How a flat assembly's instances are mated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mates {
+    #[default]
+    None,
+    /// Rows of this many instances, each joined to the next by a revolute mate about Z: a
+    /// chain, free to fold.
+    Chains(usize),
+    /// Squares of four instances joined round by revolute mates about Z: a four-bar loop,
+    /// closed, with more mates than it needs.
+    Loops,
+}
+
+/// The most holes a part takes ([`Spec::holes`]).
+pub const HOLES_MOST: usize = 15;
 
 impl Spec {
     pub fn flat(instances: usize) -> Self {
@@ -47,6 +68,8 @@ impl Spec {
             instances,
             kinds: KINDS,
             nest: 0,
+            holes: 0,
+            mates: Mates::None,
         }
     }
 }
@@ -121,7 +144,69 @@ fn sketch(fid: FeatureId, name: String, ops: &[SketchOp]) -> Feature {
     )
 }
 
+/// Where part `kind`'s small holes go (mm, in its sketch): [`HOLES_MOST`] places inside its
+/// outline, clear of each other and of its edges.
+fn hole_sites(kind: usize) -> Vec<[f64; 2]> {
+    let ring = |r: f64, n: usize, turn: f64| -> Vec<[f64; 2]> {
+        (0..n)
+            .map(|k| {
+                let a = turn + std::f64::consts::TAU * k as f64 / n as f64;
+                [r * a.cos(), r * a.sin()]
+            })
+            .collect()
+    };
+    let row = |from: f64, step: f64, n: usize, at: &dyn Fn(f64) -> [f64; 2]| -> Vec<[f64; 2]> {
+        (0..n).map(|k| at(from + step * k as f64)).collect()
+    };
+    let mut sites = match kind {
+        // Block, 40 × 30: a grid.
+        0 => (0..15)
+            .map(|k| [-14.0 + 7.0 * (k % 5) as f64, -9.0 + 9.0 * (k / 5) as f64])
+            .collect(),
+        // Bar, radius 12: the middle and two rings.
+        1 => [vec![[0.0, 0.0]], ring(4.5, 6, 0.0), ring(9.0, 8, 0.3)].concat(),
+        // Angle: along its two legs.
+        2 => [
+            row(-14.0, 4.0, 8, &|x| [x, -14.0]),
+            row(-10.0, 4.0, 7, &|y| [-14.0, y]),
+        ]
+        .concat(),
+        // Plate, 40 × 40 with a hole of radius 9: a ring round the hole.
+        3 => ring(14.0, 15, 0.1),
+        // Hexagon, 12 mm to its flats: the middle and two rings.
+        4 => [vec![[0.0, 0.0]], ring(4.5, 6, 0.0), ring(9.0, 8, 0.3)].concat(),
+        // Channel: along its web and up its walls.
+        _ => [
+            row(-15.0, 4.0, 7, &|x| [x, -11.0]),
+            row(-4.0, 4.0, 4, &|y| [15.0, y]),
+            row(-4.0, 4.0, 4, &|y| [-15.0, y]),
+        ]
+        .concat(),
+    };
+    sites.truncate(HOLES_MOST);
+    sites
+}
+
 fn extrude(fid: FeatureId, name: String, of: FeatureId, depth: f64, op: BooleanOp) -> Feature {
+    extrude_of(
+        fid,
+        name,
+        of,
+        depth,
+        op,
+        PartId::new(FeatureId::from_u128(fid.0.as_u128().wrapping_sub(2)), 0),
+    )
+}
+
+/// An extrude that, cutting, cuts the part `scope` alone.
+fn extrude_of(
+    fid: FeatureId,
+    name: String,
+    of: FeatureId,
+    depth: f64,
+    op: BooleanOp,
+    scope: PartId,
+) -> Feature {
     Feature::new(
         fid,
         name,
@@ -134,7 +219,7 @@ fn extrude(fid: FeatureId, name: String, of: FeatureId, depth: f64, op: BooleanO
             merge_scope: if op == BooleanOp::New {
                 Vec::new()
             } else {
-                vec![PartId::new(FeatureId::from_u128(fid.0.as_u128() - 2), 0)]
+                vec![scope]
             },
             merge_scope_set: op != BooleanOp::New,
             ..Default::default()
@@ -145,6 +230,11 @@ fn extrude(fid: FeatureId, name: String, of: FeatureId, depth: f64, op: BooleanO
 /// The features of the first `kinds` parts. The parts are all about the origin: each is placed
 /// by its instances.
 pub fn part_features(kinds: usize) -> Vec<Feature> {
+    part_features_with(kinds, 0)
+}
+
+/// [`part_features`], each part with `holes` small holes through it ([`Spec::holes`]).
+pub fn part_features_with(kinds: usize, holes: usize) -> Vec<Feature> {
     let hexagon: Vec<[f64; 2]> = (0..6)
         .map(|i| {
             let a = std::f64::consts::PI / 3.0 * i as f64;
@@ -209,6 +299,94 @@ pub fn part_features(kinds: usize) -> Vec<Feature> {
                 BooleanOp::Remove,
             ));
         }
+        let sites = hole_sites(k);
+        let n = holes.min(sites.len());
+        if n > 0 {
+            let circles: Vec<SketchOp> = sites[..n]
+                .iter()
+                .map(|c| SketchOp::AddCircle {
+                    center: Vec2::new(c[0], c[1]),
+                    radius: 1.5,
+                    construction: false,
+                })
+                .collect();
+            out.push(sketch(
+                feature(base + 5),
+                "Small holes sketch".into(),
+                &circles,
+            ));
+            out.push(extrude_of(
+                feature(base + 6),
+                "Small holes".into(),
+                feature(base + 5),
+                depth,
+                BooleanOp::Remove,
+                part(k),
+            ));
+        }
+    }
+    out
+}
+
+/// How many cells a side the cube of `count` cells has ([`cell`]).
+pub fn side(count: usize) -> usize {
+    ((count as f64).cbrt().ceil() as usize).max(1)
+}
+
+/// The mates of a flat assembly of `count` instances ([`Spec::mates`]). Each is a revolute
+/// mate about Z between two neighbouring instances, at the point halfway between them: where
+/// the instances stand, every mate holds.
+pub fn mates(count: usize, layout: Mates) -> Vec<crate::assembly::mate::MateFeature> {
+    use crate::assembly::connector::{ConnectorFrame, MateConnector};
+    use crate::assembly::mate::{Mate, MateFeature, MateId, MateKind, MateType};
+    let n = side(count);
+    let half = PITCH / 2.0;
+    let mut out = Vec::new();
+    // `a` and `b` joined at `a + toward`, a point `toward` from a and the opposite from b.
+    let mut join = |a: usize, b: usize, toward: [f64; 2]| {
+        let at = |i: usize, s: f64| {
+            MateConnector::at(
+                instance(i, false),
+                ConnectorFrame::new(
+                    [s * toward[0] * half, s * toward[1] * half, 0.0],
+                    [0.0, 0.0, 1.0],
+                    [1.0, 0.0, 0.0],
+                ),
+            )
+        };
+        let id = MateId(uuid::Uuid::from_u128(id(
+            0x3_0000_0000_0000 + out.len() as u128
+        )));
+        out.push(MateFeature::new(
+            id,
+            format!("Revolute {}", out.len() + 1),
+            MateKind::Mate(Mate::new(MateType::Revolute, at(a, 1.0), at(b, -1.0))),
+        ));
+    };
+    match layout {
+        Mates::None => {}
+        Mates::Chains(length) => {
+            let length = length.max(2);
+            for i in 0..count.saturating_sub(1) {
+                // (The next one in its row, and in its run of `length`.)
+                let x = i % n;
+                if x + 1 < n && !(x + 1).is_multiple_of(length) {
+                    join(i, i + 1, [1.0, 0.0]);
+                }
+            }
+        }
+        Mates::Loops => {
+            for i in 0..count {
+                let (x, y) = (i % n, i / n % n);
+                let (b, c, d) = (i + 1, i + 1 + n, i + n);
+                if x % 2 == 0 && y % 2 == 0 && x + 1 < n && y + 1 < n && c < count {
+                    join(i, b, [1.0, 0.0]);
+                    join(b, c, [0.0, 1.0]);
+                    join(c, d, [-1.0, 0.0]);
+                    join(d, i, [0.0, -1.0]);
+                }
+            }
+        }
     }
     out
 }
@@ -246,13 +424,14 @@ pub fn document(spec: Spec) -> Document {
     let mut parts = Element::part_studio("Parts");
     parts.id = PARTS;
     if let ElementKind::PartStudio { features, .. } = &mut parts.kind {
-        *features = part_features(spec.kinds);
+        *features = part_features_with(spec.kinds, spec.holes);
     }
     doc.elements.push(parts);
     let mut top = Element::assembly("Assembly 1");
     top.id = ASSEMBLY;
     if spec.nest == 0 {
         top.assembly.instances = part_instances(spec.instances, spec.kinds, false).into();
+        top.assembly.mates = mates(spec.instances, spec.mates).into();
         doc.elements.push(top);
         return doc;
     }
@@ -315,6 +494,151 @@ mod tests {
         let plate = built.parts.iter().find(|p| p.id == part(3)).unwrap();
         let v = plate.mass.as_ref().unwrap().volume;
         assert!(v < 40.0 * 40.0 * 8.0 - 1500.0, "{v}");
+    }
+
+    /// Issue 400: the benchmark's parts take small holes (hundreds to thousands of
+    /// triangles a part), and its instances mates that hold where they stand: chains, and
+    /// closed loops of four.
+    #[test]
+    fn parts_take_holes_and_instances_take_mates() {
+        use crate::assembly::connector::MateConnector;
+        use crate::assembly::solver::{self, Pull};
+        let plain = crate::rebuild::build(&part_features(KINDS));
+        let holed = crate::rebuild::build(&part_features_with(KINDS, 8));
+        assert!(holed.errors.is_empty(), "{:?}", holed.errors);
+        assert_eq!(holed.parts.len(), KINDS);
+        let depths = [20.0, 36.0, 30.0, 8.0, 30.0, 36.0];
+        for (k, depth) in depths.into_iter().enumerate() {
+            let of = |b: &crate::rebuild::Build| b.part(part(k)).unwrap().clone();
+            let (a, b) = (of(&plain), of(&holed));
+            let triangles = |p: &crate::parts::Part| p.solid.indices.len() / 3;
+            assert!(
+                triangles(&b) > triangles(&a) + 800,
+                "part {k}: {}",
+                triangles(&b)
+            );
+            // Eight holes of radius 1.5 through it, each inside it: that much less of it.
+            let gone = a.mass.as_ref().unwrap().volume - b.mass.as_ref().unwrap().volume;
+            let want = 8.0 * std::f64::consts::PI * 1.5 * 1.5 * depth;
+            assert!(
+                (gone - want).abs() < 0.02 * want,
+                "part {k}: {gone} of {want}"
+            );
+        }
+        // As many holes as a part takes, and no more.
+        let most = crate::rebuild::build(&part_features_with(KINDS, 99));
+        assert!(most.errors.is_empty(), "{:?}", most.errors);
+        assert!((0..KINDS).all(|k| hole_sites(k).len() == HOLES_MOST));
+
+        // 64 instances stand 4 × 4 × 4. Chains of 3: two mates a row of four. Loops: four
+        // squares a layer, four mates each.
+        assert_eq!(side(64), 4);
+        assert_eq!(mates(64, Mates::Chains(3)).len(), 16 * 2);
+        assert_eq!(mates(64, Mates::Loops).len(), 4 * 4 * 4);
+        assert!(mates(64, Mates::None).is_empty());
+        let frame = |c: &MateConnector| c.local_frame(None);
+        for layout in [Mates::Chains(3), Mates::Chains(4), Mates::Loops] {
+            let doc = document(Spec {
+                mates: layout,
+                ..Spec::flat(64)
+            });
+            let asm = &doc.element(ASSEMBLY).unwrap().assembly;
+            assert!(!asm.mates.is_empty());
+            // They hold where the instances stand.
+            assert_eq!(solver::unsatisfied(asm, &frame), vec![], "{layout:?}");
+            // A drag of the first instance moves what it is tied to and nothing else, and
+            // the mates still hold.
+            let dragged = instance(0, false);
+            let tied = solver::coupled(asm, &[dragged]);
+            let expect = match layout {
+                Mates::Chains(n) => n.min(4),
+                _ => 4,
+            };
+            assert_eq!(tied.instances.len(), expect, "{layout:?}");
+            let pull = Pull {
+                instance: dragged,
+                point: [0.0; 3],
+                target: [-20.0, 12.0, 0.0],
+                view: Some([0.0, 0.0, 1.0]),
+            };
+            let solved = solver::drag(&tied, &frame, &[pull]);
+            assert!(solved.converged, "{layout:?}: {}", solved.residual);
+            let mut after = tied.clone();
+            for (id, pose) in &solved.poses {
+                after.instance_mut(*id).unwrap().pose = *pose;
+            }
+            assert_eq!(solver::unsatisfied(&after, &frame), vec![], "{layout:?}");
+            // (It did move.)
+            let moved = after.instance(dragged).unwrap().pose.translation;
+            assert!(moved[0] < -1.0 || moved[1] > 1.0, "{layout:?}: {moved:?}");
+        }
+    }
+
+    /// Issue 400: a document's hash is the hash of its text, made without the text being
+    /// kept (a million instances are hundreds of megabytes of it).
+    #[test]
+    fn a_documents_hash_is_its_texts() {
+        use crate::history_log::{HistoryLog, document_hash};
+        for n in [0, 3, 2500] {
+            let doc = document(Spec::flat(n));
+            let text = ron::to_string(&doc).unwrap();
+            assert_eq!(
+                document_hash(&doc),
+                cadrs_kernel::naming::stable_hash(text.as_bytes()),
+                "{n} instances"
+            );
+        }
+        // Two documents that differ have two.
+        let (a, b) = (document(Spec::flat(3)), document(Spec::flat(4)));
+        assert_ne!(document_hash(&a), document_hash(&b));
+        // A log's first entry has its document's (made on another thread, waited for).
+        let log = HistoryLog::start(&a, 0, "tester");
+        assert_eq!(log.entries[0].hash.get(), document_hash(&a));
+    }
+
+    /// Issue 400: a document with many instances is written with an instance a line: half
+    /// the text, read back the same; a small one is written as ever.
+    #[test]
+    fn a_big_assembly_is_stored_an_instance_a_line() {
+        use crate::store::{COMPACT_FROM, pretty_config};
+        let per_instance = |n: usize| {
+            let text = |n| {
+                let doc = document(Spec::flat(n));
+                ron::ser::to_string_pretty(&doc, pretty_config(&doc, 0)).unwrap()
+            };
+            (text(n).len() - text(n - 1000).len()) / 1000
+        };
+        // (Below the limit: a field a line.)
+        let small = per_instance(COMPACT_FROM);
+        let big = per_instance(COMPACT_FROM + 3000);
+        assert!(small > 600, "{small}");
+        assert!(big < 350, "{big}");
+        let doc = document(Spec::flat(COMPACT_FROM + 1));
+        let text = ron::ser::to_string_pretty(&doc, pretty_config(&doc, 0)).unwrap();
+        // An instance a line.
+        let lines = text.lines().filter(|l| l.contains("source:")).count();
+        assert_eq!(lines, COMPACT_FROM + 1);
+        let back: Document = ron::from_str(&text).unwrap();
+        assert_eq!(back, doc);
+        // In a document's file, a level deeper, the same.
+        let file = crate::store::DocumentFile {
+            version: crate::store::SCHEMA_VERSION,
+            meta: crate::DocumentMeta::new("tester", 0),
+            document: doc.clone(),
+        };
+        let text = file.text().unwrap();
+        assert_eq!(
+            text.lines().filter(|l| l.contains("source:")).count(),
+            COMPACT_FROM + 1
+        );
+        let back: crate::store::DocumentFile = ron::from_str(&text).unwrap();
+        assert_eq!(back.document, doc);
+        // A small document is written as it always was.
+        let doc = document(Spec::flat(10));
+        assert_eq!(
+            ron::ser::to_string_pretty(&doc, pretty_config(&doc, 0)).unwrap(),
+            ron::ser::to_string_pretty(&doc, ron::ser::PrettyConfig::default()).unwrap()
+        );
     }
 
     /// Issue 400: a part is meshed at four qualities, from a few triangles to what a Part
@@ -434,6 +758,43 @@ mod tests {
                 assert!(lo[a] <= w[a] && w[a] <= hi[a], "{w:?} in {lo:?} {hi:?}");
             }
         }
+        // A pick through the placement is the pick of the solid it would be made into (the
+        // same face, as far along the line), and leaves it a placement.
+        let turned = SolidRef::placed(seed, &turned);
+        let made_turned = SolidRef::from(crate::solid::Solid::placed(
+            turned.placement().unwrap().0,
+            turned.placement().unwrap().1,
+        ));
+        let mid = {
+            let (lo, hi) = made_turned.bounds().unwrap();
+            [0, 1, 2].map(|a| (lo[a] + hi[a]) / 2.0)
+        };
+        let mut hits = 0;
+        for dir in [
+            [0.0, 0.0, -1.0],
+            [1.0, 0.0, 0.0],
+            [0.3, -0.5, 0.81],
+            [-0.7, 0.7, 0.1],
+        ] {
+            let from = [0, 1, 2].map(|a| mid[a] - 300.0 * dir[a]);
+            let through = turned.pick(from, dir);
+            let direct = made_turned.pick(from, dir);
+            match (through, direct) {
+                (Some((f, t)), Some((g, u))) => {
+                    assert_eq!(f, g, "{dir:?}");
+                    assert!((t - u).abs() < 1e-6, "{dir:?}: {t} {u}");
+                    hits += 1;
+                }
+                (None, None) => {}
+                other => panic!("{dir:?}: {other:?}"),
+            }
+        }
+        assert!(hits >= 3, "{hits}");
+        // A line that misses it hits nothing.
+        assert_eq!(turned.pick([1e4, 1e4, 1e4], [0.0, 0.0, 1.0]), None);
+        assert!(!turned.is_made());
+        assert!(turned.unmade().is_some());
+        assert!(made_turned.unmade().is_none());
         // Two placements of one solid at one place are the same; elsewhere they are not.
         let again = SolidRef::placed(
             p.solid.placement().unwrap().0,
@@ -456,9 +817,9 @@ mod tests {
     #[test]
     fn nested_shows_as_many_parts_from_few_instances() {
         let spec = Spec {
-            instances: 1000,
             kinds: 3,
             nest: 100,
+            ..Spec::flat(1000)
         };
         let doc = document(spec);
         let top = &doc.element(ASSEMBLY).unwrap().assembly;

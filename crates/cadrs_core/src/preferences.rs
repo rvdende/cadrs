@@ -538,6 +538,41 @@ coded_choice!(FrameStatsMode {
     Details => "details",
 });
 
+/// How finely the parts of a big scene are drawn (Preferences › Interface › Display
+/// quality): [`crate::display::DisplaySetting`] as a choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum DisplayChoice {
+    /// By each part's size on screen, coarser while the view is slow.
+    #[default]
+    Automatic,
+    Draft,
+    Low,
+    Medium,
+    /// Every part as a Part Studio shows it.
+    Full,
+}
+
+coded_choice!(DisplayChoice {
+    Automatic => "automatic",
+    Draft => "draft",
+    Low => "low",
+    Medium => "medium",
+    Full => "full",
+});
+
+impl DisplayChoice {
+    pub fn setting(self) -> crate::display::DisplaySetting {
+        use crate::display::{DisplayQuality, DisplaySetting};
+        match self {
+            Self::Automatic => DisplaySetting::Automatic,
+            Self::Draft => DisplaySetting::Fixed(DisplayQuality::Draft),
+            Self::Low => DisplaySetting::Fixed(DisplayQuality::Low),
+            Self::Medium => DisplaySetting::Fixed(DisplayQuality::Medium),
+            Self::Full => DisplaySetting::Fixed(DisplayQuality::Full),
+        }
+    }
+}
+
 /// The local preferences.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Preferences {
@@ -614,6 +649,9 @@ pub struct Preferences {
     /// What the frame-stats panel shows ([`FrameStatsMode`]); nothing unless asked for.
     #[serde(default)]
     pub frame_stats: FrameStatsMode,
+    /// How finely the parts of a big scene are drawn ([`DisplayChoice`]).
+    #[serde(default)]
+    pub display_quality: DisplayChoice,
     /// How the origin is drawn ([`OriginStyle`]).
     #[serde(default)]
     pub origin: OriginStyle,
@@ -780,6 +818,7 @@ impl Default for Preferences {
             invert_wheel_zoom: false,
             grid: GridStyle::default(),
             frame_stats: FrameStatsMode::default(),
+            display_quality: DisplayChoice::default(),
             origin: OriginStyle::default(),
             space_mouse_zoom: SpaceMouseZoom::default(),
             space_mouse_speed: default_space_mouse_speed(),
@@ -1065,6 +1104,7 @@ mod tests {
             invert_wheel_zoom: true,
             grid: GridStyle::Off,
             frame_stats: FrameStatsMode::Fps,
+            display_quality: DisplayChoice::Low,
             origin: OriginStyle::Axes,
             space_mouse_zoom: SpaceMouseZoom::ForwardBackward,
             space_mouse_speed: 150,
@@ -1127,6 +1167,29 @@ mod tests {
 
     /// The grid and the frame panel are saved by code; one this cadrs doesn't know (a newer
     /// one's) reads as the default and keeps the other preferences.
+    #[test]
+    fn the_display_quality_is_saved_by_its_code() {
+        use crate::display::{DisplayQuality, DisplaySetting};
+        let p: Preferences = ron::from_str("()").unwrap();
+        assert_eq!(p.display_quality, DisplayChoice::Automatic);
+        assert_eq!(p.display_quality.setting(), DisplaySetting::Automatic);
+        let p: Preferences = ron::from_str(r#"(display_quality: "draft")"#).unwrap();
+        assert_eq!(p.display_quality, DisplayChoice::Draft);
+        assert_eq!(
+            p.display_quality.setting(),
+            DisplaySetting::Fixed(DisplayQuality::Draft)
+        );
+        let text = ron::to_string(&p).unwrap();
+        assert!(text.contains(r#"display_quality:"draft""#), "{text}");
+        // One a newer cadrs wrote reads as the default.
+        let p: Preferences = ron::from_str(r#"(display_quality: "finest")"#).unwrap();
+        assert_eq!(p.display_quality, DisplayChoice::Automatic);
+        // Each choice is the setting of its name.
+        for c in DisplayChoice::ALL {
+            assert_eq!(c.code(), c.setting().key());
+        }
+    }
+
     #[test]
     fn grid_and_frame_stats_read_by_code() {
         let p = Preferences::default();

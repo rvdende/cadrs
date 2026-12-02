@@ -58,7 +58,7 @@ fn two(t: MateType, a_pose: Pose) -> Assembly {
     );
     Assembly {
         instances: vec![inst(1, a_pose, false), inst(2, Pose::IDENTITY, true)].into(),
-        mates: vec![feature(1, MateKind::Mate(m))],
+        mates: vec![feature(1, MateKind::Mate(m))].into(),
         ..Default::default()
     }
 }
@@ -180,7 +180,7 @@ fn offset_z_moves_the_rod_by_the_offset() {
             inst(2, Pose::IDENTITY, true),
         ]
         .into(),
-        mates: vec![feature(1, MateKind::Mate(m.clone()))],
+        mates: vec![feature(1, MateKind::Mate(m.clone()))].into(),
         ..Default::default()
     };
     let s = solver::solve(
@@ -236,7 +236,7 @@ fn a_limit_clamps_a_drag() {
             inst(2, Pose::IDENTITY, true),
         ]
         .into(),
-        mates: vec![feature(1, MateKind::Mate(m))],
+        mates: vec![feature(1, MateKind::Mate(m))].into(),
         ..Default::default()
     };
     for (drag, want) in [(5.0, 3.25), (1.0, 1.0), (-2.0, 0.0)] {
@@ -308,7 +308,8 @@ fn a_group_keeps_relative_transforms() {
                 },
             ),
             feature(2, MateKind::Mate(m)),
-        ],
+        ]
+        .into(),
         ..Default::default()
     };
     let rel0 = p2.then(&p1.inverse());
@@ -386,7 +387,7 @@ fn a_fifty_instance_chain_solves_fast() {
     }
     let asm = Assembly {
         instances: instances.into(),
-        mates,
+        mates: mates.into(),
         ..Default::default()
     };
     let t = std::time::Instant::now();
@@ -448,7 +449,8 @@ fn a_new_mate_keeps_the_movers_other_mates() {
             revolute(1, (2, [0.0; 3]), (1, [0.0; 3])),
             revolute(2, (3, [0.0; 3]), (2, [10.0, 0.0, 0.0])),
             revolute(3, (3, [10.0, 0.0, 0.0]), (1, [10.0, 10.0, 0.0])),
-        ],
+        ]
+        .into(),
         ..Default::default()
     };
     let b = InstanceId::from_u128(3);
@@ -511,7 +513,7 @@ fn a_picks_snap_keeps_the_free_motion_where_it_is() {
     let start = Pose::translation([40.0, 25.0, 7.0]).then(&turned);
     let mut asm = Assembly {
         instances: vec![inst(1, Pose::IDENTITY, true), inst(2, start, false)].into(),
-        mates: vec![revolute(1, (1, [10.0, 0.0, 0.0]), (2, [0.0; 3]))],
+        mates: vec![revolute(1, (1, [10.0, 0.0, 0.0]), (2, [0.0; 3]))].into(),
         ..Default::default()
     };
     let s = solver::solve(
@@ -674,7 +676,7 @@ fn a_chain_of_cylindrical_and_planar_mates_goes_to_its_named_position() {
             inst(3, Pose::translation([100.0, 0.0, 10.0]), false),
         ]
         .into(),
-        mates,
+        mates: mates.into(),
         ..Default::default()
     };
     // Bent: link 2 turned 40° about its pin, link 3 another 70° about its.
@@ -732,7 +734,7 @@ fn a_mate_that_doesnt_hold_is_found_with_how_far_it_misses() {
             inst(3, Pose::translation([100.0, 0.0, 5.0]), false),
         ]
         .into(),
-        mates: vec![revolute, planar],
+        mates: vec![revolute, planar].into(),
         ..Default::default()
     };
     let misses = solver::unsatisfied(&asm, &frame_of);
@@ -775,7 +777,8 @@ fn closed_triangle() -> (Assembly, Pose, Pose) {
                 link_end(3, 100.0),
                 link_end(1, 100.0),
             ),
-        ],
+        ]
+        .into(),
         ..Default::default()
     };
     (asm, p2, p3)
@@ -830,7 +833,8 @@ fn one_mate_breaks_rather_than_the_two_it_conflicts_with() {
             mate(1, MateType::Fastened, link_end(2, 0.0), link_end(1, 0.0)),
             mate(2, MateType::Cylindrical, link_end(2, 0.0), link_end(3, 0.0)),
             mate(3, MateType::Planar, link_bottom(2), link_top(3)),
-        ],
+        ]
+        .into(),
         ..Default::default()
     };
     let s = solver::solve(&asm, &frame_of, &SolveOptions::default());

@@ -1470,7 +1470,10 @@ pub fn coupled_with(asm: &Assembly, seeds: &[InstanceId]) -> (Assembly, bool) {
             .filter(|i| asm.instances.place_of(**i).is_some())
             .map(|i| number(*i, &mut parent))
             .collect();
-        all_own &= members.len() == named.len();
+        // (The Origin is no instance, and is the assembly's own.)
+        all_own &= named
+            .iter()
+            .all(|i| *i == InstanceId::ORIGIN || asm.instances.place_of(*i).is_some());
         for w in members.windows(2) {
             let (a, b) = (find(&mut parent, w[0]), find(&mut parent, w[1]));
             if a != b {
@@ -1849,7 +1852,8 @@ pub fn mate_rank(mate: &Mate, f1: ConnectorFrame, f2: ConnectorFrame) -> usize {
             MateId::from_u128(1),
             "m",
             MateKind::Mate(m),
-        )],
+        )]
+        .into(),
         ..Default::default()
     };
     let p = Problem::new(

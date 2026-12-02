@@ -1275,7 +1275,7 @@ fn with_a_subassembly(flexible: bool) -> (Document, ElementId, InstanceId, MateI
     tab.id = ElementId::from_u128(0x5ab_0002);
     tab.assembly = Assembly {
         instances: vec![base, head, sub].into(),
-        mates,
+        mates: mates.into(),
         machine: Some(Box::new(def)),
         ..Default::default()
     };

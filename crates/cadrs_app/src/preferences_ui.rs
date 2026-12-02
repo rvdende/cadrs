@@ -406,6 +406,12 @@ pub fn set_icons(world: &mut World, icons: cadrs_core::preferences::IconStyle) {
     save(world);
 }
 
+/// Sets and saves how finely a big scene's parts are drawn (scenarios, `set_preferences`).
+pub fn set_display_quality(world: &mut World, choice: cadrs_core::preferences::DisplayChoice) {
+    world.resource_mut::<LocalPreferences>().0.display_quality = choice;
+    save(world);
+}
+
 /// Sets and saves what the frame-stats panel shows (scenarios, `set_preferences`).
 pub fn set_frame_stats(world: &mut World, mode: FrameStatsMode) {
     world.resource_mut::<LocalPreferences>().0.frame_stats = mode;

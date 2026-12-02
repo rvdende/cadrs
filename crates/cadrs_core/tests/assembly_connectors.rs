@@ -459,7 +459,8 @@ fn a_realigned_slot_connector_sets_the_pin_slot_direction() {
             id,
             "Pin slot 1",
             MateKind::Mate(Mate::new(MateType::PinSlot, slot, pinc)),
-        )],
+        )]
+        .into(),
         ..Default::default()
     };
     let frame = |c: &MateConnector| c.local_frame(None);

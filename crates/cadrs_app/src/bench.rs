@@ -2,8 +2,10 @@
 //! any size ([`cadrs_core::samples::bench`]) and says how long the things the app does with a
 //! document take at that size, before a frame is drawn.
 //!
-//! `bench-assembly <instances> [kinds=<1…6>] [nest=<instances per module>]` opens the document
-//! on its assembly. `bench-times`, with the same arguments, opens nothing and prints a line
+//! `bench-assembly <instances> [kinds=<1…6>] [nest=<instances per module>] [holes=<0…15>]
+//! [mates=chain:<length>|loops]` opens the document on its assembly (`holes`: small holes
+//! through every part, for parts of hundreds to thousands of triangles; `mates`: revolute
+//! mates between neighbouring instances, in chains or in closed loops of four). `bench-times`, with the same arguments, opens nothing and prints a line
 //! `bench <what>: <ms> ms` (and logs it) for each of:
 //!
 //! - **build**: making the document;
@@ -15,7 +17,10 @@
 //! The frames after that are the scenario's to measure (`MeasureStart`/`MeasureEnd`).
 //!
 //! `bench-studio <parts> [holes=<n>]` opens a Part Studio of that many plates with holes
-//! instead ([`studio`]).
+//! instead ([`studio`]); `bench-edit` then changes its first plate's thickness, as an edit of
+//! a dimension does ([`edit`]): the rebuild that follows is the frames' to measure.
+//!
+//! `bench-made <when>` prints what the open scene costs at that moment ([`made`]).
 
 use bevy::prelude::*;
 use cadrs_core::samples::bench::{self, Spec};
@@ -33,6 +38,15 @@ pub fn parse(args: &str) -> Result<Spec, String> {
         match word.split_once('=') {
             Some(("kinds", v)) => spec.kinds = number(v)?.clamp(1, bench::KINDS),
             Some(("nest", v)) => spec.nest = number(v)?,
+            Some(("holes", v)) => spec.holes = number(v)?.min(bench::HOLES_MOST),
+            Some(("mates", v)) => {
+                spec.mates = match v.split_once(':') {
+                    Some(("chain", n)) => bench::Mates::Chains(number(n)?.max(2)),
+                    None if v == "loops" => bench::Mates::Loops,
+                    None if v == "none" => bench::Mates::None,
+                    _ => return Err(format!("{word:?}: chain:<length>, loops or none")),
+                }
+            }
             Some((key, _)) => return Err(format!("unknown argument {key:?}")),
             None => count = Some(number(word)?),
         }
@@ -67,7 +81,8 @@ pub fn times(spec: Spec) {
     drop(copy);
 
     let t = web_time::Instant::now();
-    let text = ron::ser::to_string_pretty(&doc, ron::ser::PrettyConfig::default());
+    // (As the store and a package write it: `cadrs_core::store::pretty_config`.)
+    let text = ron::ser::to_string_pretty(&doc, cadrs_core::store::pretty_config(&doc, 0));
     report("save", t);
     if let Ok(text) = text {
         println!("bench save size: {:.1} MB", text.len() as f64 / 1e6);
@@ -90,7 +105,11 @@ pub fn assembly(world: &mut World, spec: Spec) {
 /// `bench-made <when>`: how many of an assembly's placements have been made into solids of
 /// their own so far ([`cadrs_core::parts::PLACEMENTS_MADE`]): looking at an assembly should
 /// make few, the ones under the pointer and the ones touched.
-pub fn made(when: &str) {
+///
+/// Also: the memory held now; how many parts are drawn in batches
+/// ([`crate::part_batches`]), how many triangles the view draws of them and how much the
+/// batches hold in GPU buffers; and how many mates don't hold.
+pub fn made(world: &mut World, when: &str) {
     let n = cadrs_core::parts::PLACEMENTS_MADE.load(std::sync::atomic::Ordering::Relaxed);
     info!("bench made {when}: {n} parts");
     println!("bench made {when}: {n} parts");
@@ -98,6 +117,54 @@ pub fn made(when: &str) {
     // the benchmark reports for the whole run doesn't say when.
     if let Some(mb) = resident_mb() {
         println!("bench memory {when}: {mb:.0} MB");
+    }
+    let view = crate::part_batches::main_view(world);
+    if let Some(batches) = world.get_resource::<crate::part_batches::PartBatches>() {
+        println!("bench batched {when}: {} parts", batches.held());
+        println!(
+            "bench buffers {when}: {:.1} MB",
+            batches.gpu_bytes() as f64 / 1e6
+        );
+        if let Some(view) = view {
+            let scene = batches.scene();
+            let draws = scene.draws(&view, batches.setting(), batches.coarser());
+            println!("bench drawn {when}: {} triangles", scene.triangles(&draws));
+        }
+    }
+    if let Some(e) = world.get_resource::<crate::assembly::mates_list::MateErrors>() {
+        println!("bench unsatisfied {when}: {} mates", e.unsatisfied.len());
+    }
+}
+
+/// `bench-edit`: changes the first variable of the open Part Studio (a plate's thickness, in
+/// [`studio`]'s) by a millimetre, as one undo step: an edit of a dimension, whose rebuild the
+/// frames after it measure.
+pub fn edit(world: &mut World) -> Result<(), String> {
+    use cadrs_core::document::FeatureKind;
+    let doc = world
+        .get_resource::<crate::ActiveDocument>()
+        .ok_or("no document is open")?;
+    let el = doc.active_element().ok_or("no tab is open")?;
+    let feature = el
+        .features()
+        .iter()
+        .find(|f| matches!(f.kind, FeatureKind::Variable(_)))
+        .ok_or("the Part Studio has no variable")?;
+    let name = feature.name.trim_start_matches('#').to_string();
+    let mut changed = feature.clone();
+    changed.kind = FeatureKind::Variable(cadrs_core::variables::VariableFeature::length(
+        &name,
+        &format!("{} mm", cadrs_core::samples::scale::THICKNESS + 1.0),
+    ));
+    let cmd = cadrs_core::commands::ReplaceFeature {
+        element: el.id,
+        feature: changed,
+        label: "Edit thickness".into(),
+    };
+    if crate::assembly::run(world, &cmd) {
+        Ok(())
+    } else {
+        Err("the edit failed".into())
     }
 }
 
@@ -152,11 +219,25 @@ mod tests {
         assert_eq!(
             parse("1_000_000 kinds=2 nest=1000"),
             Ok(Spec {
-                instances: 1_000_000,
                 kinds: 2,
-                nest: 1000
+                nest: 1000,
+                ..Spec::flat(1_000_000)
             })
         );
+        assert_eq!(
+            parse("500 holes=8 mates=chain:10"),
+            Ok(Spec {
+                holes: 8,
+                mates: bench::Mates::Chains(10),
+                ..Spec::flat(500)
+            })
+        );
+        assert_eq!(
+            parse("9 mates=loops").map(|s| s.mates),
+            Ok(bench::Mates::Loops)
+        );
+        assert_eq!(parse("9 holes=99").map(|s| s.holes), Ok(bench::HOLES_MOST));
+        assert!(parse("9 mates=ropes").is_err());
         assert!(parse("kinds=2").is_err());
         assert!(parse("10 speed=3").is_err());
     }

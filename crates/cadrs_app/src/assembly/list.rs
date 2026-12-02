@@ -262,7 +262,12 @@ pub const INSTANCE_ROW_PITCH: f32 = 24.0;
 /// list builds only the rows near what it shows, and Find in instance list scrolls to one
 /// that isn't built by its index.
 #[derive(Resource, Debug, Default)]
-pub(crate) struct InstanceRowSlots(std::collections::HashMap<InstanceId, usize>);
+pub(crate) struct InstanceRowSlots(
+    std::collections::HashMap<InstanceId, usize>,
+    /// The instances whose rows are built now (all of them in a short list; the ones near
+    /// what a long list shows): what the rows show of an instance is worked out for these.
+    pub(crate) Vec<InstanceId>,
+);
 
 impl InstanceRowSlots {
     /// The instances' rows as picks, in the list's order: what a Shift+click's range runs
@@ -753,6 +758,8 @@ fn rebuild_instance_rows(
             _ => None,
         })
         .collect();
+    // (The instances whose rows are built, gathered as they are.)
+    let mut built_ids: Vec<InstanceId> = Vec::new();
     commands.entity(container).despawn_children();
     let mut k = 0;
     commands.entity(container).with_children(|c| {
@@ -767,6 +774,9 @@ fn rebuild_instance_rows(
                     k += 1;
                 }
                 continue;
+            }
+            if let RowSpec::Instance { id, .. } = r {
+                built_ids.push(*id);
             }
             match r {
                 // (Its place was counted above; not worked out, it is not shown: the frame
@@ -890,6 +900,9 @@ fn rebuild_instance_rows(
     });
     if let Some(w) = window.as_mut() {
         w.bypass_change_detection().total = slots.count();
+    }
+    if row_slots.1 != built_ids {
+        row_slots.1 = built_ids;
     }
     *last = Some(key);
 }

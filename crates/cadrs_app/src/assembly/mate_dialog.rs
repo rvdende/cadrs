@@ -226,7 +226,10 @@ impl MateSession {
         if let Some(mut f) = self.feature() {
             f.suppressed = false;
             match doc.mates.iter().position(|x| x.id == self.id) {
-                Some(k) => m.mates.insert(k.min(m.mates.len()), f),
+                Some(k) => {
+                    let at = k.min(m.mates.len());
+                    m.mates.insert(at, f)
+                }
                 None => m.mates.push(f),
             }
         }
@@ -476,9 +479,25 @@ pub fn model_and_solids(
     Assembly,
     HashMap<InstanceId, std::sync::Arc<cadrs_core::Solid>>,
 )> {
+    model_and_solids_of(world, None)
+}
+
+/// [`model_and_solids`] of `part` of the active assembly (some of its instances with the
+/// features among them, [`cadrs_core::assembly::solver::coupled`]) instead of all of it: a
+/// question about a few instances doesn't flatten a big assembly to ask it.
+pub fn model_and_solids_of(
+    world: &mut World,
+    part: Option<&Assembly>,
+) -> Option<(
+    Assembly,
+    HashMap<InstanceId, std::sync::Arc<cadrs_core::Solid>>,
+)> {
     world.resource_scope(|world, mut parts: Mut<super::AssemblyParts>| {
         let doc = world.get_resource::<ActiveDocument>()?;
-        let element_model = doc.active_element()?.assembly_model()?;
+        let element_model = match part {
+            Some(p) => p,
+            None => doc.active_element()?.assembly_model()?,
+        };
         // The parts at any depth (P3B.4): subassemblies rigid or flexible, as the solver sees
         // them; the solutions are placements of these occurrences.
         let model = cadrs_core::assembly::structure::solver_model(&doc.doc, element_model);

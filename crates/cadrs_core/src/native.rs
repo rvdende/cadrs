@@ -54,9 +54,7 @@ pub fn pack(
     };
     entries.insert(
         "document.ron".into(),
-        ron::ser::to_string_pretty(&file, Default::default())
-            .map_err(|e| e.to_string())?
-            .into_bytes(),
+        file.text().map_err(|e| e.to_string())?.into_bytes(),
     );
     for (hash, ext) in blobs::used_by(doc) {
         let bytes = blobs::bytes_for(&hash, &store.blobs_dir(doc.id))?;
