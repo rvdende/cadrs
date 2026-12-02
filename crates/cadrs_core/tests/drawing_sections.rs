@@ -203,9 +203,16 @@ fn a_section_leaves_out_a_body_wholly_before_the_cut() {
         )
         .unwrap()
     };
+    // How wide what is drawn is (the view's bounds are those of the parts uncut).
     let width = |g: &views::ViewGeometry| {
-        let (lo, hi) = g.bounds.expect("something in the view");
-        hi[0] - lo[0]
+        let xs = || {
+            g.projection
+                .edges
+                .iter()
+                .flat_map(|e| &e.points)
+                .map(|p| p.x)
+        };
+        xs().fold(f64::MIN, f64::max) - xs().fold(f64::MAX, f64::min)
     };
 
     // A rod Ø20 on one side of the cut and one Ø10 on the other: whichever side is looked
@@ -216,6 +223,15 @@ fn a_section_leaves_out_a_body_wholly_before_the_cut() {
         let g = views::project(&two, request(&section(towards))).unwrap();
         assert!(g.hatch.is_empty(), "towards {towards}");
         assert_eq!(g.parts.len(), 1, "towards {towards}");
+        // The part the view names is the one drawn: alone and uncut, it is as wide.
+        let mut alone = request(&section(towards));
+        alone.part = Some(g.parts[0]);
+        alone.cut = None;
+        close(
+            width(&views::project(&two, alone).unwrap()),
+            width(&g),
+            1e-9,
+        );
         seen.push(width(&g).round());
     }
     seen.sort_by(f64::total_cmp);
@@ -230,6 +246,10 @@ fn a_section_leaves_out_a_body_wholly_before_the_cut() {
         close(region_area(&g.hatch), 600.0, 1e-6);
         assert_eq!(g.parts.len(), 2, "towards {towards}");
         close(width(&g), 20.0, 1e-6);
+        // Every edge is of one of the two parts left.
+        for e in &g.projection.edges {
+            assert!(e.source.as_ref().is_none_or(|s| s.body < 2));
+        }
     }
 
     // Every body before the cut: an empty view, not a failure.

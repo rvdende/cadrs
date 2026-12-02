@@ -18,7 +18,8 @@ use std::collections::HashMap;
 use cadrs_drawing::view_kinds::ViewCut;
 use cadrs_kernel::naming::{self, BodyNames};
 use cadrs_kernel::{
-    BodyId, BoolOp, Curve2, Extent, Kernel, Loop, Plane, Profile, Region, Tessellation, ViewFrame,
+    BodyId, BoolOp, Curve2, Extent, Kernel, KernelError, Loop, Plane, Profile, Region,
+    Tessellation, ViewFrame,
 };
 use nalgebra::{Point2, Point3, Unit};
 
@@ -30,6 +31,9 @@ pub struct Cut {
     /// The bodies to project (the cut results, or the originals where nothing was cut).
     pub bodies: Vec<BodyId>,
     pub names: Vec<BodyNames>,
+    /// Which of the bodies given each of `bodies` is, or is what the cut left of: a part
+    /// wholly cut away has none, and one the cut parted has several.
+    pub from: Vec<usize>,
     /// The hatch region's loops (view 2D).
     pub hatch: Vec<Vec<[f64; 2]>>,
     /// Temporary bodies to release after projecting.
@@ -47,14 +51,18 @@ pub fn cut_bodies(
     let mut out = Cut {
         bodies: Vec::new(),
         names: Vec::new(),
+        from: Vec::new(),
         hatch: Vec::new(),
         temps: Vec::new(),
     };
     // The parts' extent along the direction of sight and in the view.
     let (mut dmin, mut dmax) = (f64::MAX, f64::MIN);
     let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    // (And each part's own along the direction of sight, by its box.)
+    let mut depths = Vec::with_capacity(bodies.len());
     for (b, _) in bodies {
         let bb = k.bounding_box(*b).map_err(|e| e.to_string())?;
+        let mut own = (f64::MAX, f64::MIN);
         for i in 0..8 {
             let p = Point3::new(
                 if i & 1 == 0 { bb.min.x } else { bb.max.x },
@@ -63,16 +71,19 @@ pub fn cut_bodies(
             );
             let d = frame.depth(&p);
             let q = frame.to_2d(&p);
-            dmin = dmin.min(d);
-            dmax = dmax.max(d);
+            own = (own.0.min(d), own.1.max(d));
             lo = [lo[0].min(q.x), lo[1].min(q.y)];
             hi = [hi[0].max(q.x), hi[1].max(q.y)];
         }
+        dmin = dmin.min(own.0);
+        dmax = dmax.max(own.1);
+        depths.push(own);
     }
     let keep_all = |out: &mut Cut| {
-        for (b, n) in bodies {
+        for (i, (b, n)) in bodies.iter().enumerate() {
             out.bodies.push(*b);
             out.names.push((*n).clone());
+            out.from.push(i);
         }
     };
     if bodies.is_empty() || cut.depth <= dmin + 1e-6 {
@@ -141,9 +152,26 @@ pub fn cut_bodies(
     }
     let tool_names =
         naming::name_body(k, tool, SECTION_OP, &tool_r.history, &[]).map_err(|e| e.to_string())?;
-    for (b, names) in bodies {
+    // A section of the whole view cuts everything before its plane.
+    let whole = cut.polygon.len() < 3;
+    for (i, ((b, names), own)) in bodies.iter().zip(&depths).enumerate() {
+        // A part wholly behind the cut is seen as it is, and one wholly before a section's
+        // plane isn't seen at all: neither needs the boolean (their boxes say so; a box is
+        // never smaller than its part).
+        if own.0 >= cut.depth - 1e-6 {
+            out.bodies.push(*b);
+            out.names.push((*names).clone());
+            out.from.push(i);
+            continue;
+        }
+        if whole && own.1 <= cut.depth + 1e-6 {
+            continue;
+        }
         let r = match k.boolean(BoolOp::Subtract, *b, &[tool]) {
             Ok(r) => r,
+            // Nothing of the part is left (it lay in the cut region, before the plane):
+            // it is cut away, which is no failure of the view.
+            Err(KernelError::EmptyResult(_)) => continue,
             Err(e) => {
                 for t in &out.temps {
                     k.release(*t);
@@ -158,6 +186,7 @@ pub fn cut_bodies(
             out.hatch.extend(cap_loops(k, nb, frame, cut.depth)?);
             out.bodies.push(nb);
             out.names.push(n);
+            out.from.push(i);
         }
     }
     Ok(out)
