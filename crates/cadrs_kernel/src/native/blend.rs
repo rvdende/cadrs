@@ -180,7 +180,9 @@ pub enum SectionKind {
     /// A conic with the circle's contact points for radius r and shape `rho`.
     Conic { r: f64, rho: f64 },
     /// A curvature-continuous quintic with the circle's contact points.
-    Curvature { r: f64, m: f64 },
+    /// `near` and `far`: how far its second and third poles lie from a contact point towards
+    /// the corner (0 at the contact, 1 at the corner).
+    Curvature { r: f64, near: f64, far: f64 },
     /// Contact points of the circle for r1 (first face) and r2 (second), the circle's weight.
     Asymmetric { r1: f64, r2: f64 },
     /// Hartmann's curvature-continuous section of order 2 between the circle's contact points
@@ -274,14 +276,14 @@ pub fn section_loop(c: &Corner2, kind: SectionKind, src: Src) -> Result<(Vec<Pie
                 &[1.0, w, 1.0],
             )))
         }
-        SectionKind::Curvature { m, .. } => {
-            if !(m > 0.0 && m <= 1.0) {
+        SectionKind::Curvature { near, far, .. } => {
+            if !(near > 0.0 && near <= far && far <= 1.0) {
                 return Err(KernelError::InvalidParameter(
-                    "The curvature magnitude must lie in (0, 1]".into(),
+                    "The curvature magnitude is out of range".into(),
                 ));
             }
             let a = |q: P2, f: f64| q + (p - q) * f;
-            let poles = [c1, a(c1, m / 2.0), a(c1, m), a(c2, m), a(c2, m / 2.0), c2].map(pt);
+            let poles = [c1, a(c1, near), a(c1, far), a(c2, far), a(c2, near), c2].map(pt);
             Curve::Nurbs(std::sync::Arc::new(NurbsCurve::bezier(&poles, &[1.0; 6])))
         }
         SectionKind::Thumbweight { center, .. } => {
@@ -1321,7 +1323,21 @@ fn fillet_section(spec: &FilletSpec, phi: f64) -> SectionKind {
     match spec.profile {
         FilletProfile::Circular => SectionKind::Circle { r },
         FilletProfile::Conic { rho } => SectionKind::Conic { r, rho },
-        FilletProfile::Curvature { magnitude } => SectionKind::Curvature { r, m: magnitude },
+        FilletProfile::Curvature { magnitude } => SectionKind::Curvature {
+            r,
+            near: magnitude / 2.0,
+            far: magnitude,
+        },
+        // The middle of a quintic with poles at `near` and `far` lies (20 near + 40 far) / 64
+        // of the way from the chord's middle to the corner.
+        FilletProfile::CurvatureShoulder { shoulder } => {
+            let far = (1.375 * shoulder).min(1.0);
+            SectionKind::Curvature {
+                r,
+                near: (3.2 * shoulder - 2.0 * far).min(far),
+                far,
+            }
+        }
         FilletProfile::Thumbweight { center } => SectionKind::Thumbweight { r, center },
         FilletProfile::Asymmetric { second, flip } => {
             if flip {

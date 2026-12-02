@@ -109,8 +109,10 @@ Fillet rounds edges. It has two tabs.
 - **Measurement**: **Radius**, or **Width** (the distance across the fillet between the lines
   where it meets the faces).
 - **Control**, the cross section: **Distance** (circular), **Conic** (with a **Rho** between 0
-  and 1), or **Curvature** (curvature continuous, with a **Magnitude**). Conic and Curvature are
-  for straight edges between flat faces.
+  and 1), or **Curvature** (curvature continuous, with a **Magnitude**: how far the
+  section's middle lies towards the corner, as Rho is for a conic and as Onshape's Magnitude
+  is; a fillet from a document saved before this keeps the shape it had). Conic and Curvature
+  are for straight edges between flat faces, and for a round rim.
 - **Asymmetric**: a **Second radius** on the other face.
 - **Partial fillet**: rounds only part of an edge, between a **First bound** and a **Second
   bound**, given by **Boundary type** as a **Parameter** (0 to 1 along the edge) or a

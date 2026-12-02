@@ -54,6 +54,52 @@ All of it is checked on an Onshape Part Studio drawn for the purpose
 rebuild to Onshape's own volumes. Across the 117 documents: 1961 -> 1971 features whole, 276 ->
 268 partial, 174 -> 172 skipped, no document worse (before Enclose and the plane end).
 
+## Second round (branch `issue-446-kernel-and-links`)
+
+Measured by importing all 117 documents for real (a dry run can't resolve Derived features from
+other documents): 2082 features whole, 247 partial, 82 skipped on main after #455.
+
+- [x] A fillet's cross section and measurement. Onshape keeps a conic's or curvature's radius
+  in `nonCircularRadius` and a width in `width`; the import read `radius` (the circular one,
+  which Onshape keeps but doesn't use) and made every fillet circular.
+  - Onshape's Magnitude is not what cadrs's was. Sampled on the test document at five
+    magnitudes: its section's middle lies exactly `magnitude` of the way from the contact
+    chord's middle to the corner; cadrs's inner poles reached `magnitude` of the way, which at
+    0.5 takes 35.4 mm3 off 10 mm of a r 4 edge where Onshape takes 26.1.
+  - So the kernel has the quintic given by its middle (`FilletProfile::CurvatureShoulder`:
+    within 0.2 mm3 of Onshape's at all five), and `FilletFeature::magnitude_at_middle` says
+    which a fillet means: true for new and imported fillets, false for documents saved before,
+    which keep their shape.
+- [x] A sketch region bounded by every edge Onshape names wins over one with half of them that
+  the edges' sides favour (two wedges touching at a point made the sides disagree; the wrong
+  region was extruded and two fillet edges were lost with it).
+- [x] An extrude's cap is found by that extrude's own cap name on a face a boolean merged from
+  several (another feature's cap on a face that also had a side of the extrude was taken for
+  it, and the fillet went on the wrong edges).
+- [x] `qCreatedBy(id + "<feature>", EntityType.BODY)`: the bodies a feature made, as a feature
+  written through the API or by a custom feature selects them.
+- [x] A mate connector on an edge (matched by Onshape's points on the edge, from the scraped
+  geometry ids) and on a sketch circle's face. 7 of the 14 connectors without an origin now
+  have one, and the Transforms and sketches after them follow.
+
+- [x] A rotation about an edge or a face's axis turns the way Onshape's did. The edge's
+  direction is Onshape's to choose and isn't in the document, so both ways round are tried and
+  the one that puts more of the moved or copied parts on vertices of Onshape's finished model
+  (`bodydetails.json`) is kept. One document: 3 whole and 17 skipped -> 21 whole and 2 skipped.
+
+After it: 2102 whole, 228 partial, 81 skipped before the rotation fix (which adds 18 whole in
+its document); no document worse.
+
+Still open, each traced to its cause:
+- A 2 mm fillet along the edge between a curvature fillet and a plane tangent to the cylinder
+  under it (document 621006f6, Fillet 2): the kernel's ball runs back on that edge.
+- #457's chamfer over a fillet: with the fillet imported as the curvature one it is, the face
+  beyond is a spline surface of revolution, which `rim_blend::cut_over` doesn't take, and the
+  lip is back (85 mm2). Belongs with #457's follow-up (Onshape's tangent rule).
+- A region Onshape names by a sketch line and edges of the face on both sides of an imprinted
+  edge (58343f51, Sketch 5's plane), and regions of a sketch whose constraints conflict
+  (4544df73).
+
 ## Not done here, and why
 
 - **Kernel rebuild errors** (fillet 21, extrude remove 10, a loft that hangs): they need the
@@ -70,3 +116,15 @@ rebuild to Onshape's own volumes. Across the 117 documents: 1961 -> 1971 feature
 
 Enclose is a new tool (a feature, not a bugfix): one more row in the Thicken menu, a dialog like
 Thicken's. Nothing that existed moved. 3MF is one more file type in Import.
+
+### Third round
+
+- Fill's Add joins the fill to an open surface (it only merged when the result closed a solid).
+- An extrude's swept edge is between two of its sides, not a surface's open rim. Extrudes only:
+  a loft's or a sweep's rail is such an edge (the race car document's Sweep 1 said so).
+- Thicken: Onshape's side of an extruded curve faces the curve's direction crossed with the
+  extrude's, cadrs's the other way (built in the test document: Shade, Fin a, Fin b). The
+  importer turns the arrow for extruded surfaces; saved cadrs files keep their meaning.
+- Corpus: 2125 whole / 221 partial / 65 skipped (main 2082 / 247 / 82), no document worse.
+- A single-document import can't be compared with the corpus run when it derives from other
+  documents (pibox): its Derived parts aren't in a fresh store.

@@ -1643,6 +1643,7 @@
                                 side2: [],
                                 rho: 0.5,
                                 magnitude: 0.5,
+                                magnitude_at_middle: true,
                                 measurement: Radius,
                                 control: Distance,
                                 size: 0.7619999999999999,
