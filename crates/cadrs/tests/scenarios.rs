@@ -2828,3 +2828,10 @@ fn scenario_gizmo_and_icon_styles() {
     // check that only the look in force is shown.
     run_scenario("gizmo_and_icon_styles");
 }
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_origin_not_on_a_drawing() {
+    // The origin's bullseye isn't shown on a drawing's sheet (`origin-shown`).
+    run_scenario("origin_not_on_a_drawing");
+}
