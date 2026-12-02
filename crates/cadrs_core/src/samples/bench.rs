@@ -423,11 +423,7 @@ mod tests {
         assert_eq!(points, made.positions);
         // Turned, it still holds every point (a box round the seed's box turned).
         let turned = Pose {
-            rotation: [
-                [0.6, -0.8, 0.0],
-                [0.8, 0.6, 0.0],
-                [0.0, 0.0, 1.0],
-            ],
+            rotation: [[0.6, -0.8, 0.0], [0.8, 0.6, 0.0], [0.0, 0.0, 1.0]],
             translation: [5.0, -7.0, 11.0],
         };
         let seed = p.solid.placement().unwrap().0;

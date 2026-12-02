@@ -55,7 +55,7 @@ pub struct BatchVertex {
 }
 
 /// A placement: the rows of its matrix (the seed's frame to the scene's), and in `flags` x 1
-/// when it is selected.
+/// when it is selected, y 1 when it is hovered (tinted, as an instance under the pointer is).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct BatchInstance {
@@ -65,10 +65,15 @@ pub struct BatchInstance {
 
 impl BatchInstance {
     pub fn new(m: &Mat4, selected: bool) -> Self {
+        Self::marked(m, selected, false)
+    }
+
+    pub fn marked(m: &Mat4, selected: bool, hovered: bool) -> Self {
         let r = m.transpose().to_cols_array_2d();
+        let flag = |on: bool| if on { 1.0 } else { 0.0 };
         Self {
             rows: [r[0], r[1], r[2]],
-            flags: [if selected { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0],
+            flags: [flag(selected), flag(hovered), 0.0, 0.0],
         }
     }
 
@@ -457,6 +462,8 @@ pub struct PartBatches {
     apart: HashSet<PartId>,
     key: Option<Key>,
     selected: SelectedParts,
+    /// The parts tinted as hovered ([`crate::parts::hover_tinted`]).
+    hovered: HashSet<PartId>,
     moved: HashMap<PartId, Mat4>,
     scene: Arc<BatchScene>,
     /// Goes up whenever the parts drawn here change: the part meshes are made for it.
@@ -479,6 +486,8 @@ pub struct BatchInput<'a> {
     /// The parts with a picked face.
     pub apart: &'a HashSet<PartId>,
     pub selected: &'a SelectedParts,
+    /// The parts tinted as hovered.
+    pub hovered: &'a HashSet<PartId>,
 }
 
 impl PartBatches {
@@ -579,6 +588,7 @@ impl PartBatches {
         if self.key.as_ref() != Some(&key) {
             let had = !self.chunks.is_empty();
             self.selected.clone_from(input.selected);
+            self.hovered.clone_from(input.hovered);
             self.moved.clone_from(&cache.moved);
             self.apart.clone_from(input.apart);
             self.rebuild(&input, on);
@@ -626,6 +636,12 @@ impl PartBatches {
                     }
                 }
                 self.selected.clone_from(input.selected);
+            }
+            if self.hovered != *input.hovered {
+                for id in self.hovered.symmetric_difference(input.hovered) {
+                    touch(&mut dirty, &self.chunk_of, id);
+                }
+                self.hovered.clone_from(input.hovered);
             }
             if self.apart != *input.apart {
                 for id in self.apart.symmetric_difference(input.apart) {
@@ -798,7 +814,11 @@ impl PartBatches {
                 Some(m) => *m * crate::parts::pose_matrix(pose),
                 None => crate::parts::pose_matrix(pose),
             };
-            instances.push(BatchInstance::new(&m, self.selected.has(part.id)));
+            instances.push(BatchInstance::marked(
+                &m,
+                self.selected.has(part.id),
+                !self.hovered.is_empty() && self.hovered.contains(&part.id),
+            ));
         }
         chunk.lo = lo;
         chunk.hi = hi;
@@ -1022,9 +1042,11 @@ pub(crate) fn sync_batches(
     ghosts: Res<crate::parts::PartGhosts>,
     view: Res<crate::viewport::ViewportView>,
     section: Res<crate::section_view::SectionClip>,
-    (selection, faces): (
+    (selection, faces, highlight, hover_parts): (
         Res<crate::viewport::Selection>,
         Res<crate::parts::FaceSelection>,
+        Res<crate::viewport::PlaneHighlight>,
+        Res<crate::parts::HoverParts>,
     ),
     (analysis, edges_only, kind, setting): (
         Res<crate::analysis::ShadingAnalysis>,
@@ -1036,6 +1058,7 @@ pub(crate) fn sync_batches(
     time: Res<Time<Real>>,
     mut batches: ResMut<PartBatches>,
     mut last: Local<Option<(SelectedParts, HashSet<PartId>)>>,
+    mut hovered: Local<HashSet<PartId>>,
 ) {
     let batches = batches.bypass_change_detection();
     batches.set_setting(setting.0);
@@ -1068,6 +1091,24 @@ pub(crate) fn sync_batches(
     let Some((selected, apart)) = last.as_ref() else {
         return;
     };
+    // The instances tinted as hovered (in an assembly; none are in a Part Studio).
+    if highlight.is_changed()
+        || hover_parts.is_changed()
+        || selection.is_changed()
+        || cache.is_changed()
+    {
+        let now: HashSet<PartId> = if cache.assembly.is_some() {
+            crate::parts::hover_tinted(&cache, &highlight, &hover_parts, &selection)
+                .into_iter()
+                .filter_map(|at| cache.parts.get(at).map(|p| p.id))
+                .collect()
+        } else {
+            HashSet::new()
+        };
+        if *hovered != now {
+            *hovered = now;
+        }
+    }
     batches.sync(BatchInput {
         cache: &cache,
         over: &over,
@@ -1076,6 +1117,7 @@ pub(crate) fn sync_batches(
         allowed,
         apart,
         selected,
+        hovered: &hovered,
     });
     let cut = section.plane.filter(|_| modeling);
     batches.set_params(BatchParams {

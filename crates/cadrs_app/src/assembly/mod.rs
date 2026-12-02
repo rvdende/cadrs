@@ -403,6 +403,58 @@ struct Seen {
     first_of: Vec<u32>,
 }
 
+/// How each previewed part is drawn moved from where its solid is ([`PartCache::moved`]),
+/// when the previews are of this assembly's own instances or of parts inside its rigid
+/// subassemblies (which move as one): found from the instances and the occurrences as last
+/// placed, without flattening the assembly. `None` when a preview is of anything else (a
+/// part of a flexible subassembly, a ghost): the whole view is worked out then.
+fn live_moves(
+    model: &cadrs_core::assembly::Assembly,
+    asm: &AssemblyParts,
+) -> Option<HashMap<PartId, Mat4>> {
+    let mut out = HashMap::new();
+    // A subassembly's occurrences, when one of them is previewed.
+    let under = |top: InstanceId| {
+        let seen = asm.seen.as_ref()?;
+        let occ = &asm.key.as_ref()?.1;
+        let at = model.instances.place_of(top)?;
+        occ.get(*seen.first_of.get(at)? as usize..*seen.first_of.get(at + 1)? as usize)
+    };
+    let mut done: std::collections::HashSet<InstanceId> = std::collections::HashSet::new();
+    for (id, to) in &asm.preview {
+        // (The instance, where the preview is of one; else the one the part is inside.)
+        let (top, inside) = match model.instance(*id) {
+            Some(i) => (i, false),
+            None => {
+                let top = InstanceId::of_part(occurrence_part(*id));
+                (model.instance(top).filter(|_| top != *id)?, true)
+            }
+        };
+        if top.source.part().is_some() {
+            out.insert(top.id.part_id(), pose_matrix(&top.pose.inverse().then(to)));
+            continue;
+        }
+        if top.flexible {
+            return None;
+        }
+        if !done.insert(top.id) {
+            continue;
+        }
+        let occ = under(top.id)?;
+        // Where the previewed part puts the whole of it (it is rigid).
+        let top_to = if inside {
+            occ.iter().find(|o| o.id == *id)?.in_top.inverse().then(to)
+        } else {
+            *to
+        };
+        for o in occ {
+            let p = o.in_top.then(&top_to);
+            out.insert(o.view_part, pose_matrix(&o.pose.inverse().then(&p)));
+        }
+    }
+    Some(out)
+}
+
 /// The most instances a change may move and still be placed one by one
 /// ([`place_moved_instances`]); more, and every instance is placed again.
 const MOVED_MOST: usize = 20_000;
@@ -609,8 +661,34 @@ pub fn flat_instance(doc: &ActiveDocument, id: InstanceId) -> Option<Instance> {
                 .instance(id)
                 .cloned()
         }
-        _ => flat_model(doc)?.instance(id).cloned(),
+        _ => {
+            // A part inside a subassembly: the subassembly's instance flattened alone.
+            let top = InstanceId::of_part(occurrence_part(id));
+            match model.instance(top).filter(|_| top != id) {
+                Some(t) => {
+                    let one = cadrs_core::assembly::Assembly {
+                        instances: std::iter::once(t.clone()).collect(),
+                        ..Default::default()
+                    };
+                    cadrs_core::assembly::structure::solver_model(&doc.doc, &one)
+                        .instance(id)
+                        .cloned()
+                }
+                None => flat_model(doc)?.instance(id).cloned(),
+            }
+        }
     }
+}
+
+/// The instance of the open assembly an occurrence is, or is inside (a part of a
+/// subassembly's): `None` when it isn't known among the view's parts.
+pub fn top_of(doc: &ActiveDocument, occurrence: InstanceId) -> Option<InstanceId> {
+    let model = doc.active_element()?.assembly_model()?;
+    if model.instance(occurrence).is_some() {
+        return Some(occurrence);
+    }
+    let top = InstanceId::of_part(occurrence_part(occurrence));
+    model.instance(top).map(|i| i.id)
 }
 
 /// For a subassembly instance: its first part's occurrence and its placement in the
@@ -783,15 +861,7 @@ pub fn update_assembly_parts(
             .as_ref()
             .is_some_and(|k| k.0 == el.id && k.3.same(&model.instances))
     {
-        let own_parts: Option<HashMap<PartId, Mat4>> = asm
-            .preview
-            .iter()
-            .map(|(id, to)| {
-                let i = model.instance(*id).filter(|i| i.source.part().is_some())?;
-                Some((id.part_id(), pose_matrix(&i.pose.inverse().then(to))))
-            })
-            .collect();
-        if let Some(moved) = own_parts {
+        if let Some(moved) = live_moves(model, asm) {
             let moved: HashMap<PartId, Mat4> = moved
                 .into_iter()
                 .filter(|(_, m)| *m != Mat4::IDENTITY)

@@ -97,11 +97,11 @@ fn movement_targets(
     // The occurrences that can be among them: those of the grabbed instance and of the
     // selected ones, not every one of the assembly (a million, for the drag of one).
     let picked: Vec<cadrs_core::PartId> = selection.0.iter().filter_map(|p| p.part()).collect();
-    let occurrences = if asm.instance(grabbed).is_some() {
+    let occurrences = if let Some(top) = super::top_of(doc, grabbed) {
         let mut places: Vec<usize> = picked
             .iter()
             .map(|p| InstanceId::of_part(*p))
-            .chain([grabbed])
+            .chain([top])
             .filter_map(|id| asm.instances.place_of(id))
             .collect();
         places.sort_unstable();
@@ -438,6 +438,9 @@ fn instance_drag(
                 .filter(|i| a.base.instance(i.id).is_some_and(|b| b.pose != i.pose))
                 .map(|i| (i.id, i.pose))
                 .collect();
+            // (Parts inside rigid subassemblies as their subassemblies' instances, which
+            // the move finds as they are.)
+            let changed = top_level_moves(&doc, changed);
             if !changed.is_empty() {
                 let el = a.element;
                 commands.queue(move |world: &mut World| {
@@ -453,6 +456,52 @@ fn instance_drag(
             }
         }
     }
+}
+
+/// The moves `changed` (of occurrences) with each part inside a rigid subassembly as the
+/// move of the subassembly's instance that puts it there (the first part of each stands for
+/// its subassembly, as [`cadrs_core::assembly::structure::place_in`] takes them): the move
+/// then names instances of the assembly itself, and the assembly isn't flattened to find the
+/// part. A part of a flexible subassembly is left as it is.
+fn top_level_moves(
+    doc: &ActiveDocument,
+    changed: Vec<(InstanceId, Pose)>,
+) -> Vec<(InstanceId, Pose)> {
+    let Some(model) = doc.active_element().and_then(|e| e.assembly_model()) else {
+        return changed;
+    };
+    let mut out: Vec<(InstanceId, Pose)> = Vec::new();
+    let mut done: Vec<InstanceId> = Vec::new();
+    for (id, pose) in changed {
+        if model.instance(id).is_some() {
+            out.push((id, pose));
+            continue;
+        }
+        let top = super::top_of(doc, id)
+            .and_then(|t| model.instance(t))
+            .filter(|t| !t.flexible);
+        let Some(top) = top else {
+            out.push((id, pose));
+            continue;
+        };
+        if done.contains(&top.id) {
+            continue;
+        }
+        let one = Assembly {
+            instances: std::iter::once(top.clone()).collect(),
+            ..Default::default()
+        };
+        let Some(o) = cadrs_core::assembly::structure::occurrences(&doc.doc, &one)
+            .into_iter()
+            .find(|o| o.id == id)
+        else {
+            out.push((id, pose));
+            continue;
+        };
+        done.push(top.id);
+        out.push((top.id, o.in_top.inverse().then(&pose)));
+    }
+    out
 }
 
 /// Advance the preview before committing a release, including when move/release events
@@ -491,8 +540,12 @@ fn update_drag(
         // instances, those tied to them are found in the assembly as it is, and only they
         // are flattened: a model of every part at every depth, and its solids, were made to
         // drag one free part.
-        let (near, own) = cadrs_core::assembly::solver::coupled_with(&el_model, &dragged);
-        let direct = own && dragged.iter().all(|id| el_model.instance(*id).is_some());
+        // (A part inside a subassembly by the subassembly's instance.)
+        let tops: Option<Vec<InstanceId>> =
+            dragged.iter().map(|id| super::top_of(doc, *id)).collect();
+        let (near, own) =
+            cadrs_core::assembly::solver::coupled_with(&el_model, tops.as_deref().unwrap_or(&[]));
+        let direct = own && tops.is_some();
         let from = if direct { &near } else { &el_model };
         let whole = cadrs_core::assembly::structure::solver_model(&doc.doc, from);
         let model = cadrs_core::assembly::solver::coupled(&whole, &dragged);

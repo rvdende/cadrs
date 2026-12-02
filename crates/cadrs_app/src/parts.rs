@@ -4490,13 +4490,7 @@ fn draw_part_edges(
         // (A feature's row hovered marks parts by what they are made of, and an open composite
         // part or a subassembly's instance marks other parts than the one picked: every part
         // is asked then, as in a scene that isn't big.)
-        Some(seen)
-            if list_feature.is_none()
-                && cache.composites.is_empty()
-                && !marked
-                    .iter()
-                    .any(|p| cache.part(PartId::new(p.feature, p.index + 1)).is_some()) =>
-        {
+        Some(seen) if list_feature.is_none() && cache.composites.is_empty() => {
             let mut extra_ids: Vec<PartId> = marked
                 .iter()
                 .chain(hover_parts.0.iter())
@@ -4505,6 +4499,25 @@ fn draw_part_edges(
                 .chain(cache.moved.keys())
                 .copied()
                 .collect();
+            // A subassembly's instance marked (`PartId(S, 0)`): its parts, `PartId(S, k)`
+            // from 1 (a few may be missing where a source part is).
+            let mut inside: Vec<PartId> = Vec::new();
+            for p in marked.iter().filter(|p| p.index == 0) {
+                let mut missing = 0;
+                for k in 1u32.. {
+                    let id = PartId::new(p.feature, k);
+                    if cache.part(id).is_some() {
+                        missing = 0;
+                        inside.push(id);
+                    } else {
+                        missing += 1;
+                        if missing > 8 {
+                            break;
+                        }
+                    }
+                }
+            }
+            extra_ids.extend(inside);
             extra_ids.sort_unstable();
             extra_ids.dedup();
             let have: HashSet<PartId> = seen.iter().map(|p| p.id).collect();
@@ -5159,10 +5172,11 @@ fn tint_selection(
     over: Res<PartOverride>,
     doc: Option<Res<crate::ActiveDocument>>,
     mut face_selection: ResMut<FaceSelection>,
-    (highlight, hover_parts, extra): (
+    (highlight, hover_parts, extra, batches): (
         Res<PlaneHighlight>,
         Res<HoverParts>,
         Res<crate::viewport::ExtraHighlight>,
+        Res<crate::part_batches::PartBatches>,
     ),
     mut commands: Commands,
 ) {
@@ -5251,25 +5265,13 @@ fn tint_selection(
     let hovered: Vec<Pick> = if studio {
         Vec::new()
     } else {
-        // (The hovered ones looked up, in the parts' order: not every part asked whether it
-        // is one of them.)
-        let mut at: Vec<usize> = [highlight.viewport, highlight.list]
+        // (Those drawn in a batch are tinted there, by their placement: no solid is made
+        // of them to tint its faces.)
+        hover_tinted(&cache, &highlight, &hover_parts, &selection)
             .into_iter()
-            .flatten()
-            .filter_map(|p| match p {
-                Pick::Part(id) => Some(id),
-                _ => None,
-            })
-            .chain(hover_parts.0.iter().copied())
-            .chain(hover_parts.1.iter().copied())
-            .filter(|id| !cache.is_hidden(*id) && !selection.contains(Pick::Part(*id)))
-            .filter_map(|id| cache.place_of(id))
-            .collect();
-        at.sort_unstable();
-        at.dedup();
-        at.into_iter()
-            .filter_map(|i| cache.parts.get(i))
-            .flat_map(|p| p.solid.faces.iter().map(move |f| Pick::Face(p.id, f.name)))
+            .filter_map(|i| cache.parts.get(i).map(|p| (i, p)))
+            .filter(|(i, p)| !batches.holds(*i, p.id))
+            .flat_map(|(_, p)| p.solid.faces.iter().map(move |f| Pick::Face(p.id, f.name)))
             .collect()
     };
     let key = (
@@ -5607,7 +5609,7 @@ pub fn pick_opaque_face(
         }) {
             let t = t as f32;
             if best.is_none_or(|b| t < b.2) {
-                best = Some((part.id, part.solid.faces[f].name, t));
+                best = Some((part.id, part.solid.names().faces[f].name, t));
             }
         }
     }
@@ -5647,16 +5649,20 @@ pub fn pick_edge_skipping(
         {
             continue;
         }
-        let index = part.solid.pick_index();
+        // (A placement not made into a solid is read through its seed, each point put
+        // where the placement puts it: it stays a placement.)
+        let (solid, pose) = placed_or_made(part);
+        let at = |q: [f64; 3]| pose.map_or(q, |p| p.apply(q));
+        let index = solid.pick_index();
         // A clear part's edges give way to the edges seen through it (the Pneumatic Cylinder's
         // barrel over the Rear Cap's rod holes, `ex3-step14.png`).
         let clear = cache.transparent.contains(&part.id)
             || cadrs_core::appearance::part_appearance(part, cache.props_for(part)).alpha < 255;
         let penalty = if clear { EDGE_PICK_PX } else { 0.0 };
-        for (ei, e) in part.solid.edges.iter().enumerate() {
+        for (ei, e) in solid.edges.iter().enumerate() {
             if !index.edges[ei]
                 .as_ref()
-                .is_some_and(|b| near_on_screen(view, b, offset, EDGE_PICK_PX))
+                .is_some_and(|b| near_on_screen(view, &placed_box(b, pose), offset, EDGE_PICK_PX))
             {
                 continue;
             }
@@ -5665,7 +5671,7 @@ pub fn pick_edge_skipping(
             }
             let mut best: Option<(f32, Vec3)> = None;
             for w in e.points.windows(2) {
-                let (a, b) = (v3(w[0]), v3(w[1]));
+                let (a, b) = (v3(at(w[0])), v3(at(w[1])));
                 let (sa, sb) = (view.project(a), view.project(b));
                 let seg = sb - sa;
                 let t = ((offset - sa).dot(seg) / seg.length_squared().max(1e-9)).clamp(0.0, 1.0);
@@ -5676,7 +5682,15 @@ pub fn pick_edge_skipping(
                 }
             }
             if let Some((d, p)) = best {
-                near.push((d + penalty, part.id, e.name, p, e.circle));
+                let circle = e.circle.map(|c| match pose {
+                    Some(p) => cadrs_core::solid::EdgeCircle {
+                        center: p.apply(c.center),
+                        normal: p.rotate(c.normal),
+                        radius: c.radius,
+                    },
+                    None => c,
+                });
+                near.push((d + penalty, part.id, e.name, p, circle));
             }
         }
     }
@@ -5743,8 +5757,9 @@ pub fn pick_vertex(
                 .is_some_and(|b| near_on_screen(view, &b, offset, VERTEX_PICK_PX))
         })
         .flat_map(|part| {
-            part.solid.vertices.iter().map(move |v| {
-                let p = v3(v.point);
+            let (solid, pose) = placed_or_made(part);
+            solid.vertices.iter().map(move |v| {
+                let p = v3(pose.map_or(v.point, |at| at.apply(v.point)));
                 (view.project(p).distance(offset), part.id, v.name, p)
             })
         })
@@ -5754,6 +5769,72 @@ pub fn pick_vertex(
     near.into_iter()
         .find(|(_, _, _, p)| visible(cache, view, *p))
         .map(|(d, f, n, _)| (f, n, d))
+}
+
+/// The parts an assembly tints as hovered: an instance under the pointer or its row, a
+/// mate's or a Bill of materials row's instances, unless selected or hidden. By their places
+/// in [`PartCache::parts`], in order. (Looked up, not every part asked whether it is one.)
+pub(crate) fn hover_tinted(
+    cache: &PartCache,
+    highlight: &PlaneHighlight,
+    hover_parts: &HoverParts,
+    selection: &Selection,
+) -> Vec<usize> {
+    let mut at: Vec<usize> = [highlight.viewport, highlight.list]
+        .into_iter()
+        .flatten()
+        .filter_map(|p| match p {
+            Pick::Part(id) => Some(id),
+            _ => None,
+        })
+        .chain(hover_parts.0.iter().copied())
+        .chain(hover_parts.1.iter().copied())
+        .filter(|id| !cache.is_hidden(*id) && !selection.contains(Pick::Part(*id)))
+        .filter_map(|id| cache.place_of(id))
+        .collect();
+    at.sort_unstable();
+    at.dedup();
+    at
+}
+
+/// The solid a pick reads `part` as, and the placement to read it through: a placement not
+/// made into a solid is its seed and its pose ([`cadrs_core::SolidRef::unmade`]); any other
+/// part its own solid, where it is.
+fn placed_or_made(
+    part: &Part,
+) -> (
+    &cadrs_core::solid::Solid,
+    Option<&cadrs_core::assembly::Pose>,
+) {
+    match part.solid.unmade() {
+        Some((seed, pose)) => (seed, Some(pose)),
+        None => (&part.solid, None),
+    }
+}
+
+/// A box of a seed where a placement puts it: the box round its corners moved.
+fn placed_box(
+    b: &cadrs_core::solid::Bounds,
+    pose: Option<&cadrs_core::assembly::Pose>,
+) -> cadrs_core::solid::Bounds {
+    let Some(pose) = pose else { return *b };
+    let corner = |k: usize| {
+        pose.apply([
+            if k & 1 == 0 { b.0[0] } else { b.1[0] },
+            if k & 2 == 0 { b.0[1] } else { b.1[1] },
+            if k & 4 == 0 { b.0[2] } else { b.1[2] },
+        ])
+    };
+    let first = corner(0);
+    (1..8)
+        .map(corner)
+        .fold((first, first), |(mut lo, mut hi), q| {
+            for i in 0..3 {
+                lo[i] = lo[i].min(q[i]);
+                hi[i] = hi[i].max(q[i]);
+            }
+            (lo, hi)
+        })
 }
 
 /// From this many parts on, a part's edges are drawn only where they can be seen
@@ -5880,7 +5961,7 @@ pub fn pick_face_preferring(
             part.solid
                 .pick_where(to64(o), to64(d), |f| Some(f.name.op) != skip)
         }) {
-            let (t, name) = (t as f32, part.solid.faces[f].name);
+            let (t, name) = (t as f32, part.solid.names().faces[f].name);
             let r = rank(part.id, name);
             let better = match best {
                 None => true,

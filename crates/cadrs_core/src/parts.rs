@@ -179,6 +179,40 @@ impl SolidRef {
         }
     }
 
+    /// A placement not made into a solid: its seed and where it puts it. What reads the
+    /// solid there (a pick) can read the seed through the placement instead, and no solid is
+    /// made of it: a pointer moved over a big assembly made one of every part under it.
+    pub fn unmade(&self) -> Option<(&Arc<Solid>, &crate::assembly::Pose)> {
+        match &self.0 {
+            Repr::Placed(p) if p.made.get().is_none() => Some((&p.seed, &p.pose)),
+            _ => None,
+        }
+    }
+
+    /// The nearest of its faces `keep` passes that the line through `origin` along `dir`
+    /// hits, and how far along ([`Solid::pick_where`]). A placement not made into a solid is
+    /// asked through its seed, the line taken into the seed's frame: it stays a placement,
+    /// and every placement of a seed shares the seed's index of its faces.
+    pub fn pick_where(
+        &self,
+        origin: [f64; 3],
+        dir: [f64; 3],
+        keep: impl Fn(&crate::solid::SolidFace) -> bool,
+    ) -> Option<(usize, f64)> {
+        match self.unmade() {
+            Some((seed, pose)) => {
+                let back = pose.inverse();
+                seed.pick_where(back.apply(origin), back.rotate(dir), keep)
+            }
+            None => self.as_arc().pick_where(origin, dir, keep),
+        }
+    }
+
+    /// [`Self::pick_where`], of any face.
+    pub fn pick(&self, origin: [f64; 3], dir: [f64; 3]) -> Option<(usize, f64)> {
+        self.pick_where(origin, dir, |_| true)
+    }
+
     /// A box that holds it, where it is, without making a placement: a solid's own box; a
     /// placement's is the box of its seed's box moved (the solid's own when the placement
     /// turns by quarter turns only, a little larger otherwise). Worked out from the seed's

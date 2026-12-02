@@ -25,7 +25,7 @@ struct Vertex {
     @location(1) normal: vec3<f32>,
     // The face's base colour (sRGB); a 1 on a face coloured near the selection's orange.
     @location(2) color: vec4<f32>,
-    // The placement: the rows of its matrix, and x 1 when it is selected.
+    // The placement: the rows of its matrix, and x 1 when it is selected, y 1 when hovered.
     @location(3) row0: vec4<f32>,
     @location(4) row1: vec4<f32>,
     @location(5) row2: vec4<f32>,
@@ -83,6 +83,9 @@ fn section_removed(p: vec3<f32>) -> bool {
 const SELECTED: vec3<f32> = vec3<f32>(0.94509804, 0.70588235, 0.27450980);
 const SELECTED_DEEP: vec3<f32> = vec3<f32>(0.88627451, 0.43921569, 0.06274510);
 
+// `crate::parts::INSTANCE_HOVER_TINT`.
+const HOVER_TINT: vec4<f32> = vec4<f32>(1.0, 0.68, 0.31, 0.55);
+
 @fragment
 fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     if (section_removed(in.world)) {
@@ -111,6 +114,10 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
         let d = max(dot(n, normalize(light + e)), 0.0);
         let sheen = 0.24 * pow(d, 36.0) + 0.09 * pow(d, 5.0);
         lin += vec3(sheen * select(1.0, 0.5, selected));
+    }
+    // A hovered instance: the hover's tint over its faces (`INSTANCE_HOVER_TINT`).
+    if (in.flags.y > 0.5) {
+        lin = mix(lin, srgb_to_linear(HOVER_TINT.rgb), HOVER_TINT.a);
     }
     return vec4(lin, 1.0);
 }
