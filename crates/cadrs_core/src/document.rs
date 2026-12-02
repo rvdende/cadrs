@@ -203,6 +203,7 @@ impl Element {
                 features: Vec::new(),
                 parts: Vec::new(),
                 sketch_visibility: Vec::new(),
+                hidden_planes: [false; 3],
                 appearances: Vec::new(),
                 curve_appearances: Vec::new(),
                 folders: Vec::new(),
@@ -561,6 +562,14 @@ impl Element {
         }
     }
 
+    /// Which default planes are hidden (Top, Front, Right); none outside a Part Studio.
+    pub fn hidden_planes(&self) -> [bool; 3] {
+        match &self.kind {
+            ElementKind::PartStudio { hidden_planes, .. } => *hidden_planes,
+            _ => [false; 3],
+        }
+    }
+
     /// The appearances of features and sketches (PS9.4, PS9.5), by feature.
     pub fn feature_appearances(&self) -> &[(FeatureId, crate::appearance::Appearance)] {
         match &self.kind {
@@ -611,6 +620,11 @@ impl Element {
     }
 }
 
+/// True if no default plane is hidden (the state a document doesn't need to write).
+fn none_hidden(hidden: &[bool; 3]) -> bool {
+    hidden.iter().all(|h| !h)
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[allow(
     clippy::large_enum_variant,
@@ -627,6 +641,10 @@ pub enum ElementKind {
         /// feature uses them.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         sketch_visibility: Vec<(FeatureId, bool)>,
+        /// The default planes hidden with their eye or with P (#204), in the order Top, Front,
+        /// Right.
+        #[serde(default, skip_serializing_if = "none_hidden")]
+        hidden_planes: [bool; 3],
         /// Appearances of features (their faces, PS9.4) and sketches (their curves, PS9.5)
         /// (P3.5).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]

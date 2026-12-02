@@ -1733,6 +1733,7 @@ model-transform-to = Zu Verknüpfungskonnektor
 model-transform-reorient-secondary = Sekundärachse neu ausrichten ({ $axis })
 model-transform-axis = Drehachse
 model-transform-scale-point = Skalierungspunkt (Ursprung)
+model-transform-scale-centroid = Um den Schwerpunkt skalieren
 model-transform-scale = Skalierung
 model-transform-copy-part = Teil kopieren
 model-transform-by-line = Entlang Linie verschieben

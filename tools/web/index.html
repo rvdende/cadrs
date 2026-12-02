@@ -38,6 +38,12 @@
   <div class="note" id="note">The whole app runs in this tab. Your documents stay in this browser.</div>
 </div>
 <script type="module">
+  // The phone page (`phone.html`: contacts, quotes, messages; small and quick) is part of shops,
+  // quotes and orders, which are behind a feature flag (Preferences › Feature flags): a phone
+  // goes there only when it asks (`?phone`).
+  if (new URLSearchParams(location.search).has("phone")) {
+    location.replace("phone.html" + location.hash);
+  }
   import { listenForDrops, openFiles } from "./files.js";
 
   const status = document.getElementById("status");

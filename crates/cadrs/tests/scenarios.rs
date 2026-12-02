@@ -892,6 +892,22 @@ fn scenario_reload_roundtrip() {
     );
 }
 
+/// #204: the default planes hidden in a Part Studio are saved with the document. Hidden with
+/// the eye and with P, undone and redone, then read back by a new app on the same documents,
+/// where a new document still shows all three.
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_plane_visibility_saved() {
+    let Some(out) = run_scenario("plane_visibility_saved") else {
+        return;
+    };
+    let data = out.join("data");
+    run_scenario_with(
+        "plane_visibility_saved_relaunch",
+        &[std::ffi::OsStr::new("--data-dir"), data.as_os_str()],
+    );
+}
+
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_course_s17_trim() {

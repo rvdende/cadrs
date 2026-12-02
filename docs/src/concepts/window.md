@@ -76,6 +76,12 @@ features and parts, or an assembly's instances and mates.
 - The chevron on the button points up while the list is shown, and down while it is hidden.
 - Drag the short line at the list's right edge to make the list wider or narrower.
 
+A Part Studio's list starts with **Default geometry**: the origin and the planes Top, Front and
+Right. The eye on a plane's row hides or shows that plane, and <kbd>P</kbd> hides or shows all
+three. Which planes are hidden is saved with the document, for each Part Studio, and is an undo
+step like hiding a part. The origin's eye is a preference instead (**Preferences › Interface ›
+Origin**), the same in every document.
+
 A drawing and a Variable Studio have no list on the left.
 
 ## Update all references

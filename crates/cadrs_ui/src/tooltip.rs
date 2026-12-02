@@ -958,8 +958,7 @@ fn update_tooltips(
         ))
         .with_children(|b| {
             b.spawn((
-                // (Not `Theme::text`, which sets a layout of its own, no wrap: two layouts in
-                // one bundle is a panic, and every label tooltip was one.)
+                // Not `t.text`: that one never wraps.
                 Text::new(text),
                 t.font(t.font_sm, FontWeight::NORMAL),
                 TextColor(t.tooltip_foreground),

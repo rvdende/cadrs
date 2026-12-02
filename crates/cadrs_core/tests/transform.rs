@@ -9,7 +9,7 @@ use cadrs_core::document::{AxisRef, BooleanOp, Document, ExtrudeFeature, FaceRef
 use cadrs_core::mate::{ConnectorOrigin, ConnectorRef};
 use cadrs_core::rebuild::{self, Build};
 use cadrs_core::transform::{SecondaryAxis, TransformFeature, TransformType};
-use cadrs_core::{ElementId, Feature, FeatureId, History, Part, samples};
+use cadrs_core::{ElementId, Feature, FeatureId, History, Part, PartId, samples};
 use cadrs_sketch::{FaceOrigin, PlaneRef, SketchOp, Vec2};
 
 #[track_caller]
@@ -541,6 +541,49 @@ fn scale_by_xyz() {
         1e-6,
     );
     close3(center(p), [0.0, 0.0, -5.0], 1e-9);
+}
+
+/// Scale about centroid (#392): one part grows where it is (its centroid stays), and two parts
+/// scaled together share their centroid, so they move apart with it.
+#[test]
+fn scale_about_centroid() {
+    // One block (centroid (10, 5, 2.5)) twice as large: 8000 mm³, the centroid where it was;
+    // then by XYZ (1, 1, 3), still there.
+    let (mut d, _, part) = one_block();
+    let mut x = TransformFeature::new(TransformType::ScaleUniformly);
+    x.parts = vec![part.id];
+    x.scale_centroid = true;
+    x.scale = 2.0;
+    x.scale_expr = "2".into();
+    let t = d.transform(x.clone());
+    let p = &d.parts()[0];
+    close(p.mass.unwrap().volume, 8000.0, 1e-6);
+    close3(center(p), [10.0, 5.0, 2.5], 1e-9);
+    x.transform_type = TransformType::ScaleXyz;
+    x.scale_xyz = [1.0, 1.0, 3.0];
+    x.scale_xyz_expr = ["1".into(), "1".into(), "3".into()];
+    d.set(t, FeatureKind::Transform(x));
+    let p = &d.parts()[0];
+    close(p.mass.unwrap().volume, 3000.0, 1e-6);
+    close3(center(p), [10.0, 5.0, 2.5], 1e-9);
+
+    // Two equal blocks, centroids (10, 5, 2.5) and (110, 5, 2.5): together (60, 5, 2.5), so
+    // twice as large they are centred at −40 and 160.
+    let mut d = Doc::new();
+    d.block(0.0, 0.0, 20.0, 10.0, 5.0);
+    d.block(100.0, 0.0, 120.0, 10.0, 5.0);
+    let ids: Vec<PartId> = d.parts().iter().map(|p| p.id).collect();
+    assert_eq!(ids.len(), 2);
+    let mut x = TransformFeature::new(TransformType::ScaleUniformly);
+    x.parts = ids.clone();
+    x.scale_centroid = true;
+    x.scale = 2.0;
+    x.scale_expr = "2".into();
+    d.transform(x);
+    let parts = d.parts();
+    let at = |id: PartId| center(parts.iter().find(|p| p.id == id).unwrap());
+    close3(at(ids[0]), [-40.0, 5.0, 2.5], 1e-9);
+    close3(at(ids[1]), [160.0, 5.0, 2.5], 1e-9);
 }
 
 #[test]
