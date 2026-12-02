@@ -116,3 +116,15 @@ Still open, each traced to its cause:
 
 Enclose is a new tool (a feature, not a bugfix): one more row in the Thicken menu, a dialog like
 Thicken's. Nothing that existed moved. 3MF is one more file type in Import.
+
+### Third round
+
+- Fill's Add joins the fill to an open surface (it only merged when the result closed a solid).
+- An extrude's swept edge is between two of its sides, not a surface's open rim. Extrudes only:
+  a loft's or a sweep's rail is such an edge (the race car document's Sweep 1 said so).
+- Thicken: Onshape's side of an extruded curve faces the curve's direction crossed with the
+  extrude's, cadrs's the other way (built in the test document: Shade, Fin a, Fin b). The
+  importer turns the arrow for extruded surfaces; saved cadrs files keep their meaning.
+- Corpus: 2125 whole / 221 partial / 65 skipped (main 2082 / 247 / 82), no document worse.
+- A single-document import can't be compared with the corpus run when it derives from other
+  documents (pibox): its Derived parts aren't in a fresh store.

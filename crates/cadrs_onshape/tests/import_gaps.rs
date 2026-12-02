@@ -26,7 +26,13 @@
 //!   (520, 0) (**Turned**). Onshape turns it clockwise seen from above, to x 520 to 530 and
 //!   y 0 to 20; the other way round it would lie at y -20 to 0. Which way is the edge's
 //!   direction, which the document doesn't hold: the import tries both against the vertices
-//!   of Onshape's finished model (`bodydetails.json`, cut down to them).
+//!   of Onshape's finished model (`bodydetails.json`, cut down to them);
+//! - three surfaces extruded 10 mm and thickened 1 mm: **Shade**, the four sides of a 20 mm
+//!   square at x 600 drawn anticlockwise, thickened the opposite way, which is inwards (it
+//!   stays within the square, 760 mm3); **Fin a**, a line drawn towards +x at y 0, which
+//!   thickens to y -1; and **Fin b**, one drawn towards -x at y 10, which thickens to y 11.
+//!   Onshape's side of an extruded curve faces the curve's direction crossed with the
+//!   extrude's.
 //!
 //! The volumes are Onshape's own (`massproperties`), in mm3. Its `document.json` and
 //! `elements.json` are cut down to what the importer reads.
@@ -36,7 +42,7 @@ use cadrs_onshape::raw::RawDocument;
 use cadrs_onshape::{Options, import_document};
 
 /// What Onshape's parts measure, in the order they are made.
-const ONSHAPE: [(&str, f64); 14] = [
+const ONSHAPE: [(&str, f64); 17] = [
     ("Box, rounded", 10712.388980384689),
     ("Post", 1570.7963267948971),
     ("Raised", 392.69908169872497),
@@ -51,6 +57,9 @@ const ONSHAPE: [(&str, f64); 14] = [
     ("Joined", 2848.1917241584447),
     ("Block turned", 1000.0000000000008),
     ("Turned", 1000.0000000000017),
+    ("Shade", 760.0000000000009),
+    ("Fin a", 200.0000000000002),
+    ("Fin b", 200.00000000000003),
 ];
 
 struct Imported {
@@ -111,7 +120,14 @@ fn imported() -> Imported {
 #[test]
 fn the_parts_measure_what_onshape_s_do() {
     let got = imported();
-    let volumes: Vec<f64> = got.build.parts.iter().map(|p| p.solid.volume()).collect();
+    // (The surfaces the last three were thickened from are parts too.)
+    let volumes: Vec<f64> = got
+        .build
+        .parts
+        .iter()
+        .filter(|p| p.kind == cadrs_core::PartKind::Solid)
+        .map(|p| p.solid.volume())
+        .collect();
     assert_eq!(volumes.len(), ONSHAPE.len(), "a part for each of Onshape's");
     for ((name, onshape), ours) in ONSHAPE.iter().zip(&volumes) {
         // (A mesh's volume: a cylinder's facets are a little inside it. The fillets take 9.7
@@ -239,24 +255,43 @@ fn an_edge_between_a_cap_and_a_side_is_found_on_joined_parts() {
 fn a_rotation_about_an_edge_turns_the_way_onshape_s_did() {
     let got = imported();
     got.whole("Turned");
-    let copy = got.build.parts.last().expect("the copy");
+    lies(&got, 13, [520.0, 0.0, 0.0, 530.0, 20.0, 5.0]);
+}
+
+/// The `n`th solid lies in Onshape's box (low corner, then high).
+fn lies(got: &Imported, n: usize, onshape: [f64; 6]) {
+    let part = got
+        .build
+        .parts
+        .iter()
+        .filter(|p| p.kind == cadrs_core::PartKind::Solid)
+        .nth(n)
+        .expect("the part");
     let (mut low, mut high) = ([f64::MAX; 3], [f64::MIN; 3]);
-    for v in &copy.solid.vertices {
+    for v in &part.solid.vertices {
         for k in 0..3 {
             low[k] = low[k].min(v.point[k]);
             high[k] = high[k].max(v.point[k]);
         }
     }
-    for (ours, onshape) in low
-        .iter()
-        .chain(&high)
-        .zip([520.0, 0.0, 0.0, 530.0, 20.0, 5.0])
-    {
+    for (ours, onshape) in low.iter().chain(&high).zip(onshape) {
         assert!(
             (ours - onshape).abs() < 1e-6,
-            "the copy lies from {low:?} to {high:?}"
+            "{}: it lies from {low:?} to {high:?}",
+            ONSHAPE[n].0
         );
     }
+}
+
+#[test]
+fn a_thickened_surface_grows_to_the_side_onshape_s_did() {
+    let got = imported();
+    for name in ["Shade", "Fin a", "Fin b"] {
+        got.whole(name);
+    }
+    lies(&got, 14, [600.0, 0.0, 0.0, 620.0, 20.0, 10.0]);
+    lies(&got, 15, [650.0, -1.0, 0.0, 670.0, 0.0, 10.0]);
+    lies(&got, 16, [650.0, 10.0, 0.0, 670.0, 11.0, 10.0]);
 }
 
 #[test]

@@ -327,7 +327,28 @@ impl PartStudio<'_> {
             (x.thickness1, x.thickness1_expr) = self.length_or(f, "thickness1", 5.0);
             (x.thickness2, x.thickness2_expr) = self.length_or(f, "thickness2", 0.0);
         }
-        x.flip = Self::flag(f, "oppositeDirection");
+        // An extruded curve's side faces the curve's direction crossed with the extrude's in
+        // Onshape, and the other way in cadrs (a surface joined to one, a fill or a fillet,
+        // faces as it does): the same thickness lies on the other side, so the arrow is the
+        // other one.
+        let feats = self
+            .s
+            .doc
+            .element(self.el)
+            .map(|e| e.features().to_vec())
+            .unwrap_or_default();
+        let extruded_surface = |op: cadrs_core::FeatureId| {
+            feats.iter().any(|g| {
+                g.id == op
+                    && matches!(&g.kind, FeatureKind::Extrude(e) if e.body == BodyType::Surface)
+            })
+        };
+        let other_way = x.parts.iter().any(|p| extruded_surface(p.feature))
+            || x.faces.iter().any(|g| {
+                matches!(g.face.origin, cadrs_kernel::naming::FaceOrigin::Side { .. })
+                    && extruded_surface(cadrs_core::FeatureId(g.face.op))
+            });
+        x.flip = Self::flag(f, "oppositeDirection") != other_way;
         x.keep_tools = Self::flag(f, "keepTools");
         if x.op != BooleanOp::New {
             let mut l = 0;

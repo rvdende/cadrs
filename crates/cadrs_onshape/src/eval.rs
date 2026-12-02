@@ -1321,10 +1321,16 @@ impl Model<'_> {
                                 .any(|n| Some(n.op) == op_id && cap_end(n).is_none())
                         })
                 });
-                // Swept from a point where two of the profile's curves meet: between their
-                // two sides, not the rim of one (a surface's open end, whose edge has the one
-                // face on both hands).
-                cands = narrow(cands, &|e| self.distinct_faces(e).len() == 2);
+                // An extrude's, swept from a point where two of the profile's curves meet: between
+                // their two sides, not the rim of one (a surface's open end, whose edge has the
+                // one face on both hands). (Not a loft's or a sweep's: a rail of theirs is such
+                // an edge.)
+                if q.get("operationId")
+                    .and_then(Value::as_str)
+                    .is_some_and(|o| o.ends_with("opExtrude"))
+                {
+                    cands = narrow(cands, &|e| self.distinct_faces(e).len() == 2);
+                }
             }
             // A blend's edge across its end (its rails are shared with its walls).
             "BLEND_EDGE" => {
