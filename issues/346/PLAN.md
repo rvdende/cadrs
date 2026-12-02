@@ -6,6 +6,7 @@
 - [x] **Centered** for a linear direction, and **Equal spacing** off for a circular pattern (the angle is then between instances), as the part Pattern has them (#403)
 - [x] Circular copies that keep the seed's orientation: **Rotate instances** cleared (#403)
 - [x] A part's edge as a linear direction: picked in the direction field, used as a linked construction line (#403)
+- [x] A part's vertex as a circular pattern's centre, used as a point held where it is (#403)
 - [x] The pattern on the sketch: a marker (Edit pattern, Delete) and its count, spacing and angle, each edited in place (#403)
 - [x] Drag arrows while the dialog is open: each direction's distance, a circular pattern's angle; the numbers shown and edited during the preview (#403)
 - [x] Onshape import: a sketch's linear pattern arrives as a pattern where its copies match one (`cadrs_onshape::sketch::native_patterns`)

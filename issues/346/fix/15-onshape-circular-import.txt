@@ -21,7 +21,12 @@ After (commit 7af90219 and on):
     test an_imported_circular_pattern_follows_its_seed ... ok
     test an_onshape_circular_sketch_pattern_arrives_as_a_pattern ... ok
     test an_open_onshape_circular_pattern_keeps_its_span ... ok
-    test result: ok. 4 passed; 0 failed
+    test a_pattern_counted_by_a_variable_arrives_as_a_pattern ... ok
+    test result: ok. 5 passed; 0 failed
+
+(The variable-count test, added after review, fails without the fallback in
+`pattern_instances`: "Sketch 1: nothing about the pattern dropped: ["1 × CIRCULAR_PATTERN (no
+cadrs equivalent) constraint dropped"]".)
 
 The same document imported into the app with the importer:
 

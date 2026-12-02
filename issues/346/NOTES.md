@@ -127,3 +127,23 @@ settings can be changed later.
      dragged through the browser automation.
 - Accepting a pattern's dialog unchanged no longer records an empty undo step (found by the
   Rotate instances scenario).
+
+## From review of the last three pieces
+
+- A part edge used for a direction is used when picked (the preview needs its line) and taken
+  back on ✓, which uses again only the edges the directions still name, as one undo step with
+  the pattern (`sketch_pattern::accept`, `take_back`, `use_edge`). So an edge picked and
+  replaced is never left behind. The dialog counts the undo steps it added (`used_steps`), not
+  an undo length, which stops growing at the history's 200-step limit.
+- The sketch's own ✓ and ✕ call `sketch_pattern::abandon` first: before, ✕ with an edge
+  picked undid the sketch's own Cancel step after it was pushed, bringing a cancelled sketch
+  back (scenario `sketch_pattern_part_edge` now checks that).
+- The sketch's axes win over a part edge lying along them in a direction field.
+- Rotate instances cleared refuses a seed sharing the centre point (that end would stay on the
+  centre while the rest moves, so the copy turns anyway).
+- "Centre point/vertex": a part vertex in the Center field is used as a point (`Link::Vertex`,
+  held by Pierce, as the constraint tools use one), the same way as an edge for a direction.
+- Onshape: a count that is a variable is read off the instance keys.
+- Left as the maintainer decided in the plan: no row in the feature list, no Onshape export
+  (cadrs has no Onshape exporter). Regions are not a sketch selection in cadrs; a region's
+  curves (click, or a box) pattern the same.
