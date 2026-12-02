@@ -99,10 +99,28 @@ pub struct ExtrudeDraft {
     /// Degrees, greater than zero.
     pub angle: f64,
     pub expr: String,
-    /// Opposite direction: the sides lean in as they leave the sketch plane, instead of out
-    /// (as Onshape's: its draft widens unless turned).
+    /// Opposite direction: the sides lean out instead of in.
     #[serde(default)]
     pub flip: bool,
+}
+
+/// The draft of an extrude's second end (Second end position).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub enum SecondDraft {
+    /// The first end's draft, if it has one: how every extrude was before the second end could
+    /// have its own, so the documents made then keep their shape.
+    #[default]
+    AsFirst,
+    /// No draft, whatever the first end's.
+    None,
+    /// Its own angle and flip.
+    Own(ExtrudeDraft),
+}
+
+impl SecondDraft {
+    pub fn is_as_first(&self) -> bool {
+        matches!(self, Self::AsFirst)
+    }
 }
 
 impl Default for ExtrudeDraft {
@@ -119,6 +137,6 @@ impl ExtrudeDraft {
     /// The signed angle (radians) the kernel takes: positive leans in.
     pub fn signed(&self) -> f64 {
         let a = self.angle.to_radians();
-        if self.flip { a } else { -a }
+        if self.flip { -a } else { a }
     }
 }

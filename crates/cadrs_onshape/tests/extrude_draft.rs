@@ -60,7 +60,10 @@ fn imported() -> Imported {
         .filter_map(|f| match &f.kind {
             FeatureKind::Extrude(x) => Some((
                 f.name.clone(),
-                [x.draft.clone(), x.second_draft.clone()],
+                [
+                    x.draft.clone(),
+                    x.second.as_ref().and(x.second_end_draft().cloned()),
+                ],
                 notes(&f.name),
             )),
             _ => None,
@@ -74,7 +77,8 @@ fn imported() -> Imported {
     }
 }
 
-/// An extrude's two drafts as (degrees, whether it leans in), with nothing said about them.
+/// An extrude's two ends' drafts as (degrees, cadrs's flip: whether it leans out), with nothing
+/// said about them.
 fn drafts(got: &Imported, name: &str) -> [Option<(f64, bool)>; 2] {
     let (_, drafts, notes) = got
         .extrudes
@@ -88,11 +92,12 @@ fn drafts(got: &Imported, name: &str) -> [Option<(f64, bool)>; 2] {
     drafts.clone().map(|d| d.map(|d| (d.angle, d.flip)))
 }
 
-/// Onshape's sides lean out; with its "Opposite direction", in (cadrs's flip).
+/// Onshape's sides lean out, and in with its "Opposite direction": the other way round from
+/// cadrs's, whose flip is turned on the way in.
 #[test]
 fn a_draft_leans_the_way_onshape_s_does() {
     let got = imported();
-    let (out, inward) = (Some((5.0, false)), Some((5.0, true)));
+    let (out, inward) = (Some((5.0, true)), Some((5.0, false)));
     assert_eq!(drafts(&got, "Plain"), [None, None]);
     assert_eq!(drafts(&got, "Draft"), [out, None]);
     assert_eq!(drafts(&got, "Draft opposite"), [inward, None]);
@@ -104,15 +109,15 @@ fn a_draft_leans_the_way_onshape_s_does() {
 #[test]
 fn each_end_has_its_own_draft() {
     let got = imported();
-    let out = Some((5.0, false));
+    let out = Some((5.0, true));
     assert_eq!(drafts(&got, "Draft two ends"), [out, None]);
     assert_eq!(
         drafts(&got, "Draft two ends both"),
-        [out, Some((10.0, false))]
+        [out, Some((10.0, true))]
     );
     assert_eq!(
         drafts(&got, "Draft second only"),
-        [None, Some((10.0, true))]
+        [None, Some((10.0, false))]
     );
 }
 

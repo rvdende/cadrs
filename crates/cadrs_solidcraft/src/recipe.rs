@@ -831,11 +831,11 @@ impl Recipe {
         e.depth_expr = format!("{} mm", e.depth);
         if let Some(t) = x.get("taper_deg") {
             let t = self.num(Some(t))?;
-            // A positive taper grows outward (SolidCraft), as cadrs' draft does unless flipped.
+            // A positive taper grows outward (SolidCraft); cadrs' draft leans in unless flipped.
             e.draft = Some(ExtrudeDraft {
                 angle: t.abs(),
                 expr: format!("{} deg", t.abs()),
-                flip: t <= 0.0,
+                flip: t > 0.0,
             });
         }
         let before = self.ids();

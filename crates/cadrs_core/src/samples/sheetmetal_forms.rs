@@ -215,7 +215,7 @@ fn drafted(z0: f64, z1: f64) -> impl FnOnce(&mut ExtrudeFeature) {
         e.draft = Some(crate::draft::ExtrudeDraft {
             angle: DRAFT,
             expr: format!("{} deg", plain(DRAFT)),
-            flip: true,
+            flip: false,
         });
     }
 }

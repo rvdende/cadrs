@@ -202,7 +202,7 @@ pub fn slots(kind: &mut FeatureKind, f: &mut dyn FnMut(Slot<'_>)) {
             if let Some(d) = &mut e.draft {
                 s("Draft angle", &mut d.expr, &mut d.angle, A);
             }
-            if let Some(d) = &mut e.second_draft {
+            if let crate::draft::SecondDraft::Own(d) = &mut e.second_draft {
                 s("Second draft angle", &mut d.expr, &mut d.angle, A);
             }
         }
