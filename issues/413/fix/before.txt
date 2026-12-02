@@ -1,0 +1,7 @@
+thread 'drawing_sections::a_section_leaves_out_a_body_wholly_before_the_cut' (2525806) panicked at crates/cadrs_core/tests/drawing_sections.rs:216:66:
+called `Result::unwrap()` on an `Err` value: "Section cut failed: operation failed: the result is empty"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+--
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 935 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p cadrs_core --test core`
