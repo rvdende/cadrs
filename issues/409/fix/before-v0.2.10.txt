@@ -1,0 +1,12 @@
+The new tests of crates/cadrs_kernel/tests/issue_reports.rs against the kernel source of release
+v0.2.10 (the release the report was made with):
+
+test a_slot_through_a_torus_filled_and_joined ... FAILED
+test slots_up_to_a_torus_hole_filled_and_joined ... FAILED
+
+---- a_slot_through_a_torus_filled_and_joined stdout ----
+the union, w = 19, fill first false: operation failed: the boolean left an open shell
+(w = 15, the report's 30 mm slot, passed before it)
+
+---- slots_up_to_a_torus_hole_filled_and_joined stdout ----
+the union, w = 10, fill first false: operation failed: the boolean left an open shell
