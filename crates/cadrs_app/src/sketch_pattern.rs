@@ -68,6 +68,7 @@ impl Plugin for SketchPatternPlugin {
                 (
                     arrow_pointer,
                     follow_tool,
+                    drop_unused_edges,
                     settle_second,
                     sync_dialog,
                     sync_arrows,
@@ -340,6 +341,10 @@ pub struct PatternTool {
     pub hot: Option<PatternField>,
     /// The tool last frame (a Pattern tool chosen opens the dialog).
     last: SketchTool,
+    /// The undo length before a part edge was used for a direction ([`use_edge_as_direction`]):
+    /// ✓ makes the use and the pattern one undo step, closing the dialog otherwise takes the
+    /// use back.
+    used_mark: Option<usize>,
 }
 
 fn is_pattern_tool(t: SketchTool) -> bool {
@@ -741,6 +746,8 @@ fn close(
     for e in q.iter().chain(&q_arrows) {
         commands.entity(e).try_despawn();
     }
+    // (The sketch closed with the dialog open: as a cancel.)
+    commands.queue(drop_unused_edges);
 }
 
 /// Back to Select, with nothing selected.
@@ -780,12 +787,125 @@ pub fn accept(world: &mut World) {
             .is_some_and(|p| p.kind == *kind),
         _ => false,
     };
+    let used = world.resource_mut::<PatternTool>().used_mark.take();
     if let (Some(op), Some(target)) = (op, target)
         && !unchanged
     {
+        let label = op.label();
         crate::sketch_tools::execute_now(world, target, op);
+        // The part edge used for a direction and the pattern undo as one.
+        if let Some(m) = used {
+            world
+                .resource_mut::<ActiveDocument>()
+                .squash_since(m, label);
+        }
+    } else if let Some(m) = used {
+        drop_use(world, m);
     }
     finish(world);
+}
+
+/// Takes back the part edges the dialog used for a direction, since `mark`.
+fn drop_use(world: &mut World, mark: usize) {
+    let mut doc = world.resource_mut::<ActiveDocument>();
+    while doc.history.undo_len() > mark && doc.undo().is_some() {}
+    doc.discard_since(mark);
+}
+
+/// The dialog closed without ✓ (cancelled, or another tool chosen): a part edge it used for a
+/// direction is taken back.
+fn drop_unused_edges(world: &mut World) {
+    let state = world.resource::<PatternTool>();
+    if state.draft.is_some() || state.used_mark.is_none() {
+        return;
+    }
+    if let Some(m) = world.resource_mut::<PatternTool>().used_mark.take() {
+        drop_use(world, m);
+    }
+}
+
+/// The sketch line used from part edge `link` (a Use constraint ties it), if any.
+fn used_line(s: &Sketch, link: cadrs_sketch::Link) -> Option<CurveId> {
+    s.constraints.values().find_map(|c| match *c {
+        cadrs_sketch::ConstraintOf::Use(CurveRef::Curve(k), l)
+            if l == link
+                && s.curves
+                    .get(k)
+                    .is_some_and(|x| matches!(x.kind, CurveKind::Line { .. })) =>
+        {
+            Some(k)
+        }
+        _ => None,
+    })
+}
+
+/// A part edge picked for the direction field being filled (`sketch_links`, which finds the
+/// straight edges under the pointer): it is used as a construction line, linked to the edge
+/// (as the dimension tool uses an edge it measures to), and the direction is that line. An
+/// edge used already is the line it made.
+pub fn use_edge_as_direction(
+    world: &mut World,
+    shape: cadrs_sketch::projection::Projected,
+    link: cadrs_sketch::Link,
+) {
+    let Some(field) = world
+        .resource::<PatternTool>()
+        .draft
+        .as_ref()
+        .map(|d| d.field)
+    else {
+        return;
+    };
+    if !matches!(field, Field::Direction | Field::SecondDirection) {
+        return;
+    }
+    let Some(target) = world
+        .get_resource::<SketchSession>()
+        .map(|s| (s.element, s.feature))
+    else {
+        return;
+    };
+    let linked =
+        |world: &World| crate::sketch_tools::world_sketch(world).and_then(|s| used_line(s, link));
+    let line = match linked(world) {
+        Some(c) => c,
+        None => {
+            let mark = world.resource::<ActiveDocument>().history.undo_len();
+            crate::sketch_tools::execute_now(
+                world,
+                target,
+                SketchOp::UseConstruction {
+                    items: vec![(shape, link)],
+                },
+            );
+            let Some(c) = linked(world) else {
+                warn!("the part edge was not used for the pattern direction");
+                return;
+            };
+            world
+                .resource_mut::<PatternTool>()
+                .used_mark
+                .get_or_insert(mark);
+            c
+        }
+    };
+    let mut state = world.resource_mut::<PatternTool>();
+    let Some(d) = state.draft.as_mut() else {
+        return;
+    };
+    match field {
+        Field::Direction => d.first.axis = CurveRef::Curve(line),
+        _ => {
+            d.second.axis = CurveRef::Curve(line);
+            if d.second.count < 2 {
+                d.second.count = 2;
+            }
+        }
+    }
+    // Back to the entities, selected again.
+    d.field = Field::Entities;
+    let sel = d.selection();
+    world.resource_mut::<SketchSelection>().0 = sel;
 }
 
 fn on_cancel(ev: On<FeatureDialogCancel>, mut commands: Commands) {
