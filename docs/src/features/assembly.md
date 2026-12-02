@@ -350,9 +350,13 @@ instance keeps its exact geometry, and mates, measurements and exports use it.
 - The **Instances** list builds the rows near what it shows. Scroll, or type in **Filter by
   name**, to reach the others; **Find in instance list** on a part in the view scrolls to its
   row wherever it is.
-- In an assembly of more than 2,000 parts, a part smaller than about 14 pixels across is drawn
-  without its edges, as is a part outside the view. Zoom in and its edges are back. A part
-  that is hovered, selected or failing keeps its outline at any size.
+- In an assembly of more than 2,000 parts, a part has its edges when it is about 14 pixels
+  across or larger. They fade out as it gets smaller and are gone below about 11 pixels, so in
+  a perspective view the parts near you are outlined and those far away are not. Zoom in and
+  the edges are back. A view of very many parts that size shows the edges of the largest: the
+  size they begin at goes up for every part alike, and a part that is large on screen always
+  has its own. A part that is hovered, selected or failing keeps its outline at any size
+  (when most of the assembly is selected, the selected parts large enough on screen).
 - In an assembly of more than 2,000 parts, a part is drawn as finely as its size on screen
   needs: in full when it fills the view, coarser as it gets smaller (its holes with fewer
   sides, its curves with fewer steps), and as its box below about 6 pixels. When the view

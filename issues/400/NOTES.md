@@ -87,13 +87,61 @@ everything again (parts and subassemblies, move and undo), the named generations
 transfer's sharing. And, found by trying it in a window: a perspective view worked every
 part's edges out on every frame (1.3 to 2.5 s at 100,000).
 
+## Edges, from trying it by hand
+
+Three things the benchmark didn't show and a window did, each fixed in this branch:
+
+- **Zoomed in, the frame went to the edges** (a recording: 80 to 430 ms a frame at 100,000
+  once parts were large enough for theirs). Their lines were made and sent again on every
+  move of the view. The batches draw their parts' edges themselves now: a seed's edges are a
+  buffer of strokes, drawn once a region with the region's placements, their width given on
+  screen by the shader (`part_batches/edge.wgsl`); the outlines of curved faces come from
+  the faces' shader. Nothing is made or sent when the view moves. Lines are still made for
+  the parts that aren't in a batch and for those hovered, selected or failing. The benchmark
+  has a stretch for it (**near**).
+- **A hover from among the parts, in perspective**, took every box with a corner behind the
+  eye as under the pointer and read half the assembly (1.3 s at 100,000, 13.9 s at a
+  million). A box is tested against the line of sight.
+- **The edges came in blocks.** A region of about a thousand parts had its edges or not, by
+  its nearest corner, and over the budget the regions nearest the view's middle kept theirs:
+  boxes of outlined parts among parts of the same size without. A part has its edges by its
+  own size on screen now (the shader tells, from how far across its seed is), and the budget
+  raises the size they begin at for every part alike.
+
+A second review (a fresh agent, the edges' code alone) rated that 6 out of 10 and found,
+all mended:
+
+- the curved faces' outline took a derivative under a test of what differs between pixels,
+  which WebGPU refuses: in a browser the faces' shader would not have compiled and no batch
+  would have been drawn. Nothing compiled the shaders outside a window; a test checks them
+  now (naga), and that they declare the view as it is sent;
+- the budget could leave a view with no edges at all (the regions round the eye all count as
+  the largest there can be, and a cut at their size took them all; parts all of one size,
+  seen straight on, went and came back at once). Edges thin out between three quarters of
+  the budget and all of it, and a part 56 px across or more keeps its own;
+- the assembly's root row selected left every part without edges, and many parts selected
+  were still lines made on every move of the view: the batches outline their selected and
+  hovered parts themselves;
+- a small hole in a large part was a diamond (the strokes' tolerance went by the part's size
+  alone);
+- a region drawn as boxes kept its parts' real edges over them.
+
+Left: back edges behind a thin face show at a distance (the lines hid them at rest); the
+edges' horizon moves in steps while the frame-rate governor is at work; a stroke crossing
+both a section's cut and the near plane is cut a little off.
+
+A mistake of mine on the way: a test asked `simplify_polyline` for a tolerance below zero,
+which put a straight run's span back without end and took the machine's memory (the
+terminal with it, three times). The simplifier ends at any tolerance and has a test; the
+app's tests were run under a memory limit after that.
+
 Not done, and said so in the plan: sparse solving for one big tied group; benchmark runs on
 a stored document, zoomed in, or of thousands of different heavy parts; the full path for
 changes that aren't moves.
 
 ## Left as it is, on purpose
 
-- The edge threshold (2,000 parts, 14 px) is a constant, not a preference: a good default
-  before a setting.
+- The edge threshold (2,000 parts, 14 px) and the edges' budget (four million pieces a view)
+  are constants, not preferences: a good default before a setting.
 - The benchmark is run by hand, not in CI: its numbers are a machine's. The scenario
   `bench_assembly` (3,000 instances) is what CI runs.

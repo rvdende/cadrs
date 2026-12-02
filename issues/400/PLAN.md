@@ -67,10 +67,17 @@ Measured on a Ryzen 5 5600X, 16 GB, Radeon RX 6700 XT.
 - **A change that isn't a move** (an instance added, hidden or suppressed, a mate added, a
   preview that isn't a drag): every instance is placed again and the mates' rows and errors
   are worked out for every mate. A move takes what moved.
-- **Views other than the shaded ones**: the hidden-line modes keep every edge, and the
-  translucent, analysis and edges-only modes draw every part as an entity, as before. (In
-  perspective the edges go by each part's size where it is nearest, as of this branch: it
-  was 1.3 to 2.5 s a frame at 100,000 before.)
+- **Views other than the shaded ones**: the hidden-line modes keep every edge and work its
+  lines out on the processor, and the translucent, analysis and edges-only modes draw every
+  part as an entity, as before. (The shaded views draw their parts' edges with the batches,
+  on the graphics card: each part's by its own size on screen, coming in over a quarter of
+  the size they begin at, and about four million pieces of edge a view. Over that, the
+  size they begin at goes up for every part alike; a part 56 px across or more keeps its
+  edges whatever the count. Selected and hovered parts are outlined the same way.)
+- **A seed of thousands of pieces of edge** (a perforated sheet, a thread) placed a thousand
+  times: its strokes are as fine far away as close by, so a region of them is millions of
+  pieces and, while it is in view and large, takes the budget from smaller parts. Coarser
+  strokes for parts small on screen, as the meshes have, would mend it.
 - **What the benchmark's numbers are of**: a document made in memory (reading the stored one
   is timed apart, `bench load`), six different parts, the view fitted or isometric. A
   document of thousands of different heavy parts is not measured.
