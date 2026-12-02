@@ -184,6 +184,15 @@ jobs:
       # nothing takes 31 minutes and the tests' 16, and the peak, cadrs_app's, uses about
       # 1 GB of swap.
       CARGO_BUILD_JOBS: 2
+      # Cargo tells a changed source file by its contents, not its time (nightly's
+      # `-Zchecksum-freshness`): a checkout makes every file new, and our own crates' builds
+      # come from a cache here (below).
+      CARGO_UNSTABLE_CHECKSUM_FRESHNESS: true
+      CARGO_BUILD_FINGERPRINT: content
+    permissions:
+      contents: read
+      # Main's run deletes the cache of our own crates' builds that it replaces.
+      actions: write
     steps:
       - uses: actions/checkout@v4
 
@@ -219,10 +228,29 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.head_ref == 'ci-own-crates-cached' }}
 
-      # So the fontconfig build script, and Bevy's text and UI crates with it, aren't built
-      # again on every runner (the script says why, and what it checks first).
+      # The builds of our own crates from main's last finished run of this job, which a pull
+      # request starts from: cargo then compiles the crates it changed and what depends on
+      # them, not all of cadrs. rust-cache above holds the dependencies only, and saves again
+      # only when Cargo.lock changes; this one is saved by every run of main (the last steps).
+      # Main itself doesn't restore it and builds our crates from nothing, so a build that
+      # reusing them got wrong shows there. EXPERIMENT: this branch saves too (twice below).
+      - name: Our own crates' builds from main
+        if: github.ref != 'refs/heads/main'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            target/*/build/cadrs*
+            target/own-sources
+          key: own-test-${{ hashFiles('rust-toolchain.toml') }}-${{ github.sha }}
+          restore-keys: |
+            own-test-${{ hashFiles('rust-toolchain.toml') }}-
+
+      # Sets the restored files' times so that cargo rebuilds what changed since they were
+      # built and nothing else: not fontconfig's build script and Bevy's text and UI crates
+      # with it, on every runner, and not our own crates whose sources are as they were (the
+      # script says how, and what it checks first).
       - name: The cache is newer than the runner
         run: tools/ci/cache_is_current.sh
 
@@ -260,6 +288,34 @@ jobs:
 
       - name: Test
         run: cargo test --workspace --exclude cadrs_py --lib -F cadrs_kernel/cadquery
+
+      # Our own crates' builds, for pull requests to start from (see the restore above): the
+      # list of the sources they were built from, the cache, and then the caches of earlier
+      # commits deleted, so the repository's 10 GB holds one. Only after every step passed.
+      - name: List the sources of our own crates' builds
+        if: github.ref == 'refs/heads/main' || github.head_ref == 'ci-own-crates-cached'
+        run: |
+          tools/ci/cache_is_current.sh --save
+          du -shc target/*/build/cadrs* | tail -1
+
+      - name: Save our own crates' builds
+        if: github.ref == 'refs/heads/main' || github.head_ref == 'ci-own-crates-cached'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            target/*/build/cadrs*
+            target/own-sources
+          key: own-test-${{ hashFiles('rust-toolchain.toml') }}-${{ github.sha }}
+
+      - name: Delete the builds this replaces
+        if: github.ref == 'refs/heads/main' || github.head_ref == 'ci-own-crates-cached'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: own-test-${{ hashFiles('rust-toolchain.toml') }}-${{ github.sha }}
+        run: |
+          gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key own-test- --limit 100 --json id,key \
+            --jq ".[] | select(.key != \"$KEEP\") | .id" |
+            while read -r id; do gh cache delete "$id" --repo "$GITHUB_REPOSITORY"; done
 
   # Per push and pull request: every app scenario (scenarios/*.ron) run headless with no GPU
   # (`cadrs --headless --no-gpu`: nothing is drawn, the UI, input and the document run as usual),
