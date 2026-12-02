@@ -2559,6 +2559,8 @@ model-transform-to = To mate connector
 model-transform-reorient-secondary = Reorient secondary axis ({ $axis })
 model-transform-axis = Axis of rotation
 model-transform-scale-point = Point to scale about (origin)
+# A checkbox: scale about the centroid of the parts together, not a point.
+model-transform-scale-centroid = Scale about centroid
 # A scale factor (a number field's label).
 model-transform-scale = Scale
 # A checkbox: the Transform moves a copy of the part.
