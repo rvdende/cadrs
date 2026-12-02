@@ -31,7 +31,7 @@ jobs:
   # runner has the system packages installed and no sudo, so the steps that install packages,
   # free disk space or add swap, and the cache, run on GitHub's runners only; its build folder
   # is kept from run to run instead (the "Build folder (self-hosted)" steps). Its jobs build
-  # incrementally and with more compilers at a time than a hosted runner's memory allows.
+  # incrementally, with more compilers at a time and rustc's 8-thread front end.
   #
   # Pull requests run the cargo tests and the format check only (Format, Kernel, Core integration
   # tests, Build and test (Linux)); the jobs marked `if: github.event_name != 'pull_request'`
@@ -92,7 +92,8 @@ jobs:
     runs-on: ${{ vars.CI_SELF_HOSTED == 'true' && fromJSON('["self-hosted", "linux", "x64"]') || 'ubuntu-24.04' }}
     timeout-minutes: 90
     env:
-      CARGO_BUILD_JOBS: ${{ vars.CI_SELF_HOSTED == 'true' && 8 || 4 }}
+      CARGO_BUILD_JOBS: ${{ vars.CI_SELF_HOSTED == 'true' && 32 || 4 }}
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: ${{ vars.CI_SELF_HOSTED == 'true' && '-C link-arg=-fuse-ld=mold -Zshare-generics=y -Zthreads=8' || '-C link-arg=-fuse-ld=mold -Zshare-generics=y' }}
       CARGO_INCREMENTAL: ${{ vars.CI_SELF_HOSTED == 'true' && 1 || 0 }}
     steps:
       - uses: actions/checkout@v4
@@ -159,8 +160,10 @@ jobs:
     timeout-minutes: 120
     env:
       # As "Build and test (Linux)": rustc takes about 8 GB for cadrs_core and for its tests.
-      # The self-hosted runner has 64 GB (its service is limited to 40), not 16.
-      CARGO_BUILD_JOBS: ${{ vars.CI_SELF_HOSTED == 'true' && 4 || 2 }}
+      # The self-hosted runner has 32 threads and 64 GB (its service is limited to 40), not 4
+      # and 16: sixteen compilers, each with the 8-thread front end .cargo/config.toml has.
+      CARGO_BUILD_JOBS: ${{ vars.CI_SELF_HOSTED == 'true' && 16 || 2 }}
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: ${{ vars.CI_SELF_HOSTED == 'true' && '-C link-arg=-fuse-ld=mold -Zshare-generics=y -Zthreads=8' || '-C link-arg=-fuse-ld=mold -Zshare-generics=y' }}
       CARGO_INCREMENTAL: ${{ vars.CI_SELF_HOSTED == 'true' && 1 || 0 }}
       CARGO_PROFILE_RELEASE_DEBUG: 0
       CARGO_PROFILE_RELEASE_STRIP: debuginfo
@@ -215,8 +218,11 @@ jobs:
       # tests' builds 8.1 for cadrs_core's and 4.8 for cadrs_kernel's. Four at once swapped
       # until the runner was lost, in either step, six times in a day. With two, a build from
       # nothing takes 31 minutes and the tests' 16, and the peak, cadrs_app's, uses about
-      # 1 GB of swap. The self-hosted runner has 64 GB (its service is limited to 40): four.
-      CARGO_BUILD_JOBS: ${{ vars.CI_SELF_HOSTED == 'true' && 4 || 2 }}
+      # 1 GB of swap. The self-hosted runner has 32 threads and 64 GB (its service is limited
+      # to 40): twelve, with the 8-thread front end .cargo/config.toml has, which leaves room
+      # for cadrs_app's two builds at once.
+      CARGO_BUILD_JOBS: ${{ vars.CI_SELF_HOSTED == 'true' && 12 || 2 }}
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: ${{ vars.CI_SELF_HOSTED == 'true' && '-C link-arg=-fuse-ld=mold -Zshare-generics=y -Zthreads=8' || '-C link-arg=-fuse-ld=mold -Zshare-generics=y' }}
       CARGO_INCREMENTAL: ${{ vars.CI_SELF_HOSTED == 'true' && 1 || 0 }}
     steps:
       - uses: actions/checkout@v4
