@@ -2,9 +2,11 @@
 
 Four reports. Checked against main on 2026-12-02:
 
-1. **Section of an assembly has no hatch.** The assembly's section is never cut at all
-   (`drawing_assembly::view_request` passes no cut; `rebuild::project_assembly` reads none).
-   A feature of some size: cut the placed bodies, hatch per part, hide what the cut removed.
+1. **Section of an assembly has no hatch.** Fixed: the assembly's section was never cut at
+   all (`drawing_assembly::view_request` passed no cut; `rebuild::project_assembly` read
+   none). Its placed bodies are now cut and hatched as a Part Studio's are. Left: every part
+   is hatched the same way (no change of direction from part to part), a shaded section of an
+   assembly is drawn unshaded, and nothing is left uncut (screws, shafts).
 2. **Exploded and named views on a drawing.** Not there: the Insert view card's choice is a
    stub. Needs a field on the view and the assembly's poses taken from the exploded view.
 3. **Editable title block, own templates.** The title block is one fixed layout, and its
