@@ -3,6 +3,7 @@
 //! `cargo test -r -p cadrs_core --test core <file>::`.
 
 // Shared by gear and gears_tester.
+mod fillet_beside_chamfer;
 mod support_reach;
 
 mod applied;

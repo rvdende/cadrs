@@ -113,6 +113,25 @@ impl Budget {
     }
 }
 
+/// Why the local fillet leaves a vertex to the blend tool: two of its edges are rounded, one
+/// carrying on into the other round a bend, they share no face, and the solid is convex round
+/// it (see `plan`).
+pub(crate) const APART: &str = "two fillets meeting at an angle with no face in common";
+
+thread_local! {
+    /// Whether such a vertex gets a set-back corner after all ([`setting_back_apart`]).
+    static SET_BACK_APART: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `f` with the local fillet building a set-back corner where it would give up with [`APART`]:
+/// for when the blend tool, which builds that corner exactly, couldn't build the rest.
+pub(crate) fn setting_back_apart<R>(f: impl FnOnce() -> R) -> R {
+    let was = SET_BACK_APART.with(|x| x.replace(true));
+    let r = f();
+    SET_BACK_APART.with(|x| x.set(was));
+    r
+}
+
 fn unsupported(why: &'static str) -> KernelError {
     KernelError::Unsupported(why)
 }
@@ -6755,6 +6774,28 @@ fn plan(
                                 all, ea.e, eb.e
                             )
                         });
+                        // Two rounds with no face in common, one carrying on into the other
+                        // round a bend (they turn by less than 60° there), at a vertex the
+                        // solid is convex round (the long edge of a block and the edge
+                        // between the chamfers of its end's edges): each takes off what it
+                        // takes off alone, run on past the vertex, and the two meet in a
+                        // crease where their cylinders cross, as strips sharing a face mitre.
+                        // That is exact, and no patch between sections set back along the
+                        // edges is as good; the blend tool builds it (and where it can't
+                        // build the rest, the set-back corner is taken after all). Edges
+                        // meeting more sharply (opposite edges of a pyramid at its apex) make
+                        // a corner of their own: set back, with a patch.
+                        let apart = !ea.faces.iter().any(|f| eb.faces.contains(f));
+                        let convex = all.iter().all(|&e| edge_convexity(b, e) == Some(true));
+                        if apart
+                            && da.dot(&-db) > 0.5
+                            && convex
+                            && !ea.flat
+                            && !eb.flat
+                            && !SET_BACK_APART.with(|x| x.get())
+                        {
+                            return Err(unsupported(APART));
+                        }
                         set_back(b, &efs, &mut ends, &mut inside, here, v, &mut holes)?;
                         continue;
                     }

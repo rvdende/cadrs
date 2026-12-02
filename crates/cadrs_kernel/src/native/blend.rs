@@ -1665,6 +1665,19 @@ pub fn blend(
                     {
                         continue;
                     }
+                    // Fillets with no face in common (two of a vertex's four edges, the ones
+                    // between left as they are), where the solid is convex round the vertex:
+                    // likewise, each run on past it takes off what it takes off alone, and the
+                    // two rounds meet where their surfaces cross. The plane bisecting the edges
+                    // at the vertex is not where that is (it is, where they share a face), and
+                    // trimmed at it each tool left a flat end.
+                    let apart = match (edge_sides(&b, e), edge_sides(&b, others[0])) {
+                        (Ok(m), Ok(o)) => !m.iter().any(|x| o.iter().any(|y| y.0 == x.0)),
+                        _ => false,
+                    };
+                    if apart && vertex_convex(&b, v) {
+                        continue;
+                    }
                     let (nb, ns) = trim_tool(&tb, &ts, p, n.normalize())?;
                     tb = nb;
                     ts = ns;
@@ -3047,19 +3060,50 @@ pub fn fillet(
         // do): it must stay valid.
         // (Its input's volume as the caller measured it, for the closed forms' checks.)
         let known = k.known_volume(body);
-        let local = super::mass::with_known_volume(&b, known, || {
-            super::fillet::fillet_edges_laws(&b, body, &laws, false)
-        })
-        .and_then(|(out, src)| {
-            // (The local result's edges are merged and its tolerances fitted already.)
-            match local_problem(&b, &out) {
-                Some(e) => Err(KernelError::InvalidResult {
-                    op: "fillet",
-                    why: format!("the local fillet isn't valid: {e}"),
-                }),
-                None => Ok((out, src)),
+        let run_local = || {
+            super::mass::with_known_volume(&b, known, || {
+                super::fillet::fillet_edges_laws(&b, body, &laws, false)
+            })
+            .and_then(|(out, src)| {
+                // (The local result's edges are merged and its tolerances fitted already.)
+                match local_problem(&b, &out) {
+                    Some(e) => Err(KernelError::InvalidResult {
+                        op: "fillet",
+                        why: format!("the local fillet isn't valid: {e}"),
+                    }),
+                    None => Ok((out, src)),
+                }
+            })
+        };
+        let mut local = run_local();
+        // Rounds with no face in common meeting at a vertex are the blend tool's, which builds
+        // their corner exactly ([`super::fillet::APART`]). Where it can't build the rest, the
+        // local fillet's set-back corner there is better than no fillet.
+        if matches!(&local, Err(KernelError::Unsupported(why)) if *why == super::fillet::APART) {
+            if crate::native::env_flag!("CADRS_BLEND_DEBUG") {
+                eprintln!(
+                    "local fillet: {}; the blend tool first",
+                    super::fillet::APART
+                );
             }
-        });
+            let spec = *spec;
+            let list: Vec<EdgeBlend> = all
+                .iter()
+                .map(|&e| {
+                    let f: Box<dyn Fn(f64) -> SectionKind> =
+                        Box::new(move |phi| fillet_section(&spec, phi));
+                    (e, f, false)
+                })
+                .collect();
+            let corners = matches!(spec.size, FilletSize::Radius(_));
+            if let Ok(res) = blend(k, body, &list, corners) {
+                if !spec.allow_overflow {
+                    check_overflow(k, body, &all, &res)?;
+                }
+                return Ok(res);
+            }
+            local = super::fillet::setting_back_apart(run_local);
+        }
         match local {
             Ok((out, src)) => {
                 let res = Tracked { body: out, src }.into_result(k, body);
