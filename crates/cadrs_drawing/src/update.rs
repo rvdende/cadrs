@@ -206,7 +206,7 @@ pub fn refreshed(
     out
 }
 
-fn refresh_point(view: &View, m: &dyn ViewModel, p: &mut PointRef) {
+pub(crate) fn refresh_point(view: &View, m: &dyn ViewModel, p: &mut PointRef) {
     take_from(view, m, &mut Slot::Point(p));
 }
 
@@ -281,10 +281,17 @@ pub fn update_op(
                 _ => refreshed(v, *old, *new, a),
             })
             .collect();
+        // A section whose cutting line is held on its parent's geometry follows it.
+        let section = v.parent.and_then(|p| {
+            let (_, parent) = d.view(p)?;
+            let (_, _, new) = views.iter().find(|(id, _, _)| *id == p)?;
+            crate::view_kinds::section_refreshed(parent, *new, v, d.projection).map(Box::new)
+        });
         out.push(crate::ViewUpdate {
             id: *id,
             source_hash,
             annotations,
+            section,
         });
     }
     let mut notes = Vec::new();
@@ -516,5 +523,267 @@ mod tests {
         );
         let g = annotation_graphics(&DrawingStyle::default(), &v, &new, &up).unwrap();
         assert_eq!(g.texts[0].text, "Ø15.00");
+    }
+
+    // ---- Issue #424: a section's cutting line can be moved, turned, shortened and held ----
+
+    use crate::Projection;
+    use crate::view_kinds::{
+        SectionGrip, section_dragged, section_marks, section_refreshed, section_view,
+    };
+
+    /// The front view and its section along x = 0 (y −5..40), seen from the right.
+    fn sectioned() -> (View, View) {
+        let front = view();
+        let s = section_view(
+            &front,
+            [0.0, -5.0],
+            [0.0, 40.0],
+            [180.0, 100.0],
+            Projection::Third,
+            "A",
+        )
+        .unwrap();
+        (front, s)
+    }
+
+    fn drag(
+        front: &View,
+        s: &View,
+        grip: SectionGrip,
+        from: [f64; 2],
+        to: [f64; 2],
+        snap: Option<(PointRef, [f64; 2])>,
+    ) -> View {
+        let l = s.section.as_ref().unwrap();
+        let drawn = [front.to_sheet(l.a), front.to_sheet(l.b)];
+        section_dragged(
+            front,
+            s,
+            grip,
+            drawn,
+            front.to_sheet(from),
+            front.to_sheet(to),
+            snap,
+            1.0,
+            Projection::Third,
+        )
+        .unwrap()
+    }
+
+    fn near(a: [f64; 2], b: [f64; 2]) -> bool {
+        (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-9
+    }
+
+    #[test]
+    fn a_cutting_line_dragged_moves_sideways_and_the_cut_with_it() {
+        let (front, s) = sectioned();
+        let depth = s.cut.as_ref().unwrap().depth;
+        // Dragged 12 to the right and 7 up: only the 12 across the line counts.
+        let v = drag(
+            &front,
+            &s,
+            SectionGrip::Line,
+            [0.0, 10.0],
+            [12.0, 17.0],
+            None,
+        );
+        let l = v.section.as_ref().unwrap();
+        assert!(near(l.a, [12.0, -5.0]) && near(l.b, [12.0, 40.0]));
+        assert!(!l.trimmed);
+        // The cut moved 12 along the direction of sight (the view looks along −x).
+        assert!((v.cut.as_ref().unwrap().depth - (depth - 12.0)).abs() < 1e-9);
+        // The same view otherwise: its side, its place, its letter and its id.
+        assert_eq!((v.fold, v.anchor, v.id), (s.fold, s.anchor, s.id));
+        assert_eq!(v.frame, s.frame);
+        assert_eq!(l.letter, "A");
+    }
+
+    #[test]
+    fn a_cutting_line_s_end_dragged_along_it_only_changes_its_length() {
+        let (front, s) = sectioned();
+        // The top end pulled down to y = 20, half a millimetre off the line.
+        let v = drag(
+            &front,
+            &s,
+            SectionGrip::End(1),
+            [0.0, 40.0],
+            [0.5, 20.0],
+            None,
+        );
+        let l = v.section.as_ref().unwrap();
+        assert!(near(l.a, [0.0, -5.0]) && near(l.b, [0.0, 20.0]));
+        assert!(l.trimmed && l.ends == [None, None]);
+        assert_eq!(v.cut, s.cut);
+        assert_eq!((v.frame, v.fold, v.anchor), (s.frame, s.fold, s.anchor));
+        // Drawn as long as its ends say now, whatever the parent's outline.
+        // (An outline 60 high: an edge up the line.)
+        let mut m = ModelData::default();
+        m.projection.edges.push(ProjEdge {
+            visibility: ProjVisibility::Visible,
+            class: ProjClass::Sharp,
+            curve: ProjCurve::Line {
+                start: [0.0, -30.0].into(),
+                end: [0.0, 30.0].into(),
+            },
+            points: vec![[0.0, -30.0].into(), [0.0, 30.0].into()],
+            source: None,
+        });
+        let ends = |v: &View| {
+            section_marks(
+                &DrawingStyle::default(),
+                Some((&front, Some(&m))),
+                v,
+                None,
+                &[],
+            )
+            .unwrap()
+            .ends
+            .unwrap()
+        };
+        let (was, now) = (ends(&s), ends(&v));
+        let len = |e: [[f64; 2]; 2]| (e[1][0] - e[0][0]).hypot(e[1][1] - e[0][1]);
+        assert!(
+            len(was) > 60.0,
+            "across the outline (60 wide here) and beyond"
+        );
+        assert!((len(now) - 25.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_cutting_line_s_end_dragged_aside_turns_the_view() {
+        let (front, s) = sectioned();
+        // The top end to (30, 25): the line a→b now leans, from (0, −5).
+        let v = drag(
+            &front,
+            &s,
+            SectionGrip::End(1),
+            [0.0, 40.0],
+            [30.0, 25.0],
+            None,
+        );
+        let l = v.section.as_ref().unwrap();
+        assert!(near(l.a, [0.0, -5.0]) && near(l.b, [30.0, 25.0]));
+        // Still seen from the right-hand side of the line, square to it.
+        let n = v.fold.unwrap();
+        assert!(n[0] > 0.0);
+        assert!((n[0] * 30.0 + n[1] * 30.0).abs() < 1e-9);
+        // As far from the parent as it was, out along the new side.
+        let d = |v: &View| (v.anchor[0] - front.anchor[0]).hypot(v.anchor[1] - front.anchor[1]);
+        assert!((d(&v) - d(&s)).abs() < 1e-9);
+        // The cutting plane holds both ends: each at the cut's depth along the new sight.
+        let f = v.frame.view_frame();
+        let pf = front.frame.view_frame();
+        for p in [l.a, l.b] {
+            let p3 = pf.x * p[0] + pf.up() * p[1];
+            assert!((p3.dot(&f.dir) - v.cut.as_ref().unwrap().depth).abs() < 1e-9);
+        }
+        // Nearly level from the other end: level.
+        let v = drag(
+            &front,
+            &s,
+            SectionGrip::End(1),
+            [0.0, 40.0],
+            [50.0, -4.0],
+            None,
+        );
+        assert!(near(v.section.as_ref().unwrap().b, [50.0, -5.0]));
+    }
+
+    #[test]
+    fn a_cutting_line_s_end_held_on_a_centre_follows_the_model() {
+        let (front, s) = sectioned();
+        let mut m = ModelData::default();
+        circle(&mut m, 1, 20.0, 5.0);
+        let Pick::Point(centre) = centre(&m, 0) else {
+            unreachable!()
+        };
+        // The bottom end dropped on the hole's centre (20, 0).
+        let v = drag(
+            &front,
+            &s,
+            SectionGrip::End(0),
+            [0.0, -5.0],
+            [19.0, 1.0],
+            Some((centre, [20.0, 0.0])),
+        );
+        let l = v.section.as_ref().unwrap();
+        assert!(near(l.a, [20.0, 0.0]) && near(l.b, [0.0, 40.0]));
+        assert!(l.ends[0].is_some() && l.ends[1].is_none());
+        // Nothing moved: nothing to refresh.
+        assert!(section_refreshed(&front, &m, &v, Projection::Third).is_none());
+        // The hole moves to x = 35: the line goes with it, as long and as turned as it was.
+        let mut moved = ModelData::default();
+        circle(&mut moved, 1, 35.0, 5.0);
+        let r = section_refreshed(&front, &moved, &v, Projection::Third).unwrap();
+        let rl = r.section.as_ref().unwrap();
+        assert!(near(rl.a, [35.0, 0.0]) && near(rl.b, [15.0, 40.0]));
+        assert_eq!(r.fold, v.fold);
+        assert!((r.cut.as_ref().unwrap().depth - v.cut.as_ref().unwrap().depth).abs() > 1.0);
+        // Through the drawing's update: the section view is re-placed by it.
+        let mut d = crate::Drawing::from_template(
+            &crate::template::builtin("ANSI_A_INCH.dwt").unwrap(),
+            None,
+        );
+        let sheet = d.sheets[0].id;
+        for view in [front.clone(), v.clone()] {
+            d.apply(&crate::DrawingOp::InsertView { sheet, view })
+                .unwrap();
+        }
+        let op = update_op(
+            &d,
+            Vec::new(),
+            &[(front.id, Some(&m), &moved), (v.id, None, &moved)],
+        );
+        d.apply(&op).unwrap();
+        let after = d.view(v.id).unwrap().1;
+        assert_eq!(after.section, r.section);
+        assert_eq!(after.cut, r.cut);
+        // Dragging the line itself lets go of the hole.
+        let free = drag(
+            &front,
+            &v,
+            SectionGrip::Line,
+            [10.0, 20.0],
+            [0.0, 20.0],
+            None,
+        );
+        assert_eq!(free.section.as_ref().unwrap().ends, [None, None]);
+    }
+
+    #[test]
+    fn a_cutting_line_is_gripped_by_its_ends_or_along_it() {
+        let (front, s) = sectioned();
+        let marks = section_marks(
+            &DrawingStyle::default(),
+            Some((&front, None)),
+            &s,
+            None,
+            &[],
+        )
+        .unwrap();
+        let [a, b] = marks.ends.unwrap();
+        let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+        assert_eq!(
+            marks.grip_at([a[0] + 0.5, a[1]], 1.0),
+            Some(SectionGrip::End(0))
+        );
+        assert_eq!(
+            marks.grip_at([b[0], b[1] - 0.5], 1.0),
+            Some(SectionGrip::End(1))
+        );
+        assert_eq!(
+            marks.grip_at([mid[0] + 0.5, mid[1]], 1.0),
+            Some(SectionGrip::Line)
+        );
+        assert_eq!(marks.grip_at([mid[0] + 5.0, mid[1]], 1.0), None);
+        // An old drawing's line (no `trimmed`, no `ends`) reads as before.
+        let text = ron::to_string(s.section.as_ref().unwrap()).unwrap();
+        assert!(
+            !text.contains("trimmed") && !text.contains("ends"),
+            "{text}"
+        );
+        let back: crate::view_kinds::SectionLine = ron::from_str(&text).unwrap();
+        assert_eq!(&back, s.section.as_ref().unwrap());
     }
 }
