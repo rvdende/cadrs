@@ -291,6 +291,12 @@ jobs:
       CARGO_BUILD_JOBS: 16
       CARGO_INCREMENTAL: 1
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=mold -Zshare-generics=y -Zthreads=8
+      # Cargo tells a changed source file by its contents, not its time (nightly's
+      # `-Zchecksum-freshness`; it takes both settings, either alone is ignored): a file that
+      # git or actions/checkout writes again unchanged doesn't rebuild its crate and every
+      # crate above it.
+      CARGO_UNSTABLE_CHECKSUM_FRESHNESS: true
+      CARGO_BUILD_FINGERPRINT: content
       PROFILE: kernel
     steps:
       - uses: actions/checkout@v4
