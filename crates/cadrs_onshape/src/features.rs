@@ -1943,7 +1943,20 @@ impl PartStudio<'_> {
             }
             TransformType::CopyInPlace => {}
         }
-        self.add(f, fid, "Transform", FeatureKind::Transform(x), fr)
+        // A rotation about an edge or a face's axis turns about its direction, which is
+        // Onshape's to choose and isn't in the document: the other way round is tried too.
+        let other = (t == TransformType::Rotate
+            && matches!(x.axis, Some(AxisRef::Edge(_) | AxisRef::Face(_))))
+        .then(|| TransformFeature {
+            flip: !x.flip,
+            ..x.clone()
+        });
+        let as_read = x.clone();
+        self.add(f, fid, "Transform", FeatureKind::Transform(x), fr)?;
+        if let Some(other) = other {
+            self.settle_rotation(fid, as_read, other)?;
+        }
+        Ok(())
     }
 }
 
@@ -3069,6 +3082,59 @@ impl PartStudio<'_> {
                 })
             })
         })
+    }
+}
+
+impl PartStudio<'_> {
+    /// Keeps the way round a rotation turns that puts more of the parts it moved or copied on
+    /// vertices of Onshape's finished model (`bodydetails.json`); as read where neither does.
+    fn settle_rotation(
+        &mut self,
+        fid: &str,
+        as_read: TransformFeature,
+        other: TransformFeature,
+    ) -> Result<(), CommandError> {
+        let details =
+            crate::raw::read_json(&self.raw.dir.join("bodydetails.json")).unwrap_or(Value::Null);
+        let finished: Vec<[f64; 3]> = details["bodies"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|b| b["vertices"].as_array().into_iter().flatten())
+            .filter_map(|v| crate::import::point_mm(&v["point"]))
+            .collect();
+        if finished.is_empty() {
+            return Ok(());
+        }
+        let id = self.feature_id(fid);
+        let moved = as_read.parts.clone();
+        let on_finished = |s: &mut Self| -> usize {
+            s.parts()
+                .iter()
+                .filter(|p| p.id.feature == id || moved.contains(&p.id))
+                .flat_map(|p| p.solid.vertices.iter().map(|v| v.point))
+                .filter(|p| {
+                    finished
+                        .iter()
+                        .any(|q| (0..3).all(|k| (p[k] - q[k]).abs() < 1e-3))
+                })
+                .count()
+        };
+        let set = |s: &mut Self, x: TransformFeature| {
+            s.s.run(&cadrs_core::commands::SetFeature {
+                element: s.el,
+                feature: id,
+                kind: FeatureKind::Transform(x),
+                label: "Transform".into(),
+            })
+        };
+        let before = on_finished(self);
+        set(self, other)?;
+        if on_finished(self) <= before {
+            set(self, as_read)?;
+            self.parts();
+        }
+        Ok(())
     }
 }
 

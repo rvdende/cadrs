@@ -1677,6 +1677,223 @@
   },
   {
    "jsonType": "BTSketchInfoEntry",
+   "name": "Sketch turned",
+   "featureId": "FF9msq9wGsP1K1G_13",
+   "sketchMatrix": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "sketchSolveStatus": "UNDERDEFINED",
+   "featuresUsingSketch": [
+    "Block turned"
+   ],
+   "entities": [
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "turnAAlineA1.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.0,
+      "x": 0.5
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "turnAAlineA1.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.0,
+      "x": 0.52
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "turnAAlineA1",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "endParameter": 0.020000000000000018,
+     "startParameter": 0.0,
+     "startPointId": "turnAAlineA1.start",
+     "endPointId": "turnAAlineA1.end",
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.0,
+       "x": 0.5
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.0,
+       "x": 1.0
+      }
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "turnAAlineA2.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.0,
+      "x": 0.52
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "turnAAlineA2.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.01,
+      "x": 0.52
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "turnAAlineA2",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "endParameter": 0.01,
+     "startParameter": 0.0,
+     "startPointId": "turnAAlineA2.start",
+     "endPointId": "turnAAlineA2.end",
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.0,
+       "x": 0.52
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 1.0,
+       "x": 0.0
+      }
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "turnAAlineA3.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.01,
+      "x": 0.52
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "turnAAlineA3.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.01,
+      "x": 0.5
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "turnAAlineA3",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "endParameter": 0.020000000000000018,
+     "startParameter": 0.0,
+     "startPointId": "turnAAlineA3.start",
+     "endPointId": "turnAAlineA3.end",
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.01,
+       "x": 0.52
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.0,
+       "x": -1.0
+      }
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "turnAAlineA4.start",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.01,
+      "x": 0.5
+     }
+    },
+    {
+     "jsonType": "BTSketchPointInfo",
+     "sketchEntityId": "turnAAlineA4.end",
+     "sketchEntityType": "skPoint",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "position2d": {
+      "btType": "BTVector2d-1812",
+      "y": 0.0,
+      "x": 0.5
+     }
+    },
+    {
+     "jsonType": "BTSketchCurveSegmentInfo",
+     "sketchEntityId": "turnAAlineA4",
+     "sketchEntityType": "skLineSegment",
+     "isConstruction": false,
+     "entitySolveStatus": "UNDERDEFINED",
+     "endParameter": 0.01,
+     "startParameter": 0.0,
+     "startPointId": "turnAAlineA4.start",
+     "endPointId": "turnAAlineA4.end",
+     "geometry": {
+      "position2d": {
+       "btType": "BTVector2d-1812",
+       "y": 0.01,
+       "x": 0.5
+      },
+      "direction2d": {
+       "btType": "BTVector2d-1812",
+       "y": -1.0,
+       "x": 0.0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "jsonType": "BTSketchInfoEntry",
    "name": "Sketch apex",
    "featureId": "FIf83LunkcBPTEo_4",
    "sketchMatrix": [

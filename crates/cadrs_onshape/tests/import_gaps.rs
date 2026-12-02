@@ -21,7 +21,12 @@
 //!   start face, their undersides in one plane), and the upright edge between that face and
 //!   the wedge's slanted side filleted 2 mm (**Between plate and wedge**). Onshape names the
 //!   edge by the plate's cap and the wedge's side; the joined underside has the wedge's cap
-//!   and a side of the plate in it, and is not the plate's cap.
+//!   and a side of the plate in it, and is not the plate's cap;
+//! - **Block turned** (20 x 10 x 5 at x 500) copied a quarter turn about its upright edge at
+//!   (520, 0) (**Turned**). Onshape turns it clockwise seen from above, to x 520 to 530 and
+//!   y 0 to 20; the other way round it would lie at y -20 to 0. Which way is the edge's
+//!   direction, which the document doesn't hold: the import tries both against the vertices
+//!   of Onshape's finished model (`bodydetails.json`, cut down to them).
 //!
 //! The volumes are Onshape's own (`massproperties`), in mm3. Its `document.json` and
 //! `elements.json` are cut down to what the importer reads.
@@ -31,7 +36,7 @@ use cadrs_onshape::raw::RawDocument;
 use cadrs_onshape::{Options, import_document};
 
 /// What Onshape's parts measure, in the order they are made.
-const ONSHAPE: [(&str, f64); 12] = [
+const ONSHAPE: [(&str, f64); 14] = [
     ("Box, rounded", 10712.388980384689),
     ("Post", 1570.7963267948971),
     ("Raised", 392.69908169872497),
@@ -44,6 +49,8 @@ const ONSHAPE: [(&str, f64); 12] = [
     ("Conic", 3981.344449962836),
     ("By width", 3990.3429173528903),
     ("Joined", 2848.1917241584447),
+    ("Block turned", 1000.0000000000008),
+    ("Turned", 1000.0000000000017),
 ];
 
 struct Imported {
@@ -226,6 +233,30 @@ fn an_edge_between_a_cap_and_a_side_is_found_on_joined_parts() {
         panic!("a fillet");
     };
     assert_eq!(x.entities.len(), 1, "the one edge: {:?}", x.entities);
+}
+
+#[test]
+fn a_rotation_about_an_edge_turns_the_way_onshape_s_did() {
+    let got = imported();
+    got.whole("Turned");
+    let copy = got.build.parts.last().expect("the copy");
+    let (mut low, mut high) = ([f64::MAX; 3], [f64::MIN; 3]);
+    for v in &copy.solid.vertices {
+        for k in 0..3 {
+            low[k] = low[k].min(v.point[k]);
+            high[k] = high[k].max(v.point[k]);
+        }
+    }
+    for (ours, onshape) in low
+        .iter()
+        .chain(&high)
+        .zip([520.0, 0.0, 0.0, 530.0, 20.0, 5.0])
+    {
+        assert!(
+            (ours - onshape).abs() < 1e-6,
+            "the copy lies from {low:?} to {high:?}"
+        );
+    }
 }
 
 #[test]
