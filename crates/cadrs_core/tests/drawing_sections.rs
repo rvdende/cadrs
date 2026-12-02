@@ -144,6 +144,107 @@ fn a_tube_cut_through_its_axis_has_600_mm2_of_hatch() {
     assert!(plain.hatch.is_empty());
 }
 
+/// Rods on Top, 30 long (z 0..30), one body each: a circle of each (x, radius), on the X axis.
+fn rods(at: &[(f64, f64)]) -> Vec<Feature> {
+    let mut d = Document::empty("Rods");
+    let el = Element::part_studio("Part Studio 1");
+    let id = el.id;
+    d.elements.push(el);
+    let mut h = History::default();
+    let mut s = DocHistory(&mut d, &mut h);
+    let sketch = FeatureId::new();
+    s.run(&AddSketch {
+        element: id,
+        feature: sketch,
+        plane: Some(PlaneRef::Top),
+    })
+    .unwrap();
+    for &(x, r) in at {
+        s.run(&EditSketch {
+            element: id,
+            feature: sketch,
+            op: SketchOp::AddCircle {
+                center: Vec2::new(x, 0.0),
+                radius: r,
+                construction: false,
+            },
+        })
+        .unwrap();
+    }
+    let seeds: Vec<Vec2> = at.iter().map(|&(x, _)| Vec2::new(x, 0.0)).collect();
+    bracket::extrude(&mut s, id, sketch, FeatureId::new(), &seeds, |e| {
+        e.depth = 30.0;
+        e.depth_expr = "30 mm".into();
+    })
+    .unwrap();
+    d.element(id).unwrap().features().to_vec()
+}
+
+/// Issue #413: a section of a Part Studio of several bodies, one of them wholly on the side
+/// the cut takes away. That body is gone from the view, and the others are as they would be
+/// alone; the view failed with "the result is empty".
+#[test]
+fn a_section_leaves_out_a_body_wholly_before_the_cut() {
+    let front = View::base(
+        reference(),
+        NamedView::Front,
+        Scale::new(1, 1),
+        [100.0, 100.0],
+    );
+    // A vertical cutting line at x = 0 of the Front view, seen from either side.
+    let section = |towards: f64| {
+        section_view(
+            &front,
+            [0.0, -5.0],
+            [0.0, 40.0],
+            [100.0 + towards, 100.0],
+            Projection::Third,
+            "A",
+        )
+        .unwrap()
+    };
+    let width = |g: &views::ViewGeometry| {
+        let (lo, hi) = g.bounds.expect("something in the view");
+        hi[0] - lo[0]
+    };
+
+    // A rod Ø20 on one side of the cut and one Ø10 on the other: whichever side is looked
+    // from, the nearer rod is cut away whole and the farther one is seen whole, unhatched.
+    let two = rods(&[(-75.0, 10.0), (75.0, 5.0)]);
+    let mut seen = Vec::new();
+    for towards in [80.0, -80.0] {
+        let g = views::project(&two, request(&section(towards))).unwrap();
+        assert!(g.hatch.is_empty(), "towards {towards}");
+        assert_eq!(g.parts.len(), 1, "towards {towards}");
+        seen.push(width(&g).round());
+    }
+    seen.sort_by(f64::total_cmp);
+    assert_eq!(seen, [10.0, 20.0]);
+
+    // With a rod Ø20 on the cut too: its section is hatched (20 × 30), and one of the others
+    // is behind it.
+    let three = rods(&[(-75.0, 10.0), (0.0, 10.0), (75.0, 5.0)]);
+    for towards in [80.0, -80.0] {
+        let g = views::project(&three, request(&section(towards))).unwrap();
+        assert_eq!(g.hatch.len(), 1, "towards {towards}");
+        close(region_area(&g.hatch), 600.0, 1e-6);
+        assert_eq!(g.parts.len(), 2, "towards {towards}");
+        close(width(&g), 20.0, 1e-6);
+    }
+
+    // Every body before the cut: an empty view, not a failure.
+    let one = rods(&[(-75.0, 10.0)]);
+    let empty: Vec<usize> = [80.0, -80.0]
+        .iter()
+        .map(|&towards| {
+            let g = views::project(&one, request(&section(towards))).unwrap();
+            assert!(g.hatch.is_empty());
+            g.parts.len()
+        })
+        .collect();
+    assert!(empty == [0, 1] || empty == [1, 0], "{empty:?}");
+}
+
 #[test]
 fn a_broken_out_section_hatches_inside_its_boundary_only() {
     let f = tube();
