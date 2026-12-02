@@ -12,6 +12,7 @@ use cadrs_core::commands::{
 use cadrs_core::document::{
     BodyType, BooleanOp, Document, EndCondition, EndType, ExtrudeFeature, Offset, ThinWall, UpTo,
 };
+use cadrs_core::draft::ExtrudeDraft;
 use cadrs_core::ids::{DocumentId, ElementId, FeatureId};
 use cadrs_core::library::DocumentMeta;
 use cadrs_core::parts::Part;
@@ -1900,9 +1901,50 @@ impl<'a> PartStudio<'a> {
                     .push("custom extrude direction not translated".into()),
             }
         }
-        if flag("hasDraft") {
-            fr.notes.push("draft not imported".into());
-        }
+        // Draft: each end's own. Onshape's leans out as it leaves the sketch plane and in with
+        // "Opposite direction"; cadrs's leans in and out when flipped, so the flip is turned.
+        // (Checked against Onshape's volumes: a r 10 x 10 mm cylinder at 5 deg is 3424.46 mm3,
+        // 2874.75 opposite.)
+        let mut draft_of = |on: &str, angle: &str, pull: &str| -> Option<ExtrudeDraft> {
+            if !flag(on) {
+                return None;
+            }
+            let Some(a) = eval_expr(&expr(angle), Quantity::Angle, &self.vars) else {
+                fr.notes
+                    .push("draft not imported (its angle could not be read)".into());
+                return None;
+            };
+            if x.body != BodyType::Solid {
+                fr.notes
+                    .push("draft not imported (cadrs drafts solid extrudes only)".into());
+                return None;
+            }
+            // Onshape takes a negative angle as the other way.
+            (a.abs() > 1e-9).then(|| ExtrudeDraft {
+                angle: a.abs(),
+                expr: format!("{} deg", a.abs()),
+                flip: flag(pull) == (a < 0.0),
+            })
+        };
+        let draft = draft_of("hasDraft", "draftAngle", "draftPullDirection");
+        let second_draft = if flag("hasSecondDirection") && !x.symmetric {
+            draft_of(
+                "hasSecondDirectionDraft",
+                "secondDirectionDraftAngle",
+                "secondDirectionDraftPullDirection",
+            )
+        } else {
+            None
+        };
+        x.draft = draft;
+        // (Onshape's second end has no draft unless it is given one; cadrs's takes the first's.)
+        x.second_draft = match second_draft {
+            Some(d) => cadrs_core::draft::SecondDraft::Own(d),
+            None if x.draft.is_some() && flag("hasSecondDirection") && !x.symmetric => {
+                cadrs_core::draft::SecondDraft::None
+            }
+            None => cadrs_core::draft::SecondDraft::AsFirst,
+        };
 
         // Second end.
         if flag("hasSecondDirection") && !x.symmetric {
@@ -1950,7 +1992,16 @@ impl<'a> PartStudio<'a> {
                     });
                     x.depth = far - near;
                     x.depth_expr = format!("{} mm", x.depth);
+                    // (Where Onshape drafts from, with both ends on one side, isn't known.)
+                    let second = std::mem::take(&mut x.second_draft);
+                    if x.draft.take().is_some()
+                        | matches!(second, cadrs_core::draft::SecondDraft::Own(_))
+                    {
+                        fr.notes
+                            .push("draft not imported (both ends on one side)".into());
+                    }
                 } else {
+                    x.second_draft = cadrs_core::draft::SecondDraft::AsFirst;
                     fr.notes
                         .push("second end on the first's side not imported".into());
                 }

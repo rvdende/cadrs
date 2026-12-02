@@ -2839,6 +2839,14 @@ fn scenario_drawing_section_line() {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_extrude_draft_each_end() {
+    // #446: an extrude's Draft leans out, and its second end has a Draft of its own (the
+    // volume of both, by its `ExpectNear`).
+    run_scenario("extrude_draft_each_end");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_origin_not_on_a_drawing() {
     // The origin's bullseye isn't shown on a drawing's sheet (`origin-shown`).
     run_scenario("origin_not_on_a_drawing");

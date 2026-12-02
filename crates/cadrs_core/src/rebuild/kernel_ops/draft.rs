@@ -84,13 +84,15 @@ impl Rebuilder {
 
     /// An extrude with Draft (PS4.9): each end extruded on its own, its side faces (the faces
     /// the profile's curves made) drafted about the start plane with the pull along that end's
-    /// direction, and the ends joined; the result's faces carry the extrude's own names (the far
+    /// direction (by `angle`, the second end and a symmetric extrude's other half by
+    /// `second_angle`; an end with none stays straight), and the ends joined; the result's faces carry the extrude's own names (the far
     /// face of a second end is its start cap, as a two-ended extrude's).
     pub(in crate::rebuild) fn drafted_extrude(
         &mut self,
         profile: &Profile,
         spec: &ExtrudeSpec,
-        angle: f64,
+        angle: Option<f64>,
+        second_angle: Option<f64>,
     ) -> cadrs_kernel::Result<OpResult> {
         let start = profile.plane.origin + spec.direction.into_inner() * spec.start_offset;
         let one = |end: ExtrudeEnd, direction: Unit<Vector3<f64>>, start_offset: f64| ExtrudeSpec {
@@ -101,18 +103,30 @@ impl Rebuilder {
             second: None,
             ..spec.clone()
         };
-        let mut halves: Vec<(ExtrudeSpec, bool)> = Vec::new();
+        let mut halves: Vec<(ExtrudeSpec, bool, Option<f64>)> = Vec::new();
         if spec.symmetric {
             let half = match spec.end {
                 ExtrudeEnd::Blind(d) => ExtrudeEnd::Blind(d / 2.0),
                 e => e,
             };
-            halves.push((one(half, spec.direction, spec.start_offset), false));
-            halves.push((one(half, -spec.direction, -spec.start_offset), true));
+            halves.push((one(half, spec.direction, spec.start_offset), false, angle));
+            halves.push((
+                one(half, -spec.direction, -spec.start_offset),
+                true,
+                second_angle,
+            ));
         } else {
-            halves.push((one(spec.end, spec.direction, spec.start_offset), false));
+            halves.push((
+                one(spec.end, spec.direction, spec.start_offset),
+                false,
+                angle,
+            ));
             if let Some(second) = spec.second {
-                halves.push((one(second, -spec.direction, -spec.start_offset), true));
+                halves.push((
+                    one(second, -spec.direction, -spec.start_offset),
+                    true,
+                    second_angle,
+                ));
             }
         }
         let mut made: Vec<(cadrs_kernel::BodyId, Vec<(cadrs_kernel::FaceId, Origin)>)> = Vec::new();
@@ -123,7 +137,7 @@ impl Rebuilder {
                     k.release(*b);
                 }
             };
-        for (half, second) in &halves {
+        for (half, second, angle) in &halves {
             let r = match self.kernel.extrude_with(profile, half) {
                 Ok(r) => r,
                 Err(e) => {
@@ -146,6 +160,22 @@ impl Rebuilder {
                 .filter(|(_, o)| matches!(o, Origin::ProfileCurve { .. }))
                 .map(|(f, _)| *f)
                 .collect();
+            let swap = |o: Origin| match o {
+                Origin::EndCap { region } if *second => Origin::StartCap { region },
+                Origin::StartCap { region } if *second => Origin::EndCap { region },
+                o => o,
+            };
+            // An end without a draft stays as extruded.
+            let Some(angle) = *angle else {
+                let tags = r
+                    .history
+                    .generated
+                    .iter()
+                    .map(|(f, o)| (*f, swap(*o)))
+                    .collect();
+                made.push((body, tags));
+                continue;
+            };
             let drafted = self.kernel.draft(
                 body,
                 &DraftSpec {
@@ -168,17 +198,10 @@ impl Rebuilder {
             // The drafted body's faces continue the extrude's.
             let mut tags: Vec<(cadrs_kernel::FaceId, Origin)> = Vec::new();
             for (f, input) in &d.history.modified {
-                if let Some(mut o) = origin_of(input.face) {
-                    if *second {
-                        o = match o {
-                            Origin::EndCap { region } => Origin::StartCap { region },
-                            Origin::StartCap { region } => Origin::EndCap { region },
-                            o => o,
-                        };
-                    }
-                    if !tags.iter().any(|(g, _)| g == f) {
-                        tags.push((*f, o));
-                    }
+                if let Some(o) = origin_of(input.face)
+                    && !tags.iter().any(|(g, _)| g == f)
+                {
+                    tags.push((*f, swap(o)));
                 }
             }
             made.push((d.bodies[0], tags));
