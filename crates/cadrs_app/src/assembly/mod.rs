@@ -554,6 +554,41 @@ pub fn update_assembly_parts(
     let Some(model) = el.assembly_model() else {
         return;
     };
+    // A live drag of instances of this assembly's own parts, with nothing else changed since
+    // its parts were placed: each dragged part is drawn moved from where its solid is, and
+    // that is all. (Every frame of a drag otherwise flattened the whole assembly twice to
+    // find the few that moved: issue 400.)
+    if asm.live
+        && !asm.preview.is_empty()
+        && cache.assembly == Some(el.id)
+        && !cache.rebuilding
+        && asm.ghosts.is_empty()
+        && asm.studio_preview.is_none()
+        && asm.exploded.is_empty()
+        && asm
+            .key
+            .as_ref()
+            .is_some_and(|k| k.0 == el.id && k.3.same(&model.instances))
+    {
+        let own_parts: Option<HashMap<PartId, Mat4>> = asm
+            .preview
+            .iter()
+            .map(|(id, to)| {
+                let i = model.instance(*id).filter(|i| i.source.part().is_some())?;
+                Some((id.part_id(), pose_matrix(&i.pose.inverse().then(to))))
+            })
+            .collect();
+        if let Some(moved) = own_parts {
+            let moved: HashMap<PartId, Mat4> = moved
+                .into_iter()
+                .filter(|(_, m)| *m != Mat4::IDENTITY)
+                .collect();
+            if cache.moved != moved {
+                cache.moved = moved;
+            }
+            return;
+        }
+    }
     // The previews (by occurrence: a part of a subassembly moves it, or moves within it).
     let mut view = model.clone();
     // P3B.8: a rigid studio instance being edited shows only the parts ticked.
@@ -574,7 +609,10 @@ pub fn update_assembly_parts(
     if !poses.is_empty() && !live {
         let _ = cadrs_core::assembly::structure::place_in(&doc.doc, &mut view, &poses);
     }
-    view.instances.extend(asm.ghosts.iter().cloned());
+    // (Only when there are some: taking the list to change gives the view a copy of it.)
+    if !asm.ghosts.is_empty() {
+        view.instances.extend(asm.ghosts.iter().cloned());
+    }
     view.mates.clear();
     // P3G.1: ghosts of a linked subassembly are seen with its copies.
     let with_links;

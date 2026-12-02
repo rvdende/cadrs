@@ -175,10 +175,17 @@ fn update_dofs(world: &mut World) {
             .seen = seen;
         return;
     }
-    let Some((flat, solids)) = super::mate_dialog::model_and_solids(world) else {
-        return;
+    // Nothing ties any instance to another (no mates here, no flexible subassembly to bring
+    // its own): every instance has its six, without flattening the assembly to count them.
+    let untied = model.mates.is_empty() && !model.instances.iter().any(|i| i.flexible);
+    let counts = if untied {
+        HashMap::new()
+    } else {
+        let Some((flat, solids)) = super::mate_dialog::model_and_solids(world) else {
+            return;
+        };
+        cadrs_core::assembly::instance_dofs(&flat, &solids)
     };
-    let counts = cadrs_core::assembly::instance_dofs(&flat, &solids);
     let mut dofs = world.resource_mut::<InstanceDofs>();
     dofs.dofs = counts;
     dofs.key = Some((element, model));

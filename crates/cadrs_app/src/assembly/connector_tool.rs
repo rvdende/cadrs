@@ -434,24 +434,29 @@ pub fn explicit_connectors(
 ) -> Vec<(MateConnector, ConnectorFrame)> {
     // Every occurrence's placement and source once (looking each part's up walked the whole
     // assembly per part, every frame: quadratic in a large assembly's occurrences).
-    let occ: std::collections::HashMap<
-        InstanceId,
-        (Pose, cadrs_core::ElementId, cadrs_core::PartId),
-    > = doc
-        .active_element()
-        .and_then(|e| e.assembly_model())
-        .map(|m| {
-            cadrs_core::assembly::structure::occurrences(&doc.doc, m)
-                .into_iter()
-                .map(|o| (o.id, (o.pose, o.element, o.part)))
-                .collect()
+    // (Worked out when a part with a connector asks: most assemblies' parts have none, and
+    // this runs whenever a placement changes.)
+    type Places =
+        std::collections::HashMap<InstanceId, (Pose, cadrs_core::ElementId, cadrs_core::PartId)>;
+    let occ_cell: std::cell::OnceCell<Places> = std::cell::OnceCell::new();
+    let occ = || {
+        occ_cell.get_or_init(|| {
+            doc.active_element()
+                .and_then(|e| e.assembly_model())
+                .map(|m| {
+                    cadrs_core::assembly::structure::occurrences(&doc.doc, m)
+                        .into_iter()
+                        .map(|o| (o.id, (o.pose, o.element, o.part)))
+                        .collect()
+                })
+                .unwrap_or_default()
         })
-        .unwrap_or_default();
+    };
     // The source's last finished rebuild (never waiting: this is drawn every frame).
     let solid = |parts: &mut super::AssemblyParts, i: InstanceId| -> Option<(Pose, Arc<Solid>)> {
         let (pose, element, part) = match parts.ghosts.iter().find(|g| g.id == i) {
             Some(g) => (g.pose, g.source.element(), g.source.part()?),
-            None => *occ.get(&i)?,
+            None => *occ().get(&i)?,
         };
         let pose = parts.preview.get(&i).copied().unwrap_or(pose);
         let b = parts

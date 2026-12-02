@@ -177,6 +177,9 @@ struct RowLock {
 /// What a row shows.
 #[derive(Debug, Clone, PartialEq)]
 enum RowSpec {
+    /// An instance's row outside the rows a long list builds: its place in the list alone
+    /// (what it would show isn't worked out until it is scrolled to).
+    Unbuilt { id: InstanceId },
     Instance {
         id: InstanceId,
         name: String,
@@ -284,9 +287,15 @@ fn rows(
     ui: &ListUi,
     editing: Option<&(InstanceId, Vec<cadrs_core::PartId>)>,
     status: &crate::linked::LinkStatus,
+    // Whether the row at this place in the list is one the list builds (a long list builds
+    // the rows near what it shows): the others' instances are only counted.
+    built: &dyn Fn(usize) -> bool,
 ) -> Option<Vec<RowSpec>> {
     let model = doc.active_element()?.assembly_model()?;
-    let occ = cadrs_core::assembly::structure::occurrences(&doc.doc, model);
+    // (Flattened only if a subassembly's row asks.)
+    let occ_cell = std::cell::OnceCell::new();
+    let occ =
+        || occ_cell.get_or_init(|| cadrs_core::assembly::structure::occurrences(&doc.doc, model));
     let name_of = |i: &cadrs_core::assembly::Instance| -> String {
         if i.source.is_composite() {
             let base = cadrs_core::assembly::source_part_name(&doc.doc, &i.source, None);
@@ -311,7 +320,7 @@ fn rows(
         }
         if i.source.is_composite() {
             // A rigid subassembly moves as its first part does.
-            return occ
+            return occ()
                 .iter()
                 .find(|o| o.top == i.id)
                 .and_then(|o| dofs.dofs.get(&o.id).copied())
@@ -402,6 +411,14 @@ fn rows(
         composite: i.source.part().is_some_and(|p| {
             cadrs_core::transform::is_composite_part(&doc.doc, i.source.element(), p)
         }),
+    };
+    // An instance's row at place `at` of the list: worked out if the list builds it.
+    let row = |at: usize, i: &cadrs_core::assembly::Instance, folder: Option<FeatureId>| {
+        if built(at) {
+            spec(i, folder)
+        } else {
+            RowSpec::Unbuilt { id: i.id }
+        }
     };
     let push_children = |out: &mut Vec<RowSpec>, i: &cadrs_core::assembly::Instance| {
         if !ui.expanded.contains(&i.id) || filter.is_some() {
@@ -513,7 +530,7 @@ fn rows(
                 });
                 let shown: Vec<&&cadrs_core::assembly::Instance> = members
                     .iter()
-                    .filter(|m| folder_hit || matches(m, &name_of(m)))
+                    .filter(|m| folder_hit || filter.is_none() || matches(m, &name_of(m)))
                     .collect();
                 if filter.is_some() && shown.is_empty() {
                     continue;
@@ -528,7 +545,7 @@ fn rows(
                 });
                 if f.open || filter.is_some() {
                     for m in shown {
-                        out.push(spec(m, Some(f.id)));
+                        out.push(row(out.len(), m, Some(f.id)));
                         push_children(&mut out, m);
                     }
                 }
@@ -545,8 +562,10 @@ fn rows(
                         .iter()
                         .filter(|i| i.replicate == Some(r))
                         .collect();
-                    let shown: Vec<&&cadrs_core::assembly::Instance> =
-                        copies.iter().filter(|c| matches(c, &name_of(c))).collect();
+                    let shown: Vec<&&cadrs_core::assembly::Instance> = copies
+                        .iter()
+                        .filter(|c| filter.is_none() || matches(c, &name_of(c)))
+                        .collect();
                     let name = model.mate(r).map(|f| f.name.clone()).unwrap_or_default();
                     if filter.is_some() && shown.is_empty() {
                         continue;
@@ -562,13 +581,13 @@ fn rows(
                     });
                     if open {
                         for c in shown {
-                            out.push(spec(c, None));
+                            out.push(row(out.len(), c, None));
                         }
                     }
                     continue;
                 }
-                if matches(inst, &name_of(inst)) {
-                    out.push(spec(inst, None));
+                if filter.is_none() || matches(inst, &name_of(inst)) {
+                    out.push(row(out.len(), inst, None));
                     push_children(&mut out, inst);
                 }
             }
@@ -645,16 +664,38 @@ fn rebuild_instance_rows(
     if *last_editing != asm_parts.studio_preview {
         last_editing.clone_from(&asm_parts.studio_preview);
     }
-    let Some(specs) = rows(
-        &doc,
-        &cache,
-        &dofs,
-        &ui,
-        asm_parts.studio_preview.as_ref(),
-        &status,
-    ) else {
+    // A long list works out the rows near what it shows; the others only take their places.
+    let window_of = |total: usize| {
+        window
+            .as_ref()
+            .and_then(|w| w.window_for(w.total.max(total)))
+    };
+    let rows_for = |within: &Option<std::ops::Range<usize>>| {
+        rows(
+            &doc,
+            &cache,
+            &dofs,
+            &ui,
+            asm_parts.studio_preview.as_ref(),
+            &status,
+            &|at| within.as_ref().is_none_or(|w| w.contains(&at)),
+        )
+    };
+    let first = window_of(0).filter(|_| window.as_ref().is_some_and(|w| w.total > 0));
+    let Some(mut specs) = rows_for(&first) else {
         return;
     };
+    // (The list got longer or shorter, and its window with it: those rows, then.)
+    let now = window_of(specs.len());
+    if now.clone().is_some_and(|w| {
+        w.into_iter()
+            .any(|at| matches!(specs.get(at), Some(RowSpec::Unbuilt { .. })))
+    }) {
+        let Some(again) = rows_for(&now) else {
+            return;
+        };
+        specs = again;
+    }
     let n = model.instances.len();
     let count = tr_with("asm-instances-count", &[("count", &n.to_string())]);
     for mut t in &mut q_count {
@@ -687,7 +728,7 @@ fn rebuild_instance_rows(
         .iter()
         .enumerate()
         .filter_map(|(at, r)| match r {
-            RowSpec::Instance { id, .. } => Some((*id, at)),
+            RowSpec::Instance { id, .. } | RowSpec::Unbuilt { id } => Some((*id, at)),
             _ => None,
         })
         .collect();
@@ -701,12 +742,17 @@ fn rebuild_instance_rows(
         for r in &key.0 {
             // (The instances are numbered whether their rows are built or not.)
             if !slots.take(INSTANCE_ROW_PITCH) {
-                if matches!(r, RowSpec::Instance { .. }) {
+                if matches!(r, RowSpec::Instance { .. } | RowSpec::Unbuilt { .. }) {
                     k += 1;
                 }
                 continue;
             }
             match r {
+                // (Its place was counted above; not worked out, it is not shown: the frame
+                // after, the window that has it works it out.)
+                RowSpec::Unbuilt { .. } => {
+                    k += 1;
+                }
                 RowSpec::Folder {
                     id,
                     name,

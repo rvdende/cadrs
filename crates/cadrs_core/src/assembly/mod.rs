@@ -1152,7 +1152,15 @@ pub fn instance_dofs(
     asm: &Assembly,
     solids: &std::collections::HashMap<InstanceId, Arc<Solid>>,
 ) -> std::collections::HashMap<InstanceId, u32> {
-    let asm = resolve_local_connectors(asm, solids);
+    // Only the instances that mates, groups and replicates tie together are counted: one
+    // that nothing ties has its six, which is what an instance not listed has. (Every
+    // instance of a big assembly was given to the solver to find that out.)
+    let tied: Vec<InstanceId> = asm.mates.iter().flat_map(|f| f.instances()).collect();
+    if tied.is_empty() {
+        return std::collections::HashMap::new();
+    }
+    let asm = solver::coupled(asm, &tied);
+    let asm = resolve_local_connectors(&asm, solids);
     let frame = |c: &connector::MateConnector| c.local_frame(solids.get(&c.instance).map(|s| &**s));
     solver::dof_counts(&asm, &frame)
 }
