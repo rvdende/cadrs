@@ -11,6 +11,8 @@
 //! - #380: a surface's walls with rounded corners, a Fill across them, the two joined and the
 //!   rim between them rounded.
 //! - #379: that surface thickened, inwards and outwards, however it was built.
+//! - #409: a torus with a slot cut through one side, the slot filled by one cut face extruded
+//!   up to the other, and the two joined: slots from narrow to wider than the torus's hole.
 //!
 //! A test that fails today is `#[ignore]`d with the gap it waits on, as the springrep suites'.
 
@@ -902,5 +904,206 @@ fn trays_thicken(dims: [f64; 5], t: f64) {
             close(got[0].0, inside, 1e-6 * inside, &got[0].1);
             close(got[1].0, outside, 1e-6 * outside, &got[1].1);
         }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// #409: a torus, a slot cut through one side of it, the slot filled again and the two joined.
+
+/// The torus's major and minor radii: its hole is 40 mm across.
+const TORUS: (f64, f64) = (30.0, 10.0);
+
+/// The torus about Z with the slot |x| < `w`, y > 0 cut through it, and the fill: the cut face
+/// at x = −`w` extruded up to the one at x = `w` (the report's Extrude, New, Up to face). Also
+/// the area of one cut face, and of all the slot's faces on the torus: the two cut faces and,
+/// for a slot wider than the hole, what its end at y = 0 cut (inside the fill's flat side while
+/// `w` is under the major radius).
+fn slotted_torus(k: &mut NativeKernel, w: f64) -> (BodyId, BodyId, f64, f64) {
+    let (major, minor) = TORUS;
+    // Front: sketch x is model X, sketch y is model Z.
+    let front = Plane {
+        origin: Point3::origin(),
+        x_dir: Vector3::x_axis(),
+        normal: -Vector3::y_axis(),
+    };
+    let circle = Curve2::Circle {
+        center: Point2::new(-major, 0.0),
+        radius: minor,
+        source: None,
+    };
+    let region = Region {
+        outer: Loop {
+            curves: vec![circle],
+        },
+        holes: vec![],
+        source: None,
+    };
+    let z = Axis {
+        origin: Point3::origin(),
+        dir: Vector3::z_axis(),
+    };
+    let torus = k
+        .revolve(&Profile::new(front, vec![region]), z, 2.0 * PI)
+        .unwrap()
+        .bodies[0];
+    // The report's rectangle on Top, 50 mm long from the axis, extruded 25 mm symmetric.
+    let c = [(-w, 50.0), (w, 50.0), (w, 0.0), (-w, 0.0)].map(|(x, y)| Point2::new(x, y));
+    let outline = Region {
+        outer: Loop {
+            curves: (0..4).map(|i| line(c[i], c[(i + 1) % 4])).collect(),
+        },
+        holes: vec![],
+        source: None,
+    };
+    let slot = k
+        .extrude(
+            &Profile::new(Plane::top(), vec![outline]),
+            Extent::Symmetric(25.0),
+        )
+        .unwrap()
+        .bodies[0];
+    let ring = k.boolean(BoolOp::Subtract, torus, &[slot]).unwrap().bodies[0];
+    sound(k, ring, &format!("the slotted torus, w = {w}"));
+    // The whole torus is 2π²Rr²; a slot through all of one side takes under half of it.
+    let whole = 2.0 * PI * PI * major * minor * minor;
+    close(volume(k, torus), whole, 1e-9 * whole, "the torus's volume");
+    let left = volume(k, ring) / whole;
+    assert!(
+        left > 0.5 && left < 1.0,
+        "the slot takes {}, w = {w}",
+        1.0 - left
+    );
+    // The cut faces: the ring's faces on x = ±w.
+    let cut = |k: &NativeKernel, sign: f64| -> Vec<FaceInfo> {
+        k.faces(ring)
+            .unwrap()
+            .into_iter()
+            .filter(|f| {
+                f.plane.is_some_and(|pl| {
+                    pl.normal.x.abs() > 1.0 - 1e-9 && (pl.origin.x - sign * w).abs() < 1e-6
+                })
+            })
+            .collect()
+    };
+    let (from, to) = (cut(k, -1.0), cut(k, 1.0));
+    assert_eq!(
+        (from.len(), to.len()),
+        (1, 1),
+        "one cut face a side, w = {w}"
+    );
+    let plane = from[0].plane.unwrap();
+    let spec = ExtrudeSpec {
+        end: ExtrudeEnd::UpToFace {
+            body: ring,
+            face: to[0].id,
+            offset: 0.0,
+        },
+        faces: vec![FaceInput {
+            body: ring,
+            face: from[0].id,
+            source: 1,
+        }],
+        ..ExtrudeSpec::blind(Vector3::x_axis(), 1.0)
+    };
+    let fill = k
+        .extrude_with(&Profile::new(plane, vec![]), &spec)
+        .unwrap()
+        .bodies[0];
+    sound(k, fill, &format!("the fill, w = {w}"));
+    let flat: Vec<f64> = k
+        .faces(ring)
+        .unwrap()
+        .iter()
+        .filter(|f| f.plane.is_some())
+        .map(|f| f.area)
+        .collect();
+    // The two cut faces, and past the hole's width the two slivers the slot's end cut.
+    let want = if w > major - minor { 4 } else { 2 };
+    assert_eq!(flat.len(), want, "the slot's faces, w = {w}");
+    (ring, fill, from[0].area, flat.iter().sum())
+}
+
+/// The slot filled and joined, either part first: one sound body, of the parts' volumes
+/// together, whose skin is theirs less the slot's faces and what covers them on the fill.
+fn a_filled_slot_joins(w: f64) {
+    for fill_first in [false, true] {
+        let mut k = NativeKernel::new();
+        let (ring, fill, cut, slot) = slotted_torus(&mut k, w);
+        let what = format!("w = {w}, fill first {fill_first}");
+        // Volumes and areas are integrated to about 1e-10 of themselves.
+        let v0 = volume(&k, ring);
+        close(
+            volume(&k, fill),
+            cut * 2.0 * w,
+            1e-9 * v0,
+            &format!("the fill's volume, {what}"),
+        );
+        let (v, a) = (
+            volume(&k, ring) + volume(&k, fill),
+            area(&k, ring) + area(&k, fill) - 2.0 * slot,
+        );
+        let (target, tool) = if fill_first {
+            (fill, ring)
+        } else {
+            (ring, fill)
+        };
+        let joined = k
+            .boolean(BoolOp::Union, target, &[tool])
+            .unwrap_or_else(|e| panic!("the union, {what}: {e}"))
+            .bodies;
+        assert_eq!(joined.len(), 1, "one body, {what}");
+        sound(&k, joined[0], &format!("the joined body, {what}"));
+        close(
+            volume(&k, joined[0]),
+            v,
+            1e-9 * v,
+            &format!("volume, {what}"),
+        );
+        // Past the major radius the slot's end cuts more than the fill's flat side covers:
+        // the skin is no simple sum there.
+        if w > TORUS.0 {
+            continue;
+        }
+        close(area(&k, joined[0]), a, 1e-9 * a, &format!("area, {what}"));
+        // No cut face is left: the torus and the fill's wall, and past the hole's width (at
+        // it the cut face only touches the slot's end) the fill's flat side at the axis.
+        let flat = k
+            .faces(joined[0])
+            .unwrap()
+            .iter()
+            .filter(|f| f.plane.is_some())
+            .count();
+        assert_eq!(
+            flat,
+            usize::from(w > TORUS.0 - TORUS.1),
+            "flat faces, {what}"
+        );
+    }
+}
+
+/// The report: the 30 mm slot that joined, and the 38 mm one, just under the hole's 40 mm,
+/// that didn't.
+#[test]
+fn a_slot_through_a_torus_filled_and_joined() {
+    for w in [15.0, 19.0] {
+        a_filled_slot_joins(w);
+    }
+}
+
+/// Round the report: narrow slots, and ones ever closer to the hole's width, where the cut
+/// faces' outlines come to a point at the hole.
+#[test]
+fn slots_up_to_a_torus_hole_filled_and_joined() {
+    for w in [2.0, 10.0, 17.5, 19.5, 19.9, 19.99, 19.999] {
+        a_filled_slot_joins(w);
+    }
+}
+
+/// Slots as wide as the hole and wider: each cut face reaches across the hole to the slot's
+/// end at the axis, and the fill's flat side there covers the slivers the slot's end cut.
+#[test]
+fn slots_wider_than_a_torus_hole_filled_and_joined() {
+    for w in [20.0, 20.001, 21.0, 25.0, 29.0, 30.0, 35.0] {
+        a_filled_slot_joins(w);
     }
 }

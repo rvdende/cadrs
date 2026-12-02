@@ -93,6 +93,7 @@ mod suppress_by_variable;
 mod surfacing;
 mod tab_folders;
 mod thread;
+mod torus_slot_union;
 mod transform;
 mod ujoint;
 mod undo_and_persistence;
