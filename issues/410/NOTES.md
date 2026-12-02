@@ -14,26 +14,49 @@
    Both gave a valid solid and no error, so it showed only as wrong shape.
 2. **Does it fit.** Yes: wrong geometry from a basic tool, on a part meant to be made.
 3. **The way.** Each round runs on past the vertex and takes off what it takes off alone, and
-   the two meet where their cylinders cross (one edge, an ellipse). That is exact: planes and
-   cylinders only. The blend tool builds it once it no longer trims there (`blend.rs`), and
-   the local fillet hands such a vertex to it (`fillet::APART`). Should the blend tool fail
-   on the rest of a body, the local fillet runs again with its set-back corner, so nothing
-   that built before stops building.
+   the two meet in a crease where their cylinders cross (for equal radii and a square corner,
+   an ellipse). With straight edges between flat faces and the solid convex round the vertex
+   that is exact: the solid there lies inside each edge's two faces. Planes and cylinders
+   only. The blend tool builds it once it no longer trims there (`blend.rs`), and Fillet asks
+   the local fillet to leave such a vertex to it (`fillet::leaving_apart`, `APART`).
 
-The condition is narrow: two rounded edges at a vertex with no face in common (so four edges
-or more there), every edge at the vertex convex, and the two edges turning by less than 60°
-there (one round carrying on into the other round a bend; the report's turn by 55°). Rounds
-that share a face mitre as before, and edges meeting more sharply keep their set-back corner
-(opposite edges of a pyramid at its apex, which a unit test compares with OCCT's area). The
-60° is a judgement, not derived: say if such corners should all cross in a crease.
+**Which corners.** Two rounded edges at a vertex with no face in common (so four edges or
+more there), the edges straight, their faces flat, every edge at the vertex convex. No limit
+on the angle the edges turn by: a first version had one (60°, the report's corner turning by
+55°), which a chamfer of other distances would have crossed, flipping the corner's style. So
+opposite edges of a pyramid rounded now cross over its apex too, where they had a set-back
+patch (within 1 % of OCCT's area; the unit test of that patch still runs on the local fillet
+alone). Rounds that share a face mitre as before. Concave pairs (fills) and vertices with a
+concave edge are as they were, and may want the same.
 
-The slow tests (`-- --ignored`) fail the same 21 on this branch and on main's kernel.
+**What can still fall back.** If the blend tool fails on such a body (on the rest of it,
+say), the local fillet runs again with its set-back corner, the result as before this
+change. A body on which that fails too, and which built before by the blend tool's trim at
+the bisecting plane (with the flat face), now fails. Variable-radius fillets and the other
+callers of the local fillet don't ask for the hand-over, and are as they were.
 
-**Checked** (`crates/cadrs_kernel/tests/issue_reports.rs`): four chamfer and radius pairs;
-the result is the block's 14 planes and 3 cylinders of the radius; the volume taken off is
-each round's alone less what both take, the overlap integrated over the short round's
-section independently of the kernel (19.6899 mm³ against the kernel's 19.6872 at 10 mm).
-The reporter's document is a test too (`crates/cadrs_core/tests/fillet_beside_chamfer.rs`).
+**Checked** (`crates/cadrs_kernel/tests/issue_reports.rs`):
+- `fillets_with_no_face_in_common_meet_where_they_cross`: four chamfer and radius pairs; the
+  block's 14 planes and 3 cylinders of the radius; the volume taken off is each round's alone
+  less what both take, the overlap integrated over the short round's section independently
+  of the kernel (19.6899 mm³ against the kernel's 19.6872 at 10 mm; the integral is the
+  rougher side).
+- `fillets_with_no_face_in_common_cross_out_of_square`: the end's edges cut off at other
+  angles, and rounds sized by width (two radii): only planes and two cylinders, the volume
+  between its bounds.
+- `opposite_edges_of_a_pyramid_rounded_cross_over_its_apex`.
+- `fillet.rs`'s `rounds_with_no_face_in_common_are_set_back_or_left_to_the_blend_tool`: the
+  set-back fallback still builds, and the hand-over is only where asked.
+- The reporter's document: `crates/cadrs_core/tests/fillet_beside_chamfer.rs`.
+- The slow tests (`-- --ignored`) fail the same 21 with this fix and with main's kernel.
+- brep-bench (cadrs runner, 598 cases): none worse than recorded. brep-conformance (suite
+  2.0.2, NIST's files): 3650 of 3650.
 
-A 3D grid of points was tried first for the overlap and was wrong by 4 %: the round's
-section is a sliver, and its edge runs along the grid's diagonal.
+**Found on the way, not fixed here.**
+- A 3D grid of points gave the overlap wrong by 4 %: the round's section is a sliver, and
+  its edge runs along the grid's diagonal.
+- A chamfer of two distances (10 by 12.5) of the end's edges leaves the top and front
+  chamfers' edge ending at a small extra corner, not on the long edge; one fillet of that
+  edge alone fails ("the fillet's radius is larger than the edge's curve where it bends
+  toward the ball", of a straight edge). One edge alone goes the way it went before this
+  change.

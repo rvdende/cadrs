@@ -42,8 +42,9 @@ fn a_long_fillet_and_the_fillets_between_the_end_chamfers_meet_cleanly() {
         (14, 3, 17)
     );
     // What the three rounds take off: each alone (2828.503257 the long one, 98.451589 each
-    // short one) less what a short one and the long one both take (19.689948 an end), as the
-    // kernel's test works out.
+    // short one: the kernel's own figures for one edge filleted, not derived here) less what a
+    // short one and the long one both take (19.689948 an end, the integral the kernel's test
+    // `fillets_with_no_face_in_common_meet_where_they_cross` works out).
     let volume = |b: &cadrs_core::rebuild::Build| b.parts[0].mass.as_ref().unwrap().volume;
     let removed = volume(&before) - volume(&after);
     let want = 2828.503257 + 2.0 * (98.451589 - 19.689948);

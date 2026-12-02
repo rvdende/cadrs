@@ -1665,17 +1665,26 @@ pub fn blend(
                     {
                         continue;
                     }
-                    // Fillets with no face in common (two of a vertex's four edges, the ones
-                    // between left as they are), where the solid is convex round the vertex:
-                    // likewise, each run on past it takes off what it takes off alone, and the
-                    // two rounds meet where their surfaces cross. The plane bisecting the edges
-                    // at the vertex is not where that is (it is, where they share a face), and
-                    // trimmed at it each tool left a flat end.
-                    let apart = match (edge_sides(&b, e), edge_sides(&b, others[0])) {
-                        (Ok(m), Ok(o)) => !m.iter().any(|x| o.iter().any(|y| y.0 == x.0)),
-                        _ => false,
+                    // Rounds with no face in common (two edges of a vertex of four or more,
+                    // the edges between them left as they are), of straight edges between
+                    // flat faces, where the solid is convex round the vertex: likewise. The
+                    // solid there lies inside each edge's two faces, so each tool run on past
+                    // the vertex takes off what its round takes off alone, and the two rounds
+                    // meet where their surfaces cross. The plane bisecting the edges at the
+                    // vertex is not where that is (it is, where they share a face): trimmed
+                    // at it, each tool left a flat end. (The tool must run on far enough to
+                    // leave the solid: its extension, in `edge_tool_range`.)
+                    let flat_sides = |e: usize| {
+                        edge_sides(&b, e).ok().filter(|s| {
+                            matches!(b.edges[e].curve, Curve::Line { .. })
+                                && s.iter()
+                                    .all(|x| matches!(b.faces[x.0].surf, Surface::Plane { .. }))
+                        })
                     };
-                    if apart && vertex_convex(&b, v) {
+                    if let (Some(m), Some(o)) = (flat_sides(e), flat_sides(others[0]))
+                        && !m.iter().any(|x| o.iter().any(|y| y.0 == x.0))
+                        && vertex_convex(&b, v)
+                    {
                         continue;
                     }
                     let (nb, ns) = trim_tool(&tb, &ts, p, n.normalize())?;
@@ -3052,6 +3061,23 @@ pub fn fillet(
             Some((e, vec![(0.0, r), (1.0, r)]))
         })
         .collect();
+    // The blend tool: a tool body swept along each edge, cut from the body or joined to it.
+    let spec = *spec;
+    let tool = |k: &mut NativeKernel| {
+        let list: Vec<EdgeBlend> = all
+            .iter()
+            .map(|&e| {
+                let f: Box<dyn Fn(f64) -> SectionKind> =
+                    Box::new(move |phi| fillet_section(&spec, phi));
+                (e, f, false)
+            })
+            .collect();
+        let corners = matches!(spec.profile, FilletProfile::Circular)
+            && matches!(spec.size, FilletSize::Radius(_));
+        blend(k, body, &list, corners)
+    };
+    // (Its error, where it was tried already.)
+    let mut tool_error: Option<KernelError> = None;
     if let Some(laws) = laws.filter(|_| {
         matches!(spec.profile, FilletProfile::Circular)
             && std::env::var_os("CADRS_NO_LOCAL_FILLET").is_none()
@@ -3075,34 +3101,27 @@ pub fn fillet(
                 }
             })
         };
-        let mut local = run_local();
-        // Rounds with no face in common meeting at a vertex are the blend tool's, which builds
-        // their corner exactly ([`super::fillet::APART`]). Where it can't build the rest, the
-        // local fillet's set-back corner there is better than no fillet.
+        // Rounds with no face in common meeting at a vertex, of straight edges between flat
+        // faces, are left to the blend tool, which builds their corner exactly
+        // ([`super::fillet::APART`]). Where it can't build the rest, the local fillet's
+        // set-back corner there is better than no fillet.
+        let mut local = super::fillet::leaving_apart(run_local);
         if matches!(&local, Err(KernelError::Unsupported(why)) if *why == super::fillet::APART) {
-            if crate::native::env_flag!("CADRS_BLEND_DEBUG") {
-                eprintln!(
-                    "local fillet: {}; the blend tool first",
-                    super::fillet::APART
-                );
-            }
-            let spec = *spec;
-            let list: Vec<EdgeBlend> = all
-                .iter()
-                .map(|&e| {
-                    let f: Box<dyn Fn(f64) -> SectionKind> =
-                        Box::new(move |phi| fillet_section(&spec, phi));
-                    (e, f, false)
-                })
-                .collect();
-            let corners = matches!(spec.size, FilletSize::Radius(_));
-            if let Ok(res) = blend(k, body, &list, corners) {
-                if !spec.allow_overflow {
-                    check_overflow(k, body, &all, &res)?;
+            match tool(k) {
+                Ok(res) => {
+                    if !spec.allow_overflow {
+                        check_overflow(k, body, &all, &res)?;
+                    }
+                    return Ok(res);
                 }
-                return Ok(res);
+                Err(e) => {
+                    if crate::native::env_flag!("CADRS_BLEND_DEBUG") {
+                        eprintln!("blend tool: {e}; the local fillet with a set-back corner");
+                    }
+                    tool_error = Some(e);
+                    local = run_local();
+                }
             }
-            local = super::fillet::setting_back_apart(run_local);
         }
         match local {
             Ok((out, src)) => {
@@ -3147,18 +3166,7 @@ pub fn fillet(
         Some(first) => e.after("the local fillet", first),
         None => e,
     };
-    let spec = *spec;
-    let list: Vec<EdgeBlend> = all
-        .iter()
-        .map(|&e| {
-            let f: Box<dyn Fn(f64) -> SectionKind> =
-                Box::new(move |phi| fillet_section(&spec, phi));
-            (e, f, false)
-        })
-        .collect();
-    let corners = matches!(spec.profile, FilletProfile::Circular)
-        && matches!(spec.size, FilletSize::Radius(_));
-    let res = match blend(k, body, &list, corners) {
+    let res = match tool_error.map_or_else(|| tool(k), Err) {
         Ok(res) => res,
         // Neither method builds full rounds that meet at a corner: say so (OCCT's fillet does;
         // a slightly smaller radius leaves a strip of each face here).
