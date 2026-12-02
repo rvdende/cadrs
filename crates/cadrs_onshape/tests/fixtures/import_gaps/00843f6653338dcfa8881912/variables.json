@@ -1,0 +1,16 @@
+[ {
+  "variableStudioReference" : null,
+  "variables" : [ {
+    "type" : "LENGTH",
+    "name" : "thick",
+    "value" : null,
+    "expression" : "2 mm",
+    "description" : "Stock"
+  }, {
+    "type" : "LENGTH",
+    "name" : "wide",
+    "value" : null,
+    "expression" : "#thick*3",
+    "description" : ""
+  } ]
+} ]

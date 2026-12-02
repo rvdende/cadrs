@@ -251,7 +251,8 @@ fn import_one(
         if el.assembly_model().is_none()
             && features.iter().any(cadrs_core::Feature::is_part_feature)
         {
-            cadrs_core::rebuild::save_snapshot_now(features);
+            // (As the app builds it: with the Variable Studios' variables it names.)
+            cadrs_core::rebuild::save_snapshot_now(el.active_features());
         }
     }
     let mut line = format!("{}", imported.report);

@@ -7,5 +7,12 @@
   "lengthUnits": "millimeter",
   "angleUnits": "degree",
   "dataType": "onshape/partstudio"
+ },
+ {
+  "name": "Sizes",
+  "id": "00843f6653338dcfa8881912",
+  "type": "Variable Studio",
+  "elementType": "VARIABLESTUDIO",
+  "dataType": "onshape/variablestudio"
  }
 ]
