@@ -1222,6 +1222,7 @@ sketch-tool-circular-pattern = Cirkelvormig patroon
 sketch-pattern-entities = Te herhalen elementen
 sketch-pattern-entity-count = { $count } geselecteerd
 sketch-pattern-center = Middelpunt
+sketch-pattern-edit = Patroon bewerken
 sketch-constraint-coincident = Samenvallend
 sketch-constraint-concentric = Concentrisch
 sketch-constraint-parallel = Parallel

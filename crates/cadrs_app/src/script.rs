@@ -169,6 +169,8 @@ impl Plugin for ScriptPlugin {
 ///   `CADRS_TOOL_DUMP` set prints every button with its tooltip;
 /// - `hover-look <name>`: 1 while the UI element of that name is drawn as hovered (the pointer
 ///   is on it, or on its tooltip's card, or it is an open menu's keyboard highlight), else 0;
+/// - `sketch-min-x`, `sketch-max-x`, `sketch-min-y`, `sketch-max-y` (mm): the box round the
+///   points of the sketch being edited (a circle's point is its centre);
 /// - `volume` (mm³), `area` (mm²): of all its parts together, or of one: `volume Part 1`;
 /// - `cx`, `cy`, `cz` (mm): the centre of mass of all its parts, or of one: `cz Part 1`;
 /// - `sketch-curves`, `sketch-circles`, `sketch-patterns`: how many curves, circles and sketch
@@ -268,6 +270,23 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
             warn!("toolbar buttons with no detail: {}", without.join(", "));
         }
         return Ok(without.len() as f64);
+    }
+    if let "sketch-min-x" | "sketch-max-x" | "sketch-min-y" | "sketch-max-y" = what {
+        let s = crate::sketch_tools::session_sketch(
+            world.get_resource::<SketchSession>(),
+            world.get_resource::<ActiveDocument>(),
+        )
+        .ok_or("no sketch is being edited")?;
+        let values = s.points.values().map(|p| match what {
+            "sketch-min-x" | "sketch-max-x" => p.pos.x,
+            _ => p.pos.y,
+        });
+        return if what.contains("min") {
+            values.reduce(f64::min)
+        } else {
+            values.reduce(f64::max)
+        }
+        .ok_or_else(|| "the sketch has no points".into());
     }
     if let "sketch-curves" | "sketch-circles" | "sketch-patterns" = what {
         let s = crate::sketch_tools::session_sketch(

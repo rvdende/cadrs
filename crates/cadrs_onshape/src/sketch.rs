@@ -3309,6 +3309,7 @@ fn make_native(
             axis,
             count,
             spacing: if flip { -len } else { len },
+            centered: false,
         })
     };
     let first = direction(n.d1, n.n1)?;

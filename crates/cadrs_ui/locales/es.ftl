@@ -1222,6 +1222,7 @@ sketch-tool-circular-pattern = Patrón circular
 sketch-pattern-entities = Entidades para el patrón
 sketch-pattern-entity-count = Seleccionados: { $count }
 sketch-pattern-center = Punto central
+sketch-pattern-edit = Editar patrón
 sketch-constraint-coincident = Coincidente
 sketch-constraint-concentric = Concéntrica
 sketch-constraint-parallel = Paralela

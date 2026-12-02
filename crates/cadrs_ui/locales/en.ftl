@@ -1862,6 +1862,7 @@ sketch-pattern-entities = Entities to pattern
 # The sketch Pattern dialog's list of picked entities; { $count } is how many.
 sketch-pattern-entity-count = { $count } selected
 sketch-pattern-center = Center point
+sketch-pattern-edit = Edit pattern
 # Sketch constraints: their names.
 sketch-constraint-coincident = Coincident
 sketch-constraint-concentric = Concentric

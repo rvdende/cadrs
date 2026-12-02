@@ -1282,6 +1282,8 @@ impl System {
                     return;
                 };
                 let (pa, pb) = (self.point(s, a).to_vec(), self.point(s, b).to_vec());
+                // The steps from the seed (negative before it, in a centered direction).
+                let off = pat.kind.offset(step.i, step.j);
                 match pat.kind {
                     crate::pattern::PatternKind::Linear { first, second } => {
                         let Some(l1) = self.line(s, first.axis) else {
@@ -1292,11 +1294,11 @@ impl System {
                                 let Some(l2) = self.line(s, d.axis) else {
                                     return;
                                 };
-                                (step.j as f64 * d.spacing, l2)
+                                (off.1 * d.spacing, l2)
                             }
                             None => (0.0, l1.clone()),
                         };
-                        let n1 = step.i as f64 * first.spacing;
+                        let n1 = off.0 * first.spacing;
                         let inputs = [pa, pb, l1, l2].concat();
                         for k in 0..2 {
                             self.push(Kind::PatternShift(k, n1, n2), inputs.clone(), src);
@@ -1306,14 +1308,16 @@ impl System {
                         center,
                         count,
                         angle,
+                        equal_spacing,
                     } => {
                         if let PointRef::Point(c) = center
                             && !s.points.contains_key(c)
                         {
                             return;
                         }
-                        let th = crate::pattern::PatternKind::angle_step(count, angle)
-                            * step.i as f64;
+                        let th =
+                            crate::pattern::PatternKind::angle_step(count, angle, equal_spacing)
+                                * off.0;
                         let inputs = [pa, pb, self.point(s, center).to_vec()].concat();
                         for k in 0..2 {
                             self.push(Kind::PatternTurn(k, th), inputs.clone(), src);
