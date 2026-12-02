@@ -16,6 +16,8 @@ const LEAF: usize = 8;
 #[derive(Debug, Clone)]
 struct Node {
     bounds: Bounds,
+    /// The largest of the boxes in it, across (its diagonal).
+    largest: f64,
     /// A leaf: its first item and how many; else its two children.
     first: u32,
     count: u32,
@@ -27,6 +29,11 @@ struct Node {
 pub struct PartTree {
     nodes: Vec<Node>,
     items: Vec<(u32, Bounds)>,
+}
+
+/// A box's size across: its diagonal.
+pub fn across((lo, hi): &Bounds) -> f64 {
+    ((hi[0] - lo[0]).powi(2) + (hi[1] - lo[1]).powi(2) + (hi[2] - lo[2]).powi(2)).sqrt()
 }
 
 fn around(items: &[(u32, Bounds)]) -> Bounds {
@@ -56,8 +63,13 @@ impl PartTree {
     fn split(nodes: &mut Vec<Node>, items: &mut [(u32, Bounds)], from: usize, to: usize) -> u32 {
         let at = nodes.len();
         let bounds = around(&items[from..to]);
+        let largest = items[from..to]
+            .iter()
+            .map(|(_, b)| across(b))
+            .fold(0.0, f64::max);
         nodes.push(Node {
             bounds,
+            largest,
             first: from as u32,
             count: (to - from) as u32,
             leaf: true,
@@ -76,6 +88,7 @@ impl PartTree {
             let right = Self::split(nodes, items, from + mid, to);
             nodes[at] = Node {
                 bounds,
+                largest,
                 first: left,
                 count: right,
                 leaf: false,
@@ -95,6 +108,12 @@ impl PartTree {
     /// The items whose boxes pass `test`, in no order: a box that fails takes everything in
     /// it with it, so `test` must pass a box whenever it passes a box inside it.
     pub fn passing(&self, test: impl Fn(&Bounds) -> bool) -> Vec<u32> {
+        self.passing_from(0.0, test)
+    }
+
+    /// [`Self::passing`], of the items at least `size` across ([`across`]): a part too small
+    /// on screen to show its edges is not come to at all.
+    pub fn passing_from(&self, size: f64, test: impl Fn(&Bounds) -> bool) -> Vec<u32> {
         let mut out = Vec::new();
         let mut stack: Vec<u32> = Vec::with_capacity(64);
         if !self.nodes.is_empty() {
@@ -102,7 +121,7 @@ impl PartTree {
         }
         while let Some(n) = stack.pop() {
             let node = &self.nodes[n as usize];
-            if !test(&node.bounds) {
+            if node.largest < size || !test(&node.bounds) {
                 continue;
             }
             if node.leaf {
@@ -110,7 +129,7 @@ impl PartTree {
                 out.extend(
                     self.items[first..first + count]
                         .iter()
-                        .filter(|(_, b)| test(b))
+                        .filter(|(_, b)| across(b) >= size && test(b))
                         .map(|(i, _)| *i),
                 );
             } else {
@@ -187,6 +206,25 @@ mod tests {
             line_enters([5.0, 5.0, -10.0], [0.0, 0.0, 1.0], &items[0].1),
             None
         );
+    }
+
+    #[test]
+    fn only_the_boxes_large_enough_are_come_to() {
+        // Every tenth box is ten times the size.
+        let mut items = grid(6);
+        for (i, (lo, hi)) in &mut items {
+            if *i % 10 == 0 {
+                *hi = [lo[0] + 10.0, lo[1] + 10.0, lo[2] + 10.0];
+            }
+        }
+        let tree = PartTree::build(items.clone());
+        let mut got = tree.passing_from(5.0, |_| true);
+        got.sort_unstable();
+        let want: Vec<u32> = (0..216).filter(|i| i % 10 == 0).collect();
+        assert_eq!(got, want);
+        assert_eq!(tree.passing_from(0.0, |_| true).len(), 216);
+        assert!(tree.passing_from(100.0, |_| true).is_empty());
+        assert!((across(&([0.0; 3], [3.0, 4.0, 12.0])) - 13.0).abs() < 1e-12);
     }
 
     #[test]

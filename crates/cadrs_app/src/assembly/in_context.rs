@@ -437,6 +437,11 @@ pub fn sync_context_parts(
         ghost.ctx = studio.zip(ctx);
     }
     let Some((studio, ctx)) = ghost.ctx.clone() else {
+        // (No context: its parts are looked for among the cache's only when the cache or the
+        // context changed, not through every part on every frame.)
+        if !changed && !cache.is_changed() {
+            return;
+        }
         if cache.parts.iter().any(|p| context::is_context(p.feature)) {
             cache.parts.retain(|p| !context::is_context(p.feature));
             cache.generation += 1;

@@ -1096,6 +1096,27 @@ impl PartCache {
             .into_iter()
     }
 
+    /// In a big scene, the shown parts whose edges can be seen in the view `view` of a
+    /// viewport `reach` px from its middle to its corner: those at least [`EDGE_MIN_PX`]
+    /// across on screen, in view. `None` where every part shows its edges (a scene that isn't
+    /// big, the views where edges are all there is to see, perspective).
+    pub fn with_edges(&self, view: &ViewState, reach: f32, lines_only: bool) -> Option<Vec<&Part>> {
+        if self.parts.len() <= EDGE_LOD_FROM || lines_only || view.perspective {
+            return None;
+        }
+        let size = (EDGE_MIN_PX * view.scale) as f64;
+        let view = *view;
+        let mut at = self.shown_tree().passing_from(size, move |b| {
+            near_on_screen(&view, b, Vec2::ZERO, reach + EDGE_MIN_PX)
+        });
+        at.sort_unstable();
+        Some(
+            at.into_iter()
+                .filter_map(|i| self.parts.get(i as usize))
+                .collect(),
+        )
+    }
+
     /// The shown parts whose boxes come within `px` of a screen offset: what a pick there can
     /// land on, found through the tree of their boxes.
     pub fn shown_near(
@@ -3047,7 +3068,7 @@ fn moved_lines(lines: &[Vec<Vec3>], m: &Mat4) -> Polylines {
 
 impl LinesCache {
     /// Drops what was worked out for another view, and for parts no longer drawn.
-    fn keep(&mut self, back: Vec3, scale: f32, alive: &HashSet<usize>) {
+    fn keep(&mut self, back: Vec3, scale: f32, alive: Option<&HashSet<usize>>) {
         if self.back != back || self.scale != scale {
             self.back = back;
             self.scale = scale;
@@ -3055,6 +3076,9 @@ impl LinesCache {
             self.silhouettes.clear();
             self.seed_silhouettes.clear();
         }
+        let Some(alive) = alive else {
+            return;
+        };
         self.lines.retain(|(k, _), _| alive.contains(k));
         self.edges.retain(|(k, _), _| alive.contains(k));
         self.silhouettes.retain(|k, _| alive.contains(k));
@@ -4227,19 +4251,22 @@ fn draw_part_edges(
     };
     // (After the look above: on a frame with nothing new, the parts aren't gone through.)
     // (With the solids that placements are of: their lines are kept under those.)
-    let alive: HashSet<usize> = cache
-        .parts
-        .iter()
-        .chain(cache.tool.iter())
-        .flat_map(|p| {
-            let seed = p
-                .solid
-                .placement()
-                .map(|(s, _)| std::sync::Arc::as_ptr(s) as usize);
-            std::iter::once(p.solid.key()).chain(seed)
-        })
-        .collect();
-    lines_cache.keep(back, view.view.scale, &alive);
+    // (The parts are gone through for what is no longer drawn only when they changed.)
+    let alive: Option<HashSet<usize>> = cache.is_changed().then(|| {
+        cache
+            .parts
+            .iter()
+            .chain(cache.tool.iter())
+            .flat_map(|p| {
+                let seed = p
+                    .solid
+                    .placement()
+                    .map(|(s, _)| std::sync::Arc::as_ptr(s) as usize);
+                std::iter::once(p.solid.key()).chain(seed)
+            })
+            .collect()
+    });
+    lines_cache.keep(back, view.view.scale, alive.as_ref());
     // In a big scene, the edges of a part too small on screen to show them, or outside the
     // view, aren't drawn (issue 400): at a hundred thousand parts they are most of the frame's
     // work and, a few pixels each, they read as noise. A part hovered, selected or failing
@@ -4298,7 +4325,47 @@ fn draw_part_edges(
         std::sync::Arc<cadrs_core::solid::Solid>,
         Option<crate::section_view::Cut>,
     )> = Vec::new();
-    for part in cache.shown().chain(cache.tool.iter()) {
+    // The parts gone through: every shown one, or in a big scene those whose edges can be seen
+    // (found through the tree of their boxes) and those marked, moved or previewed, which are
+    // few. A hover in an assembly of 300,000 went through all of them to draw one outline.
+    let lines_only = !mode.shaded() || edges_only.0;
+    let seen = cache.with_edges(&view.view, rect.0.size().length() / 2.0, lines_only);
+    let through: Vec<&Part> = match seen {
+        // (A feature's row hovered marks parts by what they are made of, and an open composite
+        // part or a subassembly's instance marks other parts than the one picked: every part
+        // is asked then, as in a scene that isn't big.)
+        Some(seen)
+            if list_feature.is_none()
+                && cache.composites.is_empty()
+                && !marked
+                    .iter()
+                    .any(|p| cache.part(PartId::new(p.feature, p.index + 1)).is_some()) =>
+        {
+            let mut extra_ids: Vec<PartId> = marked
+                .iter()
+                .chain(hover_parts.0.iter())
+                .chain(hover_parts.1.iter())
+                .chain(failed_parts.iter())
+                .chain(cache.moved.keys())
+                .copied()
+                .collect();
+            extra_ids.sort_unstable();
+            extra_ids.dedup();
+            let have: HashSet<PartId> = seen.iter().map(|p| p.id).collect();
+            let more: Vec<&Part> = extra_ids
+                .into_iter()
+                .filter(|id| !have.contains(id))
+                .filter_map(|id| cache.part(id))
+                .filter(|p| !cache.is_hidden(p.id))
+                .collect();
+            seen.into_iter()
+                .chain(more)
+                .chain(cache.tool.iter())
+                .collect()
+        }
+        _ => cache.shown().chain(cache.tool.iter()).collect(),
+    };
+    for part in through {
         // A part drawn moved: its points moved as drawn; seen turned, its lines are worked out
         // for the view's direction turned back into its solid's frame (not kept: they change
         // as it turns).

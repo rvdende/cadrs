@@ -1497,6 +1497,10 @@ fn sync_root_state(
     mut commands: Commands,
 ) {
     let Some(doc) = doc else { return };
+    // (It goes through every instance: only when the document changed, or the row is new.)
+    if !doc.is_changed() && last.is_some_and(|s| (s.0 || s.1) != q_state.is_empty()) {
+        return;
+    }
     let Some(model) = doc.active_element().and_then(|e| e.assembly_model()) else {
         return;
     };

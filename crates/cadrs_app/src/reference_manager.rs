@@ -104,7 +104,24 @@ fn latest_fn(
 }
 
 /// Recomputes every reference's icon state (see the module docs).
-pub fn refresh_ref_states(world: &mut World, mut last: Local<Option<(u64, f64)>>) {
+pub fn refresh_ref_states(
+    world: &mut World,
+    mut last: Local<Option<(u64, f64)>>,
+    mut seen: Local<Option<(u32, f64)>>,
+) {
+    // What the document uses is read from all of it (every instance of every assembly): when
+    // it changed, and every few seconds for what changes outside it, not on every frame.
+    let now = world.resource::<Time>().elapsed_secs_f64();
+    let tick = world
+        .get_resource_ref::<ActiveDocument>()
+        .map(|d| d.last_changed().get());
+    if let (Some(tick), Some((at, when))) = (tick, *seen)
+        && tick == at
+        && now - when < 3.0
+    {
+        return;
+    }
+    *seen = tick.map(|t| (t, now));
     let Some(doc) = world.get_resource::<ActiveDocument>() else {
         return;
     };
