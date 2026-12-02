@@ -24,6 +24,9 @@ A menu can be worked from the keyboard. While one is open, typing narrows it to 
 have the typed text, which shows at the top of the menu; **Backspace** takes a character back.
 The **arrow keys** move a highlight through the items, **Enter** chooses the highlighted item
 (or the only one left), and **Arrow Right** opens a submenu, **Arrow Left** closes it again.
+Submenus are searched too: an item stays while something in its submenu has the typed text, and
+**Enter** on it opens the submenu narrowed the same way, so a command there is one more
+**Enter** away.
 **Escape** clears the typed text, and closes the menu when there is none (a submenu opened with
 the keyboard first). The keys go to the menu alone, so a letter typed there starts no tool. A
 toolbar menu that opened because the pointer came over its button takes the keys once the

@@ -11,13 +11,16 @@
 //! has the typed text (shown in a row at its top), the arrows move a highlight through them,
 //! Enter chooses the highlighted item (or the only one left), Arrow Right or Enter opens a
 //! submenu and Arrow Left goes back (Escape too, in a submenu the keyboard opened), Escape clears
-//! the typed text and then closes the menu.
-//! Those keys are the menu's alone: [`menu_keys`] takes them out of the frame's input before the
-//! rest of the app reads it, so no shortcut also fires ([`MenuKeys`] says when). A menu takes
-//! the keys if it was opened by a click or a right-click; one that opened because the pointer
-//! came over its button ([`HoverMenu`]) only once the pointer has been on one of its items, so
-//! resting on a toolbar button costs no shortcut. Never while a text field has the focus, and
-//! never a chord with Ctrl, Alt or the Super key.
+//! the typed text and then closes the menu. Submenus are searched too: an item stays while
+//! anything in its submenu has the text, and its submenu opens narrowed by it.
+//! Those keys are the menu's alone: [`menu_keys`] takes them out of the frame's input before
+//! Bevy and the rest of the app read it, so no shortcut also fires ([`MenuKeys`] says when). A
+//! menu takes the keys if it was opened by a click or a right-click; one that opened because the
+//! pointer came over its button ([`HoverMenu`]) only once the pointer has been on one of its
+//! items, so resting on a toolbar button costs no shortcut. Never while a text field has the
+//! focus (Escape still closes the menu then, and is the menu's alone; the press that opens a
+//! menu outside a field takes the focus from it, as any press there does), and never a chord
+//! with Ctrl, Alt or the Super key (but AltGr typing a character is text).
 //!
 //! Context menus: mark an entity [`ContextMenuTarget`] and a right-click on it triggers
 //! [`ContextMenuRequested`] with the pointer position. Answer it with [`open_context_menu`],
@@ -64,11 +67,12 @@ impl Plugin for MenuPlugin {
                     close_hover_menus,
                 ),
             )
-            // Before anything reads the frame's keys (the focused element's included).
+            // Before anything reads the frame's keys: Bevy's `ButtonInput` (so it never has a
+            // key the menu took) and the focused element's dispatch, which comes after that.
             .add_systems(
                 PreUpdate,
                 menu_keys
-                    .after(bevy::input::InputSystems)
+                    .before(bevy::input::InputSystems)
                     .before(InputFocusSystems::Dispatch),
             )
             .add_systems(
@@ -429,6 +433,8 @@ pub struct Menu {
     upward: bool,
     /// Opened with the keyboard: its first item starts highlighted.
     keyed: bool,
+    /// The text it opens narrowed by (a submenu of a narrowed menu).
+    filter: String,
 }
 
 /// How a menu's rows look.
@@ -469,6 +475,7 @@ impl Menu {
             gap: 2.0,
             upward: false,
             keyed: false,
+            filter: String::new(),
         }
     }
 
@@ -631,7 +638,9 @@ impl Menu {
             Name::new(self.name.into_owned()),
             MenuPopup,
             MenuNav {
-                first: self.keyed,
+                // (With text typed the first item that can be chosen is highlighted at once.)
+                first: self.keyed || !self.filter.is_empty(),
+                filter: self.filter,
                 ..default()
             },
             MenuFit {
@@ -1444,7 +1453,8 @@ fn update_submenus(
         Has<SubmenuShut>,
         Option<&HoverLook>,
     )>,
-    q_popups: Query<(), With<MenuPopup>>,
+    q_popups: Query<&MenuNav, With<MenuPopup>>,
+    q_parents: Query<&ChildOf>,
 ) {
     for (entity, item, hovered, children, disabled, keyed, shut, look) in &q_items {
         let Some(entries) = &item.submenu else {
@@ -1462,6 +1472,17 @@ fn update_submenus(
                 .upward(item.up)
                 .item_height(item.height);
             menu.keyed = keyed;
+            // Its menu is narrowed and something in here has the text: it opens narrowed by
+            // the same text, so what was typed for is there (and highlighted). Else whole: the
+            // item itself was what matched.
+            if let Ok(nav) = q_parents
+                .get(entity)
+                .and_then(|parent| q_popups.get(parent.parent()))
+                && !nav.filter.is_empty()
+                && entries_match(entries, &nav.filter)
+            {
+                menu.filter.clone_from(&nav.filter);
+            }
             commands
                 .spawn(menu.build(&item.theme))
                 .insert(ChildOf(entity));
@@ -1539,8 +1560,8 @@ struct SubmenuKeyed;
 struct SubmenuShut;
 
 /// Whether an open menu has the keyboard. While it does, [`menu_keys`] takes every key the menu
-/// uses out of the frame's input ([`KeyboardInput`] and `ButtonInput`) before the app's systems
-/// read it, so a shortcut needs no check of its own; a system that reads the keyboard some other
+/// uses out of the frame's input ([`KeyboardInput`], and so `ButtonInput`) before Bevy's and the
+/// app's systems read it, so a shortcut needs no check of its own; a system that reads the keyboard some other
 /// way asks [`MenuKeys::active`] (or runs unless [`menu_has_keys`]).
 #[derive(Resource, Debug, Default)]
 pub struct MenuKeys {
@@ -1564,12 +1585,72 @@ pub fn menu_has_keys(keys: Option<Res<MenuKeys>>) -> bool {
     keys.is_some_and(|k| k.active)
 }
 
+/// For a check (a scenario's probe): how many item rows the menu that has the keys (the deepest
+/// open one) displays, and whether it displays its "No matches" line. `None` with no menu open.
+pub fn keyed_menu_rows(world: &mut World) -> Option<(usize, bool)> {
+    let mut q_popups = world.query_filtered::<(Entity, Option<&Children>), With<MenuPopup>>();
+    let popups: Vec<(Entity, Vec<Entity>)> = q_popups
+        .iter(world)
+        .map(|(e, children)| (e, children.map(|c| c.iter().collect()).unwrap_or_default()))
+        .collect();
+    let depth = |popup: Entity| {
+        let mut depth = 0;
+        let mut e = popup;
+        while let Some(parent) = world.get::<ChildOf>(e) {
+            e = parent.parent();
+            depth += usize::from(popups.iter().any(|(p, _)| *p == e));
+        }
+        depth
+    };
+    let (_, rows) = popups.iter().max_by_key(|(e, _)| depth(*e))?;
+    let displayed = |e: &&Entity| {
+        world
+            .get::<Node>(**e)
+            .is_some_and(|n| n.display != Display::None)
+    };
+    let items = rows
+        .iter()
+        .filter(|e| world.get::<MenuItemState>(**e).is_some())
+        .filter(displayed)
+        .count();
+    let no_match = rows
+        .iter()
+        .filter(|e| world.get::<MenuNoMatch>(**e).is_some())
+        .any(|e| displayed(&e));
+    Some((items, no_match))
+}
+
 /// A row of a menu, as narrowing and the highlight see it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub enum MenuRow<'a> {
-    Item { label: &'a str, enabled: bool },
+    Item {
+        label: &'a str,
+        enabled: bool,
+        /// What its submenu holds (nothing: no submenu).
+        submenu: &'a [MenuEntry],
+    },
     Separator,
     Header,
+}
+
+/// Whether an item of `entries` has the typed text `filter` in its label, or an item of one of
+/// their submenus, however deep (a disabled item's submenu can't be opened: not searched).
+pub fn entries_match(entries: &[MenuEntry], filter: &str) -> bool {
+    entries_have(entries, &fold(filter))
+}
+
+/// [`entries_match`], with the text folded already.
+fn entries_have(entries: &[MenuEntry], needle: &str) -> bool {
+    entries.iter().any(|entry| match entry {
+        MenuEntry::Item(i) if !i.planned => {
+            fold(&i.label).contains(needle)
+                || (!i.disabled
+                    && i.submenu
+                        .as_deref()
+                        .is_some_and(|sub| entries_have(sub, needle)))
+        }
+        _ => false,
+    })
 }
 
 /// `text` as narrowing compares it: lowercase, without accents (`é` as `e`, `ё` as `е`), by
@@ -1606,9 +1687,11 @@ fn unaccent(c: char) -> char {
     }
 }
 
-/// Which rows a menu narrowed to `filter` shows: the items whose label has the typed text, a
-/// header with an item under it (before the next header), and a separator with something shown
-/// on both sides (one, however many rows went between). Everything, with nothing typed.
+/// Which rows a menu narrowed to `filter` shows: the items whose label has the typed text or
+/// whose submenu has such an item ([`entries_match`]: a command in a submenu is found from the
+/// menu's top), a header with an item under it (before the next header), and a separator with
+/// something shown on both sides (one, however many rows went between). Everything, with nothing
+/// typed.
 pub fn rows_shown(rows: &[MenuRow], filter: &str) -> Vec<bool> {
     let needle = fold(filter);
     if needle.is_empty() {
@@ -1616,7 +1699,14 @@ pub fn rows_shown(rows: &[MenuRow], filter: &str) -> Vec<bool> {
     }
     let mut shown: Vec<bool> = rows
         .iter()
-        .map(|row| matches!(row, MenuRow::Item { label, .. } if fold(label).contains(&needle)))
+        .map(|row| match row {
+            MenuRow::Item {
+                label,
+                enabled,
+                submenu,
+            } => fold(label).contains(&needle) || (*enabled && entries_have(submenu, &needle)),
+            _ => false,
+        })
         .collect();
     let mut header = None;
     for (i, row) in rows.iter().enumerate() {
@@ -1721,9 +1811,10 @@ fn rows_of<'a>(children: &Children, q_rows: &'a RowQuery) -> Vec<(Entity, MenuRo
         .filter_map(|e| {
             let (item, separator, header) = q_rows.get(e).ok()?;
             let row = match item {
-                Some((_, label, disabled, _)) => MenuRow::Item {
+                Some((state, label, disabled, _)) => MenuRow::Item {
                     label: &label.0,
                     enabled: !disabled,
+                    submenu: state.submenu.as_deref().unwrap_or_default(),
                 },
                 None if separator => MenuRow::Separator,
                 None if header => MenuRow::Header,
@@ -1783,17 +1874,49 @@ type PopupNavQuery<'w, 's> = Query<
     With<MenuPopup>,
 >;
 
+/// The keys that make a chord.
+const MODIFIERS: [KeyCode; 6] = [
+    KeyCode::ControlLeft,
+    KeyCode::ControlRight,
+    KeyCode::AltLeft,
+    KeyCode::AltRight,
+    KeyCode::SuperLeft,
+    KeyCode::SuperRight,
+];
+
+/// Whether the press `k`, with the modifiers `down`, is a chord (the app's, not the menu's):
+/// anything with Ctrl, the left Alt or Super. The right Alt is AltGr on many layouts, where it
+/// types characters (@, €, {, accented letters): a press that types text with it is text, also
+/// with Ctrl down, as Windows reports AltGr as Ctrl and Alt together.
+fn is_chord(down: &[KeyCode], k: &KeyboardInput) -> bool {
+    let has = |c: KeyCode| down.contains(&c);
+    let ctrl = has(KeyCode::ControlLeft) || has(KeyCode::ControlRight);
+    let other = has(KeyCode::AltLeft) || has(KeyCode::SuperLeft) || has(KeyCode::SuperRight);
+    if !has(KeyCode::AltRight) {
+        return ctrl || other;
+    }
+    let KeyboardInput { text, .. } = k;
+    let text = text
+        .as_deref()
+        .is_some_and(|t| !t.is_empty() && !t.chars().any(char::is_control));
+    other || !(text || (!ctrl && typed(k).is_some()))
+}
+
 /// Gives the frame's key presses to the open menu, if one has the keys ([`MenuKeys`]), and takes
-/// them out of the frame's input, so nothing else acts on them: not the [`KeyboardInput`]
-/// messages, not `ButtonInput`'s pressed keys. Chords with Ctrl, Alt or Super, the modifiers
-/// themselves and keys a menu has no use for (F1) pass. With a text field focused the menu only
-/// closes on Escape, as it always did.
+/// them out of the frame's input, so nothing else acts on them. It runs before Bevy's own
+/// keyboard system, so `ButtonInput` never has them either, and a key that passes is read once,
+/// like any other. Chords with Ctrl, Alt or Super ([`is_chord`]), the modifiers themselves and
+/// keys a menu has no use for (F1) pass. With a text field focused the menu only closes on
+/// Escape, as it always did.
+///
+/// An Escape that closes a menu is always taken: what is behind the menu (a dialog, a tool, the
+/// focused field) no longer sees a menu by the time it reads the keys, and would close too.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn menu_keys(
     mut cursor: Local<MessageCursor<KeyboardInput>>,
     messages: Option<ResMut<Messages<KeyboardInput>>>,
-    mut pressed: Option<ResMut<ButtonInput<KeyCode>>>,
-    mut logical: Option<ResMut<ButtonInput<Key>>>,
+    // As the last frame left it: this frame's keys aren't in it yet.
+    pressed: Option<Res<ButtonInput<KeyCode>>>,
     mut redraw: Option<ResMut<Messages<bevy::window::RequestRedraw>>>,
     mut state: ResMut<MenuKeys>,
     focus: Option<Res<InputFocus>>,
@@ -1830,42 +1953,50 @@ fn menu_keys(
     if new.is_empty() {
         return;
     }
-    let chord = pressed.as_ref().is_some_and(|p| {
-        p.any_pressed([
-            KeyCode::ControlLeft,
-            KeyCode::ControlRight,
-            KeyCode::AltLeft,
-            KeyCode::AltRight,
-            KeyCode::SuperLeft,
-            KeyCode::SuperRight,
-        ])
-    });
+    // The modifiers held: the last frame's, then as this frame's keys change them.
+    let mut down: Vec<KeyCode> = MODIFIERS
+        .into_iter()
+        .filter(|c| pressed.as_ref().is_some_and(|p| p.pressed(*c)))
+        .collect();
     let mut kept = Vec::with_capacity(new.len());
     let mut taken = Vec::new();
     let mut closed = false;
     for k in new {
+        let code = physical(&k);
+        if MODIFIERS.contains(&code) {
+            down.retain(|c| *c != code);
+            if k.state == ButtonState::Pressed {
+                down.push(code);
+            }
+        }
         if k.state == ButtonState::Released {
-            state.held.retain(|c| *c != physical(&k));
+            state.held.retain(|c| *c != code);
             kept.push(k);
             continue;
         }
         // A key the menu took, still down after the menu closed: its repeats aren't the app's.
-        let repeated = k.repeat && state.held.contains(&physical(&k));
+        let repeated = k.repeat && state.held.contains(&code);
         if !k.repeat {
-            state.held.retain(|c| *c != physical(&k));
+            state.held.retain(|c| *c != code);
         }
-        if closed || !active {
-            if !closed && clicked_open && k.logical_key == Key::Escape {
+        if closed || (repeated && !active) {
+            taken.push(k);
+            continue;
+        }
+        if !active || is_chord(&down, &k) {
+            // Escape closes a menu a click opened whatever else is so (a field has the focus,
+            // a modifier is down), as it did before menus took keys.
+            if clicked_open && k.logical_key == Key::Escape {
                 commands.queue(close_all_menus);
-            }
-            if closed || repeated {
+                closed = true;
+                state.held.push(code);
                 taken.push(k);
             } else {
                 kept.push(k);
             }
             continue;
         }
-        if chord || !menu_wants(&k) {
+        if !menu_wants(&k) {
             kept.push(k);
             continue;
         }
@@ -1885,27 +2016,19 @@ fn menu_keys(
             KeyTaken::Yes => {}
             KeyTaken::Closed => closed = true,
         }
-        state.held.push(physical(&k));
+        state.held.push(code);
         taken.push(k);
     }
     if taken.is_empty() {
         return;
     }
-    // Only the keys that passed stay for the frame's other readers (the ones before this frame
-    // were read by them already).
+    // Only the keys that passed stay for the frame's readers, Bevy's `ButtonInput` among them
+    // (the keys of the frames before were read by them already).
     messages.clear();
     for k in kept {
         messages.write(k);
     }
     cursor.clear(&messages);
-    for k in &taken {
-        if let Some(pressed) = pressed.as_mut() {
-            pressed.reset(physical(k));
-        }
-        if let Some(logical) = logical.as_mut() {
-            logical.reset(k.logical_key.clone());
-        }
-    }
     state.wake = WAKE_FRAMES;
 }
 
@@ -2139,6 +2262,7 @@ fn sync_menu_nav(
             &mut Node,
             Option<(
                 &MenuItemLabel,
+                &MenuItemState,
                 Has<InteractionDisabled>,
                 Option<&HoverLook>,
                 Has<SubmenuKeyed>,
@@ -2156,36 +2280,46 @@ fn sync_menu_nav(
     mut commands: Commands,
 ) {
     for (mut nav, children, mut node, computed, transform, mut scroll) in &mut q_popups {
-        // (Labels copied: the rows are changed below.)
-        let rows: Vec<(Entity, Option<(String, bool)>, bool)> = children
-            .iter()
-            .filter_map(|e| {
-                let (_, item, separator, header, ..) = q_rows.get(e).ok()?;
-                let item = item.map(|(label, disabled, ..)| (label.0.clone(), !disabled));
-                (item.is_some() || separator || header).then_some((e, item, separator))
-            })
-            .collect();
-        let kinds: Vec<MenuRow> = rows
-            .iter()
-            .map(|(_, item, separator)| match item {
-                Some((label, enabled)) => MenuRow::Item {
-                    label,
-                    enabled: *enabled,
-                },
-                None if *separator => MenuRow::Separator,
-                None => MenuRow::Header,
-            })
-            .collect();
-        let shown = rows_shown(&kinds, &nav.filter);
+        // (Worked out first: the rows are changed below.)
+        let (rows, shown, first, any) = {
+            let rows: Vec<(Entity, MenuRow)> = children
+                .iter()
+                .filter_map(|e| {
+                    let (_, item, separator, header, ..) = q_rows.get(e).ok()?;
+                    let row = match item {
+                        Some((label, state, disabled, ..)) => MenuRow::Item {
+                            label: &label.0,
+                            enabled: !disabled,
+                            submenu: state.submenu.as_deref().unwrap_or_default(),
+                        },
+                        None if separator => MenuRow::Separator,
+                        None if header => MenuRow::Header,
+                        None => return None,
+                    };
+                    Some((e, row))
+                })
+                .collect();
+            let kinds: Vec<MenuRow> = rows.iter().map(|(_, row)| *row).collect();
+            let shown = rows_shown(&kinds, &nav.filter);
+            let first = rows_choosable(&kinds, &nav.filter)
+                .iter()
+                .position(|c| *c)
+                .map(|i| rows[i].0);
+            let any = kinds
+                .iter()
+                .zip(&shown)
+                .any(|(row, shown)| *shown && matches!(row, MenuRow::Item { .. }));
+            let rows: Vec<Entity> = rows.into_iter().map(|(e, _)| e).collect();
+            (rows, shown, first, any)
+        };
         if nav.first {
             let nav = nav.bypass_change_detection();
             nav.first = false;
             if nav.highlight.is_none() {
-                let can = rows_choosable(&kinds, &nav.filter);
-                nav.highlight = can.iter().position(|c| *c).map(|i| rows[i].0);
+                nav.highlight = first;
             }
         }
-        for ((e, ..), show) in rows.iter().zip(&shown) {
+        for (e, show) in rows.iter().zip(&shown) {
             let Ok((mut row, item, ..)) = q_rows.get_mut(*e) else {
                 continue;
             };
@@ -2193,7 +2327,7 @@ fn sync_menu_nav(
             if row.display != display {
                 row.display = display;
             }
-            let Some((_, _, look, keyed)) = item else {
+            let Some((.., look, keyed)) = item else {
                 continue;
             };
             // One highlight: the keyboard's row looks hovered, the row under the pointer doesn't.
@@ -2212,10 +2346,6 @@ fn sync_menu_nav(
             }
         }
         let typed = !nav.filter.is_empty();
-        let any = kinds
-            .iter()
-            .zip(&shown)
-            .any(|(row, shown)| *shown && matches!(row, MenuRow::Item { .. }));
         for e in children.iter() {
             let Ok((mut row, .., filter_row, no_match, kids)) = q_rows.get_mut(e) else {
                 continue;
@@ -2305,17 +2435,19 @@ mod tests {
 
     use super::{
         HighlightStep, Menu, MenuDismissLayer, MenuEntry, MenuItem, MenuKeys, MenuNav, MenuPlugin,
-        MenuPopup, MenuRow, enter_choice, fold, menu_cap, rows_choosable, rows_shown, shown,
-        step_highlight,
+        MenuPopup, MenuRow, enter_choice, entries_match, fold, menu_cap, rows_choosable,
+        rows_shown, shown, step_highlight,
     };
     use bevy::input::ButtonState;
     use bevy::input::keyboard::{Key, KeyboardInput};
+    use bevy::input_focus::InputFocus;
     use bevy::prelude::*;
 
     fn item(label: &str) -> MenuRow<'_> {
         MenuRow::Item {
             label,
             enabled: true,
+            submenu: &[],
         }
     }
 
@@ -2323,6 +2455,7 @@ mod tests {
         MenuRow::Item {
             label,
             enabled: false,
+            submenu: &[],
         }
     }
 
@@ -2676,6 +2809,276 @@ mod tests {
         assert_eq!(app.world().resource::<Chosen>().0, ["all"]);
         assert!(popups(&mut app).is_empty());
         assert!(seen(&mut app).is_empty());
+    }
+
+    // From review: a command in a submenu is found from the menu's top. Its parent stays shown,
+    // however deep the command is; a disabled parent's submenu can't be opened, so isn't searched.
+    #[test]
+    fn narrowing_searches_submenus() {
+        let export: Vec<MenuEntry> = vec![
+            MenuItem::new("step", "STEP").into(),
+            MenuItem::new("more", "More formats")
+                .submenu(vec![MenuItem::new("dxf", "Drawing exchange").into()])
+                .into(),
+        ];
+        let locked: Vec<MenuEntry> = vec![MenuItem::new("secret", "Unreachable").into()];
+        let rows = [
+            item("Rename"),
+            MenuRow::Separator,
+            MenuRow::Item {
+                label: "Export",
+                enabled: true,
+                submenu: &export,
+            },
+            MenuRow::Item {
+                label: "Locked",
+                enabled: false,
+                submenu: &locked,
+            },
+        ];
+        assert_eq!(left(&rows, "step"), ["Export"]);
+        assert_eq!(left(&rows, "exchange"), ["Export"]);
+        assert_eq!(left(&rows, "RE"), ["Rename", "-", "Export"]);
+        assert_eq!(left(&rows, "unreach"), Vec::<String>::new());
+        assert_eq!(left(&rows, "lock"), ["Locked"]);
+        // The parent of a match can be chosen (Enter opens it); a disabled one never.
+        assert_eq!(rows_choosable(&rows, "step"), [false, false, true, false]);
+        assert!(entries_match(&export, "Exchange"));
+        assert!(entries_match(&export, "form"));
+        assert!(!entries_match(&export, "rename"));
+        let off = vec![
+            MenuItem::new("more", "More")
+                .disabled(true)
+                .submenu(export.clone())
+                .into(),
+        ];
+        assert!(!entries_match(&off, "step"));
+        assert!(entries_match(&off, "mor"));
+    }
+
+    // From review: typed text that only a submenu's item has leaves that submenu's item, which
+    // Enter opens narrowed by the same text with the match highlighted; Enter again runs it.
+    // Nothing nested runs from the top.
+    #[test]
+    fn typing_finds_a_command_in_a_submenu() {
+        let mut app = keyboard_app();
+        app.init_resource::<Chosen>().add_observer(
+            |ev: On<super::MenuAction>, mut chosen: ResMut<Chosen>| {
+                if ev.original_event_target() == ev.entity {
+                    chosen.0.push(ev.item.clone());
+                }
+            },
+        );
+        let theme = crate::theme::Theme::default();
+        let menu = Menu::new("test-menu")
+            .item(MenuItem::new("rename", "Rename"))
+            .item(MenuItem::new("select", "Select").submenu(vec![
+                MenuItem::new("all", "Select all").into(),
+                MenuItem::new("create", "Create selection").into(),
+            ]))
+            .build(&theme);
+        let anchor = app.world_mut().spawn(Node::default()).id();
+        let root = app.world_mut().spawn(menu).insert(ChildOf(anchor)).id();
+        app.world_mut().spawn(MenuDismissLayer);
+        app.update();
+        assert_eq!(super::keyed_menu_rows(app.world_mut()), Some((2, false)));
+        for c in ["c", "r", "e", "a"] {
+            letter(&mut app, KeyCode::KeyC, c);
+        }
+        let name = |app: &App, e: Entity| app.world().get::<Name>(e).unwrap().to_string();
+        let nav = app.world().get::<MenuNav>(root).unwrap().clone();
+        assert_eq!(nav.filter(), "crea");
+        assert_eq!(name(&app, nav.highlight().unwrap()), "select");
+        assert_eq!(super::keyed_menu_rows(app.world_mut()), Some((1, false)));
+        key(&mut app, KeyCode::Enter, Key::Enter, None);
+        assert!(app.world().resource::<Chosen>().0.is_empty());
+        let world = app.world_mut();
+        let mut q = world.query_filtered::<Entity, With<MenuPopup>>();
+        let open: Vec<Entity> = q.iter(world).collect();
+        assert_eq!(open.len(), 2);
+        let sub = *open.iter().find(|e| **e != root).unwrap();
+        let nav = app.world().get::<MenuNav>(sub).unwrap().clone();
+        assert_eq!(nav.filter(), "crea");
+        assert_eq!(name(&app, nav.highlight().unwrap()), "create");
+        // The probe counts the submenu's rows now: the one match.
+        assert_eq!(super::keyed_menu_rows(app.world_mut()), Some((1, false)));
+        key(&mut app, KeyCode::Enter, Key::Enter, None);
+        assert_eq!(app.world().resource::<Chosen>().0, ["create"]);
+        assert!(seen(&mut app).is_empty());
+        // Text the item itself has, and nothing in its submenu: the submenu opens whole.
+        let menu = Menu::new("test-menu")
+            .item(MenuItem::new("rename", "Rename"))
+            .item(
+                MenuItem::new("view", "View").submenu(vec![MenuItem::new("front", "Front").into()]),
+            )
+            .build(&theme);
+        let root = app.world_mut().spawn(menu).insert(ChildOf(anchor)).id();
+        app.world_mut().spawn(MenuDismissLayer);
+        app.update();
+        letter(&mut app, KeyCode::KeyV, "v");
+        key(&mut app, KeyCode::Enter, Key::Enter, None);
+        let world = app.world_mut();
+        let mut q = world.query_filtered::<(Entity, &MenuNav), With<MenuPopup>>();
+        let sub = q.iter(world).find(|(e, _)| *e != root).unwrap().1;
+        assert_eq!(sub.filter(), "");
+    }
+
+    // From review: a key that passes, in the same frame as a key the menu takes, is seen once
+    // (it was read again a frame later when the menu wrote the frame's keys back after Bevy
+    // had read them).
+    #[test]
+    fn a_passed_key_beside_a_taken_key_is_seen_once() {
+        #[derive(Resource, Default)]
+        struct Edges(Vec<KeyCode>, Vec<KeyCode>);
+        let mut app = keyboard_app();
+        app.init_resource::<Edges>().add_systems(
+            Update,
+            |pressed: Res<ButtonInput<KeyCode>>, mut edges: ResMut<Edges>| {
+                edges.0.extend(pressed.get_just_pressed().copied());
+                edges.1.extend(pressed.get_just_released().copied());
+            },
+        );
+        let popup = open(&mut app, true);
+        let message =
+            |code: KeyCode, logical: Key, text: Option<&str>, state: ButtonState| KeyboardInput {
+                key_code: code,
+                logical_key: logical,
+                state,
+                text: text.map(Into::into),
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            };
+        // One frame: P (the menu's), and F1 pressed and released (the app's).
+        let p = Key::Character("p".into());
+        for m in [
+            message(KeyCode::KeyP, p.clone(), Some("p"), ButtonState::Pressed),
+            message(KeyCode::F1, Key::F1, None, ButtonState::Pressed),
+            message(KeyCode::F1, Key::F1, None, ButtonState::Released),
+            message(KeyCode::KeyP, p, None, ButtonState::Released),
+        ] {
+            app.world_mut().write_message(m);
+        }
+        for _ in 0..4 {
+            app.update();
+        }
+        assert_eq!(app.world().get::<MenuNav>(popup).unwrap().filter(), "p");
+        // The message once, and `ButtonInput`'s press once.
+        assert_eq!(seen(&mut app), [KeyCode::F1, KeyCode::F1]);
+        let edges = app.world().resource::<Edges>();
+        assert_eq!(edges.0, [KeyCode::F1]);
+        assert_eq!(edges.1, [KeyCode::F1]);
+        assert!(
+            !app.world()
+                .resource::<ButtonInput<KeyCode>>()
+                .pressed(KeyCode::KeyP)
+        );
+    }
+
+    // From review: AltGr types characters on many layouts, and those narrow the menu; Ctrl, Super
+    // and the left Alt make chords, which are the app's. Escape closes the menu with any of them.
+    #[test]
+    fn altgr_types_and_chords_pass() {
+        let mut app = keyboard_app();
+        let popup = open(&mut app, true);
+        let hold = |app: &mut App, code: KeyCode, logical: Key, state: ButtonState| {
+            app.world_mut().write_message(KeyboardInput {
+                key_code: code,
+                logical_key: logical,
+                state,
+                text: None,
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            });
+            app.update();
+        };
+        hold(
+            &mut app,
+            KeyCode::AltRight,
+            Key::AltGraph,
+            ButtonState::Pressed,
+        );
+        letter(&mut app, KeyCode::KeyQ, "@");
+        letter(&mut app, KeyCode::KeyE, "€");
+        // Windows reports AltGr as Ctrl and Alt together.
+        hold(
+            &mut app,
+            KeyCode::ControlLeft,
+            Key::Control,
+            ButtonState::Pressed,
+        );
+        letter(&mut app, KeyCode::Digit7, "{");
+        hold(
+            &mut app,
+            KeyCode::ControlLeft,
+            Key::Control,
+            ButtonState::Released,
+        );
+        // (Not a character: a chord.)
+        key(&mut app, KeyCode::ArrowDown, Key::ArrowDown, None);
+        hold(
+            &mut app,
+            KeyCode::AltRight,
+            Key::AltGraph,
+            ButtonState::Released,
+        );
+        assert_eq!(app.world().get::<MenuNav>(popup).unwrap().filter(), "@€{");
+        let passed = seen(&mut app);
+        assert!(passed.contains(&KeyCode::ArrowDown));
+        assert!(!passed.contains(&KeyCode::KeyQ) && !passed.contains(&KeyCode::Digit7));
+        for (code, logical) in [
+            (KeyCode::AltLeft, Key::Alt),
+            (KeyCode::SuperLeft, Key::Super),
+            (KeyCode::ControlRight, Key::Control),
+        ] {
+            // In the frame the modifier goes down, too.
+            app.world_mut().write_message(KeyboardInput {
+                key_code: code,
+                logical_key: logical.clone(),
+                state: ButtonState::Pressed,
+                text: None,
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            });
+            letter(&mut app, KeyCode::KeyS, "s");
+            hold(&mut app, code, logical, ButtonState::Released);
+            assert!(seen(&mut app).contains(&KeyCode::KeyS), "{code:?}");
+        }
+        assert_eq!(app.world().get::<MenuNav>(popup).unwrap().filter(), "@€{");
+        // Ctrl+Escape closes the menu (text typed or not), and is the menu's.
+        hold(
+            &mut app,
+            KeyCode::ControlLeft,
+            Key::Control,
+            ButtonState::Pressed,
+        );
+        seen(&mut app);
+        key(&mut app, KeyCode::Escape, Key::Escape, None);
+        assert!(app.world().get_entity(popup).is_err());
+        assert!(seen(&mut app).is_empty());
+    }
+
+    // From review: with a text field focused the menu still closes on Escape, and that Escape is
+    // the menu's: the field and the dialog behind would act on it too, the menu being gone by
+    // the time they look.
+    #[test]
+    fn escape_that_closes_a_menu_reaches_nothing_else() {
+        let mut app = keyboard_app();
+        app.init_resource::<InputFocus>();
+        let field = app.world_mut().spawn(crate::input::KeyboardField).id();
+        let popup = open(&mut app, true);
+        app.world_mut()
+            .resource_mut::<InputFocus>()
+            .set(field, bevy::input_focus::FocusCause::Pressed);
+        // Typing is the field's.
+        letter(&mut app, KeyCode::KeyP, "p");
+        assert_eq!(seen(&mut app), [KeyCode::KeyP, KeyCode::KeyP]);
+        assert_eq!(app.world().get::<MenuNav>(popup).unwrap().filter(), "");
+        key(&mut app, KeyCode::Escape, Key::Escape, None);
+        assert!(app.world().get_entity(popup).is_err());
+        assert!(seen(&mut app).is_empty());
+        // The next one is the field's again.
+        key(&mut app, KeyCode::Escape, Key::Escape, None);
+        assert_eq!(seen(&mut app), [KeyCode::Escape, KeyCode::Escape]);
     }
 
     // A menu that is open only because the pointer rests on its button leaves the keys alone.

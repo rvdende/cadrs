@@ -176,7 +176,10 @@ impl Plugin for ScriptPlugin {
 /// - `planes-shown`: how many of the default planes are shown; `plane-shown Front`: 1 if that
 ///   one (`Top`, `Front`, `Right`) is, else 0 (#204).
 /// - `menus-open`: how many menus are open (a submenu counts); `menu-typed`: how many
-///   characters are typed into an open menu to narrow it (#229).
+///   characters are typed into an open menu to narrow it (#229); `menu-rows-shown`: how many
+///   item rows the menu that has the keys (the deepest open one) displays, narrowed or not
+///   (0 with no menu open); `menu-no-match-shown`: 1 while that menu displays its "No matches"
+///   line, else 0. (`ExpectText` can't tell: it finds the text of rows that are not displayed.)
 fn probe(world: &mut World, query: &str) -> Result<f64, String> {
     let (what, part) = match query.trim().split_once(' ') {
         Some((w, p)) => (w, Some(p.trim())),
@@ -292,6 +295,14 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
                 .max()
                 .unwrap_or(0)
         } as f64);
+    }
+    if let "menu-rows-shown" | "menu-no-match-shown" = what {
+        let (rows, no_match) = cadrs_ui::menu::keyed_menu_rows(world).unwrap_or_default();
+        return Ok(if what == "menu-rows-shown" {
+            rows as f64
+        } else {
+            f64::from(no_match)
+        });
     }
     if let "planes-shown" | "plane-shown" = what {
         let planes = world.resource::<crate::viewport::PlanesVisible>();

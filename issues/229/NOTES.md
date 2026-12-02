@@ -47,11 +47,47 @@ has it (context menus, feature-list and tab menus, toolbar menus, selects):
   shortcut. Never while a text field (`KeyboardField`) has the focus (Escape still closes the
   menu then, as before), and never a chord with Ctrl, Alt or Super, which stays the app's.
 - One gate rather than a check in each of the seventy-odd systems that read keys: `menu_keys`
-  runs in `PreUpdate` after Bevy's input systems and before the focus dispatch, and takes the
-  keys the menu uses out of the frame's input (the `KeyboardInput` messages and `ButtonInput`'s
-  pressed keys), so nothing after it sees them. A key held past the menu's closing stays taken
-  until it is released. `cadrs_ui::MenuKeys::active()` and the run condition
+  runs in `PreUpdate` before Bevy's input systems (so before the focus dispatch too), and takes
+  the keys the menu uses out of the frame's `KeyboardInput` messages, so nothing after it sees
+  them and `ButtonInput` never has them. A key held past the menu's closing stays taken until
+  it is released. `cadrs_ui::MenuKeys::active()` and the run condition
   `cadrs_ui::menu_has_keys` say when, for a system that reads the keyboard some other way.
+
+## From review (2026-12-02)
+
+1. **Scenario checks that passed for the wrong reason.** `ExpectText` finds the text of rows
+   that are not displayed (`Display::None` leaves `InheritedVisibility` alone). New probes
+   count what is displayed in the menu that has the keys: `menu-rows-shown`,
+   `menu-no-match-shown` (`cadrs_ui::menu::keyed_menu_rows`). The scenario checks the whole
+   count, 1 after "hid", 0 rows and the no-match line after "pzz", the whole count after Escape.
+2. **Submenus are searched.** An item stays while its own label or anything in its submenu,
+   however deep, has the text (`entries_match`; a disabled item's submenu isn't searched). Its
+   submenu opens narrowed by the same text when something in it matches (whole when only the
+   item's own label did), the first match highlighted: type, Enter, Enter. Nothing nested runs
+   from the top. Unit tests `narrowing_searches_submenus`, `typing_finds_a_command_in_a_submenu`;
+   scenario: "crea" in the empty space's menu finds Select › Create selection….
+3. **Kept keys were read twice by Bevy.** `menu_keys` ran after `keyboard_input_system` and
+   wrote the kept keys back with new ids, so a passed key in a frame with a taken key was
+   pressed (and released) again a frame later. It now runs before `InputSystems`: Bevy reads
+   only what passed, and `ButtonInput` is no longer reset. The chord state is the last frame's
+   `ButtonInput` plus this frame's modifier messages, in order. The harness injects keys in
+   `First`, before it. Test `a_passed_key_beside_a_taken_key_is_seen_once`.
+4. **Escape that closes a menu is taken**, also with a text field focused: the dialog
+   (`dialog::close_on_escape`), the tool (`extrude`) and the field no longer see a menu by
+   `Update`, and closed or cancelled on the same press. Test
+   `escape_that_closes_a_menu_reaches_nothing_else`.
+5. **Chords.** Escape with Ctrl, Alt or Super closes a click-opened menu again. The right Alt
+   is AltGr on many layouts: a press that types text with it down narrows the menu (also with
+   Ctrl down, as Windows reports AltGr as Ctrl+Alt); Ctrl, Super and left-Alt chords stay the
+   app's. A right-Alt chord that types a character on a layout without AltGr goes to the menu
+   too. Test `altgr_types_and_chords_pass`.
+6. **A right-click in the view with a number field focused: did not hold.** The press itself
+   clears the field's focus (Bevy's `click_to_focus` asks for the focus on every press, any
+   button, and it is cleared at the window when nothing focusable is under it), so the menu
+   has the keys and the field commits what was typed. The scenario now covers it: the Plane
+   dialog's offset field with "30" typed, a right-click in the view, "zoom" typed: the menu is
+   narrowed and the field says 30 mm; two Escapes close the menu and leave the dialog. (Checked
+   without any change to the focus: it passes.)
 
 ## Not done
 
@@ -68,4 +104,4 @@ has it (context menus, feature-list and tab menus, toolbar menus, selects):
   accents), the highlight's wrap and skipping, Enter's choice, and two with an app: an open
   menu's keys reach nothing else, a hover menu not entered takes none.
 - `scenarios/menu_type_to_narrow.ron` (`scenario_menu_type_to_narrow`); probes `menus-open`,
-  `menu-typed`, and `hover-look` now knows the keyboard highlight. Pictures in `fix/`.
+  `menu-typed`, `menu-rows-shown`, `menu-no-match-shown`, and `hover-look` now knows the keyboard highlight. Pictures in `fix/`.

@@ -7,6 +7,14 @@
 // 04 "pzz": nothing matches, and the menu says so. Escape clears the text (the menu stays, whole
 // again), Escape again closes it; with no menu open P is the app's again (hides the planes left,
 // then shows all three).
+// (What is displayed is counted, `menu-rows-shown` and `menu-no-match-shown`: `ExpectText` finds
+// the text of rows that aren't displayed too.)
+// Submenus are searched: "crea" is in no item of the empty space's menu, but its Select submenu
+// has Create selection…, so Select stays; Enter opens the submenu narrowed by the same text, the
+// match highlighted.
+// A number field has the focus (the Plane dialog's offset, "30" typed) when a right-click in the
+// view opens a menu: the press takes the focus from the field, as any press outside it does (30 mm,
+// committed), and what is typed narrows the menu instead of going on into the field.
 // 05 The Top plane's menu again: Arrow Down highlights its first item, New sketch; down once
 // more and back up, then Enter starts the sketch on the Top plane.
 Scenario(
@@ -18,10 +26,14 @@ Scenario(
         WaitFor("viewport-context-menu"),
         WaitFor("viewport-hide-plane"),
         ExpectValue("menus-open", 1),
+        ExpectValue("menu-rows-shown", 5),
+        ExpectValue("menu-no-match-shown", 0),
         Screenshot("01-top-plane-menu"),
         Type("hid"),
         ExpectText("menu-filter", "hid"),
         ExpectValue("menu-typed", 3),
+        ExpectValue("menu-rows-shown", 1),
+        ExpectValue("menu-no-match-shown", 0),
         ExpectText("viewport-context-menu", "Hide Top plane"),
         ExpectValue("hover-look viewport-hide-plane", 1),
         Screenshot("02-typed-hid-narrows-to-hide-top-plane"),
@@ -33,26 +45,72 @@ Scenario(
         RightClick(ui_at("viewport-area", 0.785, 0.884)),
         WaitFor("viewport-context-menu"),
         WaitFor("viewport-toggle-planes"),
+        ExpectValue("menu-rows-shown", 4),
         Key("P"),
         ExpectValue("planes-shown", 2),
         ExpectValue("menus-open", 1),
         ExpectText("menu-filter", "p"),
+        ExpectValue("menu-rows-shown", 1),
         Screenshot("03-p-typed-narrows-and-planes-stay"),
         Type("zz"),
         ExpectText("menu-filter", "pzz"),
         ExpectText("menu-no-match", "No matches"),
+        ExpectValue("menu-rows-shown", 0),
+        ExpectValue("menu-no-match-shown", 1),
         Screenshot("04-nothing-matches"),
         Key("Backspace"),
         ExpectValue("menu-typed", 2),
         Key("Escape"),
         ExpectValue("menu-typed", 0),
         ExpectValue("menus-open", 1),
+        ExpectValue("menu-rows-shown", 4),
+        ExpectValue("menu-no-match-shown", 0),
+        // A command in a submenu: its parent stays, and opens narrowed by the same text.
+        Type("crea"),
+        ExpectValue("menu-rows-shown", 1),
+        ExpectValue("menu-no-match-shown", 0),
+        ExpectValue("hover-look viewport-select", 1),
+        Key("Enter"),
+        WaitFor("viewport-create-selection"),
+        ExpectValue("menus-open", 2),
+        ExpectText("viewport-select-submenu", "crea"),
+        ExpectValue("menu-rows-shown", 1),
+        ExpectValue("hover-look viewport-create-selection", 1),
+        Key("ArrowLeft"),
+        ExpectValue("menus-open", 1),
+        ExpectValue("menu-rows-shown", 1),
+        Key("Escape"),
+        ExpectValue("menu-typed", 0),
+        ExpectValue("menu-rows-shown", 4),
         Key("Escape"),
         ExpectValue("menus-open", 0),
         ExpectValue("planes-shown", 2),
         Key("P"),
         ExpectValue("planes-shown", 0),
         Key("P"),
+        ExpectValue("planes-shown", 3),
+        // A focused number field, and a menu opened by a right-click in the view: the menu has
+        // the keys, the field keeps what it had.
+        Click(ui("plane")),
+        WaitFor("plane-dialog"),
+        Click(ui("feature-top")),
+        Click(ui("plane-offset-field")),
+        Key("Ctrl+A"),
+        Type("30"),
+        RightClick(world(-30, -30)),
+        WaitFor("viewport-context-menu"),
+        ExpectText("plane-offset-field", "30 mm"),
+        Type("zoom"),
+        ExpectValue("menu-typed", 4),
+        ExpectValue("menu-rows-shown", 1),
+        ExpectText("plane-offset-field", "30 mm"),
+        // Escape is the menu's: the text, then the menu; the dialog stays.
+        Key("Escape"),
+        Key("Escape"),
+        ExpectValue("menus-open", 0),
+        WaitFor("plane-dialog"),
+        ExpectText("plane-offset-field", "30 mm"),
+        Click(ui("plane-dialog-cancel")),
         ExpectValue("planes-shown", 3),
         // The arrows and Enter, with nothing typed.
         RightClick(world(-30, -30)),
