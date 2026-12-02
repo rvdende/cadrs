@@ -1,0 +1,482 @@
+(
+    version: 5,
+    meta: (
+        created: 1796081802,
+        modified: 1796155576,
+        created_by: "user",
+        modified_by: "user",
+        owned_by: "user",
+        last_opened: Some(1796155697),
+        trashed: None,
+    ),
+    document: (
+        id: ("d12ef43b-2809-4159-8218-d2fbf8a0767f"),
+        name: "Untitled document",
+        elements: [
+            (
+                id: ("24411a08-e6d8-4a9c-af2e-6d4e0b3bc688"),
+                name: "Part Studio 2",
+                kind: PartStudio(
+                    features: [
+                        (
+                            id: ("6dc39ee9-9f0f-4aab-87cc-37f2d86ef9c5"),
+                            name: "Sketch 1",
+                            kind: Sketch((
+                                plane: Some(Top),
+                                disable_imprinting: false,
+                                geometry: (
+                                    points: [
+                                        (
+                                            value: None,
+                                            version: 0,
+                                        ),
+                                        (
+                                            value: Some((
+                                                pos: (
+                                                    x: -75.0,
+                                                    y: -37.49999999999999,
+                                                ),
+                                            )),
+                                            version: 1,
+                                        ),
+                                        (
+                                            value: Some((
+                                                pos: (
+                                                    x: 75.0,
+                                                    y: -37.5,
+                                                ),
+                                            )),
+                                            version: 1,
+                                        ),
+                                        (
+                                            value: Some((
+                                                pos: (
+                                                    x: 75.0,
+                                                    y: 37.5,
+                                                ),
+                                            )),
+                                            version: 1,
+                                        ),
+                                        (
+                                            value: Some((
+                                                pos: (
+                                                    x: -75.0,
+                                                    y: 37.5,
+                                                ),
+                                            )),
+                                            version: 1,
+                                        ),
+                                        (
+                                            value: Some((
+                                                pos: (
+                                                    x: -0.0000000000000006127829522130222,
+                                                    y: -0.00000000000000018840723252366853,
+                                                ),
+                                            )),
+                                            version: 1,
+                                        ),
+                                    ],
+                                    curves: [
+                                        (
+                                            value: None,
+                                            version: 0,
+                                        ),
+                                        (
+                                            value: Some((
+                                                kind: Line(
+                                                    a: (
+                                                        idx: 1,
+                                                        version: 1,
+                                                    ),
+                                                    b: (
+                                                        idx: 2,
+                                                        version: 1,
+                                                    ),
+                                                ),
+                                                construction: false,
+                                            )),
+                                            version: 1,
+                                        ),
+                                        (
+                                            value: Some((
+                                                kind: Line(
+                                                    a: (
+                                                        idx: 2,
+                                                        version: 1,
+                                                    ),
+                                                    b: (
+                                                        idx: 3,
+                                                        version: 1,
+                                                    ),
+                                                ),
+                                                construction: false,
+                                            )),
+                                            version: 1,
+                                        ),
+                                        (
+                                            value: Some((
+                                                kind: Line(
+                                                    a: (
+                                                        idx: 3,
+                                                        version: 1,
+                                                    ),
+                                                    b: (
+                                                        idx: 4,
+                                                        version: 1,
+                                                    ),
+                                                ),
+                                                construction: false,
+                                            )),
+                                            version: 1,
+                                        ),
+                                        (
+                                            value: Some((
+                                                kind: Line(
+                                                    a: (
+                                                        idx: 4,
+                                                        version: 1,
+                                                    ),
+                                                    b: (
+                                                        idx: 1,
+                                                        version: 1,
+                                                    ),
+                                                ),
+                                                construction: false,
+                                            )),
+                                            version: 1,
+                                        ),
+                                    ],
+                                    dimensions: [
+                                        (
+                                            value: None,
+                                            version: 0,
+                                        ),
+                                        (
+                                            value: Some((
+                                                kind: Aligned(
+                                                    a: (
+                                                        idx: 3,
+                                                        version: 1,
+                                                    ),
+                                                    b: (
+                                                        idx: 4,
+                                                        version: 1,
+                                                    ),
+                                                ),
+                                                value: 150.0,
+                                                offset: 50.838557604847544,
+                                                along: -3.6151980183389574,
+                                                driven: false,
+                                            )),
+                                            version: 1,
+                                        ),
+                                        (
+                                            value: Some((
+                                                kind: Aligned(
+                                                    a: (
+                                                        idx: 2,
+                                                        version: 1,
+                                                    ),
+                                                    b: (
+                                                        idx: 3,
+                                                        version: 1,
+                                                    ),
+                                                ),
+                                                value: 75.0,
+                                                offset: 35.48172400188638,
+                                                along: 18.437347668362875,
+                                                driven: false,
+                                            )),
+                                            version: 1,
+                                        ),
+                                    ],
+                                    constraints: [
+                                        (
+                                            value: None,
+                                            version: 0,
+                                        ),
+                                        (
+                                            value: Some(Center(Point((
+                                                idx: 5,
+                                                version: 1,
+                                            )), Point((
+                                                idx: 1,
+                                                version: 1,
+                                            )), Point((
+                                                idx: 3,
+                                                version: 1,
+                                            )))),
+                                            version: 1,
+                                        ),
+                                        (
+                                            value: Some(Perpendicular(Curve((
+                                                idx: 3,
+                                                version: 1,
+                                            )), Curve((
+                                                idx: 4,
+                                                version: 1,
+                                            )))),
+                                            version: 1,
+                                        ),
+                                        (
+                                            value: Some(Horizontal(Line(Curve((
+                                                idx: 3,
+                                                version: 1,
+                                            ))))),
+                                            version: 1,
+                                        ),
+                                        (
+                                            value: Some(Parallel(Curve((
+                                                idx: 4,
+                                                version: 1,
+                                            )), Curve((
+                                                idx: 2,
+                                                version: 1,
+                                            )))),
+                                            version: 1,
+                                        ),
+                                        (
+                                            value: Some(Parallel(Curve((
+                                                idx: 1,
+                                                version: 1,
+                                            )), Curve((
+                                                idx: 3,
+                                                version: 1,
+                                            )))),
+                                            version: 1,
+                                        ),
+                                        (
+                                            value: Some(Coincident(Point((
+                                                idx: 5,
+                                                version: 1,
+                                            )), Origin)),
+                                            version: 1,
+                                        ),
+                                    ],
+                                ),
+                            )),
+                        ),
+                        (
+                            id: ("2cf74ab5-02f6-4250-9705-edd0c154503a"),
+                            name: "Extrude 1",
+                            kind: Extrude((
+                                regions: [
+                                    (
+                                        sketch: ("6dc39ee9-9f0f-4aab-87cc-37f2d86ef9c5"),
+                                        curves: [
+                                            (
+                                                idx: 1,
+                                                version: 1,
+                                            ),
+                                            (
+                                                idx: 2,
+                                                version: 1,
+                                            ),
+                                            (
+                                                idx: 3,
+                                                version: 1,
+                                            ),
+                                            (
+                                                idx: 4,
+                                                version: 1,
+                                            ),
+                                        ],
+                                        seed: (
+                                            x: 25.0,
+                                            y: -12.5,
+                                        ),
+                                    ),
+                                ],
+                                sketches: [],
+                                faces: [],
+                                body: Solid,
+                                thin: (
+                                    thickness1: 5.0,
+                                    thickness1_expr: "5 mm",
+                                    thickness2: 0.0,
+                                    thickness2_expr: "0 mm",
+                                    flip_wall: false,
+                                    mid_plane: false,
+                                ),
+                                op: New,
+                                merge_all: false,
+                                merge_scope: [],
+                                end: Blind,
+                                depth: 50.0,
+                                depth_expr: "50 mm",
+                                up_to: None,
+                                offset: None,
+                                flip: false,
+                                symmetric: false,
+                                start_offset: None,
+                                direction: None,
+                                second: None,
+                            )),
+                        ),
+                        (
+                            id: ("ad52a6d2-6b85-4e97-9c8a-99e9f82e4ef0"),
+                            name: "Chamfer 1",
+                            kind: Chamfer((
+                                entities: [
+                                    Face((
+                                        part: (
+                                            feature: ("2cf74ab5-02f6-4250-9705-edd0c154503a"),
+                                            index: 0,
+                                        ),
+                                        face: (
+                                            op: "2cf74ab5-02f6-4250-9705-edd0c154503a",
+                                            origin: Side(
+                                                region: 13888608728508819867,
+                                                curve: 4294967300,
+                                            ),
+                                            split: 0,
+                                        ),
+                                        seed: (-75.0, 12.500000000000002, 16.666666666666664),
+                                    )),
+                                    Face((
+                                        part: (
+                                            feature: ("2cf74ab5-02f6-4250-9705-edd0c154503a"),
+                                            index: 0,
+                                        ),
+                                        face: (
+                                            op: "2cf74ab5-02f6-4250-9705-edd0c154503a",
+                                            origin: Side(
+                                                region: 13888608728508819867,
+                                                curve: 4294967298,
+                                            ),
+                                            split: 0,
+                                        ),
+                                        seed: (75.0, 12.5, 16.666666666666664),
+                                    )),
+                                ],
+                                measurement: Offset,
+                                kind: EqualDistance,
+                                distance: 10.0,
+                                distance_expr: "10 mm",
+                                distance2: 5.0,
+                                distance2_expr: "5 mm",
+                                angle: 45.0,
+                                angle_expr: "45 deg",
+                                flip: false,
+                                overrides: [],
+                                tangent_propagation: true,
+                            )),
+                        ),
+                        (
+                            id: ("fdc480de-1066-4908-8824-41e750514928"),
+                            name: "Fillet 1",
+                            kind: Fillet((
+                                kind: Edge,
+                                entities: [
+                                    Edge((
+                                        part: (
+                                            feature: ("2cf74ab5-02f6-4250-9705-edd0c154503a"),
+                                            index: 0,
+                                        ),
+                                        edge: (
+                                            faces: ((
+                                                op: "2cf74ab5-02f6-4250-9705-edd0c154503a",
+                                                origin: Cap(
+                                                    region: 13888608728508819867,
+                                                    end: true,
+                                                ),
+                                                split: 0,
+                                            ), (
+                                                op: "2cf74ab5-02f6-4250-9705-edd0c154503a",
+                                                origin: Side(
+                                                    region: 13888608728508819867,
+                                                    curve: 4294967297,
+                                                ),
+                                                split: 0,
+                                            )),
+                                            index: 0,
+                                        ),
+                                        seed: (0.0, -37.5, 50.0),
+                                    )),
+                                    Edge((
+                                        part: (
+                                            feature: ("2cf74ab5-02f6-4250-9705-edd0c154503a"),
+                                            index: 0,
+                                        ),
+                                        edge: (
+                                            faces: ((
+                                                op: "ad52a6d2-6b85-4e97-9c8a-99e9f82e4ef0",
+                                                origin: FromEdge(
+                                                    edge: 5663708533116560522,
+                                                ),
+                                                split: 0,
+                                            ), (
+                                                op: "ad52a6d2-6b85-4e97-9c8a-99e9f82e4ef0",
+                                                origin: FromEdge(
+                                                    edge: 17640811438944355032,
+                                                ),
+                                                split: 0,
+                                            )),
+                                            index: 0,
+                                        ),
+                                        seed: (-70.73223304703362, -31.767766952966358, 44.26776695296636),
+                                    )),
+                                    Edge((
+                                        part: (
+                                            feature: ("2cf74ab5-02f6-4250-9705-edd0c154503a"),
+                                            index: 0,
+                                        ),
+                                        edge: (
+                                            faces: ((
+                                                op: "ad52a6d2-6b85-4e97-9c8a-99e9f82e4ef0",
+                                                origin: FromEdge(
+                                                    edge: 14899388860129317982,
+                                                ),
+                                                split: 0,
+                                            ), (
+                                                op: "ad52a6d2-6b85-4e97-9c8a-99e9f82e4ef0",
+                                                origin: FromEdge(
+                                                    edge: 17047730389317915916,
+                                                ),
+                                                split: 0,
+                                            )),
+                                            index: 0,
+                                        ),
+                                        seed: (70.73223304703362, -31.767766952966365, 44.26776695296636),
+                                    )),
+                                ],
+                                side1: [],
+                                center: [],
+                                side2: [],
+                                rho: 0.5,
+                                magnitude: 0.5,
+                                measurement: Radius,
+                                control: Distance,
+                                size: 10.0,
+                                size_expr: "10 mm",
+                                tangent_propagation: true,
+                                allow_overflow: true,
+                                asymmetric: false,
+                                second: 5.0,
+                                second_expr: "5 mm",
+                                flip_asymmetric: false,
+                                variable: false,
+                                vertices: [],
+                                edge_points: [],
+                                smooth_transition: true,
+                                partial: false,
+                                partial_bound: Parameter,
+                                partial_first: 0.25,
+                                partial_first_expr: "0.25",
+                                partial_second: 0.75,
+                                partial_second_expr: "0.75",
+                                flip_partial: false,
+                            )),
+                        ),
+                    ],
+                ),
+            ),
+        ],
+        units: (
+            length: Millimeter,
+            mass: Kilogram,
+            decimals: 3,
+            angle_decimals: 3,
+        ),
+    ),
+)

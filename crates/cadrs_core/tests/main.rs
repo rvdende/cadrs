@@ -40,6 +40,7 @@ mod drawing_views;
 mod exchange;
 mod external_refs;
 mod feature_list;
+mod fillet_beside_chamfer;
 mod flat_drawing;
 mod flat_dxf;
 mod frame;
