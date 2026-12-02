@@ -1729,6 +1729,9 @@ model-pattern-axis = Asse della serie
 model-pattern-equal-spacing = Spaziatura uguale
 model-pattern-path = Percorso lungo cui ripetere
 model-pattern-tangent-to-curve = Tangente alla curva
+model-pattern-scale-instances = Scala le istanze
+model-pattern-scale = Scala dell'ultima
+model-pattern-scale-runs = Serie
 model-reapply-features = Riapplica feature
 model-mirror-plane = Piano di specchiatura
 

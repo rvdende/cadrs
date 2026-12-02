@@ -1,0 +1,4724 @@
+{
+ "format": "mitcad-freecad-dump",
+ "version": 4,
+ "freecad": "1.1.4",
+ "program_version": "1.1R20260928 (Git shallow)",
+ "file": "pd_multitransform.FCStd",
+ "label": "pd_multitransform",
+ "properties": {
+  "Comment": "",
+  "Company": "",
+  "CreatedBy": "",
+  "CreationDate": "2026-12-02T21:36:05+02:00",
+  "Id": "",
+  "Label": "pd_multitransform",
+  "LastModifiedBy": "",
+  "LastModifiedDate": "2026-12-02T21:36:05+02:00",
+  "License": "All rights reserved",
+  "LicenseURL": "https://en.wikipedia.org/wiki/All_rights_reserved",
+  "ShowHidden": false,
+  "TipName": "",
+  "Uid": "b6305b68-760b-49b3-9dc5-040e715be30c",
+  "UnitSystem": "Standard (mm, kg, s, \u00b0)",
+  "UseHasher": true
+ },
+ "objects": [
+  {
+   "name": "TwoLinear",
+   "label": "TwoLinear",
+   "type": "PartDesign::Body",
+   "id": 2469,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [],
+   "out_list": [
+    "Origin",
+    "TwoLinearBase",
+    "TwoLinearBaseSketch",
+    "TwoLinearHole",
+    "TwoLinearHoleSketch",
+    "TwoLinearHoles",
+    "TwoLinearHoles",
+    "TwoLinearHolesLinearPattern0",
+    "TwoLinearHolesLinearPattern1"
+   ],
+   "visible": true,
+   "group": [
+    "TwoLinearBaseSketch",
+    "TwoLinearBase",
+    "TwoLinearHoleSketch",
+    "TwoLinearHole",
+    "TwoLinearHolesLinearPattern0",
+    "TwoLinearHolesLinearPattern1",
+    "TwoLinearHoles"
+   ],
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Compound",
+    "valid": true,
+    "volume": 8623.008881569229,
+    "area": 4726.194671058467,
+    "length": 560.7964473723101,
+    "solids": 1,
+    "shells": 1,
+    "faces": 12,
+    "edges": 30,
+    "vertexes": 20,
+    "bound_box": [
+     0.0,
+     0.0,
+     0.0,
+     60.0,
+     30.0,
+     5.0
+    ],
+    "center": [
+     30.08743841589599,
+     15.087438415895996,
+     2.5
+    ],
+    "center_by": "volume",
+    "world_center": [
+     30.08743841589599,
+     15.087438415895996,
+     2.5
+    ],
+    "mesh_area": 4726.5224609375,
+    "mesh_volume": 8623.1591796875,
+    "source": "stored"
+   }
+  },
+  {
+   "name": "Origin",
+   "label": "Origin",
+   "type": "App::Origin",
+   "id": 2470,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "TwoLinear"
+   ],
+   "out_list": [
+    "Origin001",
+    "XY_Plane",
+    "XZ_Plane",
+    "X_Axis",
+    "YZ_Plane",
+    "Y_Axis",
+    "Z_Axis"
+   ],
+   "visible": true,
+   "group": [],
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "name": "X_Axis",
+   "label": "X-axis",
+   "type": "App::Line",
+   "id": 2471,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin",
+    "TwoLinearHolesLinearPattern0"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Edge",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 4e+100,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 0,
+    "bound_box": [
+     -1e+100,
+     0.0,
+     0.0,
+     1e+100,
+     0.0,
+     0.0
+    ],
+    "center": [
+     -6.373655913801268e+83,
+     0.0,
+     0.0
+    ],
+    "center_by": "length",
+    "world_center": [
+     -6.373655913801268e+83,
+     0.0,
+     0.0
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "Y_Axis",
+   "label": "Y-axis",
+   "type": "App::Line",
+   "id": 2472,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin",
+    "TwoLinearHolesLinearPattern1"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Edge",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 4e+100,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 0,
+    "bound_box": [
+     0.0,
+     -1e+100,
+     0.0,
+     0.0,
+     1e+100,
+     0.0
+    ],
+    "center": [
+     0.0,
+     -6.373655913801268e+83,
+     7.07617954654046e+67
+    ],
+    "center_by": "length",
+    "world_center": [
+     0.0,
+     -6.373655913801268e+83,
+     7.07617954654046e+67
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "Z_Axis",
+   "label": "Z-axis",
+   "type": "App::Line",
+   "id": 2473,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     -0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     -0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Edge",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 4e+100,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 0,
+    "bound_box": [
+     0.0,
+     0.0,
+     -1e+100,
+     0.0,
+     0.0,
+     1e+100
+    ],
+    "center": [
+     0.0,
+     -7.07617954654046e+67,
+     -6.373655913801268e+83
+    ],
+    "center_by": "length",
+    "world_center": [
+     0.0,
+     -7.07617954654046e+67,
+     -6.373655913801268e+83
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "XY_Plane",
+   "label": "XY-plane",
+   "type": "App::Plane",
+   "id": 2474,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin",
+    "TwoLinearBaseSketch"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Face",
+    "valid": true,
+    "volume": 0.0,
+    "area": 8e+100,
+    "length": 0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 1,
+    "edges": 0,
+    "vertexes": 0,
+    "bound_box": [
+     -1e+100,
+     -1e+100,
+     0.0,
+     1e+100,
+     1e+100,
+     0.0
+    ],
+    "center": [
+     -5e+99,
+     -5e+99,
+     0.0
+    ],
+    "center_by": "area",
+    "world_center": [
+     -5e+99,
+     -5e+99,
+     0.0
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "XZ_Plane",
+   "label": "XZ-plane",
+   "type": "App::Plane",
+   "id": 2475,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.7071067811865476,
+     0.0,
+     0.0,
+     0.7071067811865475
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.7071067811865476,
+     0.0,
+     0.0,
+     0.7071067811865475
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Face",
+    "valid": true,
+    "volume": 0.0,
+    "area": 8e+100,
+    "length": 0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 1,
+    "edges": 0,
+    "vertexes": 0,
+    "bound_box": [
+     -1e+100,
+     0.0,
+     -1e+100,
+     1e+100,
+     0.0,
+     1e+100
+    ],
+    "center": [
+     -5e+99,
+     -1.0783978666860256e+68,
+     -5e+99
+    ],
+    "center_by": "area",
+    "world_center": [
+     -5e+99,
+     -1.0783978666860256e+68,
+     -5e+99
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "YZ_Plane",
+   "label": "YZ-plane",
+   "type": "App::Plane",
+   "id": 2476,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Face",
+    "valid": true,
+    "volume": 0.0,
+    "area": 8e+100,
+    "length": 0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 1,
+    "edges": 0,
+    "vertexes": 0,
+    "bound_box": [
+     0.0,
+     -1e+100,
+     -1e+100,
+     0.0,
+     1e+100,
+     1e+100
+    ],
+    "center": [
+     -5.391989333430128e+67,
+     -5e+99,
+     -5e+99
+    ],
+    "center_by": "area",
+    "world_center": [
+     -5.391989333430128e+67,
+     -5e+99,
+     -5e+99
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "Origin001",
+   "label": "Origin001",
+   "type": "App::Point",
+   "id": 2477,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Vertex",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 0,
+    "vertexes": 1,
+    "bound_box": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "TwoLinearBaseSketch",
+   "label": "TwoLinearBaseSketch",
+   "type": "Sketcher::SketchObject",
+   "id": 2478,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "TwoLinear",
+    "TwoLinearBase"
+   ],
+   "out_list": [
+    "XY_Plane"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "AttacherEngine": {
+     "value": "Engine Plane",
+     "index": 1,
+     "values": [
+      "Engine 3D",
+      "Engine Plane",
+      "Engine Line",
+      "Engine Point"
+     ]
+    },
+    "MapMode": {
+     "value": "FlatFace",
+     "index": 5,
+     "values": [
+      "Deactivated",
+      "Translate",
+      "ObjectXY",
+      "ObjectXZ",
+      "ObjectYZ",
+      "FlatFace",
+      "TangentPlane",
+      "NormalToEdge",
+      "FrenetNB",
+      "FrenetTN",
+      "FrenetTB",
+      "Concentric",
+      "SectionOfRevolution",
+      "ThreePointsPlane",
+      "ThreePointsNormal",
+      "Folding",
+      "ObjectX",
+      "ObjectY",
+      "ObjectZ",
+      "AxisOfCurvature",
+      "Directrix1",
+      "Directrix2",
+      "Asymptote1",
+      "Asymptote2",
+      "Tangent",
+      "Normal",
+      "Binormal",
+      "TangentU",
+      "TangentV",
+      "TwoPointLine",
+      "IntersectionLine",
+      "ProximityLine",
+      "ObjectOrigin",
+      "Focus1",
+      "Focus2",
+      "OnEdge",
+      "CenterOfCurvature",
+      "CenterOfMass",
+      "IntersectionPoint",
+      "Vertex",
+      "ProximityPoint1",
+      "ProximityPoint2",
+      "AxisOfInertia1",
+      "AxisOfInertia2",
+      "AxisOfInertia3",
+      "InertialCS",
+      "FaceNormal",
+      "OZX",
+      "OZY",
+      "OXY",
+      "OXZ",
+      "OYZ",
+      "OYX",
+      "ParallelPlane",
+      "MidPoint"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Wire",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 180.0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 4,
+    "vertexes": 4,
+    "bound_box": [
+     0.0,
+     0.0,
+     0.0,
+     60.0,
+     30.0,
+     0.0
+    ],
+    "center": [
+     30.000000000000668,
+     15.00000000000059,
+     0.0
+    ],
+    "center_by": "length",
+    "world_center": [
+     30.000000000000668,
+     15.00000000000059,
+     0.0
+    ],
+    "source": "stored"
+   },
+   "sketch": {
+    "geometry": [
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "end": [
+        60.0,
+        0.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 60.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        60.0,
+        0.0,
+        0.0
+       ],
+       "end": [
+        60.0,
+        30.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 30.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        60.0,
+        30.0,
+        0.0
+       ],
+       "end": [
+        0.0,
+        30.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 60.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        0.0,
+        30.0,
+        0.0
+       ],
+       "end": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 30.0
+     }
+    ],
+    "constraints": [
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 0,
+      "first_pos": 2,
+      "second": 1,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 1,
+      "first_pos": 2,
+      "second": 2,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 2,
+      "first_pos": 2,
+      "second": 3,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 3,
+      "first_pos": 2,
+      "second": 0,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     }
+    ],
+    "external": [],
+    "solve": 0,
+    "solver_moves": 0.0
+   }
+  },
+  {
+   "name": "TwoLinearBase",
+   "label": "TwoLinearBase",
+   "type": "PartDesign::Pad",
+   "id": 2479,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "TwoLinear",
+    "TwoLinearHole",
+    "TwoLinearHoleSketch"
+   ],
+   "out_list": [
+    "TwoLinearBaseSketch"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "SideType": {
+     "value": "One side",
+     "index": 0,
+     "values": [
+      "One side",
+      "Two sides",
+      "Symmetric"
+     ]
+    },
+    "Type": {
+     "value": "Length",
+     "index": 0,
+     "values": [
+      "Length",
+      "UpToLast",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    },
+    "Type2": {
+     "value": "Length",
+     "index": 0,
+     "values": [
+      "Length",
+      "UpToLast",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "volume": 9000.0,
+    "area": 4500.0,
+    "length": 380.0,
+    "solids": 1,
+    "shells": 1,
+    "faces": 6,
+    "edges": 12,
+    "vertexes": 8,
+    "bound_box": [
+     0.0,
+     0.0,
+     0.0,
+     60.0,
+     30.0,
+     5.0
+    ],
+    "center": [
+     30.0,
+     15.0,
+     2.5
+    ],
+    "center_by": "volume",
+    "world_center": [
+     30.0,
+     15.0,
+     2.5
+    ],
+    "mesh_area": 4500.0,
+    "mesh_volume": 9000.0,
+    "source": "stored"
+   }
+  },
+  {
+   "name": "TwoLinearHoleSketch",
+   "label": "TwoLinearHoleSketch",
+   "type": "Sketcher::SketchObject",
+   "id": 2480,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "TwoLinear",
+    "TwoLinearHole"
+   ],
+   "out_list": [
+    "TwoLinearBase"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "AttacherEngine": {
+     "value": "Engine Plane",
+     "index": 1,
+     "values": [
+      "Engine 3D",
+      "Engine Plane",
+      "Engine Line",
+      "Engine Point"
+     ]
+    },
+    "MapMode": {
+     "value": "FlatFace",
+     "index": 5,
+     "values": [
+      "Deactivated",
+      "Translate",
+      "ObjectXY",
+      "ObjectXZ",
+      "ObjectYZ",
+      "FlatFace",
+      "TangentPlane",
+      "NormalToEdge",
+      "FrenetNB",
+      "FrenetTN",
+      "FrenetTB",
+      "Concentric",
+      "SectionOfRevolution",
+      "ThreePointsPlane",
+      "ThreePointsNormal",
+      "Folding",
+      "ObjectX",
+      "ObjectY",
+      "ObjectZ",
+      "AxisOfCurvature",
+      "Directrix1",
+      "Directrix2",
+      "Asymptote1",
+      "Asymptote2",
+      "Tangent",
+      "Normal",
+      "Binormal",
+      "TangentU",
+      "TangentV",
+      "TwoPointLine",
+      "IntersectionLine",
+      "ProximityLine",
+      "ObjectOrigin",
+      "Focus1",
+      "Focus2",
+      "OnEdge",
+      "CenterOfCurvature",
+      "CenterOfMass",
+      "IntersectionPoint",
+      "Vertex",
+      "ProximityPoint1",
+      "ProximityPoint2",
+      "AxisOfInertia1",
+      "AxisOfInertia2",
+      "AxisOfInertia3",
+      "InertialCS",
+      "FaceNormal",
+      "OZX",
+      "OZY",
+      "OXY",
+      "OXZ",
+      "OYZ",
+      "OYX",
+      "ParallelPlane",
+      "MidPoint"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Wire",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 12.566370614359172,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 1,
+    "bound_box": [
+     6.0,
+     6.0,
+     5.0,
+     10.0,
+     10.0,
+     5.0
+    ],
+    "center": [
+     7.999999999999916,
+     7.999999999999894,
+     4.999999999999892
+    ],
+    "center_by": "length",
+    "world_center": [
+     7.999999999999916,
+     7.999999999999894,
+     4.999999999999892
+    ],
+    "source": "stored"
+   },
+   "sketch": {
+    "geometry": [
+     {
+      "type": "Part::GeomCircle",
+      "construction": false,
+      "points": {
+       "start": [
+        10.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        10.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        8.0,
+        8.0,
+        0.0
+       ]
+      },
+      "radius": 2.0,
+      "length": 12.566370614359172
+     }
+    ],
+    "constraints": [],
+    "external": [],
+    "solve": 0,
+    "solver_moves": 0.0
+   }
+  },
+  {
+   "name": "TwoLinearHole",
+   "label": "TwoLinearHole",
+   "type": "PartDesign::Pocket",
+   "id": 2481,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "TwoLinear",
+    "TwoLinearHoles",
+    "TwoLinearHoles"
+   ],
+   "out_list": [
+    "TwoLinearBase",
+    "TwoLinearHoleSketch"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "SideType": {
+     "value": "One side",
+     "index": 0,
+     "values": [
+      "One side",
+      "Two sides",
+      "Symmetric"
+     ]
+    },
+    "Type": {
+     "value": "ThroughAll",
+     "index": 1,
+     "values": [
+      "Length",
+      "ThroughAll",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    },
+    "Type2": {
+     "value": "Length",
+     "index": 0,
+     "values": [
+      "Length",
+      "ThroughAll",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Compound",
+    "valid": true,
+    "volume": 8937.168146928205,
+    "area": 4537.699111843078,
+    "length": 410.1327412287184,
+    "solids": 1,
+    "shells": 1,
+    "faces": 7,
+    "edges": 15,
+    "vertexes": 10,
+    "bound_box": [
+     0.0,
+     0.0,
+     0.0,
+     60.0,
+     30.0,
+     5.0
+    ],
+    "center": [
+     30.154668765861217,
+     15.049212789137657,
+     2.5000000000000004
+    ],
+    "center_by": "volume",
+    "world_center": [
+     30.154668765861217,
+     15.049212789137657,
+     2.5000000000000004
+    ],
+    "mesh_area": 4537.75634765625,
+    "mesh_volume": 8937.1962890625,
+    "source": "stored"
+   }
+  },
+  {
+   "name": "TwoLinearHoles",
+   "label": "TwoLinearHoles",
+   "type": "PartDesign::MultiTransform",
+   "id": 2482,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "TwoLinear",
+    "TwoLinear"
+   ],
+   "out_list": [
+    "TwoLinearHole",
+    "TwoLinearHole",
+    "TwoLinearHolesLinearPattern0",
+    "TwoLinearHolesLinearPattern1"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "TransformMode": {
+     "value": "Features",
+     "index": 0,
+     "values": [
+      "Features",
+      "Whole shape"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Compound",
+    "valid": true,
+    "volume": 8623.008881569229,
+    "area": 4726.194671058467,
+    "length": 560.7964473723101,
+    "solids": 1,
+    "shells": 1,
+    "faces": 12,
+    "edges": 30,
+    "vertexes": 20,
+    "bound_box": [
+     0.0,
+     0.0,
+     0.0,
+     60.0,
+     30.0,
+     5.0
+    ],
+    "center": [
+     30.08743841589599,
+     15.087438415895996,
+     2.5
+    ],
+    "center_by": "volume",
+    "world_center": [
+     30.08743841589599,
+     15.087438415895996,
+     2.5
+    ],
+    "mesh_area": 4726.5224609375,
+    "mesh_volume": 8623.1591796875,
+    "source": "stored"
+   }
+  },
+  {
+   "name": "TwoLinearHolesLinearPattern0",
+   "label": "TwoLinearHolesLinearPattern0",
+   "type": "PartDesign::LinearPattern",
+   "id": 2483,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "TwoLinear",
+    "TwoLinearHoles"
+   ],
+   "out_list": [
+    "X_Axis"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "Mode": {
+     "value": "Extent",
+     "index": 0,
+     "values": [
+      "Extent",
+      "Spacing"
+     ]
+    },
+    "Mode2": {
+     "value": "Extent",
+     "index": 0,
+     "values": [
+      "Extent",
+      "Spacing"
+     ]
+    },
+    "TransformMode": {
+     "value": "Features",
+     "index": 0,
+     "values": [
+      "Features",
+      "Whole shape"
+     ]
+    }
+   },
+   "shape": {
+    "null": true,
+    "source": "object"
+   }
+  },
+  {
+   "name": "TwoLinearHolesLinearPattern1",
+   "label": "TwoLinearHolesLinearPattern1",
+   "type": "PartDesign::LinearPattern",
+   "id": 2484,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "TwoLinear",
+    "TwoLinearHoles"
+   ],
+   "out_list": [
+    "Y_Axis"
+   ],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "Mode": {
+     "value": "Extent",
+     "index": 0,
+     "values": [
+      "Extent",
+      "Spacing"
+     ]
+    },
+    "Mode2": {
+     "value": "Extent",
+     "index": 0,
+     "values": [
+      "Extent",
+      "Spacing"
+     ]
+    },
+    "TransformMode": {
+     "value": "Features",
+     "index": 0,
+     "values": [
+      "Features",
+      "Whole shape"
+     ]
+    }
+   },
+   "shape": {
+    "null": true,
+    "source": "object"
+   }
+  },
+  {
+   "name": "TwoMirrors",
+   "label": "TwoMirrors",
+   "type": "PartDesign::Body",
+   "id": 2485,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [],
+   "out_list": [
+    "Origin002",
+    "TwoMirrorsBase",
+    "TwoMirrorsBaseSketch",
+    "TwoMirrorsBoss",
+    "TwoMirrorsBossSketch",
+    "TwoMirrorsBosses",
+    "TwoMirrorsBosses",
+    "TwoMirrorsBossesMirrored0",
+    "TwoMirrorsBossesMirrored1"
+   ],
+   "visible": true,
+   "group": [
+    "TwoMirrorsBaseSketch",
+    "TwoMirrorsBase",
+    "TwoMirrorsBossSketch",
+    "TwoMirrorsBoss",
+    "TwoMirrorsBossesMirrored0",
+    "TwoMirrorsBossesMirrored1",
+    "TwoMirrorsBosses"
+   ],
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Compound",
+    "valid": true,
+    "volume": 6452.38934211693,
+    "area": 3401.5928947446196,
+    "length": 466.79644737231,
+    "solids": 1,
+    "shells": 1,
+    "faces": 14,
+    "edges": 24,
+    "vertexes": 16,
+    "bound_box": [
+     -20.0,
+     -15.0,
+     0.0,
+     20.0,
+     15.0,
+     9.0
+    ],
+    "center": [
+     -6.166768787934146e-17,
+     -2.4667075151736585e-16,
+     2.8155035958909274
+    ],
+    "center_by": "volume",
+    "world_center": [
+     -6.166768787934146e-17,
+     -2.4667075151736585e-16,
+     2.8155035958909274
+    ],
+    "mesh_area": 3401.463134765625,
+    "mesh_volume": 6452.27001953125,
+    "source": "stored"
+   }
+  },
+  {
+   "name": "Origin002",
+   "label": "Origin004",
+   "type": "App::Origin",
+   "id": 2486,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "TwoMirrors"
+   ],
+   "out_list": [
+    "Origin003",
+    "XY_Plane001",
+    "XZ_Plane001",
+    "X_Axis001",
+    "YZ_Plane001",
+    "Y_Axis001",
+    "Z_Axis001"
+   ],
+   "visible": true,
+   "group": [],
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "name": "X_Axis001",
+   "label": "X-axis001",
+   "type": "App::Line",
+   "id": 2487,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin002"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Edge",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 4e+100,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 0,
+    "bound_box": [
+     -1e+100,
+     0.0,
+     0.0,
+     1e+100,
+     0.0,
+     0.0
+    ],
+    "center": [
+     -6.373655913801268e+83,
+     0.0,
+     0.0
+    ],
+    "center_by": "length",
+    "world_center": [
+     -6.373655913801268e+83,
+     0.0,
+     0.0
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "Y_Axis001",
+   "label": "Y-axis001",
+   "type": "App::Line",
+   "id": 2488,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin002"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Edge",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 4e+100,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 0,
+    "bound_box": [
+     0.0,
+     -1e+100,
+     0.0,
+     0.0,
+     1e+100,
+     0.0
+    ],
+    "center": [
+     0.0,
+     -6.373655913801268e+83,
+     7.07617954654046e+67
+    ],
+    "center_by": "length",
+    "world_center": [
+     0.0,
+     -6.373655913801268e+83,
+     7.07617954654046e+67
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "Z_Axis001",
+   "label": "Z-axis001",
+   "type": "App::Line",
+   "id": 2489,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin002"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     -0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     -0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Edge",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 4e+100,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 0,
+    "bound_box": [
+     0.0,
+     0.0,
+     -1e+100,
+     0.0,
+     0.0,
+     1e+100
+    ],
+    "center": [
+     0.0,
+     -7.07617954654046e+67,
+     -6.373655913801268e+83
+    ],
+    "center_by": "length",
+    "world_center": [
+     0.0,
+     -7.07617954654046e+67,
+     -6.373655913801268e+83
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "XY_Plane001",
+   "label": "XY-plane001",
+   "type": "App::Plane",
+   "id": 2490,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin002",
+    "TwoMirrorsBaseSketch"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Face",
+    "valid": true,
+    "volume": 0.0,
+    "area": 8e+100,
+    "length": 0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 1,
+    "edges": 0,
+    "vertexes": 0,
+    "bound_box": [
+     -1e+100,
+     -1e+100,
+     0.0,
+     1e+100,
+     1e+100,
+     0.0
+    ],
+    "center": [
+     -5e+99,
+     -5e+99,
+     0.0
+    ],
+    "center_by": "area",
+    "world_center": [
+     -5e+99,
+     -5e+99,
+     0.0
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "XZ_Plane001",
+   "label": "XZ-plane001",
+   "type": "App::Plane",
+   "id": 2491,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin002",
+    "TwoMirrorsBossesMirrored1"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.7071067811865476,
+     0.0,
+     0.0,
+     0.7071067811865475
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.7071067811865476,
+     0.0,
+     0.0,
+     0.7071067811865475
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Face",
+    "valid": true,
+    "volume": 0.0,
+    "area": 8e+100,
+    "length": 0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 1,
+    "edges": 0,
+    "vertexes": 0,
+    "bound_box": [
+     -1e+100,
+     0.0,
+     -1e+100,
+     1e+100,
+     0.0,
+     1e+100
+    ],
+    "center": [
+     -5e+99,
+     -1.0783978666860256e+68,
+     -5e+99
+    ],
+    "center_by": "area",
+    "world_center": [
+     -5e+99,
+     -1.0783978666860256e+68,
+     -5e+99
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "YZ_Plane001",
+   "label": "YZ-plane001",
+   "type": "App::Plane",
+   "id": 2492,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin002",
+    "TwoMirrorsBossesMirrored0"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Face",
+    "valid": true,
+    "volume": 0.0,
+    "area": 8e+100,
+    "length": 0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 1,
+    "edges": 0,
+    "vertexes": 0,
+    "bound_box": [
+     0.0,
+     -1e+100,
+     -1e+100,
+     0.0,
+     1e+100,
+     1e+100
+    ],
+    "center": [
+     -5.391989333430128e+67,
+     -5e+99,
+     -5e+99
+    ],
+    "center_by": "area",
+    "world_center": [
+     -5.391989333430128e+67,
+     -5e+99,
+     -5e+99
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "Origin003",
+   "label": "Origin003",
+   "type": "App::Point",
+   "id": 2493,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin002"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Vertex",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 0,
+    "vertexes": 1,
+    "bound_box": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "TwoMirrorsBaseSketch",
+   "label": "TwoMirrorsBaseSketch",
+   "type": "Sketcher::SketchObject",
+   "id": 2494,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "TwoMirrors",
+    "TwoMirrorsBase"
+   ],
+   "out_list": [
+    "XY_Plane001"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "AttacherEngine": {
+     "value": "Engine Plane",
+     "index": 1,
+     "values": [
+      "Engine 3D",
+      "Engine Plane",
+      "Engine Line",
+      "Engine Point"
+     ]
+    },
+    "MapMode": {
+     "value": "FlatFace",
+     "index": 5,
+     "values": [
+      "Deactivated",
+      "Translate",
+      "ObjectXY",
+      "ObjectXZ",
+      "ObjectYZ",
+      "FlatFace",
+      "TangentPlane",
+      "NormalToEdge",
+      "FrenetNB",
+      "FrenetTN",
+      "FrenetTB",
+      "Concentric",
+      "SectionOfRevolution",
+      "ThreePointsPlane",
+      "ThreePointsNormal",
+      "Folding",
+      "ObjectX",
+      "ObjectY",
+      "ObjectZ",
+      "AxisOfCurvature",
+      "Directrix1",
+      "Directrix2",
+      "Asymptote1",
+      "Asymptote2",
+      "Tangent",
+      "Normal",
+      "Binormal",
+      "TangentU",
+      "TangentV",
+      "TwoPointLine",
+      "IntersectionLine",
+      "ProximityLine",
+      "ObjectOrigin",
+      "Focus1",
+      "Focus2",
+      "OnEdge",
+      "CenterOfCurvature",
+      "CenterOfMass",
+      "IntersectionPoint",
+      "Vertex",
+      "ProximityPoint1",
+      "ProximityPoint2",
+      "AxisOfInertia1",
+      "AxisOfInertia2",
+      "AxisOfInertia3",
+      "InertialCS",
+      "FaceNormal",
+      "OZX",
+      "OZY",
+      "OXY",
+      "OXZ",
+      "OYZ",
+      "OYX",
+      "ParallelPlane",
+      "MidPoint"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Wire",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 140.0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 4,
+    "vertexes": 4,
+    "bound_box": [
+     -20.0,
+     -15.0,
+     0.0,
+     20.0,
+     15.0,
+     0.0
+    ],
+    "center": [
+     0.0,
+     2.5941550495036024e-16,
+     0.0
+    ],
+    "center_by": "length",
+    "world_center": [
+     0.0,
+     2.5941550495036024e-16,
+     0.0
+    ],
+    "source": "stored"
+   },
+   "sketch": {
+    "geometry": [
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        -20.0,
+        -15.0,
+        0.0
+       ],
+       "end": [
+        20.0,
+        -15.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 40.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        20.0,
+        -15.0,
+        0.0
+       ],
+       "end": [
+        20.0,
+        15.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 30.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        20.0,
+        15.0,
+        0.0
+       ],
+       "end": [
+        -20.0,
+        15.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 40.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        -20.0,
+        15.0,
+        0.0
+       ],
+       "end": [
+        -20.0,
+        -15.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 30.0
+     }
+    ],
+    "constraints": [
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 0,
+      "first_pos": 2,
+      "second": 1,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 1,
+      "first_pos": 2,
+      "second": 2,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 2,
+      "first_pos": 2,
+      "second": 3,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 3,
+      "first_pos": 2,
+      "second": 0,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     }
+    ],
+    "external": [],
+    "solve": 0,
+    "solver_moves": 0.0
+   }
+  },
+  {
+   "name": "TwoMirrorsBase",
+   "label": "TwoMirrorsBase",
+   "type": "PartDesign::Pad",
+   "id": 2495,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "TwoMirrors",
+    "TwoMirrorsBoss",
+    "TwoMirrorsBossSketch"
+   ],
+   "out_list": [
+    "TwoMirrorsBaseSketch"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "SideType": {
+     "value": "One side",
+     "index": 0,
+     "values": [
+      "One side",
+      "Two sides",
+      "Symmetric"
+     ]
+    },
+    "Type": {
+     "value": "Length",
+     "index": 0,
+     "values": [
+      "Length",
+      "UpToLast",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    },
+    "Type2": {
+     "value": "Length",
+     "index": 0,
+     "values": [
+      "Length",
+      "UpToLast",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "volume": 6000.0,
+    "area": 3099.9999999999995,
+    "length": 300.0,
+    "solids": 1,
+    "shells": 1,
+    "faces": 6,
+    "edges": 12,
+    "vertexes": 8,
+    "bound_box": [
+     -20.0,
+     -15.0,
+     0.0,
+     20.0,
+     15.0,
+     5.0
+    ],
+    "center": [
+     2.4980018054066023e-17,
+     5.023759186428834e-17,
+     2.5
+    ],
+    "center_by": "volume",
+    "world_center": [
+     2.4980018054066023e-17,
+     5.023759186428834e-17,
+     2.5
+    ],
+    "mesh_area": 3100.0,
+    "mesh_volume": 6000.0,
+    "source": "stored"
+   }
+  },
+  {
+   "name": "TwoMirrorsBossSketch",
+   "label": "TwoMirrorsBossSketch",
+   "type": "Sketcher::SketchObject",
+   "id": 2496,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "TwoMirrors",
+    "TwoMirrorsBoss"
+   ],
+   "out_list": [
+    "TwoMirrorsBase"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "AttacherEngine": {
+     "value": "Engine Plane",
+     "index": 1,
+     "values": [
+      "Engine 3D",
+      "Engine Plane",
+      "Engine Line",
+      "Engine Point"
+     ]
+    },
+    "MapMode": {
+     "value": "FlatFace",
+     "index": 5,
+     "values": [
+      "Deactivated",
+      "Translate",
+      "ObjectXY",
+      "ObjectXZ",
+      "ObjectYZ",
+      "FlatFace",
+      "TangentPlane",
+      "NormalToEdge",
+      "FrenetNB",
+      "FrenetTN",
+      "FrenetTB",
+      "Concentric",
+      "SectionOfRevolution",
+      "ThreePointsPlane",
+      "ThreePointsNormal",
+      "Folding",
+      "ObjectX",
+      "ObjectY",
+      "ObjectZ",
+      "AxisOfCurvature",
+      "Directrix1",
+      "Directrix2",
+      "Asymptote1",
+      "Asymptote2",
+      "Tangent",
+      "Normal",
+      "Binormal",
+      "TangentU",
+      "TangentV",
+      "TwoPointLine",
+      "IntersectionLine",
+      "ProximityLine",
+      "ObjectOrigin",
+      "Focus1",
+      "Focus2",
+      "OnEdge",
+      "CenterOfCurvature",
+      "CenterOfMass",
+      "IntersectionPoint",
+      "Vertex",
+      "ProximityPoint1",
+      "ProximityPoint2",
+      "AxisOfInertia1",
+      "AxisOfInertia2",
+      "AxisOfInertia3",
+      "InertialCS",
+      "FaceNormal",
+      "OZX",
+      "OZY",
+      "OXY",
+      "OXZ",
+      "OYZ",
+      "OYX",
+      "ParallelPlane",
+      "MidPoint"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Wire",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 18.84955592153876,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 1,
+    "bound_box": [
+     7.0,
+     3.0,
+     5.0,
+     13.0,
+     9.0,
+     5.0
+    ],
+    "center": [
+     10.0000000000001,
+     6.000000000000099,
+     5.000000000000035
+    ],
+    "center_by": "length",
+    "world_center": [
+     10.0000000000001,
+     6.000000000000099,
+     5.000000000000035
+    ],
+    "source": "stored"
+   },
+   "sketch": {
+    "geometry": [
+     {
+      "type": "Part::GeomCircle",
+      "construction": false,
+      "points": {
+       "start": [
+        13.0,
+        6.0,
+        0.0
+       ],
+       "end": [
+        13.0,
+        6.0,
+        0.0
+       ],
+       "mid": [
+        10.0,
+        6.0,
+        0.0
+       ]
+      },
+      "radius": 3.0,
+      "length": 18.84955592153876
+     }
+    ],
+    "constraints": [],
+    "external": [],
+    "solve": 0,
+    "solver_moves": 0.0
+   }
+  },
+  {
+   "name": "TwoMirrorsBoss",
+   "label": "TwoMirrorsBoss",
+   "type": "PartDesign::Pad",
+   "id": 2497,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "TwoMirrors",
+    "TwoMirrorsBosses",
+    "TwoMirrorsBosses"
+   ],
+   "out_list": [
+    "TwoMirrorsBase",
+    "TwoMirrorsBossSketch"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "SideType": {
+     "value": "One side",
+     "index": 0,
+     "values": [
+      "One side",
+      "Two sides",
+      "Symmetric"
+     ]
+    },
+    "Type": {
+     "value": "Length",
+     "index": 0,
+     "values": [
+      "Length",
+      "UpToLast",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    },
+    "Type2": {
+     "value": "Length",
+     "index": 0,
+     "values": [
+      "Length",
+      "UpToLast",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Compound",
+    "valid": true,
+    "volume": 6113.097335529233,
+    "area": 3175.398223686155,
+    "length": 341.6991118430775,
+    "solids": 1,
+    "shells": 1,
+    "faces": 8,
+    "edges": 15,
+    "vertexes": 10,
+    "bound_box": [
+     -20.0,
+     -15.0,
+     0.0,
+     20.0,
+     15.0,
+     9.0
+    ],
+    "center": [
+     0.18500823612264738,
+     0.11100494167358935,
+     2.5832537062551917
+    ],
+    "center_by": "volume",
+    "world_center": [
+     0.18500823612264738,
+     0.11100494167358935,
+     2.5832537062551917
+    ],
+    "mesh_area": 3175.364990234375,
+    "mesh_volume": 6113.06689453125,
+    "source": "stored"
+   }
+  },
+  {
+   "name": "TwoMirrorsBosses",
+   "label": "TwoMirrorsBosses",
+   "type": "PartDesign::MultiTransform",
+   "id": 2498,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "TwoMirrors",
+    "TwoMirrors"
+   ],
+   "out_list": [
+    "TwoMirrorsBoss",
+    "TwoMirrorsBoss",
+    "TwoMirrorsBossesMirrored0",
+    "TwoMirrorsBossesMirrored1"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "TransformMode": {
+     "value": "Features",
+     "index": 0,
+     "values": [
+      "Features",
+      "Whole shape"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Compound",
+    "valid": true,
+    "volume": 6452.38934211693,
+    "area": 3401.5928947446196,
+    "length": 466.79644737231,
+    "solids": 1,
+    "shells": 1,
+    "faces": 14,
+    "edges": 24,
+    "vertexes": 16,
+    "bound_box": [
+     -20.0,
+     -15.0,
+     0.0,
+     20.0,
+     15.0,
+     9.0
+    ],
+    "center": [
+     -6.166768787934146e-17,
+     -2.4667075151736585e-16,
+     2.8155035958909274
+    ],
+    "center_by": "volume",
+    "world_center": [
+     -6.166768787934146e-17,
+     -2.4667075151736585e-16,
+     2.8155035958909274
+    ],
+    "mesh_area": 3401.463134765625,
+    "mesh_volume": 6452.27001953125,
+    "source": "stored"
+   }
+  },
+  {
+   "name": "TwoMirrorsBossesMirrored0",
+   "label": "TwoMirrorsBossesMirrored0",
+   "type": "PartDesign::Mirrored",
+   "id": 2499,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "TwoMirrors",
+    "TwoMirrorsBosses"
+   ],
+   "out_list": [
+    "YZ_Plane001"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "TransformMode": {
+     "value": "Features",
+     "index": 0,
+     "values": [
+      "Features",
+      "Whole shape"
+     ]
+    }
+   },
+   "shape": {
+    "null": true,
+    "source": "object"
+   }
+  },
+  {
+   "name": "TwoMirrorsBossesMirrored1",
+   "label": "TwoMirrorsBossesMirrored1",
+   "type": "PartDesign::Mirrored",
+   "id": 2500,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "TwoMirrors",
+    "TwoMirrorsBosses"
+   ],
+   "out_list": [
+    "XZ_Plane001"
+   ],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "TransformMode": {
+     "value": "Features",
+     "index": 0,
+     "values": [
+      "Features",
+      "Whole shape"
+     ]
+    }
+   },
+   "shape": {
+    "null": true,
+    "source": "object"
+   }
+  },
+  {
+   "name": "OnePolar",
+   "label": "OnePolar",
+   "type": "PartDesign::Body",
+   "id": 2501,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [],
+   "out_list": [
+    "OnePolarAxis",
+    "OnePolarDisk",
+    "OnePolarHole",
+    "OnePolarHoleSketch",
+    "OnePolarHoles",
+    "OnePolarHoles",
+    "OnePolarHolesPolarPattern0",
+    "OnePolarSketch",
+    "Origin004"
+   ],
+   "visible": true,
+   "group": [
+    "OnePolarSketch",
+    "OnePolarDisk",
+    "OnePolarHoleSketch",
+    "OnePolarHole",
+    "OnePolarAxis",
+    "OnePolarHolesPolarPattern0",
+    "OnePolarHoles"
+   ],
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Compound",
+    "valid": true,
+    "volume": 7162.831250184729,
+    "area": 3518.583772020569,
+    "length": 412.9911184307753,
+    "solids": 1,
+    "shells": 1,
+    "faces": 8,
+    "edges": 18,
+    "vertexes": 12,
+    "bound_box": [
+     -20.0,
+     40.0,
+     -1.7763568394002505e-15,
+     20.0,
+     80.0,
+     6.000000000000002
+    ],
+    "center": [
+     -1.805414275325879e-15,
+     59.999999999999986,
+     2.9999999999999982
+    ],
+    "center_by": "volume",
+    "world_center": [
+     -1.805414275325879e-15,
+     59.999999999999986,
+     2.9999999999999982
+    ],
+    "mesh_area": 3517.35302734375,
+    "mesh_volume": 7159.85009765625,
+    "source": "stored"
+   },
+   "restored_differs": true
+  },
+  {
+   "name": "Origin004",
+   "label": "Origin007",
+   "type": "App::Origin",
+   "id": 2502,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "OnePolar"
+   ],
+   "out_list": [
+    "Origin005",
+    "XY_Plane002",
+    "XZ_Plane002",
+    "X_Axis002",
+    "YZ_Plane002",
+    "Y_Axis002",
+    "Z_Axis002"
+   ],
+   "visible": true,
+   "group": [],
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "name": "X_Axis002",
+   "label": "X-axis002",
+   "type": "App::Line",
+   "id": 2503,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin004"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Edge",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 4e+100,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 0,
+    "bound_box": [
+     -1e+100,
+     0.0,
+     0.0,
+     1e+100,
+     0.0,
+     0.0
+    ],
+    "center": [
+     -6.373655913801268e+83,
+     0.0,
+     0.0
+    ],
+    "center_by": "length",
+    "world_center": [
+     -6.373655913801268e+83,
+     0.0,
+     0.0
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "Y_Axis002",
+   "label": "Y-axis002",
+   "type": "App::Line",
+   "id": 2504,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin004"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Edge",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 4e+100,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 0,
+    "bound_box": [
+     0.0,
+     -1e+100,
+     0.0,
+     0.0,
+     1e+100,
+     0.0
+    ],
+    "center": [
+     0.0,
+     -6.373655913801268e+83,
+     7.07617954654046e+67
+    ],
+    "center_by": "length",
+    "world_center": [
+     0.0,
+     -6.373655913801268e+83,
+     7.07617954654046e+67
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "Z_Axis002",
+   "label": "Z-axis002",
+   "type": "App::Line",
+   "id": 2505,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin004"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     -0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     -0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Edge",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 4e+100,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 0,
+    "bound_box": [
+     0.0,
+     0.0,
+     -1e+100,
+     0.0,
+     0.0,
+     1e+100
+    ],
+    "center": [
+     0.0,
+     -7.07617954654046e+67,
+     -6.373655913801268e+83
+    ],
+    "center_by": "length",
+    "world_center": [
+     0.0,
+     -7.07617954654046e+67,
+     -6.373655913801268e+83
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "XY_Plane002",
+   "label": "XY-plane002",
+   "type": "App::Plane",
+   "id": 2506,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "OnePolarSketch",
+    "Origin004"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Face",
+    "valid": true,
+    "volume": 0.0,
+    "area": 8e+100,
+    "length": 0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 1,
+    "edges": 0,
+    "vertexes": 0,
+    "bound_box": [
+     -1e+100,
+     -1e+100,
+     0.0,
+     1e+100,
+     1e+100,
+     0.0
+    ],
+    "center": [
+     -5e+99,
+     -5e+99,
+     0.0
+    ],
+    "center_by": "area",
+    "world_center": [
+     -5e+99,
+     -5e+99,
+     0.0
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "XZ_Plane002",
+   "label": "XZ-plane002",
+   "type": "App::Plane",
+   "id": 2507,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin004"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.7071067811865476,
+     0.0,
+     0.0,
+     0.7071067811865475
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.7071067811865476,
+     0.0,
+     0.0,
+     0.7071067811865475
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Face",
+    "valid": true,
+    "volume": 0.0,
+    "area": 8e+100,
+    "length": 0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 1,
+    "edges": 0,
+    "vertexes": 0,
+    "bound_box": [
+     -1e+100,
+     0.0,
+     -1e+100,
+     1e+100,
+     0.0,
+     1e+100
+    ],
+    "center": [
+     -5e+99,
+     -1.0783978666860256e+68,
+     -5e+99
+    ],
+    "center_by": "area",
+    "world_center": [
+     -5e+99,
+     -1.0783978666860256e+68,
+     -5e+99
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "YZ_Plane002",
+   "label": "YZ-plane002",
+   "type": "App::Plane",
+   "id": 2508,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin004"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Face",
+    "valid": true,
+    "volume": 0.0,
+    "area": 8e+100,
+    "length": 0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 1,
+    "edges": 0,
+    "vertexes": 0,
+    "bound_box": [
+     0.0,
+     -1e+100,
+     -1e+100,
+     0.0,
+     1e+100,
+     1e+100
+    ],
+    "center": [
+     -5.391989333430128e+67,
+     -5e+99,
+     -5e+99
+    ],
+    "center_by": "area",
+    "world_center": [
+     -5.391989333430128e+67,
+     -5e+99,
+     -5e+99
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "Origin005",
+   "label": "Origin006",
+   "type": "App::Point",
+   "id": 2509,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin004"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Vertex",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 0,
+    "vertexes": 1,
+    "bound_box": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "OnePolarSketch",
+   "label": "OnePolarSketch",
+   "type": "Sketcher::SketchObject",
+   "id": 2510,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "OnePolar",
+    "OnePolarDisk"
+   ],
+   "out_list": [
+    "XY_Plane002"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     60.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     60.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "AttacherEngine": {
+     "value": "Engine Plane",
+     "index": 1,
+     "values": [
+      "Engine 3D",
+      "Engine Plane",
+      "Engine Line",
+      "Engine Point"
+     ]
+    },
+    "MapMode": {
+     "value": "FlatFace",
+     "index": 5,
+     "values": [
+      "Deactivated",
+      "Translate",
+      "ObjectXY",
+      "ObjectXZ",
+      "ObjectYZ",
+      "FlatFace",
+      "TangentPlane",
+      "NormalToEdge",
+      "FrenetNB",
+      "FrenetTN",
+      "FrenetTB",
+      "Concentric",
+      "SectionOfRevolution",
+      "ThreePointsPlane",
+      "ThreePointsNormal",
+      "Folding",
+      "ObjectX",
+      "ObjectY",
+      "ObjectZ",
+      "AxisOfCurvature",
+      "Directrix1",
+      "Directrix2",
+      "Asymptote1",
+      "Asymptote2",
+      "Tangent",
+      "Normal",
+      "Binormal",
+      "TangentU",
+      "TangentV",
+      "TwoPointLine",
+      "IntersectionLine",
+      "ProximityLine",
+      "ObjectOrigin",
+      "Focus1",
+      "Focus2",
+      "OnEdge",
+      "CenterOfCurvature",
+      "CenterOfMass",
+      "IntersectionPoint",
+      "Vertex",
+      "ProximityPoint1",
+      "ProximityPoint2",
+      "AxisOfInertia1",
+      "AxisOfInertia2",
+      "AxisOfInertia3",
+      "InertialCS",
+      "FaceNormal",
+      "OZX",
+      "OZY",
+      "OXY",
+      "OXZ",
+      "OYZ",
+      "OYX",
+      "ParallelPlane",
+      "MidPoint"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Wire",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 125.66370614359172,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 1,
+    "bound_box": [
+     -20.0,
+     40.0,
+     0.0,
+     20.0,
+     80.0,
+     0.0
+    ],
+    "center": [
+     -5.518262939946844e-15,
+     60.000000000002515,
+     0.0
+    ],
+    "center_by": "length",
+    "world_center": [
+     -5.518262939946844e-15,
+     60.000000000002515,
+     0.0
+    ],
+    "source": "stored"
+   },
+   "sketch": {
+    "geometry": [
+     {
+      "type": "Part::GeomCircle",
+      "construction": false,
+      "points": {
+       "start": [
+        20.0,
+        0.0,
+        0.0
+       ],
+       "end": [
+        20.0,
+        0.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "radius": 20.0,
+      "length": 125.66370614359172
+     }
+    ],
+    "constraints": [],
+    "external": [],
+    "solve": 0,
+    "solver_moves": 0.0
+   }
+  },
+  {
+   "name": "OnePolarDisk",
+   "label": "OnePolarDisk",
+   "type": "PartDesign::Pad",
+   "id": 2511,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "OnePolar",
+    "OnePolarHole",
+    "OnePolarHoleSketch"
+   ],
+   "out_list": [
+    "OnePolarSketch"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "SideType": {
+     "value": "One side",
+     "index": 0,
+     "values": [
+      "One side",
+      "Two sides",
+      "Symmetric"
+     ]
+    },
+    "Type": {
+     "value": "Length",
+     "index": 0,
+     "values": [
+      "Length",
+      "UpToLast",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    },
+    "Type2": {
+     "value": "Length",
+     "index": 0,
+     "values": [
+      "Length",
+      "UpToLast",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "volume": 7539.8223686155025,
+    "area": 3267.2563597333847,
+    "length": 257.32741228718345,
+    "solids": 1,
+    "shells": 1,
+    "faces": 3,
+    "edges": 3,
+    "vertexes": 2,
+    "bound_box": [
+     -20.0,
+     40.0,
+     0.0,
+     20.0,
+     80.0,
+     6.0
+    ],
+    "center": [
+     -1.2062548125254228e-15,
+     59.99999999999999,
+     2.9999999999999996
+    ],
+    "center_by": "volume",
+    "world_center": [
+     -1.2062548125254228e-15,
+     59.99999999999999,
+     2.9999999999999996
+    ],
+    "mesh_area": 3266.140869140625,
+    "mesh_volume": 7536.693359375,
+    "source": "stored"
+   },
+   "restored_differs": true
+  },
+  {
+   "name": "OnePolarHoleSketch",
+   "label": "OnePolarHoleSketch",
+   "type": "Sketcher::SketchObject",
+   "id": 2512,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "OnePolar",
+    "OnePolarHole"
+   ],
+   "out_list": [
+    "OnePolarDisk"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     6.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     6.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "AttacherEngine": {
+     "value": "Engine Plane",
+     "index": 1,
+     "values": [
+      "Engine 3D",
+      "Engine Plane",
+      "Engine Line",
+      "Engine Point"
+     ]
+    },
+    "MapMode": {
+     "value": "FlatFace",
+     "index": 5,
+     "values": [
+      "Deactivated",
+      "Translate",
+      "ObjectXY",
+      "ObjectXZ",
+      "ObjectYZ",
+      "FlatFace",
+      "TangentPlane",
+      "NormalToEdge",
+      "FrenetNB",
+      "FrenetTN",
+      "FrenetTB",
+      "Concentric",
+      "SectionOfRevolution",
+      "ThreePointsPlane",
+      "ThreePointsNormal",
+      "Folding",
+      "ObjectX",
+      "ObjectY",
+      "ObjectZ",
+      "AxisOfCurvature",
+      "Directrix1",
+      "Directrix2",
+      "Asymptote1",
+      "Asymptote2",
+      "Tangent",
+      "Normal",
+      "Binormal",
+      "TangentU",
+      "TangentV",
+      "TwoPointLine",
+      "IntersectionLine",
+      "ProximityLine",
+      "ObjectOrigin",
+      "Focus1",
+      "Focus2",
+      "OnEdge",
+      "CenterOfCurvature",
+      "CenterOfMass",
+      "IntersectionPoint",
+      "Vertex",
+      "ProximityPoint1",
+      "ProximityPoint2",
+      "AxisOfInertia1",
+      "AxisOfInertia2",
+      "AxisOfInertia3",
+      "InertialCS",
+      "FaceNormal",
+      "OZX",
+      "OZY",
+      "OXY",
+      "OXZ",
+      "OYZ",
+      "OYX",
+      "ParallelPlane",
+      "MidPoint"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Wire",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 12.566370614359172,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 1,
+    "bound_box": [
+     12.0,
+     58.0,
+     6.0,
+     16.0,
+     62.0,
+     6.0
+    ],
+    "center": [
+     14.000000000000036,
+     60.00000000000005,
+     6.0000000000000195
+    ],
+    "center_by": "length",
+    "world_center": [
+     14.000000000000036,
+     60.00000000000005,
+     6.0000000000000195
+    ],
+    "source": "stored"
+   },
+   "sketch": {
+    "geometry": [
+     {
+      "type": "Part::GeomCircle",
+      "construction": false,
+      "points": {
+       "start": [
+        16.0,
+        60.0,
+        0.0
+       ],
+       "end": [
+        16.0,
+        60.0,
+        0.0
+       ],
+       "mid": [
+        14.0,
+        60.0,
+        0.0
+       ]
+      },
+      "radius": 2.0,
+      "length": 12.566370614359172
+     }
+    ],
+    "constraints": [],
+    "external": [],
+    "solve": 0,
+    "solver_moves": 0.0
+   }
+  },
+  {
+   "name": "OnePolarHole",
+   "label": "OnePolarHole",
+   "type": "PartDesign::Pocket",
+   "id": 2513,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "OnePolar",
+    "OnePolarHoles",
+    "OnePolarHoles"
+   ],
+   "out_list": [
+    "OnePolarDisk",
+    "OnePolarHoleSketch"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "SideType": {
+     "value": "One side",
+     "index": 0,
+     "values": [
+      "One side",
+      "Two sides",
+      "Symmetric"
+     ]
+    },
+    "Type": {
+     "value": "ThroughAll",
+     "index": 1,
+     "values": [
+      "Length",
+      "ThroughAll",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    },
+    "Type2": {
+     "value": "Length",
+     "index": 0,
+     "values": [
+      "Length",
+      "ThroughAll",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Compound",
+    "valid": true,
+    "volume": 7464.424144929349,
+    "area": 3317.5218421908216,
+    "length": 288.4601535159018,
+    "solids": 1,
+    "shells": 1,
+    "faces": 4,
+    "edges": 6,
+    "vertexes": 4,
+    "bound_box": [
+     -20.0,
+     40.0,
+     0.0,
+     20.0,
+     80.0,
+     6.0
+    ],
+    "center": [
+     -0.14141414141414232,
+     59.999999999999986,
+     2.9999999999999996
+    ],
+    "center_by": "volume",
+    "world_center": [
+     -0.14141414141414232,
+     59.999999999999986,
+     2.9999999999999996
+    ],
+    "mesh_area": 3316.3828125,
+    "mesh_volume": 7461.32275390625,
+    "source": "stored"
+   },
+   "restored_differs": true
+  },
+  {
+   "name": "OnePolarAxis",
+   "label": "OnePolarAxis",
+   "type": "PartDesign::Line",
+   "id": 2514,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "OnePolar",
+    "OnePolarHolesPolarPattern0"
+   ],
+   "out_list": [],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     60.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     60.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "AttacherEngine": {
+     "value": "Engine Line",
+     "index": 2,
+     "values": [
+      "Engine 3D",
+      "Engine Plane",
+      "Engine Line",
+      "Engine Point"
+     ]
+    },
+    "MapMode": {
+     "value": "Deactivated",
+     "index": 0,
+     "values": [
+      "Deactivated",
+      "Translate",
+      "ObjectXY",
+      "ObjectXZ",
+      "ObjectYZ",
+      "FlatFace",
+      "TangentPlane",
+      "NormalToEdge",
+      "FrenetNB",
+      "FrenetTN",
+      "FrenetTB",
+      "Concentric",
+      "SectionOfRevolution",
+      "ThreePointsPlane",
+      "ThreePointsNormal",
+      "Folding",
+      "ObjectX",
+      "ObjectY",
+      "ObjectZ",
+      "AxisOfCurvature",
+      "Directrix1",
+      "Directrix2",
+      "Asymptote1",
+      "Asymptote2",
+      "Tangent",
+      "Normal",
+      "Binormal",
+      "TangentU",
+      "TangentV",
+      "TwoPointLine",
+      "IntersectionLine",
+      "ProximityLine",
+      "ObjectOrigin",
+      "Focus1",
+      "Focus2",
+      "OnEdge",
+      "CenterOfCurvature",
+      "CenterOfMass",
+      "IntersectionPoint",
+      "Vertex",
+      "ProximityPoint1",
+      "ProximityPoint2",
+      "AxisOfInertia1",
+      "AxisOfInertia2",
+      "AxisOfInertia3",
+      "InertialCS",
+      "FaceNormal",
+      "OZX",
+      "OZY",
+      "OXY",
+      "OXZ",
+      "OYZ",
+      "OYX",
+      "ParallelPlane",
+      "MidPoint"
+     ]
+    },
+    "ResizeMode": {
+     "value": "Automatic",
+     "index": 0,
+     "values": [
+      "Automatic",
+      "Manual"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Edge",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 4e+100,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 0,
+    "bound_box": [
+     0.0,
+     60.0,
+     -1e+100,
+     0.0,
+     60.0,
+     1e+100
+    ],
+    "center": [
+     0.0,
+     59.99999999999891,
+     -6.373655913801268e+83
+    ],
+    "center_by": "length",
+    "world_center": [
+     0.0,
+     59.99999999999891,
+     -6.373655913801268e+83
+    ],
+    "source": "stored"
+   }
+  },
+  {
+   "name": "OnePolarHoles",
+   "label": "OnePolarHoles",
+   "type": "PartDesign::MultiTransform",
+   "id": 2515,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "OnePolar",
+    "OnePolar"
+   ],
+   "out_list": [
+    "OnePolarHole",
+    "OnePolarHole",
+    "OnePolarHolesPolarPattern0"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "TransformMode": {
+     "value": "Features",
+     "index": 0,
+     "values": [
+      "Features",
+      "Whole shape"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Compound",
+    "valid": true,
+    "volume": 7162.831250184729,
+    "area": 3518.583772020569,
+    "length": 412.9911184307753,
+    "solids": 1,
+    "shells": 1,
+    "faces": 8,
+    "edges": 18,
+    "vertexes": 12,
+    "bound_box": [
+     -20.0,
+     40.0,
+     -1.7763568394002505e-15,
+     20.0,
+     80.0,
+     6.000000000000002
+    ],
+    "center": [
+     -1.944292296504793e-15,
+     59.99999999999999,
+     2.9999999999999982
+    ],
+    "center_by": "volume",
+    "world_center": [
+     -1.944292296504793e-15,
+     59.99999999999999,
+     2.9999999999999982
+    ],
+    "mesh_area": 3517.353271484375,
+    "mesh_volume": 7159.84765625,
+    "source": "stored"
+   },
+   "restored_differs": true
+  },
+  {
+   "name": "OnePolarHolesPolarPattern0",
+   "label": "OnePolarHolesPolarPattern0",
+   "type": "PartDesign::PolarPattern",
+   "id": 2516,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "OnePolar",
+    "OnePolarHoles"
+   ],
+   "out_list": [
+    "OnePolarAxis"
+   ],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "Mode": {
+     "value": "Extent",
+     "index": 0,
+     "values": [
+      "Extent",
+      "Spacing"
+     ]
+    },
+    "TransformMode": {
+     "value": "Features",
+     "index": 0,
+     "values": [
+      "Features",
+      "Whole shape"
+     ]
+    }
+   },
+   "shape": {
+    "null": true,
+    "source": "object"
+   }
+  }
+ ]
+}

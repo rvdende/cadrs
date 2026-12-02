@@ -2748,7 +2748,14 @@ impl Rebuilder {
             #[cfg(feature = "brep")]
             FeatureKind::Composite(x) => self.composite(f.id, x, state).unwrap_or_else(fail),
             #[cfg(feature = "brep")]
-            FeatureKind::Import(x) => self.import(f.id, x, state).unwrap_or_else(fail),
+            FeatureKind::Import(x) => match self.import(f.id, x, state) {
+                // (a stand-in for a feature an import couldn't translate: built, and in error)
+                Ok(mut out) if x.import_error.is_some() && out.error.is_none() => {
+                    out.error = x.import_error.clone();
+                    out
+                }
+                r => r.unwrap_or_else(fail),
+            },
             #[cfg(feature = "brep")]
             FeatureKind::Image(x) => self.picture(f.id, x, state).unwrap_or_else(fail),
             #[cfg(feature = "brep")]
@@ -3322,6 +3329,9 @@ mod kernel_ops {
                 };
                 // P3.10 (PS4.9): Draft leans the sides of a solid extrude.
                 let made_body = match (&e.draft, e.body) {
+                    (Some(d), BodyType::Solid) if d.style == crate::draft::DraftStyle::InPlane => {
+                        self.inplane_extrude(profile, &spec, d.signed())
+                    }
                     (Some(d), BodyType::Solid) => self.drafted_extrude(profile, &spec, d.signed()),
                     _ => self.kernel.extrude_with(profile, &spec),
                 };

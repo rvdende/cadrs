@@ -1729,6 +1729,9 @@ model-pattern-axis = パターンの軸
 model-pattern-equal-spacing = 等間隔
 model-pattern-path = パターンのパス
 model-pattern-tangent-to-curve = 曲線に正接
+model-pattern-scale-instances = インスタンスを拡大縮小
+model-pattern-scale = 最後の倍率
+model-pattern-scale-runs = 段階数
 model-reapply-features = フィーチャーを再適用
 model-mirror-plane = ミラー平面
 

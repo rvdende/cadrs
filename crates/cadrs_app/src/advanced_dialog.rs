@@ -929,7 +929,10 @@ pub(crate) fn is_checkbox(name: &str) -> bool {
 
 /// Plain numbers (the loft's magnitudes).
 pub(crate) fn is_plain(role: Role) -> bool {
-    matches!(role, Role::StartMagnitude | Role::EndMagnitude) || crate::transform_ui::is_plain(role)
+    matches!(
+        role,
+        Role::StartMagnitude | Role::EndMagnitude | Role::PatternScale
+    ) || crate::transform_ui::is_plain(role)
 }
 
 /// A number's quantity: an angle (true) or a length.

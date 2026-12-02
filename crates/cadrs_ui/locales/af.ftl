@@ -1729,6 +1729,9 @@ model-pattern-axis = Patroonas
 model-pattern-equal-spacing = Gelyke spasiëring
 model-pattern-path = Baan vir die patroon
 model-pattern-tangent-to-curve = Raaklyn aan kromme
+model-pattern-scale-instances = Skaal kopieë
+model-pattern-scale = Skaal van die laaste
+model-pattern-scale-runs = Lopies
 model-reapply-features = Pas kenmerke weer toe
 model-mirror-plane = Spieëlvlak
 

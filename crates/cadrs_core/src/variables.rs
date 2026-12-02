@@ -347,6 +347,14 @@ pub fn slots(kind: &mut FeatureKind, f: &mut dyn FnMut(Slot<'_>)) {
                 &mut s,
             );
             s("Angle", &mut x.angle_expr, &mut x.angle, A);
+            if let Some(k) = &mut x.scale {
+                s("Scale", &mut k.expr, &mut k.factor, C);
+            }
+        }
+        FeatureKind::Mirror(x) => {
+            if let Some(k) = &mut x.scale {
+                s("Scale", &mut k.expr, &mut k.factor, C);
+            }
         }
         FeatureKind::Draft(x) => s("Draft angle", &mut x.angle_expr, &mut x.angle, A),
         FeatureKind::Transform(x) => {
@@ -693,7 +701,6 @@ pub fn slots(kind: &mut FeatureKind, f: &mut dyn FnMut(Slot<'_>)) {
         | FeatureKind::Sketch(_)
         | FeatureKind::DeletePart(_)
         | FeatureKind::Split(_)
-        | FeatureKind::Mirror(_)
         | FeatureKind::Import(_)
         | FeatureKind::Image(_)
         | FeatureKind::Derived(_)

@@ -836,6 +836,7 @@ impl Recipe {
                 angle: t.abs(),
                 expr: format!("{} deg", t.abs()),
                 flip: t > 0.0,
+                ..ExtrudeDraft::default()
             });
         }
         let before = self.ids();

@@ -320,6 +320,15 @@ pub fn linear_pattern() -> Vec<String> {
     ]
 }
 
+pub fn scale_pattern() -> Vec<String> {
+    // One shape repeated in place, each copy larger, standing on one base.
+    els![
+        rect(9.5, 13.0, 5.0, 5.0, 0.0, "", ""),
+        rect(7.0, 9.5, 10.0, 8.5, 0.0, "", ""),
+        rect(4.0, 5.5, 16.0, 12.5, 0.0, "", ""),
+    ]
+}
+
 pub fn circular_pattern() -> Vec<String> {
     // One shape repeated round a centre.
     let mut out = vec![circle(12.0, 12.0, 1.3, INK, FILLED)];

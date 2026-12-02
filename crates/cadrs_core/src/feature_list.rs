@@ -46,6 +46,7 @@ pub fn type_label(kind: &FeatureKind) -> &'static str {
             crate::pattern::PatternKind::Linear => "Linear pattern",
             crate::pattern::PatternKind::Circular => "Circular pattern",
             crate::pattern::PatternKind::Curve => "Curve pattern",
+            crate::pattern::PatternKind::Scale => "Scale pattern",
         },
         FeatureKind::Mirror(_) => "Mirror",
         FeatureKind::Draft(_) => "Draft",

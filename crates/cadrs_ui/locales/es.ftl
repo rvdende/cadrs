@@ -1729,6 +1729,9 @@ model-pattern-axis = Eje del patrón
 model-pattern-equal-spacing = Espaciado igual
 model-pattern-path = Trayectoria del patrón
 model-pattern-tangent-to-curve = Tangente a la curva
+model-pattern-scale-instances = Escalar instancias
+model-pattern-scale = Escala de la última
+model-pattern-scale-runs = Tandas
 model-reapply-features = Volver a aplicar operaciones
 model-mirror-plane = Plano de simetría
 

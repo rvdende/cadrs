@@ -194,6 +194,8 @@ pub(crate) enum Role {
     PatternCount,
     PatternCount2,
     PatternAngle,
+    PatternScale,
+    PatternScaleRuns,
     ConnectorX,
     ConnectorY,
     ConnectorZ,

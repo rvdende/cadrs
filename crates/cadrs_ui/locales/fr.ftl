@@ -1729,6 +1729,9 @@ model-pattern-axis = Axe de répétition
 model-pattern-equal-spacing = Espacement égal
 model-pattern-path = Trajectoire de répétition
 model-pattern-tangent-to-curve = Tangent à la courbe
+model-pattern-scale-instances = Mettre les instances à l'échelle
+model-pattern-scale = Échelle de la dernière
+model-pattern-scale-runs = Séries
 model-reapply-features = Réappliquer les fonctions
 model-mirror-plane = Plan de symétrie
 

@@ -1729,6 +1729,9 @@ model-pattern-axis = Ось массива
 model-pattern-equal-spacing = Равный шаг
 model-pattern-path = Траектория массива
 model-pattern-tangent-to-curve = По касательной к кривой
+model-pattern-scale-instances = Масштабировать копии
+model-pattern-scale = Масштаб последней
+model-pattern-scale-runs = Группы
 model-reapply-features = Применить элементы повторно
 model-mirror-plane = Плоскость отражения
 

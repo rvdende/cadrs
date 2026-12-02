@@ -783,7 +783,8 @@ impl HoleSpec {
         if self.end == HoleEnd::Blind && !pos(&self.depth) {
             return Some("The hole depth must be greater than zero");
         }
-        if !(self.tip_angle.value > 0.0 && self.tip_angle.value < 180.0) {
+        // (180°: a flat bottom, as other programs' flat drill points come in)
+        if !(self.tip_angle.value > 0.0 && self.tip_angle.value <= 180.0) {
             return Some("The tip angle must be between 0 and 180°");
         }
         match self.style {
@@ -805,8 +806,12 @@ impl HoleSpec {
         }
     }
 
-    /// The drill point's height below the full diameter: `r / tan(tip/2)`.
+    /// The drill point's height below the full diameter: `r / tan(tip/2)` (none for a flat
+    /// bottom, 180°).
     pub fn tip_height(&self) -> f64 {
+        if self.tip_angle.value >= 180.0 {
+            return 0.0;
+        }
         self.diameter.value / 2.0 / (self.tip_angle.value.to_radians() / 2.0).tan()
     }
 

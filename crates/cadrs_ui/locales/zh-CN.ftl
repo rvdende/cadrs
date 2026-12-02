@@ -1729,6 +1729,9 @@ model-pattern-axis = 阵列轴
 model-pattern-equal-spacing = 等间距
 model-pattern-path = 阵列路径
 model-pattern-tangent-to-curve = 与曲线相切
+model-pattern-scale-instances = 缩放实例
+model-pattern-scale = 最后一个的比例
+model-pattern-scale-runs = 分组数
 model-reapply-features = 重新应用特征
 model-mirror-plane = 镜像平面
 

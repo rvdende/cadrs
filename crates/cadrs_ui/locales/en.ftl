@@ -2557,6 +2557,9 @@ model-pattern-axis = Axis of pattern
 model-pattern-equal-spacing = Equal spacing
 model-pattern-path = Path to pattern along
 model-pattern-tangent-to-curve = Tangent to curve
+model-pattern-scale-instances = Scale instances
+model-pattern-scale = Scale of the last
+model-pattern-scale-runs = Runs
 model-reapply-features = Reapply features
 model-mirror-plane = Mirror plane
 

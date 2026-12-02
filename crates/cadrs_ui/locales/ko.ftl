@@ -1729,6 +1729,9 @@ model-pattern-axis = 패턴 축
 model-pattern-equal-spacing = 동일 간격
 model-pattern-path = 패턴 경로
 model-pattern-tangent-to-curve = 곡선에 접선
+model-pattern-scale-instances = 인스턴스 배율
+model-pattern-scale = 마지막 배율
+model-pattern-scale-runs = 단계 수
 model-reapply-features = 피처 다시 적용
 model-mirror-plane = 대칭 평면
 

@@ -305,6 +305,25 @@ impl HelixPath {
     }
 }
 
+/// Where an Axis helix starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum HelixStart {
+    /// At the axis's origin, of the radius given, its start angle from the reference
+    /// direction.
+    #[default]
+    Axis,
+    /// At the centre of a sketch's profile (its curves' bounding box's): level with it along
+    /// the axis, its distance from the axis the radius, the start angle from its direction.
+    /// FreeCAD's helix starts so, at the profile it sweeps (an imported AdditiveHelix).
+    ProfileCentre(FeatureId),
+}
+
+impl HelixStart {
+    pub fn is_axis(&self) -> bool {
+        *self == HelixStart::Axis
+    }
+}
+
 /// A Helix: a helical curve, shown in the Part Studio and usable as a sweep path
 /// ([`crate::advanced::PathRef::Curve`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -344,6 +363,9 @@ pub struct HelixFeature {
     /// The opposite direction arrow: starts at the other end.
     #[serde(default)]
     pub flip: bool,
+    /// Where an Axis helix starts (the radius ignored for a profile's centre).
+    #[serde(default, skip_serializing_if = "HelixStart::is_axis")]
+    pub start: HelixStart,
 }
 
 impl Default for HelixFeature {
@@ -365,6 +387,7 @@ impl Default for HelixFeature {
             start_angle_expr: "0 deg".into(),
             clockwise: true,
             flip: false,
+            start: HelixStart::Axis,
         }
     }
 }
@@ -388,6 +411,7 @@ impl HelixFeature {
             return Some("The pitch must be greater than zero");
         }
         if self.helix_type == HelixType::Axis
+            && self.start.is_axis()
             && self.radius.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater)
         {
             return Some("The radius must be greater than zero");
@@ -408,6 +432,9 @@ impl HelixFeature {
             Some(AxisRef::Face(f)) => out.push(FeatureId(f.face.op)),
             Some(AxisRef::Connector(c)) => out.extend(c.parent()),
             Some(AxisRef::Origin(_)) | None => {}
+        }
+        if let HelixStart::ProfileCentre(sketch) = self.start {
+            out.push(sketch);
         }
         out
     }

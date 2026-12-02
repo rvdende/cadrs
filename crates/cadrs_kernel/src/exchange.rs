@@ -291,6 +291,29 @@ pub fn read_obj(text: &str) -> Vec<[Point3<f64>; 3]> {
     out
 }
 
+/// The elements of an OpenCASCADE BRep text file as OCCT indexes them (`TopExp::MapShapes`: each
+/// shape and location once, in the order of first use, depth first), which is how other programs
+/// name them: FreeCAD's `Edge12` is `edges[11]`, its `Face3` is `faces[2]`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OcctElements {
+    /// Each edge's middle point (a degenerate edge's: its vertex), in the file's coordinates.
+    pub edges: Vec<[f64; 3]>,
+    /// Each face's edges, as indices into `edges`.
+    pub faces: Vec<Vec<usize>>,
+    /// What could not be read; the elements read are still in order up to there.
+    pub warnings: Vec<String>,
+}
+
+/// Reads the OCCT-indexed edges and faces of an OpenCASCADE BRep text file ([`OcctElements`]).
+pub fn occt_elements(bytes: &[u8]) -> std::result::Result<OcctElements, String> {
+    let r = crate::native::brep_occt::read_ordered(bytes)?;
+    Ok(OcctElements {
+        edges: r.edge_order.iter().map(|p| [p.x, p.y, p.z]).collect(),
+        faces: r.face_edges,
+        warnings: r.warnings,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

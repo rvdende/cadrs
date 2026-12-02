@@ -28,6 +28,28 @@ fn unit(a: Vec3) -> Vec3 {
 }
 
 /// `v` made square to the unit `axis` (and unit), else a direction square to it.
+/// The centre of sketch `sketch`'s drawn curves' bounding box (construction left out), in
+/// model space.
+fn profile_centre(before: &[Feature], sketch: FeatureId) -> Option<Vec3> {
+    let (g, frame) = super::advanced::sketch_of(before, sketch)?;
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for (c, curve) in g.curves.iter() {
+        if curve.construction {
+            continue;
+        }
+        for q in cadrs_sketch::hit::curve_polyline(g, c) {
+            let w = frame.to_world(q);
+            for k in 0..3 {
+                lo[k] = lo[k].min(w[k]);
+                hi[k] = hi[k].max(w[k]);
+            }
+        }
+    }
+    lo[0]
+        .is_finite()
+        .then(|| [0, 1, 2].map(|k| (lo[k] + hi[k]) / 2.0))
+}
+
 fn square_to(v: Vec3, axis: Vec3) -> Vec3 {
     for c in [v, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] {
         let w = sub(c, scale(axis, dot(c, axis)));
@@ -234,10 +256,25 @@ impl Rebuilder {
                     x.radius
                 };
                 let (turns, h) = x.turns_and_height(x.height);
+                let (mut origin, mut radius, mut x_ref) =
+                    (origin, radius, square_to([1.0, 0.0, 0.0], d));
+                if let crate::surfacing::HelixStart::ProfileCentre(sketch) = x.start {
+                    let c = profile_centre(before, sketch)
+                        .ok_or("The helix's profile sketch no longer exists")?;
+                    let rel = sub(c, origin);
+                    let along = dot(rel, d);
+                    let radial = sub(rel, scale(d, along));
+                    radius = norm(radial);
+                    if radius <= 1e-9 {
+                        return Err("The profile's centre lies on the helix's axis".into());
+                    }
+                    origin = [0, 1, 2].map(|i| origin[i] + d[i] * along);
+                    x_ref = unit(radial);
+                }
                 Ok(HelixGeom {
                     origin,
                     axis: d,
-                    x: square_to([1.0, 0.0, 0.0], d),
+                    x: x_ref,
                     r0: radius,
                     r1: radius,
                     height: h,

@@ -1,0 +1,1786 @@
+{
+ "format": "mitcad-freecad-dump",
+ "version": 4,
+ "freecad": "1.1.4",
+ "program_version": "1.1R20260928 (Git shallow)",
+ "file": "expr_functions.FCStd",
+ "label": "expr_functions",
+ "properties": {
+  "Comment": "",
+  "Company": "",
+  "CreatedBy": "",
+  "CreationDate": "2026-12-02T21:35:02+02:00",
+  "Id": "",
+  "Label": "expr_functions",
+  "LastModifiedBy": "",
+  "LastModifiedDate": "2026-12-02T21:35:03+02:00",
+  "License": "All rights reserved",
+  "LicenseURL": "https://en.wikipedia.org/wiki/All_rights_reserved",
+  "ShowHidden": false,
+  "TipName": "",
+  "Uid": "4843c6e5-ca4c-4f14-9dd0-b43749ee20e6",
+  "UnitSystem": "Standard (mm, kg, s, \u00b0)",
+  "UseHasher": true
+ },
+ "objects": [
+  {
+   "name": "Functions",
+   "label": "Functions",
+   "type": "Spreadsheet::Sheet",
+   "id": 4070,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "BoxPad"
+   ],
+   "out_list": [],
+   "visible": true,
+   "cells": [
+    {
+     "address": "A1",
+     "content": "=pi * 2",
+     "alias": "TwoPi",
+     "value": {
+      "value": 6.283185307179586,
+      "length": 0,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "B1",
+     "content": "=cath(5 mm; 3 mm) * 5",
+     "alias": "Size",
+     "value": {
+      "value": 20.0,
+      "length": 1,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A2",
+     "content": "=e",
+     "alias": "Euler",
+     "value": {
+      "value": 2.718281828459045,
+      "length": 0,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "B2",
+     "content": "=asin(0.5) / 10",
+     "alias": "Tilt",
+     "value": {
+      "value": 3.0000000000000004,
+      "length": 0,
+      "angle": 1,
+      "other": false
+     }
+    },
+    {
+     "address": "A3",
+     "content": "=mod(7; 3)",
+     "alias": "Modulo",
+     "value": {
+      "value": 1.0,
+      "length": 0,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A4",
+     "content": "=cbrt(27)",
+     "alias": "CubeRoot",
+     "value": {
+      "value": 3.0000000000000004,
+      "length": 0,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A5",
+     "content": "=cbrt(-8 (mm ^ 3))",
+     "alias": "CubeRootLength",
+     "value": {
+      "value": -2.0,
+      "length": 1,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A6",
+     "content": "=trunc(-2.5)",
+     "alias": "Truncated",
+     "value": {
+      "value": -2.0,
+      "length": 0,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A7",
+     "content": "=log10(100)",
+     "alias": "Decimal",
+     "value": {
+      "value": 2.0,
+      "length": 0,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A8",
+     "content": "=log(e ^ 2)",
+     "alias": "Natural",
+     "value": {
+      "value": 2.0,
+      "length": 0,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A9",
+     "content": "=exp(1)",
+     "alias": "Exponent",
+     "value": {
+      "value": 2.718281828459045,
+      "length": 0,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A10",
+     "content": "=average(A3:A4)",
+     "alias": "Mean",
+     "value": {
+      "value": 2.0,
+      "length": 0,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A11",
+     "content": "=sum(A3:A4; A7)",
+     "alias": "Total",
+     "value": {
+      "value": 6.0,
+      "length": 0,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A12",
+     "content": "=max(1 mm; 3 mm; 2 mm)",
+     "alias": "Largest",
+     "value": {
+      "value": 3.0,
+      "length": 1,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A13",
+     "content": "=min(4; 2; 3)",
+     "alias": "Smallest",
+     "value": {
+      "value": 2.0,
+      "length": 0,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A14",
+     "content": "=hypot(6 mm; 8 mm)",
+     "alias": "Hypotenuse",
+     "value": {
+      "value": 10.0,
+      "length": 1,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A15",
+     "content": "=sqrt(16 (mm ^ 2))",
+     "alias": "Root",
+     "value": {
+      "value": 4.0,
+      "length": 1,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A16",
+     "content": "=abs(-3 mm)",
+     "alias": "Absolute",
+     "value": {
+      "value": 3.0,
+      "length": 1,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A17",
+     "content": "=round(2.5)",
+     "alias": "Rounded",
+     "value": {
+      "value": 3.0,
+      "length": 0,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A18",
+     "content": "=floor(-2.5)",
+     "alias": "Floor",
+     "value": {
+      "value": -3.0,
+      "length": 0,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A19",
+     "content": "=ceil(2.1)",
+     "alias": "Ceiling",
+     "value": {
+      "value": 3.0,
+      "length": 0,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A20",
+     "content": "=sin(30 deg) + cos(60)",
+     "alias": "Trig",
+     "value": {
+      "value": 1.0,
+      "length": 0,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A21",
+     "content": "=tan(45 \u00b0)",
+     "alias": "Tangent",
+     "value": {
+      "value": 0.9999999999999999,
+      "length": 0,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A22",
+     "content": "=atan2(1; 1)",
+     "alias": "Direction",
+     "value": {
+      "value": 45.0,
+      "length": 0,
+      "angle": 1,
+      "other": false
+     }
+    },
+    {
+     "address": "A23",
+     "content": "=pow(2; 10)",
+     "alias": "Power",
+     "value": {
+      "value": 1024.0,
+      "length": 0,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A24",
+     "content": "=-2 ^ 2",
+     "alias": "SignFirst",
+     "value": {
+      "value": 4.0,
+      "length": 0,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A25",
+     "content": "=2 ^ 3 ^ 2",
+     "alias": "PowerChain",
+     "value": {
+      "value": 64.0,
+      "length": 0,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A26",
+     "content": "=1 in + 2 ft",
+     "alias": "Imperial",
+     "value": {
+      "value": 634.9999999999999,
+      "length": 1,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A27",
+     "content": "=3 thou + 1 cm + 0.001 m",
+     "alias": "Mixed",
+     "value": {
+      "value": 11.0762,
+      "length": 1,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A28",
+     "content": "=0.5 rad + 10 \u00b0",
+     "alias": "Turned",
+     "value": {
+      "value": 38.64788975654116,
+      "length": 0,
+      "angle": 1,
+      "other": false
+     }
+    },
+    {
+     "address": "A29",
+     "content": "=A12 > 2 mm ? A14 : A15",
+     "alias": "Chosen",
+     "value": {
+      "value": 10.0,
+      "length": 1,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "address": "A30",
+     "content": "=10 kg",
+     "alias": "Mass",
+     "value": {
+      "value": 10.0,
+      "length": 0,
+      "angle": 0,
+      "other": true
+     }
+    },
+    {
+     "address": "A31",
+     "content": "'text",
+     "value": null,
+     "text": "text"
+    }
+   ]
+  },
+  {
+   "name": "Box",
+   "label": "Box",
+   "type": "PartDesign::Body",
+   "id": 4071,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [],
+   "out_list": [
+    "BoxPad",
+    "BoxSketch",
+    "Origin",
+    "TopPocket",
+    "TopPocket",
+    "TopSketch"
+   ],
+   "visible": true,
+   "group": [
+    "BoxSketch",
+    "BoxPad",
+    "TopSketch",
+    "TopPocket"
+   ],
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Compound",
+    "valid": true,
+    "volume": 12794.709050351128,
+    "area": 3584.4178517270393,
+    "length": 336.3037816336094,
+    "solids": 1,
+    "shells": 1,
+    "faces": 8,
+    "edges": 15,
+    "vertexes": 10,
+    "bound_box": [
+     -1.0481555856608242,
+     -1.0481555856608242,
+     0.0,
+     31.048155585660822,
+     21.048155585660822,
+     20.0
+    ],
+    "center": [
+     14.999999999999996,
+     9.999999999999996,
+     10.174026565738371
+    ],
+    "center_by": "volume",
+    "world_center": [
+     14.999999999999996,
+     9.999999999999996,
+     10.174026565738371
+    ],
+    "mesh_area": 3584.369873046875,
+    "mesh_volume": 12794.8212890625,
+    "source": "stored"
+   }
+  },
+  {
+   "name": "Origin",
+   "label": "Origin",
+   "type": "App::Origin",
+   "id": 4072,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Box"
+   ],
+   "out_list": [
+    "Origin001",
+    "XY_Plane",
+    "XZ_Plane",
+    "X_Axis",
+    "YZ_Plane",
+    "Y_Axis",
+    "Z_Axis"
+   ],
+   "visible": true,
+   "group": [],
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "name": "X_Axis",
+   "label": "X-axis",
+   "type": "App::Line",
+   "id": 4073,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Edge",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 4e+100,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 0,
+    "bound_box": [
+     -1e+100,
+     0.0,
+     0.0,
+     1e+100,
+     0.0,
+     0.0
+    ],
+    "center": [
+     -6.373655913801268e+83,
+     0.0,
+     0.0
+    ],
+    "center_by": "length",
+    "world_center": [
+     -6.373655913801268e+83,
+     0.0,
+     0.0
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "Y_Axis",
+   "label": "Y-axis",
+   "type": "App::Line",
+   "id": 4074,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Edge",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 4e+100,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 0,
+    "bound_box": [
+     0.0,
+     -1e+100,
+     0.0,
+     0.0,
+     1e+100,
+     0.0
+    ],
+    "center": [
+     0.0,
+     -6.373655913801268e+83,
+     7.07617954654046e+67
+    ],
+    "center_by": "length",
+    "world_center": [
+     0.0,
+     -6.373655913801268e+83,
+     7.07617954654046e+67
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "Z_Axis",
+   "label": "Z-axis",
+   "type": "App::Line",
+   "id": 4075,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     -0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     -0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Edge",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 4e+100,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 0,
+    "bound_box": [
+     0.0,
+     0.0,
+     -1e+100,
+     0.0,
+     0.0,
+     1e+100
+    ],
+    "center": [
+     0.0,
+     -7.07617954654046e+67,
+     -6.373655913801268e+83
+    ],
+    "center_by": "length",
+    "world_center": [
+     0.0,
+     -7.07617954654046e+67,
+     -6.373655913801268e+83
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "XY_Plane",
+   "label": "XY-plane",
+   "type": "App::Plane",
+   "id": 4076,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "BoxSketch",
+    "Origin",
+    "TopSketch"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Face",
+    "valid": true,
+    "volume": 0.0,
+    "area": 8e+100,
+    "length": 0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 1,
+    "edges": 0,
+    "vertexes": 0,
+    "bound_box": [
+     -1e+100,
+     -1e+100,
+     0.0,
+     1e+100,
+     1e+100,
+     0.0
+    ],
+    "center": [
+     -5e+99,
+     -5e+99,
+     0.0
+    ],
+    "center_by": "area",
+    "world_center": [
+     -5e+99,
+     -5e+99,
+     0.0
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "XZ_Plane",
+   "label": "XZ-plane",
+   "type": "App::Plane",
+   "id": 4077,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.7071067811865476,
+     0.0,
+     0.0,
+     0.7071067811865475
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.7071067811865476,
+     0.0,
+     0.0,
+     0.7071067811865475
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Face",
+    "valid": true,
+    "volume": 0.0,
+    "area": 8e+100,
+    "length": 0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 1,
+    "edges": 0,
+    "vertexes": 0,
+    "bound_box": [
+     -1e+100,
+     0.0,
+     -1e+100,
+     1e+100,
+     0.0,
+     1e+100
+    ],
+    "center": [
+     -5e+99,
+     -1.0783978666860256e+68,
+     -5e+99
+    ],
+    "center_by": "area",
+    "world_center": [
+     -5e+99,
+     -1.0783978666860256e+68,
+     -5e+99
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "YZ_Plane",
+   "label": "YZ-plane",
+   "type": "App::Plane",
+   "id": 4078,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Face",
+    "valid": true,
+    "volume": 0.0,
+    "area": 8e+100,
+    "length": 0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 1,
+    "edges": 0,
+    "vertexes": 0,
+    "bound_box": [
+     0.0,
+     -1e+100,
+     -1e+100,
+     0.0,
+     1e+100,
+     1e+100
+    ],
+    "center": [
+     -5.391989333430128e+67,
+     -5e+99,
+     -5e+99
+    ],
+    "center_by": "area",
+    "world_center": [
+     -5.391989333430128e+67,
+     -5e+99,
+     -5e+99
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "Origin001",
+   "label": "Origin001",
+   "type": "App::Point",
+   "id": 4079,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Vertex",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 0,
+    "vertexes": 1,
+    "bound_box": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "BoxSketch",
+   "label": "BoxSketch",
+   "type": "Sketcher::SketchObject",
+   "id": 4080,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Box",
+    "BoxPad"
+   ],
+   "out_list": [
+    "XY_Plane"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "AttacherEngine": {
+     "value": "Engine Plane",
+     "index": 1,
+     "values": [
+      "Engine 3D",
+      "Engine Plane",
+      "Engine Line",
+      "Engine Point"
+     ]
+    },
+    "MapMode": {
+     "value": "FlatFace",
+     "index": 5,
+     "values": [
+      "Deactivated",
+      "Translate",
+      "ObjectXY",
+      "ObjectXZ",
+      "ObjectYZ",
+      "FlatFace",
+      "TangentPlane",
+      "NormalToEdge",
+      "FrenetNB",
+      "FrenetTN",
+      "FrenetTB",
+      "Concentric",
+      "SectionOfRevolution",
+      "ThreePointsPlane",
+      "ThreePointsNormal",
+      "Folding",
+      "ObjectX",
+      "ObjectY",
+      "ObjectZ",
+      "AxisOfCurvature",
+      "Directrix1",
+      "Directrix2",
+      "Asymptote1",
+      "Asymptote2",
+      "Tangent",
+      "Normal",
+      "Binormal",
+      "TangentU",
+      "TangentV",
+      "TwoPointLine",
+      "IntersectionLine",
+      "ProximityLine",
+      "ObjectOrigin",
+      "Focus1",
+      "Focus2",
+      "OnEdge",
+      "CenterOfCurvature",
+      "CenterOfMass",
+      "IntersectionPoint",
+      "Vertex",
+      "ProximityPoint1",
+      "ProximityPoint2",
+      "AxisOfInertia1",
+      "AxisOfInertia2",
+      "AxisOfInertia3",
+      "InertialCS",
+      "FaceNormal",
+      "OZX",
+      "OZY",
+      "OXY",
+      "OXZ",
+      "OYZ",
+      "OYX",
+      "ParallelPlane",
+      "MidPoint"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Wire",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 100.0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 4,
+    "vertexes": 4,
+    "bound_box": [
+     0.0,
+     0.0,
+     0.0,
+     30.0,
+     20.0,
+     0.0
+    ],
+    "center": [
+     14.999999999999876,
+     10.000000000000508,
+     0.0
+    ],
+    "center_by": "length",
+    "world_center": [
+     14.999999999999876,
+     10.000000000000508,
+     0.0
+    ],
+    "source": "stored"
+   },
+   "sketch": {
+    "geometry": [
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "end": [
+        30.0,
+        0.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 30.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        30.0,
+        0.0,
+        0.0
+       ],
+       "end": [
+        30.0,
+        20.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 20.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        30.0,
+        20.0,
+        0.0
+       ],
+       "end": [
+        0.0,
+        20.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 30.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        0.0,
+        20.0,
+        0.0
+       ],
+       "end": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 20.0
+     }
+    ],
+    "constraints": [
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 0,
+      "first_pos": 2,
+      "second": 1,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 1,
+      "first_pos": 2,
+      "second": 2,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 2,
+      "first_pos": 2,
+      "second": 3,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 3,
+      "first_pos": 2,
+      "second": 0,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     }
+    ],
+    "external": [],
+    "solve": 0,
+    "solver_moves": 0.0
+   }
+  },
+  {
+   "name": "BoxPad",
+   "label": "BoxPad",
+   "type": "PartDesign::Pad",
+   "id": 4081,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Box",
+    "TopPocket",
+    "TopPocket"
+   ],
+   "out_list": [
+    "BoxSketch",
+    "Functions",
+    "Functions"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "SideType": {
+     "value": "One side",
+     "index": 0,
+     "values": [
+      "One side",
+      "Two sides",
+      "Symmetric"
+     ]
+    },
+    "Type": {
+     "value": "Length",
+     "index": 0,
+     "values": [
+      "Length",
+      "UpToLast",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    },
+    "Type2": {
+     "value": "Length",
+     "index": 0,
+     "values": [
+      "Length",
+      "UpToLast",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "volume": 13077.452389174206,
+    "area": 3395.9222925116524,
+    "length": 288.60466979053194,
+    "solids": 1,
+    "shells": 1,
+    "faces": 6,
+    "edges": 12,
+    "vertexes": 8,
+    "bound_box": [
+     -1.0481555856608242,
+     -1.0481555856608242,
+     0.0,
+     31.048155585660822,
+     21.048155585660822,
+     20.0
+    ],
+    "center": [
+     15.0,
+     9.999999999999998,
+     10.278367365556859
+    ],
+    "center_by": "volume",
+    "world_center": [
+     15.0,
+     9.999999999999998,
+     10.278367365556859
+    ],
+    "mesh_area": 3395.922119140625,
+    "mesh_volume": 13077.4521484375,
+    "source": "stored"
+   },
+   "expressions": [
+    {
+     "path": "Length",
+     "expression": "Functions.Size",
+     "value": {
+      "value": 20.0,
+      "length": 1,
+      "angle": 0,
+      "other": false
+     }
+    },
+    {
+     "path": "TaperAngle",
+     "expression": "Functions.Tilt",
+     "value": {
+      "value": 3.0000000000000004,
+      "length": 0,
+      "angle": 1,
+      "other": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "TopSketch",
+   "label": "TopSketch",
+   "type": "Sketcher::SketchObject",
+   "id": 4082,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Box",
+    "TopPocket"
+   ],
+   "out_list": [
+    "XY_Plane"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     20.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     20.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "AttacherEngine": {
+     "value": "Engine Plane",
+     "index": 1,
+     "values": [
+      "Engine 3D",
+      "Engine Plane",
+      "Engine Line",
+      "Engine Point"
+     ]
+    },
+    "MapMode": {
+     "value": "FlatFace",
+     "index": 5,
+     "values": [
+      "Deactivated",
+      "Translate",
+      "ObjectXY",
+      "ObjectXZ",
+      "ObjectYZ",
+      "FlatFace",
+      "TangentPlane",
+      "NormalToEdge",
+      "FrenetNB",
+      "FrenetTN",
+      "FrenetTB",
+      "Concentric",
+      "SectionOfRevolution",
+      "ThreePointsPlane",
+      "ThreePointsNormal",
+      "Folding",
+      "ObjectX",
+      "ObjectY",
+      "ObjectZ",
+      "AxisOfCurvature",
+      "Directrix1",
+      "Directrix2",
+      "Asymptote1",
+      "Asymptote2",
+      "Tangent",
+      "Normal",
+      "Binormal",
+      "TangentU",
+      "TangentV",
+      "TwoPointLine",
+      "IntersectionLine",
+      "ProximityLine",
+      "ObjectOrigin",
+      "Focus1",
+      "Focus2",
+      "OnEdge",
+      "CenterOfCurvature",
+      "CenterOfMass",
+      "IntersectionPoint",
+      "Vertex",
+      "ProximityPoint1",
+      "ProximityPoint2",
+      "AxisOfInertia1",
+      "AxisOfInertia2",
+      "AxisOfInertia3",
+      "InertialCS",
+      "FaceNormal",
+      "OZX",
+      "OZY",
+      "OXY",
+      "OXZ",
+      "OYZ",
+      "OYX",
+      "ParallelPlane",
+      "MidPoint"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Wire",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 18.84955592153876,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 1,
+    "bound_box": [
+     12.0,
+     7.0,
+     20.0,
+     18.0,
+     13.0,
+     20.0
+    ],
+    "center": [
+     15.00000000000011,
+     10.000000000000087,
+     19.999999999999996
+    ],
+    "center_by": "length",
+    "world_center": [
+     15.00000000000011,
+     10.000000000000087,
+     19.999999999999996
+    ],
+    "source": "stored"
+   },
+   "sketch": {
+    "geometry": [
+     {
+      "type": "Part::GeomCircle",
+      "construction": false,
+      "points": {
+       "start": [
+        18.0,
+        10.0,
+        0.0
+       ],
+       "end": [
+        18.0,
+        10.0,
+        0.0
+       ],
+       "mid": [
+        15.0,
+        10.0,
+        0.0
+       ]
+      },
+      "radius": 3.0,
+      "length": 18.84955592153876
+     }
+    ],
+    "constraints": [],
+    "external": [],
+    "solve": 0,
+    "solver_moves": 0.0
+   }
+  },
+  {
+   "name": "TopPocket",
+   "label": "TopPocket",
+   "type": "PartDesign::Pocket",
+   "id": 4083,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Box",
+    "Box"
+   ],
+   "out_list": [
+    "BoxPad",
+    "BoxPad",
+    "BoxPad",
+    "TopSketch"
+   ],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "SideType": {
+     "value": "One side",
+     "index": 0,
+     "values": [
+      "One side",
+      "Two sides",
+      "Symmetric"
+     ]
+    },
+    "Type": {
+     "value": "Length",
+     "index": 0,
+     "values": [
+      "Length",
+      "ThroughAll",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    },
+    "Type2": {
+     "value": "Length",
+     "index": 0,
+     "values": [
+      "Length",
+      "ThroughAll",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Compound",
+    "valid": true,
+    "volume": 12794.709050351128,
+    "area": 3584.4178517270393,
+    "length": 336.3037816336094,
+    "solids": 1,
+    "shells": 1,
+    "faces": 8,
+    "edges": 15,
+    "vertexes": 10,
+    "bound_box": [
+     -1.0481555856608242,
+     -1.0481555856608242,
+     0.0,
+     31.048155585660822,
+     21.048155585660822,
+     20.0
+    ],
+    "center": [
+     14.999999999999996,
+     9.999999999999996,
+     10.174026565738371
+    ],
+    "center_by": "volume",
+    "world_center": [
+     14.999999999999996,
+     9.999999999999996,
+     10.174026565738371
+    ],
+    "mesh_area": 3584.369873046875,
+    "mesh_volume": 12794.8212890625,
+    "source": "stored"
+   },
+   "expressions": [
+    {
+     "path": "Length",
+     "expression": "BoxPad.Shape.BoundBox.ZLength / 2",
+     "value": {
+      "value": 10.0,
+      "length": 0,
+      "angle": 0,
+      "other": false
+     }
+    }
+   ]
+  }
+ ]
+}

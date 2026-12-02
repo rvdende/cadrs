@@ -1729,6 +1729,9 @@ model-pattern-axis = Musterachse
 model-pattern-equal-spacing = Gleicher Abstand
 model-pattern-path = Pfad für das Muster
 model-pattern-tangent-to-curve = Tangential zur Kurve
+model-pattern-scale-instances = Instanzen skalieren
+model-pattern-scale = Maßstab der letzten
+model-pattern-scale-runs = Durchläufe
 model-reapply-features = Features erneut anwenden
 model-mirror-plane = Spiegelebene
 
