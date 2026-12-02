@@ -517,13 +517,17 @@ fn link_pointer(
             &view.view,
             &rect,
         );
-        sketch.and_then(|sk| {
+        let own = sketch.and_then(|sk| {
             cadrs_sketch::hit::hit_test(
                 &sk.geometry,
                 cadrs_sketch::Vec2::new(c.x as f64, c.y as f64),
                 |p| map.to_screen64(p),
             )
-        })
+        });
+        // A direction also takes the sketch's axes, which win over a part edge along them as
+        // its own lines do.
+        let axis = direction && map.axis_at(c).is_some();
+        own.map(|_| ()).or(axis.then_some(()))
     };
     let hover = match pick.cursor.filter(|_| over) {
         Some(c) if using => use_hover(features, s.feature, frame, &cache, &view.view, &rect, c),

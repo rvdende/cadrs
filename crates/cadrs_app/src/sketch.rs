@@ -632,6 +632,9 @@ fn feature_name(world: &World, s: &SketchSession) -> String {
 
 /// ✓ / Enter: keeps the sketch. Does nothing while it has no plane.
 pub fn accept_sketch(world: &mut World) {
+    // A sketch pattern dialog left open: the part edges it used go first, while they are
+    // still the last undo steps.
+    crate::sketch_pattern::abandon(world);
     let Some(s) = world.get_resource::<SketchSession>().cloned() else {
         return;
     };
@@ -658,6 +661,9 @@ pub fn accept_sketch(world: &mut World) {
 
 /// ✕ / Esc: removes a new sketch or reverts an edit, as an undoable step.
 pub fn cancel_sketch(world: &mut World) {
+    // A sketch pattern dialog left open: the part edges it used go first, while they are
+    // still the last undo steps.
+    crate::sketch_pattern::abandon(world);
     let Some(s) = world.get_resource::<SketchSession>().cloned() else {
         return;
     };

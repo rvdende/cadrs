@@ -3055,6 +3055,14 @@ fn pattern_instances(
             _ => {}
         }
     }
+    // A count that is not a plain number (a variable, `#n`, or an expression of them): the
+    // instances say it, as the last one's index.
+    if counts.0 == 0 {
+        counts.0 = out.keys().map(|k| k.1 + 1).max().unwrap_or(0);
+    }
+    if counts.1 == 0 {
+        counts.1 = out.keys().map(|k| k.2 + 1).max().unwrap_or(0);
+    }
     (out, counts.0, counts.1)
 }
 

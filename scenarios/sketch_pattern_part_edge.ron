@@ -3,7 +3,10 @@
 // 4 across. Sketch 2 on Top: a hole at (-20, -20) patterned 3, 10 apart, the direction field
 // clicked and then that edge: the edge is used (a construction line linked to it) and the
 // copies step along it, to (-28, -14) and (-36, -8). ✓ is one undo step with the use; undone,
-// the line goes with the pattern. Cancelled after picking the edge, the line is taken back.
+// the line goes with the pattern. Cancelled after picking the edge, the line is taken back;
+// picked and then replaced by the X axis, it is not left behind; and the sketch's own ✕ with the
+// dialog open still cancels the sketch. A circular pattern takes a part vertex as its centre
+// the same way.
 Scenario(
     start: Some("document"),
     steps: [
@@ -78,5 +81,60 @@ Scenario(
         Click(ui("sketch-pattern-dialog-cancel")),
         ExpectValue("sketch-curves", 1),
         ExpectValue("sketch-patterns", 0),
+        // The edge picked, then the field's ✕ (back to the X axis): ✓ leaves no used line behind.
+        DragWorld(-24, -24, -16, -16),
+        Click(ui("sketch-pattern")),
+        WaitFor("sketch-pattern-dialog"),
+        Click(ui("sketch-pattern-direction")),
+        Click(world(30, 25)),
+        ExpectValue("sketch-curves", 2),
+        Click(ui("sketch-pattern-direction-item-0-remove")),
+        ExpectText("sketch-pattern-direction", "X"),
+        Click(ui("sketch-pattern-dialog-accept")),
+        ExpectValue("sketch-patterns", 1),
+        ExpectValue("sketch-curves", 3),
+        Key("Ctrl+Z"),
+        ExpectValue("sketch-curves", 1),
+        // A circular pattern round a part vertex, the triangle's corner at (50, 10): used as a
+        // point, 4 instances to (80, -60), (120, 40) and (20, 80) (the probes read centres; the
+        // clicked corner and hole are a few hundredths off round numbers, which a half turn
+        // doubles). One undo step with the use.
+        DragWorld(-24, -24, -16, -16),
+        Hover(ui("sketch-pattern-caret")),
+        WaitFor("sketch-variant-circular-pattern"),
+        Click(ui("sketch-variant-circular-pattern")),
+        WaitFor("sketch-pattern-dialog"),
+        Click(ui("sketch-pattern-count-field")),
+        Key("Ctrl+A"),
+        Type("4"),
+        Key("Enter"),
+        Click(ui("sketch-pattern-center")),
+        Click(xyz(50, 10, 10)),
+        ExpectText("sketch-pattern-center", "Point"),
+        Click(ui("sketch-pattern-dialog-accept")),
+        ExpectValue("sketch-patterns", 1),
+        ExpectValue("sketch-circles", 4),
+        ExpectNear("sketch-max-x", 120, 0.3),
+        ExpectNear("sketch-max-y", 80, 0.3),
+        Hover(world(60, -40)),
+        Screenshot("04-circular-round-part-vertex"),
+        Key("Ctrl+Z"),
+        ExpectValue("sketch-patterns", 0),
+        ExpectNear("sketch-max-x", -20, 0.05),
+        // The sketch's own ✕ with the dialog open after an edge is picked: the new sketch is
+        // gone, as a cancel is.
+        ExpectValue("features", 3),
+        DragWorld(-24, -24, -16, -16),
+        Hover(ui("sketch-pattern-caret")),
+        WaitFor("sketch-variant-linear-pattern"),
+        Click(ui("sketch-variant-linear-pattern")),
+        WaitFor("sketch-pattern-dialog"),
+        Click(ui("sketch-pattern-direction")),
+        Click(world(30, 25)),
+        ExpectValue("sketch-curves", 2),
+        Click(ui("sketch-dialog-cancel")),
+        ExpectValue("features", 2),
+        Wait(2),
+        ExpectValue("features", 2),
     ],
 )

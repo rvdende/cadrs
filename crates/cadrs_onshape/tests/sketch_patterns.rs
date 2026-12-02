@@ -209,13 +209,14 @@ fn an_onshape_linear_sketch_pattern_arrives_as_a_pattern() {
     }
 }
 
-/// An open circular pattern (Onshape's `openPattern`: its instances spread over a part of a
-/// turn) keeps its span: the fixture's Sketch 2 marked open, its three instances 120° apart
-/// are a 240° pattern.
-#[test]
-fn an_open_onshape_circular_pattern_keeps_its_span() {
-    let dir =
-        std::env::temp_dir().join(format!("cadrs_onshape_open_pattern_{}", std::process::id()));
+/// A copy of the fixture with `edit` applied to Sketch `sketch`'s pattern constraint's
+/// parameters, imported.
+fn with_pattern_parameters(
+    tag: &str,
+    sketch: &str,
+    edit: impl Fn(&mut serde_json::Value),
+) -> Vec<(String, Sketch, Vec<String>)> {
+    let dir = std::env::temp_dir().join(format!("cadrs_onshape_{tag}_{}", std::process::id()));
     let el = "9ea32dd52e490dfe12be5efd";
     std::fs::create_dir_all(dir.join(el)).unwrap();
     for f in [
@@ -227,24 +228,60 @@ fn an_open_onshape_circular_pattern_keeps_its_span() {
     }
     let text = std::fs::read_to_string(fixture().join(el).join("features.json")).unwrap();
     let mut features: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let sketch2 = features["features"]
+    let feature = features["features"]
         .as_array_mut()
         .unwrap()
         .iter_mut()
-        .find(|f| f["name"] == "Sketch 2")
+        .find(|f| f["name"] == sketch)
         .unwrap();
-    for c in sketch2["constraints"].as_array_mut().unwrap() {
-        if c["constraintType"] == "CIRCULAR_PATTERN" {
+    for c in feature["constraints"].as_array_mut().unwrap() {
+        if c["constraintType"]
+            .as_str()
+            .is_some_and(|t| t.ends_with("_PATTERN"))
+        {
             for p in c["parameters"].as_array_mut().unwrap() {
-                if p["parameterId"] == "openPattern" {
-                    p["value"] = serde_json::Value::Bool(true);
-                }
+                edit(p);
             }
         }
     }
     std::fs::write(dir.join(el).join("features.json"), features.to_string()).unwrap();
     let all = sketches_in(dir.clone());
     let _ = std::fs::remove_dir_all(&dir);
+    all
+}
+
+/// A count given by a variable (`#n`, which the importer does not evaluate here) is read off
+/// the instances: still a pattern of three, circular and linear.
+#[test]
+fn a_pattern_counted_by_a_variable_arrives_as_a_pattern() {
+    for (sketch, i) in [("Sketch 1", 0), ("Sketch 3", 2)] {
+        let all = with_pattern_parameters("count_var", sketch, |p| {
+            if p["parameterId"] == "patternc1" {
+                p["expression"] = serde_json::Value::String("#n".into());
+            }
+        });
+        let (name, s, notes) = &all[i];
+        imported_whole(name, notes);
+        let p = s.patterns.values().next().expect("a native pattern");
+        let count = match p.kind {
+            PatternKind::Circular { count, .. } => count,
+            PatternKind::Linear { first, .. } => first.count,
+        };
+        assert_eq!(count, 3, "{name}");
+        assert_eq!(p.instances.len(), 2, "{name}");
+    }
+}
+
+/// An open circular pattern (Onshape's `openPattern`: its instances spread over a part of a
+/// turn) keeps its span: the fixture's Sketch 2 marked open, its three instances 120° apart
+/// are a 240° pattern.
+#[test]
+fn an_open_onshape_circular_pattern_keeps_its_span() {
+    let all = with_pattern_parameters("open_pattern", "Sketch 2", |p| {
+        if p["parameterId"] == "openPattern" {
+            p["value"] = serde_json::Value::Bool(true);
+        }
+    });
     let (name, s, notes) = &all[1];
     imported_whole(name, notes);
     let p = s.patterns.values().next().expect("a native pattern");

@@ -421,18 +421,34 @@ fn check_seed(
     curves: &[CurveId],
     points: &[PointId],
 ) -> Result<(), String> {
-    if let PatternKind::Circular {
+    let PatternKind::Circular {
         center,
         rotate: false,
         ..
     } = *kind
-        && let (Some(a), Some(c)) = (
-            anchor(s, curves, points),
-            crate::dimension::point_pos(s, center),
-        )
-        && s.pos(a).distance(c) < 1e-9
+    else {
+        return Ok(());
+    };
+    // A seed that shares the centre point turns about it whatever the option says (that end
+    // stays on the centre while the rest goes round).
+    if let PointRef::Point(c) = center
+        && (points.contains(&c) || curves.iter().any(|k| s.curve_points(*k).contains(&c)))
     {
-        return Err("the instances would lie on each other".into());
+        return Err(
+            "a seed that touches the centre turns with the pattern: keep Rotate instances on"
+                .into(),
+        );
+    }
+    if let (Some(a), Some(c)) = (
+        anchor(s, curves, points),
+        crate::dimension::point_pos(s, center),
+    ) && s.pos(a).distance(c) < 1e-9
+    {
+        return Err(
+            "the seed is placed on the centre, so copies that keep its orientation would not \
+             move: keep Rotate instances on"
+                .into(),
+        );
     }
     Ok(())
 }
@@ -1609,11 +1625,53 @@ mod tests {
             let d = s.pos(b) - s.pos(a);
             assert!(d.distance(seed_d) < 1e-6, "{d:?} vs the seed's {seed_d:?}");
         }
+        // The seed moved by its anchor (the line's first end): each copy's first end goes to
+        // that point turned by its instance's angle.
+        let CurveKind::Line { a, .. } = s.curves[slot].kind else {
+            unreachable!()
+        };
+        SketchOp::MovePoints {
+            moves: vec![(a, Vec2::new(12.0, -2.0))],
+        }
+        .apply(&mut s)
+        .unwrap();
+        let p = s.pos(a);
+        for inst in s.patterns[id].instances.clone() {
+            let CurveKind::Line { a: qa, .. } = s.curves[inst.curves[0]].kind else {
+                unreachable!()
+            };
+            let turn = std::f64::consts::FRAC_PI_2 * inst.i as f64;
+            let want = Vec2::new(
+                p.x * turn.cos() - p.y * turn.sin(),
+                p.x * turn.sin() + p.y * turn.cos(),
+            );
+            assert!(
+                s.pos(qa).distance(want) < 1e-6,
+                "instance {}: {:?}, not {want:?}",
+                inst.i,
+                s.pos(qa)
+            );
+        }
         // A seed whose anchor is the centre would put every copy on it.
         let mut t = Sketch::new();
         let round = hole(&mut t, 0.0, 0.0);
         assert!(add(&mut t, kind(false), &[round], &[]).is_err());
         assert!(add(&mut t, kind(true), &[round], &[]).is_ok());
+        // A seed sharing the centre point would turn about it anyway.
+        let mut t = Sketch::new();
+        let spoke = t.add_line(Vec2::new(10.0, 0.0), Vec2::new(0.0, 0.0));
+        let CurveKind::Line { b: hub, .. } = t.curves[spoke].kind else {
+            unreachable!()
+        };
+        let about = |rotate| PatternKind::Circular {
+            center: PointRef::Point(hub),
+            count: 3,
+            angle: 360.0,
+            equal_spacing: true,
+            rotate,
+        };
+        assert!(add(&mut t, about(false), &[spoke], &[]).is_err());
+        assert!(add(&mut t, about(true), &[spoke], &[]).is_ok());
         // Written only when cleared, and read back.
         let text = ron::to_string(&kind(true)).unwrap();
         assert!(!text.contains("rotate"), "{text}");

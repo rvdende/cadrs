@@ -123,6 +123,11 @@ pub struct Draft {
     pub equal_spacing: bool,
     /// The copies are the seed turned (the usual); cleared, they keep its orientation.
     pub rotate: bool,
+    /// The part edges the first and second directions were picked from
+    /// ([`use_edge_as_direction`]), used again on ✓.
+    pub edges: [Option<(cadrs_sketch::projection::Projected, cadrs_sketch::Link)>; 2],
+    /// The part vertex the centre was picked from ([`use_vertex_as_center`]), used again on ✓.
+    pub vertex: Option<(cadrs_sketch::projection::Projected, cadrs_sketch::Link)>,
 }
 
 impl Draft {
@@ -159,6 +164,8 @@ impl Draft {
             angle: 360.0,
             equal_spacing: true,
             rotate: true,
+            edges: [None, None],
+            vertex: None,
         }
     }
 
@@ -341,10 +348,11 @@ pub struct PatternTool {
     pub hot: Option<PatternField>,
     /// The tool last frame (a Pattern tool chosen opens the dialog).
     last: SketchTool,
-    /// The undo length before a part edge was used for a direction ([`use_edge_as_direction`]):
-    /// ✓ makes the use and the pattern one undo step, closing the dialog otherwise takes the
-    /// use back.
-    used_mark: Option<usize>,
+    /// How many undo steps the part edges used for a direction added
+    /// ([`use_edge_as_direction`]): ✓ makes them and the pattern one undo step, closing the
+    /// dialog otherwise takes them back. (A count, not an undo length: at the history's limit
+    /// the length stops growing.)
+    used_steps: usize,
 }
 
 fn is_pattern_tool(t: SketchTool) -> bool {
@@ -384,6 +392,7 @@ fn follow_tool(
     mut selection: ResMut<SketchSelection>,
     session: Option<Res<SketchSession>>,
     doc: Option<Res<ActiveDocument>>,
+    mut commands: Commands,
 ) {
     let Some(sketch) = session_sketch(session.as_deref(), doc.as_deref()) else {
         state.draft = None;
@@ -497,10 +506,12 @@ fn follow_tool(
             match (field, axis, pick) {
                 (Field::Direction, Some(a), _) => {
                     draft.first.axis = a;
+                    draft.edges[0] = None;
                     done = true;
                 }
                 (Field::SecondDirection, Some(a), _) => {
                     draft.second.axis = a;
+                    draft.edges[1] = None;
                     if draft.second.count < 2 {
                         draft.second.count = 2;
                     }
@@ -508,7 +519,18 @@ fn follow_tool(
                 }
                 (Field::Center, _, Some(c)) => {
                     draft.center = c;
+                    draft.vertex = None;
                     done = true;
+                }
+                // A part vertex: used as a point of the sketch, which is the centre.
+                (Field::Center, _, None) => {
+                    if let Some(link) = selection.0.iter().rev().find_map(|e| match *e {
+                        SketchEntity::Link(l @ cadrs_sketch::Link::Vertex { .. }) => Some(l),
+                        _ => None,
+                    }) {
+                        selection.0.clear();
+                        commands.queue(move |world: &mut World| use_vertex_as_center(world, link));
+                    }
                 }
                 _ => {}
             }
@@ -746,8 +768,9 @@ fn close(
     for e in q.iter().chain(&q_arrows) {
         commands.entity(e).try_despawn();
     }
-    // (The sketch closed with the dialog open: as a cancel.)
-    commands.queue(drop_unused_edges);
+    // (The sketch's ✓ or ✕ took the dialog's used edges back before it ended:
+    // `abandon`.)
+    state.used_steps = 0;
 }
 
 /// Back to Select, with nothing selected.
@@ -771,15 +794,61 @@ fn on_accept(ev: On<FeatureDialogAccept>, mut commands: Commands) {
 }
 
 /// ✓: makes, changes or deletes the pattern.
+///
+/// A part edge picked for a direction was used as soon as it was picked (so the preview and
+/// the numbers have a line to go by). Those uses are taken back here and the edges the
+/// directions still name used again, then the pattern made, all as one undo step: an edge
+/// picked and then replaced (by another edge, a sketch line, or a switch to Circular) is not
+/// left behind.
 pub fn accept(world: &mut World) {
+    let steps = std::mem::take(&mut world.resource_mut::<PatternTool>().used_steps);
+    take_back(world, steps);
+    let target = world
+        .get_resource::<SketchSession>()
+        .map(|s| (s.element, s.feature));
+    let mut pushed = 0;
+    if let Some(target) = target {
+        let edges = world
+            .resource::<PatternTool>()
+            .draft
+            .as_ref()
+            .filter(|d| !d.circular)
+            .map(|d| d.edges.clone())
+            .unwrap_or_default();
+        for (second, edge) in [false, true].into_iter().zip(edges) {
+            let Some((shape, link)) = edge else { continue };
+            let Some((line, used)) = use_edge(world, target, shape, link) else {
+                continue;
+            };
+            pushed += usize::from(used);
+            if let Some(d) = world.resource_mut::<PatternTool>().draft.as_mut() {
+                if second {
+                    d.second.axis = CurveRef::Curve(line);
+                } else {
+                    d.first.axis = CurveRef::Curve(line);
+                }
+            }
+        }
+    }
+    let vertex = world
+        .resource::<PatternTool>()
+        .draft
+        .as_ref()
+        .filter(|d| d.circular)
+        .and_then(|d| d.vertex.clone());
+    if let (Some(target), Some((shape, link))) = (target, vertex)
+        && let Some((center, used)) = use_vertex(world, target, shape, link)
+    {
+        pushed += usize::from(used);
+        if let Some(d) = world.resource_mut::<PatternTool>().draft.as_mut() {
+            d.center = PointRef::Point(center);
+        }
+    }
     let op = world
         .resource::<PatternTool>()
         .draft
         .as_ref()
         .and_then(Draft::op);
-    let target = world
-        .get_resource::<SketchSession>()
-        .map(|s| (s.element, s.feature));
     // An existing pattern accepted as it was opened is no edit (and no undo step).
     let unchanged = match &op {
         Some(SketchOp::EditPattern { id, kind }) => crate::sketch_tools::world_sketch(world)
@@ -787,41 +856,70 @@ pub fn accept(world: &mut World) {
             .is_some_and(|p| p.kind == *kind),
         _ => false,
     };
-    let used = world.resource_mut::<PatternTool>().used_mark.take();
-    if let (Some(op), Some(target)) = (op, target)
-        && !unchanged
-    {
-        let label = op.label();
-        crate::sketch_tools::execute_now(world, target, op);
-        // The part edge used for a direction and the pattern undo as one.
-        if let Some(m) = used {
-            world
-                .resource_mut::<ActiveDocument>()
-                .squash_since(m, label);
+    let made = match (op, target) {
+        (Some(op), Some(target)) if !unchanged => {
+            let label = op.label();
+            let patterns =
+                |world: &World| -> Vec<(PatternId, cadrs_sketch::pattern::SketchPattern)> {
+                    crate::sketch_tools::world_sketch(world)
+                        .map(|s| s.patterns.iter().map(|(k, p)| (k, p.clone())).collect())
+                        .unwrap_or_default()
+                };
+            let before = patterns(world);
+            crate::sketch_tools::execute_now(world, target, op);
+            let after = patterns(world);
+            (before != after).then_some(label)
         }
-    } else if let Some(m) = used {
-        drop_use(world, m);
+        _ => None,
+    };
+    match made {
+        // The edges used and the pattern undo as one.
+        Some(label) if pushed > 0 => {
+            let mut doc = world.resource_mut::<ActiveDocument>();
+            let mark = doc.history.undo_len().saturating_sub(pushed + 1);
+            doc.squash_since(mark, label);
+        }
+        Some(_) => {}
+        // No pattern came of it: no used edges either.
+        None => take_back(world, pushed),
     }
     finish(world);
 }
 
-/// Takes back the part edges the dialog used for a direction, since `mark`.
-fn drop_use(world: &mut World, mark: usize) {
+/// Undoes the last `steps` undo steps (the dialog's uses of part edges) and forgets them.
+fn take_back(world: &mut World, steps: usize) {
+    if steps == 0 {
+        return;
+    }
     let mut doc = world.resource_mut::<ActiveDocument>();
-    while doc.history.undo_len() > mark && doc.undo().is_some() {}
+    for _ in 0..steps {
+        if doc.undo().is_none() {
+            break;
+        }
+    }
+    let mark = doc.history.undo_len();
     doc.discard_since(mark);
 }
 
-/// The dialog closed without ✓ (cancelled, or another tool chosen): a part edge it used for a
-/// direction is taken back.
+/// The dialog closed without ✓ (cancelled, or another tool chosen): the part edges it used
+/// for a direction are taken back.
 fn drop_unused_edges(world: &mut World) {
     let state = world.resource::<PatternTool>();
-    if state.draft.is_some() || state.used_mark.is_none() {
+    if state.draft.is_some() || state.used_steps == 0 {
         return;
     }
-    if let Some(m) = world.resource_mut::<PatternTool>().used_mark.take() {
-        drop_use(world, m);
-    }
+    let steps = std::mem::take(&mut world.resource_mut::<PatternTool>().used_steps);
+    take_back(world, steps);
+}
+
+/// The sketch's own ✓ or ✕ with the dialog open: the part edges it used are taken back first,
+/// while they are still the last undo steps (`sketch::accept_sketch`, `cancel_sketch`).
+pub fn abandon(world: &mut World) {
+    let Some(mut state) = world.get_resource_mut::<PatternTool>() else {
+        return;
+    };
+    let steps = std::mem::take(&mut state.used_steps);
+    take_back(world, steps);
 }
 
 /// The sketch line used from part edge `link` (a Use constraint ties it), if any.
@@ -839,10 +937,110 @@ fn used_line(s: &Sketch, link: cadrs_sketch::Link) -> Option<CurveId> {
     })
 }
 
+/// The construction line of part edge `link`: the one the sketch has already, or a new use of
+/// the edge (`true`: an undo step was added).
+fn use_edge(
+    world: &mut World,
+    target: (cadrs_core::ElementId, cadrs_core::FeatureId),
+    shape: cadrs_sketch::projection::Projected,
+    link: cadrs_sketch::Link,
+) -> Option<(CurveId, bool)> {
+    let linked =
+        |world: &World| crate::sketch_tools::world_sketch(world).and_then(|s| used_line(s, link));
+    if let Some(c) = linked(world) {
+        return Some((c, false));
+    }
+    crate::sketch_tools::execute_now(
+        world,
+        target,
+        SketchOp::UseConstruction {
+            items: vec![(shape, link)],
+        },
+    );
+    let c = linked(world);
+    if c.is_none() {
+        warn!("the part edge was not used for the pattern direction");
+    }
+    c.map(|c| (c, true))
+}
+
+/// The sketch point of part vertex `link`: the one the sketch has already, or a new use of the
+/// vertex at `shape` (`true`: an undo step was added).
+fn use_vertex(
+    world: &mut World,
+    target: (cadrs_core::ElementId, cadrs_core::FeatureId),
+    shape: cadrs_sketch::projection::Projected,
+    link: cadrs_sketch::Link,
+) -> Option<(PointId, bool)> {
+    let linked =
+        |world: &World| crate::sketch_tools::world_sketch(world).and_then(|s| s.linked_point(link));
+    if let Some(p) = linked(world) {
+        return Some((p, false));
+    }
+    crate::sketch_tools::execute_now(
+        world,
+        target,
+        SketchOp::UseConstruction {
+            items: vec![(shape, link)],
+        },
+    );
+    let p = linked(world);
+    if p.is_none() {
+        warn!("the part vertex was not used for the pattern centre");
+    }
+    p.map(|p| (p, true))
+}
+
+/// A part vertex picked for a circular pattern's centre: used as a point of the sketch, held
+/// where the vertex is (as the dimension and constraint tools use one), and the centre is that
+/// point. ✓ keeps the use with the pattern ([`accept`]); closing the dialog otherwise takes it
+/// back.
+pub fn use_vertex_as_center(world: &mut World, link: cadrs_sketch::Link) {
+    if !world
+        .resource::<PatternTool>()
+        .draft
+        .as_ref()
+        .is_some_and(|d| d.field == Field::Center)
+    {
+        return;
+    }
+    let Some(s) = world.get_resource::<SketchSession>().cloned() else {
+        return;
+    };
+    let at = {
+        let (Some(doc), Some(cache)) = (
+            world.get_resource::<ActiveDocument>(),
+            world.get_resource::<crate::parts::PartCache>(),
+        ) else {
+            return;
+        };
+        crate::sketch_links::sketch_vertex_at(doc, &s, cache)(link)
+    };
+    let Some(at) = at else {
+        warn!("the part vertex is not in the sketch's view");
+        return;
+    };
+    let shape = cadrs_sketch::projection::Projected::Point(at);
+    let Some((point, used)) = use_vertex(world, (s.element, s.feature), shape.clone(), link) else {
+        return;
+    };
+    let mut state = world.resource_mut::<PatternTool>();
+    state.used_steps += usize::from(used);
+    let Some(d) = state.draft.as_mut() else {
+        return;
+    };
+    d.center = PointRef::Point(point);
+    d.vertex = used.then_some((shape, link));
+    d.field = Field::Entities;
+    let sel = d.selection();
+    world.resource_mut::<SketchSelection>().0 = sel;
+}
+
 /// A part edge picked for the direction field being filled (`sketch_links`, which finds the
 /// straight edges under the pointer): it is used as a construction line, linked to the edge
 /// (as the dimension tool uses an edge it measures to), and the direction is that line. An
-/// edge used already is the line it made.
+/// edge the sketch used already is the line it made. ✓ keeps the use with the pattern
+/// ([`accept`]); closing the dialog otherwise takes it back.
 pub fn use_edge_as_direction(
     world: &mut World,
     shape: cadrs_sketch::projection::Projected,
@@ -865,38 +1063,24 @@ pub fn use_edge_as_direction(
     else {
         return;
     };
-    let linked =
-        |world: &World| crate::sketch_tools::world_sketch(world).and_then(|s| used_line(s, link));
-    let line = match linked(world) {
-        Some(c) => c,
-        None => {
-            let mark = world.resource::<ActiveDocument>().history.undo_len();
-            crate::sketch_tools::execute_now(
-                world,
-                target,
-                SketchOp::UseConstruction {
-                    items: vec![(shape, link)],
-                },
-            );
-            let Some(c) = linked(world) else {
-                warn!("the part edge was not used for the pattern direction");
-                return;
-            };
-            world
-                .resource_mut::<PatternTool>()
-                .used_mark
-                .get_or_insert(mark);
-            c
-        }
+    let Some((line, used)) = use_edge(world, target, shape.clone(), link) else {
+        return;
     };
     let mut state = world.resource_mut::<PatternTool>();
+    state.used_steps += usize::from(used);
     let Some(d) = state.draft.as_mut() else {
         return;
     };
+    // (An edge the sketch had used before is a line of the sketch like any other.)
+    let edge = used.then_some((shape, link));
     match field {
-        Field::Direction => d.first.axis = CurveRef::Curve(line),
+        Field::Direction => {
+            d.first.axis = CurveRef::Curve(line);
+            d.edges[0] = edge;
+        }
         _ => {
             d.second.axis = CurveRef::Curve(line);
+            d.edges[1] = edge;
             if d.second.count < 2 {
                 d.second.count = 2;
             }
@@ -1027,9 +1211,18 @@ fn on_remove(
             d.points.clear();
             selection.0.clear();
         }
-        "sketch-pattern-direction" => d.first.axis = CurveRef::XAxis,
-        "sketch-pattern-direction-2" => d.second.count = 1,
-        "sketch-pattern-center" => d.center = PointRef::Origin,
+        "sketch-pattern-direction" => {
+            d.first.axis = CurveRef::XAxis;
+            d.edges[0] = None;
+        }
+        "sketch-pattern-direction-2" => {
+            d.second.count = 1;
+            d.edges[1] = None;
+        }
+        "sketch-pattern-center" => {
+            d.center = PointRef::Origin;
+            d.vertex = None;
+        }
         _ => {}
     }
 }
