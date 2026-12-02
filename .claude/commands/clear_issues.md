@@ -1,5 +1,10 @@
 Work the open issues of https://github.com/rvdende/cadrs down to none, one piece of work per run. Made to be repeated: `/loop /clear_issues`.
 
+if an issue/pr number is passed here -> $1 
+Then only do this one issue/pr and stop when done.
+
+In all cases do not stop work part way if you know what is to be done next. Do no leave work for a future PR. The goal is to complete the work completely to the best possible. (An agent must rate the work done 10 out of 10).
+
 Arguments (`$ARGUMENTS`, all optional, any order):
 - a number: work on that issue this run instead of choosing one.
 - `merge`: merge this command's own pull requests once CI is green. Without it, never merge;
