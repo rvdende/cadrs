@@ -8,9 +8,20 @@ In all cases do not stop work part way if you know what is to be done next. Do n
 
 Arguments (`$ARGUMENTS`, all optional, any order):
 - a number: work on that issue this run instead of choosing one.
-- `merge`: merge this command's own pull requests once CI is green. Without it, never merge;
-  pull requests wait for me.
 - `dry`: do steps 1 to 3, report what would be done, change nothing.
+
+A fix that passed its local tests (step 5), was pushed, and whose pull request passed CI is
+merged by this command: it does not wait for me. Only this command's own pull requests, and
+only with every check green; one that is red, conflicting, or has a review asking for a change
+is fixed first, never merged as it is.
+
+Anyone else may merge a pull request too, as soon as it is green and passes CI: me, or another
+machine's run. So a pull request that should not be merged yet is a draft, and stays a draft
+until it should be. That is how "not yet" is said; a note in the body is not enough. The draft
+goes up early, while the work is still being done, so that it is plain on GitHub that the issue
+is being worked on and how far it has got. It is marked ready (`gh pr ready <pr>`) only when the
+work is finished and step 5's tests pass; back to draft (`gh pr ready <pr> --undo`) whenever it
+turns out not to be.
 
 Each run does exactly one of: finish a pull request already open, close one issue that main
 already answers, or open one pull request for one issue. Then it reports and ends. An issue
@@ -110,6 +121,8 @@ the machine's name. It is not a branch, so it starts no CI and shows in no list.
 lock (a push either wins or is rejected, so two machines can't both take an issue), but GitHub's
 pages don't show it. So a claim also puts a label on the issue, `claimed:<machine>`, which shows
 on the issue and in the issue list. The label is only for people to see; the ref decides.
+And a claim puts up the issue's branch and a draft pull request, if the issue has none open
+yet, so the work shows on GitHub from the moment it is taken.
 
 - See them all: `git ls-remote origin 'refs/claims/*'`. Whose one is:
   `git fetch -q origin refs/claims/issue-<n> && git log -1 --format='%s %cI' FETCH_HEAD`.
@@ -118,11 +131,25 @@ on the issue and in the issue list. The label is only for people to see; the ref
   The push is rejected if another machine got there first: then the issue is theirs, choose another.
   Never force it. Once the push has gone through, label the issue:
   `gh label create "claimed:$(hostname -s)" --color FBCA04 --description "An agent on $(hostname -s) is working on this" 2>/dev/null; gh issue edit <n> --add-label "claimed:$(hostname -s)"`.
+  Then the branch and the draft, unless an open pull request for the issue exists already
+  (`gh pr list --state open --search "<n> in:body"` and by branch name `issue-<n>-`; one that
+  exists is carried on with, not doubled). A pull request needs a commit, so the branch starts
+  with an empty one, made without leaving main:
+  `b=issue-<n>-<short-name>; c=$(git commit-tree origin/main^{tree} -p origin/main -m "Start on #<n>") && git push origin $c:refs/heads/$b`,
+  then `gh pr create --draft --head $b --base main --title "<the issue's title>" --body "Work on #<n> has started on $(hostname -s); nothing to review yet.
+
+  Part of #<n>"`.
+  It is a draft so that nobody merges it; step 5 fills it and step 6 marks it ready.
 - Give one up: `git push origin :refs/claims/issue-<n>`, then
   `gh issue edit <n> --remove-label "claimed:$(hostname -s)"`. Do this when the issue is closed,
   when its pull request is merged or closed, and when it is marked as waiting (step 4).
-- A claim older than two days whose issue has no open pull request was left by a run that died:
-  delete it, take the old machine's `claimed:` label off the issue, and take it.
+  Giving one up without the work having been merged (main already does it, a duplicate,
+  waiting) also closes its draft, with a comment saying why: `gh pr close <pr> --comment …`,
+  with `--delete-branch` if the branch holds nothing but the empty commit.
+- A claim older than two days whose pull request is still a draft with no push in that time
+  (or that has none) was left by a run that died: delete the claim, take the old machine's
+  `claimed:` label off the issue, take it, and go on with that draft and its branch rather
+  than opening another.
 - Keep the labels true: a `claimed:` label on an issue with no claim ref is left over from a run
   that died before giving it up; take it off when you see one.
 
@@ -133,12 +160,15 @@ keeping those whose branch starts with `issue-` and whose issue this machine hol
 of; the others belong to the machine that opened them. A claim whose pull request has been
 merged or closed is given up here. Oldest first:
 
+- A draft: its work isn't finished (a run that ended or died part way). Check the branch out and
+  go on from where it stands, at step 5. That is this run's work.
 - A red check that is the pull request's fault, a conflict with main, or a review comment asking
-  for a change: check the branch out, fix it (merge main in; never rebase or force-push), run the
-  tests of step 5, push. That is this run's work: go to step 7.
+  for a change: put it back to draft (`gh pr ready <pr> --undo`) so nobody merges it meanwhile,
+  check the branch out, fix it (merge main in; never rebase or force-push), run the tests of
+  step 5, push, mark it ready again. That is this run's work: go to step 7.
 - Checks still running: leave it.
-- Green and mergeable: with `merge`, `gh pr merge --merge`, then `git pull --ff-only` on main and
-  go on; without it, leave it.
+- Green and mergeable: `gh pr merge --merge`, give up the claim, then `git pull --ff-only` on
+  main and go on.
 
 A check that is red on main too is not the pull request's fault: note it and go on.
 
@@ -159,7 +189,8 @@ whose next piece is smallest (a setting that isn't saved before a new feature, a
 before a new subsystem); ties to the oldest. Don't keep choosing the same big issue while
 small ones wait.
 
-Claim it before doing anything else with it. If the claim is refused, choose again.
+Claim it before doing anything else with it: the ref, the label, and the branch with its draft
+pull request. If the claim is refused, choose again.
 
 Nothing left: report "issue queue empty" with the list of pull requests waiting to be merged,
 the issues other machines hold, and the `waiting` issues with the questions this machine
@@ -249,10 +280,15 @@ An issue is never closed as unwanted by this command. That is mine to do.
 
 ## 5. Do it
 
-- `git checkout -b issue-<n>-<short-name>` off main (for a later piece of a planned issue,
-  `issue-<n>-<piece>`). Say that the checkout has left main.
+- `git fetch origin && git checkout issue-<n>-<short-name>`, the branch the claim put up. (A
+  later piece of a planned issue has none yet: put up `issue-<n>-<piece>` and its draft the way
+  a claim does.) Say that the checkout has left main.
 - A bug: first the smallest test that fails because of it, committed by itself, so the history
   shows it failing. A feature: its tests come with it.
+- Now that it is known what will be built, say so on the draft: `gh pr edit <pr>`, titled with
+  what is being changed, the body saying what the issue asks and what is planned, with
+  `Fixes #<n>` or `Part of #<n>` on a line of its own. Push as the work goes, so the draft
+  shows the progress. It stays a draft until step 6.
 - Follow CLAUDE.md: changes go through the command/undo layer, UI elements get a `Name`, a new
   tool gets its own icon from `cadrs_icons_gen`, reusable UI goes in `cadrs_ui`, units are mm,
   library parts are data, nothing copied from Onshape's look. New text goes in all twelve
@@ -274,30 +310,34 @@ An issue is never closed as unwanted by this command. That is mine to do.
   code. Fix what it finds that is real. If it finds the piece doesn't do what was asked, it
   isn't finished.
 
-If after an honest attempt it can't be made to work, don't open a pull request for half of it.
-Write what was tried and where it stopped in `issues/<n>/NOTES.md`, commit it and push the
-branch without a pull request (so another machine can read it), mark the issue `waiting` as in
+If after an honest attempt it can't be made to work, half of it is never marked ready.
+Write what was tried and where it stopped in `issues/<n>/NOTES.md`, commit it, push the
+branch (so another machine can read it) and close the draft with a comment saying the same
+(`gh pr close <pr> --comment …`, keeping the branch), mark the issue `waiting` as in
 step 4 with the branch's name in `docs/ISSUES.md`, return to main, and report it.
 
-## 6. Open the pull request
+## 6. Mark the pull request ready
 
 - Main may have moved while this run worked. Before pushing: `git fetch origin && git merge
   origin/main` (a merge, never a rebase). Resolve conflicts in favour of what main does now,
   keeping this change's intent. If the merge brought anything in, build and run step 5's tests
   again on the result; if main now holds the same work (step 4's check, done again on what
   came in), stop and treat the issue as already done.
-- Commit messages end with the co-author line CLAUDE.md gives. `git push -u origin <branch>`.
-- `gh pr create`: the title says what changed; the body says what the issue asked, what was
+- Commit messages end with the co-author line CLAUDE.md gives. `git push`.
+- `gh pr edit <pr>`: the title says what changed; the body says what the issue asked, what was
   done, what was left out and why, how it was tested, and shows the proof image (link it from
   the branch: `https://github.com/rvdende/cadrs/blob/<branch>/issues/<n>/fix/<file>?raw=true`).
   `Fixes #<n>` or `Part of #<n>` on a line of its own.
+- `gh pr ready <pr>`: from here anyone may merge it once it is green, so only now, with the
+  work finished, step 5's tests passing and the review's findings fixed.
 - `gh issue edit <n> --add-label Testing`.
 - One comment on the issue: what the pull request does, in the words of someone using cadrs,
   and that it will be in the browser build at https://cadrs.net/app/ once merged. Thank the
   author for the specific thing they reported. Don't mention authors of other comments by
   `@name` unless their request is what was built. No boilerplate.
-- With `merge`: wait for CI on the pushed head; green, `gh pr merge --merge`; red and the
-  pull request's fault, fix and push. Without it: leave it open.
+- Wait for CI on the pushed head (`gh pr checks <pr> --watch`). Green: `gh pr merge --merge`
+  (unless someone already has) and give up the claim. Red and the pull request's fault: back to
+  draft, fix, run step 5's tests, push, mark it ready, and wait again. Red on main too: not this pull request's fault, so leave it open and report it.
 - `git checkout main && git pull --ff-only`.
 
 ## 7. Record and report
