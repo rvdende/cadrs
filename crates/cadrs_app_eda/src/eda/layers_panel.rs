@@ -15,8 +15,8 @@ use cadrs_ui::prelude::*;
 
 use super::layout_tools::LayoutState;
 use super::{Eda2d, Mode};
-use crate::AppState;
-use crate::viewport::ViewportArea;
+use cadrs_app::AppState;
+use cadrs_app::viewport::ViewportArea;
 
 #[derive(Component)]
 struct LayersPanel {

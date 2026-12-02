@@ -25,7 +25,7 @@ use cadrs_ui::{Checkbox, Dialog};
 
 use super::layout_tools::{LayoutState, Tool, set_tool};
 use super::ui;
-use crate::AppState;
+use cadrs_app::AppState;
 
 #[derive(Component)]
 pub struct LayoutDialog;
@@ -902,7 +902,7 @@ fn mechanical_context(w: &World) -> Vec<String> {
     let Some((pcb, board, _)) = w.resource::<super::Eda2d>().board() else {
         return vec![];
     };
-    let doc = &w.resource::<crate::ActiveDocument>().doc;
+    let doc = &w.resource::<cadrs_app::ActiveDocument>().doc;
     let mut out = vec![];
     for el in &doc.elements {
         let deriving: Vec<cadrs_core::FeatureId> = el
@@ -992,7 +992,7 @@ fn board_name(w: &World) -> String {
     let Some((el, b, _)) = w.resource::<super::Eda2d>().board() else {
         return "board".into();
     };
-    w.resource::<crate::ActiveDocument>()
+    w.resource::<cadrs_app::ActiveDocument>()
         .doc
         .element(el)
         .and_then(|e| e.pcb())
@@ -1104,7 +1104,7 @@ pub fn step_to(w: &mut World, dir: &std::path::Path) -> Result<Vec<String>, Stri
         return Err(tr("pcb-no-board"));
     };
     let pcb = w
-        .resource::<crate::ActiveDocument>()
+        .resource::<cadrs_app::ActiveDocument>()
         .doc
         .element(el)
         .and_then(|e| e.pcb())
@@ -1240,7 +1240,7 @@ pub fn open_create_board(
     sketch: cadrs_core::FeatureId,
     regions: Vec<cadrs_core::document::RegionRef>,
 ) {
-    let doc = &w.resource::<crate::ActiveDocument>().doc;
+    let doc = &w.resource::<cadrs_app::ActiveDocument>().doc;
     let sketch_name = doc
         .element(element)
         .and_then(|e| e.feature(sketch))
@@ -1382,8 +1382,8 @@ fn accept_create_board(w: &mut World) {
         circles_as_holes,
         feature: cadrs_core::FeatureId::new(),
     };
-    if let Err(e) = w.resource_mut::<crate::ActiveDocument>().execute(&cmd) {
-        crate::linked::error_toast(w, e.to_string());
+    if let Err(e) = w.resource_mut::<cadrs_app::ActiveDocument>().execute(&cmd) {
+        cadrs_app::linked::error_toast(w, e.to_string());
     }
 }
 

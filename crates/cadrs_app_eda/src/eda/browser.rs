@@ -35,7 +35,7 @@ use cadrs_ui::{Dialog, TabStrip, TextSubmit};
 use cadrs_ui::{TabStripSelect, TabStripState};
 
 use super::ui;
-use crate::AppState;
+use cadrs_app::AppState;
 
 /// What the browser lists.
 #[derive(Clone, Debug, PartialEq)]

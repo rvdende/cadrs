@@ -14,7 +14,7 @@ use cadrs_ui::inline_edit::{DoubleClick, InlineEditCommit, InlineEditOptions, be
 use cadrs_ui::prelude::*;
 
 use super::{BoardRow, NativeComponentRow, active_studio, show_board};
-use crate::ActiveDocument;
+use cadrs_app::ActiveDocument;
 
 /// What a name edit is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

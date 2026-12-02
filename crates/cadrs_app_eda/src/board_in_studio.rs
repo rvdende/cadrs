@@ -27,10 +27,10 @@ use cadrs_ui::i18n::{tr, tr_with};
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
-use crate::GizmoGroups;
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use cadrs_app::GizmoGroups;
 use cadrs_core::derived::{AddDerived, DerivedBoard, DerivedFeature};
 use cadrs_core::external::{RefAt, SourceRef};
 use cadrs_core::mate::ConnectorRef;
@@ -38,8 +38,12 @@ use cadrs_core::pcb::board3d::BoardView;
 use cadrs_core::{ElementId, FeatureId, FeatureKind, PartId};
 use cadrs_sketch::PlaneFrame;
 
-use crate::parts::PartCache;
-use crate::{ActiveDocument, AppState};
+use cadrs_app::parts::PartCache;
+use cadrs_app::{ActiveDocument, AppState};
+// What the shared part knows of boards in Part Studios and assemblies (`cadrs_app::eda_area`).
+pub use cadrs_app::eda_area::{
+    BoardEditing, BoardTarget, assembly_boards, instance_board, set_view,
+};
 
 pub struct BoardInStudioPlugin;
 
@@ -70,30 +74,13 @@ impl Plugin for BoardInStudioPlugin {
                     edit_keys,
                 )
                     .chain()
-                    .after(crate::parts::PartsSet)
+                    .after(cadrs_app::parts::PartsSet)
                     .run_if(in_state(AppState::Document)),
             )
             .add_systems(OnExit(AppState::Document), |mut e: ResMut<BoardEditing>| {
                 e.target = None
             });
     }
-}
-
-/// The derived board copy whose layout is being edited in the Part Studio (§7), if any: its
-/// layout is drawn whatever the feature's view, with the Layout tools' preview (a drag in
-/// progress) and their selection, layers and highlighted net ([`crate::eda::Preview`],
-/// [`crate::eda::SceneInputs`]).
-#[derive(Resource, Default, Debug, Clone, PartialEq)]
-pub struct BoardEditing {
-    pub target: Option<BoardTarget>,
-}
-
-/// A copy of a derived board in a Part Studio.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct BoardTarget {
-    pub studio: ElementId,
-    pub feature: FeatureId,
-    pub copy: usize,
 }
 
 /// What the layout overlay shows beyond the layout (the Layout tools' state while editing).
@@ -118,117 +105,6 @@ struct BoardRef {
     hash: u64,
     name: String,
     off_board: bool,
-}
-
-/// A board instance of the active assembly, by its id taken as a feature's (Edit layout in
-/// context): its PCB Studio, its board, and the board as the
-/// studio derives it for the assembly ([`cadrs_core::pcb::PcbStudio::part_features`]).
-/// (A board inside a subassembly goes by its board part's occurrence id.)
-pub fn instance_board(
-    doc: &ActiveDocument,
-    feature: FeatureId,
-) -> Option<(ElementId, cadrs_core::pcb::BoardId, &DerivedFeature)> {
-    let model = doc.active_element()?.assembly_model()?;
-    let (element, b) = match model.instance(cadrs_core::assembly::InstanceId(feature.0)) {
-        Some(i) => match i.source {
-            cadrs_core::assembly::InstanceSource::Studio {
-                element,
-                board: Some(b),
-            } => (element, b),
-            _ => return None,
-        },
-        // (Inside a subassembly: as the view's parts were last set up.)
-        None => {
-            let el = doc.active_element()?.id;
-            let t = crate::assembly::BOARD_HOSTS.read().ok()?;
-            let (_, pcb, b) = t.as_ref()?.get(&el)?.iter().find(|h| h.0 == feature)?;
-            (*pcb, *b)
-        }
-    };
-    let cadrs_core::ElementKind::PcbStudio(p) = &doc.doc.element(element)?.kind else {
-        return None;
-    };
-    let f = p
-        .part_features()
-        .iter()
-        .find(|f| f.id == cadrs_core::pcb::board_feature(b))?;
-    match &f.kind {
-        FeatureKind::Derived(d) => Some((element, b, d)),
-        _ => None,
-    }
-}
-
-/// The board an occurrence is the board part of (a PCB Studio's board, as an assembly shows it).
-pub fn board_of_occurrence(
-    doc: &cadrs_core::Document,
-    o: &cadrs_core::assembly::structure::Occurrence,
-) -> Option<cadrs_core::pcb::BoardId> {
-    let s = doc.element(o.element)?.pcb()?;
-    let b = s
-        .boards
-        .iter()
-        .find(|b| cadrs_core::pcb::board_feature(b.id) == o.part.feature)?
-        .id;
-    let board_part = cadrs_core::derived::derived_part(
-        o.part.feature,
-        PartId::new(FeatureId(uuid::Uuid::nil()), 0),
-        0,
-    );
-    (o.part == board_part).then_some(b)
-}
-
-/// The board instances of the active assembly, at any depth: (id as a feature's, name).
-fn assembly_boards(doc: &ActiveDocument) -> Vec<(FeatureId, String)> {
-    let Some(el) = doc
-        .active_element()
-        .filter(|e| e.assembly_model().is_some())
-    else {
-        return vec![];
-    };
-    // (As the view's parts were last set up: no walk of the assembly every frame.)
-    let out: Vec<FeatureId> = crate::assembly::BOARD_HOSTS
-        .read()
-        .ok()
-        .and_then(|t| {
-            t.as_ref()?
-                .get(&el.id)
-                .map(|h| h.iter().map(|x| x.0).collect())
-        })
-        .unwrap_or_default();
-    out.into_iter()
-        .filter_map(|f| {
-            Some((
-                f,
-                instance_board(doc, f)?.2.board.as_ref()?.board_name.clone(),
-            ))
-        })
-        .collect()
-}
-
-/// The board instances inside the subassembly instance `top` of the active assembly: (id as a
-/// feature's, board name).
-pub fn boards_inside(
-    doc: &ActiveDocument,
-    top: cadrs_core::assembly::InstanceId,
-) -> Vec<(FeatureId, String)> {
-    let Some(model) = doc.active_element().and_then(|e| e.assembly_model()) else {
-        return vec![];
-    };
-    cadrs_core::assembly::structure::occurrences(&doc.doc, model)
-        .iter()
-        .filter(|o| o.top == top && o.child.is_some() && board_of_occurrence(&doc.doc, o).is_some())
-        .filter_map(|o| {
-            Some((
-                FeatureId(o.id.0),
-                instance_board(doc, FeatureId(o.id.0))?
-                    .2
-                    .board
-                    .as_ref()?
-                    .board_name
-                    .clone(),
-            ))
-        })
-        .collect()
 }
 
 /// The derived boards of the active Part Studio, or the board instances of the active assembly
@@ -860,13 +736,13 @@ fn spawn_overlay(
             base_color_texture: Some(image),
             unlit: true,
             // Opaque, its pixels off the board left out, as the board's skin
-            // ([`crate::picture`]): not sorted against the board or the parts around.
+            // ([`cadrs_app::picture`]): not sorted against the board or the parts around.
             alpha_mode: AlphaMode::Mask(0.5),
             // Seen only from outside its face: through the board the other face's would show.
             double_sided: false,
             cull_mode: Some(bevy::render::render_resource::Face::Back),
             // Over the board's own face (it lies [`LIFT`] off it too), not over the components.
-            depth_bias: crate::picture::SURFACE_BIAS,
+            depth_bias: cadrs_app::picture::SURFACE_BIAS,
             ..default()
         });
     let label = format!(
@@ -889,42 +765,6 @@ fn spawn_overlay(
         .resource_mut::<OverlayCache>()
         .shown
         .insert(key, (sig, e));
-}
-
-/// Sets a derived board's view (the Feature list's menu): one undo step.
-pub fn set_view(world: &mut World, feature: FeatureId, view: BoardView) {
-    let Some(el) = world
-        .resource::<ActiveDocument>()
-        .active_element()
-        .map(|e| e.id)
-    else {
-        return;
-    };
-    let Some(mut d) = crate::derived_ui::derived_in_active(world, feature) else {
-        return;
-    };
-    let Some(b) = d.board.as_mut() else { return };
-    if b.options.view == view {
-        return;
-    }
-    b.options.view = view;
-    let label = match view {
-        BoardView::Layout => "Show board layout",
-        BoardView::ThreeD => "Show board 3D model",
-    };
-    if let Err(e) =
-        world
-            .resource_mut::<ActiveDocument>()
-            .execute(&cadrs_core::derived::SetDerived {
-                element: el,
-                feature,
-                derived: d,
-                links: vec![],
-                label: label.into(),
-            })
-    {
-        crate::linked::error_toast(world, e.to_string());
-    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -989,7 +829,7 @@ pub fn editable(world: &World, feature: FeatureId) -> Result<(), String> {
             None => Err(tr_with("pcb-board-gone", &[("name", &name)])),
         };
     }
-    let d = crate::derived_ui::derived_in_active(world, feature)
+    let d = cadrs_app::derived_ui::derived_in_active(world, feature)
         .ok_or_else(|| tr("pcb-not-derived"))?;
     let (r, b) = (
         d.source.ok_or_else(|| tr("pcb-no-source"))?,
@@ -1015,7 +855,7 @@ pub fn editable(world: &World, feature: FeatureId) -> Result<(), String> {
 /// Edit layout): the Layout's tools work on it in the view, the layout drawn on its face.
 pub fn begin_edit(world: &mut World, feature: FeatureId, copy: usize) {
     if let Err(e) = editable(world, feature) {
-        crate::linked::error_toast(world, e);
+        cadrs_app::linked::error_toast(world, e);
         return;
     }
     let Some(studio) = world
@@ -1036,7 +876,10 @@ pub fn begin_edit(world: &mut World, feature: FeatureId, copy: usize) {
         .selection
         .clear();
     // (What was selected in the view, an assembly's instance say, would be drawn over it.)
-    world.resource_mut::<crate::viewport::Selection>().0.clear();
+    world
+        .resource_mut::<cadrs_app::viewport::Selection>()
+        .0
+        .clear();
 }
 
 /// Stops editing (Done, Esc with nothing going on, another tab).
@@ -1065,7 +908,7 @@ fn end_edit_when_gone(world: &mut World) {
     let gone = {
         let doc = world.resource::<ActiveDocument>();
         doc.active_element().is_none_or(|e| e.id != t.studio)
-            || crate::derived_ui::derived_board_ref(world, t.feature).is_none()
+            || cadrs_app::derived_ui::derived_board_ref(world, t.feature).is_none()
     };
     if gone {
         end_edit(world);
@@ -1081,7 +924,7 @@ struct EditBar;
 fn sync_edit_bar(
     world: &mut World,
     q: &mut QueryState<Entity, With<EditBar>>,
-    qa: &mut QueryState<Entity, With<crate::viewport::ViewportArea>>,
+    qa: &mut QueryState<Entity, With<cadrs_app::viewport::ViewportArea>>,
     mut was_editing: Local<bool>,
 ) {
     let want = world
@@ -1089,7 +932,7 @@ fn sync_edit_bar(
         .plane()
         .map(|h| h.target);
     let title = want.and_then(|t| {
-        let d = crate::derived_ui::derived_ref(world, t.feature)?;
+        let d = cadrs_app::derived_ui::derived_ref(world, t.feature)?;
         let b = d.board.as_ref()?;
         // (An assembly's board instance: its PCB Studio's tab name.)
         let doc = world.resource::<ActiveDocument>();
@@ -1253,7 +1096,7 @@ fn sync_fit_buttons(world: &mut World) {
         .map(|(e, _)| e);
     match (prompt, existing) {
         (Some(text), None) => {
-            let mut qa = world.query_filtered::<Entity, With<crate::viewport::ViewportArea>>();
+            let mut qa = world.query_filtered::<Entity, With<cadrs_app::viewport::ViewportArea>>();
             let Some(area) = qa.iter(world).next() else {
                 return;
             };
@@ -1378,7 +1221,7 @@ fn component_under(
     let cache = world.resource::<PartCache>();
     let out = cache.derived.get(&host.target.feature)?;
     let parts = component_parts(out, host.target.copy);
-    let layout = &crate::derived_ui::derived_board_ref(world, host.target.feature)?.layout;
+    let layout = &cadrs_app::derived_ui::derived_board_ref(world, host.target.feature)?.layout;
     // How far along the ray the board face it sees is (the parts must be nearer).
     let plane_t = ray_to_layout(host, origin, dir).map_or(f32::MAX, |at| {
         let [x, y] = cadrs_core::pcb::frames::layout_to_board(at);
@@ -1451,7 +1294,10 @@ pub(crate) fn press_to_edit(
                 world.write_message(e);
             }
             // (A release before now picked the board face in the view: the layout is edited.)
-            world.resource_mut::<crate::viewport::Selection>().0.clear();
+            world
+                .resource_mut::<cadrs_app::viewport::Selection>()
+                .0
+                .clear();
             // (Read here next frame: the edit is on by then, so they are let be.)
         } else {
             replay.inputs.extend(events);
@@ -1475,8 +1321,8 @@ pub(crate) fn press_to_edit(
         return;
     };
     let modeling = world
-        .get_resource::<State<crate::sketch::PartStudioMode>>()
-        .is_some_and(|m| *m.get() == crate::sketch::PartStudioMode::Modeling);
+        .get_resource::<State<cadrs_app::sketch::PartStudioMode>>()
+        .is_some_and(|m| *m.get() == cadrs_app::sketch::PartStudioMode::Modeling);
     let dialogs = world
         .query_filtered::<(), With<cadrs_ui::FeatureDialogState>>()
         .iter(world)
@@ -1487,7 +1333,7 @@ pub(crate) fn press_to_edit(
     }
     let over = {
         let areas: Vec<Entity> = world
-            .query_filtered::<Entity, With<crate::viewport::ViewportArea>>()
+            .query_filtered::<Entity, With<cadrs_app::viewport::ViewportArea>>()
             .iter(world)
             .collect();
         world
@@ -1518,14 +1364,14 @@ fn layout_item_under(world: &World, pos: Vec2) -> Option<(FeatureId, usize)> {
     if el.assembly_model().is_some() {
         return None;
     }
-    let view = &world.resource::<crate::viewport::ViewportView>().view;
+    let view = &world.resource::<cadrs_app::viewport::ViewportView>().view;
     let offset = world
-        .resource::<crate::viewport::ViewportRect>()
+        .resource::<cadrs_app::viewport::ViewportRect>()
         .offset(pos);
     let (origin, dir) = view.ray(offset);
     let cache = world.resource::<PartCache>();
     // (See-through parts let the press through, as they let the layout be seen.)
-    let nearest = crate::parts::pick_opaque_face(cache, view, offset, None).map(|(_, _, t)| t);
+    let nearest = cadrs_app::parts::pick_opaque_face(cache, view, offset, None).map(|(_, _, t)| t);
     for b in boards_in(doc)
         .into_iter()
         .filter(|b| b.view == BoardView::Layout)
@@ -1617,10 +1463,10 @@ fn ray_triangle(o: Vec3, d: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn navigate3d(
     eda: Res<crate::eda::Eda2d>,
-    rect: Res<crate::viewport::ViewportRect>,
-    view: Res<crate::viewport::ViewportView>,
+    rect: Res<cadrs_app::viewport::ViewportRect>,
+    view: Res<cadrs_app::viewport::ViewportView>,
     hover: Res<bevy::picking::hover::HoverMap>,
-    q_area: Query<Entity, With<crate::viewport::ViewportArea>>,
+    q_area: Query<Entity, With<cadrs_app::viewport::ViewportArea>>,
     mut inputs: MessageReader<bevy::picking::pointer::PointerInput>,
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>,
@@ -1655,7 +1501,7 @@ pub(crate) fn navigate3d(
             false,
         ),
     );
-    let over = crate::viewport::pointer_over_viewport(&hover, &q_area);
+    let over = cadrs_app::viewport::pointer_over_viewport(&hover, &q_area);
     let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
     for input in events {
@@ -1784,7 +1630,7 @@ fn sync_drag_ghosts(
     let mut moved: Vec<(PartId, uuid::Uuid, Transform)> = vec![];
     if let (Some(h), Some(preview)) = (host, preview.map(|d| &d.board.footprints))
         && let Some(layout) =
-            crate::derived_ui::derived_board_ref(world, h.target.feature).map(|b| &b.layout)
+            cadrs_app::derived_ui::derived_board_ref(world, h.target.feature).map(|b| &b.layout)
     {
         let cache = world.resource::<PartCache>();
         if let Some(out) = cache.derived.get(&h.target.feature) {
@@ -1814,7 +1660,7 @@ fn sync_drag_ghosts(
     // Keep a ghost whose part isn't rebuilt yet (the drop is being rebuilt), unless the drop
     // didn't change the layout.
     let hash_now = host
-        .and_then(|h| crate::derived_ui::derived_board_ref(world, h.target.feature))
+        .and_then(|h| cadrs_app::derived_ui::derived_board_ref(world, h.target.feature))
         .map(|b| b.hash);
     if !moved.is_empty() {
         ghosts.dragged_from = hash_now;
@@ -1870,10 +1716,10 @@ fn sync_drag_ghosts(
         let bases = world.resource::<PartCache>().bases(&part);
         let mesh = world
             .resource_mut::<Assets<Mesh>>()
-            .add(crate::parts::part_base_mesh(&part, false, &bases));
+            .add(cadrs_app::parts::part_base_mesh(&part, false, &bases));
         let material = world
-            .resource_mut::<Assets<crate::part_shading::PartShading>>()
-            .add(crate::part_shading::PartShading::new(false, false));
+            .resource_mut::<Assets<cadrs_app::part_shading::PartShading>>()
+            .add(cadrs_app::part_shading::PartShading::new(false, false));
         world.spawn((
             Name::new(format!("board-drag-{}", crate::pcb::slug(&part.name))),
             DragGhost { part: *pid },
@@ -1907,11 +1753,11 @@ fn sketch_regions(world: &World, sketch: FeatureId) -> Vec<cadrs_core::document:
     };
     let all = cadrs_sketch::region::regions_shared(&g);
     let picked: Vec<usize> = world
-        .resource::<crate::viewport::Selection>()
+        .resource::<cadrs_app::viewport::Selection>()
         .0
         .iter()
         .filter_map(|p| match p {
-            crate::viewport::Pick::Region(f, i) if *f == sketch => Some(*i as usize),
+            cadrs_app::viewport::Pick::Region(f, i) if *f == sketch => Some(*i as usize),
             _ => None,
         })
         .collect();
@@ -1948,7 +1794,7 @@ pub fn largest_region(
 pub fn create_from_sketch(world: &mut World, sketch: FeatureId) {
     let regions = sketch_regions(world, sketch);
     if regions.is_empty() {
-        crate::linked::error_toast(world, tr("pcb-sketch-no-region"));
+        cadrs_app::linked::error_toast(world, tr("pcb-sketch-no-region"));
         return;
     }
     let Some(element) = world
@@ -1963,7 +1809,7 @@ pub fn create_from_sketch(world: &mut World, sketch: FeatureId) {
 
 /// The derived board `feature`'s source: its PCB Studio and board.
 fn board_of(world: &World, feature: FeatureId) -> Option<(ElementId, cadrs_core::pcb::BoardId)> {
-    let d = crate::derived_ui::derived_ref(world, feature)?;
+    let d = cadrs_app::derived_ui::derived_ref(world, feature)?;
     Some((d.source?.element, d.board.as_ref()?.board))
 }
 
@@ -1980,7 +1826,7 @@ pub fn unlink_outline(world: &mut World, feature: FeatureId) {
             keep_parts: false,
         },
     ) {
-        crate::linked::error_toast(world, e.to_string());
+        cadrs_app::linked::error_toast(world, e.to_string());
     }
 }
 
@@ -2001,7 +1847,7 @@ pub fn link_outline_menu(world: &mut World, feature: FeatureId) {
         .map(|f| (f.id, f.name.clone()))
         .collect();
     if before.is_empty() {
-        crate::linked::error_toast(world, tr("pcb-no-sketch-before-board"));
+        cadrs_app::linked::error_toast(world, tr("pcb-no-sketch-before-board"));
         return;
     }
     let pos = world
@@ -2066,7 +1912,7 @@ fn on_link_menu(ev: On<cadrs_ui::MenuAction>, mut commands: Commands) {
             keep_parts: true,
         };
         if let Err(e) = world.resource_mut::<ActiveDocument>().execute(&cmd) {
-            crate::linked::error_toast(world, e.to_string());
+            cadrs_app::linked::error_toast(world, e.to_string());
         }
     });
 }
@@ -2091,9 +1937,9 @@ pub fn script(world: &mut World, arg: &str) {
     match arg.trim() {
         "setup" => {
             let Ok(doc) = pe::document() else { return };
-            let store = world.resource::<crate::DocumentStore>().0.clone();
-            let now = world.resource::<crate::AppClock>().now();
-            let user = world.resource::<crate::UserProfile>().id.clone();
+            let store = world.resource::<cadrs_app::DocumentStore>().0.clone();
+            let now = world.resource::<cadrs_app::AppClock>().now();
+            let user = world.resource::<cadrs_app::UserProfile>().id.clone();
             let meta = cadrs_core::DocumentMeta::new(&user, now - 600);
             if let Err(e) = store.create(&doc, &meta) {
                 warn!("board setup: {e}");
@@ -2124,7 +1970,7 @@ pub fn script(world: &mut World, arg: &str) {
                 pinned: false,
             };
             let got = {
-                let mut res = crate::linked::resolver(world);
+                let mut res = cadrs_app::linked::resolver(world);
                 cadrs_core::derived::resolve(&mut res.0, &doc, None, d, r)
             };
             match got {
@@ -2310,7 +2156,7 @@ pub fn script(world: &mut World, arg: &str) {
         // vias and zones; `size`: the first derived board part's size in its Part Studio.
         a if a.starts_with("check ") || a == "count" || a == "size" => {
             let r = a.strip_prefix("check ").unwrap_or("").trim().to_string();
-            let board = crate::derived_ui::derived_board_ref(world, DERIVED).or_else(|| {
+            let board = cadrs_app::derived_ui::derived_board_ref(world, DERIVED).or_else(|| {
                 let doc = world.resource::<ActiveDocument>();
                 // (An assembly: its first board instance.)
                 if let Some(b) = boards_in(doc).first() {
@@ -2534,7 +2380,7 @@ mod tests {
     #[test]
     fn a_press_picks_the_component_whose_model_it_meets_first() {
         let (w, host) = derived_world();
-        let layout = crate::derived_ui::derived_board_ref(&w, DERIVED)
+        let layout = cadrs_app::derived_ui::derived_board_ref(&w, DERIVED)
             .unwrap()
             .layout
             .clone();
@@ -2598,8 +2444,8 @@ mod tests {
         ad.set_active(asm_id);
         let el = ad.doc.element(asm_id).unwrap().clone();
         let mut cache = PartCache::default();
-        let mut parts = crate::assembly::AssemblyParts::default();
-        crate::assembly::update_assembly_parts(&ad, &el, &mut cache, &mut parts, None);
+        let mut parts = cadrs_app::assembly::AssemblyParts::default();
+        cadrs_app::assembly::update_assembly_parts(&ad, &el, &mut cache, &mut parts, None);
         // The instance as a derived board: its frame where the instance put the layout's origin,
         // its components the instance's parts, each with its footprint.
         let f = FeatureId(i.0);
@@ -2686,10 +2532,10 @@ mod tests {
         ad.set_active(top_id);
         let el = ad.doc.element(top_id).unwrap().clone();
         let mut cache = PartCache::default();
-        let mut parts = crate::assembly::AssemblyParts::default();
-        crate::assembly::update_assembly_parts(&ad, &el, &mut cache, &mut parts, None);
+        let mut parts = cadrs_app::assembly::AssemblyParts::default();
+        cadrs_app::assembly::update_assembly_parts(&ad, &el, &mut cache, &mut parts, None);
         // The subassembly's menu lists the board; its output sits where both moves put it.
-        let inner = boards_inside(&ad, si);
+        let inner = cadrs_app::eda_area::boards_inside(&ad, si);
         assert_eq!(inner.len(), 1, "{inner:?}");
         let f = inner[0].0;
         assert_eq!(
@@ -2768,9 +2614,9 @@ mod tests {
         ad.set_active(top_id);
         let el = ad.doc.element(top_id).unwrap().clone();
         let mut cache = PartCache::default();
-        let mut parts = crate::assembly::AssemblyParts::default();
-        crate::assembly::update_assembly_parts(&ad, &el, &mut cache, &mut parts, None);
-        let inner = boards_inside(&ad, si);
+        let mut parts = cadrs_app::assembly::AssemblyParts::default();
+        cadrs_app::assembly::update_assembly_parts(&ad, &el, &mut cache, &mut parts, None);
+        let inner = cadrs_app::eda_area::boards_inside(&ad, si);
         assert_eq!(inner.len(), 2, "{inner:?}");
         let outs: Vec<&cadrs_core::derived::DerivedOutput> =
             inner.iter().map(|(f, _)| &cache.derived[f]).collect();

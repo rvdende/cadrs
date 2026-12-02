@@ -111,7 +111,7 @@ pub(super) fn box_select(
         Option<Res<super::connector_tool::ConnectorSession>>,
         Res<super::explode::ExplodeUi>,
         Res<super::drag::InstanceDrag>,
-        Res<crate::eda::Eda2d>,
+        Res<crate::eda_area::Eda2d>,
     ),
     mut state: ResMut<AssemblyBox>,
     mut selection: ResMut<Selection>,
@@ -332,7 +332,7 @@ mod tests {
             .init_resource::<super::super::triad::Triad>()
             .init_resource::<super::super::explode::ExplodeUi>()
             .init_resource::<super::super::drag::InstanceDrag>()
-            .init_resource::<crate::eda::Eda2d>()
+            .init_resource::<crate::eda_area::Eda2d>()
             .init_resource::<crate::parts::HoverParts>()
             .init_resource::<crate::transform_ui::XyzArrows>()
             .init_resource::<crate::transform_ui::RotateRing>()

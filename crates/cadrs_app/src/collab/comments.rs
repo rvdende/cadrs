@@ -794,7 +794,7 @@ fn add(world: &mut World) {
     };
     match post(world, CommentOp::Add(comment)) {
         Ok(()) => {
-            crate::pcb::dialogs::set_text(world, "comment-text-field", "");
+            cadrs_ui::input::set_field_text(world, "comment-text-field", "");
             let mut panel = world.resource_mut::<CommentsPanel>();
             panel.tag = None;
             panel.reply_to = None;

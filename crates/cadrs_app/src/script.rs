@@ -633,12 +633,6 @@ fn run_script_commands(
             commands.queue(move |world: &mut World| crate::sheetmetal_p3i9_ui::script(world, &arg));
             continue;
         }
-        // PCB boards in Part Studios (see [`crate::board_in_studio::script`]).
-        if let Some(rest) = m.0.strip_prefix("board ") {
-            let arg = rest.trim().to_string();
-            commands.queue(move |world: &mut World| crate::board_in_studio::script(world, &arg));
-            continue;
-        }
         // The Variable Studio's table (see [`crate::variable_studio_ui::script`]).
         if let Some(rest) = m.0.strip_prefix("variable-studio ") {
             let arg = rest.trim().to_string();
@@ -1007,9 +1001,6 @@ fn run_script_commands(
             (Some("selection-readout"), None) => {
                 commands.insert_resource(crate::selection_readout::SelectionReadoutEnabled(true));
             }
-            // P3H.3: `pcb-studio`, `pcb-import …` and `pcb-choose …` are `crate::pcb`'s.
-            _ if crate::pcb::is_script_command(&m.0) => {}
-            _ if crate::eda::is_script_command(&m.0) => {}
             // P3I.6: `crate::sketch_dxf` reads its own folder command.
             _ if m.0.starts_with("sketch-dxf-dir ") => {}
             _ => warn!("unknown script command {:?}", m.0),

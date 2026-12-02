@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use cadrs_core::pcb::library::LibrarySync;
 use cadrs_ui::{Notification, Theme, show_notification};
 
-use crate::{ActiveDocument, DocumentStore};
+use cadrs_app::{ActiveDocument, DocumentStore};
 
 /// The open document's sync state.
 #[derive(Resource, Default)]

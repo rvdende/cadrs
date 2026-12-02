@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use super::schematic_tools::{Tool, set_tool};
 use super::ui;
-use crate::AppState;
+use cadrs_app::AppState;
 
 #[derive(Component)]
 pub struct EdaDialog;
@@ -356,7 +356,7 @@ pub fn open_wire(w: &mut World, wire: Uuid) {
     };
     let run = se::connected_wires(&d.schematic, 0, wire).len();
     let custom: Vec<[u8; 3]> = w
-        .get_resource::<crate::ActiveDocument>()
+        .get_resource::<cadrs_app::ActiveDocument>()
         .map(|d| d.doc.custom_colors.iter().map(|c| c.rgb).collect())
         .unwrap_or_default();
     w.insert_resource(WireTarget { wire, color: cur });
@@ -579,7 +579,7 @@ fn refresh_assign(
     let by_symbol = checkbox(w, "eda-assign-by-symbol");
     let by_pins = checkbox(w, "eda-assign-by-pins");
     let text = ui::text_value(w, "eda-assign-filter");
-    let undo = w.resource::<crate::ActiveDocument>().history.undo_len() as u64;
+    let undo = w.resource::<cadrs_app::ActiveDocument>().history.undo_len() as u64;
     let state = w.resource::<AssignState>().clone();
     let key = (state.symbol, by_symbol, by_pins, text.clone(), undo);
     if state.shown.as_ref() == Some(&key) {
@@ -963,7 +963,7 @@ pub fn open_bom(w: &mut World) {
 pub fn export_bom(w: &mut World, dir: &std::path::Path) -> Option<std::path::PathBuf> {
     let (el, b, d) = ui::current(w)?;
     let name = w
-        .resource::<crate::ActiveDocument>()
+        .resource::<cadrs_app::ActiveDocument>()
         .doc
         .element(el)?
         .pcb()?
@@ -1126,7 +1126,7 @@ pub fn plot_schematic_to(
 ) -> Result<std::path::PathBuf, String> {
     let (el, b, d) = ui::current(w).ok_or_else(|| tr("pcb-no-board"))?;
     let name = w
-        .resource::<crate::ActiveDocument>()
+        .resource::<cadrs_app::ActiveDocument>()
         .doc
         .element(el)
         .and_then(|e| e.pcb())

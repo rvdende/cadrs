@@ -34,8 +34,8 @@ use cadrs_ui::{
 
 use cadrs_ui::i18n::{Translated, tr, tr_with};
 
-use crate::viewport::ViewportArea;
-use crate::{ActiveDocument, AppState};
+use cadrs_app::viewport::ViewportArea;
+use cadrs_app::{ActiveDocument, AppState};
 
 pub fn register(app: &mut App) {
     app.init_resource::<CreateHold>()
@@ -252,14 +252,14 @@ pub fn start(world: &mut World, element: ElementId, board: BoardId, opts: Create
         return;
     };
     let store = world
-        .get_resource::<crate::DocumentStore>()
+        .get_resource::<cadrs_app::DocumentStore>()
         .map(|s| s.0.clone());
     let folder = doc
         .element(element)
         .and_then(|e| e.pcb())
         .and_then(|s| s.settings.component_folder.clone());
-    let now = world.resource::<crate::AppClock>().now();
-    let user = world.resource::<crate::UserProfile>().id.clone();
+    let now = world.resource::<cadrs_app::AppClock>().now();
+    let user = world.resource::<cadrs_app::UserProfile>().id.clone();
     let board_name = name.clone();
     let pending = cadrs_core::rebuild::run_in_background(move || {
         let (cmd, docs) = match &store {
@@ -488,7 +488,7 @@ fn finish(world: &mut World, board: &str, result: Result<Created, String>) {
     }
     // The linked documents' states and update badges (P3H.7).
     world
-        .resource_mut::<crate::linked::LinkStatus>()
+        .resource_mut::<cadrs_app::linked::LinkStatus>()
         .invalidate();
     let t = toast(
         world,

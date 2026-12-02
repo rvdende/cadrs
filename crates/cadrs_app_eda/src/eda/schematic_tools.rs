@@ -46,8 +46,8 @@ use cadrs_eda::units::{Bounds, Pt, SCHEMATIC_GRID, mm};
 
 use super::ui::{self, StripAction};
 use super::{EdaClick, EdaPointer, Mode, Preview, SceneInputs};
-use crate::ActiveDocument;
-use crate::AppState;
+use cadrs_app::ActiveDocument;
+use cadrs_app::AppState;
 
 // The tooltips are catalog keys ([`ui::sync_strip`] translates them).
 const STRIP: ui::StripSpec = &[
@@ -198,7 +198,7 @@ pub fn register(app: &mut App) {
             strip,
             on_strip,
             on_click,
-            on_keys.after(crate::tab_clipboard::TabPaste),
+            on_keys.after(cadrs_app::tab_clipboard::TabPaste),
             follow_pointer,
             preview_box,
             mark_pins,
@@ -226,8 +226,8 @@ fn draw_box(
     eda: Res<super::Eda2d>,
     ui_state: Res<super::EdaUi>,
     pointer: Res<super::EdaPointer>,
-    rect: Res<crate::viewport::ViewportRect>,
-    q_area: Query<Entity, With<crate::viewport::ViewportArea>>,
+    rect: Res<cadrs_app::viewport::ViewportRect>,
+    q_area: Query<Entity, With<cadrs_app::viewport::ViewportArea>>,
     mut boxes: cadrs_ui::selection_box::Boxes,
     mut commands: Commands,
 ) {
@@ -334,7 +334,7 @@ fn on_click(mut reader: MessageReader<EdaClick>, mut commands: Commands) {
             match c {
                 EdaClick::Press { at, shift, ctrl } => press(world, at, shift, ctrl),
                 EdaClick::Release { at } => release(world, at),
-                EdaClick::Secondary { .. } => {}
+                EdaClick::Secondary => {}
                 EdaClick::Double { at, .. } => double(world, at),
             }
         }
@@ -663,7 +663,7 @@ fn handle_keys(world: &mut World, keys: Vec<KeyboardInput>) {
                     } else {
                         world.resource_mut::<SchState>().clipboard = Some(clip);
                         if let Some(mut tabs) =
-                            world.get_resource_mut::<crate::tab_clipboard::TabClipboard>()
+                            world.get_resource_mut::<cadrs_app::tab_clipboard::TabClipboard>()
                         {
                             tabs.local_copy = true;
                         }
@@ -672,7 +672,7 @@ fn handle_keys(world: &mut World, keys: Vec<KeyboardInput>) {
                 // (Not when this Ctrl+V pasted a tab from the clipboard.)
                 KeyCode::KeyV
                     if !world
-                        .get_resource::<crate::tab_clipboard::TabClipboard>()
+                        .get_resource::<cadrs_app::tab_clipboard::TabClipboard>()
                         .is_some_and(|t| t.claimed) =>
                 {
                     if let Some(clip) = world.resource::<SchState>().clipboard.clone() {

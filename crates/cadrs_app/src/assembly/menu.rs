@@ -320,7 +320,7 @@ pub fn open_instance_menu(world: &mut World, at: Vec2, instance: InstanceId, han
     let no_edit = is_sub || is_std || (is_linked && !external);
     // A subassembly with boards in it: each edited in context here.
     let inner_boards = if is_sub {
-        crate::board_in_studio::boards_inside(world.resource::<ActiveDocument>(), instance)
+        crate::eda_area::boards_inside(world.resource::<ActiveDocument>(), instance)
     } else {
         vec![]
     };
@@ -1168,12 +1168,10 @@ fn act(world: &mut World, menu: &AsmMenu, handle: TriadHandle, item: &str) {
             let k: usize = x["asm-board-ctx-".len()..].parse().unwrap_or(usize::MAX);
             let inner = menu
                 .instance
-                .map(|i| {
-                    crate::board_in_studio::boards_inside(world.resource::<ActiveDocument>(), i)
-                })
+                .map(|i| crate::eda_area::boards_inside(world.resource::<ActiveDocument>(), i))
                 .unwrap_or_default();
             if let Some((f, _)) = inner.get(k) {
-                crate::board_in_studio::begin_edit(world, *f, 0);
+                crate::eda_area::begin_edit(world, *f, 0);
             }
         }
         x if x.starts_with("asm-edit-in-context") => {
@@ -1315,13 +1313,12 @@ fn act(world: &mut World, menu: &AsmMenu, handle: TriadHandle, item: &str) {
             }) = source
             {
                 world.resource_mut::<ActiveDocument>().set_active(element);
-                crate::pcb::show_board(world, element, b);
-                crate::eda::set_mode_of(world, element, b, crate::eda::Mode::Layout);
+                crate::eda_area::show_layout(world, element, b);
             }
         }
         "asm-board-edit-in-context" => {
             if let Some(i) = menu.instance {
-                crate::board_in_studio::begin_edit(world, FeatureId(i.0), 0);
+                crate::eda_area::begin_edit(world, FeatureId(i.0), 0);
             }
         }
         "asm-find" => {

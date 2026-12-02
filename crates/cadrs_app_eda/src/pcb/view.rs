@@ -17,7 +17,7 @@
 //!   shown triangles).
 //!
 //! Faces are shaded like parts (unlit vertex colours lit by the head light,
-//! [`crate::parts::shade`]) and redrawn when the view or the highlight changes; edges are drawn in
+//! [`cadrs_app::parts::shade`]) and redrawn when the view or the highlight changes; edges are drawn in
 //! a darker shade of their body's colour.
 
 use std::collections::HashMap;
@@ -32,11 +32,11 @@ use cadrs_core::{DocumentId, ElementId, PartId, Solid};
 use cadrs_pcb::colors::BodyClass;
 use cadrs_pcb::mesh::{BoardMesh, BodyMesh};
 
-use crate::camera::{StandardView, ViewState};
-use crate::parts::FaceBase;
 use crate::pcb::{PcbUi, PcbView};
-use crate::viewport::{ActiveKind, ViewportRect, ViewportView};
-use crate::{ActiveDocument, AppState, DocumentStore};
+use cadrs_app::camera::{StandardView, ViewState};
+use cadrs_app::parts::FaceBase;
+use cadrs_app::viewport::{ActiveKind, ViewportRect, ViewportView};
+use cadrs_app::{ActiveDocument, AppState, DocumentStore};
 
 /// Edges of the PCB bodies: thin, depth-tested, pulled a little toward the camera.
 #[derive(Default, Reflect, GizmoConfigGroup)]
@@ -317,7 +317,6 @@ impl PcbScene {
 /// One body's mesh entity.
 #[derive(Component)]
 pub struct PcbBodyMesh {
-    pub name: String,
     pub class: BodyClass,
     /// The component it shows.
     pub item: Option<ItemId>,
@@ -630,7 +629,7 @@ fn bottom_keep_overlays(bodies: &[BodyMesh], thickness: f64) -> Vec<BodyMesh> {
 }
 
 /// The bodies of a board view: the board, its components as shown and the keep-outs (see the
-/// module docs). Also what the document's thumbnail shows of a board ([`crate::thumbnail`]).
+/// module docs). Also what the document's thumbnail shows of a board ([`cadrs_app::thumbnail`]).
 pub fn board_view_bodies(
     world: &mut World,
     e: ElementId,
@@ -756,8 +755,8 @@ pub fn sync_pcb_view(world: &mut World) {
     let (opaque, blended) = {
         let mut mats = world.resource_mut::<Assets<StandardMaterial>>();
         (
-            mats.add(crate::parts::part_material(false)),
-            mats.add(crate::parts::part_material(true)),
+            mats.add(cadrs_app::parts::part_material(false)),
+            mats.add(cadrs_app::parts::part_material(true)),
         )
     };
     let levels = highlight_levels(world);
@@ -778,7 +777,6 @@ pub fn sync_pcb_view(world: &mut World) {
         world.spawn((
             Name::new(format!("pcb-body-{}", crate::pcb::slug(&b.name))),
             PcbBodyMesh {
-                name: b.name.clone(),
                 class: b.class,
                 item: b.item,
                 index: i,
@@ -815,7 +813,7 @@ fn spawn_skins(world: &mut World, design: &cadrs_eda::Design, thickness: f64) {
 }
 
 /// A native board's top and bottom skins (see [`PcbSkin`]): name, mesh and material. Also
-/// what the document's thumbnail shows of a native board ([`crate::thumbnail`]).
+/// what the document's thumbnail shows of a native board ([`cadrs_app::thumbnail`]).
 pub fn skins(
     world: &mut World,
     design: &cadrs_eda::Design,
@@ -927,7 +925,7 @@ fn highlight_levels(world: &World) -> HashMap<ItemId, u8> {
     m
 }
 
-/// The selection colour's base (as [`crate::parts::shade`] draws a selected part).
+/// The selection colour's base (as [`cadrs_app::parts::shade`] draws a selected part).
 const HIGHLIGHT: [f32; 3] = [241.0, 180.0, 70.0];
 
 /// A search match's tint: a clear blue, unlike the orange of the selection (the current match).
@@ -947,7 +945,7 @@ fn colors(b: &BodyMesh, view: &ViewState, base: FaceBase, level: u8) -> Vec<[f32
     b.normals
         .iter()
         .map(|n| {
-            crate::parts::shade(view, Vec3::from_array(*n), base, false, level == 2)
+            cadrs_app::parts::shade(view, Vec3::from_array(*n), base, false, level == 2)
                 .to_linear()
                 .to_f32_array()
         })
@@ -1074,7 +1072,7 @@ pub fn fit_on_switch(
             let to = view.target().fitted(
                 &scene.fit_points(),
                 rect.0.size(),
-                crate::viewport::FIT_FILL,
+                cadrs_app::viewport::FIT_FILL,
             );
             view.animate_to(to);
         }
@@ -1107,7 +1105,7 @@ pub fn fit_on_switch(
             }
             let to = view
                 .target()
-                .fitted(&pts, rect.0.size(), crate::viewport::FIT_FILL);
+                .fitted(&pts, rect.0.size(), cadrs_app::viewport::FIT_FILL);
             view.animate_to(to);
         }
     }
@@ -1143,7 +1141,7 @@ pub fn refit_on_pane(
                 let to = view.target().fitted(
                     &scene.fit_points(),
                     rect.0.size(),
-                    crate::viewport::FIT_FILL,
+                    cadrs_app::viewport::FIT_FILL,
                 );
                 view.animate_to(to);
             }
@@ -1183,7 +1181,7 @@ pub fn frame_item(world: &mut World, item: ItemId) {
     .to_vec();
     let to = view
         .target()
-        .fitted(&box_pts, size, crate::viewport::FIT_FILL);
+        .fitted(&box_pts, size, cadrs_app::viewport::FIT_FILL);
     view.animate_to(to);
 }
 

@@ -14,10 +14,11 @@ grows large enough to collide with the others in flight. Each is measured before
   `linked::InsertViewBrowser`; its MCP calls, `flat-drawing` steps and `section-…` queries
   (`areas::Probe`) went with it. `drawing_sections` stays below (the Part Studio's view
   options use it too).
-- [ ] `eda` and `pcb` → `crates/cadrs_app_eda`, `crates/cadrs_app_pcb`, or one crate if they
-  can't be parted: each uses the other, and `board_in_studio` and `board_fit` use both. Their
-  scenario steps are read by systems of their own today, with `script` asking each whether a
-  step is its (`is_script_command`): that becomes `areas::Steps`.
+- [x] `eda` and `pcb` → `crates/cadrs_app_eda`, one crate (each uses the other, and
+  `board_in_studio` and `board_fit` use both; they went too, with `mcp_board`). The state the
+  rest reads (`Eda2d`, `EdaUi`, `EdaPointer`, the boards an assembly holds) moved down to
+  `eda_area`; what it calls is `eda_area::EdaCalls`, what the 3D view reads
+  `eda_area::EdaShown`; the scenario steps are `areas::Steps`.
 - [ ] Measure again, and decide on `assembly` (it uses 37 modules, 27 use it) and `collab`,
   and on cutting the shared part itself into layers: the four areas above are 19 % of
   `cadrs_app`, so until then an edit outside an area costs nearly what it does today
