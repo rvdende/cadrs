@@ -5277,6 +5277,7 @@ dependencies = [
 [[package]]
 name = "gpu-allocator"
 version = "0.28.0"
+source = "git+https://github.com/rvdende/gpu-allocator?branch=cadrs#d15262618392c4ba44b17a6be86646c977517949"
 dependencies = [
  "ash",
  "hashbrown 0.16.1",

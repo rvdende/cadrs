@@ -622,8 +622,9 @@ fn new_view_operations_undo() {
 }
 
 /// The benchcad case 1 document's drawing (`fixtures/benchcad_case1.cadrs`): its section A-A
-/// cuts the part along a line at 45° through its bore. The cut failed with "the boolean's
-/// result is invalid".
+/// cuts the part along a line at 45° through its bore and two of its countersunk holes. The
+/// cut failed with "the boolean's result is invalid": the countersinks' chamfers, wider than
+/// the wall beside the holes, had left the part crossing itself there.
 #[test]
 fn the_benchcad_drawing_s_section_builds() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -651,4 +652,93 @@ fn the_benchcad_drawing_s_section_builds() {
         }
     }
     assert!(sections >= 1);
+}
+
+/// Sections of Part Studio `index` of the frames sample (`parts` bodies), each a cutting line
+/// across the Front view through `at` along `along`: every one builds, hatches what it cuts
+/// and shows fewer of the parts than the studio has (the sample's own tests hold `parts`).
+/// (The studio's build is most of the time: 3 s for the welded frames, over 4 for the bench.)
+fn frame_sections(index: usize, parts: usize, cuts: &[([f64; 2], [f64; 2])]) {
+    use cadrs_core::samples::frames;
+    // (The one studio, built as the sample's document builds it.)
+    let mut doc = Document::empty("Frames");
+    let el = Element::part_studio(["Frames", "2020 workbench"][index]);
+    let id = el.id;
+    doc.elements.push(el);
+    let mut h = History::default();
+    let mut studio = DocHistory(&mut doc, &mut h);
+    match index {
+        0 => frames::build_in(&mut studio, id),
+        _ => frames::build_workbench_in(&mut studio, id),
+    }
+    .unwrap();
+    let el = doc.element(id).unwrap();
+    let f = el.features().to_vec();
+    let front = View::base(
+        reference(),
+        NamedView::Front,
+        Scale::new(1, 1),
+        [100.0, 100.0],
+    );
+    for (at, along) in cuts {
+        let (a, b) = (
+            [at[0] - 2000.0 * along[0], at[1] - 2000.0 * along[1]],
+            [at[0] + 2000.0 * along[0], at[1] + 2000.0 * along[1]],
+        );
+        // Looked at from the right of a vertical line, from above a horizontal one.
+        let cursor = [100.0 + 300.0 * along[1], 100.0 + 300.0 * along[0]];
+        let s = section_view(&front, a, b, cursor, Projection::Third, "A").unwrap();
+        let g = views::project(&f, request(&s))
+            .unwrap_or_else(|e| panic!("{} cut through {at:?}: {e}", el.name));
+        let shown: std::collections::HashSet<_> = g.parts.iter().collect();
+        assert!(
+            !shown.is_empty() && shown.len() < parts,
+            "{} cut through {at:?}: {} of {parts} parts",
+            el.name,
+            shown.len()
+        );
+        assert!(
+            region_area(&g.hatch) > 1.0,
+            "{} cut through {at:?}: nothing hatched",
+            el.name
+        );
+        assert!(!g.projection.edges.is_empty());
+    }
+}
+
+/// Issue #318: a section through a frame. A frame's Part Studio holds a body for each member,
+/// gusset and cap, so a cut across it takes some of them away whole, which failed the section
+/// ("the result is empty") until the fix of #413. The sample's welded frames (22 bodies,
+/// x −20..1700 in the Front view) cut through the gate's rails and by a horizontal line
+/// through the uprights and gussets.
+#[test]
+fn a_frame_is_sectioned() {
+    frame_sections(
+        0,
+        22,
+        &[([300.0, 0.0], [0.0, 1.0]), ([0.0, 200.0], [1.0, 0.0])],
+    );
+}
+
+/// [`a_frame_is_sectioned`], further: the welded frames through the handrail's bend and along
+/// the coped branch, and the 2020 workbench (12 bodies, x −10..810, z −10..710; its build
+/// alone takes over 4 s) across its four long rails, lengthwise through the rails and posts
+/// of one end, and by a horizontal line through its posts.
+#[test]
+#[ignore = "slow (over 5 s): run with cargo test -r -- --ignored"]
+fn the_other_frames_are_sectioned() {
+    frame_sections(
+        0,
+        22,
+        &[([840.0, 0.0], [0.0, 1.0]), ([1500.0, 0.0], [0.0, 1.0])],
+    );
+    frame_sections(
+        1,
+        12,
+        &[
+            ([400.0, 0.0], [0.0, 1.0]),
+            ([-5.0, 0.0], [0.0, 1.0]),
+            ([0.0, 350.0], [1.0, 0.0]),
+        ],
+    );
 }

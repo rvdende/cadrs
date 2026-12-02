@@ -83,8 +83,12 @@ Onshape-style CAD in Rust + Bevy (main, 0.21-dev). Notes in `docs/` (tracked): t
 
 ## Layout
 - Crates in `crates/*`; shared versions in root `[workspace.dependencies]`.
-- `vendor/`: patched copies of dependencies (`[patch.crates-io]`), each with a `CADRS.md` saying
-  what changed and why: gpu-allocator stages wgpu's uploads in system memory.
+- A patched dependency is a branch of our fork of it (`[patch.crates-io]` in the root
+  `Cargo.toml`), with a `CADRS.md` on the branch saying what changed and why; never a copy in
+  this repository, which cargo and CI's cache rebuild on every run with all that depends on it.
+  gpu-allocator (https://github.com/rvdende/gpu-allocator, branch `cadrs`) stages wgpu's
+  uploads in system memory. After a change to such a branch, `cargo update -p <crate>` moves
+  `Cargo.lock` to it.
 - Bevy comes from our fork, https://github.com/rvdende/bevy, branch `cadrs-main` (Bevy's main
   branch, versioned `0.20.0-dev` until 0.21 is released, plus the fixes we need before Bevy
   merges them; the root `Cargo.toml` asks for exactly `=0.20.0-dev`, or crates.io's 0.20.1 would
