@@ -84,6 +84,16 @@ fn publish_shown(
     cache: Option<Res<ViewCache>>,
     mut shown: ResMut<DrawingShown>,
 ) {
+    // Nothing it is made from changed (a closed document is a change: its resource is gone,
+    // which change detection doesn't see), so neither has it.
+    let changed = doc.as_ref().is_none_or(|d| d.is_changed())
+        || cache.as_ref().is_some_and(|c| c.is_changed())
+        || kind.is_changed()
+        || ui.is_changed()
+        || rect.is_changed();
+    if !changed {
+        return;
+    }
     let on_drawing = *kind == ActiveKind::Drawing;
     let sheet = doc.as_deref().filter(|_| on_drawing).and_then(|doc| {
         let ((drawing, sheet), view) = current_view(doc, &ui)?;

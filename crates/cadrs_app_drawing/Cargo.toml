@@ -7,7 +7,7 @@ repository.workspace = true
 
 # The Drawing tab, as a crate above cadrs_app (issue #412): an edit here rebuilds this crate
 # and the link, not the app's shared part. cadrs_app reaches it through what it registers
-# (`cadrs_app::areas`, `cadrs_app::drawing_shown`); the `cadrs` binary adds its plugin.
+# (`cadrs_app::areas`, `cadrs_app::drawing_area`); the `cadrs` binary adds its plugin.
 # cadrs_drawing is the drawings' model, without Bevy.
 [dependencies]
 bevy.workspace = true

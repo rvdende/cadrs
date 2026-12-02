@@ -95,3 +95,43 @@ That is the trade of this layout, and what to expect of the pieces to come:
 With `cam` a crate whose modules are private, the compiler found what nothing used:
 `MachineView::work` and `shown_axes`, `machine_view::place` (its test now spells the
 composition out) and a re-export. They are gone.
+
+## Measured, piece 2 (`drawing`)
+
+Main has built by the files' contents since the cam piece (`.cargo/config.toml`,
+`checksum-freshness`), so a touch rebuilds nothing: each file had a comment appended, then
+`cargo build -r --timings`, and was put back (`fix/drawing-before.txt`,
+`fix/drawing-after.txt`; one run each, same machine). Seconds.
+
+| file changed | before | after | what is rebuilt after |
+|---|---:|---:|---|
+| a Drawing file (`drawing/toolbar.rs`) | 14.7 | **4.2** | cadrs_app_drawing 1.5, link 2.1 |
+| `cadrs_app/src/transform_ui.rs` | 14.7 | 13.9 | cadrs_app 11.1, cadrs_app_drawing 1.5, cadrs_app_cam 1.2, link 2.2 |
+| `cadrs_core/src/transform.rs` | 23.4 | 35.4 | cadrs_core 20.8, cadrs_app 12.8, … |
+| `cadrs_kernel/src/lib.rs` | 29.8 | 35.2 | cadrs_core 13.5, cadrs_app 12.3, cadrs_kernel 11.2, … |
+
+An edit in Drawing code is three and a half times faster. The last two rows are noise, not
+this change: `cadrs_core`, which this didn't touch, took 14.0 s in one run and 20.8 s in the
+other. `cadrs_app` lost another 22k lines (260k left of the 297k) and takes about 11–12 s.
+
+What the shared part called in `drawing`, and what it calls now:
+
+| the shared part's | called | now |
+|---|---|---|
+| `document` (the tab's toolbar; Create Drawing, Export) | `drawing::toolbar`, `create_dialog`, `export_dialog` | `areas::TabArea`; `drawing_area::DrawingCalls` |
+| `parts_list`, `sheetmetal_table`, `assembly::menu` | Create Drawing (of a part, of a flat pattern) | `drawing_area::DrawingCalls` |
+| `parts_list` | `flat_views::is_sheet_metal_part` | `drawing_area::is_sheet_metal_part` (it only reads the document) |
+| `collab` (others' pointers on a sheet, the view they point at, what someone is doing) | `DrawingUi`, `current_view`, `sheet_area`, `views::ViewCache` | `drawing_area::DrawingShown`, which the area keeps up to date |
+| `reference_manager` (its place, right of the Sheets pane) | `DrawingUi::sheets_open`, `panels::SHEETS_WIDTH` | `DrawingShown::left_pane` |
+| `linked` (the Insert view dialog's version browser) | `view_tools::InsertViewState` | `linked::InsertViewBrowser` |
+| `script` (`flat-drawing …` steps; `section-…` queries) | `flat_views::script`, `views::ViewScene`, `DrawingUi` | `areas::Steps`; `areas::Probe` (new) |
+| `mcp` (`create_drawing`, `add_view`, `edit_view`, `add_section_view`, `add_note`, `add_annotation`, `show_section`) | the view tools | the calls moved to `cadrs_app_drawing::mcp` |
+
+With the area's modules private, five unused things showed up: `insert_bom_from_menu`,
+`view_center`, `center_of`, `create_dialog::reference_to` (now `drawing_area`'s) and the
+`Thumbs` alias. They are gone.
+
+Eleven scenarios fail on this branch, all assembly and revolve ones whose parts don't build
+(`course_asm_*`, `course_ps7_revolve_types`, `course_tips_scale`, `issue389_mate_limits_reversed`);
+the two tried fail the same way on main at 3f85a048.
+
