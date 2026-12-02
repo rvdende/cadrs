@@ -19,7 +19,8 @@ struct View {
     style: vec4<f32>,
     // The edges' colour (sRGB) and, in w, their width (px).
     edge: vec4<f32>,
-    // The view's size (px).
+    // The view's size (px); z the pixels a millimetre takes (in a perspective view at 1 mm
+    // from the eye), w the size on screen (px) a part's edges begin to show at.
     size: vec4<f32>,
 }
 
@@ -30,7 +31,8 @@ struct Vertex {
     @location(1) normal: vec3<f32>,
     // The face's base colour (sRGB); a 1 on a face coloured near the selection's orange.
     @location(2) color: vec4<f32>,
-    // The placement: the rows of its matrix, and x 1 when it is selected, y 1 when hovered.
+    // The placement: the rows of its matrix, and x 1 when it is selected, y 1 when hovered,
+    // z how far across its part is (mm).
     @location(3) row0: vec4<f32>,
     @location(4) row1: vec4<f32>,
     @location(5) row2: vec4<f32>,
@@ -42,8 +44,14 @@ struct Varyings {
     @location(0) world: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) color: vec4<f32>,
+    // The placement's, but z: how much of the part's edges show (0 to 1), by its size on
+    // screen.
     @location(3) flags: vec4<f32>,
 }
+
+// A part's edges come in from none at `view.size.w` px across to all of them at this many
+// times it (`crate::part_batches::EDGE_FADE`).
+const FADE: f32 = 1.25;
 
 @vertex
 fn vertex(in: Vertex) -> Varyings {
@@ -58,7 +66,9 @@ fn vertex(in: Vertex) -> Varyings {
         dot(in.row2.xyz, in.normal),
     );
     out.color = in.color;
-    out.flags = in.flags;
+    // (w is how far in front of the eye the point is, 1 in an orthographic view.)
+    let px = in.flags.z * view.size.z / max(out.position.w, 1e-6);
+    out.flags = vec4(in.flags.xy, smoothstep(view.size.w, view.size.w * FADE, px), in.flags.w);
     return out;
 }
 
@@ -128,8 +138,9 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     // from the eye, a line as wide as the edges. How fast `facing` changes across a pixel
     // says how many pixels from the turn this one is; a flat face has no turn (and no
     // change). A face curved too tightly for a line that wide (a few pixels' radius) gets a
-    // thinner one, down to none: small parts aren't darkened whole.
-    if (view.style.w > 0.5 && !selected && in.flags.y <= 0.5) {
+    // thinner one, down to none: small parts aren't darkened whole. It comes in with the
+    // part's edges (`edge.wgsl`).
+    if (view.style.w > 0.5 && !selected && in.flags.y <= 0.5 && in.flags.z > 0.0) {
         let to_eye = select(normalize(view.eye.xyz - in.world), back, view.eye.w > 0.5);
         let facing = abs(dot(n, to_eye));
         let change = fwidth(facing);
@@ -137,7 +148,7 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
             let px = facing / change;
             let line = (1.0 - smoothstep(view.edge.w - 1.0, view.edge.w, px))
                 * (1.0 - smoothstep(0.25, 0.4, facing));
-            lin = mix(lin, srgb_to_linear(view.edge.rgb), line);
+            lin = mix(lin, srgb_to_linear(view.edge.rgb), line * in.flags.z);
         }
     }
     return vec4(lin, 1.0);

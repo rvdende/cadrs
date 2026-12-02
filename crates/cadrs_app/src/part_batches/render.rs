@@ -36,12 +36,12 @@ use bevy::render::render_phase::{
 };
 use bevy::render::render_resource::binding_types::uniform_buffer;
 use bevy::render::render_resource::{
-    BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, Buffer,
-    BufferInitDescriptor, BufferUsages, CachedRenderPipelineId, Canonical, ColorTargetState,
-    ColorWrites, CompareFunction, DepthStencilState, DynamicUniformBuffer, FragmentState,
-    IndexFormat, PipelineCache, RenderPipeline, RenderPipelineDescriptor, ShaderStages, ShaderType,
-    Specializer, SpecializerKey, TextureFormat, Variants, VertexAttribute, VertexFormat,
-    VertexState, VertexStepMode,
+    BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendState,
+    Buffer, BufferInitDescriptor, BufferUsages, CachedRenderPipelineId, Canonical,
+    ColorTargetState, ColorWrites, CompareFunction, DepthStencilState, DynamicUniformBuffer,
+    FragmentState, IndexFormat, PipelineCache, RenderPipeline, RenderPipelineDescriptor,
+    ShaderStages, ShaderType, Specializer, SpecializerKey, TextureFormat, Variants,
+    VertexAttribute, VertexFormat, VertexState, VertexStepMode,
 };
 use bevy::render::renderer::{RenderDevice, RenderQueue};
 use bevy::render::sync_world::MainEntityHashSet;
@@ -145,7 +145,8 @@ struct BatchViewUniform {
     style: Vec4,
     /// The edges' colour and, in w, their width (px).
     edge: Vec4,
-    /// The view's size (px).
+    /// The view's size (px); z the pixels a millimetre takes ([`BatchView::px_per_mm`]), w
+    /// the size on screen a part's edges begin to show at ([`BatchScene::draws_edged`]).
     size: Vec4,
 }
 
@@ -245,7 +246,8 @@ fn prepare_batches(
         };
         let mut draws = Vec::new();
         let mut edges = Vec::new();
-        for d in scene.draws(&batch_view, setting, coarser) {
+        let (regions, edges_from) = scene.draws_edged(&batch_view, setting, coarser);
+        for d in regions {
             let Some(chunk) = scene.chunks.get(d.chunk as usize) else {
                 continue;
             };
@@ -335,7 +337,12 @@ fn prepare_batches(
             clip: extracted.params.clip,
             style: extracted.params.style,
             edge: extracted.params.edge,
-            size: Vec4::new(view.viewport.z as f32, view.viewport.w as f32, 0.0, 0.0),
+            size: Vec4::new(
+                view.viewport.z as f32,
+                view.viewport.w as f32,
+                batch_view.px_per_mm,
+                edges_from,
+            ),
         });
         commands.entity(entity).insert(ViewBatchDraws {
             offset,
@@ -626,6 +633,10 @@ impl FromWorld for BatchPipeline {
         };
         if let Some(fragment) = edge_descriptor.fragment.as_mut() {
             fragment.shader = edge_shader;
+            // (An edge coming in is drawn over its face by how much of it shows.)
+            for target in fragment.targets.iter_mut().flatten() {
+                target.blend = Some(BlendState::ALPHA_BLENDING);
+            }
         }
         Self {
             layout,

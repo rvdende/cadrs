@@ -49,7 +49,12 @@ pub const EDGE_WIDTH_PX: f32 = 1.6;
 /// The most pieces of edge a view draws of the batches (two triangles each). (Measured on
 /// an RX 6700 XT, a view of a hundred thousand parts turned from among them: 6 ms a frame
 /// with none or half a million, 9 ms with three million.)
-pub const EDGE_BUDGET: usize = 1_000_000;
+pub const EDGE_BUDGET: usize = 4_000_000;
+
+/// A part's edges come in as it grows on screen, from none at a size to all of them at
+/// this many times it: each part by its own size, so no line runs through the scene between
+/// the parts with edges and those without. (`edge.wgsl` and `batch.wgsl` have it as `FADE`.)
+pub const EDGE_FADE: f32 = 1.25;
 
 /// The most triangles a view draws of the batches while the quality is left to cadrs
 /// ([`BatchScene::draws`]): a million boxes, or ten thousand parts of a thousand triangles.
@@ -126,7 +131,9 @@ pub fn edge_strokes(lines: impl Iterator<Item = Vec<Vec3>>, tolerance: f32) -> E
 }
 
 /// A placement: the rows of its matrix (the seed's frame to the scene's), and in `flags` x 1
-/// when it is selected, y 1 when it is hovered (tinted, as an instance under the pointer is).
+/// when it is selected, y 1 when it is hovered (tinted, as an instance under the pointer is),
+/// z how far across its seed is (mm: the shaders tell from it how large the part is on
+/// screen, for its edges).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct BatchInstance {
@@ -146,6 +153,12 @@ impl BatchInstance {
             rows: [r[0], r[1], r[2]],
             flags: [flag(selected), flag(hovered), 0.0, 0.0],
         }
+    }
+
+    /// The placement of a seed `across` mm across.
+    pub fn across(mut self, across: f32) -> Self {
+        self.flags[2] = across;
+        self
     }
 
     /// Where the placement puts a point of the seed.
@@ -399,8 +412,8 @@ impl BatchView {
 pub struct Draw {
     pub chunk: u32,
     pub level: DisplayLevel,
-    /// Whether its parts are large enough on screen for their edges
-    /// ([`crate::parts::EDGE_MIN_PX`]).
+    /// Whether any of its parts can be large enough on screen for its edges
+    /// ([`BatchScene::draws_edged`]: which of them are, the shader tells).
     pub edges: bool,
 }
 
@@ -415,6 +428,26 @@ impl BatchScene {
     /// view's middle, until it fits (or every region is boxes). Parts of thousands of
     /// triangles each don't cost the frame for being many.
     pub fn draws(&self, view: &BatchView, setting: DisplaySetting, coarser: f32) -> Vec<Draw> {
+        self.draws_edged(view, setting, coarser).0
+    }
+
+    /// [`Self::draws`], and the size on screen (px) a part's edges begin to show at: none
+    /// at it, all of them at [`EDGE_FADE`] times it, which is [`crate::parts::EDGE_MIN_PX`]
+    /// (more in a view drawn coarser to keep its frame rate).
+    ///
+    /// A part has its edges by its own size on screen, which the shader works out
+    /// (`edge.wgsl`); a region is only left out when none of its parts can be that large.
+    /// Deciding by the region instead shows where the regions are: a block of parts with
+    /// edges among parts of nearly the same size without. So the edges' budget
+    /// ([`EDGE_BUDGET`] pieces a view, at any setting) is kept by size too: over it, the
+    /// size edges begin at goes up until what is left fits, for every part alike.
+    pub fn draws_edged(
+        &self,
+        view: &BatchView,
+        setting: DisplaySetting,
+        coarser: f32,
+    ) -> (Vec<Draw>, f32) {
+        let mut edges_from = crate::parts::EDGE_MIN_PX * coarser.max(1.0) / EDGE_FADE;
         let mut out = Vec::new();
         // (Each one's size on screen and how far off the view's middle it is, for the
         // budget.)
@@ -432,9 +465,7 @@ impl BatchScene {
                 out.push(Draw {
                     chunk: i as u32,
                     level,
-                    // (A view drawn coarser to keep its frame rate shows fewer parts' edges.)
-                    edges: px >= crate::parts::EDGE_MIN_PX * coarser.max(1.0)
-                        && mesh.edges.pieces() > 0,
+                    edges: px > edges_from && mesh.edges.pieces() > 0,
                 });
                 let mid = view.clip_from_world * ((c.lo + c.hi) * 0.5).extend(1.0);
                 let off = if mid.w.abs() > 1e-9 {
@@ -445,31 +476,29 @@ impl BatchScene {
                 rank.push((px, off));
             }
         }
-        // The edges have a budget of their own, at any setting: over it, the regions whose
-        // parts are smallest on screen lose theirs first.
+        // The edges' budget: the regions in the order of their parts' size on screen, largest
+        // first, and the size of the first that no longer fits is where edges begin.
         let pieces = |d: &Draw| -> usize {
             let c = &self.chunks[d.chunk as usize];
             self.meshes[c.mesh as usize].edges.pieces() * c.instances.len()
         };
-        let mut edge_total: usize = out.iter().filter(|d| d.edges).map(pieces).sum();
-        if edge_total > EDGE_BUDGET {
+        if out.iter().filter(|d| d.edges).map(pieces).sum::<usize>() > EDGE_BUDGET {
             let mut order: Vec<usize> = (0..out.len()).filter(|i| out[*i].edges).collect();
-            order.sort_by(|a, b| {
-                rank[*a]
-                    .0
-                    .total_cmp(&rank[*b].0)
-                    .then(rank[*b].1.total_cmp(&rank[*a].1))
-            });
-            for at in order {
-                if edge_total <= EDGE_BUDGET {
+            order.sort_by(|a, b| rank[*b].0.total_cmp(&rank[*a].0));
+            let mut total = 0;
+            for at in &order {
+                total += pieces(&out[*at]);
+                if total > EDGE_BUDGET {
+                    edges_from = rank[*at].0;
                     break;
                 }
-                out[at].edges = false;
-                edge_total -= pieces(&out[at]);
+            }
+            for at in order {
+                out[at].edges = rank[at].0 > edges_from;
             }
         }
         if setting != DisplaySetting::Automatic {
-            return out;
+            return (out, edges_from);
         }
         let triangles = |d: &Draw| -> usize {
             let c = &self.chunks[d.chunk as usize];
@@ -479,7 +508,7 @@ impl BatchScene {
         };
         let mut total: usize = out.iter().map(triangles).sum();
         if total <= TRIANGLE_BUDGET {
-            return out;
+            return (out, edges_from);
         }
         // The order they give way in: smallest on screen first, then furthest off the middle.
         let mut order: Vec<usize> = (0..out.len()).collect();
@@ -494,7 +523,7 @@ impl BatchScene {
             let mut any = false;
             for &at in &order {
                 if total <= TRIANGLE_BUDGET {
-                    return out;
+                    return (out, edges_from);
                 }
                 let d = out[at];
                 let has = self.meshes[self.chunks[d.chunk as usize].mesh as usize].has();
@@ -510,7 +539,7 @@ impl BatchScene {
                 break;
             }
         }
-        out
+        (out, edges_from)
     }
 
     /// How many triangles `draws` are.
@@ -1002,6 +1031,10 @@ impl PartBatches {
         let Some(chunk) = self.chunks.get_mut(at) else {
             return;
         };
+        let across = self
+            .meshes
+            .get(chunk.mesh as usize)
+            .map_or(0.0, |m| m.across);
         let (mut lo, mut hi) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
         let mut instances = Vec::with_capacity(chunk.parts.len());
         for i in &chunk.parts {
@@ -1042,11 +1075,14 @@ impl PartBatches {
                 Some(m) => *m * crate::parts::pose_matrix(pose),
                 None => crate::parts::pose_matrix(pose),
             };
-            instances.push(BatchInstance::marked(
-                &m,
-                self.selected.has(part.id),
-                !self.hovered.is_empty() && self.hovered.contains(&part.id),
-            ));
+            instances.push(
+                BatchInstance::marked(
+                    &m,
+                    self.selected.has(part.id),
+                    !self.hovered.is_empty() && self.hovered.contains(&part.id),
+                )
+                .across(across),
+            );
         }
         chunk.lo = lo;
         chunk.hi = hi;
@@ -1501,12 +1537,15 @@ mod tests {
             )],
         };
         let at = Vec3::ZERO;
+        let min = crate::parts::EDGE_MIN_PX;
         // 17 mm across at 4 px a millimetre: edges. At a third of a pixel a millimetre
         // (under 6 px across): none, and the part is still drawn.
-        let near = scene.draws(&ortho(4.0, at), DisplaySetting::Automatic, 1.0);
+        let (near, from) = scene.draws_edged(&ortho(4.0, at), DisplaySetting::Automatic, 1.0);
         assert_eq!(near.len(), 1);
         assert!(near[0].edges);
         assert_eq!(scene.edge_pieces(&near), 12 * 8);
+        // All of a part's edges show at the size the part edges of a small scene need.
+        assert!((from * EDGE_FADE - min).abs() < 1e-4);
         let far = scene.draws(&ortho(0.3, at), DisplaySetting::Automatic, 1.0);
         assert_eq!(far.len(), 1);
         assert!(!far[0].edges);
@@ -1514,7 +1553,9 @@ mod tests {
         // A view drawn coarser to keep up asks for a larger part: 17 px across has its
         // edges at rest, and not at three times coarser.
         assert!(scene.draws(&ortho(1.0, at), DisplaySetting::Automatic, 1.0)[0].edges);
-        assert!(!scene.draws(&ortho(1.0, at), DisplaySetting::Automatic, 3.0)[0].edges);
+        let (slow, from) = scene.draws_edged(&ortho(1.0, at), DisplaySetting::Automatic, 3.0);
+        assert!(!slow[0].edges);
+        assert!((from * EDGE_FADE - 3.0 * min).abs() < 1e-4);
         // A seed with no edges (a ball) has none to draw.
         let ball = BatchScene {
             meshes: vec![mesh(size.length(), [true; 5])],
@@ -1525,10 +1566,11 @@ mod tests {
 
     #[test]
     fn a_view_draws_no_more_edges_than_its_budget_and_the_largest_parts_keep_theirs() {
-        // Two regions of 1024 parts with 600 pieces of edge each (614,400 pieces a region:
-        // both are over the budget, one is under it), one of parts twice the size.
+        // Two regions of 1024 parts, each with six tenths of the budget in pieces of edge
+        // (both are over it, one is under it), one of parts twice the size.
+        let each = EDGE_BUDGET * 6 / 10 / 1024 + 1;
         let scene = BatchScene {
-            meshes: vec![edged(10.0, 600), edged(20.0, 600)],
+            meshes: vec![edged(10.0, each), edged(20.0, each)],
             chunks: vec![
                 chunk(
                     0,
@@ -1548,13 +1590,89 @@ mod tests {
             DisplaySetting::Automatic,
             DisplaySetting::Fixed(DisplayQuality::Full),
         ] {
-            let draws = scene.draws(&ortho(4.0, Vec3::ZERO), setting, 1.0);
+            let (draws, from) = scene.draws_edged(&ortho(4.0, Vec3::ZERO), setting, 1.0);
             assert_eq!(draws.len(), 2);
             assert!(scene.edge_pieces(&draws) <= EDGE_BUDGET);
             let of = |chunk: u32| draws.iter().find(|d| d.chunk == chunk).unwrap().edges;
             assert!(!of(0), "the smaller parts lose their edges first");
             assert!(of(1));
+            // Edges begin at the size of the parts that didn't fit (10 mm at 4 px a
+            // millimetre): the shader is told, so a part that size has none wherever it is.
+            assert!((from - 40.0).abs() < 1e-3, "{from}");
         }
+    }
+
+    #[test]
+    fn parts_of_one_size_have_their_edges_together_or_not_at_all() {
+        // Regions of the same parts, side by side, twice the budget between them: seen
+        // straight on they are all the same size on screen. Which of them had edges would
+        // be a line through the scene that nothing in it explains, so none has.
+        let each = EDGE_BUDGET / 4 / 1024 + 1;
+        let scene = BatchScene {
+            meshes: vec![edged(10.0, each)],
+            chunks: (0..8)
+                .map(|i| {
+                    let x = i as f32 * 12.0 - 48.0;
+                    chunk(
+                        0,
+                        Vec3::new(x, -5.0, -105.0),
+                        Vec3::new(x + 10.0, 5.0, -95.0),
+                        1024,
+                    )
+                })
+                .collect(),
+        };
+        let (draws, from) =
+            scene.draws_edged(&ortho(4.0, Vec3::ZERO), DisplaySetting::Automatic, 1.0);
+        assert_eq!(draws.len(), 8);
+        assert!(draws.iter().all(|d| !d.edges));
+        assert!((from - 40.0).abs() < 1e-3, "{from}");
+        // Three of them in the view are inside the budget: all of those have their edges.
+        let (draws, _) = scene.draws_edged(
+            &ortho(25.0, Vec3::new(-33.0, 0.0, 0.0)),
+            DisplaySetting::Automatic,
+            1.0,
+        );
+        assert_eq!(draws.len(), 3);
+        assert!(draws.iter().all(|d| d.edges));
+    }
+
+    #[test]
+    fn in_perspective_the_size_edges_begin_at_is_one_for_the_whole_view() {
+        // Regions of the same parts one behind the other, twice the budget between them:
+        // the nearer are larger on screen and keep their edges, and the size edges begin
+        // at is that of the first region that didn't fit. No region nearer than that one
+        // is without them, and none further has them.
+        let each = EDGE_BUDGET / 4 / 1024 + 1;
+        let scene = BatchScene {
+            meshes: vec![edged(10.0, each)],
+            chunks: (0..8)
+                .map(|i| {
+                    let z = -100.0 - i as f32 * 20.0;
+                    chunk(
+                        0,
+                        Vec3::new(-5.0, -5.0, z - 10.0),
+                        Vec3::new(5.0, 5.0, z),
+                        1024,
+                    )
+                })
+                .collect(),
+        };
+        let view = perspective(Vec3::ZERO);
+        let (draws, from) = scene.draws_edged(&view, DisplaySetting::Automatic, 1.0);
+        assert_eq!(draws.len(), 8);
+        assert!(scene.edge_pieces(&draws) <= EDGE_BUDGET);
+        let size = |d: &Draw| {
+            let c = &scene.chunks[d.chunk as usize];
+            view.px(10.0, c.lo, c.hi)
+        };
+        assert!(draws.iter().any(|d| d.edges) && draws.iter().any(|d| !d.edges));
+        for d in &draws {
+            assert_eq!(d.edges, size(d) > from, "{} px, from {from}", size(d));
+        }
+        // A placement says how large its seed is, for the shader to tell the same.
+        let i = BatchInstance::new(&Mat4::IDENTITY, false).across(10.0);
+        assert_eq!(i.flags, [0.0, 0.0, 10.0, 0.0]);
     }
 
     #[test]
