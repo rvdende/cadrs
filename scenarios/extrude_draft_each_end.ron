@@ -1,9 +1,10 @@
-// #446: an extrude's Draft leans out as it leaves the sketch plane (as Onshape's), and the
-// second end has a Draft of its own, none unless ticked.
-// A 100 x 100 square on Top, extruded 100 mm with Draft 5 deg: the frustum widening up,
-// h(a² + ab + b²)/3 with b = 100 + 200·tan 5° = 117.498: 1 185 183 mm³.
-// Second end position, 100 mm: a plain cube under it (+1 000 000).
-// The second end's own Draft, 5 deg and flipped (leaning in): 835 228 mm³ in the cube's place.
+// #446: an extrude's second end has a Draft of its own.
+// A 100 x 100 square on Top, extruded 100 mm with Draft 5 deg: the frustum narrowing up,
+// h(a² + ab + b²)/3 with b = 100 - 200·tan 5° = 82.502: 835 228 mm³.
+// Second end position, 100 mm: it takes the first end's Draft (as it always did), the same
+// frustum under it.
+// Its own Draft, flipped (leaning out): 1 185 183 mm³ in the lower frustum's place.
+// Unticked: a plain cube there (1 000 000).
 Scenario(
     start: Some("document"),
     steps: [
@@ -29,17 +30,17 @@ Scenario(
         Key("Shift+7"),
         Key("F"),
         Wait(5),
-        Screenshot("01-second-end-plain"),
-        Click(ui("extrude-second-draft-checkbox")),
-        Click(ui("extrude-second-draft-angle-field")),
-        Key("Ctrl+A"),
-        Type("5"),
-        Key("Tab"),
+        Screenshot("01-second-end-as-the-first"),
+        ExpectNear("volume", 1670456.7, 1.0),
         Click(ui("extrude-second-draft-angle-flip")),
         Wait(5),
-        Screenshot("02-second-end-drafted-in"),
+        Screenshot("02-second-end-drafted-out"),
+        ExpectNear("volume", 2020411.4, 1.0),
+        Click(ui("extrude-second-draft-checkbox")),
+        Wait(5),
+        Screenshot("03-second-end-plain"),
         Click(ui("extrude-dialog-accept")),
         Wait(10),
-        ExpectNear("volume", 2020411.4, 1.0),
+        ExpectNear("volume", 1835228.4, 1.0),
     ],
 )

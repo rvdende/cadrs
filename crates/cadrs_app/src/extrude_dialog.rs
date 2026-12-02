@@ -111,7 +111,7 @@ impl Layout {
             mid_plane: e.thin.mid_plane,
             merge_all: e.merge_all,
             draft: e.draft.as_ref().map(|d| d.flip),
-            second_draft: e.second_draft.as_ref().map(|d| d.flip),
+            second_draft: e.second_end_draft().map(|d| d.flip),
         }
     }
 
@@ -945,10 +945,10 @@ fn extrude_card(
                                     Role::SecondOffsetFlip,
                                 ],
                             );
-                            // The second end's own Draft: none unless ticked, whatever the
-                            // first's.
+                            // The second end's Draft: the first end's until it is changed
+                            // here, then its own.
                             if e.body == BodyType::Solid {
-                                let d = e.second_draft.as_ref().map(|d| (d.expr.as_str(), d.flip));
+                                let d = e.second_end_draft().map(|d| (d.expr.as_str(), d.flip));
                                 inline_option(
                                     b,
                                     t,
@@ -1145,8 +1145,7 @@ pub(crate) fn sync_extrude_dialog(
                 .map(|d| d.expr.clone())
                 .unwrap_or_default(),
             Role::SecondDraftAngle => shown
-                .second_draft
-                .as_ref()
+                .second_end_draft()
                 .map(|d| d.expr.clone())
                 .unwrap_or_default(),
             _ => continue,
@@ -1341,11 +1340,15 @@ fn on_checkbox(ev: On<CheckboxChange>, q: Query<&Name>, mut commands: Commands) 
         "extrude-second-end-checkbox" => change(&mut commands, "Second end position", move |e| {
             e.second = on.then(EndCondition::default);
             if !on {
-                e.second_draft = None;
+                e.second_draft = cadrs_core::draft::SecondDraft::AsFirst;
             }
         }),
         "extrude-second-draft-checkbox" => change(&mut commands, "Draft", move |e| {
-            e.second_draft = on.then(cadrs_core::draft::ExtrudeDraft::default);
+            e.second_draft = if on {
+                cadrs_core::draft::SecondDraft::Own(e.draft.clone().unwrap_or_default())
+            } else {
+                cadrs_core::draft::SecondDraft::None
+            };
         }),
         "extrude-mid-plane-checkbox" => {
             change(&mut commands, "Mid plane", move |e| e.thin.mid_plane = on)
@@ -1509,9 +1512,9 @@ fn number_change(
             "Draft angle",
             Box::new(move |e| {
                 let draft = if role == Role::DraftAngle {
-                    &mut e.draft
+                    e.draft.as_mut()
                 } else {
-                    &mut e.second_draft
+                    e.second_end_draft_mut()
                 };
                 if let Some(d) = draft {
                     d.angle = v;
@@ -1630,7 +1633,7 @@ fn on_button(a: On<Activate>, q: Query<&Role>, mut commands: Commands) {
             }
         }),
         Ok(Role::SecondDraftFlip) => change(&mut commands, "Flip draft", |e| {
-            if let Some(d) = &mut e.second_draft {
+            if let Some(d) = e.second_end_draft_mut() {
                 d.flip = !d.flip;
             }
         }),

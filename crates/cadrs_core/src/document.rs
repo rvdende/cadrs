@@ -1825,13 +1825,17 @@ pub struct ExtrudeFeature {
     /// Second end position (PS4.8), against the extrude direction.
     #[serde(default)]
     pub second: Option<EndCondition>,
-    /// Draft (P3.10, PS4.9): the side faces lean by an angle as they leave the sketch plane:
-    /// the first end's, and both halves of a symmetric extrude. Solids only.
+    /// Draft (P3.10, PS4.9): the side faces lean by an angle, each end away from the sketch
+    /// plane. Solids only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft: Option<crate::draft::ExtrudeDraft>,
-    /// The second end's own draft (it has none unless given one, whatever the first's).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub second_draft: Option<crate::draft::ExtrudeDraft>,
+    /// The second end's draft: the first's unless it is given its own, or none
+    /// ([`Self::second_end_draft`]).
+    #[serde(
+        default,
+        skip_serializing_if = "crate::draft::SecondDraft::is_as_first"
+    )]
+    pub second_draft: crate::draft::SecondDraft,
     /// MC1.3: the assembly-context parts its ends go up to, frozen as the context has them
     /// (kept up to date by [`crate::commands::refresh_studio`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1840,6 +1844,32 @@ pub struct ExtrudeFeature {
 
 /// Onshape's default extrude depth.
 pub const DEFAULT_DEPTH: f64 = 25.0;
+
+impl ExtrudeFeature {
+    /// The draft of the second end: its own, else the first end's.
+    pub fn second_end_draft(&self) -> Option<&crate::draft::ExtrudeDraft> {
+        match &self.second_draft {
+            crate::draft::SecondDraft::AsFirst => self.draft.as_ref(),
+            crate::draft::SecondDraft::None => None,
+            crate::draft::SecondDraft::Own(d) => Some(d),
+        }
+    }
+
+    /// The second end's draft to change, made its own first (a copy of the first end's while
+    /// it followed that); `None` when it has none.
+    pub fn second_end_draft_mut(&mut self) -> Option<&mut crate::draft::ExtrudeDraft> {
+        if self.second_draft.is_as_first() {
+            self.second_draft = match &self.draft {
+                Some(d) => crate::draft::SecondDraft::Own(d.clone()),
+                None => crate::draft::SecondDraft::None,
+            };
+        }
+        match &mut self.second_draft {
+            crate::draft::SecondDraft::Own(d) => Some(d),
+            _ => None,
+        }
+    }
+}
 
 impl Default for ExtrudeFeature {
     fn default() -> Self {
@@ -1865,7 +1895,7 @@ impl Default for ExtrudeFeature {
             direction: None,
             second: None,
             draft: None,
-            second_draft: None,
+            second_draft: crate::draft::SecondDraft::AsFirst,
             context: Vec::new(),
         }
     }

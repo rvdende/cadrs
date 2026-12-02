@@ -22,7 +22,7 @@ use cadrs_core::document::{
     BooleanFeature, BooleanKind, BooleanOffset, BooleanOp, Document, EdgeRef, EndCondition,
     ExtrudeFeature, FaceRef, FeatureKind, VertexRef,
 };
-use cadrs_core::draft::{DraftFeature, ExtrudeDraft};
+use cadrs_core::draft::{DraftFeature, ExtrudeDraft, SecondDraft};
 use cadrs_core::hole::{HoleEnd, HoleSpec, HoleStart, Length};
 use cadrs_core::parts::{MassOptions, mass_report_with};
 use cadrs_core::pattern::MirrorPlane;
@@ -363,9 +363,8 @@ fn draft_feature_on_a_cube() {
 
 #[test]
 fn extrude_with_draft() {
-    // X3 / PS4.9: a 100 × 100 square extruded 100 with Draft 5°: its sides lean out as they
-    // leave the sketch plane (as Onshape's), the frustum h(a² + ab + b²)/3 with
-    // b = 100 + 2·100·tan 5°. Flipped, they lean in: the Draft feature's frustum.
+    // X3 / PS4.9: a 100 × 100 square extruded 100 with Draft 5°: the same frustum as the Draft
+    // feature's, h(a² + ab + b²)/3 with b = 100 − 2·100·tan 5°. Flipped, the sides lean out.
     let mut d = Doc::new();
     let s = d.sketch(PlaneRef::Top, vec![rect(0.0, 0.0, 100.0, 100.0)]);
     let draft = ExtrudeDraft {
@@ -379,7 +378,7 @@ fn extrude_with_draft() {
     let t = tan5();
     close(
         d.volume(),
-        square_frustum(100.0, 100.0 + 200.0 * t, 100.0),
+        square_frustum(100.0, 100.0 - 200.0 * t, 100.0),
         1e-4,
     );
     let set = |d: &mut Doc, f: &dyn Fn(&mut ExtrudeFeature)| {
@@ -406,11 +405,11 @@ fn extrude_with_draft() {
     set(&mut d, &|x| x.draft.as_mut().unwrap().flip = true);
     close(
         d.volume(),
-        square_frustum(100.0, 100.0 - 200.0 * t, 100.0),
+        square_frustum(100.0, 100.0 + 200.0 * t, 100.0),
         1e-4,
     );
-    // A second end 100 the other way has no draft of its own unless given one: a cube under
-    // the frustum.
+    // A second end 100 the other way takes the first end's draft (as every extrude did before
+    // the second end could have its own): two frustums widening away from the sketch plane.
     set(&mut d, &|x| {
         x.second = Some(EndCondition {
             depth: 100.0,
@@ -420,12 +419,21 @@ fn extrude_with_draft() {
     });
     close(
         d.volume(),
-        1e6 + square_frustum(100.0, 100.0 - 200.0 * t, 100.0),
+        2.0 * square_frustum(100.0, 100.0 + 200.0 * t, 100.0),
         1e-4,
     );
     assert_eq!(d.parts().len(), 1);
-    // Its own draft, leaning out while the first end's leans in.
-    set(&mut d, &|x| x.second_draft = Some(draft.clone()));
+    // No draft there: a cube under the frustum.
+    set(&mut d, &|x| x.second_draft = SecondDraft::None);
+    close(
+        d.volume(),
+        1e6 + square_frustum(100.0, 100.0 + 200.0 * t, 100.0),
+        1e-4,
+    );
+    // Its own draft, leaning in while the first end's leans out.
+    set(&mut d, &|x| {
+        x.second_draft = SecondDraft::Own(draft.clone())
+    });
     close(
         d.volume(),
         square_frustum(100.0, 100.0 + 200.0 * t, 100.0)
@@ -436,24 +444,27 @@ fn extrude_with_draft() {
     set(&mut d, &|x| x.draft = None);
     close(
         d.volume(),
-        1e6 + square_frustum(100.0, 100.0 + 200.0 * t, 100.0),
+        1e6 + square_frustum(100.0, 100.0 - 200.0 * t, 100.0),
         1e-4,
     );
-    // Symmetric 100: 50 each way, both halves widening away from the sketch plane: two frustums
-    // 100 → 100 + 2·50·tan 5°, 50 high.
     set(&mut d, &|x| {
         x.draft = Some(draft.clone());
         x.second = None;
-        x.second_draft = None;
+        x.second_draft = SecondDraft::AsFirst;
+    });
+    // Symmetric 100: 50 each way, both ends narrowing away from the sketch plane: two frustums
+    // 100 → 100 − 2·50·tan 5°, 50 high.
+    set(&mut d, &|x| {
+        x.draft.as_mut().unwrap().flip = false;
         x.symmetric = true;
     });
     close(
         d.volume(),
-        2.0 * square_frustum(100.0, 100.0 + 100.0 * t, 50.0),
+        2.0 * square_frustum(100.0, 100.0 - 100.0 * t, 50.0),
         1e-4,
     );
     assert_eq!(d.parts().len(), 1);
-    // A Ø40 circle extruded 30 with Draft 5°: the cone frustum πh(R² + Rr + r²)/3, r = 20 + 30·tan 5°.
+    // A Ø40 circle extruded 30 with Draft 5°: the cone frustum πh(R² + Rr + r²)/3, r = 20 − 30·tan 5°.
     let mut d = Doc::new();
     let c = d.sketch(
         PlaneRef::Top,
@@ -466,7 +477,7 @@ fn extrude_with_draft() {
     d.extrude(c, &[Vec2::new(0.0, 0.0)], 30.0, |e| {
         e.draft = Some(draft.clone())
     });
-    let r = 20.0 + 30.0 * t;
+    let r = 20.0 - 30.0 * t;
     close(
         d.volume(),
         PI * 30.0 * (400.0 + 20.0 * r + r * r) / 3.0,
