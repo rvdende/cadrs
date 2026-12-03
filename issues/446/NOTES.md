@@ -202,3 +202,21 @@ step (`bodydetails?rollbackBarIndex=N`):
   sketch (cadrs's Derived brings parts, not sketches); Pico2's from an imported file's edge by
   Onshape's own tag.
 - Corpus: 2158 whole / 208 partial / 45 skipped; 2885 of 3577 parts match; no document worse.
+
+### Seventh round (branch `issue-446-mate-origins`)
+
+- A mate connector on an entity only Onshape's own tag names (an imported file's) is placed by
+  where Onshape has that entity. The final model no longer has it once a later feature moves
+  or changes the body (new ids), so the importer first reads Onshape's model as it was at the
+  connector: `rollback/bodydetails-<nn>.json` (the convention sketches already use). ESP32
+  Wemos MINI32: its three connectors and the Transforms that follow them import (53 / 3 / 0 →
+  56 / 0 / 0, parts 1/6 → 3/6).
+- A Part Studio of hundreds of imported bodies gets its body details cut short (221 of 361
+  bodies): the owner part's own details, `parts/bodydetails-<part id>.json`.
+- `tools/onshape/scrape.js` fetches both for every mate connector whose origin's ids the final
+  details lack (`scrapeConnectorStates`).
+- `bodydetails?rollbackBarIndex=N` is the model with the N features above index N: just before
+  feature N. `features-geometry.json`'s `geometryIds` are of that state.
+- Left: pibox's connectors (its model differs before them), and a connector on a derived
+  part's imported face in d4_desk_device_test (its Derived feature isn't matched).
+- Corpus: 2163 whole / 203 partial / 45 skipped; 2887 of 3577 parts match; no document worse.

@@ -2887,8 +2887,9 @@ impl PartStudio<'_> {
 
 impl PartStudio<'_> {
     /// A connector parameter's entity by Onshape's topology id for it (`features-geometry.json`)
-    /// and where Onshape's final model has that (`bodydetails.json`, and `bodydetails-extra.json`
-    /// for sheet bodies), in the owner part's body: for an entity cadrs can't name otherwise (an
+    /// and where Onshape's model has that (as it was at the feature, `rollback/bodydetails-<n>.json`,
+    /// else the final one, `bodydetails.json`, `bodydetails-extra.json` for sheet bodies, and the
+    /// owner part's own, `parts/bodydetails-<id>.json`), in the owner part's body: for an entity cadrs can't name otherwise (an
     /// imported file's, by Onshape's own tag). A vertex at that point; a flat face in that plane
     /// (through the connector's own vertex, if it has one).
     fn connector_by_geometry(&mut self, f: &Value, param_id: &str) -> Option<ConnectorOrigin> {
@@ -2952,9 +2953,54 @@ impl PartStudio<'_> {
         }
         let [id] = ids.try_into().ok()?;
         let owner = ids_of("ownerPart").into_iter().next();
+        // Onshape's model as it was at this feature comes first, if it was scraped
+        // (`rollback/bodydetails-<n>.json`, the features above this one): a later feature
+        // that moves or changes the body gives its entities new ids.
         let mut bodies: Vec<Value> = Vec::new();
+        let then = self
+            .raw_json("features.json")
+            .and_then(|all| {
+                all["features"].as_array()?.iter().position(|x| {
+                    let m = if x["message"].is_object() {
+                        &x["message"]
+                    } else {
+                        x
+                    };
+                    m["featureId"].as_str() == Some(fid)
+                })
+            })
+            .and_then(|at| {
+                crate::raw::read_json(
+                    &self
+                        .raw
+                        .dir
+                        .join("rollback")
+                        .join(format!("bodydetails-{at:02}.json")),
+                )
+            });
+        if let Some(d) = then {
+            bodies.extend(d["bodies"].as_array().into_iter().flatten().cloned());
+        }
         for file in ["bodydetails.json", "bodydetails-extra.json"] {
             if let Some(d) = self.raw_json(file) {
+                bodies.extend(d["bodies"].as_array().into_iter().flatten().cloned());
+            }
+        }
+        // The owner part's own details, scraped where a Part Studio of very many bodies has
+        // its details cut short (`parts/bodydetails-<part id>.json`).
+        if let Some(o) = &owner
+            && !bodies.iter().any(|b| b["id"].as_str() == Some(o))
+        {
+            let name: String = o
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                .collect();
+            let file = self
+                .raw
+                .dir
+                .join("parts")
+                .join(format!("bodydetails-{name}.json"));
+            if let Some(d) = crate::raw::read_json(&file) {
                 bodies.extend(d["bodies"].as_array().into_iter().flatten().cloned());
             }
         }

@@ -11,6 +11,8 @@
 //   <did>/document.json, workspaces.json, versions.json, history.json, elements.json,
 //         externalreferences.json, thumbnail.png
 //   <did>/<eid>/...                         per element, depending on its type (see ELEMENT_FETCHES)
+//   <did>/<eid>/rollback/bodydetails-<nn>.json, parts/bodydetails-<part>.json
+//                                           a Part Studio's model at a mate connector (scrapeConnectorStates)
 //   <did>/versions/<vid>/<eid>/features.json  a Part Studio at a version another document pins
 (() => {
   const SINK = 'http://127.0.0.1:8765';
@@ -161,9 +163,52 @@
     await save(`${d}/thumbnail.png`, `${API}/thumbnails/d/${d}/w/${w}/s/300x170`, { binary: true, accept: 'image/png' });
     const elements = await save(`${d}/elements.json`, `${API}/documents/d/${d}/w/${w}/elements`);
     for (const el of elements || []) {
+      const got = {};
       for (const [file, url, opts] of ELEMENT_FETCHES[el.elementType] || []) {
-        const got = await save(`${d}/${el.id}/${file}`, url(d, w, el.id), opts);
-        if (file === 'features.json') await scrapeFrameProfiles(got);
+        got[file] = await save(`${d}/${el.id}/${file}`, url(d, w, el.id), opts);
+        if (file === 'features.json') await scrapeFrameProfiles(got[file]);
+      }
+      if (el.elementType === 'PARTSTUDIO') await scrapeConnectorStates(d, w, el.id, got);
+    }
+  }
+
+  // A mate connector on an entity the importer can't name (an imported file's, by Onshape's
+  // own tag) is placed by where Onshape has that entity (`geometryIds` in features-geometry.json,
+  // looked up in bodydetails.json). Two cases the final model's details miss:
+  // - a later feature moved or changed the body, which gave its entities new ids: the model as
+  //   it was at the connector, `<eid>/rollback/bodydetails-<nn>.json` (nn its place in the
+  //   feature list, two digits);
+  // - a Part Studio of very many bodies, whose details come cut short: the owner part's own,
+  //   `<eid>/parts/bodydetails-<part id>.json` (the id with everything but letters and digits
+  //   as `_`).
+  async function scrapeConnectorStates(d, w, e, got) {
+    const features = (got['features-geometry.json'] && got['features-geometry.json'].features) || [];
+    const final = got['bodydetails.json'];
+    if (!final) return;
+    const known = new Set();
+    const bodies = new Set();
+    for (const b of final.bodies || []) {
+      bodies.add(b.id);
+      for (const k of ['faces', 'edges', 'vertices']) for (const x of b[k] || []) known.add(x.id);
+    }
+    const idsOf = (m, pid) => {
+      const p = (m.parameters || []).map((q) => q.message || q).find((q) => q.parameterId === pid);
+      return ((p && p.queries) || []).flatMap((q) => (q.message || q).geometryIds || []);
+    };
+    for (let at = 0; at < features.length; at++) {
+      const m = features[at].message || features[at];
+      if (m.featureType !== 'mateConnector') continue;
+      const ids = idsOf(m, 'originQuery');
+      if (!ids.length || ids.every((id) => known.has(id))) continue;
+      const owner = idsOf(m, 'ownerPart')[0];
+      if (owner && !bodies.has(owner) && at === features.length - 1) {
+        // (Nothing after it: the final model, of that part alone.)
+        const name = owner.replace(/[^A-Za-z0-9]/g, '_');
+        await save(`${d}/${e}/parts/bodydetails-${name}.json`,
+          `${API}/parts/${dwe(d, w, e)}/partid/${encodeURIComponent(owner)}/bodydetails`);
+      } else {
+        await save(`${d}/${e}/rollback/bodydetails-${String(at).padStart(2, '0')}.json`,
+          `${API}/partstudios/${dwe(d, w, e)}/bodydetails?rollbackBarIndex=${at}`);
       }
     }
   }
