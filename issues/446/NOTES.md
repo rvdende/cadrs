@@ -293,3 +293,29 @@ connector: 46 / 19 / 13 → 62 / 11 / 5.
   the rim. The kernel's thicken should merge the rim (`unify_faces`); not done here. Extrude
   2 (the lamp mounts, added) also changes no volume in cadrs.
 - Corpus: 2189 whole / 191 partial / 31 skipped; 2892 of 3577 parts match; only pibox changed.
+
+### Eleventh round (branch `issue-446-thicken-rim`)
+
+pibox's piboxv7 again: 62 / 11 / 5 → 67 / 11 / 0, lamp_shade exact (30395.1 mm³). No kernel
+change: the tenth round's guess (Thicken leaving the rim in pieces) was wrong. The importer
+gave Thicken one of the four corner fillets, the faces didn't close a sheet, and Thicken fell
+back to a slab per face.
+
+- **Thicken: picks cadrs can't tell apart.** Onshape names each face of a fillet by the edge
+  it rounded; cadrs's query finds all four for each. As many picks as the faces they all match
+  are those faces (`surfacing.rs`).
+- **A region inside a hole of the sketch's face** (`hole_region`), tried where the region
+  cadrs finds by the query's edges can't be Onshape's (`outline_unnamed`: the query names none
+  of its outline, or leaves out a drawn curve of it): the hole that alone has an edge for
+  every named one, else the hole with most of them (Onshape names neighbouring edges too).
+  Extrude 3 (posts inside the wall) and Extrude 8 (the floor inside it) are these.
+- Checked against Onshape's volume of the lamp base after each feature (FeatureScript
+  `evVolume` with `rollbackBarIndex`, read only): equal after Extrude 3, 4, 8, 9, 10,
+  Boolean 1 and Extrude 11 (16892.3, 15737.8, 34568.7, 32683.8, –, 35698.9, 37076.4).
+- `rebuild_dump`: `CADRS_DUMP_FACES=all`, `CADRS_DUMP_FEATURE=<step>`.
+- Corpus: 2194 / 191 / 26; 2893 of 3577 parts; only pibox changed.
+- **Left in the lamp base** (67152.5 vs 76642.2 mm³), Onshape's volume after each:
+  Extrude 12 ends up to a face, blind in cadrs (39679.7 vs 39390.5); Extrude 13 removes
+  1827.8 and nothing in cadrs; Extrudes 20 to 22 add 1608.6, 3884.2, 3884.2 to the lamp base
+  (plates 90 × 10.5 or 25.4 × 1.7) where cadrs makes three 90 × 70 × 1.7 parts; Extrude 23
+  with Fillet 3 adds 5399 against 3800.
