@@ -307,6 +307,7 @@ pub(crate) fn run(world: &mut World, call: &Call) -> Result<Value, String> {
             Ok(stats)
         }
         Call::Rebuild(p) => rebuild(world, p),
+        Call::ListFeatureTypes(p) => list_feature_types(p),
         Call::AddPartStudio(p) => add_part_studio(world, p),
         Call::AddAssembly(p) => add_assembly(world, p),
         Call::AddSketch(p) => add_sketch(world, p),
@@ -2063,6 +2064,55 @@ pub(crate) const FEATURE_TYPES: &[FeatureType] = {
         ),
     ]
 };
+
+/// A type's fields with their defaults, as add_feature's `params` take them (under the enum
+/// tags, see [`innermost`]). Variable and Image are built from their params by hand, so theirs
+/// are written out here.
+fn type_defaults(t: &FeatureType) -> Value {
+    match (t.name, t.template) {
+        ("Variable", _) => json!({
+            "name": "", "expr": "0 mm", "var_type": "Length", "description": "",
+        }),
+        ("Image", _) => json!({
+            "file": "", "plane": "Top", "plane_feature": null, "center": [0.0, 0.0],
+            "width": null, "height": null, "dpi": null, "rotation": 0.0,
+        }),
+        (_, Some(make)) => {
+            let mut v = serde_json::to_value(make()).unwrap_or(Value::Null);
+            match v.as_object_mut().and_then(|o| o.values_mut().next()) {
+                Some(inner) => innermost(inner).clone(),
+                None => Value::Null,
+            }
+        }
+        (_, None) => Value::Null,
+    }
+}
+
+/// list_feature_types: every type's names and fields, or one type's defaults.
+fn list_feature_types(p: &tools::ListFeatureTypes) -> Result<Value, String> {
+    if let Some(name) = &p.kind {
+        let t = feature_type(name).ok_or_else(|| unknown_type(name))?;
+        return Ok(json!({
+            "type": t.name,
+            "aliases": t.aliases,
+            "defaults": type_defaults(t),
+        }));
+    }
+    let types: Vec<Value> = FEATURE_TYPES
+        .iter()
+        .map(|t| {
+            let fields: Vec<String> = match type_defaults(t) {
+                Value::Object(o) => o.keys().cloned().collect(),
+                _ => Vec::new(),
+            };
+            json!({ "type": t.name, "aliases": t.aliases, "fields": fields })
+        })
+        .collect();
+    Ok(json!({
+        "types": types,
+        "note": "list_feature_types {\"type\": name} gives a type's defaults; sketches are add_sketch's",
+    }))
+}
 
 /// A type name as add_feature compares it: any case, without spaces, `_` or `-`.
 fn type_key(name: &str) -> String {
@@ -4828,5 +4878,44 @@ mod tests {
         let v = parts(&world);
         assert_eq!(v.len(), 1, "{v:?}");
         assert!((v[0] - (8000.0 + 30.0 * 3.0 * 15.0)).abs() < 1e-3, "{v:?}");
+    }
+
+    /// list_feature_types names every type add_feature takes, with fields; one type's defaults
+    /// are the JSON add_feature merges `params` over (a Flange's under its two tags); an
+    /// unknown name is refused with the list.
+    #[test]
+    fn list_feature_types_matches_add_feature() {
+        let all = list_feature_types(&tools::ListFeatureTypes { kind: None }).unwrap();
+        let types = all["types"].as_array().unwrap();
+        assert_eq!(types.len(), FEATURE_TYPES.len());
+        for t in types {
+            let name = t["type"].as_str().unwrap();
+            assert!(feature_type(name).is_some(), "{name}");
+            assert!(
+                !t["fields"].as_array().unwrap().is_empty() || name == "DeletePart",
+                "{name} has no fields"
+            );
+        }
+        let one = |name: &str| {
+            list_feature_types(&tools::ListFeatureTypes {
+                kind: Some(name.into()),
+            })
+        };
+        let flange = one("flange").unwrap();
+        assert_eq!(flange["type"], "Flange");
+        assert!(flange["defaults"]["distance"].is_number(), "{flange}");
+        let extrude = one("Extrude").unwrap();
+        assert_eq!(extrude["defaults"]["depth"], 25.0);
+        let var = one("variable").unwrap();
+        assert_eq!(var["defaults"]["var_type"], "Length");
+        assert_eq!(one("LinearPattern").unwrap()["type"], "Pattern");
+        assert!(one("Nope").unwrap_err().contains("Extrude"));
+        // The defaults, given back as params, make the same feature.
+        for t in FEATURE_TYPES {
+            if let Some(make) = t.template {
+                let d = type_defaults(t);
+                assert_eq!(patched(&make(), &d).unwrap(), make(), "{}", t.name);
+            }
+        }
     }
 }

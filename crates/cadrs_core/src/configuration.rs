@@ -1973,9 +1973,14 @@ fn rewrite_expressions(features: &mut [Feature], f: &dyn Fn(&str) -> String) {
 
 /// Writes the value of every expression that names `name` in its place (`name` is going
 /// away): fields keep their values as numbers, suppression by it is removed, dimensions keep
-/// their values.
+/// their values. A Variable of that name in the list still defines it for the features below
+/// it, so those keep their expressions (only the ones above it, which it can't reach, are
+/// baked).
 fn bake_name(features: &mut [Feature], name: &str) {
     for feat in features.iter_mut() {
+        if matches!(&feat.kind, FeatureKind::Variable(v) if v.name == name) {
+            break;
+        }
         if feat.suppress_by.as_ref().is_some_and(|r| {
             cadrs_sketch::units::variable_names(&r.expr)
                 .iter()
