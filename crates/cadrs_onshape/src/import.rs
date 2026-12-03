@@ -1976,6 +1976,7 @@ impl<'a> PartStudio<'a> {
         // Of the faces on that plane, the one the sketch's geometry is on.
         let pts = sketch::world_points(solved);
         let mut best: Option<(usize, PlaneRef)> = None;
+        let mut behind: Option<(usize, PlaneRef)> = None;
         for part in &parts {
             for (fi, f) in part.solid.faces.iter().enumerate() {
                 let Some(pl) = f.plane else { continue };
@@ -1985,8 +1986,10 @@ impl<'a> PartStudio<'a> {
                     o[1] - pl.origin[1],
                     o[2] - pl.origin[2],
                 ];
+                if dot(d, fnrm).abs() > 1e-4 {
+                    continue;
+                }
                 if dot(fnrm, n) > 1.0 - 1e-6
-                    && dot(d, fnrm).abs() < 1e-4
                     && let Some(p) = plane_on(&feats, part, fi)
                 {
                     let score = points_on_face(part, fi, &pts);
@@ -1994,9 +1997,25 @@ impl<'a> PartStudio<'a> {
                         best = Some((score, p));
                     }
                 }
+                // A surface's face seen from its other side, if no face looks the sketch's way.
+                if part.kind == cadrs_core::parts::PartKind::Surface
+                    && dot(fnrm, n) < -(1.0 - 1e-6)
+                    && let Some(PlaneRef::Face(face)) = plane_on(&feats, part, fi)
+                {
+                    let score = points_on_face(part, fi, &pts);
+                    if behind.as_ref().is_none_or(|(s, _)| score > *s) {
+                        behind = Some((
+                            score,
+                            PlaneRef::Face(
+                                cadrs_sketch::FacePlane { back: true, ..face }
+                                    .with_frame(face.frame()),
+                            ),
+                        ));
+                    }
+                }
             }
         }
-        best.map(|(_, p)| p)
+        best.or(behind).map(|(_, p)| p)
     }
 
     /// The cadrs sketch whose curve an edge query names (a `SKETCH_ENTITY` edge of a sketch's

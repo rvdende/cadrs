@@ -1644,6 +1644,11 @@ impl Model<'_> {
                             .iter()
                             .flat_map(|f| self.near(*f).into_iter().chain([*f]))
                             .collect();
+                        // One that is next to none of the candidates tells nothing about
+                        // them (the model differs there): the others still tell them apart.
+                        if !cands.iter().any(|c| near.contains(c)) {
+                            continue;
+                        }
                         near_all = Some(match near_all {
                             None => near,
                             Some(prev) => prev.intersection(&near).copied().collect(),
