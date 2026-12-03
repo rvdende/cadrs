@@ -289,7 +289,8 @@ jobs:
     name: Build and test (self-hosted)
     if: vars.CI_SELF_HOSTED == 'true'
     runs-on: [self-hosted, linux, x64]
-    timeout-minutes: 150
+    # Green runs take 11 to 18 minutes; a cold build (a new toolchain or Bevy) some more.
+    timeout-minutes: 45
     env:
       # 32 threads and 64 GB; the runners' services share a 44 GB limit. Sixteen compilers at a
       # time, each with the 8-thread front end .cargo/config.toml has locally.
