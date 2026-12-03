@@ -32,7 +32,8 @@
 //! `false` read as 1 and 0), **configured** Variable Studios, and **Release** of a studio.
 
 use cadrs_sketch::units::VarValue;
-use cadrs_vars::studio::{self, StudioVariable, TableEval};
+pub use cadrs_vars::studio::StudioVariable;
+use cadrs_vars::studio::{self, TableEval};
 use cadrs_vars::{VariableFeature, VariableKind};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

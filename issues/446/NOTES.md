@@ -128,3 +128,30 @@ Thicken's. Nothing that existed moved. 3MF is one more file type in Import.
 - Corpus: 2125 whole / 221 partial / 65 skipped (main 2082 / 247 / 82), no document worse.
 - A single-document import can't be compared with the corpus run when it derives from other
   documents (pibox): its Derived parts aren't in a fresh store.
+
+### Fourth round (branch `issue-446-sketch-links`, PR #461)
+
+- Variable Studios come as cadrs Variable Studio tabs and the Part Studios follow them, so
+  formulas stay formulas; a distance to a model edge given as a formula finds its edge.
+- Sketch ellipses, with their major and minor diameter dimensions.
+- `SILHOUETTED`: the constraint names the face by a bare id and the line may be a trimmed
+  piece, so the importer looks for the silhouette of a curved face the line lies along (a face
+  has two; each line gets its own) and adds it as a linked construction line.
+- Sketch regions: two regions bounded by the same curves (a ring two lines cut) are two picks,
+  not one twice; a query listing only model edges means the region the imprinted face outline
+  bounds by itself, where the sketch's own lines only reach into it.
+- Built in the test document: Sizes (Variable Studio) and Plank, Oval, Sketch silhouette. The
+  region cases need history queries the API can't author by hand: the corpus covers them.
+- Left: cadrs keeps a seam where two picked regions meet (9 faces where Onshape has 6, same
+  volume): faces are named after their region. Not changed here.
+- `CADRS_ONSHAPE_DEBUG_AFTER=1` prints the parts after every feature.
+- A linear pattern along an edge: which way the edge runs is Onshape's to choose, so both ways
+  are tried and the one that lands on Onshape's finished model is kept (as a rotation about
+  an edge already was). 23 more parts match.
+- A region query naming a boundary the sketch's later curves have cut in pieces means all the
+  pieces (the bracket document then matches whole).
+- Corpus: 2141 whole / 209 partial / 61 skipped; 2881 of 3577 parts match Onshape (2855 when
+  this round started), no document worse.
+- Traced and left: document 4544df73 (fan stand). Its Sketch 3 uses short model edges that
+  cadrs's model doesn't have after Extrude 2/3, so a region stays open and Extrude 4 takes the
+  disc. Needs Onshape's model at that step (rollback) to see which earlier feature differs.

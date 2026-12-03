@@ -1142,17 +1142,34 @@ impl PartStudio<'_> {
             x.merge_scope = self.parts_param(f, "booleanScope", &mut lost);
             x.merge_all = Self::flag(f, "defaultScope");
         }
-        self.add(
-            f,
-            fid,
-            if circular {
-                "Circular pattern"
-            } else {
-                "Linear pattern"
-            },
-            FeatureKind::Pattern(x),
-            fr,
-        )
+        // Along an edge: which way the edge runs is Onshape's to choose and isn't in the
+        // document, so the other way is tried too.
+        let other = (!circular
+            && !x.first.centered
+            && matches!(x.first.direction, Some(DirectionRef::Edge(_))))
+        .then(|| {
+            let mut o = x.clone();
+            o.first.flip = !o.first.flip;
+            o
+        });
+        let label = if circular {
+            "Circular pattern"
+        } else {
+            "Linear pattern"
+        };
+        let moved: Vec<_> = x.parts.iter().chain(&x.merge_scope).copied().collect();
+        let as_read = x.clone();
+        self.add(f, fid, label, FeatureKind::Pattern(x), fr)?;
+        if let Some(other) = other {
+            self.settle(
+                fid,
+                FeatureKind::Pattern(as_read),
+                FeatureKind::Pattern(other),
+                moved,
+                label,
+            )?;
+        }
+        Ok(())
     }
 }
 
@@ -3094,6 +3111,28 @@ impl PartStudio<'_> {
         as_read: TransformFeature,
         other: TransformFeature,
     ) -> Result<(), CommandError> {
+        let moved = as_read.parts.clone();
+        self.settle(
+            fid,
+            FeatureKind::Transform(as_read),
+            FeatureKind::Transform(other),
+            moved,
+            "Transform",
+        )
+    }
+
+    /// Of two readings of a feature that differ in a sense Onshape chooses and its document
+    /// doesn't say (which way an edge runs), keeps the one that puts more of the feature's
+    /// parts and of `moved` on vertices of Onshape's finished model (`bodydetails.json`);
+    /// `as_read`, already added, where neither does.
+    fn settle(
+        &mut self,
+        fid: &str,
+        as_read: FeatureKind,
+        other: FeatureKind,
+        moved: Vec<cadrs_core::PartId>,
+        label: &str,
+    ) -> Result<(), CommandError> {
         let details =
             crate::raw::read_json(&self.raw.dir.join("bodydetails.json")).unwrap_or(Value::Null);
         let finished: Vec<[f64; 3]> = details["bodies"]
@@ -3107,7 +3146,6 @@ impl PartStudio<'_> {
             return Ok(());
         }
         let id = self.feature_id(fid);
-        let moved = as_read.parts.clone();
         let on_finished = |s: &mut Self| -> usize {
             s.parts()
                 .iter()
@@ -3120,12 +3158,12 @@ impl PartStudio<'_> {
                 })
                 .count()
         };
-        let set = |s: &mut Self, x: TransformFeature| {
+        let set = |s: &mut Self, kind: FeatureKind| {
             s.s.run(&cadrs_core::commands::SetFeature {
                 element: s.el,
                 feature: id,
-                kind: FeatureKind::Transform(x),
-                label: "Transform".into(),
+                kind,
+                label: label.into(),
             })
         };
         let before = on_finished(self);
