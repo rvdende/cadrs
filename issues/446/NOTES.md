@@ -483,3 +483,31 @@ Then speaker's Extrude 6 picked a plate region bounded by `juKtNZfgMvZU` where O
   faces, and Extrude 2's union with the block in the hole failed: `tests/profile_slit.rs`).
 - `union_of_bodies_apart` followed the old `Kernel::joins` (one solid); this branch made it
   "fewer solids than before", so a rail over one post of a pair joins.
+
+## racingrigrumble (Extrude 10, nondeterminism; mount_b left)
+
+- mount_a flipped between 27.6 % and 74.8 % off from run to run: Extrude 11's scope names a
+  body of Extrude 10 by six sketch edges, and the two bodies cadrs made tied at 3 votes each
+  (`parts_param`'s offers came out of a HashMap in any order). The tie itself was the bug:
+  Extrude 10's second region is the ring between the rectangle and the face's square edges
+  (named by three rectangle sides and three imprinted edges), which two later lines cut across
+  into three strips. cadrs took only the top strip, so the band round the plate was missing
+  and the plate a body of its own. `pieces_of_split_region` now takes the named imprinted
+  edges too, closes the named curves first with only the curves that close a gap between
+  them (both ends on them), and keeps every piece when all of them are on the whole's outline
+  (a cut across). Onshape's mount_a bottom face (2739.3 mm²) has the whole rectangle with its
+  holes in it, as cadrs's body now does.
+- Left: mount_b. Onshape leaves a 1.25 mm gap between x = -53.35 and x = -52.1 (mount_a's face
+  at x = -52.1 faces -x, mount_b's at -53.35 faces +x), so Extrude 11's ring round the lobe
+  is a part of its own; cadrs keeps the two slivers of that ring in the gap (Extrude 11's
+  first region, named by both circles and the two short lines at x = -52.1), which join it
+  to mount_a. Neither rule known (all pieces; narrowed by the edges in order) leaves exactly
+  the slivers out, and there is no step-by-step data for this document.
+- Inner loops (`outer_regions`) are now found on the sketch's own curves alone: the
+  potentiometer's Extrude 8 (in the knob document, derived into kids cart's pedal) has two
+  circles that only the face's imprinted edge closes a region round; Onshape keeps them. And
+  only the pieces of the sketch's own regions are picked: a region that only the face's edges
+  bound is none of the sketch's (the door latch's Extrude 8 had extruded the whole face).
+- Corpus new36 (commit 3aa6cf64) lost 76 full features through these two (pedal derives the
+  potentiometer); new37 and this commit have them back.
+

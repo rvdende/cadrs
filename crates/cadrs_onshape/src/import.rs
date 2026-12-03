@@ -1433,8 +1433,14 @@ impl<'a> PartStudio<'a> {
         }
         // Every edge named is a sketch curve, and together they close a region the sketch's
         // other curves now cut in pieces: all of them.
-        if entries == direct.len() {
-            let pieces = refs::pieces_of_split_region(sid, g, &direct, &order);
+        // (With the face's edges it names, imprinted.)
+        let imprinted: std::collections::BTreeSet<cadrs_sketch::CurveId> = curves
+            .iter()
+            .copied()
+            .filter(|c| cadrs_sketch::is_synthetic(*c))
+            .collect();
+        if entries == direct.len() + imprinted.len() {
+            let pieces = refs::pieces_of_split_region(sid, g, &direct, &imprinted, &order);
             if !pieces.is_empty() {
                 by("pieces of a split region");
                 return Some(pieces);
@@ -2344,7 +2350,13 @@ impl<'a> PartStudio<'a> {
                             "EXTRUDE REGION {}: {} region(s) {:?}, outline unnamed {}",
                             f["name"],
                             rs.len(),
-                            rs.iter().map(|r| r.curves.len()).collect::<Vec<_>>(),
+                            rs.iter()
+                                .map(|r| (
+                                    r.curves.len(),
+                                    (r.seed.x * 10.0).round() / 10.0,
+                                    (r.seed.y * 10.0).round() / 10.0
+                                ))
+                                .collect::<Vec<_>>(),
                             !rs.is_empty() && self.outline_unnamed(q, &rs)
                         );
                     }

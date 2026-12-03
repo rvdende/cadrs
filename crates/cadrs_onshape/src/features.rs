@@ -180,7 +180,8 @@ impl PartStudio<'_> {
             .filter(|(i, _)| chosen[*i].is_none())
             .flat_map(|(i, (_, v))| v.iter().map(move |(p, s)| (*s, i, *p)))
             .collect();
-        offers.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // (Ties in the parts' order, not the votes' hash order: the same import every run.)
+        offers.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
         for (_, i, p) in offers {
             if chosen[i].is_none() && !chosen.contains(&Some(p)) {
                 chosen[i] = Some(p);
@@ -281,6 +282,9 @@ impl PartStudio<'_> {
                     if among.contains(&id) && !on.contains(&id) {
                         on.push(id);
                     }
+                }
+                if std::env::var_os("CADRS_ONSHAPE_DEBUG_VOTES").is_some() {
+                    eprintln!("  VOTE {} -> {:?}", self.describe(e), on);
                 }
                 for id in &on {
                     *votes.entry(*id).or_default() += 1.0 / on.len() as f64;
