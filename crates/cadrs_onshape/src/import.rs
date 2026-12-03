@@ -2238,7 +2238,9 @@ impl<'a> PartStudio<'a> {
                     x.start_offset = Some(Offset {
                         value: v,
                         expr: self.keep(&expr("startOffsetDistance"), Quantity::Length, v),
-                        flip: flag("startOffsetOppositeDirection"),
+                        // Onshape measures it along the sketch's normal whichever way the
+                        // extrude goes; cadrs along the extrude's direction.
+                        flip: flag("startOffsetOppositeDirection") != flag("oppositeDirection"),
                     });
                 }
             } else if let Some(t) = self.start_offset_to(&x, f) {

@@ -186,3 +186,19 @@ step (`bodydetails?rollbackBarIndex=N`):
 - Seen and left: babygatefix Sketch 7 is drawn on a surface extruded from two collinear lines,
   seen from the side cadrs calls its back. A sketch on a face takes the face's own normal, so
   this needs a flipped face plane in the sketch model, not an importer change.
+
+### Sixth round (branch `issue-446-selections`)
+
+- An extrude's start offset: Onshape measures it along the sketch's normal whichever way the
+  extrude goes, cadrs along the extrude's direction. The importer converts (flip when the two
+  flags differ); cadrs's field keeps its meaning. A cut that started 25 mm above its sketch
+  and ran down had started 25 mm below (3030 cable tie: its chamfer's edge was the cut's floor).
+- `OFFSET_FACE` of a Shell (the inner face offset from the face a sketch line swept): cadrs
+  names it as another piece of that face, so it is the piece in a parallel plane that isn't the
+  one through the line (22mm switch bracket's chamfer).
+- A corpus run timed out a rebuild ("its rebuild hung or crashed") while a cargo build ran
+  beside it: compare runs made with nothing else on the machine.
+- Seen and left: POWER SUPPLY's Transforms take their axis from a line of a Derived part's
+  sketch (cadrs's Derived brings parts, not sketches); Pico2's from an imported file's edge by
+  Onshape's own tag.
+- Corpus: 2158 whole / 208 partial / 45 skipped; 2885 of 3577 parts match; no document worse.
