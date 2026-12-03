@@ -1664,6 +1664,39 @@ impl System {
         j
     }
 
+    /// The Jacobian's row of equation `e`: its derivative by each unknown it uses (sparse).
+    fn sparse_row(&self, e: usize) -> Vec<(usize, f64)> {
+        let eq = &self.eqs[e];
+        let d = eq.eval(&self.x);
+        let mut row: Vec<(usize, f64)> = Vec::with_capacity(eq.inputs.len());
+        for (slot, inp) in eq.inputs.iter().enumerate() {
+            if let In::Var(k) = *inp {
+                match row.iter_mut().find(|(v, _)| *v == k) {
+                    Some((_, x)) => *x += d.d[slot],
+                    None => row.push((k, d.d[slot])),
+                }
+            }
+        }
+        row
+    }
+
+    /// Which equation groups add something to the ones before them, in order: a group none of
+    /// whose rows is independent of the rows before it is redundant. Returns the row space of
+    /// them all with the groups' answers.
+    fn independent_groups(&self, eqs: &[usize]) -> (RowSpace, Vec<(Source, bool)>) {
+        let mut space = RowSpace::default();
+        let mut group_new: Vec<(Source, bool)> = Vec::new();
+        for &e in eqs {
+            let independent = space.insert(&self.sparse_row(e));
+            let src = self.eqs[e].source;
+            match group_new.iter_mut().find(|(s, _)| *s == src) {
+                Some((_, any)) => *any |= independent,
+                None => group_new.push((src, independent)),
+            }
+        }
+        (space, group_new)
+    }
+
     /// Moves the unknowns `vars` so the `goals` come as near being met as the `hard` equations
     /// allow: every hard one kept (to [`TOLERANCE`]), the goals' residuals as small as they get
     /// (a dragged point as near the cursor as its constraints let it go). Each step goes along
@@ -2298,97 +2331,35 @@ pub fn analyze(s: &Sketch) -> Analysis {
             _ => {}
         }
     }
+    // The equations' row space, built row by row (sparse, so a pattern of thousands of copies
+    // costs about as much as it has rows rather than their cube; the dense version froze the
+    // app for minutes on a 50 × 50 pattern of points).
     let all: Vec<usize> = (0..sys.eqs.len()).collect();
-    let comps = sys.components(&all);
-    // Row-space bases per unknown, per component: an unknown's component basis.
-    let mut basis_of: HashMap<usize, usize> = HashMap::new();
-    let mut bases: Vec<(Vec<usize>, DMatrix<f64>)> = Vec::new();
-    let mut rank_total = 0;
-    for (vars, eqs) in &comps {
-        if vars.is_empty() {
-            continue;
-        }
-        let j = sys.jacobian(vars, eqs);
-        // Redundancy: rows that add nothing to the ones before them.
-        let mut ortho: Vec<DVector<f64>> = Vec::new();
-        let mut group_new: Vec<(Source, bool)> = Vec::new();
-        for (row, &e) in eqs.iter().enumerate() {
-            let mut v: DVector<f64> = j.row(row).transpose();
-            let n0 = v.norm();
-            for b in &ortho {
-                let d = b.dot(&v);
-                v -= b * d;
-            }
-            let independent = n0 > 1e-12 && v.norm() > 1e-7 * n0.max(1.0);
-            if independent {
-                ortho.push(&v / v.norm());
-            }
-            let src = sys.eqs[e].source;
-            match group_new.iter_mut().find(|(s, _)| *s == src) {
-                Some((_, any)) => *any |= independent,
-                None => group_new.push((src, independent)),
+    let (space, group_new) = sys.independent_groups(&all);
+    for (src, any) in group_new {
+        if !any {
+            match src {
+                Source::Constraint(k) => out.redundant.push(k),
+                Source::Dimension(k) => out.redundant_dimensions.push(k),
+                _ => {}
             }
         }
-        for (src, any) in group_new {
-            if !any {
-                match src {
-                    Source::Constraint(k) => out.redundant.push(k),
-                    Source::Dimension(k) => out.redundant_dimensions.push(k),
-                    _ => {}
-                }
-            }
-        }
-        let rank = ortho.len();
-        rank_total += rank;
-        let mut b = DMatrix::zeros(rank, vars.len());
-        for (i, v) in ortho.iter().enumerate() {
-            b.row_mut(i).copy_from(&v.transpose());
-        }
-        let idx = bases.len();
-        for v in vars {
-            basis_of.insert(*v, idx);
-        }
-        bases.push((vars.clone(), b));
     }
-    out.dof = sys.x.len() - rank_total;
+    out.dof = sys.x.len() - space.rank();
 
-    // Is the linear function with gradient `g` (sparse, over unknowns) determined? Its terms
-    // are checked per component (independent unknowns): each part must lie in its component's
-    // row space. Zero terms don't count: a horizontal line's end moves along x freely, and an x
-    // no equation touches must not make its (determined) y look free (Final regression judge:
-    // ex2's H and V lines from the origin drew blue).
+    // Is the linear function with gradient `g` (sparse, over unknowns) determined: does it lie
+    // in the equations' row space? Zero terms don't count: a horizontal line's end moves along
+    // x freely, and an x no equation touches must not make its (determined) y look free (Final
+    // regression judge: ex2's H and V lines from the origin drew blue). An unknown no equation
+    // touches is free.
     let determined = |g: &[(usize, f64)]| -> bool {
-        let mut parts: Vec<(usize, DVector<f64>)> = Vec::new();
-        for &(v, d) in g {
-            if d.abs() < 1e-12 {
-                continue;
-            }
-            let Some(&bi) = basis_of.get(&v) else {
-                // An unknown no equation touches.
-                return false;
-            };
-            let vars = &bases[bi].0;
-            let Some(i) = vars.iter().position(|x| *x == v) else {
-                return false;
-            };
-            let k = match parts.iter().position(|(b, _)| *b == bi) {
-                Some(k) => k,
-                None => {
-                    parts.push((bi, DVector::zeros(vars.len())));
-                    parts.len() - 1
-                }
-            };
-            parts[k].1[i] += d;
-        }
-        parts.into_iter().all(|(bi, dense)| {
-            let n = dense.norm();
-            if n < 1e-12 {
-                return true;
-            }
-            let b = &bases[bi].1;
-            let proj = b.transpose() * (b * &dense);
-            (dense - proj).norm() < 1e-6 * n
-        })
+        let g: Vec<(usize, f64)> = g
+            .iter()
+            .copied()
+            .filter(|(_, d)| d.abs() >= 1e-12)
+            .collect();
+        let n = norm(&g);
+        n < 1e-12 || space.distance(&g) < 1e-6 * n
     };
     let pvars = |p: PointId| sys.point_var.get(&p).copied();
     let point_ok = |p: PointId| match pvars(p) {
@@ -2549,34 +2520,9 @@ fn flagged_dimensions(s: &Sketch, skip: &HashSet<Source>) -> HashSet<DimensionId
     skip2.extend(out.iter().map(|k| Source::Dimension(*k)));
     let sys = System::new(s, &skip2);
     let all: Vec<usize> = (0..sys.eqs.len()).collect();
-    for (vars, eqs) in sys.components(&all) {
-        if vars.is_empty() {
-            continue;
-        }
-        let j = sys.jacobian(&vars, &eqs);
-        let mut ortho: Vec<DVector<f64>> = Vec::new();
-        let mut group_new: Vec<(Source, bool)> = Vec::new();
-        for (row, &e) in eqs.iter().enumerate() {
-            let mut v: DVector<f64> = j.row(row).transpose();
-            let n0 = v.norm();
-            for b in &ortho {
-                let d = b.dot(&v);
-                v -= b * d;
-            }
-            let independent = n0 > 1e-12 && v.norm() > 1e-7 * n0.max(1.0);
-            if independent {
-                ortho.push(&v / v.norm());
-            }
-            let src = sys.eqs[e].source;
-            match group_new.iter_mut().find(|(s, _)| *s == src) {
-                Some((_, any)) => *any |= independent,
-                None => group_new.push((src, independent)),
-            }
-        }
-        for (src, any) in group_new {
-            if let (false, Source::Dimension(k)) = (any, src) {
-                out.insert(k);
-            }
+    for (src, any) in sys.independent_groups(&all).1 {
+        if let (false, Source::Dimension(k)) = (any, src) {
+            out.insert(k);
         }
     }
     out
@@ -2851,6 +2797,102 @@ pub fn drag_from(base: &Sketch, live: &mut Sketch, drag_to: &Drag, skip: &HashSe
         }
     }
     false
+}
+
+/// The norm of a sparse vector.
+fn norm(v: &[(usize, f64)]) -> f64 {
+    v.iter().map(|(_, d)| d * d).sum::<f64>().sqrt()
+}
+
+/// The space spanned by sparse rows (equations' gradients), kept in echelon form: each row has
+/// a pivot unknown no row before it has, its coefficient 1. Reducing a vector by the rows in
+/// order leaves what the space doesn't hold. Rows of a sketch touch a few unknowns each, so
+/// reducing costs about as much as the rows met on the way (a pattern's copies each meet one),
+/// not the cube of the unknowns a dense basis costs.
+#[derive(Debug, Default)]
+struct RowSpace {
+    /// Each row's pivot and its entries (the pivot's included, 1).
+    rows: Vec<(usize, Vec<(usize, f64)>)>,
+    /// The row whose pivot an unknown is.
+    pivot_row: HashMap<usize, usize>,
+}
+
+impl RowSpace {
+    fn rank(&self) -> usize {
+        self.rows.len()
+    }
+
+    /// `v` less the rows' combination that clears its pivots: zero when the space holds it.
+    fn reduce(&self, v: &[(usize, f64)]) -> HashMap<usize, f64> {
+        use std::cmp::Reverse;
+        use std::collections::BinaryHeap;
+        let mut out: HashMap<usize, f64> = HashMap::new();
+        for &(k, d) in v {
+            *out.entry(k).or_default() += d;
+        }
+        // Rows in their order: a row holds no pivot of the rows before it, so clearing one
+        // brings in only later rows' pivots.
+        let mut queue: BinaryHeap<Reverse<usize>> = out
+            .keys()
+            .filter_map(|k| self.pivot_row.get(k))
+            .map(|r| Reverse(*r))
+            .collect();
+        while let Some(Reverse(r)) = queue.pop() {
+            let (p, row) = &self.rows[r];
+            let Some(c) = out.remove(p) else {
+                continue;
+            };
+            for &(k, d) in row {
+                if k == *p {
+                    continue;
+                }
+                let e = out.entry(k).or_insert_with(|| {
+                    if let Some(&r2) = self.pivot_row.get(&k) {
+                        queue.push(Reverse(r2));
+                    }
+                    0.0
+                });
+                *e -= c * d;
+            }
+        }
+        out
+    }
+
+    /// How far `v` is from the space, as the norm of what reducing it leaves.
+    fn distance(&self, v: &[(usize, f64)]) -> f64 {
+        self.reduce(v).values().map(|d| d * d).sum::<f64>().sqrt()
+    }
+
+    /// Adds a row; true if it is independent of the rows before it (to the same relative
+    /// tolerance the dense basis used).
+    fn insert(&mut self, v: &[(usize, f64)]) -> bool {
+        let n0 = norm(v);
+        if n0 <= 1e-12 {
+            return false;
+        }
+        let rest = self.reduce(v);
+        let n = rest.values().map(|d| d * d).sum::<f64>().sqrt();
+        if n <= 1e-7 * n0.max(1.0) {
+            return false;
+        }
+        // The pivot: among the entries near the largest (partial pivoting), the newest unknown,
+        // which fewer rows touch (a pattern's copy rather than its seed), so rows stay short.
+        let max = rest.values().fold(0.0f64, |m, d| m.max(d.abs()));
+        let (&p, &c) = rest
+            .iter()
+            .filter(|(_, d)| d.abs() >= 0.5 * max)
+            .max_by_key(|(k, _)| **k)
+            .expect("a nonzero entry");
+        let mut row: Vec<(usize, f64)> = rest
+            .iter()
+            .filter(|(_, d)| d.abs() > 1e-15 * max)
+            .map(|(k, d)| (*k, if *k == p { 1.0 } else { d / c }))
+            .collect();
+        row.sort_by_key(|(k, _)| *k);
+        self.pivot_row.insert(p, self.rows.len());
+        self.rows.push((p, row));
+        true
+    }
 }
 
 #[cfg(test)]

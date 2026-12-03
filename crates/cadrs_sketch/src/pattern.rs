@@ -2049,3 +2049,52 @@ mod tests {
         assert!(!readable(&s, &linear(1, 10.0, None), &sd, 2.0));
     }
 }
+
+#[cfg(test)]
+mod big_tests {
+    use super::*;
+    use crate::solve::{Status, analyze};
+
+    /// A grid of `n` × `n` copies of one lone point (a layout of places to insert instances
+    /// on), its seed fixed when `fixed`.
+    fn grid(n: u32, fixed: bool) -> Sketch {
+        let mut s = Sketch::new();
+        let seed = s.add_point(Vec2::new(0.0, 0.0));
+        if fixed {
+            s.add_constraint(crate::Constraint::FixPoint(PointRef::Point(seed)));
+        }
+        let dir = |axis, count| Direction {
+            axis,
+            spacing: 1000.0,
+            count,
+            centered: false,
+        };
+        let kind = PatternKind::Linear {
+            first: dir(CurveRef::XAxis, n),
+            second: Some(dir(CurveRef::YAxis, n)),
+        };
+        add(&mut s, kind, &[], &[seed]).unwrap();
+        s
+    }
+
+    /// The definition status of a big pattern of points comes back quickly: the analysis is
+    /// not cubic in the number of copies (a 50 × 50 grid froze the app for minutes).
+    #[test]
+    fn a_big_pattern_of_points_is_analysed_quickly() {
+        for (n, fixed) in [(10, false), (30, false), (50, true), (50, false)] {
+            let s = grid(n, fixed);
+            assert_eq!(s.points.len(), (n * n) as usize);
+            let t = std::time::Instant::now();
+            let a = analyze(&s);
+            let took = t.elapsed();
+            let want = if fixed { Status::Full } else { Status::Under };
+            assert!(
+                a.points.values().all(|st| *st == want),
+                "{n}: {:?}",
+                a.points.values().next()
+            );
+            assert_eq!(a.dof, if fixed { 0 } else { 2 });
+            assert!(took.as_secs_f64() < 2.0, "{n} x {n}: analyze took {took:?}");
+        }
+    }
+}

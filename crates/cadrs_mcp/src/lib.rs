@@ -629,9 +629,11 @@ impl Cadrs {
     }
 
     #[tool(
-        description = "Insert into an assembly a whole Part Studio (one rigid instance of all its parts) \
-        or one of its parts (by the name its Parts list shows, or its first name, \"Part 1\"), at a position (mm; omitted: the origin, so the parts sit where they are in their \
-        Part Studio), optionally fixed. One undo step. Returns the assembly as get_assembly does."
+        description = "Insert into an assembly a whole Part Studio (one rigid instance of all its parts), \
+        one of its parts (by the name its Parts list shows, or its first name, \"Part 1\"), or another Assembly (a subassembly), at a position (mm; omitted: the origin, so the parts sit where they are in their \
+        Part Studio), optionally fixed; or one on each point of a sketch (on_sketch_points: a sketch of points, patterned \
+        in the sketch for a grid or a ring). One undo step. Returns the assembly as get_assembly does \
+        (on sketch points: how many were inserted and the assembly's instance count)."
     )]
     async fn insert_instance(
         &self,
