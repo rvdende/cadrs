@@ -753,8 +753,11 @@ fn drive_model(world: &mut World, text: &str) {
                     &[("name", &name), ("value", &shown)],
                 ),
             );
-            // The sheet shows the new size once the drawing updates.
-            super::update::start_update(world);
+            // The sheet shows the new size: the drawing updates as soon as the rebuild shows
+            // the view out of date (`update::track_workspace`).
+            world
+                .resource_mut::<super::update::Workspace>()
+                .update_when_stale = Some(view);
         }
         Err(e) => {
             warn!("cannot drive the model from the drawing: {e}");

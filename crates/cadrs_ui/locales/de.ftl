@@ -2661,6 +2661,7 @@ drawing-studio-referenced-warning = Ein ganzes Part Studio ist referenziert. Sei
 drawing-click-sheet-to-place-view = Auf das Blatt klicken, um die Ansicht zu platzieren.
 drawing-arrangement-tooltip = Die Baugruppe zusammengebaut, in einer ihrer Explosionsansichten oder in einer ihrer benannten Positionen zeigen
 drawing-arrangement-assembled = Zusammengebaut
+drawing-arrangement-deleted = Gelöschte Anordnung
 drawing-arrangement-exploded = Explosionsansicht: { $name }
 drawing-arrangement-position = Position: { $name }
 drawing-tab-current-document = Aktuelles Dokument

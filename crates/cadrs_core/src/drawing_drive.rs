@@ -5,8 +5,9 @@
 //! a sketch curve, that curve. [`find`] looks through those features for the value that makes
 //! the measured distance: a driving dimension of a sketch they were made from, or a Blind
 //! extrude's depth. A candidate must have the measured value now (a diameter measured on the
-//! sheet may be a radius in the sketch), and one whose curves made the measured faces is
-//! preferred to one that only shares a sketch with them. When two candidates are as likely, or
+//! sheet may be a radius in the sketch) and reach the measured faces: a dimension of a curve
+//! that swept one of them, or a depth measured between its caps. A value that only happens to
+//! be the same size elsewhere is not changed. When two candidates are as likely, or
 //! the value comes from a variable, nothing is changed and the caller says why: a guess that
 //! edits the wrong dimension is worse than none. A dimension that reaches every measured
 //! face's curve (a width between the two sides it measures) wins over one that reaches only
@@ -161,7 +162,9 @@ pub fn find(
             ));
         }
     }
-    let Some(best) = found.iter().map(|c| c.0).max() else {
+    // A value that touches none of the measured faces (a dimension elsewhere in the sketch, a
+    // depth not measured between its caps) only happens to be the same size: not a driver.
+    let Some(best) = found.iter().map(|c| c.0).max().filter(|b| *b >= LIKELY) else {
         return Lookup::NotFound;
     };
     let top: Vec<_> = found.into_iter().filter(|c| c.0 == best).collect();
@@ -175,6 +178,9 @@ pub fn find(
         }
     }
 }
+
+/// The least score of a candidate that is changed: one that reaches a measured face.
+const LIKELY: u32 = 20;
 
 /// Whether two sizes are the same, to the precision a rebuild keeps.
 fn near(a: f64, b: f64) -> bool {

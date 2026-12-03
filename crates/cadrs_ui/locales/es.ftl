@@ -2661,6 +2661,7 @@ drawing-studio-referenced-warning = Se hace referencia a todo un Part Studio. Su
 drawing-click-sheet-to-place-view = Haga clic en la hoja para colocar la vista.
 drawing-arrangement-tooltip = Mostrar el ensamblaje ensamblado, en una de sus vistas explosionadas o en una de sus posiciones con nombre
 drawing-arrangement-assembled = Ensamblado
+drawing-arrangement-deleted = Disposición eliminada
 drawing-arrangement-exploded = Explosionada: { $name }
 drawing-arrangement-position = Posición: { $name }
 drawing-tab-current-document = Documento actual

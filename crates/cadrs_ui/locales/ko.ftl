@@ -2661,6 +2661,7 @@ drawing-studio-referenced-warning = 파트 스튜디오 전체가 참조되어 �
 drawing-click-sheet-to-place-view = 시트를 클릭하여 뷰를 배치하세요.
 drawing-arrangement-tooltip = 어셈블리를 조립된 상태, 분해도 중 하나, 또는 이름 지정 위치 중 하나로 표시
 drawing-arrangement-assembled = 조립된 상태
+drawing-arrangement-deleted = 삭제된 배치
 drawing-arrangement-exploded = 분해: { $name }
 drawing-arrangement-position = 위치: { $name }
 drawing-tab-current-document = 현재 문서

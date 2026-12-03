@@ -2661,6 +2661,7 @@ drawing-studio-referenced-warning = Un Part Studio entier est référencé. Ses 
 drawing-click-sheet-to-place-view = Cliquez sur la feuille pour placer la vue.
 drawing-arrangement-tooltip = Montrer l'assemblage assemblé, dans l'une de ses vues éclatées ou dans l'une de ses positions nommées
 drawing-arrangement-assembled = Assemblé
+drawing-arrangement-deleted = Disposition supprimée
 drawing-arrangement-exploded = Éclaté : { $name }
 drawing-arrangement-position = Position : { $name }
 drawing-tab-current-document = Document actuel

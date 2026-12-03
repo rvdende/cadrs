@@ -615,6 +615,11 @@ pub fn open_view_properties(world: &mut World, id: ViewId) {
         if !listed.is_empty() || v.arrangement.is_some() {
             arrangements.push((None, tr("drawing-arrangement-assembled")));
             arrangements.extend(listed);
+            // One whose exploded view or position was deleted stays listed (and chosen), so
+            // OK doesn't change it unasked.
+            if v.arrangement.is_some() && !arrangements.iter().any(|(a, _)| *a == v.arrangement) {
+                arrangements.push((v.arrangement, tr("drawing-arrangement-deleted")));
+            }
         }
     }
     let arrangement_selected = arrangements
@@ -813,90 +818,95 @@ fn apply_view_properties(world: &mut World) {
                 .copied()
         })
     });
-    if follow && find_view(world, dialog.view).is_some_and(|(_, v)| !v.scale_inherited) {
-        set_view(world, dialog.view, "Edit view properties", |v| {
-            v.scale_inherited = true;
-        });
-    }
     let scale = scale.filter(|_| !follow);
     let sheet = select_value(world, "view-props-sheet").and_then(|i| dialog.sheets.get(i).copied());
-    if let (Some(s), Some(doc)) = (scale, world.get_resource::<ActiveDocument>())
-        && let Some((_, d)) = active_drawing(doc)
-        && (d.effective_scale(dialog.view) != Some(s)
-            || d.view(dialog.view).is_some_and(|(_, v)| v.scale_inherited))
-    {
-        set_view(world, dialog.view, "Edit view properties", |v| {
-            v.scale = s;
-            v.scale_inherited = false;
-        });
-    }
     let depth = {
         let mut q = world.query::<(&Name, &bevy::text::EditableText)>();
         q.iter(world)
             .find(|(n, _)| n.as_str() == "view-props-broken-out-depth-field")
             .and_then(|(_, t)| super::view_kind_tools::parse_mm(t.value().as_ref()))
     };
-    if let (Some(depth), Some((_, v))) = (depth, find_view(world, dialog.view))
-        && v.broken_out
-            .as_ref()
-            .is_some_and(|b| (b.depth - depth).abs() > 1e-9)
-    {
-        set_view(world, dialog.view, "Edit broken-out depth", |v| {
-            if let Some(b) = &mut v.broken_out {
+    let arrangement = select_value(world, "view-props-arrangement")
+        .and_then(|i| dialog.arrangements.get(i).copied());
+    // Everything the dialog changes is one undo step: the view, the views projected from it
+    // (an arrangement reaches them), and its move to another sheet.
+    let ops: Vec<DrawingOp> = world
+        .get_resource::<ActiveDocument>()
+        .and_then(|doc| active_drawing(doc))
+        .and_then(|(_, d)| {
+            let (from, old) = d.view(dialog.view)?;
+            let mut v = old.clone();
+            if follow {
+                v.scale_inherited = true;
+            }
+            if let Some(s) = scale
+                && (d.effective_scale(v.id) != Some(s) || v.scale_inherited)
+            {
+                v.scale = s;
+                v.scale_inherited = false;
+            }
+            if let (Some(depth), Some(b)) = (depth, &mut v.broken_out)
+                && (b.depth - depth).abs() > 1e-9
+            {
                 b.depth = depth;
             }
-        });
-    }
-    // An assembly view's arrangement (#267).
-    if let Some(a) = select_value(world, "view-props-arrangement")
-        .and_then(|i| dialog.arrangements.get(i).copied())
-        && find_view(world, dialog.view).is_some_and(|(_, v)| v.arrangement != a)
-    {
-        // The views projected from it (and from those) show the same arrangement, as they
-        // took it when they were made: one undo step.
-        let ops: Vec<DrawingOp> = world
-            .get_resource::<ActiveDocument>()
-            .and_then(|doc| active_drawing(doc))
-            .map(|(_, d)| {
-                let mut ids = d.descendants(dialog.view);
-                ids.push(dialog.view);
-                d.sheets
-                    .iter()
-                    .flat_map(|s| &s.views)
-                    .filter(|v| ids.contains(&v.id) && v.arrangement != a)
-                    .map(|v| DrawingOp::SetView {
-                        view: View {
-                            arrangement: a,
-                            ..v.clone()
-                        },
-                        label: "Edit view arrangement".into(),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        edit_drawing(
-            world,
-            DrawingOp::Batch {
-                ops,
-                label: "Edit view arrangement".into(),
-            },
-        );
-    }
-    super::flat_views::apply_properties(world, dialog.view);
-    if let (Some(sheet), Some((from, _))) = (sheet, find_view(world, dialog.view)) {
-        let current = world
-            .get_resource::<ActiveDocument>()
-            .and_then(|doc| active_drawing(doc).map(|(_, d)| d.sheets[from].id));
-        if current != Some(sheet) {
-            edit_drawing(
-                world,
-                DrawingOp::MoveViewToSheet {
+            let mut ops = Vec::new();
+            // An assembly view's arrangement (#267), which the views made from it share.
+            if let Some(a) = arrangement
+                && v.arrangement != a
+            {
+                v.arrangement = a;
+                let below = d.descendants(v.id);
+                ops.extend(
+                    d.sheets
+                        .iter()
+                        .flat_map(|s| &s.views)
+                        .filter(|c| below.contains(&c.id) && c.arrangement != a)
+                        .map(|c| DrawingOp::SetView {
+                            view: View {
+                                arrangement: a,
+                                ..c.clone()
+                            },
+                            label: "Edit view arrangement".into(),
+                        }),
+                );
+            }
+            if v != *old {
+                ops.insert(
+                    0,
+                    DrawingOp::SetView {
+                        view: v,
+                        label: "Edit view properties".into(),
+                    },
+                );
+            }
+            if let Some(sheet) = sheet
+                && d.sheets[from].id != sheet
+            {
+                ops.push(DrawingOp::MoveViewToSheet {
                     id: dialog.view,
                     sheet,
+                });
+            }
+            Some(ops)
+        })
+        .unwrap_or_default();
+    match ops.len() {
+        0 => {}
+        1 => {
+            edit_drawing(world, ops.into_iter().next().unwrap());
+        }
+        _ => {
+            edit_drawing(
+                world,
+                DrawingOp::Batch {
+                    ops,
+                    label: "Edit view properties".into(),
                 },
             );
         }
     }
+    super::flat_views::apply_properties(world, dialog.view);
     world.trigger(DialogClose { entity });
 }
 

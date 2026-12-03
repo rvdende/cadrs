@@ -2661,6 +2661,7 @@ drawing-studio-referenced-warning = Указана вся Part Studio. Ее св
 drawing-click-sheet-to-place-view = Щелкните на листе, чтобы разместить вид.
 drawing-arrangement-tooltip = Показать сборку в собранном виде, в одном из её разнесенных видов или в одном из её именованных положений
 drawing-arrangement-assembled = В собранном виде
+drawing-arrangement-deleted = Удалённое расположение
 drawing-arrangement-exploded = Разнесенный вид: { $name }
 drawing-arrangement-position = Положение: { $name }
 drawing-tab-current-document = Текущий документ

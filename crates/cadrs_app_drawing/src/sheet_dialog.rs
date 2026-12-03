@@ -162,6 +162,8 @@ pub fn open_sheet_properties(world: &mut World, sheet: SheetId) {
         return;
     };
     let mut title = d.title.clone();
+    // Locked drawing properties (Drawing properties ▸ Lock) lock the title block's too.
+    let title_locked = d.locked;
     let title_values: Vec<(&str, &str, String)> = TITLE_FIELDS
         .iter()
         .map(|(name, key)| {
@@ -360,6 +362,7 @@ pub fn open_sheet_properties(world: &mut World, sheet: SheetId) {
                         TextInput::new(format!("sheet-props-title-{name}"))
                             .value(value.clone())
                             .width(Val::Px(220.0))
+                            .disabled(title_locked)
                             .build(t),
                     );
                 }

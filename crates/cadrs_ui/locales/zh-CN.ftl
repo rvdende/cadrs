@@ -2661,6 +2661,7 @@ drawing-studio-referenced-warning = 引用的是整个零件工作室。其属�
 drawing-click-sheet-to-place-view = 在图纸上单击以放置视图。
 drawing-arrangement-tooltip = 以装配状态、其爆炸视图之一或其命名位置之一显示装配体
 drawing-arrangement-assembled = 装配状态
+drawing-arrangement-deleted = 已删除的布置
 drawing-arrangement-exploded = 爆炸：{ $name }
 drawing-arrangement-position = 位置：{ $name }
 drawing-tab-current-document = 当前文档

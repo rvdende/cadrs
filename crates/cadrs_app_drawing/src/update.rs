@@ -104,6 +104,9 @@ pub struct Workspace {
     dirty: bool,
     /// The active drawing's out-of-date views.
     pub stale: Vec<ViewId>,
+    /// A view whose model was just changed from the drawing (a driving dimension): the drawing
+    /// updates once the rebuild shows it out of date, and the wait ends if it never does.
+    pub update_when_stale: Option<ViewId>,
 }
 
 impl Workspace {
@@ -135,6 +138,7 @@ fn track_workspace(
     doc: Option<Res<ActiveDocument>>,
     kind: Res<ActiveKind>,
     mut ws: ResMut<Workspace>,
+    mut commands: Commands,
 ) {
     // Edits made in another tab are seen when the drawing is shown again.
     if doc.as_ref().is_some_and(|d| d.is_changed()) {
@@ -278,6 +282,18 @@ fn track_workspace(
     let stale_boms = d.stale_boms(&|r| ws.live_hash(r));
     if ws.stale_boms != stale_boms {
         ws.stale_boms = stale_boms;
+    }
+    // A driving dimension's change shown as soon as the rebuild has it (the view goes out of
+    // date); with every rebuild done and the view still current, there is nothing to show.
+    if let Some(v) = ws.update_when_stale {
+        let building = ws.live.values().any(|l| l.build.is_some())
+            || ws.assemblies.values().any(|a| !a.builds.is_empty());
+        if ws.stale.contains(&v) {
+            ws.update_when_stale = None;
+            commands.queue(start_update);
+        } else if !dirty && !building {
+            ws.update_when_stale = None;
+        }
     }
 }
 

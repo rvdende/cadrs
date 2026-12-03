@@ -740,7 +740,12 @@ impl Drawing {
                 self.style = style.clone();
             }
             DrawingOp::SetLocked(l) => self.locked = *l,
-            DrawingOp::SetTitle(t) => self.title = t.clone(),
+            DrawingOp::SetTitle(t) => {
+                if self.locked {
+                    return Err("drawing properties are locked".into());
+                }
+                self.title = t.clone();
+            }
             DrawingOp::SetSource(src) => {
                 match self.sources.iter_mut().find(|s| s.element == src.element) {
                     // A new state of the same source keeps its pin (P3G.2).

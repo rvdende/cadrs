@@ -3979,6 +3979,7 @@ drawing-studio-referenced-warning = A whole Part Studio is referenced. Its prope
 drawing-click-sheet-to-place-view = Click on the sheet to place the view.
 drawing-arrangement-tooltip = Show the assembly as assembled, in one of its exploded views, or in one of its named positions
 drawing-arrangement-assembled = As assembled
+drawing-arrangement-deleted = Deleted arrangement
 # { $name } is an exploded view's name ("Exploded view 1").
 drawing-arrangement-exploded = Exploded: { $name }
 # { $name } is a named position's name ("Open").

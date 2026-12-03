@@ -221,4 +221,11 @@ fn a_square_s_width_is_its_width_dimension_not_its_height() {
         g.dimensions[id].kind,
         DimensionKind::Horizontal { .. }
     ));
+    // Between the caps the plate is 10 thick; a 40 there would only happen to be the size of
+    // the sketch's dimensions, which reach neither cap: not a driver.
+    let caps = faces_across(&p, 2);
+    assert_eq!(
+        drive::find(&p.doc, p.el, &caps, Measured::Length, 40.0),
+        Lookup::NotFound
+    );
 }

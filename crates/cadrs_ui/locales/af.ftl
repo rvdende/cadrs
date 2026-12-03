@@ -2661,6 +2661,7 @@ drawing-studio-referenced-warning = Daar word na 'n hele Part Studio verwys. Sy 
 drawing-click-sheet-to-place-view = Klik op die blad om die aansig te plaas.
 drawing-arrangement-tooltip = Wys die samestelling saamgestel, in een van sy uitgeplofde aansigte of in een van sy benoemde posisies
 drawing-arrangement-assembled = Saamgestel
+drawing-arrangement-deleted = Geskrapte rangskikking
 drawing-arrangement-exploded = Uitgeplof: { $name }
 drawing-arrangement-position = Posisie: { $name }
 drawing-tab-current-document = Huidige dokument

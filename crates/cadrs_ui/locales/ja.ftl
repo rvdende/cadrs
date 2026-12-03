@@ -2661,6 +2661,7 @@ drawing-studio-referenced-warning = Part Studio 全体が参照されていま�
 drawing-click-sheet-to-place-view = シートをクリックしてビューを配置します。
 drawing-arrangement-tooltip = アセンブリを組立状態、分解ビューのいずれか、または名前付き位置のいずれかで表示
 drawing-arrangement-assembled = 組立状態
+drawing-arrangement-deleted = 削除された配置
 drawing-arrangement-exploded = 分解：{ $name }
 drawing-arrangement-position = 位置：{ $name }
 drawing-tab-current-document = 現在のドキュメント

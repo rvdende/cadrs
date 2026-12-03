@@ -680,8 +680,17 @@ fn reference(
         seen.push(key);
         let v = combined(doc, owner, &raw, build, seen);
         seen.pop();
-        return Some(v);
+        // A property with no value doesn't hide a configuration input of the same name.
+        if !v.is_empty() {
+            return Some(v);
+        }
+        return input(doc, owner, name).or(Some(v));
     }
+    input(doc, owner, name)
+}
+
+/// Configuration input `name`'s value for a part (none for an assembly or item).
+fn input(doc: &Document, owner: PropertyOwner, name: &str) -> Option<String> {
     match owner {
         PropertyOwner::Part { element, .. } => crate::configuration::input_text(doc, element, name),
         PropertyOwner::Assembly { .. } | PropertyOwner::Item { .. } => None,

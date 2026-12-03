@@ -283,8 +283,11 @@ pub fn assembly_hash(
         }
     }
     bytes.extend_from_slice(format!("{info:?}").as_bytes());
-    // An exploded view or named position changed moves the views that show it.
-    bytes.extend_from_slice(format!("{:?}", state.arrangements).as_bytes());
+    // An exploded view or named position changed moves the views that show it. (None: the
+    // hash is as before arrangements were drawn, so older drawings stay up to date.)
+    if !state.arrangements.is_empty() {
+        bytes.extend_from_slice(format!("{:?}", state.arrangements).as_bytes());
+    }
     if let Some(a) = doc.element(element).and_then(|e| e.assembly_model()) {
         // Its Items are rows of the BOM with no geometry: nothing else here sees them.
         bytes.extend_from_slice(format!("{:?}{:?}{:?}", a.bom, a.properties, a.items).as_bytes());
