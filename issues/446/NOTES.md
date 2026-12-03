@@ -319,3 +319,29 @@ back to a slab per face.
   1827.8 and nothing in cadrs; Extrudes 20 to 22 add 1608.6, 3884.2, 3884.2 to the lamp base
   (plates 90 × 10.5 or 25.4 × 1.7) where cadrs makes three 90 × 70 × 1.7 parts; Extrude 23
   with Fillet 3 adds 5399 against 3800.
+
+### Twelfth round (branch `issue-446-own-swept-faces`)
+
+The four lamp base differences the eleventh round left were all one thing: which face or edge
+a query means where the lamp base's wall (an extrude of faces, down from the thickened
+shade's rim) has an outer and an inner side over the same sketch line. In `eval.rs`:
+
+- **The operation's own faces** in the by-place fallback for a swept face
+  (`swept_by_geometry`): it took every face in the plane the sketch line swept, the shade's
+  wall above the rim with the base's below it.
+- **The far side of a Thicken** (`thicken_offset`): a Thicken has two edges at an open end
+  for each edge of its sheet, and Onshape's `CAP_EDGE` of it says which (`isStart`: the
+  sheet's own side; else the far one). A face or cap edge derived from the far one is looked
+  for the thickness away from the sketch line.
+- **A cap's edge** is between the cap and a wall of the same operation (not the rim of a
+  hole a later feature cut through the cap); for an extrude of faces, whose walls are named
+  after edges and not sketch curves, the edge along the wall the query's curve swept, at the
+  profile's plane for the start cap and away from it for the end cap.
+- Lamp base against Onshape's volume after each feature: 39680.0 / 39679.7 (Extrude 12),
+  37852.2 / 37851.9 (13), 43290.0 / 43289.7 (17), 44898.7 / 44898.3 (20), 48782.8 / 48782.5
+  (21), 52667.0 / 52666.7 (22), 77520.4 / 77520.2 (25), 76642.4 / 76642.2 at the end.
+  Mate connector 5 at (0, 50, −30), where Onshape's mount ends up.
+- Corpus: 2195 / 190 / 26; no document worse; piboxv7 68 / 10 / 0, AR4 tool changer 3 of 7
+  parts (2).
+- Left in piboxv7: the three knobs 0.5 % off (derived at the current state, Onshape pins a
+  version).

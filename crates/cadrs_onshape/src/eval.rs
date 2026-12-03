@@ -601,7 +601,57 @@ impl Model<'_> {
             .collect()
     }
 
-    fn swept_by_geometry(&self, originals: &[Value]) -> Vec<Ent> {
+    /// The thickness of the Thicken whose far cap edge a swept face's query derives it from.
+    /// At an open end of its sheet a Thicken has two edges for each of the sheet's: on the
+    /// sheet's own side (`isStart`) and on the far one; a face swept from the far one is the
+    /// thickness away from the sketch curve the sheet came from.
+    fn thicken_offset(&self, q: &Value) -> Option<f64> {
+        fn push<'v>(v: Option<&'v Value>, nodes: &mut Vec<&'v Value>) {
+            match v {
+                Some(Value::Array(a)) => nodes.extend(a.iter()),
+                Some(v) => nodes.push(v),
+                None => {}
+            }
+        }
+        // (The edge a face was swept from is in its `derivedFromEdges`, or in the
+        // `derivedFrom` of its true-dependency disambiguation.)
+        fn from<'v>(n: &'v Value, nodes: &mut Vec<&'v Value>) {
+            push(n.get("derivedFrom"), nodes);
+            push(n.get("derivedFromEdges"), nodes);
+            if let Some(Value::Array(ds)) = n.get("disambiguationData") {
+                for d in ds {
+                    push(d.get("derivedFrom"), nodes);
+                }
+            }
+        }
+        let mut nodes: Vec<&Value> = Vec::new();
+        from(q, &mut nodes);
+        let mut depth = 0;
+        while let Some(n) = nodes.pop() {
+            depth += 1;
+            if depth > 64 {
+                break;
+            }
+            if n.get("queryType").and_then(Value::as_str) == Some("CAP_EDGE")
+                && n.get("isStart").and_then(Value::as_bool) == Some(false)
+                && let Some(f) = n
+                    .get("operationId")
+                    .and_then(Value::as_str)
+                    .and_then(|o| self.features.get(op_feature(o)))
+                && let Some(cadrs_core::document::FeatureKind::Thicken(x)) =
+                    self.doc.iter().find(|d| d.id.0 == f.0).map(|d| &d.kind)
+            {
+                let (along, against) = x.sides();
+                return Some(along + against);
+            }
+            from(n, &mut nodes);
+        }
+        None
+    }
+
+    /// The flat faces a sketch line swept: in the plane through the line along the sketch's
+    /// normal, or (`offset` > 0) in a plane that far to either side of it.
+    fn swept_by_geometry(&self, originals: &[Value], offset: f64) -> Vec<Ent> {
         let unit = |v: [f64; 3]| {
             let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-300);
             [v[0] / l, v[1] / l, v[2] / l]
@@ -668,11 +718,15 @@ impl Model<'_> {
                         mid[1] - pl.origin[1],
                         mid[2] - pl.origin[2],
                     ];
-                    if dot(fnrm, m).abs() < 1.0 - 1e-6 || dot(off, fnrm).abs() > 1e-4 {
+                    let d = dot(off, fnrm);
+                    if dot(fnrm, m).abs() < 1.0 - 1e-6 || (d.abs() - offset).abs() > 1e-4 {
                         continue;
                     }
-                    // Over the line: just off the sketch plane, to either side.
-                    let over = Self::covers_sweep(part, i, wa, wb, n);
+                    // Over the line (moved into the face's plane): just off the sketch plane,
+                    // to either side.
+                    let into =
+                        |p: [f64; 3]| [p[0] - fnrm[0] * d, p[1] - fnrm[1] * d, p[2] - fnrm[2] * d];
+                    let over = Self::covers_sweep(part, i, into(wa), into(wb), n);
                     if std::env::var_os("CADRS_ONSHAPE_DEBUG_MERGE").is_some() {
                         eprintln!(
                             "  in plane: {:?} over the line {over} (line middle {mid:?}, sweep {n:?})",
@@ -1156,7 +1210,7 @@ impl Model<'_> {
                     .flat_map(|d| d.get("originals").map(Value::items).unwrap_or_default())
                     .cloned()
                     .collect();
-                let outer = self.swept_by_geometry(&originals);
+                let outer = self.swept_by_geometry(&originals, 0.0);
                 let mut inner = Vec::new();
                 for o in &outer {
                     let Ent::Face(p, i) = *o else { continue };
@@ -1351,6 +1405,81 @@ impl Model<'_> {
                                 && cap_end(&n).is_some_and(|x| end.is_none_or(|end| end == x))
                         })
                 });
+                // Between the cap and a wall of the same operation, where there is one: not
+                // the rim of a hole a later feature cut through the cap.
+                cands = narrow(cands, &|e| {
+                    let faces = self.distinct_faces(e);
+                    let own = |f: &Ent, cap: bool| {
+                        self.face_names(*f)
+                            .iter()
+                            .any(|n| Some(n.op) == op_id && cap_end(n).is_some() == cap)
+                    };
+                    faces.len() == 2
+                        && faces.iter().any(|f| own(f, true))
+                        && faces.iter().any(|f| own(f, false))
+                });
+                // An extrude of faces names its walls after the edges they rose from, not
+                // after sketch curves, so the curve the query gives can't choose among the
+                // cap's edges by name: the one along the wall that curve swept, by place.
+                if cands.len() > 1 {
+                    let originals: Vec<Value> = q
+                        .get("disambiguationData")
+                        .map(Value::items)
+                        .unwrap_or_default()
+                        .iter()
+                        .filter(|d| {
+                            d.get("disambiguationType").and_then(Value::as_str)
+                                == Some("ORIGINAL_DEPENDENCY")
+                        })
+                        .flat_map(|d| d.get("originals").map(Value::items).unwrap_or_default())
+                        .cloned()
+                        .collect();
+                    let offset = self.thicken_offset(q).unwrap_or(0.0);
+                    let walls: Vec<Ent> = self
+                        .swept_by_geometry(&originals, offset)
+                        .into_iter()
+                        .filter(|f| {
+                            self.face_name(*f).is_some_and(|n| {
+                                Some(n.op) == op_id
+                                    && matches!(n.origin, FaceOrigin::FromEdge { .. })
+                            })
+                        })
+                        .collect();
+                    if !walls.is_empty() {
+                        cands = narrow(cands, &|e| {
+                            self.adjacent(e).iter().any(|f| walls.contains(f))
+                        });
+                        // The start cap's edge is in the plane the extrude's profile is
+                        // drawn in, the end cap's is not (where the cap's own name is gone).
+                        let profile = op_id
+                            .and_then(|op| self.doc.iter().find(|f| f.id.0 == op))
+                            .and_then(|f| match &f.kind {
+                                cadrs_core::document::FeatureKind::Extrude(x) => x
+                                    .regions
+                                    .first()
+                                    .map(|r| r.sketch)
+                                    .or(x.sketches.first().copied()),
+                                _ => None,
+                            })
+                            .and_then(|s| self.doc.iter().find(|f| f.id == s))
+                            .and_then(|f| f.sketch()?.plane)
+                            .map(|p| p.frame());
+                        if let (Some(fr), Some(start)) = (profile, is_start) {
+                            let n = fr.normal();
+                            let in_plane = |e: Ent| {
+                                let Ent::Edge(p, i) = e else { return false };
+                                self.parts[p].solid.edges[i].points.iter().all(|q| {
+                                    ((q[0] - fr.origin[0]) * n[0]
+                                        + (q[1] - fr.origin[1]) * n[1]
+                                        + (q[2] - fr.origin[2]) * n[2])
+                                        .abs()
+                                        < 1e-4
+                                })
+                            };
+                            cands = narrow(cands, &|e| in_plane(e) == start);
+                        }
+                    }
+                }
             }
             "SWEPT_EDGE" => {
                 cands = narrow(cands, &|e| {
@@ -1532,7 +1661,25 @@ impl Model<'_> {
                                 .iter()
                                 .any(|e| matches!(e, Ent::Face(..)) && by_name(*e)))
                     {
-                        let found = self.swept_by_geometry(originals);
+                        // (Of the faces in the plane the curve swept, the operation's own:
+                        // a wall extruded down from a face's edge, not the face's own wall
+                        // going up from the same edge.)
+                        // (Swept from the edge a Thicken made on its far side: that far
+                        // from the curve, where there is such a face.)
+                        let mut found = match self.thicken_offset(q) {
+                            Some(t) => {
+                                let far = self.swept_by_geometry(originals, t);
+                                if far.iter().any(|e| cands.contains(e)) {
+                                    far
+                                } else {
+                                    self.swept_by_geometry(originals, 0.0)
+                                }
+                            }
+                            None => self.swept_by_geometry(originals, 0.0),
+                        };
+                        if found.iter().any(|e| cands.contains(e)) {
+                            found.retain(|e| cands.contains(e));
+                        }
                         if std::env::var_os("CADRS_ONSHAPE_DEBUG_MERGE").is_some() {
                             eprintln!(
                                 "SWEPT by geometry: {} candidate(s) had no matching name; found {} face(s) {:?}",
