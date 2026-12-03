@@ -97,21 +97,6 @@ impl LocalPreferences {
     }
 }
 
-/// A wheel scroll as zoom steps (> 0 zooms in): a line per notch, or per 40 px of a touchpad's
-/// scroll, turned round when the wheel's zoom is inverted. Without preferences (a test's app),
-/// rolling away zooms in.
-pub fn wheel_zoom_lines(
-    prefs: Option<&LocalPreferences>,
-    unit: bevy::input::mouse::MouseScrollUnit,
-    y: f32,
-) -> f32 {
-    let lines = match unit {
-        bevy::input::mouse::MouseScrollUnit::Line => y,
-        bevy::input::mouse::MouseScrollUnit::Pixel => y / 40.0,
-    };
-    prefs.map_or(lines, |p| p.0.wheel_zoom(lines))
-}
-
 fn load_preferences(
     store: Option<Res<DocumentStore>>,
     mut prefs: ResMut<LocalPreferences>,
@@ -403,6 +388,18 @@ pub fn set_origin(world: &mut World, origin: OriginStyle) {
 /// Sets and saves the navigation gizmo's style (scenarios, `set_preferences`).
 pub fn set_gizmo(world: &mut World, gizmo: cadrs_core::preferences::GizmoStyle) {
     world.resource_mut::<LocalPreferences>().0.gizmo = gizmo;
+    save(world);
+}
+
+/// Sets and saves what two fingers swiped on a touchpad do (scenarios, `set_preferences`).
+pub fn set_touchpad_swipe(world: &mut World, swipe: cadrs_core::preferences::TouchpadSwipe) {
+    world.resource_mut::<LocalPreferences>().0.touchpad_swipe = swipe;
+    save(world);
+}
+
+/// Sets and saves which device scrolls (scenarios, `set_preferences`).
+pub fn set_scroll_device(world: &mut World, device: cadrs_core::preferences::ScrollDevice) {
+    world.resource_mut::<LocalPreferences>().0.scroll_device = device;
     save(world);
 }
 

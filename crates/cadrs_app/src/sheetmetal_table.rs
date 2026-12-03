@@ -3822,15 +3822,14 @@ fn on_flat_scroll(
     ev: On<PointerScroll>,
     mut t: ResMut<SmTable>,
     q: Query<(&ComputedNode, &UiGlobalTransform), With<FlatBody>>,
-    prefs: Option<Res<crate::preferences_ui::LocalPreferences>>,
+    scrolls: cadrs_ui::gesture::Scrolls,
 ) {
     let Some((node, tr)) = q.iter().next() else {
         return;
     };
     let s = node.inverse_scale_factor();
     let cursor = ev.pointer.position - tr.translation * s;
-    let lines = crate::preferences_ui::wheel_zoom_lines(prefs.as_deref(), ev.unit, ev.y);
-    t.view.wheel(lines, cursor);
+    crate::gestures::scroll_view(&mut t.view, scrolls.intent(ev.unit, ev.x, ev.y), cursor);
 }
 
 /// What a flat point picks, as the main view does: a model vertex at a wall outline's corner,

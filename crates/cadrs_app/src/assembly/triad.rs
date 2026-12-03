@@ -437,7 +437,7 @@ type PickSessions<'w> = (
     Res<'w, super::explode::ExplodeUi>,
     Option<Res<'w, super::replicate_dialog::ReplicateSession>>,
     // P3F.5 judge: the simulation's load dialog picks faces, not instances.
-    Option<Res<'w, crate::simulation_ui::LoadSession>>,
+    Option<Res<'w, crate::simulation_area::LoadSession>>,
     Res<'w, crate::section_view::SectionViews>,
 );
 

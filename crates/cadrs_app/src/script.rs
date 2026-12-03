@@ -190,6 +190,12 @@ impl Plugin for ScriptPlugin {
 ///   the shown Drawing has, on all its sheets; `dialogs-open`: how many dialogs are open (the
 ///   file picker is one); `library-documents`: how many documents the library has outside
 ///   its trash;
+/// - `view-scale` (mm to the logical pixel), `view-azimuth`, `view-elevation`, `view-roll`
+///   (degrees), `view-focus-x`, `-y`, `-z` (mm): the 3D view, which navigation changes;
+///   `sheet-zoom`, `sheet-center-x`, `-y` a drawing's sheet's view (`cadrs_app_drawing`);
+///   `eda-zoom`, `eda-center-x`, `-y` a schematic's or a layout's (`cadrs_app_eda`);
+/// - `scroll-y pref-page`, `scroll-x toolbar`: how far the UI node with that name, or what it
+///   is scrolled in, is scrolled (logical px);
 /// - `planes-shown`: how many of the default planes are shown; `plane-shown Front`: 1 if that
 ///   one (`Top`, `Front`, `Right`) is, else 0 (#204).
 /// - `menus-open`: how many menus are open (a submenu counts); `menu-typed`: how many
@@ -489,6 +495,52 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
             .map(|e| e.features().len() as f64)
             .ok_or_else(|| "no Part Studio is shown".into());
     }
+    // `scroll-y pref-page`, `scroll-x toolbar`: how far the UI node with that name, or what it
+    // is scrolled in (the nearest node around it that scrolls that way), is scrolled (logical
+    // px).
+    if let "scroll-x" | "scroll-y" = what {
+        use bevy::ui::OverflowAxis;
+        let name = part.ok_or("which node? `scroll-y pref-page`")?;
+        let mut q = world.query::<(Entity, &Name, &InheritedVisibility)>();
+        let mut at = q
+            .iter(world)
+            .find(|(_, n, vis)| n.as_str() == name && vis.get())
+            .map(|(e, ..)| e);
+        while let Some(e) = at {
+            let scrolls = world.get::<Node>(e).is_some_and(|n| {
+                OverflowAxis::Scroll
+                    == if what == "scroll-x" {
+                        n.overflow.x
+                    } else {
+                        n.overflow.y
+                    }
+            });
+            if scrolls && let Some(p) = world.get::<ScrollPosition>(e) {
+                return Ok(if what == "scroll-x" { p.x } else { p.y } as f64);
+            }
+            at = world.get::<ChildOf>(e).map(|c| c.parent());
+        }
+        return Err(format!("no scrolling node at {name:?}"));
+    }
+    // The 3D view (what navigation changes): `view-scale` (mm to the logical pixel),
+    // `view-azimuth`, `view-elevation`, `view-roll` (degrees), `view-focus-x`, `-y`, `-z`
+    // (the point at the view's middle, mm).
+    if let Some(field) = what.strip_prefix("view-") {
+        let v = world
+            .get_resource::<crate::viewport::ViewportView>()
+            .ok_or("no 3D view is shown")?
+            .view;
+        return match field {
+            "scale" => Ok(v.scale as f64),
+            "azimuth" => Ok(v.azimuth as f64),
+            "elevation" => Ok(v.elevation as f64),
+            "roll" => Ok(v.roll as f64),
+            "focus-x" => Ok(v.focus.x as f64),
+            "focus-y" => Ok(v.focus.y as f64),
+            "focus-z" => Ok(v.focus.z as f64),
+            _ => Err(format!("unknown query {what:?}")),
+        };
+    }
     // The interface's looks: the navigation gizmo's style in force (0 the ball, 1 the Onshape
     // cube, 2 the wire cube), how many parts of the ball and of the cubes are shown, and how
     // icons are drawn (0 coloured, 1 mono).
@@ -709,12 +761,6 @@ fn run_script_commands(
             commands.queue(move |world: &mut World| crate::sheetmetal_p3i9_ui::script(world, &arg));
             continue;
         }
-        // The Variable Studio's table (see [`crate::variable_studio_ui::script`]).
-        if let Some(rest) = m.0.strip_prefix("variable-studio ") {
-            let arg = rest.trim().to_string();
-            commands.queue(move |world: &mut World| crate::variable_studio_ui::script(world, &arg));
-            continue;
-        }
         // P3G.4: the Derived feature's set-ups (see [`crate::derived_ui::script`]).
         if let Some(rest) = m.0.strip_prefix("derived ") {
             let arg = rest.trim().to_string();
@@ -781,22 +827,6 @@ fn run_script_commands(
         if let Some(rest) = m.0.strip_prefix("part-look ") {
             let rest = rest.trim().to_string();
             commands.queue(move |world: &mut World| part_look(world, &rest));
-            continue;
-        }
-        // P3F.5 judge: pause a solve once meshed (`off` lets it go on).
-        if let Some(v) = m.0.strip_prefix("sim-hold ") {
-            crate::simulation_ui::SIM_HOLD
-                .store(v.trim() == "on", std::sync::atomic::Ordering::Relaxed);
-            continue;
-        }
-        // P3F.6: pause a final render after N samples (`off` lets it finish).
-        if let Some(n) = m.0.strip_prefix("render-hold ") {
-            let n = n.trim().parse::<u32>().ok();
-            commands.queue(move |world: &mut World| {
-                world
-                    .resource::<crate::render_ui::RenderState>()
-                    .set_hold(n)
-            });
             continue;
         }
         if let Some(ms) = m.0.strip_prefix("rebuild-budget ") {
@@ -945,6 +975,28 @@ fn run_script_commands(
                 match cadrs_core::preferences::FrameStatsMode::from_code(&code) {
                     Some(f) => crate::preferences_ui::set_frame_stats(world, f),
                     None => warn!("frame-stats: no mode {code:?}"),
+                }
+            });
+            continue;
+        }
+        // `touchpad-swipe rotate|pan|zoom`, `scroll-device automatic|wheel|touchpad`:
+        // Preferences › Navigation › Touchpad, saved like the dialog's OK.
+        if let Some(code) = m.0.strip_prefix("touchpad-swipe ") {
+            let code = code.trim().to_string();
+            commands.queue(move |world: &mut World| {
+                match cadrs_core::preferences::TouchpadSwipe::from_code(&code) {
+                    Some(s) => crate::preferences_ui::set_touchpad_swipe(world, s),
+                    None => warn!("touchpad-swipe: no choice {code:?}"),
+                }
+            });
+            continue;
+        }
+        if let Some(code) = m.0.strip_prefix("scroll-device ") {
+            let code = code.trim().to_string();
+            commands.queue(move |world: &mut World| {
+                match cadrs_core::preferences::ScrollDevice::from_code(&code) {
+                    Some(d) => crate::preferences_ui::set_scroll_device(world, d),
+                    None => warn!("scroll-device: no choice {code:?}"),
                 }
             });
             continue;

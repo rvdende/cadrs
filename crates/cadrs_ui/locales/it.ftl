@@ -93,6 +93,25 @@ common-insert-named = Inserisci { $name }
 preferences = Preferenze
 preferences-mouse-heading = Controlli del mouse nella vista 3D
 preferences-mouse-controls = Controlli del mouse
+preferences-navigation-about = Come il mouse, il touchpad e lo schermo tattile muovono la vista.
+preferences-touchpad-heading = Touchpad
+preferences-touchpad-swipe = Scorrimento con due dita
+preferences-touchpad-swipe-rotate = Ruota la vista
+preferences-touchpad-swipe-pan = Sposta la vista
+preferences-touchpad-swipe-zoom = Ingrandisce, come la rotellina
+preferences-touchpad-swipe-note = In una vista 3D. Maiusc durante lo scorrimento fa l'altra azione tra ruotare e spostare; il pizzico, o Ctrl durante lo scorrimento, ingrandisce. Il foglio di un disegno, una scheda e un grafo di nodi vengono spostati.
+preferences-scroll-device = Scorrimento con
+preferences-scroll-device-automatic = Automatico
+preferences-scroll-device-wheel = Una rotellina del mouse
+preferences-scroll-device-touchpad = Un touchpad
+preferences-scroll-device-note = La rotellina ingrandisce; due dita sul touchpad fanno ciò che è impostato sopra. Automatico li distingue dove il sistema indica quale sia. Scegline uno se la vista ingrandisce quando scorri, o ruota quando giri la rotellina.
+preferences-touch-heading = Schermo tattile
+preferences-touch-one = Un dito
+preferences-touch-one-note = Un tocco è un clic. Trascinato, ruota la vista 3D e scorre un elenco. Dove il trascinamento appartiene a uno strumento è il pulsante sinistro del mouse: in uno schizzo, su un disegno o una scheda, su una maniglia e su una parte di un assieme.
+preferences-touch-two = Due dita
+preferences-touch-two-note = Mosse insieme spostano la vista; pizzicando, ingrandiscono attorno al punto tra di esse.
+preferences-touch-hold = Tocco prolungato
+preferences-touch-hold-note = Sollevato senza muoversi, è un clic destro, che apre il menu. Trascinato, è il pulsante sinistro del mouse ovunque: un riquadro di selezione, un cursore, una finestra di dialogo spostata.
 preferences-interface = Interfaccia
 preferences-ui-scale = Scala dell'interfaccia
 preferences-language = Lingua
@@ -1987,7 +2006,7 @@ shell-mcp-copied = Copiato { $url }
 shell-mcp-port-title = Porta del server MCP
 shell-mcp-port-invalid = Non è una porta: { $text } (un numero da 1 a 65535)
 
-## crates/cadrs_app/src/simulation_ui.rs
+## crates/cadrs_app_simulation/src/lib.rs
 model-sim-one-face = { $count } faccia
 model-sim-n-faces = { $count } facce
 model-sim-force-normal = { $force } normale
@@ -2056,7 +2075,7 @@ model-variable-name-rule = Un nome è composto da lettere, cifre e _
 model-variable-type-number = Numero
 model-variable-type-any = Qualsiasi
 
-## crates/cadrs_app/src/variable_studio_ui.rs
+## crates/cadrs_app_variable_studio/src/lib.rs
 model-vs-insert = Inserisci Variable Studio
 model-vs-insert-tooltip = Inserisci le variabili di un altro Variable Studio, di questo documento o di una versione di un altro
 model-vs-also-in = #{ $name } è presente anche in { $tabs }: viene usata questa
@@ -2992,7 +3011,7 @@ render-material-search = Cerca materiali
 render-material-add-to = Aggiungi a { $library }
 render-material-remove = Rimuovi materiale
 
-## crates/cadrs_app/src/render_ui.rs
+## crates/cadrs_app_render/src/lib.rs
 render-error-no-source = Scegliere un Part Studio o un assieme di cui eseguire il rendering.
 render-error-model-unavailable = Il modello non è disponibile.
 render-error-no-parts = Il modello non ha parti di cui eseguire il rendering.

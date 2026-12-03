@@ -93,6 +93,25 @@ common-insert-named = { $name } einfügen
 preferences = Einstellungen
 preferences-mouse-heading = Maussteuerung der 3D-Ansicht
 preferences-mouse-controls = Maussteuerung
+preferences-navigation-about = Wie Maus, Touchpad und Touchscreen die Ansicht bewegen.
+preferences-touchpad-heading = Touchpad
+preferences-touchpad-swipe = Wischen mit zwei Fingern
+preferences-touchpad-swipe-rotate = Dreht die Ansicht
+preferences-touchpad-swipe-pan = Verschiebt die Ansicht
+preferences-touchpad-swipe-zoom = Zoomt wie das Mausrad
+preferences-touchpad-swipe-note = In einer 3D-Ansicht. Umschalt beim Wischen bewirkt das jeweils andere von Drehen und Verschieben; Zusammenziehen oder Strg beim Wischen zoomt. Ein Zeichnungsblatt, eine Platine und ein Knotengraph werden verschoben.
+preferences-scroll-device = Scrollen mit
+preferences-scroll-device-automatic = Automatisch
+preferences-scroll-device-wheel = Mausrad
+preferences-scroll-device-touchpad = Touchpad
+preferences-scroll-device-note = Ein Mausrad zoomt; zwei Finger auf dem Touchpad tun, was oben eingestellt ist. Automatisch unterscheidet beide, wo das System angibt, welches es ist. Wählen Sie eines, wenn die Ansicht beim Wischen zoomt oder sich beim Drehen des Rads dreht.
+preferences-touch-heading = Touchscreen
+preferences-touch-one = Ein Finger
+preferences-touch-one-note = Tippen ist ein Klick. Gezogen dreht er die 3D-Ansicht und scrollt eine Liste. Wo das Ziehen zu einem Werkzeug gehört, ist er die linke Maustaste: in einer Skizze, auf einer Zeichnung oder Platine, an einem Griff und auf einem Teil einer Baugruppe.
+preferences-touch-two = Zwei Finger
+preferences-touch-two-note = Gemeinsam bewegt verschieben sie die Ansicht; zusammengezogen oder gespreizt zoomen sie um den Punkt zwischen ihnen.
+preferences-touch-hold = Berühren und halten
+preferences-touch-hold-note = Ohne Bewegung losgelassen ist es ein Rechtsklick, der das Menü öffnet. Gezogen ist es überall die linke Maustaste: ein Auswahlrahmen, ein Schieberegler, ein verschobener Dialog.
 preferences-interface = Benutzeroberfläche
 preferences-ui-scale = Skalierung der Oberfläche
 preferences-language = Sprache
@@ -1987,7 +2006,7 @@ shell-mcp-copied = { $url } kopiert
 shell-mcp-port-title = Port des MCP-Servers
 shell-mcp-port-invalid = Kein Port: { $text } (eine Zahl von 1 bis 65535)
 
-## crates/cadrs_app/src/simulation_ui.rs
+## crates/cadrs_app_simulation/src/lib.rs
 model-sim-one-face = { $count } Fläche
 model-sim-n-faces = { $count } Flächen
 model-sim-force-normal = { $force } normal
@@ -2056,7 +2075,7 @@ model-variable-name-rule = Ein Name besteht aus Buchstaben, Ziffern und _
 model-variable-type-number = Zahl
 model-variable-type-any = Beliebig
 
-## crates/cadrs_app/src/variable_studio_ui.rs
+## crates/cadrs_app_variable_studio/src/lib.rs
 model-vs-insert = Variable Studio einfügen
 model-vs-insert-tooltip = Die Variablen eines anderen Variable Studios einfügen, aus diesem Dokument oder aus einer Version eines anderen
 model-vs-also-in = #{ $name } ist auch in { $tabs }: Diese hier wird verwendet
@@ -2992,7 +3011,7 @@ render-material-search = Materialien suchen
 render-material-add-to = Zu { $library } hinzufügen
 render-material-remove = Material entfernen
 
-## crates/cadrs_app/src/render_ui.rs
+## crates/cadrs_app_render/src/lib.rs
 render-error-no-source = Ein Part Studio oder eine Baugruppe zum Rendern wählen.
 render-error-model-unavailable = Das Modell ist nicht verfügbar.
 render-error-no-parts = Das Modell hat keine Teile zum Rendern.

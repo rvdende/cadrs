@@ -378,6 +378,55 @@ fn scenario_viewport_orbit() {
     run_scenario("viewport_orbit");
 }
 
+/// Issue #230: a touchpad's two fingers rotate, pan and pinch the 3D view; the preferences.
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_gestures_touchpad() {
+    run_scenario("gestures_touchpad");
+}
+
+/// Issues #230, #305: a touch screen in a Part Studio and a sketch.
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_gestures_touch() {
+    run_scenario("gestures_touch");
+}
+
+/// Issues #230, #305: touchpad and touch screen on a drawing's sheet.
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_gestures_sheet() {
+    run_scenario("gestures_sheet");
+}
+
+/// Issues #230, #305: touchpad and touch screen on a schematic.
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_gestures_board() {
+    run_scenario("gestures_board");
+}
+
+/// Issues #230, #305: an assembly made by taps; a finger drags a part, or rotates the view.
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_gestures_assembly() {
+    run_scenario("gestures_assembly");
+}
+
+/// Issues #230, #305: the touchpad preferences, set by touch.
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_gestures_preferences() {
+    run_scenario("gestures_preferences");
+}
+
+/// Issue #305: a toolbar wider than its window scrolls sideways.
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_gestures_toolbar() {
+    run_scenario("gestures_toolbar");
+}
+
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_plane_hover_select() {
@@ -1483,6 +1532,15 @@ fn luminance_stats(img: &image::RgbaImage) -> (f64, f64) {
     }
     let mean = sum / n;
     (mean, sum2 / n - mean * mean)
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_variable_studio() {
+    // The Variable Studio's table, its errors and its order, a Part Studio that follows it, a
+    // studio left a draft, and Insert Variable Studio (`cadrs_app_variable_studio`): checked by
+    // the scenario's ExpectText steps.
+    run_scenario("variable_studio");
 }
 
 #[test]

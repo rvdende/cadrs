@@ -63,3 +63,6 @@ Part Studio; **New document ▾ › From a sample…** opens a copy of one of th
 is a good way to look around. Press **Shift+/** in a document to see the
 [keyboard shortcuts](reference/keyboard-shortcuts.md), and choose your mouse buttons under
 **Preferences › Navigation** (there are presets for Onshape, SolidWorks, Inventor and Creo).
+Without a mouse, two fingers on a touchpad rotate the view, and on a touch screen one finger
+rotates it and two pan and pinch it: see
+[Touchpads and touch screens](concepts/window.md#touchpads-and-touch-screens).

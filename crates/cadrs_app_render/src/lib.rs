@@ -43,18 +43,35 @@ use cadrs_ui::{
 };
 use image::RgbaImage;
 
-use crate::viewport::{ActiveKind, ViewportArea, ViewportRect, ViewportView};
-use crate::{ActiveDocument, AppState};
+use cadrs_app::areas::{RegisterArea, Steps, TabArea, TabPanel};
+use cadrs_app::viewport::{ActiveKind, ViewportArea, ViewportRect, ViewportView};
+use cadrs_app::{ActiveDocument, AppState};
 
 /// The left panel's width on a Render tab.
-pub const PANEL_W: f32 = 272.0;
+pub(crate) const PANEL_W: f32 = 272.0;
 /// Samples of the live preview.
-pub const PREVIEW_SAMPLES: u32 = 16;
+pub(crate) const PREVIEW_SAMPLES: u32 = 16;
 
 pub struct RenderUiPlugin;
 
 impl Plugin for RenderUiPlugin {
     fn build(&self, app: &mut App) {
+        // What the app's shared part calls here (`cadrs_app::areas`): the tab's toolbar and
+        // panel, and `render-hold <N|off>`.
+        app.tab_area(
+            ActiveKind::Render,
+            TabArea {
+                toolbar: render_toolbar,
+                panel: Some(TabPanel {
+                    fill: render_panel,
+                    width: PANEL_W,
+                }),
+            },
+        )
+        .script_steps(Steps {
+            mine: |text| text.starts_with("render-hold "),
+            run: hold_step,
+        });
         app.init_resource::<RenderState>()
             .add_systems(Startup, setup_image)
             .add_systems(
@@ -68,7 +85,7 @@ impl Plugin for RenderUiPlugin {
                     on_folder_picked,
                 )
                     .chain()
-                    .after(crate::parts::PartsSet)
+                    .after(cadrs_app::parts::PartsSet)
                     .run_if(in_state(AppState::Document)),
             )
             .add_systems(
@@ -148,7 +165,7 @@ enum Shown {
 }
 
 #[derive(Resource)]
-pub struct RenderState {
+pub(crate) struct RenderState {
     image: Handle<Image>,
     preview: Option<(u64, Job)>,
     last_key: Option<u64>,
@@ -245,27 +262,12 @@ fn sources(doc: &cadrs_core::Document) -> Vec<(ElementId, String)> {
         .collect()
 }
 
-/// The source tab for a new Render Studio: the active tab if it is a Part Studio or an
-/// Assembly, else the first one.
-pub fn default_source(doc: &ActiveDocument) -> Option<ElementId> {
-    let is_3d = |e: &cadrs_core::Element| {
-        matches!(
-            e.kind,
-            ElementKind::PartStudio { .. } | ElementKind::Assembly
-        )
-    };
-    doc.active_element()
-        .filter(|e| is_3d(e))
-        .or_else(|| doc.doc.elements.iter().find(|e| is_3d(e)))
-        .map(|e| e.id)
-}
-
 /// The source's parts, settings and appearances.
 type SceneInput = model::SourceParts;
 
 fn scene_input(world: &mut World, source: ElementId) -> Option<SceneInput> {
     let doc = world.get_resource::<ActiveDocument>()?.doc.clone();
-    let mut parts_of = world.resource_mut::<crate::assembly::AssemblyParts>();
+    let mut parts_of = world.resource_mut::<cadrs_app::assembly::AssemblyParts>();
     model::source_parts(&doc, source, |e| parts_of.build(&doc, e))
 }
 
@@ -477,7 +479,7 @@ fn start_preview(world: &mut World) {
 /// scripted runs lets a running render catch up (so a screenshot's frame budget is time).
 fn drive_jobs(world: &mut World) {
     let scripted = world
-        .get_resource::<crate::parts::RebuildBudget>()
+        .get_resource::<cadrs_app::parts::RebuildBudget>()
         .is_some_and(|b| b.0.is_none());
     // Scripted: wait for progress a little each frame.
     if scripted && world.resource::<RenderState>().busy() {
@@ -785,14 +787,23 @@ fn sync_view(
 
 /// The feature panel's content on a Render tab (filled by [`sync_panel`]).
 #[derive(Component)]
-pub struct RenderPanelHost;
+pub(crate) struct RenderPanelHost;
 
 #[derive(Component, PartialEq, Eq, Clone, Copy)]
 struct PanelKey(u64);
 
 /// The toolbar of a Render tab: the feature list's toggle, Render….
-pub fn render_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
-    crate::document::feature_list_toggle(tb, t);
+/// The scenario step `render-hold <N|off>`: a final render pauses after N samples.
+fn hold_step(world: &mut World, text: &str) {
+    if let Some(n) = text.strip_prefix("render-hold ") {
+        world
+            .resource::<RenderState>()
+            .set_hold(n.trim().parse::<u32>().ok());
+    }
+}
+
+pub(crate) fn render_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
+    cadrs_app::document::feature_list_toggle(tb, t);
     tb.spawn(
         Button::new("render-toolbar-render")
             .label(tr("render-render-ellipsis"))
@@ -809,7 +820,7 @@ pub fn render_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
 }
 
 /// The panel's host, spawned by the document shell for a Render tab.
-pub fn render_panel(p: &mut ChildSpawnerCommands, _t: &Theme) {
+pub(crate) fn render_panel(p: &mut ChildSpawnerCommands, _t: &Theme) {
     p.spawn((
         Name::new("render-panel-host"),
         RenderPanelHost,
@@ -1751,7 +1762,7 @@ fn select_index(w: &mut World, name: &str) -> Option<usize> {
 }
 
 /// Sets a text field (a folder picked with Browse…).
-pub fn set_folder(w: &mut World, path: &str) {
+pub(crate) fn set_folder(w: &mut World, path: &str) {
     let mut q = w.query_filtered::<(&Name, &mut EditableText), With<TextInputField>>();
     if let Some((_, mut t)) = q
         .iter_mut(w)
@@ -1777,7 +1788,7 @@ fn open_dialog(world: &mut World) {
         .and_then(|s| doc.doc.element(s))
         .map(|e| e.name.clone())
         .unwrap_or_else(|| "Render".into());
-    let dir = crate::export_dir(world)
+    let dir = cadrs_app::export_dir(world)
         .map(|d| d.display().to_string())
         .unwrap_or_default();
     let theme = world.resource::<Theme>().clone();
@@ -1982,7 +1993,10 @@ fn start_final(world: &mut World) {
 }
 
 /// Browse…'s folder.
-pub fn on_folder_picked(mut msgs: MessageReader<cadrs_ui::FilePicked>, mut commands: Commands) {
+pub(crate) fn on_folder_picked(
+    mut msgs: MessageReader<cadrs_ui::FilePicked>,
+    mut commands: Commands,
+) {
     for m in msgs.read() {
         if m.tag == "render-folder" {
             let text = m.path.display().to_string();
@@ -1994,6 +2008,19 @@ pub fn on_folder_picked(mut msgs: MessageReader<cadrs_ui::FilePicked>, mut comma
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_render_tab_and_its_step_are_registered() {
+        let mut app = App::new();
+        app.add_plugins(RenderUiPlugin);
+        let areas = app.world().resource::<cadrs_app::areas::Areas>();
+        let tab = areas
+            .tab(ActiveKind::Render)
+            .expect("the Render Studio's tab");
+        assert_eq!(tab.panel.map(|p| p.width), Some(PANEL_W));
+        assert!(areas.step("render-hold 4").is_some());
+        assert!(areas.step("rendering").is_none());
+    }
 
     #[test]
     fn the_preview_keeps_the_output_aspect() {

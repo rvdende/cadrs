@@ -3624,12 +3624,12 @@ fn part_silhouettes(part: &Part, back: Vec3, scale: f32) -> Vec<Vec<Vec3>> {
 /// Whether the shown parts' faces are hidden and their edges stand alone on the view (the
 /// simulation's undeformed outline, P3F.5): light edges in dark, where black ones would vanish.
 #[derive(Resource, Default, PartialEq)]
-pub(crate) struct EdgesOnly(pub(crate) bool);
+pub struct EdgesOnly(pub bool);
 
 /// A part's mesh entity (P3F.5: the simulation hides the parts its results cover).
 #[derive(Component)]
-pub(crate) struct PartMesh {
-    pub(crate) id: PartId,
+pub struct PartMesh {
+    pub id: PartId,
     preview: bool,
     /// Where the mesh goes when it is the seed's, shared ([`PartMeshStore::mesh`]): the
     /// copy's pose. `None`: the part's own mesh, in place.

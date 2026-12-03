@@ -56,6 +56,7 @@ pub mod frame_stats;
 pub mod frame_ui;
 pub mod gallery;
 pub mod gear_ui;
+pub mod gestures;
 pub mod github;
 pub mod ground_grid;
 pub mod help;
@@ -112,7 +113,7 @@ pub mod rebuild_rows;
 pub mod reference_manager;
 pub mod region_select;
 pub mod rename_key;
-pub mod render_ui;
+pub mod render_area;
 pub mod repair;
 pub mod replace_reference;
 pub mod revolve;
@@ -130,7 +131,7 @@ pub mod sheetmetal_tools_ui;
 pub mod sheetmetal_ui;
 pub mod shortcuts;
 pub mod side_panel;
-pub mod simulation_ui;
+pub mod simulation_area;
 pub mod sketch;
 pub mod sketch_constrain;
 pub mod sketch_diagnostics;
@@ -163,7 +164,7 @@ pub mod top_bar;
 pub mod transform_ui;
 pub mod units_dialog;
 pub mod update;
-pub mod variable_studio_ui;
+pub mod variable_studio_area;
 pub mod variables_ui;
 pub mod view_cube;
 pub mod view_options;
@@ -1107,6 +1108,7 @@ impl Plugin for CadrsAppPlugin {
                 tab_preview::TabPreviewPlugin,
                 analysis::AnalysisPlugin,
                 preferences_ui::PreferencesPlugin,
+                gestures::GesturesPlugin,
                 manipulator::ManipulatorPlugin,
             ))
             .add_plugins((
@@ -1115,11 +1117,8 @@ impl Plugin for CadrsAppPlugin {
                 hide_key::HideKeyPlugin,
                 rename_key::RenameKeyPlugin,
                 tool_demo::ToolDemoPlugin,
-                variable_studio_ui::VariableStudioUiPlugin,
                 scale_ui::ScalePlugin,
                 threads_ui::ThreadsPlugin,
-                simulation_ui::SimulationPlugin,
-                render_ui::RenderUiPlugin,
                 export_image::ExportImagePlugin,
                 machine_form::MachineFormPlugin,
             ))

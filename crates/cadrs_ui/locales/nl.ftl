@@ -93,6 +93,25 @@ common-insert-named = { $name } invoegen
 preferences = Voorkeuren
 preferences-mouse-heading = Muisbediening in de 3D-weergave
 preferences-mouse-controls = Muisbediening
+preferences-navigation-about = Hoe de muis, een touchpad en een aanraakscherm de weergave bewegen.
+preferences-touchpad-heading = Touchpad
+preferences-touchpad-swipe = Vegen met twee vingers
+preferences-touchpad-swipe-rotate = Draait de weergave
+preferences-touchpad-swipe-pan = Verschuift de weergave
+preferences-touchpad-swipe-zoom = Zoomt, zoals het wiel
+preferences-touchpad-swipe-note = In een 3D-weergave. Shift tijdens het vegen doet het andere van draaien en verschuiven; knijpen, of Ctrl tijdens het vegen, zoomt. Het blad van een tekening, een printplaat en een knooppuntengraaf worden verschoven.
+preferences-scroll-device = Scrollen met
+preferences-scroll-device-automatic = Automatisch
+preferences-scroll-device-wheel = Een muiswiel
+preferences-scroll-device-touchpad = Een touchpad
+preferences-scroll-device-note = Een muiswiel zoomt; twee vingers op een touchpad doen wat hierboven is ingesteld. Automatisch onderscheidt ze waar het systeem aangeeft welke het is. Kies er een als de weergave zoomt wanneer u veegt, of draait wanneer u aan het wiel draait.
+preferences-touch-heading = Aanraakscherm
+preferences-touch-one = Eén vinger
+preferences-touch-one-note = Een tik is een klik. Gesleept draait hij de 3D-weergave en scrolt hij een lijst. Waar slepen bij een gereedschap hoort, is hij de linkermuisknop: in een schets, op een tekening of printplaat, op een greep en op een onderdeel van een samenstelling.
+preferences-touch-two = Twee vingers
+preferences-touch-two-note = Samen bewogen verschuiven ze de weergave; geknepen zoomen ze rond het punt ertussen.
+preferences-touch-hold = Aanraken en vasthouden
+preferences-touch-hold-note = Losgelaten zonder te bewegen is het een rechtermuisklik, die het menu opent. Gesleept is het overal de linkermuisknop: een selectiekader, een schuifregelaar, een verplaatst dialoogvenster.
 preferences-interface = Interface
 preferences-ui-scale = Schaal van de interface
 preferences-language = Taal
@@ -1987,7 +2006,7 @@ shell-mcp-copied = { $url } gekopieerd
 shell-mcp-port-title = Poort van de MCP-server
 shell-mcp-port-invalid = Geen poort: { $text } (een getal van 1 tot 65535)
 
-## crates/cadrs_app/src/simulation_ui.rs
+## crates/cadrs_app_simulation/src/lib.rs
 model-sim-one-face = { $count } vlak
 model-sim-n-faces = { $count } vlakken
 model-sim-force-normal = { $force } normaal
@@ -2056,7 +2075,7 @@ model-variable-name-rule = Een naam bestaat uit letters, cijfers en _
 model-variable-type-number = Getal
 model-variable-type-any = Willekeurig
 
-## crates/cadrs_app/src/variable_studio_ui.rs
+## crates/cadrs_app_variable_studio/src/lib.rs
 model-vs-insert = Variable Studio invoegen
 model-vs-insert-tooltip = De variabelen van een andere Variable Studio invoegen, uit dit document of uit een versie van een ander document
 model-vs-also-in = #{ $name } staat ook in { $tabs }: deze wordt gebruikt
@@ -2992,7 +3011,7 @@ render-material-search = Materialen zoeken
 render-material-add-to = Toevoegen aan { $library }
 render-material-remove = Materiaal verwijderen
 
-## crates/cadrs_app/src/render_ui.rs
+## crates/cadrs_app_render/src/lib.rs
 render-error-no-source = Kies een Part Studio of samenstelling om te renderen.
 render-error-model-unavailable = Het model is niet beschikbaar.
 render-error-no-parts = Het model heeft geen onderdelen om te renderen.

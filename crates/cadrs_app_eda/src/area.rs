@@ -30,6 +30,7 @@ pub(crate) fn register(app: &mut App) {
         mine: steps_mine,
         run: steps_run,
     })
+    .script_probe(crate::eda::view_probe)
     .insert_resource(EdaCalls {
         begin_edit: crate::board_in_studio::begin_edit,
         create_from_sketch: crate::board_in_studio::create_from_sketch,

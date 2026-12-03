@@ -6,8 +6,9 @@
 use bevy::prelude::*;
 
 /// Every area's plugin: the CAM Studio (`cadrs_app_cam`), the Drawing tab
-/// (`cadrs_app_drawing`), the PCB Studio with the boards' views (`cadrs_app_eda`) and the
-/// social side (`cadrs_app_social`).
+/// (`cadrs_app_drawing`), the PCB Studio with the boards' views (`cadrs_app_eda`), the
+/// social side (`cadrs_app_social`), the Simulation panel (`cadrs_app_simulation`), the Render
+/// Studio (`cadrs_app_render`) and the Variable Studio (`cadrs_app_variable_studio`).
 pub struct AreaPlugins;
 
 impl Plugin for AreaPlugins {
@@ -17,6 +18,9 @@ impl Plugin for AreaPlugins {
             cadrs_app_drawing::DrawingPlugin,
             cadrs_app_eda::EdaAreaPlugin,
             cadrs_app_social::SocialAreaPlugin,
+            cadrs_app_simulation::SimulationPlugin,
+            cadrs_app_render::RenderUiPlugin,
+            cadrs_app_variable_studio::VariableStudioUiPlugin,
         ));
     }
 }

@@ -93,6 +93,25 @@ common-insert-named = Insertar { $name }
 preferences = Preferencias
 preferences-mouse-heading = Controles del ratón en la vista 3D
 preferences-mouse-controls = Controles del ratón
+preferences-navigation-about = Cómo el ratón, el panel táctil y la pantalla táctil mueven la vista.
+preferences-touchpad-heading = Panel táctil
+preferences-touchpad-swipe = Deslizar con dos dedos
+preferences-touchpad-swipe-rotate = Gira la vista
+preferences-touchpad-swipe-pan = Desplaza la vista
+preferences-touchpad-swipe-zoom = Hace zoom, como la rueda
+preferences-touchpad-swipe-note = En una vista 3D. Mayús al deslizar hace lo otro entre girar y desplazar; pellizcar, o Ctrl al deslizar, hace zoom. La hoja de un dibujo, una placa y un grafo de nodos se desplazan.
+preferences-scroll-device = Desplazamiento con
+preferences-scroll-device-automatic = Automático
+preferences-scroll-device-wheel = Una rueda de ratón
+preferences-scroll-device-touchpad = Un panel táctil
+preferences-scroll-device-note = La rueda del ratón hace zoom; dos dedos en el panel táctil hacen lo indicado arriba. Automático los distingue donde el sistema indica cuál es. Elija uno si la vista hace zoom al deslizar, o gira al mover la rueda.
+preferences-touch-heading = Pantalla táctil
+preferences-touch-one = Un dedo
+preferences-touch-one-note = Un toque es un clic. Al arrastrar, gira la vista 3D y desplaza una lista. Donde el arrastre pertenece a una herramienta es el botón izquierdo del ratón: en un boceto, en un dibujo o una placa, en un tirador y sobre una pieza de un ensamblaje.
+preferences-touch-two = Dos dedos
+preferences-touch-two-note = Movidos juntos desplazan la vista; al pellizcar, hacen zoom alrededor del punto entre ellos.
+preferences-touch-hold = Mantener pulsado
+preferences-touch-hold-note = Al levantar sin mover, es un clic derecho, que abre el menú. Al arrastrar, es el botón izquierdo del ratón en cualquier lugar: un cuadro de selección, un control deslizante, un diálogo que se mueve.
 preferences-interface = Interfaz
 preferences-ui-scale = Escala de la interfaz
 preferences-language = Idioma
@@ -1987,7 +2006,7 @@ shell-mcp-copied = Copiado { $url }
 shell-mcp-port-title = Puerto del servidor MCP
 shell-mcp-port-invalid = No es un puerto: { $text } (un número de 1 a 65535)
 
-## crates/cadrs_app/src/simulation_ui.rs
+## crates/cadrs_app_simulation/src/lib.rs
 model-sim-one-face = { $count } cara
 model-sim-n-faces = { $count } caras
 model-sim-force-normal = { $force } normal
@@ -2056,7 +2075,7 @@ model-variable-name-rule = Un nombre consta de letras, dígitos y _
 model-variable-type-number = Número
 model-variable-type-any = Cualquiera
 
-## crates/cadrs_app/src/variable_studio_ui.rs
+## crates/cadrs_app_variable_studio/src/lib.rs
 model-vs-insert = Insertar Variable Studio
 model-vs-insert-tooltip = Insertar las variables de otro Variable Studio, de este documento o de una versión de otro
 model-vs-also-in = #{ $name } también está en { $tabs }: se usa esta
@@ -2992,7 +3011,7 @@ render-material-search = Buscar materiales
 render-material-add-to = Agregar a { $library }
 render-material-remove = Quitar material
 
-## crates/cadrs_app/src/render_ui.rs
+## crates/cadrs_app_render/src/lib.rs
 render-error-no-source = Elija un Part Studio o un ensamblaje para renderizar.
 render-error-model-unavailable = El modelo no está disponible.
 render-error-no-parts = El modelo no tiene piezas que renderizar.

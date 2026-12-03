@@ -19,6 +19,23 @@ pub fn run(world: &mut World, text: &str) {
 
 /// The `ExpectValue` queries that are the Drawing tab's; `None` for any other.
 pub fn probe(world: &mut World, what: &str, part: Option<&str>) -> Option<Result<f64, String>> {
+    // The sheet's view (what navigation changes): `sheet-zoom` (logical pixels to the sheet's
+    // millimetre), `sheet-center-x`, `-y` (the sheet point at the view's middle, mm).
+    if let Some(field) = what.strip_prefix("sheet-") {
+        let view = world
+            .get_resource::<ActiveDocument>()
+            .zip(world.get_resource::<crate::DrawingUi>())
+            .and_then(|(doc, ui)| crate::current_view(doc, ui));
+        let Some((_, view)) = view else {
+            return Some(Err("no Drawing is shown".into()));
+        };
+        return match field {
+            "zoom" => Some(Ok(view.ppm as f64)),
+            "center-x" => Some(Ok(view.center.x as f64)),
+            "center-y" => Some(Ok(view.center.y as f64)),
+            _ => None,
+        };
+    }
     let field = what.strip_prefix("section-")?;
     let query = match part {
         Some(p) => format!("{what} {p}"),

@@ -93,6 +93,25 @@ common-insert-named = Вставить { $name }
 preferences = Настройки
 preferences-mouse-heading = Управление мышью в 3D-виде
 preferences-mouse-controls = Управление мышью
+preferences-navigation-about = Как мышь, сенсорная панель и сенсорный экран управляют видом.
+preferences-touchpad-heading = Сенсорная панель
+preferences-touchpad-swipe = Смахивание двумя пальцами
+preferences-touchpad-swipe-rotate = Вращает вид
+preferences-touchpad-swipe-pan = Сдвигает вид
+preferences-touchpad-swipe-zoom = Масштабирует, как колесо
+preferences-touchpad-swipe-note = В 3D-виде. Shift при смахивании выполняет другое из вращения и сдвига; сведение пальцев или Ctrl при смахивании масштабирует. Лист чертежа, плата и граф узлов сдвигаются.
+preferences-scroll-device = Прокрутка
+preferences-scroll-device-automatic = Автоматически
+preferences-scroll-device-wheel = Колесом мыши
+preferences-scroll-device-touchpad = Сенсорной панелью
+preferences-scroll-device-note = Колесо мыши масштабирует; два пальца на сенсорной панели делают то, что задано выше. «Автоматически» различает их там, где система сообщает, что это. Выберите одно, если вид масштабируется при смахивании или вращается при прокрутке колеса.
+preferences-touch-heading = Сенсорный экран
+preferences-touch-one = Один палец
+preferences-touch-one-note = Касание — это щелчок. При перетаскивании он вращает 3D-вид и прокручивает список. Там, где перетаскивание принадлежит инструменту, он действует как левая кнопка мыши: в эскизе, на чертеже или плате, на маркере и на детали сборки.
+preferences-touch-two = Два пальца
+preferences-touch-two-note = При совместном движении они сдвигают вид; при сведении и разведении масштабируют вокруг точки между ними.
+preferences-touch-hold = Касание с удержанием
+preferences-touch-hold-note = Если отпустить, не двигая, это щелчок правой кнопкой, открывающий меню. При перетаскивании это левая кнопка мыши в любом месте: рамка выбора, ползунок, перемещение диалога.
 preferences-interface = Интерфейс
 preferences-ui-scale = Масштаб интерфейса
 preferences-language = Язык
@@ -1987,7 +2006,7 @@ shell-mcp-copied = Скопировано: { $url }
 shell-mcp-port-title = Порт сервера MCP
 shell-mcp-port-invalid = Это не порт: { $text } (число от 1 до 65535)
 
-## crates/cadrs_app/src/simulation_ui.rs
+## crates/cadrs_app_simulation/src/lib.rs
 model-sim-one-face = { $count } грань
 model-sim-n-faces = Граней: { $count }
 model-sim-force-normal = { $force } по нормали
@@ -2056,7 +2075,7 @@ model-variable-name-rule = Имя может содержать буквы, ци
 model-variable-type-number = Число
 model-variable-type-any = Любой
 
-## crates/cadrs_app/src/variable_studio_ui.rs
+## crates/cadrs_app_variable_studio/src/lib.rs
 model-vs-insert = Вставить Variable Studio
 model-vs-insert-tooltip = Вставить переменные другой Variable Studio — из этого документа или из версии другого
 model-vs-also-in = #{ $name } есть также в { $tabs }: используется эта
@@ -2992,7 +3011,7 @@ render-material-search = Поиск материалов
 render-material-add-to = Добавить в { $library }
 render-material-remove = Удалить материал
 
-## crates/cadrs_app/src/render_ui.rs
+## crates/cadrs_app_render/src/lib.rs
 render-error-no-source = Выберите Part Studio или сборку для рендеринга.
 render-error-model-unavailable = Модель недоступна.
 render-error-no-parts = В модели нет деталей для рендеринга.

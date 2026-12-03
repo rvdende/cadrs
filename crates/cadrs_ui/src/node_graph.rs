@@ -478,6 +478,7 @@ fn on_scroll(
     q_parent: Query<&ChildOf>,
     mut q_canvas: Query<&mut NodeCanvas>,
     q_geo: Query<(&ComputedNode, &UiGlobalTransform)>,
+    scrolls: crate::gesture::Scrolls,
     mut commands: Commands,
 ) {
     let Some(canvas) = canvas_of(ev.entity, &q_parent, &q_canvas) else {
@@ -491,18 +492,20 @@ fn on_scroll(
     let Some(at) = canvas_point(ev.pointer.position, canvas, &q_geo) else {
         return;
     };
-    let lines = match ev.unit {
-        bevy::input::mouse::MouseScrollUnit::Line => ev.y,
-        bevy::input::mouse::MouseScrollUnit::Pixel => ev.y / 40.0,
-    };
-    if lines == 0.0 {
-        return;
-    }
+    // A wheel zooms about the pointer, as a pinch does; two fingers on a touchpad move the
+    // graph (`crate::gesture`).
+    let intent = scrolls.intent(ev.unit, ev.x, ev.y);
     let Ok(mut c) = q_canvas.get_mut(canvas) else {
         return;
     };
     let mut v = c.view;
-    v.zoom_at(at, (lines * 0.15).exp());
+    match intent {
+        crate::gesture::ScrollIntent::Wheel(lines) => v.zoom_at(at, (lines * 0.15).exp()),
+        crate::gesture::ScrollIntent::Zoom(factor) => v.zoom_at(at, factor),
+        crate::gesture::ScrollIntent::Pan(by) | crate::gesture::ScrollIntent::Rotate(by) => {
+            v.pan += by
+        }
+    }
     if v != c.view {
         c.view = v;
         commands.trigger(CanvasViewChanged {

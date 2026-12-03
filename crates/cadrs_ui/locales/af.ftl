@@ -93,6 +93,25 @@ common-insert-named = Voeg { $name } in
 preferences = Voorkeure
 preferences-mouse-heading = Muiskontroles in die 3D-aansig
 preferences-mouse-controls = Muiskontroles
+preferences-navigation-about = Hoe die muis, 'n raakblad en 'n raakskerm die aansig beweeg.
+preferences-touchpad-heading = Raakblad
+preferences-touchpad-swipe = Tweevingerveeg
+preferences-touchpad-swipe-rotate = Draai die aansig
+preferences-touchpad-swipe-pan = Skuif die aansig
+preferences-touchpad-swipe-zoom = Zoem, soos die wiel
+preferences-touchpad-swipe-note = In 'n 3D-aansig. Shift saam met die veeg doen die ander een van draai en skuif; knyp, of Ctrl saam met die veeg, zoem. 'n Tekening se vel, 'n bord en 'n nodusgrafiek word geskuif.
+preferences-scroll-device = Blaai met
+preferences-scroll-device-automatic = Outomaties
+preferences-scroll-device-wheel = 'n Muiswiel
+preferences-scroll-device-touchpad = 'n Raakblad
+preferences-scroll-device-note = 'n Muiswiel zoem; twee vingers op 'n raakblad doen wat hierbo gestel is. Outomaties onderskei hulle waar die stelsel sê watter een dit is. Kies een as die aansig zoem wanneer jy veeg, of draai wanneer jy die wiel rol.
+preferences-touch-heading = Raakskerm
+preferences-touch-one = Een vinger
+preferences-touch-one-note = 'n Tik is 'n klik. Gesleep, draai dit die 3D-aansig en blaai dit deur 'n lys. Waar 'n sleep aan 'n gereedskap behoort, is dit die linkermuisknoppie: in 'n skets, op 'n tekening of 'n bord, op 'n handvatsel, en op 'n onderdeel van 'n samestelling.
+preferences-touch-two = Twee vingers
+preferences-touch-two-note = Saam beweeg skuif hulle die aansig; geknyp zoem hulle om die punt tussen hulle.
+preferences-touch-hold = Raak en hou
+preferences-touch-hold-note = Gelig sonder om te beweeg, is dit 'n regsklik, wat die kieslys oopmaak. Gesleep, is dit oral die linkermuisknoppie: 'n kassie om mee te kies, 'n skuifbalk, 'n dialoog wat geskuif word.
 preferences-interface = Koppelvlak
 preferences-ui-scale = Skaal van die koppelvlak
 preferences-language = Taal
@@ -1987,7 +2006,7 @@ shell-mcp-copied = { $url } gekopieer
 shell-mcp-port-title = MCP-bediener se poort
 shell-mcp-port-invalid = Nie 'n poort nie: { $text } ('n getal van 1 tot 65535)
 
-## crates/cadrs_app/src/simulation_ui.rs
+## crates/cadrs_app_simulation/src/lib.rs
 model-sim-one-face = { $count } vlak
 model-sim-n-faces = { $count } vlakke
 model-sim-force-normal = { $force } normaal
@@ -2056,7 +2075,7 @@ model-variable-name-rule = 'n Naam bestaan uit letters, syfers en _
 model-variable-type-number = Getal
 model-variable-type-any = Enige
 
-## crates/cadrs_app/src/variable_studio_ui.rs
+## crates/cadrs_app_variable_studio/src/lib.rs
 model-vs-insert = Voeg Variable Studio in
 model-vs-insert-tooltip = Voeg die veranderlikes van 'n ander Variable Studio in, uit hierdie dokument of 'n weergawe van 'n ander
 model-vs-also-in = #{ $name } is ook in { $tabs }: hierdie een word gebruik
@@ -2992,7 +3011,7 @@ render-material-search = Soek materiale
 render-material-add-to = Voeg by { $library }
 render-material-remove = Verwyder materiaal
 
-## crates/cadrs_app/src/render_ui.rs
+## crates/cadrs_app_render/src/lib.rs
 render-error-no-source = Kies 'n Part Studio of 'n samestelling om te lewer.
 render-error-model-unavailable = Die model is nie beskikbaar nie.
 render-error-no-parts = Die model het geen onderdele om te lewer nie.

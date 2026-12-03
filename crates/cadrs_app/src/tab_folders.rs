@@ -397,7 +397,7 @@ fn new_studio_in(world: &mut World, folder: ElementId, kind: NewKind) {
         NewKind::PcbStudio => NewElementKind::PcbStudio,
         NewKind::CamStudio => NewElementKind::CamStudio,
         NewKind::RenderStudio => {
-            NewElementKind::RenderStudio(crate::render_ui::default_source(&doc))
+            NewElementKind::RenderStudio(crate::render_area::default_source(&doc))
         }
     };
     let id = ElementId::new();

@@ -1,0 +1,39 @@
+// Issues #230 and #305 in an assembly, all by touch: the tabs' +, Create Assembly, Insert and
+// its part are tapped, and a tap in the view places the part. Then a finger that lands on the
+// part drags it (as the mouse's left button does, to the same place: 110.378), and one that
+// lands beside it rotates the view (80 px: 32°).
+Scenario(
+    start: Some("document"),
+    steps: [
+        Custom("fixture motor_mount_standin"),
+        Key("F"),
+        Tap(ui("insert-tab")),
+        WaitFor("create-assembly"),
+        Tap(ui("create-assembly")),
+        Tap(ui("insert")),
+        WaitFor("insert-dialog"),
+        Tap(ui("insert-part-dc-motor-mount-stand-in")),
+        Tap(world(90, -40)),
+        Tap(ui("insert-dialog-accept")),
+        ExpectValue("instances", 1),
+        // Seen from above, a pixel 0.2533784 mm.
+        Key("Shift+5"),
+        Hover(ui("viewport-area")),
+        Wait(40),
+        ExpectValue("view-elevation", 90),
+        ExpectValue("view-azimuth", 0),
+        ExpectNear("cx", 90.03125, 0.001),
+        ExpectNear("cy", -23.88204, 0.001),
+        // On the part: it goes with the finger, and the view stays.
+        TouchDrag(xyz(90, -24, 0), xyz(110, -24, 0)),
+        ExpectValue("view-elevation", 90),
+        ExpectValue("view-azimuth", 0),
+        ExpectNear("cx", 110.37783, 0.001),
+        ExpectNear("cy", -23.89864, 0.001),
+        // Beside it: the view turns, and the part stays where it is.
+        TouchDrag(xyz(20, 40, 0), xyz(40.27027, 40, 0)),
+        ExpectNear("cx", 110.37783, 0.001),
+        ExpectNear("cy", -23.89864, 0.001),
+        ExpectNear("view-elevation", 58, 0.01),
+    ],
+)

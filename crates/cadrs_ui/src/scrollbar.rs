@@ -19,7 +19,8 @@ impl Plugin for ScrollbarPlugin {
             (hide_unneeded, sync_gutters).after(bevy::ui::UiSystems::Layout),
         )
         .add_observer(on_wheel)
-        .add_observer(on_wheel_sideways);
+        .add_observer(on_wheel_sideways)
+        .add_observer(on_wheel_strip);
     }
 }
 
@@ -54,15 +55,15 @@ pub struct WheelScroll;
 fn on_wheel(
     mut ev: On<PointerScroll>,
     mut q: Query<(&ComputedNode, &mut ScrollPosition), With<WheelScroll>>,
+    scrolls: crate::gesture::Scrolls,
 ) {
     let Ok((node, mut pos)) = q.get_mut(ev.entity) else {
         return;
     };
     ev.propagate(false);
-    let dy = match ev.unit {
-        bevy::input::mouse::MouseScrollUnit::Line => ev.y * 24.0,
-        bevy::input::mouse::MouseScrollUnit::Pixel => ev.y,
-    };
+    // (A touchpad's and a finger's scroll: the list goes as far as the fingers do, whatever
+    // the screen's and the interface's scale.)
+    let dy = scrolls.pixels(ev.unit, ev.x, ev.y, 24.0).y;
     let max = (node.content_size().y - node.size().y).max(0.0) * node.inverse_scale_factor();
     let y = (pos.y - dy).clamp(0.0, max);
     if pos.y != y {
@@ -81,6 +82,7 @@ fn on_wheel_sideways(
     mut ev: On<PointerScroll>,
     keys: Option<Res<ButtonInput<KeyCode>>>,
     mut q: Query<(&ComputedNode, &mut ScrollPosition), With<WheelScrollX>>,
+    scrolls: crate::gesture::Scrolls,
 ) {
     let Ok((node, mut pos)) = q.get_mut(ev.entity) else {
         return;
@@ -94,12 +96,43 @@ fn on_wheel_sideways(
         return;
     };
     ev.propagate(false);
-    let dx = match ev.unit {
-        bevy::input::mouse::MouseScrollUnit::Line => d * 24.0,
-        bevy::input::mouse::MouseScrollUnit::Pixel => d,
-    };
+    let dx = scrolls.pixels(ev.unit, d, 0.0, 24.0).x;
     let max = (node.content_size().x - node.size().x).max(0.0) * node.inverse_scale_factor();
     let x = (pos.x - dx).clamp(0.0, max);
+    if pos.x != x {
+        pos.x = x;
+    }
+}
+
+/// A strip that scrolls sideways and has nothing in it that scrolls any other way (a toolbar
+/// wider than its window): the wheel over it, either way, a touchpad's two fingers and a
+/// finger dragged along it move its [`ScrollPosition`]. While its content fits, the scroll
+/// goes on to what is around it.
+#[derive(Component, Debug, Clone, Copy, Default)]
+#[require(ScrollPosition)]
+pub struct WheelScrollStrip;
+
+fn on_wheel_strip(
+    mut ev: On<PointerScroll>,
+    mut q: Query<(&ComputedNode, &mut ScrollPosition), With<WheelScrollStrip>>,
+    scrolls: crate::gesture::Scrolls,
+) {
+    let Ok((node, mut pos)) = q.get_mut(ev.entity) else {
+        return;
+    };
+    let max = (node.content_size().x - node.size().x).max(0.0) * node.inverse_scale_factor();
+    if max <= 0.0 {
+        return;
+    }
+    ev.propagate(false);
+    let by = scrolls.pixels(ev.unit, ev.x, ev.y, 24.0);
+    // (A finger takes the strip the way it goes itself; a wheel has one way to turn.)
+    let d = if by.x != 0.0 || scrolls.finger() {
+        by.x
+    } else {
+        by.y
+    };
+    let x = (pos.x - d).clamp(0.0, max);
     if pos.x != x {
         pos.x = x;
     }

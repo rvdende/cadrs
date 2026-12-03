@@ -337,6 +337,43 @@ Hovering the ball names the view a click turns to.
 with named faces or a wire cube. They turn the view the same way: a click on a face turns to its
 view, a click on a corner to the view from that corner.
 
+## Touchpads and touch screens
+
+The view moves without a mouse too.
+
+On a laptop's **touchpad**:
+
+- Two fingers swiped rotate a 3D view. With <kbd>Shift</kbd> held they pan it.
+- A pinch zooms about the pointer, and so do two fingers swiped with <kbd>Ctrl</kbd> held.
+- A drawing's sheet, a schematic, a board's layout and a node graph have nothing to rotate:
+  two fingers pan them.
+- A mouse wheel still zooms.
+
+**Preferences › Navigation › Touchpad** has **Two-finger swipe**, to make the swipe pan (and
+<kbd>Shift</kbd> rotate) or zoom as the wheel does, and **Scrolling with**. cadrs tells a
+touchpad from a wheel where the system says which one scrolls (macOS, Wayland, and a browser by
+how the scroll moves). On Windows and X11 a touchpad scrolls as a wheel does, so the view
+zooms: choose **A touchpad** there. Choose **A mouse wheel** if the view turns when you roll the
+wheel. A pinch is reported on macOS, and by a browser and Windows as <kbd>Ctrl</kbd> with the
+swipe; where the system reports none (Linux), hold <kbd>Ctrl</kbd> and swipe.
+
+On a **touch screen**:
+
+- A tap is a click, and two taps a double-click.
+- One finger dragged rotates a 3D view, and scrolls a list, a panel or a dialog.
+- Two fingers moved together pan the view, and pinched they zoom about the point between them.
+- Where a drag belongs to a tool, one finger is the left mouse button: in a sketch, on a
+  drawing's sheet, a schematic or a board, on a handle such as an arrow, and on a part of an
+  assembly (which it drags). Two fingers still move the view there.
+- Touch and hold, then lift: a right-click, which opens the menu of what is under the finger.
+  A ring shows when the finger has been held long enough.
+- Touch and hold, then drag: the left mouse button anywhere. This selects by a box in a Part
+  Studio, where one finger otherwise rotates the view, and moves a slider or a dialog.
+
+A finger that scrolls changes no number as the wheel does over a number field. cadrs has no
+on-screen keyboard of its own: typing needs a keyboard, or the system's on-screen one where it
+can be called up (a phone's browser shows none for cadrs).
+
 ## Bill of materials
 
 Bill of materials opens a table of what the tab is made of, on the right of the view: an

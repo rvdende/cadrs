@@ -93,6 +93,25 @@ common-insert-named = { $name }を挿入
 preferences = 環境設定
 preferences-mouse-heading = 3D ビューのマウス操作
 preferences-mouse-controls = マウス操作
+preferences-navigation-about = マウス、タッチパッド、タッチスクリーンでビューを動かす方法。
+preferences-touchpad-heading = タッチパッド
+preferences-touchpad-swipe = 2本指スワイプ
+preferences-touchpad-swipe-rotate = ビューを回転
+preferences-touchpad-swipe-pan = ビューを移動
+preferences-touchpad-swipe-zoom = ホイールと同じくズーム
+preferences-touchpad-swipe-note = 3Dビューでの動作です。Shiftを押しながらスワイプすると、回転と移動のもう一方になります。ピンチ、またはCtrlを押しながらのスワイプはズームします。図面のシート、基板、ノードグラフは移動します。
+preferences-scroll-device = スクロールに使う装置
+preferences-scroll-device-automatic = 自動
+preferences-scroll-device-wheel = マウスホイール
+preferences-scroll-device-touchpad = タッチパッド
+preferences-scroll-device-note = マウスホイールはズームし、タッチパッドの2本指は上の設定どおりに動作します。「自動」は、システムがどちらかを知らせる場合に両者を区別します。スワイプするとズームする、またはホイールを回すとビューが回転する場合は、どちらかを選んでください。
+preferences-touch-heading = タッチスクリーン
+preferences-touch-one = 1本指
+preferences-touch-one-note = タップはクリックです。ドラッグすると3Dビューを回転し、リストをスクロールします。ドラッグがツールの操作になる場所では、マウスの左ボタンになります。スケッチ内、図面や基板の上、ハンドルの上、アセンブリの部品の上です。
+preferences-touch-two = 2本指
+preferences-touch-two-note = そろえて動かすとビューを移動し、ピンチすると指の間の点を中心にズームします。
+preferences-touch-hold = 長押し
+preferences-touch-hold-note = 動かさずに離すと右クリックになり、メニューが開きます。ドラッグすると、どこでもマウスの左ボタンになります。範囲選択、スライダー、ダイアログの移動などです。
 preferences-interface = インターフェース
 preferences-ui-scale = インターフェースの拡大率
 preferences-language = 言語
@@ -1987,7 +2006,7 @@ shell-mcp-copied = { $url } をコピーしました
 shell-mcp-port-title = MCP サーバーのポート
 shell-mcp-port-invalid = ポートではありません: { $text }（1〜65535 の数値）
 
-## crates/cadrs_app/src/simulation_ui.rs
+## crates/cadrs_app_simulation/src/lib.rs
 model-sim-one-face = { $count } 個の面
 model-sim-n-faces = { $count } 個の面
 model-sim-force-normal = { $force } 法線方向
@@ -2056,7 +2075,7 @@ model-variable-name-rule = 名前には英字、数字、_ を使用できます
 model-variable-type-number = 数値
 model-variable-type-any = 任意
 
-## crates/cadrs_app/src/variable_studio_ui.rs
+## crates/cadrs_app_variable_studio/src/lib.rs
 model-vs-insert = Variable Studio を挿入
 model-vs-insert-tooltip = このドキュメント、または別のドキュメントのバージョンにある、別の Variable Studio の変数を挿入
 model-vs-also-in = #{ $name }は{ $tabs }にもあります：こちらが使用されます
@@ -2992,7 +3011,7 @@ render-material-search = 材料を検索
 render-material-add-to = { $library }に追加
 render-material-remove = 材料を除去
 
-## crates/cadrs_app/src/render_ui.rs
+## crates/cadrs_app_render/src/lib.rs
 render-error-no-source = レンダリングする Part Studio またはアセンブリを選択してください。
 render-error-model-unavailable = モデルを利用できません。
 render-error-no-parts = モデルにレンダリングするパーツがありません。

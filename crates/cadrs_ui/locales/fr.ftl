@@ -93,6 +93,25 @@ common-insert-named = Insérer { $name }
 preferences = Préférences
 preferences-mouse-heading = Commandes de la souris dans la vue 3D
 preferences-mouse-controls = Commandes de la souris
+preferences-navigation-about = Comment la souris, le pavé tactile et l'écran tactile déplacent la vue.
+preferences-touchpad-heading = Pavé tactile
+preferences-touchpad-swipe = Balayage à deux doigts
+preferences-touchpad-swipe-rotate = Fait pivoter la vue
+preferences-touchpad-swipe-pan = Déplace la vue
+preferences-touchpad-swipe-zoom = Zoome, comme la molette
+preferences-touchpad-swipe-note = Dans une vue 3D. Maj pendant le balayage fait l'autre action entre pivoter et déplacer ; un pincement, ou Ctrl pendant le balayage, zoome. La feuille d'un dessin, une carte et un graphe de nœuds sont déplacés.
+preferences-scroll-device = Défilement avec
+preferences-scroll-device-automatic = Automatique
+preferences-scroll-device-wheel = Une molette de souris
+preferences-scroll-device-touchpad = Un pavé tactile
+preferences-scroll-device-note = La molette zoome ; deux doigts sur le pavé tactile font ce qui est réglé ci-dessus. Automatique les distingue lorsque le système indique lequel c'est. Choisissez-en un si la vue zoome quand vous balayez, ou pivote quand vous tournez la molette.
+preferences-touch-heading = Écran tactile
+preferences-touch-one = Un doigt
+preferences-touch-one-note = Un appui est un clic. Glissé, il fait pivoter la vue 3D et fait défiler une liste. Là où le glissement appartient à un outil, il est le bouton gauche de la souris : dans une esquisse, sur un dessin ou une carte, sur une poignée et sur une pièce d'un assemblage.
+preferences-touch-two = Deux doigts
+preferences-touch-two-note = Déplacés ensemble, ils déplacent la vue ; pincés, ils zooment autour du point situé entre eux.
+preferences-touch-hold = Appui prolongé
+preferences-touch-hold-note = Relevé sans bouger, c'est un clic droit, qui ouvre le menu. Glissé, c'est le bouton gauche de la souris partout : un cadre de sélection, un curseur, une boîte de dialogue déplacée.
 preferences-interface = Interface
 preferences-ui-scale = Taille de l'interface
 preferences-language = Langue
@@ -1987,7 +2006,7 @@ shell-mcp-copied = { $url } copié
 shell-mcp-port-title = Port du serveur MCP
 shell-mcp-port-invalid = Port non valide : { $text } (un nombre de 1 à 65535)
 
-## crates/cadrs_app/src/simulation_ui.rs
+## crates/cadrs_app_simulation/src/lib.rs
 model-sim-one-face = { $count } face
 model-sim-n-faces = { $count } faces
 model-sim-force-normal = { $force } normale
@@ -2056,7 +2075,7 @@ model-variable-name-rule = Un nom se compose de lettres, de chiffres et de _
 model-variable-type-number = Nombre
 model-variable-type-any = Quelconque
 
-## crates/cadrs_app/src/variable_studio_ui.rs
+## crates/cadrs_app_variable_studio/src/lib.rs
 model-vs-insert = Insérer un Variable Studio
 model-vs-insert-tooltip = Insérer les variables d'un autre Variable Studio, de ce document ou d'une version d'un autre document
 model-vs-also-in = #{ $name } figure aussi dans { $tabs } : celle-ci est utilisée
@@ -2992,7 +3011,7 @@ render-material-search = Rechercher des matériaux
 render-material-add-to = Ajouter à { $library }
 render-material-remove = Retirer le matériau
 
-## crates/cadrs_app/src/render_ui.rs
+## crates/cadrs_app_render/src/lib.rs
 render-error-no-source = Choisissez un Part Studio ou un assemblage à rendre.
 render-error-model-unavailable = Le modèle n'est pas disponible.
 render-error-no-parts = Le modèle n'a aucune pièce à rendre.

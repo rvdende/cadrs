@@ -24,7 +24,9 @@ in 3D only.
 
 The schematic, layout, symbol and footprint views are flat drawings with a strip of tools
 down the right edge of the view. In them the wheel zooms about the pointer, a right or
-middle drag pans, and <kbd>F</kbd> fits the drawing. In 3D, orbit with the right mouse
+middle drag pans, and <kbd>F</kbd> fits the drawing; two fingers on a touchpad or a touch
+screen pan, and a pinch zooms
+([Touchpads and touch screens](../concepts/window.md#touchpads-and-touch-screens)). In 3D, orbit with the right mouse
 button, pan with the middle button and zoom with the wheel; a click selects a component,
 and <kbd>Ctrl</kbd> or <kbd>Shift</kbd> adds to the selection.
 

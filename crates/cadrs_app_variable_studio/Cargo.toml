@@ -1,0 +1,20 @@
+[package]
+name = "cadrs_app_variable_studio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The Variable Studio tab (a table of variables shared between Part Studios and assemblies), as
+# a crate above cadrs_app (issue #412): an edit here rebuilds this crate and the link, not the
+# app's shared part. cadrs_app reaches it through what it registers (`cadrs_app::areas`,
+# `cadrs_app::variable_studio_area`); the `cadrs` binary adds its plugin.
+[dependencies]
+bevy.workspace = true
+cadrs_app.workspace = true
+cadrs_core.workspace = true
+cadrs_sketch.workspace = true
+cadrs_ui.workspace = true
+cadrs_vars.workspace = true
+uuid.workspace = true
+web-time.workspace = true

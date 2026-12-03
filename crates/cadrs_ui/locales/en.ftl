@@ -132,7 +132,7 @@ preferences-group-connect = Connect
 preferences-navigation = Navigation
 preferences-assembly = Assembly
 preferences-interface-about = How cadrs looks, and what the 3D view shows.
-preferences-navigation-about = How the mouse moves the 3D view.
+preferences-navigation-about = How the mouse, a touchpad and a touch screen move the view.
 preferences-assembly-about = How parts move in an assembly.
 preferences-import = Import
 preferences-import-about = How files from other CAD programs are read.
@@ -205,6 +205,26 @@ preferences-orbit-about-pointer-note = A rotate drag that starts on a part turns
 preferences-wheel-zoom = Wheel zoom
 preferences-invert-wheel-zoom = Invert zoom direction
 preferences-invert-wheel-zoom-note = Off, rolling the wheel away from you zooms in. On, rolling it toward you zooms in.
+# Preferences › Navigation › Touchpad: two fingers swiped on a laptop's touchpad, and which device scrolls.
+preferences-touchpad-heading = Touchpad
+preferences-touchpad-swipe = Two-finger swipe
+preferences-touchpad-swipe-rotate = Rotates the view
+preferences-touchpad-swipe-pan = Pans the view
+preferences-touchpad-swipe-zoom = Zooms, as the wheel does
+preferences-touchpad-swipe-note = In a 3D view. Shift with the swipe does the other of rotate and pan; a pinch, or Ctrl with the swipe, zooms. A drawing's sheet, a board and a node graph are panned.
+preferences-scroll-device = Scrolling with
+preferences-scroll-device-automatic = Automatic
+preferences-scroll-device-wheel = A mouse wheel
+preferences-scroll-device-touchpad = A touchpad
+preferences-scroll-device-note = A mouse wheel zooms; a touchpad's two fingers do what is set above. Automatic tells them apart where the system says which it is. Choose one if the view zooms when you swipe, or turns when you roll the wheel.
+# Preferences › Navigation › Touch screen: what fingers do (rows to read; nothing to set).
+preferences-touch-heading = Touch screen
+preferences-touch-one = One finger
+preferences-touch-one-note = A tap is a click. Dragged, it rotates the 3D view and scrolls a list. Where a drag belongs to a tool it is the left mouse button: in a sketch, on a drawing or a board, on a handle, and on a part of an assembly.
+preferences-touch-two = Two fingers
+preferences-touch-two-note = Moved together they pan the view; pinched, they zoom about the point between them.
+preferences-touch-hold = Touch and hold
+preferences-touch-hold-note = Lifted without moving, it is a right-click, which opens the menu. Dragged, it is the left mouse button anywhere: a box to select by, a slider, a dialog moved.
 # Preferences › Navigation › View: the row's label, its switch, and the note under it.
 preferences-sketch-view = Sketch
 preferences-sketch-view-normal = View normal to the sketch plane
@@ -2975,7 +2995,7 @@ shell-mcp-port-title = MCP server port
 # { $text } is what was typed.
 shell-mcp-port-invalid = Not a port: { $text } (a number from 1 to 65535)
 
-## crates/cadrs_app/src/simulation_ui.rs
+## crates/cadrs_app_simulation/src/lib.rs
 # { $count } is 1.
 model-sim-one-face = { $count } face
 # { $count } is how many faces (not 1).
@@ -3081,7 +3101,7 @@ model-variable-type-number = Number
 # A variable's type: any value (a number, a length, an angle…).
 model-variable-type-any = Any
 
-## crates/cadrs_app/src/variable_studio_ui.rs
+## crates/cadrs_app_variable_studio/src/lib.rs
 # A Variable Studio is a tab holding variables for the whole document (a feature name).
 model-vs-insert = Insert Variable Studio
 model-vs-insert-tooltip = Insert the variables of another Variable Studio, of this document or a version of another
@@ -4431,7 +4451,7 @@ render-material-search = Search materials
 render-material-add-to = Add to { $library }
 render-material-remove = Remove material
 
-## crates/cadrs_app/src/render_ui.rs
+## crates/cadrs_app_render/src/lib.rs
 render-error-no-source = Choose a Part Studio or an Assembly to render.
 render-error-model-unavailable = The model isn't available.
 render-error-no-parts = The model has no parts to render.

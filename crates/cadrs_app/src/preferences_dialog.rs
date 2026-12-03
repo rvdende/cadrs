@@ -20,8 +20,8 @@ use bevy::ui_widgets::{Activate, observe};
 use cadrs_core::import::SolidWorksImporter;
 use cadrs_core::preferences::{
     ColorScheme, DisplayChoice, FrameStatsMode, GizmoStyle, GridStyle, IconStyle, IpList, Language,
-    McpAccess, MousePreset, OriginStyle, Preferences, SPACE_MOUSE_SPEEDS, SpaceMouseZoom,
-    UI_SCALES, ViewAction,
+    McpAccess, MousePreset, OriginStyle, Preferences, SPACE_MOUSE_SPEEDS, ScrollDevice,
+    SpaceMouseZoom, TouchpadSwipe, UI_SCALES, ViewAction,
 };
 use cadrs_ui::i18n::{tr, tr_with};
 use cadrs_ui::{
@@ -225,6 +225,8 @@ impl PrefsDialog {
                 p.keep_camera_up = d.keep_camera_up;
                 p.orbit_about_pointer = d.orbit_about_pointer;
                 p.invert_wheel_zoom = d.invert_wheel_zoom;
+                p.touchpad_swipe = d.touchpad_swipe;
+                p.scroll_device = d.scroll_device;
                 p.sketch_view_normal = d.sketch_view_normal;
                 p.space_mouse_zoom = d.space_mouse_zoom;
                 p.space_mouse_speed = d.space_mouse_speed;
@@ -720,6 +722,50 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
                         .note("preferences-sketch-view-normal-note"),
                     ],
                 },
+                // Issues #230, #305: two fingers on a touchpad, and which device scrolls.
+                Group {
+                    key: "preferences-touchpad-heading",
+                    rows: vec![
+                        Row::new(
+                            "pref-touchpad-swipe",
+                            tr("preferences-touchpad-swipe"),
+                            "touchpad trackpad two finger swipe scroll rotate orbit pan zoom \
+                             pinch gesture laptop",
+                            options(TouchpadSwipe::ALL, touchpad_swipe_label, p.touchpad_swipe),
+                        )
+                        .note("preferences-touchpad-swipe-note"),
+                        Row::new(
+                            "pref-scroll-device",
+                            tr("preferences-scroll-device"),
+                            "touchpad trackpad mouse wheel scroll device automatic detect",
+                            options(ScrollDevice::ALL, scroll_device_label, p.scroll_device),
+                        )
+                        .note("preferences-scroll-device-note"),
+                    ],
+                },
+                // What fingers on a touch screen do: to read (and to find by a search).
+                Group {
+                    key: "preferences-touch-heading",
+                    rows: [
+                        ("pref-touch-one", "preferences-touch-one"),
+                        ("pref-touch-two", "preferences-touch-two"),
+                        ("pref-touch-hold", "preferences-touch-hold"),
+                    ]
+                    .into_iter()
+                    .map(|(name, label)| {
+                        Row::new(
+                            name,
+                            tr(label),
+                            "touch screen finger tap drag pinch hold phone tablet gesture \
+                             right click rotate pan zoom",
+                            Control::Custom(Box::new(move |r, _| {
+                                r.spawn((Name::new(name), Node::default()));
+                            })),
+                        )
+                        .note(&format!("{label}-note"))
+                    })
+                    .collect(),
+                },
                 Group {
                     key: "preferences-space-mouse-heading",
                     rows: vec![
@@ -980,6 +1026,22 @@ fn solidworks_label(i: SolidWorksImporter) -> String {
         SolidWorksImporter::Auto => "preferences-solidworks-auto",
         SolidWorksImporter::Builtin => "preferences-solidworks-builtin",
         SolidWorksImporter::Cadmpeg => "preferences-solidworks-cadmpeg",
+    })
+}
+
+fn touchpad_swipe_label(s: TouchpadSwipe) -> String {
+    tr(match s {
+        TouchpadSwipe::Rotate => "preferences-touchpad-swipe-rotate",
+        TouchpadSwipe::Pan => "preferences-touchpad-swipe-pan",
+        TouchpadSwipe::Zoom => "preferences-touchpad-swipe-zoom",
+    })
+}
+
+fn scroll_device_label(d: ScrollDevice) -> String {
+    tr(match d {
+        ScrollDevice::Automatic => "preferences-scroll-device-automatic",
+        ScrollDevice::Wheel => "preferences-scroll-device-wheel",
+        ScrollDevice::Touchpad => "preferences-scroll-device-touchpad",
     })
 }
 
@@ -1270,6 +1332,8 @@ fn previewed(base: Preferences, draft: &Preferences, kept: &Preferences) -> Pref
         keep_camera_up: draft.keep_camera_up,
         orbit_about_pointer: draft.orbit_about_pointer,
         invert_wheel_zoom: draft.invert_wheel_zoom,
+        touchpad_swipe: draft.touchpad_swipe,
+        scroll_device: draft.scroll_device,
         sketch_view_normal: kept.sketch_view_normal,
         space_mouse_zoom: draft.space_mouse_zoom,
         space_mouse_speed: draft.space_mouse_speed,
@@ -1381,6 +1445,14 @@ fn on_select(
         },
         "pref-display-quality" => match DisplayChoice::ALL.get(i) {
             Some(&c) => Box::new(move |s| s.draft.display_quality = c),
+            None => return,
+        },
+        "pref-touchpad-swipe" => match TouchpadSwipe::ALL.get(i) {
+            Some(&v) => Box::new(move |s| s.draft.touchpad_swipe = v),
+            None => return,
+        },
+        "pref-scroll-device" => match ScrollDevice::ALL.get(i) {
+            Some(&v) => Box::new(move |s| s.draft.scroll_device = v),
             None => return,
         },
         "pref-space-mouse-zoom" => match SpaceMouseZoom::ALL.get(i) {
@@ -1904,6 +1976,65 @@ mod tests {
         edit(&mut world, PrefsDialog::restore_section);
         assert!(apply(&mut world));
         assert_eq!(now(&world), (GizmoStyle::SphereXyz, IconStyle::Coloured));
+    }
+
+    /// Navigation › Touchpad (issues #230, #305): the swipe's action and the scrolling device
+    /// are rows of the page, found by a search for "trackpad", previewed while the dialog is
+    /// open, kept at Apply and put back by Restore Defaults there.
+    #[test]
+    fn the_touchpad_settings_are_previewed_kept_and_restored() {
+        let mut world = world();
+        let now = |world: &World| {
+            let p = world.resource::<LocalPreferences>().0;
+            (p.touchpad_swipe, p.scroll_device)
+        };
+        let defaults = (TouchpadSwipe::Rotate, ScrollDevice::Automatic);
+        open_preferences(&mut world);
+        show(&mut world, Section::Navigation);
+        assert!(named::<SelectState>(&mut world, "pref-touchpad-swipe").is_some());
+        assert!(named::<SelectState>(&mut world, "pref-scroll-device").is_some());
+        // What a touch screen's fingers do is there to read.
+        for row in ["pref-touch-one", "pref-touch-two", "pref-touch-hold"] {
+            assert!(named::<Node>(&mut world, row).is_some(), "{row}");
+        }
+        show(&mut world, Section::Interface);
+        assert!(named::<SelectState>(&mut world, "pref-touchpad-swipe").is_none());
+        edit(&mut world, |s| s.query = "trackpad".into());
+        rebuild(&mut world);
+        assert!(named::<SelectState>(&mut world, "pref-touchpad-swipe").is_some());
+        assert!(named::<SelectState>(&mut world, "pref-scroll-device").is_some());
+        assert!(named::<SelectState>(&mut world, "pref-grid").is_none());
+        edit(&mut world, |s| s.query.clear());
+
+        edit(&mut world, |s| {
+            s.draft.touchpad_swipe = TouchpadSwipe::Pan;
+            s.draft.scroll_device = ScrollDevice::Touchpad;
+        });
+        assert_eq!(now(&world), (TouchpadSwipe::Pan, ScrollDevice::Touchpad));
+        assert!(dialog(&mut world).dirty());
+        cancel(&mut world);
+        assert_eq!(now(&world), defaults);
+
+        open_preferences(&mut world);
+        edit(&mut world, |s| {
+            s.draft.touchpad_swipe = TouchpadSwipe::Zoom;
+            s.draft.scroll_device = ScrollDevice::Wheel;
+        });
+        assert!(apply(&mut world));
+        cancel(&mut world);
+        assert_eq!(now(&world), (TouchpadSwipe::Zoom, ScrollDevice::Wheel));
+
+        // Restore Defaults on another page leaves them; on Navigation it puts them back.
+        open_preferences(&mut world);
+        edit(&mut world, PrefsDialog::restore_section);
+        assert!(apply(&mut world));
+        assert_eq!(now(&world), (TouchpadSwipe::Zoom, ScrollDevice::Wheel));
+        edit(&mut world, |s| {
+            s.section = Section::Navigation;
+            s.restore_section();
+        });
+        assert!(apply(&mut world));
+        assert_eq!(now(&world), defaults);
     }
 
     /// The MCP server's access: this computer only unless chosen otherwise; the addresses

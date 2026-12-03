@@ -93,6 +93,25 @@ common-insert-named = { $name } 삽입
 preferences = 환경설정
 preferences-mouse-heading = 3D 뷰 마우스 조작
 preferences-mouse-controls = 마우스 조작
+preferences-navigation-about = 마우스, 터치패드, 터치스크린으로 뷰를 움직이는 방법.
+preferences-touchpad-heading = 터치패드
+preferences-touchpad-swipe = 두 손가락 스와이프
+preferences-touchpad-swipe-rotate = 뷰 회전
+preferences-touchpad-swipe-pan = 뷰 이동
+preferences-touchpad-swipe-zoom = 휠처럼 확대/축소
+preferences-touchpad-swipe-note = 3D 뷰에서의 동작입니다. Shift를 누른 채 스와이프하면 회전과 이동 중 다른 쪽을 합니다. 핀치하거나 Ctrl을 누른 채 스와이프하면 확대/축소합니다. 도면 시트, 기판, 노드 그래프는 이동합니다.
+preferences-scroll-device = 스크롤 장치
+preferences-scroll-device-automatic = 자동
+preferences-scroll-device-wheel = 마우스 휠
+preferences-scroll-device-touchpad = 터치패드
+preferences-scroll-device-note = 마우스 휠은 확대/축소하고, 터치패드의 두 손가락은 위에서 설정한 대로 동작합니다. 자동은 시스템이 어느 쪽인지 알려 주는 경우 둘을 구분합니다. 스와이프할 때 뷰가 확대/축소되거나 휠을 굴릴 때 뷰가 회전하면 하나를 선택하세요.
+preferences-touch-heading = 터치스크린
+preferences-touch-one = 한 손가락
+preferences-touch-one-note = 탭은 클릭입니다. 드래그하면 3D 뷰를 회전하고 목록을 스크롤합니다. 드래그가 도구의 동작인 곳에서는 마우스 왼쪽 버튼이 됩니다. 스케치 안, 도면이나 기판 위, 핸들 위, 어셈블리의 부품 위입니다.
+preferences-touch-two = 두 손가락
+preferences-touch-two-note = 함께 움직이면 뷰를 이동하고, 핀치하면 두 손가락 사이의 점을 중심으로 확대/축소합니다.
+preferences-touch-hold = 길게 누르기
+preferences-touch-hold-note = 움직이지 않고 떼면 오른쪽 클릭이 되어 메뉴가 열립니다. 드래그하면 어디서나 마우스 왼쪽 버튼이 됩니다. 상자 선택, 슬라이더, 대화 상자 이동 등입니다.
 preferences-interface = 인터페이스
 preferences-ui-scale = 인터페이스 배율
 preferences-language = 언어
@@ -1987,7 +2006,7 @@ shell-mcp-copied = { $url } 복사됨
 shell-mcp-port-title = MCP 서버 포트
 shell-mcp-port-invalid = 포트가 아닙니다: { $text } (1~65535 사이의 숫자)
 
-## crates/cadrs_app/src/simulation_ui.rs
+## crates/cadrs_app_simulation/src/lib.rs
 model-sim-one-face = 면 { $count }개
 model-sim-n-faces = 면 { $count }개
 model-sim-force-normal = { $force } 법선 방향
@@ -2056,7 +2075,7 @@ model-variable-name-rule = 이름에는 문자, 숫자, _만 쓸 수 있습니�
 model-variable-type-number = 숫자
 model-variable-type-any = 임의
 
-## crates/cadrs_app/src/variable_studio_ui.rs
+## crates/cadrs_app_variable_studio/src/lib.rs
 model-vs-insert = 변수 스튜디오 삽입
 model-vs-insert-tooltip = 이 문서나 다른 문서 버전에 있는 다른 변수 스튜디오의 변수를 삽입합니다
 model-vs-also-in = #{ $name } 변수는 { $tabs }에도 있습니다: 이 변수가 사용됩니다
@@ -2992,7 +3011,7 @@ render-material-search = 재질 검색
 render-material-add-to = { $library }에 추가
 render-material-remove = 재질 제거
 
-## crates/cadrs_app/src/render_ui.rs
+## crates/cadrs_app_render/src/lib.rs
 render-error-no-source = 렌더링할 파트 스튜디오나 어셈블리를 선택하세요.
 render-error-model-unavailable = 모델을 사용할 수 없습니다.
 render-error-no-parts = 모델에 렌더링할 파트가 없습니다.
