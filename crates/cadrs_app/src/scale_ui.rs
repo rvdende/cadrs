@@ -106,6 +106,7 @@ fn on_strip_wheel(
     q_names: Query<(&Name, Option<&ChildOf>)>,
     mut q_strip: Query<(&ComputedNode, &UiGlobalTransform, &mut ScrollPosition)>,
     q_tabs: StripTabs,
+    scrolls: cadrs_ui::gesture::Scrolls,
 ) {
     let Some(strip) = strip_of(ev.entity, &q_names) else {
         return;
@@ -125,6 +126,11 @@ fn on_strip_wheel(
     }
     .clamp(1.0, 64.0) as usize;
     let (edges, max) = tab_edges((node, at, &pos), &q_tabs);
+    // (A finger on a touch screen takes the tabs with it.)
+    if scrolls.finger() {
+        pos.x = (pos.x - d).clamp(0.0, max);
+        return;
+    }
     let mut x = pos.x;
     for _ in 0..steps {
         x = step_to_edge(&edges, max, x, d < 0.0);

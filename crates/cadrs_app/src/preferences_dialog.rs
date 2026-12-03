@@ -20,8 +20,8 @@ use bevy::ui_widgets::{Activate, observe};
 use cadrs_core::import::SolidWorksImporter;
 use cadrs_core::preferences::{
     ColorScheme, DisplayChoice, FrameStatsMode, GizmoStyle, GridStyle, IconStyle, IpList, Language,
-    McpAccess, MousePreset, OriginStyle, Preferences, SPACE_MOUSE_SPEEDS, SpaceMouseZoom,
-    UI_SCALES, ViewAction,
+    McpAccess, MousePreset, OriginStyle, Preferences, SPACE_MOUSE_SPEEDS, ScrollDevice,
+    SpaceMouseZoom, TouchpadSwipe, UI_SCALES, ViewAction,
 };
 use cadrs_ui::i18n::{tr, tr_with};
 use cadrs_ui::{
@@ -225,6 +225,8 @@ impl PrefsDialog {
                 p.keep_camera_up = d.keep_camera_up;
                 p.orbit_about_pointer = d.orbit_about_pointer;
                 p.invert_wheel_zoom = d.invert_wheel_zoom;
+                p.touchpad_swipe = d.touchpad_swipe;
+                p.scroll_device = d.scroll_device;
                 p.sketch_view_normal = d.sketch_view_normal;
                 p.space_mouse_zoom = d.space_mouse_zoom;
                 p.space_mouse_speed = d.space_mouse_speed;
@@ -720,6 +722,27 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
                         .note("preferences-sketch-view-normal-note"),
                     ],
                 },
+                // Issues #230, #305: two fingers on a touchpad, and which device scrolls.
+                Group {
+                    key: "preferences-touchpad-heading",
+                    rows: vec![
+                        Row::new(
+                            "pref-touchpad-swipe",
+                            tr("preferences-touchpad-swipe"),
+                            "touchpad trackpad two finger swipe scroll rotate orbit pan zoom \
+                             pinch gesture laptop",
+                            options(TouchpadSwipe::ALL, touchpad_swipe_label, p.touchpad_swipe),
+                        )
+                        .note("preferences-touchpad-swipe-note"),
+                        Row::new(
+                            "pref-scroll-device",
+                            tr("preferences-scroll-device"),
+                            "touchpad trackpad mouse wheel scroll device automatic detect",
+                            options(ScrollDevice::ALL, scroll_device_label, p.scroll_device),
+                        )
+                        .note("preferences-scroll-device-note"),
+                    ],
+                },
                 Group {
                     key: "preferences-space-mouse-heading",
                     rows: vec![
@@ -980,6 +1003,22 @@ fn solidworks_label(i: SolidWorksImporter) -> String {
         SolidWorksImporter::Auto => "preferences-solidworks-auto",
         SolidWorksImporter::Builtin => "preferences-solidworks-builtin",
         SolidWorksImporter::Cadmpeg => "preferences-solidworks-cadmpeg",
+    })
+}
+
+fn touchpad_swipe_label(s: TouchpadSwipe) -> String {
+    tr(match s {
+        TouchpadSwipe::Rotate => "preferences-touchpad-swipe-rotate",
+        TouchpadSwipe::Pan => "preferences-touchpad-swipe-pan",
+        TouchpadSwipe::Zoom => "preferences-touchpad-swipe-zoom",
+    })
+}
+
+fn scroll_device_label(d: ScrollDevice) -> String {
+    tr(match d {
+        ScrollDevice::Automatic => "preferences-scroll-device-automatic",
+        ScrollDevice::Wheel => "preferences-scroll-device-wheel",
+        ScrollDevice::Touchpad => "preferences-scroll-device-touchpad",
     })
 }
 
@@ -1270,6 +1309,8 @@ fn previewed(base: Preferences, draft: &Preferences, kept: &Preferences) -> Pref
         keep_camera_up: draft.keep_camera_up,
         orbit_about_pointer: draft.orbit_about_pointer,
         invert_wheel_zoom: draft.invert_wheel_zoom,
+        touchpad_swipe: draft.touchpad_swipe,
+        scroll_device: draft.scroll_device,
         sketch_view_normal: kept.sketch_view_normal,
         space_mouse_zoom: draft.space_mouse_zoom,
         space_mouse_speed: draft.space_mouse_speed,
@@ -1381,6 +1422,14 @@ fn on_select(
         },
         "pref-display-quality" => match DisplayChoice::ALL.get(i) {
             Some(&c) => Box::new(move |s| s.draft.display_quality = c),
+            None => return,
+        },
+        "pref-touchpad-swipe" => match TouchpadSwipe::ALL.get(i) {
+            Some(&v) => Box::new(move |s| s.draft.touchpad_swipe = v),
+            None => return,
+        },
+        "pref-scroll-device" => match ScrollDevice::ALL.get(i) {
+            Some(&v) => Box::new(move |s| s.draft.scroll_device = v),
             None => return,
         },
         "pref-space-mouse-zoom" => match SpaceMouseZoom::ALL.get(i) {

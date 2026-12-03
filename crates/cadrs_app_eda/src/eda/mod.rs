@@ -406,6 +406,32 @@ fn fit_box(list: &DrawList) -> Option<Bounds> {
     list.bounds
 }
 
+/// The flat view's `ExpectValue` queries (what navigation changes): `eda-zoom` (the view's
+/// scale), `eda-center-x`, `-y` (the design point at the view's middle, mm).
+pub(crate) fn view_probe(
+    world: &mut World,
+    what: &str,
+    _rest: Option<&str>,
+) -> Option<Result<f64, String>> {
+    let field = what.strip_prefix("eda-")?;
+    if !matches!(field, "zoom" | "center-x" | "center-y") {
+        return None;
+    }
+    let view = world
+        .get_resource::<EdaUi>()
+        .zip(world.get_resource::<Eda2d>())
+        .and_then(|(ui, eda)| current_view(ui, eda));
+    let Some(view) = view else {
+        return Some(Err("no schematic or layout is shown flat".into()));
+    };
+    let mm = cadrs_eda::units::NM_PER_MM as f64;
+    Some(Ok(match field {
+        "zoom" => view.scale,
+        "center-x" => view.center[0] / mm,
+        _ => view.center[1] / mm,
+    }))
+}
+
 fn current_view(ui: &EdaUi, eda: &Eda2d) -> Option<View> {
     let (el, b, m) = eda.0?;
     ui.views.get(&(el, b, m)).map(|v| v.0)
@@ -510,10 +536,11 @@ pub(crate) fn navigate(
     mut pointer: ResMut<EdaPointer>,
     mut clicks: MessageWriter<EdaClick>,
     (mut last_press, mut right_press): Presses,
-    (time, live, prefs): (
+    (time, live, scrolls, mut gestures): (
         Res<Time>,
         Option<Res<cadrs_app::collab::live::Live>>,
-        Option<Res<cadrs_app::preferences_ui::LocalPreferences>>,
+        cadrs_ui::gesture::Scrolls,
+        MessageReader<cadrs_ui::gesture::ViewGesture>,
     ),
     layout: Res<layout_tools::LayoutState>,
     mut ui: ResMut<EdaUi>,
@@ -522,6 +549,7 @@ pub(crate) fn navigate(
     use bevy::picking::pointer::{PointerAction, PointerButton};
     let events: Vec<_> = inputs.read().cloned().collect();
     let key_events: Vec<_> = keys_in.read().cloned().collect();
+    let fingers: Vec<_> = gestures.read().copied().collect();
     if !eda.flat() {
         ui.pan_from = None;
         return;
@@ -593,11 +621,24 @@ pub(crate) fn navigate(
                 // A ping's release.
                 PointerButton::Primary => {}
             },
-            PointerAction::Scroll { unit, y, .. } if over => {
-                let lines = cadrs_app::preferences_ui::wheel_zoom_lines(prefs.as_deref(), unit, y);
-                if lines != 0.0 {
-                    view.zoom_at(local(pos), 1.2f64.powf(lines as f64));
-                    fitted = false;
+            // A wheel zooms about the pointer, as a pinch does; two fingers on a touchpad move
+            // the sheet (`cadrs_ui::gesture`).
+            PointerAction::Scroll { unit, x, y, .. } if over => {
+                use cadrs_ui::gesture::ScrollIntent;
+                match scrolls.intent(unit, x, y) {
+                    ScrollIntent::Wheel(lines) if lines != 0.0 => {
+                        view.zoom_at(local(pos), 1.2f64.powf(lines as f64));
+                        fitted = false;
+                    }
+                    ScrollIntent::Wheel(_) => {}
+                    ScrollIntent::Zoom(zoom) => {
+                        view.zoom_at(local(pos), zoom as f64);
+                        fitted = false;
+                    }
+                    ScrollIntent::Pan(by) | ScrollIntent::Rotate(by) => {
+                        view.pan([by.x as f64, by.y as f64]);
+                        fitted = false;
+                    }
                 }
             }
             PointerAction::Cancel => ui.pan_from = None,
@@ -606,6 +647,21 @@ pub(crate) fn navigate(
         pointer.screen = pos;
         pointer.at = view.to_design_pt(local(pos));
         pointer.over = over;
+    }
+    // Fingers on a touch screen: two move the sheet and pinch it.
+    for g in fingers {
+        if !over {
+            continue;
+        }
+        let by = g.pan + g.rotate;
+        if by != Vec2::ZERO {
+            view.pan([by.x as f64, by.y as f64]);
+            fitted = false;
+        }
+        if g.zoom != 1.0 {
+            view.zoom_at(local(g.at), g.zoom as f64);
+            fitted = false;
+        }
     }
     ui.views.insert(key, (view, fitted));
     let typing = focus.get().is_some_and(|e| q_fields.contains(e)) || !q_dialogs.is_empty();

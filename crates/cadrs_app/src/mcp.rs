@@ -2437,8 +2437,26 @@ fn set_preferences(world: &mut World, p: &tools::SetPreferences) -> Result<Value
         IconStyle::from_code,
         &["coloured", "mono"],
     )?;
+    let touchpad_swipe = code(
+        "touchpad_swipe",
+        &p.touchpad_swipe,
+        cadrs_core::preferences::TouchpadSwipe::from_code,
+        &["rotate", "pan", "zoom"],
+    )?;
+    let scroll_device = code(
+        "scroll_device",
+        &p.scroll_device,
+        cadrs_core::preferences::ScrollDevice::from_code,
+        &["automatic", "wheel", "touchpad"],
+    )?;
     if let Some(on) = p.vsync {
         crate::preferences_ui::set_vsync(world, on);
+    }
+    if let Some(s) = touchpad_swipe {
+        crate::preferences_ui::set_touchpad_swipe(world, s);
+    }
+    if let Some(d) = scroll_device {
+        crate::preferences_ui::set_scroll_device(world, d);
     }
     if let Some(g) = gizmo {
         crate::preferences_ui::set_gizmo(world, g);

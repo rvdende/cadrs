@@ -367,9 +367,11 @@ fn on_wheel(
     focus: Res<InputFocus>,
     keys: Res<ButtonInput<KeyCode>>,
     mut rest: Local<(Option<Entity>, f32)>,
+    scrolls: crate::gesture::Scrolls,
     mut commands: Commands,
 ) {
-    if !(q_box.contains(ev.entity) || q_field.contains(ev.entity)) {
+    // (A finger is no wheel: it steps nothing.)
+    if scrolls.finger() || !(q_box.contains(ev.entity) || q_field.contains(ev.entity)) {
         return;
     }
     let Some((field, mut text, from)) = q_field.iter_mut().find(|(e, ..)| focus.get() == Some(*e))

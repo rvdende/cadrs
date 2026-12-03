@@ -1,0 +1,76 @@
+// Issue #230: a laptop's touchpad. Two fingers swiped rotate the 3D view, Shift with the swipe
+// pans it, and Ctrl with the swipe (what a pinch is given as) zooms about the pointer; the mouse
+// wheel still zooms. Preferences › Navigation › Touchpad says what a swipe does (rotate, pan,
+// or zoom as the wheel), and which device scrolls where it can't be told.
+// The view starts as the Front view: 150 mm across 592 px, so a pixel is 0.2533784 mm.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Key("Shift+1"),
+        Hover(ui("viewport-area")),
+        Wait(40),
+        ExpectValue("view-azimuth", 0),
+        ExpectValue("view-elevation", 0),
+        ExpectNear("view-scale", 0.2533784, 0.00001),
+        // Two fingers rotate: 0.4° to the pixel, as a right-drag.
+        Swipe(ui("viewport-area"), 50, 0),
+        ExpectNear("view-azimuth", -20, 0.01),
+        Swipe(ui("viewport-area"), 0, 25),
+        ExpectNear("view-elevation", 10, 0.01),
+        ExpectNear("view-scale", 0.2533784, 0.00001),
+        ExpectNear("view-focus-x", 0, 0.0001),
+        Key("Shift+1"),
+        Wait(40),
+        ExpectValue("view-azimuth", 0),
+        // With Shift they pan: the view goes with the fingers, 40 px of it.
+        KeyDown("Shift"),
+        Swipe(ui("viewport-area"), 40, 0),
+        Swipe(ui("viewport-area"), 0, 40),
+        KeyUp("Shift"),
+        ExpectNear("view-focus-x", -10.135135, 0.0001),
+        ExpectNear("view-focus-z", 10.135135, 0.0001),
+        ExpectValue("view-azimuth", 0),
+        // With Ctrl (a pinch, as a browser and Windows give it) they zoom: e times per 100 px.
+        KeyDown("Ctrl"),
+        Swipe(ui("viewport-area"), 0, 100),
+        KeyUp("Ctrl"),
+        ExpectNear("view-scale", 0.0932127, 0.00001),
+        ExpectNear("view-focus-x", -10.135135, 0.0001),
+        // The mouse wheel zooms as it did: 1.15 times a notch.
+        Scroll(ui("viewport-area"), 1),
+        ExpectNear("view-scale", 0.0810545, 0.00001),
+        ExpectValue("view-azimuth", 0),
+        // Preferences › Navigation › Touchpad › Two-finger swipe: Pans the view (Shift rotates).
+        Custom("touchpad-swipe pan"),
+        Swipe(ui("viewport-area"), 40, 0),
+        ExpectNear("view-focus-x", -13.377316, 0.0001),
+        ExpectValue("view-azimuth", 0),
+        KeyDown("Shift"),
+        Swipe(ui("viewport-area"), 50, 0),
+        KeyUp("Shift"),
+        ExpectNear("view-azimuth", -20, 0.01),
+        ExpectNear("view-focus-x", -13.377316, 0.0001),
+        // … Zooms, as the wheel does: 40 px to the notch.
+        Custom("touchpad-swipe zoom"),
+        Swipe(ui("viewport-area"), 0, 40),
+        ExpectNear("view-scale", 0.0704822, 0.00001),
+        ExpectNear("view-azimuth", -20, 0.01),
+        // Scrolling with › A mouse wheel: every scroll zooms, whatever the swipe is set to.
+        Custom("touchpad-swipe rotate"),
+        Custom("scroll-device wheel"),
+        Swipe(ui("viewport-area"), 0, 40),
+        ExpectNear("view-scale", 0.0612889, 0.00001),
+        ExpectNear("view-azimuth", -20, 0.01),
+        ExpectNear("view-elevation", 0, 0.01),
+        // … A touchpad: every scroll is two fingers', one that comes in lines too (X11's and
+        // Windows's touchpads), 40 px to the line.
+        Custom("scroll-device touchpad"),
+        Scroll(ui("viewport-area"), 1),
+        ExpectNear("view-elevation", 16, 0.01),
+        ExpectNear("view-scale", 0.0612889, 0.00001),
+        Custom("scroll-device automatic"),
+        Scroll(ui("viewport-area"), 1),
+        ExpectNear("view-scale", 0.0532947, 0.00001),
+    ],
+)

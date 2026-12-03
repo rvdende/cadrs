@@ -63,6 +63,10 @@ fn awake_after_input(
     mut keys: MessageReader<KeyboardInput>,
     mut buttons: MessageReader<MouseButtonInput>,
     mut wheel: MessageReader<MouseWheel>,
+    (mut touches, mut pinches): (
+        MessageReader<bevy::input::touch::TouchInput>,
+        MessageReader<bevy::input::gestures::PinchGesture>,
+    ),
     mut moved: MessageReader<CursorMoved>,
     mut dropped: MessageReader<FileDragAndDrop>,
     mut resized: MessageReader<WindowResized>,
@@ -72,6 +76,8 @@ fn awake_after_input(
     let input = keys.read().count()
         + buttons.read().count()
         + wheel.read().count()
+        + touches.read().count()
+        + pinches.read().count()
         + moved.read().count()
         + dropped.read().count()
         + resized.read().count()

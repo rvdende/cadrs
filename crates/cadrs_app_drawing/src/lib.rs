@@ -616,11 +616,16 @@ fn drawing_pointer(
         Res<ButtonInput<KeyCode>>,
         Res<cadrs_app::preferences_ui::LocalPreferences>,
     ),
+    (scrolls, mut gestures): (
+        cadrs_ui::gesture::Scrolls,
+        MessageReader<cadrs_ui::gesture::ViewGesture>,
+    ),
     mut commands: Commands,
 ) {
     use cadrs_core::preferences::SheetAction;
     if *kind != ActiveKind::Drawing {
         inputs.clear();
+        gestures.clear();
         return;
     }
     let mods = cadrs_app::preferences_ui::modifiers(&keys);
@@ -630,11 +635,27 @@ fn drawing_pointer(
     };
     let Some((sheet, mut view)) = current_view(&doc, &ui) else {
         inputs.clear();
+        gestures.clear();
         return;
     };
     let over = pointer_over_sheet(&hover, &q_area);
     let area = sheet_area(&rect, &ui);
     let mut drag = ui.drag;
+    // Fingers move the sheet with them, and zoom it about where they are (a touchpad's, a
+    // touch screen's: `cadrs_ui::gesture`). A sheet has nothing to rotate: it pans.
+    let fingers = |view: &mut SheetView, at: Vec2, pan: Vec2, zoom: f32| {
+        if pan != Vec2::ZERO {
+            view.center -= Vec2::new(pan.x, -pan.y) / view.ppm;
+            view.fitted = false;
+        }
+        if zoom != 1.0 {
+            let before = screen_to_sheet(*view, area, at);
+            view.ppm = (view.ppm * zoom).clamp(0.05, 400.0);
+            let after = screen_to_sheet(*view, area, at);
+            view.center += before - after;
+            view.fitted = false;
+        }
+    };
     for input in inputs.read() {
         if input.pointer_id != PointerId::Mouse {
             continue;
@@ -700,19 +721,28 @@ fn drawing_pointer(
                     });
                 }
             }
-            PointerAction::Scroll { unit, y, .. } => {
+            PointerAction::Scroll { unit, x, y, .. } => {
                 if over {
-                    let lines = cadrs_app::preferences_ui::wheel_zoom_lines(Some(&prefs), unit, y);
-                    let before = screen_to_sheet(view, area, pos);
-                    view.ppm = (view.ppm * 1.2f32.powf(lines)).clamp(0.05, 400.0);
-                    let after = screen_to_sheet(view, area, pos);
-                    view.center += before - after;
-                    view.fitted = false;
+                    use cadrs_ui::gesture::ScrollIntent;
+                    match scrolls.intent(unit, x, y) {
+                        ScrollIntent::Wheel(lines) => {
+                            fingers(&mut view, pos, Vec2::ZERO, 1.2f32.powf(lines))
+                        }
+                        ScrollIntent::Zoom(zoom) => fingers(&mut view, pos, Vec2::ZERO, zoom),
+                        ScrollIntent::Pan(by) | ScrollIntent::Rotate(by) => {
+                            fingers(&mut view, pos, by, 1.0)
+                        }
+                    }
                 }
             }
             PointerAction::Cancel => {
                 drag = DragState::default();
             }
+        }
+    }
+    for g in gestures.read() {
+        if over {
+            fingers(&mut view, g.at, g.pan + g.rotate, g.zoom);
         }
     }
     ui.drag = drag;

@@ -41,6 +41,7 @@ pub mod floating_panel;
 pub mod fonts;
 pub mod form;
 pub mod gallery;
+pub mod gesture;
 pub mod glass;
 pub mod glyphs;
 pub mod grid_cell;
@@ -333,6 +334,7 @@ impl Plugin for CadrsUiPlugin {
                 command_palette::CommandPalettePlugin,
             ))
             .add_plugins(variable_list::VariableListPlugin)
+            .add_plugins(gesture::GesturePlugin)
             .add_plugins(file_picker::FilePickerPlugin)
             .add_plugins(radio::RadioPlugin)
             .add_plugins(jog_slider::JogSliderPlugin)

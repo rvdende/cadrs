@@ -205,6 +205,18 @@ preferences-orbit-about-pointer-note = A rotate drag that starts on a part turns
 preferences-wheel-zoom = Wheel zoom
 preferences-invert-wheel-zoom = Invert zoom direction
 preferences-invert-wheel-zoom-note = Off, rolling the wheel away from you zooms in. On, rolling it toward you zooms in.
+# Preferences › Navigation › Touchpad: two fingers swiped on a laptop's touchpad, and which device scrolls.
+preferences-touchpad-heading = Touchpad
+preferences-touchpad-swipe = Two-finger swipe
+preferences-touchpad-swipe-rotate = Rotates the view
+preferences-touchpad-swipe-pan = Pans the view
+preferences-touchpad-swipe-zoom = Zooms, as the wheel does
+preferences-touchpad-swipe-note = In a 3D view. Shift with the swipe does the other of rotate and pan; a pinch, or Ctrl with the swipe, zooms. A drawing's sheet, a board and a node graph are panned.
+preferences-scroll-device = Scrolling with
+preferences-scroll-device-automatic = Automatic
+preferences-scroll-device-wheel = A mouse wheel
+preferences-scroll-device-touchpad = A touchpad
+preferences-scroll-device-note = A mouse wheel zooms; a touchpad's two fingers do what is set above. Automatic tells them apart where the system says which it is. Choose one if the view zooms when you swipe, or turns when you roll the wheel.
 # Preferences › Navigation › View: the row's label, its switch, and the note under it.
 preferences-sketch-view = Sketch
 preferences-sketch-view-normal = View normal to the sketch plane

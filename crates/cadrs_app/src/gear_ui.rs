@@ -1675,8 +1675,14 @@ pub(crate) fn draw_pair(
             ),
         ))
         .observe(
-            |mut ev: On<bevy::picking::events::PointerScroll>, mut commands: Commands| {
+            |mut ev: On<bevy::picking::events::PointerScroll>,
+             scrolls: cadrs_ui::gesture::Scrolls,
+             mut commands: Commands| {
                 ev.propagate(false);
+                // (A finger is no wheel: it steps nothing.)
+                if scrolls.finger() {
+                    return;
+                }
                 let by = if ev.y > 0.0 {
                     1
                 } else if ev.y < 0.0 {

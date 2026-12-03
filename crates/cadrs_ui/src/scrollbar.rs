@@ -54,15 +54,15 @@ pub struct WheelScroll;
 fn on_wheel(
     mut ev: On<PointerScroll>,
     mut q: Query<(&ComputedNode, &mut ScrollPosition), With<WheelScroll>>,
+    scrolls: crate::gesture::Scrolls,
 ) {
     let Ok((node, mut pos)) = q.get_mut(ev.entity) else {
         return;
     };
     ev.propagate(false);
-    let dy = match ev.unit {
-        bevy::input::mouse::MouseScrollUnit::Line => ev.y * 24.0,
-        bevy::input::mouse::MouseScrollUnit::Pixel => ev.y,
-    };
+    // (A touchpad's and a finger's scroll: the list goes as far as the fingers do, whatever
+    // the screen's and the interface's scale.)
+    let dy = scrolls.pixels(ev.unit, ev.x, ev.y, 24.0).y;
     let max = (node.content_size().y - node.size().y).max(0.0) * node.inverse_scale_factor();
     let y = (pos.y - dy).clamp(0.0, max);
     if pos.y != y {
@@ -81,6 +81,7 @@ fn on_wheel_sideways(
     mut ev: On<PointerScroll>,
     keys: Option<Res<ButtonInput<KeyCode>>>,
     mut q: Query<(&ComputedNode, &mut ScrollPosition), With<WheelScrollX>>,
+    scrolls: crate::gesture::Scrolls,
 ) {
     let Ok((node, mut pos)) = q.get_mut(ev.entity) else {
         return;
@@ -94,10 +95,7 @@ fn on_wheel_sideways(
         return;
     };
     ev.propagate(false);
-    let dx = match ev.unit {
-        bevy::input::mouse::MouseScrollUnit::Line => d * 24.0,
-        bevy::input::mouse::MouseScrollUnit::Pixel => d,
-    };
+    let dx = scrolls.pixels(ev.unit, d, 0.0, 24.0).x;
     let max = (node.content_size().x - node.size().x).max(0.0) * node.inverse_scale_factor();
     let x = (pos.x - dx).clamp(0.0, max);
     if pos.x != x {

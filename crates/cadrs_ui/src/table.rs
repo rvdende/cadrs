@@ -31,7 +31,7 @@
 use std::borrow::Cow;
 
 use bevy::ecs::spawn::SpawnWith;
-use bevy::input::mouse::{MouseScrollPixelsPerLine, MouseScrollUnit};
+use bevy::input::mouse::MouseScrollPixelsPerLine;
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
@@ -785,20 +785,18 @@ fn on_body_scroll(
     mut q: Query<(&ComputedNode, &mut ScrollPosition), With<TableBody>>,
     keys: Option<Res<ButtonInput<KeyCode>>>,
     pixels_per_line: Option<Res<MouseScrollPixelsPerLine>>,
+    scrolls: crate::gesture::Scrolls,
 ) {
     let Ok((node, mut pos)) = q.get_mut(ev.entity) else {
         return;
     };
     ev.propagate(false);
-    let k = match ev.unit {
-        MouseScrollUnit::Line => *pixels_per_line.as_deref().copied().unwrap_or_default(),
-        MouseScrollUnit::Pixel => 1.0,
-    };
-    let mut d = Vec2::new(ev.x, ev.y) * k;
+    let s = node.inverse_scale_factor();
+    let line = *pixels_per_line.as_deref().copied().unwrap_or_default();
+    let mut d = scrolls.pixels(ev.unit, ev.x, ev.y, line);
     if keys.is_some_and(|k| k.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])) {
         d = Vec2::new(d.y, d.x);
     }
-    let s = node.inverse_scale_factor();
     let max = ((node.content_size() - node.size()) * s).max(Vec2::ZERO);
     pos.x = (pos.x - d.x).clamp(0.0, max.x);
     pos.y = (pos.y - d.y).clamp(0.0, max.y);

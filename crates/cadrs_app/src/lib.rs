@@ -56,6 +56,7 @@ pub mod frame_stats;
 pub mod frame_ui;
 pub mod gallery;
 pub mod gear_ui;
+pub mod gestures;
 pub mod github;
 pub mod ground_grid;
 pub mod help;
@@ -1107,6 +1108,7 @@ impl Plugin for CadrsAppPlugin {
                 tab_preview::TabPreviewPlugin,
                 analysis::AnalysisPlugin,
                 preferences_ui::PreferencesPlugin,
+                gestures::GesturesPlugin,
                 manipulator::ManipulatorPlugin,
             ))
             .add_plugins((
