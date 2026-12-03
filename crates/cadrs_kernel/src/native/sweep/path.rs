@@ -481,12 +481,24 @@ fn sweep_spine(
                 let v = seg.start();
                 let end = place;
                 place = move_plane(&place, &least_turn(&d1, &d2, &v));
+                // An arc about the corner's axis, beside it: its centre.
+                let axis = d1.cross(&d2);
+                let centre = |g: &Seg| match &g.c {
+                    Curve::Circle { c, x, y, .. }
+                        if x.cross(y).cross(&axis).norm() <= 1e-9 * axis.norm() =>
+                    {
+                        Some(*c)
+                    }
+                    _ => None,
+                };
                 pending = Some(Corner {
                     v,
                     d1,
                     d2,
                     end,
                     start: place,
+                    before: centre(&spine[si - 1]),
+                    after: centre(seg),
                 });
             }
         }
@@ -858,7 +870,89 @@ pub(crate) fn sweep_law_tagged(
         SweepCorners::Mitre => Join::Mitre,
         SweepCorners::Round => Join::Round,
     };
+    // By Onshape's rules a sheet round a sharp corner of its path is joined there as a solid
+    // is (the others leave its pieces apart there).
+    if !solid
+        && tol::rules() == tol::KernelRules::Onshape
+        && spec.control == SweepControl::None
+        && faces.is_empty()
+    {
+        let breaks = |a: &Seg, b: &Seg| a.dir(1.0).dot(&b.dir(0.0)) < 1.0 - tol::ANGULAR;
+        let cornered = sp.iter().any(|(spine, _)| {
+            spine.windows(2).any(|w| breaks(&w[0], &w[1]))
+                || (closed
+                    && matches!((spine.last(), spine.first()), (Some(a), Some(b)) if breaks(a, b)))
+        });
+        if cornered && let Some(t) = cornered_sheet(k, profile, spec) {
+            return Ok(t);
+        }
+    }
     sweep_spines(&faces, &chains, plane, sp, spec.control, join, solid)
+}
+
+/// The source given to the chord that closes an open chain in [`cornered_sheet`].
+const CHORD: u64 = u64::MAX - 0x5eed;
+
+/// A sheet swept round sharp corners of its path: each open chain of the profile closed by a
+/// chord sweeps a solid, joined at the corners as [`SweepSpec::corners`] says, and the sheet is
+/// that solid's faces the chain's own curves swept (not the chord's, not the end caps). None
+/// when a chain is closed or the closed profile doesn't sweep (the chord crosses the chain):
+/// the pieces are then left unjoined, as before.
+fn cornered_sheet(k: &mut NativeKernel, profile: &Profile, spec: &SweepSpec) -> Option<Tagged> {
+    let mut regions = Vec::with_capacity(profile.chains.len());
+    for (i, ch) in profile.chains.iter().enumerate() {
+        let (a, b) = (ch.curves.first()?.start(), ch.curves.last()?.end());
+        if (a - b).norm() < tol::point() {
+            return None;
+        }
+        let mut curves = ch.curves.clone();
+        curves.push(Curve2::Line {
+            a: b,
+            b: a,
+            source: Some(CHORD),
+        });
+        regions.push(Region {
+            outer: Loop { curves },
+            holes: Vec::new(),
+            source: Some(ch.source.unwrap_or((profile.regions.len() + i) as u64)),
+        });
+    }
+    let closed = Profile::new(profile.plane, regions);
+    let solid = SweepSpec {
+        body: BodyKind::Solid,
+        ..spec.clone()
+    };
+    let t = match sweep_law_tagged(k, &closed, &solid, &SweepLaw::default(), &[], None) {
+        Ok(t) => t,
+        Err(e) => {
+            if crate::native::env_flag!("CADRS_SWEEP_DEBUG") {
+                eprintln!("sweep: the sheet's corners could not be joined: {e}");
+            }
+            return None;
+        }
+    };
+    let keep: Vec<usize> = (0..t.body.faces.len())
+        .filter(|&f| {
+            let tags = &t.tags[f];
+            tags.iter()
+                .any(|o| matches!(o, Origin::ProfileCurve { .. }))
+                && !tags.iter().any(|o| {
+                    matches!(
+                        o,
+                        Origin::ProfileCurve { curve: CHORD, .. }
+                            | Origin::StartCap { .. }
+                            | Origin::EndCap { .. }
+                    )
+                })
+        })
+        .collect();
+    if keep.is_empty() {
+        return None;
+    }
+    Some(Tagged {
+        body: crate::native::kernel::subset(&t.body, &keep, false),
+        tags: keep.iter().map(|&f| t.tags[f].clone()).collect(),
+    })
 }
 
 /// A piece swept: its run, the plane it starts at, the piece and the plane it ends at.

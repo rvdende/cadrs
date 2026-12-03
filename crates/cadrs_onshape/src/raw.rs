@@ -94,11 +94,7 @@ pub fn derived_sources(doc: &RawDocument) -> Vec<String> {
             if f["featureType"].as_str() != Some("importDerived") {
                 continue;
             }
-            let ns = f["parameters"]
-                .as_array()
-                .and_then(|ps| ps.iter().find(|p| p["parameterId"] == "partStudio"))
-                .and_then(|p| p["namespace"].as_str())
-                .unwrap_or_default();
+            let ns = crate::features::derived_namespace(&f).unwrap_or_default();
             for part in ns.split("::") {
                 if let Some(d) = part.strip_prefix('d')
                     && d != doc.id

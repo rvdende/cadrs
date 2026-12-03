@@ -319,7 +319,7 @@ fn same_doc_sources(el: &RawElement) -> Vec<String> {
         .iter()
         .filter(|f| f["featureType"].as_str() == Some("importDerived"))
         .filter_map(|f| {
-            let ns = crate::sketch::param(f, "partStudio")?["namespace"].as_str()?;
+            let ns = crate::features::derived_namespace(f)?;
             match crate::features::namespace_ref(ns) {
                 (None, Some(e)) => Some(e),
                 _ => None,
@@ -339,7 +339,7 @@ fn derive_order(
             .iter()
             .filter(|f| f["featureType"].as_str() == Some("importDerived"))
             .filter_map(|f| {
-                let ns = crate::sketch::param(f, "partStudio")?["namespace"].as_str()?;
+                let ns = crate::features::derived_namespace(f)?;
                 match crate::features::namespace_ref(ns) {
                     (None, Some(e)) => Some(e),
                     _ => None,

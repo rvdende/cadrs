@@ -24,6 +24,9 @@ use cadrs_core::Store;
 use cadrs_onshape::{query, raw};
 
 fn main() -> ExitCode {
+    // Onshape's documents are rebuilt by Onshape's rules (its tolerances, and where its
+    // features differ from cadrs's own, its way).
+    cadrs_kernel::native::tol::use_rules(cadrs_kernel::native::tol::KernelRules::Onshape);
     // An import builds a Derived feature's source tab long before the feature: keep every
     // output the cache has room for, not only those of the last few rebuilds.
     cadrs_core::rebuild::keep_unused_for(u64::MAX);
