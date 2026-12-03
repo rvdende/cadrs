@@ -2978,6 +2978,7 @@ drawing-dim-model-sketch-dimension = La quota in { $feature }
 drawing-dim-model-extrude-depth = La profondità di { $feature }
 drawing-dim-model-changed = { $name } impostata a { $value }
 drawing-dim-model-invalid = Digitare una misura maggiore di zero
+drawing-dim-model-not-a-size = Digita una misura, come 12, 12 mm o 0.5 in
 drawing-dim-model-variable = La misura viene da { $variable }: cambiare la variabile nel Part Studio
 drawing-dim-model-ambiguous = Più di un valore in { $names } determina questa misura: cambiarla nel Part Studio
 drawing-dim-model-not-found = Nessuna quota di schizzo o profondità di estrusione nel Part Studio determina questa misura

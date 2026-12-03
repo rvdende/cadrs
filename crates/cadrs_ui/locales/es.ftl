@@ -2978,6 +2978,7 @@ drawing-dim-model-sketch-dimension = La cota de { $feature }
 drawing-dim-model-extrude-depth = La profundidad de { $feature }
 drawing-dim-model-changed = { $name } cambiada a { $value }
 drawing-dim-model-invalid = Escriba un tamaño mayor que cero
+drawing-dim-model-not-a-size = Escribe un tamaño, como 12, 12 mm o 0.5 in
 drawing-dim-model-variable = Su tamaño viene de { $variable }: cambie la variable en el Part Studio
 drawing-dim-model-ambiguous = Más de un valor de { $names } define este tamaño: cámbielo en el Part Studio
 drawing-dim-model-not-found = Ninguna cota de croquis ni profundidad de extrusión del Part Studio define este tamaño

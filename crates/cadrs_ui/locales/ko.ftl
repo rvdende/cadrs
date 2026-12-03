@@ -2978,6 +2978,7 @@ drawing-dim-model-sketch-dimension = { $feature }의 치수
 drawing-dim-model-extrude-depth = { $feature }의 깊이
 drawing-dim-model-changed = { $name }을(를) { $value }(으)로 설정함
 drawing-dim-model-invalid = 0보다 큰 크기를 입력하세요
+drawing-dim-model-not-a-size = 12, 12 mm 또는 0.5 in처럼 크기를 입력하세요
 drawing-dim-model-variable = 이 크기는 { $variable }에서 옵니다: 파트 스튜디오에서 변수를 변경하세요
 drawing-dim-model-ambiguous = { $names }의 값 여러 개가 이 크기를 정합니다: 파트 스튜디오에서 변경하세요
 drawing-dim-model-not-found = 파트 스튜디오에 이 크기를 정하는 스케치 치수나 돌출 깊이가 없습니다

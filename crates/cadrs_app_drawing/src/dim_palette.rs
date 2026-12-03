@@ -621,12 +621,23 @@ fn model_faces(d: &cadrs_drawing::annotation::Dimension) -> Vec<cadrs_kernel::na
 /// (`cadrs_core::drawing_drive`, one undo step in the Part Studio) and the drawing updates.
 /// When the model can't be changed from it, a toast says why.
 fn drive_model(world: &mut World, text: &str) {
-    use cadrs_core::drawing_drive::{self as drive, Lookup, Measured};
     let Some((view, a)) = selected_dimension(world) else {
         return;
     };
+    // Nothing changed (refused, or the size it already has): the field shows the model's
+    // size again, not what was typed.
+    if !drive_model_to(world, view, &a, text)
+        && let Some(v) = model_value(world, view, &a)
+    {
+        cadrs_ui::input::set_field_text(world, "dim-palette-model-field", &v);
+    }
+}
+
+/// Changes the part so dimension `a` of `view` measures `text`; whether it did.
+fn drive_model_to(world: &mut World, view: ViewId, a: &Annotation, text: &str) -> bool {
+    use cadrs_core::drawing_drive::{self as drive, Lookup, Measured};
     let AnnotationKind::Dimension(dim) = &a.kind else {
-        return;
+        return false;
     };
     let toast = |world: &mut World, text: String| {
         let theme = world.resource::<Theme>().clone();
@@ -641,7 +652,7 @@ fn drive_model(world: &mut World, text: &str) {
         .is_some_and(|ws| ws.stale.contains(&view))
     {
         toast(world, tr("drawing-dim-model-stale"));
-        return;
+        return false;
     }
     // A configured copy's sizes are its configuration's: changed in the Configuration panel.
     if world.get_resource::<ActiveDocument>().is_some_and(|doc| {
@@ -656,7 +667,7 @@ fn drive_model(world: &mut World, text: &str) {
             })
     }) {
         toast(world, tr("drawing-dim-model-configured"));
-        return;
+        return false;
     }
     let found = (|| {
         let doc = world.get_resource::<ActiveDocument>()?;
@@ -670,31 +681,42 @@ fn drive_model(world: &mut World, text: &str) {
             ValueKind::Angle => Measured::Angle,
             ValueKind::Length => Measured::Length,
         };
-        let typed = if kind == Measured::Angle {
-            text.trim().trim_end_matches('°').trim().parse::<f64>().ok()
-        } else {
-            let t = text.trim();
-            // A bare number is in the drawing's units; one with a unit is that unit.
-            match t.parse::<f64>() {
-                Ok(n) => Some(n * d.style.units.mm()),
-                Err(_) => super::view_kind_tools::parse_mm(t),
+        let parse = |text: &str| {
+            if kind == Measured::Angle {
+                text.trim().trim_end_matches('°').trim().parse::<f64>().ok()
+            } else {
+                let t = text.trim();
+                // A bare number is in the drawing's units; one with a unit is that unit.
+                match t.parse::<f64>() {
+                    Ok(n) => Some(n * d.style.units.mm()),
+                    Err(_) => super::view_kind_tools::parse_mm(t),
+                }
             }
-        }?;
+        };
+        let typed = parse(text);
+        // The size as the field shows it (rounded to the drawing's precision): typing that
+        // back changes nothing, though it differs from the exact size in the last digits.
+        let shown = parse(&value_text(m.value, m.kind, &d.style));
         let element = cadrs_core::ElementId(v.reference.element);
         let lookup = drive::find(&doc.doc, element, &model_faces(dim), kind, m.value);
-        Some((lookup, typed, m.value, kind, d.style.clone()))
+        Some((lookup, typed, shown, m.value, kind, d.style.clone()))
     })();
-    let Some((lookup, typed, measured, kind, style)) = found else {
-        toast(world, tr("drawing-dim-model-invalid"));
-        return;
+    let Some((lookup, typed, shown, measured, kind, style)) = found else {
+        toast(world, tr("drawing-dim-model-not-found"));
+        return false;
+    };
+    let Some(typed) = typed else {
+        toast(world, tr("drawing-dim-model-not-a-size"));
+        return false;
     };
     let positive = typed > 0.0 || (kind == Measured::Angle && typed != 0.0);
     if !positive || !typed.is_finite() {
         toast(world, tr("drawing-dim-model-invalid"));
-        return;
+        return false;
     }
-    if (typed - measured).abs() < 1e-9 {
-        return;
+    let same = |x: f64| (typed - x).abs() <= 1e-9 * x.abs().max(1.0);
+    if same(measured) || shown.is_some_and(same) {
+        return false;
     }
     let (driver, name) = match lookup {
         Lookup::Found(d, feature) => {
@@ -709,7 +731,7 @@ fn drive_model(world: &mut World, text: &str) {
                 world,
                 tr_with("drawing-dim-model-variable", &[("variable", &v)]),
             );
-            return;
+            return false;
         }
         Lookup::Ambiguous(names) => {
             toast(
@@ -719,16 +741,16 @@ fn drive_model(world: &mut World, text: &str) {
                     &[("names", &names.join(", "))],
                 ),
             );
-            return;
+            return false;
         }
         Lookup::NotFound => {
             toast(world, tr("drawing-dim-model-not-found"));
-            return;
+            return false;
         }
     };
     let result = {
         let Some(mut doc) = world.get_resource_mut::<ActiveDocument>() else {
-            return;
+            return false;
         };
         match drive::command(&doc.doc, driver, typed) {
             Some(cmd) => doc.execute(cmd.as_ref()).map_err(|e| e.to_string()),
@@ -758,10 +780,12 @@ fn drive_model(world: &mut World, text: &str) {
             world
                 .resource_mut::<super::update::Workspace>()
                 .update_when_stale = Some(view);
+            true
         }
         Err(e) => {
             warn!("cannot drive the model from the drawing: {e}");
             toast(world, tr("drawing-dim-model-not-found"));
+            false
         }
     }
 }

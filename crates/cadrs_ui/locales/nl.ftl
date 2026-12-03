@@ -2978,6 +2978,7 @@ drawing-dim-model-sketch-dimension = De maat in { $feature }
 drawing-dim-model-extrude-depth = De diepte van { $feature }
 drawing-dim-model-changed = { $name } ingesteld op { $value }
 drawing-dim-model-invalid = Typ een maat groter dan nul
+drawing-dim-model-not-a-size = Typ een maat, zoals 12, 12 mm of 0.5 in
 drawing-dim-model-variable = De maat komt van { $variable }: wijzig de variabele in de Part Studio
 drawing-dim-model-ambiguous = Meer dan één waarde in { $names } bepaalt deze maat: wijzig haar in de Part Studio
 drawing-dim-model-not-found = Geen schetsmaat of extrusiediepte in de Part Studio bepaalt deze maat
