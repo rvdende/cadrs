@@ -1669,7 +1669,7 @@ pub fn copy_of(doc: &Document, element: ElementId) -> Option<(ElementId, ConfigV
 }
 
 /// The value of configuration input `name` (any case) for `element` as a property shows it
-/// (#494: `{Size}` in a Description): a List's row name, a Checkbox's "Yes" or "No", a Value's
+/// (#494: `{Size}` in a Description): a List's row name, a checked Checkbox's name (nothing unchecked), a Value's
 /// number without its unit (`40`, so `M{Size}x{Length}` reads `M8x40`). A configured copy's
 /// values, else the studio's active ones; `None` without such an input.
 pub fn input_text(doc: &Document, element: ElementId, name: &str) -> Option<String> {
@@ -1689,7 +1689,15 @@ pub fn input_text(doc: &Document, element: ElementId, name: &str) -> Option<Stri
     Some(
         match (input.resolve_value(values.get(input.id)), &input.kind) {
             (Resolved::Row(i), InputKind::List { rows, .. }) => rows.get(i)?.name.clone(),
-            (Resolved::Checked(b), _) => if b { "Yes" } else { "No" }.to_string(),
+            // A checked box reads as its name ("{Chamfered}" → "Chamfered"), an unchecked one as
+            // nothing, so a combined value needs no word in any one language.
+            (Resolved::Checked(b), _) => {
+                if b {
+                    input.name.clone()
+                } else {
+                    String::new()
+                }
+            }
             (Resolved::Number(x), _) => {
                 let s = format!("{x:.6}");
                 s.trim_end_matches('0').trim_end_matches('.').to_string()

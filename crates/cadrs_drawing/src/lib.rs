@@ -355,6 +355,26 @@ impl Drawing {
             .collect()
     }
 
+    /// The views made from `id`, and from those, down the tree (not `id` itself): what follows
+    /// it when its arrangement changes (#267).
+    pub fn descendants(&self, id: ViewId) -> Vec<ViewId> {
+        let mut out: Vec<ViewId> = Vec::new();
+        let mut k = 0;
+        let mut next = self.children(id);
+        loop {
+            for c in next {
+                if c != id && !out.contains(&c) {
+                    out.push(c);
+                }
+            }
+            let Some(&from) = out.get(k) else {
+                return out;
+            };
+            k += 1;
+            next = self.children(from);
+        }
+    }
+
     /// The scale a view shows at: its own, or its parent's when inherited (D4.7); a view
     /// without a parent that inherits its scale follows its sheet's (#330).
     pub fn effective_scale(&self, id: ViewId) -> Option<Scale> {
@@ -1036,6 +1056,34 @@ mod tests {
         assert_eq!(d.style.precision, 2);
         assert_eq!(d.units, DrawingUnits::Millimeter);
         assert_eq!(d.projection, Projection::First);
+    }
+
+    #[test]
+    fn a_view_s_descendants_are_its_projections_and_theirs() {
+        use crate::view::{Placement, projected_view};
+        let mut d = ansi_a();
+        let sheet = d.sheets[0].id;
+        let part = ObjectRef {
+            element: Uuid::from_u128(7),
+            part: None,
+        };
+        let front = View::base(part, NamedView::Front, Scale::new(1, 2), [80.0, 60.0]);
+        let proj = |p: &View, at: [f64; 2], dir: [f64; 2]| {
+            projected_view(p, Placement::Ortho(dir), Projection::Third, at, None)
+        };
+        let right = proj(&front, [170.0, 60.0], [1.0, 0.0]);
+        let right_top = proj(&right, [170.0, 150.0], [0.0, 1.0]);
+        let other = View::base(part, NamedView::Top, Scale::new(1, 2), [220.0, 150.0]);
+        for v in [&front, &right, &right_top, &other] {
+            d.apply(&DrawingOp::InsertView {
+                sheet,
+                view: v.clone(),
+            })
+            .unwrap();
+        }
+        assert_eq!(d.descendants(front.id), vec![right.id, right_top.id]);
+        assert_eq!(d.descendants(right.id), vec![right_top.id]);
+        assert!(d.descendants(other.id).is_empty());
     }
 
     #[test]

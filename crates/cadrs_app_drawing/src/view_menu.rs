@@ -852,9 +852,35 @@ fn apply_view_properties(world: &mut World) {
         .and_then(|i| dialog.arrangements.get(i).copied())
         && find_view(world, dialog.view).is_some_and(|(_, v)| v.arrangement != a)
     {
-        set_view(world, dialog.view, "Edit view arrangement", |v| {
-            v.arrangement = a;
-        });
+        // The views projected from it (and from those) show the same arrangement, as they
+        // took it when they were made: one undo step.
+        let ops: Vec<DrawingOp> = world
+            .get_resource::<ActiveDocument>()
+            .and_then(|doc| active_drawing(doc))
+            .map(|(_, d)| {
+                let mut ids = d.descendants(dialog.view);
+                ids.push(dialog.view);
+                d.sheets
+                    .iter()
+                    .flat_map(|s| &s.views)
+                    .filter(|v| ids.contains(&v.id) && v.arrangement != a)
+                    .map(|v| DrawingOp::SetView {
+                        view: View {
+                            arrangement: a,
+                            ..v.clone()
+                        },
+                        label: "Edit view arrangement".into(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        edit_drawing(
+            world,
+            DrawingOp::Batch {
+                ops,
+                label: "Edit view arrangement".into(),
+            },
+        );
     }
     super::flat_views::apply_properties(world, dialog.view);
     if let (Some(sheet), Some((from, _))) = (sheet, find_view(world, dialog.view)) {

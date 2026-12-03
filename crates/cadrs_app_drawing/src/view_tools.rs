@@ -203,8 +203,8 @@ pub struct InsertViewState {
     pub configs: Vec<(ElementId, cadrs_core::configuration::ConfigValues)>,
     /// A scale was picked or typed: the card no longer fits the view to an empty sheet (#330).
     pub scale_chosen: bool,
-    /// The reference the scale was last fitted to an empty sheet for.
-    pub fitted_for: Option<ObjectRef>,
+    /// The reference and configuration (as text) the scale was last fitted for.
+    pub fitted_for: Option<(ObjectRef, String)>,
     /// Each assembly's exploded views and named positions, and the one the view is to show
     /// (`None`: as assembled, #267).
     pub arrangements: Vec<(ElementId, Vec<(Arrangement, String)>)>,
@@ -1877,8 +1877,14 @@ fn fit_insert_scale(
         || insert.scale_chosen
         || insert.flat
         || insert.reference.is_none()
-        || insert.fitted_for == insert.reference
     {
+        return;
+    }
+    // Refitted when another reference or configuration is picked.
+    let key = insert
+        .reference
+        .map(|r| (r, format!("{:?}", insert.instance_configuration())));
+    if insert.fitted_for == key {
         return;
     }
     let Some(doc) = doc else {
@@ -1893,7 +1899,7 @@ fn fit_insert_scale(
     let Some(r) = insert.reference else {
         return;
     };
-    insert.fitted_for = Some(r);
+    insert.fitted_for = key;
     if !sheet.views.is_empty() {
         return;
     }

@@ -21,6 +21,11 @@ struct Plate {
 }
 
 fn plate() -> Plate {
+    plate_of(30.0, 20.0, false)
+}
+
+/// A `w` × `h` plate on Top, extruded 10, its width dimensioned (and its height too).
+fn plate_of(w: f64, h: f64, height_too: bool) -> Plate {
     let mut doc = Document::empty("Drive");
     let e = Element::part_studio("Part Studio 1");
     let el = e.id;
@@ -41,9 +46,9 @@ fn plate() -> Plate {
             op: SketchOp::AddPolyline {
                 points: vec![
                     Vec2::new(0.0, 0.0),
-                    Vec2::new(30.0, 0.0),
-                    Vec2::new(30.0, 20.0),
-                    Vec2::new(0.0, 20.0),
+                    Vec2::new(w, 0.0),
+                    Vec2::new(w, h),
+                    Vec2::new(0.0, h),
                 ],
                 closed: true,
                 construction: false,
@@ -70,18 +75,37 @@ fn plate() -> Plate {
             element: el,
             feature: sketch,
             op: SketchOp::SetDimension {
-                dimension: Dimension::new(DimensionKind::Horizontal { a, b }, 30.0, -5.0),
+                dimension: Dimension::new(DimensionKind::Horizontal { a, b }, w, -5.0),
                 moves: vec![],
                 radii: vec![],
             },
         })
         .unwrap();
+        if height_too {
+            // The left side's ends: its length is the plate's height.
+            let (a, b) = g
+                .curves
+                .keys()
+                .filter_map(|c| g.curve_ends(c))
+                .find(|(a, b)| g.pos(*a).x.abs() < 1e-9 && g.pos(*b).x.abs() < 1e-9)
+                .unwrap();
+            s.run(&EditSketch {
+                element: el,
+                feature: sketch,
+                op: SketchOp::SetDimension {
+                    dimension: Dimension::new(DimensionKind::Vertical { a, b }, h, -5.0),
+                    moves: vec![],
+                    radii: vec![],
+                },
+            })
+            .unwrap();
+        }
         bracket::extrude(
             &mut s,
             el,
             sketch,
             FeatureId::new(),
-            &[Vec2::new(15.0, 10.0)],
+            &[Vec2::new(w / 2.0, h / 2.0)],
             |e| {
                 e.depth = 10.0;
                 e.depth_expr = "10 mm".into();
@@ -172,4 +196,29 @@ fn a_thickness_measured_between_the_caps_is_the_extrude_depth_and_typing_it_chan
         drive::find(&p.doc, p.el, &ends, Measured::Length, 42.0),
         Lookup::Found(driver, "Sketch 1".into())
     );
+}
+
+#[test]
+fn a_square_s_width_is_its_width_dimension_not_its_height() {
+    let p = plate_of(40.0, 40.0, true);
+    let ends = faces_across(&p, 0);
+    let Lookup::Found(Driver::SketchDimension { id, .. }, _) =
+        drive::find(&p.doc, p.el, &ends, Measured::Length, 40.0)
+    else {
+        panic!(
+            "the width is found: {:?}",
+            drive::find(&p.doc, p.el, &ends, Measured::Length, 40.0)
+        );
+    };
+    let g = &p
+        .doc
+        .element(p.el)
+        .and_then(|e| e.feature(p.sketch))
+        .and_then(|f| f.sketch())
+        .unwrap()
+        .geometry;
+    assert!(matches!(
+        g.dimensions[id].kind,
+        DimensionKind::Horizontal { .. }
+    ));
 }

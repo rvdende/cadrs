@@ -263,7 +263,10 @@ or `0.5 in` give their own.
 cadrs looks for the value in the features that made the measured edges: a dimension of the
 sketch they were extruded or revolved from, or a Blind extrude's depth. When none has that size,
 when two could have made it, or when it comes from a variable (`#width`), nothing changes and a
-message says why: change it in the Part Studio then.
+message says why: change it in the Part Studio then. A dimension that runs between both of the
+measured faces wins over one that only ends on one of them, so a square's width changes its
+width dimension, not its height. A view that is out of date with the Part Studio must be updated
+first, and a view of a configuration is changed in the Part Studio's Configuration panel.
 
 ## Hole callout
 

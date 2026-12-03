@@ -1264,12 +1264,21 @@ pub fn insert_cut_list(w: &mut World) {
     let found = w.get_resource::<ActiveDocument>().and_then(|doc| {
         let (id, d) = active_drawing(doc)?;
         let sheet = d.sheets.get(w.resource::<DrawingUi>().sheet_index(id, d))?;
-        let data = sheet
+        // The sheet's own Part Studios only (each once): another studio's frame is not this
+        // drawing's.
+        let mut studios: Vec<ElementId> = Vec::new();
+        for r in sheet
             .reference
             .into_iter()
             .chain(sheet.views.iter().map(|v| v.reference))
-            .map(|r| ElementId(r.element))
-            .chain(doc.doc.elements.iter().map(|e| e.id))
+        {
+            let e = ElementId(r.element);
+            if !studios.contains(&e) {
+                studios.push(e);
+            }
+        }
+        let data = studios
+            .into_iter()
             .find_map(|e| cadrs_core::drawing_source::live_cut_list(&doc.doc, e));
         let f = cadrs_drawing::standard::frame(sheet.format).inner;
         let t = data.map(|data| {

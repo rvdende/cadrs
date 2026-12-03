@@ -634,6 +634,30 @@ fn drive_model(world: &mut World, text: &str) {
         cadrs_ui::show_toast(&mut commands, &theme, text);
         world.flush();
     };
+    // A view out of date measures the part as it was: what it measures may no longer be the
+    // dimension it would find. Update first.
+    if world
+        .get_resource::<super::update::Workspace>()
+        .is_some_and(|ws| ws.stale.contains(&view))
+    {
+        toast(world, tr("drawing-dim-model-stale"));
+        return;
+    }
+    // A configured copy's sizes are its configuration's: changed in the Configuration panel.
+    if world.get_resource::<ActiveDocument>().is_some_and(|doc| {
+        active_drawing(doc)
+            .and_then(|(_, d)| d.view(view))
+            .is_some_and(|(_, v)| {
+                cadrs_core::configuration::copy_of(
+                    &doc.doc,
+                    cadrs_core::ElementId(v.reference.element),
+                )
+                .is_some()
+            })
+    }) {
+        toast(world, tr("drawing-dim-model-configured"));
+        return;
+    }
     let found = (|| {
         let doc = world.get_resource::<ActiveDocument>()?;
         let (_, d) = active_drawing(doc)?;

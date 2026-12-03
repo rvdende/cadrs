@@ -4432,6 +4432,8 @@ drawing-dim-model-invalid = Type a size greater than zero
 drawing-dim-model-variable = Its size comes from { $variable }: change the variable in the Part Studio
 drawing-dim-model-ambiguous = More than one value in { $names } makes this size: change it in the Part Studio
 drawing-dim-model-not-found = No sketch dimension or extrude depth in the Part Studio makes this size
+drawing-dim-model-stale = This view is out of date: update the drawing, then type the size
+drawing-dim-model-configured = This view shows a configuration: change its sizes in the Part Studio's Configuration panel
 drawing-dim-prefix = Prefix
 # Text after a dimension's value.
 drawing-dim-suffix = Suffix

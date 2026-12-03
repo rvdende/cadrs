@@ -111,7 +111,10 @@ pub fn threads_of(
         // This hole alone, with the sketches its points are on.
         let only: Vec<Feature> = features
             .iter()
-            .filter(|g| g.hole().is_none() || g.id == f.id)
+            // (Cosmetic Thread features are added once, below.)
+            .filter(|g| {
+                (g.hole().is_none() && !matches!(g.kind, FeatureKind::Thread(_))) || g.id == f.id
+            })
             .cloned()
             .collect();
         for t in cadrs_core::views::threads(parts, &only) {

@@ -320,7 +320,8 @@ input's name in braces. A Description of `M{Size}x{Length}-A4` reads `M8x40-A4` 
 configured as size 8, length 40, and each configuration of the part reads its own, in the BOM,
 the drawing's BOM table and the title block alike, so a configured fastener needs no per
 configuration column. `{Part number} {Material}` names properties (any case). A name that is
-neither stays as typed, `{{` and `}}` write braces, and the Properties dialog shows the value as
+neither stays as typed, a checked Checkbox reads as its name (unchecked, nothing), a Value input
+as its number in mm, `{{` and `}}` write braces, and the Properties dialog shows the value as
 typed so it can be edited.
 
 **Save** writes every changed value as one undo step. Parts have the same dialog: right-click an

@@ -8,7 +8,9 @@
 //! sheet may be a radius in the sketch), and one whose curves made the measured faces is
 //! preferred to one that only shares a sketch with them. When two candidates are as likely, or
 //! the value comes from a variable, nothing is changed and the caller says why: a guess that
-//! edits the wrong dimension is worse than none.
+//! edits the wrong dimension is worse than none. A dimension that reaches every measured
+//! face's curve (a width between the two sides it measures) wins over one that reaches only
+//! some (a square's height, which ends on one of those sides).
 //!
 //! [`command`] is the edit (one undo step, as if the dimension had been typed in its sketch or
 //! the extrude's dialog), so the studio rebuilds and the drawing's Update shows the new size.
@@ -84,7 +86,7 @@ pub fn find(
     for op in &ops {
         let Some(f) = feature(*op) else { continue };
         // The sketch curves that swept the measured faces of this feature.
-        let swept: Vec<u64> = faces
+        let mut swept: Vec<u64> = faces
             .iter()
             .filter(|n| n.op == op.0)
             .filter_map(|n| match n.origin {
@@ -92,6 +94,8 @@ pub fn find(
                 _ => None,
             })
             .collect();
+        swept.sort();
+        swept.dedup();
         for s in f.input_sketches() {
             let Some(sk) = feature(s) else { continue };
             let FeatureKind::Sketch(k) = &sk.kind else {
@@ -110,7 +114,17 @@ pub fn find(
                 for p in d.kind.points() {
                     curves.extend(g.curves.keys().filter(|c| g.curve_points(*c).contains(&p)));
                 }
-                let made = curves.iter().any(|c| swept.contains(&c.data().as_ffi()));
+                // How many of the measured faces' curves it reaches: a width reaches both
+                // sides it is measured between, a square's height only one of them.
+                let reached = swept
+                    .iter()
+                    .filter(|w| curves.iter().any(|c| c.data().as_ffi() == **w))
+                    .count();
+                let score = match reached {
+                    0 => 10,
+                    n if n == swept.len() => 30,
+                    _ => 20,
+                };
                 let driver = Driver::SketchDimension {
                     element,
                     sketch: s,
@@ -121,7 +135,7 @@ pub fn find(
                     .expression(id)
                     .filter(|e| cadrs_sketch::units::names_variable(e))
                     .map(str::to_string);
-                found.push((if made { 3 } else { 2 }, driver, sk.name.clone(), variable));
+                found.push((score, driver, sk.name.clone(), variable));
             }
         }
         if let FeatureKind::Extrude(x) = &f.kind
@@ -137,7 +151,7 @@ pub fn find(
                 .count();
             let variable = x.depth_expr.contains('#').then(|| x.depth_expr.clone());
             found.push((
-                if caps >= 2 { 4 } else { 1 },
+                if caps >= 2 { 40 } else { 5 },
                 Driver::ExtrudeDepth {
                     element,
                     feature: f.id,
