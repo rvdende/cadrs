@@ -311,6 +311,7 @@ pub(crate) fn run(world: &mut World, call: &Call) -> Result<Value, String> {
         Call::SetVariable(p) => crate::mcp_vars::set_variable(world, p),
         Call::DeleteVariable(p) => crate::mcp_vars::delete_variable(world, p),
         Call::AddVariableStudio(p) => crate::mcp_vars::add_variable_studio(world, p),
+        Call::ListFeatureTypes(p) => list_feature_types(p),
         Call::AddPartStudio(p) => add_part_studio(world, p),
         Call::AddAssembly(p) => add_assembly(world, p),
         Call::AddSketch(p) => add_sketch(world, p),
@@ -1840,58 +1841,301 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 }
 
 /// A feature type's defaults, for add_feature.
-fn template(kind: &str) -> Option<FeatureKind> {
-    use cadrs_core::{advanced, applied, draft, pattern, plane, surfacing, transform};
-    Some(
-        match kind.to_ascii_lowercase().replace([' ', '_'], "").as_str() {
-            "extrude" => FeatureKind::Extrude(ExtrudeFeature::default()),
-            "revolve" => FeatureKind::Revolve(Default::default()),
-            "fillet" => FeatureKind::Fillet(applied::FilletFeature::default()),
-            "chamfer" => FeatureKind::Chamfer(applied::ChamferFeature::default()),
-            "hole" => FeatureKind::Hole(applied::HoleFeature::default()),
-            "shell" => FeatureKind::Shell(applied::ShellFeature::default()),
-            "dome" => FeatureKind::Dome(applied::DomeFeature::default()),
-            "wrap" => FeatureKind::Wrap(cadrs_core::wrap::WrapFeature::default()),
-            "sketch3d" | "3dsketch" => {
-                FeatureKind::Sketch3d(cadrs_core::sketch3d::Sketch3dFeature::default())
-            }
-            "plane" => FeatureKind::Plane(plane::PlaneFeature::default()),
-            "sweep" => FeatureKind::Sweep(advanced::SweepFeature::default()),
-            "loft" => FeatureKind::Loft(advanced::LoftFeature::default()),
-            "split" => FeatureKind::Split(advanced::SplitFeature::default()),
-            "pattern" | "linearpattern" => {
-                FeatureKind::Pattern(pattern::PatternFeature::new(pattern::PatternKind::Linear))
-            }
-            "circularpattern" => {
-                FeatureKind::Pattern(pattern::PatternFeature::new(pattern::PatternKind::Circular))
-            }
-            "mirror" => FeatureKind::Mirror(pattern::MirrorFeature::default()),
-            "draft" => FeatureKind::Draft(draft::DraftFeature::default()),
-            "boolean" => FeatureKind::Boolean(Default::default()),
-            "deletepart" => FeatureKind::DeletePart(Default::default()),
-            "transform" => FeatureKind::Transform(transform::TransformFeature::default()),
-            "thicken" => FeatureKind::Thicken(surfacing::ThickenFeature::default()),
-            "helix" => FeatureKind::Helix(surfacing::HelixFeature::default()),
-            "enclose" => FeatureKind::Enclose(surfacing::EncloseFeature::default()),
-            "thread" => FeatureKind::Thread(cadrs_core::thread::ThreadFeature::default()),
-            "gear" => FeatureKind::Gear(cadrs_core::gear::GearFeature::default()),
-            "frame" => FeatureKind::Frame(cadrs_core::frame::FrameFeature::default()),
-            "frametrim" => FeatureKind::FrameTrim(cadrs_core::frame::FrameTrimFeature::default()),
-            "cutlist" => FeatureKind::CutList(cadrs_core::frame::CutListFeature::default()),
-            "deleteface" => {
-                FeatureKind::DirectEdit(cadrs_core::direct_edit::DirectEditFeature::default())
-            }
-            "simplify" => FeatureKind::DirectEdit(cadrs_core::direct_edit::DirectEditFeature {
-                kind: cadrs_core::direct_edit::DirectEditKind::Simplify,
+/// A feature type add_feature takes: its name, the other names it answers to, and its
+/// defaults (None: built from the params by hand, as a Variable's and an Image's are).
+pub(crate) struct FeatureType {
+    pub name: &'static str,
+    pub aliases: &'static [&'static str],
+    pub template: Option<fn() -> FeatureKind>,
+}
+
+const fn ty(
+    name: &'static str,
+    aliases: &'static [&'static str],
+    template: fn() -> FeatureKind,
+) -> FeatureType {
+    FeatureType {
+        name,
+        aliases,
+        template: Some(template),
+    }
+}
+
+/// Every type add_feature takes (sketches are add_sketch's), in the toolbar's order.
+pub(crate) const FEATURE_TYPES: &[FeatureType] = {
+    use cadrs_core::sheetmetal_features::SheetMetalFeature as Sm;
+    use cadrs_core::sheetmetal_tools::SheetMetalTool as Tool;
+    use cadrs_core::{
+        advanced, applied, direct_edit, draft, frame, pattern, plane, sheetmetal_features as smf,
+        sheetmetal_tools as smt, surfacing, transform,
+    };
+    use direct_edit::{DirectEditFeature, DirectEditKind};
+    use pattern::{PatternFeature, PatternKind};
+    &[
+        ty("Extrude", &[], || {
+            FeatureKind::Extrude(ExtrudeFeature::default())
+        }),
+        ty("Revolve", &[], || FeatureKind::Revolve(Default::default())),
+        ty("Sweep", &[], || {
+            FeatureKind::Sweep(advanced::SweepFeature::default())
+        }),
+        ty("Loft", &[], || {
+            FeatureKind::Loft(advanced::LoftFeature::default())
+        }),
+        ty("Thicken", &[], || {
+            FeatureKind::Thicken(surfacing::ThickenFeature::default())
+        }),
+        ty("Enclose", &[], || {
+            FeatureKind::Enclose(surfacing::EncloseFeature::default())
+        }),
+        ty("Sketch3d", &["3dsketch"], || {
+            FeatureKind::Sketch3d(cadrs_core::sketch3d::Sketch3dFeature::default())
+        }),
+        ty("Fillet", &[], || {
+            FeatureKind::Fillet(applied::FilletFeature::default())
+        }),
+        ty("Chamfer", &[], || {
+            FeatureKind::Chamfer(applied::ChamferFeature::default())
+        }),
+        ty("Draft", &[], || {
+            FeatureKind::Draft(draft::DraftFeature::default())
+        }),
+        ty("Shell", &[], || {
+            FeatureKind::Shell(applied::ShellFeature::default())
+        }),
+        ty("Dome", &[], || {
+            FeatureKind::Dome(applied::DomeFeature::default())
+        }),
+        ty("Wrap", &[], || {
+            FeatureKind::Wrap(cadrs_core::wrap::WrapFeature::default())
+        }),
+        ty("Hole", &[], || {
+            FeatureKind::Hole(applied::HoleFeature::default())
+        }),
+        ty("Thread", &[], || {
+            FeatureKind::Thread(cadrs_core::thread::ThreadFeature::default())
+        }),
+        ty("Gear", &[], || {
+            FeatureKind::Gear(cadrs_core::gear::GearFeature::default())
+        }),
+        ty("Frame", &[], || {
+            FeatureKind::Frame(frame::FrameFeature::default())
+        }),
+        ty("FrameTrim", &[], || {
+            FeatureKind::FrameTrim(frame::FrameTrimFeature::default())
+        }),
+        ty("CutList", &[], || {
+            FeatureKind::CutList(frame::CutListFeature::default())
+        }),
+        ty("DeleteFace", &[], || {
+            FeatureKind::DirectEdit(DirectEditFeature::default())
+        }),
+        ty("MoveFace", &[], || {
+            FeatureKind::DirectEdit(DirectEditFeature {
+                kind: DirectEditKind::MoveFace,
                 ..Default::default()
-            }),
-            "moveface" => FeatureKind::DirectEdit(cadrs_core::direct_edit::DirectEditFeature {
-                kind: cadrs_core::direct_edit::DirectEditKind::MoveFace,
+            })
+        }),
+        ty("Simplify", &[], || {
+            FeatureKind::DirectEdit(DirectEditFeature {
+                kind: DirectEditKind::Simplify,
                 ..Default::default()
-            }),
-            _ => return None,
+            })
+        }),
+        ty("Pattern", &["LinearPattern"], || {
+            FeatureKind::Pattern(PatternFeature::new(PatternKind::Linear))
+        }),
+        ty("CircularPattern", &[], || {
+            FeatureKind::Pattern(PatternFeature::new(PatternKind::Circular))
+        }),
+        ty("CurvePattern", &[], || {
+            FeatureKind::Pattern(PatternFeature::new(PatternKind::Curve))
+        }),
+        ty("Mirror", &[], || {
+            FeatureKind::Mirror(pattern::MirrorFeature::default())
+        }),
+        ty("Boolean", &[], || FeatureKind::Boolean(Default::default())),
+        ty("Split", &[], || {
+            FeatureKind::Split(advanced::SplitFeature::default())
+        }),
+        ty("Transform", &[], || {
+            FeatureKind::Transform(transform::TransformFeature::default())
+        }),
+        ty("DeletePart", &[], || {
+            FeatureKind::DeletePart(Default::default())
+        }),
+        ty("CompositePart", &["Composite"], || {
+            FeatureKind::Composite(transform::CompositeFeature::default())
+        }),
+        ty("Plane", &[], || {
+            FeatureKind::Plane(plane::PlaneFeature::default())
+        }),
+        ty("MateConnector", &[], || {
+            FeatureKind::MateConnector(cadrs_core::mate::MateConnectorFeature::default())
+        }),
+        ty("Helix", &[], || {
+            FeatureKind::Helix(surfacing::HelixFeature::default())
+        }),
+        ty("ProjectedCurve", &["ProjectCurve"], || {
+            FeatureKind::ProjectCurve(surfacing::ProjectCurveFeature::default())
+        }),
+        ty("FaceBlend", &[], || {
+            FeatureKind::FaceBlend(surfacing::FaceBlendFeature::default())
+        }),
+        ty("Fill", &[], || {
+            FeatureKind::Fill(surfacing::FillFeature::default())
+        }),
+        FeatureType {
+            name: "Variable",
+            aliases: &[],
+            template: None,
         },
-    )
+        FeatureType {
+            name: "Image",
+            aliases: &[],
+            template: None,
+        },
+        ty("Derived", &[], || FeatureKind::Derived(Box::default())),
+        ty("SheetMetalModel", &["SheetMetal"], || {
+            FeatureKind::SheetMetalModel(cadrs_core::sheetmetal::SheetMetalModelFeature::default())
+        }),
+        ty("Flange", &[], || {
+            FeatureKind::SheetMetal(Sm::Flange(smf::FlangeFeature::default()))
+        }),
+        ty("Hem", &[], || {
+            FeatureKind::SheetMetal(Sm::Hem(smf::HemFeature::default()))
+        }),
+        ty("MakeJoint", &[], || {
+            FeatureKind::SheetMetal(Sm::MakeJoint(smf::MakeJointFeature::default()))
+        }),
+        ty("Tab", &[], || {
+            FeatureKind::SheetMetalTool(Tool::Tab(smt::TabFeature::default()))
+        }),
+        ty("Bend", &[], || {
+            FeatureKind::SheetMetalTool(Tool::Bend(smt::BendFeature::default()))
+        }),
+        ty("Jog", &[], || {
+            FeatureKind::SheetMetalTool(Tool::Jog(smt::JogFeature::default()))
+        }),
+        ty("Corner", &[], || {
+            FeatureKind::SheetMetalTool(Tool::Corner(smt::CornerFeature::default()))
+        }),
+        ty("BendRelief", &[], || {
+            FeatureKind::SheetMetalTool(Tool::BendRelief(smt::BendReliefFeature::default()))
+        }),
+        ty("CornerBreak", &[], || {
+            FeatureKind::SheetMetalTool(Tool::CornerBreak(smt::CornerBreakFeature::default()))
+        }),
+        ty("ModifyJoint", &[], || {
+            FeatureKind::ModifyJoint(cadrs_core::sheetmetal_joint::ModifyJointFeature::default())
+        }),
+        ty("SheetMetalLoft", &[], || {
+            FeatureKind::SheetMetalLoft(
+                cadrs_core::sheetmetal_loft::SheetMetalLoftFeature::default(),
+            )
+        }),
+        ty("Form", &[], || {
+            FeatureKind::Form(cadrs_core::sheetmetal_form::FormFeature::default())
+        }),
+        ty("TagForm", &["Tag"], || {
+            FeatureKind::TagForm(cadrs_core::sheetmetal_form::TagFormFeature::default())
+        }),
+        ty("FlatExtrude", &[], || {
+            FeatureKind::FlatExtrude(cadrs_core::sheetmetal_flat::FlatExtrudeFeature::default())
+        }),
+        ty(
+            "FinishSheetMetal",
+            &["Finish", "FinishSheetMetalModel"],
+            || FeatureKind::SheetMetalTool(Tool::Finish(smt::FinishFeature::default())),
+        ),
+    ]
+};
+
+/// A type's fields with their defaults, as add_feature's `params` take them (under the enum
+/// tags, see [`innermost`]). Variable and Image are built from their params by hand, so theirs
+/// are written out here.
+fn type_defaults(t: &FeatureType) -> Value {
+    match (t.name, t.template) {
+        ("Variable", _) => json!({
+            "name": "", "expr": "0 mm", "var_type": "Length", "description": "",
+        }),
+        ("Image", _) => json!({
+            "file": "", "plane": "Top", "plane_feature": null, "center": [0.0, 0.0],
+            "width": null, "height": null, "dpi": null, "rotation": 0.0,
+        }),
+        (_, Some(make)) => {
+            let mut v = serde_json::to_value(make()).unwrap_or(Value::Null);
+            match v.as_object_mut().and_then(|o| o.values_mut().next()) {
+                Some(inner) => innermost(inner).clone(),
+                None => Value::Null,
+            }
+        }
+        (_, None) => Value::Null,
+    }
+}
+
+/// list_feature_types: every type's names and fields, or one type's defaults.
+fn list_feature_types(p: &tools::ListFeatureTypes) -> Result<Value, String> {
+    if let Some(name) = &p.kind {
+        let t = feature_type(name).ok_or_else(|| unknown_type(name))?;
+        return Ok(json!({
+            "type": t.name,
+            "aliases": t.aliases,
+            "defaults": type_defaults(t),
+        }));
+    }
+    let types: Vec<Value> = FEATURE_TYPES
+        .iter()
+        .map(|t| {
+            let fields: Vec<String> = match type_defaults(t) {
+                Value::Object(o) => o.keys().cloned().collect(),
+                _ => Vec::new(),
+            };
+            json!({ "type": t.name, "aliases": t.aliases, "fields": fields })
+        })
+        .collect();
+    Ok(json!({
+        "types": types,
+        "note": "list_feature_types {\"type\": name} gives a type's defaults; sketches are add_sketch's",
+    }))
+}
+
+/// A type name as add_feature compares it: any case, without spaces, `_` or `-`.
+fn type_key(name: &str) -> String {
+    name.to_ascii_lowercase().replace([' ', '_', '-'], "")
+}
+
+/// The feature type named `name` (or one of its other names).
+pub(crate) fn feature_type(name: &str) -> Option<&'static FeatureType> {
+    let k = type_key(name);
+    FEATURE_TYPES
+        .iter()
+        .find(|t| type_key(t.name) == k || t.aliases.iter().any(|a| type_key(a) == k))
+}
+
+/// The defaults of the type named `kind`.
+#[cfg(test)]
+fn template(kind: &str) -> Option<FeatureKind> {
+    feature_type(kind)?.template.map(|t| t())
+}
+
+/// Why add_feature can't make `kind`: a toolbar tool with no feature behind it yet, or an
+/// unknown name (with the list of the ones it takes).
+fn unknown_type(kind: &str) -> String {
+    match type_key(kind).as_str() {
+        "rib" | "custom" | "customfeature" => format!(
+            "{kind:?} is a toolbar button cadrs has no feature for yet, in the app or over MCP"
+        ),
+        "sketch" => "use add_sketch for sketches".into(),
+        _ => format!(
+            "unknown feature type {kind:?}; the types are {}",
+            FEATURE_TYPES
+                .iter()
+                .map(|t| t.name)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
 }
 
 /// `patch` merged into `base`: objects key by key, anything else replaced.
@@ -1906,14 +2150,37 @@ fn merge(base: &mut Value, patch: &Value) {
     }
 }
 
-/// `kind` with the JSON fields of `patch` merged over its own.
-fn patched(kind: &FeatureKind, patch: &Value) -> Result<FeatureKind, String> {
-    let mut v = serde_json::to_value(kind).map_err(|e| e.to_string())?;
-    if !patch.is_null() {
+/// The fields of a feature's JSON under its enum tags: a sheet metal Flange is
+/// {"Flange": {fields}} inside its FeatureKind's tag. A tag is a one-key object whose key starts
+/// with a capital (fields are snake_case).
+fn innermost(v: &mut Value) -> &mut Value {
+    let is_tag = |v: &Value| {
+        v.as_object().is_some_and(|o| {
+            o.len() == 1
+                && o.iter()
+                    .all(|(k, x)| k.starts_with(|c: char| c.is_ascii_uppercase()) && x.is_object())
+        })
+    };
+    if is_tag(v) {
         let inner = v
             .as_object_mut()
             .and_then(|o| o.values_mut().next())
-            .ok_or("this feature has no fields to set")?;
+            .expect("a tag has one value");
+        innermost(inner)
+    } else {
+        v
+    }
+}
+
+/// `kind` with the JSON fields of `patch` merged over its own (its innermost ones).
+fn patched(kind: &FeatureKind, patch: &Value) -> Result<FeatureKind, String> {
+    let mut v = serde_json::to_value(kind).map_err(|e| e.to_string())?;
+    if !patch.is_null() {
+        let inner = innermost(
+            v.as_object_mut()
+                .and_then(|o| o.values_mut().next())
+                .ok_or("this feature has no fields to set")?,
+        );
         merge(inner, patch);
     }
     serde_json::from_value(v).map_err(|e| format!("bad params: {e}"))
@@ -2041,27 +2308,17 @@ fn expand_regions(d: &ActiveDocument, element: ElementId, patch: &Value) -> Resu
     Ok(patch)
 }
 
-/// The types add_feature knows (besides Sketch, which is add_sketch's), for its error.
-const FEATURE_TYPES: &str = "Extrude, Revolve, Fillet, Chamfer, Hole, Shell, Dome, Wrap, \
-    Sketch3d, Plane, Sweep, Loft, Split, Pattern (LinearPattern), CircularPattern, Mirror, Draft, \
-    Boolean, DeletePart, Transform, Thicken, Helix, Enclose, Thread, Gear, Frame, FrameTrim, \
-    CutList, DeleteFace, Simplify, MoveFace, Variable, Image";
-
 pub(crate) fn add_feature(world: &mut World, p: &tools::AddFeature) -> Result<Value, String> {
     let element = part_studio(doc(world)?, p.part_studio.as_deref())?;
-    let kind = match p.kind.to_ascii_lowercase().replace([' ', '_'], "").as_str() {
-        "variable" => variable_feature(doc(world)?, element, &p.params)?,
-        "image" => image_feature(doc(world)?, element, &p.params)?,
-        _ => {
-            let base = template(&p.kind).ok_or_else(|| {
-                format!(
-                    "unknown feature type {:?}; the types are {FEATURE_TYPES} (sketches: add_sketch)",
-                    p.kind
-                )
-            })?;
+    let ty = feature_type(&p.kind).ok_or_else(|| unknown_type(&p.kind))?;
+    let kind = match (ty.name, ty.template) {
+        ("Variable", _) => variable_feature(doc(world)?, element, &p.params)?,
+        ("Image", _) => image_feature(doc(world)?, element, &p.params)?,
+        (_, Some(template)) => {
             let params = expand_regions(doc(world)?, element, &p.params)?;
-            patched(&base, &params)?
+            patched(&template(), &params)?
         }
+        (name, None) => return Err(format!("{name} has no template")),
     };
     if matches!(kind, FeatureKind::Sketch(_)) {
         return Err("use add_sketch for sketches".into());
@@ -4459,7 +4716,116 @@ mod tests {
         assert_eq!((x.width, x.height, x.plane), (40.0, 20.0, PlaneRef::Top));
         std::fs::remove_dir_all(&dir).ok();
 
-        let e = add_feature(&mut world, &p(json!({ "type": "Rib" }))).unwrap_err();
+        let e = add_feature(&mut world, &p(json!({ "type": "Ribbon" }))).unwrap_err();
         assert!(e.contains("Variable") && e.contains("Image"), "{e}");
+    }
+
+    /// Every type in the table answers to its name in any spelling, builds its defaults and
+    /// takes an empty patch; the names don't collide; a nested type (a sheet metal Flange)
+    /// takes its fields at the top of `params`, in add_feature and edit_feature alike.
+    #[test]
+    fn every_feature_type_builds_and_takes_its_fields() {
+        let mut seen = std::collections::HashSet::new();
+        for t in FEATURE_TYPES {
+            for n in std::iter::once(t.name).chain(t.aliases.iter().copied()) {
+                assert!(seen.insert(type_key(n)), "{n} twice");
+                assert_eq!(feature_type(&n.to_ascii_uppercase()).unwrap().name, t.name);
+            }
+            if let Some(make) = t.template {
+                let kind = make();
+                assert_eq!(patched(&kind, &Value::Null).unwrap(), kind, "{}", t.name);
+                assert_eq!(patched(&kind, &json!({})).unwrap(), kind, "{}", t.name);
+            }
+        }
+        assert_eq!(
+            feature_type("sheet_metal_model").unwrap().name,
+            "SheetMetalModel"
+        );
+        assert_eq!(feature_type("bend-relief").unwrap().name, "BendRelief");
+
+        let mut world = World::new();
+        world.insert_resource(ActiveDocument::new(Document::new("Doc")));
+        world.insert_resource(crate::WorkspaceUnits::default());
+        fn p<T: serde::de::DeserializeOwned>(v: Value) -> T {
+            serde_json::from_value(v).unwrap()
+        }
+        fn flange(world: &World) -> (f64, f64) {
+            let features = studio_features(world, None).unwrap();
+            match &features.last().unwrap().kind {
+                FeatureKind::SheetMetal(
+                    cadrs_core::sheetmetal_features::SheetMetalFeature::Flange(f),
+                ) => (f.distance, f.angle),
+                k => panic!("a Flange last, not {k:?}"),
+            }
+        }
+        let out = add_feature(
+            &mut world,
+            &p(json!({ "type": "flange", "params": { "distance": 12.5, "angle": 60 } })),
+        )
+        .unwrap();
+        assert_eq!(out["feature"], "Flange 1");
+        assert_eq!(flange(&world), (12.5, 60.0));
+        edit_feature(
+            &mut world,
+            &p(json!({ "name": "Flange 1", "params": { "angle": 75 } })),
+        )
+        .unwrap();
+        assert_eq!(flange(&world), (12.5, 75.0));
+        for t in [
+            "MateConnector",
+            "CompositePart",
+            "SheetMetalModel",
+            "Bend",
+            "Derived",
+        ] {
+            add_feature(&mut world, &p(json!({ "type": t }))).unwrap();
+        }
+
+        let e = add_feature(&mut world, &p(json!({ "type": "Rib" }))).unwrap_err();
+        assert!(e.contains("no feature for yet"), "{e}");
+        let e = add_feature(&mut world, &p(json!({ "type": "Nope" }))).unwrap_err();
+        assert!(
+            e.contains("SheetMetalModel") && e.contains("MateConnector"),
+            "{e}"
+        );
+    }
+
+    /// list_feature_types names every type add_feature takes, with fields; one type's defaults
+    /// are the JSON add_feature merges `params` over (a Flange's under its two tags); an
+    /// unknown name is refused with the list.
+    #[test]
+    fn list_feature_types_matches_add_feature() {
+        let all = list_feature_types(&tools::ListFeatureTypes { kind: None }).unwrap();
+        let types = all["types"].as_array().unwrap();
+        assert_eq!(types.len(), FEATURE_TYPES.len());
+        for t in types {
+            let name = t["type"].as_str().unwrap();
+            assert!(feature_type(name).is_some(), "{name}");
+            assert!(
+                !t["fields"].as_array().unwrap().is_empty() || name == "DeletePart",
+                "{name} has no fields"
+            );
+        }
+        let one = |name: &str| {
+            list_feature_types(&tools::ListFeatureTypes {
+                kind: Some(name.into()),
+            })
+        };
+        let flange = one("flange").unwrap();
+        assert_eq!(flange["type"], "Flange");
+        assert!(flange["defaults"]["distance"].is_number(), "{flange}");
+        let extrude = one("Extrude").unwrap();
+        assert_eq!(extrude["defaults"]["depth"], 25.0);
+        let var = one("variable").unwrap();
+        assert_eq!(var["defaults"]["var_type"], "Length");
+        assert_eq!(one("LinearPattern").unwrap()["type"], "Pattern");
+        assert!(one("Nope").unwrap_err().contains("Extrude"));
+        // The defaults, given back as params, make the same feature.
+        for t in FEATURE_TYPES {
+            if let Some(make) = t.template {
+                let d = type_defaults(t);
+                assert_eq!(patched(&make(), &d).unwrap(), make(), "{}", t.name);
+            }
+        }
     }
 }

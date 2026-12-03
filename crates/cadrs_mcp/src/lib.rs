@@ -48,6 +48,7 @@ pub enum Call {
     SetVariable(SetVariable),
     DeleteVariable(DeleteVariable),
     AddVariableStudio(AddPartStudio),
+    ListFeatureTypes(ListFeatureTypes),
     AddPartStudio(AddPartStudio),
     AddAssembly(AddPartStudio),
     AddSketch(AddSketch),
@@ -859,6 +860,19 @@ impl Cadrs {
         Parameters(p): Parameters<AddPartStudio>,
     ) -> Result<CallToolResult, ErrorData> {
         self.call(Call::AddVariableStudio(p)).await
+    }
+
+    #[tool(
+        description = "The feature types add_feature takes (sketches are add_sketch's): each one's \
+        name, the other names it answers to, and its fields. With `type`, that type's fields with \
+        their defaults, the JSON add_feature's `params` are merged over (give only the fields \
+        that differ). Needs no open document."
+    )]
+    async fn list_feature_types(
+        &self,
+        Parameters(p): Parameters<ListFeatureTypes>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::ListFeatureTypes(p)).await
     }
 
     #[tool(description = "Add a Part Studio tab to the open document and make it the active tab.")]
