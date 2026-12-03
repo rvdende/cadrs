@@ -20,6 +20,12 @@ Click the green **✓** (or press <kbd>Enter</kbd>) to accept the feature, or th
 <kbd>Esc</kbd>) to cancel. While something is missing or the feature fails, its name in the
 dialog's title is dark red, ✓ is disabled, and the dialog says what is wrong.
 
+### The configuration shown
+
+A configured Part Studio shows its configuration at the top of the feature list, every input's
+value in one line ("M8, 40, A4"); its tooltip names each input. Click it to open the
+**Configuration** panel and pick another.
+
 ### New, Add, Remove and Intersect
 
 Features that make solids (Extrude, Revolve, Sweep, Loft, and part patterns and mirrors) have a

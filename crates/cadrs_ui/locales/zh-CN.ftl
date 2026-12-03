@@ -4704,3 +4704,6 @@ preferences-compute-why-lost = 与它的连接已断开
 preferences-compute-why-not-cadrs = 应答的不是 cadrs
 preferences-compute-why-offline = 本机的网络未运行
 preferences-compute-why-not-here = 它没有派生特征读取的内容（您的另一个文档）
+config-yes = 是
+config-no = 否
+node-view-configuration-open = 点击打开配置面板

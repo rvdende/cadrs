@@ -32,6 +32,9 @@ pub fn reference_props(doc: &Document, r: Option<ObjectRef>) -> ReferenceProps {
     };
     let mut props = ReferenceProps {
         name: Some(el.name.clone()),
+        // A configured copy's, or a configured studio's shown configuration: every input.
+        configuration: Some(crate::configuration::describe_element(doc, el.id))
+            .filter(|c| !c.trim().is_empty()),
         ..Default::default()
     };
     let owner = match r.part {

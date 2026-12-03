@@ -7841,7 +7841,7 @@ node-view-kind-switch = Switch
 node-view-kind-text = Text
 # The instance context menu's submenu of a configured Part Studio's presets.
 # The features header's dropdown of the configuration's presets.
-node-view-active-preset = Preset the Part Studio shows
+node-view-configuration-open = Click to open the Configuration panel
 # Lays the node view's nodes out again (forgetting where they were dragged).
 node-view-arrange = Auto arrange
 # The node on the right listing the parts the Part Studio ends with.
@@ -7866,6 +7866,8 @@ view-shortcut-toggle-visibility = Hide or show the selection
 # The Configuration panel of a Part Studio: inputs (List, Checkbox) that build the studio in several variants.
 config-title = Configuration
 config-panel-tooltip = Configuration
+config-yes = Yes
+config-no = No
 config-add-input = Add input
 config-add-input-tooltip = Add a List or Checkbox input
 config-empty = No configuration inputs. A List makes a table of configurations; a Checkbox turns features on or off. Values typed in are Variables (fx), which a List can set.

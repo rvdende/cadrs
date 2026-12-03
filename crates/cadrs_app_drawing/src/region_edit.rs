@@ -100,12 +100,7 @@ pub type Overlay = (Vec<Vec<[f64; 2]>>, Vec<([f64; 2], bool)>);
 /// What a selected view draws to be edited, in blue: its crop boundary, the boundary a
 /// broken-out drag would leave, and its grips (squares; the one under the pointer or held,
 /// larger).
-pub fn overlay(
-    d: &Drawing,
-    index: usize,
-    cache: &ViewCache,
-    ui: &DrawingUi,
-) -> Overlay {
+pub fn overlay(d: &Drawing, index: usize, cache: &ViewCache, ui: &DrawingUi) -> Overlay {
     let mut lines = Vec::new();
     let (views, hs) = handles(d, index, cache, ui);
     let preview = ui.region_preview.as_ref();

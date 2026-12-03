@@ -4704,3 +4704,6 @@ preferences-compute-why-lost = 接続が切れました
 preferences-compute-why-not-cadrs = 応答したものは cadrs ではありません
 preferences-compute-why-offline = このコンピューターのネットワークが動作していません
 preferences-compute-why-not-here = 派生フィーチャーが読むもの（あなたの別のドキュメント）を持っていません
+config-yes = はい
+config-no = いいえ
+node-view-configuration-open = クリックしてコンフィギュレーションパネルを開く

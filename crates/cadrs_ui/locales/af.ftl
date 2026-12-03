@@ -4704,3 +4704,6 @@ preferences-compute-why-lost = die verbinding daarmee is verloor
 preferences-compute-why-not-cadrs = wat geantwoord het, is nie cadrs nie
 preferences-compute-why-offline = hierdie rekenaar se netwerk loop nie
 preferences-compute-why-not-here = dit het nie wat 'n Afgeleide kenmerk lees nie ('n ander van jou dokumente)
+config-yes = Ja
+config-no = Nee
+node-view-configuration-open = Klik om die Konfigurasie-paneel oop te maak

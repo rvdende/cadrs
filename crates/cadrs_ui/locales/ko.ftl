@@ -4704,3 +4704,6 @@ preferences-compute-why-lost = 연결이 끊겼습니다
 preferences-compute-why-not-cadrs = 응답한 것이 cadrs가 아닙니다
 preferences-compute-why-offline = 이 컴퓨터의 네트워크가 실행되고 있지 않습니다
 preferences-compute-why-not-here = 파생 피처가 읽는 것(다른 문서)을 가지고 있지 않습니다
+config-yes = 예
+config-no = 아니요
+node-view-configuration-open = 클릭하여 구성 패널 열기

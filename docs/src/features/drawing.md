@@ -83,7 +83,10 @@ An assembly with exploded views or named positions lists them in the card: the v
 assembly fully exploded, or in that position, instead of as assembled. A view's
 **Properties** has the same choice under **Arrangement**, and projected views take their
 parent's. For a configured Part Studio, the view shows the part in the configuration
-chosen in the card.
+chosen in the card, every input of it. The title block's title names that configuration after
+the part's name ("Bolt (M8, 40, A4)"), a note's **Configuration** reference property reads it,
+and a Description written as `M{Size}x{Length}-A4` reads each configuration's own value (see
+Properties in Assemblies).
 
 Pick a part rather than a whole Part Studio where you can: the title block and notes read a
 part's properties, and the card warns when a Part Studio is referenced instead.

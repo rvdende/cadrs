@@ -51,6 +51,9 @@ pub struct ReferenceProps {
     pub material: Option<String>,
     /// P3C.5: read from the property model too.
     pub vendor: Option<String>,
+    /// The configuration drawn, every input ("M8, 40, A4"), for a configured part; the title
+    /// shows it after the name.
+    pub configuration: Option<String>,
 }
 
 /// The drawing's own title-block properties (who drew, checked and approved it, and when).
@@ -98,7 +101,14 @@ pub fn resolve(ctx: &TitleContext) -> BTreeMap<TitleField, String> {
     let p = ctx.props;
     use TitleField as F;
     BTreeMap::from([
-        (F::Title, val(&r.name)),
+        // A configured part's title names its configuration: "Bolt (M8, 40, A4)".
+        (
+            F::Title,
+            match (val(&r.name), r.configuration.as_deref().map(str::trim)) {
+                (n, Some(c)) if !c.is_empty() && n != DASHES => format!("{n} ({c})"),
+                (n, _) => n,
+            },
+        ),
         (F::Description, val(&r.description)),
         (F::Material, val(&r.material)),
         (F::Number, val(&r.part_number)),
@@ -336,6 +346,7 @@ pub fn projection_symbol(g: &mut Graphics, center: [f64; 2], h: f64, projection:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rich::ReferenceProperties;
 
     fn ctx<'a>(r: &'a ReferenceProps, p: &'a TitleProps) -> TitleContext<'a> {
         TitleContext {
@@ -358,6 +369,7 @@ mod tests {
             revision: Some("B".into()),
             material: Some("Steel".into()),
             vendor: None,
+            configuration: None,
         };
         let p = TitleProps {
             drawn_by: Some("K. Owner".into()),
@@ -381,6 +393,31 @@ mod tests {
         assert_eq!(v[&TitleField::ApprovedBy], DASHES);
         assert_eq!(v[&TitleField::CheckedBy], DASHES);
         assert_eq!(v[&TitleField::Company], DASHES);
+    }
+
+    #[test]
+    fn a_configured_part_titles_its_configuration() {
+        let r = ReferenceProps {
+            name: Some("Bolt".into()),
+            configuration: Some("M8, 40, A4".into()),
+            ..Default::default()
+        };
+        let p = TitleProps::default();
+        assert_eq!(
+            resolve(&ctx(&r, &p))[&TitleField::Title],
+            "Bolt (M8, 40, A4)"
+        );
+        assert_eq!(
+            r.reference_property(crate::rich::RefProp::Configuration)
+                .as_deref(),
+            Some("M8, 40, A4")
+        );
+        // No name: dashes, not "-- (M8…)".
+        let r = ReferenceProps {
+            configuration: Some("M8".into()),
+            ..Default::default()
+        };
+        assert_eq!(resolve(&ctx(&r, &p))[&TitleField::Title], DASHES);
     }
 
     #[test]
