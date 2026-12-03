@@ -1895,6 +1895,24 @@ pub(crate) const FEATURE_TYPES: &[FeatureType] = {
         ty("Draft", &[], || {
             FeatureKind::Draft(draft::DraftFeature::default())
         }),
+        // A rib normal to its sketch's plane: a wall along the sketch's curves, as thick as
+        // Thickness 1 split evenly across them, extruded up to the part in the way and added to
+        // it. An Extrude with those settings, so the dialog edits it like one.
+        ty("Rib", &[], || {
+            use cadrs_core::document::{BodyType, EndType, ThinWall};
+            FeatureKind::Extrude(ExtrudeFeature {
+                body: BodyType::Thin,
+                thin: ThinWall {
+                    thickness1: 2.0,
+                    thickness1_expr: "2 mm".into(),
+                    mid_plane: true,
+                    ..Default::default()
+                },
+                end: EndType::UpToNext,
+                op: BooleanOp::Add,
+                ..Default::default()
+            })
+        }),
         ty("Shell", &[], || {
             FeatureKind::Shell(applied::ShellFeature::default())
         }),
@@ -2069,7 +2087,7 @@ fn template(kind: &str) -> Option<FeatureKind> {
 /// unknown name (with the list of the ones it takes).
 fn unknown_type(kind: &str) -> String {
     match type_key(kind).as_str() {
-        "rib" | "custom" | "customfeature" => format!(
+        "custom" | "customfeature" => format!(
             "{kind:?} is a toolbar button cadrs has no feature for yet, in the app or over MCP"
         ),
         "sketch" => "use add_sketch for sketches".into(),
@@ -2269,6 +2287,15 @@ fn add_feature(world: &mut World, p: &tools::AddFeature) -> Result<Value, String
     if matches!(kind, FeatureKind::Sketch(_)) {
         return Err("use add_sketch for sketches".into());
     }
+    // Curves picked one by one (a Rib's, a thin wall's) extrude from their sketches.
+    let mut kind = kind;
+    if let FeatureKind::Extrude(x) = &mut kind {
+        for (sketch, _) in &x.curves {
+            if !x.sketches.contains(sketch) {
+                x.sketches.push(*sketch);
+            }
+        }
+    }
     // Where it goes: above `before`, or at the rollback bar.
     let to = match &p.before {
         Some(name) => Some(
@@ -2286,7 +2313,11 @@ fn add_feature(world: &mut World, p: &tools::AddFeature) -> Result<Value, String
     let mut d = doc_mut(world)?;
     let mark = d.history.undo_len();
     let feature = FeatureId::new();
-    let base_name = cadrs_core::feature_list::type_label(&kind).to_string();
+    // A Rib is an Extrude, named as the rib it is ("Rib 1").
+    let base_name = match ty.name {
+        "Rib" => "Rib".to_string(),
+        _ => cadrs_core::feature_list::type_label(&kind).to_string(),
+    };
     let label = format!("Insert {}", base_name.to_lowercase());
     d.execute(&cadrs_core::commands::AddFeature {
         element,
@@ -4727,12 +4758,75 @@ mod tests {
             add_feature(&mut world, &p(json!({ "type": t }))).unwrap();
         }
 
-        let e = add_feature(&mut world, &p(json!({ "type": "Rib" }))).unwrap_err();
+        let e = add_feature(&mut world, &p(json!({ "type": "CustomFeature" }))).unwrap_err();
         assert!(e.contains("no feature for yet"), "{e}");
         let e = add_feature(&mut world, &p(json!({ "type": "Nope" }))).unwrap_err();
         assert!(
             e.contains("SheetMetalModel") && e.contains("MateConnector"),
             "{e}"
         );
+    }
+
+    /// A Rib: a wall along an open sketch line on a plane above a plate, Thickness 1 split
+    /// across the line, extruded down to the plate and joined to it.
+    #[test]
+    fn a_rib_is_a_wall_down_to_the_part() {
+        let mut world = World::new();
+        world.insert_resource(ActiveDocument::new(Document::new("Doc")));
+        world.insert_resource(crate::WorkspaceUnits::default());
+        fn p<T: serde::de::DeserializeOwned>(v: Value) -> T {
+            serde_json::from_value(v).unwrap()
+        }
+        fn parts(world: &World) -> Vec<f64> {
+            let d = &world.resource::<ActiveDocument>().doc;
+            cadrs_core::rebuild::build(&d.elements[0].active_features())
+                .parts
+                .iter()
+                .map(|q| q.mass.as_ref().unwrap().volume)
+                .collect()
+        }
+        // A 40 × 40 × 5 plate.
+        let plate = add_sketch(
+            &mut world,
+            &p(json!({ "plane": "Top", "entities": [
+                { "type": "rectangle", "x0": -20, "y0": -20, "x1": 20, "y1": 20 },
+            ] })),
+        )
+        .unwrap();
+        super::extrude(
+            &mut world,
+            &p(json!({ "sketch": plate["sketch"], "depth": 5 })),
+        )
+        .unwrap();
+        add_feature(
+            &mut world,
+            &p(json!({ "type": "Plane", "params": {
+                "entities": [{ "Plane": "Top" }], "offset": 20, "offset_expr": "20 mm",
+            } })),
+        )
+        .unwrap();
+        // A 30 mm line 20 mm above the plate.
+        let line = add_sketch(
+            &mut world,
+            &p(json!({ "plane_feature": "Plane 1", "entities": [
+                { "type": "line", "x0": -15, "y0": 0, "x1": 15, "y1": 0 },
+            ] })),
+        )
+        .unwrap();
+        let curve = &line["curves"][0]["id"];
+        let out = add_feature(
+            &mut world,
+            &p(json!({ "type": "rib", "params": {
+                "curves": [[line["id"], curve]], "flip": true,
+                "thin": { "thickness1": 3.0, "thickness1_expr": "3 mm" },
+            } })),
+        )
+        .unwrap();
+        assert_eq!(out["feature"], "Rib 1");
+        assert!(out.get("error").is_none(), "{out}");
+        // One part: the plate (8000) and a 30 × 3 wall from z 20 down to the plate's top at 5.
+        let v = parts(&world);
+        assert_eq!(v.len(), 1, "{v:?}");
+        assert!((v[0] - (8000.0 + 30.0 * 3.0 * 15.0)).abs() < 1e-3, "{v:?}");
     }
 }
