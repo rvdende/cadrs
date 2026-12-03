@@ -5,7 +5,7 @@ use cadrs_core::advanced::{
     PathRef, ProfileControl, SweepFeature, SweepScale, SweepTwist, TwistType,
 };
 use cadrs_core::command::CommandError;
-use cadrs_core::document::{BodyType, BooleanOp, FeatureKind, ThinWall};
+use cadrs_core::document::{BodyType, BooleanOp, FaceRef, FeatureKind, ThinWall};
 use cadrs_core::surfacing::{
     Continuity, FillEdge, FillFeature, HelixFeature, HelixPath, HelixType, ThickenFeature,
 };
@@ -271,6 +271,23 @@ impl PartStudio<'_> {
         };
         let mut lost = 0;
         let parts = self.parts();
+        let same = |a: &[FaceRef], b: &[FaceRef]| {
+            a.len() == b.len() && a.iter().all(|f| b.iter().any(|g| g.face == f.face))
+        };
+        // What each pick that matches several faces matches.
+        let ambiguous: Vec<Vec<FaceRef>> = {
+            let model = self.model(&parts);
+            refs::picks(param(f, "entities"))
+                .iter()
+                .filter_map(|p| match p {
+                    Pick::Query(q) if q.get("entityType").and_then(Q::as_str) == Some("FACE") => {
+                        Some(model.faces(q))
+                    }
+                    _ => None,
+                })
+                .filter(|fs| fs.len() > 1)
+                .collect()
+        };
         for p in refs::picks(param(f, "entities")) {
             match p {
                 Pick::WholeSketch(s) => match self.features.get(&s) {
@@ -287,6 +304,20 @@ impl PartStudio<'_> {
                         continue;
                     }
                     let model = self.model(&parts);
+                    // Picks cadrs can't tell apart (the faces of one fillet, each named by
+                    // the edge it rounded): as many picks as the faces they all match are
+                    // those faces, one each.
+                    let all = model.faces(&q);
+                    if all.len() > 1
+                        && ambiguous.iter().filter(|a| same(a, &all)).count() >= all.len()
+                    {
+                        for face in all {
+                            if !x.faces.iter().any(|g| g.face == face.face) {
+                                x.faces.push(face);
+                            }
+                        }
+                        continue;
+                    }
                     match model.face(&q) {
                         Some(face) if !x.faces.iter().any(|g| g.face == face.face) => {
                             x.faces.push(face)
