@@ -87,21 +87,30 @@ Only what the other computer needs, and only once:
   It can only rebuild, export and project Part Studios there, nothing else.
 - What it works out for others is kept in a folder of its own (`served`, in the snapshots
   folder), apart from its own work. It is cleaned as it grows, keeping a week of results and at
-  most 2 GB. Its own saved results are read from there too, never written.
+  most 2 GB. Its own saved results are read from there too, never written. While it provides,
+  it saves its own work a moment after each rebuild (not after a few idle seconds), so what
+  you just built is ready for the others.
+- **Full rebuild** (the cache cleared) on a computer that uses others reaches them too: their
+  geometry processes for it start afresh, and nothing they kept for it before is used.
+- A feature that crashes the geometry process here isn't sent to the other computers either.
 
 ## For a team
 
 - **Two people working on one document**, each building their part: both turn on both flags
   and list each other. With **Also compute here** on, each computer asks the other for every
   Part Studio and builds it too, and the first answer is used. The other computer keeps what it
-  built for you in a geometry process of its own, and reads its own saved results. So
-  the Part Studio your colleague is working on usually comes back from their computer before
-  yours could rebuild it, and yours comes from your own. The one that loses the race stops.
+  built for you in a geometry process of its own, and reads its own saved results, saved a
+  moment after each of their rebuilds. So the Part Studio your colleague is working on usually
+  comes back from their computer before yours could rebuild it, and yours comes from your own.
+  When the other computer wins, it stops; yours finishes its rebuild unless other work comes
+  (so what only this computer does, such as a dialog's preview, finds the Part Studio built).
+  A loser's results aren't sent.
 - **A team spread across the world** (200 ms or more between computers): with **Also compute
   here** on, a quick edit is finished locally before the network could answer. Long rebuilds,
   and Part Studios someone else already built, are where the other computers win. Features
   that took less than about twice the time of a trip to the other computer aren't sent; cadrs
-  measures that trip as answers come back, late ones included.
+  measures that trip as answers come back, late ones included. A feature whose answer should
+  come well before this computer could build it is waited for; otherwise it is built here.
 - **Many editors, many computers:** every editor lists the same computers. A Part Studio then
   has the same home for all of them, and that computer's saved results serve everyone.
 

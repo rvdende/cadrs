@@ -56,6 +56,26 @@
   lower priority (`nice`, Unix), so a coworker's own editing stays first on their machine.
   Features sent out go without the meshes of the parts they read. An edit restores the
   Part Studio's latest snapshot only into a session that has nothing of it.
+  - A peer's win stops the peer lanes, not this machine's: it finishes (so the tasks only it
+    does find the Part Studio built) unless a newer job comes; then a job a peer already
+    answered stops.
+  - A thread waits for a sent feature's answer when it should come before the thread could
+    build it (by the trip and what it took last time), at most ~⅝ of building it.
+  - The trip is measured in the app from every answer and sent to the kernel process when it
+    moves by a quarter (an answer after the rebuild's reply no longer reaches that process).
+  - A provider's served kernel sends no parts for a stopped rebuild (a loser's meshes aren't
+    downloaded or decoded).
+  - The shared mesh cache is found by mesh size (O(1) per mesh, not a scan of thousands).
+- **Coworkers.** With Provide on and someone allowed, a machine's own kernel writes its
+  snapshot 200 ms after a rebuild (not 3 s idle), so a peer's request for what was just built
+  there finds it.
+- **Full rebuild.** `rebuild::clear_cache` tells peers' kernel processes (`Configure`'s
+  `cleared_ms_ago`): their session starts afresh, and their `ServedStore` reads no snapshot
+  made before it.
+- **Crashes.** A feature that crashed any lane's kernel is told to every connection
+  (`CRASHED_ON`), so a provider isn't made to crash on it at every edit.
+- **Trust.** A peer's kernel can't make this machine send work on (`Event::Offload` from a
+  peer is ignored).
 
 ## Limits, on purpose
 
@@ -70,7 +90,11 @@
   shells go with their whole rebuild. Splitting those needs `ahead_valid` to know what each
   reads, a kernel change of its own (#146's next step).
 - Each requester has kernel processes of its own on a provider; they share its snapshots, not
-  a session. Two editors asking for the same edit at once compute it twice there.
+  a session. Two editors asking for the same edit at once compute it twice there. Its limits
+  are fixed (4 per requester, 12 in all, 15 idle minutes), not scaled to its memory.
+- Features and files a provider was sent are known per connection: after a reconnect (a list
+  changed, the network dropped, 15 idle minutes) they are sent again, and each of a peer's two
+  lanes sends its own. A lasting content-addressed store on the provider would end that.
 - A Stop reaches rebuilds and projections, so a lane that lost a race stops; an export has
   no stop in the kernel and runs to its end (a STEP export is rarely raced long).
 

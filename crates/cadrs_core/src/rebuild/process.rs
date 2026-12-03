@@ -49,7 +49,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, OnceLock, RwLock, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak, mpsc};
 use std::time::Duration;
 use web_time::Instant;
 
@@ -225,6 +225,17 @@ enum Request {
         /// How many peers compute features ahead for it ([`offload_lanes`]).
         #[serde(default)]
         offload: u32,
+        /// What a trip to those peers costs, as the app measures it (ns; 0: not yet).
+        #[serde(default)]
+        trip_ns: u64,
+        /// Writes snapshots soon after a rebuild: this machine computes for others too, and
+        /// their requests read them ([`set_providing`]).
+        #[serde(default)]
+        save_soon: bool,
+        /// How long ago (ms) the app cleared its cache ([`cache_cleared`]): a kernel process
+        /// for another peer then starts afresh, and restores no snapshot written before it.
+        #[serde(default)]
+        cleared_ms_ago: Option<u64>,
     },
     /// Files of the app's blob cache.
     Blobs(Vec<(String, Vec<u8>)>),
@@ -636,6 +647,10 @@ struct Config {
     snapshots: Option<PathBuf>,
     /// How many peers compute for this machine ([`offload_lanes`]).
     offload: u32,
+    /// [`Request::Configure`]'s.
+    trip_ns: u64,
+    save_soon: bool,
+    cleared: Option<Instant>,
 }
 
 /// The configuration, and a count of its changes (sent again to the process when it changed).
@@ -644,9 +659,40 @@ static CONFIG: Mutex<(Config, u64)> = Mutex::new((
         documents: None,
         snapshots: None,
         offload: 0,
+        trip_ns: 0,
+        save_soon: false,
+        cleared: None,
     },
     0,
 ));
+
+/// This machine computes for other peers: its kernel writes its snapshots soon after a
+/// rebuild, so a peer asking for what was just built here finds it ([`ServedStore`] reads
+/// them).
+pub fn set_providing(on: bool) {
+    set_config(|c| c.save_soon = on);
+}
+
+/// The app cleared its cache (a full rebuild): the peers' kernel processes for it start afresh
+/// too, and restore nothing written before now.
+pub fn cache_cleared() {
+    set_config(|c| c.cleared = Some(Instant::now()));
+}
+
+/// A peer answered a feature sent out `took` after it went, `nanos` of it computing: the trip
+/// (a moving average) goes to the kernel process with the next request when it moved by more
+/// than a quarter ([`Request::Configure`]).
+fn measured_trip(took: Duration, nanos: u64) {
+    static AVG: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let trip = (took.as_nanos().saturating_sub(u128::from(nanos)) as u64).max(1);
+    let was = AVG.load(Ordering::Relaxed);
+    let avg = if was == 0 { trip } else { (was * 3 + trip) / 4 };
+    AVG.store(avg, Ordering::Relaxed);
+    let told = CONFIG.lock().map(|c| c.0.trip_ns).unwrap_or(0);
+    if told == 0 || avg.abs_diff(told) > told / 4 {
+        set_config(|c| c.trip_ns = avg);
+    }
+}
 
 fn set_config(f: impl FnOnce(&mut Config)) {
     if let Ok(mut c) = CONFIG.lock() {
@@ -690,6 +736,8 @@ struct Conn {
     features: std::collections::HashMap<crate::ids::FeatureId, u64>,
     /// The bodies it has been sent ([`Body`]).
     bodies: HashSet<u128>,
+    /// How many of [`CRASHED_ON`] it has been told.
+    poison_told: usize,
 }
 
 /// Starts `program args… --kernel-process <port> <token>` here and takes its connection (the
@@ -800,6 +848,7 @@ impl Conn {
             forget: false,
             features: Default::default(),
             bodies: HashSet::new(),
+            poison_told: 0,
         };
         if !poisoned.is_empty() {
             write_msg(&mut conn.writer, &Request::Poison(poisoned.to_vec()))?;
@@ -810,6 +859,16 @@ impl Conn {
     /// Sends what changed since the last request: the configuration and new blobs (to another
     /// peer, only those `request`'s features use).
     fn sync(&mut self, request: &Request) -> io::Result<()> {
+        // Features that crashed a kernel process on any lane (same build, same crash): a peer's
+        // isn't made to crash on them at every edit.
+        let new: Vec<u64> = CRASHED_ON
+            .lock()
+            .map(|p| p.get(self.poison_told..).unwrap_or_default().to_vec())
+            .unwrap_or_default();
+        if !new.is_empty() {
+            write_msg(&mut self.writer, &Request::Poison(new.clone()))?;
+            self.poison_told += new.len();
+        }
         let (config, version) = CONFIG.lock().map(|c| c.clone()).unwrap_or_default();
         if version != self.config {
             // Another peer's machine has folders of its own: it is told none of this one's.
@@ -820,6 +879,12 @@ impl Conn {
                     documents: config.documents.filter(|_| here),
                     snapshots: config.snapshots.filter(|_| here),
                     offload: if here { config.offload } else { 0 },
+                    trip_ns: config.trip_ns,
+                    save_soon: config.save_soon && here,
+                    cleared_ms_ago: config
+                        .cleared
+                        .filter(|_| !here)
+                        .map(|at| at.elapsed().as_millis() as u64),
                 },
             )?;
             self.config = version;
@@ -871,7 +936,7 @@ impl Conn {
 /// in order (a `HashMap`'s order, which every map read anew changes), and the kernel thread's
 /// builds keep both for what didn't change (they are its cache's).
 struct Recent {
-    solids: std::collections::VecDeque<Arc<crate::solid::Solid>>,
+    solids: RecentSolids,
     sheet_metal: std::collections::VecDeque<crate::sheetmetal::SheetMetalContext>,
     derived: std::collections::VecDeque<crate::derived::DerivedOutput>,
     /// How many of each it keeps: [`RECENT`], or twice the largest build's meshes.
@@ -921,11 +986,73 @@ fn settle<T: PartialEq + Clone>(
     x.clone()
 }
 
+/// A mesh and when it was last seen ([`RecentSolids::stamp`]).
+type Stamped = (u64, Arc<crate::solid::Solid>);
+
+/// The meshes lately received, by their sizes (only meshes of one size are compared, so a big
+/// build's thousands of meshes don't each look through all the others), the least lately
+/// seen let go first.
+#[derive(Default)]
+struct RecentSolids {
+    by_size: HashMap<(usize, usize), Vec<Stamped>>,
+    /// When each was last seen (its stamp), oldest first; an entry whose mesh has been seen
+    /// since (another stamp) is skipped.
+    order: std::collections::VecDeque<(u64, (usize, usize))>,
+    stamp: u64,
+    len: usize,
+}
+
+impl RecentSolids {
+    fn settle(&mut self, cap: usize, s: &Arc<crate::solid::Solid>) -> Arc<crate::solid::Solid> {
+        let size = (s.positions.len(), s.indices.len());
+        self.stamp += 1;
+        let stamp = self.stamp;
+        let bucket = self.by_size.entry(size).or_default();
+        let kept = match bucket
+            .iter_mut()
+            .find(|(_, r)| Arc::ptr_eq(r, s) || **r == **s)
+        {
+            Some(found) => {
+                found.0 = stamp;
+                found.1.clone()
+            }
+            None => {
+                bucket.push((stamp, s.clone()));
+                self.len += 1;
+                s.clone()
+            }
+        };
+        self.order.push_back((stamp, size));
+        while self.len > cap {
+            let Some((old, size)) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(bucket) = self.by_size.get_mut(&size)
+                && let Some(i) = bucket.iter().position(|(st, _)| *st == old)
+            {
+                bucket.swap_remove(i);
+                self.len -= 1;
+                if bucket.is_empty() {
+                    self.by_size.remove(&size);
+                }
+            }
+        }
+        // Entries of meshes seen again since: dropped once they outnumber the meshes.
+        if self.order.len() > 2 * cap.max(self.len) + 64 {
+            let live: HashSet<u64> = self
+                .by_size
+                .values()
+                .flat_map(|b| b.iter().map(|(st, _)| *st))
+                .collect();
+            self.order.retain(|(st, _)| live.contains(st));
+        }
+        kept
+    }
+}
+
 impl Recent {
     fn solid(&mut self, s: &Arc<crate::solid::Solid>) -> Arc<crate::solid::Solid> {
-        settle(&mut self.solids, self.cap, s, |a, b| {
-            a.positions.len() == b.positions.len() && a.indices.len() == b.indices.len()
-        })
+        self.solids.settle(self.cap, s)
     }
 
     /// `b` with the values of earlier builds where it has the same (its meshes are
@@ -1132,10 +1259,19 @@ impl Remote {
                             write_msg(w, request)?;
                         }
                     }
+                    // Another peer's kernel sends nothing on (it is told no peers): one that
+                    // asks to is not followed.
+                    Event::Offload { .. } if peer => {}
                     Event::Offload { lane, upto, jobs } => {
                         let list = whole.get_or_insert_with(|| request.feature_list().into());
                         let side = side.clone();
+                        let sent = Instant::now();
                         let deliver: Deliver = Arc::new(move |id, done| {
+                            // Every answer measures the trip, one that comes after this
+                            // request's reply too (the kernel process no longer hears of it).
+                            if let Ok(d) = &done {
+                                measured_trip(sent.elapsed(), d.nanos);
+                            }
                             if let Ok(mut w) = side.lock()
                                 && let Some(w) = w.as_mut()
                             {
@@ -1260,6 +1396,11 @@ impl Remote {
                     crashes += 1;
                     if !self.poisoned.contains(&key) {
                         self.poisoned.push(key);
+                    }
+                    if let Ok(mut p) = CRASHED_ON.lock()
+                        && !p.contains(&key)
+                    {
+                        p.push(key);
                     }
                 }
                 Err(Failure::Crashed {
@@ -1538,6 +1679,57 @@ struct RaceState {
     /// When it began, and its Part Studio ([`affinity`]): how long it took is kept ([`took`]).
     started: Instant,
     key: u128,
+    /// The stop of this machine's lane: set with the job's until an answer is in (a peer's
+    /// answer doesn't stop it, [`forward_stop`]), then only by a newer job of its kind.
+    here_stop: Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// Sets each race's `here_stop` when its job is stopped before an answer is in ([`Race::stop`],
+/// the job's own): one thread, looking every 10 ms while any race is undecided.
+fn forward_stop(race: &Arc<Race>) {
+    static FORWARD: OnceLock<Mutex<mpsc::Sender<std::sync::Weak<Race>>>> = OnceLock::new();
+    let tx = FORWARD.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<std::sync::Weak<Race>>();
+        let _ = std::thread::Builder::new()
+            .name("cadrs-kernel-stops".into())
+            .spawn(move || {
+                let mut open: Vec<std::sync::Weak<Race>> = Vec::new();
+                loop {
+                    let got = if open.is_empty() {
+                        rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected)
+                    } else {
+                        rx.recv_timeout(Duration::from_millis(10))
+                    };
+                    match got {
+                        Ok(r) => open.push(r),
+                        Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                        Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    }
+                    open.retain(|r| {
+                        let Some(r) = r.upgrade() else {
+                            return false;
+                        };
+                        let Ok(s) = r.state.lock() else {
+                            return false;
+                        };
+                        if s.deliver.is_none() {
+                            // Decided: this machine's lane finishes (its session is then
+                            // ready for the tasks only it does), unless a newer job stops it.
+                            return false;
+                        }
+                        if r.stop.load(Ordering::Relaxed) {
+                            s.here_stop.store(true, Ordering::Relaxed);
+                            return false;
+                        }
+                        true
+                    });
+                }
+            });
+        Mutex::new(tx)
+    });
+    if let Ok(tx) = tx.lock() {
+        let _ = tx.send(Arc::downgrade(race));
+    }
 }
 
 /// How long the last job about each Part Studio took ([`affinity`]'s key), for the time a peer
@@ -1610,11 +1802,12 @@ impl Race {
             return;
         };
         s.waiting += 1;
+        let here_stop = s.here_stop.clone();
         drop(s);
         let r = self.clone();
         let job = LaneJob {
             work,
-            stop: self.stop.clone(),
+            stop: here_stop,
             answer: Box::new(move |a| r.answer(None, a)),
         };
         if let Err(e) = here.send(job) {
@@ -1837,7 +2030,20 @@ fn run_lanes(rx: mpsc::Receiver<Job>, launch: Launch) {
     let here = spawn_lane(Place::Here(launch));
     let mut peers: Vec<Lane> = Vec::new();
     let mut generation = 0;
+    // This machine's lane's stop for the last job of each kind about each Part Studio, and its
+    // race. A newer one of the same stops it; any newer job but a task stops those a peer
+    // already answered (finishing one only readies this machine's session for tasks, and
+    // mustn't hold up other work).
+    let mut here_stops: HashMap<(u128, u8), (Arc<std::sync::atomic::AtomicBool>, Weak<Race>)> =
+        HashMap::new();
     while let Ok(job) = rx.recv() {
+        let kind: u8 = match &job {
+            Job::Rebuild { .. } => 0,
+            Job::Export { .. } => 1,
+            Job::Project { .. } => 2,
+            Job::ProjectAssembly { .. } => 3,
+            _ => 4,
+        };
         // The peers listed now (a list changed: the lanes of the old one end with their work).
         let (listed, g) = ELSEWHERE
             .lock()
@@ -1987,6 +2193,21 @@ fn run_lanes(rx: mpsc::Receiver<Job>, launch: Launch) {
             (None, Some((here.tx.clone(), work)))
         };
         let watched = fallback.is_some();
+        let here_stop: Arc<std::sync::atomic::AtomicBool> = Arc::default();
+        if kind < 4 {
+            here_stops.retain(|_, (stop, race)| {
+                let decided = race
+                    .upgrade()
+                    .is_none_or(|r| r.state.lock().is_ok_and(|s| s.deliver.is_none()));
+                if decided {
+                    stop.store(true, Ordering::Relaxed);
+                }
+                !decided
+            });
+            if let Some((older, _)) = here_stops.remove(&(key, kind)) {
+                older.store(true, Ordering::Relaxed);
+            }
+        }
         let race = Arc::new(Race {
             state: Mutex::new(RaceState {
                 deliver: Some(deliver),
@@ -1997,9 +2218,14 @@ fn run_lanes(rx: mpsc::Receiver<Job>, launch: Launch) {
                 raced: peer.is_some(),
                 started: Instant::now(),
                 key,
+                here_stop: here_stop.clone(),
             }),
             stop: stop.clone(),
         });
+        forward_stop(&race);
+        if kind < 4 {
+            here_stops.insert((key, kind), (here_stop.clone(), Arc::downgrade(&race)));
+        }
         // Left to the peer: this machine starts too if it hasn't answered in time.
         if watched {
             watch(&race, Instant::now() + deadline(key));
@@ -2019,7 +2245,7 @@ fn run_lanes(rx: mpsc::Receiver<Job>, launch: Launch) {
             let r = race.clone();
             let _ = here.tx.send(LaneJob {
                 work,
-                stop,
+                stop: here_stop,
                 answer: Box::new(move |a| r.answer(None, a)),
             });
         }
@@ -2196,6 +2422,10 @@ pub(super) fn offloads_ended(ids: &[u64]) {
         }
     }
 }
+
+/// Features that crashed a kernel process on any lane (their cache keys, in order): each
+/// connection tells its kernel those it hasn't yet ([`Conn::sync`]).
+static CRASHED_ON: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 
 /// A peer's answer for a feature sent out ([`Request::Offloaded`]).
 fn offloaded(id: u64, done: Result<AheadDone, String>) {
@@ -2770,7 +3000,17 @@ pub fn main(args: &[String]) -> i32 {
     let sent = Arc::new(Mutex::new(SentSolids::default()));
     let partial_sent = sent.clone();
     let partial_writer = writer.clone();
+    let partial_running = running.clone();
+    let served = std::env::var_os(SERVED_ENV).is_some();
     let _ = PARTIAL_SINK.set(Box::new(move |parts: &[crate::parts::Part]| {
+        // For another peer, a stopped rebuild's parts are no use to it (it took another's).
+        if served
+            && partial_running
+                .lock()
+                .is_ok_and(|r| r.as_ref().is_some_and(|c| c.load(Ordering::Relaxed)))
+        {
+            return;
+        }
         let b = Build {
             parts: parts.to_vec(),
             ..Build::default()
@@ -2790,6 +3030,12 @@ pub fn main(args: &[String]) -> i32 {
     let mut bodies = KnownBodies::default();
     let mut blob_bytes = 0usize;
     let served = std::env::var_os(SERVED_ENV).is_some();
+    // A kernel process for another peer: its snapshot store, and when that peer last cleared
+    // its cache.
+    #[cfg(feature = "brep")]
+    let mut served_store: Option<Arc<ServedStore>> = None;
+    #[cfg(feature = "brep")]
+    let mut cleared_at: Option<std::time::SystemTime> = None;
     let send = |e: &Event| -> bool {
         writer
             .lock()
@@ -2821,6 +3067,9 @@ pub fn main(args: &[String]) -> i32 {
                 documents,
                 snapshots,
                 offload,
+                trip_ns,
+                save_soon,
+                cleared_ms_ago,
             } => {
                 // For another peer ([`serve`]): its folders aren't this machine's, and it sends
                 // nothing on.
@@ -2830,6 +3079,9 @@ pub fn main(args: &[String]) -> i32 {
                     None => (documents, snapshots, offload),
                 };
                 OFFLOAD_LANES.store(offload, Ordering::Relaxed);
+                if trip_ns > 0 {
+                    OFFLOAD_TRIP.store(trip_ns, Ordering::Relaxed);
+                }
                 crate::derived::set_document_loader(
                     documents.map(|d| crate::derived::store_loader(crate::Store::new(d))),
                 );
@@ -2837,21 +3089,47 @@ pub fn main(args: &[String]) -> i32 {
                 match served {
                     // Snapshots written soon after a rebuild (other peers' requests read them),
                     // kept apart from this machine's own: those the peers it computes for share
-                    // ([`ServedStore`]).
+                    // ([`ServedStore`]). Made once (it prunes its folder as it starts).
                     Some(dir) => {
-                        super::session::set_save_soon(true);
-                        super::session::set_store((!dir.is_empty()).then(|| {
-                            Arc::new(ServedStore::new(PathBuf::from(dir)))
+                        if served_store.is_none() && !dir.is_empty() {
+                            let store = Arc::new(ServedStore::new(PathBuf::from(dir)));
+                            super::session::set_save_soon(true);
+                            super::session::set_store(Some(
+                                store.clone() as Arc<dyn crate::blob_store::BlobStore>
+                            ));
+                            served_store = Some(store);
+                        }
+                        // The peer cleared its cache: what was kept for it before then isn't
+                        // used, and the session starts afresh.
+                        if let Some(ago) = cleared_ms_ago {
+                            let at = std::time::SystemTime::now()
+                                .checked_sub(Duration::from_millis(ago))
+                                .unwrap_or(std::time::UNIX_EPOCH);
+                            let newer = cleared_at.is_none_or(|was| {
+                                at.duration_since(was)
+                                    .is_ok_and(|d| d > Duration::from_secs(1))
+                            });
+                            if newer {
+                                cleared_at = Some(at);
+                                if let Some(store) = &served_store {
+                                    store.written_after(at);
+                                }
+                                let _ = tx.send(Job::Run(Box::new(|r: &mut Rebuilder| {
+                                    *r = Rebuilder::new();
+                                })));
+                            }
+                        }
+                    }
+                    None => {
+                        super::session::set_save_soon(save_soon);
+                        super::session::set_store(snapshots.map(|d| {
+                            Arc::new(crate::blob_store::DiskStore::new(d))
                                 as Arc<dyn crate::blob_store::BlobStore>
                         }));
                     }
-                    None => super::session::set_store(snapshots.map(|d| {
-                        Arc::new(crate::blob_store::DiskStore::new(d))
-                            as Arc<dyn crate::blob_store::BlobStore>
-                    })),
                 }
                 #[cfg(not(feature = "brep"))]
-                let _ = (snapshots, served);
+                let _ = (snapshots, served, save_soon, cleared_ms_ago);
                 continue;
             }
             Request::Blobs(blobs) => {
@@ -2938,7 +3216,11 @@ pub fn main(args: &[String]) -> i32 {
                     *r = None;
                 }
                 match got {
-                    Ok(b) => {
+                    Ok(mut b) => {
+                        // Another peer doesn't use a stopped rebuild: its meshes aren't sent.
+                        if served && b.stopped {
+                            Arc::make_mut(&mut b).parts.clear();
+                        }
                         let Ok(mut sent) = sent.lock() else {
                             return 1;
                         };
@@ -3080,6 +3362,8 @@ struct ServedStore {
     own: crate::blob_store::DiskStore,
     /// Snapshots written since it was last pruned.
     written: std::sync::atomic::AtomicUsize,
+    /// Only snapshots written after this are read (the peer cleared its cache then).
+    not_before: Mutex<Option<std::time::SystemTime>>,
 }
 
 #[cfg(feature = "brep")]
@@ -3092,6 +3376,7 @@ impl ServedStore {
             served: crate::blob_store::DiskStore::new(own.join(Self::DIR)),
             own: crate::blob_store::DiskStore::new(own),
             written: Default::default(),
+            not_before: Mutex::new(None),
         };
         store.prune();
         store
@@ -3105,12 +3390,38 @@ impl ServedStore {
     }
 
     const PRUNE_EVERY: usize = 32;
+
+    /// Reads only snapshots written after `at` from now on.
+    fn written_after(&self, at: std::time::SystemTime) {
+        if let Ok(mut n) = self.not_before.lock() {
+            *n = Some(at);
+        }
+    }
+
+    /// Whether `store`'s snapshot `key` may be read: written after [`Self::not_before`] (its
+    /// file made then: written aside and renamed, a file keeps the time it was made).
+    fn fresh(
+        &self,
+        store: &crate::blob_store::DiskStore,
+        key: &crate::blob_store::BlobKey,
+    ) -> bool {
+        let Some(not_before) = self.not_before.lock().ok().and_then(|n| *n) else {
+            return true;
+        };
+        let path = store.dir().join(format!("{}.blob", key.hex()));
+        std::fs::metadata(path)
+            .and_then(|m| m.created())
+            .is_ok_and(|made| made > not_before)
+    }
 }
 
 #[cfg(feature = "brep")]
 impl crate::blob_store::BlobStore for ServedStore {
     fn get(&self, key: &crate::blob_store::BlobKey) -> Option<Vec<u8>> {
-        self.served.get(key).or_else(|| self.own.get(key))
+        [&self.served, &self.own]
+            .into_iter()
+            .filter(|s| self.fresh(s, key))
+            .find_map(|s| s.get(key))
     }
 
     fn put(&self, key: &crate::blob_store::BlobKey, bytes: &[u8]) {
@@ -3267,6 +3578,7 @@ mod tests {
                     raced: false,
                     started: Instant::now(),
                     key,
+                    here_stop: Arc::default(),
                 }),
                 stop: Arc::default(),
             });
@@ -3288,9 +3600,85 @@ mod tests {
             .expect("started here at the deadline");
         r.answer(Some("peer"), Answer::Exported(Ok(Vec::new())));
         assert!(matches!(answers.try_recv(), Ok(Answer::Exported(Ok(_)))));
-        assert!(r.stop.load(Ordering::Relaxed), "here wasn't told to stop");
+        // Here finishes (its session is then ready for what only it does), though the peer's
+        // answer was taken.
+        assert!(
+            !job.stop.load(Ordering::Relaxed),
+            "the peer's answer stopped here"
+        );
         drop(job);
         assert_eq!(deadline(3), Duration::from_secs(5));
+        // The job itself stopped (a newer edit) before an answer: here stops too.
+        let (r, _jobs, _answers) = race(4);
+        let here_stop = r.state.lock().unwrap().here_stop.clone();
+        forward_stop(&r);
+        r.stop.store(true, Ordering::Relaxed);
+        let until = Instant::now() + Duration::from_secs(5);
+        while !here_stop.load(Ordering::Relaxed) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(here_stop.load(Ordering::Relaxed), "here wasn't stopped");
+    }
+
+    /// A peer's full rebuild: what its provider kept for it before then isn't read (the
+    /// provider's own snapshots neither), what is written after is.
+    #[cfg(feature = "brep")]
+    #[test]
+    fn a_full_rebuild_on_the_requester_reaches_the_provider() {
+        use crate::blob_store::{BlobKey, BlobStore};
+        let dir = tempfile::tempdir().unwrap();
+        let store = ServedStore::new(dir.path().to_path_buf());
+        let (key, own) = (BlobKey::of(&[b"a"]), BlobKey::of(&[b"own"]));
+        store.put(&key, b"before");
+        crate::blob_store::DiskStore::new(dir.path().to_path_buf()).put(&own, b"own");
+        assert_eq!(store.get(&key).as_deref(), Some(&b"before"[..]));
+        std::thread::sleep(Duration::from_millis(20));
+        store.written_after(std::time::SystemTime::now());
+        assert!(
+            store.get(&key).is_none(),
+            "read what was kept before the clear"
+        );
+        assert!(
+            store.get(&own).is_none(),
+            "read the provider's own from before"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+        store.put(&key, b"after");
+        assert_eq!(store.get(&key).as_deref(), Some(&b"after"[..]));
+    }
+
+    /// The meshes lately received are found by their content among those of one size, and
+    /// the least lately seen are let go past the cap.
+    #[test]
+    fn recent_meshes_are_found_and_bounded() {
+        let mesh = |n: usize, x: f64| {
+            Arc::new(crate::solid::Solid {
+                positions: vec![[x, 0.0, 0.0]; n],
+                indices: vec![0; 3 * n],
+                ..Default::default()
+            })
+        };
+        let mut r = RecentSolids::default();
+        let a = mesh(3, 1.0);
+        assert!(Arc::ptr_eq(&r.settle(2, &a), &a));
+        // The same content, another Arc: the kept one comes back.
+        assert!(Arc::ptr_eq(&r.settle(2, &mesh(3, 1.0)), &a));
+        let b = mesh(3, 2.0);
+        assert!(Arc::ptr_eq(&r.settle(2, &b), &b));
+        // a seen again, then c: b (least lately seen) goes.
+        r.settle(2, &a);
+        r.settle(2, &mesh(4, 1.0));
+        assert_eq!(r.len, 2);
+        assert!(Arc::ptr_eq(&r.settle(2, &mesh(3, 1.0)), &a));
+        let b2 = mesh(3, 2.0);
+        assert!(
+            Arc::ptr_eq(&r.settle(2, &b2), &b2),
+            "b was kept past the cap"
+        );
+        for i in 0..1000 {
+            r.settle(8, &mesh(5, f64::from(i)));
+        }
+        assert!(r.len <= 8 && r.order.len() < 100);
     }
 
     /// Each Part Studio has one home among the peers reached: the same on every machine

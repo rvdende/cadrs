@@ -116,6 +116,17 @@ fn a_peer_computes_for_another_and_the_work_comes_home_when_it_stops() {
             (list, v)
         })
         .collect();
+    // Sixteen one-plate Part Studios (each its own first feature, so each its own home): one is
+    // at home on each workstation, whatever their keys (1 in 2¹⁵ that none is).
+    let plates: Vec<(Vec<cadrs_core::document::Feature>, f64)> =
+        cadrs_core::samples::bench::perforated_plates(16, 1, 4.0)
+            .chunks(2)
+            .map(|p| {
+                let list = p.to_vec();
+                let v = volume(&rebuild::Rebuilder::new().rebuild(&list));
+                (list, v)
+            })
+            .collect();
     let bracket_volume = volume(&rebuild::build(&bracket));
     let shaft_volume = volume(&rebuild::build(&shaft));
     let shorter_volume = volume(&rebuild::build(&shorter));
@@ -239,14 +250,13 @@ fn a_peer_computes_for_another_and_the_work_comes_home_when_it_stops() {
     }
     std::thread::sleep(process::RETRY_ELSEWHERE);
     process::compute_here_too(false);
-    // A Part Studio whose home is each workstation (of the bracket, the shaft and the six
-    // parts' lists).
+    // A Part Studio whose home is each workstation (of the bracket, the shaft and the plates).
     let studios: Vec<(&[cadrs_core::document::Feature], f64)> = [
         (bracket.as_slice(), bracket_volume),
         (shaft.as_slice(), shaft_volume),
     ]
     .into_iter()
-    .chain(parts.iter().map(|(l, v)| (l.as_slice(), *v)))
+    .chain(plates.iter().map(|(l, v)| (l.as_slice(), *v)))
     .collect();
     let home = |id: bevy_iroh::iroh::EndpointId| {
         *studios

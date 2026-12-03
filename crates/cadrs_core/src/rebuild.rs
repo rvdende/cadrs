@@ -744,6 +744,8 @@ impl Rebuilder {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let sent = self.offload_ahead(features, batch, state, times);
+            let sent_at = web_time::Instant::now();
+            let trip = process::offload_trip();
             let _computing = process::computing_ahead();
             let ids: Vec<u64> = sent.iter().map(|s| s.2).collect();
             let here: Vec<usize> = batch
@@ -784,9 +786,22 @@ impl Rebuilder {
                             .unwrap_or(0);
                         (i < left.len()).then(|| left.swap_remove(i))
                     };
-                    let Some((j, input, _, got)) = item else {
+                    let Some((j, input, rx, mut got)) = item else {
                         break;
                     };
+                    // Not in yet: waited for when it should come well before this thread could
+                    // compute it (from what it took last time, there and here), and a little
+                    // after; a late one costs this thread at most ~⅝ of computing it.
+                    if got.is_none()
+                        && let Some(&took) = times.get(&j)
+                    {
+                        let due = sent_at + trip + took;
+                        let now = web_time::Instant::now();
+                        if due < now + took / 2 {
+                            let wait = due.saturating_duration_since(now) + took / 8;
+                            got = rx.recv_timeout(wait).ok();
+                        }
+                    }
                     let from_peer = match got {
                         Some(Ok(d)) => fork.take_offloaded(input, d),
                         _ => None,
@@ -6277,6 +6292,9 @@ impl Rebuilder {
 /// a new kernel session) and no longer restores the session snapshots written so far, so the
 /// next rebuild of each Part Studio (and its Derived sources) computes every feature.
 pub fn clear_cache() {
+    // Peers computing for this machine start afresh too (with its next request).
+    #[cfg(not(target_arch = "wasm32"))]
+    process::cache_cleared();
     // Later requests queue behind it, so they find the new session.
     let _ = task::run(ClearCache);
 }

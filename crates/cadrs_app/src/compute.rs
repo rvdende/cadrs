@@ -109,6 +109,8 @@ fn apply(
             .collect(),
     );
     process::compute_here_too(want.here_too);
+    // What this machine builds is written soon, for the peers it computes for to find.
+    process::set_providing(want.provide && !want.allowed.is_empty());
 }
 
 /// `why` (a [`process::why`], or another text, shown as it is) in the person's language.
