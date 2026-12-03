@@ -398,11 +398,11 @@ pub enum ActiveKind {
     Drawing,
     /// A PCB Studio tab (P3H.3): the active board in 3D (`cadrs_app_eda`'s `pcb::view`), no planes.
     PcbStudio,
-    /// A Render Studio tab (P3F.6): the path-traced view of `crate::render_ui` replaces it.
+    /// A Render Studio tab (P3F.6): the path-traced view of `cadrs_app_render` replaces it.
     Render,
     /// A CAM Studio tab: its components' parts, stock and toolpaths (`cadrs_app_cam`), no planes.
     CamStudio,
-    /// A Variable Studio tab: its table (`crate::variable_studio_ui`) replaces the 3D view.
+    /// A Variable Studio tab: its table (`cadrs_app_variable_studio`) replaces the 3D view.
     VariableStudio,
 }
 

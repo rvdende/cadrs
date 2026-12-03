@@ -709,12 +709,6 @@ fn run_script_commands(
             commands.queue(move |world: &mut World| crate::sheetmetal_p3i9_ui::script(world, &arg));
             continue;
         }
-        // The Variable Studio's table (see [`crate::variable_studio_ui::script`]).
-        if let Some(rest) = m.0.strip_prefix("variable-studio ") {
-            let arg = rest.trim().to_string();
-            commands.queue(move |world: &mut World| crate::variable_studio_ui::script(world, &arg));
-            continue;
-        }
         // P3G.4: the Derived feature's set-ups (see [`crate::derived_ui::script`]).
         if let Some(rest) = m.0.strip_prefix("derived ") {
             let arg = rest.trim().to_string();
@@ -781,22 +775,6 @@ fn run_script_commands(
         if let Some(rest) = m.0.strip_prefix("part-look ") {
             let rest = rest.trim().to_string();
             commands.queue(move |world: &mut World| part_look(world, &rest));
-            continue;
-        }
-        // P3F.5 judge: pause a solve once meshed (`off` lets it go on).
-        if let Some(v) = m.0.strip_prefix("sim-hold ") {
-            crate::simulation_ui::SIM_HOLD
-                .store(v.trim() == "on", std::sync::atomic::Ordering::Relaxed);
-            continue;
-        }
-        // P3F.6: pause a final render after N samples (`off` lets it finish).
-        if let Some(n) = m.0.strip_prefix("render-hold ") {
-            let n = n.trim().parse::<u32>().ok();
-            commands.queue(move |world: &mut World| {
-                world
-                    .resource::<crate::render_ui::RenderState>()
-                    .set_hold(n)
-            });
             continue;
         }
         if let Some(ms) = m.0.strip_prefix("rebuild-budget ") {

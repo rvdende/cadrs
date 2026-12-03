@@ -15,6 +15,9 @@ cadrs_app_drawing.workspace = true
 # The online part search (`easyeda`) asks JLCPCB over plain HTTP: not in the browser build.
 cadrs_app_eda = { workspace = true, default-features = false, features = ["kicad"] }
 cadrs_app_social.workspace = true
+cadrs_app_simulation.workspace = true
+cadrs_app_render.workspace = true
+cadrs_app_variable_studio.workspace = true
 cadrs_core.workspace = true
 cadrs_harness.workspace = true
 cadrs_net.workspace = true

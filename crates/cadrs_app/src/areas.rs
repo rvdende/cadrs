@@ -1,6 +1,8 @@
 //! Areas of the app that are crates of their own, above this one (issue #412): the CAM Studio
 //! (`cadrs_app_cam`), the Drawing tab (`cadrs_app_drawing`, which also keeps
-//! [`crate::drawing_area`] up to date), and others as they are split out. An edit in an area
+//! [`crate::drawing_area`] up to date), the PCB Studio (`cadrs_app_eda`), the social side
+//! (`cadrs_app_social`), the Simulation panel, the Render Studio and the Variable Studio
+//! (`cadrs_app_simulation`, `cadrs_app_render`, `cadrs_app_variable_studio`). An edit in an area
 //! then rebuilds that crate and the link, not this one.
 //!
 //! This crate can't name what is above it, so an area's plugin registers here what the shared

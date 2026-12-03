@@ -12,7 +12,7 @@
 //!     stage and a progress bar (`sim-progress`); **Cancel** stops it. Errors say what to fix
 //!     (`sim-error`): no Fixed load, a part without material, a part nothing holds, a mate's
 //!     parts that don't touch.
-//!   - **Results**: the elements and time, **Show** von Mises stress or displacement
+//!   - **Results**: the mesh's elements, **Show** von Mises stress or displacement
 //!     (`sim-show`), **Deformation** undeformed, actual or exaggerated (`sim-deform`), the
 //!     largest displacement and stress and the smallest safety factor (tensile yield ÷ von
 //!     Mises). When the model or the loads change the results are out of date: Solve again.
@@ -32,7 +32,6 @@ use cadrs_ui::ShortcutKey;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crate::GizmoGroups;
 use bevy::asset::RenderAssetUsages;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::KeyboardInput;
@@ -40,6 +39,7 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::picking::hover::HoverMap;
 use bevy::prelude::*;
 use bevy::text::FontWeight;
+use cadrs_app::GizmoGroups;
 use cadrs_core::simulation::{
     self as sim, AddLoad, Bonded, DeleteLoad, ForceDirection, LoadId, LoadKind, MeshDensity,
     SetLoad, SetMeshDensity, SimFace, SimLoad,
@@ -54,18 +54,25 @@ use cadrs_ui::{
     SelectChange, SelectionList, SelectionListRemove, SelectionListState, color_map,
 };
 
-use crate::parts::{PartCache, PartMesh, PickFilter};
-use crate::side_panel::{SidePanel, dock_beside_viewport, side_panel_header, side_panel_node};
-use crate::viewport::{
+use cadrs_app::areas::{RegisterArea, Steps};
+use cadrs_app::parts::{PartCache, PartMesh, PickFilter};
+use cadrs_app::side_panel::{SidePanel, dock_beside_viewport, side_panel_header, side_panel_node};
+use cadrs_app::simulation_area::{LoadRows, LoadSession, LoadsHeader};
+use cadrs_app::viewport::{
     ActiveKind, Pick, PickFilterOverride, PickRequest, Selection, ViewportArea, ViewportDrag,
     ViewportRect, ViewportView,
 };
-use crate::{ActiveDocument, AppState};
+use cadrs_app::{ActiveDocument, AppState};
 
 pub struct SimulationPlugin;
 
 impl Plugin for SimulationPlugin {
     fn build(&self, app: &mut App) {
+        // What the app's shared part calls here (`cadrs_app::areas`): `sim-hold <on|off>`.
+        app.script_steps(Steps {
+            mine: |text| text.starts_with("sim-hold "),
+            run: hold_step,
+        });
         app.init_resource::<SimState>()
             .init_resource::<ResultGeometry>()
             .init_resource::<SimInputs>()
@@ -84,7 +91,7 @@ impl Plugin for SimulationPlugin {
                     sync_load_rows,
                 )
                     .chain()
-                    .after(crate::parts::PartsSet)
+                    .after(cadrs_app::parts::PartsSet)
                     .run_if(in_state(AppState::Document)),
             )
             .add_systems(
@@ -130,7 +137,7 @@ impl Plugin for SimulationPlugin {
 
 /// What the result map shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Show {
+pub(crate) enum Show {
     #[default]
     VonMises,
     Displacement,
@@ -150,7 +157,7 @@ impl Show {
 
 /// The safety factor map's range: from the smallest factor (red, the legend's top) to five
 /// times it (blue); higher factors are blue too.
-pub fn safety_range(min: f64) -> (f64, f64) {
+pub(crate) fn safety_range(min: f64) -> (f64, f64) {
     (min, min * 5.0)
 }
 
@@ -171,7 +178,7 @@ fn min_safety(r: &SimResult) -> Option<f64> {
 
 /// How the result shape is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Deform {
+pub(crate) enum Deform {
     Undeformed,
     Actual,
     /// Scaled so the largest displacement is 8 % of the model's size.
@@ -189,12 +196,11 @@ struct Run {
     progress: Arc<Mutex<(Stage, f32)>>,
     out: Arc<Mutex<Option<Result<Solution, FeaError>>>>,
     cancel: Arc<AtomicBool>,
-    started: web_time::Instant,
 }
 
 /// A finished solve.
 #[derive(Clone)]
-pub struct SimResult {
+pub(crate) struct SimResult {
     pub element: ElementId,
     /// The inputs it was solved for ([`input_key`]).
     pub key: u64,
@@ -204,12 +210,11 @@ pub struct SimResult {
     pub notes: Vec<String>,
     /// Each body's tensile yield (MPa), for the safety factor.
     pub yields: Vec<Option<f64>>,
-    pub seconds: f64,
 }
 
 /// The simulation's state: a solve running, the last results, the display options.
 #[derive(Resource, Default)]
-pub struct SimState {
+pub(crate) struct SimState {
     run: Option<Run>,
     pub result: Option<SimResult>,
     /// The last solve's error, for its element.
@@ -220,25 +225,8 @@ pub struct SimState {
     settle: u8,
 }
 
-impl SimState {
-    pub fn running(&self) -> bool {
-        self.run.is_some()
-    }
-}
-
-/// The load dialog open: the load being made or edited.
-#[derive(Resource, Debug, Clone)]
-pub struct LoadSession {
-    pub element: ElementId,
-    pub load: SimLoad,
-    pub editing: bool,
-    /// The value field's text ("100 N"), and whether it doesn't read.
-    pub text: String,
-    pub text_error: bool,
-}
-
 #[derive(Default, Reflect, GizmoConfigGroup)]
-pub struct LoadGizmos;
+pub(crate) struct LoadGizmos;
 
 fn configure_gizmos(mut store: ResMut<GizmoConfigStore>) {
     let (config, _) = store.config_mut::<LoadGizmos>();
@@ -283,7 +271,7 @@ fn input_key(doc: &ActiveDocument, cache: &PartCache) -> Option<(ElementId, u64)
 /// The active element's [`input_key`] and the size of its parts (bounds diagonal), kept by
 /// [`update_inputs`]: recomputed only when the parts or the document change, not every frame.
 #[derive(Resource, Debug, Clone, Default)]
-pub struct SimInputs {
+pub(crate) struct SimInputs {
     pub key: Option<(ElementId, u64)>,
     pub size: f64,
     /// What it was computed for: the parts' generation, the document's change tick.
@@ -404,7 +392,6 @@ fn start_solve(world: &mut World) {
         progress,
         out,
         cancel,
-        started: web_time::Instant::now(),
     });
 }
 
@@ -437,7 +424,6 @@ fn poll_run(mut state: ResMut<SimState>) {
                 parts: run.parts,
                 notes: run.notes,
                 yields: run.yields,
-                seconds: run.started.elapsed().as_secs_f64(),
             });
             state.error = None;
         }
@@ -452,7 +438,14 @@ fn poll_run(mut state: ResMut<SimState>) {
 
 /// Scripted runs (`Custom("sim-hold on|off")`): a solve pauses once meshed until released, for
 /// a screenshot of its progress.
-pub static SIM_HOLD: AtomicBool = AtomicBool::new(false);
+/// The scenario step `sim-hold <on|off>`.
+fn hold_step(_: &mut World, text: &str) {
+    if let Some(v) = text.strip_prefix("sim-hold ") {
+        SIM_HOLD.store(v.trim() == "on", Ordering::Relaxed);
+    }
+}
+
+pub(crate) static SIM_HOLD: AtomicBool = AtomicBool::new(false);
 /// A solve is paused by [`SIM_HOLD`].
 static SIM_HELD: AtomicBool = AtomicBool::new(false);
 
@@ -779,7 +772,7 @@ fn sync_panel(
     cache: Res<PartCache>,
     state: Res<SimState>,
     theme: Res<Theme>,
-    q_area: Query<(Entity, &ChildOf), With<crate::side_panel::SideDock>>,
+    q_area: Query<(Entity, &ChildOf), With<cadrs_app::side_panel::SideDock>>,
     q_children: Query<&Children>,
     q_panel: Query<(Entity, &PanelKey), With<SimPanel>>,
     mut commands: Commands,
@@ -1850,14 +1843,6 @@ fn on_cancel(ev: On<FeatureDialogCancel>, q: Query<(), With<LoadDialog>>, mut co
 // ---------------------------------------------------------------------------------------------
 // The assembly's Loads group
 
-/// The "Loads (n)" header row of the Instances list (spawned by the document shell).
-#[derive(Component)]
-pub struct LoadsHeader;
-
-/// The container of the assembly's load rows (spawned by the document shell).
-#[derive(Component)]
-pub struct LoadRows;
-
 #[derive(Component, Debug, Clone, Copy)]
 struct TreeLoadRow(LoadId);
 
@@ -1974,7 +1959,7 @@ fn on_load_row_double_click(
 /// The result surface as drawn (deformed, in world coordinates), for the probe: triangles as
 /// consecutive vertex triples, with von Mises (MPa) and displacement (mm) at each vertex.
 #[derive(Resource, Default)]
-pub struct ResultGeometry {
+pub(crate) struct ResultGeometry {
     pub positions: Vec<Vec3>,
     pub von_mises: Vec<f32>,
     pub displacement: Vec<f32>,
@@ -2054,7 +2039,7 @@ fn sync_results_view(
             ..default()
         };
         let (fs_lo, fs_hi) = safety_range(min_safety(r).unwrap_or(1.0));
-        let mat = materials.add(crate::parts::part_material(false));
+        let mat = materials.add(cadrs_app::parts::part_material(false));
         for (bi, b) in s.bodies.iter().enumerate() {
             let at = |n: u32| {
                 let p = b.mesh.nodes[n as usize];
@@ -2150,12 +2135,16 @@ fn sync_results_view(
 
 /// The result colours lit like the parts: the map's colour times the head light's brightness
 /// (a little softer, so the colours stay readable).
-fn shade(view: &crate::camera::ViewState, normals: &[Vec3], base: &[[f32; 3]]) -> Vec<[f32; 4]> {
+fn shade(
+    view: &cadrs_app::camera::ViewState,
+    normals: &[Vec3],
+    base: &[[f32; 3]],
+) -> Vec<[f32; 4]> {
     normals
         .iter()
         .zip(base)
         .map(|(n, c)| {
-            let k = 0.35 + 0.65 * crate::parts::brightness(view, *n).min(1.0);
+            let k = 0.35 + 0.65 * cadrs_app::parts::brightness(view, *n).min(1.0);
             let lin = Color::srgb(c[0] * k, c[1] * k, c[2] * k).to_linear();
             [lin.red, lin.green, lin.blue, 1.0]
         })
@@ -2172,10 +2161,10 @@ fn hide_result_parts(
     session: Option<Res<LoadSession>>,
     mut q: Query<(&PartMesh, &mut Visibility)>,
     mut pick: ResMut<PickFilterOverride>,
-    mut edges_only: ResMut<crate::parts::EdgesOnly>,
+    mut edges_only: ResMut<cadrs_app::parts::EdgesOnly>,
 ) {
     let shown = shown_result(&open, &kind, inputs.key, &state, session.is_some());
-    edges_only.set_if_neq(crate::parts::EdgesOnly(shown.is_some()));
+    edges_only.set_if_neq(cadrs_app::parts::EdgesOnly(shown.is_some()));
     // While results show, the view reads values (the probe) rather than picking the hidden
     // parts; the load dialog picks faces.
     let want = if session.is_some() {
@@ -2321,7 +2310,7 @@ fn update_probe(
     mut q_text: Query<&mut Text>,
     mut commands: Commands,
 ) {
-    let over = crate::viewport::pointer_over_viewport(&hover, &q_area);
+    let over = cadrs_app::viewport::pointer_over_viewport(&hover, &q_area);
     let pointer = drag.pointer();
     let hit = (geometry.key.is_some() && over && !drag.navigating()).then(|| {
         let (o, d) = view.view.ray(rect.offset(pointer));

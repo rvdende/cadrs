@@ -36,7 +36,7 @@ pub enum SidePanel {
     ExplodedViews,
     /// An assembly's Machine Builder ([`crate::assembly::machine_builder`], issue #278).
     MachineBuilder,
-    /// P3F.5: the Simulation panel ([`crate::simulation_ui`]).
+    /// P3F.5: the Simulation panel (`cadrs_app_simulation`).
     Simulation,
     /// P3I.3: the Sheet metal table and flat view ([`crate::sheetmetal_table`]).
     SheetMetal,
@@ -77,7 +77,7 @@ pub struct SideDock;
 /// The side panels' frame: a floating glass panel, full height on the viewport's right,
 /// beside it rather than over it, so the graphics area (and the view ball in its corner)
 /// shrinks to make room (P3.6).
-pub(crate) fn side_panel_node(t: &Theme) -> impl Bundle {
+pub fn side_panel_node(t: &Theme) -> impl Bundle {
     (
         Node {
             width: Val::Px(240.0),
@@ -119,7 +119,7 @@ fn sync_panel_buttons(
     }
 }
 
-pub(crate) fn side_panel_header(
+pub fn side_panel_header(
     p: &mut ChildSpawnerCommands,
     t: &Theme,
     title: &str,
@@ -145,7 +145,7 @@ pub(crate) fn side_panel_header(
 }
 
 /// Puts a side panel right after the viewport area in its row.
-pub(crate) fn dock_beside_viewport(
+pub fn dock_beside_viewport(
     commands: &mut Commands,
     area: (Entity, &ChildOf),
     q_children: &Query<&Children>,
