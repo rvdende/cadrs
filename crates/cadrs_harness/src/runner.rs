@@ -591,6 +591,7 @@ fn uses_view(step: &Step) -> bool {
         | Step::Swipe(t, ..)
         | Step::Tap(t)
         | Step::TouchHold(t)
+        | Step::TouchDown(t)
         | Step::Pinch(t, ..) => view(t),
         Step::Drag(a, b)
         | Step::RightDrag(a, b)
@@ -744,6 +745,11 @@ fn expand(world: &mut World, step: &Step) -> Result<Vec<Vec<Op>>, String> {
                 vec![Op::Touch(0, Started, at)],
                 vec![Op::Touch(0, Ended, at)],
             ])
+        }
+        Step::TouchDown(t) => vec![vec![Op::Touch(0, Started, resolve(world, t)?)], vec![]],
+        Step::TouchUp => {
+            let at = world.resource::<Runner>().pointer;
+            touch_frames(vec![vec![Op::Touch(0, Ended, at)]])
         }
         Step::TouchHold(t) => {
             let at = resolve(world, t)?;

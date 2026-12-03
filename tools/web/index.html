@@ -9,10 +9,13 @@
 <style>
   :root { color-scheme: light dark; --bg: #f7f7f8; --fg: #18181b; --muted: #71717a; --bar: #e4e4e7; --accent: #2563eb; }
   @media (prefers-color-scheme: dark) { :root { --bg: #18181b; --fg: #fafafa; --muted: #a1a1aa; --bar: #3f3f46; --accent: #60a5fa; } }
+  /* (`overscroll-behavior`: a two-finger swipe moves the view, not the browser's history.) */
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg);
-    font: 15px/1.5 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
-  /* Bevy sizes the canvas to its parent (`fit_canvas_to_parent`). */
-  #cadrs { display: block; width: 100%; height: 100%; outline: none; }
+    font: 15px/1.5 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    overscroll-behavior: none; }
+  /* Bevy sizes the canvas to its parent (`fit_canvas_to_parent`). Fingers on it are cadrs's
+     (`cadrs_ui::gesture`), not the browser's to scroll or zoom the page with. */
+  #cadrs { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
   #status { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
     justify-content: center; gap: 14px; padding: 16px; text-align: center; background: var(--bg); }
   #status img { width: 64px; height: 64px; }

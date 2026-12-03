@@ -132,7 +132,7 @@ preferences-group-connect = Connect
 preferences-navigation = Navigation
 preferences-assembly = Assembly
 preferences-interface-about = How cadrs looks, and what the 3D view shows.
-preferences-navigation-about = How the mouse moves the 3D view.
+preferences-navigation-about = How the mouse, a touchpad and a touch screen move the view.
 preferences-assembly-about = How parts move in an assembly.
 preferences-import = Import
 preferences-import-about = How files from other CAD programs are read.
@@ -217,6 +217,14 @@ preferences-scroll-device-automatic = Automatic
 preferences-scroll-device-wheel = A mouse wheel
 preferences-scroll-device-touchpad = A touchpad
 preferences-scroll-device-note = A mouse wheel zooms; a touchpad's two fingers do what is set above. Automatic tells them apart where the system says which it is. Choose one if the view zooms when you swipe, or turns when you roll the wheel.
+# Preferences › Navigation › Touch screen: what fingers do (rows to read; nothing to set).
+preferences-touch-heading = Touch screen
+preferences-touch-one = One finger
+preferences-touch-one-note = A tap is a click. Dragged, it rotates the 3D view and scrolls a list. Where a drag belongs to a tool it is the left mouse button: in a sketch, on a drawing or a board, on a handle, and on a part of an assembly.
+preferences-touch-two = Two fingers
+preferences-touch-two-note = Moved together they pan the view; pinched, they zoom about the point between them.
+preferences-touch-hold = Touch and hold
+preferences-touch-hold-note = Lifted without moving, it is a right-click, which opens the menu. Dragged, it is the left mouse button anywhere: a box to select by, a slider, a dialog moved.
 # Preferences › Navigation › View: the row's label, its switch, and the note under it.
 preferences-sketch-view = Sketch
 preferences-sketch-view-normal = View normal to the sketch plane

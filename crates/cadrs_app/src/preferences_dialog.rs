@@ -743,6 +743,29 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
                         .note("preferences-scroll-device-note"),
                     ],
                 },
+                // What fingers on a touch screen do: to read (and to find by a search).
+                Group {
+                    key: "preferences-touch-heading",
+                    rows: [
+                        ("pref-touch-one", "preferences-touch-one"),
+                        ("pref-touch-two", "preferences-touch-two"),
+                        ("pref-touch-hold", "preferences-touch-hold"),
+                    ]
+                    .into_iter()
+                    .map(|(name, label)| {
+                        Row::new(
+                            name,
+                            tr(label),
+                            "touch screen finger tap drag pinch hold phone tablet gesture \
+                             right click rotate pan zoom",
+                            Control::Custom(Box::new(move |r, _| {
+                                r.spawn((Name::new(name), Node::default()));
+                            })),
+                        )
+                        .note(&format!("{label}-note"))
+                    })
+                    .collect(),
+                },
                 Group {
                     key: "preferences-space-mouse-heading",
                     rows: vec![
@@ -1953,6 +1976,65 @@ mod tests {
         edit(&mut world, PrefsDialog::restore_section);
         assert!(apply(&mut world));
         assert_eq!(now(&world), (GizmoStyle::SphereXyz, IconStyle::Coloured));
+    }
+
+    /// Navigation › Touchpad (issues #230, #305): the swipe's action and the scrolling device
+    /// are rows of the page, found by a search for "trackpad", previewed while the dialog is
+    /// open, kept at Apply and put back by Restore Defaults there.
+    #[test]
+    fn the_touchpad_settings_are_previewed_kept_and_restored() {
+        let mut world = world();
+        let now = |world: &World| {
+            let p = world.resource::<LocalPreferences>().0;
+            (p.touchpad_swipe, p.scroll_device)
+        };
+        let defaults = (TouchpadSwipe::Rotate, ScrollDevice::Automatic);
+        open_preferences(&mut world);
+        show(&mut world, Section::Navigation);
+        assert!(named::<SelectState>(&mut world, "pref-touchpad-swipe").is_some());
+        assert!(named::<SelectState>(&mut world, "pref-scroll-device").is_some());
+        // What a touch screen's fingers do is there to read.
+        for row in ["pref-touch-one", "pref-touch-two", "pref-touch-hold"] {
+            assert!(named::<Node>(&mut world, row).is_some(), "{row}");
+        }
+        show(&mut world, Section::Interface);
+        assert!(named::<SelectState>(&mut world, "pref-touchpad-swipe").is_none());
+        edit(&mut world, |s| s.query = "trackpad".into());
+        rebuild(&mut world);
+        assert!(named::<SelectState>(&mut world, "pref-touchpad-swipe").is_some());
+        assert!(named::<SelectState>(&mut world, "pref-scroll-device").is_some());
+        assert!(named::<SelectState>(&mut world, "pref-grid").is_none());
+        edit(&mut world, |s| s.query.clear());
+
+        edit(&mut world, |s| {
+            s.draft.touchpad_swipe = TouchpadSwipe::Pan;
+            s.draft.scroll_device = ScrollDevice::Touchpad;
+        });
+        assert_eq!(now(&world), (TouchpadSwipe::Pan, ScrollDevice::Touchpad));
+        assert!(dialog(&mut world).dirty());
+        cancel(&mut world);
+        assert_eq!(now(&world), defaults);
+
+        open_preferences(&mut world);
+        edit(&mut world, |s| {
+            s.draft.touchpad_swipe = TouchpadSwipe::Zoom;
+            s.draft.scroll_device = ScrollDevice::Wheel;
+        });
+        assert!(apply(&mut world));
+        cancel(&mut world);
+        assert_eq!(now(&world), (TouchpadSwipe::Zoom, ScrollDevice::Wheel));
+
+        // Restore Defaults on another page leaves them; on Navigation it puts them back.
+        open_preferences(&mut world);
+        edit(&mut world, PrefsDialog::restore_section);
+        assert!(apply(&mut world));
+        assert_eq!(now(&world), (TouchpadSwipe::Zoom, ScrollDevice::Wheel));
+        edit(&mut world, |s| {
+            s.section = Section::Navigation;
+            s.restore_section();
+        });
+        assert!(apply(&mut world));
+        assert_eq!(now(&world), defaults);
     }
 
     /// The MCP server's access: this computer only unless chosen otherwise; the addresses

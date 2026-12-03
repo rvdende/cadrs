@@ -420,6 +420,13 @@ fn scenario_gestures_preferences() {
     run_scenario("gestures_preferences");
 }
 
+/// Issue #305: a toolbar wider than its window scrolls sideways.
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_gestures_toolbar() {
+    run_scenario("gestures_toolbar");
+}
+
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_plane_hover_select() {

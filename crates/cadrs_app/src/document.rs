@@ -362,23 +362,47 @@ fn spawn_shell(
                 },
             ));
             top_bar(root, &t, &doc_name, &profile);
-            // The toolbar runs the whole width, under the top bar, so the tools have room.
+            // The toolbar runs the whole width, under the top bar, so the tools have room. In a
+            // window too narrow for them (a phone's, a tablet's) it scrolls sideways: the
+            // wheel, a touchpad's fingers or a finger dragged along it (issue #305).
             root.spawn((
-                Name::new("toolbar"),
-                ToolbarRow,
+                Name::new("toolbar-strip"),
                 Node {
-                    height: Val::Px(t.toolbar_height),
                     flex_shrink: 0.0,
-                    padding: UiRect::horizontal(Val::Px(4.0)),
-                    align_items: AlignItems::Center,
-                    column_gap: Val::Px(3.0),
-                    overflow: Overflow::clip(),
-                    border: UiRect::all(Val::Px(1.0)),
-                    border_radius: BorderRadius::all(Val::Px(t.radius_panel)),
                     ..default()
                 },
-                cadrs_ui::glass::panel(&t),
-            ));
+                Pickable::IGNORE,
+            ))
+            .with_children(|strip| {
+                let row = strip
+                    .spawn((
+                        Name::new("toolbar"),
+                        ToolbarRow,
+                        cadrs_ui::WheelScrollStrip,
+                        Node {
+                            height: Val::Px(t.toolbar_height),
+                            flex_grow: 1.0,
+                            min_width: Val::Px(0.0),
+                            padding: UiRect::horizontal(Val::Px(4.0)),
+                            align_items: AlignItems::Center,
+                            column_gap: Val::Px(3.0),
+                            overflow: Overflow::scroll_x(),
+                            border: UiRect::all(Val::Px(1.0)),
+                            border_radius: BorderRadius::all(Val::Px(t.radius_panel)),
+                            ..default()
+                        },
+                        cadrs_ui::glass::panel(&t),
+                    ))
+                    .id();
+                // (Thin, under the tools: a click on a tool's lower edge is still the tool's.)
+                strip
+                    .spawn(cadrs_ui::horizontal_scrollbar("toolbar-hscroll", row))
+                    .entry::<Node>()
+                    .and_modify(|mut n| {
+                        n.height = Val::Px(4.0);
+                        n.bottom = Val::Px(0.0);
+                    });
+            });
             root.spawn((
                 Node {
                     flex_grow: 1.0,
@@ -1451,7 +1475,11 @@ fn rebuild_element_ui(
         .map(|(id, _, kind)| (*id, *kind, sketching && *kind == TabKind::PartStudio));
     if new_toolbar != snapshot.toolbar {
         snapshot.toolbar = new_toolbar;
-        commands.entity(toolbar).despawn_children();
+        // (Another tab's tools start at their first.)
+        commands
+            .entity(toolbar)
+            .despawn_children()
+            .insert(ScrollPosition::default());
         match new_toolbar {
             Some((_, kind, _)) if area_of(kind).is_some() => {
                 if let Some(area) = area_of(kind) {

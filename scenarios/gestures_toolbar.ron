@@ -1,0 +1,24 @@
+// Issue #305: in a window too narrow for the tools (a phone's, a tablet's) the toolbar scrolls
+// sideways, where its far tools were cut off and out of reach. A finger dragged along it takes
+// it with it; the wheel over it scrolls it too; and a tool that was out of sight can be tapped.
+// 01 the toolbar scrolled by the finger, its scrollbar along its bottom edge.
+Scenario(
+    start: Some("document"),
+    window_size: Some((700, 900)),
+    steps: [
+        WaitFor("document-shell"),
+        ExpectValue("scroll-x toolbar", 0),
+        // A finger dragged to the left along the toolbar, 146 px of its 681: the tools 146 px to
+        // the left.
+        TouchDrag(ui_at("toolbar-strip", 0.6, 0.5), ui_at("toolbar-strip", 0.385714, 0.5)),
+        ExpectValue("scroll-x toolbar", 146),
+        Screenshot("01-toolbar-scrolled"),
+        // The wheel, three notches of 24 px: 72 px back.
+        Scroll(ui_at("toolbar-strip", 0.5, 0.5), 3),
+        ExpectValue("scroll-x toolbar", 74),
+        // A tool past the window's edge: scrolled to (as the far end shows), then tapped.
+        Scroll(ui_at("toolbar-strip", 0.5, 0.5), -200),
+        Tap(ui("plane")),
+        WaitFor("plane-dialog"),
+    ],
+)

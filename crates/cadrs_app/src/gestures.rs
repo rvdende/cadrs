@@ -248,4 +248,36 @@ mod tests {
         );
         assert!(v.rotation() != start.rotation());
     }
+    /// The ring is there while a finger is held, where the finger is, and gone after.
+    #[test]
+    fn a_held_finger_has_its_ring() {
+        let mut app = App::new();
+        app.init_resource::<TouchHeld>()
+            .init_resource::<cadrs_ui::Theme>()
+            .add_systems(Update, show_held);
+        let rings = |app: &mut App| {
+            let mut q = app
+                .world_mut()
+                .query_filtered::<(&Name, &Node), With<HeldRing>>();
+            q.iter(app.world())
+                .map(|(n, node)| (n.to_string(), node.left, node.top))
+                .collect::<Vec<_>>()
+        };
+        app.update();
+        assert!(rings(&mut app).is_empty());
+        app.world_mut().resource_mut::<TouchHeld>().0 = Some(Vec2::new(300.0, 200.0));
+        app.update();
+        let middle = RING / 2.0;
+        assert_eq!(
+            rings(&mut app),
+            [(
+                "touch-held".to_string(),
+                Val::Px(300.0 - middle),
+                Val::Px(200.0 - middle)
+            )]
+        );
+        app.world_mut().resource_mut::<TouchHeld>().0 = None;
+        app.update();
+        assert!(rings(&mut app).is_empty());
+    }
 }

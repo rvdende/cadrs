@@ -3,6 +3,7 @@
 // a right-click. In a sketch a finger dragged is the left button (it draws), and two fingers
 // still move the view.
 // The view starts with a pixel 0.2533784 mm (150 mm across 592 px).
+// 01 a finger held still on the view: the ring round it; 02 lifted: the view's menu.
 Scenario(
     start: Some("document"),
     steps: [
@@ -48,6 +49,15 @@ Scenario(
         ExpectValue("menus-open", 0),
         TouchHold(xyz(0, 0, 20)),
         ExpectValue("menus-open", 1),
+        Key("Escape"),
+        ExpectValue("menus-open", 0),
+        // While it is held, a ring round the finger says so.
+        TouchDown(xyz(0, 0, 20)),
+        WaitFor("touch-held"),
+        Screenshot("01-finger-held"),
+        TouchUp,
+        ExpectValue("menus-open", 1),
+        Screenshot("02-held-finger-menu"),
         Key("Escape"),
         ExpectValue("menus-open", 0),
         // A finger held still, then dragged: the left button, which here selects by a box and

@@ -176,7 +176,9 @@ pub use quick_dim::{
 };
 pub use radio::{RadioChange, RadioGroup, RadioGroupState, RadioOption};
 pub use responsive::HideBelow;
-pub use scrollbar::{WheelScroll, WheelScrollX, horizontal_scrollbar, vertical_scrollbar};
+pub use scrollbar::{
+    WheelScroll, WheelScrollStrip, WheelScrollX, horizontal_scrollbar, vertical_scrollbar,
+};
 pub use search_select::{SearchSelect, SearchSelectPick, SearchSelectState};
 pub use segmented::{Segmented, SegmentedSelect, SegmentedState};
 pub use selectable_text::{

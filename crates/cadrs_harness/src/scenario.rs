@@ -173,6 +173,11 @@ pub enum Step {
     /// A finger held still on a touch screen at the target until it counts as held, then
     /// lifted: a right-click.
     TouchHold(Target),
+    /// A finger put down on a touch screen at the target and left there (for what shows while
+    /// it is down: `WaitFor("touch-held")`, a screenshot).
+    TouchDown(Target),
+    /// The finger put down with [`Step::TouchDown`] lifted where it is.
+    TouchUp,
     /// A finger held still at the first target until it counts as held, then moved to the
     /// second and lifted: a drag with the left button, wherever it starts.
     TouchHoldDrag(Target, Target),
@@ -254,6 +259,7 @@ impl Step {
             | Step::Swipe(a, ..)
             | Step::Tap(a)
             | Step::TouchHold(a)
+            | Step::TouchDown(a)
             | Step::Pinch(a, ..) => t(a),
             Step::Drag(a, b)
             | Step::RightDrag(a, b)
@@ -317,6 +323,7 @@ mod tests {
                     Swipe(ui("view"), 30, -40), Tap(ui("ok")), TouchDrag(ui("a"), ui("b")),
                     TouchHold(xyz(1, 2, 3)), TouchHoldDrag(world(1, 2), world(3, 4)),
                     TwoFingerDrag(ui("a"), ui("b")), Pinch(ui("view"), 100, 250),
+                    TouchDown(ui("a")), TouchUp,
                 ],
             )"#,
         )
@@ -325,7 +332,8 @@ mod tests {
         assert_eq!(s.steps[30], Step::SetTimeout(5.0));
         assert_eq!(s.start.as_deref(), Some("gallery"));
         assert_eq!(s.warmup, 20);
-        assert_eq!(s.steps.len(), 41);
+        assert_eq!(s.steps.len(), 43);
+        assert_eq!(s.steps[42], Step::TouchUp);
         assert_eq!(
             s.steps[34],
             Step::Swipe(Target::Ui("view".into()), 30.0, -40.0)
