@@ -1816,6 +1816,16 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                 ));
                 continue;
             }
+            if *name == "rib" {
+                // A rib normal to its sketch's plane: an Extrude set up as one.
+                tb.spawn((
+                    ToolButton::new(*name, *icon_name).tooltip(tr(tip)).build(t),
+                    observe(|_: On<Activate>, mut commands: Commands| {
+                        commands.queue(crate::extrude::begin_rib);
+                    }),
+                ));
+                continue;
+            }
             if *name == "revolve" {
                 // P3.4: Revolve works.
                 tb.spawn((

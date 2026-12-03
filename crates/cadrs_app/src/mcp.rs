@@ -307,6 +307,7 @@ pub(crate) fn run(world: &mut World, call: &Call) -> Result<Value, String> {
             Ok(stats)
         }
         Call::Rebuild(p) => rebuild(world, p),
+        Call::ListFeatureTypes(p) => list_feature_types(p),
         Call::AddPartStudio(p) => add_part_studio(world, p),
         Call::AddAssembly(p) => add_assembly(world, p),
         Call::AddSketch(p) => add_sketch(world, p),
@@ -1895,6 +1896,24 @@ pub(crate) const FEATURE_TYPES: &[FeatureType] = {
         ty("Draft", &[], || {
             FeatureKind::Draft(draft::DraftFeature::default())
         }),
+        // A rib normal to its sketch's plane: a wall along the sketch's curves, as thick as
+        // Thickness 1 split evenly across them, extruded up to the part in the way and added to
+        // it. An Extrude with those settings, so the dialog edits it like one.
+        ty("Rib", &[], || {
+            use cadrs_core::document::{BodyType, EndType, ThinWall};
+            FeatureKind::Extrude(ExtrudeFeature {
+                body: BodyType::Thin,
+                thin: ThinWall {
+                    thickness1: 2.0,
+                    thickness1_expr: "2 mm".into(),
+                    mid_plane: true,
+                    ..Default::default()
+                },
+                end: EndType::UpToNext,
+                op: BooleanOp::Add,
+                ..Default::default()
+            })
+        }),
         ty("Shell", &[], || {
             FeatureKind::Shell(applied::ShellFeature::default())
         }),
@@ -2055,6 +2074,55 @@ pub(crate) const FEATURE_TYPES: &[FeatureType] = {
     ]
 };
 
+/// A type's fields with their defaults, as add_feature's `params` take them (under the enum
+/// tags, see [`innermost`]). Variable and Image are built from their params by hand, so theirs
+/// are written out here.
+fn type_defaults(t: &FeatureType) -> Value {
+    match (t.name, t.template) {
+        ("Variable", _) => json!({
+            "name": "", "expr": "0 mm", "var_type": "Length", "description": "",
+        }),
+        ("Image", _) => json!({
+            "file": "", "plane": "Top", "plane_feature": null, "center": [0.0, 0.0],
+            "width": null, "height": null, "dpi": null, "rotation": 0.0,
+        }),
+        (_, Some(make)) => {
+            let mut v = serde_json::to_value(make()).unwrap_or(Value::Null);
+            match v.as_object_mut().and_then(|o| o.values_mut().next()) {
+                Some(inner) => innermost(inner).clone(),
+                None => Value::Null,
+            }
+        }
+        (_, None) => Value::Null,
+    }
+}
+
+/// list_feature_types: every type's names and fields, or one type's defaults.
+fn list_feature_types(p: &tools::ListFeatureTypes) -> Result<Value, String> {
+    if let Some(name) = &p.kind {
+        let t = feature_type(name).ok_or_else(|| unknown_type(name))?;
+        return Ok(json!({
+            "type": t.name,
+            "aliases": t.aliases,
+            "defaults": type_defaults(t),
+        }));
+    }
+    let types: Vec<Value> = FEATURE_TYPES
+        .iter()
+        .map(|t| {
+            let fields: Vec<String> = match type_defaults(t) {
+                Value::Object(o) => o.keys().cloned().collect(),
+                _ => Vec::new(),
+            };
+            json!({ "type": t.name, "aliases": t.aliases, "fields": fields })
+        })
+        .collect();
+    Ok(json!({
+        "types": types,
+        "note": "list_feature_types {\"type\": name} gives a type's defaults; sketches are add_sketch's",
+    }))
+}
+
 /// A type name as add_feature compares it: any case, without spaces, `_` or `-`.
 fn type_key(name: &str) -> String {
     name.to_ascii_lowercase().replace([' ', '_', '-'], "")
@@ -2074,13 +2142,10 @@ fn template(kind: &str) -> Option<FeatureKind> {
     feature_type(kind)?.template.map(|t| t())
 }
 
-/// Why add_feature can't make `kind`: a toolbar tool with no feature behind it yet, or an
-/// unknown name (with the list of the ones it takes).
+/// Why add_feature can't make `kind`: a sketch (add_sketch's), or an unknown name (with the
+/// list of the ones it takes).
 fn unknown_type(kind: &str) -> String {
     match type_key(kind).as_str() {
-        "rib" => format!(
-            "{kind:?} is a toolbar button cadrs has no feature for yet, in the app or over MCP"
-        ),
         "sketch" => "use add_sketch for sketches".into(),
         _ => format!(
             "unknown feature type {kind:?}; the types are {}",
@@ -2278,6 +2343,15 @@ fn add_feature(world: &mut World, p: &tools::AddFeature) -> Result<Value, String
     if matches!(kind, FeatureKind::Sketch(_)) {
         return Err("use add_sketch for sketches".into());
     }
+    // Curves picked one by one (a Rib's, a thin wall's) extrude from their sketches.
+    let mut kind = kind;
+    if let FeatureKind::Extrude(x) = &mut kind {
+        for (sketch, _) in &x.curves {
+            if !x.sketches.contains(sketch) {
+                x.sketches.push(*sketch);
+            }
+        }
+    }
     // Where it goes: above `before`, or at the rollback bar.
     let to = match &p.before {
         Some(name) => Some(
@@ -2295,7 +2369,11 @@ fn add_feature(world: &mut World, p: &tools::AddFeature) -> Result<Value, String
     let mut d = doc_mut(world)?;
     let mark = d.history.undo_len();
     let feature = FeatureId::new();
-    let base_name = cadrs_core::feature_list::type_label(&kind).to_string();
+    // A Rib is an Extrude, named as the rib it is ("Rib 1").
+    let base_name = match ty.name {
+        "Rib" => "Rib".to_string(),
+        _ => cadrs_core::feature_list::type_label(&kind).to_string(),
+    };
     let label = format!("Insert {}", base_name.to_lowercase());
     d.execute(&cadrs_core::commands::AddFeature {
         element,
@@ -4736,13 +4814,114 @@ mod tests {
             add_feature(&mut world, &p(json!({ "type": t }))).unwrap();
         }
 
-        let e = add_feature(&mut world, &p(json!({ "type": "Rib" }))).unwrap_err();
-        assert!(e.contains("no feature for yet"), "{e}");
         assert!(add_feature(&mut world, &p(json!({ "type": "Custom" }))).is_ok());
+        assert!(add_feature(&mut world, &p(json!({ "type": "CustomFeature" }))).is_ok());
         let e = add_feature(&mut world, &p(json!({ "type": "Nope" }))).unwrap_err();
         assert!(
             e.contains("SheetMetalModel") && e.contains("MateConnector"),
             "{e}"
         );
+    }
+
+    /// A Rib: a wall along an open sketch line on a plane above a plate, Thickness 1 split
+    /// across the line, extruded down to the plate and joined to it.
+    #[test]
+    fn a_rib_is_a_wall_down_to_the_part() {
+        let mut world = World::new();
+        world.insert_resource(ActiveDocument::new(Document::new("Doc")));
+        world.insert_resource(crate::WorkspaceUnits::default());
+        fn p<T: serde::de::DeserializeOwned>(v: Value) -> T {
+            serde_json::from_value(v).unwrap()
+        }
+        fn parts(world: &World) -> Vec<f64> {
+            let d = &world.resource::<ActiveDocument>().doc;
+            cadrs_core::rebuild::build(&d.elements[0].active_features())
+                .parts
+                .iter()
+                .map(|q| q.mass.as_ref().unwrap().volume)
+                .collect()
+        }
+        // A 40 × 40 × 5 plate.
+        let plate = add_sketch(
+            &mut world,
+            &p(json!({ "plane": "Top", "entities": [
+                { "type": "rectangle", "x0": -20, "y0": -20, "x1": 20, "y1": 20 },
+            ] })),
+        )
+        .unwrap();
+        super::extrude(
+            &mut world,
+            &p(json!({ "sketch": plate["sketch"], "depth": 5 })),
+        )
+        .unwrap();
+        add_feature(
+            &mut world,
+            &p(json!({ "type": "Plane", "params": {
+                "entities": [{ "Plane": "Top" }], "offset": 20, "offset_expr": "20 mm",
+            } })),
+        )
+        .unwrap();
+        // A 30 mm line 20 mm above the plate.
+        let line = add_sketch(
+            &mut world,
+            &p(json!({ "plane_feature": "Plane 1", "entities": [
+                { "type": "line", "x0": -15, "y0": 0, "x1": 15, "y1": 0 },
+            ] })),
+        )
+        .unwrap();
+        let curve = &line["curves"][0]["id"];
+        let out = add_feature(
+            &mut world,
+            &p(json!({ "type": "rib", "params": {
+                "curves": [[line["id"], curve]], "flip": true,
+                "thin": { "thickness1": 3.0, "thickness1_expr": "3 mm" },
+            } })),
+        )
+        .unwrap();
+        assert_eq!(out["feature"], "Rib 1");
+        assert!(out.get("error").is_none(), "{out}");
+        // One part: the plate (8000) and a 30 × 3 wall from z 20 down to the plate's top at 5.
+        let v = parts(&world);
+        assert_eq!(v.len(), 1, "{v:?}");
+        assert!((v[0] - (8000.0 + 30.0 * 3.0 * 15.0)).abs() < 1e-3, "{v:?}");
+    }
+
+    /// list_feature_types names every type add_feature takes, with fields; one type's defaults
+    /// are the JSON add_feature merges `params` over (a Flange's under its two tags); an
+    /// unknown name is refused with the list.
+    #[test]
+    fn list_feature_types_matches_add_feature() {
+        let all = list_feature_types(&tools::ListFeatureTypes { kind: None }).unwrap();
+        let types = all["types"].as_array().unwrap();
+        assert_eq!(types.len(), FEATURE_TYPES.len());
+        for t in types {
+            let name = t["type"].as_str().unwrap();
+            assert!(feature_type(name).is_some(), "{name}");
+            assert!(
+                !t["fields"].as_array().unwrap().is_empty() || name == "DeletePart",
+                "{name} has no fields"
+            );
+        }
+        let one = |name: &str| {
+            list_feature_types(&tools::ListFeatureTypes {
+                kind: Some(name.into()),
+            })
+        };
+        let flange = one("flange").unwrap();
+        assert_eq!(flange["type"], "Flange");
+        assert!(flange["defaults"]["distance"].is_number(), "{flange}");
+        let extrude = one("Extrude").unwrap();
+        assert_eq!(extrude["defaults"]["depth"], 25.0);
+        let var = one("variable").unwrap();
+        assert_eq!(var["defaults"]["var_type"], "Length");
+        assert_eq!(one("LinearPattern").unwrap()["type"], "Pattern");
+        assert!(one("Nope").unwrap_err().contains("Extrude"));
+        // The defaults, given back as params, make the same feature.
+        for t in FEATURE_TYPES {
+            if let Some(make) = t.template {
+                let d = type_defaults(t);
+                assert_eq!(patched(&make(), &d).unwrap(), make(), "{}", t.name);
+            }
+        }
     }
 }

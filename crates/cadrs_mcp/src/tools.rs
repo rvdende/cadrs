@@ -18,6 +18,14 @@ pub struct OpenDocument {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ListFeatureTypes {
+    /// One type's name (any case): its fields with their defaults, as add_feature's `params`
+    /// take them. Omitted: every type with its other names and its fields' names.
+    #[serde(default, rename = "type")]
+    pub kind: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct AddPartStudio {
     /// The tab's name; omitted: the next default ("Part Studio 2").
     #[serde(default)]
@@ -336,7 +344,8 @@ pub struct AddFeature {
     /// mm (one alone keeps the aspect) or "dpi" (a scan at that resolution comes out its real
     /// size), "rotation": degrees counter-clockwise}) is a picture on a plane, to trace or check
     /// a model against. Also: Enclose, Thread, Gear, Frame, FrameTrim, CutList,
-    /// CircularPattern (Pattern is linear). An unknown type's error lists them all.
+    /// CircularPattern (Pattern is linear). list_feature_types lists every type with its fields
+    /// and their defaults; an unknown type's error lists the names.
     #[serde(rename = "type")]
     pub kind: String,
     /// The feature's fields as JSON, merged over the type's defaults (so only the fields that

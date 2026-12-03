@@ -190,8 +190,15 @@ use **Neutral plane**.
 
 ## Rib
 
-Rib is on the toolbar but not available yet: its button stays greyed out. Until then, sketch the
-rib's outline as a closed region and extrude it with **Add**.
+Rib makes a wall along sketch curves, normal to the sketch's plane, down to the part in the way.
+Sketch the rib's line (or lines) on a plane where the wall should start, select the sketch, and
+click **Rib**: it opens the Extrude dialog set up as a rib (a **Thin** wall 2 mm thick, split
+evenly across the curves, **Up to next**, **Add**) and is listed as *Rib 1*. Change the
+thickness on the **Thin** tab and the direction with the arrow, as for any extrude.
+
+A rib parallel to its sketch's plane (a gusset filling the space between the line and the part
+in the plane) is not available yet; for one, sketch the gusset's outline as a closed region on
+that plane and extrude it **Symmetric** with **Add**.
 
 ## Hole
 
