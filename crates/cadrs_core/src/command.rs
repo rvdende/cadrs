@@ -213,6 +213,8 @@ impl Snapshot {
 
 #[derive(Debug, Clone)]
 struct Entry {
+    /// Which step it is ([`History::last_step`]), kept while it is amended or joined.
+    id: u64,
     label: String,
     before: Snapshot,
     after: Snapshot,
@@ -298,6 +300,7 @@ impl History {
             return Ok(());
         }
         self.undo.push(Entry {
+            id: REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             label: cmd.label(),
             before,
             after,
@@ -328,12 +331,22 @@ impl History {
         true
     }
 
-    /// Joins the last undo step into the one before it, which keeps its label: an edit and what
-    /// followed from it elsewhere (a drawing updated after a driving dimension changed its
-    /// part) undo together. Only steps of elements' contents or names join (else false).
-    pub fn join_last(&mut self) -> bool {
+    /// The last undo step, as an id that stays the same while it is the same step (amended,
+    /// joined, undone and redone) and that no other step has.
+    pub fn last_step(&self) -> Option<u64> {
+        self.undo.last().map(|e| e.id)
+    }
+
+    /// Joins the last undo step into the one before it when that is step `onto`
+    /// ([`History::last_step`]), which keeps its label and id: an edit and what followed from
+    /// it elsewhere (a drawing updated after a driving dimension changed its part) undo
+    /// together. Only steps of elements' contents or names join (else false).
+    pub fn join_last(&mut self, onto: u64) -> bool {
         let n = self.undo.len();
-        if n < 2 || !self.undo[n - 2..].iter().all(|e| e.before.joinable()) {
+        if n < 2
+            || self.undo[n - 2].id != onto
+            || !self.undo[n - 2..].iter().all(|e| e.before.joinable())
+        {
             return false;
         }
         let Some(last) = self.undo.pop() else {
@@ -454,6 +467,7 @@ impl History {
         self.redo.clear();
         if before != after {
             self.undo.push(Entry {
+                id: REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
                 label: label.into(),
                 before,
                 after,
@@ -490,6 +504,7 @@ impl History {
         let pushed = before != after;
         if pushed {
             self.undo.push(Entry {
+                id: REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
                 label: label.into(),
                 before,
                 after,

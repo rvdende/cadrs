@@ -694,15 +694,16 @@ fn drive_model_to(world: &mut World, view: ViewId, a: &Annotation, text: &str) -
             }
         };
         let typed = parse(text);
-        // The size as the field shows it (rounded to the drawing's precision): typing that
-        // back changes nothing, though it differs from the exact size in the last digits.
-        let shown = parse(&value_text(m.value, m.kind, &d.style));
+        // The field left as it shows the size (rounded to the drawing's precision): Enter
+        // changes nothing. Typed anew, a rounded size is that size exactly.
+        let shown = text.trim() == value_text(m.value, m.kind, &d.style).trim();
         let element = cadrs_core::ElementId(v.reference.element);
         let lookup = drive::find(&doc.doc, element, &model_faces(dim), kind, m.value);
         Some((lookup, typed, shown, m.value, kind, d.style.clone()))
     })();
+    // (The view's projection not here yet: it is still being drawn.)
     let Some((lookup, typed, shown, measured, kind, style)) = found else {
-        toast(world, tr("drawing-dim-model-not-found"));
+        toast(world, tr("drawing-dim-model-loading"));
         return false;
     };
     let Some(typed) = typed else {
@@ -715,7 +716,7 @@ fn drive_model_to(world: &mut World, view: ViewId, a: &Annotation, text: &str) -
         return false;
     }
     let same = |x: f64| (typed - x).abs() <= 1e-9 * x.abs().max(1.0);
-    if same(measured) || shown.is_some_and(same) {
+    if shown || same(measured) {
         return false;
     }
     let (driver, name) = match lookup {
@@ -777,15 +778,24 @@ fn drive_model_to(world: &mut World, view: ViewId, a: &Annotation, text: &str) -
             );
             // The sheet shows the new size: the drawing updates as soon as the rebuild shows
             // the view out of date (`update::track_workspace`).
-            let steps = world.resource::<ActiveDocument>().history.undo_len();
+            let step = world.resource::<ActiveDocument>().history.last_step();
             let mut ws = world.resource_mut::<super::update::Workspace>();
             ws.update_when_stale = Some(view);
-            ws.drive_step = Some(steps);
+            ws.drive_step = step;
             true
         }
         Err(e) => {
             warn!("cannot drive the model from the drawing: {e}");
-            toast(world, tr("drawing-dim-model-not-found"));
+            // (No command: the feature went since it was found.)
+            let text = if e.is_empty() {
+                tr("drawing-dim-model-not-found")
+            } else {
+                tr_with(
+                    "drawing-dim-model-refused",
+                    &[("name", &name), ("error", &e)],
+                )
+            };
+            toast(world, text);
             false
         }
     }

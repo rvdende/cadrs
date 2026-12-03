@@ -259,7 +259,9 @@ the size in the part. Type a new one and press <kbd>Enter</kbd>, and the sketch 
 the extrude depth that makes that size is set to it in the Part Studio, and the drawing updates
 to show the new part. The change and the update are one undo step: one **Undo** puts back the
 part and the drawing as they were. A bare number is in the drawing's units; `12 mm`
-or `0.5 in` give their own.
+or `0.5 in` give their own. The field shows the size rounded as the dimension is; pressing
+<kbd>Enter</kbd> without changing it changes nothing, but typing the rounded size sets the
+part to exactly that.
 
 cadrs looks for the value in the features that made the measured edges: a dimension of the
 sketch they were extruded or revolved from, or a Blind extrude's depth. When none has that size,
@@ -406,14 +408,16 @@ is out of date until the drawing is [updated](#update-from-this-workspace).
 ## Insert cut list
 
 Insert cut list, beside Insert BOM, places the cut list of a Part Studio's frames on the sheet:
-the Part Studio the sheet or its views show. It has the columns **Item**, **Qty**, **Profile**,
-**Length (mm)**, **Angle 1** and **Angle 2**, with alike members counted together as in the
-Part Studio's Cut list panel; a bent member says so after its profile, and a plate has no
-length or angles.
+the first Part Studio with frames that the sheet or its views show. It has the columns
+**Item**, **Qty**, **Profile**, **Length**, **Angle 1** and **Angle 2**, in the language
+cadrs is set to, with alike members counted together as in the Part Studio's Cut list panel.
+Lengths are in the drawing's units (millimetres to a tenth, inches to a thousandth); a bent
+member's length says so, and a plate has no length or angles.
 
 The table goes in the border's top right corner and is selected, to move it elsewhere. It
 resizes and formats like any other [table](#table), and when the frames change it is out of
-date until the drawing is [updated](#update-from-this-workspace).
+date until the drawing is [updated](#update-from-this-workspace). If the frames are deleted,
+updating leaves the table with its headers only.
 
 ## Centerline
 

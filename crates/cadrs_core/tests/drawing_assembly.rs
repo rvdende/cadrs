@@ -784,4 +784,45 @@ fn assembly_views_show_exploded_views_and_named_positions() {
         exploded_top > assembled + 10.0,
         "{assembled} → {exploded_top}"
     );
+    // Each view's hash takes in its own arrangement only: an exploded view changed leaves the
+    // views as assembled, and those of the named position, current.
+    let as_assembled = View {
+        arrangement: None,
+        ..v.clone()
+    };
+    let raised_view = View {
+        arrangement: Some(Arrangement::Position(position.0)),
+        ..v.clone()
+    };
+    let before = da::live_source(&doc, ua::ASSEMBLY).unwrap();
+    let hashes = |src: &cadrs_drawing::ModelSource| {
+        (
+            src.view_hash(&as_assembled).unwrap(),
+            src.view_hash(&raised_view).unwrap(),
+            src.view_hash(&v).unwrap(),
+        )
+    };
+    let (a0, r0, x0) = hashes(&before);
+    // As assembled, a view's hash is its assembly's (as before arrangements were drawn).
+    assert_eq!(Some(a0), before.hash_of(None));
+    assert!(a0 != r0 && a0 != x0 && r0 != x0);
+    let mut farther = ExplodedView::new(exploded, "Exploded view 1");
+    farther.steps.push(ExplodeStep {
+        instances: vec![ua::CENTRE_BLOCK],
+        motion: ExplodeMotion::Translate {
+            direction: [0.0, 0.0, 1.0],
+            distance: 150.0,
+        },
+    });
+    h.execute(
+        &mut doc,
+        &SetExplodedView {
+            element: ua::ASSEMBLY,
+            view: farther,
+        },
+    )
+    .unwrap();
+    let (a1, r1, x1) = hashes(&da::live_source(&doc, ua::ASSEMBLY).unwrap());
+    assert_eq!((a1, r1), (a0, r0));
+    assert_ne!(x1, x0);
 }

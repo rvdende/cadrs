@@ -562,11 +562,6 @@ pub fn aligned_anchor(origin: [f64; 2], n: [f64; 2], p: [f64; 2], t: Option<f64>
     [origin[0] + n[0] * t, origin[1] + n[1] * t]
 }
 
-/// The "Four views" template option (X2): Front, the top and side views folded from it by the
-/// projection method, and an isometric view in the free corner, at the largest common scale
-/// that fits them in `area` (sheet mm) with `gap` between them. `bounds` gives the 2D bounds
-/// (model mm) of the reference seen through a frame. Views take `hidden_lines` and `tangent`
-/// from the drawing's properties; the isometric view is shaded.
 /// The largest common scale (D4.7) at which model extents `width` × `height` (mm, summed over
 /// a layout's columns and rows, here two of each) fit `area` with `gap` between and around
 /// them; the smallest common scale when none does (#318, #330).
@@ -612,6 +607,11 @@ pub fn first_view_scale(
     )
 }
 
+/// The "Four views" template option (X2): Front, the top and side views folded from it by the
+/// projection method, and an isometric view in the free corner, at the largest common scale
+/// that fits them in `area` (sheet mm) with `gap` between them. `bounds` gives the 2D bounds
+/// (model mm) of the reference seen through a frame. Views take `hidden_lines` and `tangent`
+/// from the drawing's properties; the isometric view is shaded.
 pub fn four_views(
     reference: ObjectRef,
     projection: Projection,

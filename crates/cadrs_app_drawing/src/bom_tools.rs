@@ -1277,9 +1277,23 @@ pub fn insert_cut_list(w: &mut World) {
                 studios.push(e);
             }
         }
-        let data = studios
-            .into_iter()
-            .find_map(|e| cadrs_core::drawing_source::live_cut_list(&doc.doc, e));
+        // In the app's language, lengths in the drawing's units; the first studio with frame
+        // members.
+        let words = cadrs_drawing::cut_list::CutListWords {
+            columns: vec![
+                tr("drawing-cut-list-item"),
+                tr("cut-list-qty"),
+                tr("drawing-cut-list-profile"),
+                tr_with("drawing-cut-list-length", &[("unit", "{unit}")]),
+                tr_with("drawing-cut-list-angle", &[("end", "1")]),
+                tr_with("drawing-cut-list-angle", &[("end", "2")]),
+            ],
+            bent: tr_with("cut-list-bent", &[("length", "{length}")]),
+        };
+        let data = studios.into_iter().find_map(|e| {
+            cadrs_core::drawing_source::live_cut_list(&doc.doc, e, d.style.units, &words)
+                .filter(|c| !c.rows.is_empty())
+        });
         let f = cadrs_drawing::standard::frame(sheet.format).inner;
         let t = data.map(|data| {
             let t = cadrs_drawing::cut_list::cut_list_table(

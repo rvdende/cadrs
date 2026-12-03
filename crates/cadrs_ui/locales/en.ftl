@@ -4147,6 +4147,13 @@ drawing-tool-table = Table
 drawing-tool-insert-bom = Insert BOM
 drawing-tool-insert-cut-list = Insert cut list
 drawing-cut-list-none = No frame members to list: the sheet shows no Part Studio with frames
+# The cut list table's column headings on a drawing.
+drawing-cut-list-item = Item
+drawing-cut-list-profile = Profile
+# { $unit } is the drawing's length unit ("mm", "in").
+drawing-cut-list-length = Length ({ $unit })
+# { $end } is 1 or 2: the angle of a member's first or second end cut.
+drawing-cut-list-angle = Angle { $end }
 drawing-tool-centerline = Centerline
 drawing-tool-centermark = Centermark
 # The point where two edges would meet if extended.
@@ -4421,7 +4428,7 @@ drawing-dim-tolerance-symmetric = Symmetric
 drawing-dim-tolerance-deviation = Deviation
 # A tolerance type: the upper and lower limit values.
 drawing-dim-tolerance-limits = Limits
-# Text before a dimension's value.
+# The palette's field of the size in the part that a drawing dimension measures.
 drawing-dim-model-value = Model value
 drawing-dim-model-value-tip = The size in the part: type a new one to change the sketch dimension or extrude depth that makes it
 # What a drawing dimension changed in the part: { $feature } is the feature's name ("Sketch 1", "Extrude 1").
@@ -4436,6 +4443,10 @@ drawing-dim-model-ambiguous = More than one value in { $names } makes this size:
 drawing-dim-model-not-found = No sketch dimension or extrude depth in the Part Studio makes this size
 drawing-dim-model-stale = This view is out of date: update the drawing, then type the size
 drawing-dim-model-configured = This view shows a configuration: change its sizes in the Part Studio's Configuration panel
+drawing-dim-model-loading = This view is still being drawn: try again in a moment
+# { $name } is drawing-dim-model-sketch-dimension or -extrude-depth; { $error } why the Part Studio refused it.
+drawing-dim-model-refused = { $name } couldn't be set: { $error }
+# Text before a dimension's value.
 drawing-dim-prefix = Prefix
 # Text after a dimension's value.
 drawing-dim-suffix = Suffix
@@ -7843,8 +7854,7 @@ node-view-kind-number = Number
 # An output that is on or off (1 or 0); a part property's text.
 node-view-kind-switch = Switch
 node-view-kind-text = Text
-# The instance context menu's submenu of a configured Part Studio's presets.
-# The features header's dropdown of the configuration's presets.
+# The last line of the tooltip of the features header's configuration button.
 node-view-configuration-open = Click to open the Configuration panel
 # Lays the node view's nodes out again (forgetting where they were dragged).
 node-view-arrange = Auto arrange

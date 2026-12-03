@@ -250,7 +250,7 @@ pub fn command(doc: &Document, driver: Driver, value: f64) -> Option<Box<dyn cra
             };
             let mut x = x.clone();
             x.depth = value;
-            x.depth_expr = format!("{value} mm");
+            x.depth_expr = format!("{} mm", plain(value));
             Some(Box::new(SetExtrude {
                 element,
                 feature,
@@ -261,9 +261,24 @@ pub fn command(doc: &Document, driver: Driver, value: f64) -> Option<Box<dyn cra
     }
 }
 
+/// `value` as a person writes it: no float noise from a unit conversion (1.1 in is
+/// `27.94`, not `27.939999999999998`), no trailing zeros.
+fn plain(value: f64) -> String {
+    let t = format!("{value:.9}");
+    let t = t.trim_end_matches('0').trim_end_matches('.');
+    if t == "-0" { "0".into() } else { t.into() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_typed_depth_reads_as_typed() {
+        assert_eq!(plain(1.1 * 25.4), "27.94");
+        assert_eq!(plain(12.0), "12");
+        assert_eq!(plain(12.5), "12.5");
+    }
 
     #[test]
     fn a_measured_size_matches_its_sketch_dimension() {

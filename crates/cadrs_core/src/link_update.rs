@@ -453,7 +453,7 @@ impl Command for UpdateReferences {
                         for v in &mut sheet.views {
                             if v.reference.element == source.0 {
                                 v.reference.element = new.0;
-                                v.source_hash = src.hash_of(v.reference.part);
+                                v.source_hash = src.view_hash(v);
                             }
                         }
                     }

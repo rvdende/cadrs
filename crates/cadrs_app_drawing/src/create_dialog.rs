@@ -931,7 +931,7 @@ fn accept(world: &mut World) {
             cadrs_core::drawing_source::live_source(&doc.doc, cadrs_core::ElementId(r.element))
         {
             for v in &mut views {
-                v.source_hash = src.hash_of(v.reference.part);
+                v.source_hash = src.view_hash(v);
             }
             drawing.sources.push(src);
         }

@@ -28,17 +28,53 @@ pub struct CutListData {
     /// The studio's dependency hash the rows were made at (P3C.6).
     #[serde(default)]
     pub source_hash: u64,
+    /// The words it was written in (the app's language when it was placed), which an update
+    /// writes its new rows in too.
+    #[serde(default)]
+    pub words: CutListWords,
 }
 
-/// The cut list's column headers.
+/// The cut list's column headers in English (`{unit}`: the drawing's length unit).
 pub const COLUMNS: [&str; 6] = [
     "Item",
     "Qty",
     "Profile",
-    "Length (mm)",
+    "Length ({unit})",
     "Angle 1",
     "Angle 2",
 ];
+
+/// The words of a cut list table: its column headers ([`COLUMNS`]'s, translated) and a bent
+/// member's length (`{length} (bent)`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CutListWords {
+    pub columns: Vec<String>,
+    pub bent: String,
+}
+
+impl Default for CutListWords {
+    fn default() -> Self {
+        Self {
+            columns: COLUMNS.iter().map(|c| c.to_string()).collect(),
+            bent: "{length} (bent)".into(),
+        }
+    }
+}
+
+impl CutListWords {
+    /// The column headers, lengths in `unit` (its symbol, "mm" or "in").
+    pub fn headers(&self, unit: &str) -> Vec<String> {
+        self.columns
+            .iter()
+            .map(|c| c.replace("{unit}", unit))
+            .collect()
+    }
+
+    /// A bent member's length (`length` along its path).
+    pub fn bent(&self, length: &str) -> String {
+        self.bent.replace("{length}", length)
+    }
+}
 
 impl CutListData {
     /// As BOM data, to lay the table out the same way.
@@ -92,7 +128,7 @@ mod tests {
     fn data(rows: usize) -> CutListData {
         CutListData {
             studio: Uuid::from_u128(3),
-            columns: COLUMNS.iter().map(|c| c.to_string()).collect(),
+            columns: CutListWords::default().headers("mm"),
             rows: (0..rows)
                 .map(|i| {
                     vec![
@@ -106,7 +142,26 @@ mod tests {
                 })
                 .collect(),
             source_hash: 7,
+            words: CutListWords::default(),
         }
+    }
+
+    #[test]
+    fn a_cut_list_s_words_are_its_language_s_and_its_unit_the_drawing_s() {
+        let fr = CutListWords {
+            columns: vec![
+                "Repère".into(),
+                "Qté".into(),
+                "Profil".into(),
+                "Longueur ({unit})".into(),
+                "Angle 1".into(),
+                "Angle 2".into(),
+            ],
+            bent: "{length} (cintré)".into(),
+        };
+        assert_eq!(fr.headers("in")[3], "Longueur (in)");
+        assert_eq!(fr.bent("694.2"), "694.2 (cintré)");
+        assert_eq!(CutListWords::default().headers("mm")[3], "Length (mm)");
     }
 
     #[test]

@@ -107,9 +107,9 @@ pub struct Workspace {
     /// A view whose model was just changed from the drawing (a driving dimension): the drawing
     /// updates once the rebuild shows it out of date, and the wait ends if it never does.
     pub update_when_stale: Option<ViewId>,
-    /// The undo steps there were once that change was made: the update it brings joins its
-    /// step, so one undo takes back both, unless something else was done in between.
-    pub drive_step: Option<usize>,
+    /// That change's undo step ([`cadrs_core::History::last_step`]): the update it brings joins
+    /// it, so one undo takes back both, unless another step came in between.
+    pub drive_step: Option<u64>,
 }
 
 impl Workspace {
@@ -121,6 +121,17 @@ impl Workspace {
             None => self.live.get(&el)?.source.as_ref()?,
         };
         Some(src.hash_of(r.part).unwrap_or(GONE))
+    }
+
+    /// The workspace's dependency hash of what view `v` shows (its exploded view or named
+    /// position included), once it is known.
+    pub fn live_view_hash(&self, v: &cadrs_drawing::View) -> Option<u64> {
+        let el = ElementId(v.reference.element);
+        let src = match self.assemblies.get(&el) {
+            Some(a) => a.source.as_ref()?,
+            None => self.live.get(&el)?.source.as_ref()?,
+        };
+        Some(src.view_hash(v).unwrap_or(GONE))
     }
 
     /// An update is being made.
@@ -237,12 +248,24 @@ fn track_workspace(
             }
         }
     }
-    let studios: Vec<ElementId> = d
+    // Part Studios: the ones with a source, and the ones cut list tables list (#318).
+    let mut studios: Vec<ElementId> = d
         .sources
         .iter()
         .map(|s| ElementId(s.element))
         .filter(|e| !asms.contains(e))
         .collect();
+    for c in d
+        .sheets
+        .iter()
+        .flat_map(|s| s.tables.iter())
+        .filter_map(|t| t.cut_list.as_ref())
+    {
+        let e = ElementId(c.studio);
+        if !studios.contains(&e) && !asms.contains(&e) {
+            studios.push(e);
+        }
+    }
     for id in &studios {
         let Some(el) = doc.doc.element(*id) else {
             ws.live.remove(id);
@@ -278,7 +301,7 @@ fn track_workspace(
             l.build = None;
         }
     }
-    let stale = d.out_of_date(&|r| ws.live_hash(r));
+    let stale = d.out_of_date(&|v| ws.live_view_hash(v));
     if ws.stale != stale {
         ws.stale = stale;
     }
@@ -501,14 +524,13 @@ fn execute_update(world: &mut World, drawing: ElementId, op: cadrs_drawing::Draw
     let Some(mut doc) = world.get_resource_mut::<ActiveDocument>() else {
         return;
     };
-    let follows = drive_step == Some(doc.history.undo_len()) && doc.history.redo_len() == 0;
     match doc.execute(&cadrs_core::commands::EditDrawing {
         element: drawing,
         op,
     }) {
         Ok(()) => {
-            if follows && doc.history.undo_len() == drive_step.unwrap_or(0) + 1 {
-                doc.join_last();
+            if let Some(step) = drive_step {
+                doc.join_last(step);
             }
         }
         Err(e) => warn!("Update refused: {e}"),

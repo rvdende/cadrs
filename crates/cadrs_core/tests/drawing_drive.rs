@@ -248,6 +248,7 @@ fn the_drawing_update_after_a_drive_undoes_with_it() {
     let steps = p.history.undo_len();
     let cmd = drive::command(&p.doc, driver, 12.5).unwrap();
     p.history.execute(&mut p.doc, cmd.as_ref()).unwrap();
+    let step = p.history.last_step().unwrap();
     let title = cadrs_drawing::title_block::TitleProps {
         drawn_by: Some("updated".into()),
         ..Default::default()
@@ -261,7 +262,10 @@ fn the_drawing_update_after_a_drive_undoes_with_it() {
             },
         )
         .unwrap();
-    assert!(p.history.join_last());
+    // Only onto the change's own step (not one that came in between).
+    assert!(!p.history.join_last(step + 1_000_000));
+    assert!(p.history.join_last(step));
+    assert_eq!(p.history.last_step(), Some(step));
     assert_eq!(p.history.undo_len(), steps + 1);
     let part_after = p.doc.element(p.el).unwrap().clone();
     let drawing_after = p.doc.element(dr).unwrap().clone();
@@ -271,4 +275,35 @@ fn the_drawing_update_after_a_drive_undoes_with_it() {
     assert!(p.history.redo(&mut p.doc).is_some());
     assert_eq!(p.doc.element(p.el).unwrap(), &part_after);
     assert_eq!(p.doc.element(dr).unwrap(), &drawing_after);
+}
+
+/// What can't be changed from a drawing is refused, named: a size from a variable, and a size
+/// two values could make.
+#[test]
+fn a_size_from_a_variable_or_two_values_is_refused() {
+    use cadrs_core::document::FeatureKind;
+    let mut p = plate();
+    let caps = faces_across(&p, 2);
+    let ends = faces_across(&p, 0);
+    let features = p.doc.element_mut(p.el).unwrap().features_mut().unwrap();
+    for f in features.iter_mut() {
+        match &mut f.kind {
+            // The depth from a variable.
+            FeatureKind::Extrude(x) => x.depth_expr = "#thickness".into(),
+            // The width dimensioned twice over.
+            FeatureKind::Sketch(k) => {
+                let d = *k.geometry.dimensions.values().next().unwrap();
+                k.geometry.dimensions.insert(d);
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(
+        drive::find(&p.doc, p.el, &caps, Measured::Length, 10.0),
+        Lookup::Variable("#thickness".into())
+    );
+    assert_eq!(
+        drive::find(&p.doc, p.el, &ends, Measured::Length, 30.0),
+        Lookup::Ambiguous(vec!["Sketch 1".into()])
+    );
 }

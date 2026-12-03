@@ -126,6 +126,28 @@ impl ModelSource {
     pub fn hash_of(&self, part: Option<(Uuid, u32)>) -> Option<u64> {
         self.parts.iter().find(|p| p.part == part).map(|p| p.hash)
     }
+
+    /// Where an assembly's exploded view or named position `id` keeps its hash in `parts`
+    /// (no part has that index).
+    pub fn arrangement_key(id: Uuid) -> (Uuid, u32) {
+        (id, u32::MAX)
+    }
+
+    /// The dependency hash of what view `v` shows in this state: its part's, and for an
+    /// assembly view of an exploded view or named position, that one's too (a view as
+    /// assembled has its part's alone, as before arrangements were drawn).
+    pub fn view_hash(&self, v: &View) -> Option<u64> {
+        let h = self.hash_of(v.reference.part)?;
+        Some(match v.arrangement {
+            None => h,
+            Some(a) => {
+                let a = self
+                    .hash_of(Some(Self::arrangement_key(a.id())))
+                    .unwrap_or(0);
+                h.rotate_left(29) ^ a.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            }
+        })
+    }
 }
 
 /// One view's part of an update (see [`DrawingOp::Update`]).
@@ -282,13 +304,14 @@ impl Drawing {
     /// drawing's source.
     pub fn shown_hash(&self, v: &View) -> Option<u64> {
         v.source_hash
-            .or_else(|| self.source(v.reference.element)?.hash_of(v.reference.part))
+            .or_else(|| self.source(v.reference.element)?.view_hash(v))
     }
 
-    /// The views that are out of date (D13.2): `live` gives the workspace's dependency hash of a
-    /// reference (`None` while it isn't known yet; those views count as current). A view without
-    /// a source for its studio shows the workspace itself and is never out of date.
-    pub fn out_of_date(&self, live: &dyn Fn(&ObjectRef) -> Option<u64>) -> Vec<ViewId> {
+    /// The views that are out of date (D13.2): `live` gives the workspace's dependency hash of
+    /// what a view shows ([`ModelSource::view_hash`] of the workspace's state; `None` while it
+    /// isn't known yet: those views count as current). A view without a source for its studio
+    /// shows the workspace itself and is never out of date.
+    pub fn out_of_date(&self, live: &dyn Fn(&View) -> Option<u64>) -> Vec<ViewId> {
         self.sheets
             .iter()
             .flat_map(|s| s.views.iter())
@@ -296,7 +319,7 @@ impl Drawing {
                 let Some(shown) = self.shown_hash(v) else {
                     return false;
                 };
-                live(&v.reference).is_some_and(|h| h != shown)
+                live(v).is_some_and(|h| h != shown)
             })
             .map(|v| v.id)
             .collect()
@@ -1477,7 +1500,7 @@ mod tests {
             "a view without its own hash takes its part's in the source"
         );
         // The workspace: part b changed, part a didn't; another studio is irrelevant.
-        let live = |r: &ObjectRef| match r.part {
+        let live = |v: &View| match v.reference.part {
             Some(p) if p == pa => Some(1),
             Some(p) if p == pb => Some(3),
             _ => None,

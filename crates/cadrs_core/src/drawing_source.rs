@@ -199,19 +199,24 @@ pub fn live_hash(doc: &Document, r: &cadrs_drawing::ObjectRef) -> Option<u64> {
 /// rebuilds; the app computes the same asynchronously).
 pub fn out_of_date(doc: &Document, d: &cadrs_drawing::Drawing) -> Vec<cadrs_drawing::ViewId> {
     let mut cache: std::collections::HashMap<uuid::Uuid, Option<ModelSource>> = Default::default();
-    let mut live = |r: &cadrs_drawing::ObjectRef| -> Option<u64> {
+    let mut live = |v: &cadrs_drawing::View| -> Option<u64> {
         let src = cache
-            .entry(r.element)
-            .or_insert_with(|| live_source(doc, ElementId(r.element)));
-        src.as_ref().map(|s| s.hash_of(r.part).unwrap_or(GONE))
+            .entry(v.reference.element)
+            .or_insert_with(|| live_source(doc, ElementId(v.reference.element)));
+        src.as_ref().map(|s| s.view_hash(v).unwrap_or(GONE))
     };
-    let hashes: Vec<(cadrs_drawing::ObjectRef, Option<u64>)> = d
+    let hashes: Vec<(cadrs_drawing::ViewId, Option<u64>)> = d
         .sheets
         .iter()
         .flat_map(|s| s.views.iter())
-        .map(|v| (v.reference, live(&v.reference)))
+        .map(|v| (v.id, live(v)))
         .collect();
-    d.out_of_date(&|r| hashes.iter().find(|(q, _)| q == r).and_then(|(_, h)| *h))
+    d.out_of_date(&|v| {
+        hashes
+            .iter()
+            .find(|(q, _)| *q == v.id)
+            .and_then(|(_, h)| *h)
+    })
 }
 
 /// The request that projects view `v` (hidden lines computed; shaded triangles if the view is
@@ -291,30 +296,38 @@ pub fn update_now(doc: &Document, d: &cadrs_drawing::Drawing) -> Option<cadrs_dr
 }
 
 /// The cut list of Part Studio `studio`'s frames as a drawing's table shows it (#318): its
-/// members as they are now, alike ones counted together. `None` without frame members.
+/// members as they are now, alike ones counted together, lengths in `unit` and written in
+/// `words`. No rows once its frames are gone (an update empties the table); `None` without
+/// the studio.
 pub fn live_cut_list(
     doc: &Document,
     studio: ElementId,
+    unit: cadrs_sketch::units::LengthUnit,
+    words: &cadrs_drawing::cut_list::CutListWords,
 ) -> Option<cadrs_drawing::cut_list::CutListData> {
     let state = StudioState::of(doc.element(studio)?)?;
     let build = crate::rebuild::build(&state.features);
     let members = crate::frame::live_members(&build.frames, &build.parts);
-    if members.is_empty() {
-        return None;
-    }
+    // An inch to a thousandth, as a drawing's dimensions; a millimetre to a tenth.
+    let places = if matches!(
+        unit,
+        cadrs_sketch::units::LengthUnit::Inch
+            | cadrs_sketch::units::LengthUnit::Foot
+            | cadrs_sketch::units::LengthUnit::Yard
+    ) {
+        3
+    } else {
+        1
+    };
     let rows = crate::frame::cut_list(&members)
         .into_iter()
         .map(|r| {
-            let profile = if r.curved {
-                format!("{} (bent)", r.profile)
-            } else {
-                r.profile.clone()
-            };
             let (length, a1, a2) = if r.plate {
                 Default::default()
             } else {
+                let l = crate::frame::trim_to(r.length / unit.mm(), places);
                 (
-                    crate::frame::length_text(r.length),
+                    if r.curved { words.bent(&l) } else { l },
                     r.ends[0].text(),
                     r.ends[1].text(),
                 )
@@ -322,7 +335,7 @@ pub fn live_cut_list(
             vec![
                 r.item.to_string(),
                 r.quantity().to_string(),
-                profile,
+                r.profile.clone(),
                 length,
                 a1,
                 a2,
@@ -331,14 +344,12 @@ pub fn live_cut_list(
         .collect();
     Some(cadrs_drawing::cut_list::CutListData {
         studio: studio.0,
-        columns: cadrs_drawing::cut_list::COLUMNS
-            .iter()
-            .map(|c| c.to_string())
-            .collect(),
+        columns: words.headers(unit.symbol()),
         rows,
         source_hash: live_source(doc, studio)
             .and_then(|s| s.hash_of(None))
             .unwrap_or(0),
+        words: words.clone(),
     })
 }
 
@@ -410,7 +421,7 @@ pub fn bom_updates(
         };
         // A cut list table (#318): the frame's members now.
         if let Some(c) = &t.cut_list {
-            if let Some(data) = live_cut_list(doc, ElementId(c.studio)) {
+            if let Some(data) = live_cut_list(doc, ElementId(c.studio), d.style.units, &c.words) {
                 out.push((
                     sheet,
                     cadrs_drawing::cut_list::refreshed_cut_list_table(t, data, &d.style),

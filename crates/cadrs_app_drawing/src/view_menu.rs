@@ -828,8 +828,9 @@ fn apply_view_properties(world: &mut World) {
     };
     let arrangement = select_value(world, "view-props-arrangement")
         .and_then(|i| dialog.arrangements.get(i).copied());
-    // Everything the dialog changes is one undo step: the view, the views projected from it
-    // (an arrangement reaches them), and its move to another sheet.
+    // The view, the views projected from it (an arrangement reaches them) and its move to
+    // another sheet are one undo step. (A flat pattern's bend line pens are their own:
+    // `flat_views::apply_properties`.)
     let ops: Vec<DrawingOp> = world
         .get_resource::<ActiveDocument>()
         .and_then(|doc| active_drawing(doc))
@@ -855,7 +856,19 @@ fn apply_view_properties(world: &mut World) {
             if let Some(a) = arrangement
                 && v.arrangement != a
             {
-                v.arrangement = a;
+                // Each shows the drawing's state of its new arrangement (out of date if the
+                // drawing's state has an older one, or none).
+                let arranged = |c: &View| {
+                    let mut n = View {
+                        arrangement: a,
+                        ..c.clone()
+                    };
+                    if n.source_hash.is_some() {
+                        n.source_hash = d.source(n.reference.element).and_then(|s| s.view_hash(&n));
+                    }
+                    n
+                };
+                v = arranged(&v);
                 let below = d.descendants(v.id);
                 ops.extend(
                     d.sheets
@@ -863,10 +876,7 @@ fn apply_view_properties(world: &mut World) {
                         .flat_map(|s| &s.views)
                         .filter(|c| below.contains(&c.id) && c.arrangement != a)
                         .map(|c| DrawingOp::SetView {
-                            view: View {
-                                arrangement: a,
-                                ..c.clone()
-                            },
+                            view: arranged(c),
                             label: "Edit view arrangement".into(),
                         }),
                 );
