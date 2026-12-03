@@ -554,6 +554,22 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
                 _ => 0.0,
             });
         }
+        // P2P compute as kept: each flag (1 on), how many peers compute for this machine and
+        // how many it computes for, and whether it computes here too.
+        "compute-use" | "compute-provide" | "compute-peers" | "compute-allowed"
+        | "compute-here-too" => {
+            let p = world
+                .resource::<crate::preferences_ui::LocalPreferences>()
+                .0;
+            let flags = crate::feature_flags::flags(world);
+            return Ok(match what {
+                "compute-use" => f64::from(u8::from(flags.p2p_compute_use)),
+                "compute-provide" => f64::from(u8::from(flags.p2p_compute_provide)),
+                "compute-peers" => p.compute.peers.iter().count() as f64,
+                "compute-allowed" => p.compute.allowed.iter().count() as f64,
+                _ => f64::from(u8::from(p.compute.here_too)),
+            });
+        }
         _ => {}
     }
     let cache = world

@@ -920,8 +920,11 @@ struct Remote {
     ticket: u64,
     /// While features are computed ahead for this machine ([`Work::Ahead`]): what to do with
     /// each answer as it comes.
-    on_ahead: Option<Box<dyn FnMut(u64, Result<AheadDone, String>) + Send>>,
+    on_ahead: Option<OnAhead>,
 }
+
+/// What a lane does with each answer for features computed ahead as they come.
+type OnAhead = Box<dyn FnMut(u64, Result<AheadDone, String>) + Send>;
 
 impl Remote {
     fn new(place: Place) -> Remote {
@@ -1192,10 +1195,10 @@ impl Remote {
                 persist,
             } => {
                 if stopped {
-                    return Answer::Built(Build {
+                    return Answer::Built(Box::new(Build {
                         stopped: true,
                         ..Build::default()
-                    });
+                    }));
                 }
                 self.ticket = ticket;
                 self.stop = Some(stop);
@@ -1203,7 +1206,7 @@ impl Remote {
                 let build = self.rebuild(features.to_vec(), persist);
                 self.stop = None;
                 match build {
-                    Ok(b) => Answer::Built(b),
+                    Ok(b) => Answer::Built(Box::new(b)),
                     Err(why) => Answer::Unavailable(why),
                 }
             }
@@ -1392,7 +1395,7 @@ impl Work {
 
 /// What a lane did.
 enum Answer {
-    Built(Build),
+    Built(Box<Build>),
     Exported(Result<Vec<StepFile>, String>),
     Projected(Result<Arc<crate::views::ViewGeometry>, String>),
     TaskDone(Option<Vec<u8>>),
@@ -1625,7 +1628,7 @@ fn run_lanes(rx: mpsc::Receiver<Job>, launch: Launch) {
                         cancelled,
                         Box::new(move |a| {
                             if let Answer::Built(b) = a {
-                                let _ = reply.send(Arc::new(b));
+                                let _ = reply.send(Arc::new(*b));
                             }
                         }),
                         Some(ticket),

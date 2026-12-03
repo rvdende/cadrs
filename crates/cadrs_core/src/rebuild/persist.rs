@@ -724,6 +724,7 @@ pub(super) fn read_outputs(
 
 /// A blob split into what comes before its bodies, and its bodies (sent apart, each only once
 /// to a peer that has it, [`super::process`]).
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn split_bodies(blob: &[u8]) -> Result<(Vec<u8>, Vec<Vec<u8>>), String> {
     let cut = |at: usize| -> Result<usize, String> {
         let b = blob.get(at..at + 8).ok_or("the snapshot is cut short")?;
