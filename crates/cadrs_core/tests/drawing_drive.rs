@@ -307,3 +307,112 @@ fn a_size_from_a_variable_or_two_values_is_refused() {
         Lookup::Ambiguous(vec!["Sketch 1".into()])
     );
 }
+
+/// A plate's two halves extruded one by one from the regions of one sketch: its width,
+/// measured between the ends the two extrudes made, is the sketch's one width dimension
+/// (found once, not twice over).
+#[test]
+fn a_width_across_two_extrudes_of_one_sketch_is_its_dimension() {
+    let (w, h) = (30.0, 20.0);
+    let mut doc = Document::empty("Drive");
+    let e = Element::part_studio("Part Studio 1");
+    let el = e.id;
+    doc.elements.push(e);
+    let mut history = History::default();
+    let sketch = FeatureId::new();
+    {
+        let mut s = DocHistory(&mut doc, &mut history);
+        s.run(&AddSketch {
+            element: el,
+            feature: sketch,
+            plane: Some(PlaneRef::Top),
+        })
+        .unwrap();
+        for (points, closed) in [
+            (
+                vec![
+                    Vec2::new(0.0, 0.0),
+                    Vec2::new(w, 0.0),
+                    Vec2::new(w, h),
+                    Vec2::new(0.0, h),
+                ],
+                true,
+            ),
+            (vec![Vec2::new(w / 2.0, 0.0), Vec2::new(w / 2.0, h)], false),
+        ] {
+            s.run(&EditSketch {
+                element: el,
+                feature: sketch,
+                op: SketchOp::AddPolyline {
+                    points,
+                    closed,
+                    construction: false,
+                    label: "Add line",
+                },
+            })
+            .unwrap();
+        }
+        let g = s
+            .document()
+            .element(el)
+            .and_then(|e| e.feature(sketch))
+            .and_then(|f| f.sketch())
+            .unwrap()
+            .geometry
+            .clone();
+        // The plate's width: between the bottom left corner and the bottom right one.
+        let at = |x: f64, y: f64| {
+            g.points
+                .keys()
+                .find(|p| (g.pos(*p).x - x).abs() < 1e-9 && (g.pos(*p).y - y).abs() < 1e-9)
+                .unwrap()
+        };
+        s.run(&EditSketch {
+            element: el,
+            feature: sketch,
+            op: SketchOp::SetDimension {
+                dimension: Dimension::new(
+                    DimensionKind::Horizontal {
+                        a: at(0.0, 0.0),
+                        b: at(w, 0.0),
+                    },
+                    w,
+                    -5.0,
+                ),
+                moves: vec![],
+                radii: vec![],
+            },
+        })
+        .unwrap();
+        for seed in [
+            Vec2::new(w / 4.0, h / 2.0),
+            Vec2::new(3.0 * w / 4.0, h / 2.0),
+        ] {
+            bracket::extrude(&mut s, el, sketch, FeatureId::new(), &[seed], |e| {
+                e.depth = 10.0;
+                e.depth_expr = "10 mm".into();
+            })
+            .unwrap();
+        }
+    }
+    // The plate's two ends (x = 0 and x = w), whichever part each is on.
+    let build = cadrs_core::rebuild::build(doc.element(el).unwrap().features());
+    let ends: Vec<FaceName> = build
+        .parts
+        .iter()
+        .flat_map(|p| p.solid.faces.iter())
+        .filter(|f| {
+            f.plane.as_ref().is_some_and(|pl| {
+                pl.normal()[0].abs() > 0.99
+                    && (pl.origin[0].abs() < 1e-6 || (pl.origin[0] - w).abs() < 1e-6)
+            })
+        })
+        .map(|f| f.name)
+        .collect();
+    let ops: std::collections::BTreeSet<_> = ends.iter().map(|n| n.op).collect();
+    assert_eq!(ops.len(), 2, "each end from its own extrude: {ends:?}");
+    assert!(matches!(
+        drive::find(&doc, el, &ends, Measured::Length, w),
+        Lookup::Found(Driver::SketchDimension { .. }, _)
+    ));
+}

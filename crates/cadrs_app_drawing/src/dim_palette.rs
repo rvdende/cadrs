@@ -710,8 +710,12 @@ fn drive_model_to(world: &mut World, view: ViewId, a: &Annotation, text: &str) -
         toast(world, tr("drawing-dim-model-not-a-size"));
         return false;
     };
-    let positive = typed > 0.0 || (kind == Measured::Angle && typed != 0.0);
-    if !positive || !typed.is_finite() {
+    // An angle between its lines: more than nothing, less than a full turn.
+    if kind == Measured::Angle && !(typed > 0.0 && typed < 360.0) {
+        toast(world, tr("drawing-dim-model-invalid-angle"));
+        return false;
+    }
+    if typed <= 0.0 || !typed.is_finite() {
         toast(world, tr("drawing-dim-model-invalid"));
         return false;
     }

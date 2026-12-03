@@ -2982,6 +2982,7 @@ drawing-dim-model-sketch-dimension = Die Bemaßung in { $feature }
 drawing-dim-model-extrude-depth = Die Tiefe von { $feature }
 drawing-dim-model-changed = { $name } auf { $value } gesetzt
 drawing-dim-model-invalid = Eine Größe größer als null eingeben
+drawing-dim-model-invalid-angle = Einen Winkel zwischen 0° und 360° eingeben
 drawing-dim-model-not-a-size = Eine Größe eingeben, z. B. 12, 12 mm oder 0.5 in
 drawing-dim-model-variable = Die Größe kommt von { $variable }: die Variable im Part Studio ändern
 drawing-dim-model-ambiguous = Mehr als ein Wert in { $names } bestimmt diese Größe: im Part Studio ändern

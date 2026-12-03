@@ -1700,7 +1700,9 @@ pub fn input_text(doc: &Document, element: ElementId, name: &str) -> Option<Stri
             }
             (Resolved::Number(x), _) => {
                 let s = format!("{x:.6}");
-                s.trim_end_matches('0').trim_end_matches('.').to_string()
+                let s = s.trim_end_matches('0').trim_end_matches('.');
+                // (A tiny negative rounds to "-0".)
+                if s == "-0" { "0".into() } else { s.to_string() }
             }
             _ => return None,
         },

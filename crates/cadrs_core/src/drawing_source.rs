@@ -346,9 +346,8 @@ pub fn live_cut_list(
         studio: studio.0,
         columns: words.headers(unit.symbol()),
         rows,
-        source_hash: live_source(doc, studio)
-            .and_then(|s| s.hash_of(None))
-            .unwrap_or(0),
+        // (From the same build: the studio is rebuilt once.)
+        source_hash: source_of(studio, &state, &build).hash_of(None).unwrap_or(0),
         words: words.clone(),
     })
 }

@@ -1536,11 +1536,10 @@ fn view_pointer(
                 // A region grip let go where it was dragged to (#489).
                 let region = ui.region_drag.take();
                 let edited = ui.region_preview.take();
-                if let Some(drag) = region {
+                // (A grip pressed and let go without a move is a click, as anywhere else.)
+                if let Some(drag) = region.filter(|d| d.moving) {
                     ui.press = None;
-                    if drag.moving
-                        && let Some(view) = edited.filter(|v| *v != drag.view)
-                    {
+                    if let Some(view) = edited.filter(|v| *v != drag.view) {
                         let label = cadrs_drawing::view_edit::undo_label(drag.handle.grip);
                         commands.queue(move |w: &mut World| {
                             exec(

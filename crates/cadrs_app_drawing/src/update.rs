@@ -89,6 +89,9 @@ struct PendingUpdate {
     /// Each view: what it showed (projected now if it wasn't shown yet) and its new projection.
     views: Vec<(ViewId, Old, PendingView)>,
     done: Vec<(ViewId, Option<Arc<ViewGeometry>>, Arc<ViewGeometry>)>,
+    /// The driving dimension's undo step it joins (taken when it started, so an update
+    /// projected before that change never joins it).
+    join: Option<u64>,
 }
 
 /// The workspace as the active drawing sees it.
@@ -314,10 +317,11 @@ fn track_workspace(
     if let Some(v) = ws.update_when_stale {
         let building = ws.live.values().any(|l| l.build.is_some())
             || ws.assemblies.values().any(|a| !a.builds.is_empty());
-        if ws.stale.contains(&v) {
+        // (While another update is being made, after it.)
+        if ws.stale.contains(&v) && ws.pending.is_none() {
             ws.update_when_stale = None;
             commands.queue(start_update);
-        } else if !dirty && !building {
+        } else if !ws.stale.contains(&v) && !dirty && !building && ws.pending.is_none() {
             ws.update_when_stale = None;
             ws.drive_step = None;
         }
@@ -350,7 +354,8 @@ pub fn start_update(world: &mut World) {
             )
         });
         if let Some(op) = op {
-            execute_update(world, drawing, op);
+            let join = world.resource_mut::<Workspace>().drive_step.take();
+            execute_update(world, drawing, op, join);
         }
         return;
     }
@@ -424,11 +429,14 @@ pub fn start_update(world: &mut World) {
         })
         .collect();
     views.extend(asm_views);
-    world.resource_mut::<Workspace>().pending = Some(PendingUpdate {
+    let mut ws = world.resource_mut::<Workspace>();
+    let join = ws.drive_step.take();
+    ws.pending = Some(PendingUpdate {
         drawing,
         sources,
         views,
         done: Vec::new(),
+        join,
     });
 }
 
@@ -510,17 +518,21 @@ fn drive_update(world: &mut World) {
             }
         }
     }
-    execute_update(world, p.drawing, op);
+    execute_update(world, p.drawing, op, p.join);
     // Annotations of the old model are no longer selected or dragged.
     let mut ann = world.resource_mut::<super::annotations::AnnotationUi>();
     ann.drag = None;
     ann.drag_preview = None;
 }
 
-/// Applies an update of `drawing`. One a driving dimension brought joins its undo step
-/// ([`Workspace::drive_step`]) when it directly follows it.
-fn execute_update(world: &mut World, drawing: ElementId, op: cadrs_drawing::DrawingOp) {
-    let drive_step = world.resource_mut::<Workspace>().drive_step.take();
+/// Applies an update of `drawing`. One a driving dimension brought joins that change's undo
+/// step `join` ([`Workspace::drive_step`]) when it directly follows it.
+fn execute_update(
+    world: &mut World,
+    drawing: ElementId,
+    op: cadrs_drawing::DrawingOp,
+    join: Option<u64>,
+) {
     let Some(mut doc) = world.get_resource_mut::<ActiveDocument>() else {
         return;
     };
@@ -529,7 +541,7 @@ fn execute_update(world: &mut World, drawing: ElementId, op: cadrs_drawing::Draw
         op,
     }) {
         Ok(()) => {
-            if let Some(step) = drive_step {
+            if let Some(step) = join {
                 doc.join_last(step);
             }
         }

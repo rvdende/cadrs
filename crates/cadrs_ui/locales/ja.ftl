@@ -2982,6 +2982,7 @@ drawing-dim-model-sketch-dimension = { $feature } の寸法
 drawing-dim-model-extrude-depth = { $feature } の深さ
 drawing-dim-model-changed = { $name } を { $value } に設定しました
 drawing-dim-model-invalid = 0 より大きい寸法を入力してください
+drawing-dim-model-invalid-angle = 0° から 360° の間の角度を入力してください
 drawing-dim-model-not-a-size = 12、12 mm、0.5 in のように寸法を入力してください
 drawing-dim-model-variable = この寸法は { $variable } から来ています：Part Studio で変数を変更してください
 drawing-dim-model-ambiguous = { $names } の複数の値がこの寸法を決めています：Part Studio で変更してください

@@ -2982,6 +2982,7 @@ drawing-dim-model-sketch-dimension = Die afmeting in { $feature }
 drawing-dim-model-extrude-depth = Die diepte van { $feature }
 drawing-dim-model-changed = { $name } gestel op { $value }
 drawing-dim-model-invalid = Tik 'n grootte groter as nul
+drawing-dim-model-invalid-angle = Tik 'n hoek tussen 0° en 360°
 drawing-dim-model-not-a-size = Tik 'n grootte, soos 12, 12 mm of 0.5 in
 drawing-dim-model-variable = Die grootte kom van { $variable }: verander die veranderlike in die Part Studio
 drawing-dim-model-ambiguous = Meer as een waarde in { $names } bepaal hierdie grootte: verander dit in die Part Studio

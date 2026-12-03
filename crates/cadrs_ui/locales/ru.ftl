@@ -2982,6 +2982,7 @@ drawing-dim-model-sketch-dimension = Размер в { $feature }
 drawing-dim-model-extrude-depth = Глубина { $feature }
 drawing-dim-model-changed = { $name }: установлено { $value }
 drawing-dim-model-invalid = Введите размер больше нуля
+drawing-dim-model-invalid-angle = Введите угол от 0° до 360°
 drawing-dim-model-not-a-size = Введите размер, например 12, 12 mm или 0.5 in
 drawing-dim-model-variable = Размер задан переменной { $variable }: измените переменную в Part Studio
 drawing-dim-model-ambiguous = Этот размер задают несколько значений в { $names }: измените его в Part Studio

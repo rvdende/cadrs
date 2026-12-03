@@ -2982,6 +2982,7 @@ drawing-dim-model-sketch-dimension = La cote dans { $feature }
 drawing-dim-model-extrude-depth = La profondeur de { $feature }
 drawing-dim-model-changed = { $name } réglée à { $value }
 drawing-dim-model-invalid = Saisissez une dimension supérieure à zéro
+drawing-dim-model-invalid-angle = Saisissez un angle entre 0° et 360°
 drawing-dim-model-not-a-size = Saisissez une dimension, comme 12, 12 mm ou 0.5 in
 drawing-dim-model-variable = Sa dimension vient de { $variable } : modifiez la variable dans le Part Studio
 drawing-dim-model-ambiguous = Plusieurs valeurs dans { $names } définissent cette dimension : modifiez-la dans le Part Studio

@@ -2982,6 +2982,7 @@ drawing-dim-model-sketch-dimension = { $feature } 中的尺寸
 drawing-dim-model-extrude-depth = { $feature } 的深度
 drawing-dim-model-changed = { $name } 已设为 { $value }
 drawing-dim-model-invalid = 请输入大于零的尺寸
+drawing-dim-model-invalid-angle = 请输入 0° 到 360° 之间的角度
 drawing-dim-model-not-a-size = 请输入尺寸，例如 12、12 mm 或 0.5 in
 drawing-dim-model-variable = 此尺寸来自 { $variable }：请在零件工作室中更改该变量
 drawing-dim-model-ambiguous = { $names } 中有多个值决定此尺寸：请在零件工作室中更改

@@ -84,10 +84,12 @@ pub fn find(
     ops.dedup();
     // Candidates with how likely each is.
     let mut found: Vec<(u32, Driver, String, Option<String>)> = Vec::new();
+    // Each sketch once, with the curves that swept the measured faces of every feature made
+    // from it (two extrudes of one sketch's regions: its dimensions reach both).
+    let mut sketches: Vec<(FeatureId, Vec<u64>)> = Vec::new();
     for op in &ops {
         let Some(f) = feature(*op) else { continue };
-        // The sketch curves that swept the measured faces of this feature.
-        let mut swept: Vec<u64> = faces
+        let swept: Vec<u64> = faces
             .iter()
             .filter(|n| n.op == op.0)
             .filter_map(|n| match n.origin {
@@ -95,50 +97,59 @@ pub fn find(
                 _ => None,
             })
             .collect();
-        swept.sort();
-        swept.dedup();
         for s in f.input_sketches() {
-            let Some(sk) = feature(s) else { continue };
-            let FeatureKind::Sketch(k) = &sk.kind else {
-                continue;
-            };
-            let g = &k.geometry;
-            for (id, d) in g.dimensions.iter() {
-                if d.driven {
-                    continue;
-                }
-                let Some(factor) = factor(d.kind, d.value, kind, value) else {
-                    continue;
-                };
-                // Its curves, and the curves through its points.
-                let mut curves = d.kind.curves();
-                for p in d.kind.points() {
-                    curves.extend(g.curves.keys().filter(|c| g.curve_points(*c).contains(&p)));
-                }
-                // How many of the measured faces' curves it reaches: a width reaches both
-                // sides it is measured between, a square's height only one of them.
-                let reached = swept
-                    .iter()
-                    .filter(|w| curves.iter().any(|c| c.data().as_ffi() == **w))
-                    .count();
-                let score = match reached {
-                    0 => 10,
-                    n if n == swept.len() => 30,
-                    _ => 20,
-                };
-                let driver = Driver::SketchDimension {
-                    element,
-                    sketch: s,
-                    id,
-                    factor,
-                };
-                let variable = g
-                    .expression(id)
-                    .filter(|e| cadrs_sketch::units::names_variable(e))
-                    .map(str::to_string);
-                found.push((score, driver, sk.name.clone(), variable));
+            match sketches.iter_mut().find(|(k, _)| *k == s) {
+                Some((_, w)) => w.extend(&swept),
+                None => sketches.push((s, swept.clone())),
             }
         }
+    }
+    for (s, mut swept) in sketches {
+        swept.sort();
+        swept.dedup();
+        let Some(sk) = feature(s) else { continue };
+        let FeatureKind::Sketch(k) = &sk.kind else {
+            continue;
+        };
+        let g = &k.geometry;
+        for (id, d) in g.dimensions.iter() {
+            if d.driven {
+                continue;
+            }
+            let Some(factor) = factor(d.kind, d.value, kind, value) else {
+                continue;
+            };
+            // Its curves, and the curves through its points.
+            let mut curves = d.kind.curves();
+            for p in d.kind.points() {
+                curves.extend(g.curves.keys().filter(|c| g.curve_points(*c).contains(&p)));
+            }
+            // How many of the measured faces' curves it reaches: a width reaches both
+            // sides it is measured between, a square's height only one of them.
+            let reached = swept
+                .iter()
+                .filter(|w| curves.iter().any(|c| c.data().as_ffi() == **w))
+                .count();
+            let score = match reached {
+                0 => 10,
+                n if n == swept.len() => 30,
+                _ => 20,
+            };
+            let driver = Driver::SketchDimension {
+                element,
+                sketch: s,
+                id,
+                factor,
+            };
+            let variable = g
+                .expression(id)
+                .filter(|e| cadrs_sketch::units::names_variable(e))
+                .map(str::to_string);
+            found.push((score, driver, sk.name.clone(), variable));
+        }
+    }
+    for op in &ops {
+        let Some(f) = feature(*op) else { continue };
         if let FeatureKind::Extrude(x) = &f.kind
             && kind == Measured::Length
             && x.end == EndType::Blind
@@ -150,7 +161,8 @@ pub fn find(
                 .iter()
                 .filter(|n| n.op == op.0 && matches!(n.origin, FaceOrigin::Cap { .. }))
                 .count();
-            let variable = x.depth_expr.contains('#').then(|| x.depth_expr.clone());
+            let variable =
+                cadrs_sketch::units::names_variable(&x.depth_expr).then(|| x.depth_expr.clone());
             found.push((
                 if caps >= 2 { 40 } else { 5 },
                 Driver::ExtrudeDepth {
@@ -167,7 +179,9 @@ pub fn find(
     let Some(best) = found.iter().map(|c| c.0).max().filter(|b| *b >= LIKELY) else {
         return Lookup::NotFound;
     };
-    let top: Vec<_> = found.into_iter().filter(|c| c.0 == best).collect();
+    let mut top: Vec<_> = found.into_iter().filter(|c| c.0 == best).collect();
+    // (The same value found twice is one.)
+    top.dedup_by(|a, b| a.1 == b.1);
     match top.as_slice() {
         [(_, _, _, Some(var))] => Lookup::Variable(var.clone()),
         [(_, d, name, None)] => Lookup::Found(*d, name.clone()),

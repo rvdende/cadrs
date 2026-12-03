@@ -4437,6 +4437,7 @@ drawing-dim-model-extrude-depth = The depth of { $feature }
 # { $name } is one of the two above; { $value } the new size ("12.5 mm").
 drawing-dim-model-changed = { $name } set to { $value }
 drawing-dim-model-invalid = Type a size greater than zero
+drawing-dim-model-invalid-angle = Type an angle between 0° and 360°
 drawing-dim-model-not-a-size = Type a size, such as 12, 12 mm or 0.5 in
 drawing-dim-model-variable = Its size comes from { $variable }: change the variable in the Part Studio
 drawing-dim-model-ambiguous = More than one value in { $names } makes this size: change it in the Part Studio
