@@ -2921,6 +2921,14 @@ fn scenario_drawing_edit_detail() {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_drawing_drive_undo() {
+    // A driving dimension typed in a drawing dimension's palette, then one Ctrl+Z: the part
+    // and the drawing are back as they were (the update joined the change's undo step).
+    run_scenario("drawing_drive_undo");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_drawing_section_line() {
     // #424: a section's cutting line dragged sideways, an end pulled along it and dropped on a
     // hole's centre, then undone; its `Expect…` steps read the line and the cut.

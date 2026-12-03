@@ -777,9 +777,10 @@ fn drive_model_to(world: &mut World, view: ViewId, a: &Annotation, text: &str) -
             );
             // The sheet shows the new size: the drawing updates as soon as the rebuild shows
             // the view out of date (`update::track_workspace`).
-            world
-                .resource_mut::<super::update::Workspace>()
-                .update_when_stale = Some(view);
+            let steps = world.resource::<ActiveDocument>().history.undo_len();
+            let mut ws = world.resource_mut::<super::update::Workspace>();
+            ws.update_when_stale = Some(view);
+            ws.drive_step = Some(steps);
             true
         }
         Err(e) => {

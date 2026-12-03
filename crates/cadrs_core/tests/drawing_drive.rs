@@ -229,3 +229,46 @@ fn a_square_s_width_is_its_width_dimension_not_its_height() {
         Lookup::NotFound
     );
 }
+
+/// A driving dimension and the drawing update it brings are one undo step
+/// (`History::join_last`): one undo puts back the part and the drawing as they were.
+#[test]
+fn the_drawing_update_after_a_drive_undoes_with_it() {
+    let mut p = plate();
+    let t = cadrs_drawing::template::builtin("ANSI_A_INCH.dwt").unwrap();
+    let drawing = Element::drawing("Drawing 1", cadrs_drawing::Drawing::from_template(&t, None));
+    let dr = drawing.id;
+    p.doc.elements.push(drawing);
+    let caps = faces_across(&p, 2);
+    let Lookup::Found(driver, _) = drive::find(&p.doc, p.el, &caps, Measured::Length, 10.0) else {
+        panic!("the extrude's depth is found");
+    };
+    let part_before = p.doc.element(p.el).unwrap().clone();
+    let drawing_before = p.doc.element(dr).unwrap().clone();
+    let steps = p.history.undo_len();
+    let cmd = drive::command(&p.doc, driver, 12.5).unwrap();
+    p.history.execute(&mut p.doc, cmd.as_ref()).unwrap();
+    let title = cadrs_drawing::title_block::TitleProps {
+        drawn_by: Some("updated".into()),
+        ..Default::default()
+    };
+    p.history
+        .execute(
+            &mut p.doc,
+            &cadrs_core::commands::EditDrawing {
+                element: dr,
+                op: cadrs_drawing::DrawingOp::SetTitle(title),
+            },
+        )
+        .unwrap();
+    assert!(p.history.join_last());
+    assert_eq!(p.history.undo_len(), steps + 1);
+    let part_after = p.doc.element(p.el).unwrap().clone();
+    let drawing_after = p.doc.element(dr).unwrap().clone();
+    assert!(p.history.undo(&mut p.doc).is_some());
+    assert_eq!(p.doc.element(p.el).unwrap(), &part_before);
+    assert_eq!(p.doc.element(dr).unwrap(), &drawing_before);
+    assert!(p.history.redo(&mut p.doc).is_some());
+    assert_eq!(p.doc.element(p.el).unwrap(), &part_after);
+    assert_eq!(p.doc.element(dr).unwrap(), &drawing_after);
+}

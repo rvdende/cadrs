@@ -256,8 +256,9 @@ the right-click menu) opens the **Dimension palette**: **Prefix**, **Suffix**, *
 
 A dimension measured on a view of a Part Studio has a **Model value** at the top of its palette:
 the size in the part. Type a new one and press <kbd>Enter</kbd>, and the sketch dimension or
-the extrude depth that makes that size is set to it in the Part Studio (one undo step there),
-and the drawing updates to show the new part. A bare number is in the drawing's units; `12 mm`
+the extrude depth that makes that size is set to it in the Part Studio, and the drawing updates
+to show the new part. The change and the update are one undo step: one **Undo** puts back the
+part and the drawing as they were. A bare number is in the drawing's units; `12 mm`
 or `0.5 in` give their own.
 
 cadrs looks for the value in the features that made the measured edges: a dimension of the

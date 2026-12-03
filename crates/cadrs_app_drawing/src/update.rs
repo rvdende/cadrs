@@ -107,6 +107,9 @@ pub struct Workspace {
     /// A view whose model was just changed from the drawing (a driving dimension): the drawing
     /// updates once the rebuild shows it out of date, and the wait ends if it never does.
     pub update_when_stale: Option<ViewId>,
+    /// The undo steps there were once that change was made: the update it brings joins its
+    /// step, so one undo takes back both, unless something else was done in between.
+    pub drive_step: Option<usize>,
 }
 
 impl Workspace {
@@ -293,6 +296,7 @@ fn track_workspace(
             commands.queue(start_update);
         } else if !dirty && !building {
             ws.update_when_stale = None;
+            ws.drive_step = None;
         }
     }
 }
@@ -322,14 +326,8 @@ pub fn start_update(world: &mut World) {
                 },
             )
         });
-        if let Some(op) = op
-            && let Some(mut doc) = world.get_resource_mut::<ActiveDocument>()
-            && let Err(e) = doc.execute(&cadrs_core::commands::EditDrawing {
-                element: drawing,
-                op,
-            })
-        {
-            warn!("Update refused: {e}");
+        if let Some(op) = op {
+            execute_update(world, drawing, op);
         }
         return;
     }
@@ -489,18 +487,32 @@ fn drive_update(world: &mut World) {
             }
         }
     }
-    if let Some(mut doc) = world.get_resource_mut::<ActiveDocument>()
-        && let Err(e) = doc.execute(&cadrs_core::commands::EditDrawing {
-            element: p.drawing,
-            op,
-        })
-    {
-        warn!("Update refused: {e}");
-    }
+    execute_update(world, p.drawing, op);
     // Annotations of the old model are no longer selected or dragged.
     let mut ann = world.resource_mut::<super::annotations::AnnotationUi>();
     ann.drag = None;
     ann.drag_preview = None;
+}
+
+/// Applies an update of `drawing`. One a driving dimension brought joins its undo step
+/// ([`Workspace::drive_step`]) when it directly follows it.
+fn execute_update(world: &mut World, drawing: ElementId, op: cadrs_drawing::DrawingOp) {
+    let drive_step = world.resource_mut::<Workspace>().drive_step.take();
+    let Some(mut doc) = world.get_resource_mut::<ActiveDocument>() else {
+        return;
+    };
+    let follows = drive_step == Some(doc.history.undo_len()) && doc.history.redo_len() == 0;
+    match doc.execute(&cadrs_core::commands::EditDrawing {
+        element: drawing,
+        op,
+    }) {
+        Ok(()) => {
+            if follows && doc.history.undo_len() == drive_step.unwrap_or(0) + 1 {
+                doc.join_last();
+            }
+        }
+        Err(e) => warn!("Update refused: {e}"),
+    }
 }
 
 /// The Update button's normal colours (kept when it turns gold).

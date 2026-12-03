@@ -89,8 +89,16 @@ impl Command for Batch {
 enum Snapshot {
     Document(Box<Document>),
     Whole(Box<Document>),
-    Element { index: usize, element: Box<Element> },
-    ElementName { id: ElementId, name: String },
+    Element {
+        index: usize,
+        element: Box<Element>,
+    },
+    ElementName {
+        id: ElementId,
+        name: String,
+    },
+    /// Two steps' snapshots joined into one ([`History::join_last`]), restored in order.
+    Several(Vec<Snapshot>),
 }
 
 impl Snapshot {
@@ -124,6 +132,26 @@ impl Snapshot {
             Snapshot::Document(d) | Snapshot::Whole(d) => change.apply_to(d),
             Snapshot::Element { element, .. } => change.apply_to_element(element),
             Snapshot::ElementName { .. } => {}
+            Snapshot::Several(s) => s.iter_mut().for_each(|s| s.rebase(change)),
+        }
+    }
+
+    /// The same parts taken again from `doc`.
+    fn retake(&self, doc: &Document) -> Result<Self, CommandError> {
+        match self {
+            Snapshot::Several(s) => Ok(Snapshot::Several(
+                s.iter().map(|s| s.retake(doc)).collect::<Result<_, _>>()?,
+            )),
+            s => Snapshot::take(doc, s.scope()),
+        }
+    }
+
+    /// Whether it holds elements' contents or names only (what [`History::join_last`] joins).
+    fn joinable(&self) -> bool {
+        match self {
+            Snapshot::Element { .. } | Snapshot::ElementName { .. } => true,
+            Snapshot::Several(s) => s.iter().all(Snapshot::joinable),
+            Snapshot::Document(_) | Snapshot::Whole(_) => false,
         }
     }
 
@@ -134,6 +162,8 @@ impl Snapshot {
             Snapshot::Whole(_) => Scope::Whole,
             Snapshot::Element { element, .. } => Scope::Element(element.id),
             Snapshot::ElementName { id, .. } => Scope::ElementName(*id),
+            // (Only asked of one taken again, which [`Snapshot::retake`] does part by part.)
+            Snapshot::Several(_) => Scope::Whole,
         }
     }
 
@@ -176,6 +206,7 @@ impl Snapshot {
                     doc.elements.insert(i, (**element).clone());
                 }
             }
+            Snapshot::Several(s) => s.iter().for_each(|s| s.restore(doc)),
         }
     }
 }
@@ -289,10 +320,33 @@ impl History {
         let Some(e) = self.undo.last_mut() else {
             return false;
         };
-        let Ok(after) = Snapshot::take(doc, e.after.scope()) else {
+        let Ok(after) = e.after.retake(doc) else {
             return false;
         };
         e.after = after;
+        self.bump();
+        true
+    }
+
+    /// Joins the last undo step into the one before it, which keeps its label: an edit and what
+    /// followed from it elsewhere (a drawing updated after a driving dimension changed its
+    /// part) undo together. Only steps of elements' contents or names join (else false).
+    pub fn join_last(&mut self) -> bool {
+        let n = self.undo.len();
+        if n < 2 || !self.undo[n - 2..].iter().all(|e| e.before.joinable()) {
+            return false;
+        }
+        let Some(last) = self.undo.pop() else {
+            return false;
+        };
+        let Some(prev) = self.undo.last_mut() else {
+            return false;
+        };
+        // Undoing restores the later step's before first, so the earlier one's wins.
+        let before = std::mem::replace(&mut prev.before, Snapshot::Several(Vec::new()));
+        prev.before = Snapshot::Several(vec![last.before, before]);
+        let after = std::mem::replace(&mut prev.after, Snapshot::Several(Vec::new()));
+        prev.after = Snapshot::Several(vec![after, last.after]);
         self.bump();
         true
     }
