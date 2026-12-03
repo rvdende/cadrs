@@ -22,6 +22,7 @@ pub mod camera;
 pub mod change_preview;
 pub mod collab;
 pub mod composite_ui;
+pub mod compute;
 pub mod config_table;
 pub mod configuration_ui;
 pub mod crash;
@@ -1026,6 +1027,7 @@ impl Plugin for CadrsAppPlugin {
                 github::GitHubPlugin,
                 notifications::NotificationsPlugin,
                 network::NetworkPlugin,
+                compute::ComputePlugin,
                 identity::IdentityPlugin,
                 app_menu::AppMenuPlugin,
                 crash::CrashPlugin,

@@ -42,6 +42,13 @@ fn main() {
     if let Ok(out) = std::process::Command::new(rustc).arg("-vV").output() {
         h.write(&out.stdout);
     }
+    // The target and its features: another system's maths library, or another processor's
+    // instructions, can round differently (a machine computing for another must make the same
+    // geometry, P2P compute). The host is in `rustc -vV`, not the target cross-compiled for.
+    for var in ["TARGET", "CARGO_CFG_TARGET_FEATURE"] {
+        h.write(var.as_bytes());
+        h.write(std::env::var(var).unwrap_or_default().as_bytes());
+    }
     println!("cargo:rustc-env=CADRS_GEOMETRY_FINGERPRINT={:016x}", h.0);
 }
 

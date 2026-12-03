@@ -2955,3 +2955,9 @@ fn scenario_drawing_assembly_section() {
     // #267: an assembly's section view is cut and hatched (`section-hatch A`).
     run_scenario("drawing_assembly_section");
 }
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_p2p_compute_flags() {
+    run_scenario("p2p_compute_flags");
+}
