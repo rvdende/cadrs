@@ -12,6 +12,14 @@ fn main() {
     let first: usize = args.next().and_then(|s| s.parse().ok()).unwrap_or(1);
     let text = std::fs::read_to_string(&path).expect("readable");
     let features: Vec<Feature> = ron::from_str(&text).expect("a feature list");
+    // `CADRS_DUMP_FEATURE=<step>`: that feature as cadrs has it, and nothing rebuilt.
+    if let Some(n) = std::env::var("CADRS_DUMP_FEATURE")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+    {
+        eprintln!("{:#?}", features[n - 1]);
+        return;
+    }
     for n in first..=features.len() {
         let f = &features[n - 1];
         eprint!("{n:3} {:<24} ", f.name);
@@ -70,6 +78,28 @@ fn main() {
                             hi.collect::<Vec<_>>()
                         );
                     }
+                }
+            }
+        }
+        // `CADRS_DUMP_FACES=all`: every face's name and box (flat or not).
+        if std::env::var("CADRS_DUMP_FACES").is_ok_and(|v| v == "all") {
+            for (i, p) in b.parts.iter().enumerate() {
+                for face in &p.solid.faces {
+                    let pts = || face.loops.iter().flatten();
+                    let lo = (0..3).map(|k| pts().map(|q| q[k]).fold(f64::MAX, f64::min));
+                    let hi = (0..3).map(|k| pts().map(|q| q[k]).fold(f64::MIN, f64::max));
+                    eprintln!(
+                        "      part {i} face {:?} split {} {} {:.1?} {:.1?}",
+                        face.name.origin,
+                        face.name.split,
+                        if face.plane.is_some() {
+                            "flat"
+                        } else {
+                            "curved"
+                        },
+                        lo.collect::<Vec<_>>(),
+                        hi.collect::<Vec<_>>()
+                    );
                 }
             }
         }

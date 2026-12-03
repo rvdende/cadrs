@@ -1007,6 +1007,58 @@ impl<'a> PartStudio<'a> {
         q: &crate::query::Value,
         notes: &mut Vec<String>,
     ) -> Option<FaceOrRegion> {
+        self.face_region_or_hole(q, notes, Hole::No)
+    }
+
+    /// The region inside a hole of the face a sketch is on, where a region query names model
+    /// edges only and one hole of the face is the only loop with an edge for each of them
+    /// (Onshape's region there has the hole's outline for its own; cadrs's sketch gets it
+    /// drawn). To try before [`Self::region_of`], which finds the face's own region by the
+    /// same edges.
+    ///
+    /// With `most`, the hole with the most of the named edges, where the others are on the
+    /// face's other holes (Onshape names edges next to a region besides its own): for a query
+    /// whose region by [`Self::region_of`] can't be Onshape's, see [`Self::outline_unnamed`].
+    pub(crate) fn hole_region(
+        &mut self,
+        q: &crate::query::Value,
+        notes: &mut Vec<String>,
+        most: bool,
+    ) -> Option<cadrs_core::document::RegionRef> {
+        let hole = if most { Hole::Most } else { Hole::Only };
+        match self.face_region_or_hole(q, notes, hole)? {
+            FaceOrRegion::Region(r) => Some(r),
+            FaceOrRegion::Face(_) => None,
+        }
+    }
+
+    /// Whether a region cadrs found for a query can't be Onshape's: the query names none of the
+    /// curves of its outline (Onshape names edges around a region, its own among them), or
+    /// leaves out a drawn one.
+    pub(crate) fn outline_unnamed(
+        &mut self,
+        q: &crate::query::Value,
+        regions: &[cadrs_core::document::RegionRef],
+    ) -> bool {
+        let Some((_, _, _, _, curves)) = self.region_curves(q) else {
+            return false;
+        };
+        regions.iter().any(|r| {
+            !r.curves.iter().any(|c| curves.contains(c))
+                || r.curves
+                    .iter()
+                    .any(|c| !cadrs_sketch::is_synthetic(*c) && !curves.contains(c))
+        })
+    }
+
+    /// [`Self::face_region`]; with a `hole` to look for, [`Self::hole_region`].
+    fn face_region_or_hole(
+        &mut self,
+        q: &crate::query::Value,
+        notes: &mut Vec<String>,
+        hole: Hole,
+    ) -> Option<FaceOrRegion> {
+        let only_hole = hole != Hole::No;
         let (sk, sid, _, feature, curves) = self.region_curves(q)?;
         let g = &feature.geometry;
         // Drawn curves named too: only when the named face edges can say which face (cadrs found
@@ -1059,6 +1111,44 @@ impl<'a> PartStudio<'a> {
         } else {
             Vec::new()
         };
+        // Each model edge the query names, as the middles of the edges it may be (a query
+        // cadrs can't narrow to one edge gives several).
+        let groups: Vec<Vec<cadrs_sketch::Vec2>> = if only_hole {
+            if curves.iter().any(|c| g.curves.get(*c).is_some()) {
+                return None;
+            }
+            let mut edges = Vec::new();
+            model_edges(q, &sk, &mut edges);
+            let model = self.model(&parts);
+            edges
+                .into_iter()
+                .map(|e| {
+                    model
+                        .eval(e)
+                        .into_iter()
+                        .filter_map(|ent| {
+                            let crate::eval::Ent::Edge(pi, ei) = ent else {
+                                return None;
+                            };
+                            let pts = &parts[pi].solid.edges[ei].points;
+                            let p = pts.get(pts.len() / 2)?;
+                            let d = [
+                                p[0] - frame.origin[0],
+                                p[1] - frame.origin[1],
+                                p[2] - frame.origin[2],
+                            ];
+                            (dot(d, n).abs() < 1e-3)
+                                .then(|| cadrs_sketch::Vec2::new(dot(d, frame.u), dot(d, frame.v)))
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if only_hole && (groups.is_empty() || groups.iter().any(|g| g.is_empty())) {
+            return None;
+        }
         let mut best: Option<(usize, usize, usize)> = None;
         for (pi, part) in parts.iter().enumerate() {
             for (fi, face) in part.solid.faces.iter().enumerate() {
@@ -1125,12 +1215,48 @@ impl<'a> PartStudio<'a> {
                 .abs()
                 .total_cmp(&polygon_area(&loops[*b]).abs())
         });
-        let hole = (0..loops.len()).filter(|i| Some(*i) != outer).find(|i| {
-            !wanted.is_empty()
-                && wanted
-                    .iter()
-                    .all(|im| on_loops(std::slice::from_ref(&loops[*i]), imprint_point(&im.shape)))
-        });
+        let hole = if only_hole {
+            // How many of the named edges each loop has one for.
+            let has: Vec<usize> = (0..loops.len())
+                .map(|i| {
+                    groups
+                        .iter()
+                        .filter(|g| {
+                            g.iter()
+                                .any(|p| on_loops(std::slice::from_ref(&loops[i]), *p))
+                        })
+                        .count()
+                })
+                .collect();
+            let found = match hole {
+                // The one loop with an edge for every named one.
+                Hole::Only => {
+                    let mut all = (0..loops.len()).filter(|i| has[*i] == groups.len());
+                    all.next().filter(|_| all.next().is_none())
+                }
+                // The loop with the most, the outline with none and no named edge elsewhere.
+                _ => {
+                    let most = (0..loops.len()).max_by_key(|i| has[*i]);
+                    most.filter(|m| {
+                        has[*m] >= 2
+                            && has.iter().filter(|h| **h == has[*m]).count() == 1
+                            && outer.is_none_or(|o| has[o] == 0)
+                            && groups.iter().all(|g| on_loops(&loops, g[0]))
+                    })
+                }
+            };
+            match found {
+                Some(i) if Some(i) != outer => Some(i),
+                _ => return None,
+            }
+        } else {
+            (0..loops.len()).filter(|i| Some(*i) != outer).find(|i| {
+                !wanted.is_empty()
+                    && wanted.iter().all(|im| {
+                        on_loops(std::slice::from_ref(&loops[*i]), imprint_point(&im.shape))
+                    })
+            })
+        };
         if let Some(h) = hole {
             let outline: Vec<cadrs_sketch::ImprintShape> = g
                 .imprint
@@ -2186,7 +2312,18 @@ impl<'a> PartStudio<'a> {
                     None => lost += 1,
                 },
                 Pick::Query(q) => {
-                    let rs = self.region_of(q);
+                    // The region inside a hole of the sketch's face, where the query can't
+                    // be the region cadrs finds by its edges.
+                    let mut rs = self.region_of(q);
+                    if !rs.is_empty() && self.outline_unnamed(q, &rs) {
+                        let hole = match self.hole_region(q, &mut fr.notes, false) {
+                            Some(r) => Some(r),
+                            None => self.hole_region(q, &mut fr.notes, true),
+                        };
+                        if let Some(r) = hole {
+                            rs = vec![r];
+                        }
+                    }
                     if !rs.is_empty() {
                         for r in rs {
                             if !x
@@ -3581,6 +3718,14 @@ fn model_edges<'q>(
         Q::Array(a) => a.iter().for_each(|v| model_edges(v, sketch, out)),
         _ => {}
     }
+}
+
+/// Which region inside a hole of a face [`PartStudio::hole_region`] looks for, if any.
+#[derive(Clone, Copy, PartialEq)]
+enum Hole {
+    No,
+    Only,
+    Most,
 }
 
 /// What a region query can turn out to be.
