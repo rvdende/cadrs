@@ -714,10 +714,18 @@ pub fn pieces_bounded_by(
 /// themselves close one: the pieces the sketch's other curves cut it into. (A query written
 /// when the region was whole, before curves drawn across it since; Onshape names the region
 /// by the edges it had.) Their areas must add up to the whole's. Otherwise empty.
+///
+/// When the named curves close it only with the rest of their loops (Onshape named a few of
+/// its edges), the pieces are narrowed to those on each named edge in turn (`order`, the
+/// query's), passing over an edge none of those left is on: speaker's Extrude 6 names a ring
+/// by three edges of each outline, and of the two pieces a later loop between the outlines
+/// cuts it in, Onshape keeps the one on the edge named first (inside the later loop). A ring
+/// named by every edge (innerdoor_honda92's) keeps all its pieces.
 pub fn pieces_of_split_region(
     sketch: FeatureId,
     g: &Sketch,
     direct: &BTreeSet<CurveId>,
+    order: &[CurveId],
 ) -> Vec<RegionRef> {
     // (Two curves close a region too: a ring between two closed curves, an arc and its chord.)
     if direct.len() < 2 {
@@ -745,18 +753,91 @@ pub fn pieces_of_split_region(
         .iter()
         .filter(|w| boundary(w) == *direct)
         .collect();
-    let [whole] = &wholes[..] else {
-        return Vec::new();
+    let closed;
+    let (whole, narrow) = match &wholes[..] {
+        [w] => (*w, false),
+        _ => {
+            // A query names only some of a region's edges (a few of a long loop's): those
+            // closed with the rest of the loops they are on, the curves joined to them end to
+            // end, unless a region still has them all on its boundary (nothing cut it).
+            let loops = joined_curves(g, direct);
+            if loops.len() == direct.len() || all.iter().any(|r| boundary(r).is_superset(direct)) {
+                return Vec::new();
+            }
+            bare.curves.clone_from(&g.curves);
+            bare.curves.retain(|k, _| loops.contains(&k));
+            closed = regions_shared(&bare);
+            let wholes: Vec<_> = closed
+                .iter()
+                .filter(|w| boundary(w).is_superset(direct))
+                .collect();
+            let [w] = &wholes[..] else {
+                return Vec::new();
+            };
+            (*w, true)
+        }
     };
     let inside: Vec<&cadrs_sketch::region::Region> = all
         .iter()
         .filter(|r| whole.contains(RegionRef::new(sketch, r).seed))
         .collect();
     let sum: f64 = inside.iter().map(|r| region_area(r)).sum();
-    if inside.len() > 1 && (sum - region_area(whole)).abs() <= 1e-6 * region_area(whole).max(1.0) {
-        inside.iter().map(|r| RegionRef::new(sketch, r)).collect()
-    } else {
-        Vec::new()
+    if inside.len() < 2 || (sum - region_area(whole)).abs() > 1e-6 * region_area(whole).max(1.0) {
+        return Vec::new();
+    }
+    // (Narrowed only where the later curves cut between the outlines, not across a named
+    // curve: one cut, as in 3030 2020 connect's sketch, leaves pieces Onshape names otherwise.)
+    if narrow
+        && order
+            .iter()
+            .any(|c| inside.iter().filter(|r| boundary(r).contains(c)).count() > 1)
+    {
+        return Vec::new();
+    }
+    let mut kept = inside;
+    for c in order.iter().filter(|_| narrow) {
+        let on: Vec<_> = kept
+            .iter()
+            .copied()
+            .filter(|r| boundary(r).contains(c))
+            .collect();
+        if !on.is_empty() {
+            kept = on;
+        }
+    }
+    kept.iter().map(|r| RegionRef::new(sketch, r)).collect()
+}
+
+/// `seed` and the sketch's other curves joined to them end to end, however far (the loops
+/// they are on).
+fn joined_curves(g: &Sketch, seed: &BTreeSet<CurveId>) -> BTreeSet<CurveId> {
+    let ends: Vec<(CurveId, [cadrs_sketch::Vec2; 2])> = g
+        .curves
+        .iter()
+        .filter(|(_, c)| !c.construction)
+        .filter_map(|(id, _)| {
+            let (a, b) = g.curve_ends(id)?;
+            Some((id, [g.pos(a), g.pos(b)]))
+        })
+        .collect();
+    let mut out = seed.clone();
+    loop {
+        let at: Vec<cadrs_sketch::Vec2> = ends
+            .iter()
+            .filter(|(id, _)| out.contains(id))
+            .flat_map(|(_, p)| *p)
+            .collect();
+        let more: Vec<CurveId> = ends
+            .iter()
+            .filter(|(id, p)| {
+                !out.contains(id) && p.iter().any(|q| at.iter().any(|r| r.distance(*q) < 1e-6))
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        if more.is_empty() {
+            return out;
+        }
+        out.extend(more);
     }
 }
 
@@ -1083,7 +1164,12 @@ mod tests {
         g.add_line(p(0.0, 1.5), p(10.0, 1.5));
         let named: BTreeSet<CurveId> = outer.into_iter().chain(inner).collect();
         let sketch = FeatureId(uuid::Uuid::nil());
-        let pieces = pieces_of_split_region(sketch, &g, &named);
+        let pieces = pieces_of_split_region(
+            sketch,
+            &g,
+            &named,
+            &named.iter().copied().collect::<Vec<_>>(),
+        );
         let area: f64 = pieces
             .iter()
             .filter_map(|r| r.resolve(&g))
@@ -1091,5 +1177,39 @@ mod tests {
             .sum();
         assert_eq!(pieces.len(), 2, "the strip and the rest of the ring");
         assert!((area - 84.0).abs() < 1e-6, "the ring's area, not {area}");
+    }
+
+    /// A ring named by a few edges of each outline (the inner one's first) that a later loop
+    /// between the outlines cuts along: the piece inside the later loop, the one on the edge
+    /// named first (speaker's Extrude 6).
+    #[test]
+    fn a_ring_named_by_a_few_edges_and_cut_by_a_loop_is_the_piece_on_the_first() {
+        let mut g = Sketch::new();
+        let p = Vec2::new;
+        let mut square = |lo: f64, hi: f64| {
+            [
+                g.add_line(p(lo, lo), p(hi, lo)),
+                g.add_line(p(hi, lo), p(hi, hi)),
+                g.add_line(p(hi, hi), p(lo, hi)),
+                g.add_line(p(lo, hi), p(lo, lo)),
+            ]
+        };
+        let outer = square(0.0, 10.0);
+        square(1.0, 9.0);
+        let inner = square(3.0, 7.0);
+        let order = [inner[0], inner[1], outer[0], outer[1], outer[2]];
+        let named: BTreeSet<CurveId> = order.into_iter().collect();
+        let sketch = FeatureId(uuid::Uuid::nil());
+        let pieces = pieces_of_split_region(sketch, &g, &named, &order);
+        let areas: Vec<f64> = pieces
+            .iter()
+            .filter_map(|r| r.resolve(&g))
+            .map(|r| r.area().abs())
+            .collect();
+        assert_eq!(areas.len(), 1, "one piece, not {areas:?}");
+        assert!(
+            (areas[0] - 48.0).abs() < 1e-6,
+            "the inner strip, not {areas:?}"
+        );
     }
 }

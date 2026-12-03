@@ -1315,6 +1315,8 @@ impl<'a> PartStudio<'a> {
         // disambiguation, which name neighbours).
         let mut direct: std::collections::BTreeSet<cadrs_sketch::CurveId> =
             std::collections::BTreeSet::new();
+        // The same, in the query's order.
+        let mut order: Vec<cadrs_sketch::CurveId> = Vec::new();
         // Which piece of a named line bounds the region: (the line, the curve crossing it at
         // the piece's end, -1 for the piece's start or +1 for its end).
         let mut ends: Vec<(cadrs_sketch::CurveId, cadrs_sketch::CurveId, f64)> = Vec::new();
@@ -1343,6 +1345,7 @@ impl<'a> PartStudio<'a> {
                     continue;
                 };
                 direct.insert(c);
+                order.push(c);
                 *times.entry(c).or_insert(0) += 1;
                 // The boundary edge's own disambiguation: the vertex at one of its ends, as
                 // the crossing of its curve with another (a line a circle cuts in pieces: the
@@ -1431,8 +1434,8 @@ impl<'a> PartStudio<'a> {
         // Every edge named is a sketch curve, and together they close a region the sketch's
         // other curves now cut in pieces: all of them.
         if entries == direct.len() {
-            let pieces = refs::pieces_of_split_region(sid, g, &direct);
-            if pieces.len() > 1 {
+            let pieces = refs::pieces_of_split_region(sid, g, &direct, &order);
+            if !pieces.is_empty() {
                 by("pieces of a split region");
                 return Some(pieces);
             }
