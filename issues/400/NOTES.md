@@ -183,13 +183,28 @@ A fifth read (8.5 out of 10) found these, mended too:
   edges too, to draw none;
 - the rule's step is 50 ms at most, so the frame after a rest eases too.
 
+A sixth read (9 out of 10) found nothing new wrong, and these to finish:
+
+- `draw_part_edges` still did work as large as the selection on each frame with a part
+  under the pointer: a set of every selected part made again, each asked who outlines
+  it. The selection's parts are kept from one change to the next (`parts::MarkedParts`),
+  with the ones that may need lines of their own, a hovered row's the same; a part is
+  looked up in a set to tell whether it is selected;
+- the three places that decided which marked parts are gone through share one rule;
+- tests through `sync` on the benchmark's assembly (the batches made with parts marked, the
+  display mode, a hundred crossed both ways, the assembly built again), for what `parts`
+  keeps to line against who outlines each part, and for which parts are looked at for
+  plain edges (all in batches, a few outside, very many outside, without edges, a
+  hidden-line mode).
+
 Left: back edges behind a thin face show at a distance (the lines hid them at rest); a
 line drawn over a batch's edge (a failing part's outline, a feature's row hovered, a
 member of an open composite part) is in front of it by a small margin of depth, thin close
 to the eye in a view straight on; a stroke crossing both a section's cut and the near
 plane is cut a little off; the hard cap on edges goes by region, and a region past it
 keeps the outlines of its curved faces; a document with a composite part, or a feature's
-row hovered, still goes through every shown part for lines.
+row hovered, still goes through every shown part for lines; with seeds heavy in edges the
+size edges begin at, in perspective, moves in steps (the plan's "What limits it now").
 
 A mistake of mine on the way: a test asked `simplify_polyline` for a tolerance below zero,
 which put a straight run's span back without end and took the machine's memory (the

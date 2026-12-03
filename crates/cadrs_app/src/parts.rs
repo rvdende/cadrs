@@ -4358,6 +4358,161 @@ fn draw_sketch_curve_picks(
     }
 }
 
+/// In a big scene, the parts [`draw_part_edges`] looks at for their plain edges (`None`:
+/// every shown part, a scene that isn't big or a view where edges are all there is to see).
+/// The parts in a batch are not looked for by their size on screen, where the batches draw
+/// their edges and where no edges are drawn at all: zoomed in on a hundred thousand parts,
+/// that was tens of thousands of parts a frame. The parts that aren't in one (a see-through
+/// cover, a surface) are asked themselves when they are few, and found through the tree
+/// without the batches' when they are many.
+pub(crate) fn seen_for_edges<'a>(
+    cache: &'a PartCache,
+    batches: Option<&crate::part_batches::PartBatches>,
+    view: &ViewState,
+    reach: f32,
+    edges_only: bool,
+) -> Option<Vec<&'a Part>> {
+    let mode = view.render;
+    let lines_only = !mode.shaded() || edges_only;
+    let batched = batches.filter(|b| {
+        b.draws_edges() || (mode.shaded() && !mode.edges() && !edges_only && b.held() > 0)
+    });
+    match batched {
+        Some(b) => match b.unbatched_places() {
+            Some(places) => Some(cache.with_edges_of(view, reach, places)),
+            None => cache.with_edges(view, reach, lines_only).map(|parts| {
+                parts
+                    .into_iter()
+                    .filter(|p| !cache.place_of(p.id).is_some_and(|at| b.holds(at, p.id)))
+                    .collect()
+            }),
+        },
+        None => cache.with_edges(view, reach, lines_only),
+    }
+}
+
+/// The parts with something selected, and a hovered row's occurrences, as
+/// [`draw_part_edges`] asks for them: made again when the selection (or the row) changes,
+/// not on every frame (a row of a million instances' assembly selected is 166,000 parts).
+#[derive(Default)]
+pub(crate) struct MarkedParts {
+    /// The change ticks of the selection and of the extra highlight the sets were made at.
+    of: Option<(u32, u32)>,
+    /// The parts with anything of theirs selected (or shown as selected by a dialog).
+    parts: HashSet<PartId>,
+    /// Of those, the parts with a face, an edge or a vertex selected.
+    deep: HashSet<PartId>,
+    /// The parts selected whole.
+    whole: HashSet<PartId>,
+    /// What the batches held and outlined, and the parts there were, when `lines` was made.
+    lines_of: Option<(u64, bool, u64, u64, u64)>,
+    /// Those of `parts`, and the parts of a subassembly's instance among them, that may
+    /// need lines of their own: not the ones the batches outline as selected whatever is
+    /// under the pointer ([`crate::part_batches::PartBatches::outlines_selected`]).
+    lines: Vec<PartId>,
+    /// The change tick of the hovered rows `rows` was made at.
+    rows_of: Option<u32>,
+    /// A hovered row's occurrences ([`HoverParts`]).
+    rows: HashSet<PartId>,
+    row_lines_of: Option<(u64, bool, u64, u64, u64)>,
+    /// Those of `rows` that may need lines of their own: not the ones the batches outline
+    /// as hovered ([`crate::part_batches::PartBatches::outlines_pointed`]).
+    row_lines: Vec<PartId>,
+}
+
+impl MarkedParts {
+    /// The selected parts, and the hovered rows' occurrences, that may need lines.
+    #[cfg(test)]
+    pub(crate) fn lines(&self) -> (HashSet<PartId>, HashSet<PartId>) {
+        (
+            self.lines.iter().copied().collect(),
+            self.row_lines.iter().copied().collect(),
+        )
+    }
+
+    /// Brings the sets up to date: `at` is the change ticks of the selection, the extra
+    /// highlight and the hovered rows.
+    pub(crate) fn refresh(
+        &mut self,
+        at: (u32, u32, u32),
+        selection: &Selection,
+        extra: &crate::viewport::ExtraHighlight,
+        rows: &HoverParts,
+        cache: &PartCache,
+        batches: Option<&crate::part_batches::PartBatches>,
+    ) {
+        let mut again = false;
+        if self.of != Some((at.0, at.1)) {
+            self.of = Some((at.0, at.1));
+            again = true;
+            let picks = || selection.0.iter().chain(extra.selected.iter());
+            self.parts = picks().filter_map(|p| p.part()).collect();
+            self.deep = picks()
+                .filter(|p| !matches!(p, Pick::Part(_)))
+                .filter_map(|p| p.part())
+                .collect();
+            self.whole = selection
+                .0
+                .iter()
+                .filter_map(|p| match p {
+                    Pick::Part(id) => Some(*id),
+                    _ => None,
+                })
+                .collect();
+        }
+        let by = batches.map_or((false, false), |b| b.outlines_many());
+        let of = |by: bool| {
+            (
+                batches.map_or(0, |b| b.drawn_version()),
+                by,
+                cache.generation,
+                cache.parts.shape(),
+                cache.parts.version(),
+            )
+        };
+        let place = |id: PartId| cache.place_of(id);
+        if again || self.lines_of != Some(of(by.0)) {
+            self.lines_of = Some(of(by.0));
+            let needs = |id: PartId| {
+                self.deep.contains(&id)
+                    || !batches
+                        .is_some_and(|b| place(id).is_some_and(|at| b.outlines_selected(at, id)))
+            };
+            let mut lines: Vec<PartId> =
+                self.parts.iter().copied().filter(|id| needs(*id)).collect();
+            // A subassembly's instance selected (`PartId(S, 0)`): its parts, `PartId(S, k)`
+            // from 1 (a few may be missing where a source part is).
+            for p in self.parts.iter().filter(|p| p.index == 0) {
+                for k in 1..=cache.last_part_index(p.feature) {
+                    let id = PartId::new(p.feature, k);
+                    if cache.part(id).is_some() && needs(id) {
+                        lines.push(id);
+                    }
+                }
+            }
+            self.lines = lines;
+        }
+        let mut again = false;
+        if self.rows_of != Some(at.2) {
+            self.rows_of = Some(at.2);
+            again = true;
+            self.rows = rows.0.iter().chain(rows.1.iter()).copied().collect();
+        }
+        if again || self.row_lines_of != Some(of(by.1)) {
+            self.row_lines_of = Some(of(by.1));
+            self.row_lines = self
+                .rows
+                .iter()
+                .copied()
+                .filter(|id| {
+                    !batches
+                        .is_some_and(|b| place(*id).is_some_and(|at| b.outlines_pointed(at, *id)))
+                })
+                .collect();
+        }
+    }
+}
+
 /// Part edges, hover and selection outlines.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn draw_part_edges(
@@ -4386,11 +4541,12 @@ fn draw_part_edges(
         Res<crate::analysis::ShadingAnalysis>,
         Res<EdgesOnly>,
     ),
-    (hover_parts, extra, mut lines_cache, mut last, time, mut redraw, rect): (
+    (hover_parts, extra, mut lines_cache, mut last, mut marks, time, mut redraw, rect): (
         Res<HoverParts>,
         Res<crate::viewport::ExtraHighlight>,
         Local<LinesCache>,
         Local<LastEdges>,
+        Local<MarkedParts>,
         Res<Time<Real>>,
         MessageWriter<bevy::window::RequestRedraw>,
         Res<crate::viewport::ViewportRect>,
@@ -4549,32 +4705,41 @@ fn draw_part_edges(
         Some(Pick::Feature(f)) => Some(f),
         _ => None,
     };
-    // The parts with a hovered or selected face, edge or vertex: only theirs are looked at face
-    // by face and edge by edge below (every face and edge of every part each frame cost a big
-    // Part Studio milliseconds).
-    let marked: std::collections::HashSet<PartId> = selection
-        .0
-        .iter()
-        .chain(extra.selected.iter())
-        .chain(extra.hovered.iter())
-        .chain(highlight.viewport.iter())
-        .chain(highlight.list.iter())
-        .filter_map(|p| p.part())
-        .collect();
-    // Of those, the parts with a face, an edge or a vertex of theirs hovered or selected:
-    // only these are read face by face and edge by edge. A part hovered or selected as a
-    // whole is outlined from its lines; reading it made a solid of every selected instance
-    // of an assembly (a box drawn round a thousand, a thousand solids).
-    let deep: std::collections::HashSet<PartId> = selection
-        .0
-        .iter()
-        .chain(extra.selected.iter())
-        .chain(extra.hovered.iter())
-        .chain(highlight.viewport.iter())
-        .chain(highlight.list.iter())
+    // The parts with something selected, and a hovered row's occurrences: kept from one change
+    // of those to the next, not made again on every frame.
+    marks.refresh(
+        (
+            selection.last_changed().get(),
+            extra.last_changed().get(),
+            hover_parts.last_changed().get(),
+        ),
+        &selection,
+        &extra,
+        &hover_parts,
+        &cache,
+        batches.as_deref(),
+    );
+    let marks = &*marks;
+    // The parts with something hovered (a few), and of those the parts with a face, an edge
+    // or a vertex of theirs hovered.
+    let hover_picks = || {
+        extra
+            .hovered
+            .iter()
+            .chain(highlight.viewport.iter())
+            .chain(highlight.list.iter())
+    };
+    let hovering: Vec<PartId> = hover_picks().filter_map(|p| p.part()).collect();
+    let hover_deep: Vec<PartId> = hover_picks()
         .filter(|p| !matches!(p, Pick::Part(_)))
         .filter_map(|p| p.part())
         .collect();
+    // The parts with a hovered or selected face, edge or vertex: only theirs are looked at
+    // face by face and edge by edge below (every face and edge of every part each frame cost
+    // a big Part Studio milliseconds). A part hovered or selected as a whole is outlined
+    // from its lines; reading it made a solid of every selected instance of an assembly (a
+    // box drawn round a thousand, a thousand solids).
+    let is_deep = |id: &PartId| marks.deep.contains(id) || hover_deep.contains(id);
     // The plain edges (a part neither hovered, selected nor failing) and the free edges go to
     // retained gizmos, made again only when what they show changes.
     let mut plain: Vec<(
@@ -4590,30 +4755,8 @@ fn draw_part_edges(
     // The parts gone through: every shown one, or in a big scene those whose edges can be seen
     // (found through the tree of their boxes) and those marked, moved or previewed, which are
     // few. A hover in an assembly of 300,000 went through all of them to draw one outline.
-    let lines_only = !mode.shaded() || edges_only.0;
-    // (The parts in a batch are not looked for by their size on screen, where the batches
-    // draw their edges and where no edges are drawn at all: zoomed in on a hundred thousand
-    // parts, that was tens of thousands of parts a frame. The parts that aren't in one (a
-    // see-through cover, a surface) are asked themselves when they are few, and found
-    // through the tree without the batches' when they are many.)
-    let batched = batches.as_ref().filter(|b| {
-        b.draws_edges() || (mode.shaded() && !mode.edges() && !edges_only.0 && b.held() > 0)
-    });
     let reach = rect.0.size().length() / 2.0;
-    let seen = match batched {
-        Some(b) => match b.unbatched_places() {
-            Some(places) => Some(cache.with_edges_of(&view.view, reach, places)),
-            None => cache
-                .with_edges(&view.view, reach, lines_only)
-                .map(|parts| {
-                    parts
-                        .into_iter()
-                        .filter(|p| !cache.place_of(p.id).is_some_and(|at| b.holds(at, p.id)))
-                        .collect()
-                }),
-        },
-        None => cache.with_edges(&view.view, reach, lines_only),
-    };
+    let seen = seen_for_edges(&cache, batches.as_deref(), &view.view, reach, edges_only.0);
     // How the batches outline a part of theirs, where they do (many parts selected, or
     // hovered: `PartBatches::outlines`).
     let batch_outlines = |id: PartId| -> Option<bool> {
@@ -4626,39 +4769,31 @@ fn draw_part_edges(
         // part or a subassembly's instance marks other parts than the one picked: every part
         // is asked then, as in a scene that isn't big.)
         Some(seen) if list_feature.is_none() && cache.composites.is_empty() => {
-            // (Not the selected parts the batches outline, which nothing else is asked of:
-            // every instance selected was every instance gone through, on every frame.)
-            let hovering: Vec<PartId> = extra
-                .hovered
+            // (Not the marked parts the batches outline, which nothing else is asked of:
+            // every instance selected was every instance gone through, on every frame, and
+            // a row of ten thousand occurrences under the pointer was too.)
+            let walked = |id: PartId| batch_outlines(id).is_none() || is_deep(&id);
+            let mut extra_ids: Vec<PartId> = marks
+                .lines
                 .iter()
-                .chain(highlight.viewport.iter())
-                .chain(highlight.list.iter())
-                .filter_map(|p| p.part())
-                .collect();
-            let mut extra_ids: Vec<PartId> = marked
-                .iter()
-                // (Nor the ones under the pointer they outline: a row of ten thousand
-                // occurrences, selected or not.)
-                .chain(hover_parts.0.iter())
-                .chain(hover_parts.1.iter())
-                .filter(|id| batch_outlines(**id).is_none() || deep.contains(id))
-                .chain(failed_parts.iter())
-                .chain(cache.moved.keys())
+                .chain(marks.row_lines.iter())
+                .chain(hovering.iter())
                 .copied()
+                .filter(|id| walked(*id))
+                .chain(failed_parts.iter().copied())
+                .chain(cache.moved.keys().copied())
                 .collect();
-            // A subassembly's instance marked (`PartId(S, 0)`): its parts, `PartId(S, k)`
-            // from 1 (a few may be missing where a source part is).
-            let mut inside: Vec<PartId> = Vec::new();
-            for p in marked.iter().filter(|p| p.index == 0) {
-                let hovered = hovering.contains(p);
+            // A subassembly's instance hovered (`PartId(S, 0)`): its parts, `PartId(S, k)`
+            // from 1 (a few may be missing where a source part is). A selected one's are
+            // among `marks.lines`.
+            for p in hovering.iter().filter(|p| p.index == 0) {
                 for k in 1..=cache.last_part_index(p.feature) {
                     let id = PartId::new(p.feature, k);
-                    if cache.part(id).is_some() && (hovered || batch_outlines(id) != Some(false)) {
-                        inside.push(id);
+                    if cache.part(id).is_some() && walked(id) {
+                        extra_ids.push(id);
                     }
                 }
             }
-            extra_ids.extend(inside);
             extra_ids.sort_unstable();
             extra_ids.dedup();
             let have: HashSet<PartId> = seen.iter().map(|p| p.id).collect();
@@ -4675,13 +4810,7 @@ fn draw_part_edges(
         }
         _ => cache.shown().chain(cache.tool.iter()).collect(),
     };
-    // (A row of ten thousand occurrences hovered: looked up, not searched for each part.)
-    let hover_rows: HashSet<PartId> = hover_parts
-        .0
-        .iter()
-        .chain(hover_parts.1.iter())
-        .copied()
-        .collect();
+    let hover_rows = &marks.rows;
     for part in through {
         // A part drawn moved: its points moved as drawn; seen turned, its lines are worked out
         // for the view's direction turned back into its solid's frame (not kept: they change
@@ -4694,17 +4823,16 @@ fn draw_part_edges(
         // The section's cut, none for the parts it leaves whole.
         let clip = section.clip_for(part.id);
         let preview = over.previews(part);
-        // (Asked of `marked` first: the selection is a list, and with thousands selected
-        // each part gone through searched all of it.)
-        let part_selected = (marked.contains(&part.id) && selection.contains(Pick::Part(part.id)))
+        // (Looked up: the selection is a list, and with thousands selected each part gone
+        // through searched all of it.)
+        let part_selected = marks.whole.contains(&part.id)
             // (A member of a selected open composite part.)
             || cache
                 .open_composites_of(part.id)
-                .any(|c| selection.contains(Pick::Part(c)))
+                .any(|c| marks.whole.contains(&c))
             || (cache.assembly.is_some()
                 && part.id.index > 0
-                && marked.contains(&PartId::new(part.id.feature, 0))
-                && selection.contains(Pick::Part(PartId::new(part.id.feature, 0))));
+                && marks.whole.contains(&PartId::new(part.id.feature, 0)));
         let feature_faces =
             list_feature.is_some_and(|f| part.solid.faces.iter().any(|x| x.name.op == f.0));
         let part_hovered = highlight.is_hovered(Pick::Part(part.id))
@@ -4857,7 +4985,7 @@ fn draw_part_edges(
         let hovered_pick = |p: Pick| highlight.is_hovered(p) || extra.hovered.contains(&p);
         // Only a part with something hovered or selected on it (or any part while a feature's
         // row is hovered) is looked at face by face and edge by edge.
-        let touched = deep.contains(&part.id) || list_feature.is_some();
+        let touched = is_deep(&part.id) || list_feature.is_some();
         let only_touched = if touched { usize::MAX } else { 0 };
         let bases = if touched
             && part

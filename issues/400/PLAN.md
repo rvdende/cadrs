@@ -79,7 +79,9 @@ Measured on a Ryzen 5 5600X, 16 GB, Radeon RX 6700 XT.
 - **A seed of thousands of pieces of edge** (a perforated sheet, a thread) placed a thousand
   times: its strokes are as fine far away as close by, so a region of them is millions of
   pieces and, while it is in view and large, takes the budget from smaller parts. Coarser
-  strokes for parts small on screen, as the meshes have, would mend it.
+  strokes for parts small on screen, as the meshes have, would mend it. (With such regions
+  the size edges begin at, in perspective, moves in steps as one comes into view: it is
+  placed by the share of one size inside the budget, and a size is a region's worth.)
 - **What the benchmark's numbers are of**: a document made in memory (reading the stored one
   is timed apart, `bench load`), six different parts, the view fitted or isometric. A
   document of thousands of different heavy parts is not measured.

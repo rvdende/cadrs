@@ -1027,6 +1027,25 @@ impl PartBatches {
         }
     }
 
+    /// Whether the batches outline their selected parts, and those under the pointer
+    /// ([`by_batch`]).
+    pub fn outlines_many(&self) -> (bool, bool) {
+        self.by_batch
+    }
+
+    /// Whether the batches outline this part of theirs as selected, whatever else is under
+    /// the pointer: [`crate::parts`] has no lines to make for it then, unless the pointer
+    /// comes to it.
+    pub fn outlines_selected(&self, place: usize, id: PartId) -> bool {
+        self.by_batch.0 && self.selected.has(id) && self.holds(place, id)
+    }
+
+    /// Whether the batches outline this part of theirs as hovered, one of many under the
+    /// pointer.
+    pub fn outlines_pointed(&self, place: usize, id: PartId) -> bool {
+        self.by_batch.1 && self.pointed.contains(&id) && self.holds(place, id)
+    }
+
     /// Takes what is marked now, and says which parts to place again for it: those whose
     /// marks changed, and, where who outlines the marked parts turned (their number
     /// crossing [`LINE_OUTLINES_MOST`], the display mode), all of that kind.
@@ -2338,6 +2357,228 @@ mod tests {
         batches.unbatched.push(9);
         assert_eq!(batches.unbatched_places(), None);
         assert_eq!(batches.unbatched(), UNBATCHED_LISTED + 1);
+    }
+
+    /// The benchmark's assembly of `n` instances, as the parts a view has of it.
+    fn bench_cache(n: usize) -> PartCache {
+        use cadrs_core::samples::bench;
+        let doc = bench::document(bench::Spec::flat(n));
+        let studio = doc.element(bench::PARTS).unwrap();
+        let build = cadrs_core::rebuild::build(&studio.active_features());
+        let (parts, props) = cadrs_core::assembly::instance_parts(
+            &doc,
+            doc.element(bench::ASSEMBLY)
+                .unwrap()
+                .assembly_model()
+                .unwrap(),
+            |e| (e == bench::PARTS).then(|| build.clone()),
+        );
+        let mut cache = PartCache::default();
+        cache.parts = parts.into();
+        cache.props.set(props);
+        cache
+    }
+
+    /// Through `sync`, on the benchmark's assembly: each placement says who outlines its
+    /// part, when the batches are made and after every change of what is marked; and
+    /// `crate::parts` keeps, for lines of its own, the marked parts the batches leave it.
+    #[test]
+    fn syncing_says_in_each_placement_who_outlines_its_part() {
+        use crate::parts::{HoverParts, MarkedParts, PartGhosts, PartOverride};
+        use crate::viewport::{ExtraHighlight, Pick, Selection};
+        let n = BATCH_FROM + 400;
+        let cache = bench_cache(n);
+        assert_eq!(cache.parts.len(), n);
+        let (over, ghosts) = (PartOverride::default(), PartGhosts::default());
+        let none: HashSet<PartId> = HashSet::new();
+        let ids: Vec<PartId> = cache.parts.iter().map(|p| p.id).collect();
+        let set =
+            |r: std::ops::Range<usize>| -> HashSet<PartId> { ids[r].iter().copied().collect() };
+        let some = |parts: HashSet<PartId>| SelectedParts { all: false, parts };
+        let sync = |b: &mut PartBatches,
+                    cache: &PartCache,
+                    shaded: bool,
+                    selected: &SelectedParts,
+                    hovered: &HashSet<PartId>,
+                    pointed: &HashSet<PartId>| {
+            b.sync(BatchInput {
+                cache,
+                over: &over,
+                ghosts: &ghosts,
+                excluded: &[],
+                allowed: true,
+                apart: &none,
+                selected,
+                hovered,
+                pointed,
+                shaded,
+            });
+        };
+        // Who outlines a part, as its placement in its region says.
+        let said = |b: &PartBatches, cache: &PartCache, id: PartId| -> f32 {
+            let at = cache.place_of(id).unwrap();
+            let c = &b.chunks[b.chunk_of[at] as usize];
+            let k = c.parts.iter().position(|p| *p as usize == at).unwrap();
+            c.instances[k].flags[3]
+        };
+        let counts = |b: &PartBatches| {
+            (
+                b.outlined(Outline::Lines),
+                b.outlined(Outline::Hovered),
+                b.outlined(Outline::Selected),
+            )
+        };
+        // What `crate::parts` keeps to go through for lines, of this selection and row.
+        let mut marks = MarkedParts::default();
+        let mut tick = 0;
+        let mut kept = |b: &PartBatches,
+                        cache: &PartCache,
+                        selected: &HashSet<PartId>,
+                        row: &HashSet<PartId>,
+                        new: bool| {
+            tick += u32::from(new);
+            let selection = Selection(selected.iter().map(|id| Pick::Part(*id)).collect());
+            let rows = HoverParts(row.iter().copied().collect(), Vec::new());
+            marks.refresh(
+                (tick, tick, tick),
+                &selection,
+                &ExtraHighlight::default(),
+                &rows,
+                cache,
+                Some(b),
+            );
+            // Every marked part the lines are to outline is among those kept for it.
+            let (lines, row_lines) = marks.lines();
+            for id in selected.iter().chain(row.iter()) {
+                if b.marks().outline(*id) == Outline::Lines {
+                    assert!(lines.contains(id) || row_lines.contains(id), "{id:?}");
+                }
+            }
+            (lines.len(), row_lines.len())
+        };
+        let most = LINE_OUTLINES_MOST;
+        let mut b = PartBatches::default();
+
+        // Opened with many selected: the batches are made, and say so, at once.
+        let many = some(set(0..most + 50));
+        sync(&mut b, &cache, true, &many, &none, &none);
+        assert_eq!(b.held(), n);
+        assert_eq!(counts(&b), (0, 0, most + 50));
+        assert_eq!(said(&b, &cache, ids[0]), 3.0);
+        assert_eq!(said(&b, &cache, ids[most + 50]), 0.0);
+        assert_eq!(kept(&b, &cache, &many.parts, &none, true), (0, 0));
+        // A hidden-line mode: every outline is the lines'. And back.
+        sync(&mut b, &cache, false, &many, &none, &none);
+        assert_eq!(counts(&b), (most + 50, 0, 0));
+        assert_eq!(kept(&b, &cache, &many.parts, &none, false), (most + 50, 0));
+        sync(&mut b, &cache, true, &many, &none, &none);
+        assert_eq!(counts(&b), (0, 0, most + 50));
+        assert_eq!(kept(&b, &cache, &many.parts, &none, false), (0, 0));
+        // Fewer selected, down to a hundred: the lines' again, the rest unmarked.
+        let few = some(set(0..most));
+        sync(&mut b, &cache, true, &few, &none, &none);
+        assert_eq!(counts(&b), (most, 0, 0));
+        assert_eq!(said(&b, &cache, ids[most]), 0.0);
+        assert_eq!(kept(&b, &cache, &few.parts, &none, true), (most, 0));
+        // A row of a hundred and one under the pointer, half of them selected: the
+        // batches', as hovered; the selected ones elsewhere stay the lines'.
+        let row = set(50..most + 51);
+        let tinted = set(most..most + 51);
+        sync(&mut b, &cache, true, &few, &tinted, &row);
+        assert_eq!(counts(&b), (50, most + 1, 0));
+        assert_eq!(said(&b, &cache, ids[60]), 2.0);
+        assert_eq!(kept(&b, &cache, &few.parts, &row, true), (most, 0));
+        // One fewer under the pointer: the lines'.
+        let fewer = set(50..most + 50);
+        let less = set(most..most + 50);
+        sync(&mut b, &cache, true, &few, &less, &fewer);
+        assert_eq!(counts(&b), (most + 50, 0, 0));
+        assert_eq!(kept(&b, &cache, &few.parts, &fewer, true), (most, most));
+
+        // The assembly built again while parts are marked: the new batches say it too.
+        let version = b.drawn_version();
+        let mut again = bench_cache(n);
+        again.generation = cache.generation + 1;
+        sync(&mut b, &again, true, &many, &tinted, &row);
+        assert!(b.drawn_version() > version);
+        assert_eq!(b.held(), n);
+        assert_eq!(counts(&b), (0, most + 1, 50));
+        assert_eq!(said(&b, &again, ids[0]), 3.0);
+        assert_eq!(said(&b, &again, ids[60]), 2.0);
+        assert_eq!(kept(&b, &again, &many.parts, &row, true), (0, 0));
+    }
+
+    /// The parts `crate::parts` looks at for plain edges in a big scene: none of the
+    /// batches' where they draw their edges or no edges are drawn, the others by their size.
+    #[test]
+    fn the_batches_parts_are_not_looked_at_for_plain_edges() {
+        use crate::camera::{RenderMode, ViewState};
+        use crate::parts::{PartGhosts, PartOverride, seen_for_edges};
+        let n = BATCH_FROM + 400;
+        let cache = bench_cache(n);
+        let (over, ghosts) = (PartOverride::default(), PartGhosts::default());
+        let none: HashSet<PartId> = HashSet::new();
+        let ids: Vec<PartId> = cache.parts.iter().map(|p| p.id).collect();
+        let synced = |excluded: &[PartId]| {
+            let mut b = PartBatches::default();
+            b.sync(BatchInput {
+                cache: &cache,
+                over: &over,
+                ghosts: &ghosts,
+                excluded,
+                allowed: true,
+                apart: &none,
+                selected: &SelectedParts::default(),
+                hovered: &none,
+                pointed: &none,
+                shaded: true,
+            });
+            // (Shaded, with edges: `sync_batches` sets it.)
+            b.params.style = Vec4::new(0.0, 1.0, 1.0, 1.0);
+            b
+        };
+        // (Close enough for every part to show its edges, all of them in view.)
+        let view = |render: RenderMode| ViewState {
+            render,
+            scale: 0.5,
+            ..ViewState::default()
+        };
+        let seen = |b: &PartBatches, render: RenderMode| {
+            seen_for_edges(&cache, Some(b), &view(render), 1e6, false)
+                .map(|parts| parts.iter().map(|p| p.id).collect::<HashSet<PartId>>())
+        };
+        // Every part in a batch: none looked at, with edges or without.
+        let mut b = synced(&[]);
+        assert_eq!(b.held(), n);
+        assert_eq!(seen(&b, RenderMode::Shaded), Some(HashSet::new()));
+        b.params.style.w = 0.0;
+        assert_eq!(
+            seen(&b, RenderMode::ShadedWithoutEdges),
+            Some(HashSet::new())
+        );
+        // A hidden-line mode: every part's lines, as ever.
+        b.params.style.x = 1.0;
+        assert_eq!(seen(&b, RenderMode::HiddenEdgesRemoved), None);
+        // A few parts outside the batches (a section leaves them whole): those.
+        let few: Vec<PartId> = ids[..10].to_vec();
+        let b = synced(&few);
+        assert_eq!(b.unbatched(), 10);
+        assert_eq!(
+            seen(&b, RenderMode::Shaded),
+            Some(few.iter().copied().collect())
+        );
+        // Very many: found through the tree, and still none of the batches' with them.
+        let lots: Vec<PartId> = ids[..UNBATCHED_LISTED + 100].to_vec();
+        let b = synced(&lots);
+        assert_eq!(b.unbatched_places(), None);
+        assert_eq!(b.held(), n - lots.len());
+        assert_eq!(
+            seen(&b, RenderMode::Shaded),
+            Some(lots.iter().copied().collect())
+        );
+        // Without batches, every part large enough on screen.
+        let all = seen_for_edges(&cache, None, &view(RenderMode::Shaded), 1e6, false);
+        assert_eq!(all.map(|parts| parts.len()), Some(n));
     }
 
     #[test]
