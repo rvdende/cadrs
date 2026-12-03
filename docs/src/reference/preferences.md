@@ -38,7 +38,7 @@ How cadrs looks, and what the 3D view shows.
 
 ## Navigation
 
-How the mouse moves the 3D view.
+How the mouse, a touchpad and a touch screen move the view.
 
 ### 3D view mouse controls
 
@@ -67,6 +67,27 @@ What each choice of Mouse controls does with the mouse:
 - **Sketch:** View normal to the sketch plane, off by default.
 
   When a sketch gets its plane, and when one is opened for editing, the view turns square to it, as N does.
+
+### Touchpad
+
+- **Two-finger swipe:** Rotates the view · Pans the view · Zooms, as the wheel does. Default: Rotates the view.
+
+  In a 3D view. Shift with the swipe does the other of rotate and pan; a pinch, or Ctrl with the swipe, zooms. A drawing's sheet, a board and a node graph are panned.
+- **Scrolling with:** Automatic · A mouse wheel · A touchpad. Default: Automatic.
+
+  A mouse wheel zooms; a touchpad's two fingers do what is set above. Automatic tells them apart where the system says which it is. Choose one if the view zooms when you swipe, or turns when you roll the wheel.
+
+### Touch screen
+
+- **One finger**
+
+  A tap is a click. Dragged, it rotates the 3D view and scrolls a list. Where a drag belongs to a tool it is the left mouse button: in a sketch, on a drawing or a board, on a handle, and on a part of an assembly.
+- **Two fingers**
+
+  Moved together they pan the view; pinched, they zoom about the point between them.
+- **Touch and hold**
+
+  Lifted without moving, it is a right-click, which opens the menu. Dragged, it is the left mouse button anywhere: a box to select by, a slider, a dialog moved.
 
 ### SpaceMouse
 

@@ -86,6 +86,11 @@ pub fn record(world: &mut World, out_dir: &Path, step: &Step) {
             | Step::Press(_)
             | Step::PressWith(..)
             | Step::Scroll(..)
+            | Step::Swipe(..)
+            | Step::TouchDrag(..)
+            | Step::TouchHoldDrag(..)
+            | Step::TwoFingerDrag(..)
+            | Step::Pinch(..)
     );
     for (x, y) in step.pixel_positions() {
         let p = Vec2::new(x, y);

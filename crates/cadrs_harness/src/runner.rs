@@ -85,6 +85,10 @@ enum Op {
     Move(Vec2),
     /// Mouse wheel, in lines (positive = away from the user).
     Scroll(f32),
+    /// A touchpad's two fingers, in logical px (what is scrolled goes with them).
+    Swipe(Vec2),
+    /// A finger on a touch screen: which one, what it does, where (logical px).
+    Touch(u64, bevy::input::touch::TouchPhase, Vec2),
     Press(PointerButton),
     Release(PointerButton),
     Key(KeySpec, ButtonState),
@@ -583,15 +587,67 @@ fn uses_view(step: &Step) -> bool {
         | Step::Hover(t)
         | Step::Press(t)
         | Step::PressWith(_, t)
-        | Step::Scroll(t, _) => view(t),
-        Step::Drag(a, b) | Step::RightDrag(a, b) | Step::MiddleDrag(a, b) => view(a) || view(b),
+        | Step::Scroll(t, _)
+        | Step::Swipe(t, ..)
+        | Step::Tap(t)
+        | Step::TouchHold(t)
+        | Step::TouchDown(t)
+        | Step::Pinch(t, ..) => view(t),
+        Step::Drag(a, b)
+        | Step::RightDrag(a, b)
+        | Step::MiddleDrag(a, b)
+        | Step::TouchDrag(a, b)
+        | Step::TouchHoldDrag(a, b)
+        | Step::TwoFingerDrag(a, b) => view(a) || view(b),
         _ => false,
     }
+}
+
+/// How many moves a finger's drag is made of.
+const TOUCH_MOVES: usize = 8;
+/// How far apart (px) the two fingers of a [`Step::TwoFingerDrag`] are.
+const PINCH_APART: f32 = 120.0;
+
+/// The frames a finger stays still to count as held (`cadrs_ui::gesture::HOLD`, at a scenario's
+/// sixty frames to the second), and a few more.
+fn held_frames() -> Vec<Vec<Op>> {
+    let n = (cadrs_ui::gesture::HOLD * 60.0).ceil() as usize + 4;
+    vec![vec![]; n]
+}
+
+/// A touch's frames, and those the app takes to act on its end (a tap is a press in one frame
+/// and a release in the next).
+fn touch_frames(mut f: Vec<Vec<Op>>) -> Vec<Vec<Op>> {
+    f.extend(vec![vec![]; 4]);
+    f
+}
+
+/// Two fingers side by side, their middle going from `a` to `b` and their distance from `from`
+/// to `to` px.
+fn two_fingers(a: Vec2, b: Vec2, from: f32, to: f32) -> Vec<Vec<Op>> {
+    use bevy::input::touch::TouchPhase::{Ended, Moved, Started};
+    let at = |t: f32| {
+        let (mid, half) = (a.lerp(b, t), Vec2::X * (from + (to - from) * t) / 2.0);
+        (mid - half, mid + half)
+    };
+    let (l, r) = at(0.0);
+    let mut f = vec![
+        vec![Op::Touch(0, Started, l)],
+        vec![Op::Touch(1, Started, r)],
+    ];
+    for i in 1..=TOUCH_MOVES {
+        let (l, r) = at(i as f32 / TOUCH_MOVES as f32);
+        f.push(vec![Op::Touch(0, Moved, l), Op::Touch(1, Moved, r)]);
+    }
+    let (l, r) = at(1.0);
+    f.push(vec![Op::Touch(0, Ended, l), Op::Touch(1, Ended, r)]);
+    touch_frames(f)
 }
 
 /// Expands a step into per-frame operations. `Err(name)` means a UI target was not found yet.
 fn expand(world: &mut World, step: &Step) -> Result<Vec<Vec<Op>>, String> {
     use PointerButton::{Middle, Primary, Secondary};
+    use bevy::input::touch::TouchPhase::{Ended, Moved, Started};
     let drag = |a: Vec2, b: Vec2, button: PointerButton| {
         let mut f = vec![vec![Op::Move(a)], vec![Op::Press(button)]];
         const N: usize = 8;
@@ -675,6 +731,57 @@ fn expand(world: &mut World, step: &Step) -> Result<Vec<Vec<Op>>, String> {
             vec![Op::Scroll(*lines)],
             vec![],
         ],
+        Step::Swipe(t, x, y) => {
+            // (In a few scrolls, as fingers give them.)
+            const N: usize = 4;
+            let mut f = vec![vec![Op::Move(resolve(world, t)?)]];
+            f.extend((0..N).map(|_| vec![Op::Swipe(Vec2::new(*x, *y) / N as f32)]));
+            f.push(vec![]);
+            f
+        }
+        Step::Tap(t) => {
+            let at = resolve(world, t)?;
+            touch_frames(vec![
+                vec![Op::Touch(0, Started, at)],
+                vec![Op::Touch(0, Ended, at)],
+            ])
+        }
+        Step::TouchDown(t) => vec![vec![Op::Touch(0, Started, resolve(world, t)?)], vec![]],
+        Step::TouchUp => {
+            let at = world.resource::<Runner>().pointer;
+            touch_frames(vec![vec![Op::Touch(0, Ended, at)]])
+        }
+        Step::TouchHold(t) => {
+            let at = resolve(world, t)?;
+            let mut f = vec![vec![Op::Touch(0, Started, at)]];
+            f.extend(held_frames());
+            f.push(vec![Op::Touch(0, Ended, at)]);
+            touch_frames(f)
+        }
+        Step::TouchDrag(a, b) | Step::TouchHoldDrag(a, b) => {
+            let (a, b) = (resolve(world, a)?, resolve(world, b)?);
+            let mut f = vec![vec![Op::Touch(0, Started, a)]];
+            if matches!(step, Step::TouchHoldDrag(..)) {
+                f.extend(held_frames());
+            }
+            f.extend((1..=TOUCH_MOVES).map(|i| {
+                vec![Op::Touch(
+                    0,
+                    Moved,
+                    a.lerp(b, i as f32 / TOUCH_MOVES as f32),
+                )]
+            }));
+            f.push(vec![Op::Touch(0, Ended, b)]);
+            touch_frames(f)
+        }
+        Step::TwoFingerDrag(a, b) => {
+            let (a, b) = (resolve(world, a)?, resolve(world, b)?);
+            two_fingers(a, b, PINCH_APART, PINCH_APART)
+        }
+        Step::Pinch(t, from, to) => {
+            let at = resolve(world, t)?;
+            two_fingers(at, at, *from, *to)
+        }
         Step::KeyDown(k) | Step::KeyUp(k) => {
             let key = match parse_single(k) {
                 Ok(k) => k,
@@ -1019,6 +1126,49 @@ fn execute(world: &mut World, op: Op) {
                     phase: bevy::input::touch::TouchPhase::Moved,
                 },
             ));
+        }
+        Op::Swipe(by) => {
+            let Some(target) = pointer_target(world) else {
+                return fail(world, "render surface has no target".into());
+            };
+            let position = world.resource::<Runner>().pointer;
+            // (A touchpad scrolls in the screen's own pixels.)
+            let scale = world
+                .query_filtered::<&Window, With<PrimaryWindow>>()
+                .iter(world)
+                .next()
+                .map_or(1.0, |w| w.scale_factor());
+            world.write_message(PointerInput::new(
+                HARNESS_POINTER,
+                Location { target, position },
+                PointerAction::Scroll {
+                    unit: bevy::input::mouse::MouseScrollUnit::Pixel,
+                    x: by.x * scale,
+                    y: by.y * scale,
+                    phase: bevy::input::touch::TouchPhase::Moved,
+                },
+            ));
+        }
+        // A finger: the app's gesture layer (`cadrs_ui::gesture`) makes of it what a window's
+        // touch would be. The pointer goes where the finger is.
+        Op::Touch(id, phase, position) => {
+            let window = world
+                .query_filtered::<Entity, With<PrimaryWindow>>()
+                .iter(world)
+                .next()
+                .unwrap_or(Entity::PLACEHOLDER);
+            let mut runner = world.resource_mut::<Runner>();
+            if id == 0 {
+                runner.pointer = position;
+                runner.pointer_known = true;
+            }
+            world.write_message(bevy::input::touch::TouchInput {
+                phase,
+                position,
+                window,
+                force: None,
+                id,
+            });
         }
         Op::Press(b) | Op::Release(b) => {
             let Some(target) = pointer_target(world) else {

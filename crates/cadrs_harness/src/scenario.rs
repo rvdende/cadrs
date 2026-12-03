@@ -161,6 +161,32 @@ pub enum Step {
     /// Move the pointer to the target and turn the mouse wheel by this many lines (positive is
     /// away from the user, which zooms in).
     Scroll(Target, f32),
+    /// Two fingers swiped on a touchpad with the pointer at the target: `Swipe(target, x, y)`,
+    /// in logical px, the way the fingers go (what is scrolled goes with them: right and down
+    /// are positive). With `KeyDown("Ctrl")` it is a touchpad's pinch (up zooms in).
+    Swipe(Target, f32, f32),
+    /// A finger tapped on a touch screen at the target (a click).
+    Tap(Target),
+    /// A finger put down on a touch screen at the first target, moved to the second in several
+    /// steps and lifted: rotates a 3D view, scrolls a list, drags where a tool takes a drag.
+    TouchDrag(Target, Target),
+    /// A finger held still on a touch screen at the target until it counts as held, then
+    /// lifted: a right-click.
+    TouchHold(Target),
+    /// A finger put down on a touch screen at the target and left there (for what shows while
+    /// it is down: `WaitFor("touch-held")`, a screenshot).
+    TouchDown(Target),
+    /// The finger put down with [`Step::TouchDown`] lifted where it is.
+    TouchUp,
+    /// A finger held still at the first target until it counts as held, then moved to the
+    /// second and lifted: a drag with the left button, wherever it starts.
+    TouchHoldDrag(Target, Target),
+    /// Two fingers on a touch screen moved together from the first target to the second (the
+    /// targets are the middle between them): pans the view.
+    TwoFingerDrag(Target, Target),
+    /// Two fingers on a touch screen about the target, moved from `from` px apart to `to` px
+    /// apart: `Pinch(target, from, to)`. Apart zooms in.
+    Pinch(Target, f32, f32),
     /// Press a key (or modifier, such as `"Ctrl"`) and keep it down.
     KeyDown(String),
     /// Release a key pressed with [`Step::KeyDown`].
@@ -229,8 +255,18 @@ impl Step {
             | Step::Hover(a)
             | Step::Press(a)
             | Step::PressWith(_, a)
-            | Step::Scroll(a, _) => t(a),
-            Step::Drag(a, b) | Step::RightDrag(a, b) | Step::MiddleDrag(a, b) => {
+            | Step::Scroll(a, _)
+            | Step::Swipe(a, ..)
+            | Step::Tap(a)
+            | Step::TouchHold(a)
+            | Step::TouchDown(a)
+            | Step::Pinch(a, ..) => t(a),
+            Step::Drag(a, b)
+            | Step::RightDrag(a, b)
+            | Step::MiddleDrag(a, b)
+            | Step::TouchDrag(a, b)
+            | Step::TouchHoldDrag(a, b)
+            | Step::TwoFingerDrag(a, b) => {
                 let mut v = t(a);
                 v.extend(t(b));
                 v
@@ -284,6 +320,10 @@ mod tests {
                     Hover(xyz(1, 2, 3)), ExpectText("a", "b"), SetTimeout(5),
                     Now(RightClick(ui("busy"))), ExpectValue("volume", 1000),
                     ExpectNear("area Part 1", 600, 0.5),
+                    Swipe(ui("view"), 30, -40), Tap(ui("ok")), TouchDrag(ui("a"), ui("b")),
+                    TouchHold(xyz(1, 2, 3)), TouchHoldDrag(world(1, 2), world(3, 4)),
+                    TwoFingerDrag(ui("a"), ui("b")), Pinch(ui("view"), 100, 250),
+                    TouchDown(ui("a")), TouchUp,
                 ],
             )"#,
         )
@@ -292,7 +332,16 @@ mod tests {
         assert_eq!(s.steps[30], Step::SetTimeout(5.0));
         assert_eq!(s.start.as_deref(), Some("gallery"));
         assert_eq!(s.warmup, 20);
-        assert_eq!(s.steps.len(), 34);
+        assert_eq!(s.steps.len(), 43);
+        assert_eq!(s.steps[42], Step::TouchUp);
+        assert_eq!(
+            s.steps[34],
+            Step::Swipe(Target::Ui("view".into()), 30.0, -40.0)
+        );
+        assert_eq!(
+            s.steps[40],
+            Step::Pinch(Target::Ui("view".into()), 100.0, 250.0)
+        );
         assert_eq!(s.steps[32], Step::ExpectValue("volume".into(), 1000.0));
         assert_eq!(
             s.steps[33],

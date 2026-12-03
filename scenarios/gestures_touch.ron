@@ -1,0 +1,74 @@
+// Issue #305 (and #230): a touch screen. A tap is a click. One finger dragged rotates the 3D
+// view; two fingers pan it and pinch it about where they are. A finger held still and lifted is
+// a right-click. In a sketch a finger dragged is the left button (it draws), and two fingers
+// still move the view.
+// The view starts with a pixel 0.2533784 mm (150 mm across 592 px).
+// 01 a finger held still on the view: the ring round it; 02 lifted: the view's menu.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        // A sketch, by taps: the tool, the plane, a line's two ends.
+        Tap(ui("sketch")),
+        WaitFor("sketch-dialog"),
+        Tap(world(-43.7, -43.9)),
+        Key("N"),
+        Key("L"),
+        Tap(world(-60, 7.5)),
+        Tap(world(-52.5, 45)),
+        Key("Escape"),
+        ExpectValue("sketch-curves", 1),
+        // A finger dragged in a sketch is the left button: press, drag, release draws a line.
+        TouchDrag(world(-60, -22.5), world(0, -45)),
+        Key("Escape"),
+        ExpectValue("sketch-curves", 2),
+        ExpectValue("view-elevation", 90),
+        ExpectNear("view-scale", 0.2533784, 0.00001),
+        // Two fingers still move the view: apart to twice as far zooms in twice, about them;
+        // moved together 80 px they take the sketch 80 px with them.
+        Pinch(world(0, 0), 100, 200),
+        ExpectNear("view-scale", 0.1266892, 0.00001),
+        ExpectNear("view-focus-x", 0, 0.0001),
+        TwoFingerDrag(world(0, 0), world(10.135135, 0)),
+        ExpectNear("view-focus-x", -10.135135, 0.0001),
+        ExpectValue("sketch-curves", 2),
+        ExpectValue("view-elevation", 90),
+        Tap(ui("sketch-dialog-accept")),
+        // The Front view, a pixel now 0.1266892 mm: one finger rotates it, 0.4° to the pixel
+        // (80 px here).
+        Key("Shift+1"),
+        Hover(ui("viewport-area")),
+        Wait(40),
+        ExpectValue("view-azimuth", 0),
+        ExpectValue("view-elevation", 0),
+        TouchDrag(xyz(0, 0, 0), xyz(10.135135, 0, 0)),
+        ExpectNear("view-azimuth", -32, 0.01),
+        ExpectNear("view-elevation", 0, 0.01),
+        ExpectNear("view-scale", 0.1266892, 0.00001),
+        // A finger held still, then lifted: a right-click, which opens the view's menu.
+        ExpectValue("menus-open", 0),
+        TouchHold(xyz(0, 0, 20)),
+        ExpectValue("menus-open", 1),
+        Key("Escape"),
+        ExpectValue("menus-open", 0),
+        // While it is held, a ring round the finger says so.
+        TouchDown(xyz(0, 0, 20)),
+        WaitFor("touch-held"),
+        Screenshot("01-finger-held"),
+        TouchUp,
+        ExpectValue("menus-open", 1),
+        Screenshot("02-held-finger-menu"),
+        Key("Escape"),
+        ExpectValue("menus-open", 0),
+        // A finger held still, then dragged: the left button, which here selects by a box and
+        // leaves the view as it is.
+        TouchHoldDrag(xyz(0, 0, 20), xyz(20, 0, 0)),
+        ExpectNear("view-azimuth", -32, 0.01),
+        // A tap on a button is a click on it: the view's menu, and a row of it.
+        Tap(ui("render-mode")),
+        WaitFor("view-menu"),
+        ExpectValue("menus-open", 1),
+        Tap(ui("view-zoom-to-fit")),
+        ExpectValue("menus-open", 0),
+    ],
+)

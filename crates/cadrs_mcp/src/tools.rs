@@ -267,6 +267,15 @@ pub struct SetPreferences {
     /// colour). Omitted: unchanged.
     #[serde(default)]
     pub icons: Option<String>,
+    /// What two fingers swiped on a touchpad do to a 3D view: "rotate" (Shift pans), "pan"
+    /// (Shift rotates) or "zoom" (as the wheel). A pinch, or Ctrl with the swipe, always
+    /// zooms. Omitted: unchanged.
+    #[serde(default)]
+    pub touchpad_swipe: Option<String>,
+    /// Which device scrolls: "automatic" (told from the scroll), "wheel" (every scroll zooms
+    /// as a mouse wheel) or "touchpad" (every scroll is two fingers). Omitted: unchanged.
+    #[serde(default)]
+    pub scroll_device: Option<String>,
 }
 
 /// Renames a part and/or sets its colour.

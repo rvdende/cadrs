@@ -25,7 +25,9 @@ Either way the **Create Drawing** dialog opens:
 **OK** adds the drawing's tab to the right of the active tab and opens it.
 
 On the sheet, the wheel zooms about the pointer, dragging with the right or middle mouse button
-pans, and <kbd>F</kbd> fits the sheet in the window.
+pans, and <kbd>F</kbd> fits the sheet in the window. Two fingers on a touchpad or a touch screen
+pan it, and a pinch zooms
+([Touchpads and touch screens](../concepts/window.md#touchpads-and-touch-screens)).
 
 While a tool is on, a hint at the bottom of the sheet area says what to click next. Pressing
 the <kbd>Esc</kbd> key drops what you have picked so far, and pressing it again ends the tool;

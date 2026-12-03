@@ -384,7 +384,11 @@ impl Plugin for HarnessPlugin {
 
         // The scenario driver runs while there is a scenario: this one, or a live one an MCP
         // client starts (`runner::start_live`).
-        app.add_systems(First, runner::drive);
+        // (Before the gesture layer: a scenario's finger is acted on in the frame it is given.)
+        app.add_systems(
+            First,
+            runner::drive.before(cadrs_ui::gesture::GestureSystems),
+        );
         if let Some(scenario) = &self.scenario {
             app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
                 1.0 / 60.0,

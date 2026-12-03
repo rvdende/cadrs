@@ -734,8 +734,13 @@ fn on_number_wheel(
     time: Res<Time>,
     mut pending: ResMut<WheelSteps>,
     mut rest: Local<(Option<Entity>, f32)>,
+    scrolls: crate::gesture::Scrolls,
     mut commands: Commands,
 ) {
+    // (A finger scrolls the dialog the field is in.)
+    if scrolls.finger() {
+        return;
+    }
     let edit = if q_edit.contains(ev.entity) {
         ev.entity
     } else if q_root.contains(ev.entity)

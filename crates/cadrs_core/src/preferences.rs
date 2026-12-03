@@ -414,6 +414,48 @@ coded_choice!(GridStyle {
     Lines => "lines",
 });
 
+/// What two fingers swiped on a touchpad do to a 3D view (Preferences › Navigation ›
+/// Touchpad, issue #230). A flat view (a drawing's sheet, a board, a node graph) is panned
+/// where a 3D view is rotated. A pinch, or Ctrl with the swipe, always zooms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum TouchpadSwipe {
+    /// Rotates the view; with Shift, pans it.
+    #[default]
+    Rotate,
+    /// Pans the view; with Shift, rotates it.
+    Pan,
+    /// Zooms, as the mouse wheel does (what a swipe did before there were gestures); with
+    /// Shift, pans.
+    Zoom,
+}
+
+coded_choice!(TouchpadSwipe {
+    Rotate => "rotate",
+    Pan => "pan",
+    Zoom => "zoom",
+});
+
+/// Which device scrolls (Preferences › Navigation › Touchpad): a mouse wheel zooms, a
+/// touchpad's two fingers do what [`TouchpadSwipe`] says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ScrollDevice {
+    /// Told from the scroll: a wheel scrolls in lines and a touchpad in pixels where the system
+    /// says so (macOS, Wayland); in a browser, by how far each scroll goes. Where a touchpad
+    /// scrolls in lines as a wheel does (X11, Windows) it is taken for a wheel.
+    #[default]
+    Automatic,
+    /// Every scroll is a mouse wheel's.
+    Wheel,
+    /// Every scroll is a touchpad's.
+    Touchpad,
+}
+
+coded_choice!(ScrollDevice {
+    Automatic => "automatic",
+    Wheel => "wheel",
+    Touchpad => "touchpad",
+});
+
 /// Who may call the MCP server while it is on (Preferences › AI assistants › Access).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum McpAccess {
@@ -643,6 +685,12 @@ pub struct Preferences {
     /// rolling it away from you zooms in. Every view the wheel zooms follows it.
     #[serde(default)]
     pub invert_wheel_zoom: bool,
+    /// What two fingers swiped on a touchpad do to a 3D view ([`TouchpadSwipe`]).
+    #[serde(default)]
+    pub touchpad_swipe: TouchpadSwipe,
+    /// Which device scrolls, where it can't be told ([`ScrollDevice`]).
+    #[serde(default)]
+    pub scroll_device: ScrollDevice,
     /// Sketch points snap to the 3D view's grid (its step follows the zoom) where nothing else
     /// snaps (issue #140). Off unless the user turns it on.
     #[serde(default)]
@@ -820,6 +868,8 @@ impl Default for Preferences {
             orbit_about_pointer: true,
             sketch_view_normal: false,
             invert_wheel_zoom: false,
+            touchpad_swipe: TouchpadSwipe::default(),
+            scroll_device: ScrollDevice::default(),
             snap_to_grid: false,
             grid: GridStyle::default(),
             frame_stats: FrameStatsMode::default(),
@@ -938,6 +988,25 @@ mod tests {
         // A file from before the setting reads with it off.
         let old: Preferences = ron::from_str("(mouse: Onshape)").unwrap();
         assert!(!old.invert_wheel_zoom);
+    }
+
+    /// A file from before the touchpad's settings, and one from a newer cadrs with a choice
+    /// this one doesn't know, read with the defaults and nothing else lost.
+    #[test]
+    fn the_touchpad_settings_default_to_rotate_and_automatic() {
+        let old: Preferences = ron::from_str("(mouse: SolidWorks)").unwrap();
+        assert_eq!(old.touchpad_swipe, TouchpadSwipe::Rotate);
+        assert_eq!(old.scroll_device, ScrollDevice::Automatic);
+        let newer: Preferences = ron::from_str(
+            "(mouse: SolidWorks, touchpad_swipe: \"roll\", scroll_device: \"touchpad\")",
+        )
+        .unwrap();
+        assert_eq!(newer.touchpad_swipe, TouchpadSwipe::Rotate);
+        assert_eq!(newer.scroll_device, ScrollDevice::Touchpad);
+        assert_eq!(newer.mouse, MousePreset::SolidWorks);
+        for swipe in TouchpadSwipe::ALL {
+            assert_eq!(TouchpadSwipe::from_code(swipe.code()), Some(*swipe));
+        }
     }
 
     #[test]
@@ -1107,6 +1176,8 @@ mod tests {
             orbit_about_pointer: false,
             sketch_view_normal: true,
             invert_wheel_zoom: true,
+            touchpad_swipe: TouchpadSwipe::Pan,
+            scroll_device: ScrollDevice::Touchpad,
             snap_to_grid: true,
             grid: GridStyle::Off,
             frame_stats: FrameStatsMode::Fps,
