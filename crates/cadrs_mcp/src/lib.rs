@@ -44,6 +44,10 @@ pub enum Call {
     GetDocument,
     GetFrameStats(GetFrameStats),
     Rebuild(Rebuild),
+    GetVariables(GetVariables),
+    SetVariable(SetVariable),
+    DeleteVariable(DeleteVariable),
+    AddVariableStudio(AddPartStudio),
     ListFeatureTypes(ListFeatureTypes),
     AddPartStudio(AddPartStudio),
     AddAssembly(AddPartStudio),
@@ -806,6 +810,56 @@ impl Cadrs {
         Parameters(p): Parameters<SetCamMachine>,
     ) -> Result<CallToolResult, ErrorData> {
         self.call(Call::SetCamMachine(p)).await
+    }
+
+    #[tool(
+        description = "A tab's variables. A Part Studio: its Variable features in list order (name, \
+        expr, value, the value with its unit, type, description, the feature's name, any error) and \
+        the Variable Studios' variables it can use; a Variable Studio: its rows (with any error), \
+        the tables it inserts and whether Part Studios can use it. Fields take a variable as #name."
+    )]
+    async fn get_variables(
+        &self,
+        Parameters(p): Parameters<GetVariables>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::GetVariables(p)).await
+    }
+
+    #[tool(
+        description = "Change a variable by name (one undo step): its expr (an expression, or a \
+        number in its type's unit), type or description. In a Part Studio it is a Variable feature \
+        (add_feature's \"Variable\" makes one); in a Variable Studio, a row of its table, added at \
+        the end if there is none of that name. Everything that uses it follows. Returns the tab's \
+        variables as get_variables does."
+    )]
+    async fn set_variable(
+        &self,
+        Parameters(p): Parameters<SetVariable>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::SetVariable(p)).await
+    }
+
+    #[tool(
+        description = "Delete a variable by name (one undo step): a Part Studio's Variable feature, \
+        or a Variable Studio's row. Returns the tab's variables as get_variables does."
+    )]
+    async fn delete_variable(
+        &self,
+        Parameters(p): Parameters<DeleteVariable>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::DeleteVariable(p)).await
+    }
+
+    #[tool(
+        description = "Add an empty Variable Studio tab (name omitted: \"Variable Studio 1\", …) \
+        after the active tab, without making it active. Its variables (set_variable with its \
+        name as `tab`) reach every Part Studio and Assembly of the document as #name."
+    )]
+    async fn add_variable_studio(
+        &self,
+        Parameters(p): Parameters<AddPartStudio>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::AddVariableStudio(p)).await
     }
 
     #[tool(
