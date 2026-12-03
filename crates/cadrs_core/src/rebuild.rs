@@ -1207,6 +1207,55 @@ pub(crate) fn start_progress(ticket: u64) {
 }
 
 /// Forgets the parts of the rebuild that was running (it finished).
+/// Progress and parts as they come of rebuilds done by the kernel's lanes
+/// ([`process::run_remote`]), by ticket: several go on at once (and one in two lanes).
+static LANES: Mutex<Option<HashMap<u64, LaneRebuild>>> = Mutex::new(None);
+
+#[derive(Default)]
+struct LaneRebuild {
+    progress: Option<(usize, usize)>,
+    partial: Option<Arc<Vec<Part>>>,
+}
+
+fn with_lane(ticket: u64, f: impl FnOnce(&mut LaneRebuild)) {
+    if let Ok(mut l) = LANES.lock() {
+        f(l.get_or_insert_with(HashMap::new)
+            .entry(ticket)
+            .or_default());
+    }
+}
+
+/// A lane's progress on the rebuild `ticket`: the furthest of the lanes doing it is shown.
+pub(crate) fn lane_progress(ticket: u64, done: usize, total: usize) {
+    with_lane(ticket, |l| {
+        let further = l.progress.is_none_or(|(d, t)| {
+            // done / total ≥ d / t, without dividing by zero.
+            done * t.max(1) >= d * total.max(1)
+        });
+        if further {
+            l.progress = Some((done, total));
+        }
+    });
+}
+
+/// A lane's parts so far of the rebuild `ticket`.
+pub(crate) fn keep_lane_partial(ticket: u64, parts: Vec<Part>) {
+    with_lane(ticket, |l| l.partial = Some(Arc::new(parts)));
+}
+
+/// The rebuild `ticket` is done in every lane.
+pub(crate) fn end_lanes(ticket: u64) {
+    if let Ok(mut l) = LANES.lock()
+        && let Some(l) = l.as_mut()
+    {
+        l.remove(&ticket);
+    }
+}
+
+fn lane_rebuild<T>(ticket: u64, f: impl FnOnce(&LaneRebuild) -> Option<T>) -> Option<T> {
+    LANES.lock().ok()?.as_ref()?.get(&ticket).and_then(f)
+}
+
 pub(crate) fn clear_partial() {
     if let Ok(mut p) = PARTIAL.lock() {
         *p = None;
@@ -6199,8 +6248,11 @@ impl Pending {
     /// How far it is (part features done, part features in all) while it runs: `None` before
     /// it starts (another rebuild still running) and once it is done.
     pub fn progress(&self) -> Option<(usize, usize)> {
-        (self.done.is_none() && PROGRESS_TICKET.load(Ordering::Relaxed) == self.ticket)
-            .then(progress)
+        if self.done.is_some() {
+            return None;
+        }
+        lane_rebuild(self.ticket, |l| l.progress)
+            .or_else(|| (PROGRESS_TICKET.load(Ordering::Relaxed) == self.ticket).then(progress))
     }
 
     /// Its parts as far as it has got, while it runs for longer than a moment: after the
@@ -6208,6 +6260,9 @@ impl Pending {
     pub fn partial(&self) -> Option<Arc<Vec<Part>>> {
         if self.done.is_some() {
             return None;
+        }
+        if let Some(parts) = lane_rebuild(self.ticket, |l| l.partial.clone()) {
+            return Some(parts);
         }
         let p = PARTIAL.lock().ok()?;
         p.as_ref()

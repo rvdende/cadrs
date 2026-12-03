@@ -778,8 +778,13 @@ impl FeatureFlags {
 
 /// Where kernel work goes besides this machine (issue #146), with the P2P compute flags
 /// ([`FeatureFlags::p2p_compute_use`], [`FeatureFlags::p2p_compute_provide`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ComputePreferences {
+    /// While peers compute for this machine, it computes each job too and the first answer is
+    /// taken (never slower than working alone); off, it leaves the work to them and computes
+    /// only what they can't.
+    #[serde(default = "default_true")]
+    pub here_too: bool,
     /// The peers whose kernels this machine uses (their cadrs IDs): the first of them connected
     /// does the work. (A list, for work spread over several of them later.)
     #[serde(default)]
@@ -787,6 +792,16 @@ pub struct ComputePreferences {
     /// The peers this machine computes for (their cadrs IDs). Nobody else is served.
     #[serde(default)]
     pub allowed: PeerList,
+}
+
+impl Default for ComputePreferences {
+    fn default() -> Self {
+        Self {
+            here_too: true,
+            peers: PeerList::default(),
+            allowed: PeerList::default(),
+        }
+    }
 }
 
 /// A peer's cadrs ID: its node's public key, written as 64 hexadecimal digits (as iroh writes
@@ -1392,6 +1407,7 @@ mod tests {
                 p2p_compute_provide: true,
             },
             compute: ComputePreferences {
+                here_too: false,
                 peers: PeerList::parse(&"ab".repeat(32)).unwrap(),
                 allowed: PeerList::parse(&format!("{}, {}", "01".repeat(32), "FE".repeat(32)))
                     .unwrap(),

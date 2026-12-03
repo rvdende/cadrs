@@ -56,7 +56,7 @@ use web_time::Instant;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use super::{Build, Job, PROGRESS_DONE, PROGRESS_TOTAL, Rebuilder};
+use super::{Build, Job, Rebuilder};
 use crate::document::Feature;
 use crate::export::{StepFile, StepRequest};
 
@@ -652,102 +652,96 @@ impl Recent {
 enum Failure {
     /// It crashed (or couldn't start); while computing the feature with this key, if any.
     Crashed { computing: Option<u64>, why: String },
-    /// The connection to another peer's kernel ended (that peer went away, or its kernel
-    /// crashed): the request is asked again here.
-    Lost,
+    /// Another peer's kernel couldn't be reached, refused, or its connection ended (that peer
+    /// went away, or its kernel crashed): nothing of it is the request's fault.
+    Unavailable(String),
 }
 
-/// The app's side of the worker: the jobs of [`super::worker`] sent to the kernel process.
+/// Where a lane's kernel runs.
+enum Place {
+    /// A kernel process on this machine, started as needed.
+    Here(Launch),
+    /// Another peer's ([`compute_elsewhere`]).
+    Peer(Elsewhere),
+}
+
+/// One lane of the worker ([`run_lanes`]): the jobs it is given, sent to its kernel.
 struct Remote {
-    launch: Launch,
+    place: Place,
     conn: Option<Conn>,
     /// Features that crashed the kernel process (their cache keys), for every new one.
     poisoned: Vec<u64>,
     /// A session in this process, for closures ([`super::run_on_worker`]), which can't be sent.
     local: Option<Rebuilder>,
     recent: Recent,
-    /// The stop of the rebuild being asked for ([`super::Pending::stop`]): sent on to the kernel
-    /// process once set, while the reply is awaited.
+    /// The stop of the job being done ([`super::Pending::stop`], or another lane's answer that
+    /// came first): sent on to the kernel process once set, while the reply is awaited.
     stop: Option<Arc<std::sync::atomic::AtomicBool>>,
-    /// When another peer's kernel may be tried again, after it couldn't be reached or was lost.
-    retry_elsewhere: Option<Instant>,
+    /// Until when another peer isn't tried again, and why (it couldn't be reached or was lost).
+    retry_elsewhere: Option<(Instant, String)>,
+    /// The rebuild being done: its progress and its parts as it goes are kept under it.
+    ticket: u64,
 }
 
 impl Remote {
-    /// The connection [`compute_elsewhere`] asks for: one to another peer when it is set (if
-    /// that peer answers; this machine's kernel goes on otherwise), and none to a peer no
-    /// longer asked for.
-    fn choose(&mut self) {
-        let wanted = elsewhere();
-        // A peer no longer asked for (turned off, or the list changed): its connection ends.
-        if let Some(e) = self.conn.as_ref().and_then(|c| c.elsewhere.as_ref())
-            && !wanted
-                .iter()
-                .any(|w| w.generation == e.generation && w.peer == e.peer)
-            && let Some(c) = self.conn.take()
-        {
-            c.stop();
+    fn new(place: Place) -> Remote {
+        Remote {
+            place,
+            conn: None,
+            poisoned: Vec::new(),
+            local: None,
+            recent: Recent::default(),
+            stop: None,
+            retry_elsewhere: None,
+            ticket: 0,
         }
-        if wanted.is_empty() {
-            set_status(ComputeStatus::Here);
-            return;
+    }
+
+    /// A connection to the lane's kernel: a process started here, or the peer's (which fails at
+    /// once while it is left alone after failing).
+    fn connect(&mut self) -> Result<(), Failure> {
+        if self.conn.is_some() {
+            return Ok(());
         }
-        if self.conn.as_ref().is_some_and(|c| c.elsewhere.is_some()) {
-            return;
-        }
-        if self.retry_elsewhere.is_some_and(|at| Instant::now() < at) {
-            return;
-        }
-        // The first that answers.
-        let mut why = Vec::new();
-        for w in wanted {
-            let peer = w.peer.clone();
-            match Conn::start_elsewhere(w, &self.poisoned) {
+        match &self.place {
+            Place::Here(launch) => match Conn::start(launch, &self.poisoned) {
                 Ok(c) => {
-                    self.retry_elsewhere = None;
-                    if let Some(here) = self.conn.replace(c) {
-                        here.stop();
-                    }
-                    set_status(ComputeStatus::Elsewhere { peer });
-                    return;
+                    self.conn = Some(c);
+                    Ok(())
                 }
-                Err(e) => why.push((peer, e.to_string())),
-            }
-        }
-        self.retry_elsewhere = Some(Instant::now() + RETRY_ELSEWHERE);
-        let (peer, why) = why.swap_remove(0);
-        set_status(ComputeStatus::Unreachable { peer, why });
-    }
-
-    /// Sends `request` and waits for its reply, handling the events before it; asked again
-    /// here if the other peer doing it was lost.
-    fn call(&mut self, request: &Request) -> Result<Event, Failure> {
-        match self.call_once(request) {
-            Err(Failure::Lost) => match self.call_once(request) {
-                Err(Failure::Lost) => Err(Failure::Crashed {
+                Err(e) => Err(Failure::Crashed {
                     computing: None,
-                    why: "the other peer's kernel was lost".into(),
+                    why: format!("The geometry kernel couldn't start: {e}"),
                 }),
-                r => r,
             },
-            r => r,
-        }
-    }
-
-    fn call_once(&mut self, request: &Request) -> Result<Event, Failure> {
-        self.choose();
-        if self.conn.is_none() {
-            match Conn::start(&self.launch, &self.poisoned) {
-                Ok(c) => self.conn = Some(c),
-                Err(e) => {
-                    return Err(Failure::Crashed {
-                        computing: None,
-                        why: format!("The geometry kernel couldn't start: {e}"),
-                    });
+            Place::Peer(elsewhere) => {
+                if let Some((at, why)) = &self.retry_elsewhere
+                    && Instant::now() < *at
+                {
+                    return Err(Failure::Unavailable(why.clone()));
+                }
+                match Conn::start_elsewhere(elsewhere.clone(), &self.poisoned) {
+                    Ok(c) => {
+                        self.retry_elsewhere = None;
+                        self.conn = Some(c);
+                        Ok(())
+                    }
+                    Err(e) => {
+                        let why = e.to_string();
+                        self.retry_elsewhere =
+                            Some((Instant::now() + RETRY_ELSEWHERE, why.clone()));
+                        Err(Failure::Unavailable(why))
+                    }
                 }
             }
         }
+    }
+
+    /// Sends `request` and waits for its reply, handling the events before it.
+    fn call(&mut self, request: &Request) -> Result<Event, Failure> {
+        self.connect()?;
         let conn = self.conn.as_mut().expect("just started");
+        let ticket = self.ticket;
         let mut computing = None;
         let stop = self.stop.clone();
         let mut watch = None;
@@ -780,15 +774,12 @@ impl Remote {
             }
             loop {
                 match read_msg::<Event>(&mut conn.reader)? {
-                    Event::Progress(done, total) => {
-                        PROGRESS_DONE.store(done, Ordering::Relaxed);
-                        PROGRESS_TOTAL.store(total, Ordering::Relaxed);
-                    }
+                    Event::Progress(done, total) => super::lane_progress(ticket, done, total),
                     Event::Computing(k) => computing = k,
                     Event::Partial(b, solids) => {
                         let mut b = Arc::unwrap_or_clone(b);
                         match conn.solids.restore(&mut b, solids, &mut self.recent) {
-                            Ok(()) => super::keep_partial(b.parts),
+                            Ok(()) => super::keep_lane_partial(ticket, b.parts),
                             Err(_) => conn.forget = true,
                         }
                     }
@@ -810,25 +801,19 @@ impl Remote {
             if let Some(c) = self.conn.take_if(|c| c.elsewhere.is_some()) {
                 let peer = c.elsewhere.as_ref().map(|e| e.peer.clone()).unwrap_or_default();
                 c.stop();
-                eprintln!("cadrs: the connection to {peer}'s kernel ended ({e}); working here");
-                PROGRESS_DONE.store(0, Ordering::Relaxed);
-                PROGRESS_TOTAL.store(0, Ordering::Relaxed);
-                self.retry_elsewhere = Some(Instant::now() + RETRY_ELSEWHERE);
-                set_status(ComputeStatus::Unreachable {
-                    peer,
-                    why: format!("the connection was lost ({e})"),
-                });
-                return Failure::Lost;
+                let why = format!("the connection was lost ({e})");
+                eprintln!("cadrs: {peer}'s kernel: {why}");
+                self.retry_elsewhere = Some((Instant::now() + RETRY_ELSEWHERE, why.clone()));
+                return Failure::Unavailable(why);
             }
             let how = self.conn.take().map_or_else(|| e.to_string(), Conn::stop);
             eprintln!("cadrs: the geometry kernel process ended ({how}); the next request starts a new one");
-            PROGRESS_DONE.store(0, Ordering::Relaxed);
-            PROGRESS_TOTAL.store(0, Ordering::Relaxed);
             Failure::Crashed { computing, why: how }
         })
     }
 
-    fn rebuild(&mut self, features: Vec<Feature>, persist: bool) -> Build {
+    /// A rebuild; `Err` when another peer's kernel couldn't do it.
+    fn rebuild(&mut self, features: Vec<Feature>, persist: bool) -> Result<Build, String> {
         let request = Request::Rebuild {
             features: Features::of(features),
             persist,
@@ -861,13 +846,16 @@ impl Remote {
                             asked_again = true;
                             continue;
                         }
-                        return Build::failed(features, &e);
+                        return Ok(Build::failed(features, &e));
                     }
                     self.recent.settle(&mut b);
-                    return b;
+                    return Ok(b);
                 }
                 Ok(_) => {
-                    return Build::failed(features, "The geometry kernel answered something else");
+                    return Ok(Build::failed(
+                        features,
+                        "The geometry kernel answered something else",
+                    ));
                 }
                 // Ask again, without the feature it crashed on.
                 Err(Failure::Crashed {
@@ -883,18 +871,384 @@ impl Remote {
                     computing: None,
                     why,
                 }) => {
-                    return Build::failed(features, &format!("The geometry kernel stopped: {why}"));
+                    return Ok(Build::failed(
+                        features,
+                        &format!("The geometry kernel stopped: {why}"),
+                    ));
                 }
-                Err(Failure::Lost) => {
-                    return Build::failed(features, "The other peer's kernel was lost");
-                }
+                Err(Failure::Unavailable(why)) => return Err(why),
             }
         }
-        Build::failed(features, "The geometry kernel crashed too many times")
+        Ok(Build::failed(
+            features,
+            "The geometry kernel crashed too many times",
+        ))
     }
 
-    fn run(&mut self, rx: mpsc::Receiver<Job>) {
-        while let Ok(job) = rx.recv() {
+    /// Does `work`, stopping early once `stop` is set.
+    fn work(&mut self, work: Work, stop: Arc<std::sync::atomic::AtomicBool>) -> Answer {
+        let stopped = stop.load(Ordering::Relaxed);
+        match work {
+            Work::Rebuild {
+                features,
+                ticket,
+                persist,
+            } => {
+                if stopped {
+                    return Answer::Built(Build {
+                        stopped: true,
+                        ..Build::default()
+                    });
+                }
+                self.ticket = ticket;
+                self.stop = Some(stop);
+                // (A list of its own to send: on this thread, not the caller's.)
+                let build = self.rebuild(features.to_vec(), persist);
+                self.stop = None;
+                match build {
+                    Ok(b) => Answer::Built(b),
+                    Err(why) => Answer::Unavailable(why),
+                }
+            }
+            Work::Export { features, request } => {
+                if stopped {
+                    return Answer::Skipped;
+                }
+                match self.call(&Request::Export {
+                    features: Features::of(features.to_vec()),
+                    request,
+                }) {
+                    Ok(Event::Exported(r)) => Answer::Exported(r),
+                    Ok(_) => {
+                        Answer::Exported(Err("The geometry kernel answered something else".into()))
+                    }
+                    Err(Failure::Unavailable(why)) => Answer::Unavailable(why),
+                    Err(_) => {
+                        Answer::Exported(Err("The geometry kernel crashed while exporting".into()))
+                    }
+                }
+            }
+            Work::Project { features, request } => {
+                if stopped {
+                    return Answer::Skipped;
+                }
+                self.stop = Some(stop);
+                let out = match self.call(&Request::Project {
+                    features: Features::of(features.to_vec()),
+                    request,
+                }) {
+                    Ok(Event::Projected(r)) => Answer::Projected(r),
+                    Ok(_) => {
+                        Answer::Projected(Err("The geometry kernel answered something else".into()))
+                    }
+                    Err(Failure::Unavailable(why)) => Answer::Unavailable(why),
+                    Err(_) => Answer::Projected(Err(
+                        "The geometry kernel crashed while projecting the view".into(),
+                    )),
+                };
+                self.stop = None;
+                out
+            }
+            Work::ProjectAssembly { state, request } => {
+                if stopped {
+                    return Answer::Skipped;
+                }
+                self.stop = Some(stop);
+                let out = match self.call(&Request::ProjectAssembly {
+                    state: (*state).clone(),
+                    request,
+                }) {
+                    Ok(Event::Projected(r)) => Answer::Projected(r),
+                    Ok(_) => {
+                        Answer::Projected(Err("The geometry kernel answered something else".into()))
+                    }
+                    Err(Failure::Unavailable(why)) => Answer::Unavailable(why),
+                    Err(_) => Answer::Projected(Err(
+                        "The geometry kernel crashed while projecting the assembly".into(),
+                    )),
+                };
+                self.stop = None;
+                out
+            }
+            Work::Task { name, input } => match self.call(&Request::Task {
+                name: name.into(),
+                input,
+            }) {
+                Ok(Event::TaskDone(Ok(o))) => Answer::TaskDone(Some(o)),
+                _ => Answer::TaskDone(None),
+            },
+            Work::Run(f) => {
+                let r = self.local.get_or_insert_with(Rebuilder::new);
+                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(r))).is_err() {
+                    self.local = None;
+                }
+                Answer::Skipped
+            }
+        }
+    }
+}
+
+/// A job as a lane does it ([`Job`] without its reply).
+enum Work {
+    Rebuild {
+        features: Arc<[Feature]>,
+        ticket: u64,
+        persist: bool,
+    },
+    Export {
+        features: Arc<[Feature]>,
+        request: StepRequest,
+    },
+    Project {
+        features: Arc<[Feature]>,
+        request: crate::views::ViewRequest,
+    },
+    ProjectAssembly {
+        state: Arc<crate::drawing_assembly::AssemblyState>,
+        request: crate::views::ViewRequest,
+    },
+    /// Only here: other crates' tasks aren't covered by the geometry fingerprint.
+    Task { name: &'static str, input: Vec<u8> },
+    /// Only here: a closure can't be sent.
+    Run(Box<dyn FnOnce(&mut Rebuilder) + Send>),
+}
+
+impl Work {
+    /// The same work for another lane (`None`: it is this machine's only).
+    fn again(&self) -> Option<Work> {
+        Some(match self {
+            Work::Rebuild {
+                features,
+                ticket,
+                persist,
+            } => Work::Rebuild {
+                features: features.clone(),
+                ticket: *ticket,
+                persist: *persist,
+            },
+            Work::Export { features, request } => Work::Export {
+                features: features.clone(),
+                request: request.clone(),
+            },
+            Work::Project { features, request } => Work::Project {
+                features: features.clone(),
+                request: request.clone(),
+            },
+            Work::ProjectAssembly { state, request } => Work::ProjectAssembly {
+                state: state.clone(),
+                request: request.clone(),
+            },
+            Work::Task { .. } | Work::Run(_) => return None,
+        })
+    }
+}
+
+/// What a lane did.
+enum Answer {
+    Built(Build),
+    Exported(Result<Vec<StepFile>, String>),
+    Projected(Result<Arc<crate::views::ViewGeometry>, String>),
+    TaskDone(Option<Vec<u8>>),
+    /// Nothing to answer (stopped before it began, or a closure run).
+    Skipped,
+    /// Another peer's kernel couldn't do it, and why.
+    Unavailable(String),
+}
+
+/// A job some lanes do at once ([`run_lanes`]): the first good answer is the job's, and the
+/// other lanes are told to stop.
+struct Race {
+    state: Mutex<RaceState>,
+    /// Set once a lane has answered: the others stop.
+    stop: Arc<std::sync::atomic::AtomicBool>,
+}
+
+struct RaceState {
+    deliver: Option<Box<dyn FnOnce(Answer) + Send>>,
+    /// The work for this machine's lane if the peer can't do it ([`compute_here_too`] off).
+    fallback: Option<(mpsc::Sender<LaneJob>, Work)>,
+    /// Lanes yet to answer.
+    waiting: usize,
+    /// A peer that couldn't do it, and why.
+    unavailable: Option<(String, String)>,
+    ticket: Option<u64>,
+    /// A peer had it too: where it was done is news ([`compute_status`]).
+    raced: bool,
+}
+
+impl Race {
+    /// The answer of the lane on `peer` (`None`: here).
+    fn answer(self: &Arc<Self>, peer: Option<&str>, answer: Answer) {
+        let Ok(mut s) = self.state.lock() else {
+            return;
+        };
+        s.waiting = s.waiting.saturating_sub(1);
+        if let (Answer::Unavailable(why), Some(peer)) = (&answer, peer) {
+            s.unavailable = Some((peer.to_string(), why.clone()));
+        }
+        // A peer's stopped rebuild is no answer: here goes on.
+        let good = match &answer {
+            Answer::Unavailable(_) | Answer::Skipped => false,
+            Answer::Built(b) => peer.is_none() || !b.stopped,
+            _ => true,
+        };
+        if good && let Some(deliver) = s.deliver.take() {
+            self.stop.store(true, Ordering::Relaxed);
+            if s.raced {
+                set_status(match (peer, s.unavailable.take()) {
+                    (Some(peer), _) => ComputeStatus::Elsewhere {
+                        peer: peer.to_string(),
+                    },
+                    (None, Some((peer, why))) => ComputeStatus::Unreachable { peer, why },
+                    (None, None) => ComputeStatus::Here,
+                });
+            }
+            if let Some(t) = s.ticket {
+                super::end_lanes(t);
+            }
+            drop(s);
+            deliver(answer);
+        } else if s.deliver.is_some()
+            && let Some((here, work)) = s.fallback.take()
+        {
+            // The peer couldn't: here after all.
+            s.waiting += 1;
+            drop(s);
+            let r = self.clone();
+            let job = LaneJob {
+                work,
+                stop: self.stop.clone(),
+                answer: Box::new(move |a| r.answer(None, a)),
+            };
+            if let Err(e) = here.send(job) {
+                (e.0.answer)(Answer::Skipped);
+            }
+        } else if s.waiting == 0 {
+            // (Nobody had an answer: the reply is dropped, as a skipped job's was.)
+            s.deliver = None;
+            if let Some(t) = s.ticket {
+                super::end_lanes(t);
+            }
+        }
+    }
+}
+
+/// A job for a lane: the work, its stop, and what to do with its answer.
+struct LaneJob {
+    work: Work,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    answer: Box<dyn FnOnce(Answer) + Send>,
+}
+
+/// A lane's thread, and the peer it is (with the [`compute_elsewhere`] call that named it).
+struct Lane {
+    tx: mpsc::Sender<LaneJob>,
+    peer: Option<(String, u64)>,
+}
+
+fn spawn_lane(place: Place) -> Lane {
+    let peer = match &place {
+        Place::Here(_) => None,
+        Place::Peer(e) => Some((e.peer.clone(), e.generation)),
+    };
+    let (tx, rx) = mpsc::channel::<LaneJob>();
+    let name = if peer.is_some() {
+        "cadrs-kernel-peer"
+    } else {
+        "cadrs-kernel-here"
+    };
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            let mut remote = Remote::new(place);
+            while let Ok(job) = rx.recv() {
+                let answer = remote.work(job.work, job.stop);
+                (job.answer)(answer);
+            }
+            if let Some(c) = remote.conn.take() {
+                c.stop();
+            }
+        })
+        .expect("failed to start a kernel lane");
+    Lane { tx, peer }
+}
+
+/// The lane of `peers` a job about `key` goes to: the same for every peer's app that lists the
+/// same peers (rendezvous hashing), so a Part Studio is always computed by the same one, whose
+/// cache knows it.
+fn pinned(key: u128, peers: &[Lane]) -> Option<&Lane> {
+    use std::hash::{Hash, Hasher};
+    peers.iter().max_by_key(|lane| {
+        // (A fixed hash, the same on every machine.)
+        let mut h = Fnv64::default();
+        key.hash(&mut h);
+        lane.peer.as_ref().map(|p| &p.0).hash(&mut h);
+        h.finish()
+    })
+}
+
+/// FNV-1a: a hash that is the same on every machine and every run (std's isn't promised to be).
+struct Fnv64(u64);
+
+impl Default for Fnv64 {
+    fn default() -> Self {
+        Fnv64(0xcbf2_9ce4_8422_2325)
+    }
+}
+
+impl std::hash::Hasher for Fnv64 {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.0 = (self.0 ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+}
+
+/// What pins a feature list to a lane: its first feature (its Part Studio's, the same on every
+/// collaborator's machine while that feature stays).
+fn affinity(features: &[Feature]) -> u128 {
+    features.first().map_or(0, |f| f.id.0.as_u128())
+}
+
+/// The worker with the kernel in processes of its own (see [`super::worker`]): a lane for this
+/// machine's kernel process, and one for each peer [`compute_elsewhere`] lists. A rebuild, an
+/// export or a drawing view goes to this machine's lane and, at the same time, to the lane of
+/// the peer its Part Studio is pinned to ([`pinned`]); the first good answer is the job's and
+/// the other lane stops. So a peer never makes the work slower than this machine alone (a
+/// quick edit is done here while the far side is still reading it), and a heavy one, or one
+/// that peer has done already, comes from there. Part Studios pinned to different peers go on
+/// side by side. Tasks and closures are this machine's only.
+pub(super) fn run_remote(rx: mpsc::Receiver<Job>) {
+    let Some(launch) = LAUNCH.get().cloned() else {
+        return super::run(rx);
+    };
+    run_lanes(rx, launch);
+}
+
+fn run_lanes(rx: mpsc::Receiver<Job>, launch: Launch) {
+    let here = spawn_lane(Place::Here(launch));
+    let mut peers: Vec<Lane> = Vec::new();
+    let mut generation = 0;
+    while let Ok(job) = rx.recv() {
+        // The peers listed now (a list changed: the lanes of the old one end with their work).
+        let (listed, g) = ELSEWHERE
+            .lock()
+            .map(|e| (e.0.clone(), e.1))
+            .unwrap_or_default();
+        if g != generation {
+            generation = g;
+            peers = listed
+                .into_iter()
+                .map(|e| spawn_lane(Place::Peer(e)))
+                .collect();
+            if peers.is_empty() {
+                set_status(ComputeStatus::Here);
+            }
+        }
+        let (work, stop, deliver, ticket, key): (Work, _, Box<dyn FnOnce(Answer) + Send>, _, _) =
             match job {
                 Job::Rebuild {
                     features,
@@ -903,35 +1257,43 @@ impl Remote {
                     cancelled,
                     persist,
                 } => {
-                    if cancelled.load(Ordering::Relaxed) {
-                        let _ = reply.send(Arc::new(Build {
-                            stopped: true,
-                            ..Build::default()
-                        }));
-                        continue;
-                    }
-                    super::start_progress(ticket);
-                    self.stop = Some(cancelled);
-                    // (A list of its own to send: on this thread, not the caller's.)
-                    let build = self.rebuild(features.to_vec(), persist);
-                    self.stop = None;
-                    super::clear_partial();
-                    let _ = reply.send(Arc::new(build));
+                    let key = affinity(&features);
+                    (
+                        Work::Rebuild {
+                            features,
+                            ticket,
+                            persist,
+                        },
+                        cancelled,
+                        Box::new(move |a| {
+                            if let Answer::Built(b) = a {
+                                let _ = reply.send(Arc::new(b));
+                            }
+                        }),
+                        Some(ticket),
+                        key,
+                    )
                 }
                 Job::Export {
                     features,
                     request,
                     reply,
                 } => {
-                    let out = match self.call(&Request::Export {
-                        features: Features::of(features),
-                        request,
-                    }) {
-                        Ok(Event::Exported(r)) => r,
-                        Ok(_) => Err("The geometry kernel answered something else".into()),
-                        Err(_) => Err("The geometry kernel crashed while exporting".into()),
-                    };
-                    let _ = reply.send(out);
+                    let key = affinity(&features);
+                    (
+                        Work::Export {
+                            features: features.into(),
+                            request,
+                        },
+                        Arc::default(),
+                        Box::new(move |a| {
+                            if let Answer::Exported(r) = a {
+                                let _ = reply.send(r);
+                            }
+                        }),
+                        None,
+                        key,
+                    )
                 }
                 Job::Project {
                     features,
@@ -939,81 +1301,95 @@ impl Remote {
                     reply,
                     cancelled,
                 } => {
-                    if cancelled.load(Ordering::Relaxed) {
-                        continue;
-                    }
-                    let out = match self.call(&Request::Project {
-                        features: Features::of(features),
-                        request: *request,
-                    }) {
-                        Ok(Event::Projected(r)) => r,
-                        Ok(_) => Err("The geometry kernel answered something else".into()),
-                        Err(_) => {
-                            Err("The geometry kernel crashed while projecting the view".into())
-                        }
-                    };
-                    let _ = reply.send(out);
+                    let key = affinity(&features);
+                    (
+                        Work::Project {
+                            features: features.into(),
+                            request: *request,
+                        },
+                        cancelled,
+                        Box::new(move |a| {
+                            if let Answer::Projected(r) = a {
+                                let _ = reply.send(r);
+                            }
+                        }),
+                        None,
+                        key,
+                    )
                 }
                 Job::ProjectAssembly {
                     state,
                     request,
                     reply,
                     cancelled,
-                } => {
-                    if cancelled.load(Ordering::Relaxed) {
-                        continue;
-                    }
-                    let out = match self.call(&Request::ProjectAssembly {
-                        state: *state,
+                } => (
+                    Work::ProjectAssembly {
+                        state: Arc::new(*state),
                         request: *request,
-                    }) {
-                        Ok(Event::Projected(r)) => r,
-                        Ok(_) => Err("The geometry kernel answered something else".into()),
-                        Err(_) => {
-                            Err("The geometry kernel crashed while projecting the assembly".into())
+                    },
+                    cancelled,
+                    Box::new(move |a| {
+                        if let Answer::Projected(r) = a {
+                            let _ = reply.send(r);
                         }
-                    };
-                    let _ = reply.send(out);
-                }
-                Job::Task { name, input, done } => {
-                    let out = match self.call(&Request::Task {
-                        name: name.into(),
-                        input,
-                    }) {
-                        Ok(Event::TaskDone(Ok(o))) => Some(o),
-                        _ => None,
-                    };
-                    done(out);
-                }
-                Job::Run(f) => {
-                    let r = self.local.get_or_insert_with(Rebuilder::new);
-                    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(r))).is_err() {
-                        self.local = None;
-                    }
-                }
+                    }),
+                    None,
+                    0,
+                ),
+                Job::Task { name, input, done } => (
+                    Work::Task { name, input },
+                    Arc::default(),
+                    Box::new(move |a| {
+                        done(match a {
+                            Answer::TaskDone(out) => out,
+                            _ => None,
+                        })
+                    }),
+                    None,
+                    0,
+                ),
+                Job::Run(f) => (Work::Run(f), Arc::default(), Box::new(|_| {}), None, 0),
+            };
+        let peer = work
+            .again()
+            .and_then(|again| pinned(key, &peers).map(|lane| (lane, again)));
+        let here_too = peer.is_none() || HERE_TOO.load(Ordering::Relaxed);
+        let (work, fallback) = if here_too {
+            (Some(work), None)
+        } else {
+            (None, Some((here.tx.clone(), work)))
+        };
+        let race = Arc::new(Race {
+            state: Mutex::new(RaceState {
+                deliver: Some(deliver),
+                fallback,
+                waiting: usize::from(here_too) + usize::from(peer.is_some()),
+                unavailable: None,
+                ticket,
+                raced: peer.is_some(),
+            }),
+            stop: stop.clone(),
+        });
+        if let Some((lane, again)) = peer {
+            let (r, name) = (race.clone(), lane.peer.as_ref().map(|p| p.0.clone()));
+            let sent = lane.tx.send(LaneJob {
+                work: again,
+                stop: stop.clone(),
+                answer: Box::new(move |a| r.answer(name.as_deref(), a)),
+            });
+            if let Err(e) = sent {
+                (e.0.answer)(Answer::Unavailable("its lane ended".into()));
             }
         }
-        if let Some(c) = self.conn.take() {
-            c.stop();
+        if let Some(work) = work {
+            let r = race.clone();
+            let _ = here.tx.send(LaneJob {
+                work,
+                stop,
+                answer: Box::new(move |a| r.answer(None, a)),
+            });
         }
     }
-}
-
-/// The worker loop with the kernel in its own process (see [`super::worker`]).
-pub(super) fn run_remote(rx: mpsc::Receiver<Job>) {
-    let Some(launch) = LAUNCH.get().cloned() else {
-        return super::run(rx);
-    };
-    Remote {
-        launch,
-        conn: None,
-        poisoned: Vec::new(),
-        local: None,
-        recent: Recent::default(),
-        stop: None,
-        retry_elsewhere: None,
-    }
-    .run(rx);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1059,10 +1435,6 @@ pub fn compute_elsewhere(to: Vec<(Connect, String)>) {
     }
 }
 
-fn elsewhere() -> Vec<Elsewhere> {
-    ELSEWHERE.lock().map(|e| e.0.clone()).unwrap_or_default()
-}
-
 /// Where kernel work went last ([`compute_elsewhere`]).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum ComputeStatus {
@@ -1077,6 +1449,16 @@ pub enum ComputeStatus {
 }
 
 static STATUS: Mutex<ComputeStatus> = Mutex::new(ComputeStatus::Here);
+
+/// Whether this machine races the peers for each job ([`compute_here_too`]).
+static HERE_TOO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// `true` (the default): each job a peer does is done here at the same time, and the first
+/// answer is taken, so a peer never makes the work slower. `false`: only the peer does it
+/// (this machine's kernel rests), and this machine does it only when that peer can't.
+pub fn compute_here_too(on: bool) {
+    HERE_TOO.store(on, Ordering::Relaxed);
+}
 
 fn set_status(s: ComputeStatus) {
     if let Ok(mut status) = STATUS.lock() {

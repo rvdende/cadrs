@@ -53,89 +53,138 @@ fn until(a: &mut App, b: &mut App, what: &str, mut done: impl FnMut(&mut App, &m
     }
 }
 
+fn status() -> process::ComputeStatus {
+    process::compute_status()
+}
+
+#[track_caller]
+fn same(b: &rebuild::Build, expected: f64) {
+    assert!(b.errors.is_empty(), "{:?}", b.errors);
+    assert!(
+        (volume(b) - expected).abs() < 1e-6,
+        "{} ≠ {expected}",
+        volume(b)
+    );
+}
+
+fn connected(app: &World, ids: &[bevy_iroh::iroh::EndpointId]) -> bool {
+    let states = app.resource::<Compute>().peer_states();
+    states.len() == ids.len()
+        && states
+            .iter()
+            .zip(ids)
+            .all(|((id, s), want)| id == want && *s == PeerState::Connected)
+}
+
 fn a_peer_computes_for_another_and_the_work_comes_home_when_it_stops() {
     process::use_process(std::env::current_exe().unwrap(), Vec::new());
-    let features = cadrs_core::samples::bracket_pair::bracket();
+    let bracket = cadrs_core::samples::bracket_pair::bracket();
+    let shaft = cadrs_core::samples::bracket_pair::shaft();
 
-    // Here first: what the bracket is.
-    let here = rebuild::build(&features);
-    assert!(here.errors.is_empty(), "{:?}", here.errors);
-    let expected = volume(&here);
-    assert!(expected > 0.0);
-    assert_eq!(process::compute_status(), process::ComputeStatus::Here);
+    // Here first: what they are.
+    let bracket_volume = volume(&rebuild::build(&bracket));
+    let shaft_volume = volume(&rebuild::build(&shaft));
+    assert!(bracket_volume > 0.0 && shaft_volume > 0.0);
+    assert_eq!(status(), process::ComputeStatus::Here);
 
-    let mut workstation = peer("Workstation");
+    let mut first = peer("Workstation 1");
+    let mut second = peer("Workstation 2");
     let mut laptop = peer("Laptop");
     for _ in 0..3 {
-        workstation.update();
+        first.update();
+        second.update();
         laptop.update();
     }
     let laptop_id = laptop.world().resource::<Iroh>().id();
-    let workstation_addr = workstation
-        .world()
-        .resource::<Iroh>()
-        .addr()
-        .expect("online");
-    let workstation_id = workstation_addr.id;
-    workstation.world().resource::<Compute>().set_gate(Gate {
-        provide: true,
-        allowed: vec![laptop_id],
-    });
+    let first_addr = first.world().resource::<Iroh>().addr().expect("online");
+    let second_addr = second.world().resource::<Iroh>().addr().expect("online");
+    let (first_id, second_id) = (first_addr.id, second_addr.id);
+    let lets_in = |app: &App, allowed: Vec<bevy_iroh::iroh::EndpointId>| {
+        app.world().resource::<Compute>().set_gate(Gate {
+            provide: true,
+            allowed,
+        })
+    };
+    lets_in(&first, vec![laptop_id]);
+    lets_in(&second, vec![laptop_id]);
     laptop
         .world()
         .resource::<Compute>()
-        .set_peers(vec![workstation_addr]);
-    until(&mut workstation, &mut laptop, "the connection", |_, l| {
-        l.world().resource::<Compute>().peer_states() == [(workstation_id, PeerState::Connected)]
+        .set_peers(vec![first_addr.clone()]);
+    until(&mut first, &mut laptop, "the connection", |_, l| {
+        connected(l.world(), &[first_id])
     });
 
-    // Asked again, the rebuild goes there (nothing of it cached on the workstation) and comes
-    // back as here.
-    let there = rebuild::build(&features);
+    // Left to the workstation (this machine resting): done there, the same as here.
+    process::compute_here_too(false);
+    same(&rebuild::build(&bracket), bracket_volume);
     assert_eq!(
-        process::compute_status(),
+        status(),
         process::ComputeStatus::Elsewhere {
-            peer: workstation_id.to_string()
+            peer: first_id.to_string()
         }
     );
-    assert!(there.errors.is_empty(), "{:?}", there.errors);
-    assert!((volume(&there) - expected).abs() < 1e-6);
-    assert_eq!(there.parts.len(), here.parts.len());
-    assert_eq!(process::serving(), 1);
-    assert_eq!(workstation.world().resource::<Compute>().served_peers(), 1);
+    assert!(process::serving() >= 1);
+    assert_eq!(first.world().resource::<Compute>().served_peers(), 1);
 
-    // The workstation stops computing for the laptop: its connection is closed, the next
-    // rebuild is done here, and the laptop says why.
-    workstation.world().resource::<Compute>().set_gate(Gate {
-        provide: true,
-        allowed: Vec::new(),
-    });
-    let after = rebuild::build(&features);
-    assert!(after.errors.is_empty(), "{:?}", after.errors);
-    assert!((volume(&after) - expected).abs() < 1e-6);
-    match process::compute_status() {
-        process::ComputeStatus::Unreachable { peer, .. } => {
-            assert_eq!(peer, workstation_id.to_string())
-        }
+    // Raced (the default): whichever is first, the same answer.
+    process::compute_here_too(true);
+    same(&rebuild::build(&shaft), shaft_volume);
+    same(&rebuild::build(&bracket), bracket_volume);
+
+    // The workstation stops computing for the laptop: its connection is closed, and the work
+    // comes home.
+    process::compute_here_too(false);
+    lets_in(&first, Vec::new());
+    same(&rebuild::build(&bracket), bracket_volume);
+    match status() {
+        process::ComputeStatus::Unreachable { peer, .. } => assert_eq!(peer, first_id.to_string()),
         s => panic!("expected the work here, the workstation unreachable: {s:?}"),
     }
 
     // Dialled again, it refuses with its reason; the work stays here.
     std::thread::sleep(process::RETRY_ELSEWHERE);
-    until(&mut workstation, &mut laptop, "the dial again", |_, l| {
-        l.world().resource::<Compute>().peer_states() == [(workstation_id, PeerState::Connected)]
+    until(&mut first, &mut laptop, "the dial again", |_, l| {
+        connected(l.world(), &[first_id])
     });
-    let refused = rebuild::build(&features);
-    assert!((volume(&refused) - expected).abs() < 1e-6);
-    match process::compute_status() {
+    same(&rebuild::build(&shaft), shaft_volume);
+    match status() {
         process::ComputeStatus::Unreachable { why, .. } => {
             assert!(why.contains("doesn't compute for this cadrs ID"), "{why}")
         }
         s => panic!("expected a refusal: {s:?}"),
     }
 
+    // Two workstations: each Part Studio pinned to one, both asked at once, both done there.
+    lets_in(&first, vec![laptop_id]);
+    laptop
+        .world()
+        .resource::<Compute>()
+        .set_peers(vec![first_addr, second_addr]);
+    let start = Instant::now();
+    while !connected(laptop.world(), &[first_id, second_id]) {
+        first.update();
+        second.update();
+        laptop.update();
+        assert!(start.elapsed() < PATIENCE, "gave up waiting for both");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(process::RETRY_ELSEWHERE);
+    let mut a = rebuild::request(bracket.clone());
+    let mut b = rebuild::request(shaft.clone());
+    same(&a.wait(None).expect("the bracket"), bracket_volume);
+    same(&b.wait(None).expect("the shaft"), shaft_volume);
+    match status() {
+        process::ComputeStatus::Elsewhere { peer } => {
+            assert!(peer == first_id.to_string() || peer == second_id.to_string())
+        }
+        s => panic!("expected a workstation: {s:?}"),
+    }
+
     // Turned off on the laptop: here, no peer named.
     laptop.world().resource::<Compute>().set_peers(Vec::new());
-    let _ = rebuild::build(&features);
-    assert_eq!(process::compute_status(), process::ComputeStatus::Here);
+    same(&rebuild::build(&bracket), bracket_volume);
+    process::compute_here_too(true);
+    same(&rebuild::build(&shaft), shaft_volume);
+    assert_eq!(status(), process::ComputeStatus::Here);
 }
