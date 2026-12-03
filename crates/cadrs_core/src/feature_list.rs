@@ -569,6 +569,7 @@ mod tests {
             v: [0.0, 1.0, 0.0],
             seed: None,
             upright: false,
+            back: false,
         };
         let features = vec![
             sketch(s1, Some(cadrs_sketch::PlaneRef::Top)),

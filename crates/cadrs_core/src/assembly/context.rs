@@ -1046,6 +1046,7 @@ pub fn face_plane_on(
         v: frame.v,
         seed: s.face_point(i),
         upright: true,
+        back: false,
     }))
 }
 

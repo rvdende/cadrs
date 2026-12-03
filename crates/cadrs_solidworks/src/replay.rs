@@ -4786,6 +4786,7 @@ fn plane_on(
         v: frame.v,
         seed: part.solid.face_point(fi),
         upright: false,
+        back: false,
     }))
 }
 
