@@ -460,7 +460,26 @@ lamp_base at Onshape's volume; centurion unchanged.
 
 (A region query's `[edge, sign]` signs are not inside/outside: both loops of a rim carry -1.)
 
-Left: speaker's Extrude 6 picks a plate region bounded by `juKtNZfgMvZU` where Onshape names
-`WvxAJzWlUghE` (the ring's inner edge), so the plate and the ring are two bodies; Extrude 5's
-scope (now one body, by the swept-body votes) then misses the plate (speaker_panel 18 faces
-against 637).
+Then speaker's Extrude 6 picked a plate region bounded by `juKtNZfgMvZU` where Onshape names
+`WvxAJzWlUghE` (the ring's inner edge): fixed below.
+
+## Traced: speaker_panel, 3030 2020 connect, babyproof's lever (all three match)
+
+- **speaker_panel** (33.5 % off → matches): a region named by several edges, none of which
+  bound it all round, is the region(s) that most of them bound, when the named edges agree on
+  which side (`refs::pieces_with_most_named`). And Extrude 9 of a whole sketch with "filter
+  inner loops" keeps a region in a hole of the face it is on: only loops of the sketch's own
+  curves count as inner loops, not the face's imprinted edges.
+- **3030 2020 connect** (20.6 % off → volume matches; faces 42 against 46): a sketch on a face
+  that its operation swept from one sketch line for several regions (one face in pieces, in
+  one plane) imprints every piece, as Onshape's face is all of them (`links::imprint_face`,
+  `same_sweep`). Not the pieces a later operation split off: that took racingrigrumble's
+  mount_a from 27.6 % to 74.8 % off when tried.
+- **babyproof's updated_lever** (32.5 % off → 4/4 parts match): `qSketchRegion(sketch, true)`
+  is "filter inner loops". The lever's sketch has an inner loop that hangs from the outline by
+  a stub of arc, so the region's outline runs the stub both ways (a slit). The importer leaves
+  out regions inside such a loop (`refs::outer_regions`); the kernel's profile merge now drops a
+  piece one loop runs both ways, so a slit bounds no side faces (its edge was used by four
+  faces, and Extrude 2's union with the block in the hole failed: `tests/profile_slit.rs`).
+- `union_of_bodies_apart` followed the old `Kernel::joins` (one solid); this branch made it
+  "fewer solids than before", so a rail over one post of a pair joins.
