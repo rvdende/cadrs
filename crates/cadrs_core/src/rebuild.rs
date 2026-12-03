@@ -564,7 +564,8 @@ fn reuse_ok(f: &Feature) -> bool {
 #[cfg(feature = "brep")]
 impl Rebuilder {
     /// The features of `features` from `i` on that may be computed now, side by side, ahead of
-    /// those before them ([`ahead_ok`]), up to the next one uncached that may not and short of
+    /// those before them ([`reuse_ok`]: extrudes of their own sketches, Booleans, Transforms
+    /// moving parts), up to the next one uncached that may not and short of
     /// the last part feature `last` (its dialog's stage is made as it is computed). Cached ones,
     /// Plane features (which only add a plane, not read by these) and ones failing uncomputed
     /// are passed: what they change is checked as each result is taken.
@@ -586,7 +587,7 @@ impl Rebuilder {
             {
                 continue;
             }
-            if !ahead_ok(f) {
+            if !reuse_ok(f) {
                 break;
             }
             out.push(j);
@@ -598,13 +599,14 @@ impl Rebuilder {
     }
 
     /// What each of the features `run` of `features` (from [`Self::ahead_of`]) waits for among
-    /// those before it in the run, on the parts `state`: their bodies made first, side by side,
-    /// for their boxes ([`Self::footprint_only`]), and kept for computing them ([`Self::tools`]).
-    /// An Add, Remove or Intersect waits for one whose
-    /// body's box meets its own (what it makes may touch its body) or reaches a part its own
-    /// does (it may change it), or whose part its merge scope names; and for one changing a
-    /// part whose box, grown by that one's body, meets its own. A New waits for none. (What this
-    /// misses, [`Self::ahead_valid`] catches.)
+    /// those before it in the run, on the parts `state`: extrudes' bodies made first, side by
+    /// side, for their boxes ([`Self::footprint_only`]), and kept for computing them
+    /// ([`Self::tools`]). One waits for another that changes or makes a part it reads (an
+    /// extrude's parts near its body and merge scope, a Boolean's tools and targets, a
+    /// Transform's parts); an extrude adding, removing or intersecting also for one whose
+    /// changes can reach near its body (an extrude's body and the parts it reads, a Boolean's
+    /// parts, anywhere for a Transform). A New extrude waits for none. (What this misses,
+    /// [`Self::ahead_valid`] catches.)
     fn plan_ahead(
         &mut self,
         features: &[Feature],
@@ -617,7 +619,10 @@ impl Rebuilder {
         let (kernel, tools) = (&self.kernel, &self.tools);
         let made: Vec<_> = run
             .par_iter()
-            .filter(|&&j| !tools.contains_key(&features[j].id))
+            .filter(|&&j| {
+                matches!(features[j].kind, FeatureKind::Extrude(_))
+                    && !tools.contains_key(&features[j].id)
+            })
             .map(|&j| {
                 process::crash_if_asked(&features[j]);
                 let mut w = Rebuilder {
@@ -658,55 +663,112 @@ impl Rebuilder {
             .filter(|p| p.part.kind == PartKind::Solid)
             .filter_map(|p| Some((p.part.id, kernel.bounding_box(p.body?).ok()?)))
             .collect();
-        let extrude = |j: usize| match &features[j].kind {
-            FeatureKind::Extrude(e) => Some(e),
-            _ => None,
+        let boxes_of = |ids: &[PartId]| -> Option<cadrs_kernel::Aabb> {
+            let mut out: Option<cadrs_kernel::Aabb> = None;
+            for id in ids {
+                let (_, b) = solids.iter().find(|(p, _)| p == id)?;
+                out = Some(match out {
+                    None => *b,
+                    Some(mut u) => {
+                        for k in 0..3 {
+                            u.min[k] = u.min[k].min(b.min[k]);
+                            u.max[k] = u.max[k].max(b.max[k]);
+                        }
+                        u
+                    }
+                });
+            }
+            out
         };
-        // Each one's grown box, and the parts it may read (none for a New).
-        type Reach = (cadrs_kernel::Aabb, Vec<(PartId, cadrs_kernel::Aabb)>);
-        let reach: Vec<Option<Reach>> = run
+        let union = |a: &cadrs_kernel::Aabb, b: &cadrs_kernel::Aabb| {
+            let mut u = *a;
+            for k in 0..3 {
+                u.min[k] = u.min[k].min(b.min[k]);
+                u.max[k] = u.max[k].max(b.max[k]);
+            }
+            u
+        };
+        // What each one touches: the parts it reads (and may change); the box where what it
+        // makes or changes can be (`None`: anywhere, a Transform's moved parts); whether it reads
+        // geometry near it besides those parts (an extrude adding, removing or intersecting).
+        struct Touch {
+            reads: Vec<PartId>,
+            reach: Option<cadrs_kernel::Aabb>,
+            near: Option<cadrs_kernel::Aabb>,
+            new: bool,
+        }
+        let touch: Vec<Option<Touch>> = run
             .iter()
             .zip(&boxes)
-            .map(|(&j, b)| {
-                let b = grow(b.as_ref()?);
-                let e = extrude(j)?;
-                let reads = if e.op == crate::document::BooleanOp::New {
-                    Vec::new()
-                } else {
-                    solids
-                        .iter()
-                        .filter(|(id, pb)| meet(&b, pb) || e.merge_scope.contains(id))
-                        .copied()
-                        .collect()
-                };
-                Some((b, reads))
+            .map(|(&j, b)| match &features[j].kind {
+                FeatureKind::Extrude(e) => {
+                    let b = grow(b.as_ref()?);
+                    let new = e.op == crate::document::BooleanOp::New;
+                    let reads: Vec<(PartId, cadrs_kernel::Aabb)> = if new {
+                        Vec::new()
+                    } else {
+                        solids
+                            .iter()
+                            .filter(|(id, pb)| meet(&b, pb) || e.merge_scope.contains(id))
+                            .copied()
+                            .collect()
+                    };
+                    let reach = reads.iter().fold(b, |u, (_, pb)| union(&u, pb));
+                    // (Its merge scope may name a part one before it in the run makes.)
+                    let mut ids: Vec<PartId> = reads.iter().map(|(p, _)| *p).collect();
+                    for p in &e.merge_scope {
+                        if !ids.contains(p) {
+                            ids.push(*p);
+                        }
+                    }
+                    Some(Touch {
+                        reads: ids,
+                        reach: Some(reach),
+                        near: (!new).then_some(b),
+                        new,
+                    })
+                }
+                FeatureKind::Boolean(x) => {
+                    let reads: Vec<PartId> = x.tools.iter().chain(&x.targets).copied().collect();
+                    Some(Touch {
+                        reach: boxes_of(&reads).map(|b| grow(&b)),
+                        reads,
+                        near: None,
+                        new: false,
+                    })
+                }
+                FeatureKind::Transform(x) => Some(Touch {
+                    reads: x.parts.clone(),
+                    reach: None,
+                    near: None,
+                    new: false,
+                }),
+                _ => None,
             })
             .collect();
         let mut deps: HashMap<usize, Vec<usize>> = HashMap::new();
         for (x, &j) in run.iter().enumerate() {
-            let e = extrude(j);
             let mut waits = Vec::new();
-            if e.is_none_or(|e| e.op != crate::document::BooleanOp::New) {
-                for (y, &i) in run[..x].iter().enumerate() {
-                    let waits_for = match (&reach[y], &reach[x], e) {
-                        (Some((bi, ri)), Some((bj, rj)), Some(e)) => {
-                            meet(bi, bj)
-                                || ri.iter().any(|(p, _)| rj.iter().any(|(q, _)| p == q))
-                                || e.merge_scope.iter().any(|p| p.feature == features[i].id)
-                                || ri.iter().any(|(_, pb)| {
-                                    let mut u = *pb;
-                                    for k in 0..3 {
-                                        u.min[k] = u.min[k].min(bi.min[k]);
-                                        u.max[k] = u.max[k].max(bi.max[k]);
-                                    }
-                                    meet(&u, bj)
+            for (y, &i) in run[..x].iter().enumerate() {
+                let waits_for = match (&touch[y], &touch[x]) {
+                    (Some(ty), Some(tx)) => {
+                        // A New extrude reads nothing that was there.
+                        !tx.new
+                            && (
+                                // It reads a part that one changes, or makes.
+                                tx.reads.iter().any(|p| {
+                                    ty.reads.contains(p) || p.feature == features[i].id
                                 })
-                        }
-                        _ => true,
-                    };
-                    if waits_for {
-                        waits.push(i);
+                                // Or geometry near its body, where that one's can be.
+                                || tx.near.is_some_and(|near| {
+                                    ty.reach.is_none_or(|r| meet(&r, &near))
+                                })
+                            )
                     }
+                    _ => true,
+                };
+                if waits_for {
+                    waits.push(i);
                 }
             }
             deps.insert(j, waits);
@@ -1968,7 +2030,7 @@ impl Rebuilder {
                             && cfg!(not(target_arch = "wasm32"))
                             && process::ahead_allowed()
                             && state.sheet_metal.is_empty()
-                            && ahead_ok(f)
+                            && reuse_ok(f)
                         {
                             ahead.retain(|j, _| *j > i);
                             if !plan.contains_key(&i) {
@@ -7151,6 +7213,108 @@ mod ahead_tests {
         .rebuild(&edited);
         assert!(r.taken > 0, "nothing was taken over");
         assert_eq!(made(&again), made(&fresh));
+    }
+
+    /// Booleans and Transforms computed ahead too (a heavy Part Studio's slow features are
+    /// often its Booleans): three pairs of overlapping blocks, each pair joined by a Union that
+    /// waits only for its own two blocks, so the three Unions are computed side by side; a
+    /// Transform moving the first pair up; a cut through the third pair. The same as in order,
+    /// here and with some sent to a peer.
+    #[test]
+    fn booleans_and_transforms_computed_ahead_as_in_order() {
+        use crate::document::{BooleanFeature, BooleanKind};
+        use crate::transform::{TransformFeature, TransformType};
+        let mut d = Document::new("Pairs");
+        let mut h = History::default();
+        let last = |d: &Document| d.elements[0].features().last().expect("a feature").id;
+        let mut blocks = Vec::new();
+        for k in 0..3 {
+            let x = 40.0 * k as f64;
+            for [x0, x1] in [[x, x + 12.0], [x + 8.0, x + 20.0]] {
+                block(&mut d, &mut h, [x0, 0.0, x1, 10.0], 10.0, BooleanOp::New);
+                blocks.push(last(&d));
+            }
+        }
+        let part = |f: FeatureId| PartId::new(f, 0);
+        let mut features = d.elements[0].features().to_vec();
+        let mut unions = Vec::new();
+        for k in 0..3 {
+            let union = Feature {
+                id: FeatureId::new(),
+                name: format!("Union {k}"),
+                kind: FeatureKind::Boolean(BooleanFeature {
+                    op: BooleanKind::Union,
+                    tools: vec![part(blocks[2 * k]), part(blocks[2 * k + 1])],
+                    targets: Vec::new(),
+                    keep_tools: false,
+                    keep_remainder: false,
+                    offset: None,
+                }),
+                suppress_by: None,
+            };
+            unions.push(union.id);
+            features.push(union);
+        }
+        features.push(Feature {
+            id: FeatureId::new(),
+            name: "Up".into(),
+            kind: FeatureKind::Transform(TransformFeature {
+                transform_type: TransformType::TranslateXyz,
+                parts: vec![part(blocks[0])],
+                dz: 30.0,
+                dz_expr: "30 mm".into(),
+                ..TransformFeature::default()
+            }),
+            suppress_by: None,
+        });
+        // A cut through the third pair, and a block apart, last.
+        block(
+            &mut d,
+            &mut h,
+            [88.0, 3.0, 92.0, 7.0],
+            20.0,
+            BooleanOp::Remove,
+        );
+        block(&mut d, &mut h, [0.0, 40.0, 10.0, 50.0], 4.0, BooleanOp::New);
+        let all = d.elements[0].features().to_vec();
+        // (Each a sketch and its extrude.)
+        features.extend(all[all.len() - 4..].iter().cloned());
+        let mut in_order = Rebuilder {
+            ahead: false,
+            ..Rebuilder::new()
+        };
+        let a = in_order.rebuild(&features);
+        assert!(a.errors.is_empty(), "{:?}", a.errors);
+        let mut ahead = Rebuilder::new();
+        let b = ahead.rebuild(&features);
+        assert_eq!(made(&b), made(&a));
+        // The six blocks and at least two Unions beside the first.
+        assert!(ahead.taken >= 8, "only {} computed ahead", ahead.taken);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(2)
+                .build()
+                .expect("a pool");
+            let (c, taken) = pool.install(|| {
+                process::tests_offload::TAKEN.set(0);
+                process::tests_offload::ON.set(true);
+                let c = Rebuilder::new().rebuild(&features);
+                process::tests_offload::ON.set(false);
+                (c, process::tests_offload::TAKEN.get())
+            });
+            assert!(taken > 0, "no answer from the peer was taken");
+            assert_eq!(made(&c), made(&a));
+        }
+        // Three parts and the block apart: the first pair moved up, the third cut.
+        let volumes: Vec<f64> = a
+            .parts
+            .iter()
+            .map(|p| p.mass.map_or(0.0, |m| m.volume))
+            .collect();
+        assert_eq!(volumes.len(), 4, "{volumes:?}");
+        assert!((volumes[0] - 2000.0).abs() < 1e-6, "{volumes:?}");
+        assert!((volumes[2] - (2000.0 - 160.0)).abs() < 1e-6, "{volumes:?}");
     }
 
     /// Features computed ahead, side by side, give what computing them in order does: blocks

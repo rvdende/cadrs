@@ -2030,12 +2030,12 @@ fn run_lanes(rx: mpsc::Receiver<Job>, launch: Launch) {
     let here = spawn_lane(Place::Here(launch));
     let mut peers: Vec<Lane> = Vec::new();
     let mut generation = 0;
-    // This machine's lane's stop for the last job of each kind about each Part Studio, and its
-    // race. A newer one of the same stops it; any newer job but a task stops those a peer
-    // already answered (finishing one only readies this machine's session for tasks, and
-    // mustn't hold up other work).
-    let mut here_stops: HashMap<(u128, u8), (Arc<std::sync::atomic::AtomicBool>, Weak<Race>)> =
-        HashMap::new();
+    // This machine's lane's stop for the jobs it was given, and their races: any newer job but
+    // a task stops those a peer already answered (finishing one only readies this machine's
+    // session for tasks, and mustn't hold up other work). (A job superseded by a newer edit is
+    // stopped by its own stop, [`forward_stop`]; several of one Part Studio, a drawing's
+    // views, are all wanted.)
+    let mut here_stops: Vec<(Arc<std::sync::atomic::AtomicBool>, Weak<Race>)> = Vec::new();
     while let Ok(job) = rx.recv() {
         let kind: u8 = match &job {
             Job::Rebuild { .. } => 0,
@@ -2195,7 +2195,7 @@ fn run_lanes(rx: mpsc::Receiver<Job>, launch: Launch) {
         let watched = fallback.is_some();
         let here_stop: Arc<std::sync::atomic::AtomicBool> = Arc::default();
         if kind < 4 {
-            here_stops.retain(|_, (stop, race)| {
+            here_stops.retain(|(stop, race)| {
                 let decided = race
                     .upgrade()
                     .is_none_or(|r| r.state.lock().is_ok_and(|s| s.deliver.is_none()));
@@ -2204,9 +2204,6 @@ fn run_lanes(rx: mpsc::Receiver<Job>, launch: Launch) {
                 }
                 !decided
             });
-            if let Some((older, _)) = here_stops.remove(&(key, kind)) {
-                older.store(true, Ordering::Relaxed);
-            }
         }
         let race = Arc::new(Race {
             state: Mutex::new(RaceState {
@@ -2224,7 +2221,7 @@ fn run_lanes(rx: mpsc::Receiver<Job>, launch: Launch) {
         });
         forward_stop(&race);
         if kind < 4 {
-            here_stops.insert((key, kind), (here_stop.clone(), Arc::downgrade(&race)));
+            here_stops.push((here_stop.clone(), Arc::downgrade(&race)));
         }
         // Left to the peer: this machine starts too if it hasn't answered in time.
         if watched {

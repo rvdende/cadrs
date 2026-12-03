@@ -5,9 +5,9 @@
 //! can't start at once go to them, while it computes the rest:
 //!
 //! - **Only what the feature reads goes.** An extrude computed ahead reads only the parts its
-//!   body reaches and its merge scope (that is what makes it computable ahead, [`super::ahead_ok`]);
-//!   the parts sent are those ([`ForkView::ahead_input`]), with the swept geometry of their
-//!   faces. The features above it go as references when the peer has them
+//!   body reaches and its merge scope (that is what makes it computable ahead, [`super::ahead_ok`]),
+//!   a Boolean its tools and targets, a Transform the parts it moves ([`super::reuse_ok`]); the
+//!   parts sent are those ([`ForkView::ahead_input`]), with the swept geometry of their faces. The features above it go as references when the peer has them
 //!   ([`super::process`]'s `Features`), and so do the bodies ([`super::process`]'s `Body`).
 //! - **Only what it changed comes back** ([`ForkView::compute_for_another`]): the parts it
 //!   changed or made, the ones it removed, its new swept geometry.
@@ -60,8 +60,17 @@ impl ForkView<'_> {
     /// extrude computable ahead).
     pub(super) fn ahead_input(&self, f: &Feature, state: &State) -> Option<State> {
         use cadrs_kernel::Kernel;
-        if !ahead_ok(f) || !state.derived.is_empty() || !state.sheet_metal.is_empty() {
+        if !reuse_ok(f) || !state.derived.is_empty() || !state.sheet_metal.is_empty() {
             return None;
+        }
+        // A Boolean reads its tools and targets, a Transform the parts it moves: only those go.
+        let named: Option<Vec<PartId>> = match &f.kind {
+            FeatureKind::Boolean(b) => Some(b.tools.iter().chain(&b.targets).copied().collect()),
+            FeatureKind::Transform(x) => Some(x.parts.clone()),
+            _ => None,
+        };
+        if let Some(named) = named {
+            return Some(Self::input_of(state, |p| named.contains(&p.part.id)));
         }
         let FeatureKind::Extrude(e) = &f.kind else {
             return None;
@@ -93,6 +102,11 @@ impl ForkView<'_> {
             };
             !(0..3).any(|i| b.min[i] > pb.max[i] + tol || pb.min[i] > b.max[i] + tol)
         };
+        Some(Self::input_of(state, reads))
+    }
+
+    /// `state` with only the parts `reads` keeps, and the swept geometry of their faces.
+    fn input_of(state: &State, reads: impl Fn(&PartState) -> bool) -> State {
         let parts: Vec<PartState> = state.parts.iter().filter(|p| reads(p)).cloned().collect();
         let ops: rustc_hash::FxHashSet<cadrs_kernel::OpId> = parts
             .iter()
@@ -102,11 +116,11 @@ impl ForkView<'_> {
             .iter()
             .filter_map(|op| Some((*op, state.geoms.get(op)?.clone())))
             .collect();
-        Some(State {
+        State {
             parts,
             geoms: Arc::new(geoms),
             ..state.clone()
-        })
+        }
     }
 
     /// `input` as a blob for another peer: what comes before its bodies, and its bodies. The
@@ -148,7 +162,7 @@ impl ForkView<'_> {
         let f = features
             .get(index)
             .ok_or("no such feature in the list sent")?;
-        if !ahead_ok(f) {
+        if !reuse_ok(f) {
             return Err(format!("{} can't be computed ahead", f.name));
         }
         let mut w = self.rebuilder();

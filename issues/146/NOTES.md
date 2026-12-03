@@ -23,8 +23,12 @@
    - the shared cache: a provider's kernel processes for others share a snapshot store of
      their own (apart from the provider's own, which they only read), and a request restores
      the Part Studio's latest one (a second editor's request is answered from the first's);
-   - feature batches: of the independent features a rebuild computes side by side, those this
-     machine's threads can't start at once go to the providers, with only the parts each reads,
+   - split by dependency: a rebuild computes side by side the features that don't depend on
+     each other (blind extrudes, Booleans, Transforms moving parts); each waits only for the
+     ones before it that change or make a part it reads, or can reach near its body
+     (`plan_ahead`), and every result is checked against what it read before it is used;
+   - feature batches: of those, the ones this machine's threads can't start at once go to the
+     providers, with only the parts each reads,
      bodies and imported files once per connection, and only the changes coming back, checked
      here as local results are; nothing waits for them;
    - two flags, off by default, with their lists and status in Preferences › Feature flags.
@@ -80,15 +84,15 @@
 ## Limits, on purpose
 
 - No browser build (no kernel process there).
-- Feature batches only for features `ahead_ok` allows (blind extrudes of their own sketches),
-  and not in Part Studios with derived parts or sheet metal (their state is large and rarely
-  worth the trip). Everything else goes whole.
+- Feature batches only for features `reuse_ok` allows (blind extrudes of their own sketches,
+  Booleans, Transforms moving parts), and not in Part Studios with derived parts or sheet
+  metal (their state is large and rarely worth the trip). Everything else goes whole.
 - Named kernel tasks (a feature's stage, display levels, section caps, CAM models, interference
   checks, imports and file exports) run here: each reads this machine's session or files. When
   a provider's rebuild was used, the first of them rebuilds the Part Studio here.
-- Feature batches cover blind extrudes only (`ahead_ok`); booleans, patterns, fillets and
-  shells go with their whole rebuild. Splitting those needs `ahead_valid` to know what each
-  reads, a kernel change of its own (#146's next step).
+- Patterns, fillets, chamfers and shells go with their whole rebuild: they pick faces and
+  edges, and `ahead_valid` can't yet tell from a picked face whether an earlier feature in the
+  run changed it (they need the faces' owners checked, #146's next step).
 - Each requester has kernel processes of its own on a provider; they share its snapshots, not
   a session. Two editors asking for the same edit at once compute it twice there. Its limits
   are fixed (4 per requester, 12 in all, 15 idle minutes), not scaled to its memory.

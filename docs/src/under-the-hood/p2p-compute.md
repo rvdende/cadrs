@@ -117,8 +117,10 @@ Only what the other computer needs, and only once:
 ## Limits
 
 - The browser version can't use or provide P2P compute: it has no separate geometry process.
-- Feature batches go out only for blind extrudes of their own sketches, in Part Studios without
-  derived parts or sheet metal. Every other feature is computed where its whole rebuild is.
+- Feature batches go out for blind extrudes of their own sketches, Booleans, and Transforms
+  that move parts (without copies), in Part Studios without derived parts or sheet metal.
+  Every other feature (fillets, patterns, shells, sheet metal) is computed where its whole
+  rebuild is.
 - Some work is always done on this computer: a feature's stage in the rebuild, display levels,
   section caps, CAM models, interference checks, assembly drawing views, and importing and
   exporting files other than the STEP export of a Part Studio. When the other computer's rebuild
