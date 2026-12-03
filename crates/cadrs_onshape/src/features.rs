@@ -809,8 +809,11 @@ impl PartStudio<'_> {
         let mut lost = 0;
         for p in refs::picks(param(f, "entities")) {
             match p {
-                Pick::WholeSketch(s) => match self.features.get(&s) {
-                    Some(id) => x.sketches.push(*id),
+                Pick::WholeSketch(s, outer) => match self.features.get(&s) {
+                    Some(id) => match self.outer_regions(*id, outer) {
+                        Some(rs) => x.regions.extend(rs),
+                        None => x.sketches.push(*id),
+                    },
                     None => lost += 1,
                 },
                 Pick::Query(q) => {
@@ -1877,7 +1880,7 @@ impl PartStudio<'_> {
             let mut profile = None;
             for p in refs::picks(param(item, "sheetProfileEntities")) {
                 match p {
-                    Pick::WholeSketch(s) => {
+                    Pick::WholeSketch(s, _) => {
                         profile = self.features.get(&s).map(|id| LoftProfile::Sketch(*id))
                     }
                     Pick::Query(q) => {

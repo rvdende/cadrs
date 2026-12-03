@@ -1161,8 +1161,12 @@ pub fn silhouettes(solid: &Solid, face: &FaceName, dir: Vec3) -> Vec<(Vec3, Vec3
 }
 
 /// The edges of face `face` of `solid` (made by `feature`), the face a sketch lies on, as
-/// imprints in the sketch's plane (S21.1). Only that face's: another part's face in the same
-/// plane, shown or hidden, doesn't split the sketch's regions (its faces are picked from it).
+/// imprints in the sketch's plane (S21.1), with those of the faces the same operation swept
+/// from the same sketch line for other regions (one face in pieces, in the same plane: Onshape's
+/// face "swept from this line" is all of them, and a sketch on it has regions on each; a piece
+/// a later operation split off is not, 3030 2020 connect against racingrigrumble's mount_a).
+/// Only that face's: another part's face in the same plane, shown or hidden, doesn't split the
+/// sketch's regions (its faces are picked from it).
 pub fn imprint_face(
     feature: FeatureId,
     solid: &Solid,
@@ -1173,8 +1177,14 @@ pub fn imprint_face(
     let Some(face) = solid.faces.get(face) else {
         return out;
     };
+    let pieces: Vec<FaceName> = solid
+        .faces
+        .iter()
+        .map(|f| f.name)
+        .filter(|n| *n == face.name || same_sweep(n, &face.name))
+        .collect();
     for e in &solid.edges {
-        if !e.name.touches(&face.name) {
+        if !pieces.iter().any(|n| e.name.touches(n)) {
             continue;
         }
         let Some(shape) = edge_curve(e).and_then(|c| project(c, frame)) else {
@@ -1213,6 +1223,16 @@ pub fn imprint_face(
         });
     }
     out
+}
+
+/// Whether two faces are swept by the same sketch curve in the same operation (for different
+/// regions it bounds pieces of).
+fn same_sweep(a: &FaceName, b: &FaceName) -> bool {
+    use cadrs_kernel::naming::FaceOrigin::Side;
+    match (a.origin, b.origin) {
+        (Side { curve: x, .. }, Side { curve: y, .. }) => a.op == b.op && x == y,
+        _ => false,
+    }
 }
 
 /// The edges of a face (for Use on a whole face).

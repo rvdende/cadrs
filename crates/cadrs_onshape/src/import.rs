@@ -1440,6 +1440,14 @@ impl<'a> PartStudio<'a> {
                 return Some(pieces);
             }
         }
+        // Named curves that close no region now and bound several pieces alike: all of them.
+        if entries == direct.len() {
+            let pieces = refs::pieces_with_most_named(sid, g, &direct, &sides);
+            if !pieces.is_empty() {
+                by("pieces with the most named");
+                return Some(pieces);
+            }
+        }
         let r = refs::region_with_sides(sid, g, &curves, &direct, &sides, entries);
         if std::env::var_os("CADRS_ONSHAPE_DEBUG_REGIONS").is_some() {
             eprintln!(
@@ -2320,8 +2328,11 @@ impl<'a> PartStudio<'a> {
         let mut lost = 0;
         for p in &entities {
             match p {
-                Pick::WholeSketch(s) => match self.features.get(s) {
-                    Some(id) => x.sketches.push(*id),
+                Pick::WholeSketch(s, outer) => match self.features.get(s) {
+                    Some(id) => match self.outer_regions(*id, *outer) {
+                        Some(rs) => x.regions.extend(rs),
+                        None => x.sketches.push(*id),
+                    },
                     None => lost += 1,
                 },
                 Pick::Query(q) => {
@@ -2923,6 +2934,26 @@ impl<'a> PartStudio<'a> {
 
     /// For a start offset up to an entity (a plane, or a flat face parallel to the sketch): how
     /// far its plane is from the sketch plane along the extrude's direction.
+    /// A whole-sketch pick with "filter inner loops" (`outer`) as the regions it keeps, when
+    /// it leaves some out (see [`refs::outer_regions`]).
+    pub(crate) fn outer_regions(
+        &self,
+        sketch: cadrs_core::FeatureId,
+        outer: bool,
+    ) -> Option<Vec<cadrs_core::document::RegionRef>> {
+        if !outer {
+            return None;
+        }
+        let g = &self
+            .s
+            .doc
+            .element(self.el)?
+            .feature(sketch)?
+            .sketch()?
+            .geometry;
+        refs::outer_regions(sketch, g)
+    }
+
     fn start_offset_to(&mut self, x: &ExtrudeFeature, f: &Value) -> Option<f64> {
         let sketch = x
             .regions

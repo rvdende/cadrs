@@ -25,8 +25,9 @@ use crate::sketch::SketchMap;
 #[derive(Debug, Clone)]
 pub enum Pick {
     Query(Value),
-    /// Every region of this Onshape sketch feature.
-    WholeSketch(String),
+    /// Every region of this Onshape sketch feature; with `true` (`qSketchRegion(…, true)`,
+    /// "filter inner loops"), only those not inside another region's hole.
+    WholeSketch(String, bool),
     /// Only deterministic ids (no query string): not resolvable offline.
     Opaque(Vec<String>),
 }
@@ -47,7 +48,7 @@ impl Pick {
                 .get("operationId")
                 .and_then(Value::as_str)?
                 .strip_suffix(".planeOp")?,
-            Pick::WholeSketch(_) => return None,
+            Pick::WholeSketch(..) => return None,
         };
         match name {
             "Top" => Some(PlaneRef::Top),
@@ -65,7 +66,7 @@ impl Pick {
                 .get("operationId")
                 .and_then(Value::as_str)
                 .is_some_and(|o| o.starts_with("Origin.")),
-            Pick::WholeSketch(_) => false,
+            Pick::WholeSketch(..) => false,
         }
     }
 }
@@ -91,7 +92,11 @@ pub fn picks(param: Option<&Json>) -> Vec<Pick> {
             if let Some(i) = s.find("qSketchRegion(id + \"") {
                 let rest = &s[i + "qSketchRegion(id + \"".len()..];
                 if let Some(end) = rest.find('"') {
-                    return Pick::WholeSketch(rest[..end].to_string());
+                    let outer = rest[end + 1..]
+                        .trim_start()
+                        .strip_prefix(',')
+                        .is_some_and(|r| r.trim_start().starts_with("true"));
+                    return Pick::WholeSketch(rest[..end].to_string(), outer);
                 }
             }
             if let Some(v) = created_body(s) {
@@ -808,6 +813,49 @@ pub fn pieces_of_split_region(
     kept.iter().map(|r| RegionRef::new(sketch, r)).collect()
 }
 
+/// When no region has every one of `direct` (all sketch curves) on its boundary and they
+/// close none by themselves: the regions tied for the most of them, if several, each with
+/// three or more, on the sides `sides` gives. (A query written before curves drawn since cut
+/// the region apart and moved one of its holes: 3030 2020 connect's Extrude 1 names three
+/// sides of a rectangle, its two holes and a hole now elsewhere; the rectangle is now in two,
+/// each with three of them.) Otherwise empty.
+pub fn pieces_with_most_named(
+    sketch: FeatureId,
+    g: &Sketch,
+    direct: &BTreeSet<CurveId>,
+    sides: &[(CurveId, f64)],
+) -> Vec<RegionRef> {
+    if direct.len() < 4 {
+        return Vec::new();
+    }
+    let all = regions_shared(g);
+    let boundary = |r: &cadrs_sketch::region::Region| -> BTreeSet<CurveId> {
+        r.curves
+            .iter()
+            .chain(r.hole_curves.iter().flatten())
+            .copied()
+            .collect()
+    };
+    if all.iter().any(|r| boundary(r).is_superset(direct)) {
+        return Vec::new();
+    }
+    let named = |r: &cadrs_sketch::region::Region| boundary(r).intersection(direct).count();
+    let most = all.iter().map(named).max().unwrap_or(0);
+    let tied: Vec<_> = all.iter().filter(|r| named(r) == most).collect();
+    // (All on one side of the named lines, as one region was.)
+    let agree: BTreeSet<(bool, bool)> = tied
+        .iter()
+        .map(|r| {
+            let (left, right) = side_agreement(g, r, sides);
+            (left > 0, right > 0)
+        })
+        .collect();
+    if most < 3 || tied.len() < 2 || agree.len() > 1 || agree.contains(&(true, true)) {
+        return Vec::new();
+    }
+    tied.iter().map(|r| RegionRef::new(sketch, r)).collect()
+}
+
 /// `seed` and the sketch's other curves joined to them end to end, however far (the loops
 /// they are on).
 fn joined_curves(g: &Sketch, seed: &BTreeSet<CurveId>) -> BTreeSet<CurveId> {
@@ -843,6 +891,103 @@ fn joined_curves(g: &Sketch, seed: &BTreeSet<CurveId>) -> BTreeSet<CurveId> {
 
 fn region_area(r: &cadrs_sketch::region::Region) -> f64 {
     r.area().abs()
+}
+
+/// The regions of sketch `g` not in an inner loop of another region (Onshape's "filter inner
+/// loops"), when that leaves some out; otherwise `None` (the whole sketch). An inner loop is a
+/// hole, or a loop a slit joins to the region's outline (a curve its outline runs both ways:
+/// babyproof's lever, whose inner loop hangs from the outline by a stub of arc).
+pub fn outer_regions(sketch: FeatureId, g: &Sketch) -> Option<Vec<RegionRef>> {
+    use cadrs_sketch::Vec2;
+    use cadrs_sketch::region::Piece;
+    let all = regions_shared(g);
+    let near = |a: Vec2, b: Vec2| a.distance(b) < 1e-7;
+    // Points along a piece, for a polygon of its loop.
+    let along = |p: &Piece| match p {
+        Piece::Arc(a) => vec![p.start(), a.mid()],
+        _ => vec![p.start()],
+    };
+    // A region's inner loops: its holes, and the loops its outline closes round once the pieces
+    // it runs both ways are taken out (those with the outline's area turned, clockwise). Only
+    // loops of the sketch's own curves: the edges of the face it is on, imprinted, close none
+    // (speaker's Extrude 9 keeps a region in a hole of the face).
+    let own = |c: &CurveId| !cadrs_sketch::is_synthetic(*c);
+    let inner = |r: &cadrs_sketch::region::Region| -> Vec<Vec<Vec2>> {
+        let mut loops: Vec<Vec<Vec2>> = r
+            .holes
+            .iter()
+            .zip(&r.hole_curves)
+            .filter(|(_, cs)| cs.iter().all(own))
+            .map(|(h, _)| h.clone())
+            .collect();
+        let ps = &r.outer_pieces;
+        let mut dead = vec![false; ps.len()];
+        for i in 0..ps.len() {
+            for j in i + 1..ps.len() {
+                if !dead[i]
+                    && !dead[j]
+                    && near(ps[i].start(), ps[j].end())
+                    && near(ps[i].end(), ps[j].start())
+                    && (ps[i].area_term() + ps[j].area_term()).abs() < 1e-9
+                {
+                    dead[i] = true;
+                    dead[j] = true;
+                }
+            }
+        }
+        if !dead.iter().any(|d| *d) {
+            return loops;
+        }
+        let live: Vec<(&Piece, CurveId)> = ps
+            .iter()
+            .zip(&r.curves)
+            .zip(&dead)
+            .filter(|(_, d)| !**d)
+            .map(|((p, c), _)| (p, *c))
+            .collect();
+        let mut used = vec![false; live.len()];
+        for s0 in 0..live.len() {
+            if used[s0] {
+                continue;
+            }
+            used[s0] = true;
+            let start = live[s0].0.start();
+            let mut chain = vec![live[s0]];
+            loop {
+                let end = chain.last().map_or(start, |p| p.0.end());
+                if near(end, start) {
+                    break;
+                }
+                let Some(k) = (0..live.len()).find(|k| !used[*k] && near(live[*k].0.start(), end))
+                else {
+                    break;
+                };
+                used[k] = true;
+                chain.push(live[k]);
+            }
+            let area: f64 = chain.iter().map(|p| p.0.area_term()).sum();
+            if area < 0.0 && chain.iter().all(|p| own(&p.1)) {
+                loops.push(chain.iter().flat_map(|p| along(p.0)).collect());
+            }
+        }
+        loops
+    };
+    let holes: Vec<Vec<Vec<Vec2>>> = all.iter().map(inner).collect();
+    let outer: Vec<RegionRef> = all
+        .iter()
+        .enumerate()
+        .map(|(i, r)| (i, RegionRef::new(sketch, r)))
+        .filter(|(i, r)| {
+            !holes.iter().enumerate().any(|(j, hs)| {
+                j != *i
+                    && hs
+                        .iter()
+                        .any(|h| cadrs_sketch::geom::point_in_polygon(r.seed, h))
+            })
+        })
+        .map(|(_, r)| r)
+        .collect();
+    (!outer.is_empty() && outer.len() < all.len()).then_some(outer)
 }
 
 /// A sketch-region pick (an extrude's "entities"): the face the sketch's imprint made, named

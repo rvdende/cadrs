@@ -290,7 +290,7 @@ impl PartStudio<'_> {
         };
         for p in refs::picks(param(f, "entities")) {
             match p {
-                Pick::WholeSketch(s) => match self.features.get(&s) {
+                Pick::WholeSketch(s, _) => match self.features.get(&s) {
                     Some(id) => x.sketches.push(*id),
                     None => lost += 1,
                 },
@@ -865,7 +865,7 @@ impl PartStudio<'_> {
         let parts = self.parts();
         for p in picks {
             match p {
-                Pick::WholeSketch(s) => match self.features.get(&s) {
+                Pick::WholeSketch(s, _) => match self.features.get(&s) {
                     Some(id) => x.sketches.push(*id),
                     None => lost += 1,
                 },

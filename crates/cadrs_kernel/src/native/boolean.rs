@@ -2178,6 +2178,8 @@ pub(crate) fn solids_apart(a: &Body, b: &Body) -> bool {
     ba.iter().all(|x| bb.iter().all(|y| !x.overlaps(y)))
 }
 
+/// Whether the union of `a` and `b` is sure to be several solids, by their solids' boxes.
+#[cfg(test)]
 pub(crate) fn union_falls_apart(a: &Body, b: &Body) -> bool {
     let mut boxes: Vec<Bbox> = Vec::new();
     for x in [a, b] {
@@ -7849,7 +7851,8 @@ mod tests {
         assert_eq!(k.solid_count(r.bodies[0]).unwrap(), 1);
         assert!((v(k.get(r.bodies[0]).unwrap()) - (15.0 + 6.5)).abs() < 1e-9);
         // Two posts as one body: a rail over one of them can't join both, by their boxes; one
-        // over both can (and does).
+        // over both can (and does). Either joins a solid of the pair (`Kernel::joins`: the union
+        // has fewer solids than the two had).
         let pair = boolean(&mut k, BoolOp::Union, posts[0], &[posts[1]])
             .unwrap()
             .bodies[0];
@@ -7862,7 +7865,7 @@ mod tests {
         );
         assert!(union_falls_apart(pb, sb));
         assert!(!union_falls_apart(pb, lb));
-        assert!(!crate::Kernel::joins(&mut k, pair, short).unwrap());
+        assert!(crate::Kernel::joins(&mut k, pair, short).unwrap());
         assert!(crate::Kernel::joins(&mut k, pair, long).unwrap());
     }
 
