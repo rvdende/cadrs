@@ -2280,7 +2280,10 @@ impl<'a> PartStudio<'a> {
                     thickness1_expr: format!("{t1} mm"),
                     thickness2: t2,
                     thickness2_expr: format!("{t2} mm"),
-                    flip_wall: flag("flipWall"),
+                    // Onshape's thickness 1 is on the other side of the curve from cadrs's
+                    // (innerdoor_honda92's wall lands on Onshape's only so): its flip is
+                    // cadrs's default.
+                    flip_wall: !flag("flipWall"),
                     mid_plane: false,
                 };
             } else {

@@ -420,3 +420,19 @@ Kernel and core:
   part "holder" matches (18623.4 against Onshape's 18626.1 mm³); Thicken 1 has Onshape's box.
   Left: Fillet 1 (not translated), Fillet 2 (a mitre in the fillet that turns back), Fillet 3
   (too large for the kernel), and Extrude 2, which needs Fillet 2's faces; holdern 68.7 % off.
+
+## Traced: innerdoor_honda92 (52 % off → volume matches)
+
+Stepped through its five features with `rebuild_dump` against Onshape's body details.
+- Extrude 2 picks the ring between two closed splines that Sketch 1's later rectangle cuts
+  across. `pieces_of_split_region` gave up on it twice: it wanted three or more curves, and
+  exactly one region bounded by the named curves, while the two splines bound both the ring
+  and the inner spline's inside. It now takes the one whose boundary is all of them, and
+  "not cut" means a region bounded by exactly those curves is still there. Test:
+  `refs::tests::a_ring_cut_by_a_later_line_is_all_its_pieces`.
+- Extrude 1 is a thin wall with `flipWall`: Onshape's thickness 1 lies on the other side of
+  the curve from cadrs's (the only thin extrude in the corpus; with it the part's box is
+  Onshape's), so the importer imports `!flipWall`. The saved field keeps its meaning.
+  Sweep's thin wall still imports `flipWall` as it is (no sample).
+- Left: 8 faces against Onshape's 6. Onshape keeps each wall side as one face with a hole
+  and splits each ring band at its seam; the native boolean cuts each wall side in three.

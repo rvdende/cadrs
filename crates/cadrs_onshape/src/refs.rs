@@ -719,7 +719,8 @@ pub fn pieces_of_split_region(
     g: &Sketch,
     direct: &BTreeSet<CurveId>,
 ) -> Vec<RegionRef> {
-    if direct.len() < 3 {
+    // (Two curves close a region too: a ring between two closed curves, an arc and its chord.)
+    if direct.len() < 2 {
         return Vec::new();
     }
     let all = regions_shared(g);
@@ -730,19 +731,23 @@ pub fn pieces_of_split_region(
             .copied()
             .collect()
     };
-    if all.iter().any(|r| direct.is_subset(&boundary(r))) {
+    // (A region bounded by exactly those curves is still there: nothing cut it.)
+    if all.iter().any(|r| boundary(r) == *direct) {
         return Vec::new();
     }
     let mut bare = g.clone();
     bare.imprint.clear();
     bare.curves.retain(|k, _| direct.contains(&k));
-    let wholes = regions_shared(&bare);
+    // (The one bounded by them all: two closed curves, one inside the other, bound the ring
+    // between them and the inner one's inside.)
+    let bare_regions = regions_shared(&bare);
+    let wholes: Vec<_> = bare_regions
+        .iter()
+        .filter(|w| boundary(w) == *direct)
+        .collect();
     let [whole] = &wholes[..] else {
         return Vec::new();
     };
-    if boundary(whole) != *direct {
-        return Vec::new();
-    }
     let inside: Vec<&cadrs_sketch::region::Region> = all
         .iter()
         .filter(|r| whole.contains(RegionRef::new(sketch, r).seed))
@@ -1056,5 +1061,35 @@ mod tests {
             "the wedge, not the rectangle (area {:.1})",
             found.area()
         );
+    }
+
+    /// A ring between two closed outlines, named by both, that a later line cuts across: the
+    /// outlines alone bound the ring and the inner one's inside, and the ring's pieces are
+    /// the region meant (innerdoor_honda92's Extrude 2), not the inside or one piece.
+    #[test]
+    fn a_ring_cut_by_a_later_line_is_all_its_pieces() {
+        let mut g = Sketch::new();
+        let p = Vec2::new;
+        let mut square = |lo: f64, hi: f64| {
+            [
+                g.add_line(p(lo, lo), p(hi, lo)),
+                g.add_line(p(hi, lo), p(hi, hi)),
+                g.add_line(p(hi, hi), p(lo, hi)),
+                g.add_line(p(lo, hi), p(lo, lo)),
+            ]
+        };
+        let outer = square(0.0, 10.0);
+        let inner = square(3.0, 7.0);
+        g.add_line(p(0.0, 1.5), p(10.0, 1.5));
+        let named: BTreeSet<CurveId> = outer.into_iter().chain(inner).collect();
+        let sketch = FeatureId(uuid::Uuid::nil());
+        let pieces = pieces_of_split_region(sketch, &g, &named);
+        let area: f64 = pieces
+            .iter()
+            .filter_map(|r| r.resolve(&g))
+            .map(|r| r.area().abs())
+            .sum();
+        assert_eq!(pieces.len(), 2, "the strip and the rest of the ring");
+        assert!((area - 84.0).abs() < 1e-6, "the ring's area, not {area}");
     }
 }
