@@ -2145,6 +2145,39 @@ fn per_tool_solid(a: &Body, b: &Body, op: BoolOp, opts: BoolOptions) -> Option<R
 /// Whether the union of `a` and `b` is sure to be more than one solid: a solid of either lies
 /// apart from all the others (by their boxes, grown by the bodies' tolerances). Not for sheets
 /// (`false` when either has faces outside its solids).
+/// Whether no solid of `a` comes near any solid of `b`, by their boxes: their union joins
+/// none of them (each solid of a body of several stands for itself: an Add of two extrusions
+/// joins each to what it touches).
+pub(crate) fn solids_apart(a: &Body, b: &Body) -> bool {
+    let boxes = |x: &Body| -> Option<Vec<Bbox>> {
+        let in_solids: usize = (0..x.solids.len()).map(|s| x.solid_faces(s).len()).sum();
+        if x.solids.is_empty() || in_solids != x.faces.len() {
+            return None;
+        }
+        let tol = x
+            .edges
+            .iter()
+            .map(|e| e.tol)
+            .chain(x.verts.iter().map(|v| v.tol))
+            .fold(tol::point(), f64::max);
+        Some(
+            (0..x.solids.len())
+                .map(|s| {
+                    let mut bb = Bbox::empty();
+                    for f in x.solid_faces(s) {
+                        bb.union(&x.face_bbox(f));
+                    }
+                    bb.grow(2.0 * tol)
+                })
+                .collect(),
+        )
+    };
+    let (Some(ba), Some(bb)) = (boxes(a), boxes(b)) else {
+        return false;
+    };
+    ba.iter().all(|x| bb.iter().all(|y| !x.overlaps(y)))
+}
+
 pub(crate) fn union_falls_apart(a: &Body, b: &Body) -> bool {
     let mut boxes: Vec<Bbox> = Vec::new();
     for x in [a, b] {

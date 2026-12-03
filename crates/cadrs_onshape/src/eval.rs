@@ -42,6 +42,10 @@ pub struct SourceCtx {
     pub features: HashMap<String, FeatureId>,
     pub sketches: HashMap<String, (SketchMap, Sketch)>,
     pub parts: Vec<Part>,
+    /// The studio's own Derived features' sources (a query in it may reach through them).
+    pub derived: DerivedSources,
+    /// The studio's cadrs features (a copy's instance is numbered by them).
+    pub studio: Vec<cadrs_core::document::Feature>,
 }
 
 type Sources = std::sync::Mutex<HashMap<(String, String), std::sync::Arc<SourceCtx>>>;
@@ -112,6 +116,22 @@ pub(crate) fn derived_prefix(q: &Value) -> Option<String> {
         Value::Array(a) => a.iter().find_map(derived_prefix),
         _ => None,
     }
+}
+
+/// The prefix Onshape puts on a Derived feature's source operations in `q`, as `q`'s own
+/// operation has it: `<derived feature>.merge.` (the source's queries whole, a Derived feature
+/// of the source's own after it) or `<derived feature>.derived.*.merge.`; else the first such
+/// prefix anywhere in it.
+pub(crate) fn source_prefix(q: &Value) -> Option<String> {
+    if let Some(op) = q.get("operationId").and_then(Value::as_str) {
+        let f = op.split('.').next().unwrap_or(op);
+        for p in [format!("{f}.derived.*.merge."), format!("{f}.merge.")] {
+            if op.starts_with(&p) {
+                return Some(p);
+            }
+        }
+    }
+    derived_prefix(q)
 }
 
 /// `q` with `prefix` taken off every string that starts with it.
@@ -720,7 +740,7 @@ impl Model<'_> {
                 break;
             }
             if n.get("queryType").and_then(Value::as_str) == Some("CAP_EDGE")
-                && n.get("isStart").and_then(Value::as_bool) == Some(false)
+                && let Some(start) = n.get("isStart").and_then(Value::as_bool)
                 && let Some(f) = n
                     .get("operationId")
                     .and_then(Value::as_str)
@@ -728,16 +748,13 @@ impl Model<'_> {
                 && let Some(cadrs_core::document::FeatureKind::Thicken(x)) =
                     self.doc.iter().find(|d| d.id.0 == f.0).map(|d| &d.kind)
             {
-                let (along, against) = x.sides();
-                return Some(along + against);
+                return Some(thicken_cap_offset(x, start));
             }
             from(n, &mut nodes);
         }
         None
     }
 
-    /// The flat faces a sketch line swept: in the plane through the line along the sketch's
-    /// normal, or (`offset` > 0) in a plane that far to either side of it.
     /// The world polyline of the sketch curve an original names (a `SKETCH_ENTITY`).
     fn original_polyline(&self, o: &Value) -> Option<Vec<[f64; 3]>> {
         if o.get("queryType")?.as_str()? != "SKETCH_ENTITY" {
@@ -756,6 +773,332 @@ impl Model<'_> {
             .frame();
         let pts = cadrs_sketch::hit::curve_polyline(g, c);
         (pts.len() >= 2).then(|| pts.into_iter().map(|p| frame.to_world(p)).collect())
+    }
+
+    /// Of `cands`, a Thicken's cap `offset` from the sheet face its query's originals (the
+    /// sheet's edges round it) bound: the face whose outline runs that far from every one of
+    /// those edges (a wall at the rim runs along some of them only, at no distance). None
+    /// when the originals aren't found or no face fits.
+    fn thicken_cap(&self, cands: &[Ent], q: &Value, offset: f64, depth: usize) -> Option<Vec<Ent>> {
+        let points: Vec<[f64; 3]> = q
+            .get("disambiguationData")
+            .map(Value::items)
+            .unwrap_or_default()
+            .iter()
+            .filter(|d| {
+                d.get("disambiguationType").and_then(Value::as_str) == Some("ORIGINAL_DEPENDENCY")
+            })
+            .flat_map(|d| d.get("originals").map(Value::items).unwrap_or_default())
+            .filter_map(|o| {
+                // (Each edge a profile point swept along a path curve: where it runs beside
+                // the curve's middle; else the edges it finds.)
+                let own: Vec<Value> = o
+                    .get("disambiguationData")
+                    .map(Value::items)
+                    .unwrap_or_default()
+                    .iter()
+                    .flat_map(|d| d.get("originals").map(Value::items).unwrap_or_default())
+                    .cloned()
+                    .collect();
+                match self.vertex_track(&own) {
+                    Some((p, _)) if p.len() == 1 => Some(p),
+                    _ => {
+                        let found = self.eval_depth(o, depth + 1);
+                        (found.len() == 1).then(|| match found[0] {
+                            Ent::Edge(p, i) => self.parts[p].solid.edges[i].points.clone(),
+                            Ent::Face(..) => Vec::new(),
+                        })
+                    }
+                }
+            })
+            .flatten()
+            .collect();
+        if points.is_empty() {
+            return None;
+        }
+        // How far, on average, the face's outline runs from the sheet's edges.
+        let off = |e: Ent| -> Option<f64> {
+            let mut sum = 0.0;
+            for x in &points {
+                sum += (self.face_outline_distance(e, *x)? - offset).abs();
+            }
+            Some(sum / points.len() as f64)
+        };
+        let tol = 0.1 * offset + 1e-2;
+        let scored: Vec<(Ent, f64)> = cands
+            .iter()
+            .filter_map(|&e| off(e).map(|s| (e, s)))
+            .filter(|(_, s)| *s < tol)
+            .collect();
+        let best = scored.iter().map(|(_, s)| *s).fold(f64::MAX, f64::min);
+        let kept: Vec<FaceName> = scored
+            .into_iter()
+            .filter(|(_, s)| *s <= best + 1e-6)
+            .filter_map(|(e, _)| self.face_name(e))
+            .collect();
+        // (With the other pieces of that face a later feature split it into.)
+        let kept: Vec<Ent> = cands
+            .iter()
+            .copied()
+            .filter(|&e| {
+                self.face_name(e)
+                    .is_some_and(|n| kept.iter().any(|k| k.op == n.op && k.origin == n.origin))
+            })
+            .collect();
+        (!kept.is_empty()).then_some(kept)
+    }
+
+    /// Of `cands` (edges), a Thicken's cap edge at the rim of its sheet that the query's
+    /// originals (a sketch path curve and a profile point) swept: the edge that runs nearest
+    /// `offset` from the rim beside the path curve's middle. None when the originals aren't
+    /// such or no edge runs there.
+    fn thicken_cap_edge(&self, cands: &[Ent], q: &Value, offset: f64) -> Option<Vec<Ent>> {
+        let originals: Vec<Value> = q
+            .get("disambiguationData")
+            .map(Value::items)
+            .unwrap_or_default()
+            .iter()
+            .filter(|d| {
+                d.get("disambiguationType").and_then(Value::as_str) == Some("ORIGINAL_DEPENDENCY")
+            })
+            .flat_map(|d| d.get("originals").map(Value::items).unwrap_or_default())
+            .cloned()
+            .collect();
+        let (points, tol) = self.vertex_track(&originals)?;
+        let [at] = points[..] else { return None };
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let dist = |e: Ent| -> Option<f64> {
+            let Ent::Edge(p, i) = e else { return None };
+            let pts = &self.parts.get(p)?.solid.edges.get(i)?.points;
+            pts.windows(2)
+                .map(|w| {
+                    let ab = [w[1][0] - w[0][0], w[1][1] - w[0][1], w[1][2] - w[0][2]];
+                    let ax = [at[0] - w[0][0], at[1] - w[0][1], at[2] - w[0][2]];
+                    let t = (dot(ab, ax) / dot(ab, ab).max(1e-300)).clamp(0.0, 1.0);
+                    let d = [ax[0] - ab[0] * t, ax[1] - ab[1] * t, ax[2] - ab[2] * t];
+                    dot(d, d).sqrt()
+                })
+                .reduce(f64::min)
+        };
+        let scored: Vec<(Ent, f64)> = cands
+            .iter()
+            .filter_map(|&e| dist(e).map(|d| (e, (d - offset).abs())))
+            .filter(|(_, s)| *s < tol + 0.1 * offset)
+            .collect();
+        let best = scored.iter().map(|(_, s)| *s).fold(f64::MAX, f64::min);
+        let kept: Vec<Ent> = scored
+            .into_iter()
+            .filter(|(_, s)| *s <= best + 1e-6)
+            .map(|(e, _)| e)
+            .collect();
+        (!kept.is_empty()).then_some(kept)
+    }
+
+    /// Of `cands`, the faces through the track that a profile point (a sketch point, one
+    /// original) made along a curve of a planar sketch path (the other original), as a sweep
+    /// moves it: at the same height above the path's plane and the same distance across the
+    /// path, on the same side, as the point is where it lies beside the path. Found beside the
+    /// path curve's middle. A Thicken of a swept sheet names its wall at the sheet's rim so.
+    /// None when the originals aren't such a point and curve, or no face passes there.
+    fn vertex_track_faces(&self, cands: &[Ent], originals: &[Value]) -> Option<Vec<Ent>> {
+        let (points, tol) = self.vertex_track(originals)?;
+        let found: Vec<Vec<Ent>> = points
+            .iter()
+            .map(|at| {
+                cands
+                    .iter()
+                    .copied()
+                    .filter(|&e| self.face_outline_distance(e, *at).is_some_and(|d| d < tol))
+                    .collect::<Vec<_>>()
+            })
+            .filter(|f| !f.is_empty())
+            .collect();
+        match &found[..] {
+            [one] => Some(one.clone()),
+            _ => None,
+        }
+    }
+
+    /// Whether the query's operation is a Thicken.
+    fn is_thicken(&self, q: &Value) -> bool {
+        q.get("operationId")
+            .and_then(Value::as_str)
+            .and_then(|o| self.features.get(op_feature(o)))
+            .and_then(|f| self.doc.iter().find(|d| d.id == *f))
+            .is_some_and(|d| matches!(d.kind, cadrs_core::document::FeatureKind::Thicken(_)))
+    }
+
+    /// How near face `e`'s outline comes to `at` (mm).
+    fn face_outline_distance(&self, e: Ent, at: [f64; 3]) -> Option<f64> {
+        let Ent::Face(p, f) = e else { return None };
+        let face = self.parts.get(p)?.solid.faces.get(f)?;
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        face.loops
+            .iter()
+            .flat_map(|l| (0..l.len()).map(move |i| (l[i], l[(i + 1) % l.len()])))
+            .map(|(a, b)| {
+                let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+                let ax = [at[0] - a[0], at[1] - a[1], at[2] - a[2]];
+                let t = (dot(ab, ax) / dot(ab, ab).max(1e-300)).clamp(0.0, 1.0);
+                let d = [ax[0] - ab[0] * t, ax[1] - ab[1] * t, ax[2] - ab[2] * t];
+                dot(d, d).sqrt()
+            })
+            .reduce(f64::min)
+    }
+
+    /// Where a profile point (a sketch point, one of `originals`) is as a sweep moves it along
+    /// a curve of a planar sketch path (the other), beside the curve's middle: at the same
+    /// height above the path's plane and the same distance across the path, on the same
+    /// side, as the point is where it lies beside the path. One point where the path closes
+    /// (the side is inside or outside it all round), the two sides' where it doesn't; and how
+    /// near to take a face's outline as through it. None when the originals aren't such a
+    /// point and curve.
+    fn vertex_track(&self, originals: &[Value]) -> Option<(Vec<[f64; 3]>, f64)> {
+        fn entity(o: &Value) -> Option<&str> {
+            o.get("entityType").and_then(Value::as_str)
+        }
+        let vertex = originals.iter().find(|o| entity(o) == Some("VERTEX"))?;
+        let edge = originals.iter().find(|o| entity(o) == Some("EDGE"))?;
+        if originals.len() != 2 {
+            return None;
+        }
+        // The point, in the world.
+        let point = {
+            let op = vertex.get("operationId")?.as_str()?;
+            let id = vertex.get("sketchEntityId")?.as_str()?;
+            let (map, g) = self.sketches.get(op_feature(op))?;
+            let pid = *map.points.get(id)?;
+            let frame = self
+                .doc
+                .iter()
+                .find(|f| f.id == map.feature)?
+                .sketch()?
+                .plane?
+                .frame();
+            frame.to_world(g.pos(pid))
+        };
+        // The path: the curve, and every other drawn curve of its sketch (its plane's).
+        let op = edge.get("operationId")?.as_str()?;
+        let id = edge.get("sketchEntityId")?.as_str()?;
+        let (map, g) = self.sketches.get(op_feature(op))?;
+        let frame = self
+            .doc
+            .iter()
+            .find(|f| f.id == map.feature)?
+            .sketch()?
+            .plane?
+            .frame();
+        let curve = *map.curves.get(id)?;
+        let line = |c| -> Vec<[f64; 2]> {
+            cadrs_sketch::hit::curve_polyline(g, c)
+                .into_iter()
+                .map(|p| [p.x, p.y])
+                .collect()
+        };
+        let along = line(curve);
+        let all: Vec<Vec<[f64; 2]>> = g
+            .curves
+            .iter()
+            .filter(|(_, c)| !c.construction)
+            .map(|(c, _)| line(c))
+            .filter(|l| l.len() >= 2)
+            .collect();
+        if along.len() < 2 || all.is_empty() {
+            return None;
+        }
+        let n = frame.normal();
+        let rel = [
+            point[0] - frame.origin[0],
+            point[1] - frame.origin[1],
+            point[2] - frame.origin[2],
+        ];
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let height = dot(rel, n);
+        let flat = [dot(rel, frame.u), dot(rel, frame.v)];
+        // The nearest point of a 2D polyline: its distance, the point, and the direction there.
+        let nearest = |l: &[[f64; 2]], p: [f64; 2]| {
+            let mut best = (f64::MAX, p, [1.0, 0.0]);
+            for w in l.windows(2) {
+                let ab = [w[1][0] - w[0][0], w[1][1] - w[0][1]];
+                let len2 = (ab[0] * ab[0] + ab[1] * ab[1]).max(1e-300);
+                let t =
+                    (((p[0] - w[0][0]) * ab[0] + (p[1] - w[0][1]) * ab[1]) / len2).clamp(0.0, 1.0);
+                let q = [w[0][0] + ab[0] * t, w[0][1] + ab[1] * t];
+                let d = ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt();
+                if d < best.0 {
+                    let l = len2.sqrt();
+                    best = (d, q, [ab[0] / l, ab[1] / l]);
+                }
+            }
+            best
+        };
+        let (across, ..) = all
+            .iter()
+            .map(|l| nearest(l, flat))
+            .min_by(|a, b| a.0.total_cmp(&b.0))?;
+        // Which side: inside or outside the path where it closes (each side of the profile's
+        // point is the same side of the path all round); either, where it doesn't.
+        let crossings = |p: [f64; 2]| {
+            all.iter()
+                .flat_map(|l| l.windows(2))
+                .filter(|w| {
+                    (w[0][1] > p[1]) != (w[1][1] > p[1])
+                        && p[0]
+                            < w[0][0] + (p[1] - w[0][1]) * (w[1][0] - w[0][0]) / (w[1][1] - w[0][1])
+                })
+                .count()
+                % 2
+                == 1
+        };
+        let ends: Vec<[f64; 2]> = all.iter().flat_map(|l| [l[0], l[l.len() - 1]]).collect();
+        let closed = ends.iter().all(|e| {
+            ends.iter()
+                .filter(|f| (e[0] - f[0]).hypot(e[1] - f[1]) < 1e-6)
+                .count()
+                >= 2
+        });
+        let total: f64 = along
+            .windows(2)
+            .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
+            .sum();
+        let (mut run, mut mid, mut dir) = (0.0, along[0], [1.0, 0.0]);
+        for w in along.windows(2) {
+            let l = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+            if run + l >= total / 2.0 && l > 0.0 {
+                let t = (total / 2.0 - run) / l;
+                mid = [
+                    w[0][0] + (w[1][0] - w[0][0]) * t,
+                    w[0][1] + (w[1][1] - w[0][1]) * t,
+                ];
+                dir = [(w[1][0] - w[0][0]) / l, (w[1][1] - w[0][1]) / l];
+                break;
+            }
+            run += l;
+        }
+        let normal = [-dir[1], dir[0]];
+        let mut sides = vec![1.0, -1.0];
+        if closed && across > 1e-6 {
+            let inside = crossings(flat);
+            let step = 1e-3 * total.max(1.0);
+            sides.retain(|s: &f64| {
+                crossings([mid[0] + s * normal[0] * step, mid[1] + s * normal[1] * step]) == inside
+            });
+        }
+        let points = sides
+            .iter()
+            .map(|s| {
+                let w = frame.to_world(cadrs_sketch::Vec2::new(
+                    mid[0] + s * normal[0] * across,
+                    mid[1] + s * normal[1] * across,
+                ));
+                [
+                    w[0] + n[0] * height,
+                    w[1] + n[1] * height,
+                    w[2] + n[2] * height,
+                ]
+            })
+            .collect();
+        Some((points, 0.02 * total + 1e-3))
     }
 
     /// A sweep's face that one profile curve swept along one curve of the path (a
@@ -887,6 +1230,8 @@ impl Model<'_> {
         None
     }
 
+    /// The flat faces a sketch line swept: in the plane through the line along the sketch's
+    /// normal, or (`offset` > 0) in a plane that far to either side of it.
     fn swept_by_geometry(&self, originals: &[Value], offset: f64) -> Vec<Ent> {
         let unit = |v: [f64; 3]| {
             let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-300);
@@ -1249,6 +1594,11 @@ impl Model<'_> {
                 return found;
             }
         }
+        // A query of a Derived feature's source as a whole, its operations named
+        // `<derived feature>.merge.<op>`: evaluated in the source.
+        if let Some(found) = self.derived_whole(q) {
+            return found;
+        }
         let mut cands: Vec<Ent> = match qtype {
             "COPY" => self.copies(q, &derived(), depth),
             "MERGE" | "SPLIT" => {
@@ -1549,6 +1899,18 @@ impl Model<'_> {
             _ => None,
         };
         match qtype {
+            // A Thicken's cap, by where it lies: as far from the sheet's face its edges bound
+            // as that cap is (Thicken names its faces by number, not after the sheet's).
+            "CAP_FACE"
+                if let Some(start) = is_start
+                    && let Some(cadrs_core::document::FeatureKind::Thicken(x)) = op_id
+                        .and_then(|op| self.doc.iter().find(|f| f.id.0 == op))
+                        .map(|f| &f.kind)
+                    && let Some(kept) =
+                        self.thicken_cap(&cands, q, thicken_cap_offset(x, start), depth) =>
+            {
+                cands = kept;
+            }
             "CAP_FACE" => {
                 let end = is_start.map(|s| !s);
                 // A face a boolean merged from several keeps all their names: the cap is
@@ -1584,6 +1946,19 @@ impl Model<'_> {
                         .iter()
                         .any(|n| Some(n.op) == op_id && cap_end(n).is_some())
                 })
+            }
+            // A Thicken's cap edge at a rim of its sheet: the edge that runs as far from the
+            // rim (the track of the profile point the sheet's edge was swept from) as the cap
+            // is from the sheet.
+            "CAP_EDGE"
+                if let Some(start) = is_start
+                    && let Some(cadrs_core::document::FeatureKind::Thicken(x)) = op_id
+                        .and_then(|op| self.doc.iter().find(|f| f.id.0 == op))
+                        .map(|f| &f.kind)
+                    && let Some(kept) =
+                        self.thicken_cap_edge(&cands, q, thicken_cap_offset(x, start)) =>
+            {
+                cands = kept;
             }
             // A sweep of curves' end: its face's edge through its profile (the start), or the
             // one across from that (the end).
@@ -1923,6 +2298,14 @@ impl Model<'_> {
                         // going up from the same edge.)
                         // (Swept from the edge a Thicken made on its far side: that far
                         // from the curve, where there is such a face.)
+                        // (A face along the track one profile point made along one curve of
+                        // a sketch path: a Thicken's wall at the rim of a swept sheet.)
+                        if self.is_thicken(q)
+                            && let Some(kept) = self.vertex_track_faces(&cands, originals)
+                        {
+                            cands = kept;
+                            break;
+                        }
                         let mut found = match self.thicken_offset(q) {
                             Some(t) => {
                                 let far = self.swept_by_geometry(originals, t);
@@ -2122,15 +2505,36 @@ impl Model<'_> {
     /// A `COPY` by a Derived feature: the entities its source query finds in the source studio,
     /// under their derived names here.
     fn derived_copies(&self, fid: FeatureId, ctx: &SourceCtx, derived: &[&Value]) -> Vec<Ent> {
-        use cadrs_core::derived::face_name;
-        let src = Model::new(&ctx.parts, &ctx.features, &ctx.sketches);
         // Inside, Onshape names the source's operations `<derived feature>.derived.*.merge.<op>`.
-        let Some(prefix) = derived.iter().find_map(|d| derived_prefix(d)) else {
+        let Some(prefix) = derived.iter().find_map(|d| source_prefix(d)) else {
             return Vec::new();
         };
         let derived: Vec<Value> = derived.iter().map(|d| strip_prefix(d, &prefix)).collect();
+        self.in_source(fid, ctx, &derived)
+    }
+
+    /// A query whose own operation is `<derived feature>.merge.<op>` (how Onshape names a
+    /// Derived feature's source operations when the whole query is the source's, a pattern of
+    /// a Derived feature inside the source say): the source's answer, under its derived names.
+    fn derived_whole(&self, q: &Value) -> Option<Vec<Ent>> {
+        let op = q.get("operationId")?.as_str()?;
+        let (feature, rest) = op.split_once(".merge.")?;
+        if feature.contains('.') || rest.is_empty() {
+            return None;
+        }
+        let (fid, lazy) = self.derived?.get(feature)?;
+        let ctx = lazy.get()?;
+        let inner = strip_prefix(q, &format!("{feature}.merge."));
+        Some(self.in_source(*fid, &ctx, &[inner]))
+    }
+
+    /// What the queries `qs` find in Derived feature `fid`'s source `ctx`, under their derived
+    /// names here.
+    fn in_source(&self, fid: FeatureId, ctx: &SourceCtx, qs: &[Value]) -> Vec<Ent> {
+        use cadrs_core::derived::face_name;
+        let src = Model::new(&ctx.parts, &ctx.features, &ctx.sketches).with_derived(&ctx.derived);
         let mut out = Vec::new();
-        for d in &derived {
+        for d in qs {
             for e in src.eval(d) {
                 match e {
                     Ent::Face(p, f) => {
@@ -2798,4 +3202,12 @@ fn near_polyline(q: [f64; 3], l: &[[f64; 3]], tol: f64) -> bool {
         let c = [a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t];
         ((q[0] - c[0]).powi(2) + (q[1] - c[1]).powi(2) + (q[2] - c[2]).powi(2)).sqrt() < tol
     })
+}
+
+/// How far a Thicken's cap lies from its sheet: Onshape's start cap is on the side the sheet's
+/// normal points to, as far as the Thicken reaches that way, its end cap on the other (a sheet
+/// thickened against its normal starts at the sheet).
+fn thicken_cap_offset(x: &cadrs_core::surfacing::ThickenFeature, start: bool) -> f64 {
+    let (along, against) = x.sides();
+    if start { along } else { against }
 }

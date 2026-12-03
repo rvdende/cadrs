@@ -1702,6 +1702,13 @@ impl<'a> PartStudio<'a> {
                 features: self.features.clone(),
                 sketches: self.sketches.clone(),
                 parts,
+                derived: self.derived.clone(),
+                studio: self
+                    .s
+                    .doc
+                    .element(self.el)
+                    .map(|e| e.features().to_vec())
+                    .unwrap_or_default(),
             },
         );
     }

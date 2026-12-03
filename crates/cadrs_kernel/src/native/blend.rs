@@ -326,6 +326,82 @@ fn arc_section_loop(
     Ok(finish(circle, 0.0, sweep, c1, c2, c, src)?.0)
 }
 
+/// The section loop of a blend whose ball (of the section's radius) was solved on curved faces:
+/// a circle's arc, or a conic, curvature or Hartmann section between the ball's contact
+/// points `c1` and `c2`, its corner where the faces' tangents there meet (each square to the
+/// ball's radius at its contact). Others (set by distances, not a ball) as on the tangent
+/// lines at the edge.
+fn solved_section_loop(
+    c: &Corner2,
+    kind: SectionKind,
+    centre: P2,
+    c1: P2,
+    c2: P2,
+    src: Src,
+) -> Result<Vec<Piece>> {
+    let pt = |q: P2| P3::new(q.x, q.y, 0.0);
+    let corner = || -> Result<P2> {
+        // Lines through c1 and c2 square to the ball's radii there.
+        let (r1, r2) = (c1 - centre, c2 - centre);
+        let (d1, d2) = (V2::new(-r1.y, r1.x), V2::new(-r2.y, r2.x));
+        let det = d1.x * (-d2.y) - d1.y * (-d2.x);
+        if det.abs() < tol::ANGULAR * d1.norm() * d2.norm() {
+            return Err(KernelError::InvalidGeometry {
+                op: "blend",
+                why: "the faces at the blend's contacts are parallel".into(),
+            });
+        }
+        let w = c2 - c1;
+        let s = (w.x * (-d2.y) - w.y * (-d2.x)) / det;
+        Ok(c1 + d1 * s)
+    };
+    let section = match kind {
+        SectionKind::Circle { r } => return arc_section_loop(c, centre, c1, c2, r, src),
+        SectionKind::Conic { rho, .. } => {
+            if !(rho > 0.0 && rho < 1.0) {
+                return Err(KernelError::InvalidParameter(
+                    "The conic's rho must lie between 0 and 1".into(),
+                ));
+            }
+            let p = corner()?;
+            Curve::Nurbs(std::sync::Arc::new(NurbsCurve::bezier(
+                &[pt(c1), pt(p), pt(c2)],
+                &[1.0, rho / (1.0 - rho), 1.0],
+            )))
+        }
+        SectionKind::Curvature { near, far, .. } => {
+            if !(near > 0.0 && near <= far && far <= 1.0) {
+                return Err(KernelError::InvalidParameter(
+                    "The curvature magnitude is out of range".into(),
+                ));
+            }
+            let p = corner()?;
+            let a = |q: P2, f: f64| q + (p - q) * f;
+            let poles = [c1, a(c1, near), a(c1, far), a(c2, far), a(c2, near), c2].map(pt);
+            Curve::Nurbs(std::sync::Arc::new(NurbsCurve::bezier(&poles, &[1.0; 6])))
+        }
+        SectionKind::Thumbweight { center, .. } => {
+            let p = corner()?;
+            let (u1, u2) = ((c1 - p).normalize(), (c2 - p).normalize());
+            let theta = u1.dot(&u2).clamp(-1.0, 1.0).acos();
+            let w = match center {
+                Some(m) => super::gn_blend::center_w(theta, (c1 - p).norm(), m)?,
+                None => super::gn_blend::equal_area_w(theta)?,
+            };
+            Curve::Nurbs(std::sync::Arc::new(super::gn_blend::section(
+                pt(c1),
+                pt(p),
+                pt(c2),
+                w,
+            )?))
+        }
+        SectionKind::Chamfer { .. } | SectionKind::Asymmetric { .. } => {
+            return Ok(section_loop(c, kind, src)?.0);
+        }
+    };
+    Ok(finish(section, 0.0, 1.0, c1, c2, c, src)?.0)
+}
+
 /// The centre of the ball of radius `r` rolling on both faces in the plane through `p` square
 /// to `tan` (inside both for a convex edge, outside for a concave one), and its contact points:
 /// Newton on the signed distances from the exact surfaces, started from the faces' tangent
@@ -604,7 +680,13 @@ pub fn edge_tool_range(
             // solved on the exact surfaces, not on the faces' tangent lines at the edge.
             let curved = |s: &Surface| matches!(s, Surface::Sphere { .. } | Surface::Torus { .. });
             let lp = match section {
-                SectionKind::Circle { r } if curved(f1) || curved(f2) => {
+                // (A conic's, a curvature section's: between the same ball's contacts.)
+                SectionKind::Circle { r }
+                | SectionKind::Conic { r, .. }
+                | SectionKind::Curvature { r, .. }
+                | SectionKind::Thumbweight { r, .. }
+                    if curved(f1) || curved(f2) =>
+                {
                     let (fa, fb) = (&b.faces[s1.0], &b.faces[s2.0]);
                     let (centre, k1, k2) = ball_in_plane(fa, fb, &q, &t, &w1, &w2, r, convex)
                         .ok_or_else(|| KernelError::TooLarge {
@@ -612,7 +694,7 @@ pub fn edge_tool_range(
                             why: "the blend is too large for the faces at the edge".into(),
                         })?;
                     let p2 = |x: &P3| P2::new((x - q).dot(&radial), (x - q).dot(&y));
-                    arc_section_loop(&corner, p2(&centre), p2(&k1), p2(&k2), r, src)?
+                    solved_section_loop(&corner, section, p2(&centre), p2(&k1), p2(&k2), src)?
                 }
                 // A chamfer that fills a concave edge beside a sphere: the region to add lies
                 // between the faces and the chamfer's line, and the ball bulges into it, so the
