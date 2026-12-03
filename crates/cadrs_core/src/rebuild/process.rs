@@ -27,6 +27,17 @@
 //!   it, gives it a new key, so it is computed again. Other jobs that crash fail (no result).
 //! - **A page** (the browser build) starts no processes: its jobs run inline
 //!   (`super::inline`), and only the messages' encoding here is used.
+//! - **On another machine** (P2P compute, issue #146): the app can hand a way to reach another
+//!   peer's kernel ([`compute_elsewhere`], set by `cadrs_net::compute` with the *P2P Compute
+//!   Use* flag); while that peer answers, the connection is to a kernel process it starts for
+//!   this app ([`serve`], with *P2P Compute Provide*), and the messages are the same. Both ends
+//!   must have built the same geometry ([`Hello`]: the release and
+//!   `CADRS_GEOMETRY_FINGERPRINT`), or the peer says why not and the work stays here. The peer
+//!   gets no folder of this machine's (no Derived feature from another document, no session
+//!   snapshots there). A peer that can't be reached, refuses, or is lost in the middle of a
+//!   job leaves the work to this machine's kernel process (the job asked again here), and is
+//!   tried again after [`RETRY_ELSEWHERE`]; a crash there is not a feature's (nothing is
+//!   poisoned by it). [`compute_status`] says where the work goes.
 
 // The app's side of the connection is unused in a page.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -428,7 +439,10 @@ pub fn set_snapshots(dir: Option<PathBuf>) {
 
 /// A running kernel process and the connection to it.
 struct Conn {
-    child: Child,
+    /// The process, when it runs here.
+    child: Option<Child>,
+    /// The peer it runs on (the [`compute_elsewhere`] it was made with), when it runs elsewhere.
+    elsewhere: Option<Elsewhere>,
     reader: BufReader<TcpStream>,
     writer: BufWriter<TcpStream>,
     /// The blobs it has.
@@ -442,55 +456,85 @@ struct Conn {
     forget: bool,
 }
 
-impl Conn {
-    fn start(launch: &Launch, poisoned: &[u64]) -> io::Result<Conn> {
-        let listener = TcpListener::bind(("127.0.0.1", 0))?;
-        let port = listener.local_addr()?.port();
-        let token = uuid::Uuid::new_v4().to_string();
-        let mut child = Command::new(&launch.program)
-            .args(&launch.args)
-            .arg(ARG)
-            .arg(port.to_string())
-            .arg(&token)
-            .stdin(Stdio::null())
-            .spawn()?;
-        listener.set_nonblocking(true)?;
-        let start = Instant::now();
-        let stream = loop {
-            match listener.accept() {
-                Ok((s, _)) => {
-                    s.set_nonblocking(false)?;
-                    // Only the process it started may connect (and something else that
-                    // connects can't hold it up).
-                    s.set_read_timeout(Some(Duration::from_secs(10)))?;
-                    let mut r = BufReader::new(s.try_clone()?);
-                    match read_msg::<Event>(&mut r) {
-                        Ok(Event::Hello(t)) if t == token => {
-                            s.set_read_timeout(None)?;
-                            break s;
-                        }
-                        _ => continue,
+/// Starts `program args… --kernel-process <port> <token>` here and takes its connection (the
+/// one that sends the token). `served`: for another peer ([`serve`]), whose folders aren't this
+/// machine's (see [`main`]).
+fn spawn_kernel(launch: &Launch, served: bool) -> io::Result<(Child, TcpStream)> {
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    let port = listener.local_addr()?.port();
+    let token = uuid::Uuid::new_v4().to_string();
+    let mut command = Command::new(&launch.program);
+    command
+        .args(&launch.args)
+        .arg(ARG)
+        .arg(port.to_string())
+        .arg(&token)
+        .stdin(Stdio::null());
+    if served {
+        command.env(SERVED_ENV, "1");
+    }
+    let mut child = command.spawn()?;
+    listener.set_nonblocking(true)?;
+    let start = Instant::now();
+    loop {
+        match listener.accept() {
+            Ok((s, _)) => {
+                s.set_nonblocking(false)?;
+                // Only the process it started may connect (and something else that connects
+                // can't hold it up).
+                s.set_read_timeout(Some(Duration::from_secs(10)))?;
+                let mut r = BufReader::new(s.try_clone()?);
+                match read_msg::<Event>(&mut r) {
+                    Ok(Event::Hello(t)) if t == token => {
+                        s.set_read_timeout(None)?;
+                        return Ok((child, s));
                     }
+                    _ => continue,
                 }
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    if let Some(status) = child.try_wait()? {
-                        return Err(io::Error::other(format!(
-                            "the kernel process exited at start ({status})"
-                        )));
-                    }
-                    if start.elapsed() > CONNECT_TIMEOUT {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        return Err(io::Error::other("the kernel process didn't connect"));
-                    }
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                Err(e) => return Err(e),
             }
-        };
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                if let Some(status) = child.try_wait()? {
+                    return Err(io::Error::other(format!(
+                        "the kernel process exited at start ({status})"
+                    )));
+                }
+                if start.elapsed() > CONNECT_TIMEOUT {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(io::Error::other("the kernel process didn't connect"));
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+impl Conn {
+    /// A kernel process here.
+    fn start(launch: &Launch, poisoned: &[u64]) -> io::Result<Conn> {
+        let (child, stream) = spawn_kernel(launch, false)?;
+        Conn::over(stream, Some(child), None, poisoned)
+    }
+
+    /// A kernel process on another peer, through `elsewhere`'s connection, once it says it has
+    /// started one for this app.
+    fn start_elsewhere(elsewhere: Elsewhere, poisoned: &[u64]) -> io::Result<Conn> {
+        let stream = (elsewhere.connect)()?;
+        greet(&stream)?;
+        Conn::over(stream, None, Some(elsewhere), poisoned)
+    }
+
+    fn over(
+        stream: TcpStream,
+        child: Option<Child>,
+        elsewhere: Option<Elsewhere>,
+        poisoned: &[u64],
+    ) -> io::Result<Conn> {
         stream.set_nodelay(true)?;
         let mut conn = Conn {
             child,
+            elsewhere,
             reader: BufReader::new(stream.try_clone()?),
             writer: BufWriter::new(stream),
             blobs: HashSet::new(),
@@ -508,11 +552,13 @@ impl Conn {
     fn sync(&mut self) -> io::Result<()> {
         let (config, version) = CONFIG.lock().map(|c| c.clone()).unwrap_or_default();
         if version != self.config {
+            // Another peer's machine has folders of its own: it is told none of this one's.
+            let here = self.elsewhere.is_none();
             write_msg(
                 &mut self.writer,
                 &Request::Configure {
-                    documents: config.documents,
-                    snapshots: config.snapshots,
+                    documents: config.documents.filter(|_| here),
+                    snapshots: config.snapshots.filter(|_| here),
                 },
             )?;
             self.config = version;
@@ -533,16 +579,21 @@ impl Conn {
     }
 
     /// Ends the process (if it is still running) and says how it ended.
-    fn stop(mut self) -> String {
+    fn stop(self) -> String {
+        let Some(mut child) = self.child else {
+            // On another peer: closing the connection ends its process there.
+            let _ = self.writer.get_ref().shutdown(std::net::Shutdown::Both);
+            return "the connection to the other peer closed".into();
+        };
         // A crashed process has exited, or is about to.
         for _ in 0..50 {
-            if let Ok(Some(status)) = self.child.try_wait() {
+            if let Ok(Some(status)) = child.try_wait() {
                 return status.to_string();
             }
             std::thread::sleep(Duration::from_millis(2));
         }
-        let _ = self.child.kill();
-        self.child
+        let _ = child.kill();
+        child
             .wait()
             .map_or_else(|e| e.to_string(), |s| format!("stopped, {s}"))
     }
@@ -601,6 +652,9 @@ impl Recent {
 enum Failure {
     /// It crashed (or couldn't start); while computing the feature with this key, if any.
     Crashed { computing: Option<u64>, why: String },
+    /// The connection to another peer's kernel ended (that peer went away, or its kernel
+    /// crashed): the request is asked again here.
+    Lost,
 }
 
 /// The app's side of the worker: the jobs of [`super::worker`] sent to the kernel process.
@@ -615,11 +669,73 @@ struct Remote {
     /// The stop of the rebuild being asked for ([`super::Pending::stop`]): sent on to the kernel
     /// process once set, while the reply is awaited.
     stop: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// When another peer's kernel may be tried again, after it couldn't be reached or was lost.
+    retry_elsewhere: Option<Instant>,
 }
 
 impl Remote {
-    /// Sends `request` and waits for its reply, handling the events before it.
+    /// The connection [`compute_elsewhere`] asks for: one to another peer when it is set (if
+    /// that peer answers; this machine's kernel goes on otherwise), and none to a peer no
+    /// longer asked for.
+    fn choose(&mut self) {
+        let wanted = elsewhere();
+        // A peer no longer asked for (turned off, or the list changed): its connection ends.
+        if let Some(e) = self.conn.as_ref().and_then(|c| c.elsewhere.as_ref())
+            && !wanted
+                .iter()
+                .any(|w| w.generation == e.generation && w.peer == e.peer)
+            && let Some(c) = self.conn.take()
+        {
+            c.stop();
+        }
+        if wanted.is_empty() {
+            set_status(ComputeStatus::Here);
+            return;
+        }
+        if self.conn.as_ref().is_some_and(|c| c.elsewhere.is_some()) {
+            return;
+        }
+        if self.retry_elsewhere.is_some_and(|at| Instant::now() < at) {
+            return;
+        }
+        // The first that answers.
+        let mut why = Vec::new();
+        for w in wanted {
+            let peer = w.peer.clone();
+            match Conn::start_elsewhere(w, &self.poisoned) {
+                Ok(c) => {
+                    self.retry_elsewhere = None;
+                    if let Some(here) = self.conn.replace(c) {
+                        here.stop();
+                    }
+                    set_status(ComputeStatus::Elsewhere { peer });
+                    return;
+                }
+                Err(e) => why.push((peer, e.to_string())),
+            }
+        }
+        self.retry_elsewhere = Some(Instant::now() + RETRY_ELSEWHERE);
+        let (peer, why) = why.swap_remove(0);
+        set_status(ComputeStatus::Unreachable { peer, why });
+    }
+
+    /// Sends `request` and waits for its reply, handling the events before it; asked again
+    /// here if the other peer doing it was lost.
     fn call(&mut self, request: &Request) -> Result<Event, Failure> {
+        match self.call_once(request) {
+            Err(Failure::Lost) => match self.call_once(request) {
+                Err(Failure::Lost) => Err(Failure::Crashed {
+                    computing: None,
+                    why: "the other peer's kernel was lost".into(),
+                }),
+                r => r,
+            },
+            r => r,
+        }
+    }
+
+    fn call_once(&mut self, request: &Request) -> Result<Event, Failure> {
+        self.choose();
         if self.conn.is_none() {
             match Conn::start(&self.launch, &self.poisoned) {
                 Ok(c) => self.conn = Some(c),
@@ -691,6 +807,19 @@ impl Remote {
             let _ = thread.join();
         }
         result.map_err(|e| {
+            if let Some(c) = self.conn.take_if(|c| c.elsewhere.is_some()) {
+                let peer = c.elsewhere.as_ref().map(|e| e.peer.clone()).unwrap_or_default();
+                c.stop();
+                eprintln!("cadrs: the connection to {peer}'s kernel ended ({e}); working here");
+                PROGRESS_DONE.store(0, Ordering::Relaxed);
+                PROGRESS_TOTAL.store(0, Ordering::Relaxed);
+                self.retry_elsewhere = Some(Instant::now() + RETRY_ELSEWHERE);
+                set_status(ComputeStatus::Unreachable {
+                    peer,
+                    why: format!("the connection was lost ({e})"),
+                });
+                return Failure::Lost;
+            }
             let how = self.conn.take().map_or_else(|| e.to_string(), Conn::stop);
             eprintln!("cadrs: the geometry kernel process ended ({how}); the next request starts a new one");
             PROGRESS_DONE.store(0, Ordering::Relaxed);
@@ -756,6 +885,9 @@ impl Remote {
                 }) => {
                     return Build::failed(features, &format!("The geometry kernel stopped: {why}"));
                 }
+                Err(Failure::Lost) => {
+                    return Build::failed(features, "The other peer's kernel was lost");
+                }
             }
         }
         Build::failed(features, "The geometry kernel crashed too many times")
@@ -797,9 +929,7 @@ impl Remote {
                     }) {
                         Ok(Event::Exported(r)) => r,
                         Ok(_) => Err("The geometry kernel answered something else".into()),
-                        Err(Failure::Crashed { .. }) => {
-                            Err("The geometry kernel crashed while exporting".into())
-                        }
+                        Err(_) => Err("The geometry kernel crashed while exporting".into()),
                     };
                     let _ = reply.send(out);
                 }
@@ -818,7 +948,7 @@ impl Remote {
                     }) {
                         Ok(Event::Projected(r)) => r,
                         Ok(_) => Err("The geometry kernel answered something else".into()),
-                        Err(Failure::Crashed { .. }) => {
+                        Err(_) => {
                             Err("The geometry kernel crashed while projecting the view".into())
                         }
                     };
@@ -839,7 +969,7 @@ impl Remote {
                     }) {
                         Ok(Event::Projected(r)) => r,
                         Ok(_) => Err("The geometry kernel answered something else".into()),
-                        Err(Failure::Crashed { .. }) => {
+                        Err(_) => {
                             Err("The geometry kernel crashed while projecting the assembly".into())
                         }
                     };
@@ -881,8 +1011,264 @@ pub(super) fn run_remote(rx: mpsc::Receiver<Job>) {
         local: None,
         recent: Recent::default(),
         stop: None,
+        retry_elsewhere: None,
     }
     .run(rx);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Another peer's kernel (P2P compute, issue #146)
+
+/// Opens a stream to another peer's kernel: the far end is that peer's [`serve`]. The app's
+/// (`cadrs_net::compute`) is a connection over the peer-to-peer network, relayed through a
+/// socket on this machine's loopback interface. It should fail at once when the peer isn't
+/// connected (the work goes on here meanwhile), not wait for it.
+pub type Connect = Arc<dyn Fn() -> io::Result<TcpStream> + Send + Sync>;
+
+/// A peer [`compute_elsewhere`] lists.
+#[derive(Clone)]
+struct Elsewhere {
+    connect: Connect,
+    /// What it is called (its cadrs ID), for [`compute_status`].
+    peer: String,
+    /// Which call of [`compute_elsewhere`] set it: a connection made for another one ends.
+    generation: u64,
+}
+
+static ELSEWHERE: Mutex<(Vec<Elsewhere>, u64)> = Mutex::new((Vec::new(), 0));
+
+/// Kernel work goes to other peers from the next job on, each reached through its `connect`
+/// and named by its cadrs ID, while they answer; none: all of it here again. Connections to
+/// peers no longer listed end.
+pub fn compute_elsewhere(to: Vec<(Connect, String)>) {
+    if let Ok(mut e) = ELSEWHERE.lock() {
+        e.1 += 1;
+        let generation = e.1;
+        e.0 = to
+            .into_iter()
+            .map(|(connect, peer)| Elsewhere {
+                connect,
+                peer,
+                generation,
+            })
+            .collect();
+    }
+    if !enabled() {
+        // (In-process kernels go nowhere else.)
+        set_status(ComputeStatus::Here);
+    }
+}
+
+fn elsewhere() -> Vec<Elsewhere> {
+    ELSEWHERE.lock().map(|e| e.0.clone()).unwrap_or_default()
+}
+
+/// Where kernel work went last ([`compute_elsewhere`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum ComputeStatus {
+    /// This machine's kernel.
+    #[default]
+    Here,
+    /// The kernel of the peer named.
+    Elsewhere { peer: String },
+    /// The peer named was asked for but couldn't be reached, refused, or was lost: the work was
+    /// done here, and the peer is tried again after a while.
+    Unreachable { peer: String, why: String },
+}
+
+static STATUS: Mutex<ComputeStatus> = Mutex::new(ComputeStatus::Here);
+
+fn set_status(s: ComputeStatus) {
+    if let Ok(mut status) = STATUS.lock() {
+        *status = s;
+    }
+}
+
+/// Where kernel work went last: here, another peer, or here because that peer couldn't do it.
+pub fn compute_status() -> ComputeStatus {
+    STATUS.lock().map(|s| s.clone()).unwrap_or_default()
+}
+
+/// How long a peer that couldn't be reached, or was lost, is left before it is tried again.
+pub const RETRY_ELSEWHERE: Duration = Duration::from_secs(5);
+
+/// Set for a kernel process started for another peer ([`serve`]): it takes no folders.
+const SERVED_ENV: &str = "CADRS_KERNEL_SERVED";
+
+/// The longest greeting read ([`Hello`], [`Welcome`]), so a stranger can't make either end
+/// allocate.
+const MAX_HELLO: u64 = 4096;
+
+/// How long a peer has to greet, and to start a kernel process for the one that greeted it.
+const HELLO_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// How many peers a machine computes for at once (each has a kernel process of its own).
+pub const MAX_SERVED: usize = 4;
+
+static SERVED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// How many peers this machine computes for now ([`serve`]).
+pub fn serving() -> usize {
+    SERVED.load(Ordering::Relaxed)
+}
+
+/// A peer's first message to another's [`serve`]: the cadrs release and the geometry it builds
+/// (`CADRS_GEOMETRY_FINGERPRINT`, a hash of the kernel's and the features' source and the
+/// compiler). The kernel's messages carry the document's types, and a result must be the one
+/// this machine would have built, so both must be the same. (A struct of its own, not a
+/// [`Request`]: any two releases read each other's.)
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+struct Hello {
+    version: String,
+    geometry: String,
+}
+
+impl Hello {
+    fn ours() -> Hello {
+        Hello {
+            version: env!("CARGO_PKG_VERSION").into(),
+            geometry: env!("CADRS_GEOMETRY_FINGERPRINT").into(),
+        }
+    }
+}
+
+/// [`serve`]'s answer to a [`Hello`]: its kernel process runs for this peer, or why not.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+struct Welcome {
+    refused: Option<String>,
+}
+
+/// Greets the [`serve`] at the far end of `stream` and waits until its kernel process runs.
+fn greet(stream: &TcpStream) -> io::Result<()> {
+    write_msg(&mut BufWriter::new(stream), &Hello::ours())?;
+    // Read unbuffered (nothing else comes before the first request) and capped.
+    let body = read_capped(stream, MAX_HELLO, HELLO_TIMEOUT).map_err(|e| match e.kind() {
+        io::ErrorKind::UnexpectedEof => io::Error::other("it closed the connection"),
+        io::ErrorKind::InvalidData => io::Error::other("it isn't a cadrs kernel"),
+        _ => e,
+    })?;
+    match decode::<Welcome>(&body).map_err(|_| io::Error::other("it isn't a cadrs kernel"))? {
+        Welcome { refused: None } => Ok(()),
+        Welcome { refused: Some(why) } => Err(io::Error::other(format!("it refused: {why}"))),
+    }
+}
+
+/// One message from `s` of at most `cap` bytes, all of it within `within` (a peer that trickles
+/// bytes can't hold the reader longer).
+fn read_capped(s: &TcpStream, cap: u64, within: Duration) -> io::Result<Vec<u8>> {
+    let deadline = Instant::now() + within;
+    let read_all = |buf: &mut [u8]| -> io::Result<()> {
+        let mut at = 0;
+        while at < buf.len() {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "it didn't answer"));
+            }
+            s.set_read_timeout(Some(left))?;
+            match (&*s).read(&mut buf[at..]) {
+                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(n) => at += n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    };
+    let mut len = [0u8; 8];
+    read_all(&mut len)?;
+    let len = u64::from_le_bytes(len);
+    if len > cap {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "too long"));
+    }
+    let mut body = vec![0u8; len as usize];
+    read_all(&mut body)?;
+    s.set_read_timeout(None)?;
+    Ok(body)
+}
+
+/// Computes for another peer on `client` (P2P compute): reads its [`Hello`], starts a kernel
+/// process of its own for it (the app's, [`use_process`]: it takes none of that peer's folders)
+/// and relays between the two until either ends. `refused`: why this machine won't (it isn't
+/// computing for that peer), said once the peer has greeted. Returns when the peer is done.
+pub fn serve(client: TcpStream, refused: Option<String>) -> io::Result<()> {
+    let refuse = |why: &str| {
+        let _ = write_msg(
+            &mut BufWriter::new(&client),
+            &Welcome {
+                refused: Some(why.to_string()),
+            },
+        );
+        io::Error::other(why.to_string())
+    };
+    let body = read_capped(&client, MAX_HELLO, HELLO_TIMEOUT)
+        .map_err(|e| io::Error::other(format!("not a cadrs peer ({e})")))?;
+    let hello: Hello =
+        decode(&body).map_err(|e| io::Error::other(format!("not a cadrs peer ({e})")))?;
+    if let Some(why) = refused {
+        return Err(refuse(&why));
+    }
+    let ours = Hello::ours();
+    if hello.version != ours.version {
+        return Err(refuse(&format!(
+            "it runs cadrs {} and the other peer cadrs {}: both need the same release",
+            ours.version, hello.version
+        )));
+    }
+    if hello.geometry != ours.geometry {
+        return Err(refuse(
+            "the two builds of cadrs make geometry differently: both need the same build",
+        ));
+    }
+    let Some(launch) = LAUNCH.get() else {
+        return Err(refuse(
+            "its kernel runs inside its app (CADRS_KERNEL=thread)",
+        ));
+    };
+    // A place, taken before the kernel starts and given back when the relay ends.
+    if SERVED
+        .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+            (n < MAX_SERVED).then_some(n + 1)
+        })
+        .is_err()
+    {
+        return Err(refuse(&format!(
+            "it computes for {MAX_SERVED} peers already"
+        )));
+    }
+    struct Place;
+    impl Drop for Place {
+        fn drop(&mut self) {
+            SERVED.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    let _place = Place;
+    let (mut child, kernel) =
+        spawn_kernel(launch, true).map_err(|e| refuse(&format!("its kernel didn't start: {e}")))?;
+    let streams = (|| -> io::Result<_> {
+        write_msg(&mut BufWriter::new(&client), &Welcome { refused: None })?;
+        client.set_nodelay(true)?;
+        Ok((client.try_clone()?, kernel.try_clone()?))
+    })();
+    let (mut from_client, mut to_kernel) = match streams {
+        Ok(s) => s,
+        Err(e) => {
+            // No process left behind: it ends with the peer it was for.
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(e);
+        }
+    };
+    let up = std::thread::spawn(move || {
+        let _ = io::copy(&mut from_client, &mut to_kernel);
+        let _ = to_kernel.shutdown(std::net::Shutdown::Both);
+    });
+    let (mut from_kernel, mut to_client) = (kernel, client);
+    let _ = io::copy(&mut from_kernel, &mut to_client);
+    let _ = to_client.shutdown(std::net::Shutdown::Both);
+    let _ = up.join();
+    let _ = child.kill();
+    let _ = child.wait();
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1103,6 +1489,12 @@ pub fn main(args: &[String]) -> i32 {
                 documents,
                 snapshots,
             } => {
+                // For another peer ([`serve`]): its folders aren't this machine's.
+                let (documents, snapshots) = if std::env::var_os(SERVED_ENV).is_some() {
+                    (None, None)
+                } else {
+                    (documents, snapshots)
+                };
                 crate::derived::set_document_loader(
                     documents.map(|d| crate::derived::store_loader(crate::Store::new(d))),
                 );
