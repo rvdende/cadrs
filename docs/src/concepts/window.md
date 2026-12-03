@@ -370,8 +370,9 @@ On a **touch screen**:
 - Touch and hold, then drag: the left mouse button anywhere. This selects by a box in a Part
   Studio, where one finger otherwise rotates the view, and moves a slider or a dialog.
 
-A finger that scrolls changes no number as the wheel does over a number field. There is no
-on-screen keyboard of cadrs's own: typing uses the system's.
+A finger that scrolls changes no number as the wheel does over a number field. cadrs has no
+on-screen keyboard of its own: typing needs a keyboard, or the system's on-screen one where it
+can be called up (a phone's browser shows none for cadrs).
 
 ## Bill of materials
 

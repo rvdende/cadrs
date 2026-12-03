@@ -79,7 +79,8 @@ asked, built once for every view instead of per view:
   graph) take a touchpad's gestures and one finger's pan, not a two-finger pinch on a touch
   screen.
 - A three-finger gesture does nothing.
-- cadrs has no layout of its own for a phone's screen and no on-screen keyboard of its own.
+- cadrs has no layout of its own for a phone's screen and no on-screen keyboard of its own; a
+  phone's browser shows none for a canvas, so text can't be typed there without a keyboard.
 - Nothing here was tried on a real touchpad or touch screen: this machine has neither. What a
   window system sends was read from winit's and Bevy's source, and the behaviour is checked by
   scenarios that give the app the same events (`scenarios/gestures_*.ron`).
