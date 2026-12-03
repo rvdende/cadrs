@@ -307,6 +307,10 @@ pub(crate) fn run(world: &mut World, call: &Call) -> Result<Value, String> {
             Ok(stats)
         }
         Call::Rebuild(p) => rebuild(world, p),
+        Call::GetVariables(p) => crate::mcp_vars::get_variables(world, p),
+        Call::SetVariable(p) => crate::mcp_vars::set_variable(world, p),
+        Call::DeleteVariable(p) => crate::mcp_vars::delete_variable(world, p),
+        Call::AddVariableStudio(p) => crate::mcp_vars::add_variable_studio(world, p),
         Call::AddPartStudio(p) => add_part_studio(world, p),
         Call::AddAssembly(p) => add_assembly(world, p),
         Call::AddSketch(p) => add_sketch(world, p),
@@ -1755,7 +1759,7 @@ fn sketch_regions(g: &Sketch) -> Vec<Value> {
         .collect()
 }
 
-fn add_sketch(world: &mut World, p: &tools::AddSketch) -> Result<Value, String> {
+pub(crate) fn add_sketch(world: &mut World, p: &tools::AddSketch) -> Result<Value, String> {
     let ops = sketch_ops(&p.entities)?;
     let mut d = doc_mut(world)?;
     let element = part_studio(&d, p.part_studio.as_deref())?;
@@ -2043,7 +2047,7 @@ const FEATURE_TYPES: &str = "Extrude, Revolve, Fillet, Chamfer, Hole, Shell, Dom
     Boolean, DeletePart, Transform, Thicken, Helix, Enclose, Thread, Gear, Frame, FrameTrim, \
     CutList, DeleteFace, Simplify, MoveFace, Variable, Image";
 
-fn add_feature(world: &mut World, p: &tools::AddFeature) -> Result<Value, String> {
+pub(crate) fn add_feature(world: &mut World, p: &tools::AddFeature) -> Result<Value, String> {
     let element = part_studio(doc(world)?, p.part_studio.as_deref())?;
     let kind = match p.kind.to_ascii_lowercase().replace([' ', '_'], "").as_str() {
         "variable" => variable_feature(doc(world)?, element, &p.params)?,
@@ -2239,7 +2243,7 @@ fn image_feature(
     Ok(FeatureKind::Image(x))
 }
 
-fn edit_feature(world: &mut World, p: &tools::EditFeature) -> Result<Value, String> {
+pub(crate) fn edit_feature(world: &mut World, p: &tools::EditFeature) -> Result<Value, String> {
     let mut d = doc_mut(world)?;
     let element = part_studio(&d, p.part_studio.as_deref())?;
     let f = feature_named(&d, element, &p.name)?;
@@ -3130,7 +3134,7 @@ fn export_file(world: &mut World, p: &tools::ExportFile) -> Result<Value, String
     Ok(json!({ "path": p.path, "bytes": file.bytes.len(), "parts": parts }))
 }
 
-fn extrude(world: &mut World, p: &tools::Extrude) -> Result<Value, String> {
+pub(crate) fn extrude(world: &mut World, p: &tools::Extrude) -> Result<Value, String> {
     if p.depth.is_nan() || p.depth <= 0.0 {
         return Err("the depth must be positive (use flip to extrude the other way)".into());
     }

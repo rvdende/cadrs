@@ -89,6 +89,8 @@ pub mod mcp_button;
 pub mod mcp_config;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp_machine;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod mcp_vars;
 pub mod measure;
 pub mod move_document;
 pub mod native_document;

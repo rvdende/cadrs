@@ -18,6 +18,41 @@ pub struct OpenDocument {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct GetVariables {
+    /// The tab's name (a Part Studio or a Variable Studio); omitted: the active tab.
+    #[serde(default)]
+    pub tab: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SetVariable {
+    /// The variable's name, with or without its `#`.
+    pub name: String,
+    /// Its new value: an expression ("40 mm", "#width / 2") or a number in its type's unit;
+    /// omitted: as it is.
+    #[serde(default)]
+    pub expr: Option<serde_json::Value>,
+    /// "Length", "Angle", "Number" or "Any"; omitted: as it is (a new row: Length).
+    #[serde(default)]
+    pub var_type: Option<String>,
+    /// Its description; omitted: as it is.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// The tab's name (a Part Studio or a Variable Studio); omitted: the active tab.
+    #[serde(default)]
+    pub tab: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DeleteVariable {
+    /// The variable's name, with or without its `#`.
+    pub name: String,
+    /// The tab's name (a Part Studio or a Variable Studio); omitted: the active tab.
+    #[serde(default)]
+    pub tab: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct AddPartStudio {
     /// The tab's name; omitted: the next default ("Part Studio 2").
     #[serde(default)]
