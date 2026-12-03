@@ -174,7 +174,8 @@
 
   // A mate connector on an entity the importer can't name (an imported file's, by Onshape's
   // own tag) is placed by where Onshape has that entity (`geometryIds` in features-geometry.json,
-  // looked up in bodydetails.json). Two cases the final model's details miss:
+  // looked up in bodydetails.json), and one realigned to an edge is turned the way Onshape has
+  // that edge. Two cases the final model's details miss:
   // - a later feature moved or changed the body, which gave its entities new ids: the model as
   //   it was at the connector, `<eid>/rollback/bodydetails-<nn>.json` (nn its place in the
   //   feature list, two digits);
@@ -198,7 +199,8 @@
     for (let at = 0; at < features.length; at++) {
       const m = features[at].message || features[at];
       if (m.featureType !== 'mateConnector') continue;
-      const ids = idsOf(m, 'originQuery');
+      // (Its axes' edges too: an axis runs the way Onshape has the edge, start to end.)
+      const ids = ['originQuery', 'primaryAxisQuery', 'secondaryAxisQuery'].flatMap((pid) => idsOf(m, pid));
       if (!ids.length || ids.every((id) => known.has(id))) continue;
       const owner = idsOf(m, 'ownerPart')[0];
       if (owner && !bodies.has(owner) && at === features.length - 1) {

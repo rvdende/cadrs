@@ -232,3 +232,35 @@ step (`bodydetails?rollbackBarIndex=N`):
   draws on its front.
 - babygatefix: 12 / 3 / 2 → 14 / 3 / 0 (Sketch 7 and the hole on it).
 - Corpus: 2165 whole / 203 partial / 43 skipped; 2887 of 3577 parts match; no document worse.
+
+### Ninth round (branch `issue-446-open-regions`)
+
+3030_angle (9c8239a6), traced with Onshape's model at six steps and its mate connectors'
+frames (FeatureScript `evMateConnector`): 31 / 5 / 4, parts 2/5 → 39 / 1 / 0, parts 5/5.
+
+- **A connector's axis along an edge runs the way Onshape has the edge**: body details'
+  `startPoint` to `endPoint` (checked on four axes against `evMateConnector`). cadrs takes its
+  own edge's direction, which is whichever way it was stored. Where Onshape's model has the
+  edge between the same two points the other way round, the importer turns the connector:
+  primary reversed is its flip, secondary reversed two quarter turns (`edge_against_onshape`).
+  Two wrong connectors cancelled in one Transform and not in the next, which put a part 100 mm
+  off and broke everything built on it.
+- A sketch whose plane is found by where it lies (not by its query) also goes on the back of a
+  surface's face (the eighth round's `FacePlane::back`).
+- A face told from the other pieces of a split by its neighbours (`TOPOLOGY`): a neighbour
+  next to none of the candidates is left out instead of emptying the choice (the first piece
+  was taken then, here the wrong one of two).
+- `rebuild_dump`: `CADRS_DUMP_PARTS` also prints connector frames; `CADRS_DUMP_FACES=x=-19`
+  the flat faces in a plane with their loops.
+- Onshape, read-only FeatureScript through the tab (`POST …/featurescript?rollbackBarIndex=N`,
+  body `{script, queries: {}}`, `X-XSRF-TOKEN`): `evMateConnector`, `evVolume` per body at a
+  step. Volumes at steps found the feature that differed at once.
+- A connector on a part a later feature moves needs Onshape's model at its own step to be
+  turned (the final model has the edge elsewhere). With only some of a document's connectors
+  turned, errors that cancelled stop cancelling (desk_current_sensor_gadget's mountings went
+  2/5 → 1/5 until the three states were fetched, then 3/5): the scraper fetches the state for
+  a connector's axis edges as for its origin.
+- `evMateConnector` on the final model gives a moved part's connector where it ended up, not
+  where it was made: only unmoved ones compare.
+- Corpus: 2173 whole / 199 partial / 39 skipped; 2891 of 3577 parts match; no document worse.
+- Left in mountings: mount_v2 is still placed off (it was before, by another amount).

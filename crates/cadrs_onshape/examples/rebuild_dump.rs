@@ -43,6 +43,47 @@ fn main() {
                 );
             }
         }
+        // `CADRS_DUMP_FACES=<x|y|z>=<mm>`: the flat faces in that plane, each with its name
+        // and its loops' boxes.
+        if let Some((axis, at)) = std::env::var("CADRS_DUMP_FACES").ok().and_then(|v| {
+            let (a, b) = v.split_once('=')?;
+            Some(("xyz".find(a)?, b.parse::<f64>().ok()?))
+        }) {
+            for p in &b.parts {
+                for face in &p.solid.faces {
+                    let Some(pl) = face.plane else { continue };
+                    let n = pl.normal();
+                    if n[axis].abs() < 0.999 || (pl.origin[axis] - at).abs() > 1e-6 {
+                        continue;
+                    }
+                    eprintln!(
+                        "      face {:?} split {}",
+                        face.name.origin, face.name.split
+                    );
+                    for l in &face.loops {
+                        let lo = (0..3).map(|k| l.iter().map(|q| q[k]).fold(f64::MAX, f64::min));
+                        let hi = (0..3).map(|k| l.iter().map(|q| q[k]).fold(f64::MIN, f64::max));
+                        eprintln!(
+                            "         loop of {} {:.1?} {:.1?}",
+                            l.len(),
+                            lo.collect::<Vec<_>>(),
+                            hi.collect::<Vec<_>>()
+                        );
+                    }
+                }
+            }
+        }
+        // A mate connector's frame (origin, X, Z), with the parts.
+        if std::env::var_os("CADRS_DUMP_PARTS").is_some()
+            && let Some(c) = b.connectors.get(&f.id)
+        {
+            eprintln!(
+                "      frame at {:?} x {:?} z {:?}",
+                c.origin,
+                c.u,
+                c.normal()
+            );
+        }
         if let Some(c) = b.contacts.get(&f.id) {
             eprintln!("      contacts {c:?}");
         }

@@ -1310,6 +1310,27 @@ impl PartStudio<'_> {
             "MINUS_Y" => 3,
             _ => 0,
         };
+        // An axis along an edge runs the way Onshape has the edge (its start to its end), cadrs's
+        // the way its own edge happens to: where Onshape's model says they differ, the
+        // connector is turned to Onshape's (Z reversed is its flip; X reversed a half turn).
+        let primary = x
+            .primary_axis
+            .is_some_and(|o| self.edge_against_onshape(fid, &o) == Some(true));
+        let secondary = x
+            .secondary_axis
+            .is_some_and(|o| self.edge_against_onshape(fid, &o) == Some(true));
+        if primary {
+            x.flip_primary = !x.flip_primary;
+        }
+        if secondary {
+            x.reorient = (x.reorient + 2) % 4;
+        }
+        if std::env::var_os("CADRS_ONSHAPE_DEBUG").is_some() && (primary || secondary) {
+            eprintln!(
+                "CONNECTOR {}: axis edges against Onshape's: primary {primary}, secondary {secondary}",
+                f["name"]
+            );
+        }
         x.move_on = Self::flag(f, "transform");
         if x.move_on {
             for (i, id) in ["translationX", "translationY", "translationZ"]
@@ -2886,6 +2907,108 @@ impl PartStudio<'_> {
 }
 
 impl PartStudio<'_> {
+    /// Onshape's model at feature `fid`: its bodies as they were just before it, if that was
+    /// scraped (`rollback/bodydetails-<n>.json`, n the feature's place in the list), then the
+    /// final model's (`bodydetails.json`, `bodydetails-extra.json` for sheet bodies).
+    fn bodies_at(&self, fid: &str) -> Vec<Value> {
+        let mut bodies: Vec<Value> = Vec::new();
+        let then = self
+            .raw_json("features.json")
+            .and_then(|all| {
+                all["features"].as_array()?.iter().position(|x| {
+                    let m = if x["message"].is_object() {
+                        &x["message"]
+                    } else {
+                        x
+                    };
+                    m["featureId"].as_str() == Some(fid)
+                })
+            })
+            .and_then(|at| {
+                crate::raw::read_json(
+                    &self
+                        .raw
+                        .dir
+                        .join("rollback")
+                        .join(format!("bodydetails-{at:02}.json")),
+                )
+            });
+        if let Some(d) = then {
+            bodies.extend(d["bodies"].as_array().into_iter().flatten().cloned());
+        }
+        for file in ["bodydetails.json", "bodydetails-extra.json"] {
+            if let Some(d) = self.raw_json(file) {
+                bodies.extend(d["bodies"].as_array().into_iter().flatten().cloned());
+            }
+        }
+        bodies
+    }
+
+    /// Whether the straight model edge `o` runs against Onshape's edge between the same two
+    /// points (its `startPoint` to its `endPoint`, the direction an axis along it takes) in
+    /// Onshape's model at feature `fid`. `None` when `o` is no straight edge, or Onshape's
+    /// model has no edge there (or two that disagree).
+    fn edge_against_onshape(&mut self, fid: &str, o: &ConnectorOrigin) -> Option<bool> {
+        let ConnectorOrigin::Edge(e) = o else {
+            return None;
+        };
+        let parts = self.parts();
+        let (part, i) = cadrs_core::mate::find_edge(&parts, e)?;
+        let edge = &part.solid.edges[i];
+        if edge.circle.is_some() {
+            return None;
+        }
+        let (a, b) = (*edge.points.first()?, *edge.points.last()?);
+        let dot = |p: [f64; 3], q: [f64; 3]| p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+        let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let len = dot(d, d).sqrt();
+        // (Straight: every point of it on the chord.)
+        let straight = edge.points.iter().all(|p| {
+            let q = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
+            let t = dot(q, d) / (len * len);
+            (0..3).all(|k| (q[k] - t * d[k]).abs() < 1e-6)
+        });
+        if len < 1e-6 || !straight {
+            return None;
+        }
+        let near = |p: [f64; 3], q: [f64; 3]| (0..3).all(|k| (p[k] - q[k]).abs() < 1e-4);
+        let mm = crate::import::point_mm;
+        let mut found: Option<bool> = None;
+        for body in self.bodies_at(fid) {
+            for oe in body["edges"].as_array().into_iter().flatten() {
+                let g = &oe["geometry"];
+                let (Some(s), Some(t)) = (mm(&g["startPoint"]), mm(&g["endPoint"])) else {
+                    continue;
+                };
+                let against = if near(s, a) && near(t, b) {
+                    false
+                } else if near(s, b) && near(t, a) {
+                    true
+                } else {
+                    continue;
+                };
+                // A straight one too (its middle on the chord).
+                if mm(&g["midPoint"]).is_none_or(|m| {
+                    !near(
+                        m,
+                        [
+                            (a[0] + b[0]) / 2.0,
+                            (a[1] + b[1]) / 2.0,
+                            (a[2] + b[2]) / 2.0,
+                        ],
+                    )
+                }) {
+                    continue;
+                }
+                if found.is_some_and(|f| f != against) {
+                    return None;
+                }
+                found = Some(against);
+            }
+        }
+        found
+    }
+
     /// A connector parameter's entity by Onshape's topology id for it (`features-geometry.json`)
     /// and where Onshape's model has that (as it was at the feature, `rollback/bodydetails-<n>.json`,
     /// else the final one, `bodydetails.json`, `bodydetails-extra.json` for sheet bodies, and the
@@ -2953,39 +3076,9 @@ impl PartStudio<'_> {
         }
         let [id] = ids.try_into().ok()?;
         let owner = ids_of("ownerPart").into_iter().next();
-        // Onshape's model as it was at this feature comes first, if it was scraped
-        // (`rollback/bodydetails-<n>.json`, the features above this one): a later feature
-        // that moves or changes the body gives its entities new ids.
-        let mut bodies: Vec<Value> = Vec::new();
-        let then = self
-            .raw_json("features.json")
-            .and_then(|all| {
-                all["features"].as_array()?.iter().position(|x| {
-                    let m = if x["message"].is_object() {
-                        &x["message"]
-                    } else {
-                        x
-                    };
-                    m["featureId"].as_str() == Some(fid)
-                })
-            })
-            .and_then(|at| {
-                crate::raw::read_json(
-                    &self
-                        .raw
-                        .dir
-                        .join("rollback")
-                        .join(format!("bodydetails-{at:02}.json")),
-                )
-            });
-        if let Some(d) = then {
-            bodies.extend(d["bodies"].as_array().into_iter().flatten().cloned());
-        }
-        for file in ["bodydetails.json", "bodydetails-extra.json"] {
-            if let Some(d) = self.raw_json(file) {
-                bodies.extend(d["bodies"].as_array().into_iter().flatten().cloned());
-            }
-        }
+        // Onshape's model as it was at this feature comes first: a later feature that moves
+        // or changes the body gives its entities new ids.
+        let mut bodies = self.bodies_at(fid);
         // The owner part's own details, scraped where a Part Studio of very many bodies has
         // its details cut short (`parts/bodydetails-<part id>.json`).
         if let Some(o) = &owner
