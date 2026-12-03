@@ -37,16 +37,17 @@ every answer it gets from that computer.
   time, and on every editor's machine: the choice comes from the Part Studio itself, not from who
   is asking. That computer keeps what it worked out, so the next edit there, or another editor's
   rebuild of the same Part Studio, starts from it. Part Studios with different homes rebuild at
-  the same time. When this computer computes for others too (**P2P Compute Provide** on), it is
-  home to some Part Studios itself, and those are built here.
+  the same time.
 - **A computer that can't be reached is skipped.** Its Part Studios go to the next home on the
   list (or stay here) until it answers again; cadrs tries it again every few seconds.
 - **Racing.** With **Also compute here** on, your computer works on the same rebuild at the same
   moment, and the first answer is used. A quick edit finishes locally while the other computer is
   still reading it. A heavy one, or one the other computer has already built, comes back from
-  there first. An answer the other computer built without something only yours has (see
-  Limits) isn't used: your computer's is. With **Also compute here** off, your computer rests, and the work comes back to it
-  when no computer on the list can take it.
+  there first. A failed answer from the other computer, or one it built without something only
+  yours has (see Limits), isn't used: your computer's is. With **Also compute here** off, your
+  computer leaves rebuilds to the other computer. It starts on one itself when no computer on
+  the list can take it, or when the other computer hasn't answered in time: a few seconds,
+  plus three times what that Part Studio took last. The first answer is still used.
 - **Independent features are spread out.** Features that don't depend on each other (blind
   extrudes of their own sketches, side by side in the feature list) are computed in parallel.
   When there are more of them than your computer has processor cores, the rest go to the
@@ -65,8 +66,9 @@ Only what the other computer needs, and only once:
   sent as references.
 - **Imported files** (an Import's CAD file, an Image's picture) go only for the features that use
   them, once per connection.
-- **For a feature computed elsewhere**, only the parts it touches go, with their bodies. Each
-  body is sent once per connection. Only what the feature changed comes back.
+- **For a feature computed elsewhere**, only the parts it touches go, with their bodies and
+  without their meshes. Each body is sent once per connection. Only what the feature changed
+  comes back.
 - **Meshes** come back once per connection, and a pattern's copies come back as positions.
 - Everything travels over cadrs's peer-to-peer connections, encrypted end to end. A computer
   computes only for the cadrs IDs it lists, and only while its flag is on: anyone else's
@@ -76,19 +78,25 @@ Only what the other computer needs, and only once:
 
 ## On the computer that computes for others
 
-- Its work for others runs at a lower priority than its own, so its own editing stays smooth.
+- On Linux and macOS its work for others runs at a lower priority than its own, so its own
+  editing stays smooth. (On Windows it runs at the normal priority.)
 - Each computer it computes for gets up to four geometry processes there, and it runs at most
-  twelve for others in all; one more is refused with the reason.
+  twelve for others in all; one more is refused with the reason. A process left without work for
+  15 minutes ends; the other computer starts another when it needs one.
+- A request from another computer is at most 1 GB, and the files it brings at most 2 GB.
+  It can only rebuild, export and project Part Studios there, nothing else.
 - What it works out for others is kept in a folder of its own (`served`, in the snapshots
-  folder), apart from its own work, for a week and up to 2 GB. Its own saved results are read
-  from there too, never written.
+  folder), apart from its own work. It is cleaned as it grows, keeping a week of results and at
+  most 2 GB. Its own saved results are read from there too, never written.
 
 ## For a team
 
 - **Two people working on one document**, each building their part: both turn on both flags
-  and list each other. Each Part Studio has its home on one of the two computers, so each
-  person's edits are built where that Part Studio's results already are. With **Also compute
-  here** on, the other computer's Part Studios are raced too, so neither waits on the other.
+  and list each other. With **Also compute here** on, each computer asks the other for every
+  Part Studio and builds it too, and the first answer is used. The other computer keeps what it
+  built for you in a geometry process of its own, and reads its own saved results. So
+  the Part Studio your colleague is working on usually comes back from their computer before
+  yours could rebuild it, and yours comes from your own. The one that loses the race stops.
 - **A team spread across the world** (200 ms or more between computers): with **Also compute
   here** on, a quick edit is finished locally before the network could answer. Long rebuilds,
   and Part Studios someone else already built, are where the other computers win. Features
@@ -103,8 +111,11 @@ Only what the other computer needs, and only once:
 - Feature batches go out only for blind extrudes of their own sketches, in Part Studios without
   derived parts or sheet metal. Every other feature is computed where its whole rebuild is.
 - Some work is always done on this computer: a feature's stage in the rebuild, display levels,
-  section caps, CAM models, interference checks, and importing and exporting files other than
-  the STEP export of a Part Studio.
+  section caps, CAM models, interference checks, assembly drawing views, and importing and
+  exporting files other than the STEP export of a Part Studio. When the other computer's rebuild
+  was used, the first of these rebuilds the Part Studio here first, so with **Also compute here**
+  off it costs a local rebuild.
+- An export or drawing view of a Part Studio with a Derived feature is done on this computer.
 - A Derived feature whose source is another of your documents can't be built on another
   computer (it doesn't have your documents): when one fails there, this computer's rebuild is
   used.

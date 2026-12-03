@@ -9,7 +9,7 @@
 //! - **P2P Compute Provide** (`p2p_compute_provide`): this machine does the kernel work of the
 //!   peers listed under it (*Compute for*), while cadrs is online, at a lower priority than its
 //!   own. What it works out is kept apart from its own snapshots and shared by everyone it
-//!   computes for. It is then home to some Part Studios itself ([`cadrs_net::compute::Compute::set_me`]).
+//!   computes for.
 //! - Both need the network on (the top bar's network button); the dialog's status says so.
 //!   Nothing of it runs in a page (no kernel process there), or where the network can't start
 //!   (scenarios, headless runs, `CADRS_NET=0`).
@@ -109,8 +109,6 @@ fn apply(
             .collect(),
     );
     process::compute_here_too(want.here_too);
-    // Computing for others too, this machine is home to some Part Studios itself.
-    compute.set_me(iroh.filter(|_| want.provide).map(|i| i.id()));
 }
 
 /// `why` (a [`process::why`], or another text, shown as it is) in the person's language.

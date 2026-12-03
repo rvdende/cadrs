@@ -295,6 +295,38 @@ fn a_peer_computes_for_another_and_the_work_comes_home_when_it_stops() {
         std::thread::sleep(Duration::from_millis(300));
     }
     assert!(from_peers > 0, "no feature was computed by a workstation");
+
+    // How much the workstations help: twelve perforated plates (a few hundred faces each, none
+    // reading another) built here alone, then with both workstations. Each machine has one
+    // thread here, so what this one can't start at once goes out. (Printed, not asserted: the
+    // three share this computer's processors.)
+    let plates = |depth: f64| cadrs_core::samples::bench::perforated_plates(12, 12, depth);
+    let timed = |list: Vec<cadrs_core::document::Feature>| {
+        let t0 = Instant::now();
+        let b = rebuild::build(&list);
+        assert!(b.errors.is_empty(), "{:?}", b.errors);
+        assert_eq!(b.parts.len(), 12);
+        (t0.elapsed(), b.from_peers)
+    };
+    let both = vec![
+        first.world().resource::<Iroh>().addr().expect("online"),
+        second.world().resource::<Iroh>().addr().expect("online"),
+    ];
+    laptop.world().resource::<Compute>().set_peers(Vec::new());
+    let _ = timed(plates(4.0));
+    let (alone, _) = timed(plates(5.0));
+    laptop.world().resource::<Compute>().set_peers(both);
+    for _ in 0..3 {
+        first.update();
+        second.update();
+        laptop.update();
+    }
+    let _ = timed(plates(6.0));
+    let (shared, from) = timed(plates(7.0));
+    println!(
+        "[bench] twelve perforated plates: here alone {alone:.2?}, with two workstations \
+         {shared:.2?} ({from} of them from the workstations)"
+    );
     unsafe { std::env::remove_var("CADRS_COMPUTE_WHOLE") };
 
     // Turned off on the laptop: here, no peer named.

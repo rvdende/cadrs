@@ -1455,7 +1455,12 @@ pub(crate) fn lane_progress(ticket: u64, done: usize, total: usize) {
 
 /// A lane's parts so far of the rebuild `ticket`.
 pub(crate) fn keep_lane_partial(ticket: u64, parts: Vec<Part>) {
-    with_lane(ticket, |l| l.partial = Some(Arc::new(parts)));
+    // (The lane furthest on: what is shown never goes back as two lanes race.)
+    with_lane(ticket, |l| {
+        if l.partial.as_ref().is_none_or(|p| parts.len() >= p.len()) {
+            l.partial = Some(Arc::new(parts));
+        }
+    });
 }
 
 /// The rebuild `ticket` is done in every lane.
@@ -1832,7 +1837,13 @@ impl Rebuilder {
             && last.is_some()
             && !self.entries.contains_key(&key)
         {
-            let studio = features.first().map(|f| f.id);
+            // (The Part Studio's latest snapshot only for a session that has none of it: an edit
+            // in one that has goes on from what it has, reading nothing.)
+            let cold = !keys
+                .iter()
+                .flatten()
+                .any(|(k, _)| self.entries.contains_key(k));
+            let studio = features.first().map(|f| f.id).filter(|_| cold);
             let _ = catch_unwind(AssertUnwindSafe(|| self.restore_snapshot_key(key, studio)));
         }
         // The parts in `out.names` (a set: searching the list for each part after each feature

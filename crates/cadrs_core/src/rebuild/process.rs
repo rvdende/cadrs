@@ -95,9 +95,17 @@ fn write_msg<T: Serialize + ?Sized>(w: &mut impl Write, x: &T) -> io::Result<()>
 }
 
 fn read_msg<T: DeserializeOwned>(r: &mut impl Read) -> io::Result<T> {
+    read_msg_capped(r, u64::MAX)
+}
+
+/// [`read_msg`] of a message of at most `cap` bytes (one longer is refused unread).
+fn read_msg_capped<T: DeserializeOwned>(r: &mut impl Read, cap: u64) -> io::Result<T> {
     let mut len = [0u8; 8];
     r.read_exact(&mut len)?;
     let len = u64::from_le_bytes(len);
+    if len > cap {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "too long"));
+    }
     // Grown as the bytes come, not as the length says: another peer's kernel process could
     // name any length.
     let mut body = Vec::with_capacity(len.min(1 << 26) as usize);
@@ -534,7 +542,7 @@ impl ReceivedSolids {
         &mut self,
         b: &mut Build,
         solids: SentMeshes,
-        recent: &mut Recent,
+        recent: &Mutex<Recent>,
     ) -> Result<(), String> {
         use rayon::prelude::*;
         // The meshes sent whole, read side by side; then the copies, moved from their seeds side
@@ -546,10 +554,15 @@ impl ReceivedSolids {
                 _ => None,
             })
             .collect::<Result<_, _>>()?;
+        // (Read before the lock: another lane's reply isn't held up meanwhile.)
+        let mut recent = recent.lock().unwrap_or_else(|e| e.into_inner());
+        // Enough for the whole build twice over: which lane answers changes nothing drawn.
+        recent.cap = recent.cap.max(2 * solids.len());
         for (id, new) in whole {
             // A mesh equal to one of an earlier kernel process's keeps its pointer too.
             self.by_id.insert(id, recent.solid(&new));
         }
+        drop(recent);
         let copies: Vec<(u64, Arc<crate::solid::Solid>)> = solids
             .par_iter()
             .filter_map(|(id, m)| match m {
@@ -857,28 +870,44 @@ impl Conn {
 /// app tells what changed by pointer (a part's [`crate::solid::Solid`]) and by contents laid out
 /// in order (a `HashMap`'s order, which every map read anew changes), and the kernel thread's
 /// builds keep both for what didn't change (they are its cache's).
-#[derive(Default)]
 struct Recent {
     solids: std::collections::VecDeque<Arc<crate::solid::Solid>>,
     sheet_metal: std::collections::VecDeque<crate::sheetmetal::SheetMetalContext>,
     derived: std::collections::VecDeque<crate::derived::DerivedOutput>,
+    /// How many of each it keeps: [`RECENT`], or twice the largest build's meshes.
+    cap: usize,
+}
+
+impl Default for Recent {
+    fn default() -> Self {
+        Recent {
+            solids: Default::default(),
+            sheet_metal: Default::default(),
+            derived: Default::default(),
+            cap: RECENT,
+        }
+    }
 }
 
 /// The meshes and models of the builds lately received, shared by the lanes ([`run_lanes`]): a
 /// part built on another peer, then here, is the same `Arc` both times (else the app would draw
 /// every part again each time the other lane answers first).
-fn recent() -> std::sync::MutexGuard<'static, Recent> {
+fn recent() -> &'static Mutex<Recent> {
     static SHARED: OnceLock<Mutex<Recent>> = OnceLock::new();
-    let m = SHARED.get_or_init(Default::default);
-    m.lock().unwrap_or_else(|e| e.into_inner())
+    SHARED.get_or_init(Default::default)
 }
 
-/// How many of each [`Recent`] keeps.
+fn lock_recent() -> std::sync::MutexGuard<'static, Recent> {
+    recent().lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// How many of each [`Recent`] keeps, at least.
 const RECENT: usize = 512;
 
 /// The value in `recent` equal to `x` (made the newest), else `x` (kept).
 fn settle<T: PartialEq + Clone>(
     recent: &mut std::collections::VecDeque<T>,
+    cap: usize,
     x: &T,
     same_size: impl Fn(&T, &T) -> bool,
 ) -> T {
@@ -888,13 +917,13 @@ fn settle<T: PartialEq + Clone>(
         return r;
     }
     recent.push_front(x.clone());
-    recent.truncate(RECENT);
+    recent.truncate(cap);
     x.clone()
 }
 
 impl Recent {
     fn solid(&mut self, s: &Arc<crate::solid::Solid>) -> Arc<crate::solid::Solid> {
-        settle(&mut self.solids, s, |a, b| {
+        settle(&mut self.solids, self.cap, s, |a, b| {
             a.positions.len() == b.positions.len() && a.indices.len() == b.indices.len()
         })
     }
@@ -903,10 +932,12 @@ impl Recent {
     /// [`ReceivedSolids::restore`]'s).
     fn settle(&mut self, b: &mut Build) {
         for c in &mut b.sheet_metal {
-            *c = settle(&mut self.sheet_metal, c, |a, b| a.feature == b.feature);
+            *c = settle(&mut self.sheet_metal, self.cap, c, |a, b| {
+                a.feature == b.feature
+            });
         }
         for d in b.derived.values_mut() {
-            *d = settle(&mut self.derived, d, |a, b| a.parts == b.parts);
+            *d = settle(&mut self.derived, self.cap, d, |a, b| a.parts == b.parts);
         }
     }
 }
@@ -1077,7 +1108,7 @@ impl Remote {
                     Event::Computing(k) => computing = k,
                     Event::Partial(b, solids) => {
                         let mut b = Arc::unwrap_or_clone(b);
-                        match conn.solids.restore(&mut b, solids, &mut recent()) {
+                        match conn.solids.restore(&mut b, solids, recent()) {
                             Ok(()) => super::keep_lane_partial(ticket, b.parts),
                             Err(_) => conn.forget = true,
                         }
@@ -1171,18 +1202,13 @@ impl Remote {
 
     /// Why another peer's build isn't the one this machine would make, though both build
     /// geometry alike: a Derived feature failed there (its source may be in another of this
-    /// person's documents, which that peer hasn't), or its kernel failed as a whole (every part
-    /// feature failed alike). Other failures are the document's, and the same here.
+    /// person's documents, which that peer hasn't). Other failures are the document's, and the
+    /// same here. (Its kernel failing comes as no answer, [`Self::failed`].)
     fn rebuild_here_only(b: &Build, derived: &[crate::ids::FeatureId]) -> Option<&'static str> {
-        let derived = b.errors.iter().any(|(id, _)| derived.contains(id));
-        let whole = b.errors.len() > 1 && b.errors.iter().all(|(_, e)| *e == b.errors[0].1);
-        if derived {
-            Some(why::NOT_HERE)
-        } else if whole && b.parts.is_empty() {
-            Some(why::NO_KERNEL)
-        } else {
-            None
-        }
+        b.errors
+            .iter()
+            .any(|(id, _)| derived.contains(id))
+            .then_some(why::NOT_HERE)
     }
 
     fn rebuild_once(&mut self, features: Vec<Feature>, persist: bool) -> Result<Build, String> {
@@ -1207,7 +1233,7 @@ impl Remote {
                     let mut b = Arc::unwrap_or_clone(b);
                     let restored = match self.conn.as_mut() {
                         Some(c) => {
-                            let r = c.solids.restore(&mut b, solids, &mut recent());
+                            let r = c.solids.restore(&mut b, solids, recent());
                             c.forget |= r.is_err();
                             r
                         }
@@ -1218,16 +1244,13 @@ impl Remote {
                             asked_again = true;
                             continue;
                         }
-                        return Ok(Build::failed(features, &e));
+                        return self.failed(features, &e);
                     }
-                    recent().settle(&mut b);
+                    lock_recent().settle(&mut b);
                     return Ok(b);
                 }
                 Ok(_) => {
-                    return Ok(Build::failed(
-                        features,
-                        "The geometry kernel answered something else",
-                    ));
+                    return self.failed(features, "The geometry kernel answered something else");
                 }
                 // Ask again, without the feature it crashed on.
                 Err(Failure::Crashed {
@@ -1243,18 +1266,21 @@ impl Remote {
                     computing: None,
                     why,
                 }) => {
-                    return Ok(Build::failed(
-                        features,
-                        &format!("The geometry kernel stopped: {why}"),
-                    ));
+                    return self.failed(features, &format!("The geometry kernel stopped: {why}"));
                 }
                 Err(Failure::Unavailable(why)) => return Err(why),
             }
         }
-        Ok(Build::failed(
-            features,
-            "The geometry kernel crashed too many times",
-        ))
+        self.failed(features, "The geometry kernel crashed too many times")
+    }
+
+    /// A rebuild the kernel couldn't do (`why`): this machine's fails its features; another
+    /// peer's is no answer (the race takes this machine's).
+    fn failed(&self, features: &[Feature], why: &str) -> Result<Build, String> {
+        match self.place {
+            Place::Peer(_) => Err(why::NO_KERNEL.to_string()),
+            Place::Here(_) => Ok(Build::failed(features, why)),
+        }
     }
 
     /// Does `work`, stopping early once `stop` is set.
@@ -1441,8 +1467,15 @@ enum Work {
 type Deliver = Arc<dyn Fn(u64, Result<AheadDone, String>) + Send + Sync>;
 
 impl Work {
-    /// The same work for another lane (`None`: it is this machine's only).
+    /// The same work for another lane (`None`: it is this machine's only). An export or a
+    /// drawing view with a Derived feature stays here (its source may be in another of this
+    /// person's documents, and a peer's answer without it could look whole), and so does an
+    /// assembly's drawing view (every Part Studio of the assembly would go whole each time).
     fn again(&self) -> Option<Work> {
+        let derived = |f: &[Feature]| {
+            f.iter()
+                .any(|f| matches!(f.kind, crate::document::FeatureKind::Derived(_)))
+        };
         Some(match self {
             Work::Rebuild {
                 features,
@@ -1453,19 +1486,20 @@ impl Work {
                 ticket: *ticket,
                 persist: *persist,
             },
-            Work::Export { features, request } => Work::Export {
+            Work::Export { features, request } if !derived(features) => Work::Export {
                 features: features.clone(),
                 request: request.clone(),
             },
-            Work::Project { features, request } => Work::Project {
+            Work::Project { features, request } if !derived(features) => Work::Project {
                 features: features.clone(),
                 request: request.clone(),
             },
-            Work::ProjectAssembly { state, request } => Work::ProjectAssembly {
-                state: state.clone(),
-                request: request.clone(),
-            },
-            Work::Task { .. } | Work::Run(_) | Work::Ahead { .. } => return None,
+            Work::Export { .. }
+            | Work::Project { .. }
+            | Work::ProjectAssembly { .. }
+            | Work::Task { .. }
+            | Work::Run(_)
+            | Work::Ahead { .. } => return None,
         })
     }
 }
@@ -1501,10 +1535,93 @@ struct RaceState {
     ticket: Option<u64>,
     /// A peer had it too: where it was done is news ([`compute_status`]).
     raced: bool,
+    /// When it began, and its Part Studio ([`affinity`]): how long it took is kept ([`took`]).
+    started: Instant,
+    key: u128,
+}
+
+/// How long the last job about each Part Studio took ([`affinity`]'s key), for the time a peer
+/// has before this machine starts on it too ([`watch`]).
+static TOOK: Mutex<Option<HashMap<u128, Duration>>> = Mutex::new(None);
+
+fn took(key: u128) -> Option<Duration> {
+    TOOK.lock().ok()?.as_ref()?.get(&key).copied()
+}
+
+/// How long a peer has, alone, for a job about `key` before this machine starts on it too: a
+/// peer that is connected but stuck can't hold the work up for longer.
+fn deadline(key: u128) -> Duration {
+    Duration::from_secs(5) + took(key).unwrap_or_default() * 3
+}
+
+/// Starts each race's work here once its deadline passes without an answer
+/// ([`Race::start_here`]): one thread for them all.
+fn watch(race: &Arc<Race>, at: Instant) {
+    type Watched = (Instant, std::sync::Weak<Race>);
+    static WATCH: OnceLock<Mutex<mpsc::Sender<Watched>>> = OnceLock::new();
+    let tx = WATCH.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Watched>();
+        let _ = std::thread::Builder::new()
+            .name("cadrs-kernel-watch".into())
+            .spawn(move || {
+                let mut due: Vec<Watched> = Vec::new();
+                loop {
+                    let next = due.iter().map(|d| d.0).min();
+                    let got = match next {
+                        Some(at) => rx.recv_timeout(at.saturating_duration_since(Instant::now())),
+                        None => rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+                    };
+                    match got {
+                        Ok(w) => due.push(w),
+                        Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                        Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    }
+                    let now = Instant::now();
+                    due.retain(|(at, race)| {
+                        if *at > now {
+                            return true;
+                        }
+                        if let Some(race) = race.upgrade() {
+                            race.start_here();
+                        }
+                        false
+                    });
+                }
+            });
+        Mutex::new(tx)
+    });
+    if let Ok(tx) = tx.lock() {
+        let _ = tx.send((at, Arc::downgrade(race)));
+    }
 }
 
 impl Race {
     /// The answer of the lane on `peer` (`None`: here).
+    /// The work this machine left to the peer, here after all (it couldn't, or took too long:
+    /// both go on, and the first good answer is taken).
+    fn start_here(self: &Arc<Self>) {
+        let Ok(mut s) = self.state.lock() else {
+            return;
+        };
+        if s.deliver.is_none() {
+            return;
+        }
+        let Some((here, work)) = s.fallback.take() else {
+            return;
+        };
+        s.waiting += 1;
+        drop(s);
+        let r = self.clone();
+        let job = LaneJob {
+            work,
+            stop: self.stop.clone(),
+            answer: Box::new(move |a| r.answer(None, a)),
+        };
+        if let Err(e) = here.send(job) {
+            (e.0.answer)(Answer::Skipped);
+        }
+    }
+
     fn answer(self: &Arc<Self>, peer: Option<&str>, answer: Answer) {
         let Ok(mut s) = self.state.lock() else {
             return;
@@ -1515,13 +1632,23 @@ impl Race {
         }
         // A peer's stopped rebuild is no answer: here goes on. (Nor is one it built without
         // what only this machine has, [`Remote::rebuild_here_only`]: that comes Unavailable.)
+        // A peer's export or drawing view that failed isn't one either: here's is waited for.
         let good = match &answer {
             Answer::Unavailable(_) | Answer::Skipped => false,
             Answer::Built(b) => peer.is_none() || !b.stopped,
-            _ => true,
+            Answer::Exported(r) => peer.is_none() || r.is_ok(),
+            Answer::Projected(r) => peer.is_none() || r.is_ok(),
+            Answer::TaskDone(_) => true,
         };
         if good && let Some(deliver) = s.deliver.take() {
             self.stop.store(true, Ordering::Relaxed);
+            if let Ok(mut t) = TOOK.lock() {
+                let t = t.get_or_insert_with(HashMap::new);
+                if t.len() > 4096 {
+                    t.clear();
+                }
+                t.insert(s.key, s.started.elapsed());
+            }
             if s.raced {
                 set_status(match (peer, s.unavailable.take()) {
                     (Some(peer), _) => ComputeStatus::Elsewhere {
@@ -1536,21 +1663,10 @@ impl Race {
             }
             drop(s);
             deliver(answer);
-        } else if s.deliver.is_some()
-            && let Some((here, work)) = s.fallback.take()
-        {
+        } else if s.deliver.is_some() && s.fallback.is_some() {
             // The peer couldn't: here after all.
-            s.waiting += 1;
             drop(s);
-            let r = self.clone();
-            let job = LaneJob {
-                work,
-                stop: self.stop.clone(),
-                answer: Box::new(move |a| r.answer(None, a)),
-            };
-            if let Err(e) = here.send(job) {
-                (e.0.answer)(Answer::Skipped);
-            }
+            self.start_here();
         } else if s.waiting == 0 {
             // (Nobody had an answer: the reply is dropped, as a skipped job's was.)
             s.deliver = None;
@@ -1636,11 +1752,15 @@ fn spawn_lane(place: Place) -> Lane {
     Lane { tx, peer, up }
 }
 
-/// Where a job about `key` goes: its home, of this machine (`me`, its cadrs ID) and the peers
-/// reached ([`Lane::up`]), by rendezvous hashing: the same on every machine that lists the same
-/// peers, so a Part Studio is always computed by the same one, whose cache knows it, and two
-/// machines listing each other each keep the Part Studios whose home they are. `None`: here.
-fn pinned<'a>(key: u128, peers: &'a [Lane], me: Option<&str>) -> Option<&'a Lane> {
+/// Where a job about `key` goes besides here: its home, of the peers reached ([`Lane::up`]),
+/// by rendezvous hashing: the same on every machine that lists the same peers, so a Part
+/// Studio is always computed by the same one, whose kernel process for this machine keeps it,
+/// and whose snapshots serve every editor. `None`: no peer reached.
+///
+/// (This machine is never the home: two coworkers who list each other each ask the other for
+/// every Part Studio and race their own, so the one each is editing comes from whichever
+/// machine has it ready first.)
+fn pinned(key: u128, peers: &[Lane]) -> Option<&Lane> {
     let weight = |name: &str| {
         use std::hash::{Hash, Hasher};
         // (A fixed hash, the same on every machine.)
@@ -1649,21 +1769,18 @@ fn pinned<'a>(key: u128, peers: &'a [Lane], me: Option<&str>) -> Option<&'a Lane
         Some(name).hash(&mut h);
         h.finish()
     };
-    let best = peers
+    peers
         .iter()
         .filter(|l| l.up.worth_trying())
         .filter_map(|l| Some((weight(&l.peer.as_ref()?.0), l)))
-        .max_by_key(|(w, _)| *w)?;
-    match me {
-        Some(me) if weight(me) > best.0 => None,
-        _ => Some(best.1),
-    }
+        .max_by_key(|(w, _)| *w)
+        .map(|(_, l)| l)
 }
 
 /// The peer that is home to the Part Studio of `features` (its cadrs ID) while every peer
-/// listed is reached, as [`run_lanes`] chooses it; `None`: this machine, or no peer listed.
+/// listed is reached, as [`run_lanes`] chooses it; `None`: no peer listed.
 pub fn home_of(features: &[Feature]) -> Option<String> {
-    let (listed, me) = ELSEWHERE.lock().map(|e| (e.0.clone(), e.2.clone())).ok()?;
+    let listed = ELSEWHERE.lock().map(|e| e.0.clone()).ok()?;
     let lanes: Vec<Lane> = listed
         .into_iter()
         .map(|e| Lane {
@@ -1672,7 +1789,7 @@ pub fn home_of(features: &[Feature]) -> Option<String> {
             up: Arc::default(),
         })
         .collect();
-    pinned(affinity(features), &lanes, me.as_deref()).and_then(|l| Some(l.peer.clone()?.0))
+    pinned(affinity(features), &lanes).and_then(|l| Some(l.peer.clone()?.0))
 }
 
 /// FNV-1a: a hash that is the same on every machine and every run (std's isn't promised to be).
@@ -1859,17 +1976,17 @@ fn run_lanes(rx: mpsc::Receiver<Job>, launch: Launch) {
         // (`CADRS_COMPUTE_WHOLE=0`: whole jobs stay here, only features go out, to compare.)
         let whole = std::env::var("CADRS_COMPUTE_WHOLE").map_or(true, |v| v != "0");
         probe_ahead_lanes();
-        let me = ELSEWHERE.lock().ok().and_then(|e| e.2.clone());
         let peer = work
             .again()
             .filter(|_| whole)
-            .and_then(|again| pinned(key, &peers, me.as_deref()).map(|lane| (lane, again)));
+            .and_then(|again| pinned(key, &peers).map(|lane| (lane, again)));
         let here_too = peer.is_none() || HERE_TOO.load(Ordering::Relaxed);
         let (work, fallback) = if here_too {
             (Some(work), None)
         } else {
             (None, Some((here.tx.clone(), work)))
         };
+        let watched = fallback.is_some();
         let race = Arc::new(Race {
             state: Mutex::new(RaceState {
                 deliver: Some(deliver),
@@ -1878,9 +1995,15 @@ fn run_lanes(rx: mpsc::Receiver<Job>, launch: Launch) {
                 unavailable: None,
                 ticket,
                 raced: peer.is_some(),
+                started: Instant::now(),
+                key,
             }),
             stop: stop.clone(),
         });
+        // Left to the peer: this machine starts too if it hasn't answered in time.
+        if watched {
+            watch(&race, Instant::now() + deadline(key));
+        }
         if let Some((lane, again)) = peer {
             let (r, name) = (race.clone(), lane.peer.as_ref().map(|p| p.0.clone()));
             let sent = lane.tx.send(LaneJob {
@@ -2116,19 +2239,15 @@ struct Elsewhere {
     generation: u64,
 }
 
-/// The peers listed, which call of [`compute_elsewhere`] listed them, and this machine's cadrs
-/// ID.
-#[allow(clippy::type_complexity)]
-static ELSEWHERE: Mutex<(Vec<Elsewhere>, u64, Option<String>)> = Mutex::new((Vec::new(), 0, None));
+/// The peers listed, and which call of [`compute_elsewhere`] listed them.
+static ELSEWHERE: Mutex<(Vec<Elsewhere>, u64)> = Mutex::new((Vec::new(), 0));
 
 /// Kernel work goes to other peers from the next job on, each reached through its `connect`
 /// and named by its cadrs ID, while they answer; none: all of it here again. Connections to
-/// peers no longer listed end. `me`: this machine's cadrs ID, which is home to some Part
-/// Studios too ([`home_of`]); `None`: only the peers are.
-pub fn compute_elsewhere(to: Vec<(Connect, String)>, me: Option<String>) {
+/// peers no longer listed end.
+pub fn compute_elsewhere(to: Vec<(Connect, String)>) {
     if let Ok(mut e) = ELSEWHERE.lock() {
         e.1 += 1;
-        e.2 = me;
         let generation = e.1;
         e.0 = to
             .into_iter()
@@ -2234,6 +2353,17 @@ pub const MAX_SERVED: usize = 12;
 
 /// The most bytes of files another peer's requests may bring a kernel process.
 const MAX_PEER_BLOBS: usize = 1 << 31;
+
+/// The longest request another peer may send (a feature list with its files, a batch of
+/// features with their parts).
+const MAX_PEER_MESSAGE: u64 = 1 << 30;
+
+/// What a kernel process for another peer answers a request it doesn't take.
+const NOT_FOR_PEERS: &str = "not done for other peers";
+
+/// How long a kernel process for another peer waits for its next request before it ends (the
+/// peer starts another when it needs one).
+const SERVED_IDLE: Duration = Duration::from_secs(15 * 60);
 
 /// The bytes of a refusal, as [`serve`] would send it: for a peer refused before a kernel
 /// process is thought of (too many of its kernel processes already).
@@ -2385,7 +2515,7 @@ pub fn serve(client: TcpStream, refused: Option<String>) -> io::Result<()> {
         client.set_nodelay(true)?;
         Ok((client.try_clone()?, kernel.try_clone()?))
     })();
-    let (mut from_client, mut to_kernel) = match streams {
+    let (from_client, to_kernel) = match streams {
         Ok(s) => s,
         Err(e) => {
             // No process left behind: it ends with the peer it was for.
@@ -2394,17 +2524,49 @@ pub fn serve(client: TcpStream, refused: Option<String>) -> io::Result<()> {
             return Err(e);
         }
     };
-    let up = std::thread::spawn(move || {
-        let _ = io::copy(&mut from_client, &mut to_kernel);
-        let _ = to_kernel.shutdown(std::net::Shutdown::Both);
-    });
-    let (mut from_kernel, mut to_client) = (kernel, client);
-    let _ = io::copy(&mut from_kernel, &mut to_client);
-    let _ = to_client.shutdown(std::net::Shutdown::Both);
+    // Both ways until either ends, or nothing has crossed for [`SERVED_IDLE`].
+    let last = Arc::new(Mutex::new(Instant::now()));
+    let up_last = last.clone();
+    let up = std::thread::spawn(move || relay(from_client, to_kernel, &up_last));
+    relay(kernel, client, &last);
     let _ = up.join();
     let _ = child.kill();
     let _ = child.wait();
     Ok(())
+}
+
+/// Copies `from` to `to` until `from` ends, or nothing has crossed either way (`last`) for
+/// [`SERVED_IDLE`]; then ends `to`.
+fn relay(mut from: TcpStream, mut to: TcpStream, last: &Mutex<Instant>) {
+    let mut buf = vec![0u8; 64 * 1024];
+    let _ = from.set_read_timeout(Some(Duration::from_secs(30)));
+    loop {
+        match from.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                if to.write_all(&buf[..n]).is_err() {
+                    break;
+                }
+                if let Ok(mut l) = last.lock() {
+                    *l = Instant::now();
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                if last.lock().is_ok_and(|l| l.elapsed() > SERVED_IDLE) {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    let _ = to.shutdown(std::net::Shutdown::Both);
+    let _ = from.shutdown(std::net::Shutdown::Both);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2579,7 +2741,13 @@ pub fn main(args: &[String]) -> i32 {
         .name("cadrs-kernel-requests".into())
         .spawn(move || {
             let mut reader = BufReader::new(read);
-            while let Ok(request) = read_msg::<Request>(&mut reader) {
+            // (Another peer's requests are bounded: [`MAX_PEER_MESSAGE`].)
+            let cap = if std::env::var_os(SERVED_ENV).is_some() {
+                MAX_PEER_MESSAGE
+            } else {
+                u64::MAX
+            };
+            while let Ok(request) = read_msg_capped::<Request>(&mut reader, cap) {
                 if let Request::Offloaded { id, done } = request {
                     offloaded(id, done);
                     continue;
@@ -2621,6 +2789,7 @@ pub fn main(args: &[String]) -> i32 {
     // The bodies another peer sent it ([`Body`]), and the bytes of its files.
     let mut bodies = KnownBodies::default();
     let mut blob_bytes = 0usize;
+    let served = std::env::var_os(SERVED_ENV).is_some();
     let send = |e: &Event| -> bool {
         writer
             .lock()
@@ -2629,6 +2798,23 @@ pub fn main(args: &[String]) -> i32 {
     loop {
         let Ok(request) = queued.recv() else {
             return 0;
+        };
+        // What another peer never asks for (this machine's named tasks read its files; an
+        // assembly's drawing view is done where it is asked for): refused.
+        let request = match request {
+            Request::Task { .. } if served => {
+                if !send(&Event::TaskDone(Err(NOT_FOR_PEERS.into()))) {
+                    return 1;
+                }
+                continue;
+            }
+            Request::ProjectAssembly { .. } if served => {
+                if !send(&Event::Projected(Err(NOT_FOR_PEERS.into()))) {
+                    return 1;
+                }
+                continue;
+            }
+            r => r,
         };
         let reply = match request {
             Request::Configure {
@@ -2892,6 +3078,8 @@ pub(super) mod tests_offload {
 struct ServedStore {
     served: crate::blob_store::DiskStore,
     own: crate::blob_store::DiskStore,
+    /// Snapshots written since it was last pruned.
+    written: std::sync::atomic::AtomicUsize,
 }
 
 #[cfg(feature = "brep")]
@@ -2900,14 +3088,23 @@ impl ServedStore {
     const DIR: &str = "served";
 
     fn new(own: PathBuf) -> ServedStore {
-        let served = crate::blob_store::DiskStore::new(own.join(Self::DIR));
-        // (What peers left a week ago, or past 2 GiB, goes.)
-        served.prune(Duration::from_secs(7 * 24 * 3600), 2 << 30);
-        ServedStore {
-            served,
+        let store = ServedStore {
+            served: crate::blob_store::DiskStore::new(own.join(Self::DIR)),
             own: crate::blob_store::DiskStore::new(own),
-        }
+            written: Default::default(),
+        };
+        store.prune();
+        store
     }
+
+    /// What peers left a week ago, or past 2 GiB, goes (when it starts, and every
+    /// [`Self::PRUNE_EVERY`] snapshots written).
+    fn prune(&self) {
+        self.served
+            .prune(Duration::from_secs(7 * 24 * 3600), 2 << 30);
+    }
+
+    const PRUNE_EVERY: usize = 32;
 }
 
 #[cfg(feature = "brep")]
@@ -2918,6 +3115,10 @@ impl crate::blob_store::BlobStore for ServedStore {
 
     fn put(&self, key: &crate::blob_store::BlobKey, bytes: &[u8]) {
         self.served.put(key, bytes);
+        let n = self.written.fetch_add(1, Ordering::Relaxed) + 1;
+        if n.is_multiple_of(Self::PRUNE_EVERY) {
+            self.prune();
+        }
     }
 }
 
@@ -3045,9 +3246,56 @@ mod tests {
         ));
     }
 
-    /// Each Part Studio has one home among this machine (when it computes for others too) and
-    /// the peers reached: the same on every machine listing the same ones, whichever lists it.
-    /// A peer not reached is home to none until it is tried again.
+    /// Left to a peer (*Also compute here* off): a failed export from it isn't the answer, and a
+    /// peer that hasn't answered by the deadline has this machine start too.
+    #[test]
+    fn a_peer_that_fails_or_is_stuck_leaves_the_work_here() {
+        let race = |key: u128| {
+            let (here, jobs) = mpsc::channel::<LaneJob>();
+            let (got, answers) = mpsc::channel::<Answer>();
+            // (What the work is doesn't matter here: it goes to the lane as it is.)
+            let work = Work::Run(Box::new(|_| {}));
+            let race = Arc::new(Race {
+                state: Mutex::new(RaceState {
+                    deliver: Some(Box::new(move |a| {
+                        let _ = got.send(a);
+                    })),
+                    fallback: Some((here, work)),
+                    waiting: 1,
+                    unavailable: None,
+                    ticket: None,
+                    raced: false,
+                    started: Instant::now(),
+                    key,
+                }),
+                stop: Arc::default(),
+            });
+            (race, jobs, answers)
+        };
+        // A failed export from the peer: done here, and here's is the answer.
+        let (r, jobs, answers) = race(1);
+        r.answer(Some("peer"), Answer::Exported(Err("no".into())));
+        let job = jobs.try_recv().expect("the export started here");
+        assert!(answers.try_recv().is_err(), "the peer's failure was taken");
+        (job.answer)(Answer::Exported(Ok(Vec::new())));
+        assert!(matches!(answers.try_recv(), Ok(Answer::Exported(Ok(_)))));
+        // A peer that doesn't answer: started here at the deadline, and the peer's answer
+        // still counts if it comes first.
+        let (r, jobs, answers) = race(2);
+        watch(&r, Instant::now() + Duration::from_millis(50));
+        let job = jobs
+            .recv_timeout(Duration::from_secs(5))
+            .expect("started here at the deadline");
+        r.answer(Some("peer"), Answer::Exported(Ok(Vec::new())));
+        assert!(matches!(answers.try_recv(), Ok(Answer::Exported(Ok(_)))));
+        assert!(r.stop.load(Ordering::Relaxed), "here wasn't told to stop");
+        drop(job);
+        assert_eq!(deadline(3), Duration::from_secs(5));
+    }
+
+    /// Each Part Studio has one home among the peers reached: the same on every machine
+    /// listing the same ones, whatever their order, and spread over them. A peer not reached is
+    /// home to none until it is tried again.
     #[test]
     fn a_part_studio_has_one_home() {
         let lane = |name: &str| Lane {
@@ -3055,85 +3303,24 @@ mod tests {
             peer: Some((name.to_string(), 0)),
             up: Arc::default(),
         };
+        let name = |l: Option<&Lane>| l.map(|l| l.peer.clone().unwrap().0);
         let (a, b) = ("peer-a", "peer-b");
-        let homes = |me: &str, other: &str, key: u128| {
-            pinned(key, &[lane(other)], Some(me))
-                .map(|l| l.peer.clone().unwrap().0)
-                .unwrap_or_else(|| me.to_string())
-        };
+        let (ab, ba) = ([lane(a), lane(b)], [lane(b), lane(a)]);
         let mut at = [0, 0];
         for key in 0..64u128 {
-            // A lists B, B lists A: both agree.
-            let home = homes(a, b, key);
-            assert_eq!(home, homes(b, a, key), "key {key}");
-            at[usize::from(home == b)] += 1;
+            let home = name(pinned(key, &ab));
+            assert_eq!(home, name(pinned(key, &ba)), "key {key}");
+            at[usize::from(home.as_deref() == Some(b))] += 1;
         }
         assert!(at[0] > 8 && at[1] > 8, "{at:?}");
-        // Not providing: always a peer.
-        assert!(pinned(1, &[lane(a)], None).is_some());
-        // A peer down: not chosen (here instead, or another).
-        let lanes = [lane(a), lane(b)];
+        // A peer down: not chosen (the other instead, then none).
         let key = (0..64u128)
-            .find(|k| pinned(*k, &lanes, None).unwrap().peer.as_ref().unwrap().0 == a)
+            .find(|k| name(pinned(*k, &ab)).as_deref() == Some(a))
             .unwrap();
-        lanes[0].up.set(false);
-        assert_eq!(
-            pinned(key, &lanes, None).unwrap().peer.as_ref().unwrap().0,
-            b
-        );
-        lanes[1].up.set(false);
-        assert!(pinned(key, &lanes, None).is_none());
-    }
-
-    /// A body goes to a peer once per connection: again it is its hash, which the peer's
-    /// kernel process reads back from those it keeps; one it doesn't have is said so.
-    #[test]
-    fn bodies_sent_before_go_as_hashes() {
-        let body = vec![7u8; 4096];
-        let other = vec![9u8; 100];
-        let job = |bodies: Vec<Vec<u8>>| AheadJob::new(1, b"head".to_vec(), bodies);
-        let request = |jobs| Request::Ahead {
-            features: Features::of(Vec::new()),
-            jobs,
-        };
-        let (mut sent, mut bodies) = (HashMap::new(), HashSet::new());
-        let first = request(vec![
-            job(vec![body.clone()]),
-            job(vec![body.clone(), other.clone()]),
-        ])
-        .shrunk(&mut sent, &mut bodies)
-        .unwrap();
-        let Request::Ahead { jobs, .. } = &first else {
-            unreachable!()
-        };
-        // Within one request too: the second job names the first's body.
-        assert!(matches!(jobs[0].bodies[0], Body::Whole(_)));
-        assert!(matches!(
-            jobs[1].bodies[..],
-            [Body::Known(_), Body::Whole(_)]
-        ));
-        let again = request(vec![job(vec![other.clone(), body.clone()])])
-            .shrunk(&mut sent, &mut bodies)
-            .unwrap();
-        let Request::Ahead { jobs: later, .. } = decode(&encode(&again).unwrap()).unwrap() else {
-            unreachable!()
-        };
-        assert!(matches!(
-            later[0].bodies[..],
-            [Body::Known(_), Body::Known(_)]
-        ));
-        assert!(encode(&again).unwrap().len() < 200);
-
-        let mut known = KnownBodies::default();
-        let Request::Ahead { jobs, .. } = first else {
-            unreachable!()
-        };
-        assert_eq!(known.take(jobs).unwrap().len(), 2);
-        let whole = known.take(later.clone()).unwrap();
-        let expected = super::super::persist::join_bodies(b"head", &[other, body]);
-        assert_eq!(whole[0].2, expected);
-        // A kernel process that never had them: all of it again.
-        assert!(KnownBodies::default().take(later).is_none());
+        ab[0].up.set(false);
+        assert_eq!(name(pinned(key, &ab)).as_deref(), Some(b));
+        ab[1].up.set(false);
+        assert!(pinned(key, &ab).is_none());
     }
 
     /// A list sent again goes as references to what the kernel process has; an edit sends the
@@ -3258,7 +3445,7 @@ mod tests {
         let meshes: SentMeshes = decode(&encode(&meshes).unwrap()).unwrap();
         let mut received = ReceivedSolids::default();
         received
-            .restore(&mut back, meshes, &mut Recent::default())
+            .restore(&mut back, meshes, &Mutex::new(Recent::default()))
             .unwrap();
         assert!(back == build, "the copy changed on the way");
         // The copy is its seed's again (one mesh for both), not a mesh of its own.
@@ -3275,11 +3462,11 @@ mod tests {
             decode(&encode(&SentSolids::default().strip(&build).0).unwrap()).unwrap();
         let all = SentSolids::default().strip(&build).1;
         twice
-            .restore(&mut first, all, &mut Recent::default())
+            .restore(&mut first, all, &Mutex::new(Recent::default()))
             .unwrap();
         let mut second: Build = decode(&encode(&stripped).unwrap()).unwrap();
         twice
-            .restore(&mut second, again, &mut Recent::default())
+            .restore(&mut second, again, &Mutex::new(Recent::default()))
             .unwrap();
         assert!(Arc::ptr_eq(
             first.parts[0].solid.as_arc(),
@@ -3304,7 +3491,7 @@ mod tests {
         let mut back: Build = decode(&encode(&stripped).unwrap()).unwrap();
         let meshes: SentMeshes = decode(&encode(&meshes).unwrap()).unwrap();
         ReceivedSolids::default()
-            .restore(&mut back, meshes, &mut Recent::default())
+            .restore(&mut back, meshes, &Mutex::new(Recent::default()))
             .unwrap();
         assert!(back == build, "the picture changed on the way");
     }
@@ -3321,14 +3508,14 @@ mod tests {
         let (stripped, meshes) = sent.strip(&build);
         assert!(meshes.iter().all(|(_, m)| matches!(m, SentMesh::Before)));
         let mut back = stripped.clone();
-        let lost = received.restore(&mut back, meshes, &mut Recent::default());
+        let lost = received.restore(&mut back, meshes, &Mutex::new(Recent::default()));
         assert!(lost.unwrap_err().contains("unknown mesh"));
         sent.forget();
         let (stripped, meshes) = sent.strip(&build);
         assert!(meshes.iter().all(|(_, m)| !matches!(m, SentMesh::Before)));
         let mut back = stripped;
         received
-            .restore(&mut back, meshes, &mut Recent::default())
+            .restore(&mut back, meshes, &Mutex::new(Recent::default()))
             .unwrap();
         assert!(back == build);
     }

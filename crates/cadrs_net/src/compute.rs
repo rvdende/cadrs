@@ -94,8 +94,6 @@ struct Inner {
     served: Mutex<Vec<Connection>>,
     /// How many kernel processes each peer has here ([`STREAMS_PER_PEER`]).
     streams: Mutex<std::collections::HashMap<EndpointId, usize>>,
-    /// This node, when it is home to Part Studios too ([`Compute::set_me`]).
-    me: Mutex<Option<EndpointId>>,
     /// The peers asked to compute, in order.
     peers: Mutex<Vec<Peer>>,
     /// The network's runtime, for the streams the kernel opens from its own thread.
@@ -126,19 +124,6 @@ impl Compute {
                 None => true,
             });
         }
-    }
-
-    /// This node is home to some Part Studios too (`Some`: its ID, when it computes for others
-    /// as well), or only the peers asked are (`None`). Two coworkers who each compute for the
-    /// other then split the Part Studios between them, each built where it is edited most.
-    pub fn set_me(&self, me: Option<EndpointId>) {
-        if let Ok(mut m) = self.0.me.lock() {
-            if *m == me {
-                return;
-            }
-            *m = me;
-        }
-        self.tell_kernel();
     }
 
     /// The peers to ask, or none: the kernel works here only. Each Part Studio goes to one of
@@ -184,18 +169,10 @@ impl Compute {
             .lock()
             .map(|p| p.iter().map(|p| p.addr.id).collect())
             .unwrap_or_default();
-        let me = self
-            .0
-            .me
-            .lock()
-            .ok()
-            .and_then(|m| *m)
-            .map(|m| m.to_string());
         process::compute_elsewhere(
             ids.into_iter()
                 .map(|id| (connector(self.0.clone(), id), id.to_string()))
                 .collect(),
-            me,
         );
     }
 

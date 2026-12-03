@@ -109,9 +109,30 @@ impl ForkView<'_> {
         })
     }
 
-    /// `input` as a blob for another peer: what comes before its bodies, and its bodies.
+    /// `input` as a blob for another peer: what comes before its bodies, and its bodies. The
+    /// meshes of parts with a body stay here: computing reads the bodies, the parts it changes
+    /// come back with new meshes, and those it leaves are taken from `input` here
+    /// ([`Self::take_offloaded`]).
     pub(super) fn ahead_blob(&self, input: &State) -> Result<(Vec<u8>, Vec<Vec<u8>>), String> {
-        let blob = write_outputs(self.kernel, &[(0, 0, &bare(Arc::new(input.clone())))])?;
+        let parts = input
+            .parts
+            .iter()
+            .map(|p| match p.body {
+                Some(_) => PartState {
+                    part: Arc::new(Part {
+                        solid: Default::default(),
+                        ..(*p.part).clone()
+                    }),
+                    ..p.clone()
+                },
+                None => p.clone(),
+            })
+            .collect();
+        let bare_input = State {
+            parts,
+            ..input.clone()
+        };
+        let blob = write_outputs(self.kernel, &[(0, 0, &bare(Arc::new(bare_input)))])?;
         split_bodies(&blob)
     }
 

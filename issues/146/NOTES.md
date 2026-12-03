@@ -14,10 +14,12 @@
 3. **The way.** The kernel already runs in a process of its own with a message protocol. That
    protocol now also runs over an iroh connection to another peer's kernel process, so nearly
    everything the app does with its kernel can happen elsewhere unchanged. On top of that:
-   - lanes: each Part Studio has one home among the providers reached and, for a machine that
-     provides too, itself (rendezvous hashing, the same on every editor's machine); with *Also
-     compute here* it is raced with this machine, so a quick edit isn't held up by the network;
-     a provider not reached is skipped until it answers again;
+   - lanes: each Part Studio has one home among the providers reached (rendezvous hashing, the
+     same on every editor's machine); with *Also compute here* it is raced with this machine, so
+     a quick edit isn't held up by the network; without it, this machine starts too when the
+     home hasn't answered by a deadline; a provider not reached is skipped until it answers
+     again. Two coworkers who list each other each ask the other for every Part Studio and race
+     their own: the one a coworker edits comes from their machine, which has it ready;
    - the shared cache: a provider's kernel processes for others share a snapshot store of
      their own (apart from the provider's own, which they only read), and a request restores
      the Part Studio's latest one (a second editor's request is answered from the first's);
@@ -39,16 +41,21 @@
   provider's whole rebuilds (same build, so the same geometry): the docs say to list only
   computers you trust.
 - **Correctness.** A feature computed ahead elsewhere is checked by `ahead_valid` like a local
-  one; an answer that isn't valid any more is recomputed here. A provider's whole rebuild is
-  refused when it failed for want of what only this machine has (a Derived feature, a kernel
-  failing whole), and this machine's is used.
+  one; an answer that isn't valid any more is recomputed here. A provider's rebuild is refused
+  when a Derived feature failed there (its source may be another of this person's documents),
+  and a failed export or drawing view, or its kernel failing, is no answer: this machine's is
+  used. Exports and drawing views with a Derived feature, and assemblies' drawing views, stay
+  here. The geometry fingerprint names the target (Linux and Windows builds made on one host
+  don't pass for each other).
 - **Speed.** Racing means the first answer wins: quick edits are done locally, heavy ones and
   ones a provider has built before come from there. A batch sends out only what this machine's
   threads can't start, and never waits: an answer not in when a thread reaches its feature is
   computed here. Features shorter than twice the measured round trip stay here; the trip is
   measured from every answer, late ones too. A provider's second lane keeps feature batches
   flowing while its first lane races a whole rebuild. Kernel processes for others run at a
-  lower priority (`nice`), so a coworker's own editing stays first on their machine.
+  lower priority (`nice`, Unix), so a coworker's own editing stays first on their machine.
+  Features sent out go without the meshes of the parts they read. An edit restores the
+  Part Studio's latest snapshot only into a session that has nothing of it.
 
 ## Limits, on purpose
 
@@ -57,10 +64,29 @@
   and not in Part Studios with derived parts or sheet metal (their state is large and rarely
   worth the trip). Everything else goes whole.
 - Named kernel tasks (a feature's stage, display levels, section caps, CAM models, interference
-  checks, imports and file exports) run here: each is quick next to a rebuild, or reads this
-  machine's files.
+  checks, imports and file exports) run here: each reads this machine's session or files. When
+  a provider's rebuild was used, the first of them rebuilds the Part Studio here.
+- Feature batches cover blind extrudes only (`ahead_ok`); booleans, patterns, fillets and
+  shells go with their whole rebuild. Splitting those needs `ahead_valid` to know what each
+  reads, a kernel change of its own (#146's next step).
+- Each requester has kernel processes of its own on a provider; they share its snapshots, not
+  a session. Two editors asking for the same edit at once compute it twice there.
 - A Stop reaches rebuilds and projections, so a lane that lost a race stops; an export has
   no stop in the kernel and runs to its end (a STEP export is rarely raced long).
+
+## How much faster
+
+The network test builds twelve perforated plates (a 120 mm square with 144 holes each, none
+reading another) on a laptop and two workstations, each given one thread, on one 12-thread
+machine over local iroh:
+
+| | Time |
+| --- | --- |
+| Here alone | 6.44 s |
+| With two workstations (7 of 12 plates computed there) | 3.19 s |
+
+Each machine has one thread, so this shows the work spreading, not a faster machine. A real
+workstation with more cores than the laptop gains more.
 
 ## How it was tested
 

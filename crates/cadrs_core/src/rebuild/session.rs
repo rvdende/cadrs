@@ -132,8 +132,8 @@ impl Rebuilder {
     }
 
     /// [`Self::restore_snapshot`] of features whose [`final_key`] is `final_key` (not cached in
-    /// this session), the first of them `studio`: their own snapshot, or else the latest of
-    /// their Part Studio.
+    /// this session): their own snapshot, or else (`studio` given, their first feature: the
+    /// session has nothing of that Part Studio) the latest of their Part Studio.
     pub(super) fn restore_snapshot_key(
         &mut self,
         final_key: u64,
