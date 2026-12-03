@@ -206,3 +206,87 @@ What the shared part called in it, and what it calls now:
 `tests/social_flow.rs` and `tests/credits_flow.rs` drive the area's plugins directly, so they
 moved to `crates/cadrs_app_social/tests`, and the modules they use are public there.
 `cadrs_app` no longer needs `cadrs_credits`, nor the phone's crates and tokio for its tests.
+
+## Piece 5: measured again, and what is decided
+
+### The three last areas that stand apart
+
+Picked as piece 4's measurements said: of what is left in `cadrs_app`, the only groups of
+modules used by fewer than 15 of the rest are the Simulation panel (`simulation_ui`, 2.6k
+lines; used by `document`, `script`, `side_panel` and the assembly's triad), the Render Studio
+(`render_ui`, 2.0k; `document`, `script`, `tab_folders`, `viewport`, the assembly's list) and the
+Variable Studio (`variable_studio_ui`, 3.0k; `document`, `script`, `linked`, `viewport`). Each is
+a crate of its own now, so an edit in one rebuilds it and the link. What the shared part read
+or called in them, and what it does now:
+
+| the shared part's | read or called | now |
+|---|---|---|
+| `document` (the tab's toolbar and panel) | `render_ui::render_toolbar`, `render_panel`, `variable_studio_ui::toolbar` | `areas::TabArea` (the Variable Studio's with no panel: its table fills the tab) |
+| `assembly::list` (the panel's width) | `render_ui::PANEL_W` | the Render Studio's `TabPanel::width`, as the CAM Studio's already was |
+| `document`, `tab_folders` (Create Render Studio) | `render_ui::default_source` | `render_area::default_source` (it only reads the document) |
+| `document` (the Instances list's Loads rows), `assembly::triad` (no triad while a load is picked) | `simulation_ui::LoadsHeader`, `LoadRows`, `LoadSession` | moved down to `simulation_area` (markers and state, no behaviour; the area fills and keeps them) |
+| `linked` (the Insert Variable Studio dialog's document browser) | `variable_studio_ui::InsertSession` | moved down to `variable_studio_area` (state) |
+| `script` (`sim-hold`, `render-hold`, `variable-studio …`) | the three modules | `areas::Steps` |
+
+With the areas' items private, `SimResult::seconds` (stored, never shown; the module's
+documentation said the panel showed "the elements and time", but it shows the elements only)
+and `SimState::running` showed up unused. They are gone.
+
+`cadrs_app` no longer depends on `cadrs_fea` or `cadrs_render`, but that saves nothing yet:
+`cadrs_core` depends on both, so an edit in either still rebuilds `cadrs_core` and all above it.
+
+Measured as before (`fix/studios-before.txt` on main at 372b5df3, `fix/studios-after.txt`
+twice on this branch), with the CI runner on this machine idle. Seconds: the wall clock, then
+what was rebuilt (the crates' own times are the steadier numbers; the wall clock includes
+cargo's 1–4 s of checking every source's checksum).
+
+| file changed | before | after | what is rebuilt after |
+|---|---:|---:|---|
+| the Simulation panel | 10.7 (cadrs_app 8.2) | 6.5, 10.1 | cadrs_app_simulation 1.8, link 2.9–4.1 |
+| the Render Studio | 10.6 (cadrs_app 8.1) | 6.3, 5.8 | cadrs_app_render 1.6–2.3, link 2.6–3.0 |
+| the Variable Studio | 11.0 (cadrs_app 8.2) | 5.5, 8.3 | cadrs_app_variable_studio 0.8–2.8, link 2.5–3.3 |
+| `cadrs_app/src/transform_ui.rs` | 10.5 (cadrs_app 8.2) | 11.8, 12.7 | cadrs_app 8.3–9.8, the seven areas 1.6–2.2 each beside each other, link 2.5 |
+| `cadrs_core/src/transform.rs` | 23.2 (cadrs_core 15.1, cadrs_app 10.4) | 22.7 | cadrs_core 13.5, cadrs_app 10.4, the areas, link |
+
+An edit in one of the three now compiles in about 4–5 s instead of about 10 s. An edit in the
+shared part costs what it did.
+
+### `assembly` stays in the shared part
+
+33.6k lines, 15 % of what is left (222k). It uses 37 of the shared part's modules and 28 of
+them use it, so it would take a hook in the shared part for nearly every one of those, and it
+would save about 15 % of `cadrs_app`'s 8–10 s on every other edit. The reason it stays is where
+cadrs is heading, though: parts and assemblies that nest, a mated group worked on with the Part
+Studio's tools as if it were a part. That moves mates, instances and their solving towards the
+Part Studio's code, not further from it. A crate above the shared part is a boundary the Part
+Studio can only cross through hooks, and that boundary would sit exactly where the two are
+meant to grow together.
+
+### `collab` stays in the shared part
+
+9.5k lines, 4 %. It is not an area beside the others but a layer under the document: who may
+edit (`lacks`, `read_only_reason`, used by export, the clipboard and the start page), a tab's
+locks and the live edit stream the document shell runs on (`locks`, `live`), the people bar and
+following (`presence`, used by `network`, `viewport` and `script`). Moving it above would put
+hooks into the document's every edit for a 4 % smaller crate. If it ever leaves, it is as a crate
+*below* `cadrs_app`, which needs the document shell's state below it first; not worth it for
+4 %.
+
+### No layers
+
+Cutting the shared part into layers (a crate under it of the viewport, picking, selection, the
+feature dialogs) makes an edit in the upper layer cheaper, and every other edit dearer: an edit
+in the lower layer, in `cadrs_core` or in the kernel then rebuilds both layers one after the
+other, where today it rebuilds one crate. The edits that matter most (`cadrs_core` and the
+kernel, 23 s here) are not helped by any cut of `cadrs_app`, and the shared part's 8–10 s is
+now spread over 171 modules, most of them in the one cycle described above. So this is where the plan ends.
+
+### Where #412 stands
+
+- An edit in an area (CAM, Drawing, PCB, the social side, Simulation, Render, Variable Studio:
+  87k lines with their tests, of the 297k the issue measured) rebuilds that area and the link: 4–5 s here, about
+  12 s before.
+- An edit in the shared part, `cadrs_core` or the kernel costs what it did. That cost is
+  `cadrs_core`'s and `cadrs_app`'s whole-crate work, and comes down only as those crates do;
+  it is not what this issue's plan could change.
+

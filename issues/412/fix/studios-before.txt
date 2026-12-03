@@ -1,0 +1,11 @@
+# main at 372b5df3: the three areas in cadrs_app
+crates/cadrs_app/src/simulation_ui.rs 10.7
+crates/cadrs_app/src/render_ui.rs 10.6
+crates/cadrs_app/src/variable_studio_ui.rs 11.0
+crates/cadrs_app/src/transform_ui.rs 10.5
+crates/cadrs_core/src/transform.rs 23.2
+simulation_ui.rs: cadrs_app 8.2 cadrs(bin) 2.0 cadrs_app_eda 1.7 cadrs_app_drawing 1.6 cadrs_app_social 1.4 cadrs_app_cam 1.2
+render_ui.rs: cadrs_app 8.1 cadrs(bin) 1.9 cadrs_app_eda 1.7 cadrs_app_drawing 1.6 cadrs_app_social 1.3 cadrs_app_cam 1.2
+variable_studio_ui.rs: cadrs_app 8.2 cadrs(bin) 2.1 cadrs_app_eda 1.7 cadrs_app_drawing 1.6 cadrs_app_social 1.4 cadrs_app_cam 1.3
+transform_ui.rs: cadrs_app 8.2 cadrs(bin) 1.9 cadrs_app_eda 1.7 cadrs_app_drawing 1.6 cadrs_app_social 1.4 cadrs_app_cam 1.2
+transform.rs: cadrs_core 15.1 cadrs_app 10.4 cadrs_app_eda 2.6 cadrs_app_drawing 2.6 cadrs_app_social 2.2 cadrs_app_cam 2.1 cadrs(bin) 2.0 cadrs_net 2.0 cadrs_freecad 1.0 cadrs_solidworks 0.9 cadrs_pcb 0.9 cadrs_cadir 0.7 cadrs_core 0.1
