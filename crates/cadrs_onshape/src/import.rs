@@ -1767,6 +1767,25 @@ impl<'a> PartStudio<'a> {
                             continue;
                         };
                         if let Some(pl) = plane_on(&feats, &parts[pi], fi) {
+                            // A surface has two sides: Onshape's sketch may be on the one
+                            // cadrs calls its back.
+                            let pl = match pl {
+                                PlaneRef::Face(face)
+                                    if parts[pi].kind == cadrs_core::parts::PartKind::Surface
+                                        && !plane_matches(&pl, n, o) =>
+                                {
+                                    let behind = PlaneRef::Face(
+                                        cadrs_sketch::FacePlane { back: true, ..face }
+                                            .with_frame(face.frame()),
+                                    );
+                                    if plane_matches(&behind, n, o) {
+                                        behind
+                                    } else {
+                                        pl
+                                    }
+                                }
+                                pl => pl,
+                            };
                             if plane_matches(&pl, n, o) {
                                 let score = points_on_face(&parts[pi], fi, &pts);
                                 if best.as_ref().is_none_or(|(s, _)| score > *s) {
@@ -3735,6 +3754,7 @@ fn plane_on(
         v: frame.v,
         seed: part.solid.face_point(fi),
         upright: false,
+        back: false,
     }))
 }
 

@@ -245,6 +245,7 @@ pub fn build_in(s: &mut dyn Studio, el: ElementId) -> Result<(), CommandError> {
         v: frame.v,
         seed: Some(center),
         upright: false,
+        back: false,
     });
     s.run(&AddSketch {
         element: el,

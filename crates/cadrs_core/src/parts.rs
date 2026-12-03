@@ -689,6 +689,7 @@ pub fn face_plane(features: &[Feature], extrude: FeatureId, face: FaceName) -> O
         v: frame.v,
         seed,
         upright: true,
+        back: false,
     }))
 }
 

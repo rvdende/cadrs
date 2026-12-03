@@ -407,6 +407,11 @@ pub struct FacePlane {
     /// face's frame so their geometry stays where it was.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub upright: bool,
+    /// The sketch is drawn on the face from behind: its normal is against the face's (a
+    /// surface has two sides to draw on; another program's sketch may be on the one cadrs
+    /// calls its back). The face's frame is taken with `u` reversed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub back: bool,
 }
 
 impl FacePlane {
@@ -418,9 +423,17 @@ impl FacePlane {
         }
     }
 
-    /// The same face with a new frame: the face's frame `f` (turned upright if this sketch
-    /// plane is).
+    /// The same face with a new frame: the face's frame `f` (seen from behind if this sketch
+    /// plane is, then turned upright if it is).
     pub fn with_frame(self, f: PlaneFrame) -> Self {
+        let f = if self.back {
+            PlaneFrame {
+                u: f.u.map(|x| -x),
+                ..f
+            }
+        } else {
+            f
+        };
         let f = if self.upright { f.upright() } else { f };
         Self {
             origin: f.origin,
@@ -441,6 +454,7 @@ impl PartialEq for FacePlane {
             && bits(&self.v) == bits(&other.v)
             && self.seed.map(|s| bits(&s)) == other.seed.map(|s| bits(&s))
             && self.upright == other.upright
+            && self.back == other.back
     }
 }
 
@@ -455,6 +469,7 @@ impl std::hash::Hash for FacePlane {
         }
         self.seed.map(|s| s.map(f64::to_bits)).hash(state);
         self.upright.hash(state);
+        self.back.hash(state);
     }
 }
 
@@ -1973,6 +1988,43 @@ mod tests {
 
     fn close3(a: Vec3, b: Vec3) -> bool {
         (0..3).all(|i| (a[i] - b[i]).abs() < 1e-9)
+    }
+
+    #[test]
+    fn a_face_plane_from_behind_faces_the_other_way() {
+        let face = PlaneFrame {
+            origin: [1.0, 2.0, 3.0],
+            u: [1.0, 0.0, 0.0],
+            v: [0.0, 1.0, 0.0],
+        };
+        let plane = FacePlane {
+            feature: uuid::Uuid::nil(),
+            face: FaceName::new(uuid::Uuid::nil(), FaceOrigin::Unnamed { index: 0 }),
+            origin: face.origin,
+            u: face.u,
+            v: face.v,
+            seed: None,
+            upright: false,
+            back: true,
+        };
+        // Regenerated from the face's own frame: the same plane, its normal reversed.
+        let behind = plane.with_frame(face).frame();
+        assert!(close3(behind.origin, face.origin));
+        assert!(close3(behind.normal(), face.normal().map(|x| -x)));
+        // And it stays so each time (the face's frame is given, not the sketch's last one).
+        assert_eq!(
+            plane.with_frame(face),
+            plane.with_frame(face).with_frame(face)
+        );
+        // A file from before has no such field: the face's own side.
+        let saved = ron::to_string(&FacePlane {
+            back: false,
+            ..plane
+        })
+        .unwrap();
+        assert!(!saved.contains("back"));
+        let old: FacePlane = ron::from_str(&saved).unwrap();
+        assert!(!old.back && close3(old.with_frame(face).frame().normal(), face.normal()));
     }
 
     #[test]

@@ -220,3 +220,15 @@ step (`bodydetails?rollbackBarIndex=N`):
 - Left: pibox's connectors (its model differs before them), and a connector on a derived
   part's imported face in d4_desk_device_test (its Derived feature isn't matched).
 - Corpus: 2163 whole / 203 partial / 45 skipped; 2887 of 3577 parts match; no document worse.
+
+### Eighth round (branch `issue-446-sketch-from-behind`)
+
+- A sketch on a surface from its other side (babygatefix: a sheet extruded from two collinear
+  lines, with a sketch and a hole on it). A surface has two sides; cadrs's sketch on a face
+  took the face's own normal only. `FacePlane::back` (cadrs_sketch; absent in files from
+  before, so they read as they did) takes the face's frame with `u` reversed, each
+  regeneration. The importer sets it for a face of a surface part whose plane matches
+  Onshape's only that way. No interface for it yet: picking a surface's face in cadrs still
+  draws on its front.
+- babygatefix: 12 / 3 / 2 → 14 / 3 / 0 (Sketch 7 and the hole on it).
+- Corpus: 2165 whole / 203 partial / 43 skipped; 2887 of 3577 parts match; no document worse.
