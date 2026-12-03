@@ -748,7 +748,7 @@ impl Model<'_> {
                 && let Some(cadrs_core::document::FeatureKind::Thicken(x)) =
                     self.doc.iter().find(|d| d.id.0 == f.0).map(|d| &d.kind)
             {
-                return Some(thicken_cap_offset(x, start));
+                return Some(thicken_cap_offset(x, start, self.doc));
             }
             from(n, &mut nodes);
         }
@@ -1906,8 +1906,12 @@ impl Model<'_> {
                     && let Some(cadrs_core::document::FeatureKind::Thicken(x)) = op_id
                         .and_then(|op| self.doc.iter().find(|f| f.id.0 == op))
                         .map(|f| &f.kind)
-                    && let Some(kept) =
-                        self.thicken_cap(&cands, q, thicken_cap_offset(x, start), depth) =>
+                    && let Some(kept) = self.thicken_cap(
+                        &cands,
+                        q,
+                        thicken_cap_offset(x, start, self.doc),
+                        depth,
+                    ) =>
             {
                 cands = kept;
             }
@@ -1955,8 +1959,11 @@ impl Model<'_> {
                     && let Some(cadrs_core::document::FeatureKind::Thicken(x)) = op_id
                         .and_then(|op| self.doc.iter().find(|f| f.id.0 == op))
                         .map(|f| &f.kind)
-                    && let Some(kept) =
-                        self.thicken_cap_edge(&cands, q, thicken_cap_offset(x, start)) =>
+                    && let Some(kept) = self.thicken_cap_edge(
+                        &cands,
+                        q,
+                        thicken_cap_offset(x, start, self.doc),
+                    ) =>
             {
                 cands = kept;
             }
@@ -3246,7 +3253,30 @@ fn near_polyline(q: [f64; 3], l: &[[f64; 3]], tol: f64) -> bool {
 /// How far a Thicken's cap lies from its sheet: Onshape's start cap is on the side the sheet's
 /// normal points to, as far as the Thicken reaches that way, its end cap on the other (a sheet
 /// thickened against its normal starts at the sheet).
-fn thicken_cap_offset(x: &cadrs_core::surfacing::ThickenFeature, start: bool) -> f64 {
+///
+/// The importer turns a Thicken of an extruded surface's faces the other way (their normals
+/// are the other way round in cadrs): its sides are swapped back here.
+fn thicken_cap_offset(
+    x: &cadrs_core::surfacing::ThickenFeature,
+    start: bool,
+    doc: &[cadrs_core::document::Feature],
+) -> f64 {
+    use cadrs_core::document::{BodyType, FeatureKind};
+    let extruded_surface = |op: cadrs_core::FeatureId| {
+        doc.iter().any(|g| {
+            g.id == op && matches!(&g.kind, FeatureKind::Extrude(e) if e.body == BodyType::Surface)
+        })
+    };
+    let other_way = x.parts.iter().any(|p| extruded_surface(p.feature))
+        || x.faces.iter().any(|g| {
+            matches!(g.face.origin, cadrs_kernel::naming::FaceOrigin::Side { .. })
+                && extruded_surface(cadrs_core::FeatureId(g.face.op))
+        });
     let (along, against) = x.sides();
+    let (along, against) = if other_way {
+        (against, along)
+    } else {
+        (along, against)
+    };
     if start { along } else { against }
 }

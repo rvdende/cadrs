@@ -449,10 +449,18 @@ Stepped through its five features with `rebuild_dump` against Onshape's body det
   which cadrs resolves to another face): mechanism 0.6 % off. Actuators 58 vs 62 faces.
 - Corpus new33 against new32: 2248 / 186 / 10 (was 2243 / 191 / 10).
 
-## piboxv7 (68 → 63 full since new30): Extrude 8's end cap
+## piboxv7 (68 → 63 full since new30 → 68 again)
 
-Extrude 8 extrudes the rim of Extrude 3's bottom face (bounded by Sketch 1's rectangle and
-lamp_mounts' loop, as its cap's originals say). Later features (Extrude 12's up-to face,
-Sketches 10 and 12) name that cap by those sketches' curves, but cadrs's profile is Sketch 6's
-imprinted edges, so the cap isn't found. Signs in region queries (`[edge, -1]`) are not
-inside/outside: both loops of the rim carry -1.
+Traced: Extrude 11 goes up to the face Extrude 3 swept from Thicken 1's end-cap edge. This
+round's Thicken cap rule (`thicken_cap_offset`) read cadrs's sides as Onshape's, but the
+importer turns a Thicken of an extruded surface's faces the other way (their normals are the
+other way round in cadrs): the end cap landed on the sheet (the outer wall) instead of 0.8 mm
+in. The rule now swaps the sides back for such a Thicken. piboxv7 is 68 full / 0 skipped again,
+lamp_base at Onshape's volume; centurion unchanged.
+
+(A region query's `[edge, sign]` signs are not inside/outside: both loops of a rim carry -1.)
+
+Left: speaker's Extrude 6 picks a plate region bounded by `juKtNZfgMvZU` where Onshape names
+`WvxAJzWlUghE` (the ring's inner edge), so the plate and the ring are two bodies; Extrude 5's
+scope (now one body, by the swept-body votes) then misses the plate (speaker_panel 18 faces
+against 637).
