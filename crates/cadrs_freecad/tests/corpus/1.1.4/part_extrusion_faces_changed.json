@@ -1,0 +1,1816 @@
+{
+ "format": "mitcad-freecad-dump",
+ "version": 4,
+ "freecad": "1.1.4",
+ "program_version": "1.1R20260928 (Git shallow)",
+ "file": "part_extrusion_faces_changed.FCStd",
+ "label": "part_extrusion_faces_changed",
+ "properties": {
+  "Comment": "",
+  "Company": "",
+  "CreatedBy": "",
+  "CreationDate": "2026-12-02T21:35:07+02:00",
+  "Id": "",
+  "Label": "part_extrusion_faces_changed",
+  "LastModifiedBy": "",
+  "LastModifiedDate": "2026-12-02T21:35:07+02:00",
+  "License": "All rights reserved",
+  "LicenseURL": "https://en.wikipedia.org/wiki/All_rights_reserved",
+  "ShowHidden": false,
+  "TipName": "",
+  "Uid": "c07c5790-8243-4384-911d-dfa625900653",
+  "UnitSystem": "Standard (mm, kg, s, \u00b0)",
+  "UseHasher": true
+ },
+ "objects": [
+  {
+   "name": "Dims",
+   "label": "Dims",
+   "type": "Spreadsheet::Sheet",
+   "id": 3783,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Slab"
+   ],
+   "out_list": [],
+   "visible": true,
+   "cells": [
+    {
+     "address": "B1",
+     "content": "=14 mm",
+     "alias": "Depth",
+     "value": {
+      "value": 14.0,
+      "length": 1,
+      "angle": 0,
+      "other": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "FenceSketch",
+   "label": "FenceSketch",
+   "type": "Sketcher::SketchObject",
+   "id": 3784,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Fence"
+   ],
+   "out_list": [],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     60.0,
+     0.0
+    ],
+    "rotation": [
+     0.7071067811865475,
+     0.0,
+     0.0,
+     0.7071067811865476
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     60.0,
+     0.0
+    ],
+    "rotation": [
+     0.7071067811865475,
+     0.0,
+     0.0,
+     0.7071067811865476
+    ]
+   },
+   "enums": {
+    "AttacherEngine": {
+     "value": "Engine Plane",
+     "index": 1,
+     "values": [
+      "Engine 3D",
+      "Engine Plane",
+      "Engine Line",
+      "Engine Point"
+     ]
+    },
+    "MapMode": {
+     "value": "Deactivated",
+     "index": 0,
+     "values": [
+      "Deactivated",
+      "Translate",
+      "ObjectXY",
+      "ObjectXZ",
+      "ObjectYZ",
+      "FlatFace",
+      "TangentPlane",
+      "NormalToEdge",
+      "FrenetNB",
+      "FrenetTN",
+      "FrenetTB",
+      "Concentric",
+      "SectionOfRevolution",
+      "ThreePointsPlane",
+      "ThreePointsNormal",
+      "Folding",
+      "ObjectX",
+      "ObjectY",
+      "ObjectZ",
+      "AxisOfCurvature",
+      "Directrix1",
+      "Directrix2",
+      "Asymptote1",
+      "Asymptote2",
+      "Tangent",
+      "Normal",
+      "Binormal",
+      "TangentU",
+      "TangentV",
+      "TwoPointLine",
+      "IntersectionLine",
+      "ProximityLine",
+      "ObjectOrigin",
+      "Focus1",
+      "Focus2",
+      "OnEdge",
+      "CenterOfCurvature",
+      "CenterOfMass",
+      "IntersectionPoint",
+      "Vertex",
+      "ProximityPoint1",
+      "ProximityPoint2",
+      "AxisOfInertia1",
+      "AxisOfInertia2",
+      "AxisOfInertia3",
+      "InertialCS",
+      "FaceNormal",
+      "OZX",
+      "OZY",
+      "OXY",
+      "OXZ",
+      "OYZ",
+      "OYX",
+      "ParallelPlane",
+      "MidPoint"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Wire",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 29.4339811320566,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 3,
+    "vertexes": 4,
+    "bound_box": [
+     0.0,
+     60.0,
+     0.0,
+     25.0,
+     60.0,
+     8.0
+    ],
+    "center": [
+     12.500000000000078,
+     59.999999999998614,
+     4.000000000000024
+    ],
+    "center_by": "length",
+    "world_center": [
+     12.500000000000078,
+     59.999999999998614,
+     4.000000000000024
+    ],
+    "source": "stored"
+   },
+   "sketch": {
+    "geometry": [
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "end": [
+        10.0,
+        0.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 10.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        10.0,
+        0.0,
+        0.0
+       ],
+       "end": [
+        15.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 9.433981132056603
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        15.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        25.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 10.0
+     }
+    ],
+    "constraints": [
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 0,
+      "first_pos": 2,
+      "second": 1,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 1,
+      "first_pos": 2,
+      "second": 2,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     }
+    ],
+    "external": [],
+    "solve": 0,
+    "solver_moves": 0.0
+   }
+  },
+  {
+   "name": "Fence",
+   "label": "Fence",
+   "type": "Part::Extrusion",
+   "id": 3785,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [],
+   "out_list": [
+    "FenceSketch"
+   ],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "DirMode": {
+     "value": "Normal",
+     "index": 2,
+     "values": [
+      "Custom",
+      "Edge",
+      "Normal"
+     ]
+    },
+    "FaceMakerMode": {
+     "value": "Bullseye",
+     "index": 3,
+     "values": [
+      "Simple",
+      "Cheese",
+      "Extrusion",
+      "Bullseye"
+     ]
+    },
+    "InnerWireTaper": {
+     "value": "Inverted",
+     "index": 0,
+     "values": [
+      "Inverted",
+      "SameAsOuter"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Shell",
+    "valid": true,
+    "volume": 1.4210854715202004e-13,
+    "area": 441.509716980849,
+    "length": 118.8679622641132,
+    "solids": 0,
+    "shells": 1,
+    "faces": 3,
+    "edges": 10,
+    "vertexes": 8,
+    "bound_box": [
+     0.0,
+     45.0,
+     0.0,
+     25.0,
+     60.0,
+     8.000000000000004
+    ],
+    "center": [
+     12.5,
+     52.5,
+     4.000000000000002
+    ],
+    "center_by": "area",
+    "world_center": [
+     12.5,
+     52.5,
+     4.000000000000002
+    ],
+    "mesh_area": 441.50970458984375,
+    "source": "stored"
+   }
+  },
+  {
+   "name": "TubeSketch",
+   "label": "TubeSketch",
+   "type": "Sketcher::SketchObject",
+   "id": 3786,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Tube"
+   ],
+   "out_list": [],
+   "visible": false,
+   "placement": {
+    "position": [
+     40.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     40.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "AttacherEngine": {
+     "value": "Engine Plane",
+     "index": 1,
+     "values": [
+      "Engine 3D",
+      "Engine Plane",
+      "Engine Line",
+      "Engine Point"
+     ]
+    },
+    "MapMode": {
+     "value": "Deactivated",
+     "index": 0,
+     "values": [
+      "Deactivated",
+      "Translate",
+      "ObjectXY",
+      "ObjectXZ",
+      "ObjectYZ",
+      "FlatFace",
+      "TangentPlane",
+      "NormalToEdge",
+      "FrenetNB",
+      "FrenetTN",
+      "FrenetTB",
+      "Concentric",
+      "SectionOfRevolution",
+      "ThreePointsPlane",
+      "ThreePointsNormal",
+      "Folding",
+      "ObjectX",
+      "ObjectY",
+      "ObjectZ",
+      "AxisOfCurvature",
+      "Directrix1",
+      "Directrix2",
+      "Asymptote1",
+      "Asymptote2",
+      "Tangent",
+      "Normal",
+      "Binormal",
+      "TangentU",
+      "TangentV",
+      "TwoPointLine",
+      "IntersectionLine",
+      "ProximityLine",
+      "ObjectOrigin",
+      "Focus1",
+      "Focus2",
+      "OnEdge",
+      "CenterOfCurvature",
+      "CenterOfMass",
+      "IntersectionPoint",
+      "Vertex",
+      "ProximityPoint1",
+      "ProximityPoint2",
+      "AxisOfInertia1",
+      "AxisOfInertia2",
+      "AxisOfInertia3",
+      "InertialCS",
+      "FaceNormal",
+      "OZX",
+      "OZY",
+      "OXY",
+      "OXZ",
+      "OYZ",
+      "OYX",
+      "ParallelPlane",
+      "MidPoint"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Wire",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 40.0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 4,
+    "vertexes": 4,
+    "bound_box": [
+     40.0,
+     0.0,
+     0.0,
+     52.0,
+     8.0,
+     0.0
+    ],
+    "center": [
+     46.00000000000085,
+     4.0,
+     0.0
+    ],
+    "center_by": "length",
+    "world_center": [
+     46.00000000000085,
+     4.0,
+     0.0
+    ],
+    "source": "stored"
+   },
+   "sketch": {
+    "geometry": [
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "end": [
+        12.0,
+        0.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 12.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        12.0,
+        0.0,
+        0.0
+       ],
+       "end": [
+        12.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 8.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        12.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        0.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 12.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        0.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 8.0
+     }
+    ],
+    "constraints": [
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 0,
+      "first_pos": 2,
+      "second": 1,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 1,
+      "first_pos": 2,
+      "second": 2,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 2,
+      "first_pos": 2,
+      "second": 3,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 3,
+      "first_pos": 2,
+      "second": 0,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     }
+    ],
+    "external": [],
+    "solve": 0,
+    "solver_moves": 0.0
+   }
+  },
+  {
+   "name": "Tube",
+   "label": "Tube",
+   "type": "Part::Extrusion",
+   "id": 3787,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [],
+   "out_list": [
+    "TubeSketch"
+   ],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "DirMode": {
+     "value": "Custom",
+     "index": 0,
+     "values": [
+      "Custom",
+      "Edge",
+      "Normal"
+     ]
+    },
+    "FaceMakerMode": {
+     "value": "Bullseye",
+     "index": 3,
+     "values": [
+      "Simple",
+      "Cheese",
+      "Extrusion",
+      "Bullseye"
+     ]
+    },
+    "InnerWireTaper": {
+     "value": "Inverted",
+     "index": 0,
+     "values": [
+      "Inverted",
+      "SameAsOuter"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Shell",
+    "valid": true,
+    "volume": -640.0,
+    "area": 400.0,
+    "length": 120.0,
+    "solids": 0,
+    "shells": 1,
+    "faces": 4,
+    "edges": 12,
+    "vertexes": 8,
+    "bound_box": [
+     40.0,
+     0.0,
+     -4.0,
+     52.0,
+     8.0,
+     6.0
+    ],
+    "center": [
+     46.0,
+     4.0,
+     1.0000000000000002
+    ],
+    "center_by": "area",
+    "world_center": [
+     46.0,
+     4.0,
+     1.0000000000000002
+    ],
+    "mesh_area": 400.0,
+    "source": "stored"
+   }
+  },
+  {
+   "name": "PlateSketch",
+   "label": "PlateSketch",
+   "type": "Sketcher::SketchObject",
+   "id": 3788,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Plate"
+   ],
+   "out_list": [],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     30.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     30.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "AttacherEngine": {
+     "value": "Engine Plane",
+     "index": 1,
+     "values": [
+      "Engine 3D",
+      "Engine Plane",
+      "Engine Line",
+      "Engine Point"
+     ]
+    },
+    "MapMode": {
+     "value": "Deactivated",
+     "index": 0,
+     "values": [
+      "Deactivated",
+      "Translate",
+      "ObjectXY",
+      "ObjectXZ",
+      "ObjectYZ",
+      "FlatFace",
+      "TangentPlane",
+      "NormalToEdge",
+      "FrenetNB",
+      "FrenetTN",
+      "FrenetTB",
+      "Concentric",
+      "SectionOfRevolution",
+      "ThreePointsPlane",
+      "ThreePointsNormal",
+      "Folding",
+      "ObjectX",
+      "ObjectY",
+      "ObjectZ",
+      "AxisOfCurvature",
+      "Directrix1",
+      "Directrix2",
+      "Asymptote1",
+      "Asymptote2",
+      "Tangent",
+      "Normal",
+      "Binormal",
+      "TangentU",
+      "TangentV",
+      "TwoPointLine",
+      "IntersectionLine",
+      "ProximityLine",
+      "ObjectOrigin",
+      "Focus1",
+      "Focus2",
+      "OnEdge",
+      "CenterOfCurvature",
+      "CenterOfMass",
+      "IntersectionPoint",
+      "Vertex",
+      "ProximityPoint1",
+      "ProximityPoint2",
+      "AxisOfInertia1",
+      "AxisOfInertia2",
+      "AxisOfInertia3",
+      "InertialCS",
+      "FaceNormal",
+      "OZX",
+      "OZY",
+      "OXY",
+      "OXZ",
+      "OYZ",
+      "OYX",
+      "ParallelPlane",
+      "MidPoint"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Compound",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 125.13274122871834,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 5,
+    "vertexes": 5,
+    "bound_box": [
+     0.0,
+     0.0,
+     30.0,
+     30.0,
+     20.0,
+     30.0
+    ],
+    "center": [
+     14.999999999999847,
+     10.000000000000375,
+     30.00000000000061
+    ],
+    "center_by": "length",
+    "world_center": [
+     14.999999999999847,
+     10.000000000000375,
+     30.00000000000061
+    ],
+    "source": "stored"
+   },
+   "sketch": {
+    "geometry": [
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "end": [
+        30.0,
+        0.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 30.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        30.0,
+        0.0,
+        0.0
+       ],
+       "end": [
+        30.0,
+        20.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 20.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        30.0,
+        20.0,
+        0.0
+       ],
+       "end": [
+        0.0,
+        20.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 30.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        0.0,
+        20.0,
+        0.0
+       ],
+       "end": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 20.0
+     },
+     {
+      "type": "Part::GeomCircle",
+      "construction": false,
+      "points": {
+       "start": [
+        19.0,
+        10.0,
+        0.0
+       ],
+       "end": [
+        19.0,
+        10.0,
+        0.0
+       ],
+       "mid": [
+        15.0,
+        10.0,
+        0.0
+       ]
+      },
+      "radius": 4.0,
+      "length": 25.132741228718345
+     }
+    ],
+    "constraints": [
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 0,
+      "first_pos": 2,
+      "second": 1,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 1,
+      "first_pos": 2,
+      "second": 2,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 2,
+      "first_pos": 2,
+      "second": 3,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 3,
+      "first_pos": 2,
+      "second": 0,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Radius",
+      "name": "",
+      "value": 4.0,
+      "first": 4,
+      "first_pos": 0,
+      "second": -2000,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     }
+    ],
+    "external": [],
+    "solve": 0,
+    "solver_moves": 0.0
+   }
+  },
+  {
+   "name": "Plate",
+   "label": "Plate",
+   "type": "Part::Face",
+   "id": 3789,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Sheet",
+    "Slab"
+   ],
+   "out_list": [
+    "PlateSketch"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Face",
+    "valid": true,
+    "volume": 0.0,
+    "area": 549.7345175425634,
+    "length": 125.13274122871834,
+    "solids": 0,
+    "shells": 0,
+    "faces": 1,
+    "edges": 5,
+    "vertexes": 5,
+    "bound_box": [
+     0.0,
+     0.0,
+     30.0,
+     30.0,
+     20.0,
+     30.0
+    ],
+    "center": [
+     15.0,
+     10.0,
+     30.0
+    ],
+    "center_by": "area",
+    "world_center": [
+     15.0,
+     10.0,
+     30.0
+    ],
+    "mesh_area": 549.75537109375,
+    "source": "stored"
+   }
+  },
+  {
+   "name": "Slab",
+   "label": "Slab",
+   "type": "Part::Extrusion",
+   "id": 3790,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [],
+   "out_list": [
+    "Dims",
+    "Dims",
+    "Plate"
+   ],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "DirMode": {
+     "value": "Normal",
+     "index": 2,
+     "values": [
+      "Custom",
+      "Edge",
+      "Normal"
+     ]
+    },
+    "FaceMakerMode": {
+     "value": "Bullseye",
+     "index": 3,
+     "values": [
+      "Simple",
+      "Cheese",
+      "Extrusion",
+      "Bullseye"
+     ]
+    },
+    "InnerWireTaper": {
+     "value": "Inverted",
+     "index": 0,
+     "values": [
+      "Inverted",
+      "SameAsOuter"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "volume": 7696.283245595886,
+    "area": 2851.3274122871835,
+    "length": 320.26548245743675,
+    "solids": 1,
+    "shells": 1,
+    "faces": 7,
+    "edges": 15,
+    "vertexes": 10,
+    "bound_box": [
+     0.0,
+     0.0,
+     30.0,
+     30.0,
+     20.0,
+     44.0
+    ],
+    "center": [
+     15.000000000000005,
+     10.0,
+     36.99999999999999
+    ],
+    "center_by": "volume",
+    "world_center": [
+     15.000000000000005,
+     10.0,
+     36.99999999999999
+    ],
+    "mesh_area": 2851.33349609375,
+    "mesh_volume": 7696.57373046875,
+    "source": "stored"
+   },
+   "expressions": [
+    {
+     "path": "LengthFwd",
+     "expression": "Dims.Depth",
+     "value": {
+      "value": 14.0,
+      "length": 1,
+      "angle": 0,
+      "other": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "Sheet",
+   "label": "Sheet",
+   "type": "Part::Extrusion",
+   "id": 3791,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [],
+   "out_list": [
+    "Plate"
+   ],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "DirMode": {
+     "value": "Custom",
+     "index": 0,
+     "values": [
+      "Custom",
+      "Edge",
+      "Normal"
+     ]
+    },
+    "FaceMakerMode": {
+     "value": "Bullseye",
+     "index": 3,
+     "values": [
+      "Simple",
+      "Cheese",
+      "Extrusion",
+      "Bullseye"
+     ]
+    },
+    "InnerWireTaper": {
+     "value": "Inverted",
+     "index": 0,
+     "values": [
+      "Inverted",
+      "SameAsOuter"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "volume": 4397.876140340506,
+    "area": 2100.5309649148735,
+    "length": 290.26548245743675,
+    "solids": 1,
+    "shells": 1,
+    "faces": 7,
+    "edges": 15,
+    "vertexes": 10,
+    "bound_box": [
+     0.0,
+     0.0,
+     28.0,
+     30.0,
+     20.0,
+     36.0
+    ],
+    "center": [
+     14.999999999999998,
+     10.0,
+     31.999999999999996
+    ],
+    "center_by": "volume",
+    "world_center": [
+     14.999999999999998,
+     10.0,
+     31.999999999999996
+    ],
+    "mesh_area": 2100.55615234375,
+    "mesh_volume": 4398.04638671875,
+    "source": "stored"
+   }
+  },
+  {
+   "name": "DiscSketch",
+   "label": "DiscSketch",
+   "type": "Sketcher::SketchObject",
+   "id": 3792,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Disc"
+   ],
+   "out_list": [],
+   "visible": false,
+   "placement": {
+    "position": [
+     80.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.25881904510252074,
+     0.0,
+     0.9659258262890683
+    ]
+   },
+   "global_placement": {
+    "position": [
+     80.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.25881904510252074,
+     0.0,
+     0.9659258262890683
+    ]
+   },
+   "enums": {
+    "AttacherEngine": {
+     "value": "Engine Plane",
+     "index": 1,
+     "values": [
+      "Engine 3D",
+      "Engine Plane",
+      "Engine Line",
+      "Engine Point"
+     ]
+    },
+    "MapMode": {
+     "value": "Deactivated",
+     "index": 0,
+     "values": [
+      "Deactivated",
+      "Translate",
+      "ObjectXY",
+      "ObjectXZ",
+      "ObjectYZ",
+      "FlatFace",
+      "TangentPlane",
+      "NormalToEdge",
+      "FrenetNB",
+      "FrenetTN",
+      "FrenetTB",
+      "Concentric",
+      "SectionOfRevolution",
+      "ThreePointsPlane",
+      "ThreePointsNormal",
+      "Folding",
+      "ObjectX",
+      "ObjectY",
+      "ObjectZ",
+      "AxisOfCurvature",
+      "Directrix1",
+      "Directrix2",
+      "Asymptote1",
+      "Asymptote2",
+      "Tangent",
+      "Normal",
+      "Binormal",
+      "TangentU",
+      "TangentV",
+      "TwoPointLine",
+      "IntersectionLine",
+      "ProximityLine",
+      "ObjectOrigin",
+      "Focus1",
+      "Focus2",
+      "OnEdge",
+      "CenterOfCurvature",
+      "CenterOfMass",
+      "IntersectionPoint",
+      "Vertex",
+      "ProximityPoint1",
+      "ProximityPoint2",
+      "AxisOfInertia1",
+      "AxisOfInertia2",
+      "AxisOfInertia3",
+      "InertialCS",
+      "FaceNormal",
+      "OZX",
+      "OZY",
+      "OXY",
+      "OXZ",
+      "OYZ",
+      "OYX",
+      "ParallelPlane",
+      "MidPoint"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Wire",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 37.69911184307753,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 1,
+    "bound_box": [
+     74.80384757729337,
+     -6.000000000000002,
+     -3.0,
+     85.19615242270663,
+     6.000000000000002,
+     3.0
+    ],
+    "center": [
+     80.00000000000054,
+     -1.9670161173120718e-16,
+     -1.3932413852841214e-15
+    ],
+    "center_by": "length",
+    "world_center": [
+     80.00000000000054,
+     -1.9670161173120718e-16,
+     -1.3932413852841214e-15
+    ],
+    "source": "stored"
+   },
+   "sketch": {
+    "geometry": [
+     {
+      "type": "Part::GeomCircle",
+      "construction": false,
+      "points": {
+       "start": [
+        6.0,
+        0.0,
+        0.0
+       ],
+       "end": [
+        6.0,
+        0.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "radius": 6.0,
+      "length": 37.69911184307752
+     }
+    ],
+    "constraints": [
+     {
+      "type": "Radius",
+      "name": "",
+      "value": 6.0,
+      "first": 0,
+      "first_pos": 0,
+      "second": -2000,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     }
+    ],
+    "external": [],
+    "solve": 0,
+    "solver_moves": 0.0
+   }
+  },
+  {
+   "name": "Disc",
+   "label": "Disc",
+   "type": "Part::Face",
+   "id": 3793,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Bar"
+   ],
+   "out_list": [
+    "DiscSketch"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Face",
+    "valid": true,
+    "volume": -3.985276163180038e-15,
+    "area": 113.09733552923258,
+    "length": 37.69911184307753,
+    "solids": 0,
+    "shells": 0,
+    "faces": 1,
+    "edges": 1,
+    "vertexes": 1,
+    "bound_box": [
+     74.80384757729337,
+     -6.000000000000002,
+     -3.0,
+     85.19615242270663,
+     6.000000000000002,
+     3.0
+    ],
+    "center": [
+     80.0,
+     -4.086237521189811e-16,
+     -8.881784197001252e-16
+    ],
+    "center_by": "area",
+    "world_center": [
+     80.0,
+     -4.086237521189811e-16,
+     -8.881784197001252e-16
+    ],
+    "mesh_area": 113.059326171875,
+    "source": "stored"
+   }
+  },
+  {
+   "name": "Bar",
+   "label": "Bar",
+   "type": "Part::Extrusion",
+   "id": 3794,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [],
+   "out_list": [
+    "Disc"
+   ],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "DirMode": {
+     "value": "Normal",
+     "index": 2,
+     "values": [
+      "Custom",
+      "Edge",
+      "Normal"
+     ]
+    },
+    "FaceMakerMode": {
+     "value": "Bullseye",
+     "index": 3,
+     "values": [
+      "Simple",
+      "Cheese",
+      "Extrusion",
+      "Bullseye"
+     ]
+    },
+    "InnerWireTaper": {
+     "value": "Inverted",
+     "index": 0,
+     "values": [
+      "Inverted",
+      "SameAsOuter"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "volume": 1357.168026350791,
+    "area": 678.5840131753955,
+    "length": 87.39822368615506,
+    "solids": 1,
+    "shells": 1,
+    "faces": 3,
+    "edges": 3,
+    "vertexes": 2,
+    "bound_box": [
+     71.80384757729337,
+     -6.000000000000003,
+     -8.196152422706632,
+     88.19615242270663,
+     6.000000000000003,
+     8.196152422706634
+    ],
+    "center": [
+     79.99999999999999,
+     -7.077671781985369e-16,
+     6.701415625141234e-16
+    ],
+    "center_by": "volume",
+    "world_center": [
+     79.99999999999999,
+     -7.077671781985369e-16,
+     6.701415625141234e-16
+    ],
+    "mesh_area": 678.4459838867188,
+    "mesh_volume": 1356.6051025390625,
+    "source": "stored"
+   },
+   "restored_differs": true
+  }
+ ]
+}

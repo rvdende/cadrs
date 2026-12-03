@@ -1,0 +1,2949 @@
+{
+ "format": "mitcad-freecad-dump",
+ "version": 4,
+ "freecad": "1.1.4",
+ "program_version": "1.1R20260928 (Git shallow)",
+ "file": "pd_many_faces_changed.FCStd",
+ "label": "pd_many_faces_changed",
+ "properties": {
+  "Comment": "",
+  "Company": "",
+  "CreatedBy": "",
+  "CreationDate": "2026-12-02T21:36:01+02:00",
+  "Id": "",
+  "Label": "pd_many_faces_changed",
+  "LastModifiedBy": "",
+  "LastModifiedDate": "2026-12-02T21:36:01+02:00",
+  "License": "All rights reserved",
+  "LicenseURL": "https://en.wikipedia.org/wiki/All_rights_reserved",
+  "ShowHidden": false,
+  "TipName": "",
+  "Uid": "4189196d-3ae0-4389-8c05-8d805482d5bb",
+  "UnitSystem": "Standard (mm, kg, s, \u00b0)",
+  "UseHasher": true
+ },
+ "objects": [
+  {
+   "name": "Dims",
+   "label": "Dims",
+   "type": "Spreadsheet::Sheet",
+   "id": 4651,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "ManyFacesPad"
+   ],
+   "out_list": [],
+   "visible": true,
+   "cells": [
+    {
+     "address": "B1",
+     "content": "=3 mm",
+     "alias": "Rise",
+     "value": {
+      "value": 3.0,
+      "length": 1,
+      "angle": 0,
+      "other": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "ManyFaces",
+   "label": "ManyFaces",
+   "type": "PartDesign::Body",
+   "id": 4652,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [],
+   "out_list": [
+    "ManyFacesBlock",
+    "ManyFacesBlockSketch",
+    "ManyFacesBoss",
+    "ManyFacesBosses",
+    "ManyFacesPad",
+    "ManyFacesPad",
+    "Origin"
+   ],
+   "visible": true,
+   "group": [
+    "ManyFacesBlockSketch",
+    "ManyFacesBlock",
+    "ManyFacesBosses",
+    "ManyFacesBoss",
+    "ManyFacesPad"
+   ],
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Compound",
+    "valid": true,
+    "volume": 8020.000000000004,
+    "area": 5079.999999999999,
+    "length": 1260.0,
+    "solids": 1,
+    "shells": 1,
+    "faces": 56,
+    "edges": 132,
+    "vertexes": 88,
+    "bound_box": [
+     0.0,
+     0.0,
+     0.0,
+     110.0,
+     10.0,
+     12.0
+    ],
+    "center": [
+     54.84289276807987,
+     4.9999999999999964,
+     4.385286783042395
+    ],
+    "center_by": "volume",
+    "world_center": [
+     54.84289276807987,
+     4.9999999999999964,
+     4.385286783042395
+    ],
+    "mesh_area": 5080.0,
+    "mesh_volume": 8020.0,
+    "source": "stored"
+   }
+  },
+  {
+   "name": "Origin",
+   "label": "Origin",
+   "type": "App::Origin",
+   "id": 4653,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "ManyFaces"
+   ],
+   "out_list": [
+    "Origin001",
+    "XY_Plane",
+    "XZ_Plane",
+    "X_Axis",
+    "YZ_Plane",
+    "Y_Axis",
+    "Z_Axis"
+   ],
+   "visible": true,
+   "group": [],
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "name": "X_Axis",
+   "label": "X-axis",
+   "type": "App::Line",
+   "id": 4654,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Edge",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 4e+100,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 0,
+    "bound_box": [
+     -1e+100,
+     0.0,
+     0.0,
+     1e+100,
+     0.0,
+     0.0
+    ],
+    "center": [
+     -6.373655913801268e+83,
+     0.0,
+     0.0
+    ],
+    "center_by": "length",
+    "world_center": [
+     -6.373655913801268e+83,
+     0.0,
+     0.0
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "Y_Axis",
+   "label": "Y-axis",
+   "type": "App::Line",
+   "id": 4655,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Edge",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 4e+100,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 0,
+    "bound_box": [
+     0.0,
+     -1e+100,
+     0.0,
+     0.0,
+     1e+100,
+     0.0
+    ],
+    "center": [
+     0.0,
+     -6.373655913801268e+83,
+     7.07617954654046e+67
+    ],
+    "center_by": "length",
+    "world_center": [
+     0.0,
+     -6.373655913801268e+83,
+     7.07617954654046e+67
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "Z_Axis",
+   "label": "Z-axis",
+   "type": "App::Line",
+   "id": 4656,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     -0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     -0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Edge",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 4e+100,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertexes": 0,
+    "bound_box": [
+     0.0,
+     0.0,
+     -1e+100,
+     0.0,
+     0.0,
+     1e+100
+    ],
+    "center": [
+     0.0,
+     -7.07617954654046e+67,
+     -6.373655913801268e+83
+    ],
+    "center_by": "length",
+    "world_center": [
+     0.0,
+     -7.07617954654046e+67,
+     -6.373655913801268e+83
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "XY_Plane",
+   "label": "XY-plane",
+   "type": "App::Plane",
+   "id": 4657,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "ManyFacesBlockSketch",
+    "Origin"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Face",
+    "valid": true,
+    "volume": 0.0,
+    "area": 8e+100,
+    "length": 0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 1,
+    "edges": 0,
+    "vertexes": 0,
+    "bound_box": [
+     -1e+100,
+     -1e+100,
+     0.0,
+     1e+100,
+     1e+100,
+     0.0
+    ],
+    "center": [
+     -5e+99,
+     -5e+99,
+     0.0
+    ],
+    "center_by": "area",
+    "world_center": [
+     -5e+99,
+     -5e+99,
+     0.0
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "XZ_Plane",
+   "label": "XZ-plane",
+   "type": "App::Plane",
+   "id": 4658,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.7071067811865476,
+     0.0,
+     0.0,
+     0.7071067811865475
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.7071067811865476,
+     0.0,
+     0.0,
+     0.7071067811865475
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Face",
+    "valid": true,
+    "volume": 0.0,
+    "area": 8e+100,
+    "length": 0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 1,
+    "edges": 0,
+    "vertexes": 0,
+    "bound_box": [
+     -1e+100,
+     0.0,
+     -1e+100,
+     1e+100,
+     0.0,
+     1e+100
+    ],
+    "center": [
+     -5e+99,
+     -1.0783978666860256e+68,
+     -5e+99
+    ],
+    "center_by": "area",
+    "world_center": [
+     -5e+99,
+     -1.0783978666860256e+68,
+     -5e+99
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "YZ_Plane",
+   "label": "YZ-plane",
+   "type": "App::Plane",
+   "id": 4659,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000000000000001
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Face",
+    "valid": true,
+    "volume": 0.0,
+    "area": 8e+100,
+    "length": 0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 1,
+    "edges": 0,
+    "vertexes": 0,
+    "bound_box": [
+     0.0,
+     -1e+100,
+     -1e+100,
+     0.0,
+     1e+100,
+     1e+100
+    ],
+    "center": [
+     -5.391989333430128e+67,
+     -5e+99,
+     -5e+99
+    ],
+    "center_by": "area",
+    "world_center": [
+     -5.391989333430128e+67,
+     -5e+99,
+     -5e+99
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "Origin001",
+   "label": "Origin001",
+   "type": "App::Point",
+   "id": 4660,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Origin"
+   ],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Vertex",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 0,
+    "vertexes": 1,
+    "bound_box": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "source": "object"
+   }
+  },
+  {
+   "name": "ManyFacesBlockSketch",
+   "label": "ManyFacesBlockSketch",
+   "type": "Sketcher::SketchObject",
+   "id": 4661,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "ManyFaces",
+    "ManyFacesBlock"
+   ],
+   "out_list": [
+    "XY_Plane"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "AttacherEngine": {
+     "value": "Engine Plane",
+     "index": 1,
+     "values": [
+      "Engine 3D",
+      "Engine Plane",
+      "Engine Line",
+      "Engine Point"
+     ]
+    },
+    "MapMode": {
+     "value": "FlatFace",
+     "index": 5,
+     "values": [
+      "Deactivated",
+      "Translate",
+      "ObjectXY",
+      "ObjectXZ",
+      "ObjectYZ",
+      "FlatFace",
+      "TangentPlane",
+      "NormalToEdge",
+      "FrenetNB",
+      "FrenetTN",
+      "FrenetTB",
+      "Concentric",
+      "SectionOfRevolution",
+      "ThreePointsPlane",
+      "ThreePointsNormal",
+      "Folding",
+      "ObjectX",
+      "ObjectY",
+      "ObjectZ",
+      "AxisOfCurvature",
+      "Directrix1",
+      "Directrix2",
+      "Asymptote1",
+      "Asymptote2",
+      "Tangent",
+      "Normal",
+      "Binormal",
+      "TangentU",
+      "TangentV",
+      "TwoPointLine",
+      "IntersectionLine",
+      "ProximityLine",
+      "ObjectOrigin",
+      "Focus1",
+      "Focus2",
+      "OnEdge",
+      "CenterOfCurvature",
+      "CenterOfMass",
+      "IntersectionPoint",
+      "Vertex",
+      "ProximityPoint1",
+      "ProximityPoint2",
+      "AxisOfInertia1",
+      "AxisOfInertia2",
+      "AxisOfInertia3",
+      "InertialCS",
+      "FaceNormal",
+      "OZX",
+      "OZY",
+      "OXY",
+      "OXZ",
+      "OYZ",
+      "OYX",
+      "ParallelPlane",
+      "MidPoint"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Wire",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 240.0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 4,
+    "vertexes": 4,
+    "bound_box": [
+     0.0,
+     0.0,
+     0.0,
+     110.0,
+     10.0,
+     0.0
+    ],
+    "center": [
+     54.999999999999915,
+     5.000000000000175,
+     0.0
+    ],
+    "center_by": "length",
+    "world_center": [
+     54.999999999999915,
+     5.000000000000175,
+     0.0
+    ],
+    "source": "stored"
+   },
+   "sketch": {
+    "geometry": [
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "end": [
+        110.0,
+        0.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 110.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        110.0,
+        0.0,
+        0.0
+       ],
+       "end": [
+        110.0,
+        10.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 10.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        110.0,
+        10.0,
+        0.0
+       ],
+       "end": [
+        0.0,
+        10.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 110.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        0.0,
+        10.0,
+        0.0
+       ],
+       "end": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 10.0
+     }
+    ],
+    "constraints": [
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 0,
+      "first_pos": 2,
+      "second": 1,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 1,
+      "first_pos": 2,
+      "second": 2,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 2,
+      "first_pos": 2,
+      "second": 3,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 3,
+      "first_pos": 2,
+      "second": 0,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     }
+    ],
+    "external": [],
+    "solve": 0,
+    "solver_moves": 0.0
+   }
+  },
+  {
+   "name": "ManyFacesBlock",
+   "label": "ManyFacesBlock",
+   "type": "PartDesign::Pad",
+   "id": 4662,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "ManyFaces",
+    "ManyFacesBoss",
+    "ManyFacesBosses"
+   ],
+   "out_list": [
+    "ManyFacesBlockSketch"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "SideType": {
+     "value": "One side",
+     "index": 0,
+     "values": [
+      "One side",
+      "Two sides",
+      "Symmetric"
+     ]
+    },
+    "Type": {
+     "value": "Length",
+     "index": 0,
+     "values": [
+      "Length",
+      "UpToLast",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    },
+    "Type2": {
+     "value": "Length",
+     "index": 0,
+     "values": [
+      "Length",
+      "UpToLast",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "volume": 5500.0,
+    "area": 3399.999999999999,
+    "length": 500.0,
+    "solids": 1,
+    "shells": 1,
+    "faces": 6,
+    "edges": 12,
+    "vertexes": 8,
+    "bound_box": [
+     0.0,
+     0.0,
+     0.0,
+     110.0,
+     10.0,
+     5.0
+    ],
+    "center": [
+     55.0,
+     4.999999999999999,
+     2.4999999999999996
+    ],
+    "center_by": "volume",
+    "world_center": [
+     55.0,
+     4.999999999999999,
+     2.4999999999999996
+    ],
+    "mesh_area": 3400.0,
+    "mesh_volume": 5500.0,
+    "source": "stored"
+   }
+  },
+  {
+   "name": "ManyFacesBosses",
+   "label": "ManyFacesBosses",
+   "type": "Sketcher::SketchObject",
+   "id": 4663,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "ManyFaces",
+    "ManyFacesBoss"
+   ],
+   "out_list": [
+    "ManyFacesBlock"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "AttacherEngine": {
+     "value": "Engine Plane",
+     "index": 1,
+     "values": [
+      "Engine 3D",
+      "Engine Plane",
+      "Engine Line",
+      "Engine Point"
+     ]
+    },
+    "MapMode": {
+     "value": "FlatFace",
+     "index": 5,
+     "values": [
+      "Deactivated",
+      "Translate",
+      "ObjectXY",
+      "ObjectXZ",
+      "ObjectYZ",
+      "FlatFace",
+      "TangentPlane",
+      "NormalToEdge",
+      "FrenetNB",
+      "FrenetTN",
+      "FrenetTB",
+      "Concentric",
+      "SectionOfRevolution",
+      "ThreePointsPlane",
+      "ThreePointsNormal",
+      "Folding",
+      "ObjectX",
+      "ObjectY",
+      "ObjectZ",
+      "AxisOfCurvature",
+      "Directrix1",
+      "Directrix2",
+      "Asymptote1",
+      "Asymptote2",
+      "Tangent",
+      "Normal",
+      "Binormal",
+      "TangentU",
+      "TangentV",
+      "TwoPointLine",
+      "IntersectionLine",
+      "ProximityLine",
+      "ObjectOrigin",
+      "Focus1",
+      "Focus2",
+      "OnEdge",
+      "CenterOfCurvature",
+      "CenterOfMass",
+      "IntersectionPoint",
+      "Vertex",
+      "ProximityPoint1",
+      "ProximityPoint2",
+      "AxisOfInertia1",
+      "AxisOfInertia2",
+      "AxisOfInertia3",
+      "InertialCS",
+      "FaceNormal",
+      "OZX",
+      "OZY",
+      "OXY",
+      "OXZ",
+      "OYZ",
+      "OYX",
+      "ParallelPlane",
+      "MidPoint"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Compound",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 240.0,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 40,
+    "vertexes": 40,
+    "bound_box": [
+     2.0,
+     2.0,
+     5.0,
+     107.0,
+     8.0,
+     5.0
+    ],
+    "center": [
+     54.50000000000006,
+     5.0,
+     4.999999999999832
+    ],
+    "center_by": "length",
+    "world_center": [
+     54.50000000000006,
+     5.0,
+     4.999999999999832
+    ],
+    "source": "stored"
+   },
+   "sketch": {
+    "geometry": [
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        2.0,
+        2.0,
+        0.0
+       ],
+       "end": [
+        8.0,
+        2.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        8.0,
+        2.0,
+        0.0
+       ],
+       "end": [
+        8.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        8.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        2.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        2.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        2.0,
+        2.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        13.0,
+        2.0,
+        0.0
+       ],
+       "end": [
+        19.0,
+        2.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        19.0,
+        2.0,
+        0.0
+       ],
+       "end": [
+        19.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        19.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        13.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        13.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        13.0,
+        2.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        24.0,
+        2.0,
+        0.0
+       ],
+       "end": [
+        30.0,
+        2.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        30.0,
+        2.0,
+        0.0
+       ],
+       "end": [
+        30.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        30.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        24.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        24.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        24.0,
+        2.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        35.0,
+        2.0,
+        0.0
+       ],
+       "end": [
+        41.0,
+        2.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        41.0,
+        2.0,
+        0.0
+       ],
+       "end": [
+        41.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        41.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        35.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        35.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        35.0,
+        2.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        46.0,
+        2.0,
+        0.0
+       ],
+       "end": [
+        52.0,
+        2.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        52.0,
+        2.0,
+        0.0
+       ],
+       "end": [
+        52.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        52.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        46.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        46.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        46.0,
+        2.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        57.0,
+        2.0,
+        0.0
+       ],
+       "end": [
+        63.0,
+        2.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        63.0,
+        2.0,
+        0.0
+       ],
+       "end": [
+        63.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        63.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        57.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        57.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        57.0,
+        2.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        68.0,
+        2.0,
+        0.0
+       ],
+       "end": [
+        74.0,
+        2.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        74.0,
+        2.0,
+        0.0
+       ],
+       "end": [
+        74.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        74.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        68.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        68.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        68.0,
+        2.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        79.0,
+        2.0,
+        0.0
+       ],
+       "end": [
+        85.0,
+        2.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        85.0,
+        2.0,
+        0.0
+       ],
+       "end": [
+        85.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        85.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        79.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        79.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        79.0,
+        2.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        90.0,
+        2.0,
+        0.0
+       ],
+       "end": [
+        96.0,
+        2.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        96.0,
+        2.0,
+        0.0
+       ],
+       "end": [
+        96.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        96.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        90.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        90.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        90.0,
+        2.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        101.0,
+        2.0,
+        0.0
+       ],
+       "end": [
+        107.0,
+        2.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        107.0,
+        2.0,
+        0.0
+       ],
+       "end": [
+        107.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        107.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        101.0,
+        8.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        101.0,
+        8.0,
+        0.0
+       ],
+       "end": [
+        101.0,
+        2.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 6.0
+     }
+    ],
+    "constraints": [
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 0,
+      "first_pos": 2,
+      "second": 1,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 1,
+      "first_pos": 2,
+      "second": 2,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 2,
+      "first_pos": 2,
+      "second": 3,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 3,
+      "first_pos": 2,
+      "second": 0,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 4,
+      "first_pos": 2,
+      "second": 5,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 5,
+      "first_pos": 2,
+      "second": 6,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 6,
+      "first_pos": 2,
+      "second": 7,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 7,
+      "first_pos": 2,
+      "second": 4,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 8,
+      "first_pos": 2,
+      "second": 9,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 9,
+      "first_pos": 2,
+      "second": 10,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 10,
+      "first_pos": 2,
+      "second": 11,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 11,
+      "first_pos": 2,
+      "second": 8,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 12,
+      "first_pos": 2,
+      "second": 13,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 13,
+      "first_pos": 2,
+      "second": 14,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 14,
+      "first_pos": 2,
+      "second": 15,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 15,
+      "first_pos": 2,
+      "second": 12,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 16,
+      "first_pos": 2,
+      "second": 17,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 17,
+      "first_pos": 2,
+      "second": 18,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 18,
+      "first_pos": 2,
+      "second": 19,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 19,
+      "first_pos": 2,
+      "second": 16,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 20,
+      "first_pos": 2,
+      "second": 21,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 21,
+      "first_pos": 2,
+      "second": 22,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 22,
+      "first_pos": 2,
+      "second": 23,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 23,
+      "first_pos": 2,
+      "second": 20,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 24,
+      "first_pos": 2,
+      "second": 25,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 25,
+      "first_pos": 2,
+      "second": 26,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 26,
+      "first_pos": 2,
+      "second": 27,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 27,
+      "first_pos": 2,
+      "second": 24,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 28,
+      "first_pos": 2,
+      "second": 29,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 29,
+      "first_pos": 2,
+      "second": 30,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 30,
+      "first_pos": 2,
+      "second": 31,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 31,
+      "first_pos": 2,
+      "second": 28,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 32,
+      "first_pos": 2,
+      "second": 33,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 33,
+      "first_pos": 2,
+      "second": 34,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 34,
+      "first_pos": 2,
+      "second": 35,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 35,
+      "first_pos": 2,
+      "second": 32,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 36,
+      "first_pos": 2,
+      "second": 37,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 37,
+      "first_pos": 2,
+      "second": 38,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 38,
+      "first_pos": 2,
+      "second": 39,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 39,
+      "first_pos": 2,
+      "second": 36,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     }
+    ],
+    "external": [],
+    "solve": 0,
+    "solver_moves": 0.0
+   }
+  },
+  {
+   "name": "ManyFacesBoss",
+   "label": "ManyFacesBoss",
+   "type": "PartDesign::Pad",
+   "id": 4664,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "ManyFaces",
+    "ManyFacesPad",
+    "ManyFacesPad"
+   ],
+   "out_list": [
+    "ManyFacesBlock",
+    "ManyFacesBosses"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "SideType": {
+     "value": "One side",
+     "index": 0,
+     "values": [
+      "One side",
+      "Two sides",
+      "Symmetric"
+     ]
+    },
+    "Type": {
+     "value": "Length",
+     "index": 0,
+     "values": [
+      "Length",
+      "UpToLast",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    },
+    "Type2": {
+     "value": "Length",
+     "index": 0,
+     "values": [
+      "Length",
+      "UpToLast",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Compound",
+    "valid": true,
+    "volume": 6940.0,
+    "area": 4359.999999999999,
+    "length": 1140.0,
+    "solids": 1,
+    "shells": 1,
+    "faces": 56,
+    "edges": 132,
+    "vertexes": 88,
+    "bound_box": [
+     0.0,
+     0.0,
+     0.0,
+     110.0,
+     10.0,
+     9.0
+    ],
+    "center": [
+     54.89625360230534,
+     5.000000000000003,
+     3.4337175792507204
+    ],
+    "center_by": "volume",
+    "world_center": [
+     54.89625360230534,
+     5.000000000000003,
+     3.4337175792507204
+    ],
+    "mesh_area": 4360.0,
+    "mesh_volume": 6940.0,
+    "source": "stored"
+   }
+  },
+  {
+   "name": "ManyFacesPad",
+   "label": "ManyFacesPad",
+   "type": "PartDesign::Pad",
+   "id": 4665,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "ManyFaces",
+    "ManyFaces"
+   ],
+   "out_list": [
+    "Dims",
+    "Dims",
+    "ManyFacesBoss",
+    "ManyFacesBoss"
+   ],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "SideType": {
+     "value": "One side",
+     "index": 0,
+     "values": [
+      "One side",
+      "Two sides",
+      "Symmetric"
+     ]
+    },
+    "Type": {
+     "value": "Length",
+     "index": 0,
+     "values": [
+      "Length",
+      "UpToLast",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    },
+    "Type2": {
+     "value": "Length",
+     "index": 0,
+     "values": [
+      "Length",
+      "UpToLast",
+      "UpToFirst",
+      "UpToFace",
+      "?TwoLengths",
+      "UpToShape"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Compound",
+    "valid": true,
+    "volume": 8020.000000000004,
+    "area": 5079.999999999999,
+    "length": 1260.0,
+    "solids": 1,
+    "shells": 1,
+    "faces": 56,
+    "edges": 132,
+    "vertexes": 88,
+    "bound_box": [
+     0.0,
+     0.0,
+     0.0,
+     110.0,
+     10.0,
+     12.0
+    ],
+    "center": [
+     54.84289276807987,
+     4.9999999999999964,
+     4.385286783042395
+    ],
+    "center_by": "volume",
+    "world_center": [
+     54.84289276807987,
+     4.9999999999999964,
+     4.385286783042395
+    ],
+    "mesh_area": 5080.0,
+    "mesh_volume": 8020.0,
+    "source": "stored"
+   },
+   "expressions": [
+    {
+     "path": "Length",
+     "expression": "Dims.Rise",
+     "value": {
+      "value": 3.0,
+      "length": 1,
+      "angle": 0,
+      "other": false
+     }
+    }
+   ]
+  }
+ ]
+}

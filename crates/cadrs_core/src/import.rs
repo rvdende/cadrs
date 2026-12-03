@@ -249,6 +249,15 @@ pub struct ImportFeature {
     /// part per solid (as Onshape does); IGES always goes through XDE (as `Flatten`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structure: Option<ImportMode>,
+    /// Set when the file's shape stands in for a feature another program's history has that
+    /// its import couldn't translate (`cadrs_freecad`): the shape is built, so the work goes on,
+    /// and the feature shows this as its error until it is replaced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import_error: Option<String>,
+    /// Where the file's shape goes: a position (mm) and a rotation (unit quaternion x, y, z,
+    /// w), applied after `y_axis_up` (a FreeCAD shape is kept in its container's coordinates).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<([f64; 3], [f64; 4])>,
 }
 
 fn default_format() -> ImportFormat {
@@ -265,6 +274,8 @@ impl Default for ImportFeature {
             flatten: false,
             units: None,
             structure: None,
+            import_error: None,
+            placement: None,
         }
     }
 }

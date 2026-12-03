@@ -436,6 +436,217 @@ fn reverse(c: &Curve2) -> Curve2 {
 
 /// The loop's curves running counter-clockwise (`ccw`) or clockwise (by the sign of its
 /// sampled area).
+/// `profile` grown by `d` mm in its plane (shrunk when `d` is negative), as a FreeCAD taper
+/// grows its profile: every loop moved `d` away from its region's material (an outer loop
+/// grows, a hole shrinks), the offsets of curves that meet at a corner extended or cut to
+/// where they cross (a mitred corner). Lines, arcs and circles keep their kind and their
+/// sources; a curve whose offset vanishes, or another kind of curve, is an error.
+pub fn offset_profile(profile: &Profile, d: f64) -> Result<Profile> {
+    let mut regions = Vec::new();
+    for r in &profile.regions {
+        let outer = offset_loop(&oriented(&r.outer.curves, true), d)?;
+        let holes = r
+            .holes
+            .iter()
+            .map(|h| offset_loop(&oriented(&h.curves, false), d).map(|curves| Loop { curves }))
+            .collect::<Result<Vec<_>>>()?;
+        regions.push(Region {
+            outer: Loop { curves: outer },
+            holes,
+            source: r.source,
+        });
+    }
+    if !profile.chains.is_empty() {
+        return Err(KernelError::InvalidProfile(
+            "an open chain has no inside to grow from".into(),
+        ));
+    }
+    Ok(Profile {
+        plane: profile.plane,
+        regions,
+        chains: Vec::new(),
+    })
+}
+
+/// A curve's offset as a line or a circle (to intersect).
+#[derive(Clone, Copy)]
+enum Carrier {
+    Line(Point2<f64>, Vector2<f64>),
+    Circle(Point2<f64>, f64),
+}
+
+/// The loop `curves` (material on its left) moved `d` to its right, its corners mitred.
+fn offset_loop(curves: &[Curve2], d: f64) -> Result<Vec<Curve2>> {
+    let bad =
+        |why: &str| KernelError::InvalidProfile(format!("a profile grown in its plane: {why}"));
+    // Each curve's offset carrier and its moved ends.
+    let mut moved: Vec<(Curve2, Carrier)> = Vec::new();
+    for c in curves {
+        moved.push(match *c {
+            Curve2::Line { a, b, source } => {
+                let t = b - a;
+                let len = t.norm();
+                if len < EPS {
+                    continue;
+                }
+                let n = -perp(t / len) * d;
+                (line(a + n, b + n, source), Carrier::Line(a + n, t / len))
+            }
+            Curve2::Arc {
+                center,
+                radius,
+                start_angle,
+                sweep,
+                source,
+            } => {
+                // (counter-clockwise, its right is outside)
+                let r = if sweep > 0.0 { radius + d } else { radius - d };
+                if r <= tol::point() {
+                    return Err(bad("an arc's offset vanishes"));
+                }
+                (
+                    Curve2::Arc {
+                        center,
+                        radius: r,
+                        start_angle,
+                        sweep,
+                        source,
+                    },
+                    Carrier::Circle(center, r),
+                )
+            }
+            Curve2::Circle {
+                center,
+                radius,
+                source,
+            } => {
+                let r = if radius > 0.0 {
+                    radius + d
+                } else {
+                    radius.abs() - d
+                };
+                if r <= tol::point() {
+                    return Err(bad("a circle's offset vanishes"));
+                }
+                let c = Curve2::Circle {
+                    center,
+                    radius: r * radius.signum(),
+                    source,
+                };
+                return if curves.len() == 1 {
+                    Ok(vec![c])
+                } else {
+                    Err(bad("a circle in a loop of several curves"))
+                };
+            }
+            _ => return Err(bad("only lines, arcs and circles are grown")),
+        });
+    }
+    let n = moved.len();
+    if n == 0 {
+        return Err(bad("an empty loop"));
+    }
+    // The corners: where each offset meets the next one's, nearest the original corner.
+    let mut ends: Vec<Point2<f64>> = Vec::with_capacity(n);
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let (ca, ka) = &moved[i];
+        let (cb, kb) = &moved[j];
+        let (pa, pb) = (ca.point_at(1.0), cb.point_at(0.0));
+        if (pa - pb).norm() <= tol::point() {
+            ends.push(pa);
+            continue;
+        }
+        let corner = curves
+            .iter()
+            .filter(|c| !matches!(c, Curve2::Line { a, b, .. } if (b - a).norm() < EPS))
+            .nth(i)
+            .map(|c| c.point_at(1.0))
+            .unwrap_or(pa);
+        let m = crossings(*ka, *kb)
+            .into_iter()
+            .min_by(|x, y| (x - corner).norm().total_cmp(&(y - corner).norm()))
+            .ok_or_else(|| bad("two curves' offsets don't meet"))?;
+        ends.push(m);
+    }
+    // Each offset from the corner before it to the corner after.
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let start = ends[(i + n - 1) % n];
+        let end = ends[i];
+        out.push(match moved[i].0.clone() {
+            Curve2::Line { source, .. } => line(start, end, source),
+            Curve2::Arc {
+                center,
+                radius,
+                start_angle,
+                sweep,
+                source,
+            } => {
+                let wrap = |a: f64| {
+                    let t = std::f64::consts::TAU;
+                    (a + std::f64::consts::PI).rem_euclid(t) - std::f64::consts::PI
+                };
+                let s0 = (start - center).y.atan2((start - center).x);
+                let e0 = (end - center).y.atan2((end - center).x);
+                let ds = wrap(s0 - start_angle);
+                let de = wrap(e0 - (start_angle + sweep));
+                let sw = sweep + de - ds;
+                if sw * sweep <= 0.0 {
+                    return Err(bad("an arc's offset turns back on itself"));
+                }
+                Curve2::Arc {
+                    center,
+                    radius,
+                    start_angle: start_angle + ds,
+                    sweep: sw,
+                    source,
+                }
+            }
+            c => c,
+        });
+    }
+    Ok(out)
+}
+
+/// Where two carriers cross.
+fn crossings(a: Carrier, b: Carrier) -> Vec<Point2<f64>> {
+    match (a, b) {
+        (Carrier::Line(p, u), Carrier::Line(q, v)) => {
+            let cross = u.x * v.y - u.y * v.x;
+            if cross.abs() < 1e-12 {
+                return Vec::new();
+            }
+            let s = ((q - p).x * v.y - (q - p).y * v.x) / cross;
+            vec![p + u * s]
+        }
+        (Carrier::Line(p, u), Carrier::Circle(c, r))
+        | (Carrier::Circle(c, r), Carrier::Line(p, u)) => {
+            // |p + u·s − c|² = r²
+            let w = p - c;
+            let bq = w.dot(&u);
+            let disc = bq * bq - (w.norm_squared() - r * r);
+            if disc < 0.0 {
+                return Vec::new();
+            }
+            let h = disc.sqrt();
+            vec![p + u * (-bq - h), p + u * (-bq + h)]
+        }
+        (Carrier::Circle(c0, r0), Carrier::Circle(c1, r1)) => {
+            let dv = c1 - c0;
+            let dist = dv.norm();
+            if dist < EPS || dist > r0 + r1 || dist < (r0 - r1).abs() {
+                return Vec::new();
+            }
+            let a = (r0 * r0 - r1 * r1 + dist * dist) / (2.0 * dist);
+            let h = (r0 * r0 - a * a).max(0.0).sqrt();
+            let m = c0 + dv * (a / dist);
+            let n = perp(dv / dist) * h;
+            vec![m + n, m - n]
+        }
+    }
+}
+
 fn oriented(curves: &[Curve2], ccw: bool) -> Vec<Curve2> {
     let pts: Vec<Point2<f64>> = curves
         .iter()
@@ -475,6 +686,89 @@ mod tests {
                 .abs()
         };
         ring(&r.outer) - r.holes.iter().map(ring).sum::<f64>()
+    }
+
+    fn square(x0: f64, y0: f64, x1: f64, y1: f64) -> Loop {
+        let c = [
+            Point2::new(x0, y0),
+            Point2::new(x1, y0),
+            Point2::new(x1, y1),
+            Point2::new(x0, y1),
+        ];
+        Loop {
+            curves: (0..4).map(|i| line(c[i], c[(i + 1) % 4], None)).collect(),
+        }
+    }
+
+    #[test]
+    fn a_profile_grows_in_its_plane_with_mitred_corners() {
+        // A 20 × 10 rectangle with a hole of radius 2, grown 1: 22 × 12, the hole radius 1.
+        let hole = Loop {
+            curves: vec![Curve2::Circle {
+                center: Point2::new(10.0, 5.0),
+                radius: 2.0,
+                source: None,
+            }],
+        };
+        let p = Profile::new(
+            Plane::top(),
+            vec![Region {
+                outer: square(0.0, 0.0, 20.0, 10.0),
+                holes: vec![hole],
+                source: None,
+            }],
+        );
+        let g = offset_profile(&p, 1.0).unwrap();
+        let want = 22.0 * 12.0 - std::f64::consts::PI;
+        assert!(
+            (area(&g.regions[0]) - want).abs() < 1e-3,
+            "{}",
+            area(&g.regions[0])
+        );
+        // Shrunk 1: 18 × 8, the hole radius 3.
+        let s = offset_profile(&p, -1.0).unwrap();
+        let want = 18.0 * 8.0 - 9.0 * std::f64::consts::PI;
+        assert!(
+            (area(&s.regions[0]) - want).abs() < 1e-2,
+            "{}",
+            area(&s.regions[0])
+        );
+    }
+
+    #[test]
+    fn a_rounded_slot_grows_as_one() {
+        // A slot: two lines and two half circles of radius 2, grown 1: radius 3, 10 long.
+        let (a, b) = (Point2::new(0.0, 0.0), Point2::new(10.0, 0.0));
+        let half = |c: Point2<f64>, start: f64| Curve2::Arc {
+            center: c,
+            radius: 2.0,
+            start_angle: start,
+            sweep: std::f64::consts::PI,
+            source: None,
+        };
+        let outer = Loop {
+            curves: vec![
+                line(Point2::new(0.0, -2.0), Point2::new(10.0, -2.0), None),
+                half(b, -std::f64::consts::FRAC_PI_2),
+                line(Point2::new(10.0, 2.0), Point2::new(0.0, 2.0), None),
+                half(a, std::f64::consts::FRAC_PI_2),
+            ],
+        };
+        let p = Profile::new(
+            Plane::top(),
+            vec![Region {
+                outer,
+                holes: vec![],
+                source: None,
+            }],
+        );
+        let g = offset_profile(&p, 1.0).unwrap();
+        let want = 10.0 * 6.0 + 9.0 * std::f64::consts::PI;
+        assert!(
+            (area(&g.regions[0]) - want).abs() < 1e-2,
+            "{}",
+            area(&g.regions[0])
+        );
     }
 
     #[test]

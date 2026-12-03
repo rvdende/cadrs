@@ -2748,7 +2748,14 @@ impl Rebuilder {
             #[cfg(feature = "brep")]
             FeatureKind::Composite(x) => self.composite(f.id, x, state).unwrap_or_else(fail),
             #[cfg(feature = "brep")]
-            FeatureKind::Import(x) => self.import(f.id, x, state).unwrap_or_else(fail),
+            FeatureKind::Import(x) => match self.import(f.id, x, state) {
+                // (a stand-in for a feature an import couldn't translate: built, and in error)
+                Ok(mut out) if x.import_error.is_some() && out.error.is_none() => {
+                    out.error = x.import_error.clone();
+                    out
+                }
+                r => r.unwrap_or_else(fail),
+            },
             #[cfg(feature = "brep")]
             FeatureKind::Image(x) => self.picture(f.id, x, state).unwrap_or_else(fail),
             #[cfg(feature = "brep")]
@@ -3215,6 +3222,157 @@ mod kernel_ops {
             out
         }
 
+        /// A surface extrude of curves in space: each along the direction, a blind depth (and
+        /// a second one back, or half each way when symmetric).
+        fn extrude_curves(
+            &mut self,
+            before: &[Feature],
+            id: FeatureId,
+            e: &ExtrudeFeature,
+            state: &Arc<State>,
+        ) -> Result<Output, String> {
+            let curves = self.path_curves(before, state, &e.profile_curves)?;
+            let d = e
+                .direction
+                .map(|d| self.direction(before, state, &d))
+                .transpose()?
+                .ok_or("Select a direction to extrude the curves along")?;
+            let dir = if e.flip {
+                -d.into_inner()
+            } else {
+                d.into_inner()
+            };
+            let start = e.start_offset.as_ref().map_or(0.0, Offset::signed);
+            let (from, to) = if e.symmetric {
+                (start - e.depth / 2.0, start + e.depth / 2.0)
+            } else {
+                (
+                    start - e.second.as_ref().map_or(0.0, |s| s.depth),
+                    start + e.depth,
+                )
+            };
+            let tool = self
+                .kernel
+                .extrude_curves(&curves, dir, from, to, naming::stable_hash(id.0.as_bytes()))
+                .and_then(|r| self.name_new(state, id.0, &r))
+                .map_err(|err| format!("Extrude failed: {err}"))?;
+            let merge = Merge {
+                op: e.op,
+                merge_all: e.merge_all,
+                scope: &e.merge_scope,
+                scope_set: false,
+                surface: true,
+            };
+            let geoms = state.geoms.clone();
+            self.combine(id, &merge, tool, state, geoms)
+        }
+
+        /// The picked faces that resolve but aren't planar, by body.
+        fn curved_faces(
+            &self,
+            faces: &[crate::document::FaceRef],
+            state: &State,
+        ) -> Vec<(BodyId, Vec<cadrs_kernel::FaceId>)> {
+            let mut out: Vec<(BodyId, Vec<cadrs_kernel::FaceId>)> = Vec::new();
+            for f in faces {
+                let Some((part, ids)) = face_ids(state, f) else {
+                    continue;
+                };
+                let Some(body) = part.body else {
+                    continue;
+                };
+                if face_frame(part, f).is_some() {
+                    continue;
+                }
+                match out.iter_mut().find(|(b, _)| *b == body) {
+                    Some((_, v)) => v.extend(ids),
+                    None => out.push((body, ids)),
+                }
+            }
+            out
+        }
+
+        /// A solid extrude of curved faces along the direction, a blind depth (and a second
+        /// back, or half each way when symmetric): FreeCAD's Part Extrusion of a face.
+        fn extrude_curved(
+            &mut self,
+            before: &[Feature],
+            id: FeatureId,
+            e: &ExtrudeFeature,
+            state: &Arc<State>,
+            curved: Vec<(BodyId, Vec<cadrs_kernel::FaceId>)>,
+        ) -> Result<Output, String> {
+            if e.body != BodyType::Solid {
+                return Err("Curved faces extrude into a solid".into());
+            }
+            let blind = |t: EndType| t == EndType::Blind;
+            if !blind(e.end) || e.second.as_ref().is_some_and(|s| !blind(s.end)) {
+                return Err("Curved faces extrude a blind depth".into());
+            }
+            let d = e
+                .direction
+                .map(|d| self.direction(before, state, &d))
+                .transpose()?
+                .ok_or("Select a direction to extrude the faces along")?;
+            let dir = if e.flip {
+                -d.into_inner()
+            } else {
+                d.into_inner()
+            };
+            let start = e.start_offset.as_ref().map_or(0.0, Offset::signed);
+            let (from, to) = if e.symmetric {
+                (start - e.depth / 2.0, start + e.depth / 2.0)
+            } else {
+                (
+                    start - e.second.as_ref().map_or(0.0, |s| s.depth),
+                    start + e.depth,
+                )
+            };
+            let source = naming::stable_hash(id.0.as_bytes());
+            let mut made = Vec::new();
+            for (body, faces) in &curved {
+                match self
+                    .kernel
+                    .extrude_faces(*body, faces, dir, from, to, source)
+                {
+                    Ok(r) => made.push(r),
+                    Err(err) => {
+                        for r in made {
+                            for b in r.bodies {
+                                self.kernel.release(b);
+                            }
+                        }
+                        return Err(format!("Extrude failed: {err}"));
+                    }
+                }
+            }
+            let r = if made.len() == 1 {
+                made.pop().expect("one")
+            } else {
+                let bodies: Vec<BodyId> = made.iter().map(|r| r.bodies[0]).collect();
+                let u = self
+                    .kernel
+                    .boolean(BoolOp::Union, bodies[0], &bodies[1..])
+                    .map_err(|err| format!("Extrude failed: {err}"));
+                for b in bodies {
+                    self.kernel.release(b);
+                }
+                u?
+            };
+            let tool = self
+                .name_new(state, id.0, &r)
+                .map_err(|err| format!("Extrude failed: {err}"))?;
+            let merge = Merge {
+                op: e.op,
+                merge_all: e.merge_all,
+                scope: &e.merge_scope,
+                scope_set: e.merge_scope_set,
+                surface: false,
+            };
+            let geoms = state.geoms.clone();
+            self.combine(id, &merge, tool, state, geoms)
+        }
+
         /// [`Self::extrude`], its ends resolved in `ends`.
         fn extrude_with(
             &mut self,
@@ -3227,8 +3385,18 @@ mod kernel_ops {
             if let Some(p) = e.problem() {
                 return Err(p.into());
             }
+            if !e.profile_curves.is_empty() {
+                return self.extrude_curves(before, id, e, state);
+            }
             let (groups, missing) = extrude_groups(before, e);
             let faces = self.face_inputs(&e.faces, state)?;
+            // Curved faces only (no plane to extrude from): along the direction, solid.
+            if groups.is_empty() && faces.is_empty() && e.direction.is_some() {
+                let curved = self.curved_faces(&e.faces, state);
+                if !curved.is_empty() {
+                    return self.extrude_curved(before, id, e, state, curved);
+                }
+            }
             if groups.is_empty() && faces.is_empty() {
                 return Err(if e.faces.is_empty() {
                     "The selected sketch regions no longer exist".into()
@@ -3331,12 +3499,20 @@ mod kernel_ops {
                     (false, Some(_)) => e.second_end_draft().map(|d| d.signed()),
                     (false, None) => None,
                 };
-                let made_body = if e.body == BodyType::Solid
-                    && (first_draft.is_some() || second_draft.is_some())
-                {
-                    self.drafted_extrude(profile, &spec, first_draft, second_draft)
-                } else {
-                    self.kernel.extrude_with(profile, &spec)
+                let made_body = match &e.draft {
+                    // (FreeCAD's taper, grown in the profile's plane)
+                    Some(d)
+                        if e.body == BodyType::Solid
+                            && d.style == crate::draft::DraftStyle::InPlane =>
+                    {
+                        self.inplane_extrude(profile, &spec, d.signed())
+                    }
+                    _ if e.body == BodyType::Solid
+                        && (first_draft.is_some() || second_draft.is_some()) =>
+                    {
+                        self.drafted_extrude(profile, &spec, first_draft, second_draft)
+                    }
+                    _ => self.kernel.extrude_with(profile, &spec),
                 };
                 match made_body.and_then(|r| names_of(&mut self.kernel, &r)) {
                     Ok(b) => made.push(b),

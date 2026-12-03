@@ -787,6 +787,11 @@ pub enum SweepControl {
     KeepOrientation,
     /// The profile's plane keeps containing this direction.
     LockDirection(Unit<Vector3<f64>>),
+    /// The profile turns only about this direction (OpenCASCADE's and FreeCAD's binormal
+    /// pipe): its frame holds the direction itself, so where the path leans toward it the
+    /// profile tilts off square to the path, where [`SweepControl::LockDirection`] keeps it
+    /// square and holds the direction's part across the path.
+    LockBinormal(Unit<Vector3<f64>>),
     /// The path is this helix (or spiral on a cone), and the profile is carried by its screw:
     /// turned about the helix's axis as the path turns, and moved along the axis and out from
     /// it as the path is. A section drawn in a plane through the axis stays in one: a thread's,

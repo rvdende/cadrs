@@ -2067,6 +2067,7 @@ impl<'a> PartStudio<'a> {
                 angle: a.abs(),
                 expr: format!("{} deg", a.abs()),
                 flip: flag(pull) == (a < 0.0),
+                ..Default::default()
             })
         };
         let draft = draft_of("hasDraft", "draftAngle", "draftPullDirection");

@@ -86,7 +86,12 @@ fn face_box(b: &Body, fi: usize) -> ((f64, f64), (f64, f64)) {
             | Surface::Torus { .. }
             | Surface::Revolution { .. }
     );
-    let periodic_v = matches!(f.surf, Surface::Torus { .. });
+    // (a revolved circle or ellipse runs round too: its arc may cross the curve's seam)
+    let periodic_v = match &f.surf {
+        Surface::Torus { .. } => true,
+        Surface::Revolution { m, .. } => m.is_periodic(),
+        _ => false,
+    };
     let fit = |lo: f64, hi: f64, periodic: bool, (a, z): (f64, f64)| {
         if periodic && hi - lo >= TAU - 1e-9 {
             return (lo, lo + TAU);

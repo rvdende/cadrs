@@ -479,6 +479,9 @@ pub struct HoleSpec {
     /// (P3.10) A tapped hole's Tap type.
     #[serde(default)]
     pub tap_type: TapType,
+    /// A tapped hole's thread is left-handed ("LH" in the callout).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub left_hand: bool,
     /// (P3.10) The Thread class checkbox and its class ("6H", "2B").
     #[serde(default)]
     pub thread_class: bool,
@@ -544,6 +547,7 @@ impl HoleSpec {
             csink_angle: Length::deg(90.0),
             tapped_depth: Length::mm(10.0),
             tap_type: TapType::Straight,
+            left_hand: false,
             thread_class: false,
             class: six_h(),
             pem: PemType::Nut,
@@ -783,7 +787,8 @@ impl HoleSpec {
         if self.end == HoleEnd::Blind && !pos(&self.depth) {
             return Some("The hole depth must be greater than zero");
         }
-        if !(self.tip_angle.value > 0.0 && self.tip_angle.value < 180.0) {
+        // (180°: a flat bottom, as other programs' flat drill points come in)
+        if !(self.tip_angle.value > 0.0 && self.tip_angle.value <= 180.0) {
             return Some("The tip angle must be between 0 and 180°");
         }
         match self.style {
@@ -805,8 +810,12 @@ impl HoleSpec {
         }
     }
 
-    /// The drill point's height below the full diameter: `r / tan(tip/2)`.
+    /// The drill point's height below the full diameter: `r / tan(tip/2)` (none for a flat
+    /// bottom, 180°).
     pub fn tip_height(&self) -> f64 {
+        if self.tip_angle.value >= 180.0 {
+            return 0.0;
+        }
         self.diameter.value / 2.0 / (self.tip_angle.value.to_radians() / 2.0).tan()
     }
 
@@ -887,6 +896,9 @@ impl HoleSpec {
         };
         let main = if self.hole_type == HoleType::Tapped && !self.pitch.is_empty() {
             let mut thread = thread_label(&self.pitch);
+            if self.left_hand {
+                thread = format!("{thread} LH");
+            }
             if self.thread_class {
                 thread = format!("{thread} - {}", self.class);
             }

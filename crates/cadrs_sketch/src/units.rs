@@ -109,9 +109,9 @@ enum Tok {
 
 /// The functions an expression can call (P3F.4; the Variable Studio adds Onshape's inverse
 /// trigonometry, rounding and logarithms).
-pub const FUNCTIONS: [&str; 17] = [
-    "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "min", "max", "abs", "floor",
-    "ceil", "round", "log", "log10", "exp",
+pub const FUNCTIONS: [&str; 18] = [
+    "sqrt", "cbrt", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "min", "max", "abs",
+    "floor", "ceil", "round", "log", "log10", "exp",
 ];
 
 /// The operators of two characters, each read as one `Tok::Op` char.
@@ -928,6 +928,18 @@ impl Parser<'_> {
                     ang: a.ang / 2,
                 })
             }
+            // (the cube root: of a volume, a length)
+            "cbrt" => {
+                let a = one(&args)?;
+                if a.len % 3 != 0 || a.ang % 3 != 0 {
+                    return Err(ParseError::Units);
+                }
+                Ok(Val {
+                    v: a.v.cbrt(),
+                    len: a.len / 3,
+                    ang: a.ang / 3,
+                })
+            }
             "sin" | "cos" | "tan" => {
                 let a = one(&args)?;
                 // An angle, or a plain number of degrees (angles are in degrees by default).
@@ -1468,6 +1480,8 @@ mod tests {
         close(n("-2^2"), -4.0);
         close(n("4^0.5"), 2.0);
         close(e("sqrt((3 mm)^2 + (4 mm)^2)"), 5.0);
+        close(e("cbrt(-8 * (1 mm)^3)"), -2.0);
+        assert_eq!(e("cbrt((2 mm)^2)"), Err(ParseError::Units));
         assert_eq!(e("(2 mm)^0.5"), Err(ParseError::Units));
         assert_eq!(e("2 ^ 1 mm"), Err(ParseError::Units));
         // `%` keeps the dividend's units and sign.

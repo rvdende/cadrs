@@ -32,6 +32,8 @@ pub fn icons() -> Vec<Def> {
             .mono(super::mono::cut_list_feature),
         def("linear-pattern", Solid, "Linear pattern", linear_pattern)
             .mono(super::mono::linear_pattern),
+        def("scale-pattern", Solid, "Scale pattern", scale_pattern)
+            .mono(super::mono::scale_pattern),
         def(
             "circular-pattern",
             Solid,
@@ -674,6 +676,28 @@ fn linear_pattern() -> Vec<String> {
         .map(|&i| ghost_box(o, i * p, i * p + c, 0.0, c, 0.0, c, false))
         .collect();
     els![ghosts, iso_box(o, 0.0, c, 0.0, c, 0.0, c)]
+}
+
+fn scale_pattern() -> Vec<String> {
+    // Context: the seed cube. Output: two dashed copies in its place, each larger, on its base.
+    let o = (12.0, 15.6);
+    let seed = 4.4;
+    let ghosts: Vec<String> = [9.6, 7.0]
+        .iter()
+        .map(|&c| ghost_box(o, -c / 2.0, c / 2.0, -c / 2.0, c / 2.0, 0.0, c, false))
+        .collect();
+    els![
+        ghosts,
+        iso_box(
+            o,
+            -seed / 2.0,
+            seed / 2.0,
+            -seed / 2.0,
+            seed / 2.0,
+            0.0,
+            seed
+        )
+    ]
 }
 
 fn circular_pattern() -> Vec<String> {

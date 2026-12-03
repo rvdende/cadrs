@@ -139,18 +139,61 @@ pub struct SweepFeature {
     /// Scale: the profile grows or shrinks about the path's point as it goes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale: Option<SweepScale>,
+    /// Sections: sketches further along the path, in order, each the profile scaled, turned or
+    /// moved in its plane; the profile becomes each where it lies and blends between them
+    /// (FreeCAD's pipe through several sections). Empty: the profile as it is all along.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<FeatureId>,
+    /// How Lock profile direction holds its direction.
+    #[serde(default, skip_serializing_if = "LockStyle::is_square")]
+    pub lock_style: LockStyle,
+    /// An auxiliary spine the profile turns to face as it goes (FreeCAD's auxiliary pipe),
+    /// instead of the profile control; empty for none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub auxiliary: Vec<PathRef>,
+    /// The spine's point the profile faces: at the same fraction of its length as the profile
+    /// has gone along the path, else where it crosses the plane square to the path.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auxiliary_curvilinear: bool,
+}
+
+/// How a sweep's Lock profile direction holds its direction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum LockStyle {
+    /// The profile stays square to the path, its plane holding the direction's part across the
+    /// path.
+    #[default]
+    Square,
+    /// The profile turns only about the direction, its plane holding the direction itself:
+    /// where the path leans toward it the profile tilts off square (FreeCAD's binormal pipe).
+    Tilted,
+}
+
+impl LockStyle {
+    pub const ALL: [LockStyle; 2] = [LockStyle::Square, LockStyle::Tilted];
+
+    pub fn is_square(&self) -> bool {
+        *self == LockStyle::Square
+    }
 }
 
 impl SweepFeature {
     /// The sketches it sweeps regions of (or whole) and takes path curves from.
     pub fn sketches(&self) -> Vec<FeatureId> {
         let mut v: Vec<FeatureId> = self.regions.iter().map(|r| r.sketch).collect();
-        for s in self.sketches.iter().copied().chain(
-            self.path
-                .iter()
-                .chain(&self.profile_curves)
-                .filter_map(PathRef::sketch),
-        ) {
+        for s in self
+            .sketches
+            .iter()
+            .copied()
+            .chain(self.sections.iter().copied())
+            .chain(
+                self.path
+                    .iter()
+                    .chain(&self.profile_curves)
+                    .chain(&self.auxiliary)
+                    .filter_map(PathRef::sketch),
+            )
+        {
             if !v.contains(&s) {
                 v.push(s);
             }
@@ -192,6 +235,28 @@ impl SweepFeature {
             .is_some_and(|t| t.kind == TwistType::Pitch && !(t.value > 0.0))
         {
             return Some("The twist's pitch must be greater than zero");
+        }
+        if !self.auxiliary.is_empty()
+            && (self.twist.is_some()
+                || self.scale.is_some()
+                || !self.profile_curves.is_empty()
+                || !self.faces.is_empty()
+                || self.body == BodyType::Thin)
+        {
+            return Some(
+                "An auxiliary spine sweeps a solid or surface of sketch regions, without twist or scale",
+            );
+        }
+        if !self.sections.is_empty()
+            && (self.twist.is_some()
+                || self.scale.is_some()
+                || !self.profile_curves.is_empty()
+                || !self.faces.is_empty()
+                || self.body == BodyType::Thin)
+        {
+            return Some(
+                "Sections sweep a solid or surface of sketch regions, without twist or scale",
+            );
         }
         if (self.twist.is_some() || self.scale.is_some()) && !self.profile_curves.is_empty() {
             return Some("A profile of curves sweeps without twist or scale");

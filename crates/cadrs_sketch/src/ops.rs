@@ -177,6 +177,18 @@ pub enum SketchOp {
         minor: f64,
         construction: bool,
     },
+    /// Part of an ellipse: its center, the end of its major axis, its minor radius, and the
+    /// arc from `start` counter-clockwise to `end` (both on the ellipse; ends placed on existing
+    /// points share them). What other programs' elliptical arcs come in as (FreeCAD's
+    /// `ArcOfEllipse`).
+    AddEllipseArc {
+        center: Vec2,
+        major: Vec2,
+        minor: f64,
+        start: Vec2,
+        end: Vec2,
+        construction: bool,
+    },
     /// A cubic Bézier curve (S12.14, Final): its end `points[0]`, control points `points[1]`
     /// and `points[2]`, and end `points[3]`. An end placed on an existing point shares it (so a
     /// curve drawn from another's end joins it).
@@ -333,6 +345,7 @@ impl SketchOp {
             SketchOp::AddPoint { .. } => "Add point".into(),
             SketchOp::SplitPoint { .. } => "Delete coincident constraint".into(),
             SketchOp::AddEllipse { .. } => "Add ellipse".into(),
+            SketchOp::AddEllipseArc { .. } => "Add elliptical arc".into(),
             SketchOp::AddBezier { .. } => "Add Bézier curve".into(),
             SketchOp::AddPolygon { .. } => "Add polygon".into(),
             SketchOp::Slot { .. } => "Slot".into(),
@@ -1018,6 +1031,36 @@ impl SketchOp {
                 } else {
                     Err("the point is not coincident with anything".into())
                 }
+            }
+            SketchOp::AddEllipseArc {
+                center,
+                major,
+                minor,
+                start,
+                end,
+                construction,
+            } => {
+                if center.distance(*major) <= 1e-9 || !minor.is_finite() || *minor <= 1e-9 {
+                    return Err("an elliptical arc needs two radii".into());
+                }
+                if start.distance(*end) <= crate::MERGE_EPS {
+                    return Err("an elliptical arc needs two ends".into());
+                }
+                let c = s.ensure_point(*center);
+                let m = s.add_point(*major);
+                let a = s.ensure_point(*start);
+                let b = s.ensure_point(*end);
+                s.curves.insert(Curve {
+                    kind: CurveKind::EllipseArc {
+                        center: c,
+                        major: m,
+                        minor: *minor,
+                        start: a,
+                        end: b,
+                    },
+                    construction: *construction,
+                });
+                Ok(())
             }
             SketchOp::AddEllipse {
                 center,

@@ -43,6 +43,7 @@ pub(crate) fn name(kind: &FeatureKind) -> Option<&'static str> {
             PatternKind::Linear => "linear-pattern",
             PatternKind::Circular => "circular-pattern",
             PatternKind::Curve => "curve-pattern",
+            PatternKind::Scale => "scale-pattern",
         },
         FeatureKind::Mirror(_) => "mirror",
         FeatureKind::MateConnector(_) => "mate-connector",
@@ -54,7 +55,8 @@ pub(crate) fn name(kind: &FeatureKind) -> Option<&'static str> {
 pub(crate) fn layout(kind: &FeatureKind) -> Option<String> {
     Some(match kind {
         FeatureKind::Pattern(x) => format!(
-            "pattern {:?} {:?} {:?} {} {} {} {} {} {} {} {} {}",
+            "pattern {} {:?} {:?} {:?} {} {} {} {} {} {} {} {} {}",
+            x.scale.is_some(),
             x.kind,
             x.pattern_type,
             x.op,
@@ -800,6 +802,55 @@ pub(crate) fn body(
                         active,
                     );
                 }
+                // (a second, linear direction: a Linear pattern's, and a Circular one's rows)
+                let second_rows = |b: &mut ChildSpawner| {
+                    b.spawn(
+                        OptionRow::new(
+                            format!("{name}-second"),
+                            tr("model-pattern-second-direction"),
+                        )
+                        .chevron()
+                        .checked(x.second_on)
+                        .build(t),
+                    );
+                    if x.second_on {
+                        list(
+                            b,
+                            t,
+                            &format!("{name}-direction2-field"),
+                            &tr("common-direction"),
+                            Role::PatternDirection2,
+                            items_of(Role::PatternDirection2),
+                            field == AppliedField::PatternDirection2,
+                        );
+                        number(
+                            b,
+                            t,
+                            &format!("{name}-distance2"),
+                            &tr("common-distance"),
+                            Role::PatternDistance2,
+                            &x.second.distance_expr,
+                            None,
+                        );
+                        count_row(
+                            b,
+                            t,
+                            &format!("{name}-count2"),
+                            Role::PatternCount2,
+                            count_text(&x.second),
+                            Role::PatternFlip2,
+                            x.second.flip,
+                        );
+                        b.spawn(
+                            OptionRow::new(
+                                format!("{name}-centered2"),
+                                tr("model-pattern-centered"),
+                            )
+                            .checked(x.second.centered)
+                            .build(t),
+                        );
+                    }
+                };
                 match x.kind {
                     PatternKind::Linear => {
                         list(
@@ -837,52 +888,7 @@ pub(crate) fn body(
                             .checked(x.first.centered)
                             .build(t),
                         );
-                        b.spawn(
-                            OptionRow::new(
-                                format!("{name}-second"),
-                                tr("model-pattern-second-direction"),
-                            )
-                            .chevron()
-                            .checked(x.second_on)
-                            .build(t),
-                        );
-                        if x.second_on {
-                            list(
-                                b,
-                                t,
-                                &format!("{name}-direction2-field"),
-                                &tr("common-direction"),
-                                Role::PatternDirection2,
-                                items_of(Role::PatternDirection2),
-                                field == AppliedField::PatternDirection2,
-                            );
-                            number(
-                                b,
-                                t,
-                                &format!("{name}-distance2"),
-                                &tr("common-distance"),
-                                Role::PatternDistance2,
-                                &x.second.distance_expr,
-                                None,
-                            );
-                            count_row(
-                                b,
-                                t,
-                                &format!("{name}-count2"),
-                                Role::PatternCount2,
-                                count_text(&x.second),
-                                Role::PatternFlip2,
-                                x.second.flip,
-                            );
-                            b.spawn(
-                                OptionRow::new(
-                                    format!("{name}-centered2"),
-                                    tr("model-pattern-centered"),
-                                )
-                                .checked(x.second.centered)
-                                .build(t),
-                            );
-                        }
+                        second_rows(b);
                     }
                     PatternKind::Circular => {
                         list_with_button(
@@ -927,6 +933,7 @@ pub(crate) fn body(
                             .checked(x.equal_spacing)
                             .build(t),
                         );
+                        second_rows(b);
                         b.spawn(
                             OptionRow::new(
                                 format!("{name}-centered"),
@@ -981,6 +988,49 @@ pub(crate) fn body(
                             )
                             .checked(x.tangent_to_curve)
                             .build(t),
+                        );
+                    }
+                    PatternKind::Scale => {
+                        count_row(
+                            b,
+                            t,
+                            &format!("{name}-count"),
+                            Role::PatternCount,
+                            count_text(&x.first),
+                            Role::PatternFlip,
+                            x.first.flip,
+                        );
+                    }
+                }
+                if x.pattern_type != PatternType::Face {
+                    if x.kind != PatternKind::Scale {
+                        b.spawn(
+                            OptionRow::new(
+                                format!("{name}-scale"),
+                                tr("model-pattern-scale-instances"),
+                            )
+                            .checked(x.scale.is_some())
+                            .build(t),
+                        );
+                    }
+                    if let Some(k) = &x.scale {
+                        number(
+                            b,
+                            t,
+                            &format!("{name}-scale-factor"),
+                            &tr("model-pattern-scale"),
+                            Role::PatternScale,
+                            &k.expr,
+                            None,
+                        );
+                        number(
+                            b,
+                            t,
+                            &format!("{name}-scale-runs"),
+                            &tr("model-pattern-scale-runs"),
+                            Role::PatternScaleRuns,
+                            &scale_runs_text(x).unwrap_or_default(),
+                            None,
                         );
                     }
                 }
@@ -1129,6 +1179,8 @@ pub(crate) fn number_text(kind: &FeatureKind, role: Role) -> Option<String> {
         (FeatureKind::Pattern(x), Role::PatternCount) => count_text(&x.first),
         (FeatureKind::Pattern(x), Role::PatternCount2) => count_text(&x.second),
         (FeatureKind::Pattern(x), Role::PatternAngle) => x.angle_expr.clone(),
+        (FeatureKind::Pattern(x), Role::PatternScale) => x.scale.as_ref()?.expr.clone(),
+        (FeatureKind::Pattern(x), Role::PatternScaleRuns) => scale_runs_text(x)?,
         (FeatureKind::MateConnector(x), Role::ConnectorX) => x.offset_expr[0].clone(),
         (FeatureKind::MateConnector(x), Role::ConnectorY) => x.offset_expr[1].clone(),
         (FeatureKind::MateConnector(x), Role::ConnectorZ) => x.offset_expr[2].clone(),
@@ -1202,6 +1254,10 @@ pub(crate) fn checkbox(k: &mut FeatureKind, name: &str, on: bool) -> Option<&'st
                     x.tangent_to_curve = on;
                     Some("Tangent to curve")
                 }
+                "scale" => {
+                    x.scale = on.then(cadrs_core::pattern::PatternScale::default);
+                    Some("Scale instances")
+                }
                 "reapply" => {
                     x.reapply = on;
                     Some("Reapply features")
@@ -1253,23 +1309,29 @@ pub(crate) fn is_checkbox(name: &str) -> bool {
     let Some(base) = name.strip_suffix("-checkbox") else {
         return false;
     };
-    let pattern = ["linear-pattern-", "circular-pattern-", "curve-pattern-"]
-        .iter()
-        .any(|p| {
-            base.strip_prefix(p).is_some_and(|rest| {
-                matches!(
-                    rest,
-                    "centered"
-                        | "centered2"
-                        | "second"
-                        | "equal-spacing"
-                        | "tangent"
-                        | "reapply"
-                        | "skip"
-                        | "merge-all"
-                )
-            })
-        });
+    let pattern = [
+        "linear-pattern-",
+        "circular-pattern-",
+        "curve-pattern-",
+        "scale-pattern-",
+    ]
+    .iter()
+    .any(|p| {
+        base.strip_prefix(p).is_some_and(|rest| {
+            matches!(
+                rest,
+                "centered"
+                    | "centered2"
+                    | "second"
+                    | "equal-spacing"
+                    | "tangent"
+                    | "scale"
+                    | "reapply"
+                    | "skip"
+                    | "merge-all"
+            )
+        })
+    });
     pattern
         || matches!(
             base,
@@ -1287,8 +1349,22 @@ pub(crate) fn is_checkbox(name: &str) -> bool {
 pub(crate) fn is_count(role: Role) -> bool {
     matches!(
         role,
-        Role::PatternCount | Role::PatternCount2 | Role::GearTeeth | Role::GearMateTeeth
+        Role::PatternCount
+            | Role::PatternCount2
+            | Role::PatternScaleRuns
+            | Role::GearTeeth
+            | Role::GearMateTeeth
     )
+}
+
+/// A scaled pattern's runs (none set: each instance its own run, as many as the instances).
+fn scale_runs_text(x: &cadrs_core::pattern::PatternFeature) -> Option<String> {
+    let k = x.scale.as_ref()?;
+    Some(if k.runs == 0 {
+        x.grid().len().to_string()
+    } else {
+        k.runs.to_string()
+    })
 }
 
 /// Numbers that may be zero or negative (a connector's move).
@@ -1311,6 +1387,8 @@ pub(crate) fn number_label(role: Role) -> Option<&'static str> {
         Role::PatternDistance | Role::PatternDistance2 => "Distance",
         Role::PatternCount | Role::PatternCount2 => "Instance count",
         Role::PatternAngle => "Angle",
+        Role::PatternScale => "Scale",
+        Role::PatternScaleRuns => "Scale runs",
         Role::ConnectorX => "X translation",
         Role::ConnectorY => "Y translation",
         Role::ConnectorZ => "Z translation",
@@ -1350,6 +1428,17 @@ pub(crate) fn set_number(k: &mut FeatureKind, role: Role, v: f64, expr: String) 
         (FeatureKind::Pattern(x), Role::PatternAngle) => {
             x.angle = v;
             x.angle_expr = expr;
+        }
+        (FeatureKind::Pattern(x), Role::PatternScale) => {
+            if let Some(k) = &mut x.scale {
+                k.factor = v;
+                k.expr = expr;
+            }
+        }
+        (FeatureKind::Pattern(x), Role::PatternScaleRuns) => {
+            if let Some(k) = &mut x.scale {
+                k.runs = v.round().max(1.0) as u32;
+            }
         }
         (
             FeatureKind::MateConnector(x),

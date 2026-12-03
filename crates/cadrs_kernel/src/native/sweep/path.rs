@@ -493,7 +493,10 @@ fn sweep_spine(
         let exact = match (&seg.c, control) {
             (
                 Curve::Line { .. },
-                SweepControl::None | SweepControl::KeepOrientation | SweepControl::LockDirection(_),
+                SweepControl::None
+                | SweepControl::KeepOrientation
+                | SweepControl::LockDirection(_)
+                | SweepControl::LockBinormal(_),
             ) => true,
             (_, SweepControl::Helix(_)) => false,
             (Curve::Circle { c, x, y, .. }, SweepControl::None) => {
@@ -649,7 +652,40 @@ pub fn sweep_with_law(
     spec: &SweepSpec,
     law: &SweepLaw,
 ) -> Result<OpResult> {
-    Ok(sweep_law_tagged(k, profile, spec, law)?.into_result(k))
+    Ok(sweep_law_tagged(k, profile, spec, law, &[], None)?.into_result(k))
+}
+
+/// A sweep through sections: the profile becomes each of `sections` (each the profile scaled,
+/// turned or moved in its plane) where it lies along the path, blending between them.
+pub fn sweep_sections(
+    k: &mut NativeKernel,
+    profile: &Profile,
+    spec: &SweepSpec,
+    sections: &[Profile],
+) -> Result<OpResult> {
+    Ok(sweep_law_tagged(k, profile, spec, &SweepLaw::default(), sections, None)?.into_result(k))
+}
+
+/// A sweep whose profile turns to face an auxiliary spine (and passes through `sections`, if
+/// any): see [`super::frames::AuxSpine`].
+pub fn sweep_auxiliary(
+    k: &mut NativeKernel,
+    profile: &Profile,
+    spec: &SweepSpec,
+    sections: &[Profile],
+    aux: &[PathCurve],
+    curvilinear: bool,
+) -> Result<OpResult> {
+    let (segs, _) = chain(path_segments(k, aux)?)?;
+    Ok(sweep_law_tagged(
+        k,
+        profile,
+        spec,
+        &SweepLaw::default(),
+        sections,
+        Some((segs, curvilinear)),
+    )?
+    .into_result(k))
 }
 
 /// [`sweep_with_law`]'s body with its faces' origins, not yet the kernel's.
@@ -658,6 +694,8 @@ pub(crate) fn sweep_law_tagged(
     profile: &Profile,
     spec: &SweepSpec,
     law: &SweepLaw,
+    sections: &[Profile],
+    aux: Option<(Vec<Seg>, bool)>,
 ) -> Result<Tagged> {
     if !(law.scale > 0.0 && law.scale.is_finite() && law.twist.is_finite()) {
         return Err(KernelError::InvalidParameter(
@@ -745,6 +783,44 @@ pub(crate) fn sweep_law_tagged(
     }
     let center = profile_center(&faces, &chains, &plane);
     let sp = spines(path, closed, &plane, &center);
+    if !sections.is_empty() || aux.is_some() {
+        if !chains.is_empty()
+            || !spec.faces.is_empty()
+            || matches!(spec.body, BodyKind::Thin { .. })
+        {
+            return Err(KernelError::Unsupported(
+                "a sweep through sections of curves, faces or a thin wall",
+            ));
+        }
+        let mut secs = Vec::with_capacity(sections.len());
+        for p in sections {
+            let r = profile::regions(p)?;
+            secs.push((profile::merge_regions(&r)?, p.plane));
+        }
+        let [(spine, false)] = &sp[..] else {
+            return Err(KernelError::Unsupported(
+                "a sweep through sections or along an auxiliary spine whose profile lies partway along its path",
+            ));
+        };
+        let aux = aux.map(|(segs, c)| super::frames::AuxSpine::new(segs, spine[0].start(), c));
+        // (an auxiliary spine sets the frames: no helix's screw)
+        let frames = if aux.is_some() {
+            Frames::Control(SweepControl::KeepOrientation)
+        } else {
+            Frames::Control(spec.control)
+        };
+        let (b, _) = super::frames::sweep_seg_sections(
+            &faces,
+            &chains,
+            plane,
+            spine,
+            frames,
+            solid,
+            &secs,
+            aux.as_ref(),
+        )?;
+        return Ok(Tagged::from_built(b));
+    }
     if !law.is_identity() {
         // One run of path from the profile, without a corner, swept with the law in its motion
         // (lines and arcs too: their exact motions are rigid).

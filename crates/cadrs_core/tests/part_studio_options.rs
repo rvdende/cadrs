@@ -371,6 +371,7 @@ fn extrude_with_draft() {
         angle: 5.0,
         expr: "5 deg".into(),
         flip: false,
+        ..ExtrudeDraft::default()
     };
     let e = d.extrude(s, &[Vec2::new(50.0, 50.0)], 100.0, |e| {
         e.draft = Some(draft.clone())
