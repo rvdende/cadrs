@@ -2979,4 +2979,18 @@ fn a_drawing_s_cut_list_is_in_its_units_and_empties_when_the_frame_goes() {
         .clear();
     let gone = live_cut_list(&doc, studio, LengthUnit::Millimeter, &words).unwrap();
     assert!(gone.rows.is_empty());
+    // On a drawing: its table is out of date, and the update empties it.
+    let t = cadrs_drawing::template::builtin("ANSI_A_MM.dwt").unwrap();
+    let mut d = cadrs_drawing::Drawing::from_template(&t, None);
+    d.sheets[0]
+        .tables
+        .push(cadrs_drawing::cut_list::cut_list_table(
+            mm,
+            cadrs_drawing::table::Corner::TopRight,
+            [400.0, 280.0],
+            &d.style,
+        ));
+    let updates = cadrs_core::drawing_source::bom_updates(&doc, &d);
+    assert_eq!(updates.len(), 1, "the cut list table is updated");
+    assert_eq!(updates[0].1.cut_list.as_ref().unwrap().rows.len(), 0);
 }

@@ -4113,6 +4113,10 @@ drawing-update-up-to-date = Update from this workspace: the drawing is up to dat
 drawing-update-one-bom-table = 1 BOM table
 # { $count } is how many BOM tables (2 or more).
 drawing-update-bom-tables = { $count } BOM tables
+# Tables of a drawing (BOM and cut list tables together).
+drawing-update-one-table = 1 table
+# { $count } is how many tables (2 or more).
+drawing-update-tables = { $count } tables
 drawing-update-one-view = 1 view
 # { $count } is how many drawing views (2 or more).
 drawing-update-views = { $count } views

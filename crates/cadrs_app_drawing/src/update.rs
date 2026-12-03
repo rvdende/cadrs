@@ -104,6 +104,8 @@ pub struct Workspace {
     assemblies: HashMap<ElementId, LiveAsm>,
     /// The active drawing's out-of-date BOM tables (P3C.5, D14.8).
     pub stale_boms: Vec<(cadrs_drawing::SheetId, cadrs_drawing::TableId)>,
+    /// A cut list table is among them (#318).
+    cut_lists_stale: bool,
     pending: Option<PendingUpdate>,
     /// The document changed since the workspace states were last compared.
     dirty: bool,
@@ -312,6 +314,12 @@ fn track_workspace(
     }
     let stale_boms = d.stale_boms(&|r| ws.live_hash(r));
     if ws.stale_boms != stale_boms {
+        // (The tooltip says "tables" for them when a cut list is among them.)
+        ws.cut_lists_stale = stale_boms.iter().any(|(sheet, t)| {
+            d.sheet(*sheet)
+                .and_then(|s| s.tables.iter().find(|x| x.id == *t))
+                .is_some_and(|x| x.cut_list.is_some())
+        });
         ws.stale_boms = stale_boms;
     }
     // A driving dimension's change shown as soon as the rebuild has it (the view goes out of
@@ -620,10 +628,14 @@ fn sync_update_button(
             (_, _) if !ws.stale_boms.is_empty() => {
                 let v = ws.stale.len();
                 let b = ws.stale_boms.len();
-                let tables = if b == 1 {
-                    tr("drawing-update-one-bom-table")
-                } else {
-                    tr_with("drawing-update-bom-tables", &[("count", &b.to_string())])
+                // BOM tables, or tables when a cut list is among them.
+                let tables = match (b, ws.cut_lists_stale) {
+                    (1, false) => tr("drawing-update-one-bom-table"),
+                    (_, false) => {
+                        tr_with("drawing-update-bom-tables", &[("count", &b.to_string())])
+                    }
+                    (1, true) => tr("drawing-update-one-table"),
+                    (_, true) => tr_with("drawing-update-tables", &[("count", &b.to_string())]),
                 };
                 match v {
                     0 => tr_with("drawing-update-tables-stale", &[("tables", &tables)]),

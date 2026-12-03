@@ -386,9 +386,10 @@ pub fn bom_updates(
 ) -> Vec<(cadrs_drawing::SheetId, cadrs_drawing::Table)> {
     let mut hashes: std::collections::HashMap<uuid::Uuid, Option<u64>> = Default::default();
     let mut live = |r: &cadrs_drawing::ObjectRef| -> Option<u64> {
-        *hashes
-            .entry(r.element)
-            .or_insert_with(|| live_source(doc, ElementId(r.element)).and_then(|s| s.hash_of(None)))
+        *hashes.entry(r.element).or_insert_with(|| {
+            // (A studio left with no parts is GONE, as the app has it: its table empties.)
+            live_source(doc, ElementId(r.element)).map(|s| s.hash_of(None).unwrap_or(GONE))
+        })
     };
     let known: Vec<(uuid::Uuid, Option<u64>)> = d
         .sheets
