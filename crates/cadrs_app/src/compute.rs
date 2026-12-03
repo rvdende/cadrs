@@ -35,7 +35,7 @@ pub struct ComputePlugin;
 impl Plugin for ComputePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(not(target_arch = "wasm32"))]
-        app.add_systems(Update, apply);
+        app.add_systems(Update, (apply, follow_served));
         let _ = app;
     }
 }
@@ -109,8 +109,28 @@ fn apply(
             .collect(),
     );
     process::compute_here_too(want.here_too);
-    // What this machine builds is written soon, for the peers it computes for to find.
-    process::set_providing(want.provide && !want.allowed.is_empty());
+}
+
+/// While another peer is connected to compute here, what this machine builds is written soon
+/// (a moment after each rebuild, not after a few idle seconds), for that peer's requests to
+/// find; not otherwise, so providing costs nothing while no one uses it. Looked at once a
+/// second.
+#[cfg(not(target_arch = "wasm32"))]
+fn follow_served(
+    compute: Option<Res<cadrs_net::compute::Compute>>,
+    mut last: Local<Option<(web_time::Instant, bool)>>,
+) {
+    let Some(compute) = compute else {
+        return;
+    };
+    if last.is_some_and(|(at, _)| at.elapsed() < std::time::Duration::from_secs(1)) {
+        return;
+    }
+    let on = compute.served_peers() > 0;
+    if last.is_none_or(|(_, was)| was != on) {
+        process::set_providing(on);
+    }
+    *last = Some((web_time::Instant::now(), on));
 }
 
 /// `why` (a [`process::why`], or another text, shown as it is) in the person's language.

@@ -236,6 +236,10 @@ enum Request {
         /// for another peer then starts afresh, and restores no snapshot written before it.
         #[serde(default)]
         cleared_ms_ago: Option<u64>,
+        /// How many times the app cleared its cache: a clear is acted on once, however often
+        /// it is told again (a slow link's delay can't make one look new).
+        #[serde(default)]
+        clears: u64,
     },
     /// Files of the app's blob cache.
     Blobs(Vec<(String, Vec<u8>)>),
@@ -651,6 +655,7 @@ struct Config {
     trip_ns: u64,
     save_soon: bool,
     cleared: Option<Instant>,
+    clears: u64,
 }
 
 /// The configuration, and a count of its changes (sent again to the process when it changed).
@@ -662,6 +667,7 @@ static CONFIG: Mutex<(Config, u64)> = Mutex::new((
         trip_ns: 0,
         save_soon: false,
         cleared: None,
+        clears: 0,
     },
     0,
 ));
@@ -676,7 +682,10 @@ pub fn set_providing(on: bool) {
 /// The app cleared its cache (a full rebuild): the peers' kernel processes for it start afresh
 /// too, and restore nothing written before now.
 pub fn cache_cleared() {
-    set_config(|c| c.cleared = Some(Instant::now()));
+    set_config(|c| {
+        c.cleared = Some(Instant::now());
+        c.clears += 1;
+    });
 }
 
 /// A peer answered a feature sent out `took` after it went, `nanos` of it computing: the trip
@@ -885,6 +894,7 @@ impl Conn {
                         .cleared
                         .filter(|_| !here)
                         .map(|at| at.elapsed().as_millis() as u64),
+                    clears: config.clears,
                 },
             )?;
             self.config = version;
@@ -2193,7 +2203,12 @@ fn run_lanes(rx: mpsc::Receiver<Job>, launch: Launch) {
             (None, Some((here.tx.clone(), work)))
         };
         let watched = fallback.is_some();
-        let here_stop: Arc<std::sync::atomic::AtomicBool> = Arc::default();
+        // Raced with no peer (P2P off, or work only this machine does): the job's own stop, as
+        // it was before races, at once.
+        let here_stop: Arc<std::sync::atomic::AtomicBool> = match peer {
+            None => stop.clone(),
+            Some(_) => Arc::default(),
+        };
         if kind < 4 {
             here_stops.retain(|(stop, race)| {
                 let decided = race
@@ -2219,9 +2234,11 @@ fn run_lanes(rx: mpsc::Receiver<Job>, launch: Launch) {
             }),
             stop: stop.clone(),
         });
-        forward_stop(&race);
-        if kind < 4 {
-            here_stops.push((here_stop.clone(), Arc::downgrade(&race)));
+        if peer.is_some() {
+            forward_stop(&race);
+            if kind < 4 {
+                here_stops.push((here_stop.clone(), Arc::downgrade(&race)));
+            }
         }
         // Left to the peer: this machine starts too if it hasn't answered in time.
         if watched {
@@ -3032,7 +3049,7 @@ pub fn main(args: &[String]) -> i32 {
     #[cfg(feature = "brep")]
     let mut served_store: Option<Arc<ServedStore>> = None;
     #[cfg(feature = "brep")]
-    let mut cleared_at: Option<std::time::SystemTime> = None;
+    let mut clears_seen: u64 = 0;
     let send = |e: &Event| -> bool {
         writer
             .lock()
@@ -3067,6 +3084,7 @@ pub fn main(args: &[String]) -> i32 {
                 trip_ns,
                 save_soon,
                 cleared_ms_ago,
+                clears,
             } => {
                 // For another peer ([`serve`]): its folders aren't this machine's, and it sends
                 // nothing on.
@@ -3102,12 +3120,8 @@ pub fn main(args: &[String]) -> i32 {
                             let at = std::time::SystemTime::now()
                                 .checked_sub(Duration::from_millis(ago))
                                 .unwrap_or(std::time::UNIX_EPOCH);
-                            let newer = cleared_at.is_none_or(|was| {
-                                at.duration_since(was)
-                                    .is_ok_and(|d| d > Duration::from_secs(1))
-                            });
-                            if newer {
-                                cleared_at = Some(at);
+                            if clears > clears_seen {
+                                clears_seen = clears;
                                 if let Some(store) = &served_store {
                                     store.written_after(at);
                                 }
@@ -3126,7 +3140,7 @@ pub fn main(args: &[String]) -> i32 {
                     }
                 }
                 #[cfg(not(feature = "brep"))]
-                let _ = (snapshots, served, save_soon, cleared_ms_ago);
+                let _ = (snapshots, served, save_soon, cleared_ms_ago, clears);
                 continue;
             }
             Request::Blobs(blobs) => {
@@ -3209,14 +3223,19 @@ pub fn main(args: &[String]) -> i32 {
                     persist,
                 });
                 let got = rx.recv();
-                if let Ok(mut r) = running.lock() {
-                    *r = None;
-                }
+                let stop_came = running
+                    .lock()
+                    .ok()
+                    .and_then(|mut r| r.take())
+                    .is_some_and(|c| c.load(Ordering::Relaxed));
                 match got {
                     Ok(mut b) => {
-                        // Another peer doesn't use a stopped rebuild: its meshes aren't sent.
-                        if served && b.stopped {
-                            Arc::make_mut(&mut b).parts.clear();
+                        // Another peer doesn't use a stopped rebuild (nor one finished as the
+                        // Stop came: it took another's): its meshes aren't sent.
+                        if served && (b.stopped || stop_came) {
+                            let b = Arc::make_mut(&mut b);
+                            b.stopped = true;
+                            b.parts.clear();
                         }
                         let Ok(mut sent) = sent.lock() else {
                             return 1;
@@ -3419,6 +3438,12 @@ impl crate::blob_store::BlobStore for ServedStore {
             .into_iter()
             .filter(|s| self.fresh(s, key))
             .find_map(|s| s.get(key))
+    }
+
+    fn has(&self, key: &crate::blob_store::BlobKey) -> bool {
+        [&self.served, &self.own]
+            .into_iter()
+            .any(|s| s.has(key) && self.fresh(s, key))
     }
 
     fn put(&self, key: &crate::blob_store::BlobKey, bytes: &[u8]) {

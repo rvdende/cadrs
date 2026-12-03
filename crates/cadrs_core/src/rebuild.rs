@@ -783,8 +783,9 @@ impl Rebuilder {
     /// With peers computing for this machine ([`process::offload_lanes`]), what this machine's
     /// threads can't start at once goes to them ([`Self::offload_ahead`]). Each thread takes the
     /// next feature: this machine's own first, then those sent out, a peer's answer when it is
-    /// in and otherwise computed here (a late answer is dropped). Nothing waits for a peer, so
-    /// a batch is never done later than without them (but for writing out what is sent).
+    /// in; one due well before the thread could compute it is waited for a little (a late one
+    /// costs the thread at most ~⅝ of computing it); otherwise it is computed here (a late
+    /// answer is dropped). What is sent is written out before this machine's threads start.
     fn compute_ahead(
         &self,
         features: &[Feature],
@@ -2006,8 +2007,10 @@ impl Rebuilder {
                         let mut from_peer = false;
                         #[cfg(feature = "brep")]
                         let mut taken = ahead.remove(&i).and_then(|a| {
-                            from_peer = a.from_peer;
-                            self.take_ahead(a, f, &state)
+                            let peer = a.from_peer;
+                            let t = self.take_ahead(a, f, &state);
+                            from_peer = peer && t.is_some();
+                            t
                         });
                         // As computed before an edit above it, if nothing it reads changed.
                         #[cfg(feature = "brep")]
@@ -2072,8 +2075,10 @@ impl Rebuilder {
                                 };
                                 ahead.extend(self.compute_ahead(features, &batch, &state, &times));
                                 taken = ahead.remove(&i).and_then(|a| {
-                                    from_peer = a.from_peer;
-                                    self.take_ahead(a, f, &state)
+                                    let peer = a.from_peer;
+                                    let t = self.take_ahead(a, f, &state);
+                                    from_peer = peer && t.is_some();
+                                    t
                                 });
                             }
                         }

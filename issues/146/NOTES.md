@@ -80,6 +80,12 @@
   (`CRASHED_ON`), so a provider isn't made to crash on it at every edit.
 - **Trust.** A peer's kernel can't make this machine send work on (`Event::Offload` from a
   peer is ignored).
+- **Fourth review.** A provider saves its own work soon only while a requester is connected,
+  and doesn't rewrite a snapshot it wrote lately (`BlobStore::has`); a rebuild or batch answer
+  the Stop reached as it finished isn't sent; a race with no peer uses the job's own stop (no
+  extra stop latency with P2P off); a cache clear is a counter (a slow link can't repeat one);
+  a Transform whose moved parts share an operation with parts not sent stays here; a peer's
+  answer counts as one only once taken.
 
 ## Limits, on purpose
 
@@ -96,6 +102,10 @@
 - Each requester has kernel processes of its own on a provider; they share its snapshots, not
   a session. Two editors asking for the same edit at once compute it twice there. Its limits
   are fixed (4 per requester, 12 in all, 15 idle minutes), not scaled to its memory.
+- Compute works only between the same build on the same kind of system (the geometry
+  fingerprint names the target): Linux, Windows and the two Macs can't compute for each other,
+  as their floating-point results may differ. Deterministic geometry across targets would end
+  that.
 - Features and files a provider was sent are known per connection: after a reconnect (a list
   changed, the network dropped, 15 idle minutes) they are sent again, and each of a peer's two
   lanes sends its own. A lasting content-addressed store on the provider would end that.

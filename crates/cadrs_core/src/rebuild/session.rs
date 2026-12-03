@@ -74,6 +74,10 @@ pub(super) fn forget_written() {
     if let Ok(mut v) = WRITTEN_SINCE_CLEAR.lock() {
         *v = Some(Vec::new());
     }
+    // (What is built after it is written again, not taken as written already.)
+    if let Ok(mut w) = LATELY_WRITTEN.lock() {
+        w.clear();
+    }
 }
 
 fn restorable(key: &BlobKey) -> bool {
@@ -107,6 +111,23 @@ fn snapshot_key_of(final_key: u64) -> BlobKey {
         &persist::FORMAT.to_le_bytes(),
         &final_key.to_le_bytes(),
     ])
+}
+
+/// The snapshots this process wrote lately (the last [`LATELY`]).
+static LATELY_WRITTEN: Mutex<std::collections::VecDeque<BlobKey>> =
+    Mutex::new(std::collections::VecDeque::new());
+
+const LATELY: usize = 64;
+
+fn written_lately(key: &BlobKey) -> bool {
+    LATELY_WRITTEN.lock().is_ok_and(|w| w.contains(key))
+}
+
+fn remember_written(key: BlobKey) {
+    if let Ok(mut w) = LATELY_WRITTEN.lock() {
+        w.push_front(key);
+        w.truncate(LATELY);
+    }
 }
 
 /// A snapshot waiting for the rebuild thread to go idle.
@@ -180,8 +201,17 @@ impl Rebuilder {
     /// Writes a planned snapshot (the outputs that are still cached).
     pub(super) fn save_snapshot(&self, save: PendingSave) {
         let Some(store) = store() else { return };
+        // The same features rebuilt again (an undo, a redo, a pause after nothing changed): its
+        // snapshot is there already, only the Part Studio's latest is named again.
+        if written_lately(&save.key) && store.has(&save.key) {
+            if let Some(studio) = save.studio {
+                store.put(&studio_key(studio), &save.key.0);
+            }
+            return;
+        }
         if let Ok(blob) = self.snapshot(&save.outputs) {
             store.put(&save.key, &blob);
+            remember_written(save.key);
             if let Some(studio) = save.studio {
                 store.put(&studio_key(studio), &save.key.0);
             }

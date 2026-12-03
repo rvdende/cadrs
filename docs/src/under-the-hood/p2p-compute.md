@@ -35,9 +35,11 @@ every answer it gets from that computer.
 
 - **Each Part Studio has a home.** Every Part Studio goes to the same computer on the list, every
   time, and on every editor's machine: the choice comes from the Part Studio itself, not from who
-  is asking. That computer keeps what it worked out, so the next edit there, or another editor's
-  rebuild of the same Part Studio, starts from it. Part Studios with different homes rebuild at
-  the same time.
+  is asking. That computer keeps what it worked out, so the next edit there starts from it, and
+  another editor's rebuild of a Part Studio it has already built (saved a moment after it was
+  built) is read rather than built again. Two editors asking for the same new edit at the same
+  moment still have it built twice there. Part Studios with different homes rebuild at the same
+  time.
 - **A computer that can't be reached is skipped.** Its Part Studios go to the next home on the
   list (or stay here) until it answers again; cadrs tries it again every few seconds.
 - **Racing.** With **Also compute here** on, your computer works on the same rebuild at the same
@@ -49,11 +51,12 @@ every answer it gets from that computer.
   the list can take it, or when the other computer hasn't answered in time: a few seconds,
   plus three times what that Part Studio took last. The first answer is still used.
 - **Independent features are spread out.** Features that don't depend on each other (blind
-  extrudes of their own sketches, side by side in the feature list) are computed in parallel.
+  extrudes of their own sketches, Booleans, Transforms that move parts) are computed in
+  parallel: each waits only for the features before it that change or make a part it reads.
   When there are more of them than your computer has processor cores, the rest go to the
-  computers on the list. Nothing waits for them: each core takes the next feature, its own first
-  and then those sent out, using the other computer's answer if it has come and computing the
-  feature itself if it hasn't.
+  computers on the list. Each core takes the next feature, its own first and then those sent
+  out: the other computer's answer if it has come; a short wait if it is due well before the
+  core could build the feature; otherwise the core builds it itself.
 - **Checked like local work.** What comes back for one of those features goes through the same
   check as a result computed locally ahead of its turn: it is used only if nothing it read has
   changed since, and recomputed otherwise.
@@ -73,8 +76,10 @@ Only what the other computer needs, and only once:
 - Everything travels over cadrs's peer-to-peer connections, encrypted end to end. A computer
   computes only for the cadrs IDs it lists, and only while its flag is on: anyone else's
   connection is closed at once with the reason, and turning the flag off closes the others'.
-- Both computers must be running the same cadrs release and build. They check this when they
-  connect, and refuse to work together if their geometry could differ.
+- Both computers must be running the same cadrs release and build, on the same kind of system
+  (Linux, Windows, and Macs with Apple or Intel chips each have their own build). They check
+  this when they connect, and refuse to work together if their geometry could differ. A team
+  on different systems can't share compute yet.
 
 ## On the computer that computes for others
 

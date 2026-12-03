@@ -7,17 +7,19 @@
 //! - **Only what the feature reads goes.** An extrude computed ahead reads only the parts its
 //!   body reaches and its merge scope (that is what makes it computable ahead, [`super::ahead_ok`]),
 //!   a Boolean its tools and targets, a Transform the parts it moves ([`super::reuse_ok`]); the
-//!   parts sent are those ([`ForkView::ahead_input`]), with the swept geometry of their faces. The features above it go as references when the peer has them
-//!   ([`super::process`]'s `Features`), and so do the bodies ([`super::process`]'s `Body`).
+//!   parts sent are those ([`ForkView::ahead_input`]), with the swept geometry of their faces.
+//!   The features above it go as references when the peer has them ([`super::process`]'s
+//!   `Features`), and so do the bodies ([`super::process`]'s `Body`).
 //! - **Only what it changed comes back** ([`ForkView::compute_for_another`]): the parts it
 //!   changed or made, the ones it removed, its new swept geometry.
-//! - **It is checked here as this machine's own are.** What comes back is read into a fork of
-//!   this session and becomes an [`Ahead`], taken only if nothing it read has changed since
-//!   ([`Rebuilder::take_ahead`]): a peer's answer is never trusted further than a result
-//!   computed here.
-//! - **Nothing waits for a peer.** Each of this machine's threads takes the next feature, its
-//!   own first, then those sent out: the peer's answer if it is in, else computed here
-//!   ([`Rebuilder::compute_ahead`]); a late answer only measures the trip.
+//! - **What it read is checked here.** What comes back is read into a fork of this session and
+//!   becomes an [`Ahead`], taken only if nothing it read has changed since
+//!   ([`Rebuilder::take_ahead`]). Its geometry is taken as it comes, as a peer's whole rebuild
+//!   is: only computers trusted are listed.
+//! - **Waiting is bounded.** Each of this machine's threads takes the next feature, its own
+//!   first, then those sent out: the peer's answer if it is in; else, if it is due well before
+//!   the thread could compute it (by the measured trip and its last time), waited for a little;
+//!   else computed here ([`Rebuilder::compute_ahead`]). A late answer only measures the trip.
 
 use std::sync::Arc;
 
@@ -70,6 +72,25 @@ impl ForkView<'_> {
             _ => None,
         };
         if let Some(named) = named {
+            // A Transform moves the swept geometry of its parts' operations: when a part it
+            // leaves has faces of one (a multi-body extrude, a cut through several), its result
+            // depends on parts not sent, and wouldn't be taken. It stays here.
+            if let FeatureKind::Transform(_) = &f.kind {
+                let ops: rustc_hash::FxHashSet<cadrs_kernel::OpId> = state
+                    .parts
+                    .iter()
+                    .filter(|p| named.contains(&p.part.id))
+                    .flat_map(|p| p.names.faces.iter().map(|n| n.op))
+                    .collect();
+                if state
+                    .parts
+                    .iter()
+                    .filter(|p| !named.contains(&p.part.id))
+                    .any(|p| p.names.faces.iter().any(|n| ops.contains(&n.op)))
+                {
+                    return None;
+                }
+            }
             return Some(Self::input_of(state, |p| named.contains(&p.part.id)));
         }
         let FeatureKind::Extrude(e) = &f.kind else {
@@ -274,10 +295,19 @@ impl Rebuilder {
         let _computing = process::computing_ahead();
         let fork = self.fork_view();
         jobs.into_par_iter().for_each(|(id, index, blob)| {
-            let done = if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+            let stopped = || cancelled.load(std::sync::atomic::Ordering::Relaxed);
+            let done = if stopped() {
                 Err("stopped".into())
             } else {
+                // (One computed after the requester stopped wanting it isn't sent.)
                 fork.compute_for_another(features, index, &blob)
+                    .and_then(|d| {
+                        if stopped() {
+                            Err("stopped".into())
+                        } else {
+                            Ok(d)
+                        }
+                    })
             };
             process::emit(&process::Event::AheadOne(id, done));
         });
