@@ -197,6 +197,19 @@ A sixth read (9 out of 10) found nothing new wrong, and these to finish:
   plain edges (all in batches, a few outside, very many outside, without edges, a
   hidden-line mode).
 
+A seventh read (9.5 out of 10) found nothing wrong in that, and one thing earlier reads
+missed:
+
+- `sync_batches` compared the selected parts, the tinted ones and those under the pointer
+  with what the batches had on every frame: a row of 166,000 occurrences selected under
+  the pointer was some 330,000 look-ups a frame, idle ones too. `sync` is told when they
+  may have changed (`BatchInput::marks`) and compares them then;
+- a part with a face, an edge or a vertex hovered asked the selection's list about each of
+  its faces and edges; it asks a set now (`MarkedParts::picks`);
+- tests: a part drawn apart with nothing else changed is kept for lines; the same sets
+  again place nothing again; a subassembly's instance selected, its parts the lines' when
+  few and the batches' when many.
+
 Left: back edges behind a thin face show at a distance (the lines hid them at rest); a
 line drawn over a batch's edge (a failing part's outline, a feature's row hovered, a
 member of an open composite part) is in front of it by a small margin of depth, thin close

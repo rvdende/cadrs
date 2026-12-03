@@ -955,6 +955,8 @@ pub struct PartBatches {
     /// Whether the batches outline the selected parts, and those under the pointer
     /// ([`by_batch`]), as the placements were last made.
     by_batch: (bool, bool),
+    /// [`BatchInput::marks`] and [`BatchInput::shaded`] as what is marked was last taken.
+    marked_at: Option<(u64, bool)>,
     /// The last frame's time (ms).
     frame_ms: f32,
     moved: HashMap<PartId, Mat4>,
@@ -986,6 +988,10 @@ pub struct BatchInput<'a> {
     /// Whether the parts are drawn shaded (not in a hidden-line mode, where every outline
     /// is [`crate::parts`]'s).
     pub shaded: bool,
+    /// Goes up whenever `selected`, `hovered`, `pointed` or `apart` may have changed: they
+    /// are compared with what the batches have only then (a row of a million instances'
+    /// assembly selected is 166,000 parts, compared on every frame otherwise).
+    pub marks: u64,
 }
 
 impl PartBatches {
@@ -1232,6 +1238,7 @@ impl PartBatches {
         if self.key.as_ref() != Some(&key) {
             let had = !self.chunks.is_empty();
             self.mark(input.shaded, input.selected, input.hovered, input.pointed);
+            self.marked_at = Some((input.marks, input.shaded));
             self.moved.clone_from(&cache.moved);
             self.apart.clone_from(input.apart);
             self.rebuild(&input, on);
@@ -1266,20 +1273,25 @@ impl PartBatches {
                 }
                 self.moved.clone_from(&cache.moved);
             }
-            match self.mark(input.shaded, input.selected, input.hovered, input.pointed) {
-                Remark::All => dirty.extend(0..self.chunks.len() as u32),
-                Remark::Parts(ids) => {
-                    for id in &ids {
-                        touch(&mut dirty, &self.chunk_of, id);
+            // (Only when what is marked may have changed: the sets are not compared on
+            // every frame.)
+            if self.marked_at != Some((input.marks, input.shaded)) {
+                self.marked_at = Some((input.marks, input.shaded));
+                match self.mark(input.shaded, input.selected, input.hovered, input.pointed) {
+                    Remark::All => dirty.extend(0..self.chunks.len() as u32),
+                    Remark::Parts(ids) => {
+                        for id in &ids {
+                            touch(&mut dirty, &self.chunk_of, id);
+                        }
                     }
                 }
-            }
-            if self.apart != *input.apart {
-                for id in self.apart.symmetric_difference(input.apart) {
-                    touch(&mut dirty, &self.chunk_of, id);
+                if self.apart != *input.apart {
+                    for id in self.apart.symmetric_difference(input.apart) {
+                        touch(&mut dirty, &self.chunk_of, id);
+                    }
+                    self.apart.clone_from(input.apart);
+                    self.drawn_version += 1;
                 }
-                self.apart.clone_from(input.apart);
-                self.drawn_version += 1;
             }
             if !dirty.is_empty() {
                 for c in dirty {
@@ -1731,6 +1743,7 @@ pub(crate) fn sync_batches(
     mut last: Local<Option<(SelectedParts, HashSet<PartId>)>>,
     mut hovered: Local<HashSet<PartId>>,
     mut pointed: Local<HashSet<PartId>>,
+    mut marks: Local<u64>,
 ) {
     let batches = batches.bypass_change_detection();
     // (Preferences › Interface › Display quality.)
@@ -1761,6 +1774,7 @@ pub(crate) fn sync_batches(
             selected_parts(&cache, &selection),
             faces.0.iter().filter_map(|p| p.part()).collect(),
         ));
+        *marks += 1;
     }
     let Some((selected, apart)) = last.as_ref() else {
         return;
@@ -1781,6 +1795,7 @@ pub(crate) fn sync_batches(
         };
         if *hovered != now {
             *hovered = now;
+            *marks += 1;
         }
         // Those under the pointer, in any tab and selected or not: the lines' to outline.
         let now: HashSet<PartId> = [highlight.viewport, highlight.list]
@@ -1795,6 +1810,7 @@ pub(crate) fn sync_batches(
             .collect();
         if *pointed != now {
             *pointed = now;
+            *marks += 1;
         }
     }
     batches.sync(BatchInput {
@@ -1808,6 +1824,7 @@ pub(crate) fn sync_batches(
         hovered: &hovered,
         pointed: &pointed,
         shaded: mode.shaded(),
+        marks: *marks,
     });
     let cut = section.plane.filter(|_| modeling);
     let outline = |c: Color| {
@@ -2361,8 +2378,12 @@ mod tests {
 
     /// The benchmark's assembly of `n` instances, as the parts a view has of it.
     fn bench_cache(n: usize) -> PartCache {
+        bench_cache_of(cadrs_core::samples::bench::Spec::flat(n))
+    }
+
+    fn bench_cache_of(spec: cadrs_core::samples::bench::Spec) -> PartCache {
         use cadrs_core::samples::bench;
-        let doc = bench::document(bench::Spec::flat(n));
+        let doc = bench::document(spec);
         let studio = doc.element(bench::PARTS).unwrap();
         let build = cadrs_core::rebuild::build(&studio.active_features());
         let (parts, props) = cadrs_core::assembly::instance_parts(
@@ -2395,12 +2416,15 @@ mod tests {
         let set =
             |r: std::ops::Range<usize>| -> HashSet<PartId> { ids[r].iter().copied().collect() };
         let some = |parts: HashSet<PartId>| SelectedParts { all: false, parts };
+        // (Each call is of something newly marked, as `sync_batches` says it.)
+        let said_at = std::cell::Cell::new(0u64);
         let sync = |b: &mut PartBatches,
                     cache: &PartCache,
                     shaded: bool,
                     selected: &SelectedParts,
                     hovered: &HashSet<PartId>,
                     pointed: &HashSet<PartId>| {
+            said_at.set(said_at.get() + 1);
             b.sync(BatchInput {
                 cache,
                 over: &over,
@@ -2412,6 +2436,7 @@ mod tests {
                 hovered,
                 pointed,
                 shaded,
+                marks: said_at.get(),
             });
         };
         // Who outlines a part, as its placement in its region says.
@@ -2506,6 +2531,141 @@ mod tests {
         assert_eq!(said(&b, &again, ids[0]), 3.0);
         assert_eq!(said(&b, &again, ids[60]), 2.0);
         assert_eq!(kept(&b, &again, &many.parts, &row, true), (0, 0));
+        // One of the selected parts drawn apart (a face of it picked): it is no longer the
+        // batches', and is kept for lines though neither the selection nor the row changed.
+        let apart: HashSet<PartId> = [ids[0]].into();
+        said_at.set(said_at.get() + 1);
+        b.sync(BatchInput {
+            cache: &again,
+            over: &over,
+            ghosts: &ghosts,
+            excluded: &[],
+            allowed: true,
+            apart: &apart,
+            selected: &many,
+            hovered: &tinted,
+            pointed: &row,
+            shaded: true,
+            marks: said_at.get(),
+        });
+        assert_eq!(b.held(), n - 1);
+        assert_eq!(counts(&b), (0, most + 1, 49));
+        assert_eq!(kept(&b, &again, &many.parts, &row, false), (1, 0));
+        // What is marked is taken when `sync` is told it may have changed, not compared
+        // on every frame: the same sets again, and nothing is placed again.
+        let placed = b
+            .chunks
+            .iter()
+            .map(|c| Arc::as_ptr(&c.instances))
+            .collect::<Vec<_>>();
+        b.sync(BatchInput {
+            cache: &again,
+            over: &over,
+            ghosts: &ghosts,
+            excluded: &[],
+            allowed: true,
+            apart: &apart,
+            selected: &many,
+            hovered: &tinted,
+            pointed: &row,
+            shaded: true,
+            marks: said_at.get(),
+        });
+        assert_eq!(
+            placed,
+            b.chunks
+                .iter()
+                .map(|c| Arc::as_ptr(&c.instances))
+                .collect::<Vec<_>>()
+        );
+    }
+
+    /// A subassembly's instance selected is its parts selected: `crate::parts` keeps them
+    /// for lines while they are few, and none of them once the batches outline them.
+    #[test]
+    fn a_selected_subassemblys_parts_are_the_lines_or_the_batches() {
+        use crate::parts::{HoverParts, MarkedParts, PartGhosts, PartOverride};
+        use crate::viewport::{ExtraHighlight, Pick, Selection};
+        use cadrs_core::samples::bench;
+        let n = BATCH_FROM + 400;
+        let each = 60;
+        let mut cache = bench_cache_of(bench::Spec {
+            nest: each,
+            ..bench::Spec::flat(n)
+        });
+        cache.assembly = Some(bench::ASSEMBLY);
+        assert_eq!(cache.parts.len(), n);
+        // The modules' instances: their parts are numbered from 1.
+        let mut modules: Vec<cadrs_core::FeatureId> = Vec::new();
+        for p in cache.parts.iter().filter(|p| p.id.index > 0) {
+            if !modules.contains(&p.id.feature) {
+                modules.push(p.id.feature);
+            }
+        }
+        let inner = |m: cadrs_core::FeatureId| -> Vec<PartId> {
+            cache
+                .parts
+                .iter()
+                .map(|p| p.id)
+                .filter(|id| id.feature == m && id.index > 0)
+                .collect()
+        };
+        assert_eq!(inner(modules[0]).len(), each);
+        assert_eq!(inner(modules[1]).len(), each);
+        let (over, ghosts) = (PartOverride::default(), PartGhosts::default());
+        let none: HashSet<PartId> = HashSet::new();
+        let mut b = PartBatches::default();
+        let mut marks = MarkedParts::default();
+        let mut check = |picked: &[cadrs_core::FeatureId], tick: u32| {
+            let selection = Selection(
+                picked
+                    .iter()
+                    .map(|m| Pick::Part(PartId::new(*m, 0)))
+                    .collect(),
+            );
+            let selected = selected_parts(&cache, &selection);
+            b.sync(BatchInput {
+                cache: &cache,
+                over: &over,
+                ghosts: &ghosts,
+                excluded: &[],
+                allowed: true,
+                apart: &none,
+                selected: &selected,
+                hovered: &none,
+                pointed: &none,
+                shaded: true,
+                marks: tick as u64,
+            });
+            assert_eq!(b.held(), n);
+            marks.refresh(
+                (tick, tick, tick),
+                &selection,
+                &ExtraHighlight::default(),
+                &HoverParts::default(),
+                &cache,
+                Some(&b),
+            );
+            let (lines, _) = marks.lines();
+            let parts: Vec<PartId> = picked.iter().flat_map(|m| inner(*m)).collect();
+            for id in &parts {
+                if b.marks().outline(*id) == Outline::Lines {
+                    assert!(lines.contains(id), "{id:?}");
+                }
+            }
+            let kept = parts.iter().filter(|id| lines.contains(id)).count();
+            (
+                b.outlined(Outline::Lines),
+                b.outlined(Outline::Selected),
+                kept,
+            )
+        };
+        // One module, sixty parts: outlined by lines, each of them kept for it.
+        assert_eq!(check(&modules[..1], 1), (each, 0, each));
+        // Two, more than a hundred parts: the batches outline them, and none is kept.
+        assert_eq!(check(&modules[..2], 2), (0, 2 * each, 0));
+        // And one again.
+        assert_eq!(check(&modules[1..2], 3), (each, 0, each));
     }
 
     /// The parts `crate::parts` looks at for plain edges in a big scene: none of the
@@ -2532,6 +2692,7 @@ mod tests {
                 hovered: &none,
                 pointed: &none,
                 shaded: true,
+                marks: 0,
             });
             // (Shaded, with edges: `sync_batches` sets it.)
             b.params.style = Vec4::new(0.0, 1.0, 1.0, 1.0);

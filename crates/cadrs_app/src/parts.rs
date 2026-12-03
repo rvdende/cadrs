@@ -4398,6 +4398,8 @@ pub(crate) fn seen_for_edges<'a>(
 pub(crate) struct MarkedParts {
     /// The change ticks of the selection and of the extra highlight the sets were made at.
     of: Option<(u32, u32)>,
+    /// Everything selected, or shown as selected by a dialog.
+    picks: HashSet<Pick>,
     /// The parts with anything of theirs selected (or shown as selected by a dialog).
     parts: HashSet<PartId>,
     /// Of those, the parts with a face, an edge or a vertex selected.
@@ -4446,6 +4448,7 @@ impl MarkedParts {
             self.of = Some((at.0, at.1));
             again = true;
             let picks = || selection.0.iter().chain(extra.selected.iter());
+            self.picks = picks().copied().collect();
             self.parts = picks().filter_map(|p| p.part()).collect();
             self.deep = picks()
                 .filter(|p| !matches!(p, Pick::Part(_)))
@@ -4981,7 +4984,9 @@ fn draw_part_edges(
             }
         }
         // Base colours only when a face of the part is selected (the per-frame cost).
-        let selected = |p: Pick| selection.contains(p) || extra.selected.contains(&p);
+        // (Looked up: with thousands selected, each face and edge of a part with one
+        // hovered searched the selection's list.)
+        let selected = |p: Pick| marks.picks.contains(&p);
         let hovered_pick = |p: Pick| highlight.is_hovered(p) || extra.hovered.contains(&p);
         // Only a part with something hovered or selected on it (or any part while a feature's
         // row is hovered) is looked at face by face and edge by edge.
