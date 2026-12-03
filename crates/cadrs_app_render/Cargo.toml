@@ -1,0 +1,20 @@
+[package]
+name = "cadrs_app_render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The Render Studio tab (path-traced pictures of a Part Studio or an assembly), as a crate
+# above cadrs_app (issue #412): an edit here rebuilds this crate and the link, not the app's
+# shared part. cadrs_app reaches it through what it registers (`cadrs_app::areas`,
+# `cadrs_app::render_area`); the `cadrs` binary adds its plugin.
+[dependencies]
+bevy.workspace = true
+cadrs_app.workspace = true
+cadrs_core.workspace = true
+cadrs_fs.workspace = true
+cadrs_render.workspace = true
+cadrs_ui.workspace = true
+image.workspace = true
+web-time.workspace = true

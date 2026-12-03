@@ -195,7 +195,7 @@ fn sniff(bytes: &[u8]) -> Option<ImageFormat> {
 }
 
 /// A picture's width and height in pixels.
-fn pixel_size(bytes: &[u8], format: ImageFormat) -> Result<(u32, u32), String> {
+pub fn pixel_size(bytes: &[u8], format: ImageFormat) -> Result<(u32, u32), String> {
     // The bytes say what they are when the extension is wrong (a PNG saved as .jpg).
     let format = sniff(bytes).unwrap_or(format);
     let (w, h) = image::ImageReader::with_format(std::io::Cursor::new(bytes), format.image())

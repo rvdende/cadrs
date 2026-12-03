@@ -1486,7 +1486,7 @@ pub fn with_browse<R>(
             .get_resource_mut::<crate::derived_ui::DerivedSession>()
             .map(|mut s| f(&mut s.browse)),
         Owner::VariableStudio => world
-            .get_resource_mut::<crate::variable_studio_ui::InsertSession>()
+            .get_resource_mut::<crate::variable_studio_area::InsertSession>()
             .map(|mut s| f(&mut s.browse)),
     }
 }

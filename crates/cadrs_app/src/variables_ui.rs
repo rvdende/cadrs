@@ -1188,7 +1188,7 @@ fn sync_variable_dialog(
 }
 
 /// A variable's type, in the current language (its `label()` is English).
-pub(crate) fn variable_type_text(t: VariableType) -> String {
+pub fn variable_type_text(t: VariableType) -> String {
     tr(match t {
         VariableType::Length => "model-length",
         VariableType::Angle => "common-angle",

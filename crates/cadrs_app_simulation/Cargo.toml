@@ -1,0 +1,17 @@
+[package]
+name = "cadrs_app_simulation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The Simulation panel (a linear static analysis of a Part Studio or an assembly), as a crate
+# above cadrs_app (issue #412): an edit here rebuilds this crate and the link, not the app's
+# shared part. cadrs_app reaches it through what it registers (`cadrs_app::areas`,
+# `cadrs_app::simulation_area`); the `cadrs` binary adds its plugin.
+[dependencies]
+bevy.workspace = true
+cadrs_app.workspace = true
+cadrs_core.workspace = true
+cadrs_fea.workspace = true
+cadrs_ui.workspace = true

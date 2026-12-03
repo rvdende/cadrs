@@ -888,7 +888,7 @@ fn view_tools(bar: &mut ChildSpawnerCommands, t: &Theme) {
                 "shell-doc-analysis-tools",
             ),
             ("view-mass", "mass-properties", "shell-doc-mass-properties"),
-            // P3F.5: the Simulation panel (`crate::simulation_ui`; cadrs_icons has no simulation
+            // P3F.5: the Simulation panel (`cadrs_app_simulation`; cadrs_icons has no simulation
             // icon: Thicken's deformed sheet stands in).
             ("panel-simulation", "thicken", "shell-doc-simulation"),
             // P3I.3: shown once a sheet metal model exists (`crate::sheetmetal_table`).
@@ -1493,18 +1493,16 @@ fn rebuild_element_ui(
                     .entity(toolbar)
                     .with_children(|tb| assembly_toolbar(tb, &t));
             }
-            Some((_, TabKind::Render, _)) => {
-                commands
-                    .entity(toolbar)
-                    .with_children(|tb| crate::render_ui::render_toolbar(tb, &t));
-            }
             // An area's (above): empty in a build without it.
-            Some((_, TabKind::CamStudio | TabKind::Drawing | TabKind::PcbStudio, _)) => {}
-            Some((_, TabKind::VariableStudio, _)) => {
-                commands
-                    .entity(toolbar)
-                    .with_children(|tb| crate::variable_studio_ui::toolbar(tb, &t));
-            }
+            Some((
+                _,
+                TabKind::CamStudio
+                | TabKind::Drawing
+                | TabKind::PcbStudio
+                | TabKind::Render
+                | TabKind::VariableStudio,
+                _,
+            )) => {}
             Some((_, TabKind::PartStudio, true)) => {
                 commands
                     .entity(toolbar)
@@ -1535,11 +1533,7 @@ fn rebuild_element_ui(
     } else if kind == TabKind::Drawing || kind == TabKind::VariableStudio {
         // The feature panel is hidden on a drawing (the Sheets flyout takes its place) and on
         // a Variable Studio (its table fills the tab).
-    } else if kind == TabKind::Render {
-        commands
-            .entity(panel)
-            .with_children(|p| crate::render_ui::render_panel(p, &t));
-    } else if kind == TabKind::CamStudio {
+    } else if kind == TabKind::CamStudio || kind == TabKind::Render {
         // An area's (above): empty in a build without it.
     } else if kind == TabKind::Assembly {
         commands
@@ -2932,7 +2926,7 @@ fn instance_list(p: &mut ChildSpawnerCommands, t: &Theme, assembly_name: &str) {
                                 ..default()
                             },
                         ));
-                        // P3F.5 (A1.7): the simulation's loads (`crate::simulation_ui`).
+                        // P3F.5 (A1.7): the simulation's loads (`crate::simulation_area`).
                         pane.spawn((
                             TreeItem::new(
                                 "assembly-loads",
@@ -2941,11 +2935,11 @@ fn instance_list(p: &mut ChildSpawnerCommands, t: &Theme, assembly_name: &str) {
                             .disclosure(Some(true))
                             .left(2.0)
                             .build(t),
-                            crate::simulation_ui::LoadsHeader,
+                            crate::simulation_area::LoadsHeader,
                         ));
                         pane.spawn((
                             Name::new("load-rows"),
-                            crate::simulation_ui::LoadRows,
+                            crate::simulation_area::LoadRows,
                             Node {
                                 flex_direction: FlexDirection::Column,
                                 ..default()
@@ -3631,7 +3625,7 @@ fn on_insert_menu_action(
         "create-cam-studio" => NewElementKind::CamStudio,
         "create-variable-studio" => NewElementKind::VariableStudio,
         "create-render-studio" => {
-            NewElementKind::RenderStudio(crate::render_ui::default_source(&doc))
+            NewElementKind::RenderStudio(crate::render_area::default_source(&doc))
         }
         "create-drawing" => {
             commands.queue(|w: &mut World| crate::drawing_area::open_create_drawing(w, None));

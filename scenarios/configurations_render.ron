@@ -1,4 +1,4 @@
-// Configurations in a Render Studio (`render_ui`'s Model rows), on the 60 × 40 plate with a
+// Configurations in a Render Studio (`cadrs_app_render`'s Model rows), on the 60 × 40 plate with a
 // Ø16 hole of `with-hole`: Extrude 1's depth configured, Default 10 mm and Thick 20 mm.
 // 01 Create Render Studio: Model Part Studio 1, Configuration Default under it; the preview.
 // 02 Thick picked: the preview renders the 20 mm plate (the Part Studio still shows Default).

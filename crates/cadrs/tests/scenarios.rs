@@ -1536,6 +1536,15 @@ fn luminance_stats(img: &image::RgbaImage) -> (f64, f64) {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_variable_studio() {
+    // The Variable Studio's table, its errors and its order, a Part Studio that follows it, a
+    // studio left a draft, and Insert Variable Studio (`cadrs_app_variable_studio`): checked by
+    // the scenario's ExpectText steps.
+    run_scenario("variable_studio");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_course_pcad_render() {
     // P3F.6 (P3.6): Render Studio renders the Control Arm to a 1920 × 1080 PNG that isn't blank
     // (its luminance varies: the model, its shading and its shadow on the backdrop).

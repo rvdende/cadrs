@@ -1381,8 +1381,7 @@ fn list_width(
         .copied()
         .unwrap_or(match *kind {
             crate::viewport::ActiveKind::Assembly => ASSEMBLY_LIST_W,
-            crate::viewport::ActiveKind::Render => crate::render_ui::PANEL_W,
-            // (An area's own kind of tab: the CAM Studio's panel.)
+            // (An area's own kind of tab: the CAM Studio's panel, the Render Studio's.)
             k => areas
                 .tab(k)
                 .and_then(|a| a.panel)

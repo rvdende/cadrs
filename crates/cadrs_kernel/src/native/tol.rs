@@ -139,17 +139,38 @@ pub enum KernelRules {
     /// OCCT (and so CadQuery) does.
     #[default]
     Cadrs,
-    /// Parasolid's (and so Onshape's): merge at its linear precision, 1e-5 mm
-    /// ([`Tolerances::parasolid`]); a union unites only the bodies that meet properly (share
-    /// volume, or press a face together over more than the precision) and leaves the others as
-    /// separate parts, as Onshape's union leaves ribs whose fillets meet a wall in a strip
-    /// narrower than that.
+    /// Parasolid's (as SolidWorks has them, and Onshape underneath its own): merge at its linear
+    /// precision, 1e-5 mm ([`Tolerances::parasolid`]); a union unites only the bodies that meet
+    /// properly (share volume, or press a face together over more than the precision) and
+    /// leaves the others as separate parts, as Onshape's union leaves ribs whose fillets meet a
+    /// wall in a strip narrower than that.
     Parasolid,
     /// springrep's: the regularized set operation's result as it is, a manifold or not. Pieces
     /// that touch (at a point, along an edge) are one solid, its shell joined through the edge
     /// (used by four faces) or the vertex (by two fans of them) the contact makes, as Parasolid's
     /// general bodies have them. Tolerances as cadrs's.
     Springrep,
+    /// Onshape's: Parasolid's (Onshape models with Parasolid), and where Onshape's own features
+    /// do more than Parasolid's operations, as Onshape does it: a surface sweep round sharp
+    /// corners of its path is one sheet, joined at the corners as a solid sweep is. The rules
+    /// an import of Onshape documents follows.
+    Onshape,
+}
+
+impl KernelRules {
+    /// Whether Parasolid's rules hold: [`KernelRules::Parasolid`]'s and [`KernelRules::Onshape`]'s.
+    pub fn parasolid(self) -> bool {
+        matches!(self, KernelRules::Parasolid | KernelRules::Onshape)
+    }
+
+    /// The tolerances the rules run with.
+    pub fn tolerances(self) -> Tolerances {
+        if self.parasolid() {
+            Tolerances::parasolid()
+        } else {
+            Tolerances::default()
+        }
+    }
 }
 
 static RULES: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
@@ -159,6 +180,7 @@ pub fn rules() -> KernelRules {
     match RULES.load(std::sync::atomic::Ordering::Relaxed) {
         1 => KernelRules::Parasolid,
         2 => KernelRules::Springrep,
+        3 => KernelRules::Onshape,
         _ => KernelRules::Cadrs,
     }
 }
@@ -168,8 +190,17 @@ pub(crate) fn set_rules(r: KernelRules) {
         KernelRules::Cadrs => 0,
         KernelRules::Parasolid => 1,
         KernelRules::Springrep => 2,
+        KernelRules::Onshape => 3,
     };
     RULES.store(v, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Follows `r` from now on, for the whole process: the kernel sessions made after this (each
+/// rebuild's) run with its tolerances ([`KernelRules::tolerances`]). What a program that only
+/// ever models by one kernel's rules (an importer) calls once at its start.
+pub fn use_rules(r: KernelRules) {
+    set_rules(r);
+    set_point(r.tolerances().point);
 }
 
 /// The tolerances an operation runs with, carried by the kernel session

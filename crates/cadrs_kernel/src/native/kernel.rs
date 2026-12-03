@@ -165,8 +165,12 @@ static FORK_RANGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64:
 
 impl NativeKernel {
     /// An empty session at the default tolerances.
+    /// A session at the tolerances of the process's rules ([`super::tol::use_rules`]).
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            tol: super::tol::rules().tolerances(),
+            ..Self::default()
+        }
     }
 
     /// The tolerances the session's operations run with ([`super::tol`]).
@@ -179,11 +183,7 @@ impl NativeKernel {
     /// ([`super::tol::Tolerances::parasolid`] for Parasolid's). One for the process, as the
     /// merge distance.
     pub fn set_rules(&mut self, rules: super::tol::KernelRules) -> Result<()> {
-        use super::tol::{KernelRules, Tolerances};
-        self.set_tolerances(match rules {
-            KernelRules::Cadrs | KernelRules::Springrep => Tolerances::default(),
-            KernelRules::Parasolid => Tolerances::parasolid(),
-        })?;
+        self.set_tolerances(rules.tolerances())?;
         super::tol::set_rules(rules);
         Ok(())
     }
@@ -239,17 +239,18 @@ impl NativeKernel {
                 }
                 Ok(false)
             };
-            let inter = match k.interference(ids[i], ids[j]) {
-                Ok(x) => x,
-                Err(e) => return graze(&e.to_string()),
-            };
-            if inter.volume > tol * tol * tol {
-                return Ok(true);
+            // (Where their common part can't be made, the union still tells: what they share
+            // is the area it loses, a volume losing it all the more.)
+            if let Ok(inter) = k.interference(ids[i], ids[j]) {
+                if inter.volume > tol * tol * tol {
+                    return Ok(true);
+                }
+                if inter.gap > tol {
+                    return Ok(false);
+                }
             }
-            if inter.gap > tol {
-                return Ok(false);
-            }
-            // Touching: the area they press together, half what their union loses.
+            // Touching (or overlapping): the area they press together, half what their union
+            // loses.
             let u = match k.boolean(BoolOp::Union, ids[i], &[ids[j]]) {
                 Ok(u) => u,
                 Err(e) => return graze(&e.to_string()),
@@ -1862,10 +1863,7 @@ impl Kernel for NativeKernel {
 
     fn boolean(&mut self, op: BoolOp, target: BodyId, tools: &[BodyId]) -> Result<OpResult> {
         // Parasolid's rules: its solids hold together through faces ([`parasolid_solids`]).
-        if !self.in_post
-            && !self.in_rules
-            && super::tol::rules() == super::tol::KernelRules::Parasolid
-        {
+        if !self.in_post && !self.in_rules && super::tol::rules().parasolid() {
             self.in_post = true;
             let r = self.boolean(op, target, tools);
             self.in_post = false;
@@ -1884,7 +1882,7 @@ impl Kernel for NativeKernel {
         if op == BoolOp::Union
             && !tools.is_empty()
             && !self.in_rules
-            && super::tol::rules() == super::tol::KernelRules::Parasolid
+            && super::tol::rules().parasolid()
             && let Some(r) = self.union_by_parasolid_rules(target, tools)?
         {
             return Ok(r);

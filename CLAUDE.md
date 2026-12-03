@@ -102,7 +102,9 @@ Onshape-style CAD in Rust + Bevy (main, 0.21-dev). Notes in `docs/` (tracked): t
   it, `cadrs_app_<area>`, so an edit there rebuilds that crate and the link, not `cadrs_app`
   (issue #412; `issues/412/PLAN.md` says which are done): `cadrs_app_cam` is the CAM Studio tab
   (`cadrs_cam` is CAM's maths, without Bevy), `cadrs_app_drawing` the Drawing tab,
-  `cadrs_app_eda` the PCB Studio and the boards' views, `cadrs_app_social` the social side.
+  `cadrs_app_eda` the PCB Studio and the boards' views, `cadrs_app_social` the social side,
+  `cadrs_app_simulation` the Simulation panel, `cadrs_app_render` the Render Studio,
+  `cadrs_app_variable_studio` the Variable Studio.
   `cadrs_app` can't use an area's code: the area's plugin registers what the shared part calls
   in it (`cadrs_app::areas`: its kind of tab's toolbar and panel, scenario steps and
   `ExpectValue` queries, MCP calls; an area's own hooks, like `cadrs_app::drawing_area`,

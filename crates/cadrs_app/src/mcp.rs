@@ -2037,17 +2037,50 @@ fn expand_regions(d: &ActiveDocument, element: ElementId, patch: &Value) -> Resu
     Ok(patch)
 }
 
+/// The types add_feature knows (besides Sketch, which is add_sketch's), for its error.
+const FEATURE_TYPES: &str = "Extrude, Revolve, Fillet, Chamfer, Hole, Shell, Dome, Wrap, \
+    Sketch3d, Plane, Sweep, Loft, Split, Pattern (LinearPattern), CircularPattern, Mirror, Draft, \
+    Boolean, DeletePart, Transform, Thicken, Helix, Enclose, Thread, Gear, Frame, FrameTrim, \
+    CutList, DeleteFace, Simplify, MoveFace, Variable, Image";
+
 fn add_feature(world: &mut World, p: &tools::AddFeature) -> Result<Value, String> {
-    let base = template(&p.kind).ok_or_else(|| format!("unknown feature type {:?}", p.kind))?;
     let element = part_studio(doc(world)?, p.part_studio.as_deref())?;
-    let params = expand_regions(doc(world)?, element, &p.params)?;
-    let kind = patched(&base, &params)?;
+    let kind = match p.kind.to_ascii_lowercase().replace([' ', '_'], "").as_str() {
+        "variable" => variable_feature(doc(world)?, element, &p.params)?,
+        "image" => image_feature(doc(world)?, element, &p.params)?,
+        _ => {
+            let base = template(&p.kind).ok_or_else(|| {
+                format!(
+                    "unknown feature type {:?}; the types are {FEATURE_TYPES} (sketches: add_sketch)",
+                    p.kind
+                )
+            })?;
+            let params = expand_regions(doc(world)?, element, &p.params)?;
+            patched(&base, &params)?
+        }
+    };
     if matches!(kind, FeatureKind::Sketch(_)) {
         return Err("use add_sketch for sketches".into());
     }
+    // Where it goes: above `before`, or at the rollback bar.
+    let to = match &p.before {
+        Some(name) => Some(
+            doc(world)?
+                .doc
+                .element(element)
+                .ok_or("the Part Studio is gone")?
+                .features()
+                .iter()
+                .position(|f| &f.name == name)
+                .ok_or_else(|| format!("no feature named {name:?}"))?,
+        ),
+        None => None,
+    };
     let mut d = doc_mut(world)?;
+    let mark = d.history.undo_len();
     let feature = FeatureId::new();
     let base_name = cadrs_core::feature_list::type_label(&kind).to_string();
+    let label = format!("Insert {}", base_name.to_lowercase());
     d.execute(&cadrs_core::commands::AddFeature {
         element,
         feature,
@@ -2055,7 +2088,155 @@ fn add_feature(world: &mut World, p: &tools::AddFeature) -> Result<Value, String
         kind,
     })
     .map_err(|e| e.to_string())?;
+    if let Some(to) = to {
+        let moved = d.execute(&cadrs_core::commands::MoveFeature {
+            element,
+            feature,
+            to,
+            label: label.clone(),
+        });
+        if let Err(e) = moved {
+            d.discard_element_since(mark, element);
+            return Err(e.to_string());
+        }
+        d.squash_element_since(mark, element, label);
+    }
     outcome(world, element, feature)
+}
+
+/// A Variable from add_feature's params: {"name", "expr" (or "value", a number in the type's
+/// unit), "var_type": "Length" | "Angle" | "Number" | "Any", "description"}.
+fn variable_feature(
+    d: &ActiveDocument,
+    element: ElementId,
+    params: &Value,
+) -> Result<FeatureKind, String> {
+    use cadrs_core::variables::{VariableFeature, VariableType};
+    let p = params
+        .as_object()
+        .ok_or("params: give the variable's name and expr")?;
+    let name = p
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim_start_matches('#');
+    let var_type: VariableType = match p.get("var_type").or_else(|| p.get("type")) {
+        Some(t) => serde_json::from_value(t.clone()).map_err(|e| format!("var_type: {e}"))?,
+        None => VariableType::Length,
+    };
+    let expr = match (p.get("expr"), p.get("value")) {
+        (Some(Value::String(e)), _) => e.clone(),
+        (Some(Value::Number(n)), _) | (None, Some(Value::Number(n))) => {
+            let n = n.as_f64().unwrap_or_default();
+            match var_type {
+                VariableType::Length => format!("{n} mm"),
+                VariableType::Angle => format!("{n} deg"),
+                _ => n.to_string(),
+            }
+        }
+        (None, Some(Value::String(e))) => e.clone(),
+        _ => return Err("give the variable's expr (\"10 mm\", \"#width / 2\") or value".into()),
+    };
+    let mut v = VariableFeature::typed(var_type, name, &expr);
+    if let Some(desc) = p.get("description").and_then(Value::as_str) {
+        v.description = desc.to_string();
+    }
+    if let Some(problem) = v.problem() {
+        return Err(problem.into());
+    }
+    let e = d.doc.element(element).ok_or("the Part Studio is gone")?;
+    let named =
+        |f: &cadrs_core::Feature| matches!(&f.kind, FeatureKind::Variable(o) if o.name == v.name);
+    // A configuration's inputs are Variables ahead of the list; a Variable Studio's may be
+    // shadowed by one of the tab's own, so they don't count.
+    if e.studio_features()
+        .iter()
+        .any(|f| f.name.starts_with(cadrs_core::configuration::INPUT_FEATURE) && named(f))
+    {
+        return Err(format!(
+            "#{} is a configuration input: give this Variable another name",
+            v.name
+        ));
+    }
+    if e.features().iter().any(named) {
+        return Err(format!(
+            "#{} is already a variable of this Part Studio",
+            v.name
+        ));
+    }
+    Ok(FeatureKind::Variable(v))
+}
+
+/// An Image from add_feature's params: {"file": a PNG, JPEG or GIF path, "plane": "Top" |
+/// "Front" | "Right" or "plane_feature": a Plane feature's name, "center": [u, v] mm, its size
+/// as "width" and/or "height" mm (one keeps the picture's aspect) or "dpi" (a scan's: its pixels
+/// at that resolution), "rotation": degrees counter-clockwise}.
+fn image_feature(
+    d: &ActiveDocument,
+    element: ElementId,
+    params: &Value,
+) -> Result<FeatureKind, String> {
+    let p = params.as_object().ok_or("params: give the image's file")?;
+    let path = std::path::Path::new(
+        p.get("file")
+            .and_then(Value::as_str)
+            .ok_or("give the image's file (a path)")?,
+    );
+    let bytes = cadrs_fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("image")
+        .to_string();
+    let plane = match (p.get("plane"), p.get("plane_feature")) {
+        (Some(pl), None) => {
+            let pl: tools::Plane =
+                serde_json::from_value(pl.clone()).map_err(|e| format!("plane: {e}"))?;
+            plane_ref(pl)
+        }
+        (None, Some(name)) => {
+            let name = name.as_str().ok_or("plane_feature: a feature's name")?;
+            let features = d
+                .doc
+                .element(element)
+                .ok_or("the Part Studio is gone")?
+                .part_features()
+                .to_vec();
+            let f = features
+                .iter()
+                .find(|f| f.name == name)
+                .ok_or_else(|| format!("no feature named {name:?}"))?;
+            cadrs_core::parts::plane_feature_ref(&features, f.id)
+                .ok_or_else(|| format!("{name:?} is not a Plane feature"))?
+        }
+        (None, None) => PlaneRef::Top,
+        _ => return Err("give plane or plane_feature, not both".into()),
+    };
+    let num = |k: &str| p.get(k).and_then(Value::as_f64);
+    let center = match p.get("center").and_then(Value::as_array) {
+        Some(c) if c.len() == 2 => [c[0].as_f64().unwrap_or(0.0), c[1].as_f64().unwrap_or(0.0)],
+        Some(_) => return Err("center: [u, v] in mm".into()),
+        None => [0.0, 0.0],
+    };
+    let mut x =
+        cadrs_core::picture::ImageFeature::from_file(&file_name, bytes.clone(), plane, center)?;
+    let aspect = x.height / x.width;
+    match (num("width"), num("height"), num("dpi")) {
+        (Some(w), Some(h), _) => (x.width, x.height) = (w, h),
+        (Some(w), None, _) => (x.width, x.height) = (w, w * aspect),
+        (None, Some(h), _) => (x.width, x.height) = (h / aspect, h),
+        (None, None, Some(dpi)) if dpi > 0.0 => {
+            let (pw, ph) = cadrs_core::picture::pixel_size(&bytes, x.format)?;
+            (x.width, x.height) = (pw as f64 * 25.4 / dpi, ph as f64 * 25.4 / dpi);
+        }
+        (None, None, Some(_)) => return Err("dpi must be above 0".into()),
+        (None, None, None) => {}
+    }
+    if !(x.width > 0.0 && x.height > 0.0) {
+        return Err("width and height must be above 0".into());
+    }
+    x.rotation = num("rotation").unwrap_or(0.0);
+    Ok(FeatureKind::Image(x))
 }
 
 fn edit_feature(world: &mut World, p: &tools::EditFeature) -> Result<Value, String> {
@@ -4159,5 +4340,122 @@ mod tests {
                 panic!("{ex} does not parse: {e}");
             }
         }
+    }
+
+    /// add_feature makes a Variable (listed as #name) above the feature `before` names, which a
+    /// feature's expression then follows, and an Image a scan's size at its dpi; an unknown
+    /// type's error lists the types.
+    #[test]
+    fn add_feature_makes_variables_and_images() {
+        let mut world = World::new();
+        world.insert_resource(ActiveDocument::new(Document::new("Doc")));
+        world.insert_resource(crate::WorkspaceUnits::default());
+        fn p<T: serde::de::DeserializeOwned>(v: Value) -> T {
+            serde_json::from_value(v).unwrap()
+        }
+        fn volume(world: &World) -> f64 {
+            let d = &world.resource::<ActiveDocument>().doc;
+            cadrs_core::rebuild::build(&d.elements[0].active_features())
+                .parts
+                .iter()
+                .map(|q| q.mass.as_ref().unwrap().volume)
+                .sum()
+        }
+        let sketch = add_sketch(
+            &mut world,
+            &p(json!({ "plane": "Top", "entities": [
+            { "type": "rectangle", "x0": 0, "y0": 0, "x1": 10, "y1": 10 },
+        ] })),
+        )
+        .unwrap();
+        super::extrude(
+            &mut world,
+            &p(json!({ "sketch": sketch["sketch"], "depth": 5 })),
+        )
+        .unwrap();
+        add_feature(
+            &mut world,
+            &p(json!({ "type": "Variable", "before": "Sketch 1",
+                "params": { "name": "height", "expr": "12 mm", "description": "tall" } })),
+        )
+        .unwrap();
+        let features = studio_features(&world, None).unwrap();
+        assert_eq!(features[0].name, "#height");
+        let FeatureKind::Variable(v) = &features[0].kind else {
+            panic!("a Variable first");
+        };
+        assert_eq!((v.value, v.description.as_str()), (12.0, "tall"));
+        // One undo step takes it away again, wherever it went.
+        let undo = world.resource::<ActiveDocument>().history.undo_len();
+        assert!(undo > 0);
+        edit_feature(
+            &mut world,
+            &p(json!({ "name": "Extrude 1", "params": { "depth_expr": "#height + 1 mm" } })),
+        )
+        .unwrap();
+        assert!((volume(&world) - 1300.0).abs() < 1e-6, "{}", volume(&world));
+        // A number is taken in the type's unit; a name in use, or a bad one, is refused.
+        add_feature(
+            &mut world,
+            &p(json!({ "type": "variable", "params": { "name": "turn", "var_type": "Angle", "value": 30 } })),
+        )
+        .unwrap();
+        let features = studio_features(&world, None).unwrap();
+        let FeatureKind::Variable(v) = &features.last().unwrap().kind else {
+            panic!("a Variable last");
+        };
+        assert_eq!(v.expr, "30 deg");
+        for bad in [
+            json!({ "name": "height", "expr": "1 mm" }),
+            json!({ "name": "1x", "expr": "1 mm" }),
+        ] {
+            assert!(
+                add_feature(&mut world, &p(json!({ "type": "Variable", "params": bad }))).is_err()
+            );
+        }
+        assert!(
+            add_feature(&mut world, &p(json!({ "type": "Variable", "before": "Nope", "params": { "name": "w", "expr": "1 mm" } })))
+                .unwrap_err()
+                .contains("Nope")
+        );
+
+        // A 60 × 30 px picture at 300 dpi is 5.08 × 2.54 mm.
+        let dir = std::env::temp_dir().join(format!("cadrs-mcp-image-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("scan.png");
+        image::RgbaImage::from_pixel(60, 30, image::Rgba([200, 30, 30, 255]))
+            .save(&file)
+            .unwrap();
+        add_feature(
+            &mut world,
+            &p(json!({ "type": "Image", "params": {
+                "file": file, "plane": "Front", "center": [1, 2], "dpi": 300, "rotation": 5,
+            } })),
+        )
+        .unwrap();
+        let features = studio_features(&world, None).unwrap();
+        let FeatureKind::Image(x) = &features.last().unwrap().kind else {
+            panic!("an Image last");
+        };
+        assert!((x.width - 5.08).abs() < 1e-9 && (x.height - 2.54).abs() < 1e-9);
+        assert_eq!(
+            (x.plane, x.center, x.rotation),
+            (PlaneRef::Front, [1.0, 2.0], 5.0)
+        );
+        // A width alone keeps the aspect.
+        add_feature(
+            &mut world,
+            &p(json!({ "type": "image", "params": { "file": file, "width": 40 } })),
+        )
+        .unwrap();
+        let features = studio_features(&world, None).unwrap();
+        let FeatureKind::Image(x) = &features.last().unwrap().kind else {
+            panic!("an Image last");
+        };
+        assert_eq!((x.width, x.height, x.plane), (40.0, 20.0, PlaneRef::Top));
+        std::fs::remove_dir_all(&dir).ok();
+
+        let e = add_feature(&mut world, &p(json!({ "type": "Rib" }))).unwrap_err();
+        assert!(e.contains("Variable") && e.contains("Image"), "{e}");
     }
 }

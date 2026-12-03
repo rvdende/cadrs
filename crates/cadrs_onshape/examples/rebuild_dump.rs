@@ -7,6 +7,8 @@
 use cadrs_core::document::Feature;
 
 fn main() {
+    // As the importer rebuilds: by Onshape's rules.
+    cadrs_kernel::native::tol::use_rules(cadrs_kernel::native::tol::KernelRules::Onshape);
     let mut args = std::env::args().skip(1);
     let path = args.next().expect("a dumped feature list");
     let first: usize = args.next().and_then(|s| s.parse().ok()).unwrap_or(1);

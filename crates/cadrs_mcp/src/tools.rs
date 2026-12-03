@@ -327,7 +327,16 @@ pub struct AddFeature {
     /// "transform_type": "ScaleXyz", "scale_xyz": [sx, sy, sz] scales along the axes. A Wrap
     /// ({"kind": "Emboss"|"Deboss"|"Scribe", "sketches": [sketch id] or "regions", "face": a
     /// cylindrical or flat face ref, "depth": mm, "depth_expr"}) wraps a sketch (on a plane
-    /// parallel to the face, or to the cylinder's axis) onto the face.
+    /// parallel to the face, or to the cylinder's axis) onto the face. A Variable ({"name":
+    /// "width", "expr": "40 mm" or "#other / 2" (or "value": a number), "var_type": "Length" |
+    /// "Angle" | "Number" | "Any", "description"}) is listed as "#width" and used in any field's
+    /// expression as #width; it must be above the features that use it (`before`). An Image
+    /// ({"file": a PNG, JPEG or GIF path, "plane": "Top" | "Front" | "Right" or
+    /// "plane_feature": a Plane feature's name, "center": [u, v] mm, "width" and/or "height"
+    /// mm (one alone keeps the aspect) or "dpi" (a scan at that resolution comes out its real
+    /// size), "rotation": degrees counter-clockwise}) is a picture on a plane, to trace or check
+    /// a model against. Also: Enclose, Thread, Gear, Frame, FrameTrim, CutList,
+    /// CircularPattern (Pattern is linear). An unknown type's error lists them all.
     #[serde(rename = "type")]
     pub kind: String,
     /// The feature's fields as JSON, merged over the type's defaults (so only the fields that
@@ -343,6 +352,10 @@ pub struct AddFeature {
     /// The Part Studio tab's name; omitted: the active tab.
     #[serde(default)]
     pub part_studio: Option<String>,
+    /// Insert it just above this feature (by name), as dragging it there in the feature list
+    /// does; omitted: at the rollback bar (the end of the list). One undo step either way.
+    #[serde(default)]
+    pub before: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

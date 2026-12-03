@@ -2674,7 +2674,10 @@ dependencies = [
  "cadrs_app_cam",
  "cadrs_app_drawing",
  "cadrs_app_eda",
+ "cadrs_app_render",
+ "cadrs_app_simulation",
  "cadrs_app_social",
+ "cadrs_app_variable_studio",
  "cadrs_core",
  "cadrs_fs",
  "cadrs_harness",
@@ -2697,7 +2700,6 @@ dependencies = [
  "cadrs_core",
  "cadrs_drawing",
  "cadrs_eda",
- "cadrs_fea",
  "cadrs_freecad",
  "cadrs_fs",
  "cadrs_icons",
@@ -2706,7 +2708,6 @@ dependencies = [
  "cadrs_net",
  "cadrs_org",
  "cadrs_pcb",
- "cadrs_render",
  "cadrs_router",
  "cadrs_router_kernels",
  "cadrs_sheetmetal",
@@ -2809,6 +2810,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "cadrs_app_render"
+version = "0.2.10"
+dependencies = [
+ "bevy",
+ "cadrs_app",
+ "cadrs_core",
+ "cadrs_fs",
+ "cadrs_render",
+ "cadrs_ui",
+ "image",
+ "web-time",
+]
+
+[[package]]
+name = "cadrs_app_simulation"
+version = "0.2.10"
+dependencies = [
+ "bevy",
+ "cadrs_app",
+ "cadrs_core",
+ "cadrs_fea",
+ "cadrs_ui",
+]
+
+[[package]]
 name = "cadrs_app_social"
 version = "0.2.10"
 dependencies = [
@@ -2828,6 +2854,20 @@ dependencies = [
  "image",
  "serde",
  "tokio",
+]
+
+[[package]]
+name = "cadrs_app_variable_studio"
+version = "0.2.10"
+dependencies = [
+ "bevy",
+ "cadrs_app",
+ "cadrs_core",
+ "cadrs_sketch",
+ "cadrs_ui",
+ "cadrs_vars",
+ "uuid",
+ "web-time",
 ]
 
 [[package]]

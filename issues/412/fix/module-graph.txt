@@ -1,0 +1,5 @@
+# python3 issues/412/fix/module_graph.py, run in crates/cadrs_app/src (cd there first) on issue-412-studios
+modules 165, lines 220997
+largest cycle: 142 modules, 212289 lines
+below it: 10 modules, 2965 lines: crash tool_details part_tree suppress_variable help units_dialog drawing_area tool_input simulation_area render_area
+neither (above or apart): 13 modules, 5743 lines: landing_details landing_organize tool_demo landing_public rebuild_rows threads_ui landing_market cursor awake rename_key app_icon window_title gallery
