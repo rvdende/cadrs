@@ -48,6 +48,9 @@ use crate::parts::{Part, PartKind};
 
 /// Import and export jobs on the worker (P3F.2).
 pub mod exchange;
+/// Features computed ahead on other peers (P2P compute).
+#[cfg(all(feature = "brep", not(target_arch = "wasm32")))]
+mod offload;
 #[cfg(feature = "brep")]
 pub mod persist;
 /// The kernel in a process of its own, so a crash in it isn't the app's.
@@ -75,6 +78,9 @@ pub struct Build {
     pub elapsed: Duration,
     /// How many features were computed rather than taken from the cache.
     pub computed: usize,
+    /// How many of those other peers computed (P2P compute, `rebuild::offload`).
+    #[serde(default)]
+    pub from_peers: usize,
     /// The last part feature's parts before it and its new body, if it is an extrude that
     /// joins parts (Add): the dialog previews the body over the parts as they were.
     pub stage: Option<(FeatureId, Stage)>,
@@ -391,6 +397,59 @@ struct Ahead {
     footprint: Option<cadrs_kernel::Aabb>,
     /// The parts it was computed on.
     snapshot: Arc<State>,
+    /// Another peer computed it ([`offload`]).
+    from_peer: bool,
+}
+
+/// What computing in a fork of a session reads of it ([`Rebuilder::fork_view`]): shared by the
+/// threads computing features side by side (the session itself isn't).
+#[cfg(feature = "brep")]
+#[derive(Clone, Copy)]
+struct ForkView<'a> {
+    kernel: &'a cadrs_kernel::DefaultKernel,
+    tools: &'a HashMap<FeatureId, Planned>,
+    generation: u64,
+    top_generation: u64,
+    largest: usize,
+}
+
+#[cfg(feature = "brep")]
+impl ForkView<'_> {
+    /// A session of its own, forked.
+    fn rebuilder(&self) -> Rebuilder {
+        Rebuilder {
+            kernel: self.kernel.fork(),
+            generation: self.generation,
+            top_generation: self.top_generation,
+            largest: self.largest,
+            ..Rebuilder::new()
+        }
+    }
+
+    /// Feature `features[j]` computed ahead here, in a fork of the session.
+    fn ahead_here(&self, features: &[Feature], j: usize, state: &Arc<State>) -> Ahead {
+        process::crash_if_asked(&features[j]);
+        let id = features[j].id;
+        let mut w = Rebuilder {
+            tools: self
+                .tools
+                .get(&id)
+                .map(|t| (id, t.clone()))
+                .into_iter()
+                .collect(),
+            ..self.rebuilder()
+        };
+        let t0 = Instant::now();
+        let output = w.compute_noting_meshes(&features[..j], &features[j], state);
+        Ahead {
+            kernel: Some(w.kernel),
+            output,
+            time: t0.elapsed(),
+            footprint: w.footprint,
+            snapshot: state.clone(),
+            from_peer: false,
+        }
+    }
 }
 
 /// An extrude's body made for planning the features computed ahead ([`Rebuilder::plan_ahead`]),
@@ -658,46 +717,161 @@ impl Rebuilder {
     /// Computes the features `batch` of `features` side by side, each in a fork of the session,
     /// on the parts `state` (as they are before the first), for [`Self::take_ahead`] as the
     /// rebuild reaches them.
+    ///
+    /// With peers computing for this machine ([`process::offload_lanes`]), some of the batch
+    /// goes to them (the longest first, as long as they took before, `times`) while the rest
+    /// is computed here; one whose answer hasn't come once this machine's share is done is
+    /// computed here too ([`offload`]).
     fn compute_ahead(
         &self,
         features: &[Feature],
         batch: &[usize],
         state: &Arc<State>,
+        times: &HashMap<usize, Duration>,
     ) -> HashMap<usize, Ahead> {
         use rayon::prelude::*;
+        #[cfg(not(target_arch = "wasm32"))]
+        let sent = self.offload_ahead(features, batch, state, times);
+        #[cfg(target_arch = "wasm32")]
+        let _ = times;
         let _computing = process::computing_ahead();
-        let (kernel, tools) = (&self.kernel, &self.tools);
-        let (generation, top_generation, largest) =
-            (self.generation, self.top_generation, self.largest);
-        batch
+        #[cfg(not(target_arch = "wasm32"))]
+        let here: Vec<usize> = batch
+            .iter()
+            .copied()
+            .filter(|j| !sent.iter().any(|s| s.0 == *j))
+            .collect();
+        #[cfg(target_arch = "wasm32")]
+        let here = batch.to_vec();
+        let fork = self.fork_view();
+        #[allow(unused_mut)]
+        let mut out: HashMap<usize, Ahead> = here
             .par_iter()
-            .map(|&j| {
-                process::crash_if_asked(&features[j]);
-                let id = features[j].id;
-                let mut w = Rebuilder {
-                    kernel: kernel.fork(),
-                    generation,
-                    top_generation,
-                    largest,
-                    tools: tools
-                        .get(&id)
-                        .map(|t| (id, t.clone()))
-                        .into_iter()
-                        .collect(),
-                    ..Rebuilder::new()
-                };
-                let t0 = Instant::now();
-                let output = w.compute_noting_meshes(&features[..j], &features[j], state);
-                let ahead = Ahead {
-                    kernel: Some(w.kernel),
-                    output,
-                    time: t0.elapsed(),
-                    footprint: w.footprint,
-                    snapshot: state.clone(),
-                };
-                (j, ahead)
+            .map(|&j| (j, fork.ahead_here(features, j, state)))
+            .collect();
+        // The peers' answers; those not in yet, here too (an answer in by the time one starts
+        // is still taken).
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let ids: Vec<u64> = sent.iter().map(|s| s.2).collect();
+            // (`CADRS_OFFLOAD_WAIT_MS=<ms>`: the peers' answers are waited for that long first,
+            // to see them taken on a network slower than the features.)
+            let wait = std::env::var("CADRS_OFFLOAD_WAIT_MS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .map(|ms| Instant::now() + Duration::from_millis(ms));
+            let sent: Vec<_> = sent
+                .into_iter()
+                .map(|(j, input, id, rx)| {
+                    let got = match wait {
+                        Some(until) => {
+                            rx.recv_timeout(until.saturating_duration_since(Instant::now()))
+                        }
+                        None => rx.try_recv().map_err(|_| mpsc::RecvTimeoutError::Timeout),
+                    };
+                    (j, input, id, got.ok())
+                })
+                .collect();
+            let done: Vec<(usize, Ahead, bool)> = sent
+                .into_par_iter()
+                .map(|(j, input, _, got)| {
+                    let theirs = got
+                        .and_then(|r| r.ok())
+                        .and_then(|d| fork.take_offloaded(input, d));
+                    match theirs {
+                        Some(a) => (j, a, true),
+                        None => (j, fork.ahead_here(features, j, state), false),
+                    }
+                })
+                .collect();
+            process::offloads_ended(&ids);
+            let theirs = done.iter().filter(|d| d.2).count();
+            #[cfg(test)]
+            process::tests_offload::TAKEN.set(process::tests_offload::TAKEN.get() + theirs);
+            if theirs > 0 && std::env::var_os("CADRS_PROFILE").is_some() {
+                eprintln!("[profile] ahead: {theirs} of {} from peers", batch.len());
+            }
+            out.extend(done.into_iter().map(|(j, a, _)| (j, a)));
+        }
+        out
+    }
+
+    /// What computing in forks of this session reads of it, to share between threads.
+    fn fork_view(&self) -> ForkView<'_> {
+        ForkView {
+            kernel: &self.kernel,
+            tools: &self.tools,
+            generation: self.generation,
+            top_generation: self.top_generation,
+            largest: self.largest,
+        }
+    }
+
+    /// The features of `batch` sent to peers to compute ([`Self::compute_ahead`]): each one's
+    /// place, the parts sent ([`Self::ahead_input`]), its offload id and where its answer comes.
+    /// A share for each peer as for this machine, the longest first; none that took less than
+    /// twice what a trip to a peer costs.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[allow(clippy::type_complexity)]
+    fn offload_ahead(
+        &self,
+        features: &[Feature],
+        batch: &[usize],
+        state: &Arc<State>,
+        times: &HashMap<usize, Duration>,
+    ) -> Vec<(
+        usize,
+        Arc<State>,
+        u64,
+        std::sync::mpsc::Receiver<Result<process::AheadDone, String>>,
+    )> {
+        use rayon::prelude::*;
+        let lanes = process::offload_lanes() as usize;
+        if lanes == 0 || batch.len() < 2 {
+            return Vec::new();
+        }
+        let trip = process::offload_trip();
+        let mut chosen: Vec<usize> = batch
+            .iter()
+            .copied()
+            .filter(|j| times.get(j).is_none_or(|t| *t > trip * 2))
+            .collect();
+        chosen.sort_by_key(|j| std::cmp::Reverse(times.get(j).copied().unwrap_or(Duration::MAX)));
+        chosen.truncate(batch.len() * lanes / (lanes + 1));
+        let fork = self.fork_view();
+        let jobs: Vec<(usize, Arc<State>, Vec<u8>, Vec<Vec<u8>>)> = chosen
+            .par_iter()
+            .filter_map(|&j| {
+                let input = fork.ahead_input(&features[j], state)?;
+                let (head, bodies) = fork.ahead_blob(&input).ok()?;
+                Some((j, Arc::new(input), head, bodies))
             })
-            .collect()
+            .collect();
+        let mut by_lane: Vec<Vec<(usize, Arc<State>, process::AheadJob)>> =
+            (0..lanes).map(|_| Vec::new()).collect();
+        for (k, (j, input, head, bodies)) in jobs.into_iter().enumerate() {
+            let job = process::AheadJob::new(j as u32, head, bodies);
+            by_lane[k % lanes].push((j, input, job));
+        }
+        let mut out = Vec::new();
+        for (lane, group) in by_lane.into_iter().enumerate() {
+            if group.is_empty() {
+                continue;
+            }
+            let upto = group.iter().map(|g| g.0 + 1).max().unwrap_or(0) as u32;
+            let (places, jobs): (Vec<(usize, Arc<State>)>, Vec<process::AheadJob>) =
+                group.into_iter().map(|(j, i, job)| ((j, i), job)).unzip();
+            let ids: Vec<u64> = jobs.iter().map(|j| j.id).collect();
+            let answers = process::offload(lane as u32, features, upto, jobs);
+            out.extend(
+                places
+                    .into_iter()
+                    .zip(ids)
+                    .zip(answers)
+                    .map(|(((j, input), id), rx)| (j, input, id, rx)),
+            );
+        }
+        out
     }
 
     /// Whether feature `f`'s result computed ahead ([`Self::compute_ahead`]) is what computing
@@ -904,6 +1078,7 @@ impl Rebuilder {
             time: e.time,
             footprint: r.footprint,
             snapshot: r.snapshot.clone(),
+            from_peer: false,
         })
     }
 
@@ -1690,8 +1865,12 @@ impl Rebuilder {
                             self.footprint = None;
                         }
                         #[cfg(feature = "brep")]
-                        let mut taken =
-                            ahead.remove(&i).and_then(|a| self.take_ahead(a, f, &state));
+                        let mut from_peer = false;
+                        #[cfg(feature = "brep")]
+                        let mut taken = ahead.remove(&i).and_then(|a| {
+                            from_peer = a.from_peer;
+                            self.take_ahead(a, f, &state)
+                        });
                         // As computed before an edit above it, if nothing it reads changed.
                         #[cfg(feature = "brep")]
                         if taken.is_none()
@@ -1738,9 +1917,26 @@ impl Rebuilder {
                                 .collect();
                             batch.sort_unstable();
                             if batch.len() > 1 {
-                                ahead.extend(self.compute_ahead(features, &batch, &state));
-                                taken =
-                                    ahead.remove(&i).and_then(|a| self.take_ahead(a, f, &state));
+                                // How long each took last time, for what goes to peers.
+                                let times: HashMap<usize, Duration> = if process::offload_lanes()
+                                    > 0
+                                {
+                                    batch
+                                        .iter()
+                                        .filter_map(|&j| {
+                                            let k = content_key_texts(features, j, &texts, &first);
+                                            let r = self.reusable.get(&k)?;
+                                            Some((j, self.entries.get(&r.entry)?.time))
+                                        })
+                                        .collect()
+                                } else {
+                                    HashMap::new()
+                                };
+                                ahead.extend(self.compute_ahead(features, &batch, &state, &times));
+                                taken = ahead.remove(&i).and_then(|a| {
+                                    from_peer = a.from_peer;
+                                    self.take_ahead(a, f, &state)
+                                });
                             }
                         }
                         #[cfg(not(feature = "brep"))]
@@ -1750,6 +1946,9 @@ impl Rebuilder {
                                 #[cfg(all(test, feature = "brep"))]
                                 {
                                     self.taken += 1;
+                                }
+                                if from_peer {
+                                    out.from_peers += 1;
                                 }
                                 time = Some(t);
                                 o
@@ -6930,6 +7129,19 @@ mod ahead_tests {
         let (a, b) = (in_order.rebuild(&features), ahead.rebuild(&features));
         assert!(ahead.taken > 0, "nothing was computed ahead");
         assert_eq!(made(&b), made(&a));
+        // Some of them computed by a peer (P2P compute): the same.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            process::tests_offload::ON.set(true);
+            let mut shared = Rebuilder::new();
+            let c = shared.rebuild(&features);
+            process::tests_offload::ON.set(false);
+            assert!(
+                process::tests_offload::TAKEN.get() > 0,
+                "no answer from the peer was taken"
+            );
+            assert_eq!(made(&c), made(&a));
+        }
         assert!(b.errors.is_empty(), "{:?}", b.errors);
         // The blocks, bars and cuts one part; the other three numbered on.
         let parts: Vec<(&str, u32, f64)> = b

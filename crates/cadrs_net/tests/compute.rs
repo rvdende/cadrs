@@ -80,6 +80,10 @@ fn connected(app: &World, ids: &[bevy_iroh::iroh::EndpointId]) -> bool {
 }
 
 fn a_peer_computes_for_another_and_the_work_comes_home_when_it_stops() {
+    // The features sent out below take milliseconds: their answers are waited for (each
+    // kernel process reads it as it starts).
+    // SAFETY: no other thread yet.
+    unsafe { std::env::set_var("CADRS_OFFLOAD_WAIT_MS", "20000") };
     process::use_process(std::env::current_exe().unwrap(), Vec::new());
     // The machine's snapshots (the workstation's, in this one process).
     let snapshots = std::env::temp_dir().join(format!("cadrs-compute-{}", std::process::id()));
@@ -97,6 +101,21 @@ fn a_peer_computes_for_another_and_the_work_comes_home_when_it_stops() {
     assert!(shorter.iter().any(|f| f.is_part_feature()));
 
     // Here first (not kept in the snapshots): what they are.
+    // Six parts side by side, each edit making all six again (deeper each time).
+    let parts: Vec<(Vec<cadrs_core::document::Feature>, f64)> = (0..8)
+        .map(|k| {
+            let mut list = cadrs_core::samples::bench::part_features(6);
+            for f in &mut list {
+                if let cadrs_core::document::FeatureKind::Extrude(e) = &mut f.kind {
+                    e.depth += 1.0 + k as f64;
+                    e.depth_expr = format!("{} mm", e.depth);
+                }
+            }
+            // (In this process: the kernel process must not have them cached.)
+            let v = volume(&rebuild::Rebuilder::new().rebuild(&list));
+            (list, v)
+        })
+        .collect();
     let bracket_volume = volume(&rebuild::build(&bracket));
     let shaft_volume = volume(&rebuild::build(&shaft));
     let shorter_volume = volume(&rebuild::build(&shorter));
@@ -227,6 +246,26 @@ fn a_peer_computes_for_another_and_the_work_comes_home_when_it_stops() {
         }
         s => panic!("expected a workstation: {s:?}"),
     }
+
+    // Features sent out: a Part Studio of six parts, none depending on another, each edit
+    // computed side by side here and on both workstations (whole rebuilds kept here, so this
+    // machine's kernel process is the one sending them out). Every build is the same as here
+    // alone.
+    // SAFETY: only this thread reads the environment meanwhile.
+    unsafe { std::env::set_var("CADRS_COMPUTE_WHOLE", "0") };
+    let mut from_peers = 0;
+    for (k, (list, volume)) in parts.iter().enumerate() {
+        let b = rebuild::build(list);
+        same(&b, *volume);
+        assert!(b.computed > 0, "edit {k} computed nothing");
+        from_peers += b.from_peers;
+        if from_peers > 0 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    assert!(from_peers > 0, "no feature was computed by a workstation");
+    unsafe { std::env::remove_var("CADRS_COMPUTE_WHOLE") };
 
     // Turned off on the laptop: here, no peer named.
     laptop.world().resource::<Compute>().set_peers(Vec::new());
