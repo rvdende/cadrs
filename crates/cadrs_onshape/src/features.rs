@@ -1547,6 +1547,17 @@ impl PartStudio<'_> {
         if inferred {
             x.at = self.connector_param(f, "secondaryOriginQuery");
         }
+        // On a sketch point alone, Onshape's connector has the Part Studio's axes (cadrs's
+        // implicit one has the sketch's): the origin's axes, at the point. (piboxv7's Mate
+        // connector 4, on a point of a sketch on Front: the screws Transform 12 moves onto it
+        // stand up.)
+        if let ConnectorOrigin::SketchPoint { .. } = origin
+            && !inferred
+            && !x.realign
+        {
+            x.origin = Some(ConnectorOrigin::Origin);
+            x.at = Some(origin);
+        }
         if Self::text(f, "entityInferenceType") == "POINT"
             && x.at.is_none()
             && !matches!(

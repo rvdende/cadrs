@@ -511,3 +511,49 @@ Then speaker's Extrude 6 picked a plate region bounded by `juKtNZfgMvZU` where O
 - Corpus new36 (commit 3aa6cf64) lost 76 full features through these two (pedal derives the
   potentiometer); new37 and this commit have them back.
 
+- When "filter inner loops" leaves none of the sketch's own regions out, the whole sketch is
+  kept as before (ESP32 Wemos's Extrudes 7, 12–14 had turned into lists of pieces and its
+  Fillet 2 failed; lamp_base in pibox got its Extrude 12 back).
+- The cut-across rule of last commit also took, where the named curves close the whole by
+  themselves, the rings between a face's holes and the sketch's larger circles round them
+  (POWER SUPPLY S-350-24's bracket, 38.8 % off since new37; the parts count was the only
+  sign). Only the pieces on the whole's outer outline are kept there now.
+
+## pibox nightlight_sphere (dome)
+
+- The screws (Derived 5) stood on their side after Transform 12, so Extrude 9 failed ("face is
+  parallel"): Mate connector 4 is on a sketch point, and Onshape's connector on a point has the
+  Part Studio's axes, not the sketch's. Imported as the origin's frame at the point (only
+  when no other entity or realign sets the axes).
+- The dome was 128.5 % off: Extrude 12's first region is the ring between the 50 mm circle and
+  the 48 mm arcs (plus the face's imprinted edge), every edge of it named; a side vote (an arc
+  in a hole, read the other way) ruled it out before the "whole fit" rule (`region_with_sides`,
+  a region bounded by every named edge and no other wins whatever the sides say) could pick
+  it, and the central disc won on hits. Whole fits now pass the side filter. The dome matches.
+- Left: base 2.3 % off (145 vs 139 faces), Chamfer 1 (a mitre past the face's edge).
+
+## kids cart pedal (42 % off)
+
+- Step by step from Onshape (bodydetails at rollbackBarIndex 8–19): cadrs matched through
+  Extrude 6 but for one face, and Extrude 7 added nothing where Onshape fills a 4 mm gap.
+- Extrude 5's cut tool had two faces on its x = -5 side: the sketch line was in two pieces in
+  the region, split where an imprinted edge touches it. The boolean merges a cut wall with a
+  coplanar face of the target but keeps two faces of one input apart, so one piece stayed a
+  face of its own; Onshape has one face (398.96 mm², Sketch 8's plane is that MERGE). So
+  Sketch 8's imprint lacked the face's top edge and the region Extrude 7 names (bounded by
+  Sketch 8's lines and that edge) never formed.
+- Extruded regions now join consecutive pieces of one curve that carry on from each other
+  (`brep::join_runs`, in `sweep_groups_of`: lines in the same direction, arcs short of a full
+  turn), except where another of the sketch's own curves ends (Onshape's sketch splits an edge
+  there, and sweeps a face of each piece: remote sentry's frame has 89 faces, 81 when joined
+  everywhere) and on a curve the ring runs both ways (a slit, whose pieces the kernel matches:
+  babyproof's lever). The pedal matches; face counts match Onshape's at every step. Test:
+  `flush_cut_wall`.
+- `CADRS_DUMP_BOOLEANS=1` (with `CADRS_DUMP_DIR`) writes every boolean's inputs, not only a
+  failed one's, to replay one in a test.
+- Left: pedal_mount 0.1 % off (28 vs 25 faces).
+- Left: pedal_mount 0.1 % off. Onshape's body after Extrude 8 is Sketch 9's ring (region 5)
+  with the strip between the lines (region 1) and the 0.9 mm² strip between the lower line
+  and the derived part's D-hole flat (region 0); cadrs picks regions 5 and 1. Onshape's
+  first and third picks name the 3.1 mm arc (outside it) and the D-hole's edges; cadrs reads
+  all three of the first picks as region 1.

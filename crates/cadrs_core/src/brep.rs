@@ -168,6 +168,105 @@ pub fn rings(region: &Region) -> Vec<Vec<(Piece, CurveId)>> {
     out
 }
 
+/// Region `r` with each run of pieces of one curve that carry on from each other joined into
+/// one piece, except where one of `stops` is (the ends of the sketch's other curves). The
+/// regions split a curve wherever another curve touches it, a face's imprinted edge too;
+/// Onshape's sketch splits its edges only where its own curves meet them, and sweeps a face
+/// of each edge. So a line that only an imprinted edge touches is one face, and a face it runs
+/// on in the plane of is one face with it (the kids cart's pedal: a cut's wall in two faces
+/// stayed two), while a line another curve ends on is two (remote sentry's frame).
+pub fn join_runs(r: &Region, stops: &[Vec2]) -> Region {
+    let mut out = r.clone();
+    if out.outer_pieces.is_empty() {
+        return out;
+    }
+    let ring = |pieces: &[Piece], curves: &[CurveId]| -> (Vec<Piece>, Vec<CurveId>) {
+        joined(
+            pieces.iter().copied().zip(curves.iter().copied()).collect(),
+            stops,
+        )
+        .into_iter()
+        .unzip()
+    };
+    (out.outer_pieces, out.curves) = ring(&r.outer_pieces, &r.curves);
+    for (i, (p, c)) in r.hole_pieces.iter().zip(&r.hole_piece_curves).enumerate() {
+        (out.hole_pieces[i], out.hole_piece_curves[i]) = ring(p, c);
+    }
+    out
+}
+
+/// [`join_runs`] on one ring. Pieces running back the way they came (a slit) and arcs that
+/// would close are left apart.
+fn joined(ring: Vec<(Piece, CurveId)>, stops: &[Vec2]) -> Vec<(Piece, CurveId)> {
+    // (A curve the ring runs both ways, a slit, keeps its pieces: the kernel matches them.)
+    let slit: std::collections::HashSet<CurveId> = ring
+        .iter()
+        .enumerate()
+        .filter(|(i, (p, c))| {
+            ring[i + 1..].iter().any(|(q, d)| {
+                d == c && {
+                    let (u, v) = (p.end() - p.start(), q.end() - q.start());
+                    u.dot(v) < 0.0
+                        || matches!((p, q), (Piece::Arc(g), Piece::Arc(h)) if g.sweep * h.sweep < 0.0)
+                }
+            })
+        })
+        .map(|(_, (_, c))| *c)
+        .collect();
+    let join = |a: &(Piece, CurveId), b: &(Piece, CurveId)| -> Option<Piece> {
+        if a.1 != b.1
+            || slit.contains(&a.1)
+            || a.0.end().distance(b.0.start()) > 1e-9
+            || stops.iter().any(|q| q.distance(a.0.end()) <= 1e-7)
+        {
+            return None;
+        }
+        match (a.0, b.0) {
+            (Piece::Line(p, q), Piece::Line(q2, r)) => {
+                let (d1, d2) = (q - p, r - q2);
+                let (l1, l2) = (d1.length(), d2.length());
+                (l1 > 1e-12
+                    && l2 > 1e-12
+                    && d1.dot(d2) > 0.0
+                    && (d1.x * d2.y - d1.y * d2.x).abs() <= 1e-9 * l1 * l2)
+                    .then_some(Piece::Line(p, r))
+            }
+            (Piece::Arc(g), Piece::Arc(h))
+                if g.center.distance(h.center) <= 1e-9
+                    && (g.radius - h.radius).abs() <= 1e-9
+                    && g.sweep * h.sweep > 0.0
+                    && (g.sweep + h.sweep).abs() < std::f64::consts::TAU - 1e-6 =>
+            {
+                Some(Piece::Arc(cadrs_sketch::ArcGeom {
+                    sweep: g.sweep + h.sweep,
+                    ..g
+                }))
+            }
+            _ => None,
+        }
+    };
+    let mut out: Vec<(Piece, CurveId)> = Vec::with_capacity(ring.len());
+    for p in ring {
+        if let Some(last) = out.last_mut()
+            && let Some(j) = join(last, &p)
+        {
+            last.0 = j;
+        } else {
+            out.push(p);
+        }
+    }
+    // Round the ring's start.
+    while out.len() > 1 {
+        let n = out.len();
+        let Some(j) = join(&out[n - 1], &out[0]) else {
+            break;
+        };
+        out[0].0 = j;
+        out.pop();
+    }
+    out
+}
+
 fn to_curve(piece: &Piece, curve: CurveId) -> kernel::Curve2 {
     let p = |v: Vec2| Point2::new(v.x, v.y);
     let source = Some(curve_source(curve));

@@ -5194,6 +5194,7 @@ pub fn sweep_groups_of(
             continue;
         };
         let i = group(&mut out, r.sketch, plane.frame());
+        let region = crate::brep::join_runs(&region, &curve_stops(&sk.geometry));
         out[i].1.regions.push((r.key(), region));
     }
     for &s in e.sketches {
@@ -5207,10 +5208,14 @@ pub fn sweep_groups_of(
         };
         let i = group(&mut out, s, plane.frame());
         if e.body == BodyType::Solid {
+            let stops = curve_stops(&sk.geometry);
             for r in whole_sketch_regions(&sk.geometry) {
                 let key = RegionRef::new(s, &r).key();
                 if !out[i].1.regions.iter().any(|(k, _)| *k == key) {
-                    out[i].1.regions.push((key, r));
+                    out[i]
+                        .1
+                        .regions
+                        .push((key, crate::brep::join_runs(&r, &stops)));
                 }
             }
         } else if curves.iter().any(|(k, _)| *k == s) {
@@ -5231,6 +5236,17 @@ pub fn sweep_groups_of(
         }
     }
     (out.into_iter().map(|(_, g)| g).collect(), missing)
+}
+
+/// Where the sketch's own curves end (not its construction curves, not a face's imprinted
+/// edges): the points its edges are split at ([`crate::brep::join_runs`]).
+fn curve_stops(g: &Sketch) -> Vec<Vec2> {
+    g.curves
+        .iter()
+        .filter(|(_, c)| !c.construction)
+        .filter_map(|(id, _)| g.curve_ends(id))
+        .flat_map(|(a, b)| [g.pos(a), g.pos(b)])
+        .collect()
 }
 
 /// The regions a whole sketch extrudes (PS1.1): its outer boundaries less the loops inside them.

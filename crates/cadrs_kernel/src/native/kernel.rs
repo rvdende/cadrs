@@ -2055,8 +2055,11 @@ impl Kernel for NativeKernel {
                 }
             }
         }
-        // With CADRS_DUMP_DIR set, a failed boolean leaves its inputs there.
-        if r.is_err() && crate::native::env_flag!("CADRS_DUMP_DIR") {
+        // With CADRS_DUMP_DIR set, a failed boolean leaves its inputs there (with
+        // CADRS_DUMP_BOOLEANS too, every boolean does).
+        if (r.is_err() || crate::native::env_flag!("CADRS_DUMP_BOOLEANS"))
+            && crate::native::env_flag!("CADRS_DUMP_DIR")
+        {
             dump("boolean-target", self.get(target)?, &format!("{op:?}"));
             for t in tools {
                 dump("boolean-tool", self.get(*t)?, &format!("{op:?}"));

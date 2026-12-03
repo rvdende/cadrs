@@ -27,6 +27,7 @@ mod feat_regressions;
 mod fillet_corners;
 mod fillet_full_round;
 mod fingerprint;
+mod flush_cut_wall;
 mod fuzz_readers;
 mod helix_through;
 mod issue_reports;

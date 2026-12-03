@@ -559,7 +559,7 @@ pub fn region_with_sides(
             // the sides say: they can disagree where two of its edges touch (an arc tangent
             // to a line), and a region with half the edges would win on them.
             let whole = size_fit && !direct.is_empty() && direct_hits == direct.len() && hits == b.len();
-            (hits > 0 && disagree <= agree).then_some((r, (tier, whole), agree as i64 - disagree as i64, size_fit, direct_hits, hits, b.len() - hits))
+            (hits > 0 && (disagree <= agree || whole)).then_some((r, (tier, whole), agree as i64 - disagree as i64, size_fit, direct_hits, hits, b.len() - hits))
         })
         .max_by(|(a, ta, sa, fa, da, ha, xa), (b, tb, sb, fb, db, hb, xb)| {
             ta.cmp(tb).then(sa.cmp(sb)).then(fa.cmp(fb)).then(da.cmp(db)).then(ha.cmp(hb)).then(xb.cmp(xa)).then(region_area(b).total_cmp(&region_area(a)))
@@ -816,6 +816,18 @@ pub fn pieces_of_split_region(
     }
     // Cut across: every piece is on the whole's outline. All of them.
     let outline: BTreeSet<CurveId> = whole.curves.iter().copied().collect();
+    // Pieces in a hole of the whole, off its outline (rings between a face's holes and the
+    // sketch's larger circles round them, POWER SUPPLY S-350-24's bracket): not Onshape's.
+    let inside: Vec<&cadrs_sketch::region::Region> = if narrow {
+        inside
+    } else {
+        let on: Vec<_> = inside
+            .iter()
+            .copied()
+            .filter(|r| r.curves.iter().any(|c| outline.contains(c)))
+            .collect();
+        if on.is_empty() { inside } else { on }
+    };
     if narrow
         && inside
             .iter()
@@ -1068,6 +1080,9 @@ pub fn outer_regions(sketch: FeatureId, g: &Sketch) -> Option<Vec<RegionRef>> {
                 .any(|h| cadrs_sketch::geom::point_in_polygon(seed, h))
         })
         .collect();
+    if kept.len() == own_regions.len() {
+        return None;
+    }
     let outer: Vec<RegionRef> = all
         .iter()
         .map(|r| RegionRef::new(sketch, r))
