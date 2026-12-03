@@ -279,7 +279,7 @@ fn placed_instances_measure_in_assembly_coordinates() {
     d.block(0.0, 0.0, 100.0, 60.0, 25.0);
     let part = d.parts()[0].clone();
     let place = |pose: &Pose| Part {
-        solid: Arc::new(transform_solid(&part.solid, pose)),
+        solid: Arc::new(transform_solid(&part.solid, pose)).into(),
         ..part.clone()
     };
     let a = place(&Pose::IDENTITY);

@@ -283,6 +283,8 @@ fn sync_pictures(
     }
     *loading = cache
         .shown()
+        // (Few parts have pictures; an assembly's placement has what its part has.)
+        .filter(|p| !p.solid.names().images.is_empty())
         .flat_map(|p| p.solid.images.iter())
         .any(|i| !cadrs_core::blobs::contains(&i.blob));
     // A derived board shown as its layout hides its skins. A picture not loaded (yet) is left
@@ -290,6 +292,7 @@ fn sync_pictures(
     let want: Vec<(&str, &SolidImage)> = cache
         .shown()
         .filter(|p| !cache.skinless.contains(&p.id))
+        .filter(|p| !p.solid.names().images.is_empty())
         .flat_map(|p| p.solid.images.iter().map(move |i| (p.name.as_str(), i)))
         .filter(|(_, i)| cadrs_core::blobs::contains(&i.blob))
         .collect();

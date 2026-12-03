@@ -185,6 +185,13 @@ preferences-frame-stats = Frame stats
 preferences-frame-stats-off = Off
 preferences-frame-stats-fps = Frame rate
 preferences-frame-stats-details = Frame rate and details
+preferences-display-quality = Display quality
+preferences-display-quality-automatic = Automatic
+preferences-display-quality-draft = Draft
+preferences-display-quality-low = Low
+preferences-display-quality-medium = Medium
+preferences-display-quality-full = Full
+preferences-display-quality-note = How finely the parts of a big assembly are drawn. Automatic draws each part as finely as its size on screen needs, and coarser while the view is slow. Picks, measurements and exports always use the exact parts.
 # The row with the Time systems switch (measuring the app itself).
 preferences-profiling = Profiling
 # The headings in Navigation.

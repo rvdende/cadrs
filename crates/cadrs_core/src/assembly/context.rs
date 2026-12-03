@@ -555,7 +555,7 @@ pub fn parts_of(
             name: c.name.clone(),
             kind: src.kind,
             palette: src.palette,
-            solid: Arc::new(super::transform_solid(&src.solid, &c.pose)),
+            solid: Arc::new(super::transform_solid(&src.solid, &c.pose)).into(),
             mass: None,
             features: vec![c.id],
             source: None,
@@ -590,7 +590,10 @@ pub fn solids(doc: &Document, studio: ElementId) -> Vec<(FeatureId, Arc<crate::s
         return Vec::new();
     }
     let (parts, _) = parts(doc, studio, |_, f| Some(crate::rebuild::build(f)));
-    parts.into_iter().map(|p| (p.feature, p.solid)).collect()
+    parts
+        .into_iter()
+        .map(|p| (p.feature, p.solid.arc()))
+        .collect()
 }
 
 /// [`solids`] with the number of the context each is in (a sketch on a context face imprints
@@ -631,7 +634,7 @@ fn context_solids(
         Arc::new(
             parts
                 .into_iter()
-                .map(|p| (p.feature, p.solid))
+                .map(|p| (p.feature, p.solid.arc()))
                 .collect::<Vec<_>>(),
         )
     };

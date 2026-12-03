@@ -2692,6 +2692,7 @@ version = "0.2.10"
 dependencies = [
  "bevy",
  "blake3",
+ "bytemuck",
  "cadrs_cadir",
  "cadrs_core",
  "cadrs_drawing",
@@ -2720,6 +2721,7 @@ dependencies = [
  "hidapi",
  "image",
  "js-sys",
+ "naga",
  "nalgebra",
  "postcard",
  "raw-window-handle",

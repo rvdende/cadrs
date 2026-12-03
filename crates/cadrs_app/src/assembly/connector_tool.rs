@@ -327,7 +327,7 @@ pub fn solid_of(
     let (pose, element, part) = super::occurrence_source(doc, parts, i)?;
     let pose = parts.preview.get(&i).copied().unwrap_or(pose);
     let b = parts.build(&doc.doc, element)?;
-    Some((pose, b.part(part)?.solid.clone()))
+    Some((pose, b.part(part)?.solid.arc()))
 }
 
 /// A connector's frame in the assembly (its instance's placement now; the Origin at the
@@ -434,34 +434,48 @@ pub fn explicit_connectors(
 ) -> Vec<(MateConnector, ConnectorFrame)> {
     // Every occurrence's placement and source once (looking each part's up walked the whole
     // assembly per part, every frame: quadratic in a large assembly's occurrences).
-    let occ: std::collections::HashMap<
-        InstanceId,
-        (Pose, cadrs_core::ElementId, cadrs_core::PartId),
-    > = doc
-        .active_element()
-        .and_then(|e| e.assembly_model())
-        .map(|m| {
-            cadrs_core::assembly::structure::occurrences(&doc.doc, m)
-                .into_iter()
-                .map(|o| (o.id, (o.pose, o.element, o.part)))
-                .collect()
+    // (Worked out when a part with a connector asks: most assemblies' parts have none, and
+    // this runs whenever a placement changes.)
+    type Places =
+        std::collections::HashMap<InstanceId, (Pose, cadrs_core::ElementId, cadrs_core::PartId)>;
+    let occ_cell: std::cell::OnceCell<Places> = std::cell::OnceCell::new();
+    let occ = || {
+        occ_cell.get_or_init(|| {
+            doc.active_element()
+                .and_then(|e| e.assembly_model())
+                .map(|m| {
+                    cadrs_core::assembly::structure::occurrences(&doc.doc, m)
+                        .into_iter()
+                        .map(|o| (o.id, (o.pose, o.element, o.part)))
+                        .collect()
+                })
+                .unwrap_or_default()
         })
-        .unwrap_or_default();
+    };
     // The source's last finished rebuild (never waiting: this is drawn every frame).
     let solid = |parts: &mut super::AssemblyParts, i: InstanceId| -> Option<(Pose, Arc<Solid>)> {
         let (pose, element, part) = match parts.ghosts.iter().find(|g| g.id == i) {
             Some(g) => (g.pose, g.source.element(), g.source.part()?),
-            None => *occ.get(&i)?,
+            None => *occ().get(&i)?,
         };
         let pose = parts.preview.get(&i).copied().unwrap_or(pose);
         let b = parts
             .build_within(&doc.doc, element, Some(std::time::Duration::ZERO))
             .0?;
-        Some((pose, b.part(part)?.solid.clone()))
+        Some((pose, b.part(part)?.solid.arc()))
     };
     let mut out = Vec::new();
+    // (No part of the studios the assembly places has a connector: no instance has one, and
+    // none is asked.)
+    if cache.assembly.is_some()
+        && parts.ghosts.is_empty()
+        && parts.has_builds()
+        && !parts.any_connectors()
+    {
+        return out;
+    }
     for p in &cache.parts {
-        if cache.is_hidden(p.id) || p.solid.connectors.is_empty() {
+        if p.solid.names().connectors.is_empty() || cache.is_hidden(p.id) {
             continue;
         }
         let i = super::occurrence_of(p.id);
@@ -1230,6 +1244,13 @@ fn outline(
     }
 }
 
+/// When the document, the parts and the assembly's placements last changed: what
+/// [`explicit_connectors`] is made from.
+type ConnectorsKey = (u32, u32, u32);
+
+/// The connectors in the view as last made, and what they were made from.
+type KeptConnectors = Option<(ConnectorsKey, Vec<(MateConnector, ConnectorFrame)>)>;
+
 /// The explicit connectors on the instances (K hides them), the one a mate dialog would take
 /// under the pointer in the hover colour, and a connector row hovered in the Mate Features list.
 #[allow(clippy::too_many_arguments)]
@@ -1248,15 +1269,30 @@ fn draw_explicit_connectors(
     mut halo: Gizmos<ConnectorHaloGizmos>,
     mut line: Gizmos<ConnectorGizmos>,
     mut edges: Gizmos<crate::parts::EdgeHighlightGizmos>,
+    mut kept: Local<KeptConnectors>,
 ) {
     let Some(doc) = doc else { return };
     if super::active_assembly(&doc).is_none() {
         return;
     }
     let v = view.view;
-    if shown.0 {
+    // The connectors are drawn every frame but change only with the document, the parts or
+    // the placements: the list is kept between those (issue 400: making it went through every
+    // instance of the assembly on every frame).
+    let key: ConnectorsKey = (
+        doc.last_changed().get(),
+        cache.last_changed().get(),
+        parts.last_changed().get(),
+    );
+    if (shown.0 || list_hover.0.is_some()) && kept.as_ref().is_none_or(|(k, _)| *k != key) {
         // (A cache fill: getting the instances' builds doesn't change what the assembly shows.)
         let list = explicit_connectors(&doc, parts.bypass_change_detection(), &cache);
+        *kept = Some((key, list));
+    }
+    let empty = Vec::new();
+    let all = kept.as_ref().map_or(&empty, |(_, list)| list);
+    if shown.0 {
+        let list = all;
         let picking = mate
             .as_ref()
             .is_some_and(|m| m.connectors.len() < 2 && m.mate_type.uses_connectors());
@@ -1274,7 +1310,7 @@ fn draw_explicit_connectors(
             })
             .flatten()
             .map(|(c, _)| c);
-        for (c, f) in &list {
+        for (c, f) in list {
             let hl = (near == Some(*c)).then_some(crate::parts::HOVER);
             let pf = cadrs_sketch::PlaneFrame {
                 origin: f.origin,
@@ -1286,11 +1322,11 @@ fn draw_explicit_connectors(
     }
     // P3B.7 judge: the Part Studio connector row hovered in the Instances list (even with K).
     if let Some((instance, feature)) = list_hover.0 {
-        for (c, f) in explicit_connectors(&doc, parts.bypass_change_detection(), &cache) {
+        for (c, f) in all {
             if c.instance == instance
                 && matches!(c.anchor, ConnectorAnchor::Explicit { feature: x } if x == feature)
             {
-                connectors::draw_glyph(&mut line, &mut halo, &v, &f, crate::parts::HOVER);
+                connectors::draw_glyph(&mut line, &mut halo, &v, f, crate::parts::HOVER);
             }
         }
     }

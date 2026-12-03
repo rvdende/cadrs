@@ -364,7 +364,7 @@ fn instances_of_a_configured_studio_take_its_configuration_and_one_numbering() {
             .assembly_model()
             .unwrap()
             .instances
-            .clone()
+            .to_vec()
     };
     // Thin <1> and Thick <2>: one sequence for the studio's part.
     let ii = instances(&d);

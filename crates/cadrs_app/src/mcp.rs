@@ -2419,6 +2419,12 @@ fn set_preferences(world: &mut World, p: &tools::SetPreferences) -> Result<Value
         FrameStatsMode::from_code,
         &["off", "fps", "details"],
     )?;
+    let display_quality = code(
+        "display_quality",
+        &p.display_quality,
+        cadrs_core::preferences::DisplayChoice::from_code,
+        &["automatic", "draft", "low", "medium", "full"],
+    )?;
     let gizmo = code(
         "gizmo",
         &p.gizmo,
@@ -2445,6 +2451,9 @@ fn set_preferences(world: &mut World, p: &tools::SetPreferences) -> Result<Value
     }
     if let Some(o) = origin {
         crate::preferences_ui::set_origin(world, o);
+    }
+    if let Some(c) = display_quality {
+        crate::preferences_ui::set_display_quality(world, c);
     }
     if let Some(f) = frame_stats {
         crate::preferences_ui::set_frame_stats(world, f);

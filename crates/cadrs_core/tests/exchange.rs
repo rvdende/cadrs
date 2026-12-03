@@ -738,7 +738,9 @@ fn ordinary_step_import_preserves_colors_and_user_appearance_overrides() {
         |f| face_appearance(part, &f.name, &[prop.clone()], &[]).0 == prop.appearance.unwrap()
     ));
     let mut partial = part.clone();
-    Arc::make_mut(&mut partial.solid)
+    partial
+        .solid
+        .make_mut()
         .looks
         .retain(|(_, a)| *a == Appearance::rgb(0, 255, 0));
     let unstyled = partial

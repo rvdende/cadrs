@@ -1,0 +1,47 @@
+// Issue 400: an assembly of 3,000 instances of parts with holes, mated in chains of five
+// (2,400 revolute mates; `cadrs_core::samples::bench`). It opens with every mate holding and
+// every instance drawn in a batch; a drag of one link of a chain moves the chain, as one undo
+// step, and the mates still hold after it and after its undo; a box drawn round all of it
+// selects every instance without one of them being made into a solid of its own.
+// 01 the assembly, a chain's link dragged aside.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Custom("bench-assembly 3000 holes=4 mates=chain:5"),
+        Wait(5),
+        ExpectText("instances-header", "Instances (3000)"),
+        ExpectValue("parts", 3000.0),
+        ExpectValue("batched", 3000.0),
+        ExpectValue("mates-unsatisfied", 0.0),
+        Key("F"),
+        Wait(10),
+        ExpectValue("display-levels", 6.0),
+        // The long list of mates builds the rows near what it shows.
+        WaitFor("mate-rows-below"),
+        // A link of a chain, by a solid spot on its top face (the last bar with nothing over
+        // it: `tools/benchmark/bench.py`'s `aim`), dragged aside.
+        Drag(xyz(606.75, 240, 816), xyz(640, 262, 816)),
+        Wait(5),
+        ExpectValue("undo-steps", 1.0),
+        ExpectValue("mates-unsatisfied", 0.0),
+        Screenshot("01-a-link-dragged"),
+        Key("Ctrl+Z"),
+        Wait(3),
+        ExpectValue("undo-steps", 0.0),
+        ExpectValue("mates-unsatisfied", 0.0),
+        // A box round everything (drawn from its top left: what is all inside it) selects
+        // every instance, read through its placement: few solids were made so far, and the
+        // box makes none.
+        Key("Escape"),
+        Wait(2),
+        ExpectNear("placements-made", 0.0, 60.0),
+        Drag(ui_at("viewport-area", 0.02, 0.03), ui_at("viewport-area", 0.98, 0.97)),
+        Wait(5),
+        ExpectValue("selected", 3000.0),
+        ExpectNear("placements-made", 0.0, 60.0),
+        Key("Escape"),
+        Wait(2),
+        ExpectValue("selected", 0.0),
+    ],
+)

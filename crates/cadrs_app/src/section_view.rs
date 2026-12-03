@@ -2067,17 +2067,10 @@ fn track_bounds(cache: Res<PartCache>, mut b: ResMut<ShownBounds>) {
         return;
     }
     b.generation = Some(cache.generation);
-    b.bounds = cache
-        .shown()
-        .flat_map(|p| {
-            p.solid
-                .positions
-                .iter()
-                .map(|q| Vec3::new(q[0] as f32, q[1] as f32, q[2] as f32))
-        })
-        .fold(None, |acc: Option<(Vec3, Vec3)>, p| {
-            Some(acc.map_or((p, p), |(lo, hi)| (lo.min(p), hi.max(p))))
-        });
+    // (The box of the tree of the parts' boxes, which picks keep up to date: not every
+    // part's box gone through again.)
+    let v = |q: [f64; 3]| Vec3::new(q[0] as f32, q[1] as f32, q[2] as f32);
+    b.bounds = cache.shown_bounds().map(|(lo, hi)| (v(lo), v(hi)));
 }
 
 /// The rectangle a section plane is drawn as: its centre (on the cutting plane, round the
@@ -2800,7 +2793,7 @@ mod tests {
             name: "Tube".into(),
             kind: cadrs_core::PartKind::Solid,
             palette: 0,
-            solid: Arc::new(preview::tests::tube()),
+            solid: Arc::new(preview::tests::tube()).into(),
             mass: None,
             features: vec![feature],
             source: None,

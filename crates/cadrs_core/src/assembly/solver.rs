@@ -211,6 +211,23 @@ pub struct Solution {
 impl Solution {
     /// Only the placements that differ from the assembly's.
     pub fn changed(&self, asm: &Assembly) -> Vec<(InstanceId, Pose)> {
+        // The placements are in the assembly's order: side by side, not each one looked for
+        // among all the instances (the square of their number on every frame of a drag).
+        if self.poses.len() == asm.instances.len()
+            && self
+                .poses
+                .iter()
+                .zip(&asm.instances)
+                .all(|((id, _), i)| *id == i.id)
+        {
+            return self
+                .poses
+                .iter()
+                .zip(&asm.instances)
+                .filter(|((_, p), i)| !same_pose(&i.pose, p))
+                .map(|(pose, _)| *pose)
+                .collect();
+        }
         self.poses
             .iter()
             .filter(|(id, p)| asm.instance(*id).is_some_and(|i| !same_pose(&i.pose, p)))
@@ -1400,6 +1417,115 @@ pub struct Pull {
     pub view: Option<Vec3>,
 }
 
+/// The part of an assembly that moving `seeds` can move: the instances that mates, groups and
+/// replicates tie to them, directly or through others, and those of the mates a relation
+/// couples to one of theirs, with the features among them. Everything else is left out: an
+/// instance no mate reaches from the seeds stays where it is whatever they do.
+///
+/// A drag solved every instance of the assembly, with matrices of six columns for each: a
+/// second a frame at a few hundred instances, never finishing at a thousand (issue 400).
+pub fn coupled(asm: &Assembly, seeds: &[InstanceId]) -> Assembly {
+    coupled_with(asm, seeds).0
+}
+
+/// [`coupled`], and whether every instance its features name is one of `asm`'s own (not a
+/// part inside a subassembly, which only the flattened model has:
+/// [`super::structure::solver_model`]). When they all are, the instances `asm` ties to the
+/// seeds are found without flattening it.
+pub fn coupled_with(asm: &Assembly, seeds: &[InstanceId]) -> (Assembly, bool) {
+    let mut all_own = true;
+    // Only the instances a feature or a seed names take part: the others are tied to
+    // nothing. (Every instance of a big assembly was numbered here on each drag.)
+    let mut index: HashMap<InstanceId, usize> = HashMap::new();
+    let mut parent: Vec<usize> = Vec::new();
+    let mut number = |id: InstanceId, parent: &mut Vec<usize>| -> usize {
+        *index.entry(id).or_insert_with(|| {
+            parent.push(parent.len());
+            parent.len() - 1
+        })
+    };
+    fn find(p: &mut [usize], mut i: usize) -> usize {
+        while p[i] != i {
+            p[i] = p[p[i]];
+            i = p[i];
+        }
+        i
+    }
+    // What each feature ties together: its own instances; a relation, those of its mates.
+    let tied = |f: &MateFeature| -> Vec<InstanceId> {
+        match &f.kind {
+            MateKind::Relation(r) => r
+                .mates
+                .iter()
+                .filter_map(|m| asm.mates.iter().find(|x| x.id == *m))
+                .flat_map(|m| m.instances())
+                .collect(),
+            // (A Replicate's copies are mated to its targets: they are tied to those too.)
+            MateKind::Replicate(r) => f
+                .instances()
+                .into_iter()
+                .chain(r.targets.iter().map(|c| c.instance))
+                .collect(),
+            _ => f.instances(),
+        }
+    };
+    for f in &asm.mates {
+        let named = tied(f);
+        let members: Vec<usize> = named
+            .iter()
+            .filter(|i| asm.instances.place_of(**i).is_some())
+            .map(|i| number(*i, &mut parent))
+            .collect();
+        // (The Origin is no instance, and is the assembly's own.)
+        all_own &= named
+            .iter()
+            .all(|i| *i == InstanceId::ORIGIN || asm.instances.place_of(*i).is_some());
+        for w in members.windows(2) {
+            let (a, b) = (find(&mut parent, w[0]), find(&mut parent, w[1]));
+            if a != b {
+                parent[b.max(a)] = a.min(b);
+            }
+        }
+    }
+    let seeds: Vec<usize> = seeds
+        .iter()
+        .filter(|i| asm.instances.place_of(**i).is_some())
+        .map(|i| number(*i, &mut parent))
+        .collect();
+    let roots: std::collections::HashSet<usize> =
+        seeds.into_iter().map(|k| find(&mut parent, k)).collect();
+    let kept: std::collections::HashSet<InstanceId> = index
+        .iter()
+        .filter(|(_, k)| roots.contains(&find(&mut parent, **k)))
+        .map(|(id, _)| *id)
+        .collect();
+    // In the list's order, as the whole assembly's would be solved.
+    let mut places: Vec<usize> = kept
+        .iter()
+        .filter_map(|id| asm.instances.place_of(*id))
+        .collect();
+    places.sort_unstable();
+    let out = Assembly {
+        instances: places
+            .into_iter()
+            .filter_map(|at| asm.instances.get(at).cloned())
+            .collect(),
+        mates: asm
+            .mates
+            .iter()
+            .filter(|f| match &f.kind {
+                // (The mates below it may use it.)
+                MateKind::Variable(_) => true,
+                _ => tied(f).iter().any(|i| kept.contains(i)),
+            })
+            .cloned()
+            .collect(),
+        connectors: asm.connectors.clone(),
+        ..Default::default()
+    };
+    (out, all_own)
+}
+
 /// How much more a turn weighs than a move while dragging (so a free instance slides).
 const DRAG_TURN_WEIGHT: f64 = 10.0;
 
@@ -1727,12 +1853,13 @@ pub fn mate_rank(mate: &Mate, f1: ConnectorFrame, f2: ConnectorFrame) -> usize {
     ];
     m.tabs.clear();
     let asm = Assembly {
-        instances: vec![ia, ib],
+        instances: vec![ia, ib].into(),
         mates: vec![super::mate::MateFeature::new(
             MateId::from_u128(1),
             "m",
             MateKind::Mate(m),
-        )],
+        )]
+        .into(),
         ..Default::default()
     };
     let p = Problem::new(

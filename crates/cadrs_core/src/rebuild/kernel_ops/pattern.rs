@@ -1316,7 +1316,7 @@ impl Rebuilder {
                             (
                                 instance_body_names(op, &p.names, inst.number),
                                 crate::solid::Solid::instance(
-                                    &p.part.solid,
+                                    p.part.solid.as_arc(),
                                     &pose,
                                     op,
                                     inst.number,
@@ -1850,7 +1850,7 @@ impl Rebuilder {
             let names = self.names_from_faces(body, faces)?;
             let solid = crate::brep::solid_of(&self.kernel, body, &names, &cur.geoms, Some(op))?;
             p.names = Arc::new(names);
-            p.part_mut().solid = Arc::new(solid);
+            p.part_mut().solid = Arc::new(solid).into();
             p.part_mut()
                 .features
                 .retain(|f| !synthetic.contains_key(&f.0));

@@ -1,0 +1,76 @@
+// Issue 400: an assembly of 3,000 instances (the benchmark's, `tools/benchmark`,
+// `cadrs_core::samples::bench`) opens, shows every part, and lists its instances through a
+// window: only the rows near what the list shows are built, a spacer standing in for the rest.
+// A click picks a part, a drag moves it as one undo step, Ctrl+Z puts it back.
+// 01 the assembly, all of it in view: its parts are a few pixels each, drawn without edges.
+// 02 closer: the parts in view have their edges again.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Custom("bench-assembly 3000"),
+        Wait(5),
+        ExpectText("instances-header", "Instances (3000)"),
+        // Every instance is a part in the view, drawn in batches (no entity each), and none
+        // was made into a solid of its own to open the assembly.
+        ExpectValue("parts", 3000.0),
+        ExpectValue("batched", 3000.0),
+        ExpectValue("placements-made", 0.0),
+        // The list is long: the first rows, then the rest as a spacer.
+        WaitFor("instance-rows-below"),
+        Key("F"),
+        Wait(10),
+        // The six parts have their coarser meshes by now (the kernel made them), and what the
+        // view draws of them is within its budget of triangles.
+        ExpectValue("display-levels", 6.0),
+        ExpectNear("batch-triangles", 6000000.0, 6000000.0),
+        // The parts' edges are drawn with them (strokes on the graphics card, not lines
+        // worked out for each part): some, and within their budget.
+        ExpectNear("batch-edges", 2000500.0, 1999500.0),
+        // A click picks the part under the pointer, among the three thousand.
+        Click(ui_at("viewport-area", 0.5, 0.5)),
+        Wait(2),
+        ExpectValue("selected", 1.0),
+        Key("Escape"),
+        Wait(2),
+        ExpectValue("selected", 0.0),
+        // A drag moves that part alone (it has no mates: nothing else is solved), as one step,
+        // and Ctrl+Z puts it back.
+        Drag(ui_at("viewport-area", 0.5, 0.5), ui_at("viewport-area", 0.56, 0.45)),
+        Wait(3),
+        ExpectValue("undo-steps", 1.0),
+        Key("Ctrl+Z"),
+        Wait(3),
+        ExpectValue("undo-steps", 0.0),
+        Hover(ui_at("viewport-area", 0.5, 0.5)),
+        Wait(3),
+        Screenshot("01-three-thousand-instances"),
+        Scroll(ui_at("viewport-area", 0.5, 0.5), 12.0),
+        Wait(20),
+        Screenshot("02-closer-with-edges"),
+        // Who outlines many marked parts. A Bill of materials row's five hundred
+        // occurrences: the batches' strokes, in the hover's colour, and none is gone through
+        // for lines, also once a click on the row has selected them where the pointer
+        // rests. With the pointer away they are outlined as selected, by the batches still.
+        Click(ui("panel-bom")),
+        Wait(10),
+        Hover(ui("bom-row-1")),
+        Wait(5),
+        ExpectValue("batch-outlined-hovered", 500.0),
+        ExpectValue("batch-outlined-lines", 0.0),
+        Click(ui("bom-cell-1-0")),
+        Wait(5),
+        ExpectValue("selected", 500.0),
+        ExpectValue("batch-outlined-hovered", 500.0),
+        ExpectValue("batch-outlined-selected", 0.0),
+        Hover(ui("instances-header")),
+        Wait(5),
+        ExpectValue("batch-outlined-hovered", 0.0),
+        ExpectValue("batch-outlined-selected", 500.0),
+        ExpectValue("batch-outlined-lines", 0.0),
+        // The assembly's row: every instance, outlined by the batches.
+        Click(ui("instance-root")),
+        Wait(5),
+        ExpectValue("batch-outlined-selected", 3000.0),
+    ],
+)

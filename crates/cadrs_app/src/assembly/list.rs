@@ -53,6 +53,7 @@ impl Plugin for InstanceListPlugin {
                 .run_if(in_state(AppState::Document)),
         )
         .init_resource::<InstanceConnectorHover>()
+        .init_resource::<InstanceRowSlots>()
         .init_resource::<PanelWidths>()
         .add_observer(on_panel_resized)
         .add_systems(
@@ -176,6 +177,9 @@ struct RowLock {
 /// What a row shows.
 #[derive(Debug, Clone, PartialEq)]
 enum RowSpec {
+    /// An instance's row outside the rows a long list builds: its place in the list alone
+    /// (what it would show isn't worked out until it is scrolled to).
+    Unbuilt { id: InstanceId },
     Instance {
         id: InstanceId,
         name: String,
@@ -251,6 +255,32 @@ enum RowSpec {
 /// What the rows were built from.
 type RowsKey = (Vec<RowSpec>, usize);
 
+/// A row's height with its margins (logical px): each is 22 tall with 1 above and below.
+pub const INSTANCE_ROW_PITCH: f32 = 24.0;
+
+/// Where each instance's row is in the list (its index among the rows), built or not: a long
+/// list builds only the rows near what it shows, and Find in instance list scrolls to one
+/// that isn't built by its index.
+#[derive(Resource, Debug, Default)]
+pub(crate) struct InstanceRowSlots(
+    std::collections::HashMap<InstanceId, usize>,
+    /// The instances whose rows are built now (all of them in a short list; the ones near
+    /// what a long list shows): what the rows show of an instance is worked out for these.
+    pub(crate) Vec<InstanceId>,
+);
+
+impl InstanceRowSlots {
+    /// The instances' rows as picks, in the list's order: what a Shift+click's range runs
+    /// through, whether the rows between are built or not.
+    pub(crate) fn order(&self) -> Vec<Pick> {
+        let mut rows: Vec<(usize, InstanceId)> = self.0.iter().map(|(id, at)| (*at, *id)).collect();
+        rows.sort_unstable_by_key(|(at, _)| *at);
+        rows.into_iter()
+            .map(|(_, id)| Pick::Part(id.part_id()))
+            .collect()
+    }
+}
+
 /// Grey of a hidden instance's name and icons.
 const HIDDEN_FG: Color = Color::srgb(0.65, 0.65, 0.65);
 
@@ -262,9 +292,15 @@ fn rows(
     ui: &ListUi,
     editing: Option<&(InstanceId, Vec<cadrs_core::PartId>)>,
     status: &crate::linked::LinkStatus,
+    // Whether the row at this place in the list is one the list builds (a long list builds
+    // the rows near what it shows): the others' instances are only counted.
+    built: &dyn Fn(usize) -> bool,
 ) -> Option<Vec<RowSpec>> {
     let model = doc.active_element()?.assembly_model()?;
-    let occ = cadrs_core::assembly::structure::occurrences(&doc.doc, model);
+    // (Flattened only if a subassembly's row asks.)
+    let occ_cell = std::cell::OnceCell::new();
+    let occ =
+        || occ_cell.get_or_init(|| cadrs_core::assembly::structure::occurrences(&doc.doc, model));
     let name_of = |i: &cadrs_core::assembly::Instance| -> String {
         if i.source.is_composite() {
             let base = cadrs_core::assembly::source_part_name(&doc.doc, &i.source, None);
@@ -289,7 +325,7 @@ fn rows(
         }
         if i.source.is_composite() {
             // A rigid subassembly moves as its first part does.
-            return occ
+            return occ()
                 .iter()
                 .find(|o| o.top == i.id)
                 .and_then(|o| dofs.dofs.get(&o.id).copied())
@@ -326,7 +362,9 @@ fn rows(
             return Vec::new();
         };
         let el = doc.doc.element(i.source.element());
+        // (Which connectors it has doesn't depend on where it is placed.)
         p.solid
+            .names()
             .connectors
             .iter()
             .map(|c| {
@@ -378,6 +416,14 @@ fn rows(
         composite: i.source.part().is_some_and(|p| {
             cadrs_core::transform::is_composite_part(&doc.doc, i.source.element(), p)
         }),
+    };
+    // An instance's row at place `at` of the list: worked out if the list builds it.
+    let row = |at: usize, i: &cadrs_core::assembly::Instance, folder: Option<FeatureId>| {
+        if built(at) {
+            spec(i, folder)
+        } else {
+            RowSpec::Unbuilt { id: i.id }
+        }
     };
     let push_children = |out: &mut Vec<RowSpec>, i: &cadrs_core::assembly::Instance| {
         if !ui.expanded.contains(&i.id) || filter.is_some() {
@@ -489,7 +535,7 @@ fn rows(
                 });
                 let shown: Vec<&&cadrs_core::assembly::Instance> = members
                     .iter()
-                    .filter(|m| folder_hit || matches(m, &name_of(m)))
+                    .filter(|m| folder_hit || filter.is_none() || matches(m, &name_of(m)))
                     .collect();
                 if filter.is_some() && shown.is_empty() {
                     continue;
@@ -504,7 +550,7 @@ fn rows(
                 });
                 if f.open || filter.is_some() {
                     for m in shown {
-                        out.push(spec(m, Some(f.id)));
+                        out.push(row(out.len(), m, Some(f.id)));
                         push_children(&mut out, m);
                     }
                 }
@@ -521,8 +567,10 @@ fn rows(
                         .iter()
                         .filter(|i| i.replicate == Some(r))
                         .collect();
-                    let shown: Vec<&&cadrs_core::assembly::Instance> =
-                        copies.iter().filter(|c| matches(c, &name_of(c))).collect();
+                    let shown: Vec<&&cadrs_core::assembly::Instance> = copies
+                        .iter()
+                        .filter(|c| filter.is_none() || matches(c, &name_of(c)))
+                        .collect();
                     let name = model.mate(r).map(|f| f.name.clone()).unwrap_or_default();
                     if filter.is_some() && shown.is_empty() {
                         continue;
@@ -538,13 +586,13 @@ fn rows(
                     });
                     if open {
                         for c in shown {
-                            out.push(spec(c, None));
+                            out.push(row(out.len(), c, None));
                         }
                     }
                     continue;
                 }
-                if matches(inst, &name_of(inst)) {
-                    out.push(spec(inst, None));
+                if filter.is_none() || matches(inst, &name_of(inst)) {
+                    out.push(row(out.len(), inst, None));
                     push_children(&mut out, inst);
                 }
             }
@@ -570,7 +618,11 @@ fn rows(
 fn rebuild_instance_rows(
     doc: Option<Res<ActiveDocument>>,
     cache: Res<PartCache>,
-    q_rows: Query<(Entity, Ref<InstanceRows>)>,
+    mut q_rows: Query<(
+        Entity,
+        Ref<InstanceRows>,
+        Option<&mut cadrs_ui::virtual_rows::VirtualRows>,
+    )>,
     mut q_count: Query<&mut Text, With<InstanceCount>>,
     mut q_hint: Query<&mut Node, With<EmptyHint>>,
     theme: Res<Theme>,
@@ -579,25 +631,97 @@ fn rebuild_instance_rows(
     asm_parts: Res<super::AssemblyParts>,
     status: Res<crate::linked::LinkStatus>,
     mut last: Local<Option<RowsKey>>,
+    mut last_language: Local<Option<&'static str>>,
+    mut last_editing: Local<Option<(InstanceId, Vec<cadrs_core::PartId>)>>,
+    mut row_slots: ResMut<InstanceRowSlots>,
     mut commands: Commands,
+    mut seen_doc: Local<u32>,
 ) {
     let Some(doc) = doc else { return };
     let Some(model) = doc.active_element().and_then(|e| e.assembly_model()) else {
         return;
     };
-    let Some((container, added)) = q_rows.iter().next().map(|(e, r)| (e, r.is_added())) else {
+    let doc_tick = doc.last_changed().get();
+    let Some((container, added, mut window)) = q_rows
+        .iter_mut()
+        .next()
+        .map(|(e, r, w)| (e, r.is_added(), w))
+    else {
         return;
     };
-    let Some(specs) = rows(
-        &doc,
-        &cache,
-        &dofs,
-        &ui,
-        asm_parts.studio_preview.as_ref(),
-        &status,
-    ) else {
+    // A long list scrolled to rows not built.
+    let moved = window.as_ref().is_some_and(|w| w.is_changed());
+    // The rows only change with what they show: an assembly of a hundred thousand instances
+    // doesn't work out every row's name on every frame to find nothing new (issue 400).
+    let language = cadrs_ui::i18n::language();
+    let inputs_changed = doc.is_changed()
+        || cache.is_changed()
+        || dofs.is_changed()
+        || ui.is_changed()
+        // (Of the placements, the rows show only the Part Studio instance being edited: a
+        // drag changes them every frame, and the rows not at all.)
+        || *last_editing != asm_parts.studio_preview
+        || status.is_changed()
+        || theme.is_changed()
+        || *last_language != Some(language);
+    if !added && !moved && !inputs_changed && last.is_some() {
+        return;
+    }
+    // A change that only moved instances (a drag let go, its undo): the rows, which don't
+    // show where an instance is, are as they were. Working out a million rows to find them
+    // the same was a tenth of a second of every move.
+    if !added
+        && !moved
+        && last.is_some()
+        && *seen_doc != doc_tick
+        && asm_parts.only_moved(*seen_doc, doc_tick)
+        && !(dofs.is_changed()
+            || ui.is_changed()
+            || *last_editing != asm_parts.studio_preview
+            || status.is_changed()
+            || theme.is_changed()
+            || *last_language != Some(language))
+    {
+        *seen_doc = doc_tick;
+        return;
+    }
+    *seen_doc = doc_tick;
+    *last_language = Some(language);
+    if *last_editing != asm_parts.studio_preview {
+        last_editing.clone_from(&asm_parts.studio_preview);
+    }
+    // A long list works out the rows near what it shows; the others only take their places.
+    let window_of = |total: usize| {
+        window
+            .as_ref()
+            .and_then(|w| w.window_for(w.total.max(total)))
+    };
+    let rows_for = |within: &Option<std::ops::Range<usize>>| {
+        rows(
+            &doc,
+            &cache,
+            &dofs,
+            &ui,
+            asm_parts.studio_preview.as_ref(),
+            &status,
+            &|at| within.as_ref().is_none_or(|w| w.contains(&at)),
+        )
+    };
+    let first = window_of(0).filter(|_| window.as_ref().is_some_and(|w| w.total > 0));
+    let Some(mut specs) = rows_for(&first) else {
         return;
     };
+    // (The list got longer or shorter, and its window with it: those rows, then.)
+    let now = window_of(specs.len());
+    if now.clone().is_some_and(|w| {
+        w.into_iter()
+            .any(|at| matches!(specs.get(at), Some(RowSpec::Unbuilt { .. })))
+    }) {
+        let Some(again) = rows_for(&now) else {
+            return;
+        };
+        specs = again;
+    }
     let n = model.instances.len();
     let count = tr_with("asm-instances-count", &[("count", &n.to_string())]);
     for mut t in &mut q_count {
@@ -616,15 +740,50 @@ fn rebuild_instance_rows(
         }
     }
     let key: RowsKey = (specs, n);
-    if !added && last.as_ref() == Some(&key) {
+    if !added && !moved && last.as_ref() == Some(&key) {
         return;
     }
     let t = theme.clone();
+    // A long list builds the rows near what it shows, spacers standing in for the rest.
+    let windowed = window
+        .as_ref()
+        .and_then(|w| w.window_for(w.total.max(key.0.len())));
+    let mut slots = cadrs_ui::virtual_rows::Slots::new(windowed.clone());
+    row_slots.0 = key
+        .0
+        .iter()
+        .enumerate()
+        .filter_map(|(at, r)| match r {
+            RowSpec::Instance { id, .. } | RowSpec::Unbuilt { id } => Some((*id, at)),
+            _ => None,
+        })
+        .collect();
+    // (The instances whose rows are built, gathered as they are.)
+    let mut built_ids: Vec<InstanceId> = Vec::new();
     commands.entity(container).despawn_children();
     let mut k = 0;
     commands.entity(container).with_children(|c| {
+        let above = windowed.is_some().then(|| {
+            c.spawn(cadrs_ui::virtual_rows::spacer("instance-rows-above", 0.0))
+                .id()
+        });
         for r in &key.0 {
+            // (The instances are numbered whether their rows are built or not.)
+            if !slots.take(INSTANCE_ROW_PITCH) {
+                if matches!(r, RowSpec::Instance { .. } | RowSpec::Unbuilt { .. }) {
+                    k += 1;
+                }
+                continue;
+            }
+            if let RowSpec::Instance { id, .. } = r {
+                built_ids.push(*id);
+            }
             match r {
+                // (Its place was counted above; not worked out, it is not shown: the frame
+                // after, the window that has it works it out.)
+                RowSpec::Unbuilt { .. } => {
+                    k += 1;
+                }
                 RowSpec::Folder {
                     id,
                     name,
@@ -727,7 +886,24 @@ fn rebuild_instance_rows(
                 }
             }
         }
+        if let Some(above) = above {
+            let (h_above, h_below) = slots.spacers();
+            c.commands()
+                .entity(above)
+                .entry::<Node>()
+                .and_modify(move |mut n| n.height = Val::Px(h_above));
+            c.spawn(cadrs_ui::virtual_rows::spacer(
+                "instance-rows-below",
+                h_below,
+            ));
+        }
     });
+    if let Some(w) = window.as_mut() {
+        w.bypass_change_detection().total = slots.count();
+    }
+    if row_slots.1 != built_ids {
+        row_slots.1 = built_ids;
+    }
     *last = Some(key);
 }
 
@@ -1357,6 +1533,10 @@ fn sync_root_state(
     mut commands: Commands,
 ) {
     let Some(doc) = doc else { return };
+    // (It goes through every instance: only when the document changed, or the row is new.)
+    if !doc.is_changed() && last.is_some_and(|s| (s.0 || s.1) != q_state.is_empty()) {
+        return;
+    }
     let Some(model) = doc.active_element().and_then(|e| e.assembly_model()) else {
         return;
     };
@@ -1557,6 +1737,8 @@ fn scroll_to_revealed(
     mut commands: Commands,
     reveal: Option<ResMut<RevealInstance>>,
     q_rows: Query<(&InstanceRow, &ComputedNode, &bevy::ui::UiGlobalTransform)>,
+    q_container: Query<(&ComputedNode, &bevy::ui::UiGlobalTransform), With<InstanceRows>>,
+    slots: Res<InstanceRowSlots>,
     mut q_scroll: Query<(
         &Name,
         &ComputedNode,
@@ -1574,12 +1756,9 @@ fn scroll_to_revealed(
     if reveal.frames < 3 {
         return;
     }
-    let Some((_, row, row_at)) = q_rows
+    let row = q_rows
         .iter()
-        .find(|(r, n, _)| r.0 == reveal.id && n.size().y > 0.0)
-    else {
-        return;
-    };
+        .find(|(r, n, _)| r.0 == reveal.id && n.size().y > 0.0);
     let Some((_, list, list_at, mut pos)) = q_scroll
         .iter_mut()
         .find(|(n, ..)| n.as_str() == "instances-pane")
@@ -1591,7 +1770,22 @@ fn scroll_to_revealed(
         let half = n.size().y * s / 2.0;
         (at.translation.y * s - half, at.translation.y * s + half)
     };
-    let (top, bottom) = span(row, row_at);
+    // A long list builds only the rows near what it shows: a row out of its window is placed
+    // by its index and scrolled to, and the frames after, built, placed exactly.
+    let (top, bottom) = match row {
+        Some((_, row, row_at)) => span(row, row_at),
+        None => {
+            let Some(top) = slots.0.get(&reveal.id).zip(q_container.single().ok()).map(
+                |(index, (rows, rows_at))| {
+                    (rows_at.translation.y - rows.size().y / 2.0) * s
+                        + *index as f32 * INSTANCE_ROW_PITCH
+                },
+            ) else {
+                return;
+            };
+            (top, top + INSTANCE_ROW_PITCH)
+        }
+    };
     let (view_top, view_bottom) = span(list, list_at);
     let max = ((list.content_size().y - list.size().y) * s).max(0.0);
     if top < view_top {
@@ -1599,7 +1793,9 @@ fn scroll_to_revealed(
     } else if bottom > view_bottom {
         pos.y = (pos.y + (bottom - view_bottom)).clamp(0.0, max);
     }
-    commands.remove_resource::<RevealInstance>();
+    if row.is_some() {
+        commands.remove_resource::<RevealInstance>();
+    }
 }
 
 fn on_row_menu(ev: On<ContextMenuRequested>, q: Query<&InstanceRow>, mut commands: Commands) {

@@ -47,27 +47,62 @@ pub fn parts_in_box(
 ) -> Vec<cadrs_core::PartId> {
     let (lo, hi) = (a.min(b), a.max(b));
     let cross = crossing(a, b);
+    // The extent on screen of a box in space: of its corners.
+    let extent = |bounds: &cadrs_core::solid::Bounds| {
+        let (mut pmin, mut pmax) = (Vec2::splat(f32::INFINITY), Vec2::splat(f32::NEG_INFINITY));
+        for k in 0..8 {
+            let c = |i: usize| {
+                (if k >> i & 1 == 0 {
+                    bounds.0[i]
+                } else {
+                    bounds.1[i]
+                }) as f32
+            };
+            let q = view.project(Vec3::new(c(0), c(1), c(2)));
+            pmin = pmin.min(q);
+            pmax = pmax.max(q);
+        }
+        (pmin, pmax)
+    };
+    let overlaps = |(pmin, pmax): (Vec2, Vec2)| {
+        pmin.x <= hi.x && pmax.x >= lo.x && pmin.y <= hi.y && pmax.y >= lo.y
+    };
+    let inside = |(pmin, pmax): (Vec2, Vec2)| {
+        pmin.x >= lo.x && pmax.x <= hi.x && pmin.y >= lo.y && pmax.y <= hi.y
+    };
     let mut out = Vec::new();
-    for part in cache.shown() {
-        let pts = &part.solid.positions;
-        if pts.is_empty() {
+    // Only the parts whose boxes reach the box drawn are asked (found through the tree of
+    // the parts' boxes), and of those only the ones the box's edge crosses are read point by
+    // point, through their placement: every point of every part of the assembly was
+    // projected, each instance made into a solid of its own to read them (issue 400).
+    for part in cache.shown_passing(|bounds| overlaps(extent(bounds))) {
+        let Some(bounds) = part.solid.pick_bounds() else {
+            continue;
+        };
+        let around = extent(&bounds);
+        if !overlaps(around) {
             continue;
         }
-        let proj = pts
-            .iter()
-            .map(|p| view.project(Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32)));
-        let hit = if cross {
+        // (All of its box in the box drawn: all of its points are, whichever way it was
+        // drawn.)
+        let hit = inside(around) || {
             let (mut pmin, mut pmax) = (Vec2::splat(f32::INFINITY), Vec2::splat(f32::NEG_INFINITY));
-            for q in proj {
+            let mut all_in = true;
+            let mut any = false;
+            part.solid.for_each_point(|p| {
+                let q = view.project(Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32));
                 pmin = pmin.min(q);
                 pmax = pmax.max(q);
+                all_in &= q.x >= lo.x && q.x <= hi.x && q.y >= lo.y && q.y <= hi.y;
+                any = true;
+            });
+            any && if cross {
+                overlaps((pmin, pmax))
+            } else {
+                all_in
             }
-            pmin.x <= hi.x && pmax.x >= lo.x && pmin.y <= hi.y && pmax.y >= lo.y
-        } else {
-            proj.into_iter()
-                .all(|q| q.x >= lo.x && q.x <= hi.x && q.y >= lo.y && q.y <= hi.y)
         };
-        if hit && !out.contains(&part.id) {
+        if hit {
             out.push(part.id);
         }
     }
@@ -83,9 +118,10 @@ pub fn instances_in_box(
     b: Vec2,
 ) -> Vec<InstanceId> {
     let mut out: Vec<InstanceId> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for p in parts_in_box(cache, view, a, b) {
         let i = InstanceId::of_part(p);
-        if !out.contains(&i) {
+        if seen.insert(i) {
             out.push(i);
         }
     }
@@ -310,7 +346,8 @@ mod tests {
                 solid: std::sync::Arc::new(Solid {
                     positions: vec![[x - 1.0, y - 1.0, 0.0], [x + 1.0, y + 1.0, 0.0]],
                     ..default()
-                }),
+                })
+                .into(),
             });
         }
         let existing = Pick::Part(PartId::new(FeatureId::new(), 0));

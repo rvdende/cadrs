@@ -209,7 +209,7 @@ fn preview_part(id: FeatureId, m: &gear::preview::Mesh, index: u32, state: &Arc<
             name: format!("Part {}", next.next_part),
             kind: PartKind::Solid,
             palette: next.next_part + next.next_surface - 1,
-            solid: Arc::new(solid),
+            solid: Arc::new(solid).into(),
             mass: None,
             features: vec![id],
             source: None,

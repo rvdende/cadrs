@@ -91,7 +91,7 @@ impl Rebuilder {
             }
             p.part_mut().derived = m.derived;
             if !m.connectors.is_empty() {
-                Arc::make_mut(&mut p.part_mut().solid).connectors = m.connectors;
+                p.part_mut().solid.make_mut().connectors = m.connectors;
             }
         }
         Ok(out)

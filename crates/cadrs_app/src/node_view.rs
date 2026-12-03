@@ -1064,7 +1064,7 @@ fn sync_nodes(
         features: positions,
         parts: parts_pos,
     } = layout(&el, &world.resource::<MeasuredHeights>().0);
-    let parts: Vec<cadrs_core::Part> = world.resource::<PartCache>().parts.clone();
+    let parts: Vec<cadrs_core::Part> = world.resource::<PartCache>().parts.to_vec();
     let outputs = outputs_of(&parts, el.part_props());
     let collapsed = |f: FeatureId| el.node_layout().is_some_and(|l| l.collapsed.contains(&f));
 

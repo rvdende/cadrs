@@ -638,7 +638,7 @@ impl Rebuilder {
                     continue;
                 }
                 if let Some(p) = st.parts.iter_mut().find(|q| q.part.id == *pid) {
-                    let solid = Arc::make_mut(&mut p.part_mut().solid);
+                    let solid = p.part_mut().solid.make_mut();
                     solid.looks = old.looks.clone();
                     solid.images = old
                         .images
@@ -650,7 +650,8 @@ impl Rebuilder {
             if let Map::Rigid(m) = map {
                 for pid in &meshes {
                     if let Some(p) = st.parts.iter_mut().find(|q| q.part.id == *pid) {
-                        p.part_mut().solid = Arc::new(crate::pcb::board3d::moved(&p.part.solid, m));
+                        p.part_mut().solid =
+                            Arc::new(crate::pcb::board3d::moved(&p.part.solid, m)).into();
                     }
                 }
                 // A derived board moved: its frame (where its layout is drawn and edited) too. A
@@ -854,11 +855,11 @@ impl Rebuilder {
                     p.part_mut().palette = palette;
                     p.part_mut().kind = kind;
                     if let Some(a) = look {
-                        let solid = Arc::make_mut(&mut p.part_mut().solid);
+                        let solid = p.part_mut().solid.make_mut();
                         solid.looks = solid.faces.iter().map(|f| (f.name, a)).collect();
                     }
                     if let Some((_, images)) = pictures.iter().find(|(q, _)| *q == pid) {
-                        Arc::make_mut(&mut p.part_mut().solid).images = images.clone();
+                        p.part_mut().solid.make_mut().images = images.clone();
                     }
                 }
             }
@@ -947,7 +948,7 @@ impl Rebuilder {
                 p.part_mut().name = format!("Composite part {n}");
                 p.part_mut().palette = palette;
                 if !member_looks.is_empty() {
-                    let solid = Arc::make_mut(&mut p.part_mut().solid);
+                    let solid = p.part_mut().solid.make_mut();
                     solid.looks = solid
                         .faces
                         .iter()

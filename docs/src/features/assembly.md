@@ -340,3 +340,37 @@ Right-click a row for **Suppress from this BOM** (the row gets no item number an
 total), **Properties…**, **Assign material…** and **Generate next part number**. The ⋯ menu
 also has **Show excluded/suppressed**, **Show top-level assembly row** (the assembly itself, with
 the total quantity and mass), **Reset sort** and **Generate missing part numbers**.
+
+## Large assemblies
+
+An assembly of a million instances stays workable by showing less where less can be seen, and
+by doing for a change only what the change touches. Nothing about the model changes: every
+instance keeps its exact geometry, and mates, measurements and exports use it.
+
+- The **Instances** list builds the rows near what it shows. Scroll, or type in **Filter by
+  name**, to reach the others; **Find in instance list** on a part in the view scrolls to its
+  row wherever it is.
+- In an assembly of more than 2,000 parts, a part has its edges when it is about 14 pixels
+  across or larger. They fade out as it gets smaller and are gone below about 11 pixels, so in
+  a perspective view the parts near you are outlined and those far away are not. Zoom in and
+  the edges are back. A view of very many parts that size shows the edges of the largest: the
+  size they begin at goes up for every part alike, and a part that is large on screen always
+  has its own. A part that is hovered, selected or failing keeps its outline at any size
+  (with more than a hundred parts selected, or under the pointer by a row of the Bill of
+  materials, those large enough on screen).
+- In an assembly of more than 2,000 parts, a part is drawn as finely as its size on screen
+  needs: in full when it fills the view, coarser as it gets smaller (its holes with fewer
+  sides, its curves with fewer steps), and as its box below about 6 pixels. When the view
+  falls under 25 frames a second it draws coarser still until it keeps up, and a view keeps
+  to twelve million triangles while it can: beyond that the parts smallest on screen and
+  furthest from its middle give way first, down to boxes (a box is the least a part is
+  drawn as, so more than a million parts in view are more than that). **Preferences › Interface › Display quality** sets
+  one quality for every part instead (Draft, Low, Medium or Full), whatever it costs. An
+  exported image is always drawn in full.
+- The **Mate Features** list builds the rows near what it shows, as the Instances list does.
+- Building a big assembly from **subassemblies** keeps the document small: a module placed a
+  hundred times is stored once.
+- A document with more than 5,000 instances is stored with each instance on a line of its
+  own, about half the size.
+
+`tools/benchmark` in the source tree measures how far this goes on a given computer.

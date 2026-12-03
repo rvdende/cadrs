@@ -370,7 +370,7 @@ fn worker_thread_builds() {
     close(a.parts[0].mass.unwrap().volume, PI * 100.0 * 7.0, 1e-6);
     let b = cadrs_core::rebuild::build(&features);
     assert_eq!(b.computed, 0);
-    assert!(std::sync::Arc::ptr_eq(&a.parts[0].solid, &b.parts[0].solid));
+    assert!(a.parts[0].solid.ptr_eq(&b.parts[0].solid));
     let mut pending = cadrs_core::rebuild::request(features);
     assert!(pending.wait(None).is_some());
 }

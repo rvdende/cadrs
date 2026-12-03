@@ -123,6 +123,97 @@ fn dragging_a_chain_fastened_to_the_origin_keeps_its_mates() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
+/// Issue 400: the instances tied to a dragged one are found in an assembly as it is when
+/// its mates name only its own instances, and that is said: a mate that names a part inside
+/// a subassembly needs the flattened assembly.
+#[test]
+fn the_tied_instances_say_whether_the_mates_name_only_the_assemblys_own() {
+    let doc = document();
+    let (model, _) = flat(&doc, "serial_3_break");
+    let end = model.instances[2].id;
+    let (part, own) = assembly::solver::coupled_with(&model, &[end]);
+    assert!(own);
+    assert_eq!(part.instances.len(), model.instances.len());
+    assert_eq!(part.mates.len(), model.mates.len());
+    // With an instance a mate names gone from the list, the mates no longer name only the
+    // list's own.
+    let mut fewer = model.clone();
+    let gone = model.instances[1].id;
+    fewer.instances.retain(|i| i.id != gone);
+    let (part, own) = assembly::solver::coupled_with(&fewer, &[end]);
+    assert!(!own);
+    assert!(part.instances.iter().all(|i| i.id != gone));
+    // An instance the assembly doesn't have is tied to nothing.
+    let stranger = InstanceId(uuid::Uuid::from_u128(0x5712a));
+    assert!(
+        assembly::solver::coupled(&model, &[stranger])
+            .instances
+            .is_empty()
+    );
+}
+
+/// Issue 400: a drag solves what the dragged instance is tied to, not the whole assembly.
+/// The chain with a thousand unmated instances beside it drags as the chain alone does: the
+/// same placements for its links, the others where they were, every instance answered for.
+#[test]
+fn a_drag_solves_only_what_the_dragged_instance_is_tied_to() {
+    let doc = document();
+    let (model, solids) = flat(&doc, "serial_3_break");
+    let mut big = model.clone();
+    let mut solids_big = solids.clone();
+    let seed = model.instances[1].clone();
+    for k in 0..1000u32 {
+        let mut x = seed.clone();
+        x.id = InstanceId(uuid::Uuid::from_u128(0xb16_0000_0000 + k as u128));
+        x.pose.translation = [1000.0 + 50.0 * k as f64, 500.0, 0.0];
+        solids_big.insert(x.id, solids[&seed.id].clone());
+        big.instances.push(x);
+    }
+    let end = model.instances[2].id;
+    // What the end link is tied to: the chain's three links and their mates, nothing else.
+    let part = assembly::solver::coupled(&big, &[end]);
+    assert_eq!(
+        part.instances.iter().map(|i| i.id).collect::<Vec<_>>(),
+        model.instances.iter().map(|i| i.id).collect::<Vec<_>>()
+    );
+    assert_eq!(part.mates.len(), model.mates.len());
+    // An unmated instance is tied to itself alone.
+    let alone = big.instances.last().unwrap().id;
+    assert_eq!(assembly::solver::coupled(&big, &[alone]).instances.len(), 1);
+
+    let start = model.instance(end).unwrap().pose.translation;
+    let pull = Pull {
+        instance: end,
+        point: [0.0; 3],
+        target: [start[0] + 25.0, start[1] + 15.0, start[2]],
+        view: Some([0.0, 0.0, 1.0]),
+    };
+    let small = assembly::drag(&model, &solids, &[pull]);
+    let large = assembly::drag(&big, &solids_big, &[pull]);
+    assert!(small.converged && large.converged);
+    assert_eq!(large.poses.len(), big.instances.len());
+    for (k, i) in big.instances.iter().enumerate() {
+        let (id, pose) = large.poses[k];
+        assert_eq!(id, i.id);
+        match small.poses.iter().find(|(x, _)| *x == id) {
+            // A link: where the chain's own drag puts it.
+            Some((_, alone)) => {
+                for a in 0..3 {
+                    assert!(
+                        (pose.translation[a] - alone.translation[a]).abs() < 1e-9,
+                        "link {k}: {pose:?} is not {alone:?}"
+                    );
+                }
+            }
+            // Beside the chain: not moved.
+            None => assert_eq!(pose, i.pose, "instance {k} moved"),
+        }
+    }
+    // The chain did move.
+    assert!(!large.changed(&big).is_empty());
+    assert!(large.changed(&big).len() <= model.instances.len());
+}
+
 /// How far a placement's rotation is from orthonormal (the largest entry of RᵀR − I).
 fn off_orthonormal(p: &cadrs_core::assembly::Pose) -> f64 {
     let r = p.rotation_matrix();

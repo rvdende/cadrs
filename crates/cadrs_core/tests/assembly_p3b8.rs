@@ -1241,6 +1241,6 @@ fn placing_again_reuses_the_solids_of_unmoved_instances() {
         assert_eq!(a.id, b.id);
         assert_eq!(b.solid.positions, c.solid.positions, "{}", b.name);
         let of_moved = InstanceId::of_part(b.id) == moved;
-        assert_eq!(Arc::ptr_eq(&a.solid, &b.solid), !of_moved, "{}", b.name);
+        assert_eq!(a.solid.ptr_eq(&b.solid), !of_moved, "{}", b.name);
     }
 }

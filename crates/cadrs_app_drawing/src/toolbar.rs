@@ -96,7 +96,8 @@ impl ToolChoices {
 fn sync_tool_buttons(
     ui: Res<DrawingUi>,
     ann: Res<AnnotationUi>,
-    q: Query<(Entity, &Name, Has<cadrs_ui::Selected>)>,
+    // (The toolbar's buttons, not everything with a name: every part in the view has one.)
+    q: Query<(Entity, &Name, Has<cadrs_ui::Selected>), With<cadrs_ui::ToolTooltip>>,
     mut commands: Commands,
 ) {
     for (e, name, selected) in &q {

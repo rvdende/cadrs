@@ -110,6 +110,12 @@ pub struct MatesExpanded(pub HashSet<MateId>);
 pub struct InstanceDofs {
     pub dofs: HashMap<InstanceId, u32>,
     key: Option<(ElementId, Assembly)>,
+    /// In a big assembly: the instances they were counted for (those whose rows are built,
+    /// [`DOFS_OF_ALL_UP_TO`]).
+    of: Vec<InstanceId>,
+    /// When the document and the parts last changed, as of the last look: nothing is worked
+    /// out (or copied to compare) until one of them changes again.
+    seen: Option<(u32, u32)>,
 }
 
 /// The cadrs_icons icon of a mate type.
@@ -136,29 +142,96 @@ fn parts_built(world: &World, element: ElementId) -> bool {
     cache.assembly == Some(element) && !cache.rebuilding
 }
 
+/// Up to this many instances every instance's degrees of freedom are counted; in a bigger
+/// assembly those of the instances whose rows the list has built, with what they are tied
+/// to (the others' aren't shown anywhere). Counting every tied group of a hundred thousand
+/// instances on each change was seconds.
+const DOFS_OF_ALL_UP_TO: usize = 5_000;
+
 fn update_dofs(world: &mut World) {
+    // (Issue 400: the copy of the assembly below, made to compare, was a copy of every
+    // instance on every frame.)
+    let seen = world
+        .get_resource_ref::<ActiveDocument>()
+        .map(|d| d.last_changed().get())
+        .zip(
+            world
+                .get_resource_ref::<PartCache>()
+                .map(|c| c.last_changed().get()),
+        );
+    // (In a big assembly, also when the list builds other rows.)
+    let big = world
+        .get_resource::<ActiveDocument>()
+        .and_then(|d| d.active_element()?.assembly_model())
+        .is_some_and(|m| m.instances.len() > DOFS_OF_ALL_UP_TO);
+    let of: Vec<InstanceId> = if big {
+        world
+            .get_resource::<super::list::InstanceRowSlots>()
+            .map(|s| s.1.clone())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    {
+        let dofs = world.resource::<InstanceDofs>();
+        if seen.is_some() && dofs.seen == seen && dofs.of == of {
+            return;
+        }
+    }
     let Some((element, model)) = world
         .get_resource::<ActiveDocument>()
         .and_then(|d| Some((d.active?, d.active_element()?.assembly_model()?.clone())))
     else {
         return;
     };
-    let dofs = world.resource::<InstanceDofs>();
-    if dofs
-        .key
-        .as_ref()
-        .is_some_and(|(e, m)| *e == element && *m == model)
-        || !parts_built(world, element)
-    {
+    // (Not yet built: looked at again next frame.)
+    if !parts_built(world, element) {
         return;
     }
-    let Some((flat, solids)) = super::mate_dialog::model_and_solids(world) else {
+    let dofs = world.resource::<InstanceDofs>();
+    if dofs.of == of
+        && dofs
+            .key
+            .as_ref()
+            .is_some_and(|(e, m)| *e == element && *m == model)
+    {
+        world
+            .resource_mut::<InstanceDofs>()
+            .bypass_change_detection()
+            .seen = seen;
         return;
+    }
+    // Nothing ties any instance to another (no mates here, no flexible subassembly to bring
+    // its own): every instance has its six, without flattening the assembly to count them.
+    let untied = model.mates.is_empty() && !model.instances.iter().any(|i| i.flexible);
+    let counts = if untied {
+        HashMap::new()
+    } else if big {
+        // What the listed instances are tied to, found in the assembly as it is and
+        // flattened alone (when its mates name only its own instances; else all of it).
+        let (near, own) = cadrs_core::assembly::solver::coupled_with(&model, &of);
+        let Some((flat, solids)) =
+            super::mate_dialog::model_and_solids_of(world, own.then_some(&near))
+        else {
+            return;
+        };
+        cadrs_core::assembly::instance_dofs(&flat, &solids)
+    } else {
+        let Some((flat, solids)) = super::mate_dialog::model_and_solids(world) else {
+            return;
+        };
+        cadrs_core::assembly::instance_dofs(&flat, &solids)
     };
-    let counts = cadrs_core::assembly::instance_dofs(&flat, &solids);
     let mut dofs = world.resource_mut::<InstanceDofs>();
-    dofs.dofs = counts;
+    // (Marked changed only when the counts are: what shows them, the instance rows, has
+    // nothing new to show after a move that leaves them as they were.)
+    if dofs.dofs != counts {
+        dofs.dofs = counts;
+    }
+    let dofs = dofs.bypass_change_detection();
     dofs.key = Some((element, model));
+    dofs.seen = seen;
+    dofs.of = of;
 }
 
 /// P3G.5 (ex-dv4, the gap file's Risks): the mates of the active assembly whose entity is gone
@@ -195,23 +268,72 @@ fn update_mate_errors(world: &mut World) {
     else {
         return;
     };
-    if world.resource::<MateErrors>().key == Some((element, tick)) {
+    let last = world.resource::<MateErrors>().key;
+    if last == Some((element, tick)) {
         return;
+    }
+    // Only instances moved since the mates were last looked at (a drag let go, its undo):
+    // the mates of what those are tied to are looked at again, the others stand. Every mate
+    // of a big assembly was measured on each move.
+    let moved = last
+        .filter(|(e, _)| *e == element)
+        .and_then(|(_, from)| {
+            world
+                .resource::<super::AssemblyParts>()
+                .moved_between(from, tick)
+        })
+        .filter(|_| parts_built(world, element));
+    if let Some(moved) = moved {
+        let near = world
+            .get_resource::<ActiveDocument>()
+            .and_then(|d| d.active_element()?.assembly_model())
+            .map(|m| cadrs_core::assembly::solver::coupled_with(m, &moved));
+        if let Some((near, true)) = near
+            && let Some((flat, solids)) =
+                super::mate_dialog::model_and_solids_of(world, Some(&near))
+        {
+            let (lost, unsatisfied) = errors_of(world, &flat, &solids);
+            let mut e = world.resource_mut::<MateErrors>();
+            let stale = |id: &MateId| flat.mates.iter().any(|f| f.id == *id);
+            let changed = e.lost.keys().any(stale)
+                || e.unsatisfied.keys().any(stale)
+                || !lost.is_empty()
+                || !unsatisfied.is_empty();
+            // (Marked changed only when an error came or went: the mates' rows follow it.)
+            if changed {
+                e.lost.retain(|id, _| !stale(id));
+                e.unsatisfied.retain(|id, _| !stale(id));
+                e.lost.extend(lost);
+                e.unsatisfied.extend(unsatisfied);
+            }
+            e.bypass_change_detection().key = Some((element, tick));
+            return;
+        }
     }
     // No mates, none lost: gathering every occurrence's solid cost a large assembly a fifth of a
     // second on each switch to its tab.
-    let any_mates = world
-        .get_resource::<ActiveDocument>()
-        .and_then(|d| d.active_element()?.assembly_model())
-        .is_some_and(|a| {
-            cadrs_core::assembly::structure::solver_model(
-                &world.resource::<ActiveDocument>().doc,
-                a,
-            )
-            .mates
-            .iter()
-            .any(|f| !f.suppressed && f.mate().is_some())
-        });
+    // (None in any assembly of the document, and none linked in: no model to make to ask.)
+    let none_at_all = world.get_resource::<ActiveDocument>().is_some_and(|d| {
+        d.doc.linked.is_empty()
+            && d.doc
+                .elements
+                .iter()
+                .filter_map(|e| e.assembly_model())
+                .all(|a| a.mates.iter().all(|f| f.suppressed || f.mate().is_none()))
+    });
+    let any_mates = !none_at_all
+        && world
+            .get_resource::<ActiveDocument>()
+            .and_then(|d| d.active_element()?.assembly_model())
+            .is_some_and(|a| {
+                cadrs_core::assembly::structure::solver_model(
+                    &world.resource::<ActiveDocument>().doc,
+                    a,
+                )
+                .mates
+                .iter()
+                .any(|f| !f.suppressed && f.mate().is_some())
+            });
     if !any_mates {
         let mut e = world.resource_mut::<MateErrors>();
         if !e.lost.is_empty() || !e.unsatisfied.is_empty() {
@@ -227,7 +349,25 @@ fn update_mate_errors(world: &mut World) {
     let Some((flat, solids)) = super::mate_dialog::model_and_solids(world) else {
         return;
     };
-    let lost = cadrs_core::assembly::lost_mates(&flat, &solids);
+    let (out, unsatisfied) = errors_of(world, &flat, &solids);
+    let mut e = world.resource_mut::<MateErrors>();
+    if e.lost != out {
+        e.lost = out;
+    }
+    if e.unsatisfied != unsatisfied {
+        e.unsatisfied = unsatisfied;
+    }
+    e.bypass_change_detection().key = Some((element, tick));
+}
+
+/// The mates of `flat` (a solver's model, with its instances' solids) whose entities are
+/// lost, each with its message, and those that don't hold, each with how far it misses.
+fn errors_of(
+    world: &World,
+    flat: &Assembly,
+    solids: &HashMap<InstanceId, std::sync::Arc<cadrs_core::Solid>>,
+) -> (HashMap<MateId, String>, HashMap<MateId, f64>) {
+    let lost = cadrs_core::assembly::lost_mates(flat, solids);
     // The mates that don't hold, of those whose entities are all there.
     let mut held = flat.clone();
     held.mates.retain(|f| {
@@ -235,7 +375,7 @@ fn update_mate_errors(world: &mut World) {
             && f.relation()
                 .is_none_or(|r| r.mates.iter().all(|m| !lost.contains(m)))
     });
-    let unsatisfied: HashMap<MateId, f64> = cadrs_core::assembly::unsatisfied_mates(&held, &solids)
+    let unsatisfied: HashMap<MateId, f64> = cadrs_core::assembly::unsatisfied_mates(&held, solids)
         .into_iter()
         .collect();
     let mut out = HashMap::new();
@@ -260,10 +400,7 @@ fn update_mate_errors(world: &mut World) {
             );
         }
     }
-    let mut e = world.resource_mut::<MateErrors>();
-    e.lost = out;
-    e.unsatisfied = unsatisfied;
-    e.key = Some((element, tick));
+    (out, unsatisfied)
 }
 
 /// A DOF's value with its unit.
@@ -429,14 +566,27 @@ enum ListRow {
     },
 }
 
+/// What the mate rows were last made for besides the document and the parts: the
+/// document's change tick, whether a mate was being edited, and the language.
+type RowsSeen = (u32, bool, Option<&'static str>);
+
+/// A mate's row with its margins (logical px: 22 tall with 1 above and below), and a row
+/// open under it (a connector, a mate a Replicate made).
+pub const MATE_ROW_PITCH: f32 = 24.0;
+const MATE_CHILD_PITCH: f32 = 22.0;
+
 #[allow(clippy::too_many_arguments)]
 fn rebuild_mate_rows(
     doc: Option<Res<ActiveDocument>>,
     display: Res<MateDisplay>,
     expanded: Res<MatesExpanded>,
     cache: Res<PartCache>,
-    units: Res<crate::WorkspaceUnits>,
-    q_rows: Query<(Entity, Ref<MateRows>)>,
+    (units, asm_parts): (Res<crate::WorkspaceUnits>, Res<super::AssemblyParts>),
+    mut q_rows: Query<(
+        Entity,
+        Ref<MateRows>,
+        Option<&mut cadrs_ui::virtual_rows::VirtualRows>,
+    )>,
     q_header: Query<&Children, With<MateFeaturesHeader>>,
     q_children: Query<&Children>,
     mut q_text: Query<&mut Text>,
@@ -445,16 +595,45 @@ fn rebuild_mate_rows(
     ui: Res<super::folders::ListUi>,
     session: Option<Res<super::mate_dialog::MateSession>>,
     errors: Res<MateErrors>,
-    mut last: Local<Option<Vec<ListRow>>>,
+    (mut last, mut seen): (Local<Option<Vec<ListRow>>>, Local<RowsSeen>),
     mut commands: Commands,
 ) {
     let Some(doc) = doc else { return };
     let Some(model) = doc.active_element().and_then(|e| e.assembly_model()) else {
         return;
     };
-    let Some((container, added)) = q_rows.iter().next().map(|(e, r)| (e, r.is_added())) else {
+    let Some((container, added, mut window)) = q_rows
+        .iter_mut()
+        .next()
+        .map(|(e, r, w)| (e, r.is_added(), w))
+    else {
         return;
     };
+    // A long list scrolled to rows not built.
+    let moved = window.as_ref().is_some_and(|w| w.is_changed());
+    // The rows change only with what they show: every mate's row was worked out on every
+    // frame (its connectors' names, its tooltip) to find nothing new, and a list that is
+    // laid out again every frame costs the frame.
+    let doc_tick = doc.last_changed().get();
+    let language = cadrs_ui::i18n::language();
+    let others = display.is_changed()
+        || expanded.is_changed()
+        || units.is_changed()
+        || theme.is_changed()
+        || ui.is_changed()
+        || errors.is_changed()
+        || session.as_ref().is_some_and(|s| s.is_changed())
+        || seen.1 != session.is_some()
+        || seen.2 != Some(language);
+    let was = seen.0;
+    *seen = (doc_tick, session.is_some(), Some(language));
+    if !added && !moved && !others && last.is_some() {
+        // (Nothing at all; or only instances moved, of which the rows show nothing.)
+        let parts = doc.is_changed() || cache.is_changed();
+        if !parts || (was != doc_tick && asm_parts.only_moved(was, doc_tick)) {
+            return;
+        }
+    }
     let key: Vec<RowKey> = model
         .mates
         .iter()
@@ -690,14 +869,37 @@ fn rebuild_mate_rows(
             }
         }
     }
-    if !added && last.as_ref() == Some(&key) {
+    if !added && !moved && last.as_ref() == Some(&key) {
         return;
     }
     let t = theme.clone();
+    // A long list builds the rows near what it shows, spacers standing in for the rest.
+    let windowed = window
+        .as_ref()
+        .and_then(|w| w.window_for(w.total.max(key.len())));
+    let mut slots = cadrs_ui::virtual_rows::Slots::new(windowed.clone());
     commands.entity(container).despawn_children();
     commands.entity(container).with_children(|c| {
+        let above = windowed.is_some().then(|| {
+            c.spawn(cadrs_ui::virtual_rows::spacer("mate-rows-above", 0.0))
+                .id()
+        });
         let mut k = 0;
         for row in key.iter() {
+            // (A mate's row with the rows open under it is one place in the list.)
+            let tall = match row {
+                ListRow::Mate(r) if r.expanded => {
+                    MATE_ROW_PITCH + r.connectors.len() as f32 * MATE_CHILD_PITCH
+                }
+                _ => MATE_ROW_PITCH,
+            };
+            if !slots.take(tall) {
+                // (The mates are numbered whether their rows are built or not.)
+                if matches!(row, ListRow::Mate(_)) {
+                    k += 1;
+                }
+                continue;
+            }
             let r = match row {
                 ListRow::Folder {
                     id,
@@ -910,7 +1112,18 @@ fn rebuild_mate_rows(
                 }
             }
         }
+        if let Some(above) = above {
+            let (h_above, h_below) = slots.spacers();
+            c.commands()
+                .entity(above)
+                .entry::<Node>()
+                .and_modify(move |mut n| n.height = Val::Px(h_above));
+            c.spawn(cadrs_ui::virtual_rows::spacer("mate-rows-below", h_below));
+        }
     });
+    if let Some(w) = window.as_mut() {
+        w.bypass_change_detection().total = slots.count();
+    }
     *last = Some(key);
 }
 

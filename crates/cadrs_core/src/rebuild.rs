@@ -347,9 +347,11 @@ impl Rebuilder {
             let (one, names) = (skipped.len() == 1, skipped.join(", "));
             // Nothing but components picked: nothing changed, which is a failure.
             let unchanged = o.state.parts.len() == state.parts.len()
-                && o.state.parts.iter().zip(&state.parts).all(|(a, b)| {
-                    a.part.id == b.part.id && Arc::ptr_eq(&a.part.solid, &b.part.solid)
-                });
+                && o.state
+                    .parts
+                    .iter()
+                    .zip(&state.parts)
+                    .all(|(a, b)| a.part.id == b.part.id && a.part.solid.ptr_eq(&b.part.solid));
             if o.error.is_some() || unchanged {
                 o.error = Some(if one {
                     format!(
@@ -957,7 +959,7 @@ type Changed<'a> = (PartId, Option<&'a PartState>, Option<&'a PartState>);
 #[cfg(feature = "brep")]
 fn same_part(x: &PartState, y: &PartState) -> bool {
     x.body == y.body
-        && Arc::ptr_eq(&x.part.solid, &y.part.solid)
+        && x.part.solid.ptr_eq(&y.part.solid)
         && Arc::ptr_eq(&x.names, &y.names)
         && x.part.name == y.part.name
 }
@@ -1895,16 +1897,16 @@ impl Rebuilder {
             let Some(connectors) = owned.remove(&p.id) else {
                 continue;
             };
-            let at = Arc::as_ptr(&p.solid) as usize;
+            let at = p.solid.key();
             let with = match self.with_connectors.remove(&at) {
                 Some((base, c, with, _)) if c == connectors => (base, c, with, generation),
                 _ => {
                     let mut with = (*p.solid).clone();
                     with.connectors.extend(connectors.iter().copied());
-                    (p.solid.clone(), connectors, Arc::new(with), generation)
+                    (p.solid.arc(), connectors, Arc::new(with), generation)
                 }
             };
-            p.solid = with.2.clone();
+            p.solid = with.2.clone().into();
             self.with_connectors.insert(at, with);
         }
         self.with_connectors
@@ -2429,7 +2431,7 @@ impl Rebuilder {
                     continue;
                 };
                 let mut q = p.clone();
-                q.solid = Arc::new(crate::assembly::transform_solid(&p.solid, &o.pose));
+                q.solid = Arc::new(crate::assembly::transform_solid(&p.solid, &o.pose)).into();
                 // The triangles shade a shaded view, and give every assembly view the depths
                 // that check its edges' visibility (`hide_occluded_pieces`).
                 let shaded =
@@ -3906,7 +3908,7 @@ mod kernel_ops {
                         p.body = Some(piece.body);
                         p.names = names;
                         let part = p.part_mut();
-                        part.solid = Arc::new(solid);
+                        part.solid = Arc::new(solid).into();
                         part.mass = Some(mass);
                         if !part.features.contains(&id) {
                             part.features.push(id);
@@ -3930,7 +3932,7 @@ mod kernel_ops {
                                 name,
                                 kind,
                                 palette: next.next_part + next.next_surface - 1,
-                                solid: Arc::new(solid),
+                                solid: Arc::new(solid).into(),
                                 mass: Some(mass),
                                 features: vec![id],
                                 source: None,
@@ -5892,6 +5894,72 @@ impl task::Task for StageOf {
     type Output = Option<Stage>;
     fn run(self, r: &mut Rebuilder) -> Option<Stage> {
         r.stage_of(&self.features.into_list(), self.id)
+    }
+}
+
+/// The part `part` of the Part Studio `features` meshed at the coarser display qualities
+/// ([`crate::display::DisplayQuality::COARSER`], in that order), on the kernel thread: what a
+/// big scene draws of a part that is small on screen. Empty for a part with no exact geometry
+/// (an imported mesh), which has only the mesh it is.
+pub fn request_display_levels(
+    features: Vec<Feature>,
+    part: PartId,
+) -> PendingJob<Vec<crate::solid::Solid>> {
+    task::run(DisplayLevels {
+        features: process::Features::of(features),
+        part,
+    })
+}
+
+/// [`request_display_levels`] as a [`task::Task`].
+#[derive(Serialize, Deserialize)]
+pub(crate) struct DisplayLevels {
+    features: process::Features,
+    part: PartId,
+}
+
+impl task::Task for DisplayLevels {
+    const NAME: &'static str = "display-levels";
+    type Output = Vec<crate::solid::Solid>;
+    fn run(self, r: &mut Rebuilder) -> Self::Output {
+        r.display_levels(&self.features.into_list(), self.part)
+    }
+}
+
+impl Rebuilder {
+    /// See [`request_display_levels`].
+    #[cfg(feature = "brep")]
+    pub fn display_levels(
+        &mut self,
+        features: &[Feature],
+        part: PartId,
+    ) -> Vec<crate::solid::Solid> {
+        self.rebuild(features);
+        let state = self.last.clone();
+        let Some(p) = state.part(part) else {
+            return Vec::new();
+        };
+        let Some(body) = p.body else {
+            return Vec::new();
+        };
+        let op = p.part.features.last().map(|f| f.0);
+        let levels: Vec<crate::solid::Solid> = crate::display::DisplayQuality::COARSER
+            .into_iter()
+            .filter_map(|q| {
+                crate::brep::solid_of_at(&self.kernel, body, &p.names, &state.geoms, op, q).ok()
+            })
+            .collect();
+        // All of them or none: they are told apart by their place.
+        if levels.len() == crate::display::DisplayQuality::COARSER.len() {
+            levels
+        } else {
+            Vec::new()
+        }
+    }
+
+    #[cfg(not(feature = "brep"))]
+    pub fn display_levels(&mut self, _: &[Feature], _: PartId) -> Vec<crate::solid::Solid> {
+        Vec::new()
     }
 }
 

@@ -109,8 +109,9 @@ fn tangent_keeps_a_cylinder_on_a_plane() {
                 false,
             ),
             inst(2, Pose::IDENTITY, true),
-        ],
-        mates: vec![feature(1, m.clone())],
+        ]
+        .into(),
+        mates: vec![feature(1, m.clone())].into(),
         ..Default::default()
     };
     for round in 0..3 {
@@ -196,8 +197,9 @@ fn tangent_pairs_hold() {
             instances: vec![
                 inst(1, Pose::translation([9.0, -4.0, 30.0]), false),
                 inst(2, Pose::IDENTITY, true),
-            ],
-            mates: vec![feature(1, Mate::new(MateType::Tangent, a, b))],
+            ]
+            .into(),
+            mates: vec![feature(1, Mate::new(MateType::Tangent, a, b))].into(),
             ..Default::default()
         };
         solve(&mut asm, SolveOptions::default());
@@ -260,8 +262,9 @@ fn width_centres_one_instances_tabs() {
                 false,
             ),
             inst(3, Pose::IDENTITY, true),
-        ],
-        mates: vec![feature(1, m)],
+        ]
+        .into(),
+        mates: vec![feature(1, m)].into(),
         ..Default::default()
     };
     for _ in 0..3 {
@@ -295,8 +298,9 @@ fn width_keeps_two_instances_mirror_symmetric() {
             inst(1, Pose::translation([14.0, 0.0, 0.0]), false),
             inst(2, Pose::translation([-9.0, 5.0, 1.0]), false),
             inst(3, Pose::IDENTITY, true),
-        ],
-        mates: vec![feature(1, m)],
+        ]
+        .into(),
+        mates: vec![feature(1, m)].into(),
         ..Default::default()
     };
     let d = |asm: &Assembly| {
@@ -347,8 +351,9 @@ fn pin_slot_limits_half_the_slot_and_lock_rotation() {
         instances: vec![
             inst(1, Pose::IDENTITY, true),
             inst(2, Pose::translation([7.0, 30.0, 0.0]), false),
-        ],
-        mates: vec![feature(1, m)],
+        ]
+        .into(),
+        mates: vec![feature(1, m)].into(),
         ..Default::default()
     };
     solve(
@@ -415,8 +420,9 @@ fn cylindrical_z_and_angle_limits_clamp() {
         instances: vec![
             inst(1, Pose::IDENTITY, true),
             inst(2, Pose::IDENTITY, false),
-        ],
-        mates: vec![feature(1, m)],
+        ]
+        .into(),
+        mates: vec![feature(1, m)].into(),
         ..Default::default()
     };
     // The grip moved by z along the axis and turned by `turn`: D = F₁⁻¹ G reads Z −z and angle
@@ -459,8 +465,9 @@ fn dragging_a_revolute_instance_only_rotates_it() {
         instances: vec![
             inst(1, Pose::IDENTITY, true),
             inst(2, Pose::IDENTITY, false),
-        ],
-        mates: vec![feature(1, m)],
+        ]
+        .into(),
+        mates: vec![feature(1, m)].into(),
         ..Default::default()
     };
     let grab = [25.0, 5.0, 0.0];
@@ -494,8 +501,9 @@ fn a_fully_constrained_instance_does_not_drag_and_a_free_one_slides() {
             inst(1, Pose::IDENTITY, true),
             inst(2, Pose::IDENTITY, false),
             inst(3, Pose::translation([50.0, 0.0, 0.0]), false),
-        ],
-        mates: vec![feature(1, Mate::new(MateType::Fastened, c(2), c(1)))],
+        ]
+        .into(),
+        mates: vec![feature(1, Mate::new(MateType::Fastened, c(2), c(1)))].into(),
         ..Default::default()
     };
     let s = solver::drag(
@@ -542,8 +550,9 @@ fn a_slider_drag_stops_at_its_limit() {
         instances: vec![
             inst(1, Pose::IDENTITY, true),
             inst(2, Pose::IDENTITY, false),
-        ],
-        mates: vec![feature(1, m)],
+        ]
+        .into(),
+        mates: vec![feature(1, m)].into(),
         ..Default::default()
     };
     let s = solver::drag(
@@ -579,8 +588,9 @@ fn a_parallel_instance_drags_freely_and_stays_parallel() {
         instances: vec![
             inst(1, Pose::IDENTITY, true),
             inst(2, Pose::IDENTITY, false),
-        ],
-        mates: vec![feature(1, Mate::new(MateType::Parallel, table, magnet))],
+        ]
+        .into(),
+        mates: vec![feature(1, Mate::new(MateType::Parallel, table, magnet))].into(),
         ..Default::default()
     };
     let s = solver::drag(
@@ -609,8 +619,8 @@ fn animate_holds_the_other_dof() {
     let m = Mate::new(MateType::Cylindrical, c(2), c(1));
     let turn = Pose::rotation_about([0.0; 3], [0.0, 0.0, 1.0], 0.5);
     let asm = Assembly {
-        instances: vec![inst(1, Pose::IDENTITY, true), inst(2, turn, false)],
-        mates: vec![feature(1, m)],
+        instances: vec![inst(1, Pose::IDENTITY, true), inst(2, turn, false)].into(),
+        mates: vec![feature(1, m)].into(),
         ..Default::default()
     };
     let mate = MateId::from_u128(1);
@@ -649,8 +659,9 @@ fn suppressed_mates_are_ignored() {
         instances: vec![
             inst(1, Pose::IDENTITY, true),
             inst(2, Pose::translation([5.0, 0.0, 0.0]), false),
-        ],
-        mates: vec![f],
+        ]
+        .into(),
+        mates: vec![f].into(),
         ..Default::default()
     };
     let s = solver::solve(&asm, &frame_of, &SolveOptions::default());
@@ -671,7 +682,7 @@ fn gear_cover() -> Arc<cadrs_core::Solid> {
             .unwrap()
             .features(),
     );
-    b.part(gc::PART).unwrap().solid.clone()
+    b.part(gc::PART).unwrap().solid.arc()
 }
 
 #[test]
@@ -791,7 +802,7 @@ fn mates_parts() -> (
     let b = cadrs_core::rebuild::build(doc.element(ms::STUDIO).unwrap().features());
     let parts = ms::PARTS
         .iter()
-        .map(|(p, _)| (*p, b.part(*p).unwrap().solid.clone()))
+        .map(|(p, _)| (*p, b.part(*p).unwrap().solid.arc()))
         .collect();
     (parts, doc)
 }
@@ -853,8 +864,9 @@ fn planar_and_tangent_keep_a_pin_in_a_curved_slot() {
         instances: vec![
             inst(1, Pose::IDENTITY, true),
             inst(2, Pose::translation([0.0, -123.0, 4.0]), false),
-        ],
-        mates: vec![feature(1, planar), feature(2, tangent)],
+        ]
+        .into(),
+        mates: vec![feature(1, planar), feature(2, tangent)].into(),
         ..Default::default()
     };
     let solids: std::collections::HashMap<InstanceId, Arc<cadrs_core::Solid>> =
@@ -959,8 +971,9 @@ fn tangent_propagation_rolls_the_roller_over_the_ramp() {
         instances: vec![
             inst(1, Pose::IDENTITY, true),
             inst(2, Pose::translation([25.0, 0.0, 0.0]), false),
-        ],
-        mates: vec![feature(1, m)],
+        ]
+        .into(),
+        mates: vec![feature(1, m)].into(),
         ..Default::default()
     };
     let solids: std::collections::HashMap<InstanceId, Arc<cadrs_core::Solid>> =
@@ -1108,8 +1121,9 @@ fn width_centres_the_two_jaws_on_their_outer_faces() {
             inst(1, Pose::IDENTITY, false),
             inst(2, Pose::IDENTITY, false),
             inst(3, Pose::IDENTITY, true),
-        ],
-        mates: vec![feature(1, m)],
+        ]
+        .into(),
+        mates: vec![feature(1, m)].into(),
         ..Default::default()
     };
     solve(&mut asm, SolveOptions::default());
@@ -1156,8 +1170,9 @@ fn revolute_offset_holds_and_solve_reseats_a_fastened_part() {
             inst(1, Pose::IDENTITY, true),
             inst(2, flipped, false),
             inst(3, magnet_pose, false),
-        ],
-        mates: vec![feature(1, revolute), feature(2, fastened)],
+        ]
+        .into(),
+        mates: vec![feature(1, revolute), feature(2, fastened)].into(),
         ..Default::default()
     };
     // Before: the magnet sits on the pin.
@@ -1245,8 +1260,9 @@ fn width_on_edge_picks_centres_the_jaws_square() {
             inst(1, Pose::IDENTITY, false),
             inst(2, Pose::IDENTITY, false),
             inst(3, Pose::IDENTITY, true),
-        ],
-        mates: vec![feature(1, m)],
+        ]
+        .into(),
+        mates: vec![feature(1, m)].into(),
         ..Default::default()
     };
     solve(&mut asm, SolveOptions::default());
@@ -1283,8 +1299,9 @@ fn revolute_limits_typed_max_below_min_order_and_clamp() {
         instances: vec![
             inst(1, Pose::IDENTITY, true),
             inst(2, Pose::IDENTITY, false),
-        ],
-        mates: vec![feature(1, m)],
+        ]
+        .into(),
+        mates: vec![feature(1, m)].into(),
         ..Default::default()
     };
     // The lid turned by `turn` reads angle −turn: 0.5 rad turned is −28.6°, inside; −1 rad

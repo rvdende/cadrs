@@ -293,8 +293,15 @@ pub struct SimInputs {
 fn update_inputs(
     doc: Option<Res<ActiveDocument>>,
     cache: Res<PartCache>,
+    open: Res<SidePanel>,
     mut inputs: ResMut<SimInputs>,
 ) {
+    // Only the Simulation panel reads them, and they go through every part: an assembly of
+    // 100,000 instances spent 6 s here on every change with the panel closed (issue 400).
+    // They are worked out when the panel opens (what was seen stays as it was until then).
+    if *open != SidePanel::Simulation {
+        return;
+    }
     let Some(doc) = doc else {
         if inputs.key.is_some() {
             *inputs = SimInputs::default();

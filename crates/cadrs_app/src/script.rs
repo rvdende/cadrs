@@ -97,6 +97,11 @@
 //!   folder, so its files get their plain names).
 //! - `tab-fixture [N]` (P3E.2): stores and opens a document of N light tabs (60 by default,
 //!   [`crate::tab_folders::fixture`]).
+//! - `bench-assembly <instances> [kinds=<n>] [nest=<n>]` (issue 400, [`crate::bench`]): opens
+//!   an assembly of that many instances of a few small parts; `bench-times` with the same
+//!   arguments prints how long the document's own operations take at that size, opening
+//!   nothing; `bench-studio <parts> [holes=<n>]` opens a Part Studio. `tools/benchmark` runs
+//!   them at growing sizes.
 //! - `scale-fixture [N]` (P3F.3): opens a document of N tabs (40 by default,
 //!   [`cadrs_core::samples::scale::document`]): "Plates", a Part Studio of 250 features and 10
 //!   parts, then small Part Studios and Assemblies.
@@ -164,6 +169,7 @@ impl Plugin for ScriptPlugin {
 /// Answers a scenario's `ExpectValue` query from the shown Part Studio's rebuilt parts:
 /// - `parts`: how many parts it has; `errors`: how many features failed to rebuild;
 ///   `features`: how many features it has;
+/// - `selected`: how many things are selected; `undo-steps`: how many steps Ctrl+Z has to go;
 /// - `tools-without-detail`: how many of the toolbar buttons on screen have no detail for their
 ///   tooltip's card (`cadrs_app::tool_details`); it logs their names, and with
 ///   `CADRS_TOOL_DUMP` set prints every button with its tooltip;
@@ -214,6 +220,76 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
                 })
             })
             .ok_or_else(|| format!("no UI element named {name:?}"));
+    }
+    // What a scripted press did (`tools/benchmark` checks its own steps with these):
+    // `selected`, how many things are selected; `undo-steps`, how many steps Ctrl+Z has to go.
+    if what == "selected" {
+        return Ok(world.resource::<crate::viewport::Selection>().0.len() as f64);
+    }
+    // What a big scene draws and holds: `batched`, the parts drawn in batches
+    // ([`crate::part_batches`]); `display-levels`, the batches' seeds that have their coarser
+    // meshes; `batch-triangles`, the triangles the view draws of the batches now;
+    // `mates-unsatisfied`, the mates that don't hold.
+    // `batch-edges`: the pieces of edge the view draws with the batches now (0 where the
+    // batches don't draw their parts' edges).
+    if what == "batch-edges" {
+        let view = crate::part_batches::main_view(world);
+        let batches = world.resource::<crate::part_batches::PartBatches>();
+        return Ok(view.filter(|_| batches.draws_edges()).map_or(0.0, |v| {
+            let scene = batches.scene();
+            scene.edge_pieces(&scene.draws(&v, batches.setting(), batches.coarser())) as f64
+        }));
+    }
+    // `batch-outlined-lines`, `-hovered`, `-selected`: the parts in batches that are outlined
+    // by lines of their own (a few selected, the one under the pointer), and by the batches'
+    // strokes as hovered, as selected (many of them: [`crate::part_batches::Outline`]).
+    if let Some(by) = what.strip_prefix("batch-outlined-") {
+        use crate::part_batches::Outline;
+        let by = match by {
+            "lines" => Outline::Lines,
+            "hovered" => Outline::Hovered,
+            "selected" => Outline::Selected,
+            _ => return Err(format!("no outline named {by}")),
+        };
+        let batches = world.resource::<crate::part_batches::PartBatches>();
+        return Ok(batches.outlined(by) as f64);
+    }
+    if what == "batched" || what == "display-levels" || what == "batch-triangles" {
+        let view = crate::part_batches::main_view(world);
+        let batches = world.resource::<crate::part_batches::PartBatches>();
+        return Ok(match what {
+            "batched" => batches.held() as f64,
+            "display-levels" => batches.with_levels() as f64,
+            _ => view.map_or(0.0, |v| {
+                let scene = batches.scene();
+                scene.triangles(&scene.draws(&v, batches.setting(), batches.coarser())) as f64
+            }),
+        });
+    }
+    // `placements-made`: how many of an assembly's placements have been made into solids of
+    // their own since the app started ([`cadrs_core::parts::PLACEMENTS_MADE`]).
+    if what == "placements-made" {
+        return Ok(
+            cadrs_core::parts::PLACEMENTS_MADE.load(std::sync::atomic::Ordering::Relaxed) as f64,
+        );
+    }
+    // (Measured from the document as it is now, every mate of it: not what the app keeps up
+    // to date as instances move, which is what a run that asks this is checking.)
+    if what == "mates-unsatisfied" {
+        let (flat, solids) = crate::assembly::mate_dialog::model_and_solids(world)
+            .ok_or_else(|| "no assembly is open".to_string())?;
+        return Ok(cadrs_core::assembly::unsatisfied_mates(&flat, &solids).len() as f64);
+    }
+    // `mate-errors`: the mates the app shows as not holding or lost (its list's red rows).
+    if what == "mate-errors" {
+        let e = world.resource::<crate::assembly::mates_list::MateErrors>();
+        return Ok((e.unsatisfied.len() + e.lost.len()) as f64);
+    }
+    if what == "undo-steps" {
+        return world
+            .get_resource::<ActiveDocument>()
+            .map(|d| d.history.undo_len() as f64)
+            .ok_or_else(|| "no document is open".into());
     }
     if what == "tools-without-detail" {
         // (Of the buttons on screen: the other tabs' toolbars are there too, hidden.) A button
@@ -736,6 +812,73 @@ fn run_script_commands(
         if let Some(rest) = m.0.strip_prefix("tab-fixture") {
             let arg = rest.trim().to_string();
             commands.queue(move |world: &mut World| crate::tab_folders::fixture(world, &arg));
+            continue;
+        }
+        // Issue 400: an assembly of any size, with what the app does with it timed
+        // ([`crate::bench`]).
+        if let Some(args) = m.0.strip_prefix("bench-studio") {
+            let args = args.to_string();
+            commands.queue(move |world: &mut World| {
+                if let Err(e) = crate::bench::studio(world, &args) {
+                    warn!("bench-studio: {e}");
+                }
+            });
+            continue;
+        }
+        if let Some(when) = m.0.strip_prefix("bench-made") {
+            let when = when.trim().to_string();
+            commands.queue(move |world: &mut World| crate::bench::made(world, &when));
+            continue;
+        }
+        // `bench-perspective on|off`: the 3D view in perspective, or back.
+        if let Some(arg) = m.0.strip_prefix("bench-perspective") {
+            let on = arg.trim() != "off";
+            commands.queue(move |world: &mut World| {
+                crate::view_options::set_perspective(world, on);
+            });
+            continue;
+        }
+        if let Some(args) = m.0.strip_prefix("bench-array") {
+            let args = args.to_string();
+            commands.queue(move |world: &mut World| {
+                if let Err(e) = crate::bench::array(world, &args) {
+                    warn!("bench-array: {e}");
+                }
+            });
+            continue;
+        }
+        if let Some(args) = m.0.strip_prefix("bench-export") {
+            let args = args.to_string();
+            commands.queue(move |world: &mut World| {
+                if let Err(e) = crate::bench::export(world, &args) {
+                    warn!("bench-export: {e}");
+                    println!("bench export failed: {e}");
+                }
+            });
+            continue;
+        }
+        if m.0.trim() == "bench-edit" {
+            commands.queue(|world: &mut World| {
+                if let Err(e) = crate::bench::edit(world) {
+                    warn!("bench-edit: {e}");
+                }
+            });
+            continue;
+        }
+        if let Some(args) = m.0.strip_prefix("bench-times") {
+            match crate::bench::parse(args) {
+                Ok(spec) => crate::bench::times(spec),
+                Err(e) => warn!("bench-times: {e}"),
+            }
+            continue;
+        }
+        if let Some(args) = m.0.strip_prefix("bench-assembly") {
+            match crate::bench::parse(args) {
+                Ok(spec) => commands.queue(move |world: &mut World| {
+                    crate::bench::assembly(world, spec);
+                }),
+                Err(e) => warn!("bench-assembly: {e}"),
+            }
             continue;
         }
         if let Some(n) = m.0.strip_prefix("scale-fixture") {

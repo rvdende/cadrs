@@ -1088,7 +1088,7 @@ fn set_studio(world: &mut World, element: ElementId, studio: VariableStudio, lab
         finish_studio_solve_now(world);
     }
     let doc = world.resource::<ActiveDocument>();
-    let mates_before: Vec<(ElementId, Vec<MateFeature>)> = doc
+    let mates_before: Vec<(ElementId, cadrs_core::Shared<Vec<MateFeature>>)> = doc
         .doc
         .elements
         .iter()

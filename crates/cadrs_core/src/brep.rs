@@ -697,13 +697,34 @@ pub fn solid_of(
     geoms: &Geoms,
     op: Option<OpId>,
 ) -> Result<Solid, String> {
+    solid_of_at(
+        k,
+        body,
+        names,
+        geoms,
+        op,
+        crate::display::DisplayQuality::Full,
+    )
+}
+
+/// [`solid_of`] meshed at `quality` ([`crate::display`]): the same faces, edges and vertices
+/// under the same names, the faces of fewer triangles at a coarser one. A part's solid is the
+/// full one; the coarser ones are only drawn.
+pub fn solid_of_at(
+    k: &dyn Kernel,
+    body: BodyId,
+    names: &BodyNames,
+    geoms: &Geoms,
+    op: Option<OpId>,
+    quality: crate::display::DisplayQuality,
+) -> Result<Solid, String> {
     let across = k.size_hint(body).unwrap_or(0.0);
     // (On screen: seeded coarsely and refined where the chord asks, not as finely as a face's
     // tightest bend all over it: a face blend's sheet took 23 s to mesh for the viewport.)
     let mesh = k
         .tessellate_quality(
             body,
-            tessellation_for(across),
+            quality.tessellation(across),
             cadrs_kernel::TessQuality::Fast,
         )
         .map_err(|e| e.to_string())?;

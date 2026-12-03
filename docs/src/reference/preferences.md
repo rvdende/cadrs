@@ -26,6 +26,9 @@ How cadrs looks, and what the 3D view shows.
 ### Display
 
 - **Frame stats:** Off · Frame rate · Frame rate and details. Default: Off.
+- **Display quality:** Automatic · Draft · Low · Medium · Full. Default: Automatic.
+
+  How finely the parts of a big assembly are drawn. Automatic draws each part as finely as its size on screen needs, and coarser while the view is slow. Picks, measurements and exports always use the exact parts.
 - **Display:** Vertical sync (VSync), on by default.
 
   On, frames wait for the screen's refresh. Off, they are drawn as fast as they are made: the frame rate shows what a frame costs, but cadrs uses more power.

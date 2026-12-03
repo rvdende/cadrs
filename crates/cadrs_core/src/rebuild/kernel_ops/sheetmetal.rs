@@ -1563,7 +1563,7 @@ impl Rebuilder {
             .parts
             .iter()
             .filter(|p| p.part.features.contains(&id))
-            .map(|p| p.part.solid.clone());
+            .map(|p| p.part.solid.arc());
         if let Some(tool) = folded.next() {
             o.stage = Some(Stage {
                 before: state.parts.iter().map(|p| (*p.part).clone()).collect(),

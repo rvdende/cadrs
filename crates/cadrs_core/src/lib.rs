@@ -22,6 +22,7 @@ pub mod commands;
 pub mod configuration;
 pub mod derived;
 pub mod direct_edit;
+pub mod display;
 pub mod document;
 pub mod documents_page;
 pub mod draft;
@@ -65,6 +66,7 @@ pub mod render;
 pub mod repair;
 pub mod samples;
 pub mod section;
+pub mod shared;
 pub mod sheetmetal;
 pub mod sheetmetal_features;
 pub mod sheetmetal_flat;
@@ -112,6 +114,7 @@ pub use library::{
     LibraryHistory, SortDir, SortKey, Timestamp,
 };
 pub use material::Material;
-pub use parts::{Part, PartKind};
+pub use parts::{Part, PartKind, SolidRef};
+pub use shared::Shared;
 pub use solid::{EdgeTag, Solid, SolidEdge, SolidFace};
 pub use store::{DocumentFile, Store, StoreError};

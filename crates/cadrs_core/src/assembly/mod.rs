@@ -22,6 +22,7 @@ pub mod connector;
 pub mod context;
 pub mod explode;
 pub mod folders;
+pub mod instances;
 pub mod interference;
 pub mod items;
 pub mod machine;
@@ -36,6 +37,8 @@ pub mod standard;
 pub mod structure;
 pub mod thumb;
 pub mod vars;
+
+pub use instances::InstanceList;
 
 use std::sync::Arc;
 
@@ -426,10 +429,11 @@ impl Instance {
 pub struct Assembly {
     /// The instances, in the Instances list's order (insertion order).
     #[serde(default)]
-    pub instances: Vec<Instance>,
+    pub instances: InstanceList,
     /// The Mate Features list: mates and groups, in creation order (P3B.2).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub mates: Vec<mate::MateFeature>,
+    /// (Shared between the document's copies until one changes it: [`crate::Shared`].)
+    #[serde(default, skip_serializing_if = "crate::Shared::is_empty")]
+    pub mates: crate::Shared<Vec<mate::MateFeature>>,
     /// Folders of the Instances list (P3B.4, A18): the P3.9 folder model, each a run of
     /// instances (their ids as [`FeatureId`]s, see [`folders`]); an empty folder is listed last.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -550,11 +554,11 @@ impl Assembly {
     }
 
     pub fn instance(&self, id: InstanceId) -> Option<&Instance> {
-        self.instances.iter().find(|i| i.id == id)
+        self.instances.by_id(id)
     }
 
     pub fn instance_mut(&mut self, id: InstanceId) -> Option<&mut Instance> {
-        self.instances.iter_mut().find(|i| i.id == id)
+        self.instances.by_id_mut(id)
     }
 
     /// The number the next instance of `source` gets: one more than the highest in use.
@@ -766,7 +770,9 @@ pub fn instance_parts(
 /// and pose are the same again is the same `Arc` (a drag moves a few instances of many; the view
 /// keeps the others' meshes and edges, which it knows by their solid).
 #[derive(Debug, Default)]
-pub struct PlacedSolids(std::collections::HashMap<PartId, (Arc<Solid>, Pose, Arc<Solid>)>);
+pub struct PlacedSolids(
+    std::collections::HashMap<PartId, (Arc<Solid>, Pose, crate::parts::SolidRef)>,
+);
 
 /// `build_of` asked once per source studio: it may be dear (the app's checks that a build is
 /// current by comparing the studio's features), and an assembly has many occurrences of few
@@ -807,6 +813,11 @@ pub fn instance_parts_placed(
         let src_props = doc
             .element(element)
             .and_then(|e| crate::parts::effective_props(src, e.part_props()));
+        // Settings only for an instance that has some to show: hidden, an appearance, or its
+        // part's (appearance, material, properties). The others are as a part without any
+        // (their name is the part's own, below): most of a big assembly's instances, each of
+        // which had a copy of an empty one.
+        let plain = !o.hidden && o.appearance.is_none() && src_props.is_none();
         let mut p = PartProps::new(id);
         p.name = Some(name.clone());
         p.hidden = o.hidden;
@@ -827,13 +838,13 @@ pub fn instance_parts_placed(
             kind: src.kind,
             palette: src.palette,
             solid: {
+                // (A placement, made into a solid of its own only when something reads it.)
+                let seed = src.solid.arc();
                 let solid = match last.remove(&id) {
-                    Some((from, pose, s)) if Arc::ptr_eq(&from, &src.solid) && pose == o.pose => s,
-                    _ => Arc::new(Solid::placed(&src.solid, &o.pose)),
+                    Some((from, pose, s)) if Arc::ptr_eq(&from, &seed) && pose == o.pose => s,
+                    _ => crate::parts::SolidRef::placed(&seed, &o.pose),
                 };
-                placed
-                    .0
-                    .insert(id, (src.solid.clone(), o.pose, solid.clone()));
+                placed.0.insert(id, (seed, o.pose, solid.clone()));
                 solid
             },
             mass: src.mass.as_ref().map(|m| transform_mass(m, &o.pose)),
@@ -842,9 +853,21 @@ pub fn instance_parts_placed(
             source: None,
             derived: None,
         });
-        props.push(p);
+        if !plain {
+            props.push(p);
+        }
     }
     (parts, props)
+}
+
+/// Puts `part`, an assembly's part made of the Part Studio part `src`
+/// ([`instance_parts_placed`]), at `pose` instead of where it was: what placing every
+/// instance's part again would make of it, for the one that moved.
+pub fn replace_placement(part: &mut Part, src: &Part, pose: &Pose, placed: &mut PlacedSolids) {
+    let seed = src.solid.arc();
+    part.solid = crate::parts::SolidRef::placed(&seed, pose);
+    part.mass = src.mass.as_ref().map(|m| transform_mass(m, pose));
+    placed.0.insert(part.id, (seed, *pose, part.solid.clone()));
 }
 
 /// The source part's solid of every instance (in the part's own coordinates), for resolving mate
@@ -860,7 +883,7 @@ pub fn source_solids(
             && let Some(b) = build_of(inst.source.element())
             && let Some(p) = b.part(part)
         {
-            out.insert(inst.id, p.solid.clone());
+            out.insert(inst.id, p.solid.arc());
         }
     }
     out
@@ -880,7 +903,7 @@ pub fn occurrence_solids(
         if let Some(b) = build_of(o.element)
             && let Some(p) = b.part(o.part)
         {
-            out.insert(o.id, p.solid.clone());
+            out.insert(o.id, p.solid.arc());
         }
     }
     out
@@ -998,10 +1021,23 @@ pub fn drag(
     solids: &std::collections::HashMap<InstanceId, Arc<Solid>>,
     pulls: &[solver::Pull],
 ) -> solver::Solution {
-    let asm = resolve_local_connectors(asm, solids);
-    let asm = propagate_tangents(&asm, solids);
+    // Only what the pulled instances are tied to is solved ([`solver::coupled`]); the others
+    // keep their placements.
+    let pulled: Vec<InstanceId> = pulls.iter().map(|p| p.instance).collect();
+    let part = solver::coupled(asm, &pulled);
+    let part = resolve_local_connectors(&part, solids);
+    let part = propagate_tangents(&part, solids);
     let frame = |c: &connector::MateConnector| c.local_frame(solids.get(&c.instance).map(|s| &**s));
-    solver::drag(&asm, &frame, pulls)
+    let mut solution = solver::drag(&part, &frame, pulls);
+    // Every instance's placement, in the assembly's order, as a solve of the whole gives.
+    let solved: std::collections::HashMap<InstanceId, Pose> =
+        solution.poses.iter().copied().collect();
+    solution.poses = asm
+        .instances
+        .iter()
+        .map(|i| (i.id, solved.get(&i.id).copied().unwrap_or(i.pose)))
+        .collect();
+    solution
 }
 
 /// **Tangent propagation** (A11.2): each Tangent mate with propagation on is solved against the
@@ -1130,7 +1166,26 @@ pub fn instance_dofs(
     asm: &Assembly,
     solids: &std::collections::HashMap<InstanceId, Arc<Solid>>,
 ) -> std::collections::HashMap<InstanceId, u32> {
-    let asm = resolve_local_connectors(asm, solids);
+    // Only the instances that mates, groups and replicates tie together are counted: one
+    // that nothing ties has its six, which is what an instance not listed has. (Every
+    // instance of a big assembly was given to the solver to find that out.)
+    let tied: Vec<InstanceId> = asm
+        .mates
+        .iter()
+        .flat_map(|f| {
+            let mut tied = f.instances();
+            // (A Replicate's copies are mated to its targets.)
+            if let mate::MateKind::Replicate(r) = &f.kind {
+                tied.extend(r.targets.iter().map(|c| c.instance));
+            }
+            tied
+        })
+        .collect();
+    if tied.is_empty() {
+        return std::collections::HashMap::new();
+    }
+    let asm = solver::coupled(asm, &tied);
+    let asm = resolve_local_connectors(&asm, solids);
     let frame = |c: &connector::MateConnector| c.local_frame(solids.get(&c.instance).map(|s| &**s));
     solver::dof_counts(&asm, &frame)
 }

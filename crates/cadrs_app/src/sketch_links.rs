@@ -264,7 +264,7 @@ fn use_hover(
     // A face: its whole outline (all its edges), and a curved face's silhouettes too.
     let (part, tag, _) = pick_face(cache, view, rect.offset(cursor))?;
     let feature = part.feature;
-    let solid = cache.part(part)?.solid.as_ref();
+    let solid = &*cache.part(part)?.solid;
     solids.iter().find(|(f, _)| *f == feature)?;
     let face = solid.face(&tag)?;
     let mut items: Vec<(Projected, Link)> = Vec::new();

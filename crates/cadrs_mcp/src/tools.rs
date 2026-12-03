@@ -253,6 +253,11 @@ pub struct SetPreferences {
     /// unchanged.
     #[serde(default)]
     pub frame_stats: Option<String>,
+    /// How finely the parts of a big assembly are drawn: "automatic" (each part by its size
+    /// on screen, coarser while the view is slow), "draft", "low", "medium" or "full" (as a
+    /// Part Studio shows them). Omitted: unchanged.
+    #[serde(default)]
+    pub display_quality: Option<String>,
     /// The navigation gizmo at the view's bottom right: "sphere-xyz" (a ball with X, Y and Z
     /// knobs), "onshape" (a cube with named faces) or "wire-cube" (a see-through cube drawn by
     /// its edges). Omitted: unchanged.

@@ -23,6 +23,9 @@
 //! - `CADRS_WRITE_TEST=1`: about every two seconds, how long a 700 KB `write_buffer` takes on
 //!   average (the UI's vertices are about that, written every frame). Milliseconds, not hundredths,
 //!   mean uploads are staged where the CPU writes slowly (`vendor/gpu-allocator/CADRS.md`).
+//! - `CADRS_BATCHES=0`: draws every part of a big scene as an entity of its own, as a small
+//!   scene's are, instead of in batches ([`crate::part_batches`]), to compare the two: the
+//!   picture should be the same, the frame much slower.
 //! - `CADRS_REBUILD_TIMES=1`: each Part Studio rebuild the view asks for, as it ends: how long
 //!   from the request to its parts being taken (wall clock), how long the kernel took, how many
 //!   features it computed, and whether it was stopped for a newer one ([`rebuild_times`]).
@@ -102,6 +105,12 @@ impl Plugin for DebugToolsPlugin {
             }
         }
     }
+}
+
+/// Not `CADRS_BATCHES=0`: a big scene's placements are drawn in batches.
+pub fn batches() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("CADRS_BATCHES").map_or(true, |v| v != "0"))
 }
 
 /// `CADRS_REBUILD_TIMES` is set: the part cache logs every rebuild's times.

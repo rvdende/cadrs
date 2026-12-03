@@ -997,7 +997,7 @@ pub(crate) fn four_views_of(
                 .filter_map(|o| {
                     let p = builds.get(&o.element)?.part(o.part)?;
                     let mut q = p.clone();
-                    q.solid = std::sync::Arc::new(cadrs_core::assembly::transform_solid(
+                    q.solid = cadrs_core::SolidRef::from(cadrs_core::assembly::transform_solid(
                         &p.solid, &o.pose,
                     ));
                     Some(q)

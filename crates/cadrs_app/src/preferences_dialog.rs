@@ -19,9 +19,9 @@ use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::{Activate, observe};
 use cadrs_core::import::SolidWorksImporter;
 use cadrs_core::preferences::{
-    ColorScheme, FrameStatsMode, GizmoStyle, GridStyle, IconStyle, IpList, Language, McpAccess,
-    MousePreset, OriginStyle, Preferences, SPACE_MOUSE_SPEEDS, SpaceMouseZoom, UI_SCALES,
-    ViewAction,
+    ColorScheme, DisplayChoice, FrameStatsMode, GizmoStyle, GridStyle, IconStyle, IpList, Language,
+    McpAccess, MousePreset, OriginStyle, Preferences, SPACE_MOUSE_SPEEDS, SpaceMouseZoom,
+    UI_SCALES, ViewAction,
 };
 use cadrs_ui::i18n::{tr, tr_with};
 use cadrs_ui::{
@@ -216,6 +216,7 @@ impl PrefsDialog {
                 p.gizmo = d.gizmo;
                 p.icons = d.icons;
                 p.frame_stats = d.frame_stats;
+                p.display_quality = d.display_quality;
                 p.vsync = d.vsync;
                 p.profile_cpu = d.profile_cpu;
             }
@@ -546,6 +547,19 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
                 "fps frame rate panel performance f12",
                 options(FrameStatsMode::ALL, frame_stats_label, p.frame_stats),
             )];
+            display.push(
+                Row::new(
+                    "pref-display-quality",
+                    tr("preferences-display-quality"),
+                    "display quality detail level lod draft performance large assembly fps",
+                    options(
+                        DisplayChoice::ALL,
+                        display_quality_label,
+                        p.display_quality,
+                    ),
+                )
+                .note("preferences-display-quality-note"),
+            );
             // A page presents as the browser does, and has no system times to show.
             if cfg!(not(target_arch = "wasm32")) {
                 display.push(
@@ -1008,6 +1022,16 @@ fn icon_style_label(s: IconStyle) -> String {
     })
 }
 
+fn display_quality_label(c: DisplayChoice) -> String {
+    tr(match c {
+        DisplayChoice::Automatic => "preferences-display-quality-automatic",
+        DisplayChoice::Draft => "preferences-display-quality-draft",
+        DisplayChoice::Low => "preferences-display-quality-low",
+        DisplayChoice::Medium => "preferences-display-quality-medium",
+        DisplayChoice::Full => "preferences-display-quality-full",
+    })
+}
+
 fn frame_stats_label(m: FrameStatsMode) -> String {
     tr(match m {
         FrameStatsMode::Off => "preferences-frame-stats-off",
@@ -1240,6 +1264,7 @@ fn previewed(base: Preferences, draft: &Preferences, kept: &Preferences) -> Pref
         gizmo: draft.gizmo,
         icons: draft.icons,
         frame_stats: draft.frame_stats,
+        display_quality: draft.display_quality,
         vsync: draft.vsync,
         mouse: draft.mouse,
         keep_camera_up: draft.keep_camera_up,
@@ -1352,6 +1377,10 @@ fn on_select(
         },
         "pref-frame-stats" => match FrameStatsMode::ALL.get(i) {
             Some(&m) => Box::new(move |s| s.draft.frame_stats = m),
+            None => return,
+        },
+        "pref-display-quality" => match DisplayChoice::ALL.get(i) {
+            Some(&c) => Box::new(move |s| s.draft.display_quality = c),
             None => return,
         },
         "pref-space-mouse-zoom" => match SpaceMouseZoom::ALL.get(i) {

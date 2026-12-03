@@ -43,6 +43,7 @@ fn registry() -> &'static RwLock<HashMap<&'static str, Handler>> {
         };
         add(super::StageOf::NAME, handle::<super::StageOf>);
         add(super::ClearCache::NAME, handle::<super::ClearCache>);
+        add(super::DisplayLevels::NAME, handle::<super::DisplayLevels>);
         add(
             super::SaveSnapshotNow::NAME,
             handle::<super::SaveSnapshotNow>,

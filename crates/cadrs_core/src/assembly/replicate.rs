@@ -110,7 +110,7 @@ pub fn expand(asm: &Assembly) -> Assembly {
             }
         }
     }
-    out.mates = mates;
+    out.mates = mates.into();
     out
 }
 

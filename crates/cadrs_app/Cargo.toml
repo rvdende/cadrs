@@ -6,6 +6,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+bytemuck = { workspace = true, features = ["derive"] }
 cadrs_fs.workspace = true
 blake3.workspace = true
 resvg.workspace = true
@@ -61,6 +62,9 @@ tar.workspace = true
 [dev-dependencies]
 # The network button's icons exist (`network`).
 cadrs_icons.workspace = true
+# The batches' shaders are checked as WGSL (`part_batches`): the version wgpu is built with
+# (the workspace's `wgpu`, which is Bevy's; move the two together).
+naga = { version = "30", default-features = false, features = ["wgsl-in"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 wayland-client.workspace = true

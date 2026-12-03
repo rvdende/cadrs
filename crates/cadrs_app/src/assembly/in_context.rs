@@ -423,6 +423,7 @@ pub fn sync_context_parts(
     applied: Option<Res<crate::applied::AppliedSession>>,
     mut cache: ResMut<PartCache>,
     mut ghost: Local<Ghost>,
+    mut seen: Local<Option<u64>>,
 ) {
     let Some(doc) = doc else { return };
     let changed = doc.is_changed() || active.is_changed() || ghost.key.is_none();
@@ -437,6 +438,15 @@ pub fn sync_context_parts(
         ghost.ctx = studio.zip(ctx);
     }
     let Some((studio, ctx)) = ghost.ctx.clone() else {
+        // (No context: its parts are looked for among the cache's only when the parts or the
+        // context changed, not through every part on every frame.)
+        let parts = cache.parts.version();
+        if ghost.key.is_some() {
+            // (The context just went: what it left is cleared below.)
+        } else if *seen == Some(parts) && !doc.is_changed() && !active.is_changed() {
+            return;
+        }
+        *seen = Some(parts);
         if cache.parts.iter().any(|p| context::is_context(p.feature)) {
             cache.parts.retain(|p| !context::is_context(p.feature));
             cache.generation += 1;
@@ -500,7 +510,7 @@ pub fn sync_context_parts(
         let builds = ghost.builds.clone();
         let (parts, _) = context::parts_of(&doc.doc, &ctx, |e, _| builds.get(&e).cloned());
         if let Ok(mut s) = SOLIDS.write() {
-            *s = parts.iter().map(|p| (p.feature, p.solid.clone())).collect();
+            *s = parts.iter().map(|p| (p.feature, p.solid.arc())).collect();
         }
         ghost.parts = parts;
     }
@@ -556,7 +566,7 @@ pub fn sync_context_parts(
             .iter()
             .filter(|p| context::is_context(p.feature))
             .zip(parts)
-            .any(|(a, b)| !Arc::ptr_eq(&a.solid, &b.solid));
+            .any(|(a, b)| !a.solid.ptr_eq(&b.solid));
     if fresh {
         cache.parts.retain(|p| !context::is_context(p.feature));
         cache.parts.extend(parts.iter().cloned());

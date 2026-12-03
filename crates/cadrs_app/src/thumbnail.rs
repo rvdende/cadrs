@@ -215,6 +215,9 @@ struct Content {
     )>,
 }
 
+/// The most parts of an assembly its thumbnail draws.
+const THUMB_PARTS_MOST: usize = 2_000;
+
 /// The geometry `drawn` shows. With `wait` the builds it needs are waited for; without, they
 /// are asked of the kernel and this is `None` until they are all done (ask again next frame).
 fn content(world: &mut World, drawn: &Drawn, wait: bool) -> Option<Content> {
@@ -275,7 +278,20 @@ fn content(world: &mut World, drawn: &Drawn, wait: bool) -> Option<Content> {
                     return None;
                 }
                 // Hidden instances are not in the picture.
-                parts.retain(|p| !props.iter().any(|q| q.part == p.id && q.hidden));
+                let hidden: std::collections::HashSet<cadrs_core::PartId> =
+                    props.iter().filter(|q| q.hidden).map(|q| q.part).collect();
+                parts.retain(|p| !hidden.contains(&p.id));
+                // A big assembly's picture is of some of its parts, evenly through it: each
+                // part in it is read point by point and drawn as a mesh of its own, which
+                // for every instance of a hundred thousand is that many solids made.
+                if parts.len() > THUMB_PARTS_MOST {
+                    let step = parts.len().div_ceil(THUMB_PARTS_MOST);
+                    let mut k = 0;
+                    parts.retain(|_| {
+                        k += 1;
+                        (k - 1) % step == 0
+                    });
+                }
                 Some(Content {
                     parts,
                     props,

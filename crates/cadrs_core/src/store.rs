@@ -75,7 +75,36 @@ pub struct DocumentFile {
     pub document: Document,
 }
 
+/// From this many instances in its assemblies a document is written with each instance on a
+/// line of its own ([`pretty_config`]).
+pub const COMPACT_FROM: usize = 5_000;
+
+/// How `doc` is laid out as text, itself `inside` levels deep in what is written (0: the
+/// document alone; 1: a [`DocumentFile`]): one field a line, as ever; a document with many
+/// instances ([`COMPACT_FROM`]) with everything below its assemblies' lists on one line each,
+/// so an instance is a line, not thirty. The same text read back either way; a million
+/// instances are 330 MB instead of 700, which no longer fits a package (issue 400).
+pub fn pretty_config(doc: &Document, inside: usize) -> ron::ser::PrettyConfig {
+    let instances: usize = doc
+        .elements
+        .iter()
+        .filter_map(|e| e.assembly_model())
+        .map(|a| a.instances.len())
+        .sum();
+    let config = ron::ser::PrettyConfig::default();
+    if instances > COMPACT_FROM {
+        config.depth_limit(5 + inside)
+    } else {
+        config
+    }
+}
+
 impl DocumentFile {
+    /// The file's text ([`pretty_config`]).
+    pub fn text(&self) -> Result<String, ron::Error> {
+        ron::ser::to_string_pretty(self, pretty_config(&self.document, 1))
+    }
+
     pub fn entry(&self) -> DocumentEntry {
         DocumentEntry {
             id: self.document.id,
@@ -219,8 +248,7 @@ impl Store {
             meta: meta.clone(),
             document: doc.clone(),
         };
-        let text = ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default())
-            .map_err(|e| StoreError::Parse(e.to_string()))?;
+        let text = file.text().map_err(|e| StoreError::Parse(e.to_string()))?;
         cadrs_fs::create_dir_all(self.doc_dir(doc.id))?;
         let path = self.document_path(doc.id);
         write_atomic(&path, text.as_bytes())?;
@@ -248,8 +276,7 @@ impl Store {
                     meta,
                     document: (*doc).clone(),
                 };
-                let text = ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default())
-                    .map_err(|e| StoreError::Parse(e.to_string()))?;
+                let text = file.text().map_err(|e| StoreError::Parse(e.to_string()))?;
                 cadrs_fs::create_dir_all(&dir)?;
                 write_atomic(&to, text.as_bytes())?;
                 write_entry(&to, &file.entry())?;
