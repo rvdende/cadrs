@@ -137,10 +137,11 @@ impl Features {
 #[derive(Serialize, Deserialize)]
 enum Request {
     /// Where the documents (a Derived feature's sources in other documents) and the session
-    /// snapshots are.
+    /// snapshots are, and whether to write snapshots soon ([`super::session::set_save_soon`]).
     Configure {
         documents: Option<PathBuf>,
         snapshots: Option<PathBuf>,
+        save_soon: bool,
     },
     /// Files of the app's blob cache.
     Blobs(Vec<(String, Vec<u8>)>),
@@ -405,6 +406,7 @@ pub fn enabled() -> bool {
 struct Config {
     documents: Option<PathBuf>,
     snapshots: Option<PathBuf>,
+    save_soon: bool,
 }
 
 /// The configuration, and a count of its changes (sent again to the process when it changed).
@@ -412,9 +414,17 @@ static CONFIG: Mutex<(Config, u64)> = Mutex::new((
     Config {
         documents: None,
         snapshots: None,
+        save_soon: false,
     },
     0,
 ));
+
+/// This machine computes for other peers: its kernel processes write their snapshots soon
+/// after a rebuild, and those it starts for the peers ([`serve`]) share its snapshots, so each
+/// peer's request finds what was done for this machine and for the others.
+pub fn set_providing(on: bool) {
+    set_config(|c| c.save_soon = on);
+}
 
 fn set_config(f: impl FnOnce(&mut Config)) {
     if let Ok(mut c) = CONFIG.lock() {
@@ -471,7 +481,13 @@ fn spawn_kernel(launch: &Launch, served: bool) -> io::Result<(Child, TcpStream)>
         .arg(&token)
         .stdin(Stdio::null());
     if served {
-        command.env(SERVED_ENV, "1");
+        // Its snapshots are this machine's (shared with its own kernel and the other peers').
+        let snapshots = CONFIG
+            .lock()
+            .ok()
+            .and_then(|c| c.0.snapshots.clone())
+            .unwrap_or_default();
+        command.env(SERVED_ENV, snapshots);
     }
     let mut child = command.spawn()?;
     listener.set_nonblocking(true)?;
@@ -559,6 +575,7 @@ impl Conn {
                 &Request::Configure {
                     documents: config.documents.filter(|_| here),
                     snapshots: config.snapshots.filter(|_| here),
+                    save_soon: config.save_soon,
                 },
             )?;
             self.config = version;
@@ -1474,7 +1491,8 @@ pub fn compute_status() -> ComputeStatus {
 /// How long a peer that couldn't be reached, or was lost, is left before it is tried again.
 pub const RETRY_ELSEWHERE: Duration = Duration::from_secs(5);
 
-/// Set for a kernel process started for another peer ([`serve`]): it takes no folders.
+/// Set for a kernel process started for another peer ([`serve`]): it takes none of that peer's
+/// folders, and keeps its snapshots in the one this names (this machine's; none when empty).
 const SERVED_ENV: &str = "CADRS_KERNEL_SERVED";
 
 /// The longest greeting read ([`Hello`], [`Welcome`]), so a stranger can't make either end
@@ -1870,13 +1888,18 @@ pub fn main(args: &[String]) -> i32 {
             Request::Configure {
                 documents,
                 snapshots,
+                save_soon,
             } => {
-                // For another peer ([`serve`]): its folders aren't this machine's.
-                let (documents, snapshots) = if std::env::var_os(SERVED_ENV).is_some() {
-                    (None, None)
-                } else {
-                    (documents, snapshots)
+                // For another peer ([`serve`]): its folders aren't this machine's; the snapshots
+                // are this machine's, written soon.
+                let (documents, snapshots, save_soon) = match std::env::var_os(SERVED_ENV) {
+                    Some(dir) => (None, (!dir.is_empty()).then(|| PathBuf::from(dir)), true),
+                    None => (documents, snapshots, save_soon),
                 };
+                #[cfg(feature = "brep")]
+                super::session::set_save_soon(save_soon);
+                #[cfg(not(feature = "brep"))]
+                let _ = save_soon;
                 crate::derived::set_document_loader(
                     documents.map(|d| crate::derived::store_loader(crate::Store::new(d))),
                 );

@@ -2,6 +2,9 @@
 //! the peer that computes for this one and comes back the same as here; a peer that refuses, or
 //! stops computing in the middle, leaves the work to this machine's kernel.
 //!
+//! Two editors asking one provider: the second's request (a kernel process of its own there) is
+//! answered from what the first one's left in the provider's snapshots.
+//!
 //! A `main` of its own (`harness = false`): the kernel is the process's (it starts with the
 //! first job), and this executable is the kernel process both peers start (`--kernel-process`).
 
@@ -78,12 +81,25 @@ fn connected(app: &World, ids: &[bevy_iroh::iroh::EndpointId]) -> bool {
 
 fn a_peer_computes_for_another_and_the_work_comes_home_when_it_stops() {
     process::use_process(std::env::current_exe().unwrap(), Vec::new());
+    // The machine's snapshots (the workstation's, in this one process).
+    let snapshots = std::env::temp_dir().join(format!("cadrs-compute-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&snapshots);
+    process::set_snapshots(Some(snapshots.clone()));
+    process::set_providing(true);
     let bracket = cadrs_core::samples::bracket_pair::bracket();
     let shaft = cadrs_core::samples::bracket_pair::shaft();
+    // The bracket short of its last part feature: what another editor has.
+    let last = bracket
+        .iter()
+        .rposition(|f| f.is_part_feature())
+        .expect("a part feature");
+    let shorter = bracket[..last].to_vec();
+    assert!(shorter.iter().any(|f| f.is_part_feature()));
 
-    // Here first: what they are.
+    // Here first (not kept in the snapshots): what they are.
     let bracket_volume = volume(&rebuild::build(&bracket));
     let shaft_volume = volume(&rebuild::build(&shaft));
+    let shorter_volume = volume(&rebuild::build(&shorter));
     assert!(bracket_volume > 0.0 && shaft_volume > 0.0);
     assert_eq!(status(), process::ComputeStatus::Here);
 
@@ -126,6 +142,37 @@ fn a_peer_computes_for_another_and_the_work_comes_home_when_it_stops() {
     );
     assert!(process::serving() >= 1);
     assert_eq!(first.world().resource::<Compute>().served_peers(), 1);
+
+    // An editor's rebuild of the Part Studio, kept by the workstation; then another editor's
+    // of the list short of its last feature: all of it from the first one's snapshot. (Each a
+    // new connection: a kernel process of its own there, which has computed nothing.)
+    let reconnect = |first: &mut App, laptop: &mut App| {
+        let compute = laptop.world().resource::<Compute>().clone();
+        compute.set_peers(Vec::new());
+        compute.set_peers(vec![first_addr.clone()]);
+        until(first, laptop, "the connection again", |_, l| {
+            connected(l.world(), &[first_id])
+        });
+    };
+    reconnect(&mut first, &mut laptop);
+    let built = rebuild::request_persisted(bracket.clone())
+        .wait(None)
+        .unwrap();
+    same(&built, bracket_volume);
+    assert!(built.computed > 0);
+    std::thread::sleep(Duration::from_secs(1));
+    reconnect(&mut first, &mut laptop);
+    let other = rebuild::request_persisted(shorter.clone())
+        .wait(None)
+        .unwrap();
+    same(&other, shorter_volume);
+    assert_eq!(
+        status(),
+        process::ComputeStatus::Elsewhere {
+            peer: first_id.to_string()
+        }
+    );
+    assert_eq!(other.computed, 0, "computed again on the workstation");
 
     // Raced (the default): whichever is first, the same answer.
     process::compute_here_too(true);
@@ -187,4 +234,5 @@ fn a_peer_computes_for_another_and_the_work_comes_home_when_it_stops() {
     process::compute_here_too(true);
     same(&rebuild::build(&shaft), shaft_volume);
     assert_eq!(status(), process::ComputeStatus::Here);
+    let _ = std::fs::remove_dir_all(&snapshots);
 }

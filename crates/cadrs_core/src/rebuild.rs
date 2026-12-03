@@ -1607,7 +1607,8 @@ impl Rebuilder {
             && last.is_some()
             && !self.entries.contains_key(&key)
         {
-            let _ = catch_unwind(AssertUnwindSafe(|| self.restore_snapshot_key(key)));
+            let studio = features.first().map(|f| f.id);
+            let _ = catch_unwind(AssertUnwindSafe(|| self.restore_snapshot_key(key, studio)));
         }
         // The parts in `out.names` (a set: searching the list for each part after each feature
         // took a Part Studio of 600 parts and 1000 features most of a second).
@@ -5563,7 +5564,7 @@ fn run(rx: mpsc::Receiver<Job>) {
     let mut pending_save = ();
     loop {
         #[cfg(feature = "brep")]
-        let job = match rx.recv_timeout(session::SAVE_AFTER) {
+        let job = match rx.recv_timeout(session::save_after()) {
             Ok(job) => job,
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 if let Some(save) = pending_save.take() {
