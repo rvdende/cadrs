@@ -98,6 +98,8 @@ pub fn connector_pick(c: &ConnectorRef) -> Option<Pick> {
             ConnectorOrigin::SketchCurve { sketch, curve } => {
                 Some(Pick::SketchCurve(*sketch, *curve))
             }
+            // (No pick stands for a sketch region yet.)
+            ConnectorOrigin::SketchRegion { .. } => None,
         },
     }
 }

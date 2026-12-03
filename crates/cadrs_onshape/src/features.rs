@@ -1211,6 +1211,51 @@ impl PartStudio<'_> {
                 curve: *curve,
             });
         }
+        // Any other sketch region: the region (its centre is where Onshape's connector is).
+        if q.get("queryType").and_then(Q::as_str) == Some("IMPRINT")
+            && q.get("entityType").and_then(Q::as_str) == Some("FACE")
+            && let [region] = self.region_of(q).as_slice()
+        {
+            return Some(ConnectorOrigin::SketchRegion {
+                sketch: region.sketch,
+                seed: region.seed,
+            });
+        }
+        // A region bounded by the edges of a face the sketch lies on: that face, which is the
+        // sketch's region in Onshape (a point of it in the sketch says which).
+        if q.get("queryType").and_then(Q::as_str) == Some("IMPRINT")
+            && q.get("entityType").and_then(Q::as_str) == Some("FACE")
+            && let Some(sketch) = q
+                .get("operationId")
+                .and_then(Q::as_str)
+                .and_then(|o| self.sketches.get(op_feature(o)))
+                .map(|(map, _)| map.feature)
+            && let Some(frame) = self
+                .s
+                .doc
+                .element(self.el)
+                .and_then(|e| e.feature(sketch))
+                .and_then(|f| f.sketch())
+                .and_then(|s| s.plane)
+                .map(|p| p.frame())
+        {
+            let mut notes = Vec::new();
+            match self.face_region(q, &mut notes) {
+                Some(crate::import::FaceOrRegion::Face(face)) => {
+                    return Some(ConnectorOrigin::SketchRegion {
+                        sketch,
+                        seed: frame.to_sketch(face.seed),
+                    });
+                }
+                Some(crate::import::FaceOrRegion::Region(r)) => {
+                    return Some(ConnectorOrigin::SketchRegion {
+                        sketch: r.sketch,
+                        seed: r.seed,
+                    });
+                }
+                None => {}
+            }
+        }
         let parts = self.parts();
         let model = self.model(&parts);
         match q.get("entityType").and_then(Q::as_str) {
@@ -1365,6 +1410,26 @@ impl PartStudio<'_> {
                 "placed at cadrs's implicit point of the entity (Onshape picked a point on it)"
                     .into(),
             );
+        }
+        // (Its frame, to compare with Onshape's `evMateConnector`.)
+        if std::env::var_os("CADRS_ONSHAPE_DEBUG").is_some() {
+            let parts = self.parts();
+            let features = self
+                .s
+                .doc
+                .element(self.el)
+                .map(|e| e.features().to_vec())
+                .unwrap_or_default();
+            match x.frame(&features, &parts) {
+                Ok(c) => eprintln!(
+                    "CONNECTOR {} frame at {:.3?} x {:.3?} z {:.3?}",
+                    f["name"],
+                    c.origin,
+                    c.u,
+                    c.normal()
+                ),
+                Err(e) => eprintln!("CONNECTOR {} no frame: {e}", f["name"]),
+            }
         }
         self.add(f, fid, "Mate connector", FeatureKind::MateConnector(x), fr)
     }
@@ -1543,6 +1608,8 @@ impl PartStudio<'_> {
             ConnectorOrigin::SketchCurve { sketch, curve } => {
                 PlaneEntity::SketchCurve { sketch, curve }
             }
+            // (A plane has no sketch region entity.)
+            ConnectorOrigin::SketchRegion { .. } => return None,
         })
     }
 

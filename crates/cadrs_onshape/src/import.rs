@@ -845,7 +845,12 @@ impl<'a> PartStudio<'a> {
         let fresh = matches!(&self.built, Some((f, _)) if *f == feats);
         if !fresh {
             // Debugging a rebuild that hangs: the features about to be built, as RON.
+            // (`CADRS_ONSHAPE_DUMP_ELEMENT=<element id>`: that Part Studio's only; else the
+            // last one rebuilt is what the file ends up holding.)
             if let Some(path) = std::env::var_os("CADRS_ONSHAPE_DUMP")
+                && std::env::var("CADRS_ONSHAPE_DUMP_ELEMENT").map_or(true, |e| {
+                    self.raw.dir.file_name().and_then(|n| n.to_str()) == Some(e.as_str())
+                })
                 && let Ok(text) = ron::ser::to_string(&feats)
             {
                 std::fs::write(path, text).ok();
@@ -1002,7 +1007,7 @@ impl<'a> PartStudio<'a> {
         q: &crate::query::Value,
         notes: &mut Vec<String>,
     ) -> Option<FaceOrRegion> {
-        let (_, sid, _, feature, curves) = self.region_curves(q)?;
+        let (sk, sid, _, feature, curves) = self.region_curves(q)?;
         let g = &feature.geometry;
         // Drawn curves named too: only when the named face edges can say which face (cadrs found
         // no region with those curves, so they don't bound it; Onshape names neighbours too).
@@ -1021,6 +1026,39 @@ impl<'a> PartStudio<'a> {
             .iter()
             .filter(|im| curves.contains(&im.id))
             .collect();
+        // The model edges the query names, in the sketch's plane (their middles): where none
+        // of them is imprinted on the sketch (cadrs imprints the edges of the face the sketch
+        // is on, Onshape those of every face in its plane), they say which face.
+        let named: Vec<cadrs_sketch::Vec2> = if wanted.is_empty() {
+            let mut edges = Vec::new();
+            model_edges(q, &sk, &mut edges);
+            let model = self.model(&parts);
+            edges
+                .into_iter()
+                .flat_map(|e| model.eval(e))
+                .filter_map(|ent| {
+                    let crate::eval::Ent::Edge(pi, ei) = ent else {
+                        return None;
+                    };
+                    let pts = &parts[pi].solid.edges[ei].points;
+                    let on = |p: &[f64; 3]| {
+                        let d = [
+                            p[0] - frame.origin[0],
+                            p[1] - frame.origin[1],
+                            p[2] - frame.origin[2],
+                        ];
+                        (dot(d, n).abs() < 1e-3)
+                            .then(|| cadrs_sketch::Vec2::new(dot(d, frame.u), dot(d, frame.v)))
+                    };
+                    if !pts.iter().all(|p| on(p).is_some()) {
+                        return None;
+                    }
+                    on(&pts[pts.len() / 2])
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let mut best: Option<(usize, usize, usize)> = None;
         for (pi, part) in parts.iter().enumerate() {
             for (fi, face) in part.solid.faces.iter().enumerate() {
@@ -1034,7 +1072,7 @@ impl<'a> PartStudio<'a> {
                 if dot(fnrm, n) < 1.0 - 1e-6 || dot(d, n).abs() > 1e-3 {
                     continue;
                 }
-                let score = if wanted.is_empty() {
+                let score = if wanted.is_empty() && named.is_empty() {
                     usize::from(matches!(plane, PlaneRef::Face(fp) if fp.face == face.name))
                 } else {
                     let loops: Vec<Vec<cadrs_sketch::Vec2>> = face
@@ -1057,6 +1095,7 @@ impl<'a> PartStudio<'a> {
                         .iter()
                         .filter(|im| on_loops(&loops, imprint_point(&im.shape)))
                         .count()
+                        + named.iter().filter(|p| on_loops(&loops, **p)).count()
                 };
                 if score > 0 && best.is_none_or(|(s, _, _)| score > s) {
                     best = Some((score, pi, fi));
@@ -1891,8 +1930,21 @@ impl<'a> PartStudio<'a> {
                 }
                 // Made in context: the face of the assembly context it lies on.
                 let in_context = is_in_context(f);
+                // The features the plane's query names: among faces the sketch lies on equally
+                // (it has nothing drawn yet), one of theirs.
+                let mut ops = std::collections::BTreeSet::new();
+                for p in refs::picks(param(f, "sketchPlane")) {
+                    if let Pick::Query(q) = p {
+                        refs::operations(&q, &mut ops);
+                    }
+                }
+                let named: std::collections::HashSet<uuid::Uuid> = ops
+                    .iter()
+                    .filter_map(|o| self.features.get(o.as_str()))
+                    .map(|f| f.0)
+                    .collect();
                 by_query
-                    .or_else(|| self.face_plane(&solved, in_context))
+                    .or_else(|| self.face_plane(&solved, in_context, &named))
                     .or(near)
                     .ok_or_else(|| {
                         CommandError::Invalid(if let Some(why) = plane_problem {
@@ -1966,7 +2018,12 @@ impl<'a> PartStudio<'a> {
 
     /// A planar face of the model the sketch lies on (same plane, facing the same way); with
     /// `in_context`, of the assembly context's parts too.
-    fn face_plane(&mut self, solved: &sketch::Solved, in_context: bool) -> Option<PlaneRef> {
+    fn face_plane(
+        &mut self,
+        solved: &sketch::Solved,
+        in_context: bool,
+        named: &std::collections::HashSet<uuid::Uuid>,
+    ) -> Option<PlaneRef> {
         let (n, o) = sketch::world_plane(solved)?;
         let mut parts = self.parts();
         if in_context {
@@ -1975,8 +2032,9 @@ impl<'a> PartStudio<'a> {
         let feats = self.s.doc.element(self.el)?.features().to_vec();
         // Of the faces on that plane, the one the sketch's geometry is on.
         let pts = sketch::world_points(solved);
-        let mut best: Option<(usize, PlaneRef)> = None;
-        let mut behind: Option<(usize, PlaneRef)> = None;
+        // (Scored by the points on the face, then by being of a feature the query names.)
+        let mut best: Option<((usize, bool), PlaneRef)> = None;
+        let mut behind: Option<((usize, bool), PlaneRef)> = None;
         for part in &parts {
             for (fi, f) in part.solid.faces.iter().enumerate() {
                 let Some(pl) = f.plane else { continue };
@@ -1989,10 +2047,19 @@ impl<'a> PartStudio<'a> {
                 if dot(d, fnrm).abs() > 1e-4 {
                     continue;
                 }
+                let of_named = std::iter::once(f.name)
+                    .chain(
+                        part.solid
+                            .face_aliases
+                            .iter()
+                            .filter(|a| a.face == f.name)
+                            .map(|a| a.name),
+                    )
+                    .any(|x| named.contains(&x.op));
                 if dot(fnrm, n) > 1.0 - 1e-6
                     && let Some(p) = plane_on(&feats, part, fi)
                 {
-                    let score = points_on_face(part, fi, &pts);
+                    let score = (points_on_face(part, fi, &pts), of_named);
                     if best.as_ref().is_none_or(|(s, _)| score > *s) {
                         best = Some((score, p));
                     }
@@ -2002,7 +2069,7 @@ impl<'a> PartStudio<'a> {
                     && dot(fnrm, n) < -(1.0 - 1e-6)
                     && let Some(PlaneRef::Face(face)) = plane_on(&feats, part, fi)
                 {
-                    let score = points_on_face(part, fi, &pts);
+                    let score = (points_on_face(part, fi, &pts), of_named);
                     if behind.as_ref().is_none_or(|(s, _)| score > *s) {
                         behind = Some((
                             score,

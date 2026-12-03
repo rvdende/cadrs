@@ -264,3 +264,32 @@ frames (FeatureScript `evMateConnector`): 31 / 5 / 4, parts 2/5 → 39 / 1 / 0, 
   where it was made: only unmoved ones compare.
 - Corpus: 2173 whole / 199 partial / 39 skipped; 2891 of 3577 parts match; no document worse.
 - Left in mountings: mount_v2 is still placed off (it was before, by another amount).
+
+### Tenth round (branch `issue-446-pibox`)
+
+pibox's piboxv7 (df6273bc), 13 of the corpus's 39 skipped features, all behind one mate
+connector: 46 / 19 / 13 → 62 / 11 / 5.
+
+- **A mate connector on a sketch region** (Onshape: the region's centre, the sketch's axes).
+  cadrs had a connector on a sketch point or curve only: `ConnectorOrigin::SketchRegion
+  { sketch, seed }` (cadrs_core) is the smallest region around the seed, at
+  `Region::centroid` (cadrs_sketch; of its polygons). Where the sketch's own curves bound no
+  region around the seed, the flat face in the sketch's plane around it: a sketch with nothing
+  drawn on a face has that face for its region in Onshape, and none in cadrs (S21.1). No way
+  to pick one in cadrs yet; the importer makes it (through `face_region`).
+- **A sketch with nothing drawn, placed by where it lies**: every face in its plane scores the
+  same, and the first won (a derived knob's, not the shell's). Now one of a feature the
+  plane's query names (`refs::operations`).
+- **A region that is a face, named by model edges that are not imprinted on the sketch**
+  (cadrs imprints the edges of the face the sketch is on, Onshape those of every face in its
+  plane): the named edges' middles say which face.
+- `CADRS_ONSHAPE_DUMP_ELEMENT=<element id>` dumps that Part Studio's features only;
+  `CADRS_ONSHAPE_DEBUG` prints each imported connector's frame.
+- **Left, and why the connector is still 50 mm off**: Onshape's `evMateConnector` has it at
+  (0, −50, −15), on the lamp base's wall; cadrs has no such wall. Extrude 3 extrudes the
+  region inside the thickened shell's rim, which Onshape has as one ring face with a hole.
+  cadrs's Thicken leaves the rim in several coplanar faces (one L of two sides and the
+  corners, two 0.8 mm strips), so no face has that hole and the extrude takes one piece of
+  the rim. The kernel's thicken should merge the rim (`unify_faces`); not done here. Extrude
+  2 (the lamp mounts, added) also changes no volume in cadrs.
+- Corpus: 2189 whole / 191 partial / 31 skipped; 2892 of 3577 parts match; only pibox changed.
