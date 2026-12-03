@@ -4066,7 +4066,14 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
                 }
             }
             let m = 0.5 * (a + b);
-            if off(m) <= off(t) { m } else { t }
+            // Where the edge is on the surface already (to rounding), it stays: an edge lying in
+            // the surface over a stretch (a curvature-continuous blend's) has no one nearest
+            // point, and the search would wander off along it.
+            if off(t) > 1e-10 && off(m) < off(t) {
+                m
+            } else {
+                t
+            }
         };
         let p = ed.curve.point(t);
         // (As far along the edge as it keeps to the surface: a G2 blend stays within the

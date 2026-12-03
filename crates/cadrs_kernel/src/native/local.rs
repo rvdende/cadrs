@@ -197,6 +197,109 @@ fn tangent_lines(b: &Body, surfs: &[Surface], ef: &super::topo::EdgeFaces) -> Ve
     out
 }
 
+/// An edge between faces that are tangent all along it (one [`tangent_lines`] didn't take: a
+/// curve that isn't a line or circle, or a new surface fitted, not exact), on their new surfaces: each of its points moved along the faces'
+/// common normal onto the first new surface, a cubic through them, when that lies on both new
+/// surfaces and they are still tangent there. (Intersecting tangent surfaces is
+/// ill-conditioned: a rounded corner's patch and the round beside it, both moved in by a shell,
+/// were met 0.4 off.) None otherwise, or when its ends aren't `p0` and `p1`.
+fn tangent_curve(
+    b: &Body,
+    surfs: &[Surface],
+    fs: &[usize],
+    e: usize,
+    p0: &P3,
+    p1: &P3,
+) -> Option<Curve> {
+    let ed = &b.edges[e];
+    if ed.degenerate || fs.len() != 2 || fs[0] == fs[1] {
+        return None;
+    }
+    let (fa, fb) = (&b.faces[fs[0]], &b.faces[fs[1]]);
+    let normal = |s: &Surface, sense: bool, p: &P3| {
+        let (u, v) = s.project(p, None);
+        s.normal(u, v) * if sense { 1.0 } else { -1.0 }
+    };
+    let n = 24;
+    let ts: Vec<f64> = (0..=n)
+        .map(|i| ed.t[0] + (ed.t[1] - ed.t[0]) * i as f64 / n as f64)
+        .collect();
+    let mut size = 0.0f64;
+    let mut moved = Vec::with_capacity(ts.len());
+    for &t in &ts {
+        let q = ed.point(t);
+        size = size.max((q - ed.point(ed.t[0])).norm());
+        let (na, nb) = (
+            normal(&fa.surf, fa.sense, &q),
+            normal(&fb.surf, fb.sense, &q),
+        );
+        if na.dot(&nb) < 1.0 - tol::ANGULAR {
+            if crate::native::env_flag!("CADRS_DRAFT_DEBUG") {
+                eprintln!(
+                    "tangent_curve {e}: not tangent at {t}: {:e}",
+                    1.0 - na.dot(&nb)
+                );
+            }
+            return None;
+        }
+        // Along the normal onto the first new surface (Newton on the signed distance).
+        let mut s = 0.0;
+        for _ in 0..30 {
+            let h = tol::DIFF_STEP * (1.0 + size);
+            let f = super::ssi::sdist(&surfs[fs[0]], &(q + na * s));
+            let g = (super::ssi::sdist(&surfs[fs[0]], &(q + na * (s + h)))
+                - super::ssi::sdist(&surfs[fs[0]], &(q + na * (s - h))))
+                / (2.0 * h);
+            if g.abs() < tol::DEGENERATE {
+                return None;
+            }
+            let ds = f / g;
+            s -= ds;
+            if ds.abs() < 1e-15 * (1.0 + size) {
+                break;
+            }
+        }
+        moved.push(q + na * s);
+    }
+    let close = tol::point();
+    if (moved[0] - p0).norm() > close || (moved[n] - p1).norm() > close {
+        if crate::native::env_flag!("CADRS_DRAFT_DEBUG") {
+            eprintln!(
+                "tangent_curve {e}: ends {:e} {:e} off",
+                (moved[0] - p0).norm(),
+                (moved[n] - p1).norm()
+            );
+        }
+        return None;
+    }
+    moved[0] = *p0;
+    moved[n] = *p1;
+    let c = Curve::Nurbs(std::sync::Arc::new(super::nurbs::NurbsCurve::interpolate(
+        &moved, &ts, 3, None, None,
+    )));
+    let ok = ts.windows(2).all(|w| {
+        let p = c.point(0.5 * (w[0] + w[1]));
+        fs.iter().all(|&f| surfs[f].distance(&p) < tol::CONFUSION)
+            && normal(&surfs[fs[0]], true, &p)
+                .cross(&normal(&surfs[fs[1]], true, &p))
+                .norm()
+                < 1e-6
+    });
+    if !ok && crate::native::env_flag!("CADRS_DRAFT_DEBUG") {
+        let worst = ts
+            .windows(2)
+            .map(|w| {
+                let p = c.point(0.5 * (w[0] + w[1]));
+                fs.iter()
+                    .map(|&f| surfs[f].distance(&p))
+                    .fold(0.0, f64::max)
+            })
+            .fold(0.0, f64::max);
+        eprintln!("tangent_curve {e}: off the new surfaces by {worst:e}");
+    }
+    ok.then_some(c)
+}
+
 /// The point near `p` where the lines or circles `a` and `b` cross: each curve's nearest
 /// point to the other's, in turn, until they agree.
 fn curves_meet(a: &Curve, b: &Curve, p: P3) -> Option<P3> {
@@ -1109,6 +1212,22 @@ pub(crate) fn replace_surfaces_checked(
             .or_else(|| patch_corner(&fs, b.verts[v].p))
             .or_else(on_kept)
             .or_else(|| meet(&fs, b.verts[v].p))
+            .or_else(|| {
+                if crate::native::env_flag!("CADRS_BOOL_DEBUG") {
+                    let old = b.verts[v].p;
+                    eprintln!("corner: vertex {v} at {old:?}, faces {:?}", vf[v]);
+                    for &f in &vf[v] {
+                        let kind = format!("{:?}", surfs[f]);
+                        eprintln!(
+                            "  face {f} {}: old point {:.9} off the new surface, the old surface {:.3e}",
+                            &kind[..kind.len().min(40)],
+                            surfs[f].distance(&old),
+                            b.faces[f].surf.distance(&old)
+                        );
+                    }
+                }
+                None
+            })
             .ok_or_else(|| KernelError::InvalidGeometry {
                 op: "local operation",
                 why: "the moved faces no longer meet at a corner".into(),
@@ -1162,6 +1281,8 @@ pub(crate) fn replace_surfaces_checked(
         let curve = if let Some((_, c)) = tangent.iter().find(|(x, _)| *x == e) {
             c.clone()
         } else if let Some(c) = swept_line(surfs, fs, &ed.curve, &p0, &p1) {
+            c
+        } else if let Some(c) = tangent_curve(b, surfs, fs, e, &p0, &p1) {
             c
         } else if let Some(c) = (fs.len() == 2)
             .then(|| patch_boundary_in_plane(&surfs[fs[0]], &surfs[fs[1]], &p0, &p1))
