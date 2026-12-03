@@ -1556,6 +1556,9 @@ view-derived-all = Part Studio (every part, sketch and plane)
 # A section heading: the mate connectors the derived parts are placed at.
 view-derived-locations = Locations
 view-derived-locations-placeholder = Mate connectors (the origin when empty)
+# A Custom feature dialog's section: the parts of this Part Studio its copies are merged with.
+view-custom-merge = Merge with
+view-custom-merge-placeholder = Parts to merge with
 # A section heading: how the source is placed.
 view-derived-placement = Placement
 view-derived-base-origin = Base origin

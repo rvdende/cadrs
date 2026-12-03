@@ -2014,6 +2014,15 @@ pub(crate) const FEATURE_TYPES: &[FeatureType] = {
             template: None,
         },
         ty("Derived", &[], || FeatureKind::Derived(Box::default())),
+        // A Custom feature (#476): a Derived of the Part Studio that defines it (its
+        // configuration inputs are the feature's parameters: `configuration`), merged with
+        // parts of this one (`merge: {op: Union | Subtract | Intersect, targets: [part ids]}`).
+        ty("Custom", &["CustomFeature"], || {
+            FeatureKind::Derived(Box::new(cadrs_core::derived::DerivedFeature {
+                merge: Some(cadrs_core::derived::DerivedMerge::default()),
+                ..Default::default()
+            }))
+        }),
         ty("SheetMetalModel", &["SheetMetal"], || {
             FeatureKind::SheetMetalModel(cadrs_core::sheetmetal::SheetMetalModelFeature::default())
         }),
@@ -2137,13 +2146,10 @@ fn template(kind: &str) -> Option<FeatureKind> {
     feature_type(kind)?.template.map(|t| t())
 }
 
-/// Why add_feature can't make `kind`: a toolbar tool with no feature behind it yet, or an
-/// unknown name (with the list of the ones it takes).
+/// Why add_feature can't make `kind`: a sketch (add_sketch's), or an unknown name (with the
+/// list of the ones it takes).
 fn unknown_type(kind: &str) -> String {
     match type_key(kind).as_str() {
-        "custom" | "customfeature" => format!(
-            "{kind:?} is a toolbar button cadrs has no feature for yet, in the app or over MCP"
-        ),
         "sketch" => "use add_sketch for sketches".into(),
         _ => format!(
             "unknown feature type {kind:?}; the types are {}",
@@ -4812,8 +4818,8 @@ mod tests {
             add_feature(&mut world, &p(json!({ "type": t }))).unwrap();
         }
 
-        let e = add_feature(&mut world, &p(json!({ "type": "CustomFeature" }))).unwrap_err();
-        assert!(e.contains("no feature for yet"), "{e}");
+        assert!(add_feature(&mut world, &p(json!({ "type": "Custom" }))).is_ok());
+        assert!(add_feature(&mut world, &p(json!({ "type": "CustomFeature" }))).is_ok());
         let e = add_feature(&mut world, &p(json!({ "type": "Nope" }))).unwrap_err();
         assert!(
             e.contains("SheetMetalModel") && e.contains("MateConnector"),

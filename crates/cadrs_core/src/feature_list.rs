@@ -54,6 +54,7 @@ pub fn type_label(kind: &FeatureKind) -> &'static str {
         FeatureKind::Composite(_) => "Composite part",
         FeatureKind::Import(_) => "Import",
         FeatureKind::Image(_) => "Image",
+        FeatureKind::Derived(d) if d.merge.is_some() => "Custom feature",
         FeatureKind::Derived(_) => "Derived",
         FeatureKind::Thicken(_) => "Thicken",
         FeatureKind::Enclose(_) => "Enclose",

@@ -417,5 +417,20 @@ file, or keep a STEP assembly's structure, see
 
 ## Add custom features
 
-Add custom features is on the toolbar but not available yet: cadrs has no custom features, and
-the button stays greyed out.
+A custom feature is a Part Studio used as a feature in another one: a slot, a counterbored
+pocket or a boss you model once and place many times. Model it in a Part Studio of its own,
+with its parameters as configuration inputs (a Length "width", a List of sizes) and, if it goes
+somewhere other than the origin, mate connectors to place it by.
+
+Click **Add custom features**: the dialog (the Derived dialog's) asks for that Part Studio.
+Then set:
+
+- **Merge with**: **Union** joins its parts to the parts you pick, **Subtract** cuts them out of
+  them, **Intersect** keeps what of them is inside. Pick the parts in the view.
+- **Configuration**: the feature's parameters, one field per input.
+- **Locations**: mate connectors to place a copy at each (the origin when empty), and
+  **Placement**, the definition's own point that goes there.
+
+It is listed as *Custom feature 1* and follows its definition: change the Part Studio that
+defines it and every place it is used changes with it. Over MCP it is `add_feature` with type
+`Custom` (the Derived fields, and `merge: {op, targets}`).
