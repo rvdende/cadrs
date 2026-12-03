@@ -2422,7 +2422,9 @@ impl<'a> PartStudio<'a> {
         x.flip = flag("oppositeDirection");
         let end = text("endBound");
         // Onshape shows and applies "Symmetric" only for Blind and Through all.
-        x.symmetric = flag("symmetric") && matches!(end.as_str(), "BLIND" | "THROUGH_ALL");
+        // (Older documents say it as the end itself, `SYMMETRIC`: blind, about the plane.)
+        x.symmetric = end == "SYMMETRIC"
+            || (flag("symmetric") && matches!(end.as_str(), "BLIND" | "THROUGH_ALL"));
         let depth = expr("depth");
         let (end_type, up_to) = self.end_bound(&end, f, "endBound", fr);
         x.end = end_type;

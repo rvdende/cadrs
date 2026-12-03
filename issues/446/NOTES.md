@@ -345,3 +345,18 @@ shade's rim) has an outer and an inner side over the same sketch line. In `eval.
   parts (2).
 - Left in piboxv7: the three knobs 0.5 % off (derived at the current state, Onshape pins a
   version).
+
+### Thirteenth round (branch `issue-446-symmetric-end`)
+
+- **bmw i3 vent**'s Derived names a Part Studio of a document that was not in the corpus
+  (`0f836132…`, "BMW i3 phone mount"): scraped, so the corpus is 66 documents. Its five
+  skipped features all followed from the Derived having nothing.
+- **An extrude whose end is `SYMMETRIC`** (older documents; newer ones say `BLIND` with a
+  `symmetric` flag) came in one-sided, half the part. Read as symmetric (`import.rs`). The
+  phone mount's intersecting loft then finds its profiles (they close against the body).
+- Corpus: 2217 / 199 / 23 over 66 documents; the 65 others unchanged. bmw i3 mount 7 / 2 / 0,
+  4.0 % off (its source's "Fine fillet lug" fails in the kernel, and the source is derived at
+  its current state, not the pinned version).
+- Left in the new document: two Rib features (cadrs has no Rib; on the stalk, which the bmw
+  mount does not derive), three fillets the kernel fails, an Extrude up to a vertex, a
+  Boolean's offset.
