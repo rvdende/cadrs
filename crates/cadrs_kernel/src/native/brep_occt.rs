@@ -446,7 +446,10 @@ pub(crate) fn spline_curve(s: &Spline, t0: f64, t1: f64) -> R<NurbsCurve> {
         .flat_map(|(k, m)| std::iter::repeat_n(*k, *m))
         .collect();
     let n = per.len();
-    if n != s.poles.len() || n <= p {
+    // (a period may have no more poles than the degree, a basis function then spanning more
+    // than one period: unrolled by whole periods all the same, as OCCT allows; FreeCAD's
+    // helical sweeps are of degree 6 with 6 poles round)
+    if n != s.poles.len() || n == 0 {
         return Err(format!(
             "a periodic B-spline with {} poles for {n} knots",
             s.poles.len()
@@ -1503,6 +1506,19 @@ struct Builder<'a> {
     /// The file's degenerate edges (left out): how many edges were made before each, and its
     /// point, for OCCT's exploration order.
     degenerate: Vec<(usize, P3)>,
+    /// Each face in OCCT's exploration order (each shape and location once): the edges of its
+    /// loops, as `(edges made before, its built edge)` (None for a degenerate one) — what
+    /// [`BrepRead::face_edges`] turns into places in `edge_order`.
+    face_order: Vec<Vec<EdgeAt>>,
+    seen_faces: std::collections::HashSet<(usize, [i64; 12])>,
+}
+
+/// An edge of a face's loops: a built edge, or a degenerate one by its place among the
+/// degenerate edges.
+#[derive(Clone, Copy)]
+enum EdgeAt {
+    Built(usize),
+    Degenerate(usize),
 }
 
 impl Builder<'_> {
@@ -1579,7 +1595,49 @@ impl Builder<'_> {
         e
     }
 
+    /// The face's edges in exploration order, recorded once per shape and location (OCCT's
+    /// indexed maps count a face once).
+    fn record_face(&mut self, s: usize, ori: Ori, loc: &Loc) {
+        if !self.seen_faces.insert((s, loc_key(loc))) {
+            return;
+        }
+        let sh = self.f.shapes[s].clone();
+        let mut out = Vec::new();
+        for &(wo, ws, wl) in &sh.subs {
+            let wloc = loc.then(&self.f.locs[wl]);
+            let wori = ori.compose(wo);
+            for &(eo, es, el) in &self.f.shapes[ws].subs.clone() {
+                // (as `face` takes them: internal and external uses left out, so no edge is
+                // made that the body wouldn't have)
+                if !matches!(wori.compose(eo), Ori::Fwd | Ori::Rev) {
+                    continue;
+                }
+                let before = self.degenerate.len();
+                match self.edge(es, &wloc.then(&self.f.locs[el])) {
+                    Some(e) => out.push(EdgeAt::Built(e)),
+                    None if self.degenerate.len() > before => out.push(EdgeAt::Degenerate(before)),
+                    None => {
+                        // (a degenerate edge met before: its place among them)
+                        if let Some(&(_, vs, vl)) = self.f.shapes[es].subs.first()
+                            && let Some(v) =
+                                self.vertex(vs, &wloc.then(&self.f.locs[el]).then(&self.f.locs[vl]))
+                        {
+                            let p = self.xb.body.verts[v].p;
+                            if let Some(k) =
+                                self.degenerate.iter().position(|d| (d.1 - p).norm() < 1e-9)
+                            {
+                                out.push(EdgeAt::Degenerate(k));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        self.face_order.push(out);
+    }
+
     fn face(&mut self, s: usize, ori: Ori, loc: &Loc) -> Option<usize> {
+        self.record_face(s, ori, loc);
         let sh = self.f.shapes[s].clone();
         let Kind::Face(Some((si, sl))) = sh.kind else {
             self.warnings.push(format!("face {s}: no surface"));
@@ -1953,25 +2011,51 @@ fn chain(mut rest: Vec<Coedge>, b: &Body) -> Option<Vec<Coedge>> {
     if rest.is_empty() {
         return None;
     }
-    let mut out = vec![rest.remove(0)];
-    while !rest.is_empty() {
-        let last = out.last()?;
-        let end = b.co_end(last);
-        let i = rest
-            .iter()
-            .enumerate()
-            .filter(|(_, c)| b.co_start(c) == end)
-            .min_by_key(|(i, c)| {
-                (
-                    (c.edge == last.edge) as usize,
-                    (b.co_end(c) != end) as usize,
-                    *i,
-                )
-            })
-            .map(|(i, _)| i)?;
-        out.push(rest.remove(i));
+    let first = rest.remove(0);
+    let mut out = vec![first];
+    let mut used = vec![false; rest.len()];
+    // (each step tries the likeliest next coedge first, and backs up where a choice leaves the
+    // chain stuck: a loop through one vertex more than once, round a seam, has turns to take
+    // in the right order)
+    fn grow(
+        out: &mut Vec<Coedge>,
+        rest: &[Coedge],
+        used: &mut [bool],
+        b: &Body,
+        budget: &mut usize,
+    ) -> bool {
+        if used.iter().all(|u| *u) {
+            return b.co_end(out.last().expect("one")) == b.co_start(&out[0]);
+        }
+        if *budget == 0 {
+            return false;
+        }
+        *budget -= 1;
+        let last = out.last().expect("one").clone();
+        let end = b.co_end(&last);
+        let mut next: Vec<usize> = (0..rest.len())
+            .filter(|&i| !used[i] && b.co_start(&rest[i]) == end)
+            .collect();
+        next.sort_by_key(|&i| {
+            (
+                (rest[i].edge == last.edge) as usize,
+                (b.co_end(&rest[i]) != end) as usize,
+                i,
+            )
+        });
+        for i in next {
+            used[i] = true;
+            out.push(rest[i].clone());
+            if grow(out, rest, used, b, budget) {
+                return true;
+            }
+            out.pop();
+            used[i] = false;
+        }
+        false
     }
-    (b.co_end(out.last()?) == b.co_start(&out[0])).then_some(out)
+    let mut budget = 10_000;
+    grow(&mut out, &rest, &mut used, b, &mut budget).then_some(out)
 }
 
 /// Shifts each p-curve of a loop by whole periods to start where the one before ended (loops
@@ -2110,6 +2194,9 @@ pub struct BrepRead {
     /// use, depth first, as `TopExp_Explorer` meets them; a degenerate edge at its vertex). The faces
     /// keep the file's order.
     pub edge_order: Vec<P3>,
+    /// The faces in OCCT's exploration order (`Face1` is the first, as OCCT's
+    /// `TopExp::MapShapes` and FreeCAD name them), each by its edges' places in `edge_order`.
+    pub face_edges: Vec<Vec<usize>>,
     /// The degenerate edges' places in `edge_order` (their vertices' points there).
     pub degenerate_order: Vec<usize>,
     /// Edges outside faces (a wire's or a compound's): curve and parameter range.
@@ -2146,6 +2233,8 @@ pub fn read_ordered(bytes: &[u8]) -> R<BrepRead> {
         free_points: Vec::new(),
         warnings: Vec::new(),
         degenerate: Vec::new(),
+        face_order: Vec::new(),
+        seen_faces: std::collections::HashSet::new(),
     };
     let (o, s, l) = f.root;
     b.visit(s, o, &f.locs[l]);
@@ -2177,6 +2266,26 @@ pub fn read_ordered(bytes: &[u8]) -> R<BrepRead> {
         degenerate_order.push(mids.len());
         mids.push(p);
     }
+    // Each face's edges as places in `mids`: a built edge after the degenerate ones made before
+    // it, a degenerate one where it came.
+    let place_of_built = |e: usize| e + b.degenerate.iter().filter(|d| d.0 <= e).count();
+    let face_edges: Vec<Vec<usize>> = b
+        .face_order
+        .iter()
+        .map(|f| {
+            let mut v: Vec<usize> = Vec::new();
+            for x in f {
+                let k = match *x {
+                    EdgeAt::Built(e) => place_of_built(e),
+                    EdgeAt::Degenerate(d) => degenerate_order[d],
+                };
+                if !v.contains(&k) {
+                    v.push(k);
+                }
+            }
+            v
+        })
+        .collect();
     let has_faces = !b.xb.faces.is_empty();
     // Straight from the file when that gives a valid body; else rebuilt.
     let direct = if has_faces && std::env::var_os("CADRS_OCCT_REBUILD").is_none() {
@@ -2278,6 +2387,7 @@ pub fn read_ordered(bytes: &[u8]) -> R<BrepRead> {
     Ok(BrepRead {
         body,
         edge_order: mids,
+        face_edges,
         degenerate_order,
         free_edges,
         wires: b.wires,
@@ -2353,6 +2463,19 @@ mod tests {
         );
         let v = super::super::mass::body_volume(&b);
         assert!((v - 6.0).abs() < 1e-9, "{v}");
+    }
+
+    /// FreeCAD's common of a box and a ball (Part::MultiCommon, part_ops.FCStd): three of the
+    /// box's faces cut round by the ball, the ball's face bounded by B-spline edges, read whole.
+    #[test]
+    fn reads_freecad_box_ball_common() {
+        let (b, w) = read(include_bytes!(
+            "../../tests/data/freecad_box_ball_common.brep"
+        ))
+        .unwrap();
+        assert_eq!(b.solids.len(), 1, "{w:?}");
+        let v = super::super::mass::body_volume(&b);
+        assert!((v - 7167.02).abs() < 1.0, "{v}");
     }
 
     /// A surface of linear extrusion of a line (unbounded: no parameter range of its own) is
@@ -2483,6 +2606,28 @@ Fa
 
 +1 0
 ";
+
+    #[test]
+    fn periodic_spline_of_as_many_poles_as_its_degree() {
+        // FreeCAD's helical sweeps: degree 6, 6 poles round (one knot of multiplicity 6 per
+        // period). It reads, and closes on itself.
+        let poles: Vec<H> = (0..6)
+            .map(|k| {
+                let a = std::f64::consts::TAU * k as f64 / 6.0;
+                hom(&P3::new(10.0 * a.cos(), 10.0 * a.sin(), 0.0), 1.0)
+            })
+            .collect();
+        let s = Spline {
+            degree: 6,
+            poles,
+            knots: vec![0.0, 1.0],
+            mults: vec![6, 6],
+            periodic: true,
+        };
+        let c = spline_curve(&s, 0.0, 1.0).unwrap();
+        let (a, b) = (c.point(c.knots[0]), c.point(*c.knots.last().unwrap()));
+        assert!((a - b).norm() < 1e-9, "{a:?} {b:?}");
+    }
 
     #[test]
     fn edges_with_only_pcurves_get_3d_curves() {

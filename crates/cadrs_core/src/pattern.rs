@@ -31,6 +31,9 @@ pub enum PatternKind {
     Linear,
     Circular,
     Curve,
+    /// Copies where the seed is, scaled ([`PatternFeature::scale`]): FreeCAD's Scaled
+    /// transformation on its own.
+    Scale,
 }
 
 impl PatternKind {
@@ -39,7 +42,67 @@ impl PatternKind {
             PatternKind::Linear => "Linear pattern",
             PatternKind::Circular => "Circular pattern",
             PatternKind::Curve => "Curve pattern",
+            PatternKind::Scale => "Scale pattern",
         }
+    }
+}
+
+/// A pattern's instances scaled, each about its own centre of mass (FreeCAD's Scaled
+/// transformation): the instances, the seed first in grid order (the first direction counting
+/// fastest), fall in `runs` runs of as many each; the seed's run keeps its size, the last is
+/// `factor` times it, the runs between step evenly.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PatternScale {
+    /// The last run's factor, above zero.
+    pub factor: f64,
+    pub expr: String,
+    /// How many runs; 0: each instance a run of its own.
+    #[serde(default)]
+    pub runs: u32,
+    /// What each instance is scaled about.
+    #[serde(default, skip_serializing_if = "ScaleAbout::is_own_centre")]
+    pub about: ScaleAbout,
+}
+
+/// What a scaled instance is scaled about.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub enum ScaleAbout {
+    /// Each of its solids about its own centre of mass.
+    #[default]
+    OwnCentre,
+    /// A point of the model (mm), carried with the instance (FreeCAD scales a whole body about
+    /// its Body's origin).
+    Point([f64; 3]),
+}
+
+impl ScaleAbout {
+    pub fn is_own_centre(&self) -> bool {
+        *self == ScaleAbout::OwnCentre
+    }
+}
+
+impl Default for PatternScale {
+    fn default() -> Self {
+        Self {
+            factor: 2.0,
+            expr: "2".into(),
+            runs: 0,
+            about: ScaleAbout::OwnCentre,
+        }
+    }
+}
+
+impl PatternScale {
+    /// The factor of the instance at `position` (the seed 0) of `total`.
+    pub fn factor_of(&self, position: u32, total: u32) -> f64 {
+        let total = total.max(1);
+        let runs = if self.runs == 0 { total } else { self.runs };
+        if runs <= 1 {
+            return 1.0;
+        }
+        let per = (total / runs).max(1);
+        let run = (position / per).min(runs - 1);
+        1.0 + (self.factor - 1.0) * f64::from(run) / f64::from(runs - 1)
     }
 }
 
@@ -164,6 +227,10 @@ pub struct PatternFeature {
     pub merge_all: bool,
     #[serde(default)]
     pub merge_scope: Vec<PartId>,
+    /// Feature or part pattern: the instances scaled, each about its own centre of mass
+    /// (FreeCAD's Scaled transformation); none for copies of the seed's size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<PatternScale>,
 }
 
 fn full_turn() -> f64 {
@@ -201,6 +268,7 @@ impl Default for PatternFeature {
             op: BooleanOp::New,
             merge_all: false,
             merge_scope: Vec::new(),
+            scale: None,
         }
     }
 }
@@ -217,6 +285,10 @@ impl PatternFeature {
         }
         if kind == PatternKind::Curve {
             p.first.count = 4;
+        }
+        if kind == PatternKind::Scale {
+            p.pattern_type = PatternType::Feature;
+            p.scale = Some(PatternScale::default());
         }
         p
     }
@@ -251,11 +323,27 @@ impl PatternFeature {
                 if self.axis.is_none() {
                     return Some("Select an axis of pattern");
                 }
+                if self.second_on && self.second.direction.is_none() {
+                    return Some("Select a second direction");
+                }
             }
             PatternKind::Curve => {
                 if self.path.is_empty() {
                     return Some("Select a path to pattern along");
                 }
+            }
+            PatternKind::Scale => {
+                if self.scale.is_none() {
+                    return Some("Give the scale of the last instance");
+                }
+            }
+        }
+        if let Some(k) = &self.scale {
+            if self.pattern_type == PatternType::Face {
+                return Some("A face pattern doesn't scale its instances");
+            }
+            if !(k.factor > 0.0 && k.factor.is_finite()) {
+                return Some("The scale must be greater than zero");
             }
         }
         if self.first.count < 1 || (self.second_on && self.second.count < 1) {
@@ -280,11 +368,12 @@ impl PatternFeature {
             (0..n).map(|i| f64::from(i) - f64::from(shift)).collect()
         };
         let a = axis_offsets(&self.first);
-        let b = if self.kind == PatternKind::Linear && self.second_on {
-            axis_offsets(&self.second)
-        } else {
-            vec![0.0]
-        };
+        let b =
+            if matches!(self.kind, PatternKind::Linear | PatternKind::Circular) && self.second_on {
+                axis_offsets(&self.second)
+            } else {
+                vec![0.0]
+            };
         let mut seed = Vec::new();
         let mut out = Vec::new();
         for (j, y) in b.iter().enumerate() {
@@ -299,6 +388,19 @@ impl PatternFeature {
         }
         seed.extend(out);
         seed
+    }
+
+    /// The scale of each instance of [`Self::grid`] (in its order), 1 when it isn't scaled.
+    pub fn scales(&self) -> Vec<f64> {
+        let grid = self.grid();
+        let Some(k) = &self.scale else {
+            return vec![1.0; grid.len()];
+        };
+        let width = self.first.count.max(1);
+        let total = grid.len() as u32;
+        grid.iter()
+            .map(|([i, j], _)| k.factor_of(j * width + i, total))
+            .collect()
     }
 
     /// The step of a circular pattern (degrees): with Equal spacing the angle is shared out
@@ -365,6 +467,11 @@ pub struct MirrorFeature {
     /// the other side from their mirrored sketches, instead of their material copied.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reapply: bool,
+    /// The image scaled about its own centre of mass by the scale's factor (FreeCAD's Scaled
+    /// transformation after a Mirrored one; its runs unused); none for an image of the seed's
+    /// size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<PatternScale>,
 }
 
 impl MirrorFeature {
@@ -383,6 +490,19 @@ impl MirrorFeature {
                 PatternType::Feature => "Select features to mirror",
                 PatternType::Face => "Select faces to mirror",
             });
+        }
+        if let Some(k) = &self.scale {
+            if self.mirror_type == PatternType::Face {
+                return Some("A face mirror doesn't scale its image");
+            }
+            if !(k.factor > 0.0 && k.factor.is_finite()) {
+                return Some("The scale must be greater than zero");
+            }
+            if self.reapply {
+                return Some(
+                    "A scaled mirror copies what the features made: turn off Reapply features",
+                );
+            }
         }
         self.plane.is_none().then_some("Select a mirror plane")
     }

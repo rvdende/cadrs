@@ -657,6 +657,17 @@ pub(crate) fn body(
                     None,
                 );
             }
+            if x.helix_type != HelixType::CylinderCone {
+                number(
+                    b,
+                    t,
+                    "helix-taper",
+                    &tr("model-helix-taper"),
+                    Role::HelixTaper,
+                    &x.taper_expr,
+                    None,
+                );
+            }
             number(
                 b,
                 t,
@@ -783,6 +794,13 @@ pub(crate) fn number_text(kind: &FeatureKind, role: Role) -> Option<String> {
         (FeatureKind::Helix(x), Role::HelixHeight) => x.height_expr.clone(),
         (FeatureKind::Helix(x), Role::HelixRadius) => x.radius_expr.clone(),
         (FeatureKind::Helix(x), Role::HelixStartAngle) => x.start_angle_expr.clone(),
+        (FeatureKind::Helix(x), Role::HelixTaper) => {
+            if x.taper_expr.is_empty() {
+                format!("{} deg", x.taper)
+            } else {
+                x.taper_expr.clone()
+            }
+        }
         (k, r) => return crate::direct_edit_ui::number_text(k, r),
     })
 }
@@ -882,8 +900,10 @@ pub(crate) fn checkbox(k: &mut FeatureKind, name: &str, on: bool) -> Option<&'st
 
 /// Numbers that may be zero or of any sign (the second thickness may be 0; the start angle).
 pub(crate) fn is_signed(role: Role) -> bool {
-    matches!(role, Role::ThickenThickness2 | Role::HelixStartAngle)
-        || crate::direct_edit_ui::is_signed(role)
+    matches!(
+        role,
+        Role::ThickenThickness2 | Role::HelixStartAngle | Role::HelixTaper
+    ) || crate::direct_edit_ui::is_signed(role)
 }
 
 /// The revolutions: a plain number greater than zero.
@@ -892,7 +912,7 @@ pub(crate) fn is_plain(role: Role) -> bool {
 }
 
 pub(crate) fn is_angle(role: Role) -> bool {
-    role == Role::HelixStartAngle
+    matches!(role, Role::HelixStartAngle | Role::HelixTaper)
 }
 
 pub(crate) fn number_label(role: Role) -> Option<&'static str> {
@@ -904,6 +924,7 @@ pub(crate) fn number_label(role: Role) -> Option<&'static str> {
         Role::HelixHeight => "Height",
         Role::HelixRadius => "Radius",
         Role::HelixStartAngle => "Start angle",
+        Role::HelixTaper => "Taper",
         r => return crate::direct_edit_ui::number_label(r),
     })
 }
@@ -925,6 +946,7 @@ pub(crate) fn set_number(k: &mut FeatureKind, role: Role, v: f64, expr: String) 
         (FeatureKind::Helix(x), Role::HelixStartAngle) => {
             (&mut x.start_angle, &mut x.start_angle_expr)
         }
+        (FeatureKind::Helix(x), Role::HelixTaper) => (&mut x.taper, &mut x.taper_expr),
         (k, r) => return crate::direct_edit_ui::set_number(k, r, v, expr),
     };
     *value = v;

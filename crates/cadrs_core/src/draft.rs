@@ -93,6 +93,25 @@ impl DraftFeature {
     }
 }
 
+/// How an extrude's Draft leans its sides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum DraftStyle {
+    /// Each side face drafted by the angle against the extrude's direction, about the start
+    /// plane (Onshape's).
+    #[default]
+    Faces,
+    /// The profile grown (shrunk, leaning in) in its own plane by the depth times the angle's
+    /// tangent at the far end, the sides ruled between (FreeCAD's taper: a pad along a
+    /// direction off the sketch's normal keeps its section's shape). Blind ends only.
+    InPlane,
+}
+
+impl DraftStyle {
+    pub fn is_faces(&self) -> bool {
+        *self == DraftStyle::Faces
+    }
+}
+
 /// The extrude's Draft option (PS4.9): an angle and its flip.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExtrudeDraft {
@@ -102,6 +121,8 @@ pub struct ExtrudeDraft {
     /// Opposite direction: the sides lean out instead of in.
     #[serde(default)]
     pub flip: bool,
+    #[serde(default, skip_serializing_if = "DraftStyle::is_faces")]
+    pub style: DraftStyle,
 }
 
 /// The draft of an extrude's second end (Second end position).
@@ -129,6 +150,7 @@ impl Default for ExtrudeDraft {
             angle: 3.0,
             expr: "3 deg".into(),
             flip: false,
+            style: DraftStyle::Faces,
         }
     }
 }

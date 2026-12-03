@@ -30,10 +30,17 @@ pub fn is_part(path: &std::path::Path) -> bool {
     }) || is_cadir_part(path)
 }
 
-/// Whether `path` is a Fusion or FreeCAD part, whose history comes through CADIR.
+/// Whether `path` is a Fusion or FreeCAD part, whose history cadrs imports (FreeCAD's through
+/// `cadrs_freecad`, Fusion's through CADIR).
 pub fn is_cadir_part(path: &std::path::Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("f3d") || e.eq_ignore_ascii_case("fcstd"))
+}
+
+/// Whether `path` is a FreeCAD document.
+pub fn is_freecad(path: &std::path::Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("fcstd"))
 }
 
 /// Whether `path` is a SolidWorks assembly.
@@ -85,6 +92,7 @@ pub fn import_document(world: &mut World, path: &std::path::Path) {
     let name = file_name.clone();
     let assembly = is_assembly(path);
     let cadir = is_cadir_part(path);
+    let freecad = is_freecad(path);
     let dir = path
         .parent()
         .map(std::path::Path::to_path_buf)
@@ -96,7 +104,16 @@ pub fn import_document(world: &mut World, path: &std::path::Path) {
             doc: i.doc,
             meta: i.meta,
         };
-        let out = if cadir {
+        let out = if freecad {
+            // (the files its links point to, beside it)
+            let linked = |rel: &str| cadrs_fs::read(dir.join(rel)).ok();
+            cadrs_freecad::import_with(&name, &bytes, &linked).map(|i| Done {
+                report: i.report.text(),
+                matches: i.report.matches(),
+                doc: i.doc,
+                meta: cadrs_core::library::DocumentMeta::new(&user, now),
+            })
+        } else if cadir {
             cadrs_cadir::import(&name, &bytes).map(|i| Done {
                 report: i.report.text(),
                 matches: i.report.matches(),

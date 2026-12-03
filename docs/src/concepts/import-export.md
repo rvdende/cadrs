@@ -22,6 +22,7 @@ document. A single tab can be exported as a `.cadrs` file too, from a part's **E
 | STL | parts made from the mesh, one per connected piece |
 | SVG, EPS, PDF, DXF, DWG | sketch curves, dropped on a Part Studio or an open sketch |
 | PNG, JPEG, GIF | a picture in a Part Studio, to trace |
+| FreeCAD (`.FCStd`) | a new document with the whole design history (see below) |
 
 Where it goes depends on where you bring it in:
 
@@ -38,6 +39,22 @@ Where it goes depends on where you bring it in:
 For a STEP assembly, the import asks whether to put every part where the file places it in one
 Part Studio, or to keep the assembly structure: each distinct part once, and an Assembly tab with
 an instance at each place. Files from programs where Y points up can be turned so that Z is up.
+
+### FreeCAD documents
+
+A FreeCAD document opened on the documents page becomes a cadrs document with its history:
+one Part Studio holding every sketch (geometry, constraints and dimensions), every PartDesign
+body's features and every Part workbench object as the cadrs feature that does the same.
+Spreadsheet aliases and VarSet properties become variables at the top of the feature list, and
+the expressions that used them name the variables, so changing a value changes the design as it
+did in FreeCAD.
+
+Each feature is checked against the shape FreeCAD saved for it. Where a feature can't be
+translated, or what it builds differs from FreeCAD's, FreeCAD's shape stands in for it, named
+as the feature was and showing *error importing freecad* with the reason, so the features after
+it still build. The translation, when there is one, is kept beside it, suppressed, to finish by
+hand. Objects FreeCAD hides are left out of the result. The import report lists what became of
+each object.
 
 ## Exporting parts
 

@@ -291,6 +291,79 @@ pub fn read_obj(text: &str) -> Vec<[Point3<f64>; 3]> {
     out
 }
 
+/// The elements of an OpenCASCADE BRep text file as OCCT indexes them (`TopExp::MapShapes`: each
+/// shape and location once, in the order of first use, depth first), which is how other programs
+/// name them: FreeCAD's `Edge12` is `edges[11]`, its `Face3` is `faces[2]`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OcctElements {
+    /// Each edge's middle point (a degenerate edge's: its vertex), in the file's coordinates.
+    pub edges: Vec<[f64; 3]>,
+    /// Each face's edges, as indices into `edges`.
+    pub faces: Vec<Vec<usize>>,
+    /// What could not be read; the elements read are still in order up to there.
+    pub warnings: Vec<String>,
+}
+
+/// Reads the OCCT-indexed edges and faces of an OpenCASCADE BRep text file ([`OcctElements`]).
+pub fn occt_elements(bytes: &[u8]) -> std::result::Result<OcctElements, String> {
+    let r = crate::native::brep_occt::read_ordered(bytes)?;
+    Ok(OcctElements {
+        edges: r.edge_order.iter().map(|p| [p.x, p.y, p.z]).collect(),
+        faces: r.face_edges,
+        warnings: r.warnings,
+    })
+}
+
+/// An edge outside faces in an OpenCASCADE BRep text file ([`occt_free_curves`]), in the
+/// file's coordinates.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FreeCurve {
+    /// A segment from the first point to the second.
+    Line([f64; 3], [f64; 3]),
+    /// A circular arc (or whole circle) about `center` in the plane of the unit vectors `x` and
+    /// `y`, from angle `t0` to `t1` (radians, from `x` towards `y`).
+    Arc {
+        /// Its centre.
+        center: [f64; 3],
+        /// Where angle 0 points.
+        x: [f64; 3],
+        /// Where angle 90° points.
+        y: [f64; 3],
+        /// Its radius.
+        radius: f64,
+        /// Where it starts (radians).
+        t0: f64,
+        /// Where it ends (radians).
+        t1: f64,
+    },
+    /// Any other curve, as a B-spline over the edge's range.
+    Spline(crate::Bspline3),
+}
+
+/// The edges outside faces of an OpenCASCADE BRep text file (a wire's, a compound's loose
+/// edges), in the file's order.
+pub fn occt_free_curves(bytes: &[u8]) -> std::result::Result<Vec<FreeCurve>, String> {
+    use crate::native::curve::Curve;
+    let r = crate::native::brep_occt::read_ordered(bytes)?;
+    let a3 = |p: nalgebra::Point3<f64>| [p.x, p.y, p.z];
+    let v3 = |v: nalgebra::Vector3<f64>| [v.x, v.y, v.z];
+    Ok(r.free_edges
+        .iter()
+        .map(|(c, t0, t1)| match c {
+            Curve::Line { .. } => FreeCurve::Line(a3(c.point(*t0)), a3(c.point(*t1))),
+            Curve::Circle { c: o, x, y, r } => FreeCurve::Arc {
+                center: a3(*o),
+                x: v3(*x),
+                y: v3(*y),
+                radius: *r,
+                t0: *t0,
+                t1: *t1,
+            },
+            _ => FreeCurve::Spline(c.to_nurbs(*t0, *t1).to_bspline()),
+        })
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

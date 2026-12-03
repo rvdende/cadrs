@@ -1,0 +1,520 @@
+{
+ "format": "mitcad-freecad-dump",
+ "version": 4,
+ "freecad": "1.1.4",
+ "program_version": "1.1R20260928 (Git shallow)",
+ "file": "part_fillet_variable.FCStd",
+ "label": "part_fillet_variable",
+ "properties": {
+  "Comment": "",
+  "Company": "",
+  "CreatedBy": "",
+  "CreationDate": "2026-12-02T21:35:09+02:00",
+  "Id": "",
+  "Label": "part_fillet_variable",
+  "LastModifiedBy": "",
+  "LastModifiedDate": "2026-12-02T21:35:10+02:00",
+  "License": "All rights reserved",
+  "LicenseURL": "https://en.wikipedia.org/wiki/All_rights_reserved",
+  "ShowHidden": false,
+  "TipName": "",
+  "Uid": "f9059e18-7aef-4cc9-ae6c-8900bad444f0",
+  "UnitSystem": "Standard (mm, kg, s, \u00b0)",
+  "UseHasher": true
+ },
+ "objects": [
+  {
+   "name": "Dims",
+   "label": "Dims",
+   "type": "Spreadsheet::Sheet",
+   "id": 2366,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "VariedBox"
+   ],
+   "out_list": [],
+   "visible": true,
+   "cells": [
+    {
+     "address": "B1",
+     "content": "=40 mm",
+     "alias": "BoxLength",
+     "value": {
+      "value": 40.0,
+      "length": 1,
+      "angle": 0,
+      "other": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "VariedBox",
+   "label": "VariedBox",
+   "type": "Part::Box",
+   "id": 2367,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Varied",
+    "Varied"
+   ],
+   "out_list": [
+    "Dims",
+    "Dims"
+   ],
+   "visible": false,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "AttacherEngine": {
+     "value": "Engine 3D",
+     "index": 0,
+     "values": [
+      "Engine 3D",
+      "Engine Plane",
+      "Engine Line",
+      "Engine Point"
+     ]
+    },
+    "MapMode": {
+     "value": "Deactivated",
+     "index": 0,
+     "values": [
+      "Deactivated",
+      "Translate",
+      "ObjectXY",
+      "ObjectXZ",
+      "ObjectYZ",
+      "FlatFace",
+      "TangentPlane",
+      "NormalToEdge",
+      "FrenetNB",
+      "FrenetTN",
+      "FrenetTB",
+      "Concentric",
+      "SectionOfRevolution",
+      "ThreePointsPlane",
+      "ThreePointsNormal",
+      "Folding",
+      "ObjectX",
+      "ObjectY",
+      "ObjectZ",
+      "AxisOfCurvature",
+      "Directrix1",
+      "Directrix2",
+      "Asymptote1",
+      "Asymptote2",
+      "Tangent",
+      "Normal",
+      "Binormal",
+      "TangentU",
+      "TangentV",
+      "TwoPointLine",
+      "IntersectionLine",
+      "ProximityLine",
+      "ObjectOrigin",
+      "Focus1",
+      "Focus2",
+      "OnEdge",
+      "CenterOfCurvature",
+      "CenterOfMass",
+      "IntersectionPoint",
+      "Vertex",
+      "ProximityPoint1",
+      "ProximityPoint2",
+      "AxisOfInertia1",
+      "AxisOfInertia2",
+      "AxisOfInertia3",
+      "InertialCS",
+      "FaceNormal",
+      "OZX",
+      "OZY",
+      "OXY",
+      "OXZ",
+      "OYZ",
+      "OYX",
+      "ParallelPlane",
+      "MidPoint"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "volume": 7999.999999999998,
+    "area": 2799.9999999999995,
+    "length": 280.0,
+    "solids": 1,
+    "shells": 1,
+    "faces": 6,
+    "edges": 12,
+    "vertexes": 8,
+    "bound_box": [
+     0.0,
+     0.0,
+     0.0,
+     40.0,
+     20.0,
+     10.0
+    ],
+    "center": [
+     20.0,
+     10.0,
+     5.0
+    ],
+    "center_by": "volume",
+    "world_center": [
+     20.0,
+     10.0,
+     5.0
+    ],
+    "mesh_area": 2800.0,
+    "mesh_volume": 8000.0,
+    "source": "stored"
+   },
+   "expressions": [
+    {
+     "path": "Length",
+     "expression": "Dims.BoxLength",
+     "value": {
+      "value": 40.0,
+      "length": 1,
+      "angle": 0,
+      "other": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "Varied",
+   "label": "Varied",
+   "type": "Part::Fillet",
+   "id": 2368,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [],
+   "out_list": [
+    "VariedBox",
+    "VariedBox"
+   ],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Compound",
+    "valid": true,
+    "volume": 7882.294333220234,
+    "area": 2686.4466050407914,
+    "length": 394.8012965849845,
+    "solids": 1,
+    "shells": 1,
+    "faces": 9,
+    "edges": 21,
+    "vertexes": 14,
+    "bound_box": [
+     -2.4479999999999964,
+     -4.440892098500626e-16,
+     -4.440892098500626e-16,
+     42.44800000000001,
+     20.000000000000007,
+     10.000000000000004
+    ],
+    "center": [
+     19.994943778349075,
+     10.0326270828081,
+     4.972658296034031
+    ],
+    "center_by": "volume",
+    "world_center": [
+     19.994943778349075,
+     10.0326270828081,
+     4.972658296034031
+    ],
+    "mesh_area": 2686.24169921875,
+    "mesh_volume": 7881.306640625,
+    "source": "stored"
+   },
+   "restored_differs": true
+  },
+  {
+   "name": "SlantedBox",
+   "label": "SlantedBox",
+   "type": "Part::Box",
+   "id": 2369,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [
+    "Slanted",
+    "Slanted"
+   ],
+   "out_list": [],
+   "visible": false,
+   "placement": {
+    "position": [
+     60.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     60.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "enums": {
+    "AttacherEngine": {
+     "value": "Engine 3D",
+     "index": 0,
+     "values": [
+      "Engine 3D",
+      "Engine Plane",
+      "Engine Line",
+      "Engine Point"
+     ]
+    },
+    "MapMode": {
+     "value": "Deactivated",
+     "index": 0,
+     "values": [
+      "Deactivated",
+      "Translate",
+      "ObjectXY",
+      "ObjectXZ",
+      "ObjectYZ",
+      "FlatFace",
+      "TangentPlane",
+      "NormalToEdge",
+      "FrenetNB",
+      "FrenetTN",
+      "FrenetTB",
+      "Concentric",
+      "SectionOfRevolution",
+      "ThreePointsPlane",
+      "ThreePointsNormal",
+      "Folding",
+      "ObjectX",
+      "ObjectY",
+      "ObjectZ",
+      "AxisOfCurvature",
+      "Directrix1",
+      "Directrix2",
+      "Asymptote1",
+      "Asymptote2",
+      "Tangent",
+      "Normal",
+      "Binormal",
+      "TangentU",
+      "TangentV",
+      "TwoPointLine",
+      "IntersectionLine",
+      "ProximityLine",
+      "ObjectOrigin",
+      "Focus1",
+      "Focus2",
+      "OnEdge",
+      "CenterOfCurvature",
+      "CenterOfMass",
+      "IntersectionPoint",
+      "Vertex",
+      "ProximityPoint1",
+      "ProximityPoint2",
+      "AxisOfInertia1",
+      "AxisOfInertia2",
+      "AxisOfInertia3",
+      "InertialCS",
+      "FaceNormal",
+      "OZX",
+      "OZY",
+      "OXY",
+      "OXZ",
+      "OYZ",
+      "OYX",
+      "ParallelPlane",
+      "MidPoint"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "volume": 6000.0,
+    "area": 2200.0,
+    "length": 240.0,
+    "solids": 1,
+    "shells": 1,
+    "faces": 6,
+    "edges": 12,
+    "vertexes": 8,
+    "bound_box": [
+     60.0,
+     0.0,
+     0.0,
+     90.0,
+     20.0,
+     10.0
+    ],
+    "center": [
+     75.0,
+     10.0,
+     5.0
+    ],
+    "center_by": "volume",
+    "world_center": [
+     75.0,
+     10.0,
+     5.0
+    ],
+    "mesh_area": 2200.0,
+    "mesh_volume": 6000.0,
+    "source": "stored"
+   }
+  },
+  {
+   "name": "Slanted",
+   "label": "Slanted",
+   "type": "Part::Chamfer",
+   "id": 2370,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [],
+   "out_list": [
+    "SlantedBox",
+    "SlantedBox"
+   ],
+   "visible": true,
+   "placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "global_placement": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "shape": {
+    "null": false,
+    "type": "Compound",
+    "valid": true,
+    "volume": 5962.5,
+    "area": 2173.2774721070173,
+    "length": 268.3851648071345,
+    "solids": 1,
+    "shells": 1,
+    "faces": 7,
+    "edges": 15,
+    "vertexes": 10,
+    "bound_box": [
+     60.0,
+     -4.440892098500626e-16,
+     0.0,
+     90.0,
+     20.0,
+     10.0
+    ],
+    "center": [
+     75.0,
+     10.057651991614252,
+     4.970649895178197
+    ],
+    "center_by": "volume",
+    "world_center": [
+     75.0,
+     10.057651991614252,
+     4.970649895178197
+    ],
+    "mesh_area": 2173.27734375,
+    "mesh_volume": 5962.5,
+    "source": "stored"
+   }
+  }
+ ]
+}

@@ -1,0 +1,34 @@
+[package]
+name = "cadrs_freecad"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Imports FreeCAD documents (.FCStd) as editable cadrs documents, with their full design history"
+
+[[bin]]
+name = "cadrs-freecad"
+path = "src/main.rs"
+
+[dependencies]
+cadrs_core.workspace = true
+cadrs_sketch.workspace = true
+# OCCT element order of FreeCAD's stored shapes (Edge12, Face3), to name the edges and faces
+# features pick.
+cadrs_kernel.workspace = true
+nalgebra.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# The reader (src/reader, from MitCad's mitcad-freecad): Document.xml and GuiDocument.xml, with
+# DTDs (and so entity expansion) refused; its zip reader's deflate and zstd.
+roxmltree = "0.20.0"
+miniz_oxide = { version = "0.8.9", default-features = false, features = ["with-alloc"] }
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
+
+[[test]]
+name = "reader"
+path = "tests/reader/read/main.rs"
+
+[[test]]
+name = "corpus"
+path = "tests/corpus.rs"

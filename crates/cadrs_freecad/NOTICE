@@ -1,0 +1,37 @@
+cadrs_freecad includes code from MitCad (https://github.com/mitcad/Mitcad), MIT licensed:
+
+- src/reader/ (all files): MitCad's `core/freecad` (mitcad-freecad), the FreeCAD document
+  reader, with its zip reader (`core/zip`, as src/reader/zip.rs) and vector helpers
+  (`core/vec3`, as src/reader/vec3.rs and src/reader/vec3/vec2.rs). Paths were changed to
+  live in this crate; the code is otherwise as MitCad wrote it.
+- data/enums.json: the enumeration tables of each FreeCAD version, from the same crate.
+- tests/reader/: the reader's tests and their data.
+- tools/freecad/ (in the repository's root): the FreeCAD model scripts and dumper
+  (`tools/freecad-export`), which build the corpus with a real FreeCAD. make_corpus.sh is
+  cadrs's own.
+
+The translation of FreeCAD's features into cadrs's (src/*.rs outside src/reader) is cadrs's
+own; MitCad's `core/import-fcstd` and its notes (docs/freecad.md) were read as a description of
+FreeCAD's documents. MitCad states that its reader was learnt from FreeCAD's documentation and
+from files saved by FreeCAD, with no FreeCAD code used; no FreeCAD code is used here either.
+
+MitCad's license (LICENSE-MITCAD in this folder):
+
+MIT License
+
+Copyright (c) 2026 MitCad contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge, publish, distribute,
+sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or
+substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
+OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

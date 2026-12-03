@@ -153,7 +153,14 @@ pub fn import_document(raw: &RawDocument, user: &str, options: &Options) -> Impo
                     er.imported = true;
                 }
             }
-            "BILLOFMATERIALS" | "VARIABLESTUDIO" => {
+            "VARIABLESTUDIO" => match variable_studio(&mut s, id, &raw.id, el, &elements) {
+                Ok(notes) => {
+                    er.imported = true;
+                    er.notes.extend(notes);
+                }
+                Err(e) => er.notes.push(format!("cannot add the tab: {e}")),
+            },
+            "BILLOFMATERIALS" => {
                 reports.push(None);
                 continue;
             }
@@ -406,6 +413,108 @@ fn timestamp(s: Option<&str>) -> Option<i64> {
 pub struct Var {
     kind: String,
     expr: String,
+}
+
+/// An Onshape Variable Studio, as a cadrs Variable Studio tab: the Part Studios name its
+/// variables, and follow them. Rows it has from another Variable Studio (Insert Variable
+/// Studio) come as rows of its own, unless a studio of the document defines them.
+fn variable_studio(
+    s: &mut DocStudio,
+    id: ElementId,
+    doc_id: &str,
+    el: &RawElement,
+    elements: &[RawElement],
+) -> Result<Vec<String>, CommandError> {
+    use cadrs_core::variable_studio::{SetVariableStudio, StudioVariable, VariableStudio};
+    s.run(&AddElement {
+        id,
+        kind: NewElementKind::VariableStudio,
+        name: Some(el.name.clone()),
+        after: None,
+    })?;
+    let sets = |el: &RawElement| -> Vec<Value> {
+        read_json(&el.dir.join("variables.json"))
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default()
+    };
+    // The names the document's studios define themselves.
+    let own: Vec<String> = elements
+        .iter()
+        .filter(|e| e.kind == "VARIABLESTUDIO")
+        .flat_map(&sets)
+        .filter(|set| set["variableStudioReference"].is_null())
+        .flat_map(|set| set["variables"].as_array().cloned().unwrap_or_default())
+        .filter_map(|v| v["name"].as_str().map(String::from))
+        .collect();
+    let mut notes = Vec::new();
+    let mut vars: HashMap<String, Var> = HashMap::new();
+    let mut env: Vec<(String, VarValue)> = Vec::new();
+    let mut rows = Vec::new();
+    for set in sets(el) {
+        let inserted = !set["variableStudioReference"].is_null();
+        for var in set["variables"].as_array().into_iter().flatten() {
+            let (Some(name), Some(expr)) = (var["name"].as_str(), var["expression"].as_str())
+            else {
+                continue;
+            };
+            let kind = var["type"].as_str().unwrap_or("ANY");
+            vars.insert(
+                name.to_string(),
+                Var {
+                    kind: kind.to_string(),
+                    expr: expr.to_string(),
+                },
+            );
+            if inserted && own.iter().any(|n| n == name) {
+                continue;
+            }
+            let table: HashMap<String, String> = vars
+                .iter()
+                .map(|(k, v)| (k.clone(), v.expr.clone()))
+                .collect();
+            let (var_type, q) = match kind {
+                "LENGTH" => (VariableType::Length, Quantity::Length),
+                "ANGLE" => (VariableType::Angle, Quantity::Angle),
+                "NUMBER" => (VariableType::Number, Quantity::Count),
+                _ => (
+                    VariableType::Any,
+                    match crate::expr::eval(expr, &table) {
+                        Ok(x) if x.angle => Quantity::Angle,
+                        Ok(x) if x.len == 1 => Quantity::Length,
+                        _ => Quantity::Count,
+                    },
+                ),
+            };
+            let Some(value) = eval_expr(expr, q, &vars) else {
+                notes.push(format!("#{name}: cannot evaluate {expr:?}"));
+                continue;
+            };
+            let x = VariableFeature {
+                name: name.to_string(),
+                var_type,
+                expr: keep_expr(expr, q, value, &env),
+                value,
+                kind: VariableKind::of(q),
+                description: var["description"].as_str().unwrap_or_default().to_string(),
+            };
+            if let Some(problem) = x.problem() {
+                notes.push(format!("#{name}: {problem}"));
+                continue;
+            }
+            env.push((name.to_string(), VarValue { value, quantity: q }));
+            rows.push(StudioVariable {
+                id: uuid::Uuid::from_u128(stable_u128(&[doc_id, &el.id, name])),
+                var: x,
+            });
+        }
+    }
+    let studio = VariableStudio {
+        variables: rows,
+        ..Default::default()
+    };
+    let set = SetVariableStudio::new(s.document(), id, studio, "Variable Studio");
+    s.run(&set)?;
+    Ok(notes)
 }
 
 /// The document's Variable Studio variables.
@@ -726,7 +835,12 @@ impl<'a> PartStudio<'a> {
             .s
             .doc
             .element(self.el)
-            .map(|e| e.features()[..e.rollback_index()].to_vec())
+            .map(|e| {
+                // (With the Variable Studios' variables it names, as the app builds it.)
+                let mut feats = e.studio_features();
+                feats.extend_from_slice(&e.features()[..e.rollback_index()]);
+                feats
+            })
             .unwrap_or_default();
         let fresh = matches!(&self.built, Some((f, _)) if *f == feats);
         if !fresh {
@@ -1110,6 +1224,14 @@ impl<'a> PartStudio<'a> {
                 eprintln!("SIDES left {l} right {rt} of {}", sides.len());
             }
         }
+        // Only model edges around it (none of the sketch's own curves): the region those
+        // edges' imprint bounds by itself.
+        if entries > 0
+            && direct.is_empty()
+            && let Some(r) = refs::region_of_imprint_alone(sid, g, &curves)
+        {
+            return Some(vec![r]);
+        }
         if !ends.is_empty()
             && let Some(r) = refs::region_by_piece_ends(sid, g, &sides, &ends)
         {
@@ -1120,6 +1242,14 @@ impl<'a> PartStudio<'a> {
         let pieces = refs::pieces_bounded_by(sid, g, &direct);
         if pieces.len() > 1 {
             return Some(pieces);
+        }
+        // Every edge named is a sketch curve, and together they close a region the sketch's
+        // other curves now cut in pieces: all of them.
+        if entries == direct.len() {
+            let pieces = refs::pieces_of_split_region(sid, g, &direct);
+            if pieces.len() > 1 {
+                return Some(pieces);
+            }
         }
         let r = refs::region_with_sides(sid, g, &curves, &direct, &sides, entries);
         if std::env::var_os("CADRS_ONSHAPE_DEBUG_REGIONS").is_some() {
@@ -1298,6 +1428,21 @@ impl<'a> PartStudio<'a> {
                     Ok(())
                 }
             };
+            // Debugging: the parts after each feature that makes or changes any.
+            if std::env::var_os("CADRS_ONSHAPE_DEBUG_AFTER").is_some()
+                && !matches!(kind.as_str(), "newSketch" | "assignVariable")
+            {
+                eprintln!("AFTER {name_}", name_ = f["name"]);
+                for p in self.parts() {
+                    eprintln!(
+                        "   part {:?} {:?} {:.1} {:?}",
+                        p.kind,
+                        p.id.index,
+                        p.mass.as_ref().map_or(0.0, |m| m.volume),
+                        p.solid.bounds()
+                    );
+                }
+            }
             if let Err(e) = result {
                 fr.outcome = Outcome::Skipped;
                 fr.notes.push(e.to_string());
@@ -1873,7 +2018,11 @@ impl<'a> PartStudio<'a> {
                     let rs = self.region_of(q);
                     if !rs.is_empty() {
                         for r in rs {
-                            if !x.regions.iter().any(|x| x.key() == r.key()) {
+                            if !x
+                                .regions
+                                .iter()
+                                .any(|x| x.key() == r.key() && x.seed == r.seed)
+                            {
                                 x.regions.push(r);
                             }
                         }
@@ -1889,7 +2038,11 @@ impl<'a> PartStudio<'a> {
                                 }
                             }
                             FaceOrRegion::Region(r) => {
-                                if !x.regions.iter().any(|x| x.key() == r.key()) {
+                                if !x
+                                    .regions
+                                    .iter()
+                                    .any(|x| x.key() == r.key() && x.seed == r.seed)
+                                {
                                     x.regions.push(r);
                                 }
                             }
@@ -2067,6 +2220,7 @@ impl<'a> PartStudio<'a> {
                 angle: a.abs(),
                 expr: format!("{} deg", a.abs()),
                 flip: flag(pull) == (a < 0.0),
+                ..Default::default()
             })
         };
         let draft = draft_of("hasDraft", "draftAngle", "draftPullDirection");

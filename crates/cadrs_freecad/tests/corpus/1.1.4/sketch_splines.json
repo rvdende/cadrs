@@ -1,0 +1,1446 @@
+{
+ "format": "mitcad-freecad-dump",
+ "version": 4,
+ "freecad": "1.1.4",
+ "program_version": "1.1R20260928 (Git shallow)",
+ "file": "sketch_splines.FCStd",
+ "label": "sketch_splines",
+ "properties": {
+  "Comment": "",
+  "Company": "",
+  "CreatedBy": "",
+  "CreationDate": "2026-12-02T21:36:31+02:00",
+  "Id": "",
+  "Label": "sketch_splines",
+  "LastModifiedBy": "",
+  "LastModifiedDate": "2026-12-02T21:36:31+02:00",
+  "License": "All rights reserved",
+  "LicenseURL": "https://en.wikipedia.org/wiki/All_rights_reserved",
+  "ShowHidden": false,
+  "TipName": "",
+  "Uid": "558c7aa3-d45f-4f28-b649-e73437ea4d25",
+  "UnitSystem": "Standard (mm, kg, s, \u00b0)",
+  "UseHasher": true
+ },
+ "objects": [
+  {
+   "name": "Splines",
+   "label": "Splines",
+   "type": "Sketcher::SketchObject",
+   "id": 4839,
+   "state": [
+    "Up-to-date"
+   ],
+   "in_list": [],
+   "out_list": [],
+   "visible": true,
+   "placement": {
+    "position": [
+     10.0,
+     20.0,
+     30.0
+    ],
+    "rotation": [
+     0.19746542181734925,
+     0.19746542181734925,
+     0.19746542181734925,
+     0.9396926207859084
+    ]
+   },
+   "global_placement": {
+    "position": [
+     10.0,
+     20.0,
+     30.0
+    ],
+    "rotation": [
+     0.19746542181734925,
+     0.19746542181734925,
+     0.19746542181734925,
+     0.9396926207859084
+    ]
+   },
+   "enums": {
+    "AttacherEngine": {
+     "value": "Engine Plane",
+     "index": 1,
+     "values": [
+      "Engine 3D",
+      "Engine Plane",
+      "Engine Line",
+      "Engine Point"
+     ]
+    },
+    "MapMode": {
+     "value": "Deactivated",
+     "index": 0,
+     "values": [
+      "Deactivated",
+      "Translate",
+      "ObjectXY",
+      "ObjectXZ",
+      "ObjectYZ",
+      "FlatFace",
+      "TangentPlane",
+      "NormalToEdge",
+      "FrenetNB",
+      "FrenetTN",
+      "FrenetTB",
+      "Concentric",
+      "SectionOfRevolution",
+      "ThreePointsPlane",
+      "ThreePointsNormal",
+      "Folding",
+      "ObjectX",
+      "ObjectY",
+      "ObjectZ",
+      "AxisOfCurvature",
+      "Directrix1",
+      "Directrix2",
+      "Asymptote1",
+      "Asymptote2",
+      "Tangent",
+      "Normal",
+      "Binormal",
+      "TangentU",
+      "TangentV",
+      "TwoPointLine",
+      "IntersectionLine",
+      "ProximityLine",
+      "ObjectOrigin",
+      "Focus1",
+      "Focus2",
+      "OnEdge",
+      "CenterOfCurvature",
+      "CenterOfMass",
+      "IntersectionPoint",
+      "Vertex",
+      "ProximityPoint1",
+      "ProximityPoint2",
+      "AxisOfInertia1",
+      "AxisOfInertia2",
+      "AxisOfInertia3",
+      "InertialCS",
+      "FaceNormal",
+      "OZX",
+      "OZY",
+      "OXY",
+      "OXZ",
+      "OYZ",
+      "OYX",
+      "ParallelPlane",
+      "MidPoint"
+     ]
+    }
+   },
+   "shape": {
+    "null": false,
+    "type": "Compound",
+    "valid": true,
+    "volume": 0.0,
+    "area": 0.0,
+    "length": 224.78704547349275,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 5,
+    "vertexes": 8,
+    "bound_box": [
+     -1.7251365542908914,
+     20.0,
+     6.57305318052036,
+     101.66397576473189,
+     102.87758448107842,
+     51.08335882953179
+    ],
+    "center": [
+     48.35271371980159,
+     69.3286553856183,
+     26.724609501572775
+    ],
+    "center_by": "length",
+    "world_center": [
+     48.35271371980159,
+     69.3286553856183,
+     26.724609501572775
+    ],
+    "source": "stored"
+   },
+   "sketch": {
+    "geometry": [
+     {
+      "type": "Part::GeomBSplineCurve",
+      "construction": false,
+      "points": {
+       "start": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "end": [
+        40.0,
+        0.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "degree": 3,
+      "nbPoles": 4,
+      "periodic": false,
+      "poles": [
+       [
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        10.0,
+        20.0,
+        0.0
+       ],
+       [
+        30.0,
+        20.0,
+        0.0
+       ],
+       [
+        40.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "knots": [
+       0.0,
+       1.0
+      ],
+      "mults": [
+       4,
+       4
+      ],
+      "weights": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "length": 52.68365543018521
+     },
+     {
+      "type": "Part::GeomCircle",
+      "construction": true,
+      "points": {
+       "start": [
+        1.0,
+        0.0,
+        0.0
+       ],
+       "end": [
+        1.0,
+        0.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "radius": 1.0,
+      "length": 6.283185307179586
+     },
+     {
+      "type": "Part::GeomCircle",
+      "construction": true,
+      "points": {
+       "start": [
+        11.0,
+        20.0,
+        0.0
+       ],
+       "end": [
+        11.0,
+        20.0,
+        0.0
+       ],
+       "mid": [
+        10.0,
+        20.0,
+        0.0
+       ]
+      },
+      "radius": 1.0,
+      "length": 6.283185307179586
+     },
+     {
+      "type": "Part::GeomCircle",
+      "construction": true,
+      "points": {
+       "start": [
+        31.0,
+        20.0,
+        0.0
+       ],
+       "end": [
+        31.0,
+        20.0,
+        0.0
+       ],
+       "mid": [
+        30.0,
+        20.0,
+        0.0
+       ]
+      },
+      "radius": 1.0,
+      "length": 6.283185307179586
+     },
+     {
+      "type": "Part::GeomCircle",
+      "construction": true,
+      "points": {
+       "start": [
+        41.0,
+        0.0,
+        0.0
+       ],
+       "end": [
+        41.0,
+        0.0,
+        0.0
+       ],
+       "mid": [
+        40.0,
+        0.0,
+        0.0
+       ]
+      },
+      "radius": 1.0,
+      "length": 6.283185307179586
+     },
+     {
+      "type": "Part::GeomPoint",
+      "construction": true,
+      "points": {
+       "start": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "end": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      }
+     },
+     {
+      "type": "Part::GeomPoint",
+      "construction": true,
+      "points": {
+       "start": [
+        40.0,
+        0.0,
+        0.0
+       ],
+       "end": [
+        40.0,
+        0.0,
+        0.0
+       ],
+       "mid": [
+        40.0,
+        0.0,
+        0.0
+       ]
+      }
+     },
+     {
+      "type": "Part::GeomLineSegment",
+      "construction": false,
+      "points": {
+       "start": [
+        40.0,
+        0.0,
+        0.0
+       ],
+       "end": [
+        60.0,
+        0.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "length": 20.0
+     },
+     {
+      "type": "Part::GeomBSplineCurve",
+      "construction": false,
+      "points": {
+       "start": [
+        0.0,
+        40.0,
+        0.0
+       ],
+       "end": [
+        40.0,
+        40.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "degree": 2,
+      "nbPoles": 3,
+      "periodic": false,
+      "poles": [
+       [
+        0.0,
+        40.0,
+        0.0
+       ],
+       [
+        20.0,
+        60.0,
+        0.0
+       ],
+       [
+        40.0,
+        40.0,
+        0.0
+       ]
+      ],
+      "knots": [
+       0.0,
+       1.0
+      ],
+      "mults": [
+       3,
+       3
+      ],
+      "weights": [
+       1.0,
+       0.7071067811865476,
+       1.0
+      ],
+      "length": 44.42882938158273
+     },
+     {
+      "type": "Part::GeomCircle",
+      "construction": true,
+      "points": {
+       "start": [
+        1.0,
+        40.0,
+        0.0
+       ],
+       "end": [
+        1.0,
+        40.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        40.0,
+        0.0
+       ]
+      },
+      "radius": 1.0,
+      "length": 6.283185307179586
+     },
+     {
+      "type": "Part::GeomCircle",
+      "construction": true,
+      "points": {
+       "start": [
+        20.707106781186546,
+        60.0,
+        0.0
+       ],
+       "end": [
+        20.707106781186546,
+        60.0,
+        0.0
+       ],
+       "mid": [
+        20.0,
+        60.0,
+        0.0
+       ]
+      },
+      "radius": 0.7071067811865476,
+      "length": 4.442882938158366
+     },
+     {
+      "type": "Part::GeomCircle",
+      "construction": true,
+      "points": {
+       "start": [
+        41.0,
+        40.0,
+        0.0
+       ],
+       "end": [
+        41.0,
+        40.0,
+        0.0
+       ],
+       "mid": [
+        40.0,
+        40.0,
+        0.0
+       ]
+      },
+      "radius": 1.0,
+      "length": 6.283185307179586
+     },
+     {
+      "type": "Part::GeomPoint",
+      "construction": true,
+      "points": {
+       "start": [
+        0.0,
+        40.0,
+        0.0
+       ],
+       "end": [
+        0.0,
+        40.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        40.0,
+        0.0
+       ]
+      }
+     },
+     {
+      "type": "Part::GeomPoint",
+      "construction": true,
+      "points": {
+       "start": [
+        40.0,
+        40.0,
+        0.0
+       ],
+       "end": [
+        40.0,
+        40.0,
+        0.0
+       ],
+       "mid": [
+        40.0,
+        40.0,
+        0.0
+       ]
+      }
+     },
+     {
+      "type": "Part::GeomBSplineCurve",
+      "construction": false,
+      "points": {
+       "start": [
+        50.0,
+        40.0,
+        0.0
+       ],
+       "end": [
+        90.0,
+        40.0,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "degree": 3,
+      "nbPoles": 6,
+      "periodic": false,
+      "poles": [
+       [
+        50.0,
+        40.0,
+        0.0
+       ],
+       [
+        55.0,
+        55.0,
+        0.0
+       ],
+       [
+        65.0,
+        55.0,
+        0.0
+       ],
+       [
+        70.0,
+        40.0,
+        0.0
+       ],
+       [
+        80.0,
+        30.0,
+        0.0
+       ],
+       [
+        90.0,
+        40.0,
+        0.0
+       ]
+      ],
+      "knots": [
+       0.0,
+       0.5,
+       1.0
+      ],
+      "mults": [
+       4,
+       2,
+       4
+      ],
+      "weights": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "length": 55.42549693593034
+     },
+     {
+      "type": "Part::GeomCircle",
+      "construction": true,
+      "points": {
+       "start": [
+        51.0,
+        40.0,
+        0.0
+       ],
+       "end": [
+        51.0,
+        40.0,
+        0.0
+       ],
+       "mid": [
+        50.0,
+        40.0,
+        0.0
+       ]
+      },
+      "radius": 1.0,
+      "length": 6.283185307179586
+     },
+     {
+      "type": "Part::GeomCircle",
+      "construction": true,
+      "points": {
+       "start": [
+        56.0,
+        55.0,
+        0.0
+       ],
+       "end": [
+        56.0,
+        55.0,
+        0.0
+       ],
+       "mid": [
+        55.0,
+        55.0,
+        0.0
+       ]
+      },
+      "radius": 1.0,
+      "length": 6.283185307179586
+     },
+     {
+      "type": "Part::GeomCircle",
+      "construction": true,
+      "points": {
+       "start": [
+        66.0,
+        55.0,
+        0.0
+       ],
+       "end": [
+        66.0,
+        55.0,
+        0.0
+       ],
+       "mid": [
+        65.0,
+        55.0,
+        0.0
+       ]
+      },
+      "radius": 1.0,
+      "length": 6.283185307179586
+     },
+     {
+      "type": "Part::GeomCircle",
+      "construction": true,
+      "points": {
+       "start": [
+        71.0,
+        40.0,
+        0.0
+       ],
+       "end": [
+        71.0,
+        40.0,
+        0.0
+       ],
+       "mid": [
+        70.0,
+        40.0,
+        0.0
+       ]
+      },
+      "radius": 1.0,
+      "length": 6.283185307179586
+     },
+     {
+      "type": "Part::GeomCircle",
+      "construction": true,
+      "points": {
+       "start": [
+        81.0,
+        30.0,
+        0.0
+       ],
+       "end": [
+        81.0,
+        30.0,
+        0.0
+       ],
+       "mid": [
+        80.0,
+        30.0,
+        0.0
+       ]
+      },
+      "radius": 1.0,
+      "length": 6.283185307179586
+     },
+     {
+      "type": "Part::GeomCircle",
+      "construction": true,
+      "points": {
+       "start": [
+        91.0,
+        40.0,
+        0.0
+       ],
+       "end": [
+        91.0,
+        40.0,
+        0.0
+       ],
+       "mid": [
+        90.0,
+        40.0,
+        0.0
+       ]
+      },
+      "radius": 1.0,
+      "length": 6.283185307179586
+     },
+     {
+      "type": "Part::GeomPoint",
+      "construction": true,
+      "points": {
+       "start": [
+        50.0,
+        40.0,
+        0.0
+       ],
+       "end": [
+        50.0,
+        40.0,
+        0.0
+       ],
+       "mid": [
+        50.0,
+        40.0,
+        0.0
+       ]
+      }
+     },
+     {
+      "type": "Part::GeomPoint",
+      "construction": true,
+      "points": {
+       "start": [
+        67.5,
+        47.5,
+        0.0
+       ],
+       "end": [
+        67.5,
+        47.5,
+        0.0
+       ],
+       "mid": [
+        67.5,
+        47.5,
+        0.0
+       ]
+      }
+     },
+     {
+      "type": "Part::GeomPoint",
+      "construction": true,
+      "points": {
+       "start": [
+        90.0,
+        40.0,
+        0.0
+       ],
+       "end": [
+        90.0,
+        40.0,
+        0.0
+       ],
+       "mid": [
+        90.0,
+        40.0,
+        0.0
+       ]
+      }
+     },
+     {
+      "type": "Part::GeomBSplineCurve",
+      "construction": false,
+      "points": {
+       "start": [
+        114.16666666666666,
+        37.21687836487032,
+        0.0
+       ],
+       "end": [
+        114.16666666666666,
+        37.21687836487032,
+        0.0
+       ],
+       "mid": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "degree": 3,
+      "nbPoles": 6,
+      "periodic": true,
+      "poles": [
+       [
+        120.0,
+        30.0,
+        0.0
+       ],
+       [
+        115.0,
+        38.66025403784438,
+        0.0
+       ],
+       [
+        105.0,
+        38.66025403784439,
+        0.0
+       ],
+       [
+        100.0,
+        30.0,
+        0.0
+       ],
+       [
+        105.0,
+        21.339745962155618,
+        0.0
+       ],
+       [
+        115.0,
+        21.339745962155614,
+        0.0
+       ]
+      ],
+      "knots": [
+       0.0,
+       0.1666666666666667,
+       0.3333333333333333,
+       0.5,
+       0.6666666666666666,
+       0.8333333333333334,
+       1.0
+      ],
+      "mults": [
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1
+      ],
+      "weights": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "length": 52.24906372579451
+     }
+    ],
+    "constraints": [
+     {
+      "type": "InternalAlignment",
+      "name": "",
+      "value": 0.0,
+      "first": 1,
+      "first_pos": 3,
+      "second": 0,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false,
+      "alignment_index": null
+     },
+     {
+      "type": "Weight",
+      "name": "",
+      "value": 1.0,
+      "first": 1,
+      "first_pos": 0,
+      "second": -2000,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "InternalAlignment",
+      "name": "",
+      "value": 0.0,
+      "first": 2,
+      "first_pos": 3,
+      "second": 0,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false,
+      "alignment_index": null
+     },
+     {
+      "type": "Equal",
+      "name": "",
+      "value": 0.0,
+      "first": 2,
+      "first_pos": 0,
+      "second": 1,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "InternalAlignment",
+      "name": "",
+      "value": 0.0,
+      "first": 3,
+      "first_pos": 3,
+      "second": 0,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false,
+      "alignment_index": null
+     },
+     {
+      "type": "Equal",
+      "name": "",
+      "value": 0.0,
+      "first": 3,
+      "first_pos": 0,
+      "second": 1,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "InternalAlignment",
+      "name": "",
+      "value": 0.0,
+      "first": 4,
+      "first_pos": 3,
+      "second": 0,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false,
+      "alignment_index": null
+     },
+     {
+      "type": "Equal",
+      "name": "",
+      "value": 0.0,
+      "first": 4,
+      "first_pos": 0,
+      "second": 1,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "InternalAlignment",
+      "name": "",
+      "value": 0.0,
+      "first": 5,
+      "first_pos": 1,
+      "second": 0,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false,
+      "alignment_index": null
+     },
+     {
+      "type": "InternalAlignment",
+      "name": "",
+      "value": 0.0,
+      "first": 6,
+      "first_pos": 1,
+      "second": 0,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false,
+      "alignment_index": null
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 1,
+      "first_pos": 3,
+      "second": -1,
+      "second_pos": 1,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Coincident",
+      "name": "",
+      "value": 0.0,
+      "first": 7,
+      "first_pos": 1,
+      "second": 0,
+      "second_pos": 2,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "Horizontal",
+      "name": "",
+      "value": 0.0,
+      "first": 7,
+      "first_pos": 0,
+      "second": -2000,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "InternalAlignment",
+      "name": "",
+      "value": 0.0,
+      "first": 9,
+      "first_pos": 3,
+      "second": 8,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false,
+      "alignment_index": null
+     },
+     {
+      "type": "Weight",
+      "name": "",
+      "value": 1.0,
+      "first": 9,
+      "first_pos": 0,
+      "second": -2000,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "InternalAlignment",
+      "name": "",
+      "value": 0.0,
+      "first": 10,
+      "first_pos": 3,
+      "second": 8,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false,
+      "alignment_index": null
+     },
+     {
+      "type": "InternalAlignment",
+      "name": "",
+      "value": 0.0,
+      "first": 11,
+      "first_pos": 3,
+      "second": 8,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false,
+      "alignment_index": null
+     },
+     {
+      "type": "Equal",
+      "name": "",
+      "value": 0.0,
+      "first": 11,
+      "first_pos": 0,
+      "second": 9,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "InternalAlignment",
+      "name": "",
+      "value": 0.0,
+      "first": 12,
+      "first_pos": 1,
+      "second": 8,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false,
+      "alignment_index": null
+     },
+     {
+      "type": "InternalAlignment",
+      "name": "",
+      "value": 0.0,
+      "first": 13,
+      "first_pos": 1,
+      "second": 8,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false,
+      "alignment_index": null
+     },
+     {
+      "type": "Weight",
+      "name": "",
+      "value": 0.7071067811865476,
+      "first": 10,
+      "first_pos": 0,
+      "second": -2000,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "InternalAlignment",
+      "name": "",
+      "value": 0.0,
+      "first": 15,
+      "first_pos": 3,
+      "second": 14,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false,
+      "alignment_index": null
+     },
+     {
+      "type": "Weight",
+      "name": "",
+      "value": 1.0,
+      "first": 15,
+      "first_pos": 0,
+      "second": -2000,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "InternalAlignment",
+      "name": "",
+      "value": 0.0,
+      "first": 16,
+      "first_pos": 3,
+      "second": 14,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false,
+      "alignment_index": null
+     },
+     {
+      "type": "Equal",
+      "name": "",
+      "value": 0.0,
+      "first": 16,
+      "first_pos": 0,
+      "second": 15,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "InternalAlignment",
+      "name": "",
+      "value": 0.0,
+      "first": 17,
+      "first_pos": 3,
+      "second": 14,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false,
+      "alignment_index": null
+     },
+     {
+      "type": "Equal",
+      "name": "",
+      "value": 0.0,
+      "first": 17,
+      "first_pos": 0,
+      "second": 15,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "InternalAlignment",
+      "name": "",
+      "value": 0.0,
+      "first": 18,
+      "first_pos": 3,
+      "second": 14,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false,
+      "alignment_index": null
+     },
+     {
+      "type": "Equal",
+      "name": "",
+      "value": 0.0,
+      "first": 18,
+      "first_pos": 0,
+      "second": 15,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "InternalAlignment",
+      "name": "",
+      "value": 0.0,
+      "first": 19,
+      "first_pos": 3,
+      "second": 14,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false,
+      "alignment_index": null
+     },
+     {
+      "type": "Equal",
+      "name": "",
+      "value": 0.0,
+      "first": 19,
+      "first_pos": 0,
+      "second": 15,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "InternalAlignment",
+      "name": "",
+      "value": 0.0,
+      "first": 20,
+      "first_pos": 3,
+      "second": 14,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false,
+      "alignment_index": null
+     },
+     {
+      "type": "Equal",
+      "name": "",
+      "value": 0.0,
+      "first": 20,
+      "first_pos": 0,
+      "second": 15,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false
+     },
+     {
+      "type": "InternalAlignment",
+      "name": "",
+      "value": 0.0,
+      "first": 21,
+      "first_pos": 1,
+      "second": 14,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false,
+      "alignment_index": null
+     },
+     {
+      "type": "InternalAlignment",
+      "name": "",
+      "value": 0.0,
+      "first": 22,
+      "first_pos": 1,
+      "second": 14,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false,
+      "alignment_index": null
+     },
+     {
+      "type": "InternalAlignment",
+      "name": "",
+      "value": 0.0,
+      "first": 23,
+      "first_pos": 1,
+      "second": 14,
+      "second_pos": 0,
+      "third": -2000,
+      "third_pos": 0,
+      "driving": true,
+      "active": true,
+      "virtual_space": false,
+      "alignment_index": null
+     }
+    ],
+    "external": [],
+    "solve": 0,
+    "solver_moves": 0.0
+   }
+  }
+ ]
+}

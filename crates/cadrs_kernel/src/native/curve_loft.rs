@@ -1510,3 +1510,140 @@ pub fn sweep_curves(k: &mut NativeKernel, spec: &CurveSweepSpec) -> Result<OpRes
     };
     Ok(t.into_result(k))
 }
+
+/// Curves extruded along `dir` from `from` to `to` (signed lengths): one face per curve, on the
+/// curve moved straight along `dir` (a ruled surface, exact for any curve), sewn into one
+/// sheet where they meet. Each face is a `ProfileCurve` of `source` (its sketch curve, else
+/// `unsourced_curve(i, 0)`).
+pub fn extrude_curves(
+    k: &mut NativeKernel,
+    curves: &[PathCurve],
+    dir: V3,
+    from: f64,
+    to: f64,
+    source: u64,
+) -> Result<OpResult> {
+    let dir = dir
+        .try_normalize(tol::DEGENERATE)
+        .ok_or_else(|| invalid("The direction has no length"))?;
+    if (to - from).abs() < tol::point() {
+        return Err(invalid("The extrude has no depth"));
+    }
+    let mut b = Body::default();
+    let mut tags = Vec::new();
+    for (i, pc) in curves.iter().enumerate() {
+        let curve = match pc {
+            PathCurve::Sketch { curve, .. } => curve.source(),
+            _ => None,
+        }
+        .unwrap_or(unsourced_curve(i, 0));
+        for s in path_segments(k, std::slice::from_ref(pc))? {
+            let c = s.c.to_nurbs(s.t0, s.t1).reparam(0.0, 1.0);
+            let (a, z) = (dir * from, dir * to);
+            let cols: Vec<Vec<H>> = c
+                .cps
+                .iter()
+                .map(|h| {
+                    let w = h.w;
+                    vec![
+                        H::new(h.x + w * a.x, h.y + w * a.y, h.z + w * a.z, w),
+                        H::new(h.x + w * z.x, h.y + w * z.y, h.z + w * z.z, w),
+                    ]
+                })
+                .collect();
+            let surf =
+                NurbsSurface::new(c.degree, 1, c.knots.clone(), vec![0.0, 0.0, 1.0, 1.0], cols)?;
+            let face = sheet(surf, [false; 4], [&[], &[]], &[])?;
+            for _ in 0..face.faces.len() {
+                tags.push(vec![Origin::ProfileCurve {
+                    region: source,
+                    curve,
+                }]);
+            }
+            b.append(&face);
+        }
+    }
+    if tags.is_empty() {
+        return Err(invalid("Select curves to extrude"));
+    }
+    let body = if tags.len() > 1 {
+        super::surfacing::sew_faces(b, tol::point())?
+    } else {
+        b
+    };
+    Ok(Tagged { body, tags }.into_result(k))
+}
+
+/// Faces of `body` (any surfaces) extruded along `dir` from `from` to `to` into a solid: the
+/// faces moved to each end, and between them the faces their outer edges sweep (ruled, as
+/// [`extrude_curves`] makes them), sewn shut. Each face is a `ProfileCurve` of `source`.
+pub fn extrude_faces(
+    k: &mut NativeKernel,
+    body: BodyId,
+    faces: &[FaceId],
+    dir: V3,
+    from: f64,
+    to: f64,
+    source: u64,
+) -> Result<OpResult> {
+    use super::math::Affine;
+    let dir = dir
+        .try_normalize(tol::DEGENERATE)
+        .ok_or_else(|| invalid("The direction has no length"))?;
+    if (to - from).abs() < tol::point() {
+        return Err(invalid("The extrude has no depth"));
+    }
+    let b = Arc::clone(k.get(body)?);
+    if faces.is_empty() || faces.iter().any(|f| f.0 as usize >= b.faces.len()) {
+        return Err(invalid("Select faces to extrude"));
+    }
+    let mut sub = (*b).clone();
+    sub.faces = faces
+        .iter()
+        .map(|f| b.faces[f.0 as usize].clone())
+        .collect();
+    sub.shells.clear();
+    sub.solids.clear();
+    sub.wires.clear();
+    sub.points.clear();
+    super::unify::compact(&mut sub);
+    // The edges round them: those of one face of them only.
+    let mut uses = vec![0usize; sub.edges.len()];
+    for f in &sub.faces {
+        for c in f.loops.iter().flatten() {
+            uses[c.edge] += 1;
+        }
+    }
+    let mut all = sub.transformed(&Affine::translation(dir * from));
+    all.append(&sub.transformed(&Affine::translation(dir * to)));
+    let (a, z) = (dir * from, dir * to);
+    for (e, edge) in sub.edges.iter().enumerate() {
+        if uses[e] != 1 || edge.degenerate {
+            continue;
+        }
+        let c = edge.curve.to_nurbs(edge.t[0], edge.t[1]).reparam(0.0, 1.0);
+        let cols: Vec<Vec<H>> = c
+            .cps
+            .iter()
+            .map(|h| {
+                let w = h.w;
+                vec![
+                    H::new(h.x + w * a.x, h.y + w * a.y, h.z + w * a.z, w),
+                    H::new(h.x + w * z.x, h.y + w * z.y, h.z + w * z.z, w),
+                ]
+            })
+            .collect();
+        let surf = NurbsSurface::new(c.degree, 1, c.knots.clone(), vec![0.0, 0.0, 1.0, 1.0], cols)?;
+        all.append(&sheet(surf, [false; 4], [&[], &[]], &[])?);
+    }
+    let body = super::surfacing::sewn_solid(all, tol::point() * 10.0)?;
+    let tags = (0..body.faces.len())
+        .map(|i| {
+            vec![Origin::ProfileCurve {
+                region: source,
+                curve: i as u64,
+            }]
+        })
+        .collect();
+    Ok(Tagged { body, tags }.into_result(k))
+}

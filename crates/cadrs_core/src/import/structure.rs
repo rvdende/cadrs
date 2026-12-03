@@ -246,6 +246,8 @@ pub fn import_elements(
             flatten: mode == ImportMode::Flatten,
             units: None,
             structure: Some(mode),
+            import_error: None,
+            placement: None,
         }),
         suppress_by: None,
     };

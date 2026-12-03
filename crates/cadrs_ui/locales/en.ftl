@@ -2573,6 +2573,9 @@ model-pattern-axis = Axis of pattern
 model-pattern-equal-spacing = Equal spacing
 model-pattern-path = Path to pattern along
 model-pattern-tangent-to-curve = Tangent to curve
+model-pattern-scale-instances = Scale instances
+model-pattern-scale = Scale of the last
+model-pattern-scale-runs = Runs
 model-reapply-features = Reapply features
 model-mirror-plane = Mirror plane
 
@@ -2587,6 +2590,7 @@ model-transform-axis = Axis of rotation
 model-transform-scale-point = Point to scale about (origin)
 # A checkbox: scale about the centroid of the parts together, not a point.
 model-transform-scale-centroid = Scale about centroid
+model-transform-scale-local = Along the point's axes
 # A scale factor (a number field's label).
 model-transform-scale = Scale
 # A checkbox: the Transform moves a copy of the part.
@@ -2624,6 +2628,7 @@ model-helix-turns-and-pitch = Turns and pitch
 model-helix-revolutions = Revolutions
 model-height = Height
 model-start-angle = Start angle
+model-helix-taper = Taper
 model-clockwise = Clockwise
 model-counterclockwise = Counterclockwise
 # The Fill's boundary edges and curves (a field's placeholder).

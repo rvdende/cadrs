@@ -64,7 +64,126 @@ pub struct PathSweep {
     screw: Option<(f64, f64)>,
     /// How the profile twists and scales along the path (in proportion to s).
     law: SweepLaw,
+    /// Sections it passes through (a sweep through sections): where each is (s), and how the
+    /// profile is scaled, turned and moved in its plane to be it there (`k`, turn, dx, dy, in
+    /// the start plane's coordinates, applied before the path's motion), in order along the path;
+    /// the profile blends between them. Empty: the profile as it is.
+    blend: Vec<(f64, [f64; 4])>,
+    /// An auxiliary spine the profile turns to face (FreeCAD's auxiliary pipe), else none.
+    aux: Option<AuxSpine>,
 }
+
+/// An auxiliary spine: a second curve the profile turns to face as it goes, the profile's
+/// frame holding the direction across the path toward the spine's matching point (at the same
+/// fraction of its length, `curvilinear`, else where it crosses the plane square to the path).
+#[derive(Debug, Clone)]
+pub struct AuxSpine {
+    segs: Vec<Seg>,
+    cum: Vec<f64>,
+    arc: Vec<ArcTable>,
+    curvilinear: bool,
+}
+
+impl AuxSpine {
+    /// The spine of connected `segs`, in the path's direction of travel (from the end nearer
+    /// the path's start).
+    pub fn new(mut segs: Vec<Seg>, path_start: P3, curvilinear: bool) -> Self {
+        let (a, b) = (segs[0].start(), segs[segs.len() - 1].end());
+        if (b - path_start).norm() < (a - path_start).norm() {
+            segs.reverse();
+            for g in &mut segs {
+                g.rev = !g.rev;
+            }
+        }
+        let arc: Vec<ArcTable> = segs.iter().map(ArcTable::new).collect();
+        let total: f64 = arc.iter().map(ArcTable::total).sum();
+        let mut at = 0.0;
+        let mut cum: Vec<f64> = std::iter::once(0.0)
+            .chain(arc.iter().map(|t| {
+                at += t.total() / total;
+                at
+            }))
+            .collect();
+        if let Some(end) = cum.last_mut() {
+            *end = 1.0;
+        }
+        Self {
+            segs,
+            cum,
+            arc,
+            curvilinear,
+        }
+    }
+
+    /// Its point at fraction `u` of its length.
+    fn point(&self, u: f64) -> P3 {
+        let u = u.clamp(0.0, 1.0);
+        let k = self
+            .cum
+            .partition_point(|c| *c <= u)
+            .saturating_sub(1)
+            .min(self.segs.len() - 1);
+        let (a, b) = (self.cum[k], self.cum[k + 1]);
+        let f = if b > a {
+            ((u - a) / (b - a)).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let f = self.arc[k].frac_at(f * self.arc[k].total());
+        self.segs[k].c.point(travel_t(&self.segs[k], f))
+    }
+
+    /// The direction across the path (at `p`, along `t`, fraction `s` of it) toward the spine.
+    fn toward(&self, p: &P3, t: &V3, s: f64) -> Option<V3> {
+        let a = if self.curvilinear {
+            self.point(s)
+        } else {
+            // Where the spine crosses the plane through p square to t: the crossing nearest p.
+            let g = |u: f64| (self.point(u) - p).dot(t);
+            let n = 128;
+            let mut best: Option<(f64, f64)> = None;
+            for i in 0..n {
+                let (mut lo, mut hi) = (i as f64 / n as f64, (i + 1) as f64 / n as f64);
+                let (glo, ghi) = (g(lo), g(hi));
+                if glo * ghi > 0.0 {
+                    continue;
+                }
+                let mut gl = glo;
+                for _ in 0..60 {
+                    let m = 0.5 * (lo + hi);
+                    let gm = g(m);
+                    if gm * gl <= 0.0 {
+                        hi = m;
+                    } else {
+                        (lo, gl) = (m, gm);
+                    }
+                }
+                let u = 0.5 * (lo + hi);
+                let d = (self.point(u) - p).norm();
+                if best.is_none_or(|(_, bd)| d < bd) {
+                    best = Some((u, d));
+                }
+            }
+            // (none: the spine's end nearest the plane)
+            let u = best.map_or_else(
+                || {
+                    if g(0.0).abs() <= g(1.0).abs() {
+                        0.0
+                    } else {
+                        1.0
+                    }
+                },
+                |(u, _)| u,
+            );
+            self.point(u)
+        };
+        let r = (a - p) - t * (a - p).dot(t);
+        (r.norm() > tol::TINY).then_some(r)
+    }
+}
+
+/// A section of a sweep through sections: its faces, in its plane's coordinates.
+pub type SweepSection = (Vec<MergedFace>, Plane);
 
 /// Frames found exactly at any s, so the profile's motion is smooth between the fine steps (a
 /// rotation interpolated between them turns at a rate that jumps at each step: the rails then
@@ -72,6 +191,11 @@ pub struct PathSweep {
 struct ExactFrames {
     /// The locked direction, or None for rotation-minimizing frames.
     lock: Option<V3>,
+    /// The frames face the sweep's auxiliary spine.
+    aux: bool,
+    /// The frames hold the locked direction itself, turning only about it
+    /// ([`SweepControl::LockBinormal`]).
+    tilt: bool,
     /// The reference vectors and tangents at the fine steps (rotation-minimizing).
     refs: Vec<V3>,
     tans: Vec<V3>,
@@ -89,6 +213,15 @@ impl ExactFrames {
         s: f64,
     ) -> Option<nalgebra::Rotation3<f64>> {
         let t = sweep.dir(s);
+        if self.aux {
+            let a = sweep.aux.as_ref()?;
+            let r = a.toward(p, &t, s)?;
+            return Some(frame_of(&t, &r) * self.start);
+        }
+        if let (Some(d), true) = (self.lock, self.tilt) {
+            let across = t - d * d.dot(&t);
+            return (across.norm() > tol::ANGULAR).then(|| frame_of(&across, &d) * self.start);
+        }
         let r = match self.lock {
             Some(d) => d - t * d.dot(&t),
             // One double-reflection step (Wang, Jüttler, Zheng & Liu 2008, Table 1) from the fine
@@ -629,6 +762,7 @@ fn square_to(t: &V3) -> V3 {
 }
 
 impl PathSweep {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         plane: Plane,
         segs: &[Seg],
@@ -636,6 +770,8 @@ impl PathSweep {
         reach: f64,
         helix: Option<Helix>,
         law: SweepLaw,
+        blend: Vec<(f64, [f64; 4])>,
+        aux: Option<AuxSpine>,
     ) -> Result<Self> {
         let control = frames.control();
         let any_spread = frames == Frames::Frenet;
@@ -668,6 +804,8 @@ impl PathSweep {
             angles: vec![],
             screw: None,
             law,
+            blend,
+            aux,
         };
         let pts: Vec<P3> = (0..=fine).map(|i| me.at(i as f64 / fine as f64)).collect();
         let tans: Vec<V3> = (0..=fine).map(|i| me.dir(i as f64 / fine as f64)).collect();
@@ -715,7 +853,7 @@ impl PathSweep {
                 .collect();
         }
         if me.helix.is_some()
-            && me.law.is_identity()
+            && me.plain()
             && std::env::var_os("CADRS_SWEEP_SCREW").is_none_or(|v| v != "0")
         {
             me.screw = Some((me.angles[0], me.angles[fine]));
@@ -728,82 +866,125 @@ impl PathSweep {
             }
             None => (pts, tans),
         };
-        match (control, me.helix) {
-            (SweepControl::Helix(_), None) => {
-                return Err(KernelError::InvalidParameter(
-                    "The sweep's helix has no turn".into(),
-                ));
+        if let Some(a) = me.aux.clone() {
+            me.exact = Some(ExactFrames {
+                lock: None,
+                tilt: false,
+                aux: true,
+                refs: Vec::new(),
+                tans: Vec::new(),
+                start: nalgebra::Rotation3::identity(),
+            });
+            for (i, (p, t)) in pts.iter().zip(&tans).enumerate() {
+                let r = a.toward(p, t, i as f64 / fine as f64).ok_or_else(|| {
+                    KernelError::InvalidParameter(
+                        "The sweep's auxiliary spine meets its path".into(),
+                    )
+                })?;
+                frames.push(frame_of(t, &r));
             }
-            (SweepControl::None | SweepControl::Helix(_), Some(h)) => {
-                let mut prev = h.th0;
-                for p in &pts {
-                    prev = h.angle(p, prev);
-                    frames.push(nalgebra::Rotation3::from_axis_angle(
-                        &nalgebra::Unit::new_normalize(h.a),
-                        prev - h.th0,
+        } else {
+            match (control, me.helix) {
+                (SweepControl::Helix(_), None) => {
+                    return Err(KernelError::InvalidParameter(
+                        "The sweep's helix has no turn".into(),
                     ));
                 }
-            }
-            (SweepControl::KeepOrientation, _) => {}
-            (SweepControl::LockDirection(d), _) => {
-                me.exact = Some(ExactFrames {
-                    lock: Some(d.into_inner()),
-                    refs: Vec::new(),
-                    tans: Vec::new(),
-                    start: nalgebra::Rotation3::identity(),
-                });
-                for t in &tans {
-                    let r = d.into_inner() - t * d.dot(t);
-                    if r.norm() < tol::ANGULAR {
-                        return Err(KernelError::InvalidParameter(
-                            "The sweep path runs along the locked direction".into(),
+                (SweepControl::None | SweepControl::Helix(_), Some(h)) => {
+                    let mut prev = h.th0;
+                    for p in &pts {
+                        prev = h.angle(p, prev);
+                        frames.push(nalgebra::Rotation3::from_axis_angle(
+                            &nalgebra::Unit::new_normalize(h.a),
+                            prev - h.th0,
                         ));
                     }
-                    frames.push(frame_of(t, &r));
                 }
-            }
-            (SweepControl::None, None) => match me.frenet(&tans, any_spread) {
-                // A path that bends everywhere (a helix): its principal normal, so the profile
-                // keeps its place relative to the curve (a thread stays on its cylinder).
-                Some(normals) => {
-                    for (t, n) in tans.iter().zip(normals) {
-                        frames.push(frame_of(t, &n));
-                    }
-                }
-                None => {
-                    // Double reflection (Wang, Jüttler, Zheng & Liu 2008).
-                    let mut r = square_to(&tans[0]);
-                    frames.push(frame_of(&tans[0], &r));
-                    for i in 0..fine {
-                        let v1 = pts[i + 1] - pts[i];
-                        let c1 = v1.norm_squared();
-                        if c1 < 1e-24 {
-                            frames.push(frame_of(&tans[i + 1], &r));
-                            continue;
-                        }
-                        let rl = r - v1 * (2.0 / c1) * v1.dot(&r);
-                        let tl = tans[i] - v1 * (2.0 / c1) * v1.dot(&tans[i]);
-                        let v2 = tans[i + 1] - tl;
-                        let c2 = v2.norm_squared();
-                        r = if c2 < 1e-24 {
-                            rl
-                        } else {
-                            rl - v2 * (2.0 / c2) * v2.dot(&rl)
-                        };
-                        frames.push(frame_of(&tans[i + 1], &r));
-                    }
-                    let refs = frames
-                        .iter()
-                        .map(|f| f.matrix().column(1).into_owned())
-                        .collect();
+                (SweepControl::KeepOrientation, _) => {}
+                (SweepControl::LockBinormal(d), _) => {
+                    let d = d.into_inner();
                     me.exact = Some(ExactFrames {
-                        lock: None,
-                        refs,
-                        tans: tans.clone(),
+                        lock: Some(d),
+                        tilt: true,
+                        aux: false,
+                        refs: Vec::new(),
+                        tans: Vec::new(),
                         start: nalgebra::Rotation3::identity(),
                     });
+                    for t in &tans {
+                        let across = t - d * d.dot(t);
+                        if across.norm() < tol::ANGULAR {
+                            return Err(KernelError::InvalidParameter(
+                                "The sweep path runs along the locked direction".into(),
+                            ));
+                        }
+                        frames.push(frame_of(&across, &d));
+                    }
                 }
-            },
+                (SweepControl::LockDirection(d), _) => {
+                    me.exact = Some(ExactFrames {
+                        lock: Some(d.into_inner()),
+                        tilt: false,
+                        aux: false,
+                        refs: Vec::new(),
+                        tans: Vec::new(),
+                        start: nalgebra::Rotation3::identity(),
+                    });
+                    for t in &tans {
+                        let r = d.into_inner() - t * d.dot(t);
+                        if r.norm() < tol::ANGULAR {
+                            return Err(KernelError::InvalidParameter(
+                                "The sweep path runs along the locked direction".into(),
+                            ));
+                        }
+                        frames.push(frame_of(t, &r));
+                    }
+                }
+                (SweepControl::None, None) => match me.frenet(&tans, any_spread) {
+                    // A path that bends everywhere (a helix): its principal normal, so the profile
+                    // keeps its place relative to the curve (a thread stays on its cylinder).
+                    Some(normals) => {
+                        for (t, n) in tans.iter().zip(normals) {
+                            frames.push(frame_of(t, &n));
+                        }
+                    }
+                    None => {
+                        // Double reflection (Wang, Jüttler, Zheng & Liu 2008).
+                        let mut r = square_to(&tans[0]);
+                        frames.push(frame_of(&tans[0], &r));
+                        for i in 0..fine {
+                            let v1 = pts[i + 1] - pts[i];
+                            let c1 = v1.norm_squared();
+                            if c1 < 1e-24 {
+                                frames.push(frame_of(&tans[i + 1], &r));
+                                continue;
+                            }
+                            let rl = r - v1 * (2.0 / c1) * v1.dot(&r);
+                            let tl = tans[i] - v1 * (2.0 / c1) * v1.dot(&tans[i]);
+                            let v2 = tans[i + 1] - tl;
+                            let c2 = v2.norm_squared();
+                            r = if c2 < 1e-24 {
+                                rl
+                            } else {
+                                rl - v2 * (2.0 / c2) * v2.dot(&rl)
+                            };
+                            frames.push(frame_of(&tans[i + 1], &r));
+                        }
+                        let refs = frames
+                            .iter()
+                            .map(|f| f.matrix().column(1).into_owned())
+                            .collect();
+                        me.exact = Some(ExactFrames {
+                            lock: None,
+                            tilt: false,
+                            aux: false,
+                            refs,
+                            tans: tans.clone(),
+                            start: nalgebra::Rotation3::identity(),
+                        });
+                    }
+                },
+            }
         }
         let rots: Vec<nalgebra::UnitQuaternion<f64>> = if frames.is_empty() {
             vec![nalgebra::UnitQuaternion::identity(); fine + 1]
@@ -856,7 +1037,8 @@ impl PathSweep {
             };
             // (A law's twist turns the profile too, and its scale moves the profile's far
             // points as a turn of that many radians would.)
-            let law_turn = (me.law.twist.abs() + (me.law.scale - 1.0).abs()) / fine as f64;
+            let law_turn =
+                (me.law.twist.abs() + (me.law.scale - 1.0).abs() + me.blend_spread()) / fine as f64;
             let by_turn = (rots[i].angle_to(&rots[i + 1]) + bend + law_turn) / (PI / 24.0);
             density.push(density[i] + by_err.max(by_turn));
         }
@@ -947,7 +1129,7 @@ impl PathSweep {
                 let d = rail.point(m) - self.motion(m).point(&q);
                 // (A law twists and scales the profile as it goes: its rails' every stray
                 // counts, not only along the path.)
-                *e = e.max(if k == 0 || !self.law.is_identity() {
+                *e = e.max(if k == 0 || !self.plain() {
                     d.norm()
                 } else {
                     d.dot(&self.dir(m)).abs()
@@ -1060,11 +1242,21 @@ impl PathSweep {
     /// The motion of the profile from the start of the segment to s: rigid, then twisted and
     /// scaled about the path's point by the law.
     fn motion(&self, s: f64) -> Affine {
-        let a = self.rigid(s);
+        let rigid = self.rigid(s);
+        if self.plain() {
+            return rigid;
+        }
+        let p = rigid.point(&self.pts[0]);
+        let a = match self.blend_at(s) {
+            Some(b) => Affine {
+                m: rigid.m * b.m,
+                t: rigid.m * b.t + rigid.t,
+            },
+            None => rigid,
+        };
         if self.law.is_identity() {
             return a;
         }
-        let p = a.point(&self.pts[0]);
         let s = s.clamp(0.0, 1.0);
         let k = 1.0 + (self.law.scale - 1.0) * s;
         // (A spiral law's twist: in proportion to the logarithm of the size.)
@@ -1083,6 +1275,110 @@ impl PathSweep {
             m: kr * a.m,
             t: kr * a.t + p.coords - kr * p.coords,
         }
+    }
+
+    /// Neither a law nor sections: the profile only moves.
+    fn plain(&self) -> bool {
+        self.law.is_identity() && self.blend.is_empty()
+    }
+
+    /// How much the sections change the profile, as radians of turn (for the section count).
+    fn blend_spread(&self) -> f64 {
+        let reach = self.reach.max(tol::TINY);
+        self.blend
+            .windows(2)
+            .map(|w| {
+                let (a, b) = (w[0].1, w[1].1);
+                (b[0] - a[0]).abs()
+                    + (b[1] - a[1]).abs()
+                    + ((b[2] - a[2]).hypot(b[3] - a[3]) / reach).min(1.0)
+            })
+            .sum()
+    }
+
+    /// The sections' map at s: the profile scaled, turned and moved in its start plane (the
+    /// sections' values interpolated along s: the polynomial through up to four of them, as
+    /// OpenCASCADE's pipe shell does, a natural cubic through more).
+    fn blend_at(&self, s: f64) -> Option<Affine> {
+        if self.blend.is_empty() {
+            return None;
+        }
+        let xs: Vec<f64> = self.blend.iter().map(|b| b.0).collect();
+        let s = s.clamp(xs[0], *xs.last().expect("one"));
+        let v: Vec<f64> = (0..4)
+            .map(|c| {
+                let ys: Vec<f64> = self.blend.iter().map(|b| b.1[c]).collect();
+                if xs.len() <= 4 {
+                    lagrange(&xs, &ys, s)
+                } else {
+                    natural_cubic(&xs, &ys, s)
+                }
+            })
+            .collect();
+        let (k, turn, d) = (v[0], v[1], V3::new(v[2], v[3], 0.0));
+        let base = crate::native::build::plane_map(&self.plane, &V3::zeros(), 0.0);
+        let (c, sn) = (turn.cos(), turn.sin());
+        let s3 = nalgebra::Matrix3::new(k * c, -k * sn, 0.0, k * sn, k * c, 0.0, 0.0, 0.0, k);
+        let m = base.m * s3 * base.m.transpose();
+        Some(Affine {
+            m,
+            t: base.t + base.m * d - m * base.t,
+        })
+    }
+
+    /// Where along the path each section lies, and the similarity of the profile (`faces`, in
+    /// the start plane) that is the section there, carried back to the start by the path's
+    /// motion: the profile first, at s = 0.
+    fn sections_blend(
+        &self,
+        faces: &[MergedFace],
+        sections: &[SweepSection],
+    ) -> Result<Vec<(f64, [f64; 4])>> {
+        let base = crate::native::build::plane_map(&self.plane, &V3::zeros(), 0.0);
+        let mut out = vec![(0.0, [1.0, 0.0, 0.0, 0.0])];
+        for (sf, sp) in sections {
+            let centre = super::path::profile_center(sf, &[], sp);
+            // The path's point nearest the section's centre: the closest fine step, then halved.
+            let fine = 400;
+            let d = |s: f64| (self.path_at(s) - centre).norm();
+            let mut best = (0..=fine)
+                .map(|i| i as f64 / fine as f64)
+                .min_by(|a, b| d(*a).total_cmp(&d(*b)))
+                .unwrap_or(0.0);
+            let mut h = 1.0 / fine as f64;
+            for _ in 0..40 {
+                for c in [best - h, best + h] {
+                    let c = c.clamp(0.0, 1.0);
+                    if d(c) < d(best) {
+                        best = c;
+                    }
+                }
+                h *= 0.5;
+            }
+            let r = self.rigid(best);
+            let sm = crate::native::build::plane_map(sp, &V3::zeros(), 0.0);
+            // A point of the section, back in the profile's start plane's coordinates.
+            let back = |q: P2| -> P2 {
+                let w = sm.point(&P3::new(q.x, q.y, 0.0));
+                let w0 = r.m.transpose() * (w.coords - r.t);
+                let l = base.m.transpose() * (w0 - base.t);
+                P2::new(l.x, l.y)
+            };
+            let sim = fit_similarity(faces, sf, back).ok_or(KernelError::Unsupported(
+                "a sweep section that isn't the profile scaled, turned or moved in its plane",
+            ))?;
+            if best <= out.last().expect("one").0 + 1e-9 {
+                if best < 1e-9 && out.len() == 1 {
+                    // (a section where the profile is: it must be the profile)
+                    continue;
+                }
+                return Err(KernelError::InvalidParameter(
+                    "The sweep's sections must lie along the path in order".into(),
+                ));
+            }
+            out.push((best, sim));
+        }
+        Ok(out)
     }
 
     /// The rigid motion of the profile from the start of the segment to s.
@@ -1226,6 +1522,138 @@ impl PathSweep {
             cps: cols,
         }
     }
+}
+
+/// The polynomial through (`xs`, `ys`) at `x`.
+fn lagrange(xs: &[f64], ys: &[f64], x: f64) -> f64 {
+    (0..xs.len())
+        .map(|i| {
+            let w: f64 = (0..xs.len())
+                .filter(|&j| j != i)
+                .map(|j| (x - xs[j]) / (xs[i] - xs[j]))
+                .product();
+            ys[i] * w
+        })
+        .sum()
+}
+
+/// The natural cubic spline through (`xs`, `ys`) at `x` (`xs` rising): straight between two.
+fn natural_cubic(xs: &[f64], ys: &[f64], x: f64) -> f64 {
+    let n = xs.len();
+    if n == 1 {
+        return ys[0];
+    }
+    let i = (0..n - 1).find(|&i| x <= xs[i + 1]).unwrap_or(n - 2);
+    if n == 2 {
+        let f = (x - xs[0]) / (xs[1] - xs[0]);
+        return ys[0] + (ys[1] - ys[0]) * f;
+    }
+    // Second derivatives (zero at the ends), by the tridiagonal sweep.
+    let h: Vec<f64> = xs.windows(2).map(|w| w[1] - w[0]).collect();
+    let mut m = vec![0.0; n];
+    let (mut c, mut d) = (vec![0.0; n], vec![0.0; n]);
+    for j in 1..n - 1 {
+        let a = h[j - 1];
+        let b = 2.0 * (h[j - 1] + h[j]);
+        let cc = h[j];
+        let r = 6.0 * ((ys[j + 1] - ys[j]) / h[j] - (ys[j] - ys[j - 1]) / h[j - 1]);
+        let den = b - a * c[j - 1];
+        c[j] = cc / den;
+        d[j] = (r - a * d[j - 1]) / den;
+    }
+    for j in (1..n - 1).rev() {
+        m[j] = d[j] - c[j] * m[j + 1];
+    }
+    let (a, b) = (xs[i + 1] - x, x - xs[i]);
+    let hi = h[i];
+    m[i] * a.powi(3) / (6.0 * hi)
+        + m[i + 1] * b.powi(3) / (6.0 * hi)
+        + (ys[i] / hi - m[i] * hi / 6.0) * a
+        + (ys[i + 1] / hi - m[i + 1] * hi / 6.0) * b
+}
+
+/// The similarity q ↦ k·R(turn)·q + d (as `[k, turn, dx, dy]`) taking the profile `faces` onto
+/// the section `sf` (its points through `back`): a lone circle by its centre and radius, else
+/// loop by loop, piece by piece (the section's loops may start at another piece).
+fn fit_similarity(
+    faces: &[MergedFace],
+    sf: &[MergedFace],
+    back: impl Fn(P2) -> P2,
+) -> Option<[f64; 4]> {
+    let loops = |f: &[MergedFace]| -> Vec<Vec<Piece>> {
+        f.iter()
+            .flat_map(|x| std::iter::once(x.outer.clone()).chain(x.holes.iter().cloned()))
+            .collect()
+    };
+    let (a, b) = (loops(faces), loops(sf));
+    if a.len() != b.len() || a.iter().zip(&b).any(|(x, y)| x.len() != y.len()) {
+        return None;
+    }
+    let circle = |l: &Vec<Piece>| match (&l[..], l.first().map(|p| &p.c)) {
+        ([p], Some(Curve::Circle { c, r, .. }))
+            if (p.te() - p.ts()).abs() > std::f64::consts::TAU - 1e-3 =>
+        {
+            Some((P2::new(c.x, c.y), *r))
+        }
+        _ => None,
+    };
+    if let ([la], [lb]) = (&a[..], &b[..])
+        && let (Some((c0, r0)), Some((c1, _))) = (circle(la), circle(lb))
+    {
+        // (the section's radius: from its centre to a point of it, both carried back)
+        let cb = back(c1);
+        let rb = (back(lb[0].at(0.0)) - cb).norm();
+        let k = rb / r0;
+        return Some([k, 0.0, cb.x - k * c0.x, cb.y - k * c0.y]);
+    }
+    let fr = [0.0, 0.25, 0.5, 0.75];
+    let size = a
+        .iter()
+        .flatten()
+        .flat_map(|p| fr.iter().map(move |f| p.at(*f).coords.norm()))
+        .fold(1.0, f64::max);
+    let mut best: Option<([f64; 4], f64)> = None;
+    // Each of the section's first loop's starts (the others' must line up as they are).
+    for shift in 0..b[0].len() {
+        let mut ps: Vec<(P2, P2)> = Vec::new();
+        for (li, (la, lb)) in a.iter().zip(&b).enumerate() {
+            let n = lb.len();
+            for (i, p) in la.iter().enumerate() {
+                let q = &lb[if li == 0 { (i + shift) % n } else { i }];
+                for f in fr {
+                    ps.push((p.at(f), back(q.at(f))));
+                }
+            }
+        }
+        let m = ps.len() as f64;
+        let (pc, qc) = ps
+            .iter()
+            .fold((V2::zeros(), V2::zeros()), |(x, y), (p, q)| {
+                (x + p.coords / m, y + q.coords / m)
+            });
+        // q − qc = a·(p − pc), a complex: a = Σ conj(p)·q / Σ |p|².
+        let (mut re, mut im, mut nn) = (0.0, 0.0, 0.0);
+        for (p, q) in &ps {
+            let (p, q) = (p.coords - pc, q.coords - qc);
+            re += p.x * q.x + p.y * q.y;
+            im += p.x * q.y - p.y * q.x;
+            nn += p.norm_squared();
+        }
+        if nn < 1e-24 {
+            return None;
+        }
+        let (ar, ai) = (re / nn, im / nn);
+        let map = |p: P2| V2::new(ar * p.x - ai * p.y, ai * p.x + ar * p.y);
+        let d = qc - map(P2::from(pc));
+        let worst = ps
+            .iter()
+            .map(|(p, q)| (map(*p) + d - q.coords).norm())
+            .fold(0.0, f64::max);
+        if best.is_none_or(|(_, w)| worst < w) {
+            best = Some(([ar.hypot(ai), ai.atan2(ar), d.x, d.y], worst));
+        }
+    }
+    best.filter(|(_, w)| *w <= 1e-6 * size).map(|(s, _)| s)
 }
 
 /// The quintic B-spline through points at `sites` with their first and second derivatives
@@ -1660,6 +2088,8 @@ pub fn sweep_seg(
         solid,
         helix,
         SweepLaw::default(),
+        &[],
+        None,
     )
 }
 
@@ -1673,7 +2103,45 @@ pub fn sweep_seg_law(
     solid: bool,
     law: SweepLaw,
 ) -> Result<(Built, Plane)> {
-    sweep_seg_with(faces, chains, plane, segs, frames, solid, None, law)
+    sweep_seg_with(
+        faces,
+        chains,
+        plane,
+        segs,
+        frames,
+        solid,
+        None,
+        law,
+        &[],
+        None,
+    )
+}
+
+/// [`sweep_seg`] through `sections` along the segments (a sweep through sections: see
+/// [`PathSweep::sections_blend`]).
+#[allow(clippy::too_many_arguments)]
+pub fn sweep_seg_sections(
+    faces: &[MergedFace],
+    chains: &[Vec<Piece>],
+    plane: Plane,
+    segs: &[Seg],
+    frames: Frames,
+    solid: bool,
+    sections: &[SweepSection],
+    aux: Option<&AuxSpine>,
+) -> Result<(Built, Plane)> {
+    sweep_seg_with(
+        faces,
+        chains,
+        plane,
+        segs,
+        frames,
+        solid,
+        None,
+        SweepLaw::default(),
+        sections,
+        aux,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1686,6 +2154,8 @@ fn sweep_seg_with(
     solid: bool,
     helix: Option<Helix>,
     law: SweepLaw,
+    sections: &[SweepSection],
+    aux: Option<&AuxSpine>,
 ) -> Result<(Built, Plane)> {
     // The profile's reach from the path's start.
     let m = crate::native::build::plane_map(&plane, &V3::zeros(), 0.0);
@@ -1703,7 +2173,22 @@ fn sweep_seg_with(
         }
     }
     let t0 = web_time::Instant::now();
-    let kind = PathSweep::new(plane, segs, frames, reach, helix, law)?;
+    let blend = if sections.is_empty() {
+        Vec::new()
+    } else {
+        PathSweep::new(
+            plane,
+            segs,
+            frames,
+            reach,
+            None,
+            law,
+            Vec::new(),
+            aux.cloned(),
+        )?
+        .sections_blend(faces, sections)?
+    };
+    let kind = PathSweep::new(plane, segs, frames, reach, helix, law, blend, aux.cloned())?;
     let t1 = t0.elapsed();
     if (kind.pts[1] - kind.pts[0]).dot(&plane.normal).abs()
         < tol::REL * (kind.pts[1] - kind.pts[0]).norm().max(tol::TINY)
@@ -1813,6 +2298,8 @@ mod tests {
             1.0,
             None,
             SweepLaw::default(),
+            Vec::new(),
+            None,
         )
         .unwrap();
         let n = sweep.v.len() - 1;

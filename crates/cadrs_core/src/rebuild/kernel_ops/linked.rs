@@ -272,6 +272,26 @@ impl Rebuilder {
                 }
             }
         }
+        if let Some((p, [qx, qy, qz, qw])) = x.placement {
+            let place = cadrs_kernel::Transform::from_parts(
+                nalgebra::Translation3::new(p[0], p[1], p[2]),
+                nalgebra::UnitQuaternion::from_quaternion(nalgebra::Quaternion::new(
+                    qw, qx, qy, qz,
+                )),
+            );
+            for i in 0..bodies.len() {
+                match self.kernel.transform(bodies[i].0, &place) {
+                    Ok(r) => {
+                        self.kernel.release(bodies[i].0);
+                        bodies[i].0 = r.bodies[0];
+                    }
+                    Err(e) => {
+                        release(&mut self.kernel, &bodies);
+                        return Err(format!("Placing the shape failed: {e}"));
+                    }
+                }
+            }
+        }
         let mut made = Vec::new();
         for (k, (body, name)) in bodies.iter().enumerate() {
             let n = self.kernel.faces(*body).map(|f| f.len()).unwrap_or(0);

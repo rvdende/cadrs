@@ -37,6 +37,17 @@ pub(super) struct Instance {
     number: u32,
     /// (P3I.5: read by the sheet-metal-aware face patterns.)
     pub(super) motion: Motion,
+    /// Its scale about its own centre of mass (a scaled feature pattern's), else 1.
+    pub(super) scale: f64,
+    /// What it is scaled about: a point, else each solid's own centre of mass.
+    pub(super) about: Option<Point3<f64>>,
+}
+
+fn about_point(a: crate::pattern::ScaleAbout) -> Option<Point3<f64>> {
+    match a {
+        crate::pattern::ScaleAbout::OwnCentre => None,
+        crate::pattern::ScaleAbout::Point(p) => Some(Point3::from(v3(p))),
+    }
 }
 
 fn v3(p: [f64; 3]) -> Vector3<f64> {
@@ -458,17 +469,42 @@ impl Rebuilder {
                         index: i,
                         number: number(i),
                         motion: Motion::translation(d1 * o[0] + d2 * o[1]),
+                        scale: 1.0,
+                        about: None,
                     });
                 }
             }
             PatternKind::Circular => {
                 let axis = self.axis(before, state, &x.axis.ok_or("Select an axis of pattern")?)?;
                 let step = x.angle_step().to_radians();
+                // (a second, linear direction: each turned copy moved along it as well)
+                let d2 = match (x.second_on, x.second.direction) {
+                    (true, Some(r)) => {
+                        let u = self.direction(before, state, &r)?.into_inner();
+                        (if x.second.flip { -u } else { u }) * x.second.distance
+                    }
+                    _ => Vector3::zeros(),
+                };
                 for (i, o) in grid.into_iter().skip(1) {
                     out.push(Instance {
                         index: i,
                         number: number(i),
-                        motion: Motion::rotation(&axis, step * o[0]),
+                        motion: Motion::rotation(&axis, step * o[0])
+                            .then(&Motion::translation(d2 * o[1])),
+                        scale: 1.0,
+                        about: None,
+                    });
+                }
+            }
+            PatternKind::Scale => {
+                // (where the seed is: only scaled)
+                for (i, _) in grid.into_iter().skip(1) {
+                    out.push(Instance {
+                        index: i,
+                        number: number(i),
+                        motion: Motion::identity(),
+                        scale: 1.0,
+                        about: None,
                     });
                 }
             }
@@ -524,9 +560,17 @@ impl Rebuilder {
                         index: i,
                         number: number(i),
                         motion,
+                        scale: 1.0,
+                        about: None,
                     });
                 }
             }
+        }
+        let scales = x.scales();
+        let about = x.scale.as_ref().and_then(|k| about_point(k.about));
+        for (k, inst) in out.iter_mut().enumerate() {
+            inst.scale = scales.get(k + 1).copied().unwrap_or(1.0);
+            inst.about = about;
         }
         Ok(out)
     }
@@ -626,6 +670,10 @@ impl Rebuilder {
             };
             match x.pattern_type {
                 PatternType::Part => self.copy_parts(id, &x.parts, &make, &merge, state),
+                PatternType::Feature if x.reapply && x.scale.is_some() => Err(
+                    "A scaled pattern copies what the features made: turn off Reapply features"
+                        .into(),
+                ),
                 PatternType::Feature if x.reapply => {
                     self.reapply(before, id, &x.features, &make, state)
                 }
@@ -669,6 +717,8 @@ impl Rebuilder {
             index: [1, 0],
             number: 1,
             motion,
+            scale: x.scale.as_ref().map_or(1.0, |k| k.factor),
+            about: x.scale.as_ref().and_then(|k| about_point(k.about)),
         }];
         let merge = Merge {
             op: x.op,
@@ -751,25 +801,95 @@ impl Rebuilder {
         make: &[Instance],
     ) -> Result<Vec<(BodyId, BodyNames)>, String> {
         let mut out: Vec<(BodyId, BodyNames)> = Vec::new();
-        for inst in make {
-            let copy = self
+        let scaled = |inst: &Instance| (inst.scale - 1.0).abs() > 1e-12;
+        // A scaled copy scales each solid of the body about its own centre of mass, carried
+        // with the instance (FreeCAD's Scaled: every copy about its own centre): the pieces, with
+        // their faces' faces of `body`.
+        let mut pieces: Vec<(BodyId, Point3<f64>, Vec<FaceId>)> = Vec::new();
+        if make.iter().any(scaled) {
+            let split = self
                 .kernel
-                .transform_motion(body, &inst.motion)
-                .map(|r| (r.bodies[0], r.history));
-            match copy {
-                Ok((b, h)) => match self.instance_names(b, &h, names, id.0, inst.number) {
-                    Ok(n) => out.push((b, n)),
+                .split_solids(body)
+                .map_err(|e| format!("Copy failed: {e}"))?;
+            for r in split {
+                let b = r.bodies[0];
+                let n = self.kernel.faces(b).map(|f| f.len()).unwrap_or(0);
+                let mut of = vec![FaceId(u64::MAX); n];
+                for (f, input) in &r.history.modified {
+                    if let Some(slot) = of.get_mut(f.0 as usize) {
+                        *slot = input.face;
+                    }
+                }
+                match self.kernel.mass_properties(b) {
+                    Ok(m) => pieces.push((b, m.center_of_mass, of)),
                     Err(e) => {
                         self.kernel.release(b);
-                        self.release_all(&out);
-                        return Err(e);
+                        for (p, ..) in &pieces {
+                            self.kernel.release(*p);
+                        }
+                        return Err(format!("Copy failed: {e}"));
                     }
-                },
-                Err(e) => {
-                    self.release_all(&out);
-                    return Err(format!("Copy failed: {e}"));
                 }
             }
+        }
+        let mut result = Ok(());
+        'instances: for inst in make {
+            let copies: Vec<Result<(BodyId, cadrs_kernel::History), String>> = if scaled(inst) {
+                // p ↦ R·(c + s·(p − c)) + t
+                let r = inst.motion.linear;
+                let m = r * inst.scale;
+                pieces
+                    .iter()
+                    .map(|(b, c, of)| {
+                        let c = inst.about.unwrap_or(*c);
+                        let t = r * (c.coords * (1.0 - inst.scale)) + inst.motion.translation;
+                        self.kernel
+                            .transform_affine(*b, m, t)
+                            .map(|r| {
+                                let mut h = r.history;
+                                for (_, input) in &mut h.modified {
+                                    if let Some(f) = of.get(input.face.0 as usize) {
+                                        input.face = *f;
+                                        input.body = body;
+                                    }
+                                }
+                                (r.bodies[0], h)
+                            })
+                            .map_err(|e| format!("Copy failed: {e}"))
+                    })
+                    .collect()
+            } else {
+                vec![
+                    self.kernel
+                        .transform_motion(body, &inst.motion)
+                        .map(|r| (r.bodies[0], r.history))
+                        .map_err(|e| format!("Copy failed: {e}")),
+                ]
+            };
+            for copy in copies {
+                match copy.and_then(|(b, h)| {
+                    match self.instance_names(b, &h, names, id.0, inst.number) {
+                        Ok(n) => Ok((b, n)),
+                        Err(e) => {
+                            self.kernel.release(b);
+                            Err(e)
+                        }
+                    }
+                }) {
+                    Ok(c) => out.push(c),
+                    Err(e) => {
+                        result = Err(e);
+                        break 'instances;
+                    }
+                }
+            }
+        }
+        for (p, ..) in &pieces {
+            self.kernel.release(*p);
+        }
+        if let Err(e) = result {
+            self.release_all(&out);
+            return Err(e);
         }
         Ok(out)
     }

@@ -32,7 +32,14 @@
 //!   stays within the square, 760 mm3); **Fin a**, a line drawn towards +x at y 0, which
 //!   thickens to y -1; and **Fin b**, one drawn towards -x at y 10, which thickens to y 11.
 //!   Onshape's side of an extruded curve faces the curve's direction crossed with the
-//!   extrude's.
+//!   extrude's;
+//! - a Variable Studio, **Sizes**, with `#thick` = 2 mm ("Stock") and `#wide` = `#thick*3`, and
+//!   **Plank**, a 20 x 10 rectangle at x 700 extruded `#wide + #thick` (8 mm);
+//! - **Oval**: an ellipse at (760, 10), its major axis along (0.6, 0.8), dimensioned 16 mm
+//!   along it and 6 mm across, extruded 5 mm;
+//! - **Sketch silhouette**, on the Front plane: a line drawn at x 64.9 from z 4 to 12 and made
+//!   the silhouette of the Post's side (a r 5 cylinder at x 60), which Onshape puts at x 65
+//!   and leaves as long as it was, and a second line from its end.
 //!
 //! The volumes are Onshape's own (`massproperties`), in mm3. Its `document.json` and
 //! `elements.json` are cut down to what the importer reads.
@@ -42,7 +49,7 @@ use cadrs_onshape::raw::RawDocument;
 use cadrs_onshape::{Options, import_document};
 
 /// What Onshape's parts measure, in the order they are made.
-const ONSHAPE: [(&str, f64); 17] = [
+const ONSHAPE: [(&str, f64); 19] = [
     ("Box, rounded", 10712.388980384689),
     ("Post", 1570.7963267948971),
     ("Raised", 392.69908169872497),
@@ -60,9 +67,12 @@ const ONSHAPE: [(&str, f64); 17] = [
     ("Shade", 760.0000000000009),
     ("Fin a", 200.0000000000002),
     ("Fin b", 200.00000000000003),
+    ("Plank", 1600.0000000000016),
+    ("Oval", 377.0452088066208),
 ];
 
 struct Imported {
+    doc: cadrs_core::Document,
     features: Vec<Feature>,
     /// What the import said about each feature, by name.
     notes: Vec<(String, Vec<String>)>,
@@ -102,9 +112,11 @@ fn imported() -> Imported {
         .iter()
         .find(|e| !e.features().is_empty())
         .expect("a Part Studio");
-    let build = cadrs_core::rebuild::Rebuilder::new().rebuild(studio.features());
+    // (As the app builds it: with the Variable Studio's variables the features name.)
+    let build = cadrs_core::rebuild::Rebuilder::new().rebuild(&studio.active_features());
     assert!(build.errors.is_empty(), "it rebuilds: {:?}", build.errors);
     Imported {
+        doc: imported.doc.clone(),
         features: studio.features().to_vec(),
         notes: imported
             .report
@@ -179,6 +191,138 @@ fn variables_come_as_variables_and_fields_follow_them() {
         s.geometry.expressions.iter().any(|(_, e)| e == "#side"),
         "the length dimension follows #side: {:?}",
         s.geometry.expressions
+    );
+}
+
+#[test]
+fn a_variable_studio_comes_as_one_and_part_studios_follow_it() {
+    let got = imported();
+    let sizes = got
+        .doc
+        .elements
+        .iter()
+        .find(|e| e.name == "Sizes")
+        .expect("the Variable Studio's tab");
+    let studio = cadrs_core::variable_studio::studio_of(sizes).expect("a Variable Studio");
+    let rows: Vec<(&str, &str, f64, &str)> = studio
+        .variables
+        .iter()
+        .map(|r| {
+            (
+                r.var.name.as_str(),
+                r.var.expr.as_str(),
+                r.var.value,
+                r.var.description.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("thick", "2 mm", 2.0, "Stock"),
+            ("wide", "#thick*3", 6.0, "")
+        ]
+    );
+    // The plank's depth is the formula, at the value the studio gives it.
+    got.whole("Plank");
+    let FeatureKind::Extrude(plank) = &got.feature("Plank").kind else {
+        panic!("Plank is an extrude");
+    };
+    assert_eq!(
+        (plank.depth_expr.as_str(), plank.depth),
+        ("#wide + #thick", 8.0)
+    );
+}
+
+#[test]
+fn an_ellipse_comes_with_its_axis_dimensions() {
+    use cadrs_sketch::{CurveKind, DimensionKind};
+    let got = imported();
+    got.whole("Sketch oval");
+    got.whole("Oval");
+    let FeatureKind::Sketch(s) = &got.feature("Sketch oval").kind else {
+        panic!("a sketch");
+    };
+    let g = &s.geometry;
+    let (curve, center, major, minor) = g
+        .curves
+        .iter()
+        .find_map(|(id, c)| match c.kind {
+            CurveKind::Ellipse {
+                center,
+                major,
+                minor,
+            } => Some((id, center, major, minor)),
+            _ => None,
+        })
+        .expect("an ellipse");
+    let (c, m) = (g.points[center].pos, g.points[major].pos);
+    assert!(
+        (c.x - 760.0).abs() < 1e-6 && (c.y - 10.0).abs() < 1e-6,
+        "{c:?}"
+    );
+    assert!(
+        (m.x - 764.8).abs() < 1e-6 && (m.y - 16.4).abs() < 1e-6,
+        "the end of its major axis: {m:?}"
+    );
+    assert!((minor - 3.0).abs() < 1e-9, "{minor}");
+    let mut axes: Vec<(bool, f64)> = g
+        .dimensions
+        .iter()
+        .filter_map(|(_, d)| match d.kind {
+            DimensionKind::EllipseRadius { curve: on, major } if on == curve => {
+                Some((major, d.value))
+            }
+            _ => None,
+        })
+        .collect();
+    axes.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    assert!(
+        matches!(axes[..], [(false, across), (true, along)]
+            if (across - 6.0).abs() < 1e-9 && (along - 16.0).abs() < 1e-9),
+        "{axes:?}"
+    );
+}
+
+#[test]
+fn a_line_along_a_silhouette_follows_the_face() {
+    use cadrs_sketch::constraint::ConstraintOf;
+    use cadrs_sketch::{CurveKind, Link};
+    let got = imported();
+    got.whole("Sketch silhouette");
+    let FeatureKind::Sketch(s) = &got.feature("Sketch silhouette").kind else {
+        panic!("a sketch");
+    };
+    let g = &s.geometry;
+    // The silhouette is in the sketch, linked to the Post's side.
+    let post = got.feature("Post").id.0;
+    assert!(
+        g.constraints.values().any(|c| matches!(
+            c,
+            ConstraintOf::Use(_, Link::Silhouette { feature, .. }) if *feature == post
+        )),
+        "{:?}",
+        g.constraints.values().collect::<Vec<_>>()
+    );
+    // The line lies on it, as long as it was drawn.
+    let upright = g
+        .curves
+        .values()
+        .filter(|c| !c.construction)
+        .find_map(|c| match c.kind {
+            CurveKind::Line { a, b } => {
+                let (a, b) = (g.points[a].pos, g.points[b].pos);
+                ((a.x - b.x).abs() < 1e-6).then_some((a, b))
+            }
+            _ => None,
+        })
+        .expect("the upright line");
+    let (low, high) = (upright.0.y.min(upright.1.y), upright.0.y.max(upright.1.y));
+    assert!(
+        (upright.0.x.abs() - 65.0).abs() < 1e-6
+            && (low - 4.0).abs() < 1e-6
+            && (high - 12.0).abs() < 1e-6,
+        "{upright:?}"
     );
 }
 

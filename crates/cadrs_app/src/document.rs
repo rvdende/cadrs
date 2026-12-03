@@ -3926,6 +3926,7 @@ enum RowKind {
     LinearPattern,
     CircularPattern,
     CurvePattern,
+    ScalePattern,
     Mirror,
     MateConnector,
     /// P3.10.
@@ -3987,6 +3988,7 @@ fn row_kind(kind: &cadrs_core::FeatureKind) -> RowKind {
             cadrs_core::pattern::PatternKind::Linear => RowKind::LinearPattern,
             cadrs_core::pattern::PatternKind::Circular => RowKind::CircularPattern,
             cadrs_core::pattern::PatternKind::Curve => RowKind::CurvePattern,
+            cadrs_core::pattern::PatternKind::Scale => RowKind::ScalePattern,
         },
         cadrs_core::FeatureKind::Mirror(_) => RowKind::Mirror,
         cadrs_core::FeatureKind::MateConnector(_) => RowKind::MateConnector,
@@ -4055,6 +4057,7 @@ impl RowKind {
             RowKind::LinearPattern => "linear-pattern",
             RowKind::CircularPattern => "circular-pattern",
             RowKind::CurvePattern => "spline",
+            RowKind::ScalePattern => "scale-pattern",
             RowKind::Mirror => "mirror",
             RowKind::MateConnector => "mate-connector",
             RowKind::Draft => "draft",

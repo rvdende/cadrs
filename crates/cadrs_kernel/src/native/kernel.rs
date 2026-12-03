@@ -1471,6 +1471,29 @@ impl Kernel for NativeKernel {
         super::curve_loft::sweep_curves(self, spec)
     }
 
+    fn extrude_curves(
+        &mut self,
+        curves: &[PathCurve],
+        direction: nalgebra::Vector3<f64>,
+        from: f64,
+        to: f64,
+        source: u64,
+    ) -> Result<OpResult> {
+        super::curve_loft::extrude_curves(self, curves, direction, from, to, source)
+    }
+
+    fn extrude_faces(
+        &mut self,
+        body: BodyId,
+        faces: &[FaceId],
+        direction: nalgebra::Vector3<f64>,
+        from: f64,
+        to: f64,
+        source: u64,
+    ) -> Result<OpResult> {
+        super::curve_loft::extrude_faces(self, body, faces, direction, from, to, source)
+    }
+
     fn evolved(&mut self, spine: &[PathCurve], profile: &[Region]) -> Result<OpResult> {
         let segs = super::sweep::path::path_segments(self, spine)?;
         let (segs, _) = super::sweep::path::chain(segs).map_err(|_| {
@@ -1799,6 +1822,29 @@ impl Kernel for NativeKernel {
 
     fn sweep_chain(&mut self, pieces: &[(Profile, SweepSpec, SweepLaw)]) -> Result<OpResult> {
         super::sweep::chain::sweep_chain(self, pieces)
+    }
+
+    fn sweep_sections(
+        &mut self,
+        profile: &Profile,
+        spec: &SweepSpec,
+        sections: &[Profile],
+    ) -> Result<OpResult> {
+        if sections.is_empty() {
+            return self.sweep_with(profile, spec);
+        }
+        super::sweep::path::sweep_sections(self, profile, spec, sections)
+    }
+
+    fn sweep_auxiliary(
+        &mut self,
+        profile: &Profile,
+        spec: &SweepSpec,
+        sections: &[Profile],
+        aux: &[PathCurve],
+        curvilinear: bool,
+    ) -> Result<OpResult> {
+        super::sweep::path::sweep_auxiliary(self, profile, spec, sections, aux, curvilinear)
     }
 
     fn cells(&mut self, bodies: &[BodyId], select: &[(usize, bool)]) -> Result<Vec<BodyId>> {

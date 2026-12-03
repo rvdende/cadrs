@@ -438,6 +438,34 @@ pub fn import(
                 }
                 op
             }
+            "skEllipse" => {
+                // Where it is and how it is turned are solved; its radii only its
+                // features.json entity has.
+                let radii = feature["entities"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|x| x["entityId"].as_str() == Some(eid))
+                    .map(|x| &x["geometry"])
+                    .and_then(|x| Some((x["radius"].as_f64()?, x["minorRadius"].as_f64()?)))
+                    .filter(|(major, minor)| *major > 0.0 && *minor > 0.0);
+                let (Some(c), Some(axis), Some((major, minor))) =
+                    (v2(&g["center2d"]), v2(&g["majorAxis2d"]), radii)
+                else {
+                    *skipped
+                        .entry("skEllipse (unreadable geometry)".to_string())
+                        .or_default() += 1;
+                    continue;
+                };
+                endpoint_ids.extend(e["centerId"].as_str().map(String::from));
+                let len = axis[0].hypot(axis[1]).max(f64::MIN_POSITIVE);
+                SketchOp::AddEllipse {
+                    center: xf.apply(c),
+                    major: xf.apply([c[0] + axis[0] / len * major, c[1] + axis[1] / len * major]),
+                    minor: minor * 1000.0,
+                    construction,
+                }
+            }
             "skPoint" => continue,
             other => {
                 *skipped.entry(other.to_string()).or_default() += 1;
@@ -561,6 +589,7 @@ pub fn import(
     let native_keys: std::collections::HashSet<String> =
         natives.iter().map(|n| n.key.clone()).collect();
     let pattern_lines = pattern_lines(s, el, id, feature, &map, &native_keys)?;
+    let silhouettes = silhouette_lines(s, el, id, feature, &map, &plane, parts)?;
     let g = sketch_of(s, el, id)?;
     let use_ends = use_end_links(feature, &map, &g, &vertices);
     let ctx = Ctx {
@@ -575,6 +604,7 @@ pub fn import(
         plane_lines: &plane_lines,
         pierces: &pierces,
         use_ends: &use_ends,
+        silhouettes: &silhouettes,
         pattern_lines: &pattern_lines,
         native: &native_keys,
     };
@@ -1098,6 +1128,108 @@ fn model_vertices(
     out
 }
 
+/// The sketch's lines along a curved face's silhouette (its `SILHOUETTED` constraints, which
+/// name the face by a bare id; a face has two silhouettes): for each, the silhouette of the
+/// model it lies along, seen square to the sketch plane, added as a construction Use line
+/// (linked, so it follows the face). Returns the sketch's line → that line.
+fn silhouette_lines(
+    s: &mut dyn Studio,
+    el: ElementId,
+    id: FeatureId,
+    feature: &Value,
+    map: &SketchMap,
+    plane: &PlaneRef,
+    parts: &[cadrs_core::parts::Part],
+) -> Result<HashMap<CurveId, CurveId>, CommandError> {
+    let frame = plane.frame();
+    let mut out = HashMap::new();
+    let mut made: Vec<(cadrs_sketch::Link, CurveId)> = Vec::new();
+    for c in feature["constraints"].as_array().into_iter().flatten() {
+        if c["constraintType"].as_str() != Some("SILHOUETTED") {
+            continue;
+        }
+        let g = sketch_of(s, el, id)?;
+        let Some(curve) = c["parameters"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|p| p["parameterId"] == "localCurve")
+            .and_then(|p| p["value"].as_str())
+            .and_then(|v| map.curves.get(v))
+            .copied()
+        else {
+            continue;
+        };
+        let Some(CurveKind::Line { a, b }) = g.curves.get(curve).map(|x| x.kind) else {
+            continue;
+        };
+        let (Some(a), Some(b)) = (
+            g.points.get(a).map(|p| p.pos),
+            g.points.get(b).map(|p| p.pos),
+        ) else {
+            continue;
+        };
+        // How far a point is off the line through `p` and `q`.
+        let off = |x: Vec2, p: Vec2, q: Vec2| {
+            let d = q - p;
+            ((x.x - p.x) * d.y - (x.y - p.y) * d.x).abs() / d.length().max(1e-300)
+        };
+        let mut found = None;
+        'search: for part in parts {
+            let curved: std::collections::BTreeSet<usize> =
+                part.solid.rulings.iter().map(|r| r.face).collect();
+            for face in curved.into_iter().filter_map(|i| part.solid.faces.get(i)) {
+                let lines = cadrs_core::links::silhouettes(&part.solid, &face.name, frame.normal());
+                for (index, (p, q)) in lines.iter().enumerate() {
+                    let (p, q) = (frame.to_sketch(*p), frame.to_sketch(*q));
+                    if p.distance(q) > 1e-6
+                        && off(a, p, q) < 1e-4
+                        && off(b, p, q) < 1e-4
+                        && let Ok(index) = u8::try_from(index)
+                    {
+                        found = Some((
+                            cadrs_sketch::projection::Projected::Line(p, q),
+                            cadrs_sketch::Link::Silhouette {
+                                feature: part.id.feature.0,
+                                face: face.name,
+                                index,
+                            },
+                        ));
+                        break 'search;
+                    }
+                }
+            }
+        }
+        let Some((shape, link)) = found else { continue };
+        if let Some((_, line)) = made.iter().find(|(l, _)| *l == link) {
+            out.insert(curve, *line);
+            continue;
+        }
+        s.run(&EditSketch {
+            element: el,
+            feature: id,
+            op: SketchOp::Use {
+                items: vec![(shape, link)],
+            },
+        })?;
+        let after = sketch_of(s, el, id)?;
+        let Some(line) = after.curves.keys().find(|k| !g.curves.contains_key(*k)) else {
+            continue;
+        };
+        s.run(&EditSketch {
+            element: el,
+            feature: id,
+            op: SketchOp::SetConstruction {
+                curves: vec![line],
+                construction: true,
+            },
+        })?;
+        made.push((link, line));
+        out.insert(curve, line);
+    }
+    Ok(out)
+}
+
 /// The ends of a sketch's used edges (its `PROJECTED` constraints of type `USE_END`) whose
 /// model vertex was found where the point is: the point and the edge piercing the plane there.
 fn use_end_links(
@@ -1379,6 +1511,36 @@ fn origin_traces(
     Ok(Some((q, lines[0], lines[1])))
 }
 
+/// The Part Studio's variables as they stand before the sketch, as expressions: a distance to a
+/// model edge may be a formula of them (`#thickness`), and says how far off the edge is.
+fn variable_table(s: &dyn Studio, el: ElementId, id: FeatureId) -> HashMap<String, String> {
+    use cadrs_sketch::units::Quantity;
+    let Some(e) = s.document().element(el) else {
+        return HashMap::new();
+    };
+    let before: Vec<cadrs_core::Feature> = e
+        .features()
+        .iter()
+        .take_while(|f| f.id != id)
+        .cloned()
+        .collect();
+    cadrs_core::variables::defined_with(
+        &e.variable_base(),
+        &before,
+        &cadrs_sketch::units::Units::default(),
+    )
+    .into_iter()
+    .map(|(name, x)| {
+        let text = match x.quantity {
+            Quantity::Length => format!("{} mm", x.value),
+            Quantity::Angle => format!("{} deg", x.value),
+            _ => x.value.to_string(),
+        };
+        (name, text)
+    })
+    .collect()
+}
+
 /// The model vertices off the sketch plane its constraints name by bare topology id (Onshape
 /// projects them onto the plane): each found where Onshape's final parts have it (else, for a
 /// Horizontal or Vertical, the nearest model vertex level with its point), and brought in as a
@@ -1398,6 +1560,7 @@ fn projected_vertices(
     vertices: &HashMap<String, (Vec2, cadrs_sketch::Link)>,
     uses: &HashMap<String, CurveId>,
 ) -> Result<HashMap<String, Vec2>, CommandError> {
+    let variables = variable_table(s, el, id);
     let mut out = HashMap::new();
     let frame = plane.frame();
     let unit = |v: Vec3| {
@@ -1508,7 +1671,7 @@ fn projected_vertices(
                         .iter()
                         .find(|p| p["parameterId"] == "length")
                         .and_then(|p| p["expression"].as_str())
-                        .and_then(|e| crate::expr::eval(e, &HashMap::<String, String>::new()).ok())
+                        .and_then(|e| crate::expr::eval(e, &variables).ok())
                         .filter(|q| q.len == 1)
                         .map(|q| q.v)
                 };
@@ -1709,6 +1872,7 @@ fn model_edges(
 ) -> Result<(HashMap<String, CurveId>, Vec<String>), CommandError> {
     // What an id can be: an edge of a part, else (Onshape gives a sketch's curves ids of the
     // same kind) a curve of an earlier sketch, each as it projects onto this sketch's plane.
+    let variables = variable_table(s, el, id);
     let frame0 = plane.frame();
     let mut candidates: Vec<(cadrs_sketch::projection::Projected, cadrs_sketch::Link)> = Vec::new();
     for part in parts {
@@ -1823,7 +1987,7 @@ fn model_edges(
         // point is found for the Pierce itself, and isn't projected.)
         if matches!(
             c["constraintType"].as_str(),
-            Some("HORIZONTAL" | "VERTICAL" | "INTERSECTED" | "PIERCE")
+            Some("HORIZONTAL" | "VERTICAL" | "INTERSECTED" | "PIERCE" | "SILHOUETTED")
         ) {
             continue;
         }
@@ -1876,7 +2040,7 @@ fn model_edges(
                     .and_then(|p| p["expression"].as_str())
             })
             .flatten()
-            .and_then(|e| crate::expr::eval(e, &HashMap::<String, String>::new()).ok())
+            .and_then(|e| crate::expr::eval(e, &variables).ok())
             .filter(|q| q.len == 1)
             .map(|q| q.v);
         let mut local_points = Vec::new();
@@ -1985,7 +2149,7 @@ fn model_edges(
                                 )?
                             })
                     })
-                    .and_then(|e| crate::expr::eval(e, &HashMap::<String, String>::new()).ok())
+                    .and_then(|e| crate::expr::eval(e, &variables).ok())
                     .filter(|q| q.len == 1)
                     .map(|q| q.v);
                 for k in keys {
@@ -2425,6 +2589,9 @@ struct Ctx<'a> {
     /// The ends of used (projected) edges that lie on a model vertex found for them → the part
     /// edge piercing the sketch plane there.
     use_ends: &'a HashMap<PointId, cadrs_sketch::Link>,
+    /// The lines along a curved face's silhouette (Onshape's `SILHOUETTED`) → the construction
+    /// Use line of that silhouette.
+    silhouettes: &'a HashMap<CurveId, CurveId>,
     /// The sketch Linear patterns (by entity id) made native ([`native_patterns`]): their
     /// constraints are the pattern's own.
     native: &'a std::collections::HashSet<String>,
@@ -2876,7 +3043,23 @@ impl Ctx<'_> {
                 Some(Ent::Point(_, p)) => one(ConstraintOf::FixPoint(PointSpec::At(p))),
                 _ => Dropped("unsupported references"),
             },
-            "DISTANCE" | "LENGTH" | "DIAMETER" | "RADIUS" | "ANGLE" | "CENTERLINE_DIMENSION" => {
+            // A line along a curved face's silhouette (all of it or, trimmed, a part): along
+            // the silhouette the model has there, brought in as a construction Use line.
+            "SILHOUETTED" => match self.ent(c, "localCurve") {
+                Some(Ent::Curve(l)) => match self.silhouettes.get(&l) {
+                    Some(line) => self.collinear(l, CurveSpec::Id(*line)),
+                    None => Dropped("to model geometry"),
+                },
+                _ => Dropped("unsupported references"),
+            },
+            "DISTANCE"
+            | "LENGTH"
+            | "DIAMETER"
+            | "RADIUS"
+            | "ANGLE"
+            | "CENTERLINE_DIMENSION"
+            | "MAJOR_DIAMETER"
+            | "MINOR_DIAMETER" => {
                 // A driven one shows its measured value and holds nothing.
                 let driven = c["parameters"]
                     .as_array()
@@ -3015,6 +3198,21 @@ impl Ctx<'_> {
             },
             "RADIUS" => match first? {
                 Ent::Curve(c) if is_round(c) => DimensionKind::Radius { curve: c },
+                _ => return None,
+            },
+            // An ellipse's whole major or minor axis.
+            "MAJOR_DIAMETER" | "MINOR_DIAMETER" => match first? {
+                Ent::Curve(c)
+                    if matches!(
+                        self.g.curves.get(c).map(|c| c.kind),
+                        Some(CurveKind::Ellipse { .. })
+                    ) =>
+                {
+                    DimensionKind::EllipseRadius {
+                        curve: c,
+                        major: kind == "MAJOR_DIAMETER",
+                    }
+                }
                 _ => return None,
             },
             // Twice a point's distance from a centreline (the diameter a revolve about the line

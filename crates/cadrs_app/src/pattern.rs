@@ -303,6 +303,7 @@ pub fn initial(
                 PatternKind::Linear => "Linear pattern",
                 PatternKind::Circular => "Circular pattern",
                 PatternKind::Curve => "Curve pattern",
+                PatternKind::Scale => "Scale pattern",
             };
             (base, FeatureKind::Pattern(x), AppliedField::PatternEntities)
         }
@@ -594,6 +595,7 @@ pub fn references(kind: &FeatureKind, cache: &PartCache) -> Vec<Pick> {
                     }
                     PathRef::Sketch(s) | PathRef::Curve(s) => Some(Pick::Feature(*s)),
                 })),
+                PatternKind::Scale => {}
             }
         }
         FeatureKind::Mirror(x) => {

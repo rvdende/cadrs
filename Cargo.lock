@@ -2698,6 +2698,7 @@ dependencies = [
  "cadrs_drawing",
  "cadrs_eda",
  "cadrs_fea",
+ "cadrs_freecad",
  "cadrs_fs",
  "cadrs_icons",
  "cadrs_kernel",
@@ -2975,6 +2976,21 @@ dependencies = [
  "rayon",
  "robust",
  "web-time",
+]
+
+[[package]]
+name = "cadrs_freecad"
+version = "0.2.10"
+dependencies = [
+ "cadrs_core",
+ "cadrs_kernel",
+ "cadrs_sketch",
+ "miniz_oxide 0.8.9",
+ "nalgebra",
+ "roxmltree 0.20.0",
+ "ruzstd",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

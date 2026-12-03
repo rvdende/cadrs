@@ -49,14 +49,27 @@ enum Map {
     Scale {
         center: Point3<f64>,
         factors: Vector3<f64>,
+        /// The axes the factors are along, as columns (the model's: the identity).
+        axes: Matrix3<f64>,
     },
+}
+
+impl Map {
+    /// A scale's linear part.
+    fn linear(axes: &Matrix3<f64>, factors: &Vector3<f64>) -> Matrix3<f64> {
+        axes * Matrix3::from_diagonal(factors) * axes.transpose()
+    }
 }
 
 impl Map {
     fn point(&self, p: &Point3<f64>) -> Point3<f64> {
         match self {
             Map::Rigid(m) => m.point(p),
-            Map::Scale { center, factors } => center + (p - center).component_mul(factors),
+            Map::Scale {
+                center,
+                factors,
+                axes,
+            } => center + Map::linear(axes, factors) * (p - center),
         }
     }
 
@@ -85,10 +98,11 @@ impl Map {
                     ..*f
                 }
             }
-            Map::Scale { factors, .. } => {
+            Map::Scale { factors, axes, .. } => {
                 let (u, w) = (v(f.u), v(f.v));
-                let nu = u.component_mul(factors).normalize();
-                let n = u.cross(&w).component_div(factors).normalize();
+                let nu = (Map::linear(axes, factors) * u).normalize();
+                let inv = factors.map(|x| 1.0 / x);
+                let n = (Map::linear(axes, &inv) * u.cross(&w)).normalize();
                 PlaneFrame {
                     origin: arr(origin),
                     u: arr(nu),
@@ -328,6 +342,7 @@ impl Rebuilder {
             }
             TransformType::CopyInPlace => Map::Rigid(Motion::identity()),
             TransformType::ScaleUniformly | TransformType::ScaleXyz => {
+                let mut axes = Matrix3::identity();
                 let center = match &x.scale_point {
                     _ if x.scale_centroid => parts_centroid(state, &x.parts)
                         .ok_or("The parts to scale have no centroid")?,
@@ -339,11 +354,16 @@ impl Rebuilder {
                                 e
                             }
                         })?;
+                        if x.scale_local && x.transform_type == TransformType::ScaleXyz {
+                            let (u, w) = (v3(f.u).normalize(), v3(f.v).normalize());
+                            axes = Matrix3::from_columns(&[u, w, u.cross(&w)]);
+                        }
                         Point3::from(v3(f.origin))
                     }
                     None => Point3::origin(),
                 };
                 Map::Scale {
+                    axes,
                     center,
                     factors: if x.transform_type == TransformType::ScaleXyz {
                         Vector3::from(x.scale_xyz)
@@ -412,10 +432,25 @@ impl Rebuilder {
     fn mapped_copy(&mut self, body: BodyId, map: &Map) -> Result<cadrs_kernel::OpResult, String> {
         match map {
             Map::Rigid(m) => self.kernel.transform_motion(body, m),
-            Map::Scale { center, factors } if factors.x == factors.y && factors.y == factors.z => {
+            Map::Scale {
+                center, factors, ..
+            } if factors.x == factors.y && factors.y == factors.z => {
                 self.kernel.scale(body, *center, factors.x)
             }
-            Map::Scale { center, factors } => self.kernel.scale_axes(body, *center, *factors),
+            Map::Scale {
+                center,
+                factors,
+                axes,
+            } if *axes == Matrix3::identity() => self.kernel.scale_axes(body, *center, *factors),
+            Map::Scale {
+                center,
+                factors,
+                axes,
+            } => {
+                let m = Map::linear(axes, factors);
+                self.kernel
+                    .transform_affine(body, m, center.coords - m * center.coords)
+            }
         }
         .map_err(|e| format!("Transform failed: {e}"))
     }

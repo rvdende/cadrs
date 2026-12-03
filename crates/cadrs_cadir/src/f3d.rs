@@ -183,6 +183,7 @@ impl Builder<'_> {
                 angle: deg,
                 expr: format!("{} deg", fmt_num(deg)),
                 flip: a < 0.0,
+                ..cadrs_core::draft::ExtrudeDraft::default()
             });
         }
         // (no fixed distances: parameter-driven ones; the last two lengths the feature owns are
