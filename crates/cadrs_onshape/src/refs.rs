@@ -604,6 +604,51 @@ pub fn pieces_bounded_by(
     }
 }
 
+/// When no region of `g` has every one of `direct` on its boundary, but those curves by
+/// themselves close one: the pieces the sketch's other curves cut it into. (A query written
+/// when the region was whole, before curves drawn across it since; Onshape names the region
+/// by the edges it had.) Their areas must add up to the whole's. Otherwise empty.
+pub fn pieces_of_split_region(
+    sketch: FeatureId,
+    g: &Sketch,
+    direct: &BTreeSet<CurveId>,
+) -> Vec<RegionRef> {
+    if direct.len() < 3 {
+        return Vec::new();
+    }
+    let all = regions_shared(g);
+    let boundary = |r: &cadrs_sketch::region::Region| -> BTreeSet<CurveId> {
+        r.curves
+            .iter()
+            .chain(r.hole_curves.iter().flatten())
+            .copied()
+            .collect()
+    };
+    if all.iter().any(|r| direct.is_subset(&boundary(r))) {
+        return Vec::new();
+    }
+    let mut bare = g.clone();
+    bare.imprint.clear();
+    bare.curves.retain(|k, _| direct.contains(&k));
+    let wholes = regions_shared(&bare);
+    let [whole] = &wholes[..] else {
+        return Vec::new();
+    };
+    if boundary(whole) != *direct {
+        return Vec::new();
+    }
+    let inside: Vec<&cadrs_sketch::region::Region> = all
+        .iter()
+        .filter(|r| whole.contains(RegionRef::new(sketch, r).seed))
+        .collect();
+    let sum: f64 = inside.iter().map(|r| region_area(r)).sum();
+    if inside.len() > 1 && (sum - region_area(whole)).abs() <= 1e-6 * region_area(whole).max(1.0) {
+        inside.iter().map(|r| RegionRef::new(sketch, r)).collect()
+    } else {
+        Vec::new()
+    }
+}
+
 fn region_area(r: &cadrs_sketch::region::Region) -> f64 {
     r.area().abs()
 }

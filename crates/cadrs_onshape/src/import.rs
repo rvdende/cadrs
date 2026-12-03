@@ -1243,6 +1243,14 @@ impl<'a> PartStudio<'a> {
         if pieces.len() > 1 {
             return Some(pieces);
         }
+        // Every edge named is a sketch curve, and together they close a region the sketch's
+        // other curves now cut in pieces: all of them.
+        if entries == direct.len() {
+            let pieces = refs::pieces_of_split_region(sid, g, &direct);
+            if pieces.len() > 1 {
+                return Some(pieces);
+            }
+        }
         let r = refs::region_with_sides(sid, g, &curves, &direct, &sides, entries);
         if std::env::var_os("CADRS_ONSHAPE_DEBUG_REGIONS").is_some() {
             eprintln!(

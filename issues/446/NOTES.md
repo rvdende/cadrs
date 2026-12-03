@@ -145,3 +145,13 @@ Thicken's. Nothing that existed moved. 3MF is one more file type in Import.
 - Left: cadrs keeps a seam where two picked regions meet (9 faces where Onshape has 6, same
   volume): faces are named after their region. Not changed here.
 - `CADRS_ONSHAPE_DEBUG_AFTER=1` prints the parts after every feature.
+- A linear pattern along an edge: which way the edge runs is Onshape's to choose, so both ways
+  are tried and the one that lands on Onshape's finished model is kept (as a rotation about
+  an edge already was). 23 more parts match.
+- A region query naming a boundary the sketch's later curves have cut in pieces means all the
+  pieces (the bracket document then matches whole).
+- Corpus: 2141 whole / 209 partial / 61 skipped; 2881 of 3577 parts match Onshape (2855 when
+  this round started), no document worse.
+- Traced and left: document 4544df73 (fan stand). Its Sketch 3 uses short model edges that
+  cadrs's model doesn't have after Extrude 2/3, so a region stays open and Extrude 4 takes the
+  disc. Needs Onshape's model at that step (rollback) to see which earlier feature differs.
