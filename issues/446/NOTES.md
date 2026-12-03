@@ -557,3 +557,22 @@ Then speaker's Extrude 6 picked a plate region bounded by `juKtNZfgMvZU` where O
   and the derived part's D-hole flat (region 0); cadrs picks regions 5 and 1. Onshape's
   first and third picks name the 3.1 mm arc (outside it) and the D-hole's edges; cadrs reads
   all three of the first picks as region 1.
+
+## Rib (BMW i3 phone mount)
+
+- Onshape's Rib was skipped. cadrs now has a Rib feature (`cadrs_core::rib`): walls along sketch
+  lines and arcs up to the parts, normal or parallel to the sketch plane, made as a slab less
+  the parts, keeping the piece next to the curve (a side that meets nothing gives way to the
+  other). Extend to part runs a line's ends on to the parts (a ray to the nearest face). The
+  toolbar's Rib opens its dialog (`rib_ui`), MCP's `Rib` makes one; #484 had made a normal rib
+  an Extrude, which the Rib now replaces. Tests: core `rib::`, MCP
+  `a_rib_is_a_wall_down_to_the_part`, scenario `rib`.
+- BMW Stalk: both ribs import, and each adds 3 faces after its step, as in Onshape (bodydetails
+  rollback 15–17). The Stalk is still 23 % off: Sweep stalk sweeps the lug's face, which
+  Onshape's Fine fillet lug (step 11) trims to 175.1 mm² and cadrs' fails to fillet ("a mitre
+  whose strip doesn't reach the third edge"), leaving it 241.7 mm². That fillet is next.
+- cadrs counts the sweep's faces as 6 (Onshape 18): each profile edge's four segments share one
+  name, so the solid's faces merge by name. Reporting only.
+- new39 (joining every run of one curve) also matched Pico2 (562/563), cable_mount and
+  staircase_procedural, which new40's rule (not where another sketch curve ends) loses again:
+  Onshape doesn't split there in those. Next to look at.

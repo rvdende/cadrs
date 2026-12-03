@@ -64,6 +64,7 @@ pub fn type_label(kind: &FeatureKind) -> &'static str {
         FeatureKind::FaceBlend(_) => "Face blend",
         FeatureKind::Fill(_) => "Fill",
         FeatureKind::Thread(_) => "Thread",
+        FeatureKind::Rib(_) => "Rib",
         FeatureKind::Gear(_) => "Gear",
         FeatureKind::Frame(_) => "Frame",
         FeatureKind::FrameTrim(_) => "Frame trim",

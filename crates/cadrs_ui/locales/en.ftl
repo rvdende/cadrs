@@ -2790,6 +2790,13 @@ model-thread-right-hand = Right-hand
 # A thread's handedness.
 model-thread-left-hand = Left-hand
 model-thread-edge = Cylinder or hole edge
+# The Rib dialog: the curves it runs along, the parts it runs to, its direction and options.
+model-rib-curves = Sketch curves
+model-rib-parts = Parts (every part when none)
+model-rib-normal = Normal to sketch plane
+model-rib-parallel = Parallel to sketch plane
+model-rib-extend = Extend to part
+model-rib-merge = Merge with part
 model-thread-major-diameter = Major diameter
 # A thread's end: it runs to the end of its cylinder.
 model-thread-up-to-end = Up to end

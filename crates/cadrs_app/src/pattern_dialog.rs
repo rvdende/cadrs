@@ -744,6 +744,7 @@ pub(crate) fn body(
             | FeatureKind::Fill(_)
             | FeatureKind::Enclose(_)
             | FeatureKind::Thread(_)
+            | FeatureKind::Rib(_)
             | FeatureKind::Gear(_)
             | FeatureKind::Frame(_)
             | FeatureKind::FlatExtrude(_)

@@ -169,7 +169,7 @@ pub fn references(kind: &FeatureKind, cache: &PartCache) -> Vec<Pick> {
 pub(crate) fn name(kind: &FeatureKind) -> Option<&'static str> {
     match kind {
         FeatureKind::Thread(_) => Some("thread"),
-        k => crate::frame_ui::name(k),
+        k => crate::rib_ui::name(k),
     }
 }
 
@@ -179,7 +179,7 @@ pub(crate) fn layout(kind: &FeatureKind) -> Option<String> {
             "thread {:?} {} {} {:?} {}",
             x.standard, x.size, x.custom, x.end, x.clockwise
         )),
-        k => crate::frame_ui::layout(k),
+        k => crate::rib_ui::layout(k),
     }
 }
 
@@ -211,14 +211,14 @@ pub(crate) fn items(
                 })
                 .collect(),
         ),
-        (k, r) => crate::frame_ui::items(features, cache, k, r),
+        (k, r) => crate::rib_ui::items(features, cache, k, r),
     }
 }
 
 pub(crate) fn list_field(role: Role) -> Option<AppliedField> {
     match role {
         Role::ThreadEdge => Some(AppliedField::ThreadEdge),
-        r => crate::frame_ui::list_field(r),
+        r => crate::rib_ui::list_field(r),
     }
 }
 
@@ -233,7 +233,7 @@ pub(crate) fn body(
     items_of: &dyn Fn(Role) -> Vec<String>,
 ) {
     let FeatureKind::Thread(x) = kind else {
-        crate::frame_ui::body(b, t, kind, field, items_of);
+        crate::rib_ui::body(b, t, kind, field, items_of);
         return;
     };
     body_column(b, |b| {
@@ -376,13 +376,13 @@ pub(crate) fn number_text(kind: &FeatureKind, role: Role) -> Option<String> {
         (FeatureKind::Thread(x), Role::ThreadLength) => Some(x.length_expr.clone()),
         (FeatureKind::Thread(x), Role::ThreadDiameter) => Some(x.diameter_expr.clone()),
         (FeatureKind::Thread(x), Role::ThreadCustomPitch) => Some(x.custom_pitch_expr.clone()),
-        (k, r) => crate::frame_ui::number_text(k, r),
+        (k, r) => crate::rib_ui::number_text(k, r),
     }
 }
 
 pub(crate) fn select_index(kind: &FeatureKind, role: Role) -> Option<usize> {
     let FeatureKind::Thread(x) = kind else {
-        return crate::frame_ui::select_index(kind, role);
+        return crate::rib_ui::select_index(kind, role);
     };
     Some(match role {
         Role::ThreadStandard => usize::from(x.standard == HoleStandard::Ansi),
@@ -396,7 +396,7 @@ pub(crate) fn select_index(kind: &FeatureKind, role: Role) -> Option<usize> {
 
 pub(crate) fn select(k: &mut FeatureKind, role: Role, i: usize) {
     let FeatureKind::Thread(x) = k else {
-        crate::frame_ui::select(k, role, i);
+        crate::rib_ui::select(k, role, i);
         return;
     };
     match role {
@@ -421,27 +421,27 @@ pub(crate) fn select(k: &mut FeatureKind, role: Role, i: usize) {
 }
 
 pub(crate) fn tab(k: &mut FeatureKind, role: Role, i: usize) {
-    crate::frame_ui::tab(k, role, i)
+    crate::rib_ui::tab(k, role, i)
 }
 
 pub(crate) fn is_checkbox(name: &str) -> bool {
-    crate::frame_ui::is_checkbox(name)
+    crate::rib_ui::is_checkbox(name)
 }
 
 pub(crate) fn checkbox(k: &mut FeatureKind, name: &str, on: bool) -> Option<&'static str> {
-    crate::frame_ui::checkbox(k, name, on)
+    crate::rib_ui::checkbox(k, name, on)
 }
 
 pub(crate) fn is_signed(role: Role) -> bool {
-    crate::frame_ui::is_signed(role)
+    crate::rib_ui::is_signed(role)
 }
 
 pub(crate) fn is_plain(role: Role) -> bool {
-    crate::frame_ui::is_plain(role)
+    crate::rib_ui::is_plain(role)
 }
 
 pub(crate) fn is_angle(role: Role) -> bool {
-    crate::frame_ui::is_angle(role)
+    crate::rib_ui::is_angle(role)
 }
 
 pub(crate) fn number_label(role: Role) -> Option<&'static str> {
@@ -449,7 +449,7 @@ pub(crate) fn number_label(role: Role) -> Option<&'static str> {
         Role::ThreadLength => Some("Length"),
         Role::ThreadDiameter => Some("Major diameter"),
         Role::ThreadCustomPitch => Some("Pitch"),
-        r => crate::frame_ui::number_label(r),
+        r => crate::rib_ui::number_label(r),
     }
 }
 
@@ -467,18 +467,18 @@ pub(crate) fn set_number(k: &mut FeatureKind, role: Role, v: f64, expr: String) 
             x.custom_pitch = v;
             x.custom_pitch_expr = expr;
         }
-        (k, r) => crate::frame_ui::set_number(k, r, v, expr),
+        (k, r) => crate::rib_ui::set_number(k, r, v, expr),
     }
 }
 
 pub(crate) fn flip(k: &mut FeatureKind, role: Role) {
-    crate::frame_ui::flip(k, role)
+    crate::rib_ui::flip(k, role)
 }
 
 /// The edge's ✕.
 pub(crate) fn remove(k: &mut FeatureKind, role: Role, i: usize) {
     match (k, role) {
         (FeatureKind::Thread(x), Role::ThreadEdge) => x.edge = None,
-        (k, r) => crate::frame_ui::remove(k, r, i),
+        (k, r) => crate::rib_ui::remove(k, r, i),
     }
 }

@@ -140,6 +140,8 @@ pub enum AppliedKind {
     Enclose,
     /// The Thread feature (`crate::thread_ui`).
     Thread,
+    /// The Rib feature (`crate::rib_ui`).
+    Rib,
     /// The Gear feature (`crate::gear_ui`).
     Gear,
     /// The Frame feature (`crate::frame_ui`, issue #266).
@@ -185,6 +187,7 @@ impl AppliedKind {
             FeatureKind::Fill(_) => Some(Self::Fill),
             FeatureKind::Enclose(_) => Some(Self::Enclose),
             FeatureKind::Thread(_) => Some(Self::Thread),
+            FeatureKind::Rib(_) => Some(Self::Rib),
             FeatureKind::Gear(_) => Some(Self::Gear),
             FeatureKind::Frame(_) => Some(Self::Frame),
             FeatureKind::SheetMetalModel(_) => Some(Self::SheetMetal),
@@ -289,6 +292,9 @@ pub enum AppliedField {
     EncloseSurfaces,
     /// The Thread's cylinder or hole edge.
     ThreadEdge,
+    /// The Rib's sketch curves, and the parts it runs up to.
+    RibCurves,
+    RibParts,
     /// The Gear's cylinder, hole, cone or flat face.
     GearFace,
     /// The Frame's path (sketch curves, sketches, edges), its custom profile's sketch and its
@@ -656,6 +662,15 @@ impl AppliedSession {
                 faces: true,
                 ..none
             },
+            AppliedField::RibCurves => PickFilter {
+                sketch_curves: true,
+                ..none
+            },
+            AppliedField::RibParts => PickFilter {
+                faces: true,
+                whole_parts: true,
+                ..none
+            },
             AppliedField::FramePath => PickFilter {
                 edges: true,
                 sketch_curves: true,
@@ -793,6 +808,7 @@ pub fn begin(world: &mut World, kind: AppliedKind) {
         .or_else(|| crate::pattern::initial(world, kind, &picked))
         .or_else(|| crate::surfacing_ui::initial(world, kind, &picked))
         .or_else(|| crate::thread_ui::initial(world, kind, &picked))
+        .or_else(|| crate::rib_ui::initial(world, kind, &picked))
         .or_else(|| crate::gear_ui::initial(world, kind, &picked))
         .or_else(|| crate::frame_ui::initial(world, kind, &picked))
         .or_else(|| {
@@ -906,6 +922,7 @@ pub fn begin(world: &mut World, kind: AppliedKind) {
         | AppliedKind::Fill
         | AppliedKind::Enclose
         | AppliedKind::Thread
+        | AppliedKind::Rib
         | AppliedKind::Gear
         | AppliedKind::Frame
         | AppliedKind::SheetMetal
@@ -997,6 +1014,7 @@ pub fn edit(world: &mut World, feature: FeatureId) {
         AppliedKind::Fill => AppliedField::FillEdges,
         AppliedKind::Enclose => AppliedField::EncloseSurfaces,
         AppliedKind::Thread => AppliedField::ThreadEdge,
+        AppliedKind::Rib => AppliedField::RibCurves,
         AppliedKind::Gear => AppliedField::GearFace,
         AppliedKind::Frame => AppliedField::FramePath,
         AppliedKind::SheetMetal => match &before.kind {
@@ -1406,6 +1424,11 @@ fn applied_picks(
                 }
                 (k @ FeatureKind::Thread(_), _) => {
                     if !crate::thread_ui::pick(world, k, field, pick) {
+                        return;
+                    }
+                }
+                (k @ FeatureKind::Rib(_), _) => {
+                    if !crate::rib_ui::pick(world, k, field, pick) {
                         return;
                     }
                 }
@@ -1829,6 +1852,7 @@ fn show_references(
         | FeatureKind::Fill(_)
         | FeatureKind::Enclose(_)) => want.extend(crate::surfacing_ui::references(k, &cache)),
         k @ FeatureKind::Thread(_) => want.extend(crate::thread_ui::references(k, &cache)),
+        k @ FeatureKind::Rib(_) => want.extend(crate::rib_ui::references(k, &cache)),
         k @ FeatureKind::Gear(_) => want.extend(crate::gear_ui::references(k, &cache)),
         k @ FeatureKind::Frame(_) => want.extend(crate::frame_ui::references(k, &cache)),
         k @ FeatureKind::SheetMetalModel(_) => {

@@ -2781,6 +2781,8 @@ impl Rebuilder {
             #[cfg(feature = "brep")]
             FeatureKind::Thread(x) => self.thread(f.id, x, state).unwrap_or_else(fail),
             #[cfg(feature = "brep")]
+            FeatureKind::Rib(x) => self.rib(f.id, x, before, state).unwrap_or_else(fail),
+            #[cfg(feature = "brep")]
             FeatureKind::Gear(x) => self.gear(before, f.id, x, state).unwrap_or_else(fail),
             #[cfg(feature = "brep")]
             FeatureKind::Frame(x) => self.frame(before, f.id, x, state).unwrap_or_else(fail),
@@ -2858,6 +2860,7 @@ impl Rebuilder {
             | FeatureKind::FaceBlend(_)
             | FeatureKind::Fill(_)
             | FeatureKind::Thread(_)
+            | FeatureKind::Rib(_)
             | FeatureKind::Gear(_)
             | FeatureKind::Frame(_)
             | FeatureKind::FrameTrim(_)
@@ -3177,6 +3180,7 @@ mod kernel_ops {
     mod linked;
     mod pattern;
     mod picture;
+    mod rib;
     mod sheetmetal;
     mod sheetmetal_features;
     mod sheetmetal_flat;

@@ -1896,23 +1896,10 @@ pub(crate) const FEATURE_TYPES: &[FeatureType] = {
         ty("Draft", &[], || {
             FeatureKind::Draft(draft::DraftFeature::default())
         }),
-        // A rib normal to its sketch's plane: a wall along the sketch's curves, as thick as
-        // Thickness 1 split evenly across them, extruded up to the part in the way and added to
-        // it. An Extrude with those settings, so the dialog edits it like one.
+        // A wall along sketch curves (lines and arcs) up to the parts, normal or parallel to
+        // the sketch's plane.
         ty("Rib", &[], || {
-            use cadrs_core::document::{BodyType, EndType, ThinWall};
-            FeatureKind::Extrude(ExtrudeFeature {
-                body: BodyType::Thin,
-                thin: ThinWall {
-                    thickness1: 2.0,
-                    thickness1_expr: "2 mm".into(),
-                    mid_plane: true,
-                    ..Default::default()
-                },
-                end: EndType::UpToNext,
-                op: BooleanOp::Add,
-                ..Default::default()
-            })
+            FeatureKind::Rib(cadrs_core::rib::RibFeature::default())
         }),
         ty("Shell", &[], || {
             FeatureKind::Shell(applied::ShellFeature::default())
@@ -2337,7 +2324,7 @@ fn add_feature(world: &mut World, p: &tools::AddFeature) -> Result<Value, String
     if matches!(kind, FeatureKind::Sketch(_)) {
         return Err("use add_sketch for sketches".into());
     }
-    // Curves picked one by one (a Rib's, a thin wall's) extrude from their sketches.
+    // Curves picked one by one (a thin wall's) extrude from their sketches.
     let mut kind = kind;
     if let FeatureKind::Extrude(x) = &mut kind {
         for (sketch, _) in &x.curves {
@@ -2363,11 +2350,7 @@ fn add_feature(world: &mut World, p: &tools::AddFeature) -> Result<Value, String
     let mut d = doc_mut(world)?;
     let mark = d.history.undo_len();
     let feature = FeatureId::new();
-    // A Rib is an Extrude, named as the rib it is ("Rib 1").
-    let base_name = match ty.name {
-        "Rib" => "Rib".to_string(),
-        _ => cadrs_core::feature_list::type_label(&kind).to_string(),
-    };
+    let base_name = cadrs_core::feature_list::type_label(&kind).to_string();
     let label = format!("Insert {}", base_name.to_lowercase());
     d.execute(&cadrs_core::commands::AddFeature {
         element,
@@ -4817,8 +4800,8 @@ mod tests {
         );
     }
 
-    /// A Rib: a wall along an open sketch line on a plane above a plate, Thickness 1 split
-    /// across the line, extruded down to the plate and joined to it.
+    /// A Rib: a wall along an open sketch line on a plane above a plate, its thickness split
+    /// across the line, run down to the plate and joined to it.
     #[test]
     fn a_rib_is_a_wall_down_to_the_part() {
         let mut world = World::new();
@@ -4868,7 +4851,7 @@ mod tests {
             &mut world,
             &p(json!({ "type": "rib", "params": {
                 "curves": [[line["id"], curve]], "flip": true,
-                "thin": { "thickness1": 3.0, "thickness1_expr": "3 mm" },
+                "thickness": 3.0, "thickness_expr": "3 mm",
             } })),
         )
         .unwrap();

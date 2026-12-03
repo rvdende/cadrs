@@ -1612,6 +1612,7 @@ impl<'a> PartStudio<'a> {
                 "thicken" => self.thicken(f, &fid, &mut fr),
                 "enclose" => self.enclose(f, &fid, &mut fr),
                 "helix" => self.helix(f, &fid, &mut fr),
+                "rib" => self.rib(f, &fid, &mut fr),
                 "projectCurves" => self.project_curves(f, &fid, &mut fr),
                 "deleteFace" => self.delete_face(f, &fid, &mut fr),
                 "faceBlend" => self.face_blend(f, &fid, &mut fr),

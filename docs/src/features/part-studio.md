@@ -190,15 +190,23 @@ use **Neutral plane**.
 
 ## Rib
 
-Rib makes a wall along sketch curves, normal to the sketch's plane, down to the part in the way.
-Sketch the rib's line (or lines) on a plane where the wall should start, select the sketch, and
-click **Rib**: it opens the Extrude dialog set up as a rib (a **Thin** wall 2 mm thick, split
-evenly across the curves, **Up to next**, **Add**) and is listed as *Rib 1*. Change the
-thickness on the **Thin** tab and the direction with the arrow, as for any extrude.
+Rib makes a wall of even thickness along sketch lines and arcs, from them to the part. Sketch the
+rib's line (or lines), select the sketch or its curves, and click **Rib**; the dialog takes:
 
-A rib parallel to its sketch's plane (a gusset filling the space between the line and the part
-in the plane) is not available yet; for one, sketch the gusset's outline as a closed region on
-that plane and extrude it **Symmetric** with **Add**.
+- **Sketch curves**: the lines and arcs (a sketch picked takes all of its own).
+- **Parts**: the parts the rib runs up to and is added to; with none, every part.
+- **Thickness** (2 mm to start).
+- **Direction**: **Normal to sketch plane**, a wall running out of the plane down to the part
+  (a rib under a lid, its thickness across the line); or **Parallel to sketch plane**, filling
+  the space between the line and the part in the plane (a gusset in a corner, its thickness
+  across the plane, half each side). The rib runs to the side that meets a part; when both do,
+  the arrow picks the other.
+- **Extend to part**: a line's ends run on along it until they meet the part, so a line drawn
+  short of the walls still reaches them.
+- **Merge with part**: add the rib to the parts (else it is a part of its own).
+
+The rib stops where the part does: it is what is left of the wall outside the part, next to the
+curve. A side that meets no part fails.
 
 ## Hole
 

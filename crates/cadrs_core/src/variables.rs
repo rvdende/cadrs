@@ -490,6 +490,7 @@ pub fn slots(kind: &mut FeatureKind, f: &mut dyn FnMut(Slot<'_>)) {
             );
             s("Ratio", &mut x.ratio_expr, &mut x.ratio, C);
         }
+        FeatureKind::Rib(x) => s("Thickness", &mut x.thickness_expr, &mut x.thickness, L),
         FeatureKind::Thread(x) => {
             s("Length", &mut x.length_expr, &mut x.length, L);
             if x.custom {
