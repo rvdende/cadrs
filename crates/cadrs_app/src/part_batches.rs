@@ -2578,6 +2578,34 @@ mod tests {
                 .map(|c| Arc::as_ptr(&c.instances))
                 .collect::<Vec<_>>()
         );
+        // The display mode changes with nothing newly marked (`sync_batches` says nothing of
+        // it): a hidden-line mode's outlines are all the lines', and back.
+        let at = |b: &mut PartBatches, shaded: bool, selected: &SelectedParts| {
+            b.sync(BatchInput {
+                cache: &again,
+                over: &over,
+                ghosts: &ghosts,
+                excluded: &[],
+                allowed: true,
+                apart: &apart,
+                selected,
+                hovered: &tinted,
+                pointed: &row,
+                shaded,
+                marks: said_at.get(),
+            });
+        };
+        at(&mut b, false, &many);
+        assert_eq!(counts(&b), (most + 50, 0, 0));
+        at(&mut b, true, &many);
+        assert_eq!(counts(&b), (0, most + 1, 49));
+        // And it is the telling that `sync` goes by: other parts given as selected without
+        // it are not looked at, and with it they are.
+        at(&mut b, true, &few);
+        assert_eq!(counts(&b), (0, most + 1, 49));
+        said_at.set(said_at.get() + 1);
+        at(&mut b, true, &few);
+        assert_eq!(counts(&b), (49, most + 1, 0));
     }
 
     /// A subassembly's instance selected is its parts selected: `crate::parts` keeps them

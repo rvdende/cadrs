@@ -595,6 +595,14 @@ fn place_moved_instances(
 /// on the instance `S` for the lists and menus ([`instance_of`]). Set with the view's parts.
 type OccurrenceTable = (HashMap<PartId, InstanceId>, HashMap<InstanceId, PartId>);
 static OCCURRENCES: std::sync::RwLock<Option<OccurrenceTable>> = std::sync::RwLock::new(None);
+/// Goes up each time [`OCCURRENCES`] is written: what was worked out through it is worked
+/// out again then, not on every frame.
+static OCCURRENCES_VERSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Changes whenever [`occurrence_part`] and [`occurrence_of`] may answer differently.
+pub fn occurrences_version() -> u64 {
+    OCCURRENCES_VERSION.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// The board instances the active assembly's view hosts (Edit layout in context), at any depth:
 /// by assembly: [(id as a feature's, PCB Studio, board)]. Set with the view's parts, so the
@@ -1029,6 +1037,7 @@ pub fn update_assembly_parts(
     let by_occ: HashMap<InstanceId, PartId> = by_part.iter().map(|(p, i)| (*i, *p)).collect();
     if let Ok(mut t) = OCCURRENCES.write() {
         *t = Some((by_part, by_occ));
+        OCCURRENCES_VERSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
     let builds: HashMap<ElementId, Arc<Build>> = sources
         .iter()

@@ -105,6 +105,9 @@ pub struct BomUi {
     pub bom: Option<(ElementId, Bom)>,
     /// What the panel was built from (rebuilt only when it changes).
     key: Option<String>,
+    /// A number of its own for each BOM put in `bom` ([`SHOWN`]): what is worked out from
+    /// its rows is worked out again when it changes, not on every frame.
+    shown: u64,
     /// The last CSV written (Export to CSV).
     pub last_export: Option<PathBuf>,
     /// The last table copied (Copy table), also put on the system clipboard.
@@ -255,6 +258,25 @@ fn bom_trigger(
     }
 }
 
+/// Counts the BOMs shown ([`BomUi::shown`]), across documents.
+static SHOWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Whether every part a row stands for ([`row_picks`]) passes `f`; false for a row of none.
+/// (Without the list of them: a row of an assembly of a million is 166,000 parts.)
+fn row_all(row: &bom::BomRow, f: impl Fn(cadrs_core::PartId) -> bool) -> bool {
+    if row.top_level {
+        return false;
+    }
+    if row.depth == 0 {
+        return !row.instances.is_empty() && row.instances.iter().all(|i| f(i.part_id()));
+    }
+    !row.occurrences.is_empty()
+        && row
+            .occurrences
+            .iter()
+            .all(|o| f(super::occurrence_part(*o)))
+}
+
 /// The picks a row stands for: its instances (a top-level row) or the parts it covers inside
 /// subassemblies.
 fn row_picks(row: &bom::BomRow) -> Vec<Pick> {
@@ -393,6 +415,7 @@ fn rebuild(world: &mut World) {
         let mut u = world.resource_mut::<BomUi>();
         let u = u.bypass_change_detection();
         u.bom = Some((element, bom.clone()));
+        u.shown = SHOWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         if u.key.as_deref() == Some(key.as_str()) && !old.is_empty() {
             return;
         }
@@ -771,9 +794,29 @@ fn spawn_panel(
     panel
 }
 
+/// What [`bom_hover`] last listed a row's parts for: the row under the pointer, the BOM
+/// ([`BomUi::shown`]), the view's occurrences, and how many parts are highlighted.
+type HoveredRow = (Option<usize>, u64, u64, usize);
+
+/// What [`sync_row_selection`] last worked the rows out for (the selection's change, the
+/// BOM, the view's occurrences), and whether each row is selected.
+type SelectedRows = (Option<(u32, u64, u64)>, Vec<bool>);
+
 /// Hovering a row highlights its parts in the view (A20.2).
-fn bom_hover(q: Query<(&BomRowRef, &Hovered)>, ui: Res<BomUi>, mut hover: ResMut<HoverParts>) {
+fn bom_hover(
+    q: Query<(&BomRowRef, &Hovered)>,
+    ui: Res<BomUi>,
+    mut hover: ResMut<HoverParts>,
+    mut last: Local<Option<HoveredRow>>,
+) {
     let row = q.iter().find(|(_, h)| h.get()).map(|(r, _)| r.0);
+    // The row's parts are listed when the row under the pointer, the BOM or the view's
+    // occurrences change, not on every frame the pointer rests on it: in an assembly of a
+    // million a row is 166,000 occurrences, each looked up and compared.
+    let now = (row, ui.shown, super::occurrences_version(), hover.1.len());
+    if *last == Some(now) {
+        return;
+    }
     let want: Vec<cadrs_core::PartId> = match (row, &ui.bom) {
         (Some(r), Some((_, bom))) => bom
             .rows
@@ -787,9 +830,26 @@ fn bom_hover(q: Query<(&BomRowRef, &Hovered)>, ui: Res<BomUi>, mut hover: ResMut
             .unwrap_or_default(),
         _ => Vec::new(),
     };
+    *last = Some((now.0, now.1, now.2, want.len()));
     if hover.1 != want {
         hover.1 = want;
     }
+}
+
+/// For each row, whether all of its parts are selected.
+fn rows_selected(bom: &Bom, selection: &Selection) -> Vec<bool> {
+    let parts: std::collections::HashSet<cadrs_core::PartId> = selection
+        .0
+        .iter()
+        .filter_map(|p| match p {
+            Pick::Part(id) => Some(*id),
+            _ => None,
+        })
+        .collect();
+    bom.rows
+        .iter()
+        .map(|row| !parts.is_empty() && row_all(row, |id| parts.contains(&id)))
+        .collect()
 }
 
 /// A row shows selected while all of its instances are (A20.2's cross-highlight).
@@ -799,13 +859,24 @@ fn sync_row_selection(
     ui: Res<BomUi>,
     q: Query<(Entity, &BomRowRef, Has<cadrs_ui::style::Selected>), Without<MenuOpenAnchor>>,
     mut commands: Commands,
+    mut last: Local<SelectedRows>,
 ) {
     let Some((_, bom)) = &ui.bom else { return };
+    // Which rows are selected is worked out when the selection, the BOM or the view's
+    // occurrences change, with the selected parts looked up: on every frame, each row listed
+    // its picks and searched the selection's list for each (a million instances, a million
+    // picks made a frame with nothing selected; a row of them selected, each searched for).
+    let now = (
+        selection.last_changed().get(),
+        ui.shown,
+        super::occurrences_version(),
+    );
+    if last.0 != Some(now) {
+        last.0 = Some(now);
+        last.1 = rows_selected(bom, &selection);
+    }
     for (e, r, has) in &q {
-        let want = bom.rows.get(r.0).is_some_and(|row| {
-            let p = row_picks(row);
-            !p.is_empty() && p.iter().all(|x| selection.contains(*x))
-        });
+        let want = last.1.get(r.0).copied().unwrap_or(false);
         if want && !has {
             commands.entity(e).try_insert(cadrs_ui::style::Selected);
         } else if !want && has {
@@ -1748,4 +1819,84 @@ fn on_panel_resize_drag(
         n.width = Val::Px(w);
     }
     ui.bypass_change_detection().panel_width = Some(w);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cadrs_core::assembly::InstanceId;
+    use cadrs_core::samples::bench;
+
+    fn row(depth: usize, top_level: bool, of: &[InstanceId]) -> bom::BomRow {
+        bom::BomRow {
+            key: BomRowKey {
+                path: Vec::new(),
+                owner: PropertyOwner::Assembly {
+                    element: bench::ASSEMBLY,
+                },
+            },
+            item: None,
+            depth,
+            quantity: of.len() as u32,
+            excluded: false,
+            top_level,
+            has_children: false,
+            expanded: false,
+            instances: of.to_vec(),
+            occurrences: of.to_vec(),
+            unit_mass: None,
+            cells: Vec::new(),
+        }
+    }
+
+    /// Which rows show selected, worked out once for a selection with its parts looked up,
+    /// is what asking the selection for each of a row's picks said.
+    #[test]
+    fn a_row_is_selected_while_every_part_it_stands_for_is() {
+        let ids: Vec<InstanceId> = (0..6).map(|i| bench::instance(i, false)).collect();
+        let bom = Bom {
+            columns: Vec::new(),
+            labels: Vec::new(),
+            rows: vec![
+                // (The top-level row stands for no part.)
+                row(0, true, &ids),
+                row(0, false, &ids[..3]),
+                row(0, false, &ids[3..]),
+                row(0, false, &[]),
+                // (A row inside a subassembly: its occurrences.)
+                row(1, false, &ids[..2]),
+            ],
+            total_quantity: 6,
+            total_mass: None,
+        };
+        let parts = |r: std::ops::Range<usize>| {
+            Selection(ids[r].iter().map(|i| Pick::Part(i.part_id())).collect())
+        };
+        let selections = [
+            Selection::default(),
+            parts(0..2),
+            parts(0..3),
+            parts(2..6),
+            parts(0..6),
+        ];
+        for selection in &selections {
+            let asked: Vec<bool> = bom
+                .rows
+                .iter()
+                .map(|row| {
+                    let p = row_picks(row);
+                    !p.is_empty() && p.iter().all(|x| selection.contains(*x))
+                })
+                .collect();
+            assert_eq!(rows_selected(&bom, selection), asked);
+        }
+        assert_eq!(
+            rows_selected(&bom, &selections[2]),
+            [false, true, false, false, true]
+        );
+        assert_eq!(
+            rows_selected(&bom, &selections[3]),
+            [false, false, true, false, false]
+        );
+    }
 }

@@ -210,6 +210,18 @@ missed:
   again place nothing again; a subassembly's instance selected, its parts the lines' when
   few and the batches' when many.
 
+An eighth read (9.8 out of 10) found nothing wrong, and:
+
+- the set of selected picks held the parts selected whole too, which nothing asks it for
+  (166,000 picks of 200 bytes for a row); it holds the faces, edges and vertices;
+- the test did not tell the new telling apart from comparing: it does now (the display
+  mode changed with nothing told, and other parts given as selected without being told);
+- outside these files, in the BOM panel (as it is on main): with the panel open, each
+  frame listed every row's picks and searched the selection's list for each, and listed
+  and compared the hovered row's occurrences. Both are worked out when the selection, the
+  BOM or the view's occurrences change (`bom_panel::rows_selected`, with a test against
+  the old rule; `bom_hover`).
+
 Left: back edges behind a thin face show at a distance (the lines hid them at rest); a
 line drawn over a batch's edge (a failing part's outline, a feature's row hovered, a
 member of an open composite part) is in front of it by a small margin of depth, thin close
