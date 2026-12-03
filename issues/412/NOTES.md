@@ -213,9 +213,10 @@ moved to `crates/cadrs_app_social/tests`, and the modules they use are public th
 
 Picked as piece 4's measurements said: of what is left in `cadrs_app`, the only groups of
 modules used by fewer than 15 of the rest are the Simulation panel (`simulation_ui`, 2.6k
-lines; used by `document`, `script`, `side_panel` and the assembly's triad), the Render Studio
-(`render_ui`, 2.0k; `document`, `script`, `tab_folders`, `viewport`, the assembly's list) and the
-Variable Studio (`variable_studio_ui`, 3.0k; `document`, `script`, `linked`, `viewport`). Each is
+lines; used in code by `document`, `script` and the assembly's triad), the Render Studio
+(`render_ui`, 2.0k; `document`, `script`, `tab_folders`, the assembly's list) and the Variable
+Studio (`variable_studio_ui`, 3.0k; `document`, `script`, `linked`); `side_panel` and
+`viewport` named them in comments only. Each is
 a crate of its own now, so an edit in one rebuilds it and the link. What the shared part read
 or called in them, and what it does now:
 
@@ -245,11 +246,13 @@ cargo's 1–4 s of checking every source's checksum).
 | the Simulation panel | 10.7 (cadrs_app 8.2) | 6.5, 10.1 | cadrs_app_simulation 1.8, link 2.9–4.1 |
 | the Render Studio | 10.6 (cadrs_app 8.1) | 6.3, 5.8 | cadrs_app_render 1.6–2.3, link 2.6–3.0 |
 | the Variable Studio | 11.0 (cadrs_app 8.2) | 5.5, 8.3 | cadrs_app_variable_studio 0.8–2.8, link 2.5–3.3 |
-| `cadrs_app/src/transform_ui.rs` | 10.5 (cadrs_app 8.2) | 11.8, 12.7 | cadrs_app 8.3–9.8, the seven areas 1.6–2.2 each beside each other, link 2.5 |
+| `cadrs_app/src/transform_ui.rs` | 10.5 (cadrs_app 8.2) | 11.8, 12.7 | cadrs_app 8.3–9.8, the seven areas 1.6–2.2 each beside each other, link 2.4–2.5 |
 | `cadrs_core/src/transform.rs` | 23.2 (cadrs_core 15.1, cadrs_app 10.4) | 22.7 | cadrs_core 13.5, cadrs_app 10.4, the areas, link |
 
 An edit in one of the three now compiles in about 4–5 s instead of about 10 s. An edit in the
-shared part costs what it did.
+shared part costs what it did or a little more: 1.3–2.2 s more in these runs, as seven areas
+rebuild after `cadrs_app` instead of four (side by side here on 32 threads; on a laptop with 8
+that tail will be longer). `cadrs_app` itself took the same 8–10 s.
 
 ### `assembly` stays in the shared part
 
@@ -272,21 +275,31 @@ hooks into the document's every edit for a 4 % smaller crate. If it ever leaves,
 *below* `cadrs_app`, which needs the document shell's state below it first; not worth it for
 4 %.
 
-### No layers
+### No layers, because there is nothing to cut them along yet
 
-Cutting the shared part into layers (a crate under it of the viewport, picking, selection, the
-feature dialogs) makes an edit in the upper layer cheaper, and every other edit dearer: an edit
-in the lower layer, in `cadrs_core` or in the kernel then rebuilds both layers one after the
-other, where today it rebuilds one crate. The edits that matter most (`cadrs_core` and the
-kernel, 23 s here) are not helped by any cut of `cadrs_app`, and the shared part's 8–10 s is
-now spread over 171 modules, most of them in the one cycle described above. So this is where the plan ends.
+Cutting the shared part into layers (a crate under it of what the rest builds on) would make an
+edit in the upper layer cheaper by about the lower layer's share, and cost the other edits
+little (two crates one after the other do about the whole-crate work one does now, plus a
+fixed cost per crate). So it was worth looking at, and measured
+(`fix/module-graph.txt`, by `fix/module_graph.py`, from the `crate::…` references between the 165 top-level modules left):
+
+- 142 of them, 212k of the 221k lines (96 %), are one cycle: each reaches every other.
+- Below that cycle (used by it, using nothing in it) are 10 modules of 3.0k lines.
+- The other 13 (5.7k lines: the start page's panes, `threads_ui`, `gallery`, …) sit above it.
+
+A lower layer can only hold modules the rest doesn't reach back into, and today that is 3k lines,
+1.3 % of the crate: no layer worth a crate. Any real layer first needs that cycle broken, a
+change to most of the shared part's modules, whose cost and gain this issue's plan doesn't
+know. That is a project of its own, not a piece of this one, so the plan ends here.
 
 ### Where #412 stands
 
 - An edit in an area (CAM, Drawing, PCB, the social side, Simulation, Render, Variable Studio:
   87k lines with their tests, of the 297k the issue measured) rebuilds that area and the link: 4–5 s here, about
   12 s before.
-- An edit in the shared part, `cadrs_core` or the kernel costs what it did. That cost is
-  `cadrs_core`'s and `cadrs_app`'s whole-crate work, and comes down only as those crates do;
-  it is not what this issue's plan could change.
+- An edit in the shared part, `cadrs_core` or the kernel costs what it did (a second or two
+  more, with seven areas after it). That cost is `cadrs_core`'s and `cadrs_app`'s whole-crate
+  work, and comes down only as those crates do. For `cadrs_app` that first needs the one cycle
+  its modules are in broken (above); that is the issue's headline case still open, and the
+  reason it is a separate decision.
 

@@ -2975,7 +2975,7 @@ shell-mcp-port-title = MCP server port
 # { $text } is what was typed.
 shell-mcp-port-invalid = Not a port: { $text } (a number from 1 to 65535)
 
-## crates/cadrs_app/src/simulation_ui.rs
+## crates/cadrs_app_simulation/src/lib.rs
 # { $count } is 1.
 model-sim-one-face = { $count } face
 # { $count } is how many faces (not 1).
@@ -3081,7 +3081,7 @@ model-variable-type-number = Number
 # A variable's type: any value (a number, a length, an angle…).
 model-variable-type-any = Any
 
-## crates/cadrs_app/src/variable_studio_ui.rs
+## crates/cadrs_app_variable_studio/src/lib.rs
 # A Variable Studio is a tab holding variables for the whole document (a feature name).
 model-vs-insert = Insert Variable Studio
 model-vs-insert-tooltip = Insert the variables of another Variable Studio, of this document or a version of another
@@ -4431,7 +4431,7 @@ render-material-search = Search materials
 render-material-add-to = Add to { $library }
 render-material-remove = Remove material
 
-## crates/cadrs_app/src/render_ui.rs
+## crates/cadrs_app_render/src/lib.rs
 render-error-no-source = Choose a Part Studio or an Assembly to render.
 render-error-model-unavailable = The model isn't available.
 render-error-no-parts = The model has no parts to render.

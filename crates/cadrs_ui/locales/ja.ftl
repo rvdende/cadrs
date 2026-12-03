@@ -1987,7 +1987,7 @@ shell-mcp-copied = { $url } をコピーしました
 shell-mcp-port-title = MCP サーバーのポート
 shell-mcp-port-invalid = ポートではありません: { $text }（1〜65535 の数値）
 
-## crates/cadrs_app/src/simulation_ui.rs
+## crates/cadrs_app_simulation/src/lib.rs
 model-sim-one-face = { $count } 個の面
 model-sim-n-faces = { $count } 個の面
 model-sim-force-normal = { $force } 法線方向
@@ -2056,7 +2056,7 @@ model-variable-name-rule = 名前には英字、数字、_ を使用できます
 model-variable-type-number = 数値
 model-variable-type-any = 任意
 
-## crates/cadrs_app/src/variable_studio_ui.rs
+## crates/cadrs_app_variable_studio/src/lib.rs
 model-vs-insert = Variable Studio を挿入
 model-vs-insert-tooltip = このドキュメント、または別のドキュメントのバージョンにある、別の Variable Studio の変数を挿入
 model-vs-also-in = #{ $name }は{ $tabs }にもあります：こちらが使用されます
@@ -2992,7 +2992,7 @@ render-material-search = 材料を検索
 render-material-add-to = { $library }に追加
 render-material-remove = 材料を除去
 
-## crates/cadrs_app/src/render_ui.rs
+## crates/cadrs_app_render/src/lib.rs
 render-error-no-source = レンダリングする Part Studio またはアセンブリを選択してください。
 render-error-model-unavailable = モデルを利用できません。
 render-error-no-parts = モデルにレンダリングするパーツがありません。

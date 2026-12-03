@@ -26,10 +26,11 @@ grows large enough to collide with the others in flight. Each is measured before
   (`identity`) stays below and asks it for its entries; the start page's Marketplace panel
   stays below, and the area fills its Shops pane. Its two-app tests went with it.
 - [x] Measure again, and decide on `assembly` and `collab`, and on cutting the shared part
-  itself into layers (`NOTES.md`, "Piece 5"): neither goes, and no layers. Instead the last
-  areas that stand apart went: the Simulation panel, the Render Studio and the Variable Studio
-  (`cadrs_app_simulation`, `cadrs_app_render`, `cadrs_app_variable_studio`; 7.6k lines, used
-  by 5 or 6 of the shared part's modules each). With that the plan is done.
+  itself into layers (`NOTES.md`, "Piece 5"): neither goes, and no layers (96 % of what is
+  left is one cycle of modules: nothing to cut a layer along until that is broken). Instead the
+  last areas that stand apart went: the Simulation panel, the Render Studio and the Variable
+  Studio (`cadrs_app_simulation`, `cadrs_app_render`, `cadrs_app_variable_studio`; 7.6k lines,
+  used in code by 3 or 4 of the shared part's modules each). With that the plan is done.
 
 The layout: `cadrs_app` stays what it is, the app's shared part; an area is a crate above it,
 `cadrs_app_<area>`, beside the area's Bevy-free crate where there is one (`cadrs_cam`,
