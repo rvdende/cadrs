@@ -272,6 +272,7 @@ fn upright_edges(k: &NativeKernel, b: BodyId) -> Vec<EdgeId> {
 const MODIFIERS: &[&str] = &[
     "none",
     "fillet top",
+    "fillet bottom",
     "fillet top and bottom",
     "fillet uprights",
     "fillet all",
@@ -289,6 +290,7 @@ fn modify(k: &mut NativeKernel, b: BodyId, m: &str) -> Result<Option<BodyId>> {
     let r = match m {
         "none" => return Ok(Some(b)),
         "fillet top" => k.fillet_with(b, &top, &fillet)?,
+        "fillet bottom" => k.fillet_with(b, &edges_at(k, b, 0.0), &fillet)?,
         "fillet top and bottom" => k.fillet_with(b, &both, &fillet)?,
         "fillet uprights" if up.is_empty() => return Ok(None),
         "fillet uprights" => k.fillet_with(b, &up, &fillet)?,
@@ -466,79 +468,9 @@ enum Known {
 
 /// The known gaps: shape, way ("*" for every way), modifier, finish.
 const KNOWN: &[(&str, &str, &str, &str, Known)] = &[
-    // A block with sloped sides, its top and bottom rims rounded, doesn't shell: inward the
-    // moved faces "no longer meet at a corner", outward a slab's p-curves don't close.
-    (
-        "tapered block",
-        "*",
-        "fillet top and bottom",
-        "shell open top",
-        Known::Fails,
-    ),
-    (
-        "tapered block",
-        "*",
-        "fillet top and bottom",
-        "shell open bottom",
-        Known::Fails,
-    ),
-    (
-        "tapered block",
-        "*",
-        "fillet top and bottom",
-        "shell open top outward",
-        Known::Fails,
-    ),
-    (
-        "tapered block",
-        "*",
-        "fillet top and bottom",
-        "shell open top rounded",
-        Known::Fails,
-    ),
-    (
-        "tapered block",
-        "*",
-        "fillet top and bottom",
-        "shell hollow",
-        Known::Fails,
-    ),
-    (
-        "unevenly tapered block",
-        "*",
-        "fillet top and bottom",
-        "shell open top",
-        Known::Fails,
-    ),
-    (
-        "unevenly tapered block",
-        "*",
-        "fillet top and bottom",
-        "shell open bottom",
-        Known::Fails,
-    ),
-    (
-        "unevenly tapered block",
-        "*",
-        "fillet top and bottom",
-        "shell open top outward",
-        Known::Fails,
-    ),
-    (
-        "unevenly tapered block",
-        "*",
-        "fillet top and bottom",
-        "shell open top rounded",
-        Known::Fails,
-    ),
-    (
-        "unevenly tapered block",
-        "*",
-        "fillet top and bottom",
-        "shell hollow",
-        Known::Fails,
-    ),
-    // Its top rim rounded and shelled outward, it hangs.
+    // An unevenly tapered block, a rim rounded, shelled outward: the tube round a mitre between
+    // two rounds touches the rounds' offsets, and their intersection seeds tens of thousands of
+    // points (it hangs).
     (
         "unevenly tapered block",
         "*",
@@ -553,7 +485,28 @@ const KNOWN: &[(&str, &str, &str, &str, Known)] = &[
         "shell open top rounded",
         Known::Hangs,
     ),
-    // Every edge rounded and shelled outward, the boolean leaves an open shell.
+    (
+        "unevenly tapered block",
+        "*",
+        "fillet bottom",
+        "shell open top rounded",
+        Known::Hangs,
+    ),
+    (
+        "unevenly tapered block",
+        "*",
+        "fillet top and bottom",
+        "shell open top outward",
+        Known::Hangs,
+    ),
+    (
+        "unevenly tapered block",
+        "*",
+        "fillet top and bottom",
+        "shell open top rounded",
+        Known::Hangs,
+    ),
+    // Every edge rounded, shelled outward: the boolean leaves an open shell.
     (
         "unevenly tapered block",
         "*",
@@ -568,7 +521,8 @@ const KNOWN: &[(&str, &str, &str, &str, Known)] = &[
         "shell open top rounded",
         Known::Fails,
     ),
-    // Chamfered and shelled outward with rounded corners: a tube round a tighter edge.
+    // Chamfered, shelled outward with rounded corners: "a tube round an edge curved tighter than
+    // its radius".
     (
         "unevenly tapered block",
         "*",
@@ -594,7 +548,8 @@ fn known(shape: &str, way: &str, m: &str, f: &str) -> Option<Known> {
 
 /// Every way of building `shape`, every modifier and every finish: each builds, sound, and the
 /// ways agree on the volume ([`KNOWN`] gaps aside). `CADRS_BASICS_TRACE` names each combination
-/// as it starts.
+/// as it starts; `CADRS_BASICS_ONLY=<text>` runs the combinations whose "modifier, then finish"
+/// holds that text.
 fn check_shape(shape: &str) {
     let ways = shapes()
         .into_iter()
@@ -604,8 +559,15 @@ fn check_shape(shape: &str) {
     let trace = std::env::var_os("CADRS_BASICS_TRACE").is_some();
     let mut failures: Vec<String> = Vec::new();
     let mut ran = 0;
-    for &m in MODIFIERS {
+    let only = std::env::var("CADRS_BASICS_ONLY").ok();
+    'all: for &m in MODIFIERS {
         for &f in FINISHES {
+            if only
+                .as_deref()
+                .is_some_and(|o| !format!("{m}, then {f}").contains(o))
+            {
+                continue;
+            }
             let mut first: Option<(&str, f64)> = None;
             for &(way, build) in &ways {
                 let what = format!("{shape} by {way}, {m}, then {f}");
@@ -630,7 +592,14 @@ fn check_shape(shape: &str) {
                     Ok(Some(v)) => v,
                     Ok(None) => continue,
                     Err(e) => {
+                        let hung = e.starts_with("hangs");
                         failures.push(format!("{what}: {e}"));
+                        if hung {
+                            // Its thread runs on, slowing everything after it: the rest of the
+                            // shape isn't run (fix or list this one first).
+                            failures.push(format!("{shape}: the rest not run after a hang"));
+                            break 'all;
+                        }
                         continue;
                     }
                 };
