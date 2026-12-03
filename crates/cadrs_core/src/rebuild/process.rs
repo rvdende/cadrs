@@ -105,10 +105,24 @@ fn read_msg<T: DeserializeOwned>(r: &mut impl Read) -> io::Result<T> {
 /// A feature list as sent to the kernel process: the features, and what their saved form leaves
 /// out ([`crate::sheetmetal::SheetMetalModelFeature::picking`]: the Sheet metal models a dialog
 /// takes picks on, built without making parts).
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 pub(crate) struct Features {
+    /// The features sent whole, in the list's order.
     list: Vec<Feature>,
     picking: Vec<crate::ids::FeatureId>,
+    /// The features the kernel process has been sent before as they are now ([`Conn::shrink`]):
+    /// each one's place in the whole list, and its id. (An edit to a long list, or a list
+    /// rebuilt again, sends what changed; over a slow link to another peer that is the
+    /// difference between a moment and seconds.)
+    #[serde(default)]
+    before: Vec<(u32, crate::ids::FeatureId)>,
+}
+
+/// A feature's contents as a hash: sent before as it is now, it goes as its id.
+fn feature_hash(f: &Feature) -> u64 {
+    let bytes = encode(f).unwrap_or_default();
+    let h = blake3::hash(&bytes);
+    u64::from_le_bytes(h.as_bytes()[..8].try_into().expect("eight bytes"))
 }
 
 impl Features {
@@ -118,7 +132,60 @@ impl Features {
             .filter(|f| matches!(&f.kind, crate::document::FeatureKind::SheetMetalModel(x) if x.picking))
             .map(|f| f.id)
             .collect();
-        Self { list, picking }
+        Self {
+            list,
+            picking,
+            before: Vec::new(),
+        }
+    }
+
+    /// The same list, with the features `sent` has as they are now as references to them (and
+    /// the others noted as sent).
+    fn shrunk(&self, sent: &mut std::collections::HashMap<crate::ids::FeatureId, u64>) -> Self {
+        let mut out = Features {
+            list: Vec::new(),
+            picking: self.picking.clone(),
+            before: Vec::new(),
+        };
+        for (i, f) in self.list.iter().enumerate() {
+            let h = feature_hash(f);
+            if sent.get(&f.id) == Some(&h) {
+                out.before.push((i as u32, f.id));
+            } else {
+                sent.insert(f.id, h);
+                out.list.push(f.clone());
+            }
+        }
+        out
+    }
+
+    /// The whole list, with the features sent before from `known` (where the ones sent whole
+    /// are kept for next time); `Err` with the id of one it doesn't have.
+    fn into_list_with(
+        self,
+        known: &mut std::collections::HashMap<crate::ids::FeatureId, Feature>,
+    ) -> Result<Vec<Feature>, crate::ids::FeatureId> {
+        let n = self.list.len() + self.before.len();
+        let mut whole = self.list.into_iter();
+        let mut before = self.before.into_iter().peekable();
+        let mut list = Vec::with_capacity(n);
+        for i in 0..n {
+            if let Some(&(at, id)) = before.peek()
+                && at as usize == i
+            {
+                before.next();
+                list.push(known.get(&id).cloned().ok_or(id)?);
+            } else if let Some(f) = whole.next() {
+                known.insert(f.id, f.clone());
+                list.push(f);
+            }
+        }
+        Ok(Features {
+            list,
+            picking: self.picking,
+            before: Vec::new(),
+        }
+        .into_list())
     }
 
     pub(crate) fn into_list(mut self) -> Vec<Feature> {
@@ -175,6 +242,31 @@ enum Request {
     Forget,
 }
 
+impl Request {
+    /// The same request with its features shrunk for a connection ([`Features::shrunk`]);
+    /// `None`: it has none.
+    fn shrunk(
+        &self,
+        sent: &mut std::collections::HashMap<crate::ids::FeatureId, u64>,
+    ) -> Option<Request> {
+        Some(match self {
+            Request::Rebuild { features, persist } => Request::Rebuild {
+                features: features.shrunk(sent),
+                persist: *persist,
+            },
+            Request::Export { features, request } => Request::Export {
+                features: features.shrunk(sent),
+                request: request.clone(),
+            },
+            Request::Project { features, request } => Request::Project {
+                features: features.shrunk(sent),
+                request: request.clone(),
+            },
+            _ => return None,
+        })
+    }
+}
+
 /// The kernel process to the app: what it is doing, then the reply.
 #[derive(Serialize, Deserialize)]
 pub(super) enum Event {
@@ -195,6 +287,8 @@ pub(super) enum Event {
     Exported(Result<Vec<StepFile>, String>),
     Projected(Result<Arc<crate::views::ViewGeometry>, String>),
     TaskDone(Result<Vec<u8>, String>),
+    /// A request named a feature sent before that it doesn't have: the app sends it whole.
+    Forgotten,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -464,6 +558,8 @@ struct Conn {
     /// A reply's meshes couldn't be read, so it counts meshes as sent that never arrived: it
     /// is told to forget them ([`Request::Forget`]) before the next request.
     forget: bool,
+    /// The features it has been sent, by id: their contents' hashes ([`Features::shrunk`]).
+    features: std::collections::HashMap<crate::ids::FeatureId, u64>,
 }
 
 /// Starts `program args… --kernel-process <port> <token>` here and takes its connection (the
@@ -557,6 +653,7 @@ impl Conn {
             config: u64::MAX,
             solids: ReceivedSolids::default(),
             forget: false,
+            features: Default::default(),
         };
         if !poisoned.is_empty() {
             write_msg(&mut conn.writer, &Request::Poison(poisoned.to_vec()))?;
@@ -767,7 +864,10 @@ impl Remote {
             if std::mem::take(&mut conn.forget) {
                 write_msg(&mut conn.writer, &Request::Forget)?;
             }
-            write_msg(&mut conn.writer, request)?;
+            match request.shrunk(&mut conn.features) {
+                Some(shrunk) => write_msg(&mut conn.writer, &shrunk)?,
+                None => write_msg(&mut conn.writer, request)?,
+            }
             // While the reply is awaited: a Stop once the request's stop is set (by a thread of
             // its own, joined before the next request, so a late one can't stop that).
             if let Some(stop) = stop
@@ -805,6 +905,11 @@ impl Remote {
                         conn.blobs.insert(hash);
                     }
                     Event::Hello(_) => {}
+                    // (Not expected: the kernel process keeps every feature it was sent.)
+                    Event::Forgotten => {
+                        conn.features.clear();
+                        write_msg(&mut conn.writer, request)?;
+                    }
                     reply => return Ok(reply),
                 }
             }
@@ -1875,6 +1980,9 @@ pub fn main(args: &[String]) -> i32 {
             let _ = write_msg(&mut *w, &Event::Partial(Arc::new(b), solids));
         }
     }));
+    // Every feature it has been sent, for the requests that name them ([`Features::shrunk`]).
+    let mut known: std::collections::HashMap<crate::ids::FeatureId, Feature> =
+        std::collections::HashMap::new();
     let send = |e: &Event| -> bool {
         writer
             .lock()
@@ -1933,13 +2041,19 @@ pub fn main(args: &[String]) -> i32 {
                 continue;
             }
             Request::Rebuild { features, persist } => {
+                let Ok(features) = features.into_list_with(&mut known) else {
+                    if !send(&Event::Forgotten) {
+                        return 1;
+                    }
+                    continue;
+                };
                 let (reply, rx) = mpsc::channel();
                 let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
                 if let Ok(mut r) = running.lock() {
                     *r = Some(cancelled.clone());
                 }
                 let _ = tx.send(Job::Rebuild {
-                    features: features.into_list().into(),
+                    features: features.into(),
                     ticket: 0,
                     reply,
                     cancelled,
@@ -1961,9 +2075,15 @@ pub fn main(args: &[String]) -> i32 {
                 }
             }
             Request::Export { features, request } => {
+                let Ok(features) = features.into_list_with(&mut known) else {
+                    if !send(&Event::Forgotten) {
+                        return 1;
+                    }
+                    continue;
+                };
                 let (reply, rx) = mpsc::channel();
                 let _ = tx.send(Job::Export {
-                    features: features.into_list(),
+                    features,
                     request,
                     reply,
                 });
@@ -1973,10 +2093,16 @@ pub fn main(args: &[String]) -> i32 {
                 )
             }
             Request::Project { features, request } => {
+                let Ok(features) = features.into_list_with(&mut known) else {
+                    if !send(&Event::Forgotten) {
+                        return 1;
+                    }
+                    continue;
+                };
                 let (reply, rx) = mpsc::channel();
                 let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
                 let _ = tx.send(Job::Project {
-                    features: features.into_list(),
+                    features,
                     request: Box::new(request),
                     reply,
                     cancelled,
@@ -2020,6 +2146,36 @@ pub fn main(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A list sent again goes as references to what the kernel process has; an edit sends the
+    /// edited feature only; the kernel process reads the whole list back.
+    #[test]
+    fn features_sent_before_go_as_references() {
+        let list = crate::samples::bracket_pair::bracket();
+        assert!(list.len() > 2);
+        let mut sent = std::collections::HashMap::new();
+        let mut known = std::collections::HashMap::new();
+        let first = Features::of(list.clone()).shrunk(&mut sent);
+        assert_eq!((first.list.len(), first.before.len()), (list.len(), 0));
+        let back: Features = decode(&encode(&first).unwrap()).unwrap();
+        assert!(back.into_list_with(&mut known).unwrap() == list);
+
+        // The same list: every feature by reference, a fraction of the bytes.
+        let again = Features::of(list.clone()).shrunk(&mut sent);
+        assert_eq!((again.list.len(), again.before.len()), (0, list.len()));
+        assert!(encode(&again).unwrap().len() * 4 < encode(&first).unwrap().len());
+        assert!(again.clone().into_list_with(&mut known).unwrap() == list);
+
+        // One feature renamed: it alone goes whole, in its place.
+        let mut edited = list.clone();
+        edited[1].name = format!("{} (edited)", edited[1].name);
+        let shrunk = Features::of(edited.clone()).shrunk(&mut sent);
+        assert_eq!(shrunk.list.len(), 1);
+        assert!(shrunk.into_list_with(&mut known).unwrap() == edited);
+
+        // A reference to a feature it never had says so.
+        assert!(again.into_list_with(&mut Default::default()).is_err());
+    }
 
     /// What crosses to the kernel process comes back the same: every feature list of the
     /// stored fixtures (all the feature kinds they use), and a rebuild's result.
