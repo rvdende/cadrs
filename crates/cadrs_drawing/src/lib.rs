@@ -323,19 +323,25 @@ impl Drawing {
 
     /// The BOM and cut list tables that are out of date (P3C.5, D14.8, #318): their assembly's
     /// or Part Studio's dependency hash in the workspace (`live`, `None` while unknown) differs
-    /// from the one their rows show.
+    /// from the one their rows show, or a cut list's lengths are in another unit than the
+    /// drawing's.
     pub fn stale_boms(&self, live: &dyn Fn(&ObjectRef) -> Option<u64>) -> Vec<(SheetId, TableId)> {
         self.sheets
             .iter()
             .flat_map(|s| s.tables.iter().map(move |t| (s.id, t)))
             .filter(|(_, t)| {
-                t.model_source().is_some_and(|(element, hash)| {
+                let moved = t.model_source().is_some_and(|(element, hash)| {
                     live(&ObjectRef {
                         element,
                         part: None,
                     })
                     .is_some_and(|h| h != hash)
-                })
+                });
+                // (A cut list in another unit than the drawing's: its lengths are redone.)
+                moved
+                    || t.cut_list
+                        .as_ref()
+                        .is_some_and(|c| c.unit != self.style.units.symbol())
             })
             .map(|(s, t)| (s, t.id))
             .collect()

@@ -92,6 +92,8 @@ struct PendingUpdate {
     /// The driving dimension's undo step it joins (taken when it started, so an update
     /// projected before that change never joins it).
     join: Option<u64>,
+    /// It updates the BOM and cut list tables too (not an update a driving dimension brought).
+    tables: bool,
 }
 
 /// The workspace as the active drawing sees it.
@@ -320,7 +322,8 @@ fn track_workspace(
         // (While another update is being made, after it.)
         if ws.stale.contains(&v) && ws.pending.is_none() {
             ws.update_when_stale = None;
-            commands.queue(start_update);
+            let studio = d.view(v).map(|(_, x)| x.reference.element);
+            commands.queue(move |w: &mut World| start_update_of(w, studio));
         } else if !ws.stale.contains(&v) && !dirty && !building && ws.pending.is_none() {
             ws.update_when_stale = None;
             ws.drive_step = None;
@@ -331,6 +334,13 @@ fn track_workspace(
 /// Starts updating the active drawing from the workspace (the Update button, Ctrl+Q): projects
 /// its out-of-date views; [`drive_update`] applies the update when they are done.
 pub fn start_update(world: &mut World) {
+    start_update_of(world, None);
+}
+
+/// Starts updating the active drawing's views of model `only` (all of its out-of-date views
+/// and tables for `None`): after a driving dimension, the views of the studio it changed, so
+/// the update undone with it is no more than what it brought.
+fn start_update_of(world: &mut World, only: Option<uuid::Uuid>) {
     let Some((drawing, d)) = world
         .get_resource::<ActiveDocument>()
         .and_then(|doc| active_drawing(doc).map(|(id, d)| (id, d.clone())))
@@ -338,11 +348,19 @@ pub fn start_update(world: &mut World) {
         return;
     };
     let ws = world.resource::<Workspace>();
-    if ws.pending.is_some() || (ws.stale.is_empty() && ws.stale_boms.is_empty()) {
+    let stale: Vec<ViewId> = ws
+        .stale
+        .iter()
+        .copied()
+        .filter(|id| {
+            only.is_none_or(|el| d.view(*id).is_some_and(|(_, v)| v.reference.element == el))
+        })
+        .collect();
+    if ws.pending.is_some() || (stale.is_empty() && (only.is_some() || ws.stale_boms.is_empty())) {
         return;
     }
     // Only BOM tables are out of date (P3C.5): their new rows, at once.
-    if ws.stale.is_empty() {
+    if stale.is_empty() {
         let op = world.get_resource::<ActiveDocument>().map(|doc| {
             cadrs_core::drawing_source::with_bom_tables(
                 &doc.doc,
@@ -359,7 +377,6 @@ pub fn start_update(world: &mut World) {
         }
         return;
     }
-    let stale = ws.stale.clone();
     let mut sources: Vec<ModelSource> = Vec::new();
     let mut work = Vec::new();
     let mut asm_work = Vec::new();
@@ -437,6 +454,7 @@ pub fn start_update(world: &mut World) {
         views,
         done: Vec::new(),
         join,
+        tables: only.is_none(),
     });
 }
 
@@ -499,8 +517,8 @@ fn drive_update(world: &mut World) {
     let op = cadrs_drawing::update::update_op(&d, p.sources.clone(), &models);
     // With the BOM tables of the assemblies (P3C.5, D14.8), in the same step.
     let op = match world.get_resource::<ActiveDocument>() {
-        Some(doc) => cadrs_core::drawing_source::with_bom_tables(&doc.doc, &d, op),
-        None => op,
+        Some(doc) if p.tables => cadrs_core::drawing_source::with_bom_tables(&doc.doc, &d, op),
+        _ => op,
     };
     // The new projections are what the views show after the update.
     {

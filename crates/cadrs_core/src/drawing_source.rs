@@ -349,6 +349,7 @@ pub fn live_cut_list(
         // (From the same build: the studio is rebuilt once.)
         source_hash: source_of(studio, &state, &build).hash_of(None).unwrap_or(0),
         words: words.clone(),
+        unit: unit.symbol().into(),
     })
 }
 

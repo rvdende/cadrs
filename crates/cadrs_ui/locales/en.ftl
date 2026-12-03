@@ -4012,6 +4012,7 @@ drawing-hint-boundary-point = Boundary point: drag to reshape the boundary · Es
 drawing-hint-break-move = Break line: drag to remove more or less of the view · Esc to cancel
 # A broken-out section's depth in a view's Properties (#489): how deep the material is removed, from the front of the view.
 drawing-view-props-broken-out-depth = Broken-out depth
+drawing-view-props-depth-invalid = The cut depth wasn't changed: type a depth greater than zero, such as 12, 12 mm or 0.5 in
 drawing-view-props-arrangement = Arrangement
 # The first entry of a view's scale list in its Properties (#330): the view follows its sheet's scale, or its parent view's. { $scale } is that scale, as "1:2".
 drawing-view-props-scale-sheet = Sheet scale ({ $scale })
@@ -4445,8 +4446,8 @@ drawing-dim-model-not-found = No sketch dimension or extrude depth in the Part S
 drawing-dim-model-stale = This view is out of date: update the drawing, then type the size
 drawing-dim-model-configured = This view shows a configuration: change its sizes in the Part Studio's Configuration panel
 drawing-dim-model-loading = This view is still being drawn: try again in a moment
-# { $name } is drawing-dim-model-sketch-dimension or -extrude-depth; { $error } why the Part Studio refused it.
-drawing-dim-model-refused = { $name } couldn't be set: { $error }
+# { $name } is drawing-dim-model-sketch-dimension or -extrude-depth.
+drawing-dim-model-refused = The Part Studio didn't accept that size for { $name }
 # Text before a dimension's value.
 drawing-dim-prefix = Prefix
 # Text after a dimension's value.

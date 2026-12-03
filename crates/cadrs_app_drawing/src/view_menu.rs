@@ -588,12 +588,14 @@ pub fn open_view_properties(world: &mut World, id: ViewId) {
     } else {
         list.iter().position(|s| *s == scale).unwrap_or(0) + usize::from(follow)
     };
-    // An assembly shown exploded or in a named position (#267).
+    // An assembly shown exploded or in a named position (#267), chosen on a view of its own:
+    // the views projected from it show what it shows.
     let mut arrangements: Vec<(Option<cadrs_drawing::view::Arrangement>, String)> = Vec::new();
     if let Some(asm) = doc
         .doc
         .element(ElementId(v.reference.element))
         .and_then(|e| e.assembly_model())
+        .filter(|_| v.parent.is_none())
     {
         use cadrs_drawing::view::Arrangement;
         let listed: Vec<(Option<Arrangement>, String)> = asm
@@ -637,7 +639,8 @@ pub fn open_view_properties(world: &mut World, id: ViewId) {
     };
     let name = v.name.clone();
     let flat = v.flat.clone();
-    // A broken-out section's depth (#489).
+    // A broken-out section's depth (#489), in the drawing's units.
+    let units = d.style.units;
     let depth = v.broken_out.as_ref().map(|b| b.depth);
     let mut commands = world.commands();
     commands.spawn((
@@ -745,7 +748,11 @@ pub fn open_view_properties(world: &mut World, id: ViewId) {
                     ))
                     .with_child(
                         cadrs_ui::TextInput::new("view-props-broken-out-depth")
-                            .value(format!("{} mm", trim_number(depth)))
+                            .value(format!(
+                                "{} {}",
+                                trim_number(depth / units.mm()),
+                                units.symbol()
+                            ))
                             .width(Val::Px(200.0))
                             .select_all_on_focus()
                             .build(t),
@@ -820,12 +827,36 @@ fn apply_view_properties(world: &mut World) {
     });
     let scale = scale.filter(|_| !follow);
     let sheet = select_value(world, "view-props-sheet").and_then(|i| dialog.sheets.get(i).copied());
-    let depth = {
+    // The broken-out depth: a bare number in the drawing's units, else with its own unit.
+    let units = world
+        .get_resource::<ActiveDocument>()
+        .and_then(|doc| active_drawing(doc))
+        .map(|(_, d)| d.style.units)
+        .unwrap_or_default();
+    let depth_text = {
         let mut q = world.query::<(&Name, &bevy::text::EditableText)>();
         q.iter(world)
             .find(|(n, _)| n.as_str() == "view-props-broken-out-depth-field")
-            .and_then(|(_, t)| super::view_kind_tools::parse_mm(t.value().as_ref()))
+            .map(|(_, t)| t.value().to_string())
     };
+    let depth = depth_text.as_deref().and_then(|t| {
+        let t = t.trim();
+        match t.parse::<f64>() {
+            Ok(n) => Some(n * units.mm()),
+            Err(_) => super::view_kind_tools::parse_mm(t),
+        }
+        .filter(|d| *d > 0.0 && d.is_finite())
+    });
+    if depth_text.is_some() && depth.is_none() {
+        let theme = world.resource::<Theme>().clone();
+        let mut commands = world.commands();
+        cadrs_ui::show_toast(
+            &mut commands,
+            &theme,
+            tr("drawing-view-props-depth-invalid"),
+        );
+        world.flush();
+    }
     let arrangement = select_value(world, "view-props-arrangement")
         .and_then(|i| dialog.arrangements.get(i).copied());
     // The view, the views projected from it (an arrangement reaches them) and its move to

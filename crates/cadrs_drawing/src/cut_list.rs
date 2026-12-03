@@ -32,6 +32,14 @@ pub struct CutListData {
     /// writes its new rows in too.
     #[serde(default)]
     pub words: CutListWords,
+    /// The length unit its rows are in (its symbol): the drawing's when they were made; a
+    /// table in another unit than the drawing's is out of date.
+    #[serde(default = "mm")]
+    pub unit: String,
+}
+
+fn mm() -> String {
+    "mm".into()
 }
 
 /// The cut list's column headers in English (`{unit}`: the drawing's length unit).
@@ -143,6 +151,7 @@ mod tests {
                 .collect(),
             source_hash: 7,
             words: CutListWords::default(),
+            unit: "mm".into(),
         }
     }
 

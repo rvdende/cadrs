@@ -595,6 +595,14 @@ fn model_value(world: &World, view: ViewId, a: &Annotation) -> Option<String> {
     if v.is_flat() || !matches!(studio.kind, cadrs_core::ElementKind::PartStudio { .. }) {
         return None;
     }
+    // Only a Part Studio of this document can change (or a configured copy of one, which
+    // says where to change it): not a version, another document's or standard content.
+    let element = cadrs_core::ElementId(v.reference.element);
+    if doc.doc.element_index(element).is_none()
+        && cadrs_core::configuration::copy_of(&doc.doc, element).is_none()
+    {
+        return None;
+    }
     let g = world.resource::<ViewCache>().geometry(v)?;
     let m = cadrs_drawing::annotation::measure(v, &*g, dim)?;
     (m.from_model && !model_faces(dim).is_empty()).then(|| value_text(m.value, m.kind, &d.style))
@@ -863,10 +871,8 @@ fn drive_model_to(
             let text = if e.is_empty() {
                 tr("drawing-dim-model-not-found")
             } else {
-                tr_with(
-                    "drawing-dim-model-refused",
-                    &[("name", &name), ("error", &e)],
-                )
+                // (Why is in the log: the command's own words are not the user's language.)
+                tr_with("drawing-dim-model-refused", &[("name", &name)])
             };
             toast(world, text);
             false
