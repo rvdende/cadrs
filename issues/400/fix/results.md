@@ -66,6 +66,23 @@ Before the edges went by each part's size where it is nearest, a perspective vie
 instances took 1.3 to 2.5 s a frame (every part's edges, every frame). At a million the
 idle frame is the drawing's (twelve million triangles).
 
+### Zoomed in, with the edges on the graphics card (`near`)
+
+The table above is from before the batches drew their parts' edges. Zoomed in until a part
+is some tens of pixels across, the lines of every part in view were made again on every
+move of the view, tens of thousands of parts a frame: a few frames a second at 100,000.
+The edges are strokes drawn with the batches now, and the `near` stretch turns such a view.
+
+| 100,000, in perspective | open | idle | orbit | hover | select | drag | undo | near |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| nothing drawn (`--no-gpu`) | 364 ms | 3.6 ms | 3.8 ms | 3.6 ms | 9.0 ms | 3.5 ms | 11.5 ms | 3.7 ms |
+
+The row is the app's own work, which no longer grows with what is in view. The drawing
+adds the strokes' cost: the `near` frame was 6.0 ms with half a million pieces of edge in
+view and 9.3 ms with three million, about 1.1 ms a million (Radeon RX 6700 XT, at
+1800 x 1000). A view draws four million at most (`part_batches::EDGE_BUDGET`; in
+perspective a fade's width more), and never more than eight.
+
 ### What it took, at a million (flat)
 
 | | open | idle | orbit | hover | select | drag | undo | peak RSS |
