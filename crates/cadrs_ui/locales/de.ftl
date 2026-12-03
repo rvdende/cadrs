@@ -2006,7 +2006,7 @@ shell-mcp-copied = { $url } kopiert
 shell-mcp-port-title = Port des MCP-Servers
 shell-mcp-port-invalid = Kein Port: { $text } (eine Zahl von 1 bis 65535)
 
-## crates/cadrs_app/src/simulation_ui.rs
+## crates/cadrs_app_simulation/src/lib.rs
 model-sim-one-face = { $count } Fläche
 model-sim-n-faces = { $count } Flächen
 model-sim-force-normal = { $force } normal
@@ -2075,7 +2075,7 @@ model-variable-name-rule = Ein Name besteht aus Buchstaben, Ziffern und _
 model-variable-type-number = Zahl
 model-variable-type-any = Beliebig
 
-## crates/cadrs_app/src/variable_studio_ui.rs
+## crates/cadrs_app_variable_studio/src/lib.rs
 model-vs-insert = Variable Studio einfügen
 model-vs-insert-tooltip = Die Variablen eines anderen Variable Studios einfügen, aus diesem Dokument oder aus einer Version eines anderen
 model-vs-also-in = #{ $name } ist auch in { $tabs }: Diese hier wird verwendet
@@ -3011,7 +3011,7 @@ render-material-search = Materialien suchen
 render-material-add-to = Zu { $library } hinzufügen
 render-material-remove = Material entfernen
 
-## crates/cadrs_app/src/render_ui.rs
+## crates/cadrs_app_render/src/lib.rs
 render-error-no-source = Ein Part Studio oder eine Baugruppe zum Rendern wählen.
 render-error-model-unavailable = Das Modell ist nicht verfügbar.
 render-error-no-parts = Das Modell hat keine Teile zum Rendern.

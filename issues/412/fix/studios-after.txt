@@ -1,0 +1,21 @@
+# issue-412-studios: the Simulation, Render and Variable Studio areas as crates
+crates/cadrs_app_simulation/src/lib.rs 6.5
+crates/cadrs_app_render/src/lib.rs 6.3
+crates/cadrs_app_variable_studio/src/lib.rs 5.5
+crates/cadrs_app/src/transform_ui.rs 11.8
+crates/cadrs_core/src/transform.rs 22.7
+lib.rs: cadrs(bin) 2.9 cadrs_app_simulation 1.8
+lib.rs: cadrs(bin) 3.0 cadrs_app_render 2.3
+lib.rs: cadrs(bin) 2.5 cadrs_app_variable_studio 0.8
+transform_ui.rs: cadrs_app 8.3 cadrs(bin) 2.5 cadrs_app_eda 2.2 cadrs_app_drawing 2.2 cadrs_app_social 2.0 cadrs_app_cam 1.9 cadrs_app_variable_studio 1.8 cadrs_app_simulation 1.6 cadrs_app_render 1.6
+transform.rs: cadrs_core 13.5 cadrs_app 10.4 cadrs(bin) 3.8 cadrs_app_eda 3.2 cadrs_app_drawing 2.3 cadrs_app_social 2.2 cadrs_app_variable_studio 2.2 cadrs_app_cam 2.1 cadrs_app_render 2.1 cadrs_app_simulation 2.1 cadrs_net 1.7 cadrs_freecad 0.8 cadrs_pcb 0.7 cadrs_cadir 0.6 cadrs_solidworks 0.4 cadrs_core 0.1
+
+# issue-412-studios, second run
+crates/cadrs_app_simulation/src/lib.rs 10.1
+crates/cadrs_app_render/src/lib.rs 5.8
+crates/cadrs_app_variable_studio/src/lib.rs 8.3
+crates/cadrs_app/src/transform_ui.rs 12.7
+lib.rs: cadrs(bin) 4.1 cadrs_app_simulation 1.8
+lib.rs: cadrs(bin) 2.6 cadrs_app_render 1.6
+lib.rs: cadrs(bin) 3.3 cadrs_app_variable_studio 2.8
+transform_ui.rs: cadrs_app 9.8 cadrs(bin) 2.4 cadrs_app_cam 2.1 cadrs_app_drawing 2.1 cadrs_app_eda 2.1 cadrs_app_social 2.1 cadrs_app_render 1.7 cadrs_app_simulation 1.7 cadrs_app_variable_studio 1.7

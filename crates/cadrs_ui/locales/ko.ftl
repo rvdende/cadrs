@@ -2006,7 +2006,7 @@ shell-mcp-copied = { $url } 복사됨
 shell-mcp-port-title = MCP 서버 포트
 shell-mcp-port-invalid = 포트가 아닙니다: { $text } (1~65535 사이의 숫자)
 
-## crates/cadrs_app/src/simulation_ui.rs
+## crates/cadrs_app_simulation/src/lib.rs
 model-sim-one-face = 면 { $count }개
 model-sim-n-faces = 면 { $count }개
 model-sim-force-normal = { $force } 법선 방향
@@ -2075,7 +2075,7 @@ model-variable-name-rule = 이름에는 문자, 숫자, _만 쓸 수 있습니�
 model-variable-type-number = 숫자
 model-variable-type-any = 임의
 
-## crates/cadrs_app/src/variable_studio_ui.rs
+## crates/cadrs_app_variable_studio/src/lib.rs
 model-vs-insert = 변수 스튜디오 삽입
 model-vs-insert-tooltip = 이 문서나 다른 문서 버전에 있는 다른 변수 스튜디오의 변수를 삽입합니다
 model-vs-also-in = #{ $name } 변수는 { $tabs }에도 있습니다: 이 변수가 사용됩니다
@@ -3011,7 +3011,7 @@ render-material-search = 재질 검색
 render-material-add-to = { $library }에 추가
 render-material-remove = 재질 제거
 
-## crates/cadrs_app/src/render_ui.rs
+## crates/cadrs_app_render/src/lib.rs
 render-error-no-source = 렌더링할 파트 스튜디오나 어셈블리를 선택하세요.
 render-error-model-unavailable = 모델을 사용할 수 없습니다.
 render-error-no-parts = 모델에 렌더링할 파트가 없습니다.

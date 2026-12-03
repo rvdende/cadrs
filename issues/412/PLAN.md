@@ -25,10 +25,12 @@ grows large enough to collide with the others in flight. Each is measured before
   the shared part opens in it is `social_area::SocialCalls`; the account menu
   (`identity`) stays below and asks it for its entries; the start page's Marketplace panel
   stays below, and the area fills its Shops pane. Its two-app tests went with it.
-- [ ] Measure again, and decide on `assembly` (it uses 37 modules, 27 use it) and `collab`,
-  and on cutting the shared part itself into layers: the four areas above are 19 % of
-  `cadrs_app`, so until then an edit outside an area costs nearly what it does today
-  (`NOTES.md`, "Where the plan ends").
+- [x] Measure again, and decide on `assembly` and `collab`, and on cutting the shared part
+  itself into layers (`NOTES.md`, "Piece 5"): neither goes, and no layers (96 % of what is
+  left is one cycle of modules: nothing to cut a layer along until that is broken). Instead the
+  last areas that stand apart went: the Simulation panel, the Render Studio and the Variable
+  Studio (`cadrs_app_simulation`, `cadrs_app_render`, `cadrs_app_variable_studio`; 7.6k lines,
+  used in code by 3 or 4 of the shared part's modules each). With that the plan is done.
 
 The layout: `cadrs_app` stays what it is, the app's shared part; an area is a crate above it,
 `cadrs_app_<area>`, beside the area's Bevy-free crate where there is one (`cadrs_cam`,

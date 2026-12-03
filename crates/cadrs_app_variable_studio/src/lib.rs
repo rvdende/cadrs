@@ -59,14 +59,33 @@ use cadrs_vars::studio::{self, StudioVariable};
 use cadrs_vars::{VariableFeature, VariableType};
 use uuid::Uuid;
 
-use crate::linked::{self, Browse, GraphPick, Owner, VersionTarget};
-use crate::viewport::{ActiveKind, ViewportArea};
-use crate::{ActiveDocument, AppState};
+use cadrs_app::areas::{RegisterArea, Steps, TabArea};
+use cadrs_app::linked::{self, Browse, GraphPick, Owner, VersionTarget};
+use cadrs_app::variable_studio_area::InsertSession;
+use cadrs_app::viewport::{ActiveKind, ViewportArea};
+use cadrs_app::{ActiveDocument, AppState};
 
 pub struct VariableStudioUiPlugin;
 
 impl Plugin for VariableStudioUiPlugin {
     fn build(&self, app: &mut App) {
+        // What the app's shared part calls here (`cadrs_app::areas`): the tab's toolbar (its
+        // table fills the tab: no panel) and `variable-studio …`.
+        app.tab_area(
+            ActiveKind::VariableStudio,
+            TabArea {
+                toolbar,
+                panel: None,
+            },
+        )
+        .script_steps(Steps {
+            mine: |text| text.starts_with("variable-studio "),
+            run: |world, text| {
+                if let Some(rest) = text.strip_prefix("variable-studio ") {
+                    script(world, rest.trim());
+                }
+            },
+        });
         app.init_resource::<VsUi>()
             .add_systems(
                 Update,
@@ -119,7 +138,7 @@ enum TableKey {
 
 /// The table view's own state (this session).
 #[derive(Resource, Debug, Default)]
-pub struct VsUi {
+pub(crate) struct VsUi {
     /// Collapsed tables, by studio.
     collapsed: HashSet<(ElementId, TableKey)>,
     /// A cell to edit once the table is rebuilt (the next cell after a commit).
@@ -236,7 +255,7 @@ struct AvailableBox;
 // The toolbar
 
 /// The Variable Studio's toolbar: Insert Variable Studio.
-pub fn toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
+pub(crate) fn toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
     tb.spawn(
         ToolButton::new("variable-studio-insert", "file-import")
             .label(tr("model-vs-insert"))
@@ -814,7 +833,7 @@ fn tables(p: &mut ChildSpawnerCommands, t: &Theme, v: &View) {
                             .cell(spawned(text_cell(
                                 t,
                                 None,
-                                crate::variables_ui::variable_type_text(r.var_type),
+                                cadrs_app::variables_ui::variable_type_text(r.var_type),
                                 t.muted_foreground,
                             )))
                             .cell(spawned(text_cell(t, None, r.expr, t.muted_foreground)))
@@ -971,7 +990,7 @@ fn own_row(
     let type_cell = (
         TypeButton(id),
         cadrs_ui::Button::new(format!("{name}-type"))
-            .label(crate::variables_ui::variable_type_text(r.var_type))
+            .label(cadrs_app::variables_ui::variable_type_text(r.var_type))
             .ghost()
             .small()
             .dropdown_caret()
@@ -1141,7 +1160,7 @@ type Poses = Vec<(ElementId, Vec<(InstanceId, Pose)>)>;
 
 /// Assemblies being solved again after a Variable Studio edit moved their mate offsets, so a
 /// large assembly doesn't hold the UI: the Part Studios they use are rebuilt (polled each frame
-/// through [`crate::assembly::AssemblyParts`], which knows linked and inserted ones too), then
+/// through [`cadrs_app::assembly::AssemblyParts`], which knows linked and inserted ones too), then
 /// the solve runs on a task. What [`finish_studio_solve`] does with the result, by how the
 /// document is when it is ready:
 ///
@@ -1218,30 +1237,32 @@ fn solve_inputs(
     wait: bool,
 ) -> Option<Vec<SolveInput>> {
     let budget = (!wait).then_some(std::time::Duration::ZERO);
-    world.resource_scope(|world, mut parts: Mut<crate::assembly::AssemblyParts>| {
-        let doc = &world.resource::<ActiveDocument>().doc;
-        let mut ready = true;
-        let inputs = assemblies
-            .iter()
-            .filter_map(|id| {
-                let asm = doc.element(*id)?.assembly_model()?;
-                let mut builds = Vec::new();
-                let solids = cadrs_core::assembly::occurrence_solids(doc, asm, |e| {
-                    let (b, done) = parts.build_within(doc, e, budget);
-                    ready &= done;
-                    builds.push((e, b.clone()));
-                    b
-                });
-                Some(SolveInput {
-                    id: *id,
-                    asm: asm.clone(),
-                    builds,
-                    solids,
+    world.resource_scope(
+        |world, mut parts: Mut<cadrs_app::assembly::AssemblyParts>| {
+            let doc = &world.resource::<ActiveDocument>().doc;
+            let mut ready = true;
+            let inputs = assemblies
+                .iter()
+                .filter_map(|id| {
+                    let asm = doc.element(*id)?.assembly_model()?;
+                    let mut builds = Vec::new();
+                    let solids = cadrs_core::assembly::occurrence_solids(doc, asm, |e| {
+                        let (b, done) = parts.build_within(doc, e, budget);
+                        ready &= done;
+                        builds.push((e, b.clone()));
+                        b
+                    });
+                    Some(SolveInput {
+                        id: *id,
+                        asm: asm.clone(),
+                        builds,
+                        solids,
+                    })
                 })
-            })
-            .collect();
-        ready.then_some(inputs)
-    })
+                .collect();
+            ready.then_some(inputs)
+        },
+    )
 }
 
 /// Advances the [`StudioSolve`] (see there).
@@ -1587,7 +1608,7 @@ fn on_button(
             menu = menu.item(
                 MenuItem::new(
                     format!("type-{}", k.label().to_lowercase()),
-                    crate::variables_ui::variable_type_text(k),
+                    cadrs_app::variables_ui::variable_type_text(k),
                 )
                 .checked(current == Some(k)),
             );
@@ -2069,22 +2090,6 @@ fn on_column_resize(
 
 // ---------------------------------------------------------------------------------------------
 // Insert Variable Studio
-
-/// The Insert Variable Studio dialog's state.
-#[derive(Resource, Debug, Clone)]
-pub struct InsertSession {
-    /// The Variable Studio it inserts into.
-    pub studio: ElementId,
-    /// 0: Current document, 1: Other documents.
-    pub tab: usize,
-    pub browse: Browse,
-    /// The source studio picked (in this document, or in the opened one).
-    pub source: Option<ElementId>,
-    /// The variables picked; empty: the whole table.
-    pub only: Vec<String>,
-    /// Change version: the inserted table the pick replaces.
-    pub replace: Option<Uuid>,
-}
 
 #[derive(Component)]
 struct InsertDialog;
@@ -2678,8 +2683,8 @@ fn sync_insert_list(world: &mut World, mut last: Local<Option<(Browse, u64)>>) {
     world.flush();
 }
 
-/// Scripted scenarios: `variable-studio <verb> …` (see `crate::script`).
-pub fn script(world: &mut World, arg: &str) {
+/// Scripted scenarios: `variable-studio <verb> …` (registered with `cadrs_app::areas`).
+pub(crate) fn script(world: &mut World, arg: &str) {
     let mut words = arg.split_whitespace();
     match words.next() {
         Some("add") => {
@@ -2771,6 +2776,18 @@ pub fn script(world: &mut World, arg: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_variable_studio_tab_and_its_steps_are_registered() {
+        let mut app = App::new();
+        app.add_plugins(VariableStudioUiPlugin);
+        let areas = app.world().resource::<cadrs_app::areas::Areas>();
+        // Its table fills the tab: a toolbar, no panel.
+        let tab = areas.tab(ActiveKind::VariableStudio).expect("its tab");
+        assert!(tab.panel.is_none());
+        assert!(areas.step("variable-studio select 1").is_some());
+        assert!(areas.step("variable-studio-insert").is_none());
+    }
     use cadrs_core::assembly::mate::{MateKind, OffsetSlot};
     use cadrs_core::samples::step_stool as ss;
 
@@ -2805,7 +2822,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .insert_resource(ActiveDocument::new(doc))
-            .init_resource::<crate::assembly::AssemblyParts>();
+            .init_resource::<cadrs_app::assembly::AssemblyParts>();
         (app, s)
     }
 

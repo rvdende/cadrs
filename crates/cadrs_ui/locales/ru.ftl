@@ -2006,7 +2006,7 @@ shell-mcp-copied = Скопировано: { $url }
 shell-mcp-port-title = Порт сервера MCP
 shell-mcp-port-invalid = Это не порт: { $text } (число от 1 до 65535)
 
-## crates/cadrs_app/src/simulation_ui.rs
+## crates/cadrs_app_simulation/src/lib.rs
 model-sim-one-face = { $count } грань
 model-sim-n-faces = Граней: { $count }
 model-sim-force-normal = { $force } по нормали
@@ -2075,7 +2075,7 @@ model-variable-name-rule = Имя может содержать буквы, ци
 model-variable-type-number = Число
 model-variable-type-any = Любой
 
-## crates/cadrs_app/src/variable_studio_ui.rs
+## crates/cadrs_app_variable_studio/src/lib.rs
 model-vs-insert = Вставить Variable Studio
 model-vs-insert-tooltip = Вставить переменные другой Variable Studio — из этого документа или из версии другого
 model-vs-also-in = #{ $name } есть также в { $tabs }: используется эта
@@ -3011,7 +3011,7 @@ render-material-search = Поиск материалов
 render-material-add-to = Добавить в { $library }
 render-material-remove = Удалить материал
 
-## crates/cadrs_app/src/render_ui.rs
+## crates/cadrs_app_render/src/lib.rs
 render-error-no-source = Выберите Part Studio или сборку для рендеринга.
 render-error-model-unavailable = Модель недоступна.
 render-error-no-parts = В модели нет деталей для рендеринга.

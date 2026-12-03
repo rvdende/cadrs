@@ -2006,7 +2006,7 @@ shell-mcp-copied = 已复制 { $url }
 shell-mcp-port-title = MCP 服务器端口
 shell-mcp-port-invalid = 不是有效端口：{ $text }（1 到 65535 之间的数字）
 
-## crates/cadrs_app/src/simulation_ui.rs
+## crates/cadrs_app_simulation/src/lib.rs
 model-sim-one-face = { $count } 个面
 model-sim-n-faces = { $count } 个面
 model-sim-force-normal = { $force } 法向
@@ -2075,7 +2075,7 @@ model-variable-name-rule = 名称由字母、数字和 _ 组成
 model-variable-type-number = 数字
 model-variable-type-any = 任意
 
-## crates/cadrs_app/src/variable_studio_ui.rs
+## crates/cadrs_app_variable_studio/src/lib.rs
 model-vs-insert = 插入变量工作室
 model-vs-insert-tooltip = 插入另一个变量工作室的变量（来自本文档，或另一文档的某个版本）
 model-vs-also-in = #{ $name } 也存在于 { $tabs } 中：使用的是此处的
@@ -3011,7 +3011,7 @@ render-material-search = 搜索材料
 render-material-add-to = 添加到 { $library }
 render-material-remove = 移除材料
 
-## crates/cadrs_app/src/render_ui.rs
+## crates/cadrs_app_render/src/lib.rs
 render-error-no-source = 请选择要渲染的零件工作室或装配体。
 render-error-model-unavailable = 模型不可用。
 render-error-no-parts = 模型中没有可渲染的零件。
