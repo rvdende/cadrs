@@ -287,3 +287,33 @@ fn a_g2_set_back_corner_is_its_fillets_beyond_the_setback() {
     let p = Point3::new(5.0, 9.9, 9.9);
     assert_eq!(k.classify(r, p, 1e-9).unwrap(), PointClass::Outside);
 }
+
+#[test]
+fn g2_fillets_of_three_edges_of_a_heptagonal_prism() {
+    // brep-conformance fillet-g2-66f12541c7924dc8: three edges of a heptagonal prism, offset
+    // 5.560 and a centre radius of 2.018, two of them on neighbouring corners.
+    let pts = [
+        [6.599581711535942, 3.3996084568476252],
+        [1.5961842124091568, 7.2501043018128595],
+        [-4.109242786007686, 6.182713009088596],
+        [-7.400612157599668, 0.5854537726392743],
+        [-4.42743936432526, -5.958992960419797],
+        [1.2539292338370789, -7.317067575445667],
+        [6.719322807890346, -3.156345581598151],
+    ];
+    let mut k = NativeKernel::new();
+    let b = prism(&mut k, &pts, 5.555140021249647);
+    let edges: Vec<EdgeId> = [0, 2, 3]
+        .iter()
+        .map(|&i| edge_at(&k, b, [pts[i][0], pts[i][1], 2.0]))
+        .collect();
+    let s = spec(
+        FilletSize::Radius(5.559931065941049),
+        FilletProfile::Thumbweight {
+            center: Some(2.0179311959466397),
+        },
+    );
+    let r = one(k.fillet_with(b, &edges, &s).unwrap());
+    valid(&k, r);
+    assert!(volume(&k, r) < volume(&k, b));
+}
