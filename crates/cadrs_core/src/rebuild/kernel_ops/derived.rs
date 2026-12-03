@@ -118,10 +118,18 @@ impl Rebuilder {
         let mut next = (**state).clone();
         let mut out = DerivedOutput::default();
         let mut owned: Vec<BodyId> = Vec::new();
+        // A closed composite part of the source is one part: its members don't come over
+        // beside it (they aren't listed there either).
+        let absorbed: std::collections::HashSet<PartId> = sstate
+            .composites
+            .iter()
+            .filter(|c| c.closed && sstate.part(c.part).is_some())
+            .flat_map(|c| c.members.iter().copied())
+            .collect();
         let selected: Vec<PartState> = sstate
             .parts
             .iter()
-            .filter(|p| d.includes_part(p.part.id))
+            .filter(|p| d.includes_part(p.part.id) && !absorbed.contains(&p.part.id))
             .cloned()
             .collect();
         let missing = if d.selection.all {

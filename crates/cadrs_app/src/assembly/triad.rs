@@ -498,7 +498,7 @@ fn place_on_pick(
     mass: Option<Res<crate::mass_props::MassPanel>>,
     sessions: PickSessions,
     mut triad: ResMut<Triad>,
-    eda: Res<crate::eda::Eda2d>,
+    eda: Res<crate::eda_area::Eda2d>,
 ) {
     let Some(doc) = doc else { return };
     // The pointer system cancels any in-flight widget drag while editing a section.

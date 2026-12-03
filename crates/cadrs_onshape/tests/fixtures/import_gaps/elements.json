@@ -1,0 +1,11 @@
+[
+ {
+  "name": "Import gaps",
+  "id": "b21c99e46434212d6e29d9fd",
+  "type": "Part Studio",
+  "elementType": "PARTSTUDIO",
+  "lengthUnits": "millimeter",
+  "angleUnits": "degree",
+  "dataType": "onshape/partstudio"
+ }
+]

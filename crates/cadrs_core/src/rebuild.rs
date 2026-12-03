@@ -2761,6 +2761,8 @@ impl Rebuilder {
             #[cfg(feature = "brep")]
             FeatureKind::Thicken(x) => self.thicken(before, f.id, x, state).unwrap_or_else(fail),
             #[cfg(feature = "brep")]
+            FeatureKind::Enclose(x) => self.enclose(f.id, x, state).unwrap_or_else(fail),
+            #[cfg(feature = "brep")]
             FeatureKind::Helix(x) => self.helix(before, f.id, x, state).unwrap_or_else(fail),
             #[cfg(feature = "brep")]
             FeatureKind::Sketch3d(x) => self.sketch3d(f.id, x, state).unwrap_or_else(fail),
@@ -2846,6 +2848,7 @@ impl Rebuilder {
             }
             #[cfg(not(feature = "brep"))]
             FeatureKind::Thicken(_)
+            | FeatureKind::Enclose(_)
             | FeatureKind::Helix(_)
             | FeatureKind::Sketch3d(_)
             | FeatureKind::Wrap(_)
@@ -3489,11 +3492,26 @@ mod kernel_ops {
                     Ok((body, naming::name_body(k, body, op, &r.history, &inputs)?))
                 };
                 // P3.10 (PS4.9): Draft leans the sides of a solid extrude.
-                let made_body = match (&e.draft, e.body) {
-                    (Some(d), BodyType::Solid) if d.style == crate::draft::DraftStyle::InPlane => {
+                // (The second end's is the first's unless it has its own, or none.)
+                let first_draft = e.draft.as_ref().map(|d| d.signed());
+                let second_draft = match (e.symmetric, &e.second) {
+                    (true, _) => first_draft,
+                    (false, Some(_)) => e.second_end_draft().map(|d| d.signed()),
+                    (false, None) => None,
+                };
+                let made_body = match &e.draft {
+                    // (FreeCAD's taper, grown in the profile's plane)
+                    Some(d)
+                        if e.body == BodyType::Solid
+                            && d.style == crate::draft::DraftStyle::InPlane =>
+                    {
                         self.inplane_extrude(profile, &spec, d.signed())
                     }
-                    (Some(d), BodyType::Solid) => self.drafted_extrude(profile, &spec, d.signed()),
+                    _ if e.body == BodyType::Solid
+                        && (first_draft.is_some() || second_draft.is_some()) =>
+                    {
+                        self.drafted_extrude(profile, &spec, first_draft, second_draft)
+                    }
                     _ => self.kernel.extrude_with(profile, &spec),
                 };
                 match made_body.and_then(|r| names_of(&mut self.kernel, &r)) {

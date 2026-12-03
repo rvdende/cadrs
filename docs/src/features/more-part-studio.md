@@ -55,6 +55,18 @@ Part Studio and can be used as a sweep path or a frame's path.
 - **Curves**: the sketch's curves, each with a ✕ to delete it.
 - The points stay where they are put: a 3D sketch has no dimensions or constraints yet.
 
+## Enclose
+
+Enclose makes a solid from surfaces that close a volume between them, for example a tube and
+the two fills that cap it. It is in the Thicken button's menu.
+
+- **New** makes a separate part. **Add**, **Remove** and **Intersect** combine the solid with
+  parts that are already there, as in Extrude.
+- **Surfaces that enclose a volume** takes the surfaces. Click a surface, or any face of one.
+  Their edges must meet all the way round: Enclose reports an error if a gap is left. Planes and
+  faces of solid parts can't be used as walls yet.
+- **Keep tools** leaves the surfaces in place. Otherwise they are used up.
+
 ## Fill
 
 Fill makes a surface that spans a closed boundary of edges and sketch curves, for example to

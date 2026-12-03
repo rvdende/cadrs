@@ -1,0 +1,7 @@
+# issue-412-social, the social side in cadrs_app_social
+crates/cadrs_app_social/src/organization.rs 5.3
+crates/cadrs_app_social/src/wallet_ui.rs 7.0
+crates/cadrs_app/src/transform_ui.rs 15.8
+organization.rs: cadrs_app_social 2.5 cadrs(bin) 2.2
+wallet_ui.rs: cadrs(bin) 3.9 cadrs_app_social 1.4
+transform_ui.rs: cadrs_app 13.1 cadrs_app_eda 3.9 cadrs_app_drawing 3.9 cadrs_app_cam 2.4 cadrs(bin) 2.1 cadrs_app_social 2.1

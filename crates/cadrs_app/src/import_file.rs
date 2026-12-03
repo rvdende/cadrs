@@ -189,6 +189,7 @@ pub(crate) fn picker_groups(meshes: bool) -> Vec<cadrs_ui::FileGroup> {
     if meshes {
         out.push(FileGroup::new("STL", &["stl"]));
         out.push(FileGroup::new("glTF", &["glb"]));
+        out.push(FileGroup::new("3MF", &["3mf"]));
     }
     out.push(FileGroup::new(
         "Parasolid",

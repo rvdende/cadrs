@@ -12,10 +12,12 @@ use cadrs_core::commands::{
 use cadrs_core::document::{
     BodyType, BooleanOp, Document, EndCondition, EndType, ExtrudeFeature, Offset, ThinWall, UpTo,
 };
+use cadrs_core::draft::ExtrudeDraft;
 use cadrs_core::ids::{DocumentId, ElementId, FeatureId};
 use cadrs_core::library::DocumentMeta;
 use cadrs_core::parts::Part;
-use cadrs_sketch::units::{Quantity, eval};
+use cadrs_core::variables::{VariableFeature, VariableKind, VariableType};
+use cadrs_sketch::units::{Quantity, Units, VarValue, eval};
 use cadrs_sketch::{PlaneRef, Sketch};
 use serde_json::Value;
 
@@ -449,6 +451,48 @@ pub fn eval_expr(expr: &str, q: Quantity, vars: &HashMap<String, Var>) -> Option
         };
     }
     eval(&normalize(&substitute(expr, vars, 0)?), q).ok()
+}
+
+/// The text a cadrs field keeps for the Onshape expression `onshape`, which the importer read
+/// as `value` (mm, degrees or a number): the expression itself, in cadrs's spelling, when cadrs
+/// evaluates it to the same value with the variables defined above it (`env`), so that the field
+/// follows them; else the number.
+pub(crate) fn keep_expr(
+    onshape: &str,
+    q: Quantity,
+    value: f64,
+    env: &[(String, VarValue)],
+) -> String {
+    let literal = VariableKind::of(q).literal(value);
+    let units = Units::default();
+    let same = |t: &str, env: &[(String, VarValue)]| {
+        units
+            .eval_vars(t, q, &env)
+            .is_ok_and(|x| (x - value).abs() <= 1e-9 * value.abs().max(1.0))
+    };
+    // (Onshape's `2 * inch` leaves two spaces.)
+    let text = normalize(onshape.trim()).replace("  ", " ");
+    let spellings = [
+        Some(text.clone()),
+        cadrs_sketch::units::without_unit_after_variable(&text),
+    ];
+    for t in spellings.into_iter().flatten() {
+        if t.is_empty() || !same(&t, env) {
+            continue;
+        }
+        // With a variable, the same now may not stay the same where the two read a function
+        // differently (Onshape's trigonometry takes a plain number as radians, cadrs's as
+        // degrees; its rounding of a length needs no step): such an expression stays a number.
+        const DIFFER: [&str; 10] = [
+            "sin(", "cos(", "tan(", "asin(", "acos(", "atan(", "atan2(", "floor(", "ceil(",
+            "round(",
+        ];
+        if cadrs_sketch::units::names_variable(&t) && DIFFER.iter().any(|f| t.contains(f)) {
+            continue;
+        }
+        return t;
+    }
+    literal
 }
 
 /// Onshape's unit spellings in cadrs's: units are values there (`9.6*mm`, `2 * inch`).
@@ -1233,6 +1277,7 @@ impl<'a> PartStudio<'a> {
                 "importForeign" => self.import_foreign(f, &fid, &mut fr),
                 "importDerived" => self.import_derived(f, &fid, &mut fr),
                 "thicken" => self.thicken(f, &fid, &mut fr),
+                "enclose" => self.enclose(f, &fid, &mut fr),
                 "helix" => self.helix(f, &fid, &mut fr),
                 "projectCurves" => self.project_curves(f, &fid, &mut fr),
                 "deleteFace" => self.delete_face(f, &fid, &mut fr),
@@ -1245,10 +1290,7 @@ impl<'a> PartStudio<'a> {
                 "sheetMetalStart" => self.sheet_metal_start(f, &fid, &mut fr),
                 "draft" => self.draft(f, &fid, &mut fr),
                 "moveFace" => self.move_face(f, &fid, &mut fr),
-                "assignVariable" => {
-                    self.variable(f, &mut fr);
-                    Ok(())
-                }
+                "assignVariable" => self.variable(f, &fid, &mut fr),
                 _ => {
                     fr.outcome = Outcome::Skipped;
                     fr.notes
@@ -1333,7 +1375,34 @@ impl<'a> PartStudio<'a> {
         );
     }
 
-    fn variable(&mut self, f: &Value, fr: &mut FeatureReport) {
+    /// The cadrs variables defined in this Part Studio so far.
+    pub(crate) fn cadrs_env(&self) -> Vec<(String, VarValue)> {
+        self.s
+            .doc
+            .element(self.el)
+            .map(|e| {
+                cadrs_core::variables::defined_with(
+                    &e.variable_base(),
+                    e.features(),
+                    &Units::default(),
+                )
+            })
+            .unwrap_or_default()
+    }
+
+    /// The text a cadrs field keeps for an Onshape expression the importer read as `value`
+    /// ([`keep_expr`], with the variables defined so far).
+    pub(crate) fn keep(&self, onshape: &str, q: Quantity, value: f64) -> String {
+        keep_expr(onshape, q, value, &self.cadrs_env())
+    }
+
+    /// An Onshape variable, as a cadrs variable: the features after it that name it follow it.
+    fn variable(
+        &mut self,
+        f: &Value,
+        fid: &str,
+        fr: &mut FeatureReport,
+    ) -> Result<(), CommandError> {
         let name = param(f, "name")
             .and_then(|p| p["value"].as_str())
             .unwrap_or_default()
@@ -1348,24 +1417,61 @@ impl<'a> PartStudio<'a> {
             "NUMBER" => "numberValue",
             _ => "anyValue",
         };
-        match param(f, value_param).and_then(|p| p["expression"].as_str()) {
-            Some(expr) if !name.is_empty() => {
-                self.vars.insert(
-                    name,
-                    Var {
-                        kind,
-                        expr: expr.to_string(),
-                    },
-                );
-                fr.notes
-                    .push("cadrs has no variables yet: its value is used where it appears".into());
-                fr.outcome = Outcome::Partial;
-            }
-            _ => {
-                fr.outcome = Outcome::Skipped;
-                fr.notes.push("variable without a value expression".into());
-            }
+        let Some(expr) = param(f, value_param)
+            .and_then(|p| p["expression"].as_str())
+            .filter(|_| !name.is_empty())
+            .map(String::from)
+        else {
+            return Err(CommandError::Invalid(
+                "variable without a value expression".into(),
+            ));
+        };
+        // Onshape's own reading of it goes on, for the expressions cadrs can't keep.
+        self.vars.insert(
+            name.clone(),
+            Var {
+                kind: kind.clone(),
+                expr: expr.clone(),
+            },
+        );
+        // What it measures: its type, or for "Any" what its expression comes to.
+        let table: HashMap<String, String> = self
+            .vars
+            .iter()
+            .map(|(k, v)| (k.clone(), v.expr.clone()))
+            .collect();
+        let (var_type, q) = match kind.as_str() {
+            "LENGTH" => (VariableType::Length, Quantity::Length),
+            "ANGLE" => (VariableType::Angle, Quantity::Angle),
+            "NUMBER" => (VariableType::Number, Quantity::Count),
+            _ => (
+                VariableType::Any,
+                match crate::expr::eval(&expr, &table) {
+                    Ok(x) if x.angle => Quantity::Angle,
+                    Ok(x) if x.len == 1 => Quantity::Length,
+                    _ => Quantity::Count,
+                },
+            ),
+        };
+        let value = eval_expr(&expr, q, &self.vars)
+            .ok_or_else(|| CommandError::Invalid(format!("cannot evaluate {expr:?}")))?;
+        let x = VariableFeature {
+            name,
+            var_type,
+            expr: self.keep(&expr, q, value),
+            value,
+            kind: VariableKind::of(q),
+            description: param(f, "description")
+                .and_then(|p| p["value"].as_str())
+                .unwrap_or_default()
+                .to_string(),
+        };
+        if let Some(problem) = x.problem() {
+            return Err(CommandError::Invalid(format!(
+                "{problem}: its value is used where it appears"
+            )));
         }
+        self.add(f, fid, "Variable", cadrs_core::FeatureKind::Variable(x), fr)
     }
 
     fn sketch(
@@ -1520,6 +1626,36 @@ impl<'a> PartStudio<'a> {
                                 )
                                 .is_some()
                             );
+                        }
+                        // What the model has in the plane Onshape drew on.
+                        for p in &parts {
+                            for face in &p.solid.faces {
+                                let Some(pl) = face.plane else { continue };
+                                let m = cross(pl.u, pl.v);
+                                let off = dot(
+                                    [
+                                        o[0] - pl.origin[0],
+                                        o[1] - pl.origin[1],
+                                        o[2] - pl.origin[2],
+                                    ],
+                                    m,
+                                );
+                                if dot(m, n).abs() > 0.999 && off.abs() < 1e-3 {
+                                    eprintln!(
+                                        "      in the plane: normal {m:?} {:?}",
+                                        std::iter::once(face.name)
+                                            .chain(
+                                                p.solid
+                                                    .face_aliases
+                                                    .iter()
+                                                    .filter(|a| a.face == face.name)
+                                                    .map(|a| a.name)
+                                            )
+                                            .map(|x| (x.op.to_string()[..4].to_string(), x.origin))
+                                            .collect::<Vec<_>>()
+                                    );
+                                }
+                            }
                         }
                     }
                 }
@@ -1833,11 +1969,7 @@ impl<'a> PartStudio<'a> {
         if x.end == EndType::Blind {
             x.depth = eval_expr(&depth, Quantity::Length, &self.vars)
                 .ok_or_else(|| CommandError::Invalid(format!("cannot evaluate depth {depth:?}")))?;
-            x.depth_expr = if depth.contains('#') {
-                format!("{} mm", x.depth)
-            } else {
-                depth.clone()
-            };
+            x.depth_expr = self.keep(&depth, Quantity::Length, x.depth);
             // Onshape takes a negative depth as the other direction.
             if x.depth < 0.0 {
                 x.depth = -x.depth;
@@ -1858,12 +1990,24 @@ impl<'a> PartStudio<'a> {
                 .retain(|n| !n.starts_with("up-to face not translated"));
             fr.notes.push("up to a plane: blind to it".into());
         }
+        // Up to a sketch's point: the same as blind to its height.
+        if end == "UP_TO_VERTEX"
+            && x.up_to.is_none()
+            && let Some((d, flip)) = self.depth_to_point(&x, f, "endBoundEntityVertex", x.flip)
+        {
+            x.depth = d;
+            x.depth_expr = format!("{d} mm");
+            x.flip = flip;
+            fr.notes
+                .retain(|n| !n.starts_with("up-to vertex not translated"));
+            fr.notes.push("up to a sketch point: blind to it".into());
+        }
         if flag("hasOffset")
             && let Some(v) = eval_expr(&expr("offsetDistance"), Quantity::Length, &self.vars)
         {
             x.offset = Some(Offset {
                 value: v,
-                expr: format!("{v} mm"),
+                expr: self.keep(&expr("offsetDistance"), Quantity::Length, v),
                 flip: flag("offsetOppositeDirection"),
             });
         }
@@ -1874,7 +2018,7 @@ impl<'a> PartStudio<'a> {
                 {
                     x.start_offset = Some(Offset {
                         value: v,
-                        expr: format!("{v} mm"),
+                        expr: self.keep(&expr("startOffsetDistance"), Quantity::Length, v),
                         flip: flag("startOffsetOppositeDirection"),
                     });
                 }
@@ -1900,9 +2044,51 @@ impl<'a> PartStudio<'a> {
                     .push("custom extrude direction not translated".into()),
             }
         }
-        if flag("hasDraft") {
-            fr.notes.push("draft not imported".into());
-        }
+        // Draft: each end's own. Onshape's leans out as it leaves the sketch plane and in with
+        // "Opposite direction"; cadrs's leans in and out when flipped, so the flip is turned.
+        // (Checked against Onshape's volumes: a r 10 x 10 mm cylinder at 5 deg is 3424.46 mm3,
+        // 2874.75 opposite.)
+        let mut draft_of = |on: &str, angle: &str, pull: &str| -> Option<ExtrudeDraft> {
+            if !flag(on) {
+                return None;
+            }
+            let Some(a) = eval_expr(&expr(angle), Quantity::Angle, &self.vars) else {
+                fr.notes
+                    .push("draft not imported (its angle could not be read)".into());
+                return None;
+            };
+            if x.body != BodyType::Solid {
+                fr.notes
+                    .push("draft not imported (cadrs drafts solid extrudes only)".into());
+                return None;
+            }
+            // Onshape takes a negative angle as the other way.
+            (a.abs() > 1e-9).then(|| ExtrudeDraft {
+                angle: a.abs(),
+                expr: format!("{} deg", a.abs()),
+                flip: flag(pull) == (a < 0.0),
+                ..Default::default()
+            })
+        };
+        let draft = draft_of("hasDraft", "draftAngle", "draftPullDirection");
+        let second_draft = if flag("hasSecondDirection") && !x.symmetric {
+            draft_of(
+                "hasSecondDirectionDraft",
+                "secondDirectionDraftAngle",
+                "secondDirectionDraftPullDirection",
+            )
+        } else {
+            None
+        };
+        x.draft = draft;
+        // (Onshape's second end has no draft unless it is given one; cadrs's takes the first's.)
+        x.second_draft = match second_draft {
+            Some(d) => cadrs_core::draft::SecondDraft::Own(d),
+            None if x.draft.is_some() && flag("hasSecondDirection") && !x.symmetric => {
+                cadrs_core::draft::SecondDraft::None
+            }
+            None => cadrs_core::draft::SecondDraft::AsFirst,
+        };
 
         // Second end.
         if flag("hasSecondDirection") && !x.symmetric {
@@ -1930,6 +2116,18 @@ impl<'a> PartStudio<'a> {
                 fr.notes
                     .retain(|n| !n.starts_with("up-to face not translated"));
             }
+            if text("secondDirectionBound") == "UP_TO_VERTEX"
+                && second.up_to.is_none()
+                && let Some((d, flip)) =
+                    self.depth_to_point(&x, f, "secondDirectionBoundEntityVertex", !x.flip)
+                && flip != x.flip
+            {
+                second.depth = d;
+                second.depth_expr = format!("{d} mm");
+                fr.notes
+                    .retain(|n| !n.starts_with("up-to vertex not translated"));
+                fr.notes.push("up to a sketch point: blind to it".into());
+            }
             second.offset = None;
             // Each end's flag turns it against the sketch normal (the second's is on by default,
             // the first's off): equal flags put both ends on the same side of the sketch plane.
@@ -1950,7 +2148,16 @@ impl<'a> PartStudio<'a> {
                     });
                     x.depth = far - near;
                     x.depth_expr = format!("{} mm", x.depth);
+                    // (Where Onshape drafts from, with both ends on one side, isn't known.)
+                    let second = std::mem::take(&mut x.second_draft);
+                    if x.draft.take().is_some()
+                        | matches!(second, cadrs_core::draft::SecondDraft::Own(_))
+                    {
+                        fr.notes
+                            .push("draft not imported (both ends on one side)".into());
+                    }
                 } else {
+                    x.second_draft = cadrs_core::draft::SecondDraft::AsFirst;
                     fr.notes
                         .push("second end on the first's side not imported".into());
                 }
@@ -2035,6 +2242,27 @@ impl<'a> PartStudio<'a> {
         // profile to land on the face itself: to a parallel plane, the same extrude is a blind
         // one that deep.
         self.parts();
+        // Up to a vertex that doesn't build (the vertex found is not the one meant: the model
+        // before it differs from Onshape's): the depth Onshape last had for it.
+        if self.rebuild_error(id).is_some()
+            && x.end == EndType::UpToVertex
+            && let Some(d) = eval_expr(&depth, Quantity::Length, &self.vars).filter(|d| *d > 1e-6)
+        {
+            let mut blind = x.clone();
+            blind.end = EndType::Blind;
+            blind.up_to = None;
+            blind.depth = d;
+            blind.depth_expr = format!("{d} mm");
+            self.s.run(&SetExtrude {
+                element: self.el,
+                feature: id,
+                extrude: blind,
+                label: "Extrude".into(),
+            })?;
+            self.parts();
+            fr.notes
+                .push("up-to vertex not translated: blind instead".into());
+        }
         if self.rebuild_error(id).is_some()
             && let Some(blind) = self
                 .up_to_as_blind(&x)
@@ -2232,6 +2460,23 @@ impl<'a> PartStudio<'a> {
             None => {
                 let Pick::Query(q) = pick else { return None };
                 let parts = self.parts();
+                // A vertex of the model: the plane through it, parallel to the sketch.
+                let model = self.model(&parts);
+                if let Some(at) = model
+                    .vertex(&q)
+                    .map(|v| v.point)
+                    .or_else(|| model.cap_corner(&q))
+                {
+                    let t = dot(
+                        [
+                            at[0] - from.origin[0],
+                            at[1] - from.origin[1],
+                            at[2] - from.origin[2],
+                        ],
+                        n,
+                    );
+                    return Some(t);
+                }
                 self.model(&parts)
                     .eval(&q)
                     .into_iter()
@@ -2279,15 +2524,27 @@ impl<'a> PartStudio<'a> {
             .regions
             .first()
             .map(|r| r.sketch)
-            .or_else(|| x.sketches.first().copied())?;
-        let from = self
-            .s
-            .doc
-            .element(self.el)?
-            .feature(sketch)?
-            .sketch()?
-            .plane?
-            .frame();
+            .or_else(|| x.sketches.first().copied());
+        let from = match sketch {
+            Some(sketch) => self
+                .s
+                .doc
+                .element(self.el)?
+                .feature(sketch)?
+                .sketch()?
+                .plane?
+                .frame(),
+            // A flat face of the model extruded: from its plane.
+            None => {
+                let face = x.faces.first()?;
+                self.parts()
+                    .iter()
+                    .find(|p| p.id == face.part)?
+                    .solid
+                    .face(&face.face)?
+                    .plane?
+            }
+        };
         let to = target.frame();
         let nt = cross(to.u, to.v);
         let mut d = cross(from.u, from.v);
@@ -2304,6 +2561,74 @@ impl<'a> PartStudio<'a> {
             to.origin[2] - from.origin[2],
         ];
         let t = dot(gap, nt) / along;
+        if std::env::var_os("CADRS_ONSHAPE_DEBUG").is_some() {
+            eprintln!(
+                "UPTO plane: from {:?} normal {d:?}, to {:?} normal {nt:?}: {t}",
+                from.origin, to.origin
+            );
+        }
+        if t.abs() < 1e-9 {
+            return None;
+        }
+        Some(if t > 0.0 { (t, flip) } else { (-t, !flip) })
+    }
+
+    /// The blind depth (and flip) that takes `x` from its sketch plane to the height of the
+    /// sketch point the parameter `key` picks, starting out with `flip`.
+    fn depth_to_point(
+        &mut self,
+        x: &ExtrudeFeature,
+        f: &Value,
+        key: &str,
+        flip: bool,
+    ) -> Option<(f64, bool)> {
+        let frame_of = |s: &Self, sketch: FeatureId| {
+            Some(
+                s.s.doc
+                    .element(s.el)?
+                    .feature(sketch)?
+                    .sketch()?
+                    .plane?
+                    .frame(),
+            )
+        };
+        let to = refs::picks(param(f, key)).into_iter().find_map(|p| {
+            let Pick::Query(q) = p else { return None };
+            if q.get("queryType")?.as_str()? != "SKETCH_ENTITY" {
+                return None;
+            }
+            let (map, g) = self
+                .sketches
+                .get(refs::op_feature(q.get("operationId")?.as_str()?))?;
+            let at = g
+                .points
+                .get(*map.points.get(q.get("sketchEntityId")?.as_str()?)?)?
+                .pos;
+            let fr = frame_of(self, map.feature)?;
+            Some([
+                fr.origin[0] + fr.u[0] * at.x + fr.v[0] * at.y,
+                fr.origin[1] + fr.u[1] * at.x + fr.v[1] * at.y,
+                fr.origin[2] + fr.u[2] * at.x + fr.v[2] * at.y,
+            ])
+        })?;
+        let sketch = x
+            .regions
+            .first()
+            .map(|r| r.sketch)
+            .or_else(|| x.sketches.first().copied())?;
+        let from = frame_of(self, sketch)?;
+        let mut d = cross(from.u, from.v);
+        if flip {
+            d = [-d[0], -d[1], -d[2]];
+        }
+        let t = dot(
+            [
+                to[0] - from.origin[0],
+                to[1] - from.origin[1],
+                to[2] - from.origin[2],
+            ],
+            d,
+        );
         if t.abs() < 1e-9 {
             return None;
         }
@@ -2351,6 +2676,31 @@ impl<'a> PartStudio<'a> {
                     None => {
                         fr.notes
                             .push("up-to face not translated: blind instead".into());
+                        (EndType::Blind, None)
+                    }
+                }
+            }
+            "UP_TO_VERTEX" => {
+                let key = if prefix == "endBound" {
+                    "endBoundEntityVertex"
+                } else {
+                    "secondDirectionBoundEntityVertex"
+                };
+                // A vertex of the model; a sketch's point has no part, and is gone up to as a
+                // depth by the caller ([`Self::depth_to_point`]).
+                let parts = self.parts();
+                let model = self.model(&parts);
+                let target = refs::picks(param(f, key))
+                    .into_iter()
+                    .find_map(|p| match p {
+                        Pick::Query(q) => model.vertex(&q),
+                        _ => None,
+                    });
+                match target {
+                    Some(v) => (EndType::UpToVertex, Some(UpTo::Vertex(v))),
+                    None => {
+                        fr.notes
+                            .push("up-to vertex not translated: blind instead".into());
                         (EndType::Blind, None)
                     }
                 }
@@ -2446,6 +2796,34 @@ impl<'a> PartStudio<'a> {
                     .to_string();
                 Some((name, *self.features.get(f["featureId"].as_str()?)?))
             })
+            .collect();
+        // (The composite parts the importer made of them are parts of their Composite features.)
+        let imports: Vec<(String, FeatureId)> = imports
+            .iter()
+            .cloned()
+            .chain(self.raw.features().into_iter().flat_map(|f| {
+                f["features"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|f| {
+                        f["featureType"].as_str() == Some("importForeign")
+                            && param(f, "createComposite").and_then(|p| p["value"].as_bool())
+                                == Some(true)
+                    })
+                    .filter_map(|f| {
+                        let name = param(&f, "compositeName")
+                            .and_then(|p| p["value"].as_str())
+                            .unwrap_or_default()
+                            .to_string();
+                        Some((
+                            name,
+                            self.feature_id(&format!("{}.composite", f["featureId"].as_str()?)),
+                        ))
+                    })
+                    .collect::<Vec<_>>()
+            }))
             .collect();
         let mut in_composites: std::collections::HashSet<cadrs_core::ids::PartId> =
             std::collections::HashSet::new();
@@ -3372,6 +3750,55 @@ pub fn history_with_versions(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What cadrs keeps for an Onshape expression read as `value`, with `#side` 30 mm and
+    /// `#count` 3 defined.
+    fn kept(onshape: &str, q: Quantity, value: f64) -> String {
+        let env = vec![
+            (
+                "side".to_string(),
+                VarValue {
+                    value: 30.0,
+                    quantity: Quantity::Length,
+                },
+            ),
+            (
+                "count".to_string(),
+                VarValue {
+                    value: 3.0,
+                    quantity: Quantity::Count,
+                },
+            ),
+        ];
+        keep_expr(onshape, q, value, &env)
+    }
+
+    #[test]
+    fn an_expression_cadrs_reads_the_same_is_kept() {
+        // A variable, and arithmetic on variables: the field follows them.
+        assert_eq!(kept("#side", Quantity::Length, 30.0), "#side");
+        assert_eq!(kept("#side / 2", Quantity::Length, 15.0), "#side / 2");
+        assert_eq!(kept("#count", Quantity::Count, 3.0), "#count");
+        assert_eq!(
+            kept("#side + #side*2", Quantity::Length, 90.0),
+            "#side + #side*2"
+        );
+        // Onshape's units are values (`9.6*mm`); cadrs's follow the number.
+        assert_eq!(kept("9.6*mm", Quantity::Length, 9.6), "9.6 mm");
+        assert_eq!(kept("2 * inch", Quantity::Length, 50.8), "2 in");
+    }
+
+    #[test]
+    fn an_expression_cadrs_reads_otherwise_becomes_its_value() {
+        // A variable cadrs doesn't have (a failed or unsupported one in Onshape).
+        assert_eq!(kept("#gone * 2", Quantity::Length, 12.0), "12.0 mm");
+        // Onshape's reading and cadrs's differ: the value Onshape had.
+        assert_eq!(kept("#side / 2", Quantity::Length, 20.0), "20.0 mm");
+        // Trigonometry of a plain number means radians in Onshape and degrees in cadrs: the
+        // same today (0 either way) is not the same tomorrow.
+        assert_eq!(kept("#side * sin(0)", Quantity::Length, 0.0), "0.0 mm");
+        assert_eq!(kept("45 deg", Quantity::Angle, 45.0), "45 deg");
+    }
 
     #[test]
     fn expressions_with_variables() {

@@ -2498,6 +2498,12 @@ fn scenario_surfacing_fill() {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_surfacing_enclose() {
+    run_scenario("surfacing_enclose");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_surfacing_helix() {
     run_scenario("surfacing_helix");
 }
@@ -2835,6 +2841,14 @@ fn scenario_drawing_section_line() {
     // #424: a section's cutting line dragged sideways, an end pulled along it and dropped on a
     // hole's centre, then undone; its `Expect…` steps read the line and the cut.
     run_scenario("drawing_section_line");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_extrude_draft_each_end() {
+    // #446: an extrude's Draft leans out, and its second end has a Draft of its own (the
+    // volume of both, by its `ExpectNear`).
+    run_scenario("extrude_draft_each_end");
 }
 
 #[test]

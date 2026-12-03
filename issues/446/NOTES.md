@@ -1,0 +1,130 @@
+# #446 Onshape import: gaps from importing 65 real documents
+
+## The three questions
+
+1. **What problem did they have?** Importing their own Onshape documents, 63 % of features come
+   whole. The issue lists what is lost, by how many Part Studios it touches.
+2. **Does solving it serve cadrs?** Yes: people arrive from Onshape, and a part that imports with
+   the wrong shape can't be made.
+3. **The best way?** Piece by piece, largest first, each checked against Onshape's own numbers.
+
+## Pieces
+
+- [x] Extrude with draft (31 Part Studios, the largest): imported, each end's own.
+  - Onshape's draft leans **out** by default and in with "Opposite direction"; a cut drafts the
+    same way; Symmetric drafts each half; the second end has a Draft of its own, none unless
+    ticked. Measured on a test document made for it
+    (`crates/cadrs_onshape/tests/fixtures/extrude_draft`): a r 10 x 10 mm cylinder at 5 degrees
+    is 3424.46 mm3, 2874.75 opposite, 3141.59 plain. All eight of its parts import to Onshape's
+    volume.
+  - cadrs's draft leans **in** by default, the other way round. The owner: "we flip the imported
+    value from onshape, so we dont break existing files for users". So cadrs's meaning stays
+    and the importer turns the flip.
+  - The second end: `ExtrudeFeature::second_draft` is the first end's (`AsFirst`, the default
+    and what every extrude did before, so existing documents keep their shape), none, or its
+    own. The dialog's row under Second end position shows the first end's until it is changed
+    there (`fix/01`), then its own angle and flip (`fix/02`), or none (`fix/03`).
+  - `fixtures/cnc_machines.cadrs` regenerated: only its four machine keys differ (a hash of the
+    source's features, which gained a field).
+- [x] Variables (10): `assignVariable` is a cadrs Variable feature, and what used it keeps
+  Onshape's expression where cadrs reads it to the same value (`#tall*2`, a sketch dimension's
+  `#side`, a pattern's `#count`); otherwise the value, as before.
+- [x] Up to vertex (4): a model vertex, a merged one, or a cap's corner over a sketch point. When
+  the model differs earlier and the vertex found doesn't rebuild, Onshape's stored depth is used
+  and the report says so.
+- [x] Start offset to an entity (9): to a plane, a parallel flat face or a vertex, as the blind
+  offset to where it is (cadrs has no start offset to an entity; the report says so).
+- [x] Full round fillet (5), feature and face patterns (2).
+- [x] Solid loft to a point or with wire profiles (4).
+- [x] Composite parts (2): a closed Composite feature over the file's parts; Derived takes the
+  composite and not its members beside it.
+- [x] 3MF (2): `cadrs_core::threemf`, a new Import format (File > Import takes it too): the
+  mesh, in mm, with components, item transforms and base material colours.
+- [x] Enclose (1): cadrs had no such feature. `EncloseFeature` (surfaces that close a volume
+  are sewn into the solid; New / Add / Remove / Intersect, Keep tools, Merge scope), in the
+  Thicken button's menu with its own icon (`fix/04` to `fix/06`), documented in the help.
+  Planes and faces of solids as walls are not taken yet: the import says how many it left out.
+- [x] Up to face (10): of the 10 notes left in my corpus of 117 documents, 3 are the blind
+  depth past the face's edges (right shape, said so), 6 follow from a feature that failed
+  earlier (a skipped Transform or sketch), and 1 was a flat model face extruded up to a default
+  plane, now blind to the plane.
+
+All of it is checked on an Onshape Part Studio drawn for the purpose
+(`crates/cadrs_onshape/tests/fixtures/import_gaps`, `tests/import_gaps.rs`): its eight parts
+rebuild to Onshape's own volumes. Across the 117 documents: 1961 -> 1971 features whole, 276 ->
+268 partial, 174 -> 172 skipped, no document worse (before Enclose and the plane end).
+
+## Second round (branch `issue-446-kernel-and-links`)
+
+Measured by importing all 117 documents for real (a dry run can't resolve Derived features from
+other documents): 2082 features whole, 247 partial, 82 skipped on main after #455.
+
+- [x] A fillet's cross section and measurement. Onshape keeps a conic's or curvature's radius
+  in `nonCircularRadius` and a width in `width`; the import read `radius` (the circular one,
+  which Onshape keeps but doesn't use) and made every fillet circular.
+  - Onshape's Magnitude is not what cadrs's was. Sampled on the test document at five
+    magnitudes: its section's middle lies exactly `magnitude` of the way from the contact
+    chord's middle to the corner; cadrs's inner poles reached `magnitude` of the way, which at
+    0.5 takes 35.4 mm3 off 10 mm of a r 4 edge where Onshape takes 26.1.
+  - So the kernel has the quintic given by its middle (`FilletProfile::CurvatureShoulder`:
+    within 0.2 mm3 of Onshape's at all five), and `FilletFeature::magnitude_at_middle` says
+    which a fillet means: true for new and imported fillets, false for documents saved before,
+    which keep their shape.
+- [x] A sketch region bounded by every edge Onshape names wins over one with half of them that
+  the edges' sides favour (two wedges touching at a point made the sides disagree; the wrong
+  region was extruded and two fillet edges were lost with it).
+- [x] An extrude's cap is found by that extrude's own cap name on a face a boolean merged from
+  several (another feature's cap on a face that also had a side of the extrude was taken for
+  it, and the fillet went on the wrong edges).
+- [x] `qCreatedBy(id + "<feature>", EntityType.BODY)`: the bodies a feature made, as a feature
+  written through the API or by a custom feature selects them.
+- [x] A mate connector on an edge (matched by Onshape's points on the edge, from the scraped
+  geometry ids) and on a sketch circle's face. 7 of the 14 connectors without an origin now
+  have one, and the Transforms and sketches after them follow.
+
+- [x] A rotation about an edge or a face's axis turns the way Onshape's did. The edge's
+  direction is Onshape's to choose and isn't in the document, so both ways round are tried and
+  the one that puts more of the moved or copied parts on vertices of Onshape's finished model
+  (`bodydetails.json`) is kept. One document: 3 whole and 17 skipped -> 21 whole and 2 skipped.
+
+After it: 2102 whole, 228 partial, 81 skipped before the rotation fix (which adds 18 whole in
+its document); no document worse.
+
+Still open, each traced to its cause:
+- A 2 mm fillet along the edge between a curvature fillet and a plane tangent to the cylinder
+  under it (document 621006f6, Fillet 2): the kernel's ball runs back on that edge.
+- #457's chamfer over a fillet: with the fillet imported as the curvature one it is, the face
+  beyond is a spline surface of revolution, which `rim_blend::cut_over` doesn't take, and the
+  lip is back (85 mm2). Belongs with #457's follow-up (Onshape's tangent rule).
+- A region Onshape names by a sketch line and edges of the face on both sides of an imprinted
+  edge (58343f51, Sketch 5's plane), and regions of a sketch whose constraints conflict
+  (4544df73).
+
+## Not done here, and why
+
+- **Kernel rebuild errors** (fillet 21, extrude remove 10, a loft that hangs): they need the
+  failing geometry. The reporter offered small test documents; asked for in the issue comment.
+  Each is a kernel issue of its own once there is a case to trace.
+- **Sketches losing their link to model edges** (44): traced over the corpus. Of 293 model
+  edges not found, 248 have no cadrs edge, vertex or extension at Onshape's hint points at all:
+  the model differs there because an earlier feature failed (27 times a mate connector whose
+  origin wasn't translated, so its Transform is skipped). About 35 are real matching misses. So
+  the count falls with the features above more than with matching; a distance to a round edge
+  now finds it.
+
+## Interface
+
+Enclose is a new tool (a feature, not a bugfix): one more row in the Thicken menu, a dialog like
+Thicken's. Nothing that existed moved. 3MF is one more file type in Import.
+
+### Third round
+
+- Fill's Add joins the fill to an open surface (it only merged when the result closed a solid).
+- An extrude's swept edge is between two of its sides, not a surface's open rim. Extrudes only:
+  a loft's or a sweep's rail is such an edge (the race car document's Sweep 1 said so).
+- Thicken: Onshape's side of an extruded curve faces the curve's direction crossed with the
+  extrude's, cadrs's the other way (built in the test document: Shade, Fin a, Fin b). The
+  importer turns the arrow for extruded surfaces; saved cadrs files keep their meaning.
+- Corpus: 2125 whole / 221 partial / 65 skipped (main 2082 / 247 / 82), no document worse.
+- A single-document import can't be compared with the corpus run when it derives from other
+  documents (pibox): its Derived parts aren't in a fresh store.

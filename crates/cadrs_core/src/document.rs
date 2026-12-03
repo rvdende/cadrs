@@ -889,6 +889,7 @@ impl Feature {
             FeatureKind::Image(x) => x.problem().is_none(),
             FeatureKind::Derived(x) => x.problem().is_none(),
             FeatureKind::Thicken(x) => x.problem().is_none(),
+            FeatureKind::Enclose(x) => x.problem().is_none(),
             FeatureKind::Helix(x) => x.problem().is_none(),
             FeatureKind::Sketch3d(x) => x.problem().is_none(),
             FeatureKind::Wrap(x) => x.problem().is_none(),
@@ -940,6 +941,7 @@ impl Feature {
             FeatureKind::Image(x) => x.problem(),
             FeatureKind::Derived(x) => x.problem(),
             FeatureKind::Thicken(x) => x.problem(),
+            FeatureKind::Enclose(x) => x.problem(),
             FeatureKind::Helix(x) => x.problem(),
             FeatureKind::Sketch3d(x) => x.problem(),
             FeatureKind::Wrap(x) => x.problem(),
@@ -972,6 +974,7 @@ impl Feature {
             FeatureKind::Sweep(x) => &x.merge_scope,
             FeatureKind::Loft(x) => &x.merge_scope,
             FeatureKind::Thicken(x) => &x.merge_scope,
+            FeatureKind::Enclose(x) => &x.merge_scope,
             FeatureKind::Fill(x) => &x.merge_scope,
             FeatureKind::Hole(x) => &x.merge_scope,
             FeatureKind::Pattern(x) => &x.merge_scope,
@@ -997,6 +1000,7 @@ impl Feature {
             FeatureKind::Sweep(x) => x.merge_scope.clear(),
             FeatureKind::Loft(x) => x.merge_scope.clear(),
             FeatureKind::Thicken(x) => x.merge_scope.clear(),
+            FeatureKind::Enclose(x) => x.merge_scope.clear(),
             FeatureKind::Fill(x) => x.merge_scope.clear(),
             FeatureKind::Hole(x) => x.merge_scope.clear(),
             FeatureKind::Pattern(x) => x.merge_scope.clear(),
@@ -1187,6 +1191,7 @@ impl Feature {
                 .filter(|p| !crate::assembly::context::is_context(p.feature))
                 .for_each(|p| add(p.feature)),
             FeatureKind::Thicken(x) => x.parents().into_iter().for_each(&mut add),
+            FeatureKind::Enclose(x) => x.parents().into_iter().for_each(&mut add),
             FeatureKind::Helix(x) => x.parents().into_iter().for_each(&mut add),
             FeatureKind::ProjectCurve(x) => x.parents().into_iter().for_each(&mut add),
             FeatureKind::FaceBlend(x) => x.parents().into_iter().for_each(&mut add),
@@ -1369,6 +1374,8 @@ pub enum FeatureKind {
     Composite(crate::transform::CompositeFeature),
     /// Surfaces and faces made solid with a thickness (Onshape's Thicken).
     Thicken(crate::surfacing::ThickenFeature),
+    /// Surfaces that close a volume, made the solid they enclose (Onshape's Enclose).
+    Enclose(crate::surfacing::EncloseFeature),
     /// A helical curve (Onshape's Helix), usable as a sweep path.
     Helix(crate::surfacing::HelixFeature),
     /// A Projected curve: curves projected onto faces, a curve feature like a Helix.
@@ -1833,6 +1840,13 @@ pub struct ExtrudeFeature {
     /// plane. Solids only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft: Option<crate::draft::ExtrudeDraft>,
+    /// The second end's draft: the first's unless it is given its own, or none
+    /// ([`Self::second_end_draft`]).
+    #[serde(
+        default,
+        skip_serializing_if = "crate::draft::SecondDraft::is_as_first"
+    )]
+    pub second_draft: crate::draft::SecondDraft,
     /// MC1.3: the assembly-context parts its ends go up to, frozen as the context has them
     /// (kept up to date by [`crate::commands::refresh_studio`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1841,6 +1855,32 @@ pub struct ExtrudeFeature {
 
 /// Onshape's default extrude depth.
 pub const DEFAULT_DEPTH: f64 = 25.0;
+
+impl ExtrudeFeature {
+    /// The draft of the second end: its own, else the first end's.
+    pub fn second_end_draft(&self) -> Option<&crate::draft::ExtrudeDraft> {
+        match &self.second_draft {
+            crate::draft::SecondDraft::AsFirst => self.draft.as_ref(),
+            crate::draft::SecondDraft::None => None,
+            crate::draft::SecondDraft::Own(d) => Some(d),
+        }
+    }
+
+    /// The second end's draft to change, made its own first (a copy of the first end's while
+    /// it followed that); `None` when it has none.
+    pub fn second_end_draft_mut(&mut self) -> Option<&mut crate::draft::ExtrudeDraft> {
+        if self.second_draft.is_as_first() {
+            self.second_draft = match &self.draft {
+                Some(d) => crate::draft::SecondDraft::Own(d.clone()),
+                None => crate::draft::SecondDraft::None,
+            };
+        }
+        match &mut self.second_draft {
+            crate::draft::SecondDraft::Own(d) => Some(d),
+            _ => None,
+        }
+    }
+}
 
 impl Default for ExtrudeFeature {
     fn default() -> Self {
@@ -1867,6 +1907,7 @@ impl Default for ExtrudeFeature {
             direction: None,
             second: None,
             draft: None,
+            second_draft: crate::draft::SecondDraft::AsFirst,
             context: Vec::new(),
         }
     }

@@ -1352,6 +1352,16 @@ pub enum FilletProfile {
         /// How far the inner poles reach towards the corner, in (0, 1].
         magnitude: f64,
     },
+    /// The same quintic, given by its middle: `shoulder` (0 < s ≤ 1) is how far the
+    /// section's middle lies from the contact chord's middle towards the corner, as a conic's
+    /// rho is (Onshape's Magnitude; its section is this one to within a hundredth of the
+    /// contact distance). The inner poles reach 1.375 s of the way to the corner (the corner
+    /// itself from s = 0.727 on), the next ones what puts the middle there (up to s = 0.9375,
+    /// where all four inner poles are at the corner).
+    CurvatureShoulder {
+        /// How far the section's middle lies towards the corner, in (0, 1].
+        shoulder: f64,
+    },
     /// (P3.10, PS14.6 Asymmetric) A section tangent to both faces whose contact lines are the
     /// circular fillet's for the size on the edge's first face and for `second` on its other
     /// face (`flip` swaps them): the conic with the circle's weight `sin(θ/2)`, which for faces

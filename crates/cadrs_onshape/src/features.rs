@@ -6,7 +6,10 @@ use crate::ids::stable_u128;
 use cadrs_core::advanced::{
     LoftCondition, LoftFeature, LoftProfile, PathRef, SplitFeature, SplitToolRef, SplitType,
 };
-use cadrs_core::applied::{ChamferFeature, ChamferType, EdgeOrFace, FilletFeature};
+use cadrs_core::applied::{
+    ChamferFeature, ChamferType, EdgeOrFace, FilletControl, FilletFeature, FilletMeasurement,
+    FilletType,
+};
 use cadrs_core::command::CommandError;
 use cadrs_core::commands::{AddFeature, RenameFeature};
 use cadrs_core::derived::DerivedFeature;
@@ -62,20 +65,13 @@ impl PartStudio<'_> {
     }
 
     /// A length or angle parameter's value (mm or degrees) and its expression as cadrs keeps
-    /// it (variables inlined).
+    /// it: Onshape's where cadrs reads that the same (so it follows its variables), else the
+    /// number.
     fn quantity(&self, f: &Value, id: &str, q: Quantity) -> Result<(f64, String), CommandError> {
         let e = Self::expr(f, id);
         let v = eval_expr(&e, q, &self.vars)
             .ok_or_else(|| CommandError::Invalid(format!("cannot evaluate {id} {e:?}")))?;
-        let unit = if q == Quantity::Angle { "deg" } else { "mm" };
-        Ok((
-            v,
-            if e.contains('#') {
-                format!("{v} {unit}")
-            } else {
-                e
-            },
-        ))
+        Ok((v, self.keep(&e, q, v)))
     }
 
     fn count(&self, f: &Value, id: &str) -> Result<u32, CommandError> {
@@ -83,6 +79,17 @@ impl PartStudio<'_> {
         eval_expr(&e, Quantity::Count, &self.vars)
             .map(|v| v.round().max(1.0) as u32)
             .ok_or_else(|| CommandError::Invalid(format!("cannot evaluate {id} {e:?}")))
+    }
+
+    /// A count's expression where it names a variable cadrs reads to the same count (so the
+    /// count follows it); empty for a plain count.
+    fn count_expr(&self, f: &Value, id: &str, count: u32) -> String {
+        let kept = self.keep(&Self::expr(f, id), Quantity::Count, count as f64);
+        if cadrs_sketch::units::names_variable(&kept) {
+            kept
+        } else {
+            String::new()
+        }
     }
 
     /// The parts a body parameter picks (the bodies an operation made, or has since merged
@@ -433,6 +440,56 @@ impl PartStudio<'_> {
         self.add(f, fid, "Boolean", FeatureKind::Boolean(b), fr)
     }
 
+    /// The faces a parameter picks, in the model as built so far (each once).
+    fn faces_param(
+        &mut self,
+        f: &Value,
+        id: &str,
+        lost: &mut usize,
+    ) -> Vec<cadrs_core::document::FaceRef> {
+        let mut out: Vec<cadrs_core::document::FaceRef> = Vec::new();
+        for p in refs::picks(param(f, id)) {
+            let found = match p {
+                Pick::Query(q) => self.faces_of(&q),
+                _ => Vec::new(),
+            };
+            if found.is_empty() {
+                *lost += 1;
+            }
+            for r in found {
+                if !out.iter().any(|o| o.part == r.part && o.face == r.face) {
+                    out.push(r);
+                }
+            }
+        }
+        out
+    }
+
+    /// The features a feature pattern or mirror copies (`instanceFunction`), those imported.
+    fn features_param(
+        &self,
+        f: &Value,
+        fr: &mut FeatureReport,
+    ) -> Result<Vec<FeatureId>, CommandError> {
+        let ids: Vec<&str> = param(f, "instanceFunction")
+            .and_then(|p| p["featureIds"].as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let features: Vec<FeatureId> = ids
+            .iter()
+            .filter_map(|i| self.features.get(*i).copied())
+            .collect();
+        if features.is_empty() {
+            return Err(CommandError::Invalid(
+                "none of its features were imported".into(),
+            ));
+        }
+        Self::lost_note(fr, ids.len() - features.len(), "features (not imported)");
+        Ok(features)
+    }
+
     pub(crate) fn fillet(
         &mut self,
         f: &Value,
@@ -440,9 +497,31 @@ impl PartStudio<'_> {
         fr: &mut FeatureReport,
     ) -> Result<(), CommandError> {
         if Self::text(f, "filletType") == "FULL_ROUND" {
-            return Err(CommandError::Invalid(
-                "full round fillets are not imported yet".into(),
-            ));
+            // A face for each side and the one between them, which the round replaces.
+            let mut lost = 0;
+            let side1 = self.faces_param(f, "side1Face", &mut lost);
+            let center = self.faces_param(f, "centerFaces", &mut lost);
+            let side2 = self.faces_param(f, "side2Face", &mut lost);
+            let (Some(side1), Some(mid), Some(side2)) =
+                (side1.first(), center.first(), side2.first())
+            else {
+                return Err(CommandError::Invalid(
+                    "a full round's faces could not be translated".into(),
+                ));
+            };
+            if center.len() > 1 {
+                fr.notes
+                    .push("a full round over several center faces: the first imported".into());
+            }
+            Self::lost_note(fr, lost, "face selections");
+            let x = FilletFeature {
+                kind: FilletType::FullRound,
+                side1: vec![*side1],
+                center: vec![*mid],
+                side2: vec![*side2],
+                ..FilletFeature::default()
+            };
+            return self.add(f, fid, "Fillet", FeatureKind::Fillet(x), fr);
         }
         let mut lost = 0;
         let entities = self.edges_param(f, "entities", &mut lost);
@@ -452,24 +531,74 @@ impl PartStudio<'_> {
             ));
         }
         Self::lost_note(fr, lost, "edge selections");
-        if Self::text(f, "crossSection") != "CIRCULAR" {
-            fr.notes.push(format!(
-                "{} cross section imported as circular",
-                Self::text(f, "crossSection").to_lowercase()
-            ));
-        }
-        let (size, size_expr) = self.quantity(f, "radius", Quantity::Length)?;
+        // A conic or curvature section keeps its radius apart from the circular one's, and a
+        // fillet by width its width.
+        let section = Self::text(f, "crossSection");
+        let control = match section.as_str() {
+            "CONIC" => FilletControl::Conic,
+            "CURVATURE" => FilletControl::Curvature,
+            _ => FilletControl::Distance,
+        };
+        let by_width = Self::text(f, "blendControlType") == "WIDTH";
+        let (size, size_expr) = self.quantity(
+            f,
+            if by_width {
+                "width"
+            } else if control == FilletControl::Distance {
+                "radius"
+            } else {
+                "nonCircularRadius"
+            },
+            Quantity::Length,
+        )?;
+        let number = |id: &str| {
+            eval_expr(&Self::expr(f, id), Quantity::Count, &self.vars).filter(|v| *v > 0.0)
+        };
         let x = FilletFeature {
             entities,
             size,
             size_expr,
+            measurement: if by_width {
+                FilletMeasurement::Width
+            } else {
+                FilletMeasurement::Radius
+            },
+            control,
+            rho: number("rho").filter(|r| *r < 1.0).unwrap_or(0.5),
+            magnitude: number("magnitude").filter(|m| *m <= 1.0).unwrap_or(0.5),
             tangent_propagation: Self::flag(f, "tangentPropagation"),
             allow_overflow: param(f, "allowEdgeOverflow")
                 .and_then(|p| p["value"].as_bool())
                 .unwrap_or(true),
             ..FilletFeature::default()
         };
-        self.add(f, fid, "Fillet", FeatureKind::Fillet(x), fr)
+        self.add(f, fid, "Fillet", FeatureKind::Fillet(x.clone()), fr)?;
+        // cadrs builds conic and curvature sections on straight edges between flat faces:
+        // elsewhere the same fillet with a circular section, said so.
+        let id = self.feature_id(fid);
+        if control != FilletControl::Distance && self.rebuild_error(id).is_some() {
+            let circular = FilletFeature {
+                control: FilletControl::Distance,
+                ..x
+            };
+            self.s.run(&cadrs_core::commands::SetFeature {
+                element: self.el,
+                feature: id,
+                kind: FeatureKind::Fillet(circular),
+                label: "Fillet".into(),
+            })?;
+            self.parts();
+            fr.notes.retain(|n| !n.starts_with("rebuild error"));
+            fr.notes.push(format!(
+                "{} cross section imported as circular",
+                section.to_lowercase()
+            ));
+            if let Some(e) = self.rebuild_error(id) {
+                fr.notes.push(format!("rebuild error: {e}"));
+            }
+            fr.outcome = Outcome::Partial;
+        }
+        Ok(())
     }
 
     pub(crate) fn chamfer(
@@ -661,23 +790,7 @@ impl PartStudio<'_> {
             }
             Self::lost_note(fr, lost, "part selections");
         } else {
-            // The features it mirrors, those imported.
-            let ids: Vec<&str> = param(f, "instanceFunction")
-                .and_then(|p| p["featureIds"].as_array())
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .collect();
-            features = ids
-                .iter()
-                .filter_map(|i| self.features.get(*i).copied())
-                .collect();
-            if features.is_empty() {
-                return Err(CommandError::Invalid(
-                    "none of its features were imported".into(),
-                ));
-            }
-            Self::lost_note(fr, ids.len() - features.len(), "features (not imported)");
+            features = self.features_param(f, fr)?;
         }
         let plane = match refs::picks(param(f, "mirrorPlane")).into_iter().next() {
             Some(p) => match self.plane_ref(&p) {
@@ -919,32 +1032,61 @@ impl PartStudio<'_> {
         fid: &str,
         fr: &mut FeatureReport,
     ) -> Result<(), CommandError> {
-        if Self::text(f, "patternType") != "PART" {
-            return Err(CommandError::Invalid(
-                "feature and face patterns are not imported yet".into(),
-            ));
-        }
         let circular = f["featureType"].as_str() == Some("circularPattern");
         let mut lost = 0;
-        let parts = self.parts_param(f, "entities", &mut lost);
-        if parts.is_empty() {
-            return Err(CommandError::Invalid(
-                "its parts could not be translated".into(),
-            ));
-        }
-        Self::lost_note(fr, lost, "part selections");
+        // What it copies: parts, features (those imported), or faces.
+        let (pattern_type, mut parts, mut features, mut faces) = (
+            Self::text(f, "patternType"),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        );
+        let pattern_type = match pattern_type.as_str() {
+            "FEATURE" => {
+                features = self.features_param(f, fr)?;
+                PatternType::Feature
+            }
+            "FACE" => {
+                faces = self.faces_param(f, "faces", &mut lost);
+                if faces.is_empty() {
+                    return Err(CommandError::Invalid(
+                        "its faces could not be translated".into(),
+                    ));
+                }
+                Self::lost_note(fr, lost, "face selections");
+                PatternType::Face
+            }
+            _ => {
+                parts = self.parts_param(f, "entities", &mut lost);
+                if parts.is_empty() {
+                    return Err(CommandError::Invalid(
+                        "its parts could not be translated".into(),
+                    ));
+                }
+                Self::lost_note(fr, lost, "part selections");
+                PatternType::Part
+            }
+        };
         let mut x = PatternFeature {
             kind: if circular {
                 PatternKind::Circular
             } else {
                 PatternKind::Linear
             },
-            pattern_type: PatternType::Part,
+            pattern_type,
             parts,
+            features,
+            faces,
+            // A feature pattern that builds each copy again, not a copy of what the seed made.
+            reapply: pattern_type == PatternType::Feature && Self::flag(f, "fullFeaturePattern"),
             ..PatternFeature::default()
         };
-        x.op = op_of(&Self::text(f, "operationType"));
+        // (Only a part pattern has an operation: features and faces act on their own parts.)
+        if pattern_type == PatternType::Part {
+            x.op = op_of(&Self::text(f, "operationType"));
+        }
         x.first.count = self.count(f, "instanceCount")?;
+        x.first.count_expr = self.count_expr(f, "instanceCount", x.first.count);
         x.first.flip = Self::flag(f, "oppositeDirection");
         if circular {
             let axis = match self.axis_param(f, "axis") {
@@ -988,6 +1130,7 @@ impl PartStudio<'_> {
                 (x.second.distance, x.second.distance_expr) =
                     self.quantity(f, "distanceTwo", Quantity::Length)?;
                 x.second.count = self.count(f, "instanceCountTwo")?;
+                x.second.count_expr = self.count_expr(f, "instanceCountTwo", x.second.count);
                 x.second.flip = Self::flag(f, "oppositeDirectionTwo");
                 if Self::flag(f, "isCenteredTwo") {
                     centered(&mut x.second);
@@ -1030,6 +1173,25 @@ impl PartStudio<'_> {
             return map.curves.get(id).map(|c| ConnectorOrigin::SketchCurve {
                 sketch: map.feature,
                 curve: *c,
+            });
+        }
+        // A sketch region bounded by one circle: the circle (its centre is the region's).
+        if q.get("queryType").and_then(Q::as_str) == Some("IMPRINT")
+            && q.get("entityType").and_then(Q::as_str) == Some("FACE")
+            && let [region] = self.region_of(q).as_slice()
+            && let [curve] = region.curves.as_slice()
+            && self
+                .s
+                .doc
+                .element(self.el)
+                .and_then(|e| e.feature(region.sketch))
+                .and_then(|f| f.sketch())
+                .and_then(|s| s.geometry.curves.get(*curve))
+                .is_some_and(|c| matches!(c.kind, cadrs_sketch::CurveKind::Circle { .. }))
+        {
+            return Some(ConnectorOrigin::SketchCurve {
+                sketch: region.sketch,
+                curve: *curve,
             });
         }
         let parts = self.parts();
@@ -1412,8 +1574,11 @@ impl PartStudio<'_> {
             .and_then(|p| p["items"].as_array())
             .cloned()
             .unwrap_or_default();
+        // (A solid loft's profiles are the sheet profiles alone, a point among them too: its
+        // wire profiles are what a surface loft of the same feature had, kept but not used.)
         let wires: Vec<Value> = param(f, "wireProfilesArray")
             .and_then(|p| p["items"].as_array())
+            .filter(|_| surface)
             .cloned()
             .unwrap_or_default();
         let mut lost = 0;
@@ -1460,10 +1625,6 @@ impl PartStudio<'_> {
                     x.guides.push(curves);
                 }
             }
-        } else if !wires.is_empty() {
-            return Err(CommandError::Invalid(
-                "wire (point or curve) profiles of a solid loft are not imported yet".into(),
-            ));
         }
         for item in &items {
             let mut regions: Vec<(FeatureId, cadrs_core::document::RegionRef)> = Vec::new();
@@ -1477,6 +1638,8 @@ impl PartStudio<'_> {
                         let rs = self.region_of(&q);
                         if !rs.is_empty() {
                             regions.extend(rs.into_iter().map(|r| (r.sketch, r)));
+                        } else if let Some(point) = self.point_profile(&q) {
+                            profile = Some(point);
                         } else if let Some(face) = self.face_of(&q) {
                             profile = Some(LoftProfile::Face(face));
                         }
@@ -1780,7 +1943,20 @@ impl PartStudio<'_> {
             }
             TransformType::CopyInPlace => {}
         }
-        self.add(f, fid, "Transform", FeatureKind::Transform(x), fr)
+        // A rotation about an edge or a face's axis turns about its direction, which is
+        // Onshape's to choose and isn't in the document: the other way round is tried too.
+        let other = (t == TransformType::Rotate
+            && matches!(x.axis, Some(AxisRef::Edge(_) | AxisRef::Face(_))))
+        .then(|| TransformFeature {
+            flip: !x.flip,
+            ..x.clone()
+        });
+        let as_read = x.clone();
+        self.add(f, fid, "Transform", FeatureKind::Transform(x), fr)?;
+        if let Some(other) = other {
+            self.settle_rotation(fid, as_read, other)?;
+        }
+        Ok(())
     }
 }
 
@@ -1815,10 +1991,6 @@ impl PartStudio<'_> {
         let (name, bytes) = self
             .blob(&el)
             .ok_or_else(|| CommandError::Invalid(format!("the file (tab {el}) was not scraped")))?;
-        if Self::flag(f, "createComposite") {
-            fr.notes
-                .push("composite part imported as separate parts".into());
-        }
         let units = if Self::flag(f, "specifyUnits") {
             match Self::text(f, "unit").as_str() {
                 "CENTIMETER" => Some(ImportUnit::Centimeter),
@@ -1863,7 +2035,70 @@ impl PartStudio<'_> {
                 label: "Import".into(),
             })?;
         }
-        self.finish_added(f, fid, id, fr)
+        self.finish_added(f, fid, id, fr)?;
+        // "Create composite": the parts it made as one closed composite part, under its name.
+        if Self::flag(f, "createComposite") {
+            let members: Vec<PartId> = self
+                .parts()
+                .iter()
+                .filter(|p| p.id.feature == id)
+                .map(|p| p.id)
+                .collect();
+            if members.is_empty() {
+                return Ok(());
+            }
+            let cid = self.feature_id(&format!("{fid}.composite"));
+            self.s.run(&AddFeature {
+                element: self.el,
+                feature: cid,
+                base_name: "Composite part".into(),
+                kind: FeatureKind::Composite(cadrs_core::transform::CompositeFeature {
+                    parts: members,
+                    closed: true,
+                }),
+            })?;
+            let name = Self::text(f, "compositeName");
+            let made = self
+                .parts()
+                .iter()
+                .find(|p| p.id.feature == cid)
+                .map(|p| p.id);
+            if let Some(part) = made
+                && !name.is_empty()
+            {
+                self.s
+                    .run(&cadrs_core::commands::RenamePart {
+                        element: self.el,
+                        part,
+                        name,
+                    })
+                    .ok();
+            }
+            if let Some(e) = self.rebuild_error(cid) {
+                fr.notes.push(format!("composite part: {e}"));
+                fr.outcome = Outcome::Partial;
+            }
+        }
+        Ok(())
+    }
+
+    /// A loft's point profile: a sketch's point, or a vertex of the model.
+    fn point_profile(&mut self, q: &Q) -> Option<LoftProfile> {
+        if q.get("entityType").and_then(Q::as_str) != Some("VERTEX") {
+            return None;
+        }
+        if q.get("queryType").and_then(Q::as_str) == Some("SKETCH_ENTITY") {
+            let (map, _) = self
+                .sketches
+                .get(refs::op_feature(q.get("operationId")?.as_str()?))?;
+            let point = *map.points.get(q.get("sketchEntityId")?.as_str()?)?;
+            return Some(LoftProfile::SketchPoint {
+                sketch: map.feature,
+                point,
+            });
+        }
+        let parts = self.parts();
+        self.model(&parts).vertex(q).map(LoftProfile::Vertex)
     }
 
     /// Onshape's Derived (`importDerived`): parts of another Part Studio, of this document or
@@ -1914,6 +2149,9 @@ impl PartStudio<'_> {
         // The parts it picks: those the picked bodies' features made (or went into) in the source
         // studio, found among the source's parts once the reference resolves.
         let mut wanted = Vec::new();
+        // An Import with "Create composite" there: its feature, and its composite part's (which
+        // is then the part to take, not its members).
+        let mut composites: Vec<(FeatureId, FeatureId)> = Vec::new();
         for q in p["partQuery"]["queries"].as_array().into_iter().flatten() {
             let Some(v) = q["queryString"]
                 .as_str()
@@ -1927,6 +2165,14 @@ impl PartStudio<'_> {
                     &el,
                     op_feature(op),
                 ])));
+                composites.push((
+                    *wanted.last().expect("just pushed"),
+                    FeatureId::from_u128(stable_u128(&[
+                        &src_doc,
+                        &el,
+                        &format!("{}.composite", op_feature(op)),
+                    ])),
+                ));
             }
         }
         let mut x = DerivedFeature::new(document, element);
@@ -1964,6 +2210,12 @@ impl PartStudio<'_> {
                 });
             if let Some(mut x) = resolved {
                 let source = cadrs_core::derived::source_parts(&x).unwrap_or_default();
+                for (import, composite) in &composites {
+                    if source.iter().any(|(p, _)| p.feature == *composite) {
+                        wanted.retain(|w| w != import);
+                        wanted.push(*composite);
+                    }
+                }
                 let picked: Vec<PartId> = source
                     .iter()
                     .map(|(p, _)| *p)
@@ -2723,6 +2975,58 @@ impl PartStudio<'_> {
                 point: v.point,
             }));
         }
+        // An edge: the cadrs edge through its start, quarter, middle and end, of its length.
+        if let Some(e) = entity("edges", &id) {
+            let g = &e["geometry"];
+            let on: Vec<[f64; 3]> = ["startPoint", "quarterPoint", "midPoint", "endPoint"]
+                .iter()
+                .filter_map(|k| mm(&g[*k]))
+                .collect();
+            let length = g["length"].as_f64().map(|l| l * 1000.0);
+            if on.len() < 3 {
+                return None;
+            }
+            let mut best: Option<(f64, ConnectorOrigin)> = None;
+            for part in &parts {
+                for edge in &part.solid.edges {
+                    if edge.smooth || edge.points.len() < 2 {
+                        continue;
+                    }
+                    let along: f64 = edge
+                        .points
+                        .windows(2)
+                        .map(|w| {
+                            (0..3)
+                                .map(|i| (w[1][i] - w[0][i]).powi(2))
+                                .sum::<f64>()
+                                .sqrt()
+                        })
+                        .sum();
+                    // (A curve's points are chords: a little short of its length.)
+                    if length.is_some_and(|l| (along - l).abs() > 0.02 * l + 1e-3) {
+                        continue;
+                    }
+                    let off = on
+                        .iter()
+                        .map(|p| polyline_distance(&edge.points, *p))
+                        .fold(0.0, f64::max);
+                    if off > 0.05 + 0.002 * along {
+                        continue;
+                    }
+                    if best.as_ref().is_none_or(|(d, _)| off < *d) {
+                        best = Some((
+                            off,
+                            ConnectorOrigin::Edge(cadrs_core::document::EdgeRef {
+                                part: part.id,
+                                edge: edge.name,
+                                seed: edge.points[edge.points.len() / 2],
+                            }),
+                        ));
+                    }
+                }
+            }
+            return best.map(|(_, o)| o);
+        }
         let face = entity("faces", &id)?;
         let s = &face["surface"];
         if !s["type"]
@@ -2782,6 +3086,79 @@ impl PartStudio<'_> {
 }
 
 impl PartStudio<'_> {
+    /// Keeps the way round a rotation turns that puts more of the parts it moved or copied on
+    /// vertices of Onshape's finished model (`bodydetails.json`); as read where neither does.
+    fn settle_rotation(
+        &mut self,
+        fid: &str,
+        as_read: TransformFeature,
+        other: TransformFeature,
+    ) -> Result<(), CommandError> {
+        let details =
+            crate::raw::read_json(&self.raw.dir.join("bodydetails.json")).unwrap_or(Value::Null);
+        let finished: Vec<[f64; 3]> = details["bodies"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|b| b["vertices"].as_array().into_iter().flatten())
+            .filter_map(|v| crate::import::point_mm(&v["point"]))
+            .collect();
+        if finished.is_empty() {
+            return Ok(());
+        }
+        let id = self.feature_id(fid);
+        let moved = as_read.parts.clone();
+        let on_finished = |s: &mut Self| -> usize {
+            s.parts()
+                .iter()
+                .filter(|p| p.id.feature == id || moved.contains(&p.id))
+                .flat_map(|p| p.solid.vertices.iter().map(|v| v.point))
+                .filter(|p| {
+                    finished
+                        .iter()
+                        .any(|q| (0..3).all(|k| (p[k] - q[k]).abs() < 1e-3))
+                })
+                .count()
+        };
+        let set = |s: &mut Self, x: TransformFeature| {
+            s.s.run(&cadrs_core::commands::SetFeature {
+                element: s.el,
+                feature: id,
+                kind: FeatureKind::Transform(x),
+                label: "Transform".into(),
+            })
+        };
+        let before = on_finished(self);
+        set(self, other)?;
+        if on_finished(self) <= before {
+            set(self, as_read)?;
+            self.parts();
+        }
+        Ok(())
+    }
+}
+
+/// How far `p` is from a polyline (mm).
+fn polyline_distance(points: &[[f64; 3]], p: [f64; 3]) -> f64 {
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    points
+        .windows(2)
+        .map(|w| {
+            let (d, r) = (sub(w[1], w[0]), sub(p, w[0]));
+            let len = dot(d, d);
+            let t = if len > 0.0 {
+                (dot(r, d) / len).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let off = sub(r, [d[0] * t, d[1] * t, d[2] * t]);
+            dot(off, off).sqrt()
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+impl PartStudio<'_> {
     /// The mate connectors a parameter's queries pick: a Mate connector feature's
     /// (`<id>.mateConnectorOp`), or the copy a Transform made of one (`<id>.opPattern`).
     fn connector_entities(&self, f: &Value) -> Vec<ConnectorRef> {
@@ -2826,6 +3203,17 @@ impl PartStudio<'_> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// A mate connector on an edge is matched to cadrs's edge by Onshape's points on it: the
+    /// distance is to the polyline's nearest segment, not to its nearest vertex.
+    #[test]
+    fn a_point_s_distance_from_a_polyline_is_to_its_segments() {
+        let line = [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0]];
+        assert!((polyline_distance(&line, [5.0, 0.0, 3.0]) - 3.0).abs() < 1e-12);
+        assert!((polyline_distance(&line, [12.0, 5.0, 0.0]) - 2.0).abs() < 1e-12);
+        assert!((polyline_distance(&line, [-3.0, 4.0, 0.0]) - 5.0).abs() < 1e-12);
+        assert!(polyline_distance(&line[..1], [1.0, 0.0, 0.0]).is_infinite());
+    }
 
     /// A tapped hole comes across tapped, with the thread cadrs' tables name; a clearance hole
     /// as one; a custom size, or a thread the tables lack, drilled (and the import says so).

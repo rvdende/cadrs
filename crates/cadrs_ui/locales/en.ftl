@@ -1132,6 +1132,7 @@ shell-tool-patterns = Linear, Circular and Curve pattern
 # The Thicken button's tooltip (it opens a menu of the three).
 shell-tool-surfacing = Thicken, Fill, Helix
 shell-tool-fill = Fill
+shell-tool-enclose = Enclose
 shell-tool-helix = Helix
 shell-tool-move-face = Move face
 shell-tool-delete-face = Delete face
@@ -1575,6 +1576,14 @@ view-derived-derive-named = Derive { $name }
 view-derived-board-view = View
 # A row of the feature list: the board's components; { $count } is how many.
 view-derived-components-count = Parts ({ $count })
+view-derived-summary-parts-one = 1 part
+view-derived-summary-parts-many = { $count } parts
+view-derived-summary-sketches-one = 1 sketch
+view-derived-summary-sketches-many = { $count } sketches
+view-derived-summary-planes-one = 1 plane
+view-derived-summary-planes-many = { $count } planes
+view-derived-summary-connectors-one = 1 mate connector
+view-derived-summary-connectors-many = { $count } mate connectors
 
 ## crates/cadrs_app/src/feature_folders.rs
 # A folder's context menu (feature list and parts list).
@@ -2617,6 +2626,8 @@ model-clockwise = Clockwise
 model-counterclockwise = Counterclockwise
 # The Fill's boundary edges and curves (a field's placeholder).
 model-fill-edges = Edges and curves
+# The Enclose dialog's list: the surface bodies that together close a volume.
+model-enclose-surfaces = Surfaces that enclose a volume
 # How smoothly a surface meets its neighbours (a field's label).
 model-fill-continuity = Continuity
 model-fill-merge-scope = Merge scope (surfaces it meets)

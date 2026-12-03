@@ -8,7 +8,7 @@ use cadrs_core::document::{
     AxisRef, BodyType, Document, EdgeRef, ExtrudeFeature, FaceRef, FeatureKind, RegionRef,
 };
 use cadrs_core::surfacing::{
-    FillEdge, FillFeature, HelixFeature, HelixPath, HelixType, ThickenFeature,
+    EncloseFeature, FillEdge, FillFeature, HelixFeature, HelixPath, HelixType, ThickenFeature,
 };
 use cadrs_core::{ElementId, Feature, FeatureId, History, Part, PartKind, rebuild};
 use cadrs_sketch::{PlaneRef, Sketch, SketchOp, Vec2};
@@ -113,6 +113,20 @@ impl Studio {
             )
             .unwrap();
         feature
+    }
+
+    fn set(&mut self, feature: FeatureId, kind: FeatureKind) {
+        self.h
+            .execute(
+                &mut self.d,
+                &cadrs_core::commands::SetFeature {
+                    element: self.el,
+                    feature,
+                    kind,
+                    label: "Edit".into(),
+                },
+            )
+            .unwrap();
     }
 
     fn build(&self) -> std::sync::Arc<rebuild::Build> {
@@ -348,7 +362,9 @@ fn fill_caps_a_tube_into_a_solid() {
     assert_eq!(tube.kind, PartKind::Surface);
     let bottom = edge_near(&tube, [5.0, 0.0, 0.0]);
     let top = edge_near(&tube, [5.0, 0.0, 10.0]);
-    // The first cap: a flat disc, a surface of its own (the tube stays open).
+    // The first cap, a flat disc, is joined to the tube it is added to: one surface, still
+    // open, a cup (as Onshape's Add does; it used to stay a surface of its own, and a fillet
+    // of the edge between them had nothing to round).
     st.add(
         "Fill",
         FeatureKind::Fill(FillFeature {
@@ -358,10 +374,15 @@ fn fill_caps_a_tube_into_a_solid() {
         }),
     );
     let b = rebuild::build(&st.features());
-    assert_eq!(b.parts.len(), 2);
-    let disc = b.parts.iter().find(|p| p.id != tube.id).unwrap();
-    let area: f64 = disc.solid.faces.iter().filter_map(|f| f.area).sum();
-    assert!(close(area, std::f64::consts::PI * 25.0, 1e-6), "{area}");
+    assert!(b.errors.is_empty(), "{:?}", b.errors);
+    assert_eq!(b.parts.len(), 1);
+    assert_eq!(b.parts[0].kind, PartKind::Surface);
+    assert_eq!(b.parts[0].id, tube.id, "the tube, with a floor");
+    let area: f64 = b.parts[0].solid.faces.iter().filter_map(|f| f.area).sum();
+    assert!(
+        close(area, std::f64::consts::PI * (25.0 + 100.0), 1e-6),
+        "{area}"
+    );
     // The second closes it: one solid of π r² h.
     st.add(
         "Fill",
@@ -383,6 +404,88 @@ fn fill_caps_a_tube_into_a_solid() {
         close(volume(&parts[0]), std::f64::consts::PI * 250.0, 1e-6),
         "{}",
         volume(&parts[0])
+    );
+}
+
+/// Enclose (#446): a tube and its two caps, three surfaces, made the cylinder they close.
+#[test]
+fn enclose_makes_the_solid_surfaces_close() {
+    let mut st = Studio::new();
+    let s = st.sketch(
+        PlaneRef::Top,
+        vec![SketchOp::AddCircle {
+            center: Vec2::new(0.0, 0.0),
+            radius: 5.0,
+            construction: false,
+        }],
+    );
+    st.extrude(ExtrudeFeature {
+        sketches: vec![s],
+        body: BodyType::Surface,
+        depth: 10.0,
+        depth_expr: "10 mm".into(),
+        ..Default::default()
+    });
+    let tube = st.parts()[0].clone();
+    for z in [0.0, 10.0] {
+        st.add(
+            "Fill",
+            FeatureKind::Fill(FillFeature {
+                edges: vec![FillEdge::Edge(edge_near(&tube, [5.0, 0.0, z]))],
+                ..Default::default()
+            }),
+        );
+    }
+    let surfaces = st.parts();
+    assert_eq!(surfaces.len(), 3);
+    assert!(surfaces.iter().all(|p| p.kind == PartKind::Surface));
+    // Two of the three don't close anything.
+    let e = st.add(
+        "Enclose",
+        FeatureKind::Enclose(EncloseFeature {
+            parts: surfaces[..2].iter().map(|p| p.id).collect(),
+            ..Default::default()
+        }),
+    );
+    let b = rebuild::build(&st.features());
+    assert!(
+        b.error(e)
+            .is_some_and(|m| m.contains("don't close a volume")),
+        "{:?}",
+        b.errors
+    );
+    // All three: the cylinder, and the surfaces are used up.
+    st.set(
+        e,
+        FeatureKind::Enclose(EncloseFeature {
+            parts: surfaces.iter().map(|p| p.id).collect(),
+            ..Default::default()
+        }),
+    );
+    let parts = st.parts();
+    assert_eq!(
+        parts.iter().map(|p| p.kind).collect::<Vec<_>>(),
+        [PartKind::Solid]
+    );
+    assert!(
+        close(volume(&parts[0]), std::f64::consts::PI * 250.0, 1e-6),
+        "{}",
+        volume(&parts[0])
+    );
+    // Keep tools: the surfaces stay beside it.
+    st.set(
+        e,
+        FeatureKind::Enclose(EncloseFeature {
+            parts: surfaces.iter().map(|p| p.id).collect(),
+            keep_tools: true,
+            ..Default::default()
+        }),
+    );
+    let parts = st.parts();
+    assert_eq!(parts.len(), 4);
+    assert_eq!(
+        parts.iter().filter(|p| p.kind == PartKind::Solid).count(),
+        1
     );
 }
 
@@ -492,8 +595,10 @@ fn thicken_an_open_box_of_surfaces() {
             ..Default::default()
         }),
     );
+    // The fill is added to the tube: one open surface of five faces, as in Onshape.
     let parts = st.parts();
-    assert_eq!(parts.len(), 2);
+    assert_eq!(parts.len(), 1);
+    assert_eq!(parts[0].kind, PartKind::Surface);
     let faces: Vec<FaceRef> = parts
         .iter()
         .flat_map(|p| {

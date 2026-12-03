@@ -2799,6 +2799,25 @@ pub fn fillet_sections(k: &mut dyn Kernel) {
         6000.0 - section_area(&poles, &[1.0; 6], v) * 30.0,
         1e-5,
     );
+    // The same quintic given by its middle (Onshape's Magnitude). What Onshape's curvature
+    // fillet of radius 4 took off 10 mm of such an edge, read from its mass properties at each
+    // magnitude; a section's area goes with the radius squared.
+    for (shoulder, onshape) in [
+        (0.2, 55.789),
+        (0.35, 39.987),
+        (0.5, 26.139),
+        (0.65, 14.284),
+        (0.8, 5.452),
+    ] {
+        let g2 = one(k
+            .fillet_with(
+                b,
+                &[edge],
+                &with(FilletProfile::CurvatureShoulder { shoulder }),
+            )
+            .unwrap());
+        close(6000.0 - volume(k, g2), onshape * (9.0 / 16.0) * 3.0, 0.35);
+    }
     // A concave edge (the inside corner of an L, 10 high) gains the section: the parabola's
     // r 2 adds 4/6 per mm.
     let l = polygon(&[
@@ -2842,6 +2861,53 @@ pub fn fillet_sections(k: &mut dyn Kernel) {
         .unwrap());
     let removed = 2.0 * std::f64::consts::PI * (10.0 * 9.0 / 6.0 - 27.0 / 30.0);
     close(volume(k, blended), volume(k, cyl) - removed, 1e-6);
+    // The curvature section given by its middle, on the same rim: what the region between the
+    // quintic and the corner (r 10, z 10) sweeps about the axis, 2π ∫ r dA, integrated here.
+    // Magnitude 0.5 puts the inner poles 0.225 and 0.6875 of the way to the corner.
+    let blended = one(k
+        .fillet_with(
+            cyl,
+            &[rim],
+            &with(FilletProfile::CurvatureShoulder { shoulder: 0.5 }),
+        )
+        .unwrap());
+    let (p1, v, p2) = (p(7.0, 10.0), p(10.0, 10.0), p(10.0, 7.0));
+    let a = |q: Point2<f64>, f: f64| q + (v - q) * f;
+    let poles = [
+        p1,
+        a(p1, 0.225),
+        a(p1, 0.6875),
+        a(p2, 0.6875),
+        a(p2, 0.225),
+        p2,
+    ];
+    let n = 100_000;
+    let mut ring: Vec<Point2<f64>> = (0..=n)
+        .map(|i| {
+            let t = i as f64 / n as f64;
+            let mut q = poles.map(|x| x.coords);
+            for d in (1..6).rev() {
+                for j in 0..d {
+                    q[j] = q[j] * (1.0 - t) + q[j + 1] * t;
+                }
+            }
+            Point2::from(q[0])
+        })
+        .collect();
+    ring.push(v);
+    let moment: f64 = (0..ring.len())
+        .map(|i| {
+            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+            (a.x + b.x) * (a.x * b.y - b.x * a.y)
+        })
+        .sum::<f64>()
+        .abs()
+        / 6.0;
+    close(
+        volume(k, blended),
+        volume(k, cyl) - 2.0 * std::f64::consts::PI * moment,
+        1e-4,
+    );
 }
 
 pub fn full_round(k: &mut dyn Kernel) {

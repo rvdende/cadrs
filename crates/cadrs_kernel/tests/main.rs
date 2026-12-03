@@ -12,6 +12,7 @@ mod blend_regressions;
 mod blends_past_ball;
 mod boolean_docs;
 mod chamfer_generated;
+mod chamfer_past_fillet;
 mod classify_regressions;
 mod conformance;
 mod conformance_booleans;

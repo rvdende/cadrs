@@ -23,7 +23,6 @@ image.workspace = true
 cadrs_drawing.workspace = true
 cadrs_kernel.workspace = true
 cadrs_pcb.workspace = true
-cadrs_idf.workspace = true
 cadrs_fea.workspace = true
 cadrs_render.workspace = true
 nalgebra.workspace = true
@@ -33,10 +32,7 @@ ron.workspace = true
 cadrs_eda.workspace = true
 cadrs_router.workspace = true
 cadrs_router_kernels.workspace = true
-# KiCad project import: a crutch that can be dropped (remove the feature and `pcb::kicad`).
-cadrs_kicad = { workspace = true, optional = true }
 cadrs_net.workspace = true
-cadrs_credits.workspace = true
 cadrs_org.workspace = true
 cadrs_social.workspace = true
 postcard.workspace = true
@@ -58,16 +54,11 @@ wasm-bindgen-futures.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 cadrs_mcp.workspace = true
-cadrs_easyeda = { workspace = true, optional = true }
 # Updates from GitHub releases (`update`).
 ureq.workspace = true
 tar.workspace = true
 
 [dev-dependencies]
-# The phone (its state and node) against the desktop, in tests/social_flow.rs.
-cadrs_mobile.workspace = true
-cadrs_social_net.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread"] }
 # The network button's icons exist (`network`).
 cadrs_icons.workspace = true
 
@@ -82,9 +73,6 @@ raw-window-handle.workspace = true
 hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
 
 [features]
-default = ["kicad", "easyeda"]
-kicad = ["dep:cadrs_kicad"]
-# The online part search (JLCPCB/LCSC, EasyEDA parts) in the library browser.
-easyeda = ["dep:cadrs_easyeda"]
+default = []
 # Voice while editing together (`collab::voice`; cadrs_net's `voice`).
 voice = ["cadrs_net/voice"]

@@ -11,9 +11,7 @@ repository.workspace = true
 # cadrs_drawing is the drawings' model, without Bevy.
 [dependencies]
 bevy.workspace = true
-# cadrs_app with the features the `cadrs` binary builds it with (and `easyeda` below), so
-# `-p cadrs_app_drawing` builds the same cadrs_app the app does, not a second one.
-cadrs_app = { workspace = true, default-features = false, features = ["kicad"] }
+cadrs_app.workspace = true
 cadrs_core.workspace = true
 cadrs_drawing.workspace = true
 cadrs_fs.workspace = true
@@ -28,6 +26,5 @@ uuid.workspace = true
 
 # The MCP server's drawing tools (`mcp`): the server isn't in the browser build.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-cadrs_app = { workspace = true, features = ["easyeda"] }
 cadrs_mcp.workspace = true
 serde_json.workspace = true

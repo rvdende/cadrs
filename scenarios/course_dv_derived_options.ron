@@ -6,6 +6,8 @@
 // (`derived dv1`, ex-dv1).
 // 01 (ex-dv1) two copies, "Part 1" and "Part 1 (2)": V = 2 · 37 500 = 75 000 mm³, area 14 000,
 //    centroid (25, 15, 62.5).
+// 01b (#453) Derived 1 closed: what it brought in at the row's end (2 parts, 1 sketch, 1 plane,
+//    each a kind's icon and count; per copy), the words in its tooltip.
 // 02 Derived 1 reopened (double-click): Locations "Origin", "Mate connector 1".
 // 03 "Origin" removed: one copy, on Mate connector 1 (the source's origin onto it: z 100..125).
 // 04 Placement → Base mate connector: the source's "Mate connector 1" is the base; its top-face
@@ -42,6 +44,10 @@ Scenario(
         Custom("derived setup"),
         Custom("derived dv1"),
         Key("F"),
+        WaitFor("feature-derived-1-summary"),
+        Hover(ui("feature-derived-1-summary")),
+        Wait(40),
+        Screenshot("01b-closed-row-counts"),
         Click(ui("part-row-part-1")),
         KeyDown("Ctrl"),
         Click(ui("part-row-part-1--2")),

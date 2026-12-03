@@ -5,7 +5,9 @@ use super::applied::edge_ids;
 use super::*;
 use cadrs_kernel::{FillCurve, FillSpec, Kernel, ThickenSpec};
 
-use crate::surfacing::{FillEdge, FillFeature, HelixFeature, HelixGeom, HelixType, ThickenFeature};
+use crate::surfacing::{
+    EncloseFeature, FillEdge, FillFeature, HelixFeature, HelixGeom, HelixType, ThickenFeature,
+};
 
 fn sub(a: Vec3, b: Vec3) -> Vec3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -148,6 +150,67 @@ impl Rebuilder {
             o.warning = o
                 .warning
                 .or(Some("A selected surface or face no longer exists".into()));
+        }
+        Ok(o)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Enclose
+
+    /// The solid its surfaces enclose: they are sewn where their edges meet, and must close.
+    pub(in crate::rebuild) fn enclose(
+        &mut self,
+        id: FeatureId,
+        x: &EncloseFeature,
+        state: &Arc<State>,
+    ) -> Result<Output, String> {
+        if let Some(p) = x.problem() {
+            return Err(p.into());
+        }
+        let mut bodies: Vec<BodyId> = Vec::new();
+        let mut consumed: Vec<PartId> = Vec::new();
+        let mut missing = 0;
+        for p in &x.parts {
+            match state.part(*p) {
+                Some(s) if s.part.kind == PartKind::Surface => match s.body {
+                    Some(b) => {
+                        bodies.push(b);
+                        consumed.push(*p);
+                    }
+                    None => missing += 1,
+                },
+                Some(_) => return Err("Enclose takes surfaces: a selected part is a solid".into()),
+                None => missing += 1,
+            }
+        }
+        if bodies.is_empty() {
+            return Err("The selected surfaces no longer exist".into());
+        }
+        let sewn = self
+            .kernel
+            .sew_solid(&bodies, 1e-3)
+            .map_err(|_| "Enclose failed: the surfaces don't close a volume between them")?;
+        let tool = self
+            .name_new(state, id.0, &sewn)
+            .map_err(|e| format!("Enclose failed: {e}"))?;
+        let merge = Merge {
+            op: x.op,
+            merge_all: x.merge_all,
+            scope: &x.merge_scope,
+            scope_set: false,
+            surface: false,
+        };
+        let geoms = state.geoms.clone();
+        let mut o = self.combine(id, &merge, tool, state, geoms)?;
+        if !x.keep_tools {
+            let mut next = (*o.state).clone();
+            next.parts.retain(|p| !consumed.contains(&p.part.id));
+            o.state = Arc::new(next);
+        }
+        if missing > 0 {
+            o.warning = o
+                .warning
+                .or(Some("A selected surface no longer exists".into()));
         }
         Ok(o)
     }
@@ -583,6 +646,20 @@ impl Rebuilder {
                     let mut next = (*o.state).clone();
                     next.parts.retain(|p| !scope.contains(&p.part.id));
                     o.state = Arc::new(next);
+                    return Ok(o);
+                }
+                // Still open (a box's walls given their floor): joined into one surface along
+                // the edges they share.
+                let merge = Merge {
+                    op: BooleanOp::Add,
+                    merge_all: false,
+                    scope: &scope,
+                    scope_set: true,
+                    surface: true,
+                };
+                if let Ok(o) = self.combine(id, &merge, tool.clone(), state, state.geoms.clone())
+                    && o.state.parts.len() < state.parts.len() + 1
+                {
                     return Ok(o);
                 }
             }

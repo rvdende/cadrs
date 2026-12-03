@@ -101,11 +101,12 @@ Onshape-style CAD in Rust + Bevy (main, 0.21-dev). Notes in `docs/` (tracked): t
 - `cadrs_app` is the app's shared part. An area that can stand apart from it is a crate above
   it, `cadrs_app_<area>`, so an edit there rebuilds that crate and the link, not `cadrs_app`
   (issue #412; `issues/412/PLAN.md` says which are done): `cadrs_app_cam` is the CAM Studio tab
-  (`cadrs_cam` is CAM's maths, without Bevy), `cadrs_app_drawing` the Drawing tab. `cadrs_app`
-  can't use an area's code: the area's plugin registers what the shared part calls in it
-  (`cadrs_app::areas`: its kind of tab's toolbar and panel, scenario steps and `ExpectValue`
-  queries, MCP calls; an area's own hooks, like `cadrs_app::drawing_area`), and
-  `crates/cadrs/src/areas.rs` adds the plugin. A test that scans the app's source scans
+  (`cadrs_cam` is CAM's maths, without Bevy), `cadrs_app_drawing` the Drawing tab,
+  `cadrs_app_eda` the PCB Studio and the boards' views, `cadrs_app_social` the social side.
+  `cadrs_app` can't use an area's code: the area's plugin registers what the shared part calls
+  in it (`cadrs_app::areas`: its kind of tab's toolbar and panel, scenario steps and
+  `ExpectValue` queries, MCP calls; an area's own hooks, like `cadrs_app::drawing_area`,
+  `eda_area` and `social_area`), and `crates/cadrs/src/areas.rs` adds the plugin. A test that scans the app's source scans
   `crates/cadrs_app_*/src` too.
 - Feature flags (Preferences › Feature flags, `cadrs_core::preferences::FeatureFlags`,
   `cadrs_app::feature_flags`): experimental work ships off for everyone unless they opt in.
@@ -116,16 +117,17 @@ Onshape-style CAD in Rust + Bevy (main, 0.21-dev). Notes in `docs/` (tracked): t
   sealing, mailboxes, contact cards, public chat), `cadrs_org` (organization documents: shop,
   stock, quotes, orders; letters between clients and shops), `cadrs_social_net` (the
   `cadrs/social/1` connection on plain iroh). `cadrs_net::social` speaks the same protocol for
-  the app (`cadrs_app::social`, `organization`, `org_sync`); `cadrs_mobile` is the phone page
+  the app (`cadrs_app_social`, an area above `cadrs_app`: `social`, `organization`,
+  `org_sync`); `cadrs_mobile` is the phone page
   (`tools/web/mobile.html`, built as `phone.html` and `404.html` by `tools/web/build.sh`,
-  `CADRS_WEB_ONLY=phone`). Two-app tests over local iroh: `cargo test -r -p cadrs_app --test
-  social_flow`.
+  `CADRS_WEB_ONLY=phone`). Two-app tests over local iroh: `cargo test -r -p cadrs_app_social
+  --test social_flow`.
 - Credits (test money until there is real payment): `cadrs_credits`. A bank is a trait
   (`cadrs_credits::Bank`); today's is `trusting::Trusting`, which is no bank: each device keeps
   its own wallets (an organization's in its document, `Op::Credits`), tells whoever it pays with
   a signed note (`Post::Credited`), and notes are believed. A real ledger (Solana) replaces it
-  behind the trait (`crates/cadrs_credits/README.md`). App side: `cadrs_app::credits`,
-  `wallet_ui`. Two-app test: `cargo test -r -p cadrs_app --test credits_flow`.
+  behind the trait (`crates/cadrs_credits/README.md`). App side: `cadrs_app_social`'s `credits`,
+  `wallet_ui`. Two-app test: `cargo test -r -p cadrs_app_social --test credits_flow`.
 - `CADRS_NET=scenario` runs a scenario as a peer (no relays), for what only shows with a
   network that is there and peers that don't answer; scenarios otherwise have no network.
 - Library parts are data, never code: `libraries/<Library>/<name>.symbol.ron|.footprint.ron`,

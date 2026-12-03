@@ -223,8 +223,12 @@ impl Rebuilder {
                     ));
                 }
             }
-            ImportFormat::Glb => {
-                let meshes = crate::glb::read(bytes)?;
+            ImportFormat::Glb | ImportFormat::ThreeMf => {
+                let meshes = if x.format == ImportFormat::Glb {
+                    crate::glb::read(bytes)?
+                } else {
+                    crate::threemf::read(bytes)?
+                };
                 // A part per closed piece of each mesh, else a surface; each named after its
                 // node, in its material's colour.
                 let named: Vec<(String, Vec<crate::import::Triangle>)> = meshes

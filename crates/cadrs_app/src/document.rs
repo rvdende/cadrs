@@ -1465,18 +1465,13 @@ fn rebuild_element_ui(
                     .entity(toolbar)
                     .with_children(|tb| assembly_toolbar(tb, &t));
             }
-            Some((_, TabKind::PcbStudio, _)) => {
-                commands
-                    .entity(toolbar)
-                    .with_children(|tb| crate::pcb::toolbar(tb, &t));
-            }
             Some((_, TabKind::Render, _)) => {
                 commands
                     .entity(toolbar)
                     .with_children(|tb| crate::render_ui::render_toolbar(tb, &t));
             }
             // An area's (above): empty in a build without it.
-            Some((_, TabKind::CamStudio | TabKind::Drawing, _)) => {}
+            Some((_, TabKind::CamStudio | TabKind::Drawing | TabKind::PcbStudio, _)) => {}
             Some((_, TabKind::VariableStudio, _)) => {
                 commands
                     .entity(toolbar)
@@ -1512,10 +1507,6 @@ fn rebuild_element_ui(
     } else if kind == TabKind::Drawing || kind == TabKind::VariableStudio {
         // The feature panel is hidden on a drawing (the Sheets flyout takes its place) and on
         // a Variable Studio (its table fills the tab).
-    } else if kind == TabKind::PcbStudio {
-        commands
-            .entity(panel)
-            .with_children(|p| crate::pcb::panel(p, &t));
     } else if kind == TabKind::Render {
         commands
             .entity(panel)
@@ -1950,6 +1941,9 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                                             crate::applied::AppliedKind::Thicken
                                         }
                                         "surfacing-menu-fill" => crate::applied::AppliedKind::Fill,
+                                        "surfacing-menu-enclose" => {
+                                            crate::applied::AppliedKind::Enclose
+                                        }
                                         "surfacing-menu-helix" => {
                                             crate::applied::AppliedKind::Helix
                                         }
@@ -2209,12 +2203,14 @@ pub(crate) fn sync_edge_tool_button(
     }
 }
 
-/// The Thicken button's menu: Thicken, Fill and Helix (cadrs_icons has no fill or helix icon yet).
+/// The Thicken button's menu: Thicken, Fill, Enclose and Helix (cadrs_icons has no fill or helix
+/// icon yet).
 fn surfacing_menu() -> Menu {
     Menu::new("surfacing-menu")
         .min_width(160.0)
         .item(MenuItem::new("surfacing-menu-thicken", tr("shell-tool-thicken")).icon("thicken"))
         .item(MenuItem::new("surfacing-menu-fill", tr("shell-tool-fill")).icon("surface"))
+        .item(MenuItem::new("surfacing-menu-enclose", tr("shell-tool-enclose")).icon("enclose"))
         .item(MenuItem::new("surfacing-menu-helix", tr("shell-tool-helix")).icon("thread"))
 }
 
@@ -3850,12 +3846,20 @@ type FeatureRowsKey = (
 );
 
 /// P3G.4 (DV3.5, ER X2): a Derived row's chevron (open or not), its children (with whether each
-/// shows) and its linked icon with the tooltip.
+/// shows and how far it is indented), its linked icon with the tooltip, and (closed) what it
+/// brought in ("12 parts · 13 sketches", #453).
 type DerivedRowKey = (
     FeatureId,
     bool,
-    Vec<(crate::derived_ui::DerivedChild, String, &'static str, bool)>,
+    Vec<(
+        crate::derived_ui::DerivedChild,
+        String,
+        &'static str,
+        bool,
+        u8,
+    )>,
     Option<(crate::linked::LinkIcon, String)>,
+    (Vec<(&'static str, usize)>, String),
 );
 type FeatureRowKey = (
     FeatureId,
@@ -3923,6 +3927,7 @@ enum RowKind {
     FrameTrim,
     CutList,
     Fill,
+    Enclose,
     /// Move face, Delete face, Simplify (their icon).
     DirectEdit(&'static str),
     /// P3F.4: a Variable.
@@ -3983,6 +3988,7 @@ fn row_kind(kind: &cadrs_core::FeatureKind) -> RowKind {
         cadrs_core::FeatureKind::FrameTrim(_) => RowKind::FrameTrim,
         cadrs_core::FeatureKind::CutList(_) => RowKind::CutList,
         cadrs_core::FeatureKind::Fill(_) => RowKind::Fill,
+        cadrs_core::FeatureKind::Enclose(_) => RowKind::Enclose,
         cadrs_core::FeatureKind::Variable(_) => RowKind::Variable,
         cadrs_core::FeatureKind::SheetMetalModel(_) => RowKind::SheetMetalModel,
         cadrs_core::FeatureKind::ModifyJoint(_) => RowKind::ModifyJoint,
@@ -4049,6 +4055,7 @@ impl RowKind {
             RowKind::FrameTrim => "frame-trim",
             RowKind::CutList => "cut-list-feature",
             RowKind::Fill => "surface",
+            RowKind::Enclose => "enclose",
             RowKind::Variable => "variables",
             RowKind::SheetMetalModel => "sheet-metal-model",
             RowKind::ModifyJoint => "sheet-metal-modify-joint",
@@ -4099,11 +4106,12 @@ fn rebuild_feature_rows(
         Res<crate::feature_list::ShowDependencies>,
         Res<crate::parts::PartOverride>,
     ),
-    (derived_open, link_status, derived_session, components_open): (
+    (derived_open, link_status, derived_session, components_open, folders_closed): (
         Res<crate::derived_ui::DerivedOpen>,
         Res<crate::linked::LinkStatus>,
         Option<Res<crate::derived_ui::DerivedSession>>,
         Res<crate::derived_ui::ComponentsOpen>,
+        Res<crate::derived_ui::DerivedFoldersClosed>,
     ),
     mut row_slots: ResMut<FeatureRowSlots>,
     mut was_present: Local<[bool; 4]>,
@@ -4145,6 +4153,7 @@ fn rebuild_feature_rows(
         || link_status.is_changed()
         || derived_session.as_ref().is_some_and(|r| r.is_changed())
         || components_open.is_changed()
+        || folders_closed.is_changed()
         || *was_present != present
         // The interface's language (the count's label).
         || *language != cadrs_ui::i18n::language();
@@ -4243,9 +4252,9 @@ fn rebuild_feature_rows(
             let children = if open {
                 let view = d.board.as_ref().map(|b| b.options.view);
                 let comps = components_open.0.contains(&f.id);
-                crate::derived_ui::children(&cache, f.id, view, comps)
+                crate::derived_ui::children(&cache, d, f.id, view, comps, &folders_closed.0)
                     .into_iter()
-                    .map(|(c, n, i)| {
+                    .map(|(c, n, i, depth)| {
                         let shown = match c {
                             crate::derived_ui::DerivedChild::Part(p) => {
                                 !el.part_prop(p).is_some_and(|x| x.hidden)
@@ -4274,7 +4283,7 @@ fn rebuild_feature_rows(
                             }
                             _ => true,
                         };
-                        (c, n, i, shown)
+                        (c, n, i, shown, depth)
                     })
                     .collect()
             } else {
@@ -4292,7 +4301,12 @@ fn rebuild_feature_rows(
                 }
                 _ => None,
             };
-            Some((f.id, open, children, icon))
+            let summary = if open {
+                (Vec::new(), String::new())
+            } else {
+                crate::derived_ui::summary(&cache, f.id)
+            };
+            Some((f.id, open, children, icon, summary))
         })
         .collect();
     let key = (
@@ -4695,18 +4709,96 @@ fn rebuild_feature_rows(
                         .id();
                     row.insert_children(2, &[tag]);
                 }
+                // A closed Derived row says what it brought in: each kind's icon and how many,
+                // at the row's end, the words in its tooltip (#453).
+                if let Some((_, false, _, _, (kinds, words))) = derived
+                    && !kinds.is_empty()
+                {
+                    let muted = t.muted_foreground;
+                    let font = t.font(t.font_xs, bevy::text::FontWeight::MEDIUM);
+                    let (kinds, words) = (kinds.clone(), words.clone());
+                    let n = format!("{row_name}-summary");
+                    row.with_children(|r| {
+                        r.spawn((
+                            Name::new(n),
+                            Node {
+                                margin: UiRect::new(Val::Auto, Val::Px(4.0), Val::ZERO, Val::ZERO),
+                                column_gap: Val::Px(2.0),
+                                align_items: AlignItems::Center,
+                                flex_shrink: 0.0,
+                                ..default()
+                            },
+                            // (One line: wrapped to the counts' own width, it ran a word a line.)
+                            cadrs_ui::Tooltip::new(words.replace(' ', "\u{a0}")),
+                            Pickable {
+                                should_block_lower: false,
+                                is_hoverable: true,
+                            },
+                        ))
+                        .with_children(|s| {
+                            for (i, (icon, count)) in kinds.into_iter().enumerate() {
+                                s.spawn((
+                                    cadrs_ui::icon::icon_in(
+                                        icon,
+                                        11.0,
+                                        muted,
+                                        Node {
+                                            margin: UiRect::left(Val::Px(if i == 0 {
+                                                0.0
+                                            } else {
+                                                4.0
+                                            })),
+                                            ..default()
+                                        },
+                                    ),
+                                    Pickable::IGNORE,
+                                ));
+                                s.spawn((
+                                    Text::new(count.to_string()),
+                                    font.clone(),
+                                    TextColor(muted),
+                                    Pickable::IGNORE,
+                                ));
+                            }
+                        });
+                    });
+                }
                 // P3G.4 (DV1.3, ER X2): a Derived feature's linked icon, as an instance's.
-                if let Some((_, _, _, Some((icon, tip)))) = derived {
+                if let Some((_, _, _, Some((icon, tip)), _)) = derived {
                     let (icon, tip, fid) = (*icon, tip.clone(), *id);
                     let n = format!("{row_name}-linked");
+                    // (After the counts, which take the row's free space: in a box of its own,
+                    // so its own push to the row's end has none left.)
+                    let counted =
+                        matches!(derived, Some((_, false, _, _, (k, _))) if !k.is_empty());
                     row.with_children(|r| {
-                        crate::linked::spawn_link_icon(
-                            r,
-                            n,
-                            icon,
-                            &tip,
-                            crate::linked::LinkTarget::Derived(fid),
-                        )
+                        if counted {
+                            r.spawn((
+                                Node {
+                                    flex_shrink: 0.0,
+                                    margin: UiRect::right(Val::Px(2.0)),
+                                    ..default()
+                                },
+                                Pickable::IGNORE,
+                            ))
+                            .with_children(|b| {
+                                crate::linked::spawn_link_icon(
+                                    b,
+                                    n,
+                                    icon,
+                                    &tip,
+                                    crate::linked::LinkTarget::Derived(fid),
+                                )
+                            });
+                        } else {
+                            crate::linked::spawn_link_icon(
+                                r,
+                                n,
+                                icon,
+                                &tip,
+                                crate::linked::LinkTarget::Derived(fid),
+                            )
+                        }
                     });
                 }
                 row.entry::<Node>().and_modify(move |mut n| {
@@ -4718,9 +4810,9 @@ fn rebuild_feature_rows(
                 });
             }
             // P3G.4 (DV3.5): an open Derived row's children, with their eyes.
-            if let Some((_, true, kids, _)) = derived {
+            if let Some((_, true, kids, _, _)) = derived {
                 use crate::derived_ui::DerivedChild as D;
-                for (child, label, icon, shown) in kids {
+                for (child, label, icon, shown, depth) in kids {
                     if !slots.take(FEATURE_ROW_PITCH) {
                         continue;
                     }
@@ -4732,17 +4824,13 @@ fn rebuild_feature_rows(
                         D::BoardView(_) => "board-view",
                         D::Components(_) => "components",
                         D::Component(_) => "component",
+                        D::Folder(..) => "folder",
                     };
                     let cname = match child {
                         D::BoardView(_) | D::Components(_) => format!("{row_name}-{kind}"),
                         _ => format!("{row_name}-{kind}-{}", crate::linked::slug(label)),
                     };
-                    let left = if in_folder { 38.0 } else { 26.0 }
-                        + if matches!(child, D::Component(_)) {
-                            14.0
-                        } else {
-                            0.0
-                        };
+                    let left = if in_folder { 38.0 } else { 26.0 } + 14.0 * f32::from(*depth);
                     let mut ci = TreeItem::new(cname.clone(), label.clone())
                         .icon(*icon, 14.0)
                         .left(left)
@@ -4775,6 +4863,10 @@ fn rebuild_feature_rows(
                                 .toggle(format!("{cname}-visibility"), "visible", "hidden", *shown)
                                 .toggle_tooltip(tip);
                         }
+                        // A source folder: its chevron opens and closes it.
+                        D::Folder(f, id) => {
+                            ci = ci.disclosure(Some(!folders_closed.0.contains(&(*f, *id))));
+                        }
                         D::Connector(_) => {}
                     }
                     let pick = match child {
@@ -4783,7 +4875,8 @@ fn rebuild_feature_rows(
                         | D::Plane(s)
                         | D::Connector(s)
                         | D::BoardView(s)
-                        | D::Components(s) => Pick::Feature(*s),
+                        | D::Components(s)
+                        | D::Folder(_, s) => Pick::Feature(*s),
                     };
                     let mut crow = c.spawn((ci.build(&t), *child, PickRow(pick)));
                     if let D::BoardView(_) = child {
@@ -5499,19 +5592,23 @@ fn on_feature_menu_action(
         }
         "feature-dependencies" => commands
             .queue(move |world: &mut World| crate::feature_list::show_dependencies(world, id)),
-        "feature-board-edit" => commands
-            .queue(move |world: &mut World| crate::board_in_studio::begin_edit(world, id, 0)),
-        "feature-create-board" => commands
-            .queue(move |world: &mut World| crate::board_in_studio::create_from_sketch(world, id)),
-        "feature-board-unlink" => commands
-            .queue(move |world: &mut World| crate::board_in_studio::unlink_outline(world, id)),
-        "feature-board-link" => commands
-            .queue(move |world: &mut World| crate::board_in_studio::link_outline_menu(world, id)),
+        "feature-board-edit" => {
+            commands.queue(move |world: &mut World| crate::eda_area::begin_edit(world, id, 0))
+        }
+        "feature-create-board" => {
+            commands.queue(move |world: &mut World| crate::eda_area::create_from_sketch(world, id))
+        }
+        "feature-board-unlink" => {
+            commands.queue(move |world: &mut World| crate::eda_area::unlink_outline(world, id))
+        }
+        "feature-board-link" => {
+            commands.queue(move |world: &mut World| crate::eda_area::link_outline(world, id))
+        }
         "feature-board-show-layout" => commands.queue(move |world: &mut World| {
-            crate::board_in_studio::set_view(world, id, cadrs_core::pcb::board3d::BoardView::Layout)
+            crate::eda_area::set_view(world, id, cadrs_core::pcb::board3d::BoardView::Layout)
         }),
         "feature-board-show-3d" => commands.queue(move |world: &mut World| {
-            crate::board_in_studio::set_view(world, id, cadrs_core::pcb::board3d::BoardView::ThreeD)
+            crate::eda_area::set_view(world, id, cadrs_core::pcb::board3d::BoardView::ThreeD)
         }),
         // P3G.4: a Derived feature's reference.
         "feature-open-linked" => commands.queue(move |world: &mut World| {

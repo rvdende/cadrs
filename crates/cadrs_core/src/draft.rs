@@ -125,6 +125,25 @@ pub struct ExtrudeDraft {
     pub style: DraftStyle,
 }
 
+/// The draft of an extrude's second end (Second end position).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub enum SecondDraft {
+    /// The first end's draft, if it has one: how every extrude was before the second end could
+    /// have its own, so the documents made then keep their shape.
+    #[default]
+    AsFirst,
+    /// No draft, whatever the first end's.
+    None,
+    /// Its own angle and flip.
+    Own(ExtrudeDraft),
+}
+
+impl SecondDraft {
+    pub fn is_as_first(&self) -> bool {
+        matches!(self, Self::AsFirst)
+    }
+}
+
 impl Default for ExtrudeDraft {
     fn default() -> Self {
         Self {

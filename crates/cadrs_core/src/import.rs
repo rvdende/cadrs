@@ -57,6 +57,9 @@ pub enum ImportFormat {
     /// glTF binary (`.glb`): its meshes, a part per closed piece of each (else a surface),
     /// in metres and +Y up unless told otherwise ([`crate::glb`]).
     Glb,
+    /// 3MF (`.3mf`): the meshes its build places, as [`Self::Glb`]'s, in the file's own units
+    /// ([`crate::threemf`]).
+    ThreeMf,
     /// A Parasolid transmit file (`.x_t` text, `.x_b` binary): translated to STEP
     /// ([`ImportFormat::kernel_bytes`]) and read as one.
     Parasolid,
@@ -78,6 +81,7 @@ impl ImportFormat {
             "iges" | "igs" => Some(Self::Iges),
             "brep" | "brp" => Some(Self::Brep),
             "glb" => Some(Self::Glb),
+            "3mf" => Some(Self::ThreeMf),
             // Parasolid and SolidWorks: cadrs's own readers ([`SolidWorksImporter`]).
             "x_t" | "x_b" | "xmt_txt" | "xmt_bin" => Some(Self::Parasolid),
             "sldprt" if solidworks_importer() != SolidWorksImporter::Cadmpeg => {
@@ -101,6 +105,7 @@ impl ImportFormat {
             Self::Iges => "IGES",
             Self::Brep => "BREP",
             Self::Glb => "GLB",
+            Self::ThreeMf => "3MF",
             Self::Parasolid => "Parasolid",
             Self::SolidWorks => "SolidWorks",
         }
@@ -140,7 +145,7 @@ impl ImportFormat {
             Self::Parasolid | Self::SolidWorks => {
                 Some(cadrs_kernel::exchange::ExchangeFormat::Step)
             }
-            Self::Stl | Self::Glb => None,
+            Self::Stl | Self::Glb | Self::ThreeMf => None,
         }
     }
 
@@ -151,12 +156,13 @@ impl ImportFormat {
     ];
 
     /// The extensions of every file the Import feature reads.
-    pub const EXTENSIONS: [&'static str; 14] = [
-        "step", "stp", "iges", "igs", "brep", "brp", "stl", "p21", "glb", "x_t", "x_b", "xmt_txt",
-        "xmt_bin", "sldprt",
+    pub const EXTENSIONS: [&'static str; 15] = [
+        "step", "stp", "iges", "igs", "brep", "brp", "stl", "p21", "glb", "3mf", "x_t", "x_b",
+        "xmt_txt", "xmt_bin", "sldprt",
     ];
 
-    /// A mesh (STL, GLB): its numbers have no units of their own (*Specify units*).
+    /// A mesh whose numbers have no units of their own (STL, GLB: *Specify units*). A 3MF file
+    /// says its unit.
     pub fn is_mesh(self) -> bool {
         matches!(self, Self::Stl | Self::Glb)
     }
@@ -282,7 +288,7 @@ impl ImportFeature {
         let bytes = readable(file_name, bytes)?;
         let format = ImportFormat::of_file_name(file_name)
             .or_else(|| sniff(&bytes))
-            .ok_or_else(|| format!("{file_name}: not a STEP, IGES, STL or GLB file"))?;
+            .ok_or_else(|| format!("{file_name}: not a STEP, IGES, STL, GLB or 3MF file"))?;
         let blob = crate::blobs::insert(bytes);
         Ok(Self {
             blob,
@@ -325,7 +331,16 @@ impl ImportFeature {
             .filter(|e| {
                 matches!(
                     e.as_str(),
-                    "step" | "stp" | "p21" | "stl" | "iges" | "igs" | "brep" | "brp" | "glb"
+                    "step"
+                        | "stp"
+                        | "p21"
+                        | "stl"
+                        | "iges"
+                        | "igs"
+                        | "brep"
+                        | "brp"
+                        | "glb"
+                        | "3mf"
                 )
             })
             .unwrap_or_else(|| match self.format {
@@ -334,6 +349,7 @@ impl ImportFeature {
                 ImportFormat::Iges => "igs".into(),
                 ImportFormat::Brep => "brep".into(),
                 ImportFormat::Glb => "glb".into(),
+                ImportFormat::ThreeMf => "3mf".into(),
                 ImportFormat::Parasolid => "x_t".into(),
                 ImportFormat::SolidWorks => "sldprt".into(),
             })
@@ -349,6 +365,7 @@ impl ImportFeature {
             ImportFormat::Step
             | ImportFormat::Iges
             | ImportFormat::Brep
+            | ImportFormat::ThreeMf
             | ImportFormat::Parasolid
             | ImportFormat::SolidWorks => 1.0,
         }
@@ -569,6 +586,9 @@ impl PendingConversion {
 fn sniff(bytes: &[u8]) -> Option<ImportFormat> {
     if bytes.starts_with(b"glTF") {
         return Some(ImportFormat::Glb);
+    }
+    if crate::threemf::is_3mf(bytes) {
+        return Some(ImportFormat::ThreeMf);
     }
     if cadrs_sldprt::container::Streams::is_container(bytes) {
         return Some(ImportFormat::SolidWorks);

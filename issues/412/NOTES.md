@@ -135,3 +135,74 @@ Eleven scenarios fail on this branch, all assembly and revolve ones whose parts 
 (`course_asm_*`, `course_ps7_revolve_types`, `course_tips_scale`, `issue389_mate_limits_reversed`);
 the two tried fail the same way on main at 3f85a048.
 
+
+## Measured, piece 3 (`eda` and `pcb`)
+
+One crate, `cadrs_app_eda`, not two: `eda` and `pcb` use each other throughout, and
+`board_in_studio` and `board_fit` (boards in Part Studios and assemblies) use both. With
+`mcp_board` that is 24k lines; `cadrs_app` has 236k left. Measured as before
+(`fix/eda-before.txt`, `fix/eda-after.txt`). Seconds.
+
+| file changed | before | after | what is rebuilt after |
+|---|---:|---:|---|
+| `eda/ui.rs` | 11.6 | **4.1** | cadrs_app_eda 1.6, link 2.0 |
+| `pcb/panes.rs` | 11.3 | **5.3** | cadrs_app_eda 1.6, link 2.8 |
+| `cadrs_app/src/transform_ui.rs` | 11.3 | 11.8 | cadrs_app 9.2, the three areas 1.2–1.8, link 2.0 |
+
+The last row was 25.1 and 19.9 s in two earlier runs with the machine's load average about 10;
+11.8 s is the run on a quiet machine. An edit in the PCB Studio or the boards' views is two
+to three times faster. An edit in the shared part costs what it did.
+
+What the rest of the app read or called in them, and what it does now:
+
+| the shared part's | read or called | now |
+|---|---|---|
+| `viewport`, `assembly`, `collab::pointers`, `rename_key`, `spacemouse`, … | `Eda2d`, `EdaUi`, `EdaPointer`, `Mode`, `Subject`, `PlaneHost` | moved down to `eda_area` (state, no behaviour; the area keeps them) |
+| `assembly`, `derived_ui`, `document` | `board_in_studio`'s `instance_board`, `board_of_occurrence`, `boards_inside`, `set_view`, `BoardEditing`, `BoardTarget` | moved down to `eda_area` (they only read or change the document) |
+| `document` (Feature list's board items), `assembly::menu` (Edit layout, Show layout) | `begin_edit`, `create_from_sketch`, `unlink_outline`, `link_outline_menu`, `pcb::show_board`, `eda::set_mode_of` | `eda_area::EdaCalls` |
+| `document` (the PCB Studio's toolbar and panel), `assembly::list` (its width) | `pcb::toolbar`, `pcb::panel`, `pcb::PANEL_W` | `areas::TabArea` |
+| `viewport` (F flips a selected footprint; Align's pick; zoom to fit on a board) | `LayoutState`, `FitState`, `PcbScene` | `eda_area::EdaShown`, which the area keeps up to date; `EdaCalls::fit_points` |
+| `collab::presence` (what someone is doing, drawing, has selected) | `SchState`, `LayoutState` | `eda_area::Presence` |
+| `thumbnail` (a board's thumbnail) | `pcb::view`, `eda::design` | `eda_area::BoardThumbnail` |
+| `script` (`board …`, `pcb-…`, `eda-…` steps) | `board_in_studio::script`, `is_script_command` | `areas::Steps` |
+| `mcp` (the board tools) | `mcp_board` | `areas::McpCalls` |
+| `collab::comments`, `share_dialog`, `preferences_dialog` | `pcb::dialogs::set_text` | `cadrs_ui::input::set_field_text` |
+
+`cadrs_app`'s `kicad` and `easyeda` features went with the code that used them: they are
+`cadrs_app_eda`'s now, and the other areas depend on plain `cadrs_app`.
+
+With the area's modules private, four unused things showed up: `PcbManip::dragging`,
+`Online::busy`, `PcbBodyMesh::name` and `EdaClick::Secondary`'s point. They are gone.
+
+## Measured, piece 4 (the social side)
+
+Not in the first plan: picked after the eda piece by measuring every group of modules left in
+`cadrs_app`, by size and by how many of the shared part's modules use it. The social side
+(18 modules, 14k lines) was used by 7: the start page, the account menu, the app and document
+menus, the notices, `script` and `network`. Everything else that size was used by 15 or more
+(sheet metal's dialogs, `collab`, `sketch*`), except the Simulation, Render and Variable Studio
+tabs (7.6k lines between them), the next candidates. One crate, `cadrs_app_social` (15k lines
+with its tests); `cadrs_app` has 222k left. Measured as before (`fix/social-before.txt`,
+`fix/social-after.txt`), on a busy machine (load average 8 to 34 through both): the crates'
+own times are the steadier numbers. Seconds.
+
+| file changed | before | after | what is rebuilt after |
+|---|---:|---:|---|
+| `organization.rs` | 13.3 (cadrs_app 9.2) | **5.3** | cadrs_app_social 2.5, link 2.2 |
+| `wallet_ui.rs` | 20.3 (cadrs_app 9.7) | **7.0** | cadrs_app_social 1.4, link 3.9 |
+| `cadrs_app/src/transform_ui.rs` | 29.6 (cadrs_app 16.5) | 15.8 (cadrs_app 13.1) | cadrs_app, the four areas, link |
+
+What the shared part called in it, and what it calls now:
+
+| the shared part's | called | now |
+|---|---|---|
+| `identity` (the account menu: organizations, invitations, New organization…, the wallet, Link a device, Join an account) | `social`, `credits`, `org_logo`, `org_sync`, `organization`, `org_create`, `wallet_ui`, `pairing_ui` | `SocialCalls::account_entries`, `account_action`; the menu itself (identities, preferences, the folded top bar) stays below |
+| `landing` (Quote requests, Find a shop, Public chat, Add contact; opening an organization's document) | `request_quote`, `find_shop`, `public_chat_ui`, `organization::open` | `SocialCalls` |
+| `landing`'s Marketplace panel | its Shops pane (`landing_market.rs`, all of it) | the panel, its Designs and the `Market` state stay below (`landing_market.rs`, 157 lines); the area fills the Shops pane (`SocialCalls::shops_pane`, its `market.rs`) |
+| `app_menu` (Request a quote…), `notifications` (a letter's news) | `request_quote::open`, `open_requests` | `SocialCalls` |
+| `script` (`org …` steps) | `org_script::script` | `areas::Steps` |
+| `network` | `identity::IdentityList` | unchanged: `identity` stayed |
+
+`tests/social_flow.rs` and `tests/credits_flow.rs` drive the area's plugins directly, so they
+moved to `crates/cadrs_app_social/tests`, and the modules they use are public there.
+`cadrs_app` no longer needs `cadrs_credits`, nor the phone's crates and tokio for its tests.
