@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy_iroh::{Iroh, Relays};
+use cadrs_core::rebuild::process::why;
 use cadrs_core::rebuild::{self, process};
 use cadrs_net::NetPlugin;
 use cadrs_net::compute::{Compute, Gate, PeerState};
@@ -80,16 +81,15 @@ fn connected(app: &World, ids: &[bevy_iroh::iroh::EndpointId]) -> bool {
 }
 
 fn a_peer_computes_for_another_and_the_work_comes_home_when_it_stops() {
-    // The features sent out below take milliseconds: their answers are waited for (each
-    // kernel process reads it as it starts).
+    // One thread to each kernel process: a batch of features is more than it can start at once,
+    // so some go out (each kernel process reads it as it starts).
     // SAFETY: no other thread yet.
-    unsafe { std::env::set_var("CADRS_OFFLOAD_WAIT_MS", "20000") };
+    unsafe { std::env::set_var("RAYON_NUM_THREADS", "1") };
     process::use_process(std::env::current_exe().unwrap(), Vec::new());
     // The machine's snapshots (the workstation's, in this one process).
     let snapshots = std::env::temp_dir().join(format!("cadrs-compute-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&snapshots);
     process::set_snapshots(Some(snapshots.clone()));
-    process::set_providing(true);
     let bracket = cadrs_core::samples::bracket_pair::bracket();
     let shaft = cadrs_core::samples::bracket_pair::shaft();
     // The bracket short of its last part feature: what another editor has.
@@ -207,21 +207,23 @@ fn a_peer_computes_for_another_and_the_work_comes_home_when_it_stops() {
         process::ComputeStatus::Unreachable { peer, .. } => assert_eq!(peer, first_id.to_string()),
         s => panic!("expected the work here, the workstation unreachable: {s:?}"),
     }
+    assert_eq!(first.world().resource::<Compute>().served_peers(), 0);
 
-    // Dialled again, it refuses with its reason; the work stays here.
-    std::thread::sleep(process::RETRY_ELSEWHERE);
-    until(&mut first, &mut laptop, "the dial again", |_, l| {
-        connected(l.world(), &[first_id])
+    // The laptop hears why, and the work stays here; nothing was started for it there.
+    until(&mut first, &mut laptop, "the refusal", |_, l| {
+        l.world().resource::<Compute>().peer_states()
+            == vec![(first_id, PeerState::Failed(why::NOT_ALLOWED.into()))]
     });
+    std::thread::sleep(process::RETRY_ELSEWHERE);
     same(&rebuild::build(&shaft), shaft_volume);
     match status() {
-        process::ComputeStatus::Unreachable { why, .. } => {
-            assert!(why.contains("doesn't compute for this cadrs ID"), "{why}")
-        }
+        process::ComputeStatus::Unreachable { why, .. } => assert_eq!(why, why::NOT_ALLOWED),
         s => panic!("expected a refusal: {s:?}"),
     }
+    assert_eq!(first.world().resource::<Compute>().served_streams(), 0);
 
     // Two workstations: each Part Studio pinned to one, both asked at once, both done there.
+    process::compute_here_too(true);
     lets_in(&first, vec![laptop_id]);
     laptop
         .world()
@@ -236,26 +238,54 @@ fn a_peer_computes_for_another_and_the_work_comes_home_when_it_stops() {
         std::thread::sleep(Duration::from_millis(10));
     }
     std::thread::sleep(process::RETRY_ELSEWHERE);
-    let mut a = rebuild::request(bracket.clone());
-    let mut b = rebuild::request(shaft.clone());
-    same(&a.wait(None).expect("the bracket"), bracket_volume);
-    same(&b.wait(None).expect("the shaft"), shaft_volume);
-    match status() {
-        process::ComputeStatus::Elsewhere { peer } => {
-            assert!(peer == first_id.to_string() || peer == second_id.to_string())
-        }
-        s => panic!("expected a workstation: {s:?}"),
+    process::compute_here_too(false);
+    // A Part Studio whose home is each workstation (of the bracket, the shaft and the six
+    // parts' lists).
+    let studios: Vec<(&[cadrs_core::document::Feature], f64)> = [
+        (bracket.as_slice(), bracket_volume),
+        (shaft.as_slice(), shaft_volume),
+    ]
+    .into_iter()
+    .chain(parts.iter().map(|(l, v)| (l.as_slice(), *v)))
+    .collect();
+    let home = |id: bevy_iroh::iroh::EndpointId| {
+        *studios
+            .iter()
+            .find(|(l, _)| process::home_of(l) == Some(id.to_string()))
+            .expect("a Part Studio at home there")
+    };
+    let ((at_first, first_volume), (at_second, second_volume)) = (home(first_id), home(second_id));
+    let mut a = rebuild::request(at_first.to_vec());
+    let mut b = rebuild::request(at_second.to_vec());
+    same(&a.wait(None).expect("the first's"), first_volume);
+    same(&b.wait(None).expect("the second's"), second_volume);
+    // Both did their share (each lane keeps its kernel process there).
+    for (app, name) in [(&first, "the first"), (&second, "the second")] {
+        assert!(
+            app.world().resource::<Compute>().served_streams() > 0,
+            "{name} workstation computed nothing"
+        );
     }
+    process::compute_here_too(true);
 
     // Features sent out: a Part Studio of six parts, none depending on another, each edit
     // computed side by side here and on both workstations (whole rebuilds kept here, so this
-    // machine's kernel process is the one sending them out). Every build is the same as here
-    // alone.
+    // machine's kernel process is the one sending them out), with a third computer listed that
+    // is never there. Every build is the same as here alone, and none waits for that one.
+    let nowhere = bevy_iroh::iroh::SecretKey::generate().public();
+    laptop.world().resource::<Compute>().set_peers(vec![
+        first.world().resource::<Iroh>().addr().expect("online"),
+        second.world().resource::<Iroh>().addr().expect("online"),
+        nowhere.into(),
+    ]);
     // SAFETY: only this thread reads the environment meanwhile.
     unsafe { std::env::set_var("CADRS_COMPUTE_WHOLE", "0") };
     let mut from_peers = 0;
     for (k, (list, volume)) in parts.iter().enumerate() {
+        laptop.update();
+        let t0 = Instant::now();
         let b = rebuild::build(list);
+        assert!(t0.elapsed() < Duration::from_secs(10), "edit {k} waited");
         same(&b, *volume);
         assert!(b.computed > 0, "edit {k} computed nothing");
         from_peers += b.from_peers;

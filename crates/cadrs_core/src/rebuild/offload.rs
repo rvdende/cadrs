@@ -1,22 +1,23 @@
 //! Features computed ahead on other peers (P2P compute, issue #146).
 //!
 //! A rebuild computes the features that don't depend on each other side by side
-//! ([`Rebuilder::compute_ahead`]). With peers computing for this machine, some of those go to
-//! them, while this machine computes the rest:
+//! ([`Rebuilder::compute_ahead`]). With peers computing for this machine, those its threads
+//! can't start at once go to them, while it computes the rest:
 //!
 //! - **Only what the feature reads goes.** An extrude computed ahead reads only the parts its
 //!   body reaches and its merge scope (that is what makes it computable ahead, [`super::ahead_ok`]);
-//!   the parts sent are those ([`Rebuilder::ahead_input`]), with the swept geometry of their
+//!   the parts sent are those ([`ForkView::ahead_input`]), with the swept geometry of their
 //!   faces. The features above it go as references when the peer has them
 //!   ([`super::process`]'s `Features`), and so do the bodies ([`super::process`]'s `Body`).
-//! - **Only what it changed comes back** ([`Rebuilder::compute_for_another`]): the parts it
+//! - **Only what it changed comes back** ([`ForkView::compute_for_another`]): the parts it
 //!   changed or made, the ones it removed, its new swept geometry.
 //! - **It is checked here as this machine's own are.** What comes back is read into a fork of
 //!   this session and becomes an [`Ahead`], taken only if nothing it read has changed since
 //!   ([`Rebuilder::take_ahead`]): a peer's answer is never trusted further than a result
 //!   computed here.
-//! - **Never slower.** A feature whose answer hasn't come once this machine has done its own
-//!   share is computed here too ([`Rebuilder::compute_ahead`]); a late answer is dropped.
+//! - **Nothing waits for a peer.** Each of this machine's threads takes the next feature, its
+//!   own first, then those sent out: the peer's answer if it is in, else computed here
+//!   ([`Rebuilder::compute_ahead`]); a late answer only measures the trip.
 
 use std::sync::Arc;
 

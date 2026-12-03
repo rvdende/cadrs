@@ -718,10 +718,11 @@ impl Rebuilder {
     /// on the parts `state` (as they are before the first), for [`Self::take_ahead`] as the
     /// rebuild reaches them.
     ///
-    /// With peers computing for this machine ([`process::offload_lanes`]), some of the batch
-    /// goes to them (the longest first, as long as they took before, `times`) while the rest
-    /// is computed here; one whose answer hasn't come once this machine's share is done is
-    /// computed here too ([`offload`]).
+    /// With peers computing for this machine ([`process::offload_lanes`]), what this machine's
+    /// threads can't start at once goes to them ([`Self::offload_ahead`]). Each thread takes the
+    /// next feature: this machine's own first, then those sent out, a peer's answer when it is
+    /// in and otherwise computed here (a late answer is dropped). Nothing waits for a peer, so
+    /// a batch is never done later than without them (but for writing out what is sent).
     fn compute_ahead(
         &self,
         features: &[Feature],
@@ -729,71 +730,97 @@ impl Rebuilder {
         state: &Arc<State>,
         times: &HashMap<usize, Duration>,
     ) -> HashMap<usize, Ahead> {
-        use rayon::prelude::*;
-        #[cfg(not(target_arch = "wasm32"))]
-        let sent = self.offload_ahead(features, batch, state, times);
         #[cfg(target_arch = "wasm32")]
-        let _ = times;
-        let _computing = process::computing_ahead();
-        #[cfg(not(target_arch = "wasm32"))]
-        let here: Vec<usize> = batch
-            .iter()
-            .copied()
-            .filter(|j| !sent.iter().any(|s| s.0 == *j))
-            .collect();
-        #[cfg(target_arch = "wasm32")]
-        let here = batch.to_vec();
-        let fork = self.fork_view();
-        #[allow(unused_mut)]
-        let mut out: HashMap<usize, Ahead> = here
-            .par_iter()
-            .map(|&j| (j, fork.ahead_here(features, j, state)))
-            .collect();
-        // The peers' answers; those not in yet, here too (an answer in by the time one starts
-        // is still taken).
+        {
+            use rayon::prelude::*;
+            let _ = times;
+            let _computing = process::computing_ahead();
+            let fork = self.fork_view();
+            batch
+                .par_iter()
+                .map(|&j| (j, fork.ahead_here(features, j, state)))
+                .collect()
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
+            let sent = self.offload_ahead(features, batch, state, times);
+            let _computing = process::computing_ahead();
             let ids: Vec<u64> = sent.iter().map(|s| s.2).collect();
-            // (`CADRS_OFFLOAD_WAIT_MS=<ms>`: the peers' answers are waited for that long first,
-            // to see them taken on a network slower than the features.)
-            let wait = std::env::var("CADRS_OFFLOAD_WAIT_MS")
-                .ok()
-                .and_then(|v| v.parse::<u64>().ok())
-                .map(|ms| Instant::now() + Duration::from_millis(ms));
-            let sent: Vec<_> = sent
-                .into_iter()
-                .map(|(j, input, id, rx)| {
-                    let got = match wait {
-                        Some(until) => {
-                            rx.recv_timeout(until.saturating_duration_since(Instant::now()))
-                        }
-                        None => rx.try_recv().map_err(|_| mpsc::RecvTimeoutError::Timeout),
-                    };
-                    (j, input, id, got.ok())
-                })
+            let here: Vec<usize> = batch
+                .iter()
+                .copied()
+                .filter(|j| !sent.iter().any(|s| s.0 == *j))
                 .collect();
-            let done: Vec<(usize, Ahead, bool)> = sent
-                .into_par_iter()
-                .map(|(j, input, _, got)| {
-                    let theirs = got
-                        .and_then(|r| r.ok())
-                        .and_then(|d| fork.take_offloaded(input, d));
-                    match theirs {
-                        Some(a) => (j, a, true),
-                        None => (j, fork.ahead_here(features, j, state), false),
+            // Each sent out: its place, the parts sent, where its answer comes, and the answer
+            // once it is in.
+            type Got = Result<process::AheadDone, String>;
+            type Sent = (usize, Arc<State>, mpsc::Receiver<Got>, Option<Got>);
+            let left: Mutex<Vec<Sent>> = Mutex::new(
+                sent.into_iter()
+                    .map(|(j, input, _, rx)| (j, input, rx, None))
+                    .collect(),
+            );
+            let next = AtomicUsize::new(0);
+            let theirs = AtomicUsize::new(0);
+            let out: Mutex<HashMap<usize, Ahead>> = Mutex::new(HashMap::new());
+            let fork = self.fork_view();
+            let work = || {
+                loop {
+                    let k = next.fetch_add(1, Ordering::Relaxed);
+                    if let Some(&j) = here.get(k) {
+                        let a = fork.ahead_here(features, j, state);
+                        out.lock().unwrap_or_else(|e| e.into_inner()).insert(j, a);
+                        continue;
                     }
-                })
-                .collect();
+                    // The ones sent out: one whose answer is in first.
+                    let item = {
+                        let mut left = left.lock().unwrap_or_else(|e| e.into_inner());
+                        for l in left.iter_mut().filter(|l| l.3.is_none()) {
+                            l.3 = l.2.try_recv().ok();
+                        }
+                        let i = left
+                            .iter()
+                            .position(|l| matches!(l.3, Some(Ok(_))))
+                            .unwrap_or(0);
+                        (i < left.len()).then(|| left.swap_remove(i))
+                    };
+                    let Some((j, input, _, got)) = item else {
+                        break;
+                    };
+                    let from_peer = match got {
+                        Some(Ok(d)) => fork.take_offloaded(input, d),
+                        _ => None,
+                    };
+                    let a = match from_peer {
+                        Some(a) => {
+                            theirs.fetch_add(1, Ordering::Relaxed);
+                            a
+                        }
+                        None => fork.ahead_here(features, j, state),
+                    };
+                    out.lock().unwrap_or_else(|e| e.into_inner()).insert(j, a);
+                }
+            };
+            let workers = rayon::current_num_threads().min(batch.len()).max(1);
+            rayon::scope(|s| {
+                for _ in 1..workers {
+                    s.spawn(|_| work());
+                }
+                work();
+            });
             process::offloads_ended(&ids);
-            let theirs = done.iter().filter(|d| d.2).count();
+            let theirs = theirs.into_inner();
             #[cfg(test)]
             process::tests_offload::TAKEN.set(process::tests_offload::TAKEN.get() + theirs);
-            if theirs > 0 && std::env::var_os("CADRS_PROFILE").is_some() {
-                eprintln!("[profile] ahead: {theirs} of {} from peers", batch.len());
+            if !ids.is_empty() && std::env::var_os("CADRS_PROFILE").is_some() {
+                eprintln!(
+                    "[profile] ahead: {} sent out, {theirs} of {} from peers",
+                    ids.len(),
+                    batch.len()
+                );
             }
-            out.extend(done.into_iter().map(|(j, a, _)| (j, a)));
+            out.into_inner().unwrap_or_else(|e| e.into_inner())
         }
-        out
     }
 
     /// What computing in forks of this session reads of it, to share between threads.
@@ -809,8 +836,9 @@ impl Rebuilder {
 
     /// The features of `batch` sent to peers to compute ([`Self::compute_ahead`]): each one's
     /// place, the parts sent ([`Self::ahead_input`]), its offload id and where its answer comes.
-    /// A share for each peer as for this machine, the longest first; none that took less than
-    /// twice what a trip to a peer costs.
+    /// Only what this machine's threads can't start at once, at most a share for each peer as
+    /// for this machine, the longest first; none that took less than twice what a trip to a peer
+    /// costs.
     #[cfg(not(target_arch = "wasm32"))]
     #[allow(clippy::type_complexity)]
     fn offload_ahead(
@@ -827,7 +855,8 @@ impl Rebuilder {
     )> {
         use rayon::prelude::*;
         let lanes = process::offload_lanes() as usize;
-        if lanes == 0 || batch.len() < 2 {
+        let spare = batch.len().saturating_sub(rayon::current_num_threads());
+        if lanes == 0 || spare == 0 {
             return Vec::new();
         }
         let trip = process::offload_trip();
@@ -837,7 +866,7 @@ impl Rebuilder {
             .filter(|j| times.get(j).is_none_or(|t| *t > trip * 2))
             .collect();
         chosen.sort_by_key(|j| std::cmp::Reverse(times.get(j).copied().unwrap_or(Duration::MAX)));
-        chosen.truncate(batch.len() * lanes / (lanes + 1));
+        chosen.truncate(spare.min(batch.len() * lanes / (lanes + 1)));
         let fork = self.fork_view();
         let jobs: Vec<(usize, Arc<State>, Vec<u8>, Vec<Vec<u8>>)> = chosen
             .par_iter()
@@ -1381,10 +1410,20 @@ pub(crate) fn start_progress(ticket: u64) {
     clear_partial();
 }
 
-/// Forgets the parts of the rebuild that was running (it finished).
 /// Progress and parts as they come of rebuilds done by the kernel's lanes
 /// ([`process::run_remote`]), by ticket: several go on at once (and one in two lanes).
-static LANES: Mutex<Option<HashMap<u64, LaneRebuild>>> = Mutex::new(None);
+static LANES: Mutex<Option<Lanes>> = Mutex::new(None);
+
+#[derive(Default)]
+struct Lanes {
+    by_ticket: HashMap<u64, LaneRebuild>,
+    /// The rebuilds done lately ([`end_lanes`]): what a lane that lost the race still says of
+    /// one is dropped.
+    ended: std::collections::VecDeque<u64>,
+}
+
+/// How many done rebuilds [`Lanes`] remembers.
+const LANES_ENDED: usize = 256;
 
 #[derive(Default)]
 struct LaneRebuild {
@@ -1394,9 +1433,10 @@ struct LaneRebuild {
 
 fn with_lane(ticket: u64, f: impl FnOnce(&mut LaneRebuild)) {
     if let Ok(mut l) = LANES.lock() {
-        f(l.get_or_insert_with(HashMap::new)
-            .entry(ticket)
-            .or_default());
+        let l = l.get_or_insert_with(Lanes::default);
+        if !l.ended.contains(&ticket) {
+            f(l.by_ticket.entry(ticket).or_default());
+        }
     }
 }
 
@@ -1420,17 +1460,27 @@ pub(crate) fn keep_lane_partial(ticket: u64, parts: Vec<Part>) {
 
 /// The rebuild `ticket` is done in every lane.
 pub(crate) fn end_lanes(ticket: u64) {
-    if let Ok(mut l) = LANES.lock()
-        && let Some(l) = l.as_mut()
-    {
-        l.remove(&ticket);
+    if let Ok(mut l) = LANES.lock() {
+        let l = l.get_or_insert_with(Lanes::default);
+        l.by_ticket.remove(&ticket);
+        l.ended.push_back(ticket);
+        if l.ended.len() > LANES_ENDED {
+            l.ended.pop_front();
+        }
     }
 }
 
 fn lane_rebuild<T>(ticket: u64, f: impl FnOnce(&LaneRebuild) -> Option<T>) -> Option<T> {
-    LANES.lock().ok()?.as_ref()?.get(&ticket).and_then(f)
+    LANES
+        .lock()
+        .ok()?
+        .as_ref()?
+        .by_ticket
+        .get(&ticket)
+        .and_then(f)
 }
 
+/// Forgets the parts of the rebuild that was running (it finished).
 pub(crate) fn clear_partial() {
     if let Ok(mut p) = PARTIAL.lock() {
         *p = None;
@@ -7132,14 +7182,19 @@ mod ahead_tests {
         // Some of them computed by a peer (P2P compute): the same.
         #[cfg(not(target_arch = "wasm32"))]
         {
-            process::tests_offload::ON.set(true);
-            let mut shared = Rebuilder::new();
-            let c = shared.rebuild(&features);
-            process::tests_offload::ON.set(false);
-            assert!(
-                process::tests_offload::TAKEN.get() > 0,
-                "no answer from the peer was taken"
-            );
+            // (Two threads here: what they can't start at once goes out.)
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(2)
+                .build()
+                .expect("a pool");
+            let (c, taken) = pool.install(|| {
+                process::tests_offload::ON.set(true);
+                let mut shared = Rebuilder::new();
+                let c = shared.rebuild(&features);
+                process::tests_offload::ON.set(false);
+                (c, process::tests_offload::TAKEN.get())
+            });
+            assert!(taken > 0, "no answer from the peer was taken");
             assert_eq!(made(&c), made(&a));
         }
         assert!(b.errors.is_empty(), "{:?}", b.errors);

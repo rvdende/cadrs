@@ -20,8 +20,8 @@ use bevy::ui_widgets::{Activate, observe};
 use cadrs_core::import::SolidWorksImporter;
 use cadrs_core::preferences::{
     ColorScheme, DisplayChoice, FrameStatsMode, GizmoStyle, GridStyle, IconStyle, IpList, Language,
-    McpAccess, MousePreset, OriginStyle, PeerList, Preferences, SPACE_MOUSE_SPEEDS, ScrollDevice,
-    SpaceMouseZoom, TouchpadSwipe, UI_SCALES, ViewAction,
+    McpAccess, MousePreset, OriginStyle, PeerList, PeerListError, Preferences, SPACE_MOUSE_SPEEDS,
+    ScrollDevice, SpaceMouseZoom, TouchpadSwipe, UI_SCALES, ViewAction,
 };
 use cadrs_ui::i18n::{tr, tr_with};
 use cadrs_ui::{
@@ -53,7 +53,13 @@ pub(crate) fn plugin(app: &mut App) {
         .add_observer(on_group_toggled)
         .add_observer(on_close)
         .add_observer(on_snap_commit)
-        .add_systems(Update, (follow_texts, follow_compute_status));
+        .add_systems(
+            Update,
+            (
+                follow_texts,
+                follow_compute_status.run_if(any_with_component::<PrefsDialog>),
+            ),
+        );
 }
 
 /// The width of the labels' column.
@@ -1688,8 +1694,13 @@ fn on_group_toggled(
     }
 }
 
-/// P2P compute's status, as it changes, while the dialog shows it.
-fn follow_compute_status(world: &mut World) {
+/// P2P compute's status, as it changes, while the dialog shows it (a few times a second).
+fn follow_compute_status(world: &mut World, mut last: Local<Option<web_time::Instant>>) {
+    let now = web_time::Instant::now();
+    if last.is_some_and(|at| now.duration_since(at) < std::time::Duration::from_millis(250)) {
+        return;
+    }
+    *last = Some(now);
     let mut q = world.query::<(&Name, &Text)>();
     let Some(shown) = q
         .iter(world)
@@ -1833,10 +1844,18 @@ pub fn apply(world: &mut World) -> bool {
     };
     // The cadrs IDs of P2P compute, the same way.
     // (Not asked for while its flag is off: what was kept stays.)
-    let ids = |text: &str, used: bool, kept: PeerList| match PeerList::parse(text) {
-        Ok(list) => Ok(list),
-        Err(_) if !used => Ok(kept),
-        Err(what) => Err(what),
+    let ids = |text: &str, used: bool, kept: PeerList| {
+        let parsed = PeerList::parse(text).and_then(|list| {
+            match list.iter().find(|id| !crate::compute::is_key(*id)) {
+                Some(id) => Err(PeerListError::NotAnId(id.to_string())),
+                None => Ok(list),
+            }
+        });
+        match parsed {
+            Ok(list) => Ok(list),
+            Err(_) if !used => Ok(kept),
+            Err(what) => Err(what),
+        }
     };
     let lists = ids(
         &s.compute_peers,
@@ -1855,10 +1874,13 @@ pub fn apply(world: &mut World) -> bool {
         Ok(lists) => lists,
         Err(what) => {
             show_section(world, Section::FeatureFlags);
-            crate::linked::toast(
-                world,
-                tr_with("preferences-compute-ids-invalid", &[("text", &what)]),
-            );
+            let said = match what {
+                PeerListError::NotAnId(text) => {
+                    tr_with("preferences-compute-ids-invalid", &[("text", &text)])
+                }
+                PeerListError::TooMany => tr("preferences-compute-ids-too-many"),
+            };
+            crate::linked::toast(world, said);
             return false;
         }
     };

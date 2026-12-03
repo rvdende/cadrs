@@ -2,12 +2,14 @@
 //!
 //! - **P2P Compute Use** (`p2p_compute_use`): the kernel's rebuilds, exports and drawing views go
 //!   to the peers listed under it too (Preferences › Feature flags, *Compute on*), through
-//!   `cadrs_net::compute`. Each Part Studio goes to the same one of them every time; with *Also
-//!   compute here* (on by default) this machine does each job at the same time and the first
-//!   answer is taken, so the network never makes the work slower than working alone.
+//!   `cadrs_net::compute`. Each Part Studio goes to the same one of them every time (of those
+//!   reached); with *Also compute here* (on by default) this machine does each job at the same
+//!   time and the first answer is taken. The features a rebuild computes side by side are spread
+//!   over them too, never waited for.
 //! - **P2P Compute Provide** (`p2p_compute_provide`): this machine does the kernel work of the
-//!   peers listed under it (*Compute for*), while cadrs is online. What it works out is kept in
-//!   its snapshots and shared by everyone it computes for.
+//!   peers listed under it (*Compute for*), while cadrs is online, at a lower priority than its
+//!   own. What it works out is kept apart from its own snapshots and shared by everyone it
+//!   computes for. It is then home to some Part Studios itself ([`cadrs_net::compute::Compute::set_me`]).
 //! - Both need the network on (the top bar's network button); the dialog's status says so.
 //!   Nothing of it runs in a page (no kernel process there), or where the network can't start
 //!   (scenarios, headless runs, `CADRS_NET=0`).
@@ -67,9 +69,13 @@ pub fn wanted(flags: FeatureFlags, prefs: &cadrs_core::preferences::Preferences)
 }
 
 /// A cadrs ID as the node's key (`None`: no key has these bytes).
-#[cfg(not(target_arch = "wasm32"))]
 fn endpoint(id: PeerId) -> Option<cadrs_net::bevy_iroh::iroh::EndpointId> {
     cadrs_net::bevy_iroh::iroh::PublicKey::from_bytes(&id.0).ok()
+}
+
+/// Whether `id` is some node's cadrs ID (64 hexadecimal digits can be bytes no key has).
+pub fn is_key(id: PeerId) -> bool {
+    endpoint(id).is_some()
 }
 
 /// Tells the node and the kernel what is wanted, when that changes or the node starts.
@@ -103,7 +109,31 @@ fn apply(
             .collect(),
     );
     process::compute_here_too(want.here_too);
-    process::set_providing(want.provide);
+    // Computing for others too, this machine is home to some Part Studios itself.
+    compute.set_me(iroh.filter(|_| want.provide).map(|i| i.id()));
+}
+
+/// `why` (a [`process::why`], or another text, shown as it is) in the person's language.
+#[cfg(not(target_arch = "wasm32"))]
+fn why_text(why: &str) -> String {
+    use process::why::*;
+    let key = match why {
+        OFF => "preferences-compute-why-off",
+        NOT_ALLOWED => "preferences-compute-why-not-allowed",
+        RELEASE => "preferences-compute-why-release",
+        BUILD => "preferences-compute-why-build",
+        IN_APP => "preferences-compute-why-in-app",
+        BUSY => "preferences-compute-why-busy",
+        NO_KERNEL => "preferences-compute-why-no-kernel",
+        NOT_CONNECTED => "preferences-compute-why-not-connected",
+        NO_ANSWER => "preferences-compute-why-no-answer",
+        LOST => "preferences-compute-why-lost",
+        NOT_CADRS => "preferences-compute-why-not-cadrs",
+        OFFLINE => "preferences-compute-why-offline",
+        NOT_HERE => "preferences-compute-why-not-here",
+        other => return other.to_string(),
+    };
+    tr(key)
 }
 
 /// The dialog's status of P2P compute with `flags` (as the dialog has them): the network, the
@@ -133,7 +163,7 @@ pub fn status(world: &World, flags: FeatureFlags) -> String {
                     }
                     PeerState::Failed(why) => tr_with(
                         "preferences-compute-peer-failed",
-                        &[("peer", &peer), ("why", &why)],
+                        &[("peer", &peer), ("why", &why_text(&why))],
                     ),
                 });
             }
@@ -145,7 +175,7 @@ pub fn status(world: &World, flags: FeatureFlags) -> String {
                 }
                 ComputeStatus::Unreachable { peer, why } => tr_with(
                     "preferences-compute-last-unreachable",
-                    &[("peer", &short(&peer)), ("why", &why)],
+                    &[("peer", &short(&peer)), ("why", &why_text(&why))],
                 ),
             });
         }

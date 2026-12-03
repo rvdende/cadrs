@@ -97,8 +97,14 @@ fn write_msg<T: Serialize + ?Sized>(w: &mut impl Write, x: &T) -> io::Result<()>
 fn read_msg<T: DeserializeOwned>(r: &mut impl Read) -> io::Result<T> {
     let mut len = [0u8; 8];
     r.read_exact(&mut len)?;
-    let mut body = vec![0u8; u64::from_le_bytes(len) as usize];
-    r.read_exact(&mut body)?;
+    let len = u64::from_le_bytes(len);
+    // Grown as the bytes come, not as the length says: another peer's kernel process could
+    // name any length.
+    let mut body = Vec::with_capacity(len.min(1 << 26) as usize);
+    r.take(len).read_to_end(&mut body)?;
+    if (body.len() as u64) < len {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
     decode(&body).map_err(io::Error::other)
 }
 
@@ -204,11 +210,10 @@ impl Features {
 #[derive(Serialize, Deserialize)]
 enum Request {
     /// Where the documents (a Derived feature's sources in other documents) and the session
-    /// snapshots are, and whether to write snapshots soon ([`super::session::set_save_soon`]).
+    /// snapshots are.
     Configure {
         documents: Option<PathBuf>,
         snapshots: Option<PathBuf>,
-        save_soon: bool,
         /// How many peers compute features ahead for it ([`offload_lanes`]).
         #[serde(default)]
         offload: u32,
@@ -616,7 +621,6 @@ pub fn enabled() -> bool {
 struct Config {
     documents: Option<PathBuf>,
     snapshots: Option<PathBuf>,
-    save_soon: bool,
     /// How many peers compute for this machine ([`offload_lanes`]).
     offload: u32,
 }
@@ -626,18 +630,10 @@ static CONFIG: Mutex<(Config, u64)> = Mutex::new((
     Config {
         documents: None,
         snapshots: None,
-        save_soon: false,
         offload: 0,
     },
     0,
 ));
-
-/// This machine computes for other peers: its kernel processes write their snapshots soon
-/// after a rebuild, and those it starts for the peers ([`serve`]) share its snapshots, so each
-/// peer's request finds what was done for this machine and for the others.
-pub fn set_providing(on: bool) {
-    set_config(|c| c.save_soon = on);
-}
 
 fn set_config(f: impl FnOnce(&mut Config)) {
     if let Ok(mut c) = CONFIG.lock() {
@@ -690,23 +686,38 @@ fn spawn_kernel(launch: &Launch, served: bool) -> io::Result<(Child, TcpStream)>
     let listener = TcpListener::bind(("127.0.0.1", 0))?;
     let port = listener.local_addr()?.port();
     let token = uuid::Uuid::new_v4().to_string();
-    let mut command = Command::new(&launch.program);
-    command
-        .args(&launch.args)
-        .arg(ARG)
-        .arg(port.to_string())
-        .arg(&token)
-        .stdin(Stdio::null());
-    if served {
-        // Its snapshots are this machine's (shared with its own kernel and the other peers').
-        let snapshots = CONFIG
-            .lock()
-            .ok()
-            .and_then(|c| c.0.snapshots.clone())
-            .unwrap_or_default();
-        command.env(SERVED_ENV, snapshots);
-    }
-    let mut child = command.spawn()?;
+    let command = |nice: bool| {
+        // One for another peer runs at a lower priority (`nice`, where there is one): this
+        // machine's own work comes first, and it has the rest.
+        let mut command = if nice {
+            let mut c = Command::new("nice");
+            c.args(["-n", "10"]).arg(&launch.program);
+            c
+        } else {
+            Command::new(&launch.program)
+        };
+        command
+            .args(&launch.args)
+            .arg(ARG)
+            .arg(port.to_string())
+            .arg(&token)
+            .stdin(Stdio::null());
+        if served {
+            // Its snapshots go with this machine's ([`ServedStore`]).
+            let snapshots = CONFIG
+                .lock()
+                .ok()
+                .and_then(|c| c.0.snapshots.clone())
+                .unwrap_or_default();
+            command.env(SERVED_ENV, snapshots);
+        }
+        command
+    };
+    let nice = served && cfg!(unix);
+    let mut child = match command(nice).spawn() {
+        Err(e) if nice && e.kind() == io::ErrorKind::NotFound => command(false).spawn()?,
+        r => r?,
+    };
     listener.set_nonblocking(true)?;
     let start = Instant::now();
     loop {
@@ -783,8 +794,9 @@ impl Conn {
         Ok(conn)
     }
 
-    /// Sends what changed since the last request: the configuration and new blobs.
-    fn sync(&mut self) -> io::Result<()> {
+    /// Sends what changed since the last request: the configuration and new blobs (to another
+    /// peer, only those `request`'s features use).
+    fn sync(&mut self, request: &Request) -> io::Result<()> {
         let (config, version) = CONFIG.lock().map(|c| c.clone()).unwrap_or_default();
         if version != self.config {
             // Another peer's machine has folders of its own: it is told none of this one's.
@@ -794,15 +806,20 @@ impl Conn {
                 &Request::Configure {
                     documents: config.documents.filter(|_| here),
                     snapshots: config.snapshots.filter(|_| here),
-                    save_soon: config.save_soon,
                     offload: if here { config.offload } else { 0 },
                 },
             )?;
             self.config = version;
         }
-        let new: Vec<String> = crate::blobs::hashes()
+        let wanted = if self.elsewhere.is_some() {
+            let list = request.feature_list();
+            crate::blobs::used_in_features(&list)
+        } else {
+            crate::blobs::hashes()
+        };
+        let new: Vec<String> = wanted
             .into_iter()
-            .filter(|h| !self.blobs.contains(h))
+            .filter(|h| !self.blobs.contains(h) && crate::blobs::contains(h))
             .collect();
         if !new.is_empty() {
             let blobs: Vec<(String, Vec<u8>)> = new
@@ -845,6 +862,15 @@ struct Recent {
     solids: std::collections::VecDeque<Arc<crate::solid::Solid>>,
     sheet_metal: std::collections::VecDeque<crate::sheetmetal::SheetMetalContext>,
     derived: std::collections::VecDeque<crate::derived::DerivedOutput>,
+}
+
+/// The meshes and models of the builds lately received, shared by the lanes ([`run_lanes`]): a
+/// part built on another peer, then here, is the same `Arc` both times (else the app would draw
+/// every part again each time the other lane answers first).
+fn recent() -> std::sync::MutexGuard<'static, Recent> {
+    static SHARED: OnceLock<Mutex<Recent>> = OnceLock::new();
+    let m = SHARED.get_or_init(Default::default);
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// How many of each [`Recent`] keeps.
@@ -910,7 +936,6 @@ struct Remote {
     poisoned: Vec<u64>,
     /// A session in this process, for closures ([`super::run_on_worker`]), which can't be sent.
     local: Option<Rebuilder>,
-    recent: Recent,
     /// The stop of the job being done ([`super::Pending::stop`], or another lane's answer that
     /// came first): sent on to the kernel process once set, while the reply is awaited.
     stop: Option<Arc<std::sync::atomic::AtomicBool>>,
@@ -921,6 +946,8 @@ struct Remote {
     /// While features are computed ahead for this machine ([`Work::Ahead`]): what to do with
     /// each answer as it comes.
     on_ahead: Option<OnAhead>,
+    /// Whether its peer was reached the last time it was tried ([`Lane::up`]).
+    up: Arc<Reach>,
 }
 
 /// What a lane does with each answer for features computed ahead as they come.
@@ -933,11 +960,19 @@ impl Remote {
             conn: None,
             poisoned: Vec::new(),
             local: None,
-            recent: Recent::default(),
             stop: None,
             retry_elsewhere: None,
             ticket: 0,
             on_ahead: None,
+            up: Arc::default(),
+        }
+    }
+
+    /// Notes whether its peer was reached; the peers computing features ahead are counted
+    /// again ([`ahead_lanes_changed`]).
+    fn set_up(&self, up: bool) {
+        if self.up.set(up) {
+            ahead_lanes_changed();
         }
     }
 
@@ -967,6 +1002,7 @@ impl Remote {
                 match Conn::start_elsewhere(elsewhere.clone(), &self.poisoned) {
                     Ok(c) => {
                         self.retry_elsewhere = None;
+                        self.set_up(true);
                         self.conn = Some(c);
                         Ok(())
                     }
@@ -974,6 +1010,7 @@ impl Remote {
                         let why = e.to_string();
                         self.retry_elsewhere =
                             Some((Instant::now() + RETRY_ELSEWHERE, why.clone()));
+                        self.set_up(false);
                         Err(Failure::Unavailable(why))
                     }
                 }
@@ -996,8 +1033,9 @@ impl Remote {
         let offload_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let on_ahead = &mut self.on_ahead;
         let mut whole: Option<Arc<[Feature]>> = None;
+        let peer = conn.elsewhere.is_some();
         let result = (|| -> io::Result<Event> {
-            conn.sync()?;
+            conn.sync(request)?;
             if std::mem::take(&mut conn.forget) {
                 write_msg(&mut conn.writer, &Request::Forget)?;
             }
@@ -1039,14 +1077,17 @@ impl Remote {
                     Event::Computing(k) => computing = k,
                     Event::Partial(b, solids) => {
                         let mut b = Arc::unwrap_or_clone(b);
-                        match conn.solids.restore(&mut b, solids, &mut self.recent) {
+                        match conn.solids.restore(&mut b, solids, &mut recent()) {
                             Ok(()) => super::keep_lane_partial(ticket, b.parts),
                             Err(_) => conn.forget = true,
                         }
                     }
                     Event::Blob(hash, bytes) => {
-                        crate::blobs::insert_known(&hash, bytes);
-                        conn.blobs.insert(hash);
+                        // (Another peer's file must be what its name says.)
+                        if !peer || crate::blobs::hash_of(&bytes) == hash {
+                            crate::blobs::insert_known(&hash, bytes);
+                            conn.blobs.insert(hash);
+                        }
                     }
                     Event::Hello(_) => {}
                     // A peer's kernel process let go of bodies it was sent (it keeps a bounded
@@ -1101,9 +1142,10 @@ impl Remote {
             if let Some(c) = self.conn.take_if(|c| c.elsewhere.is_some()) {
                 let peer = c.elsewhere.as_ref().map(|e| e.peer.clone()).unwrap_or_default();
                 c.stop();
-                let why = format!("the connection was lost ({e})");
-                eprintln!("cadrs: {peer}'s kernel: {why}");
+                eprintln!("cadrs: {peer}'s kernel: {} ({e})", why::LOST);
+                let why = why::LOST.to_string();
                 self.retry_elsewhere = Some((Instant::now() + RETRY_ELSEWHERE, why.clone()));
+                self.set_up(false);
                 return Failure::Unavailable(why);
             }
             let how = self.conn.take().map_or_else(|| e.to_string(), Conn::stop);
@@ -1112,8 +1154,38 @@ impl Remote {
         })
     }
 
-    /// A rebuild; `Err` when another peer's kernel couldn't do it.
+    /// A rebuild; `Err` when another peer's kernel couldn't do it, or did it without what only
+    /// this machine has ([`Self::rebuild_here_only`]).
     fn rebuild(&mut self, features: Vec<Feature>, persist: bool) -> Result<Build, String> {
+        let derived: Vec<crate::ids::FeatureId> = features
+            .iter()
+            .filter(|f| matches!(f.kind, crate::document::FeatureKind::Derived(_)))
+            .map(|f| f.id)
+            .collect();
+        let b = self.rebuild_once(features, persist)?;
+        if let (Place::Peer(_), Some(why)) = (&self.place, Self::rebuild_here_only(&b, &derived)) {
+            return Err(why.to_string());
+        }
+        Ok(b)
+    }
+
+    /// Why another peer's build isn't the one this machine would make, though both build
+    /// geometry alike: a Derived feature failed there (its source may be in another of this
+    /// person's documents, which that peer hasn't), or its kernel failed as a whole (every part
+    /// feature failed alike). Other failures are the document's, and the same here.
+    fn rebuild_here_only(b: &Build, derived: &[crate::ids::FeatureId]) -> Option<&'static str> {
+        let derived = b.errors.iter().any(|(id, _)| derived.contains(id));
+        let whole = b.errors.len() > 1 && b.errors.iter().all(|(_, e)| *e == b.errors[0].1);
+        if derived {
+            Some(why::NOT_HERE)
+        } else if whole && b.parts.is_empty() {
+            Some(why::NO_KERNEL)
+        } else {
+            None
+        }
+    }
+
+    fn rebuild_once(&mut self, features: Vec<Feature>, persist: bool) -> Result<Build, String> {
         let request = Request::Rebuild {
             features: Features::of(features),
             persist,
@@ -1135,7 +1207,7 @@ impl Remote {
                     let mut b = Arc::unwrap_or_clone(b);
                     let restored = match self.conn.as_mut() {
                         Some(c) => {
-                            let r = c.solids.restore(&mut b, solids, &mut self.recent);
+                            let r = c.solids.restore(&mut b, solids, &mut recent());
                             c.forget |= r.is_err();
                             r
                         }
@@ -1148,7 +1220,7 @@ impl Remote {
                         }
                         return Ok(Build::failed(features, &e));
                     }
-                    self.recent.settle(&mut b);
+                    recent().settle(&mut b);
                     return Ok(b);
                 }
                 Ok(_) => {
@@ -1283,6 +1355,11 @@ impl Remote {
                 jobs,
                 deliver,
             } => {
+                // None: only to see whether the peer is there again ([`probe_ahead_lanes`]).
+                if jobs.is_empty() {
+                    let _ = self.connect();
+                    return Answer::Skipped;
+                }
                 let left: Arc<Mutex<HashSet<u64>>> =
                     Arc::new(Mutex::new(jobs.iter().map(|j| j.id).collect()));
                 let why = if stopped || upto as usize > features.len() {
@@ -1436,7 +1513,8 @@ impl Race {
         if let (Answer::Unavailable(why), Some(peer)) = (&answer, peer) {
             s.unavailable = Some((peer.to_string(), why.clone()));
         }
-        // A peer's stopped rebuild is no answer: here goes on.
+        // A peer's stopped rebuild is no answer: here goes on. (Nor is one it built without
+        // what only this machine has, [`Remote::rebuild_here_only`]: that comes Unavailable.)
         let good = match &answer {
             Answer::Unavailable(_) | Answer::Skipped => false,
             Answer::Built(b) => peer.is_none() || !b.stopped,
@@ -1490,10 +1568,42 @@ struct LaneJob {
     answer: Box<dyn FnOnce(Answer) + Send>,
 }
 
+/// Whether a lane's peer was reached the last time it was tried, and if not, since when.
+#[derive(Default)]
+struct Reach(Mutex<Option<Instant>>);
+
+impl Reach {
+    fn is_up(&self) -> bool {
+        self.0.lock().map(|d| d.is_none()).unwrap_or(true)
+    }
+
+    /// Reached last time, or not for [`RETRY_ELSEWHERE`] (a job tries it again: one not
+    /// connected fails at once, and the work is done here).
+    fn worth_trying(&self) -> bool {
+        self.0
+            .lock()
+            .map(|d| d.is_none_or(|at| at.elapsed() >= RETRY_ELSEWHERE))
+            .unwrap_or(true)
+    }
+
+    /// Notes it reached or not; whether it was the other before.
+    fn set(&self, up: bool) -> bool {
+        let Ok(mut d) = self.0.lock() else {
+            return false;
+        };
+        let was = d.is_none();
+        *d = if up { None } else { Some(Instant::now()) };
+        was != up
+    }
+}
+
 /// A lane's thread, and the peer it is (with the [`compute_elsewhere`] call that named it).
 struct Lane {
     tx: mpsc::Sender<LaneJob>,
     peer: Option<(String, u64)>,
+    /// Its peer was reached the last time it was tried (a peer that wasn't is home to no Part
+    /// Studio until it is again, [`pinned`]).
+    up: Arc<Reach>,
 }
 
 fn spawn_lane(place: Place) -> Lane {
@@ -1502,6 +1612,8 @@ fn spawn_lane(place: Place) -> Lane {
         Place::Peer(e) => Some((e.peer.clone(), e.generation)),
     };
     let (tx, rx) = mpsc::channel::<LaneJob>();
+    let up: Arc<Reach> = Arc::default();
+    let lane_up = up.clone();
     let name = if peer.is_some() {
         "cadrs-kernel-peer"
     } else {
@@ -1511,6 +1623,7 @@ fn spawn_lane(place: Place) -> Lane {
         .name(name.into())
         .spawn(move || {
             let mut remote = Remote::new(place);
+            remote.up = lane_up;
             while let Ok(job) = rx.recv() {
                 let answer = remote.work(job.work, job.stop);
                 (job.answer)(answer);
@@ -1520,21 +1633,46 @@ fn spawn_lane(place: Place) -> Lane {
             }
         })
         .expect("failed to start a kernel lane");
-    Lane { tx, peer }
+    Lane { tx, peer, up }
 }
 
-/// The lane of `peers` a job about `key` goes to: the same for every peer's app that lists the
-/// same peers (rendezvous hashing), so a Part Studio is always computed by the same one, whose
-/// cache knows it.
-fn pinned(key: u128, peers: &[Lane]) -> Option<&Lane> {
-    use std::hash::{Hash, Hasher};
-    peers.iter().max_by_key(|lane| {
+/// Where a job about `key` goes: its home, of this machine (`me`, its cadrs ID) and the peers
+/// reached ([`Lane::up`]), by rendezvous hashing: the same on every machine that lists the same
+/// peers, so a Part Studio is always computed by the same one, whose cache knows it, and two
+/// machines listing each other each keep the Part Studios whose home they are. `None`: here.
+fn pinned<'a>(key: u128, peers: &'a [Lane], me: Option<&str>) -> Option<&'a Lane> {
+    let weight = |name: &str| {
+        use std::hash::{Hash, Hasher};
         // (A fixed hash, the same on every machine.)
         let mut h = Fnv64::default();
         key.hash(&mut h);
-        lane.peer.as_ref().map(|p| &p.0).hash(&mut h);
+        Some(name).hash(&mut h);
         h.finish()
-    })
+    };
+    let best = peers
+        .iter()
+        .filter(|l| l.up.worth_trying())
+        .filter_map(|l| Some((weight(&l.peer.as_ref()?.0), l)))
+        .max_by_key(|(w, _)| *w)?;
+    match me {
+        Some(me) if weight(me) > best.0 => None,
+        _ => Some(best.1),
+    }
+}
+
+/// The peer that is home to the Part Studio of `features` (its cadrs ID) while every peer
+/// listed is reached, as [`run_lanes`] chooses it; `None`: this machine, or no peer listed.
+pub fn home_of(features: &[Feature]) -> Option<String> {
+    let (listed, me) = ELSEWHERE.lock().map(|e| (e.0.clone(), e.2.clone())).ok()?;
+    let lanes: Vec<Lane> = listed
+        .into_iter()
+        .map(|e| Lane {
+            tx: mpsc::channel().0,
+            peer: Some((e.peer, e.generation)),
+            up: Arc::default(),
+        })
+        .collect();
+    pinned(affinity(features), &lanes, me.as_deref()).and_then(|l| Some(l.peer.clone()?.0))
 }
 
 /// FNV-1a: a hash that is the same on every machine and every run (std's isn't promised to be).
@@ -1593,14 +1731,21 @@ fn run_lanes(rx: mpsc::Receiver<Job>, launch: Launch) {
             // Each peer has a second lane (a kernel process of its own there) for the features
             // this machine's rebuilds send out, which go on while the first races a whole
             // rebuild.
-            let ahead: Vec<mpsc::Sender<LaneJob>> = listed
+            let ahead: Vec<AheadLane> = listed
                 .iter()
-                .map(|e| spawn_lane(Place::Peer(e.clone())).tx)
+                .map(|e| {
+                    let lane = spawn_lane(Place::Peer(e.clone()));
+                    AheadLane {
+                        tx: lane.tx,
+                        up: lane.up,
+                        probed: None,
+                    }
+                })
                 .collect();
-            set_config(|c| c.offload = ahead.len() as u32);
             if let Ok(mut l) = AHEAD_LANES.lock() {
                 *l = ahead;
             }
+            ahead_lanes_changed();
             peers = listed
                 .into_iter()
                 .map(|e| spawn_lane(Place::Peer(e)))
@@ -1713,10 +1858,12 @@ fn run_lanes(rx: mpsc::Receiver<Job>, launch: Launch) {
             };
         // (`CADRS_COMPUTE_WHOLE=0`: whole jobs stay here, only features go out, to compare.)
         let whole = std::env::var("CADRS_COMPUTE_WHOLE").map_or(true, |v| v != "0");
+        probe_ahead_lanes();
+        let me = ELSEWHERE.lock().ok().and_then(|e| e.2.clone());
         let peer = work
             .again()
             .filter(|_| whole)
-            .and_then(|again| pinned(key, &peers).map(|lane| (lane, again)));
+            .and_then(|again| pinned(key, &peers, me.as_deref()).map(|lane| (lane, again)));
         let here_too = peer.is_none() || HERE_TOO.load(Ordering::Relaxed);
         let (work, fallback) = if here_too {
             (Some(work), None)
@@ -1760,10 +1907,57 @@ fn run_lanes(rx: mpsc::Receiver<Job>, launch: Launch) {
 // Features computed ahead on other peers (P2P compute, issue #146)
 
 /// The peers' lanes for features sent out ([`run_lanes`]), in [`compute_elsewhere`]'s order.
-static AHEAD_LANES: Mutex<Vec<mpsc::Sender<LaneJob>>> = Mutex::new(Vec::new());
+static AHEAD_LANES: Mutex<Vec<AheadLane>> = Mutex::new(Vec::new());
 
-/// Sends features this machine's kernel process sent out to the `lane`th peer (each answer to
-/// `deliver`; none there: each answered at once, so they are computed here).
+struct AheadLane {
+    tx: mpsc::Sender<LaneJob>,
+    /// Its peer was reached the last time it was tried ([`Lane::up`]).
+    up: Arc<Reach>,
+    /// When it was last tried while down ([`probe_ahead_lanes`]).
+    probed: Option<Instant>,
+}
+
+/// The kernel process here is told how many peers compute features ahead for it: those reached
+/// ([`AheadLane::up`]).
+fn ahead_lanes_changed() {
+    let up = AHEAD_LANES
+        .lock()
+        .map(|l| l.iter().filter(|l| l.up.is_up()).count())
+        .unwrap_or(0);
+    set_config(|c| c.offload = up as u32);
+}
+
+/// Tries again, now and then ([`RETRY_ELSEWHERE`]), the peers not reached for features ahead:
+/// none is sent to them meanwhile, so nothing else would.
+fn probe_ahead_lanes() {
+    let Ok(mut lanes) = AHEAD_LANES.lock() else {
+        return;
+    };
+    let now = Instant::now();
+    for lane in lanes.iter_mut() {
+        if lane.up.is_up()
+            || lane
+                .probed
+                .is_some_and(|at| now.duration_since(at) < RETRY_ELSEWHERE)
+        {
+            continue;
+        }
+        lane.probed = Some(now);
+        let _ = lane.tx.send(LaneJob {
+            work: Work::Ahead {
+                features: Arc::from(Vec::new()),
+                upto: 0,
+                jobs: Vec::new(),
+                deliver: Arc::new(|_, _| {}),
+            },
+            stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            answer: Box::new(|_| {}),
+        });
+    }
+}
+
+/// Sends features this machine's kernel process sent out to the `lane`th peer of those reached
+/// (each answer to `deliver`; none: each answered at once, so they are computed here).
 fn route_offload(
     lane: u32,
     features: Arc<[Feature]>,
@@ -1773,8 +1967,9 @@ fn route_offload(
     stop: Arc<std::sync::atomic::AtomicBool>,
 ) {
     let tx = AHEAD_LANES.lock().ok().and_then(|l| {
-        let n = l.len();
-        (n > 0).then(|| l[lane as usize % n].clone())
+        let up: Vec<&AheadLane> = l.iter().filter(|l| l.up.is_up()).collect();
+        let n = up.len();
+        (n > 0).then(|| up[lane as usize % n].tx.clone())
     });
     let ids: Vec<u64> = jobs.iter().map(|j| j.id).collect();
     let refused = |deliver: &Deliver| {
@@ -1804,11 +1999,19 @@ fn route_offload(
 /// configured it).
 static OFFLOAD_LANES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-/// What a trip to a peer costs besides the computing (a moving average, in ns): features that
-/// took less than twice it stay here.
+/// What a trip to a peer costs besides the computing (a moving average, in ns; 0 before one is
+/// measured, [`offload_trip`]): features that took less than twice it stay here.
 static OFFLOAD_TRIP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-type Answers = HashMap<u64, (mpsc::Sender<Result<AheadDone, String>>, Instant)>;
+/// A trip to a peer, taken until one is measured.
+const TRIP_UNMEASURED: Duration = Duration::from_millis(5);
+
+/// How long an answer is waited for to measure the trip (one later is dropped unmeasured).
+const TRIP_WITHIN: Duration = Duration::from_secs(60);
+
+/// Where the answer for each feature sent out goes (none once the rebuild is done with it,
+/// [`offloads_ended`]: the answer then only measures the trip), and when it was sent.
+type Answers = HashMap<u64, (Option<mpsc::Sender<Result<AheadDone, String>>>, Instant)>;
 
 /// The features sent out that have no answer yet, by offload id.
 static OFFLOADS: Mutex<Option<Answers>> = Mutex::new(None);
@@ -1824,7 +2027,10 @@ pub(super) fn offload_lanes() -> u32 {
 
 /// What a trip to a peer costs ([`OFFLOAD_TRIP`]).
 pub(super) fn offload_trip() -> Duration {
-    Duration::from_nanos(OFFLOAD_TRIP.load(Ordering::Relaxed))
+    match OFFLOAD_TRIP.load(Ordering::Relaxed) {
+        0 => TRIP_UNMEASURED,
+        ns => Duration::from_nanos(ns),
+    }
 }
 
 /// Sends `jobs` to the `lane`th peer (through the app, [`Event::Offload`]): where each one's
@@ -1844,9 +2050,10 @@ pub(super) fn offload(
     let mut out = Vec::with_capacity(jobs.len());
     if let Ok(mut o) = OFFLOADS.lock() {
         let o = o.get_or_insert_with(HashMap::new);
+        o.retain(|_, (_, sent)| now.duration_since(*sent) < TRIP_WITHIN);
         for j in &jobs {
             let (tx, rx) = mpsc::channel();
-            o.insert(j.id, (tx, now));
+            o.insert(j.id, (Some(tx), now));
             out.push(rx);
         }
     }
@@ -1854,13 +2061,15 @@ pub(super) fn offload(
     out
 }
 
-/// The features sent out as `ids` are done with: a late answer is dropped.
+/// The features sent out as `ids` are done with: a late answer only measures the trip.
 pub(super) fn offloads_ended(ids: &[u64]) {
     if let Ok(mut o) = OFFLOADS.lock()
         && let Some(o) = o.as_mut()
     {
         for id in ids {
-            o.remove(id);
+            if let Some(a) = o.get_mut(id) {
+                a.0 = None;
+            }
         }
     }
 }
@@ -1881,9 +2090,11 @@ fn offloaded(id: u64, done: Result<AheadDone, String>) {
             .saturating_sub(u128::from(d.nanos)) as u64;
         let was = OFFLOAD_TRIP.load(Ordering::Relaxed);
         let avg = if was == 0 { trip } else { (was * 3 + trip) / 4 };
-        OFFLOAD_TRIP.store(avg, Ordering::Relaxed);
+        OFFLOAD_TRIP.store(avg.max(1), Ordering::Relaxed);
     }
-    let _ = tx.send(done);
+    if let Some(tx) = tx {
+        let _ = tx.send(done);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1905,14 +2116,19 @@ struct Elsewhere {
     generation: u64,
 }
 
-static ELSEWHERE: Mutex<(Vec<Elsewhere>, u64)> = Mutex::new((Vec::new(), 0));
+/// The peers listed, which call of [`compute_elsewhere`] listed them, and this machine's cadrs
+/// ID.
+#[allow(clippy::type_complexity)]
+static ELSEWHERE: Mutex<(Vec<Elsewhere>, u64, Option<String>)> = Mutex::new((Vec::new(), 0, None));
 
 /// Kernel work goes to other peers from the next job on, each reached through its `connect`
 /// and named by its cadrs ID, while they answer; none: all of it here again. Connections to
-/// peers no longer listed end.
-pub fn compute_elsewhere(to: Vec<(Connect, String)>) {
+/// peers no longer listed end. `me`: this machine's cadrs ID, which is home to some Part
+/// Studios too ([`home_of`]); `None`: only the peers are.
+pub fn compute_elsewhere(to: Vec<(Connect, String)>, me: Option<String>) {
     if let Ok(mut e) = ELSEWHERE.lock() {
         e.1 += 1;
+        e.2 = me;
         let generation = e.1;
         e.0 = to
             .into_iter()
@@ -1960,6 +2176,38 @@ fn set_status(s: ComputeStatus) {
     }
 }
 
+/// Why another peer's kernel couldn't do the work ([`ComputeStatus::Unreachable`],
+/// `cadrs_net::compute`'s refusals): fixed texts, which the app shows in the person's language
+/// (one not among them is shown as it is).
+pub mod why {
+    /// Its *P2P Compute Provide* flag is off.
+    pub const OFF: &str = "it doesn't compute for others now";
+    /// This machine's cadrs ID isn't on its list.
+    pub const NOT_ALLOWED: &str = "it doesn't compute for this cadrs ID";
+    /// It runs another release of cadrs.
+    pub const RELEASE: &str = "it runs another release of cadrs";
+    /// Its build of cadrs makes geometry differently ([`super::Hello::geometry`]).
+    pub const BUILD: &str = "its build of cadrs makes geometry differently";
+    /// Its kernel runs in its app's process (`CADRS_KERNEL=thread`).
+    pub const IN_APP: &str = "its kernel runs inside its app";
+    /// It runs as many kernel processes for others as it can.
+    pub const BUSY: &str = "it computes for as many as it can already";
+    /// Its kernel process didn't start.
+    pub const NO_KERNEL: &str = "its kernel didn't start";
+    /// There is no connection to it now.
+    pub const NOT_CONNECTED: &str = "not connected to it";
+    /// It couldn't be reached, or didn't answer in time.
+    pub const NO_ANSWER: &str = "it didn't answer";
+    /// The connection to it was lost while it worked.
+    pub const LOST: &str = "the connection was lost";
+    /// What answered isn't a cadrs kernel.
+    pub const NOT_CADRS: &str = "it isn't a cadrs kernel";
+    /// This machine's network isn't running.
+    pub const OFFLINE: &str = "the network isn't running";
+    /// It can't build a feature whose source only this machine has (another document's).
+    pub const NOT_HERE: &str = "it hasn't what a Derived feature reads";
+}
+
 /// Where kernel work went last: here, another peer, or here because that peer couldn't do it.
 pub fn compute_status() -> ComputeStatus {
     STATUS.lock().map(|s| s.clone()).unwrap_or_default()
@@ -1979,8 +2227,26 @@ const MAX_HELLO: u64 = 4096;
 /// How long a peer has to greet, and to start a kernel process for the one that greeted it.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// How many peers a machine computes for at once (each has a kernel process of its own).
-pub const MAX_SERVED: usize = 8;
+/// How many kernel processes a machine runs for other peers at once (a peer uses up to two:
+/// one for its rebuilds, one for the features it sends out; `cadrs_net::compute` also bounds
+/// them by peer).
+pub const MAX_SERVED: usize = 12;
+
+/// The most bytes of files another peer's requests may bring a kernel process.
+const MAX_PEER_BLOBS: usize = 1 << 31;
+
+/// The bytes of a refusal, as [`serve`] would send it: for a peer refused before a kernel
+/// process is thought of (too many of its kernel processes already).
+pub fn refusal(why: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    let _ = write_msg(
+        &mut out,
+        &Welcome {
+            refused: Some(why.to_string()),
+        },
+    );
+    out
+}
 
 static SERVED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -2020,13 +2286,13 @@ fn greet(stream: &TcpStream) -> io::Result<()> {
     write_msg(&mut BufWriter::new(stream), &Hello::ours())?;
     // Read unbuffered (nothing else comes before the first request) and capped.
     let body = read_capped(stream, MAX_HELLO, HELLO_TIMEOUT).map_err(|e| match e.kind() {
-        io::ErrorKind::UnexpectedEof => io::Error::other("it closed the connection"),
-        io::ErrorKind::InvalidData => io::Error::other("it isn't a cadrs kernel"),
+        io::ErrorKind::UnexpectedEof => io::Error::other(why::LOST),
+        io::ErrorKind::InvalidData => io::Error::other(why::NOT_CADRS),
         _ => e,
     })?;
-    match decode::<Welcome>(&body).map_err(|_| io::Error::other("it isn't a cadrs kernel"))? {
+    match decode::<Welcome>(&body).map_err(|_| io::Error::other(why::NOT_CADRS))? {
         Welcome { refused: None } => Ok(()),
-        Welcome { refused: Some(why) } => Err(io::Error::other(format!("it refused: {why}"))),
+        Welcome { refused: Some(why) } => Err(io::Error::other(why)),
     }
 }
 
@@ -2039,7 +2305,7 @@ fn read_capped(s: &TcpStream, cap: u64, within: Duration) -> io::Result<Vec<u8>>
         while at < buf.len() {
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return Err(io::Error::new(io::ErrorKind::TimedOut, "it didn't answer"));
+                return Err(io::Error::new(io::ErrorKind::TimedOut, why::NO_ANSWER));
             }
             s.set_read_timeout(Some(left))?;
             match (&*s).read(&mut buf[at..]) {
@@ -2086,20 +2352,13 @@ pub fn serve(client: TcpStream, refused: Option<String>) -> io::Result<()> {
     }
     let ours = Hello::ours();
     if hello.version != ours.version {
-        return Err(refuse(&format!(
-            "it runs cadrs {} and the other peer cadrs {}: both need the same release",
-            ours.version, hello.version
-        )));
+        return Err(refuse(why::RELEASE));
     }
     if hello.geometry != ours.geometry {
-        return Err(refuse(
-            "the two builds of cadrs make geometry differently: both need the same build",
-        ));
+        return Err(refuse(why::BUILD));
     }
     let Some(launch) = LAUNCH.get() else {
-        return Err(refuse(
-            "its kernel runs inside its app (CADRS_KERNEL=thread)",
-        ));
+        return Err(refuse(why::IN_APP));
     };
     // A place, taken before the kernel starts and given back when the relay ends.
     if SERVED
@@ -2108,9 +2367,7 @@ pub fn serve(client: TcpStream, refused: Option<String>) -> io::Result<()> {
         })
         .is_err()
     {
-        return Err(refuse(&format!(
-            "it computes for {MAX_SERVED} peers already"
-        )));
+        return Err(refuse(why::BUSY));
     }
     struct Place;
     impl Drop for Place {
@@ -2119,8 +2376,10 @@ pub fn serve(client: TcpStream, refused: Option<String>) -> io::Result<()> {
         }
     }
     let _place = Place;
-    let (mut child, kernel) =
-        spawn_kernel(launch, true).map_err(|e| refuse(&format!("its kernel didn't start: {e}")))?;
+    let (mut child, kernel) = spawn_kernel(launch, true).map_err(|e| {
+        eprintln!("cadrs: a kernel for another peer didn't start: {e}");
+        refuse(why::NO_KERNEL)
+    })?;
     let streams = (|| -> io::Result<_> {
         write_msg(&mut BufWriter::new(&client), &Welcome { refused: None })?;
         client.set_nodelay(true)?;
@@ -2359,8 +2618,9 @@ pub fn main(args: &[String]) -> i32 {
     // Every feature it has been sent, for the requests that name them ([`Features::shrunk`]).
     let mut known: std::collections::HashMap<crate::ids::FeatureId, Feature> =
         std::collections::HashMap::new();
-    // The bodies another peer sent it ([`Body`]).
+    // The bodies another peer sent it ([`Body`]), and the bytes of its files.
     let mut bodies = KnownBodies::default();
+    let mut blob_bytes = 0usize;
     let send = |e: &Event| -> bool {
         writer
             .lock()
@@ -2374,35 +2634,51 @@ pub fn main(args: &[String]) -> i32 {
             Request::Configure {
                 documents,
                 snapshots,
-                save_soon,
                 offload,
             } => {
-                // For another peer ([`serve`]): its folders aren't this machine's; the snapshots
-                // are this machine's, written soon; it sends nothing on.
-                let (documents, snapshots, save_soon, offload) = match std::env::var_os(SERVED_ENV)
-                {
-                    Some(dir) => (None, (!dir.is_empty()).then(|| PathBuf::from(dir)), true, 0),
-                    None => (documents, snapshots, save_soon, offload),
+                // For another peer ([`serve`]): its folders aren't this machine's, and it sends
+                // nothing on.
+                let served = std::env::var_os(SERVED_ENV);
+                let (documents, snapshots, offload) = match &served {
+                    Some(_) => (None, None, 0),
+                    None => (documents, snapshots, offload),
                 };
                 OFFLOAD_LANES.store(offload, Ordering::Relaxed);
-                #[cfg(feature = "brep")]
-                super::session::set_save_soon(save_soon);
-                #[cfg(not(feature = "brep"))]
-                let _ = save_soon;
                 crate::derived::set_document_loader(
                     documents.map(|d| crate::derived::store_loader(crate::Store::new(d))),
                 );
                 #[cfg(feature = "brep")]
-                super::session::set_store(snapshots.map(|d| {
-                    Arc::new(crate::blob_store::DiskStore::new(d))
-                        as Arc<dyn crate::blob_store::BlobStore>
-                }));
+                match served {
+                    // Snapshots written soon after a rebuild (other peers' requests read them),
+                    // kept apart from this machine's own: those the peers it computes for share
+                    // ([`ServedStore`]).
+                    Some(dir) => {
+                        super::session::set_save_soon(true);
+                        super::session::set_store((!dir.is_empty()).then(|| {
+                            Arc::new(ServedStore::new(PathBuf::from(dir)))
+                                as Arc<dyn crate::blob_store::BlobStore>
+                        }));
+                    }
+                    None => super::session::set_store(snapshots.map(|d| {
+                        Arc::new(crate::blob_store::DiskStore::new(d))
+                            as Arc<dyn crate::blob_store::BlobStore>
+                    })),
+                }
                 #[cfg(not(feature = "brep"))]
-                let _ = snapshots;
+                let _ = (snapshots, served);
                 continue;
             }
             Request::Blobs(blobs) => {
+                // From another peer: each file must be what its name says, and their bytes are
+                // bounded.
+                let served = std::env::var_os(SERVED_ENV).is_some();
                 for (hash, bytes) in blobs {
+                    if served {
+                        blob_bytes += bytes.len();
+                        if blob_bytes > MAX_PEER_BLOBS || crate::blobs::hash_of(&bytes) != hash {
+                            continue;
+                        }
+                    }
                     crate::blobs::insert_known(&hash, bytes);
                 }
                 continue;
@@ -2513,16 +2789,23 @@ pub fn main(args: &[String]) -> i32 {
                 };
                 let (reply, rx) = mpsc::channel();
                 let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                // (A Stop stops it, as a rebuild's: the lane that lost a race goes on.)
+                if let Ok(mut r) = running.lock() {
+                    *r = Some(cancelled.clone());
+                }
                 let _ = tx.send(Job::Project {
                     features,
                     request: Box::new(request),
                     reply,
                     cancelled,
                 });
-                Event::Projected(
-                    rx.recv()
-                        .unwrap_or_else(|_| Err("The rebuild thread stopped".into())),
-                )
+                let got = rx
+                    .recv()
+                    .unwrap_or_else(|_| Err("The rebuild thread stopped".into()));
+                if let Ok(mut r) = running.lock() {
+                    *r = None;
+                }
+                Event::Projected(got)
             }
             Request::ProjectAssembly { state, request } => {
                 let (reply, rx) = mpsc::channel();
@@ -2601,6 +2884,43 @@ pub(super) mod tests_offload {
     }
 }
 
+/// The snapshots of the kernel processes computing for other peers ([`serve`]): written to a
+/// folder of their own in this machine's snapshots folder (what peers send can't fill or
+/// overwrite this machine's), and read from it, then from this machine's own (so a peer's
+/// request finds what this machine built for itself, as a colleague's would).
+#[cfg(feature = "brep")]
+struct ServedStore {
+    served: crate::blob_store::DiskStore,
+    own: crate::blob_store::DiskStore,
+}
+
+#[cfg(feature = "brep")]
+impl ServedStore {
+    /// The folder in this machine's snapshots folder that holds them.
+    const DIR: &str = "served";
+
+    fn new(own: PathBuf) -> ServedStore {
+        let served = crate::blob_store::DiskStore::new(own.join(Self::DIR));
+        // (What peers left a week ago, or past 2 GiB, goes.)
+        served.prune(Duration::from_secs(7 * 24 * 3600), 2 << 30);
+        ServedStore {
+            served,
+            own: crate::blob_store::DiskStore::new(own),
+        }
+    }
+}
+
+#[cfg(feature = "brep")]
+impl crate::blob_store::BlobStore for ServedStore {
+    fn get(&self, key: &crate::blob_store::BlobKey) -> Option<Vec<u8>> {
+        self.served.get(key).or_else(|| self.own.get(key))
+    }
+
+    fn put(&self, key: &crate::blob_store::BlobKey, bytes: &[u8]) {
+        self.served.put(key, bytes);
+    }
+}
+
 /// The bodies a kernel process computing for another peer has been sent ([`Body`]), up to
 /// [`KnownBodies::MAX`] bytes (then it lets go of them all, and says so when one is named,
 /// [`Event::Forgotten`]).
@@ -2654,6 +2974,116 @@ impl KnownBodies {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A peer of another release, or of a build that makes geometry differently, is refused
+    /// with why, before any kernel process starts; its greeting is read only up to
+    /// [`MAX_HELLO`].
+    #[test]
+    fn a_peer_of_another_release_or_build_is_refused() {
+        let refused = |hello: &Hello| -> Result<Welcome, String> {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let ours = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            let (theirs, _) = listener.accept().unwrap();
+            let serving = std::thread::spawn(move || serve(theirs, None));
+            write_msg(&mut BufWriter::new(&ours), hello).unwrap();
+            let body = read_capped(&ours, MAX_HELLO, Duration::from_secs(10))
+                .map_err(|e| e.to_string())?;
+            let _ = serving.join();
+            decode(&body).map_err(|e| e.to_string())
+        };
+        let release = Hello {
+            version: "0.0.1".into(),
+            ..Hello::ours()
+        };
+        assert_eq!(
+            refused(&release).unwrap().refused.as_deref(),
+            Some(why::RELEASE)
+        );
+        let build = Hello {
+            geometry: "another".into(),
+            ..Hello::ours()
+        };
+        assert_eq!(
+            refused(&build).unwrap().refused.as_deref(),
+            Some(why::BUILD)
+        );
+        assert_eq!(serving(), 0, "a kernel process was started");
+
+        // The requester's side reads the refusal as its reason.
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let ours = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (theirs, _) = listener.accept().unwrap();
+        let mut w = BufWriter::new(&theirs);
+        w.write_all(&refusal(why::BUSY)).unwrap();
+        w.flush().unwrap();
+        assert_eq!(greet(&ours).unwrap_err().to_string(), why::BUSY);
+
+        // A greeting that says it is longer than [`MAX_HELLO`] isn't read.
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let ours = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (theirs, _) = listener.accept().unwrap();
+        (&ours).write_all(&u64::MAX.to_le_bytes()).unwrap();
+        let e = serve(theirs, None).unwrap_err();
+        assert!(e.to_string().contains("too long"), "{e}");
+    }
+
+    /// A message read from a kernel connection takes the memory its bytes do, not what its
+    /// length says.
+    #[test]
+    fn a_message_is_read_as_its_bytes_come() {
+        let mut lying = u64::MAX.to_le_bytes().to_vec();
+        lying.extend_from_slice(b"short");
+        let Err(e) = read_msg::<Event>(&mut &lying[..]) else {
+            panic!("read a message that wasn't all there")
+        };
+        assert_eq!(e.kind(), io::ErrorKind::UnexpectedEof);
+        let mut honest = Vec::new();
+        write_msg(&mut honest, &Event::AheadAll).unwrap();
+        assert!(matches!(
+            read_msg::<Event>(&mut &honest[..]),
+            Ok(Event::AheadAll)
+        ));
+    }
+
+    /// Each Part Studio has one home among this machine (when it computes for others too) and
+    /// the peers reached: the same on every machine listing the same ones, whichever lists it.
+    /// A peer not reached is home to none until it is tried again.
+    #[test]
+    fn a_part_studio_has_one_home() {
+        let lane = |name: &str| Lane {
+            tx: mpsc::channel().0,
+            peer: Some((name.to_string(), 0)),
+            up: Arc::default(),
+        };
+        let (a, b) = ("peer-a", "peer-b");
+        let homes = |me: &str, other: &str, key: u128| {
+            pinned(key, &[lane(other)], Some(me))
+                .map(|l| l.peer.clone().unwrap().0)
+                .unwrap_or_else(|| me.to_string())
+        };
+        let mut at = [0, 0];
+        for key in 0..64u128 {
+            // A lists B, B lists A: both agree.
+            let home = homes(a, b, key);
+            assert_eq!(home, homes(b, a, key), "key {key}");
+            at[usize::from(home == b)] += 1;
+        }
+        assert!(at[0] > 8 && at[1] > 8, "{at:?}");
+        // Not providing: always a peer.
+        assert!(pinned(1, &[lane(a)], None).is_some());
+        // A peer down: not chosen (here instead, or another).
+        let lanes = [lane(a), lane(b)];
+        let key = (0..64u128)
+            .find(|k| pinned(*k, &lanes, None).unwrap().peer.as_ref().unwrap().0 == a)
+            .unwrap();
+        lanes[0].up.set(false);
+        assert_eq!(
+            pinned(key, &lanes, None).unwrap().peer.as_ref().unwrap().0,
+            b
+        );
+        lanes[1].up.set(false);
+        assert!(pinned(key, &lanes, None).is_none());
+    }
 
     /// A body goes to a peer once per connection: again it is its hash, which the peer's
     /// kernel process reads back from those it keeps; one it doesn't have is said so.

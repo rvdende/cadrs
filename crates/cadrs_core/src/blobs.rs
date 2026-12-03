@@ -184,6 +184,14 @@ pub fn used_by(doc: &Document) -> Vec<(String, String)> {
     out
 }
 
+/// The hashes of the blobs `features` use (another peer computing them needs these and no
+/// others).
+pub fn used_in_features(features: &[crate::document::Feature]) -> Vec<String> {
+    let mut out = Vec::new();
+    used_in(features, &mut out);
+    out.into_iter().map(|(h, _)| h).collect()
+}
+
 fn used_in(features: &[crate::document::Feature], out: &mut Vec<(String, String)>) {
     for f in features {
         match &f.kind {

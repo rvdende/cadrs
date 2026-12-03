@@ -7,8 +7,8 @@
 //!   page's menu and the document menu don't offer them, the Marketplace panel is the Public
 //!   documents panel, the social systems don't run, and letters from other people's cadrs are
 //!   refused at once. Turned on, it all starts at once (no restart).
-//! - **p2p_compute_use** (P2P Compute Use): rebuilds and the kernel's other work go to the peer
-//!   named under it, while that peer can be reached; this machine's kernel otherwise
+//! - **p2p_compute_use** (P2P Compute Use): rebuilds and the kernel's other work go to the peers
+//!   listed under it too, while they can be reached; this machine's kernel otherwise
 //!   ([`crate::compute`]).
 //! - **p2p_compute_provide** (P2P Compute Provide): this machine does the kernel work of the
 //!   peers listed under it, while cadrs is online ([`crate::compute`]).

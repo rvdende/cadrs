@@ -785,8 +785,9 @@ pub struct ComputePreferences {
     /// only what they can't.
     #[serde(default = "default_true")]
     pub here_too: bool,
-    /// The peers whose kernels this machine uses (their cadrs IDs): the first of them connected
-    /// does the work. (A list, for work spread over several of them later.)
+    /// The peers whose kernels this machine uses (their cadrs IDs): each Part Studio has its
+    /// home on one of them (the same on every machine listing the same peers), and the features
+    /// a rebuild computes side by side are spread over them all.
     #[serde(default)]
     pub peers: PeerList,
     /// The peers this machine computes for (their cadrs IDs). Nobody else is served.
@@ -857,25 +858,35 @@ impl<'de> Deserialize<'de> for PeerId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PeerList([Option<PeerId>; PeerList::MAX]);
 
+/// Why a text isn't a [`PeerList`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PeerListError {
+    /// This piece of it isn't a cadrs ID.
+    NotAnId(String),
+    /// It names more than [`PeerList::MAX`].
+    TooMany,
+}
+
 impl PeerList {
     /// How many IDs a list holds.
     pub const MAX: usize = 16;
 
     /// The IDs of a text: separated by commas, spaces or new lines, each one once. Says which
     /// piece is not a cadrs ID, or that there are too many.
-    pub fn parse(text: &str) -> Result<PeerList, String> {
+    pub fn parse(text: &str) -> Result<PeerList, PeerListError> {
         let mut list = PeerList::default();
         let mut n = 0;
         for piece in text
             .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
             .filter(|p| !p.is_empty())
         {
-            let id = PeerId::parse(piece).ok_or_else(|| piece.to_string())?;
+            let id =
+                PeerId::parse(piece).ok_or_else(|| PeerListError::NotAnId(piece.to_string()))?;
             if list.contains(&id) {
                 continue;
             }
             if n == Self::MAX {
-                return Err(format!("more than {}", Self::MAX));
+                return Err(PeerListError::TooMany);
             }
             list.0[n] = Some(id);
             n += 1;
@@ -1352,9 +1363,15 @@ mod tests {
         assert_eq!(list.iter().count(), 2);
         assert!(list.contains(&id));
         assert_eq!(list.text(), format!("{text}, {other}"));
-        assert_eq!(PeerList::parse("ab, nope").unwrap_err(), "ab");
+        assert_eq!(
+            PeerList::parse("ab, nope").unwrap_err(),
+            PeerListError::NotAnId("ab".into())
+        );
         let many: Vec<String> = (0..=PeerList::MAX).map(|i| format!("{i:064x}")).collect();
-        assert!(PeerList::parse(&many.join(" ")).is_err());
+        assert_eq!(
+            PeerList::parse(&many.join(" ")).unwrap_err(),
+            PeerListError::TooMany
+        );
         // A hand-edited file's bad ID is left out, the others kept.
         let read: PeerList = ron::from_str(&format!("[\"{text}\", \"junk\"]")).unwrap();
         assert_eq!(read.text(), text);
