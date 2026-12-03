@@ -2010,6 +2010,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_render_tab_and_its_step_are_registered() {
+        let mut app = App::new();
+        app.add_plugins(RenderUiPlugin);
+        let areas = app.world().resource::<cadrs_app::areas::Areas>();
+        let tab = areas
+            .tab(ActiveKind::Render)
+            .expect("the Render Studio's tab");
+        assert_eq!(tab.panel.map(|p| p.width), Some(PANEL_W));
+        assert!(areas.step("render-hold 4").is_some());
+        assert!(areas.step("rendering").is_none());
+    }
+
+    #[test]
     fn the_preview_keeps_the_output_aspect() {
         let s = RenderStudio::new(None);
         let (w, h) = preview_size(Rect::new(0.0, 0.0, 1200.0, 900.0), &s);

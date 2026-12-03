@@ -2776,6 +2776,18 @@ pub(crate) fn script(world: &mut World, arg: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_variable_studio_tab_and_its_steps_are_registered() {
+        let mut app = App::new();
+        app.add_plugins(VariableStudioUiPlugin);
+        let areas = app.world().resource::<cadrs_app::areas::Areas>();
+        // Its table fills the tab: a toolbar, no panel.
+        let tab = areas.tab(ActiveKind::VariableStudio).expect("its tab");
+        assert!(tab.panel.is_none());
+        assert!(areas.step("variable-studio select 1").is_some());
+        assert!(areas.step("variable-studio-insert").is_none());
+    }
     use cadrs_core::assembly::mate::{MateKind, OffsetSlot};
     use cadrs_core::samples::step_stool as ss;
 

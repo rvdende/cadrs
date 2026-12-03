@@ -2582,6 +2582,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_shared_part_reaches_the_sim_hold_step() {
+        let mut app = App::new();
+        app.add_plugins(SimulationPlugin);
+        let areas = app.world().resource::<cadrs_app::areas::Areas>();
+        let run = areas.step("sim-hold on").expect("sim-hold is the area's");
+        assert!(areas.step("simulation-beam").is_none());
+        run(app.world_mut(), "sim-hold on");
+        assert!(SIM_HOLD.load(Ordering::Relaxed));
+        run(app.world_mut(), "sim-hold off");
+        assert!(!SIM_HOLD.load(Ordering::Relaxed));
+    }
+
+    #[test]
     fn ray_hits_a_triangle_with_its_weights() {
         let (a, b, c) = (Vec3::ZERO, Vec3::X, Vec3::Y);
         let (t, w) = ray_triangle(Vec3::new(0.25, 0.25, 5.0), -Vec3::Z, a, b, c).unwrap();
