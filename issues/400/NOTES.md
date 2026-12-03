@@ -205,7 +205,7 @@ missed:
   the pointer was some 330,000 look-ups a frame, idle ones too. `sync` is told when they
   may have changed (`BatchInput::marks`) and compares them then;
 - a part with a face, an edge or a vertex hovered asked the selection's list about each of
-  its faces and edges; it asks a set now (`MarkedParts::picks`);
+  its faces and edges; it asks a set now (`MarkedParts::within`);
 - tests: a part drawn apart with nothing else changed is kept for lines; the same sets
   again place nothing again; a subassembly's instance selected, its parts the lines' when
   few and the batches' when many.
@@ -221,6 +221,11 @@ An eighth read (9.8 out of 10) found nothing wrong, and:
   and compared the hovered row's occurrences. Both are worked out when the selection, the
   BOM or the view's occurrences change (`bom_panel::rows_selected`, with a test against
   the old rule; `bom_hover`).
+
+A ninth read rated the edges and outlines 10 out of 10, and of the BOM panel's change
+asked for a test that tells a row's instances from its occurrences (it does now), nothing
+worked out for a closed panel, and found a row added to the selection with Ctrl or Shift
+searching the selection's list for each of its parts: looked up now.
 
 Left: back edges behind a thin face show at a distance (the lines hid them at rest); a
 line drawn over a batch's edge (a failing part's outline, a feature's row hovered, a

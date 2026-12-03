@@ -862,6 +862,10 @@ fn sync_row_selection(
     mut last: Local<SelectedRows>,
 ) {
     let Some((_, bom)) = &ui.bom else { return };
+    // (No rows to show it on: the panel is closed.)
+    if q.is_empty() {
+        return;
+    }
     // Which rows are selected is worked out when the selection, the BOM or the view's
     // occurrences change, with the selected parts looked up: on every frame, each row listed
     // its picks and searched the selection's list for each (a million instances, a million
@@ -947,10 +951,12 @@ fn on_activate(
             let picks = row_picks(&row);
             let mut sel = world.resource_mut::<Selection>();
             if add {
-                for p in picks {
-                    if !sel.0.contains(&p) {
-                        sel.0.push(p);
-                    }
+                // (Looked up: a row of 166,000 parts added to as many selected searched
+                // the selection's list for each.)
+                let mut have: std::collections::HashSet<Pick> = sel.0.iter().copied().collect();
+                let new: Vec<Pick> = picks.into_iter().filter(|p| have.insert(*p)).collect();
+                if !new.is_empty() {
+                    sel.0.extend(new);
                 }
             } else {
                 sel.0 = picks;
@@ -1827,7 +1833,12 @@ mod tests {
     use cadrs_core::assembly::InstanceId;
     use cadrs_core::samples::bench;
 
-    fn row(depth: usize, top_level: bool, of: &[InstanceId]) -> bom::BomRow {
+    fn row(
+        depth: usize,
+        top_level: bool,
+        instances: &[InstanceId],
+        occurrences: &[InstanceId],
+    ) -> bom::BomRow {
         bom::BomRow {
             key: BomRowKey {
                 path: Vec::new(),
@@ -1837,13 +1848,13 @@ mod tests {
             },
             item: None,
             depth,
-            quantity: of.len() as u32,
+            quantity: instances.len() as u32,
             excluded: false,
             top_level,
             has_children: false,
             expanded: false,
-            instances: of.to_vec(),
-            occurrences: of.to_vec(),
+            instances: instances.to_vec(),
+            occurrences: occurrences.to_vec(),
             unit_mass: None,
             cells: Vec::new(),
         }
@@ -1859,12 +1870,14 @@ mod tests {
             labels: Vec::new(),
             rows: vec![
                 // (The top-level row stands for no part.)
-                row(0, true, &ids),
-                row(0, false, &ids[..3]),
-                row(0, false, &ids[3..]),
-                row(0, false, &[]),
-                // (A row inside a subassembly: its occurrences.)
-                row(1, false, &ids[..2]),
+                row(0, true, &ids, &ids),
+                row(0, false, &ids[..3], &ids[..3]),
+                row(0, false, &ids[3..5], &ids[3..5]),
+                row(0, false, &[], &[]),
+                // (A subassembly's row: its instance, not the parts inside it.)
+                row(0, false, &ids[5..], &ids[..2]),
+                // (A row inside a subassembly: the parts it covers, not the instance.)
+                row(1, false, &ids[5..], &ids[..2]),
             ],
             total_quantity: 6,
             total_mass: None,
@@ -1872,12 +1885,18 @@ mod tests {
         let parts = |r: std::ops::Range<usize>| {
             Selection(ids[r].iter().map(|i| Pick::Part(i.part_id())).collect())
         };
+        // (With something selected that is no part.)
+        let mut mixed = parts(0..2);
+        mixed.0.push(Pick::Assembly);
         let selections = [
             Selection::default(),
             parts(0..2),
             parts(0..3),
             parts(2..6),
             parts(0..6),
+            parts(5..6),
+            mixed,
+            Selection(vec![Pick::Assembly]),
         ];
         for selection in &selections {
             let asked: Vec<bool> = bom
@@ -1892,11 +1911,20 @@ mod tests {
         }
         assert_eq!(
             rows_selected(&bom, &selections[2]),
-            [false, true, false, false, true]
+            [false, true, false, false, false, true]
         );
         assert_eq!(
             rows_selected(&bom, &selections[3]),
-            [false, false, true, false, false]
+            [false, false, true, false, true, false]
         );
+        assert_eq!(
+            rows_selected(&bom, &selections[5]),
+            [false, false, false, false, true, false]
+        );
+        assert_eq!(
+            rows_selected(&bom, &selections[6]),
+            [false, false, false, false, false, true]
+        );
+        assert_eq!(rows_selected(&bom, &selections[7]), [false; 6]);
     }
 }
