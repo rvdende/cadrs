@@ -436,3 +436,23 @@ Stepped through its five features with `rebuild_dump` against Onshape's body det
   Sweep's thin wall still imports `flipWall` as it is (no sample).
 - Left: 8 faces against Onshape's 6. Onshape keeps each wall side as one face with a hole
   and splits each ring band at its seam; the native boolean cuts each wall side in three.
+
+## Traced: AR4 tool changer (frame 163 % off → matches)
+
+- Extrude 3 makes three bodies (frame, mechanism, actuator). Mirrors 1–5 and Extrude 8's scope
+  each name one by `SWEPT_BODY` with the sketch curves it was swept from
+  (ORIGINAL_DEPENDENCY); the importer took all three. A swept body's originals now vote
+  through the side faces they swept (`topology_votes`). The new `joins` rule only showed it.
+- Chamfer 2's corners of Extrude 21 are named by curves of three sketches; `coverage` compared
+  bare curve ids (each sketch's own), so all four corners tied. It counts (sketch, curve) now.
+- Left: Chamfer 2's two edges named by three faces (an INTERSECT with Extrude 15's end cap,
+  which cadrs resolves to another face): mechanism 0.6 % off. Actuators 58 vs 62 faces.
+- Corpus new33 against new32: 2248 / 186 / 10 (was 2243 / 191 / 10).
+
+## piboxv7 (68 → 63 full since new30): Extrude 8's end cap
+
+Extrude 8 extrudes the rim of Extrude 3's bottom face (bounded by Sketch 1's rectangle and
+lamp_mounts' loop, as its cap's originals say). Later features (Extrude 12's up-to face,
+Sketches 10 and 12) name that cap by those sketches' curves, but cadrs's profile is Sketch 6's
+imprinted edges, so the cap isn't found. Signs in region queries (`[edge, -1]`) are not
+inside/outside: both loops of the rim carry -1.

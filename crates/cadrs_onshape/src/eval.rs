@@ -2343,14 +2343,53 @@ impl Model<'_> {
                     // operation swept from them, when there is one (not another sketch's curve
                     // with the same id); the edge whose faces were swept from the most of them
                     // (an edge where two of the curves meet, not one along just one of them).
+                    // Each original with its sketch: a side face is swept from it when its
+                    // curve has the id and its operation swept that sketch. The originals of
+                    // an edge between this operation's side and an older feature's name both
+                    // faces' curves, of different sketches, whose ids may be the same.
+                    let by_sketch: Vec<(FeatureId, u64)> = originals
+                        .iter()
+                        .filter_map(|o| {
+                            let op = o.get("operationId").and_then(Value::as_str)?;
+                            let id = o.get("sketchEntityId").and_then(Value::as_str)?;
+                            let (map, _) = self.sketches.get(op_feature(op))?;
+                            let c = map.curves.get(id)?;
+                            Some((map.feature, cadrs_core::brep::curve_source(*c)))
+                        })
+                        .collect();
+                    let swept_sketch = |op, sketch: FeatureId| match self
+                        .doc
+                        .iter()
+                        .find(|f| f.id.0 == op)
+                        .map(|f| &f.kind)
+                    {
+                        Some(cadrs_core::document::FeatureKind::Extrude(x)) => {
+                            let swept = x.sketches();
+                            swept.is_empty() || swept.contains(&sketch)
+                        }
+                        _ => true,
+                    };
                     let coverage = |e: Ent| {
                         let names: Vec<FaceName> = self
                             .adjacent(e)
                             .iter()
                             .flat_map(|f| self.face_names(*f))
-                            .filter(|n| Some(n.op) == op_id)
                             .collect();
-                        curves.iter().filter(|c| names.iter().any(|n| matches!(n.origin, FaceOrigin::Side { curve, .. } if curve == **c))).count()
+                        let own = names
+                            .iter()
+                            .any(|n| Some(n.op) == op_id && matches!(n.origin, FaceOrigin::Side { curve, .. } if curves.contains(&curve)));
+                        if !own {
+                            return 0;
+                        }
+                        by_sketch
+                            .iter()
+                            .filter(|(sk, c)| {
+                                names.iter().any(|n| {
+                                    matches!(n.origin, FaceOrigin::Side { curve, .. } if curve == *c)
+                                        && swept_sketch(n.op, *sk)
+                                })
+                            })
+                            .count()
                     };
                     let best = cands
                         .iter()

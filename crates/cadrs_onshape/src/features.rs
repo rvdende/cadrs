@@ -235,13 +235,44 @@ impl PartStudio<'_> {
             .map(Q::items)
             .unwrap_or_default()
         {
-            if d.get("disambiguationType").and_then(Q::as_str) != Some("TOPOLOGY") {
-                continue;
-            }
-            for e in d.get("entities").map(Q::items).unwrap_or_default() {
+            // TOPOLOGY names entities of the body; ORIGINAL_DEPENDENCY the sketch curves it was
+            // swept from (a SWEPT_BODY of an extrude that made several), which are its sides.
+            let ents = match d.get("disambiguationType").and_then(Q::as_str) {
+                Some("TOPOLOGY") => d.get("entities"),
+                Some("ORIGINAL_DEPENDENCY") => d.get("originals"),
+                _ => continue,
+            };
+            for e in ents.map(Q::items).unwrap_or_default() {
                 let e = match e {
                     Q::Array(pair) if !pair.is_empty() => &pair[0],
                     e => e,
+                };
+                // An original of a swept body: the side face the body's operation swept it to.
+                let swept;
+                let e = match (
+                    d.get("disambiguationType").and_then(Q::as_str),
+                    q.get("queryType").and_then(Q::as_str),
+                    q.get("operationId"),
+                ) {
+                    (Some("ORIGINAL_DEPENDENCY"), Some("SWEPT_BODY"), Some(op)) => {
+                        let m = |kv: Vec<(&str, Q)>| {
+                            Q::Map(kv.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+                        };
+                        swept = m(vec![
+                            ("queryType", Q::Str("SWEPT_FACE".into())),
+                            ("entityType", Q::Str("FACE".into())),
+                            ("operationId", op.clone()),
+                            (
+                                "disambiguationData",
+                                Q::Array(vec![m(vec![
+                                    ("disambiguationType", Q::Str("ORIGINAL_DEPENDENCY".into())),
+                                    ("originals", Q::Array(vec![e.clone()])),
+                                ])]),
+                            ),
+                        ]);
+                        &swept
+                    }
+                    _ => e,
                 };
                 let mut on: Vec<PartId> = Vec::new();
                 for ent in model.eval(e) {
@@ -267,6 +298,9 @@ impl PartStudio<'_> {
         for p in refs::picks(param(f, id)) {
             let Pick::Query(q) = p else {
                 *lost += 1;
+                if std::env::var_os("CADRS_ONSHAPE_DEBUG").is_some() {
+                    eprintln!("LOSTEDGE {} {id} | not a query: {p:?}", f["name"]);
+                }
                 continue;
             };
             let found: Vec<EdgeOrFace> = if q.get("entityType").and_then(Q::as_str) == Some("FACE")

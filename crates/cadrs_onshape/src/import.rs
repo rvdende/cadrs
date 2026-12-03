@@ -2325,6 +2325,15 @@ impl<'a> PartStudio<'a> {
                     // The region inside a hole of the sketch's face, where the query can't
                     // be the region cadrs finds by its edges.
                     let mut rs = self.region_of(q);
+                    if std::env::var_os("CADRS_ONSHAPE_DEBUG_REGIONS").is_some() {
+                        eprintln!(
+                            "EXTRUDE REGION {}: {} region(s) {:?}, outline unnamed {}",
+                            f["name"],
+                            rs.len(),
+                            rs.iter().map(|r| r.curves.len()).collect::<Vec<_>>(),
+                            !rs.is_empty() && self.outline_unnamed(q, &rs)
+                        );
+                    }
                     if !rs.is_empty() && self.outline_unnamed(q, &rs) {
                         let hole = match self.hole_region(q, &mut fr.notes, false) {
                             Some(r) => Some(r),
