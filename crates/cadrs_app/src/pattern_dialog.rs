@@ -137,6 +137,9 @@ pub(crate) fn origin_label(features: &[Feature], o: &ConnectorOrigin) -> String 
         ConnectorOrigin::SketchCurve { sketch, .. } => {
             tr_with("common-edge-of", &[("name", &name_of(features, *sketch))])
         }
+        ConnectorOrigin::SketchRegion { sketch, .. } => {
+            tr_with("common-face-of", &[("name", &name_of(features, *sketch))])
+        }
     }
 }
 

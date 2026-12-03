@@ -137,6 +137,26 @@ fn op_of(q: &Value) -> Option<&str> {
 }
 
 /// Every sketch entity id of sketch `sketch` the query mentions anywhere.
+/// The features whose operations query `q` names anywhere in it (their ids, as
+/// [`op_feature`] has them).
+pub fn operations(q: &Value, out: &mut BTreeSet<String>) {
+    match q {
+        Value::Typed(_, v) => operations(v, out),
+        Value::Map(m) => {
+            for (k, v) in m {
+                if k == "operationId"
+                    && let Some(op) = v.as_str()
+                {
+                    out.insert(op_feature(op).to_string());
+                }
+                operations(v, out);
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|v| operations(v, out)),
+        _ => {}
+    }
+}
+
 pub fn sketch_entities(q: &Value, sketch: &str, out: &mut BTreeSet<String>) {
     match q {
         Value::Typed(_, v) => sketch_entities(v, sketch, out),

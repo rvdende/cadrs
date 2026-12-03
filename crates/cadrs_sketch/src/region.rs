@@ -286,6 +286,36 @@ impl Region {
         triangulate_rings(&outer, &holes)
     }
 
+    /// The centre of the region's area, holes excluded (of its polygons: an arc's share is that
+    /// of its chords).
+    pub fn centroid(&self) -> Vec2 {
+        // (A ring's area and first moments, signed by its direction.)
+        let ring = |pts: &[Vec2]| {
+            let n = pts.len();
+            let (mut a, mut x, mut y) = (0.0, 0.0, 0.0);
+            for i in 0..n {
+                let (p, q) = (pts[i], pts[(i + 1) % n]);
+                let c = p.cross(q);
+                a += c;
+                x += (p.x + q.x) * c;
+                y += (p.y + q.y) * c;
+            }
+            let s = if a < 0.0 { -1.0 } else { 1.0 };
+            (s * a / 2.0, s * x / 6.0, s * y / 6.0)
+        };
+        let (mut a, mut x, mut y) = ring(&self.outer);
+        for h in &self.holes {
+            let (ha, hx, hy) = ring(h);
+            a -= ha;
+            x -= hx;
+            y -= hy;
+        }
+        if a.abs() < 1e-12 {
+            return self.outer.first().copied().unwrap_or(Vec2::new(0.0, 0.0));
+        }
+        Vec2::new(x / a, y / a)
+    }
+
     /// True if `p` lies in the region (inside the outer boundary and outside every hole).
     pub fn contains(&self, p: Vec2) -> bool {
         point_in_polygon(p, &self.outer) && !self.holes.iter().any(|h| point_in_polygon(p, h))
@@ -1458,6 +1488,39 @@ mod tests {
                 link: None,
             })
             .collect();
+    }
+
+    #[test]
+    fn a_region_s_centroid_is_of_its_area_without_its_holes() {
+        // An L: a 20 × 10 foot and a 10 × 10 leg on its left.
+        let mut s = Sketch::new();
+        poly(
+            &mut s,
+            &[
+                (0.0, 0.0),
+                (20.0, 0.0),
+                (20.0, 10.0),
+                (10.0, 10.0),
+                (10.0, 20.0),
+                (0.0, 20.0),
+            ],
+            true,
+        );
+        let r = regions(&s);
+        let c = r[0].centroid();
+        assert!(close(c.x, 25.0 / 3.0) && close(c.y, 25.0 / 3.0), "{c:?}");
+        // A plate with a square hole off to one side: the centre moves away from the hole.
+        let mut s = Sketch::new();
+        rect(&mut s, 0.0, 0.0, 40.0, 20.0);
+        rect(&mut s, 30.0, 5.0, 10.0 - 2.0, 10.0);
+        let r = regions(&s);
+        let plate = r.iter().find(|r| !r.holes.is_empty()).expect("the plate");
+        let c = plate.centroid();
+        // (800 × 20 − 80 × 34) / 720.
+        assert!(
+            close(c.x, (16000.0 - 2720.0) / 720.0) && close(c.y, 10.0),
+            "{c:?}"
+        );
     }
 
     #[test]

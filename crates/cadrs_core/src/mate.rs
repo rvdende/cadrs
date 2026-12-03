@@ -44,6 +44,15 @@ pub enum ConnectorOrigin {
         sketch: FeatureId,
         curve: cadrs_sketch::CurveId,
     },
+    /// A closed region of a sketch (the smallest one around `seed`, a point in sketch
+    /// coordinates): the centre of its area, with the sketch's axes. Where the sketch's own
+    /// curves bound no region around the seed, the flat face in the sketch's plane around it
+    /// is the region (as Onshape offers a face's outline): that face's centre. What Onshape's
+    /// connector on a sketch region is; cadrs has no way to pick one yet, an import makes it.
+    SketchRegion {
+        sketch: FeatureId,
+        seed: cadrs_sketch::Vec2,
+    },
 }
 
 impl ConnectorOrigin {
@@ -55,7 +64,8 @@ impl ConnectorOrigin {
             ConnectorOrigin::Edge(e) => Some(FeatureId(e.edge.op())),
             ConnectorOrigin::Vertex(v) => Some(v.part.feature),
             ConnectorOrigin::SketchPoint { sketch, .. }
-            | ConnectorOrigin::SketchCurve { sketch, .. } => Some(*sketch),
+            | ConnectorOrigin::SketchCurve { sketch, .. }
+            | ConnectorOrigin::SketchRegion { sketch, .. } => Some(*sketch),
         }
     }
 
@@ -576,7 +586,71 @@ pub fn origin_frame(
                 v: frame.v,
             })
         }
+        ConnectorOrigin::SketchRegion { sketch, seed } => {
+            let sk = features
+                .iter()
+                .find(|f| f.id == *sketch)
+                .and_then(|f| f.sketch())
+                .ok_or_else(lost)?;
+            let frame = sk.plane.ok_or_else(lost)?.frame();
+            let regions = cadrs_sketch::region::regions_shared(&sk.geometry);
+            let gone = || "The mate connector's sketch region no longer exists".to_string();
+            let region = regions
+                .iter()
+                .filter(|r| r.contains(*seed))
+                .min_by(|a, b| a.area().total_cmp(&b.area()));
+            let origin = match region {
+                Some(r) => frame.to_world(r.centroid()),
+                // No region of the sketch's own there: the face in its plane around the seed.
+                None => face_in_plane_around(parts, &frame, *seed).ok_or_else(gone)?,
+            };
+            Ok(PlaneFrame {
+                origin,
+                u: frame.u,
+                v: frame.v,
+            })
+        }
     }
+}
+
+/// The centre of the flat face in `frame`'s plane (facing either way) whose outline is around
+/// `seed`, a point in the frame's coordinates.
+fn face_in_plane_around(
+    parts: &[Part],
+    frame: &PlaneFrame,
+    seed: cadrs_sketch::Vec2,
+) -> Option<Vec3> {
+    let n = unit(frame.normal());
+    let to2 = |p: &Vec3| {
+        let d = sub(*p, frame.origin);
+        (dot(d, frame.u), dot(d, frame.v))
+    };
+    for part in parts {
+        for (i, face) in part.solid.faces.iter().enumerate() {
+            let Some(pl) = face.plane else { continue };
+            if dot(unit(pl.normal()), n).abs() < 1.0 - 1e-6
+                || dot(sub(pl.origin, frame.origin), n).abs() > 1e-4
+            {
+                continue;
+            }
+            // Inside its loops, even-odd (a hole's loop takes its inside out).
+            let mut inside = false;
+            for l in &face.loops {
+                for k in 0..l.len() {
+                    let (a, b) = (to2(&l[k]), to2(&l[(k + 1) % l.len()]));
+                    if (a.1 > seed.y) != (b.1 > seed.y)
+                        && seed.x < a.0 + (seed.y - a.1) * (b.0 - a.0) / (b.1 - a.1)
+                    {
+                        inside = !inside;
+                    }
+                }
+            }
+            if inside {
+                return face.center.or_else(|| part.solid.face_point(i));
+            }
+        }
+    }
+    None
 }
 
 /// The part and display edge an edge reference is on now: by name (its faces by any of their
@@ -672,6 +746,52 @@ mod tests {
         let f = m.place(base);
         assert!(len(sub(f.u, [0.0, 1.0, 0.0])) < 1e-12);
         assert!(len(sub(f.normal(), [0.0, 0.0, 1.0])) < 1e-12);
+    }
+
+    #[test]
+    fn a_connector_on_a_sketch_region_is_at_its_centre() {
+        use cadrs_sketch::{PlaneRef, SketchOp, Vec2};
+        let mut sk = crate::document::SketchFeature::new(Some(PlaneRef::Top));
+        SketchOp::AddPolyline {
+            points: [(10.0, 0.0), (30.0, 0.0), (30.0, 10.0), (10.0, 10.0)]
+                .map(|(x, y)| Vec2::new(x, y))
+                .to_vec(),
+            closed: true,
+            construction: false,
+            label: "Add line",
+        }
+        .apply(&mut sk.geometry)
+        .unwrap();
+        let id = FeatureId(uuid::Uuid::from_u128(1));
+        let features = [Feature::new(
+            id,
+            "Sketch 1",
+            crate::document::FeatureKind::Sketch(sk),
+        )];
+        let top = PlaneRef::Top.frame();
+        let at = |seed: (f64, f64)| {
+            origin_frame(
+                &ConnectorOrigin::SketchRegion {
+                    sketch: id,
+                    seed: Vec2::new(seed.0, seed.1),
+                },
+                &features,
+                &[],
+            )
+        };
+        // Anywhere inside: the rectangle's centre, with the sketch's axes.
+        let f = at((11.0, 9.0)).unwrap();
+        assert!(len(sub(f.origin, top.to_world(Vec2::new(20.0, 5.0)))) < 1e-9);
+        assert!(len(sub(f.u, top.u)) < 1e-12 && len(sub(f.v, top.v)) < 1e-12);
+        // Outside every region, with no face there either: gone, not guessed.
+        assert!(at((50.0, 50.0)).is_err());
+        // Saved and read back as it was.
+        let o = ConnectorOrigin::SketchRegion {
+            sketch: id,
+            seed: Vec2::new(11.0, 9.0),
+        };
+        let back: ConnectorOrigin = ron::from_str(&ron::to_string(&o).unwrap()).unwrap();
+        assert_eq!(back, o);
     }
 
     #[test]
