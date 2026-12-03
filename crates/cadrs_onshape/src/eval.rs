@@ -1140,6 +1140,48 @@ impl Model<'_> {
                 }
                 v
             }
+            // A shell's inner face, by the sketch line whose sweep it is offset from. cadrs
+            // names it as another piece of the face it came from: the piece (in a parallel
+            // plane) that isn't the one through the line.
+            "OFFSET_FACE" if entity_type == "FACE" => {
+                let originals: Vec<Value> = q
+                    .get("disambiguationData")
+                    .map(Value::items)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|d| {
+                        d.get("disambiguationType").and_then(Value::as_str)
+                            == Some("ORIGINAL_DEPENDENCY")
+                    })
+                    .flat_map(|d| d.get("originals").map(Value::items).unwrap_or_default())
+                    .cloned()
+                    .collect();
+                let outer = self.swept_by_geometry(&originals);
+                let mut inner = Vec::new();
+                for o in &outer {
+                    let Ent::Face(p, i) = *o else { continue };
+                    let faces = &self.parts[p].solid.faces;
+                    let (base, Some(pl)) = (faces[i].name.base(), faces[i].plane) else {
+                        continue;
+                    };
+                    let n = pl.normal();
+                    for (k, f) in faces.iter().enumerate() {
+                        let e = Ent::Face(p, k);
+                        let parallel = f.plane.is_some_and(|x| {
+                            let m = x.normal();
+                            (n[0] * m[0] + n[1] * m[1] + n[2] * m[2]).abs() > 1.0 - 1e-6
+                        });
+                        if f.name.base() == base
+                            && parallel
+                            && !outer.contains(&e)
+                            && !inner.contains(&e)
+                        {
+                            inner.push(e);
+                        }
+                    }
+                }
+                return inner;
+            }
             _ => {
                 let Some(op) = q.get("operationId").and_then(Value::as_str) else {
                     return Vec::new();
