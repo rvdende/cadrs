@@ -424,6 +424,14 @@ pub struct SketchIds {
     pub points: Vec<EntityId>,
     pub dimensions: Vec<EntityId>,
     pub constraints: Vec<EntityId>,
+    /// Ids left out of the lists above to keep the reply short (an edit that made thousands,
+    /// a big pattern): get_feature lists them all.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub omitted: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// A closed region of a sketch, with a point inside it to pass to extrude.

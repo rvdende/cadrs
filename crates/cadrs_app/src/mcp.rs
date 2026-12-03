@@ -2249,12 +2249,34 @@ fn sketch_ids(s: &Sketch) -> tools::SketchIds {
         points: s.points.keys().map(entity_id).collect(),
         dimensions: s.dimensions.keys().map(entity_id).collect(),
         constraints: s.constraints.keys().map(entity_id).collect(),
+        omitted: 0,
     }
+}
+
+/// At most this many ids of each kind in an edit's reply (a 50 × 50 pattern's were 100 000
+/// characters, more than a client takes).
+const MAX_IDS: usize = 20;
+
+/// `ids` with each list cut to [`MAX_IDS`], the rest counted.
+fn short_ids(mut ids: tools::SketchIds) -> tools::SketchIds {
+    for l in [
+        &mut ids.curves,
+        &mut ids.points,
+        &mut ids.dimensions,
+        &mut ids.constraints,
+    ] {
+        if l.len() > MAX_IDS {
+            ids.omitted += l.len() - MAX_IDS;
+            l.truncate(MAX_IDS);
+        }
+    }
+    ids
 }
 
 /// The ids in `now` that `was` lacks.
 fn new_ids(now: &tools::SketchIds, was: &tools::SketchIds) -> tools::SketchIds {
     let only = |a: &[tools::EntityId], b: &[tools::EntityId]| {
+        let b: std::collections::HashSet<_> = b.iter().collect();
         a.iter()
             .copied()
             .filter(|id| !b.contains(id))
@@ -2265,6 +2287,7 @@ fn new_ids(now: &tools::SketchIds, was: &tools::SketchIds) -> tools::SketchIds {
         points: only(&now.points, &was.points),
         dimensions: only(&now.dimensions, &was.dimensions),
         constraints: only(&now.constraints, &was.constraints),
+        omitted: 0,
     }
 }
 
@@ -2326,8 +2349,8 @@ fn edit_sketch(world: &mut World, p: &tools::EditSketch) -> Result<tools::Sketch
         .collect();
     Ok(tools::SketchEdited {
         sketch: p.sketch.clone(),
-        created: new_ids(&after, &before),
-        removed: new_ids(&before, &after),
+        created: short_ids(new_ids(&after, &before)),
+        removed: short_ids(new_ids(&before, &after)),
         regions: typed_regions(g),
         fully_constrained: analysis.fully_constrained(),
         has_conflicts: analysis.has_conflicts(),
