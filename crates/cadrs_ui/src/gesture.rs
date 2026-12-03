@@ -700,7 +700,7 @@ fn touches(
     let touching = touching.bypass_change_detection();
     let now = time.elapsed_secs();
     let mut out = Vec::new();
-    let mut events: Vec<TouchInput> = touching.waiting.drain(..).collect();
+    let mut events = std::mem::take(&mut touching.waiting);
     events.extend(inputs.read().cloned());
     let mut events = events.into_iter();
     for ev in events.by_ref() {

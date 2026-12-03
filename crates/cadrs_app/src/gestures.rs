@@ -93,7 +93,7 @@ fn window_modifiers(
 
 /// What one finger dragged does where it landed (the module's notes). Worked out while a
 /// finger is down and has done nothing yet: the pointer is where it landed.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn swipe_role(
     touching: Res<Touching>,
     hover: Res<HoverMap>,

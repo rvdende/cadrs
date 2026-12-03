@@ -360,6 +360,7 @@ pub enum DimEditButton {
 /// [`crate::dialog_fields::step_number_text`]) and offers it as a [`DimEditPreview`]; an
 /// expression isn't stepped, but for the formula of constants the editor opened on, whose value
 /// is ([`DimEditWheelFrom`]).
+#[allow(clippy::too_many_arguments)]
 fn on_wheel(
     mut ev: On<PointerScroll>,
     q_box: Query<(), With<DimEditBox>>,
