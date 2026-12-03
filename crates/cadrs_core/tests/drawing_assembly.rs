@@ -825,4 +825,18 @@ fn assembly_views_show_exploded_views_and_named_positions() {
     let (a1, r1, x1) = hashes(&da::live_source(&doc, ua::ASSEMBLY).unwrap());
     assert_eq!((a1, r1), (a0, r0));
     assert_ne!(x1, x0);
+    // The assembly moved into the named position: what the position's views show is the
+    // same, though the assembly as assembled changed.
+    h.execute(
+        &mut doc,
+        &cadrs_core::assembly::commands::MoveInstances {
+            element: ua::ASSEMBLY,
+            poses: vec![(ua::CENTRE_BLOCK, raised)],
+            label: "Raise".into(),
+        },
+    )
+    .unwrap();
+    let (a2, r2, _) = hashes(&da::live_source(&doc, ua::ASSEMBLY).unwrap());
+    assert_ne!(a2, a1);
+    assert_eq!(r2, r1);
 }

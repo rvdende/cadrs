@@ -39,6 +39,10 @@ impl Plugin for DimPalettePlugin {
         )
         .add_systems(
             Update,
+            track_model_field.run_if(in_state(AppState::Document)),
+        )
+        .add_systems(
+            Update,
             preview_callout
                 .before(super::annotations::AnnotationDrawSet)
                 .run_if(in_state(AppState::Document)),
@@ -616,6 +620,62 @@ fn model_faces(d: &cadrs_drawing::annotation::Dimension) -> Vec<cadrs_kernel::na
     out
 }
 
+/// Whether the Model value field was typed in since it last showed the model's size (the
+/// text it showed then, `baseline`): Enter on it untouched changes nothing, while its rounded
+/// size typed anew sets the part to exactly that.
+#[derive(Component, Debug, Clone)]
+struct ModelFieldEdit {
+    baseline: String,
+    edited: bool,
+}
+
+/// Notes an edit of the Model value field ([`ModelFieldEdit`]).
+fn track_model_field(
+    q: Query<
+        (
+            Entity,
+            &Name,
+            &bevy::text::EditableText,
+            Option<&ModelFieldEdit>,
+        ),
+        Changed<bevy::text::EditableText>,
+    >,
+    mut commands: Commands,
+) {
+    for (e, name, text, edit) in &q {
+        if name.as_str() != "dim-palette-model-field" {
+            continue;
+        }
+        let text = text.value().to_string();
+        let edit = match edit {
+            None => ModelFieldEdit {
+                baseline: text,
+                edited: false,
+            },
+            Some(m) if m.edited || m.baseline == text => continue,
+            Some(m) => ModelFieldEdit {
+                baseline: m.baseline.clone(),
+                edited: true,
+            },
+        };
+        commands.entity(e).insert(edit);
+    }
+}
+
+/// The Model value field's state: whether it was typed in; it shows `text` from now on.
+fn take_model_field_edit(world: &mut World, text: &str) -> bool {
+    let mut q = world.query::<(&Name, &mut ModelFieldEdit)>();
+    let mut edited = false;
+    for (name, mut m) in q.iter_mut(world) {
+        if name.as_str() == "dim-palette-model-field" {
+            edited = m.edited;
+            m.edited = false;
+            m.baseline = text.to_string();
+        }
+    }
+    edited
+}
+
 /// Palette → Model value (driving dimensions): the selected dimension's size typed in the
 /// drawing's units; the sketch dimension or extrude depth that makes it is set to match
 /// (`cadrs_core::drawing_drive`, one undo step in the Part Studio) and the drawing updates.
@@ -624,17 +684,26 @@ fn drive_model(world: &mut World, text: &str) {
     let Some((view, a)) = selected_dimension(world) else {
         return;
     };
+    let edited = take_model_field_edit(world, text);
     // Nothing changed (refused, or the size it already has): the field shows the model's
     // size again, not what was typed.
-    if !drive_model_to(world, view, &a, text)
+    if !drive_model_to(world, view, &a, text, edited)
         && let Some(v) = model_value(world, view, &a)
     {
+        take_model_field_edit(world, &v);
         cadrs_ui::input::set_field_text(world, "dim-palette-model-field", &v);
     }
 }
 
 /// Changes the part so dimension `a` of `view` measures `text`; whether it did.
-fn drive_model_to(world: &mut World, view: ViewId, a: &Annotation, text: &str) -> bool {
+/// `edited`: the field was typed in (else Enter on the size it shows changes nothing).
+fn drive_model_to(
+    world: &mut World,
+    view: ViewId,
+    a: &Annotation,
+    text: &str,
+    edited: bool,
+) -> bool {
     use cadrs_core::drawing_drive::{self as drive, Lookup, Measured};
     let AnnotationKind::Dimension(dim) = &a.kind else {
         return false;
@@ -696,7 +765,7 @@ fn drive_model_to(world: &mut World, view: ViewId, a: &Annotation, text: &str) -
         let typed = parse(text);
         // The field left as it shows the size (rounded to the drawing's precision): Enter
         // changes nothing. Typed anew, a rounded size is that size exactly.
-        let shown = text.trim() == value_text(m.value, m.kind, &d.style).trim();
+        let shown = !edited && text.trim() == value_text(m.value, m.kind, &d.style).trim();
         let element = cadrs_core::ElementId(v.reference.element);
         let lookup = drive::find(&doc.doc, element, &model_faces(dim), kind, m.value);
         Some((lookup, typed, shown, m.value, kind, d.style.clone()))

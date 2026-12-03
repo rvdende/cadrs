@@ -304,12 +304,23 @@ pub fn source_of(
     ModelSource {
         element: element.0,
         snapshot: state.to_snapshot(),
-        // Each exploded view's and named position's own hash, which only the views showing it
-        // take in (`ModelSource::view_hash`): changing one leaves the others' views current.
+        // Each exploded view's and named position's hash: the assembly as it shows it, which
+        // only the views showing it take (`ModelSource::view_hash`). Changing one leaves the
+        // others' views current, and so does moving the assembly into a named position.
         parts: std::iter::once(cadrs_drawing::PartHash { part: None, hash })
-            .chain(state.arrangements.iter().map(|a| cadrs_drawing::PartHash {
-                part: Some(cadrs_drawing::ModelSource::arrangement_key(a.id)),
-                hash: cadrs_kernel::naming::stable_hash(format!("{a:?}").as_bytes()),
+            .chain(state.arrangements.iter().map(|a| {
+                let arrangement = if a.exploded {
+                    cadrs_drawing::view::Arrangement::Exploded(a.id)
+                } else {
+                    cadrs_drawing::view::Arrangement::Position(a.id)
+                };
+                // (Its occurrences' origins too, where it puts them.)
+                let shown = state.arranged(Some(arrangement));
+                let shown_info = assembly_info(doc, &shown, builds);
+                cadrs_drawing::PartHash {
+                    part: Some(cadrs_drawing::ModelSource::arrangement_key(a.id)),
+                    hash: assembly_hash(doc, element, &shown, &shown_info, builds),
+                }
             }))
             .collect(),
         assembly: Some(info),

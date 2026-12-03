@@ -2929,6 +2929,14 @@ fn scenario_drawing_drive_undo() {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_drawing_drive_rounded() {
+    // The Model value field on an inch drawing: Enter on it untouched changes nothing, its
+    // rounded size typed anew sets the part to exactly that.
+    run_scenario("drawing_drive_rounded");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_drawing_cut_list() {
     // #318: Insert cut list places the frame's cut list table on the sheet, one undo step.
     run_scenario("drawing_cut_list");

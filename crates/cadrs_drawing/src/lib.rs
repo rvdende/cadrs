@@ -133,20 +133,16 @@ impl ModelSource {
         (id, u32::MAX)
     }
 
-    /// The dependency hash of what view `v` shows in this state: its part's, and for an
-    /// assembly view of an exploded view or named position, that one's too (a view as
-    /// assembled has its part's alone, as before arrangements were drawn).
+    /// The dependency hash of what view `v` shows in this state: its part's, or for an
+    /// assembly view of an exploded view or named position, the assembly as that arranges it
+    /// (as assembled once it is gone).
     pub fn view_hash(&self, v: &View) -> Option<u64> {
         let h = self.hash_of(v.reference.part)?;
-        Some(match v.arrangement {
-            None => h,
-            Some(a) => {
-                let a = self
-                    .hash_of(Some(Self::arrangement_key(a.id())))
-                    .unwrap_or(0);
-                h.rotate_left(29) ^ a.wrapping_mul(0x9E37_79B9_7F4A_7C15)
-            }
-        })
+        Some(
+            v.arrangement
+                .and_then(|a| self.hash_of(Some(Self::arrangement_key(a.id()))))
+                .unwrap_or(h),
+        )
     }
 }
 
