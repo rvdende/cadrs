@@ -621,14 +621,52 @@ pub(crate) fn describe_assembly(d: &ActiveDocument, element: ElementId) -> Resul
     Ok(json!({ "assembly": e.name, "instances": instances, "mates": mates }))
 }
 
-/// Inserts a whole Part Studio (one rigid instance) or one of its parts into an assembly, as the
-/// Insert dialog does.
+/// Inserts a whole Part Studio (one rigid instance), one of its parts, or another Assembly into
+/// an assembly, as the Insert dialog does; or one on each point of a sketch, as one undo step.
 fn insert_instance(world: &mut World, p: &tools::InsertInstance) -> Result<Value, String> {
-    use cadrs_core::assembly::{
-        Instance, InstanceId, InstanceSource, Pose, commands::InsertInstance,
-    };
+    use cadrs_core::assembly::{Instance, InstanceId, InstanceSource};
     let element = assembly(doc(world)?, p.assembly.as_deref())?;
-    let tab = part_studio(doc(world)?, Some(&p.part_studio))?;
+    let places = places(world, p)?;
+    let many = p.on_sketch_points.is_some();
+    let (tab, is_assembly) = {
+        let d = doc(world)?;
+        let e = d
+            .doc
+            .elements
+            .iter()
+            .find(|e| e.name == p.part_studio)
+            .ok_or_else(|| format!("no tab named {:?}", p.part_studio))?;
+        match e.kind {
+            ElementKind::PartStudio { .. } => (e.id, false),
+            ElementKind::Assembly => (e.id, true),
+            _ => {
+                return Err(format!(
+                    "{:?} is a {}, not a Part Studio or an Assembly",
+                    e.name,
+                    kind_label(&e.kind)
+                ));
+            }
+        }
+    };
+    if is_assembly {
+        if p.part.is_some() || p.configuration.is_some() {
+            return Err(format!(
+                "{:?} is an Assembly: it is inserted whole, without a part or configuration",
+                p.part_studio
+            ));
+        }
+        let source = InstanceSource::Assembly { element: tab };
+        let instances = places
+            .iter()
+            .map(|&pose| {
+                let mut i = Instance::new(InstanceId::new(), source, pose);
+                i.fixed = p.fixed;
+                i
+            })
+            .collect();
+        insert_all(world, element, instances, many)?;
+        return inserted(world, element, places.len(), many);
+    }
     // (A configured Part Studio's parts are the same in every configuration: its configuration
     // is given below, its copy made by the insert.)
     let (studio, features, props) = {
@@ -642,13 +680,8 @@ fn insert_instance(world: &mut World, p: &tools::InsertInstance) -> Result<Value
         if parts.is_empty() {
             return Err(format!("{:?} has no parts", p.part_studio));
         }
-        let pose = p
-            .translation
-            .map(Pose::translation)
-            .unwrap_or(Pose::IDENTITY);
-        let id = InstanceId::new();
-        let mut instance = match &p.part {
-            None => Instance::studio(id, studio, parts.iter().map(|q| q.id).collect(), pose),
+        let source = match &p.part {
+            None => None,
             Some(name) => {
                 // #378: by the name the Parts list shows (a renamed part's), or its first name.
                 let part = parts
@@ -666,27 +699,130 @@ fn insert_instance(world: &mut World, p: &tools::InsertInstance) -> Result<Value
                             names.join(", ")
                         )
                     })?;
-                Instance::new(
-                    id,
-                    InstanceSource::Part {
-                        element: studio,
-                        part: part.id,
-                    },
-                    pose,
-                )
+                Some(InstanceSource::Part {
+                    element: studio,
+                    part: part.id,
+                })
             }
         };
-        instance.fixed = p.fixed;
-        if let Some(map) = &p.configuration {
-            instance.configuration = Some(crate::mcp_config::instance_configuration(
+        let configuration = match &p.configuration {
+            Some(map) => Some(crate::mcp_config::instance_configuration(
                 world, studio, map,
-            )?);
-        }
-        doc_mut(world)?
-            .execute(&InsertInstance { element, instance })
-            .map_err(|e| e.to_string())?;
-        describe_assembly(doc(world)?, element)
+            )?),
+            None => None,
+        };
+        let instances = places
+            .iter()
+            .map(|&pose| {
+                let id = InstanceId::new();
+                let mut i = match source {
+                    None => {
+                        Instance::studio(id, studio, parts.iter().map(|q| q.id).collect(), pose)
+                    }
+                    Some(s) => Instance::new(id, s, pose),
+                };
+                i.fixed = p.fixed;
+                i.configuration = configuration.clone();
+                i
+            })
+            .collect();
+        insert_all(world, element, instances, many)?;
+        inserted(world, element, places.len(), many)
     })
+}
+
+/// Where an insert's instances go: at `translation`, or on each point of a sketch that no
+/// curve uses (its origin on the point, turned to the sketch plane).
+fn places(
+    world: &World,
+    p: &tools::InsertInstance,
+) -> Result<Vec<cadrs_core::assembly::Pose>, String> {
+    use cadrs_core::assembly::Pose;
+    let Some(at) = &p.on_sketch_points else {
+        return Ok(vec![
+            p.translation
+                .map(Pose::translation)
+                .unwrap_or(Pose::IDENTITY),
+        ]);
+    };
+    if p.translation.is_some() {
+        return Err("give translation or on_sketch_points, not both".into());
+    }
+    let d = doc(world)?;
+    let studio = part_studio(d, Some(&at.part_studio))?;
+    let el = d.doc.element(studio).ok_or("the Part Studio is gone")?;
+    let sketch = el
+        .features()
+        .iter()
+        .find(|f| f.name == at.sketch)
+        .and_then(|f| f.sketch())
+        .ok_or_else(|| format!("no sketch named {:?} in {:?}", at.sketch, at.part_studio))?;
+    let frame = sketch
+        .plane
+        .ok_or_else(|| format!("{:?} has no plane", at.sketch))?
+        .frame();
+    let g = &sketch.geometry;
+    let used: std::collections::HashSet<_> = g
+        .curves
+        .iter()
+        .flat_map(|(k, c)| g.kind_points(k, &c.kind))
+        .collect();
+    let (u, v, n) = (frame.u, frame.v, frame.normal());
+    let rotation = [[u[0], v[0], n[0]], [u[1], v[1], n[1]], [u[2], v[2], n[2]]];
+    let poses: Vec<Pose> = g
+        .points
+        .iter()
+        .filter(|(id, _)| !used.contains(id) && !g.hollow_point(*id))
+        .map(|(_, pt)| Pose {
+            rotation,
+            translation: frame.to_world(pt.pos),
+        })
+        .collect();
+    if poses.is_empty() {
+        return Err(format!(
+            "{:?} has no points of its own (points that no curve uses)",
+            at.sketch
+        ));
+    }
+    Ok(poses)
+}
+
+/// Inserts the instances as one undo step.
+fn insert_all(
+    world: &mut World,
+    element: ElementId,
+    instances: Vec<cadrs_core::assembly::Instance>,
+    grid: bool,
+) -> Result<(), String> {
+    use cadrs_core::assembly::commands::InsertInstance;
+    let mut inserts: Vec<InsertInstance> = instances
+        .into_iter()
+        .map(|instance| InsertInstance { element, instance })
+        .collect();
+    let result = if inserts.len() == 1 && !grid {
+        doc_mut(world)?.execute(&inserts.pop().expect("one"))
+    } else {
+        doc_mut(world)?.execute(&cadrs_core::command::Batch {
+            label: "Insert instances".into(),
+            scope: cadrs_core::Scope::Element(element),
+            commands: inserts
+                .into_iter()
+                .map(|c| Box::new(c) as Box<dyn cadrs_core::Command>)
+                .collect(),
+        })
+    };
+    result.map_err(|e| e.to_string())
+}
+
+/// The answer to an insert: the assembly, or for a grid how many went in.
+fn inserted(world: &World, element: ElementId, n: usize, grid: bool) -> Result<Value, String> {
+    let d = doc(world)?;
+    if !grid {
+        return describe_assembly(d, element);
+    }
+    let e = d.doc.element(element).ok_or("the assembly is gone")?;
+    let total = e.assembly_model().map_or(0, |a| a.instances.len());
+    Ok(json!({ "assembly": e.name, "inserted": n, "instances": total }))
 }
 
 /// The source solids the mates of `flat` need for their connectors: none when every connector

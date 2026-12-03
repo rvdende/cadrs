@@ -677,22 +677,28 @@ pub struct AssemblyName {
     pub assembly: Option<String>,
 }
 
-/// Inserts a Part Studio, or one of its parts, into an assembly.
+/// Inserts a Part Studio, one of its parts, or another Assembly into an assembly.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct InsertInstance {
     /// The Assembly tab's name; omitted: the active tab.
     #[serde(default)]
     pub assembly: Option<String>,
-    /// The Part Studio tab to insert from.
+    /// The tab to insert from: a Part Studio, or another Assembly (a subassembly instance).
     pub part_studio: String,
     /// One part of it, by name ("Part 1"); omitted: the whole Part Studio as one rigid
-    /// instance (all its parts, moving as one).
+    /// instance (all its parts, moving as one). Not for an Assembly.
     #[serde(default)]
     pub part: Option<String>,
     /// Where the instance's origin goes in the assembly, [x, y, z] in mm; omitted: the
     /// assembly's origin, so the parts sit where they are in their Part Studio.
     #[serde(default)]
     pub translation: Option<[f64; 3]>,
+    /// Insert one instance on each point of a sketch instead of one at `translation` (a sketch
+    /// of points, patterned in the sketch for a grid or a ring): its origin on the point, its
+    /// X, Y and Z along the sketch plane's. All of them are one undo step, and the answer is
+    /// how many were inserted rather than the whole assembly.
+    #[serde(default)]
+    pub on_sketch_points: Option<SketchPoints>,
     /// Fix the instance in place (the solver keeps it put, as ground); default false.
     #[serde(default)]
     pub fixed: bool,
@@ -701,6 +707,15 @@ pub struct InsertInstance {
     /// not given take the Part Studio's active values. Omitted: the active configuration.
     #[serde(default)]
     pub configuration: Option<BTreeMap<String, serde_json::Value>>,
+}
+
+/// The points of a sketch, as places to insert instances on.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SketchPoints {
+    /// The Part Studio the sketch is in; its coordinates are taken as the assembly's.
+    pub part_studio: String,
+    /// The sketch's name ("Sketch 1"). Its points that no curve uses are the places.
+    pub sketch: String,
 }
 
 /// A Part Studio's configuration.
