@@ -37,7 +37,6 @@ impl Plugin for ViewMenuPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(on_view_menu_action)
             .add_observer(on_sketch_check)
-            .add_observer(on_scale_change)
             .add_systems(
                 Update,
                 filter_sketch_list.run_if(in_state(AppState::Document)),
@@ -533,8 +532,13 @@ fn zoom_to_view(w: &mut World, id: ViewId) {
 #[derive(Component, Clone)]
 struct ViewPropsDialog {
     view: ViewId,
+    /// The scale list's first entry follows the sheet's (or the parent view's) scale (#330).
+    follow: bool,
     scales: Vec<cadrs_drawing::Scale>,
     sheets: Vec<cadrs_drawing::SheetId>,
+    /// An assembly view's arrangement choices (#267): as assembled, then its assembly's
+    /// exploded views and named positions; empty for a part's view.
+    arrangements: Vec<Option<cadrs_drawing::view::Arrangement>>,
 }
 
 /// View properties… (D2.9, D4.7, D7.3).
@@ -565,17 +569,71 @@ pub fn open_view_properties(world: &mut World, id: ViewId) {
         d.sheets.iter().map(|s| (s.id, s.name.clone())).collect();
     let scale = d.effective_scale(id).unwrap_or(v.scale);
     let list = scales(scale);
-    let scale_selected = list.iter().position(|s| *s == scale).unwrap_or(0);
+    // A view can follow its sheet's scale, or its parent's (#330); a detail and a flat pattern
+    // view always have their own.
+    let follow = v.kind != cadrs_drawing::ViewKind::Detail && !v.is_flat();
+    let follows = follow && v.scale_inherited;
+    let follow_label = match v.parent.and_then(|p| d.effective_scale(p)) {
+        Some(ps) => tr_with("drawing-view-props-scale-parent", &[("scale", &ps.label())]),
+        None => {
+            let sheet_scale = d.sheets.get(sheet_index).map(|s| s.scale).unwrap_or(scale);
+            tr_with(
+                "drawing-view-props-scale-sheet",
+                &[("scale", &sheet_scale.label())],
+            )
+        }
+    };
+    let scale_selected = if follows {
+        0
+    } else {
+        list.iter().position(|s| *s == scale).unwrap_or(0) + usize::from(follow)
+    };
+    // An assembly shown exploded or in a named position (#267).
+    let mut arrangements: Vec<(Option<cadrs_drawing::view::Arrangement>, String)> = Vec::new();
+    if let Some(asm) = doc
+        .doc
+        .element(ElementId(v.reference.element))
+        .and_then(|e| e.assembly_model())
+    {
+        use cadrs_drawing::view::Arrangement;
+        let listed: Vec<(Option<Arrangement>, String)> = asm
+            .exploded_views
+            .iter()
+            .map(|x| {
+                (
+                    Some(Arrangement::Exploded(x.id.0)),
+                    tr_with("drawing-arrangement-exploded", &[("name", &x.name)]),
+                )
+            })
+            .chain(asm.named_positions.iter().map(|p| {
+                (
+                    Some(Arrangement::Position(p.id.0)),
+                    tr_with("drawing-arrangement-position", &[("name", &p.name)]),
+                )
+            }))
+            .collect();
+        if !listed.is_empty() || v.arrangement.is_some() {
+            arrangements.push((None, tr("drawing-arrangement-assembled")));
+            arrangements.extend(listed);
+        }
+    }
+    let arrangement_selected = arrangements
+        .iter()
+        .position(|(a, _)| *a == v.arrangement)
+        .unwrap_or(0);
     let theme = world.resource::<Theme>().clone();
     let (tb, tf) = (theme.clone(), theme.clone());
     let dialog = ViewPropsDialog {
         view: id,
+        follow,
         scales: list.clone(),
         sheets: sheets.iter().map(|s| s.0).collect(),
+        arrangements: arrangements.iter().map(|(a, _)| *a).collect(),
     };
-    let inherited = v.scale_inherited && v.parent.is_some();
     let name = v.name.clone();
     let flat = v.flat.clone();
+    // A broken-out section's depth (#489).
+    let depth = v.broken_out.as_ref().map(|b| b.depth);
     let mut commands = world.commands();
     commands.spawn((
         Dialog::new("view-properties-dialog")
@@ -635,6 +693,9 @@ pub fn open_view_properties(world: &mut World, id: ViewId) {
                     ));
                 });
                 let mut sc = Select::new("view-props-scale").width(Val::Px(200.0));
+                if follow {
+                    sc = sc.option(follow_label.clone(), true);
+                }
                 for s in &list {
                     sc = sc.option(s.label(), true);
                 }
@@ -648,28 +709,43 @@ pub fn open_view_properties(world: &mut World, id: ViewId) {
                             .width(Val::Px(200.0))
                             .build(t),
                     );
-                if inherited {
-                    b.spawn((
-                        Name::new("view-props-inherited-hint"),
-                        t.text(
-                            tr("drawing-view-props-inherited"),
-                            t.font_sm,
-                            FontWeight::NORMAL,
-                            t.muted_foreground,
-                        ),
-                        Translated("drawing-view-props-inherited"),
-                        Node {
-                            margin: UiRect::left(Val::Px(lw)),
-                            ..default()
-                        },
-                    ));
-                }
                 let mut sh = Select::new("view-props-sheet").width(Val::Px(200.0));
                 for (_, n) in &sheets {
                     sh = sh.option(n.clone(), true);
                 }
                 b.spawn(form_row(t, "view-props-sheet-row", tr("drawing-sheet"), lw))
                     .with_child(sh.selected(sheet_index).build(t));
+                if !arrangements.is_empty() {
+                    let mut ar = Select::new("view-props-arrangement").width(Val::Px(200.0));
+                    for (_, label) in &arrangements {
+                        ar = ar.option(label.clone(), true);
+                    }
+                    b.spawn((
+                        form_row(
+                            t,
+                            "view-props-arrangement-row",
+                            tr("drawing-view-props-arrangement"),
+                            lw,
+                        ),
+                        Tooltip::new(tr("drawing-arrangement-tooltip")),
+                    ))
+                    .with_child(ar.selected(arrangement_selected).build(t));
+                }
+                if let Some(depth) = depth {
+                    b.spawn(form_row(
+                        t,
+                        "view-props-broken-out-depth-row",
+                        tr("drawing-view-props-broken-out-depth"),
+                        lw,
+                    ))
+                    .with_child(
+                        cadrs_ui::TextInput::new("view-props-broken-out-depth")
+                            .value(format!("{} mm", trim_number(depth)))
+                            .width(Val::Px(200.0))
+                            .select_all_on_focus()
+                            .build(t),
+                    );
+                }
                 // A flat pattern view's bend line pens (P3I.7).
                 if let Some(f) = &flat {
                     super::flat_views::properties_rows(b, t, f, lw);
@@ -708,25 +784,6 @@ pub fn open_view_properties(world: &mut World, id: ViewId) {
     world.flush();
 }
 
-/// A new scale is the view's own: the "Inherited from the parent view" hint goes.
-fn on_scale_change(
-    ev: On<cadrs_ui::SelectChange>,
-    q: Query<&Name>,
-    mut q_hint: Query<(&Name, &mut Node)>,
-) {
-    if !q
-        .get(ev.entity)
-        .is_ok_and(|n| n.as_str() == "view-props-scale")
-    {
-        return;
-    }
-    for (name, mut node) in &mut q_hint {
-        if name.as_str() == "view-props-inherited-hint" && node.display != Display::None {
-            node.display = Display::None;
-        }
-    }
-}
-
 fn select_value(world: &mut World, name: &str) -> Option<usize> {
     let mut q = world.query::<(&Name, &SelectState)>();
     q.iter(world)
@@ -745,17 +802,58 @@ fn apply_view_properties(world: &mut World) {
             .find(|(n, _)| n.as_str() == "view-props-scale-custom-field")
             .and_then(|(_, t)| cadrs_drawing::Scale::parse(t.value().to_string().as_str()))
     };
+    // The list's first entry (when offered) follows the sheet's or the parent's scale.
+    let picked = select_value(world, "view-props-scale");
+    let follow = typed.is_none() && dialog.follow && picked == Some(0);
     let scale = typed.or_else(|| {
-        select_value(world, "view-props-scale").and_then(|i| dialog.scales.get(i).copied())
+        picked.and_then(|i| {
+            dialog
+                .scales
+                .get(i.checked_sub(usize::from(dialog.follow))?)
+                .copied()
+        })
     });
+    if follow && find_view(world, dialog.view).is_some_and(|(_, v)| !v.scale_inherited) {
+        set_view(world, dialog.view, "Edit view properties", |v| {
+            v.scale_inherited = true;
+        });
+    }
+    let scale = scale.filter(|_| !follow);
     let sheet = select_value(world, "view-props-sheet").and_then(|i| dialog.sheets.get(i).copied());
     if let (Some(s), Some(doc)) = (scale, world.get_resource::<ActiveDocument>())
         && let Some((_, d)) = active_drawing(doc)
-        && d.effective_scale(dialog.view) != Some(s)
+        && (d.effective_scale(dialog.view) != Some(s)
+            || d.view(dialog.view).is_some_and(|(_, v)| v.scale_inherited))
     {
         set_view(world, dialog.view, "Edit view properties", |v| {
             v.scale = s;
             v.scale_inherited = false;
+        });
+    }
+    let depth = {
+        let mut q = world.query::<(&Name, &bevy::text::EditableText)>();
+        q.iter(world)
+            .find(|(n, _)| n.as_str() == "view-props-broken-out-depth-field")
+            .and_then(|(_, t)| super::view_kind_tools::parse_mm(t.value().as_ref()))
+    };
+    if let (Some(depth), Some((_, v))) = (depth, find_view(world, dialog.view))
+        && v.broken_out
+            .as_ref()
+            .is_some_and(|b| (b.depth - depth).abs() > 1e-9)
+    {
+        set_view(world, dialog.view, "Edit broken-out depth", |v| {
+            if let Some(b) = &mut v.broken_out {
+                b.depth = depth;
+            }
+        });
+    }
+    // An assembly view's arrangement (#267).
+    if let Some(a) = select_value(world, "view-props-arrangement")
+        .and_then(|i| dialog.arrangements.get(i).copied())
+        && find_view(world, dialog.view).is_some_and(|(_, v)| v.arrangement != a)
+    {
+        set_view(world, dialog.view, "Edit view arrangement", |v| {
+            v.arrangement = a;
         });
     }
     super::flat_views::apply_properties(world, dialog.view);
@@ -1082,4 +1180,11 @@ fn apply_show_sketches(world: &mut World) {
         });
     }
     world.trigger(DialogClose { entity });
+}
+
+/// A length as a field shows it: up to three decimals, without trailing zeros.
+fn trim_number(v: f64) -> String {
+    let s = format!("{v:.3}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" { "0".into() } else { s.into() }
 }

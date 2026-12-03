@@ -69,6 +69,21 @@ pub struct AssemblyState {
     pub occurrences: Vec<OccState>,
     /// The Part Studios the occurrences come from, each once.
     pub studios: Vec<(ElementId, StudioState)>,
+    /// The assembly's exploded views (fully exploded) and named positions, as where they put
+    /// each occurrence (#267): what a view with an [`cadrs_drawing::view::Arrangement`] shows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arrangements: Vec<Arranged>,
+}
+
+/// An exploded view or named position of an assembly as a drawing keeps it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Arranged {
+    /// The exploded view's or named position's id.
+    pub id: uuid::Uuid,
+    pub name: String,
+    pub exploded: bool,
+    /// The occurrences it moves, and where to.
+    pub poses: Vec<(InstanceId, Pose)>,
 }
 
 impl AssemblyState {
@@ -91,7 +106,58 @@ impl AssemblyState {
                 index: o.index,
             });
         }
+        // Each exploded view (as far as it goes) and named position: the top-level instances
+        // placed as it places them, and where that puts every occurrence.
+        let before: HashMap<InstanceId, Pose> =
+            out.occurrences.iter().map(|o| (o.id, o.pose)).collect();
+        let moved = |top: Vec<(InstanceId, Pose)>| -> Vec<(InstanceId, Pose)> {
+            let mut a = asm.clone();
+            for (id, pose) in &top {
+                if let Some(i) = a.instance_mut(*id) {
+                    i.pose = *pose;
+                }
+            }
+            crate::assembly::structure::occurrences(doc, &a)
+                .into_iter()
+                .filter(|o| before.get(&o.id).is_some_and(|p| *p != o.pose))
+                .map(|o| (o.id, o.pose))
+                .collect()
+        };
+        for v in &asm.exploded_views {
+            out.arrangements.push(Arranged {
+                id: v.id.0,
+                name: v.name.clone(),
+                exploded: true,
+                poses: moved(crate::assembly::explode::exploded_poses(asm, v, 1.0)),
+            });
+        }
+        for p in &asm.named_positions {
+            out.arrangements.push(Arranged {
+                id: p.id.0,
+                name: p.name.clone(),
+                exploded: false,
+                poses: moved(p.poses.clone()),
+            });
+        }
         Some(out)
+    }
+
+    /// The state as view arrangement `a` shows it: its occurrences where the exploded view or
+    /// named position puts them (as assembled without one, or when it is gone).
+    pub fn arranged(
+        &self,
+        a: Option<cadrs_drawing::view::Arrangement>,
+    ) -> std::borrow::Cow<'_, Self> {
+        let Some(arr) = a.and_then(|a| self.arrangements.iter().find(|x| x.id == a.id())) else {
+            return std::borrow::Cow::Borrowed(self);
+        };
+        let mut out = self.clone();
+        for o in &mut out.occurrences {
+            if let Some((_, p)) = arr.poses.iter().find(|(id, _)| *id == o.id) {
+                o.pose = *p;
+            }
+        }
+        std::borrow::Cow::Owned(out)
     }
 
     pub fn to_snapshot(&self) -> String {
@@ -217,6 +283,8 @@ pub fn assembly_hash(
         }
     }
     bytes.extend_from_slice(format!("{info:?}").as_bytes());
+    // An exploded view or named position changed moves the views that show it.
+    bytes.extend_from_slice(format!("{:?}", state.arrangements).as_bytes());
     if let Some(a) = doc.element(element).and_then(|e| e.assembly_model()) {
         // Its Items are rows of the BOM with no geometry: nothing else here sees them.
         bytes.extend_from_slice(format!("{:?}{:?}{:?}", a.bom, a.properties, a.items).as_bytes());
@@ -280,6 +348,10 @@ pub fn view_request(v: &cadrs_drawing::View) -> crate::views::ViewRequest {
 
 /// Starts projecting assembly view `v` from `state` on the worker thread.
 pub fn request(state: AssemblyState, v: &cadrs_drawing::View) -> crate::views::PendingView {
+    let state = match state.arranged(v.arrangement) {
+        std::borrow::Cow::Owned(s) => s,
+        std::borrow::Cow::Borrowed(_) => state,
+    };
     crate::views::request_assembly(state, view_request(v))
 }
 

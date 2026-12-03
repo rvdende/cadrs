@@ -55,6 +55,8 @@ struct PaletteRoot {
     view: ViewId,
     id: AnnotationId,
     format: DimFormat,
+    /// The value the model gives it (drawing units), when the model can be changed from it.
+    model: Option<String>,
     open: bool,
     at: Vec2,
 }
@@ -107,6 +109,7 @@ fn sync_palette(world: &mut World) {
                 view: v,
                 id: a.id,
                 format: dim_format(&a)?.clone(),
+                model: model_value(world, v, &a),
                 open: world.resource::<AnnotationUi>().palette_open,
                 at: at.round(),
             })
@@ -202,7 +205,7 @@ fn sync_palette(world: &mut World) {
                 ),
             ));
             if w.open {
-                palette_panel(r, &theme, &w.format, value_kind, &style);
+                palette_panel(r, &theme, &w.format, w.model.as_deref(), value_kind, &style);
             }
         });
     world.flush();
@@ -244,6 +247,7 @@ fn palette_panel(
     r: &mut ChildSpawnerCommands,
     t: &Theme,
     f: &DimFormat,
+    model: Option<&str>,
     kind: ValueKind,
     style: &cadrs_drawing::DrawingStyle,
 ) {
@@ -307,6 +311,21 @@ fn palette_panel(
             ),
             Translated("drawing-tool-dimension"),
         ));
+        // Driving dimensions: the model's size, typed here, changes the part.
+        if let Some(model) = model {
+            let e = row(
+                p,
+                "dim-palette-model",
+                tr("drawing-dim-model-value").as_str(),
+            );
+            p.commands().entity(e).with_child((
+                TextInput::new("dim-palette-model")
+                    .value(model.to_string())
+                    .width(Val::Px(150.0))
+                    .build(t),
+                cadrs_ui::Tooltip::new(tr("drawing-dim-model-value-tip")),
+            ));
+        }
         let e = row(p, "dim-palette-prefix", tr("drawing-dim-prefix").as_str());
         p.commands().entity(e).with_child(
             TextInput::new("dim-palette-prefix")
@@ -556,6 +575,170 @@ fn set_format(
     }
 }
 
+/// The measured value of dimension `a` of view `view` as the palette's Model value field
+/// shows it, when typing a new one can change the model: a dimension measured from model
+/// edges in a view of a Part Studio (not a flat pattern).
+fn model_value(world: &World, view: ViewId, a: &Annotation) -> Option<String> {
+    let AnnotationKind::Dimension(dim) = &a.kind else {
+        return None;
+    };
+    let doc = world.get_resource::<ActiveDocument>()?;
+    let (_, d) = active_drawing(doc)?;
+    let (_, v) = d.view(view)?;
+    let studio = doc
+        .doc
+        .element(cadrs_core::ElementId(v.reference.element))?;
+    if v.is_flat() || !matches!(studio.kind, cadrs_core::ElementKind::PartStudio { .. }) {
+        return None;
+    }
+    let g = world.resource::<ViewCache>().geometry(v)?;
+    let m = cadrs_drawing::annotation::measure(v, &*g, dim)?;
+    (m.from_model && !model_faces(dim).is_empty()).then(|| value_text(m.value, m.kind, &d.style))
+}
+
+/// The model faces a dimension's edges lie between.
+fn model_faces(d: &cadrs_drawing::annotation::Dimension) -> Vec<cadrs_kernel::naming::FaceName> {
+    use cadrs_drawing::annotation::DimKind;
+    let edges: Vec<&cadrs_drawing::annotation::EdgeRef> = match &d.kind {
+        DimKind::Diameter(e) | DimKind::Radius(e) => vec![e],
+        DimKind::Distance { a, b, .. } => vec![a.edge(), b.edge()],
+        DimKind::Angle { a, b } => vec![a, b],
+    };
+    let mut out = Vec::new();
+    for e in edges {
+        if let Some(n) = &e.edge {
+            out.extend(n.faces);
+        }
+        out.extend(e.face);
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Palette → Model value (driving dimensions): the selected dimension's size typed in the
+/// drawing's units; the sketch dimension or extrude depth that makes it is set to match
+/// (`cadrs_core::drawing_drive`, one undo step in the Part Studio) and the drawing updates.
+/// When the model can't be changed from it, a toast says why.
+fn drive_model(world: &mut World, text: &str) {
+    use cadrs_core::drawing_drive::{self as drive, Lookup, Measured};
+    let Some((view, a)) = selected_dimension(world) else {
+        return;
+    };
+    let AnnotationKind::Dimension(dim) = &a.kind else {
+        return;
+    };
+    let toast = |world: &mut World, text: String| {
+        let theme = world.resource::<Theme>().clone();
+        let mut commands = world.commands();
+        cadrs_ui::show_toast(&mut commands, &theme, text);
+        world.flush();
+    };
+    let found = (|| {
+        let doc = world.get_resource::<ActiveDocument>()?;
+        let (_, d) = active_drawing(doc)?;
+        let (_, v) = d.view(view)?;
+        let g = world.resource::<ViewCache>().geometry(v)?;
+        let m = cadrs_drawing::annotation::measure(v, &*g, dim)?;
+        let kind = match m.kind {
+            ValueKind::Diameter => Measured::Diameter,
+            ValueKind::Radius => Measured::Radius,
+            ValueKind::Angle => Measured::Angle,
+            ValueKind::Length => Measured::Length,
+        };
+        let typed = if kind == Measured::Angle {
+            text.trim().trim_end_matches('°').trim().parse::<f64>().ok()
+        } else {
+            let t = text.trim();
+            // A bare number is in the drawing's units; one with a unit is that unit.
+            match t.parse::<f64>() {
+                Ok(n) => Some(n * d.style.units.mm()),
+                Err(_) => super::view_kind_tools::parse_mm(t),
+            }
+        }?;
+        let element = cadrs_core::ElementId(v.reference.element);
+        let lookup = drive::find(&doc.doc, element, &model_faces(dim), kind, m.value);
+        Some((lookup, typed, m.value, kind, d.style.clone()))
+    })();
+    let Some((lookup, typed, measured, kind, style)) = found else {
+        toast(world, tr("drawing-dim-model-invalid"));
+        return;
+    };
+    let positive = typed > 0.0 || (kind == Measured::Angle && typed != 0.0);
+    if !positive || !typed.is_finite() {
+        toast(world, tr("drawing-dim-model-invalid"));
+        return;
+    }
+    if (typed - measured).abs() < 1e-9 {
+        return;
+    }
+    let (driver, name) = match lookup {
+        Lookup::Found(d, feature) => {
+            let key = match d {
+                drive::Driver::SketchDimension { .. } => "drawing-dim-model-sketch-dimension",
+                drive::Driver::ExtrudeDepth { .. } => "drawing-dim-model-extrude-depth",
+            };
+            (d, tr_with(key, &[("feature", &feature)]))
+        }
+        Lookup::Variable(v) => {
+            toast(
+                world,
+                tr_with("drawing-dim-model-variable", &[("variable", &v)]),
+            );
+            return;
+        }
+        Lookup::Ambiguous(names) => {
+            toast(
+                world,
+                tr_with(
+                    "drawing-dim-model-ambiguous",
+                    &[("names", &names.join(", "))],
+                ),
+            );
+            return;
+        }
+        Lookup::NotFound => {
+            toast(world, tr("drawing-dim-model-not-found"));
+            return;
+        }
+    };
+    let result = {
+        let Some(mut doc) = world.get_resource_mut::<ActiveDocument>() else {
+            return;
+        };
+        match drive::command(&doc.doc, driver, typed) {
+            Some(cmd) => doc.execute(cmd.as_ref()).map_err(|e| e.to_string()),
+            None => Err(String::new()),
+        }
+    };
+    match result {
+        Ok(()) => {
+            let shown = if kind == Measured::Angle {
+                format!("{}°", value_text(typed, ValueKind::Angle, &style))
+            } else {
+                format!(
+                    "{} {}",
+                    value_text(typed, ValueKind::Length, &style),
+                    style.units.symbol()
+                )
+            };
+            toast(
+                world,
+                tr_with(
+                    "drawing-dim-model-changed",
+                    &[("name", &name), ("value", &shown)],
+                ),
+            );
+            // The sheet shows the new size once the drawing updates.
+            super::update::start_update(world);
+        }
+        Err(e) => {
+            warn!("cannot drive the model from the drawing: {e}");
+            toast(world, tr("drawing-dim-model-not-found"));
+        }
+    }
+}
+
 fn insert_symbol(world: &mut World, c: char) {
     set_format(world, "Edit dimension prefix", |f, _, _| f.prefix.push(c));
 }
@@ -673,6 +856,7 @@ fn on_submit(
                 });
             });
         }
+        "dim-palette-model" => commands.queue(move |w: &mut World| drive_model(w, &value)),
         "hole-callout-prefix" => commands.queue(apply_callout_dialog),
         _ => {}
     }

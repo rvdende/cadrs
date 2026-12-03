@@ -28,6 +28,7 @@
 pub mod annotation;
 pub mod annotation_more;
 pub mod assembly;
+pub mod cut_list;
 pub mod dwg;
 pub mod dxf;
 pub mod export;
@@ -45,6 +46,7 @@ pub mod template;
 pub mod title_block;
 pub mod update;
 pub mod view;
+pub mod view_edit;
 pub mod view_kinds;
 
 use serde::{Deserialize, Serialize};
@@ -300,19 +302,20 @@ impl Drawing {
             .collect()
     }
 
-    /// The BOM tables that are out of date (P3C.5, D14.8): their assembly's dependency hash in
-    /// the workspace (`live`, `None` while unknown) differs from the one their rows show.
+    /// The BOM and cut list tables that are out of date (P3C.5, D14.8, #318): their assembly's
+    /// or Part Studio's dependency hash in the workspace (`live`, `None` while unknown) differs
+    /// from the one their rows show.
     pub fn stale_boms(&self, live: &dyn Fn(&ObjectRef) -> Option<u64>) -> Vec<(SheetId, TableId)> {
         self.sheets
             .iter()
             .flat_map(|s| s.tables.iter().map(move |t| (s.id, t)))
             .filter(|(_, t)| {
-                t.bom.as_ref().is_some_and(|b| {
+                t.model_source().is_some_and(|(element, hash)| {
                     live(&ObjectRef {
-                        element: b.assembly,
+                        element,
                         part: None,
                     })
-                    .is_some_and(|h| h != b.source_hash)
+                    .is_some_and(|h| h != hash)
                 })
             })
             .map(|(s, t)| (s, t.id))
@@ -352,18 +355,60 @@ impl Drawing {
             .collect()
     }
 
-    /// The scale a view shows at: its own, or its parent's when inherited (D4.7).
+    /// The scale a view shows at: its own, or its parent's when inherited (D4.7); a view
+    /// without a parent that inherits its scale follows its sheet's (#330).
     pub fn effective_scale(&self, id: ViewId) -> Option<Scale> {
         let mut seen = 0;
-        let mut v = self.view(id)?.1;
+        let (mut sheet, mut v) = self.view(id)?;
         while v.scale_inherited && seen < 64 {
             match v.parent.and_then(|p| self.view(p)) {
-                Some((_, p)) => v = p,
+                Some((s, p)) => (sheet, v) = (s, p),
+                None if v.parent.is_none() => return Some(self.sheets[sheet].scale),
                 None => break,
             }
             seen += 1;
         }
         Some(v.scale)
+    }
+
+    /// Whether the view follows its sheet's scale: it, or the view it inherits its scale from
+    /// at the top of its chain, has no parent and inherits (#330).
+    pub fn follows_sheet_scale(&self, id: ViewId) -> bool {
+        let mut seen = 0;
+        let Some((_, mut v)) = self.view(id) else {
+            return false;
+        };
+        while v.scale_inherited && seen < 64 {
+            match v.parent {
+                None => return true,
+                Some(p) => match self.view(p) {
+                    Some((_, p)) => v = p,
+                    None => return false,
+                },
+            }
+            seen += 1;
+        }
+        false
+    }
+
+    /// Sets every inheriting view's stored scale to the one it shows at (its parent's or its
+    /// sheet's), so a view's `scale` is always what it is drawn at.
+    fn sync_scales(&mut self) {
+        let ids: Vec<ViewId> = self
+            .sheets
+            .iter()
+            .flat_map(|s| s.views.iter())
+            .filter(|v| v.scale_inherited)
+            .map(|v| v.id)
+            .collect();
+        for id in ids {
+            if let Some(s) = self.effective_scale(id)
+                && let Some(v) = self.view_mut(id)
+                && v.scale != s
+            {
+                v.scale = s;
+            }
+        }
     }
 
     /// Where views go when `id` is dragged by `delta` (sheet mm), keeping alignment (D7.1,
@@ -486,6 +531,8 @@ impl Drawing {
                 s.zones = props.zones;
                 s.title_block = props.title_block;
                 s.reference = props.reference;
+                // The views that follow the sheet's scale take the new one (#330).
+                self.sync_scales();
             }
             DrawingOp::InsertView { sheet, view } => {
                 if self.view(view.id).is_some() {
@@ -499,6 +546,7 @@ impl Drawing {
                     s.reference = Some(view.reference);
                 }
                 s.views.push(view.clone());
+                self.sync_scales();
             }
             DrawingOp::DeleteViews { ids } => {
                 for id in ids {
@@ -528,33 +576,11 @@ impl Drawing {
                 let old_scale = self.effective_scale(view.id);
                 let v = self.view_mut(view.id).ok_or("no such view")?;
                 *v = view.clone();
-                // A view whose scale changed carries its inheriting children along.
-                if old_scale != self.effective_scale(view.id) {
-                    let mut todo = self.children(view.id);
-                    let mut seen = 0;
-                    while let Some(c) = todo.pop() {
-                        seen += 1;
-                        if seen > 256 {
-                            break;
-                        }
-                        let parent_scale = self
-                            .view(c)
-                            .and_then(|(_, v)| v.parent)
-                            .and_then(|p| self.effective_scale(p));
-                        if let (Some(ps), Some(v)) = (parent_scale, self.view_mut(c))
-                            && v.scale_inherited
-                        {
-                            v.scale = ps;
-                            todo.extend(self.children(c));
-                        }
-                    }
-                }
-                // The sheet scale follows its first view (D4.7).
-                if let Some((si, _)) = self.view(view.id) {
-                    let s = &mut self.sheets[si];
-                    if s.views.first().is_some_and(|f| f.id == view.id) {
-                        s.scale = view.scale;
-                    }
+                // A view whose scale changed carries its inheriting children along; a view set
+                // to follow its sheet (or parent) takes that scale. The sheet's own scale is
+                // set in its properties, and no longer follows its first view (#330).
+                if old_scale != self.effective_scale(view.id) || view.scale_inherited {
+                    self.sync_scales();
                 }
             }
             DrawingOp::MoveViewToSheet { id, sheet } => {
@@ -576,6 +602,7 @@ impl Drawing {
                     dest.reference = Some(v.reference);
                 }
                 dest.views.push(v);
+                self.sync_scales();
             }
             DrawingOp::AddAnnotation { view, annotation } => {
                 let v = self.view_mut(*view).ok_or("no such view")?;
@@ -693,6 +720,7 @@ impl Drawing {
                 self.style = style.clone();
             }
             DrawingOp::SetLocked(l) => self.locked = *l,
+            DrawingOp::SetTitle(t) => self.title = t.clone(),
             DrawingOp::SetSource(src) => {
                 match self.sources.iter_mut().find(|s| s.element == src.element) {
                     // A new state of the same source keeps its pin (P3G.2).
@@ -777,6 +805,9 @@ pub enum DrawingOp {
     },
     SetStyle(DrawingStyle),
     SetLocked(bool),
+    /// The title block's own fields: who drew, checked and approved the drawing, when, and the
+    /// company (#267).
+    SetTitle(TitleProps),
     /// "Update properties from a template…": the template's drawing properties, units and
     /// projection.
     UpdateFromTemplate(Template),
@@ -891,6 +922,7 @@ impl DrawingOp {
             DrawingOp::SetStyle(_) => "Edit drawing properties".into(),
             DrawingOp::SetLocked(true) => "Lock drawing properties".into(),
             DrawingOp::SetLocked(false) => "Unlock drawing properties".into(),
+            DrawingOp::SetTitle(_) => "Edit title block".into(),
             DrawingOp::UpdateFromTemplate(_) => "Update properties from template".into(),
             DrawingOp::InsertView { view, .. } => {
                 format!("Insert {} view", view.name.trim_end_matches(" view"))
@@ -1007,6 +1039,23 @@ mod tests {
     }
 
     #[test]
+    fn the_title_block_fields_are_edited_and_shown() {
+        let mut d = ansi_a();
+        let title = TitleProps {
+            checked_by: Some("R. Checker".into()),
+            company: Some("Acme Tooling".into()),
+            ..d.title.clone()
+        };
+        d.apply(&DrawingOp::SetTitle(title.clone())).unwrap();
+        assert_eq!(d.title, title);
+        assert_eq!(DrawingOp::SetTitle(title).label(), "Edit title block");
+        let g = sheet_graphics(&d, 0, &ReferenceProps::default());
+        let s = g.strings();
+        assert!(s.contains(&"R. Checker"), "{s:?}");
+        assert!(s.contains(&"Acme Tooling"), "{s:?}");
+    }
+
+    #[test]
     fn sheet_graphics_show_zones_and_title_block() {
         let d = ansi_a();
         let g = sheet_graphics(&d, 0, &ReferenceProps::default());
@@ -1036,6 +1085,81 @@ mod tests {
         .unwrap();
         let g2 = sheet_graphics(&d2, 0, &ReferenceProps::default());
         assert!(!g2.strings().contains(&"B"));
+    }
+
+    /// Views follow their sheet's scale unless they have one of their own (#330).
+    #[test]
+    fn views_follow_the_sheet_scale_unless_set() {
+        use crate::view::{Placement, projected_view};
+        let mut d = ansi_a();
+        let sheet = d.sheets[0].id;
+        let part = ObjectRef {
+            element: Uuid::from_u128(7),
+            part: None,
+        };
+        let mut front = View::base(part, NamedView::Front, Scale::new(1, 2), [80.0, 60.0]);
+        front.scale_inherited = true;
+        d.apply(&DrawingOp::InsertView {
+            sheet,
+            view: front.clone(),
+        })
+        .unwrap();
+        // The first view on an empty sheet gives it its scale, then follows it.
+        assert_eq!(d.sheets[0].scale, Scale::new(1, 2));
+        assert!(d.follows_sheet_scale(front.id));
+        let right = projected_view(
+            &front,
+            Placement::Ortho([1.0, 0.0]),
+            d.projection,
+            [170.0, 64.0],
+            None,
+        );
+        d.apply(&DrawingOp::InsertView {
+            sheet,
+            view: right.clone(),
+        })
+        .unwrap();
+        let mut own = View::base(part, NamedView::Top, Scale::new(1, 5), [200.0, 150.0]);
+        own.scale_inherited = false;
+        d.apply(&DrawingOp::InsertView {
+            sheet,
+            view: own.clone(),
+        })
+        .unwrap();
+        // A new sheet scale reaches the front view and its child, not the view with its own.
+        let mut p = d.sheets[0].props();
+        p.scale = Scale::new(1, 4);
+        d.apply(&DrawingOp::SetSheetProps {
+            id: sheet,
+            props: p,
+        })
+        .unwrap();
+        assert_eq!(d.view(front.id).unwrap().1.scale, Scale::new(1, 4));
+        assert_eq!(d.view(right.id).unwrap().1.scale, Scale::new(1, 4));
+        assert_eq!(d.view(own.id).unwrap().1.scale, Scale::new(1, 5));
+        assert!(!d.follows_sheet_scale(own.id));
+        // A scale set on the front view overrides the sheet's, and its child follows it.
+        let mut f = d.view(front.id).unwrap().1.clone();
+        f.scale = Scale::new(1, 1);
+        f.scale_inherited = false;
+        d.apply(&DrawingOp::SetView {
+            view: f,
+            label: "Scale".into(),
+        })
+        .unwrap();
+        assert_eq!(d.sheets[0].scale, Scale::new(1, 4));
+        assert_eq!(d.effective_scale(right.id), Some(Scale::new(1, 1)));
+        assert_eq!(d.view(right.id).unwrap().1.scale, Scale::new(1, 1));
+        // Set back to follow the sheet, it takes the sheet's again.
+        let mut f = d.view(front.id).unwrap().1.clone();
+        f.scale_inherited = true;
+        d.apply(&DrawingOp::SetView {
+            view: f,
+            label: "Scale".into(),
+        })
+        .unwrap();
+        assert_eq!(d.view(front.id).unwrap().1.scale, Scale::new(1, 4));
+        assert_eq!(d.view(right.id).unwrap().1.scale, Scale::new(1, 4));
     }
 
     #[test]
@@ -1130,8 +1254,8 @@ mod tests {
         assert_eq!(d.view(iso.id).unwrap().1.scale, Scale::new(1, 4));
         assert_eq!(
             d.sheets[0].scale,
-            Scale::new(1, 1),
-            "the sheet scale follows its first view"
+            Scale::new(1, 2),
+            "the sheet's scale is its own: a view's doesn't change it (#330)"
         );
         // Move to sheet: the view goes, its children stay (D7.3).
         let second = SheetId::new();

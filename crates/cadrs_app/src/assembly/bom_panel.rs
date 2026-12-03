@@ -1172,11 +1172,19 @@ fn on_double_click(
                 world.flush();
             }
             BomColumn::Property(k) if k.is_text() => {
-                let theme = world.resource::<Theme>().clone();
-                let mut cm = world.commands();
                 let mut o = InlineEditOptions::new(format!("bom-edit-{r}-{c}"));
                 o.height = 22.0;
-                begin_inline_edit(&mut cm, &theme, entity, row.cells[c].clone(), o);
+                // A combined value (#494) is edited as typed, not as the BOM shows it.
+                let doc = &world.resource::<ActiveDocument>().doc;
+                let typed = cadrs_core::properties::typed(doc, row.key.owner, k, None);
+                let start = if typed.contains(['{', '}']) {
+                    typed
+                } else {
+                    row.cells[c].clone()
+                };
+                let theme = world.resource::<Theme>().clone();
+                let mut cm = world.commands();
+                begin_inline_edit(&mut cm, &theme, entity, start, o);
                 world.flush();
             }
             _ => {}

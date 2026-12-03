@@ -908,6 +908,7 @@ shell-props-vendor = Vendor
 shell-props-assembly-title = Assembly properties
 shell-props-part-title = Part properties
 shell-props-generate-part-number = Generate next part number
+shell-props-combined-placeholder = Combine values, e.g. M{"{"}Size{"}"}x{"{"}Length{"}"}-A4
 shell-props-unit-of-measure = Unit of measure
 shell-props-category = Category
 shell-props-no-material = No material
@@ -2834,6 +2835,9 @@ model-thread-up-to-end = Up to end
 model-length = Length
 # The Size list's last entry: a diameter and pitch typed in.
 model-thread-custom = Custom
+# The Thread dialog's Cosmetic checkbox (#493) and its tooltip.
+model-thread-cosmetic = Cosmetic
+model-thread-cosmetic-tip = Leave the part plain and only draw the thread, on the model and in drawings, instead of cutting it: much lighter to build and to show
 
 ## crates/cadrs_app/src/flat_ui.rs
 model-flat-no-pattern = The sheet metal model has no flat pattern to sketch on
@@ -3971,10 +3975,14 @@ drawing-insert-view = Insert view
 drawing-close-esc = Close (Esc)
 drawing-select-part-or-assembly = Select a part or assembly
 drawing-studio-referenced-tooltip = A Part Studio is referenced, not a part
-drawing-named-positions-option = Named positions and exploded views (assemblies)
-drawing-named-positions-tooltip = Named positions and exploded views come with assemblies
 drawing-studio-referenced-warning = A whole Part Studio is referenced. Its properties differ from a part's, so the title block and notes won't show a part's name. Expand the studio and pick the part.
 drawing-click-sheet-to-place-view = Click on the sheet to place the view.
+drawing-arrangement-tooltip = Show the assembly as assembled, in one of its exploded views, or in one of its named positions
+drawing-arrangement-assembled = As assembled
+# { $name } is an exploded view's name ("Exploded view 1").
+drawing-arrangement-exploded = Exploded: { $name }
+# { $name } is a named position's name ("Open").
+drawing-arrangement-position = Position: { $name }
 # A tab: this document's parts.
 drawing-tab-current-document = Current document
 # A tab: other documents' parts.
@@ -3995,6 +4003,18 @@ drawing-hint-cutting-line = Drag to move the cutting line · click to see { $sec
 drawing-hint-cutting-end = Drag to turn or shorten the cutting line; drop on a point of the view to hold it there · click to see { $section } in { $name }
 drawing-hint-cutting-line-drag = Moving the cutting line of { $section } · Esc to cancel
 drawing-hint-cutting-end-drag = Changing the cutting line of { $section }: drop on a point of the view to hold the end there · Esc to cancel
+# The hints of a selected view's region grips (#489): a detail circle, a crop or broken-out boundary, a break line.
+drawing-hint-detail-move = Detail circle: drag to show another part of the view · Esc to cancel
+drawing-hint-detail-resize = Detail circle: drag to make it larger or smaller · Esc to cancel
+drawing-hint-boundary-move = Boundary: drag to move it · Esc to cancel
+drawing-hint-boundary-point = Boundary point: drag to reshape the boundary · Esc to cancel
+drawing-hint-break-move = Break line: drag to remove more or less of the view · Esc to cancel
+# A broken-out section's depth in a view's Properties (#489): how deep the material is removed, from the front of the view.
+drawing-view-props-broken-out-depth = Broken-out depth
+drawing-view-props-arrangement = Arrangement
+# The first entry of a view's scale list in its Properties (#330): the view follows its sheet's scale, or its parent view's. { $scale } is that scale, as "1:2".
+drawing-view-props-scale-sheet = Sheet scale ({ $scale })
+drawing-view-props-scale-parent = Parent view's scale ({ $scale })
 drawing-hint-section-jump = Double-click to see { $section } in { $name }
 
 ## crates/cadrs_app/src/drawing/flat_views.rs
@@ -4071,7 +4091,6 @@ drawing-view-props-reference = Reference
 # A drawing scale (e.g. 1:2), a field's label.
 drawing-scale = Scale
 drawing-scale-custom = Or type one, e.g. 1:3
-drawing-view-props-inherited = Inherited from the parent view
 # A drawing sheet, a field's label.
 drawing-sheet = Sheet
 # { $name } is the drawing view's name.
@@ -4125,6 +4144,8 @@ drawing-tool-callout = Callout
 drawing-tool-table = Table
 # BOM is short for bill of materials.
 drawing-tool-insert-bom = Insert BOM
+drawing-tool-insert-cut-list = Insert cut list
+drawing-cut-list-none = No frame members to list: the sheet shows no Part Studio with frames
 drawing-tool-centerline = Centerline
 drawing-tool-centermark = Centermark
 # The point where two edges would meet if extended.
@@ -4343,6 +4364,14 @@ drawing-sheet-show-border = Show border
 # Zones: the lettered and numbered grid along a sheet's border.
 drawing-sheet-show-zones = Show zones
 drawing-sheet-show-title-block = Show title block
+drawing-title-fields = Title block (all sheets)
+drawing-title-drawn-by = Drawn by
+drawing-title-drawn-date = Drawn on
+drawing-title-checked-by = Checked by
+drawing-title-checked-date = Checked on
+drawing-title-approved-by = Approved by
+drawing-title-approved-date = Approved on
+drawing-title-company = Company
 # The part or assembly whose properties the sheet's title block shows.
 drawing-sheet-referenced-object = Referenced object
 drawing-sheet-reference-help = The title block and parametric notes read this part's or assembly's properties.
@@ -4392,6 +4421,17 @@ drawing-dim-tolerance-deviation = Deviation
 # A tolerance type: the upper and lower limit values.
 drawing-dim-tolerance-limits = Limits
 # Text before a dimension's value.
+drawing-dim-model-value = Model value
+drawing-dim-model-value-tip = The size in the part: type a new one to change the sketch dimension or extrude depth that makes it
+# What a drawing dimension changed in the part: { $feature } is the feature's name ("Sketch 1", "Extrude 1").
+drawing-dim-model-sketch-dimension = The dimension in { $feature }
+drawing-dim-model-extrude-depth = The depth of { $feature }
+# { $name } is one of the two above; { $value } the new size ("12.5 mm").
+drawing-dim-model-changed = { $name } set to { $value }
+drawing-dim-model-invalid = Type a size greater than zero
+drawing-dim-model-variable = Its size comes from { $variable }: change the variable in the Part Studio
+drawing-dim-model-ambiguous = More than one value in { $names } makes this size: change it in the Part Studio
+drawing-dim-model-not-found = No sketch dimension or extrude depth in the Part Studio makes this size
 drawing-dim-prefix = Prefix
 # Text after a dimension's value.
 drawing-dim-suffix = Suffix

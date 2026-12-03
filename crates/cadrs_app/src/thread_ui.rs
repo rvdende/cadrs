@@ -9,6 +9,8 @@
 //!   *Pitch* typed in (mm), as a cylinder no size fits gets.
 //! - **Blind** with its *Length*, or **Up to end** (the whole cylinder).
 //! - **Right-hand** / **Left-hand**.
+//! - **Cosmetic** (#493): the part is left plain and the thread only drawn, on the model and in
+//!   drawings (ISO 6410), instead of cut as a helical groove.
 //!
 //! The toolbar's Thread button starts it with the selected edge.
 
@@ -17,6 +19,7 @@ use cadrs_core::document::EdgeRef;
 use cadrs_core::hole::{HoleSpec, HoleStandard};
 use cadrs_core::thread::{Cylinder, ThreadEnd, ThreadFeature};
 use cadrs_core::{Feature, FeatureKind};
+use cadrs_ui::OptionRow;
 use cadrs_ui::i18n::{tr, tr_with};
 use cadrs_ui::prelude::*;
 
@@ -350,6 +353,12 @@ pub(crate) fn body(
             usize::from(!x.clockwise),
             None,
         );
+        b.spawn(
+            OptionRow::new("thread-cosmetic", tr("model-thread-cosmetic"))
+                .checked(x.cosmetic)
+                .build(t),
+        )
+        .insert(Tooltip::new(tr("model-thread-cosmetic-tip")));
     });
 }
 
@@ -425,11 +434,17 @@ pub(crate) fn tab(k: &mut FeatureKind, role: Role, i: usize) {
 }
 
 pub(crate) fn is_checkbox(name: &str) -> bool {
-    crate::frame_ui::is_checkbox(name)
+    name == "thread-cosmetic-checkbox" || crate::frame_ui::is_checkbox(name)
 }
 
 pub(crate) fn checkbox(k: &mut FeatureKind, name: &str, on: bool) -> Option<&'static str> {
-    crate::frame_ui::checkbox(k, name, on)
+    match (k, name) {
+        (FeatureKind::Thread(x), "thread-cosmetic-checkbox") => {
+            x.cosmetic = on;
+            Some("Cosmetic")
+        }
+        (k, name) => crate::frame_ui::checkbox(k, name, on),
+    }
 }
 
 pub(crate) fn is_signed(role: Role) -> bool {

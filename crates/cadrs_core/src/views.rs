@@ -342,8 +342,50 @@ pub fn threads(parts: &[&Part], features: &[Feature]) -> Vec<ThreadInfo> {
                 minor,
                 length: tl,
                 through: through && tl >= length - 1e-6,
+                external: false,
             });
         }
+    }
+    out.extend(cosmetic_threads(parts, features));
+    out
+}
+
+/// The threads of the cosmetic Thread features of `features` in `parts` (#493): each from the
+/// cylinder its picked edge bounds, which the feature left as it was.
+pub fn cosmetic_threads(parts: &[&Part], features: &[Feature]) -> Vec<ThreadInfo> {
+    use crate::thread::ThreadEnd;
+    let mut out = Vec::new();
+    for f in features {
+        let crate::document::FeatureKind::Thread(x) = &f.kind else {
+            continue;
+        };
+        if !x.cosmetic {
+            continue;
+        }
+        let (Some(r), Some(major), Some(minor)) = (&x.edge, x.major(), x.minor()) else {
+            continue;
+        };
+        let found = parts.iter().find_map(|p| {
+            let (i, _) = p
+                .solid
+                .resolve_edge(&r.edge, |e| Some(e.distance(r.seed)))
+                .ok()?;
+            crate::thread::cylinder(&p.solid, i)
+        });
+        let Some(cyl) = found else { continue };
+        let length = match x.end {
+            ThreadEnd::Blind => x.length.min(cyl.height),
+            ThreadEnd::Full => cyl.height,
+        };
+        out.push(ThreadInfo {
+            center: cyl.start,
+            axis: cyl.dir,
+            major,
+            minor,
+            length,
+            through: length >= cyl.height - 1e-6,
+            external: cyl.external,
+        });
     }
     out
 }

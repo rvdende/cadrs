@@ -317,3 +317,51 @@ fn a_shaft_of_no_standard_size_warns() {
     let b = st.build();
     assert_eq!(b.warnings.len(), 1, "{:?}", b.warnings);
 }
+
+/// #493: a cosmetic thread leaves the shaft as it was and is only drawn: its lines come from
+/// the cylinder it picked, its root at the minor diameter on a shaft.
+#[test]
+fn a_cosmetic_thread_leaves_the_part_and_is_drawn() {
+    let mut st = Studio::new();
+    let s = st.sketch(PlaneRef::Top, vec![circle(5.0)]);
+    st.extrude(ExtrudeFeature {
+        sketches: vec![s],
+        depth: 20.0,
+        depth_expr: "20 mm".into(),
+        ..Default::default()
+    });
+    let shaft = st.parts()[0].clone();
+    let before = volume(&shaft);
+    st.add(
+        "Cosmetic thread",
+        FeatureKind::Thread(ThreadFeature {
+            edge: Some(edge_near(&shaft, [5.0, 0.0, 20.0])),
+            length: 12.0,
+            length_expr: "12 mm".into(),
+            cosmetic: true,
+            ..Default::default()
+        }),
+    );
+    let b = st.build();
+    assert!(b.errors.is_empty(), "{:?}", b.errors);
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    assert_eq!(b.parts.len(), 1);
+    assert!(
+        close(volume(&b.parts[0]), before, 1e-9),
+        "the shaft is left as it was"
+    );
+    let parts: Vec<&Part> = b.parts.iter().collect();
+    let threads = cadrs_core::views::threads(&parts, &st.features());
+    assert_eq!(threads.len(), 1, "{threads:?}");
+    let t = threads[0];
+    assert!(t.external);
+    assert!(!t.through, "12 mm of a 20 mm shaft");
+    assert!((t.major - 10.0).abs() < 1e-9 && (t.length - 12.0).abs() < 1e-9);
+    // M10x1.5: the basic minor diameter, 10 − 5H/4.
+    assert!((t.minor - (10.0 - 1.25 * 3f64.sqrt() / 2.0 * 1.5)).abs() < 1e-9);
+    // From the shaft's top end, down it.
+    assert!(
+        (t.center[2] - 20.0).abs() < 1e-6 && t.axis[2] < -0.99,
+        "{t:?}"
+    );
+}

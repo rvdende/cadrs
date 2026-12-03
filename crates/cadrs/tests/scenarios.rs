@@ -2913,6 +2913,14 @@ fn scenario_gizmo_and_icon_styles() {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_drawing_edit_detail() {
+    // #489: a detail view's circle resized by its rim's grip and moved by its centre's on the
+    // parent view, each one undo step; its `Expect…` steps read the circle.
+    run_scenario("drawing_edit_detail");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_drawing_section_line() {
     // #424: a section's cutting line dragged sideways, an end pulled along it and dropped on a
     // hole's centre, then undone; its `Expect…` steps read the line and the cut.

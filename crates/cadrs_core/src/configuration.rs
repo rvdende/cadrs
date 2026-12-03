@@ -1668,6 +1668,37 @@ pub fn copy_of(doc: &Document, element: ElementId) -> Option<(ElementId, ConfigV
         .map(|c| (c.studio, c.values.clone()))
 }
 
+/// The value of configuration input `name` (any case) for `element` as a property shows it
+/// (#494: `{Size}` in a Description): a List's row name, a Checkbox's "Yes" or "No", a Value's
+/// number without its unit (`40`, so `M{Size}x{Length}` reads `M8x40`). A configured copy's
+/// values, else the studio's active ones; `None` without such an input.
+pub fn input_text(doc: &Document, element: ElementId, name: &str) -> Option<String> {
+    let (studio, values) = match copy_of(doc, element) {
+        Some(x) => x,
+        None => {
+            let e = doc.element(element)?;
+            (e.id, e.configuration.active.clone())
+        }
+    };
+    let c = &doc.elements.iter().find(|e| e.id == studio)?.configuration;
+    let k = c
+        .inputs
+        .iter()
+        .position(|i| i.name.eq_ignore_ascii_case(name))?;
+    let input = &c.inputs[k];
+    Some(
+        match (input.resolve_value(values.get(input.id)), &input.kind) {
+            (Resolved::Row(i), InputKind::List { rows, .. }) => rows.get(i)?.name.clone(),
+            (Resolved::Checked(b), _) => if b { "Yes" } else { "No" }.to_string(),
+            (Resolved::Number(x), _) => {
+                let s = format!("{x:.6}");
+                s.trim_end_matches('0').trim_end_matches('.').to_string()
+            }
+            _ => return None,
+        },
+    )
+}
+
 /// How a part's configuration reads (the BOM's Configuration column): a configured copy's
 /// values, a configured studio's active ones ("M5, 20, Hole"); empty for a studio without one.
 pub fn describe_element(doc: &Document, element: ElementId) -> String {

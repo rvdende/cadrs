@@ -971,6 +971,57 @@ fn accept(world: &mut World) {
     }
 }
 
+/// The parts a view of `r` shows, placed (an assembly's occurrences where they are), for
+/// measuring it before any view is projected.
+pub(crate) fn reference_parts(doc: &cadrs_core::Document, r: ObjectRef) -> Vec<cadrs_core::Part> {
+    // An assembly's (P3C.5): its occurrences' meshes where they are placed.
+    if cadrs_core::drawing_assembly::is_assembly(doc, cadrs_core::ElementId(r.element)) {
+        let Some(state) =
+            cadrs_core::drawing_assembly::AssemblyState::of(doc, cadrs_core::ElementId(r.element))
+        else {
+            return Vec::new();
+        };
+        let builds = cadrs_core::drawing_assembly::builds(&state);
+        state
+            .occurrences
+            .iter()
+            .filter(|o| !o.hidden)
+            .filter_map(|o| {
+                let p = builds.get(&o.element)?.part(o.part)?;
+                let mut q = p.clone();
+                q.solid = cadrs_core::SolidRef::from(cadrs_core::assembly::transform_solid(
+                    &p.solid, &o.pose,
+                ));
+                Some(q)
+            })
+            .collect()
+    } else {
+        let Some(studio) = super::views::studio(doc, &r) else {
+            return Vec::new();
+        };
+        let build = cadrs_core::rebuild::build(&studio.features);
+        cadrs_core::views::view_parts(&build.parts, super::views::part_of(&r))
+            .into_iter()
+            .cloned()
+            .collect()
+    }
+}
+
+/// Where views go on a sheet: inside its frame, above its title block.
+pub(crate) fn view_area(sheet: &cadrs_drawing::Sheet) -> cadrs_drawing::standard::Rect {
+    let frame = cadrs_drawing::standard::frame(sheet.format);
+    let tb = cadrs_drawing::title_block::placement(frame.inner, sheet.format.size);
+    cadrs_drawing::standard::Rect::new(
+        frame.inner.min[0],
+        tb.max[1],
+        frame.inner.max[0],
+        frame.inner.max[1],
+    )
+}
+
+/// The gap Four views leaves between and around its views (sheet mm).
+const VIEW_GAP: f64 = 12.0;
+
 /// The Four views of `r` on the first sheet of `d` (above the title block).
 pub(crate) fn four_views_of(
     doc: &cadrs_core::Document,
@@ -980,57 +1031,43 @@ pub(crate) fn four_views_of(
     let Some(sheet) = d.sheets.first() else {
         return Vec::new();
     };
-    // An assembly's (P3C.5): its occurrences' meshes where they are placed.
-    let parts: Vec<cadrs_core::Part> =
-        if cadrs_core::drawing_assembly::is_assembly(doc, cadrs_core::ElementId(r.element)) {
-            let Some(state) = cadrs_core::drawing_assembly::AssemblyState::of(
-                doc,
-                cadrs_core::ElementId(r.element),
-            ) else {
-                return Vec::new();
-            };
-            let builds = cadrs_core::drawing_assembly::builds(&state);
-            state
-                .occurrences
-                .iter()
-                .filter(|o| !o.hidden)
-                .filter_map(|o| {
-                    let p = builds.get(&o.element)?.part(o.part)?;
-                    let mut q = p.clone();
-                    q.solid = cadrs_core::SolidRef::from(cadrs_core::assembly::transform_solid(
-                        &p.solid, &o.pose,
-                    ));
-                    Some(q)
-                })
-                .collect()
-        } else {
-            let Some(studio) = super::views::studio(doc, &r) else {
-                return Vec::new();
-            };
-            let build = cadrs_core::rebuild::build(&studio.features);
-            cadrs_core::views::view_parts(&build.parts, super::views::part_of(&r))
-                .into_iter()
-                .cloned()
-                .collect()
-        };
+    let parts = reference_parts(doc, r);
     let parts: Vec<&cadrs_core::Part> = parts.iter().collect();
-    let frame = cadrs_drawing::standard::frame(sheet.format);
-    let tb = cadrs_drawing::title_block::placement(frame.inner, sheet.format.size);
-    let area = cadrs_drawing::standard::Rect::new(
-        frame.inner.min[0],
-        tb.max[1],
-        frame.inner.max[0],
-        frame.inner.max[1],
-    );
-    cadrs_drawing::view::four_views(
+    let mut views = cadrs_drawing::view::four_views(
         r,
         d.projection,
-        area,
-        12.0,
+        view_area(sheet),
+        VIEW_GAP,
         d.style.hidden_lines,
         d.style.tangent_edges,
         |f| cadrs_core::views::mesh_bounds(&parts, &f.view_frame()),
-    )
+    );
+    // The drawing's Show threads (#493), on the line views.
+    for v in &mut views {
+        v.threads = d.style.show_threads && !v.shaded;
+    }
+    views
+}
+
+/// The scale a first view of `r` fits `sheet` of `d` at (#318, #330): as Four views would lay
+/// the model out on it. `None` when nothing of it can be measured.
+pub(crate) fn first_view_scale(
+    doc: &cadrs_core::Document,
+    d: &Drawing,
+    sheet: &cadrs_drawing::Sheet,
+    r: ObjectRef,
+) -> Option<cadrs_drawing::Scale> {
+    let parts = reference_parts(doc, r);
+    if parts.is_empty() {
+        return None;
+    }
+    let parts: Vec<&cadrs_core::Part> = parts.iter().collect();
+    Some(cadrs_drawing::view::first_view_scale(
+        d.projection,
+        view_area(sheet),
+        VIEW_GAP,
+        |f| cadrs_core::views::mesh_bounds(&parts, &f.view_frame()),
+    ))
 }
 
 // ---------------------------------------------------------------------------------------------

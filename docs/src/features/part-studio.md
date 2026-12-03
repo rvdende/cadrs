@@ -260,6 +260,9 @@ hole's wall (an internal thread).
 - **Blind** (a **Length** from the edge) or **Up to end** (the whole cylinder, running out past
   its far end).
 - **Direction**: **Right-hand** or **Left-hand**.
+- **Cosmetic** leaves the cylinder plain and only draws the thread: a helix on the model, and in
+  drawings the thread's root as a thin line and its end as a thicker one (ISO 6410). A cosmetic
+  thread costs nothing to build, so it suits fasteners and long threads that need not be cut.
 
 ## Boolean
 

@@ -5,13 +5,18 @@
 //! thread's length. The thread is also in the hole's callout (its feature name, "M10x1.50 ↧ 20
 //! mm") and in drawings' thread display and hole callouts.
 //!
+//! A Thread feature set to Cosmetic (#493) is drawn the same way on the cylinder or hole it
+//! picked, which it leaves plain: on a shaft the arc is the minor diameter and the helix runs
+//! just outside it.
+//!
 //! The threads come from [`cadrs_core::views::threads`] (the axis, entry and length recovered
-//! from the hole's edges) and are rebuilt when the parts change.
+//! from the hole's edges, or a Thread feature's cylinder) and are rebuilt when the parts
+//! change.
 
 use crate::GizmoGroups;
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
-use cadrs_core::{ElementKind, Feature, Part};
+use cadrs_core::{ElementKind, Feature, FeatureKind, Part};
 
 use crate::parts::PartCache;
 use crate::{ActiveDocument, AppState};
@@ -64,14 +69,20 @@ pub fn thread_lines(t: &cadrs_drawing::annotation::ThreadInfo, pitch: f64) -> Ve
     let u = axis.any_orthonormal_vector();
     let v = axis.cross(u);
     let ring = |r: f32, a: f32| u * (r * a.cos()) + v * (r * a.sin());
-    let major = t.major as f32 / 2.0;
-    // The entry arc: three quarters, a hair out of the entry face so it isn't buried in it.
+    // The entry arc at the thread's root (a hole's major diameter, a shaft's minor, #493):
+    // three quarters, a hair out of the entry face so it isn't buried in it.
+    let root = if t.external { t.minor } else { t.major } as f32 / 2.0;
     let lift = -axis * 0.02;
     let arc: Vec<Vec3> = (0..=54)
-        .map(|i| c + lift + ring(major, i as f32 / 54.0 * 1.5 * std::f32::consts::PI))
+        .map(|i| c + lift + ring(root, i as f32 / 54.0 * 1.5 * std::f32::consts::PI))
         .collect();
-    // The helix just inside the wall (the hole is empty there, so it shows looking in).
-    let r = t.minor as f32 / 2.0 * 0.985;
+    // The helix just off the wall, on the empty side of it (inside a hole, outside a shaft), so
+    // it shows.
+    let r = if t.external {
+        t.major as f32 / 2.0 * 1.015
+    } else {
+        t.minor as f32 / 2.0 * 0.985
+    };
     let len = t.length as f32;
     let pitch = (pitch as f32).clamp(0.2, len.max(0.2));
     let turns = len / pitch;
@@ -85,7 +96,7 @@ pub fn thread_lines(t: &cadrs_drawing::annotation::ThreadInfo, pitch: f64) -> Ve
     vec![arc, helix]
 }
 
-/// Each tapped hole's threads with its pitch (mm).
+/// Each tapped hole's and cosmetic Thread feature's threads with its pitch (mm).
 pub fn threads_of(
     parts: &[&Part],
     features: &[Feature],
@@ -104,6 +115,16 @@ pub fn threads_of(
             .cloned()
             .collect();
         for t in cadrs_core::views::threads(parts, &only) {
+            out.push((t, pitch));
+        }
+    }
+    // Cosmetic Thread features (#493): the part is a plain cylinder there.
+    for f in features {
+        let FeatureKind::Thread(x) = &f.kind else {
+            continue;
+        };
+        let pitch = x.pitch_mm().unwrap_or(1.0);
+        for t in cadrs_core::views::cosmetic_threads(parts, std::slice::from_ref(f)) {
             out.push((t, pitch));
         }
     }
@@ -166,6 +187,7 @@ mod tests {
             minor: 8.5,
             length: 15.0,
             through: false,
+            external: false,
         };
         let l = thread_lines(&t, 1.5);
         assert_eq!(l.len(), 2);

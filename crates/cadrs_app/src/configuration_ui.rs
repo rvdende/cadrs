@@ -340,15 +340,15 @@ fn rebuild(world: &mut World) {
     let units = world.resource::<ActiveDocument>().doc.units;
     let problem = problem_in(world, element);
     let theme_key = format!("{:?}", world.resource::<Theme>().background);
+    // (A custom property's column is headed by its name: #494, "(deleted property)" before.)
+    let settings = world.resource::<ActiveDocument>().doc.properties.clone();
     // (An output's kind and label follow the feature it configures.)
     let outputs: Vec<(cfg::ColumnKind, String)> = c
         .inputs
         .iter()
         .flat_map(|i| &i.params)
         .map(|p| {
-            let label = p
-                .target
-                .label(el.features(), &Default::default(), &|_| String::new());
+            let label = p.target.label(el.features(), &settings, &|_| String::new());
             (p.kind(el.features()), label)
         })
         .collect();
@@ -463,6 +463,7 @@ fn rebuild(world: &mut World) {
                         input,
                         resolved: *r,
                         features: &features,
+                        settings: &settings,
                         units,
                         problem,
                         link: config_table::ColumnsLink {

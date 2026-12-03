@@ -685,3 +685,103 @@ fn an_assembly_s_section_is_cut_and_hatched() {
     );
     assert!(!g.parts.is_empty(), "something is left of it");
 }
+
+/// #267: an exploded view of the assembly is kept in the drawing's snapshot, and an assembly
+/// view arranged by it projects the exploded instance where the exploded view puts it (and
+/// as assembled without it); a named position likewise.
+#[test]
+fn assembly_views_show_exploded_views_and_named_positions() {
+    use cadrs_core::assembly::explode::{
+        ExplodeMotion, ExplodeStep, ExplodedView, ExplodedViewId, SetExplodedView,
+    };
+    use cadrs_core::assembly::positions::{NamedPosition, NamedPositionId, SetNamedPosition};
+    use cadrs_drawing::view::Arrangement;
+    let mut doc = ex2_doc();
+    let mut h = History::default();
+    let exploded = ExplodedViewId::from_u128(0xe1);
+    let mut view = ExplodedView::new(exploded, "Exploded view 1");
+    view.steps.push(ExplodeStep {
+        instances: vec![ua::CENTRE_BLOCK],
+        motion: ExplodeMotion::Translate {
+            direction: [0.0, 0.0, 1.0],
+            distance: 100.0,
+        },
+    });
+    h.execute(
+        &mut doc,
+        &SetExplodedView {
+            element: ua::ASSEMBLY,
+            view,
+        },
+    )
+    .unwrap();
+    let asm = doc.element(ua::ASSEMBLY).unwrap().assembly_model().unwrap();
+    let block = asm.instance(ua::CENTRE_BLOCK).unwrap().pose;
+    let mut raised = block;
+    raised.translation[2] += 40.0;
+    let position = NamedPositionId::from_u128(0xb1);
+    h.execute(
+        &mut doc,
+        &SetNamedPosition {
+            element: ua::ASSEMBLY,
+            position: NamedPosition {
+                id: position,
+                name: "Raised".into(),
+                values: Vec::new(),
+                poses: vec![(ua::CENTRE_BLOCK, raised)],
+            },
+        },
+    )
+    .unwrap();
+    let state = AssemblyState::of(&doc, ua::ASSEMBLY).unwrap();
+    assert_eq!(state.arrangements.len(), 2);
+    // The snapshot keeps them.
+    assert_eq!(
+        AssemblyState::parse(&state.to_snapshot()).as_ref(),
+        Some(&state)
+    );
+    let z_of = |s: &AssemblyState| {
+        s.occurrences
+            .iter()
+            .find(|o| o.id == ua::CENTRE_BLOCK)
+            .map(|o| o.pose.translation[2])
+            .unwrap()
+    };
+    let z = z_of(&state);
+    assert!(
+        (z_of(&state.arranged(Some(Arrangement::Exploded(exploded.0)))) - z - 100.0).abs() < 1e-9
+    );
+    assert!(
+        (z_of(&state.arranged(Some(Arrangement::Position(position.0)))) - z - 40.0).abs() < 1e-9
+    );
+    assert_eq!(z_of(&state.arranged(None)), z);
+    // One deleted since: as assembled.
+    assert_eq!(
+        z_of(&state.arranged(Some(Arrangement::Exploded(uuid::Uuid::nil())))),
+        z
+    );
+    // Projected: the exploded view reaches further (the block 100 mm up, Front looking along Y).
+    let mut v = View::base(
+        ObjectRef {
+            element: ua::ASSEMBLY.0,
+            part: None,
+        },
+        NamedView::Front,
+        Scale::new(1, 2),
+        [100.0, 110.0],
+    );
+    let top = |v: &View| {
+        let g = da::project(&state, v).expect("it projects");
+        g.projection
+            .bounds()
+            .map(|(lo, hi)| (hi.x - lo.x).max(hi.y - lo.y))
+            .unwrap()
+    };
+    let assembled = top(&v);
+    v.arrangement = Some(Arrangement::Exploded(exploded.0));
+    let exploded_top = top(&v);
+    assert!(
+        exploded_top > assembled + 10.0,
+        "{assembled} → {exploded_top}"
+    );
+}

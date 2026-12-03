@@ -290,6 +290,58 @@ pub fn update_now(doc: &Document, d: &cadrs_drawing::Drawing) -> Option<cadrs_dr
     Some(with_bom_tables(doc, d, op))
 }
 
+/// The cut list of Part Studio `studio`'s frames as a drawing's table shows it (#318): its
+/// members as they are now, alike ones counted together. `None` without frame members.
+pub fn live_cut_list(
+    doc: &Document,
+    studio: ElementId,
+) -> Option<cadrs_drawing::cut_list::CutListData> {
+    let state = StudioState::of(doc.element(studio)?)?;
+    let build = crate::rebuild::build(&state.features);
+    let members = crate::frame::live_members(&build.frames, &build.parts);
+    if members.is_empty() {
+        return None;
+    }
+    let rows = crate::frame::cut_list(&members)
+        .into_iter()
+        .map(|r| {
+            let profile = if r.curved {
+                format!("{} (bent)", r.profile)
+            } else {
+                r.profile.clone()
+            };
+            let (length, a1, a2) = if r.plate {
+                Default::default()
+            } else {
+                (
+                    crate::frame::length_text(r.length),
+                    r.ends[0].text(),
+                    r.ends[1].text(),
+                )
+            };
+            vec![
+                r.item.to_string(),
+                r.quantity().to_string(),
+                profile,
+                length,
+                a1,
+                a2,
+            ]
+        })
+        .collect();
+    Some(cadrs_drawing::cut_list::CutListData {
+        studio: studio.0,
+        columns: cadrs_drawing::cut_list::COLUMNS
+            .iter()
+            .map(|c| c.to_string())
+            .collect(),
+        rows,
+        source_hash: live_source(doc, studio)
+            .and_then(|s| s.hash_of(None))
+            .unwrap_or(0),
+    })
+}
+
 /// An update `op` together with the BOM tables of the assemblies it updates (P3C.5, D14.8):
 /// each out-of-date BOM table gets the workspace's rows, in one undoable step.
 pub fn with_bom_tables(
@@ -331,7 +383,7 @@ pub fn bom_updates(
         .sheets
         .iter()
         .flat_map(|s| s.tables.iter())
-        .filter_map(|t| t.bom.as_ref().map(|b| b.assembly))
+        .filter_map(|t| t.model_source().map(|(a, _)| a))
         .map(|a| {
             (
                 a,
@@ -356,6 +408,16 @@ pub fn bom_updates(
         else {
             continue;
         };
+        // A cut list table (#318): the frame's members now.
+        if let Some(c) = &t.cut_list {
+            if let Some(data) = live_cut_list(doc, ElementId(c.studio)) {
+                out.push((
+                    sheet,
+                    cadrs_drawing::cut_list::refreshed_cut_list_table(t, data, &d.style),
+                ));
+            }
+            continue;
+        }
         let Some(b) = &t.bom else { continue };
         if let Ok(data) =
             crate::drawing_assembly::live_bom(doc, ElementId(b.assembly), b.kind, b.order)
