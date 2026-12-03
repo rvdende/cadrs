@@ -228,6 +228,50 @@ pub fn region_with(sketch: FeatureId, g: &Sketch, curves: &BTreeSet<CurveId>) ->
         .map(|(r, _, _)| RegionRef::new(sketch, r))
 }
 
+/// The region with at least as many pieces of each curve on its boundary as the query names
+/// it times (`times`: a curve Onshape lists three times bounds the region along three
+/// stretches, as a circle does a face it runs along between notches). `None` unless a curve is
+/// named more than once and exactly one region has them all; and `None` if a region is
+/// bounded by exactly the named `curves` (then cadrs has in one piece what Onshape lists in
+/// two, and that region is the one).
+pub fn region_by_piece_counts(
+    sketch: FeatureId,
+    g: &Sketch,
+    curves: &BTreeSet<CurveId>,
+    times: &HashMap<CurveId, usize>,
+) -> Option<RegionRef> {
+    if !times.values().any(|n| *n > 1) {
+        return None;
+    }
+    let all = regions_shared(g);
+    let exact = |r: &cadrs_sketch::region::Region| {
+        let b: BTreeSet<CurveId> = r
+            .curves
+            .iter()
+            .chain(r.hole_curves.iter().flatten())
+            .copied()
+            .collect();
+        b == *curves
+    };
+    if all.iter().any(exact) {
+        return None;
+    }
+    let mut fits = all.iter().filter(|r| {
+        times.iter().all(|(c, n)| {
+            r.curves
+                .iter()
+                .chain(r.hole_piece_curves.iter().flatten())
+                .filter(|x| *x == c)
+                .count()
+                >= *n
+        })
+    });
+    match (fits.next(), fits.next()) {
+        (Some(r), None) => Some(RegionRef::new(sketch, r)),
+        _ => None,
+    }
+}
+
 /// The region whose whole boundary is face edges imprinted on the sketch, all of them among
 /// `curves`: what a query means that lists only model edges around its region (a face's
 /// outline the sketch's own lines only reach into, ending inside it). `None` unless exactly
@@ -431,6 +475,40 @@ pub fn region_with_sides(
             );
         }
     }
+    // The regions bounded by exactly the named curves, each of the query's edges among them
+    // (a circle named alone with an edge that wasn't found also bounds a sliver outside it). When the sides rule them all out
+    // (the pieces a face edge cuts a circle into don't all run the circle's way, so their
+    // sides can't be read), a region with fewer of the curves is not the one meant: the
+    // closest of these on the sides is.
+    if !sides.is_empty() && !direct.is_empty() {
+        let full: Vec<(&cadrs_sketch::region::Region, i64)> = all
+            .iter()
+            .filter(|r| {
+                let b = boundary(r);
+                b.len() == entries && b == *curves
+            })
+            .map(|r| {
+                let (agree, disagree) = side_agreement(g, r, sides);
+                (r, agree as i64 - disagree as i64)
+            })
+            .collect();
+        if !full.is_empty() && full.iter().all(|(_, s)| *s < 0) {
+            let best = full.iter().map(|(_, s)| *s).max()?;
+            let mut at_best = full.iter().filter(|(_, s)| *s == best);
+            if let (Some((r, _)), None) = (at_best.next(), at_best.next()) {
+                if std::env::var_os("CADRS_ONSHAPE_DEBUG_REGIONS").is_some() {
+                    eprintln!(
+                        "REGION by its exact boundary, against the sides: {:?} of {:?}",
+                        (region_area(r), best),
+                        full.iter()
+                            .map(|(r, s)| (region_area(r), *s))
+                            .collect::<Vec<_>>()
+                    );
+                }
+                return Some(RegionRef::new(sketch, r));
+            }
+        }
+    }
     all.iter()
         .filter_map(|r| {
             let b = boundary(r);
@@ -556,10 +634,15 @@ pub fn region_by_piece_ends(
 ///
 /// (Onshape names a sketch line that lies along a face edge by the edge, so `direct` can miss
 /// some of the lines around the region: the whole is the smallest region that has them all.)
+///
+/// When every edge the query lists (`entries` of them) is a sketch curve and the whole has more
+/// drawn curves around it than that, the whole is not the region meant (Onshape would list
+/// them all): nothing is returned.
 pub fn pieces_bounded_by(
     sketch: FeatureId,
     g: &Sketch,
     direct: &BTreeSet<CurveId>,
+    entries: usize,
 ) -> Vec<RegionRef> {
     if direct.len() < 3 || g.imprint.is_empty() {
         return Vec::new();
@@ -586,6 +669,9 @@ pub fn pieces_bounded_by(
     else {
         return Vec::new();
     };
+    if entries == direct.len() && drawn(&whole).len() > entries {
+        return Vec::new();
+    }
     let pieces: Vec<RegionRef> = all
         .iter()
         .map(|r| RegionRef::new(sketch, r))

@@ -1155,6 +1155,8 @@ impl<'a> PartStudio<'a> {
         let mut ends: Vec<(cadrs_sketch::CurveId, cadrs_sketch::CurveId, f64)> = Vec::new();
         // How many edges the query lists around the region (its boundary's size in Onshape).
         let mut entries = 0;
+        // How many of those edges are on each sketch curve.
+        let mut times: HashMap<cadrs_sketch::CurveId, usize> = HashMap::new();
         for d in q
             .get("disambiguationData")
             .map(Q::items)
@@ -1176,6 +1178,7 @@ impl<'a> PartStudio<'a> {
                     continue;
                 };
                 direct.insert(c);
+                *times.entry(c).or_insert(0) += 1;
                 // The boundary edge's own disambiguation: the vertex at one of its ends, as
                 // the crossing of its curve with another (a line a circle cuts in pieces: the
                 // piece that starts, -1, or ends, +1, at that crossing).
@@ -1224,23 +1227,40 @@ impl<'a> PartStudio<'a> {
                 eprintln!("SIDES left {l} right {rt} of {}", sides.len());
             }
         }
+        // (Which rule answered, for `CADRS_ONSHAPE_DEBUG_REGIONS`.)
+        let by = |rule: &str| {
+            if std::env::var_os("CADRS_ONSHAPE_DEBUG_REGIONS").is_some() {
+                eprintln!(
+                    "REGION by {rule} ({entries} edges, {} sketch curves)",
+                    direct.len()
+                );
+            }
+        };
+        // A curve named several times: the region it bounds along that many stretches.
+        if let Some(r) = refs::region_by_piece_counts(sid, g, &curves, &times) {
+            by("piece counts");
+            return Some(vec![r]);
+        }
         // Only model edges around it (none of the sketch's own curves): the region those
         // edges' imprint bounds by itself.
         if entries > 0
             && direct.is_empty()
             && let Some(r) = refs::region_of_imprint_alone(sid, g, &curves)
         {
+            by("imprint alone");
             return Some(vec![r]);
         }
         if !ends.is_empty()
             && let Some(r) = refs::region_by_piece_ends(sid, g, &sides, &ends)
         {
+            by("piece ends");
             return Some(vec![r]);
         }
         // A region Onshape bounds by sketch curves alone that cadrs cuts in pieces with a face's
         // imprinted edges: all the pieces.
-        let pieces = refs::pieces_bounded_by(sid, g, &direct);
+        let pieces = refs::pieces_bounded_by(sid, g, &direct, entries);
         if pieces.len() > 1 {
+            by("pieces bounded by");
             return Some(pieces);
         }
         // Every edge named is a sketch curve, and together they close a region the sketch's
@@ -1248,6 +1268,7 @@ impl<'a> PartStudio<'a> {
         if entries == direct.len() {
             let pieces = refs::pieces_of_split_region(sid, g, &direct);
             if pieces.len() > 1 {
+                by("pieces of a split region");
                 return Some(pieces);
             }
         }
@@ -1689,7 +1710,52 @@ impl<'a> PartStudio<'a> {
                             .and_then(|x| x.plane)
                         && plane_matches(&pl, n, o)
                     {
-                        by_query = Some(pl);
+                        // That sketch's face may since be cut in pieces (a ring two tabs cut
+                        // in halves) and name one of them: the piece this sketch's geometry
+                        // is on, whose edges bound its regions.
+                        let pts = sketch::world_points(&solved);
+                        let mut on: Option<(usize, PlaneRef)> = None;
+                        let mut named = 0;
+                        for part in &parts {
+                            for fi in 0..part.solid.faces.len() {
+                                let Some(face) = plane_on(&feats, part, fi) else {
+                                    continue;
+                                };
+                                // (A piece of that face: made by the same feature the same
+                                // way, apart from the cut.)
+                                let piece = matches!(
+                                    (&face, &pl),
+                                    (PlaneRef::Face(a), PlaneRef::Face(b))
+                                        if a.face.op == b.face.op && a.face.origin == b.face.origin
+                                );
+                                if !piece || !plane_matches(&face, n, o) {
+                                    continue;
+                                }
+                                let score = points_on_face(part, fi, &pts);
+                                if matches!((&face, &pl), (PlaneRef::Face(a), PlaneRef::Face(b)) if a.face == b.face)
+                                {
+                                    named = named.max(score);
+                                }
+                                if on.as_ref().is_none_or(|(s, _)| score > *s) {
+                                    on = Some((score, face));
+                                }
+                            }
+                        }
+                        if std::env::var_os("CADRS_ONSHAPE_DEBUG").is_some()
+                            && let Some((score, PlaneRef::Face(face))) = &on
+                            && *score > named
+                        {
+                            eprintln!(
+                                "PLANE {}: on piece {:?} ({score} of {} points; {named} on the piece named)",
+                                f["name"],
+                                face.face,
+                                pts.len()
+                            );
+                        }
+                        by_query = Some(match on {
+                            Some((score, face)) if score > named => face,
+                            _ => pl,
+                        });
                         break;
                     }
                     let model = self.model(&parts);

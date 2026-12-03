@@ -152,6 +152,37 @@ Thicken's. Nothing that existed moved. 3MF is one more file type in Import.
   pieces (the bracket document then matches whole).
 - Corpus: 2141 whole / 209 partial / 61 skipped; 2881 of 3577 parts match Onshape (2855 when
   this round started), no document worse.
-- Traced and left: document 4544df73 (fan stand). Its Sketch 3 uses short model edges that
-  cadrs's model doesn't have after Extrude 2/3, so a region stays open and Extrude 4 takes the
-  disc. Needs Onshape's model at that step (rollback) to see which earlier feature differs.
+- Traced in the fifth round: document 4544df73 (fan stand).
+
+
+### Fifth round (branch `issue-446-cut-faces`)
+
+The fan stand document (4544df73), followed feature by feature against Onshape's model at each
+step (`bodydetails?rollbackBarIndex=N`):
+
+- A sketch on "a region of another sketch" whose face a later feature cut in two: the sketch
+  goes on the piece its own geometry lies on (pieces of the same face only: same feature, same
+  origin, another `split`), not on piece 0.
+- "All the pieces of a split region" is not meant when every edge the query lists is a sketch
+  curve and the whole has more drawn curves around it than that (Onshape would list them all):
+  then the region is a smaller one. (With face edges in the list the whole can have more:
+  pibox's divider.)
+- A curve the query lists several times bounds the region along that many stretches (a circle
+  along a ring between twelve notches): the one region with that many pieces of it, unless a
+  region is bounded by exactly the named curves (cadrs has in one piece what Onshape lists
+  in two).
+- The pieces a face edge cuts a circle into don't all run the circle's way, so their sides
+  can't always be read: when the sides rule out every region bounded by exactly the named
+  curves (and by as many curves as the query lists edges), the closest of those is taken
+  rather than a region with fewer of the curves.
+- `CADRS_ONSHAPE_DEBUG_REGIONS` says which rule answered a region query (`REGION by …`), and
+  `CADRS_ONSHAPE_DEBUG` where a sketch went on another piece of its face (`PLANE … on piece`).
+- Result: 16 whole / 5 partial / 12 skipped → 29 / 4 / 0; both parts' volumes now equal
+  Onshape's (`fan_stand` still counts 86 faces to 83: the seams between picked regions).
+- `CADRS_DUMP_PARTS=1` makes `rebuild_dump` print every part's volume and box after each step.
+- Corpus: 2156 whole / 208 partial / 47 skipped (2141 / 209 / 61 before); 2883 of 3577 parts
+  match; no document worse, and the volumes that moved all moved towards Onshape's (light
+  mount, AR4 actuators, cable mount, pedal mount).
+- Seen and left: babygatefix Sketch 7 is drawn on a surface extruded from two collinear lines,
+  seen from the side cadrs calls its back. A sketch on a face takes the face's own normal, so
+  this needs a flipped face plane in the sketch model, not an importer change.

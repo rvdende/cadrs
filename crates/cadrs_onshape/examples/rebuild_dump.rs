@@ -34,6 +34,15 @@ fn main() {
             started.elapsed().as_secs_f64(),
             b.parts.len()
         );
+        if std::env::var_os("CADRS_DUMP_PARTS").is_some() {
+            for p in &b.parts {
+                eprintln!(
+                    "      part {:.1} mm³ {:?}",
+                    p.mass.as_ref().map_or(0.0, |m| m.volume),
+                    p.solid.bounds()
+                );
+            }
+        }
         if let Some(c) = b.contacts.get(&f.id) {
             eprintln!("      contacts {c:?}");
         }
