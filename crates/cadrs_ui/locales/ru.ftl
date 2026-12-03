@@ -1891,6 +1891,11 @@ model-length = Длина
 model-thread-custom = Пользовательский
 model-thread-cosmetic = Условное изображение
 model-thread-cosmetic-tip = Оставить деталь гладкой и только изображать резьбу, на модели и на чертежах, вместо того чтобы нарезать её: гораздо легче строить и отображать
+model-thread-all = Все резьбы
+model-thread-all-cosmetic = Условно
+model-thread-all-cosmetic-tip = Сделать все резьбы этой Part Studio условными: гладкие детали с резьбой, показанной текстурой, быстро перестраиваются
+model-thread-all-modelled = Моделировать
+model-thread-all-modelled-tip = Нарезать все резьбы этой Part Studio винтовой канавкой
 
 ## crates/cadrs_app/src/flat_ui.rs
 model-flat-no-pattern = У модели из листового металла нет развертки для эскиза

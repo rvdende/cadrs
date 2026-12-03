@@ -10,7 +10,9 @@
 //! - **Blind** with its *Length*, or **Up to end** (the whole cylinder).
 //! - **Right-hand** / **Left-hand**.
 //! - **Cosmetic** (#493): the part is left plain and the thread only drawn, on the model and in
-//!   drawings (ISO 6410), instead of cut as a helical groove.
+//!   drawings (ISO 6410), instead of cut as a helical groove. The view shows it as a texture
+//!   of its helix at its pitch ([`crate::threads_ui`]).
+//! - **All threads**: *Cosmetic* / *Modelled* sets every Thread of the Part Studio at once.
 //!
 //! The toolbar's Thread button starts it with the selected edge.
 
@@ -179,8 +181,8 @@ pub(crate) fn name(kind: &FeatureKind) -> Option<&'static str> {
 pub(crate) fn layout(kind: &FeatureKind) -> Option<String> {
     match kind {
         FeatureKind::Thread(x) => Some(format!(
-            "thread {:?} {} {} {:?} {}",
-            x.standard, x.size, x.custom, x.end, x.clockwise
+            "thread {:?} {} {} {:?} {} {}",
+            x.standard, x.size, x.custom, x.end, x.clockwise, x.cosmetic
         )),
         k => crate::frame_ui::layout(k),
     }
@@ -359,7 +361,80 @@ pub(crate) fn body(
                 .build(t),
         )
         .insert(Tooltip::new(tr("model-thread-cosmetic-tip")));
+        all_threads(b, t);
     });
+}
+
+/// The *All threads* row: every Thread of the Part Studio, this one included, made cosmetic or
+/// modelled at once ([`cadrs_core::commands::SetThreadsCosmetic`]), to switch a model full of
+/// threads between quick to work on and true to make.
+fn all_threads(b: &mut ChildSpawner, t: &Theme) {
+    b.spawn((
+        Name::new("thread-all"),
+        Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(3.0),
+            margin: UiRect::new(Val::Px(6.0), Val::Px(6.0), Val::Px(6.0), Val::Px(2.0)),
+            ..default()
+        },
+    ))
+    .with_children(|c| {
+        c.spawn(t.text(
+            tr("model-thread-all"),
+            t.font_sm,
+            bevy::text::FontWeight::NORMAL,
+            t.muted_foreground,
+        ));
+        c.spawn(Node {
+            column_gap: Val::Px(4.0),
+            ..default()
+        })
+        .with_children(|r| {
+            for (cosmetic, name, label, tip) in [
+                (
+                    true,
+                    "thread-all-cosmetic",
+                    "model-thread-all-cosmetic",
+                    "model-thread-all-cosmetic-tip",
+                ),
+                (
+                    false,
+                    "thread-all-modelled",
+                    "model-thread-all-modelled",
+                    "model-thread-all-modelled-tip",
+                ),
+            ] {
+                // The two share the dialog's width.
+                r.spawn((
+                    Role::ThreadsAll(cosmetic),
+                    cadrs_ui::Button::new(name)
+                        .label(tr(label))
+                        .small()
+                        .outline()
+                        .tooltip(tr(tip))
+                        .build(t),
+                ))
+                .entry::<Node>()
+                .and_modify(|mut n| {
+                    n.flex_grow = 1.0;
+                    n.flex_basis = Val::Px(0.0);
+                    n.justify_content = JustifyContent::Center;
+                });
+            }
+        });
+    });
+}
+
+/// The *All threads* buttons: every Thread of the studio being edited cosmetic or modelled.
+pub(crate) fn set_all(world: &mut World, cosmetic: bool) {
+    let Some(element) = world.get_resource::<AppliedSession>().map(|s| s.element) else {
+        return;
+    };
+    let Some(mut doc) = world.get_resource_mut::<ActiveDocument>() else {
+        return;
+    };
+    // Every thread already so: nothing to do.
+    let _ = doc.execute(&cadrs_core::commands::SetThreadsCosmetic { element, cosmetic });
 }
 
 /// The Size dropdown's last entry: a diameter and pitch typed in (its catalog key).

@@ -1891,6 +1891,11 @@ model-length = 长度
 model-thread-custom = 自定义
 model-thread-cosmetic = 装饰
 model-thread-cosmetic-tip = 保持零件光滑，只在模型和工程图中绘制螺纹，而不切出螺纹：生成和显示都轻得多
+model-thread-all = 所有螺纹
+model-thread-all-cosmetic = 装饰
+model-thread-all-cosmetic-tip = 将此 Part Studio 中的所有螺纹设为装饰螺纹：零件保持光滑，螺纹以纹理显示，重建快速
+model-thread-all-modelled = 建模
+model-thread-all-modelled-tip = 将此 Part Studio 中的所有螺纹切成螺旋槽
 
 ## crates/cadrs_app/src/flat_ui.rs
 model-flat-no-pattern = 该钣金模型没有可绘制草图的展开图

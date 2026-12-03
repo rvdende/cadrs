@@ -168,7 +168,8 @@ impl Plugin for ScriptPlugin {
 
 /// Answers a scenario's `ExpectValue` query from the shown Part Studio's rebuilt parts:
 /// - `parts`: how many parts it has; `errors`: how many features failed to rebuild;
-///   `features`: how many features it has;
+///   `features`: how many features it has; `thread-textures`: how many cosmetic threads'
+///   textures are on its parts (one a thread and part, `crate::threads_ui`; #493);
 /// - `selected`: how many things are selected; `undo-steps`: how many steps Ctrl+Z has to go;
 /// - `tools-without-detail`: how many of the toolbar buttons on screen have no detail for their
 ///   tooltip's card (`cadrs_app::tool_details`); it logs their names, and with
@@ -603,6 +604,10 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
     match what {
         "parts" if part.is_none() => Ok(cache.parts.len() as f64),
         "errors" if part.is_none() => Ok(cache.errors.len() as f64),
+        // #493: the cosmetic threads' textures on the parts (one a thread and part).
+        "thread-textures" if part.is_none() => Ok(world
+            .get_resource::<crate::threads_ui::CosmeticThreads>()
+            .map_or(0, |t| t.shown) as f64),
         "volume" => sum(&|m| m.volume),
         "area" => sum(&|m| m.surface_area),
         "cx" | "cy" | "cz" => {
@@ -618,7 +623,7 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
             Ok(sum(&|m| m.volume * m.center_of_mass[axis])? / v)
         }
         _ => Err(format!(
-            "unknown query {query:?} (parts, errors, features, volume, area, cx, cy, cz)"
+            "unknown query {query:?} (parts, errors, features, thread-textures, volume, area, cx, cy, cz)"
         )),
     }
 }

@@ -1891,6 +1891,11 @@ model-length = Lunghezza
 model-thread-custom = Personalizzata
 model-thread-cosmetic = Estetica
 model-thread-cosmetic-tip = Lasciare la parte liscia e disegnare solo la filettatura, sul modello e nei disegni, invece di tagliarla: molto più leggera da generare e da mostrare
+model-thread-all = Tutte le filettature
+model-thread-all-cosmetic = Estetica
+model-thread-all-cosmetic-tip = Rendere estetiche tutte le filettature di questo Part Studio: parti lisce con la filettatura mostrata come texture, veloci da rigenerare
+model-thread-all-modelled = Modellata
+model-thread-all-modelled-tip = Tagliare tutte le filettature di questo Part Studio come una scanalatura elicoidale
 
 ## crates/cadrs_app/src/flat_ui.rs
 model-flat-no-pattern = Il modello in lamiera non ha uno sviluppo su cui disegnare uno schizzo

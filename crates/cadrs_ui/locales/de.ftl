@@ -1891,6 +1891,11 @@ model-length = Länge
 model-thread-custom = Benutzerdefiniert
 model-thread-cosmetic = Kosmetisch
 model-thread-cosmetic-tip = Das Teil glatt lassen und das Gewinde nur darstellen, am Modell und in Zeichnungen, statt es zu schneiden: viel leichter zu berechnen und anzuzeigen
+model-thread-all = Alle Gewinde
+model-thread-all-cosmetic = Kosmetisch
+model-thread-all-cosmetic-tip = Alle Gewinde dieses Part Studios kosmetisch machen: glatte Teile, das Gewinde als Textur dargestellt, schnell neu berechnet
+model-thread-all-modelled = Modelliert
+model-thread-all-modelled-tip = Alle Gewinde dieses Part Studios als schraubenförmige Nut schneiden
 
 ## crates/cadrs_app/src/flat_ui.rs
 model-flat-no-pattern = Das Blechmodell hat keine Abwicklung, auf der skizziert werden kann

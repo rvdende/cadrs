@@ -266,9 +266,16 @@ hole's wall (an internal thread).
 - **Blind** (a **Length** from the edge) or **Up to end** (the whole cylinder, running out past
   its far end).
 - **Direction**: **Right-hand** or **Left-hand**.
-- **Cosmetic** leaves the cylinder plain and only draws the thread: a helix on the model, and in
-  drawings the thread's root as a thin line and its end as a thicker one (ISO 6410). A cosmetic
-  thread costs nothing to build, so it suits fasteners and long threads that need not be cut.
+- **Cosmetic** leaves the cylinder plain and only draws the thread. On the model it is a texture
+  of the thread's turns on the plain wall, true to size: its helix at its pitch, of its hand,
+  over its length, where the modelled thread's groove would be. In drawings the thread's root is
+  a thin line and its end a thicker one (ISO 6410). A cosmetic thread costs almost nothing to
+  build or to show, so it suits fasteners and long threads that need not be cut.
+- **All threads**: **Cosmetic** makes every thread of the Part Studio cosmetic at once, and
+  **Modelled** cuts them all, to work quickly on a model with many threads and model them when
+  you need the real shape (an export to print, say).
+
+A tapped hole's thread is always cosmetic, and shown with the same texture.
 
 ## Boolean
 

@@ -48,6 +48,7 @@ pub enum Call {
     SetVariable(SetVariable),
     DeleteVariable(DeleteVariable),
     AddVariableStudio(AddPartStudio),
+    SetThreadsCosmetic(SetThreadsCosmetic),
     ListFeatureTypes(ListFeatureTypes),
     AddPartStudio(AddPartStudio),
     AddAssembly(AddPartStudio),
@@ -862,6 +863,20 @@ impl Cadrs {
         Parameters(p): Parameters<AddPartStudio>,
     ) -> Result<CallToolResult, ErrorData> {
         self.call(Call::AddVariableStudio(p)).await
+    }
+
+    #[tool(
+        description = "Make every Thread feature of a Part Studio cosmetic (cosmetic: true; the \
+        part left plain and the thread drawn on it as a texture at its pitch, quick to rebuild) \
+        or modelled (false; its helical groove cut), one undo step. A single thread is \
+        edit_feature's `cosmetic`. Returns how many threads the studio has and how many are \
+        cosmetic."
+    )]
+    async fn set_threads_cosmetic(
+        &self,
+        Parameters(p): Parameters<SetThreadsCosmetic>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::SetThreadsCosmetic(p)).await
     }
 
     #[tool(
