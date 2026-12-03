@@ -1990,9 +1990,7 @@ pub(crate) const FEATURE_TYPES: &[FeatureType] = {
             aliases: &[],
             template: None,
         },
-        ty("Derived", &[], || {
-            FeatureKind::Derived(Box::new(cadrs_core::derived::DerivedFeature::default()))
-        }),
+        ty("Derived", &[], || FeatureKind::Derived(Box::default())),
         ty("SheetMetalModel", &["SheetMetal"], || {
             FeatureKind::SheetMetalModel(cadrs_core::sheetmetal::SheetMetalModelFeature::default())
         }),
