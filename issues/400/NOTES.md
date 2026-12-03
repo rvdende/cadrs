@@ -162,12 +162,34 @@ A fourth read (8 out of 10) found one fault in those, and smaller things, mended
   none past it): edges come in from none there;
 - the rule is come to by time (two thirds of the way in 60 ms), not by frames.
 
+A fifth read (8.5 out of 10) found these, mended too:
+
+- a click on a Bill of materials row selects its occurrences where the pointer rests: all
+  of them were under the pointer and selected, so none was the batches' to outline and
+  each was gone through for lines, searching the selection's list (a sixth of the
+  assembly, on every frame). Who outlines a marked part is one rule now
+  (`part_batches::Outline`, `Marks::outline`), said in each placement and asked by
+  `parts`: more than a hundred parts under the pointer are the batches', selected or not;
+  what is marked is taken in one place (`PartBatches::mark`), which says which parts to
+  place again, tested through a selection, a hover, a row, the display mode and back. The
+  benchmark's scenario checks a row's five hundred, hovered then clicked, and the whole
+  assembly;
+- in perspective the budget's cut came in at full strength as the count crossed where the
+  budget begins: what showed until then lost half its edges at once. The cut lies between
+  sizes by the share of the last one inside the budget, so it moves with the count (a
+  view in perspective draws up to a fade's width of edges past its budget for it);
+- more than two thousand parts outside the batches brought the old search back whole: the
+  batches' parts are left out of it. A shaded view without edges looked for parts with
+  edges too, to draw none;
+- the rule's step is 50 ms at most, so the frame after a rest eases too.
+
 Left: back edges behind a thin face show at a distance (the lines hid them at rest); a
 line drawn over a batch's edge (a failing part's outline, a feature's row hovered, a
 member of an open composite part) is in front of it by a small margin of depth, thin close
 to the eye in a view straight on; a stroke crossing both a section's cut and the near
 plane is cut a little off; the hard cap on edges goes by region, and a region past it
-keeps the outlines of its curved faces.
+keeps the outlines of its curved faces; a document with a composite part, or a feature's
+row hovered, still goes through every shown part for lines.
 
 A mistake of mine on the way: a test asked `simplify_polyline` for a tolerance below zero,
 which put a straight run's span back without end and took the machine's memory (the

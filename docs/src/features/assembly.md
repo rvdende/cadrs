@@ -356,7 +356,8 @@ instance keeps its exact geometry, and mates, measurements and exports use it.
   the edges are back. A view of very many parts that size shows the edges of the largest: the
   size they begin at goes up for every part alike, and a part that is large on screen always
   has its own. A part that is hovered, selected or failing keeps its outline at any size
-  (with more than a hundred parts selected, the selected parts large enough on screen).
+  (with more than a hundred parts selected, or under the pointer by a row of the Bill of
+  materials, those large enough on screen).
 - In an assembly of more than 2,000 parts, a part is drawn as finely as its size on screen
   needs: in full when it fills the view, coarser as it gets smaller (its holes with fewer
   sides, its curves with fewer steps), and as its box below about 6 pixels. When the view

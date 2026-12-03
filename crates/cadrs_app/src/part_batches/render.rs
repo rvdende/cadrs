@@ -199,6 +199,9 @@ const KEEP_FRAMES: u32 = 600;
 /// How long a view takes to come most of the way (two thirds) to a new edge rule (ms): it is
 /// there, to the eye, in a fifth of a second, whatever the frame rate.
 const EASE_MS: f32 = 60.0;
+/// The longest step of that: the frame after a rest (a view at rest is drawn four times a
+/// second) eases as one of a moving view's does, not all the way at once.
+const EASE_STEP_MS: f32 = 50.0;
 
 /// A mesh of the scene at a level ([`super::SceneMesh::uid`], [`DisplayLevel::index`]).
 ///
@@ -280,7 +283,7 @@ fn prepare_batches(
         // (not a picture drawn once, and not after frames without the view).
         let rule = match gpu.rules.get(&entity) {
             Some((last, at)) if !draws_for.full && frame.wrapping_sub(*at) == 1 => {
-                let by = 1.0 - (-extracted.frame_ms.clamp(1.0, 250.0) / EASE_MS).exp();
+                let by = 1.0 - (-extracted.frame_ms.clamp(1.0, EASE_STEP_MS) / EASE_MS).exp();
                 last.toward(&wanted, by)
             }
             _ => wanted,

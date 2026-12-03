@@ -48,5 +48,29 @@ Scenario(
         Scroll(ui_at("viewport-area", 0.5, 0.5), 12.0),
         Wait(20),
         Screenshot("02-closer-with-edges"),
+        // Who outlines many marked parts. A Bill of materials row's five hundred
+        // occurrences: the batches' strokes, in the hover's colour, and none is gone through
+        // for lines, also once a click on the row has selected them where the pointer
+        // rests. With the pointer away they are outlined as selected, by the batches still.
+        Click(ui("panel-bom")),
+        Wait(10),
+        Hover(ui("bom-row-1")),
+        Wait(5),
+        ExpectValue("batch-outlined-hovered", 500.0),
+        ExpectValue("batch-outlined-lines", 0.0),
+        Click(ui("bom-cell-1-0")),
+        Wait(5),
+        ExpectValue("selected", 500.0),
+        ExpectValue("batch-outlined-hovered", 500.0),
+        ExpectValue("batch-outlined-selected", 0.0),
+        Hover(ui("instances-header")),
+        Wait(5),
+        ExpectValue("batch-outlined-hovered", 0.0),
+        ExpectValue("batch-outlined-selected", 500.0),
+        ExpectValue("batch-outlined-lines", 0.0),
+        // The assembly's row: every instance, outlined by the batches.
+        Click(ui("instance-root")),
+        Wait(5),
+        ExpectValue("batch-outlined-selected", 3000.0),
     ],
 )

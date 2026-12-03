@@ -4591,15 +4591,28 @@ fn draw_part_edges(
     // (found through the tree of their boxes) and those marked, moved or previewed, which are
     // few. A hover in an assembly of 300,000 went through all of them to draw one outline.
     let lines_only = !mode.shaded() || edges_only.0;
-    let seen = match gpu_edges {
-        // (Every part in a batch: none is looked for by its size on screen. Zoomed in on a
-        // hundred thousand parts, that was tens of thousands of parts a frame.)
-        // The few parts that aren't in one (a see-through cover, a surface) are gone through
-        // themselves; the rest is not looked through for them.
-        Some(b) if b.unbatched_places().is_some() => b
-            .unbatched_places()
-            .map(|places| cache.with_edges_of(&view.view, rect.0.size().length() / 2.0, places)),
-        _ => cache.with_edges(&view.view, rect.0.size().length() / 2.0, lines_only),
+    // (The parts in a batch are not looked for by their size on screen, where the batches
+    // draw their edges and where no edges are drawn at all: zoomed in on a hundred thousand
+    // parts, that was tens of thousands of parts a frame. The parts that aren't in one (a
+    // see-through cover, a surface) are asked themselves when they are few, and found
+    // through the tree without the batches' when they are many.)
+    let batched = batches.as_ref().filter(|b| {
+        b.draws_edges() || (mode.shaded() && !mode.edges() && !edges_only.0 && b.held() > 0)
+    });
+    let reach = rect.0.size().length() / 2.0;
+    let seen = match batched {
+        Some(b) => match b.unbatched_places() {
+            Some(places) => Some(cache.with_edges_of(&view.view, reach, places)),
+            None => cache
+                .with_edges(&view.view, reach, lines_only)
+                .map(|parts| {
+                    parts
+                        .into_iter()
+                        .filter(|p| !cache.place_of(p.id).is_some_and(|at| b.holds(at, p.id)))
+                        .collect()
+                }),
+        },
+        None => cache.with_edges(&view.view, reach, lines_only),
     };
     // How the batches outline a part of theirs, where they do (many parts selected, or
     // hovered: `PartBatches::outlines`).
@@ -4624,19 +4637,11 @@ fn draw_part_edges(
                 .collect();
             let mut extra_ids: Vec<PartId> = marked
                 .iter()
-                .filter(|id| {
-                    batch_outlines(**id) != Some(false)
-                        || deep.contains(id)
-                        || hovering.contains(id)
-                })
-                // (Nor the hovered ones they outline: a row of ten thousand occurrences.)
-                .chain(
-                    hover_parts
-                        .0
-                        .iter()
-                        .chain(hover_parts.1.iter())
-                        .filter(|id| batch_outlines(**id) != Some(true)),
-                )
+                // (Nor the ones under the pointer they outline: a row of ten thousand
+                // occurrences, selected or not.)
+                .chain(hover_parts.0.iter())
+                .chain(hover_parts.1.iter())
+                .filter(|id| batch_outlines(**id).is_none() || deep.contains(id))
                 .chain(failed_parts.iter())
                 .chain(cache.moved.keys())
                 .copied()
@@ -4689,13 +4694,16 @@ fn draw_part_edges(
         // The section's cut, none for the parts it leaves whole.
         let clip = section.clip_for(part.id);
         let preview = over.previews(part);
-        let part_selected = selection.contains(Pick::Part(part.id))
+        // (Asked of `marked` first: the selection is a list, and with thousands selected
+        // each part gone through searched all of it.)
+        let part_selected = (marked.contains(&part.id) && selection.contains(Pick::Part(part.id)))
             // (A member of a selected open composite part.)
             || cache
                 .open_composites_of(part.id)
                 .any(|c| selection.contains(Pick::Part(c)))
             || (cache.assembly.is_some()
                 && part.id.index > 0
+                && marked.contains(&PartId::new(part.id.feature, 0))
                 && selection.contains(Pick::Part(PartId::new(part.id.feature, 0))));
         let feature_faces =
             list_feature.is_some_and(|f| part.solid.faces.iter().any(|x| x.name.op == f.0));
@@ -5936,7 +5944,7 @@ pub(crate) fn hover_tinted(
     hover_parts: &HoverParts,
     selection: &Selection,
 ) -> Vec<usize> {
-    let mut at: Vec<usize> = [highlight.viewport, highlight.list]
+    let ids: Vec<PartId> = [highlight.viewport, highlight.list]
         .into_iter()
         .flatten()
         .filter_map(|p| match p {
@@ -5945,7 +5953,26 @@ pub(crate) fn hover_tinted(
         })
         .chain(hover_parts.0.iter().copied())
         .chain(hover_parts.1.iter().copied())
-        .filter(|id| !cache.is_hidden(*id) && !selection.contains(Pick::Part(*id)))
+        .collect();
+    // (A row of thousands of occurrences, selected: looked up, not each searched for in the
+    // selection's list.)
+    let selected: Option<HashSet<PartId>> = (ids.len() > 32).then(|| {
+        selection
+            .0
+            .iter()
+            .filter_map(|p| match p {
+                Pick::Part(id) => Some(*id),
+                _ => None,
+            })
+            .collect()
+    });
+    let is_selected = |id: PartId| match &selected {
+        Some(s) => s.contains(&id),
+        None => selection.contains(Pick::Part(id)),
+    };
+    let mut at: Vec<usize> = ids
+        .into_iter()
+        .filter(|id| !cache.is_hidden(*id) && !is_selected(*id))
         .filter_map(|id| cache.place_of(id))
         .collect();
     at.sort_unstable();

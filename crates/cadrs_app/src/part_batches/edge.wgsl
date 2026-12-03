@@ -24,9 +24,8 @@ struct View {
     // the view has more edges than its budget, there are none under z, `mark.x` of them at
     // it and all of them from w.
     fade: vec4<f32>,
-    // x: see `fade`; y: 1 where a selected part is outlined here (its strokes in that
-    // colour), z a hovered one. Where not, `crate::parts` outlines it with lines of its own
-    // and it has no stroke here.
+    // x: see `fade`; y: 1 where the selected parts are outlined here (their strokes in that
+    // colour), z those under the pointer: their placements say which (`flags.w`).
     mark: vec4<f32>,
     // The sizes (px) between which a part comes to keep its edges whatever the budget.
     keep: vec4<f32>,
@@ -44,7 +43,7 @@ struct Corner {
     // x: 0 at `a`, 1 at `b`; y: the side, -1 or 1.
     @location(2) corner: vec2<f32>,
     // The placement: the rows of its matrix, and x 1 when it is selected, y 1 when hovered,
-    // z how far across its part is (mm), w 1 when the lines outline it.
+    // z how far across its part is (mm), w who outlines it.
     @location(3) row0: vec4<f32>,
     @location(4) row1: vec4<f32>,
     @location(5) row2: vec4<f32>,
@@ -89,15 +88,17 @@ struct Look {
 }
 
 fn look_of(flags: vec4<f32>) -> Look {
-    // (The part under the pointer, which the lines outline: no stroke of its own here.)
+    // Who outlines the part (`crate::part_batches::Outline`), in `flags.w`: 3 the batch, as
+    // selected; 2 the batch, as hovered; 1 `crate::parts`, with lines of its own (no stroke
+    // here under them); 0 nobody.
+    if (flags.w > 2.5) {
+        return Look(view.selected_edge, true);
+    }
+    if (flags.w > 1.5) {
+        return Look(view.hover_edge, true);
+    }
     if (flags.w > 0.5) {
         return Look(view.edge, false);
-    }
-    if (flags.y > 0.5) {
-        return Look(view.hover_edge, view.mark.z > 0.5);
-    }
-    if (flags.x > 0.5) {
-        return Look(view.selected_edge, view.mark.y > 0.5);
     }
     return Look(view.edge, view.style.w > 0.5);
 }

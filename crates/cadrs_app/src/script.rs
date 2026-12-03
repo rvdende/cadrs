@@ -240,6 +240,20 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
             scene.edge_pieces(&scene.draws(&v, batches.setting(), batches.coarser())) as f64
         }));
     }
+    // `batch-outlined-lines`, `-hovered`, `-selected`: the parts in batches that are outlined
+    // by lines of their own (a few selected, the one under the pointer), and by the batches'
+    // strokes as hovered, as selected (many of them: [`crate::part_batches::Outline`]).
+    if let Some(by) = what.strip_prefix("batch-outlined-") {
+        use crate::part_batches::Outline;
+        let by = match by {
+            "lines" => Outline::Lines,
+            "hovered" => Outline::Hovered,
+            "selected" => Outline::Selected,
+            _ => return Err(format!("no outline named {by}")),
+        };
+        let batches = world.resource::<crate::part_batches::PartBatches>();
+        return Ok(batches.outlined(by) as f64);
+    }
     if what == "batched" || what == "display-levels" || what == "batch-triangles" {
         let view = crate::part_batches::main_view(world);
         let batches = world.resource::<crate::part_batches::PartBatches>();
