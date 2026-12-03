@@ -114,13 +114,14 @@ pub fn tolerances_named(name: &str) -> Option<crate::native::tol::Tolerances> {
     }
 }
 
-/// Kernel rules by name: `"parasolid"` ([`crate::native::tol::KernelRules::Parasolid`]) or
-/// `"cadrs"`.
+/// Kernel rules by name: `"parasolid"` ([`crate::native::tol::KernelRules::Parasolid`]),
+/// `"onshape"`, `"springrep"` or `"cadrs"`.
 pub fn rules_named(name: &str) -> Option<crate::native::tol::KernelRules> {
     use crate::native::tol::KernelRules;
     match name.trim().to_ascii_lowercase().as_str() {
         "parasolid" | "parasolidrules" => Some(KernelRules::Parasolid),
         "springrep" => Some(KernelRules::Springrep),
+        "onshape" => Some(KernelRules::Onshape),
         "cadrs" | "default" | "" => Some(KernelRules::Cadrs),
         _ => None,
     }

@@ -102,7 +102,7 @@ pub fn set_part_map(doc: &str, element: &str, map: PartMap) {
 }
 
 /// The `<feature>.derived.*.merge.` prefix of the first operation id in `q` that has one.
-fn derived_prefix(q: &Value) -> Option<String> {
+pub(crate) fn derived_prefix(q: &Value) -> Option<String> {
     match q {
         Value::Str(s) => s
             .find(".derived.*.merge.")
@@ -115,7 +115,7 @@ fn derived_prefix(q: &Value) -> Option<String> {
 }
 
 /// `q` with `prefix` taken off every string that starts with it.
-fn strip_prefix(q: &Value, prefix: &str) -> Value {
+pub(crate) fn strip_prefix(q: &Value, prefix: &str) -> Value {
     match q {
         Value::Str(s) => Value::Str(s.strip_prefix(prefix).unwrap_or(s).to_string()),
         Value::Typed(t, v) => Value::Typed(t.clone(), Box::new(strip_prefix(v, prefix))),
@@ -475,6 +475,93 @@ impl Model<'_> {
 
     /// The cadrs curve sources (as face names hold them) of the sketch entities `q` names
     /// directly (its own `originals`, not those of queries it refers to).
+    /// The plane an extrude's profile is drawn in.
+    fn profile_frame(&self, op: Option<FeatureId>) -> Option<cadrs_sketch::PlaneFrame> {
+        let f = self.doc.iter().find(|f| Some(f.id) == op)?;
+        let sketch = match &f.kind {
+            cadrs_core::document::FeatureKind::Extrude(x) => x
+                .regions
+                .first()
+                .map(|r| r.sketch)
+                .or(x.sketches.first().copied()),
+            _ => None,
+        }?;
+        let sk = self.doc.iter().find(|f| f.id == sketch)?.sketch()?;
+        Some(sk.plane?.frame())
+    }
+
+    /// A cap's edges by what in the profile they were swept from (a `TRUE_DEPENDENCY` on the
+    /// sketch's imprint): a drawn curve, by the side face named after it; or a model edge
+    /// used in the sketch, by the candidates straight above or below that edge.
+    fn cap_edges_from_profile(
+        &self,
+        cands: &[Ent],
+        d: &Value,
+        op: Option<FeatureId>,
+        depth: usize,
+    ) -> Option<Vec<Ent>> {
+        let refs: Vec<&Value> = match d.get("derivedFrom")? {
+            Value::Array(a) => a.iter().collect(),
+            v => vec![v],
+        };
+        let mut out = Vec::new();
+        for r in refs {
+            if r.get("queryType").and_then(Value::as_str) != Some("IMPRINT") {
+                continue;
+            }
+            let Some(inner) = r.get("derivedFrom") else {
+                continue;
+            };
+            let inner = inner.items().first().unwrap_or(inner);
+            let curves = self.original_curves(std::slice::from_ref(inner));
+            if !curves.is_empty() {
+                out.extend(cands.iter().copied().filter(|e| {
+                    self.adjacent(*e)
+                        .iter()
+                        .flat_map(|f| self.face_names(*f))
+                        .any(|n| {
+                            Some(FeatureId(n.op)) == op
+                                && matches!(n.origin, FaceOrigin::Side { curve, .. } if curves.contains(&curve))
+                        })
+                }));
+                continue;
+            }
+            let Some(frame) = self.profile_frame(op) else {
+                continue;
+            };
+            let n = frame.normal();
+            // An edge's box once flattened onto the profile's plane.
+            let flat_box = |e: Ent| -> Option<[[f64; 3]; 2]> {
+                let Ent::Edge(p, i) = e else { return None };
+                let mut b = [[f64::MAX; 3], [f64::MIN; 3]];
+                for q in &self.parts[p].solid.edges[i].points {
+                    let h = q[0] * n[0] + q[1] * n[1] + q[2] * n[2];
+                    for k in 0..3 {
+                        let v = q[k] - h * n[k];
+                        b[0][k] = b[0][k].min(v);
+                        b[1][k] = b[1][k].max(v);
+                    }
+                }
+                Some(b)
+            };
+            let same = |a: &[[f64; 3]; 2], b: &[[f64; 3]; 2]| {
+                (0..2).all(|i| (0..3).all(|k| (a[i][k] - b[i][k]).abs() < 1e-3))
+            };
+            let sources: Vec<[[f64; 3]; 2]> = self
+                .eval_depth(inner, depth + 1)
+                .into_iter()
+                .filter_map(flat_box)
+                .collect();
+            out.extend(
+                cands
+                    .iter()
+                    .copied()
+                    .filter(|e| flat_box(*e).is_some_and(|b| sources.iter().any(|s| same(s, &b)))),
+            );
+        }
+        (!out.is_empty()).then_some(out)
+    }
+
     fn original_curves(&self, originals: &[Value]) -> BTreeSet<u64> {
         let mut out = BTreeSet::new();
         for o in originals {
@@ -651,6 +738,155 @@ impl Model<'_> {
 
     /// The flat faces a sketch line swept: in the plane through the line along the sketch's
     /// normal, or (`offset` > 0) in a plane that far to either side of it.
+    /// The world polyline of the sketch curve an original names (a `SKETCH_ENTITY`).
+    fn original_polyline(&self, o: &Value) -> Option<Vec<[f64; 3]>> {
+        if o.get("queryType")?.as_str()? != "SKETCH_ENTITY" {
+            return None;
+        }
+        let op = o.get("operationId")?.as_str()?;
+        let id = o.get("sketchEntityId")?.as_str()?;
+        let (map, g) = self.sketches.get(op_feature(op))?;
+        let c = *map.curves.get(id)?;
+        let frame = self
+            .doc
+            .iter()
+            .find(|f| f.id == map.feature)?
+            .sketch()?
+            .plane?
+            .frame();
+        let pts = cadrs_sketch::hit::curve_polyline(g, c);
+        (pts.len() >= 2).then(|| pts.into_iter().map(|p| frame.to_world(p)).collect())
+    }
+
+    /// A sweep's face that one profile curve swept along one curve of the path (a
+    /// `SWEPT_FACE` whose originals are the two): of `cands`, those of the profile curve's
+    /// name (the name of the faces of operation `op` that run along that curve where the
+    /// sweep starts) lying along the path curve (nearest it away from its ends). A face of
+    /// cadrs's that the path's own pieces split (the piece a closed path starts in, either side
+    /// of the profile) is each of its parts. None when the originals aren't two such curves.
+    fn sweep_faces_along(
+        &self,
+        cands: &[Ent],
+        originals: &[Value],
+        op: uuid::Uuid,
+    ) -> Option<Vec<Ent>> {
+        let lines: Vec<Vec<[f64; 3]>> = originals
+            .iter()
+            .filter_map(|o| self.original_polyline(o))
+            .collect();
+        let [x, y] = &lines[..] else {
+            return None;
+        };
+        let d = |a: [f64; 3], b: [f64; 3]| {
+            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+        };
+        // The nearest point of a polyline: its distance, and how far along (0…1) it is.
+        let nearest = |line: &[[f64; 3]], p: [f64; 3]| {
+            let lens: Vec<f64> = line.windows(2).map(|w| d(w[0], w[1])).collect();
+            let total: f64 = lens.iter().sum::<f64>().max(1e-300);
+            let (mut best, mut at, mut run) = (f64::MAX, 0.0, 0.0);
+            for (w, l) in line.windows(2).zip(&lens) {
+                let ab = [w[1][0] - w[0][0], w[1][1] - w[0][1], w[1][2] - w[0][2]];
+                let ap = [p[0] - w[0][0], p[1] - w[0][1], p[2] - w[0][2]];
+                let t = ((ab[0] * ap[0] + ab[1] * ap[1] + ab[2] * ap[2]) / (l * l).max(1e-300))
+                    .clamp(0.0, 1.0);
+                let q = [
+                    w[0][0] + ab[0] * t,
+                    w[0][1] + ab[1] * t,
+                    w[0][2] + ab[2] * t,
+                ];
+                if d(p, q) < best {
+                    best = d(p, q);
+                    at = (run + l * t) / total;
+                }
+                run += l;
+            }
+            (best, at)
+        };
+        let middle = |line: &[[f64; 3]]| {
+            let total: f64 = line.windows(2).map(|w| d(w[0], w[1])).sum();
+            let mut run = 0.0;
+            for w in line.windows(2) {
+                let l = d(w[0], w[1]);
+                if run + l >= total / 2.0 && l > 0.0 {
+                    let t = (total / 2.0 - run) / l;
+                    return [
+                        w[0][0] + (w[1][0] - w[0][0]) * t,
+                        w[0][1] + (w[1][1] - w[0][1]) * t,
+                        w[0][2] + (w[1][2] - w[0][2]) * t,
+                    ];
+                }
+                run += l;
+            }
+            line[0]
+        };
+        let face = |e: Ent| match e {
+            Ent::Face(p, f) => self.parts.get(p)?.solid.faces.get(f),
+            Ent::Edge(..) => None,
+        };
+        let points = |e: Ent| -> Vec<[f64; 3]> {
+            face(e)
+                .map(|f| {
+                    f.loops
+                        .iter()
+                        .flatten()
+                        .map(|q| [q[0], q[1], q[2]])
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let curve_of = |e: Ent| {
+            self.face_names(e).iter().find_map(|n| match n.origin {
+                FaceOrigin::Side { curve, .. } if n.op == op => Some(curve),
+                _ => None,
+            })
+        };
+        for (profile, path) in [(x, y), (y, x)] {
+            // The profile curve's name: the faces whose boundary runs along it (outlines are
+            // drawn in chords: as near as a chord's sag, a fiftieth of the curve's length).
+            let mid = middle(profile);
+            let near = 0.02 * profile.windows(2).map(|w| d(w[0], w[1])).sum::<f64>() + 1e-3;
+            let ids: HashSet<u64> = self
+                .all_faces()
+                .filter(|&f| {
+                    face(f).is_some_and(|sf| {
+                        sf.loops.iter().any(|l| {
+                            let l: Vec<[f64; 3]> = l.iter().map(|q| [q[0], q[1], q[2]]).collect();
+                            let mut closed = l.clone();
+                            closed.extend(l.first().copied());
+                            closed.len() >= 2 && nearest(&closed, mid).0 < near
+                        })
+                    })
+                })
+                .filter_map(curve_of)
+                .collect();
+            if ids.is_empty() {
+                continue;
+            }
+            let kept: Vec<Ent> = cands
+                .iter()
+                .copied()
+                .filter(|&e| curve_of(e).is_some_and(|c| ids.contains(&c)))
+                .filter(|&e| {
+                    let pts = points(e);
+                    if pts.is_empty() {
+                        return false;
+                    }
+                    let n = pts.len() as f64;
+                    let m = pts.iter().fold([0.0; 3], |a, q| {
+                        [a[0] + q[0] / n, a[1] + q[1] / n, a[2] + q[2] / n]
+                    });
+                    let (_, at) = nearest(path, m);
+                    at > 0.01 && at < 0.99
+                })
+                .collect();
+            if !kept.is_empty() {
+                return Some(kept);
+            }
+        }
+        None
+    }
+
     fn swept_by_geometry(&self, originals: &[Value], offset: f64) -> Vec<Ent> {
         let unit = |v: [f64; 3]| {
             let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-300);
@@ -1340,6 +1576,15 @@ impl Model<'_> {
                         .any(|n| Some(n.op) == op_id && cap_end(n).is_none())
                 })
             }
+            // A fill's own face: the one it made (a cap of the boundary it filled), also when
+            // the fill closed the surfaces round it into a solid, whose faces it all names.
+            "FILL" => {
+                cands = narrow(cands, &|e| {
+                    self.face_names(e)
+                        .iter()
+                        .any(|n| Some(n.op) == op_id && cap_end(n).is_some())
+                })
+            }
             // A sweep of curves' end: its face's edge through its profile (the start), or the
             // one across from that (the end).
             "CAP_EDGE"
@@ -1451,19 +1696,7 @@ impl Model<'_> {
                         });
                         // The start cap's edge is in the plane the extrude's profile is
                         // drawn in, the end cap's is not (where the cap's own name is gone).
-                        let profile = op_id
-                            .and_then(|op| self.doc.iter().find(|f| f.id.0 == op))
-                            .and_then(|f| match &f.kind {
-                                cadrs_core::document::FeatureKind::Extrude(x) => x
-                                    .regions
-                                    .first()
-                                    .map(|r| r.sketch)
-                                    .or(x.sketches.first().copied()),
-                                _ => None,
-                            })
-                            .and_then(|s| self.doc.iter().find(|f| f.id == s))
-                            .and_then(|f| f.sketch()?.plane)
-                            .map(|p| p.frame());
+                        let profile = self.profile_frame(op_id.map(FeatureId));
                         if let (Some(fr), Some(start)) = (profile, is_start) {
                             let n = fr.normal();
                             let in_plane = |e: Ent| {
@@ -1544,6 +1777,14 @@ impl Model<'_> {
             {
                 break;
             }
+            if kind == "TRUE_DEPENDENCY"
+                && qtype == "CAP_EDGE"
+                && let Some(kept) =
+                    self.cap_edges_from_profile(&cands, d, op_id.map(FeatureId), depth)
+            {
+                cands = kept;
+                continue;
+            }
             match kind {
                 "ORIGINAL_DEPENDENCY" => {
                     let originals = d.get("originals").map(Value::items).unwrap_or_default();
@@ -1565,6 +1806,22 @@ impl Model<'_> {
                         .is_some_and(|f| {
                             matches!(&f.kind, cadrs_core::document::FeatureKind::Sweep(x) if !x.profile_curves.is_empty())
                         });
+                    // A sweep's face of one profile curve along one curve of its path (a path
+                    // of several pieces sweeps a face along each).
+                    let sweep = op_id
+                        .and_then(|op| self.doc.iter().find(|f| f.id.0 == op))
+                        .is_some_and(|f| {
+                            matches!(&f.kind, cadrs_core::document::FeatureKind::Sweep(_))
+                        });
+                    if sweep
+                        && qtype == "SWEPT_FACE"
+                        && cands.iter().all(|e| matches!(e, Ent::Face(..)))
+                        && let Some(op) = op_id
+                        && let Some(kept) = self.sweep_faces_along(&cands, originals, op)
+                    {
+                        cands = kept;
+                        break;
+                    }
                     if curve_sweep && cands.iter().all(|e| matches!(e, Ent::Face(..))) {
                         break;
                     }

@@ -59,3 +59,7 @@ name = "gpu"
 # process's.
 [[test]]
 name = "springrep_touching"
+
+# Its own program: it follows Onshape's rules (`KernelRules::Onshape`), the whole process's.
+[[test]]
+name = "onshape_rules"

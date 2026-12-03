@@ -4042,10 +4042,33 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
     // edge on the surface all the way between, when there is one; else as any other.
     for (e, fi, t) in deferred {
         let ed = pool.edges[e].clone();
-        let p = ed.curve.point(t);
         let et = ed.tol.max(faces[fi].tol).max(run_tol);
         let surf = &faces[fi].surf;
         let (lo, hi) = (ed.t[0].min(ed.t[1]), ed.t[0].max(ed.t[1]));
+        // The root where the edge comes nearest the surface, not wherever its distance first
+        // fell under the tolerance: a tangent contact's band is wide (microns along an edge a
+        // tenth of a micron off), and the surfaces' own crossing reaches the edge at its
+        // nearest. (|distance| has its least there, falling to it from both sides.)
+        let t = {
+            let off = |x: f64| {
+                let q = ed.curve.point(x);
+                let (u, v) = surf.project(&q, None);
+                (q - surf.eval(u, v)).dot(&surf.normal(u, v)).abs()
+            };
+            let span = 0.02 * (hi - lo);
+            let (mut a, mut b) = ((t - span).max(lo), (t + span).min(hi));
+            for _ in 0..80 {
+                let (m1, m2) = (a + (b - a) / 3.0, b - (b - a) / 3.0);
+                if off(m1) < off(m2) {
+                    b = m2;
+                } else {
+                    a = m1;
+                }
+            }
+            let m = 0.5 * (a + b);
+            if off(m) <= off(t) { m } else { t }
+        };
+        let p = ed.curve.point(t);
         // (As far along the edge as it keeps to the surface: a G2 blend stays within the
         // tolerance of a wall for a tenth of a millimetre either side of where it touches.)
         let reach = (ed.curve.point(lo) - ed.curve.point(hi)).norm();

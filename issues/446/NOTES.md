@@ -360,3 +360,63 @@ shade's rim) has an outer and an inner side over the same sketch line. In `eval.
 - Left in the new document: two Rib features (cadrs has no Rib; on the stalk, which the bmw
   mount does not derive), three fillets the kernel fails, an Extrude up to a vertex, a
   Boolean's offset.
+
+### Fourteenth round (branch `issue-446-derived-sketch-axis`)
+
+Picks through Derived features, a hole on mate connectors, and centurion_remote's surface
+sweep round a path with sharp corners, which needed the kernel.
+
+Importer (`features.rs`, `eval.rs`, `import.rs`, `raw.rs`):
+
+- **Through a Derived**: a sketch curve picked as an axis or direction through a Derived
+  (`derived_sketch_curve`, adding the sketch to the Derived's selection when it isn't);
+  derived parts picked by their source's bodies (`derived_bodies`); old-style Derived
+  features, which name their source in `buildFunction`'s namespace (`derived_namespace`).
+- **Picks by import tag** that share their candidates take them all (`parts_param`).
+- **A translation along a line Onshape names by its own tag** (`solve_translation_line`):
+  the straight edge of a moved part that carries the parts to where Onshape's final model
+  has them.
+- **A hole on mate connectors** (`locations` of `BodyType.MATE_CONNECTOR`, the connectors
+  being the Hole's `subFeatures`), and its start plane (`startStyle PLANE`).
+- **A cap edge picked by its profile's sketch curve** (`cap_edges_from_profile`).
+- **A sweep's face of one profile curve along one curve of its path** (`sweep_faces_along`):
+  of the faces named after the profile curve, those along the path curve; a closed path's
+  first piece, split by the profile, is both its parts.
+- **A fill's own face** (`FILL`): the one named as its cap, also when the fill closed the
+  surfaces round it into a solid.
+- Onshape documents are rebuilt by Onshape's rules (below): `cadrs-onshape` and
+  `rebuild_dump` switch to them at start.
+
+Kernel and core:
+
+- **Onshape's rules** (`KernelRules::Onshape`, `tol.rs`): Parasolid's tolerances and union
+  (`Parasolid` stays, now documented as Parasolid's own, as SolidWorks has it), and where
+  Onshape's features do more than Parasolid's operations, Onshape's way. The app keeps
+  cadrs's own rules.
+- **A surface sweep round sharp corners of its path** is one sheet by Onshape's rules: each
+  open chain of the profile closed by a chord sweeps a solid joined at the corners, and the
+  sheet is that solid's faces of the chain's own curves (`cornered_sheet`). Before, five
+  loose pieces, so centurion's Fills and everything after them failed.
+- **The mitre beside an arc** (`corner::mitre_curved`, every rule set): Onshape trims the
+  pieces where they meet (each profile point where its track along the piece before crosses
+  its track along the piece after; Parasolid's mitre), which for a line meeting an arc is a
+  curve, not the bisecting plane. Centurion's fill is bounded at y = ±16.32, where the line
+  x = 14 meets the arc's rim of radius 21.5: the plane misses that by 0.06 mm, and its two
+  cut faces didn't coincide, so they didn't glue and left cap slivers. Now both pieces are
+  cut by one prism standing on a spline through the crossings (through the corner exactly),
+  extended only where the profile reaches outside the turn. Test `mitre_beside_an_arc`
+  (closed form 102.86219…).
+- **A grazing root** in the boolean (`boolean.rs`) is placed where the edge comes nearest the
+  surface, not where its distance first fell under the tolerance: a profile curve tangent
+  to the path touches the corner's cut there.
+- **Parasolid's union rule** (bodies that only graze stay apart; `union_by_parasolid_rules`)
+  took two bodies whose common part the kernel couldn't make for a graze, though their
+  union was fine: speaker's Extrude 2 stayed a part of its own and Sketch 5 lost its plane.
+  The union now decides it (what area it loses).
+- **A fill that closes surfaces into a solid** (`kernel_ops/surfacing.rs`) keeps the sewn
+  faces' names from before as aliases; their own names stay the fill's generic ones, so
+  saved documents are unchanged.
+- centurion_remote: 12 full, 5 partial, 1 skipped (was 0 / 13 / 5 with five skipped); the
+  part "holder" matches (18623.4 against Onshape's 18626.1 mm³); Thicken 1 has Onshape's box.
+  Left: Fillet 1 (not translated), Fillet 2 (a mitre in the fillet that turns back), Fillet 3
+  (too large for the kernel), and Extrude 2, which needs Fillet 2's faces; holdern 68.7 % off.
