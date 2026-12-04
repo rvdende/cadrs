@@ -578,6 +578,42 @@ struct Stretch {
     /// The joins at its ends (indices into the net's nodes).
     ends: (usize, usize),
     pieces: Vec<Bspline3>,
+    /// The curve of the sketch it is a stretch of.
+    curve: usize,
+}
+
+/// A curve of the net end to end: the joins along it and the stretches between them.
+struct NetLine {
+    nodes: Vec<usize>,
+    stretches: Vec<usize>,
+}
+
+impl NetLine {
+    /// Its joins in order, or the other way round.
+    fn nodes(&self, flip: bool) -> Vec<usize> {
+        let mut n = self.nodes.clone();
+        if flip {
+            n.reverse();
+        }
+        n
+    }
+
+    /// Its pieces from join `i` to the next, run in the direction asked for.
+    fn stretch(&self, net: &[Stretch], flip: bool, i: usize) -> Vec<Bspline3> {
+        if flip {
+            let s = self.stretches[self.stretches.len() - 1 - i];
+            net[s].pieces.iter().rev().map(reversed).collect()
+        } else {
+            net[self.stretches[i]].pieces.clone()
+        }
+    }
+}
+
+/// A grid found in the net: its curves' pieces, and the net's stretches it takes up.
+struct FoundGrid {
+    rows: Vec<Vec<Vec<Bspline3>>>,
+    columns: Vec<Vec<Vec<Bspline3>>>,
+    stretches: Vec<usize>,
 }
 
 impl Sketch3dFeature {
@@ -640,6 +676,7 @@ impl Sketch3dFeature {
                         out.push(Stretch {
                             ends: (node(&anchors[from].at), node(&anchors[to].at)),
                             pieces: stretch(from, to),
+                            curve: c,
                         });
                     }
                 }
@@ -650,6 +687,7 @@ impl Sketch3dFeature {
                         out.push(Stretch {
                             ends: (node(&a), node(&b)),
                             pieces,
+                            curve: c,
                         });
                     }
                 }
@@ -662,7 +700,146 @@ impl Sketch3dFeature {
     /// it (a side's pieces end to end, run the way the loop goes). A loop of four with a curve
     /// across it is its two triangles instead.
     pub fn patches(&self) -> Vec<Vec<Vec<Bspline3>>> {
+        Self::loops(&self.net(), &[])
+    }
+
+    /// The sketch's surfaces: its grids of curves (rows and columns that all cross, each to be
+    /// one surface through them all), and the loops outside them as [`Self::patches`] gives.
+    #[allow(clippy::type_complexity)]
+    pub fn surfaces(
+        &self,
+    ) -> (
+        Vec<(Vec<Vec<Vec<Bspline3>>>, Vec<Vec<Vec<Bspline3>>>)>,
+        Vec<Vec<Vec<Bspline3>>>,
+    ) {
         let net = self.net();
+        let grids = Self::grids(&net);
+        let taken: Vec<&[usize]> = grids.iter().map(|g| g.stretches.as_slice()).collect();
+        let patches = Self::loops(&net, &taken);
+        (
+            grids.into_iter().map(|g| (g.rows, g.columns)).collect(),
+            patches,
+        )
+    }
+
+    /// The grids of the net: a curve, the curves that cross it at each of its joins (all with
+    /// as many joins, crossing it at the same one), and for each of their joins one curve
+    /// through exactly those. Two cells or more: a single cell is a patch.
+    fn grids(net: &[Stretch]) -> Vec<FoundGrid> {
+        // The net's curves, each with its joins in order (not those that come back on themselves).
+        let mut lines: Vec<NetLine> = Vec::new();
+        let mut by_curve: Vec<(usize, usize)> = Vec::new();
+        for (i, s) in net.iter().enumerate() {
+            match by_curve.iter().find(|(c, _)| *c == s.curve) {
+                Some((_, l)) => {
+                    lines[*l].nodes.push(s.ends.1);
+                    lines[*l].stretches.push(i);
+                }
+                None => {
+                    by_curve.push((s.curve, lines.len()));
+                    lines.push(NetLine {
+                        nodes: vec![s.ends.0, s.ends.1],
+                        stretches: vec![i],
+                    });
+                }
+            }
+        }
+        let simple = |l: &NetLine| {
+            l.nodes
+                .iter()
+                .enumerate()
+                .all(|(i, n)| !l.nodes[..i].contains(n))
+        };
+        let mut used = vec![false; lines.len()];
+        let mut found = Vec::new();
+        for a0 in 0..lines.len() {
+            if used[a0] || !simple(&lines[a0]) {
+                continue;
+            }
+            let across = lines[a0].nodes.clone();
+            let k = across.len();
+            // A column through each of its joins, all alike; the first one decides how.
+            let fits = |b: usize, flip: bool, node: usize, m: usize, r0: usize| {
+                let n = lines[b].nodes(flip);
+                b != a0 && simple(&lines[b]) && n.len() == m && n[r0] == node
+            };
+            let mut grid = None;
+            'first: for b0 in 0..lines.len() {
+                for flip0 in [false, true] {
+                    let n0 = lines[b0].nodes(flip0);
+                    let Some(r0) = n0.iter().position(|n| *n == across[0]) else {
+                        continue;
+                    };
+                    let m = n0.len();
+                    if b0 == a0 || used[b0] || !simple(&lines[b0]) || (k - 1) * (m - 1) < 2 {
+                        continue;
+                    }
+                    let mut columns = vec![(b0, flip0)];
+                    for node in &across[1..] {
+                        let next = (0..lines.len()).flat_map(|b| [(b, false), (b, true)]).find(
+                            |(b, flip)| {
+                                !used[*b]
+                                    && !columns.iter().any(|(c, _)| c == b)
+                                    && fits(*b, *flip, *node, m, r0)
+                            },
+                        );
+                        match next {
+                            Some(c) => columns.push(c),
+                            None => break,
+                        }
+                    }
+                    if columns.len() != k {
+                        continue;
+                    }
+                    // A row through each of the columns' joins.
+                    let mut rows = Vec::new();
+                    for r in 0..m {
+                        let want: Vec<usize> = columns
+                            .iter()
+                            .map(|(b, flip)| lines[*b].nodes(*flip)[r])
+                            .collect();
+                        let row = (0..lines.len()).flat_map(|a| [(a, false), (a, true)]).find(
+                            |(a, flip)| {
+                                !used[*a]
+                                    && !columns.iter().any(|(c, _)| c == a)
+                                    && lines[*a].nodes(*flip) == want
+                            },
+                        );
+                        match row {
+                            Some(row) => rows.push(row),
+                            None => break,
+                        }
+                    }
+                    if rows.len() == m {
+                        grid = Some((rows, columns));
+                        break 'first;
+                    }
+                }
+            }
+            let Some((rows, columns)) = grid else {
+                continue;
+            };
+            let pieces = |set: &[(usize, bool)], n: usize| -> Vec<Vec<Vec<Bspline3>>> {
+                set.iter()
+                    .map(|(l, flip)| (0..n).map(|i| lines[*l].stretch(net, *flip, i)).collect())
+                    .collect()
+            };
+            let mut stretches = Vec::new();
+            for (l, _) in rows.iter().chain(&columns) {
+                used[*l] = true;
+                stretches.extend(lines[*l].stretches.iter().copied());
+            }
+            found.push(FoundGrid {
+                rows: pieces(&rows, k - 1),
+                columns: pieces(&columns, rows.len() - 1),
+                stretches,
+            });
+        }
+        found
+    }
+
+    /// The loops of three or four stretches of `net`, but those all within one of `taken`.
+    fn loops(net: &[Stretch], taken: &[&[usize]]) -> Vec<Vec<Vec<Bspline3>>> {
         let joined = |a: usize, b: usize| net.iter().any(|s| s.ends == (a, b) || s.ends == (b, a));
         // Each stretch from a node: (the stretch, run backwards, the node it reaches).
         let from = |n: usize| -> Vec<(usize, bool, usize)> {
@@ -706,7 +883,8 @@ impl Sketch3dFeature {
                         key.sort_unstable();
                         let crossed = next.len() == 4
                             && (joined(visited[0], visited[2]) || joined(visited[1], visited[3]));
-                        if !crossed && !seen.contains(&key) {
+                        let within = taken.iter().any(|t| key.iter().all(|e| t.contains(e)));
+                        if !crossed && !within && !seen.contains(&key) {
                             seen.push(key);
                             found.push(next);
                         }
@@ -1304,6 +1482,45 @@ mod tests {
             unreachable!()
         };
         assert_eq!(anchors[1].after, [0.0; 3]);
+    }
+
+    #[test]
+    fn rows_and_columns_that_all_cross_are_a_grid() {
+        // Three paths along x crossed by three along y, and a triangle off one corner: one
+        // grid of 3 × 3 curves (its four cells no longer patches) and the triangle.
+        let through = |ps: [[f64; 3]; 3]| Sketch3dCurve::Path {
+            anchors: ps.iter().map(|p| Anchor::corner(*p)).collect(),
+            closed: false,
+        };
+        let line = |start, end| Sketch3dCurve::Line { start, end };
+        let at = |i: usize, j: usize| [i as f64 * 10.0, j as f64 * 10.0, 0.0];
+        let mut curves: Vec<Sketch3dCurve> = (0..3)
+            .map(|j| through([at(0, j), at(1, j), at(2, j)]))
+            .collect();
+        // (One column drawn the other way.)
+        curves.push(through([at(0, 0), at(0, 1), at(0, 2)]));
+        curves.push(through([at(1, 2), at(1, 1), at(1, 0)]));
+        curves.push(through([at(2, 0), at(2, 1), at(2, 2)]));
+        let tip = [-10.0, 0.0, 0.0];
+        curves.push(line(at(0, 0), tip));
+        curves.push(line(tip, at(0, 1)));
+        let s = Sketch3dFeature {
+            curves,
+            ..Default::default()
+        };
+        assert_eq!(s.patches().len(), 5);
+        let (grids, patches) = s.surfaces();
+        assert_eq!(grids.len(), 1);
+        assert_eq!(patches.len(), 1);
+        let (rows, columns) = &grids[0];
+        assert_eq!((rows.len(), columns.len()), (3, 3));
+        // Row r starts where column 0's stretch r starts, and runs to the next column.
+        for r in 0..2 {
+            let corner = columns[0][r][0].poles[0];
+            assert!((rows[r][0][0].poles[0] - corner).norm() < 1e-12);
+            let next = columns[1][r][0].poles[0];
+            assert!((rows[r][0].last().unwrap().poles.last().unwrap() - next).norm() < 1e-12);
+        }
     }
 
     #[test]

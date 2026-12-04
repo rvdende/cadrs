@@ -237,6 +237,7 @@ fn span(poles: &[[f64; 3]]) -> Bspline3 {
 fn patches(sides: Vec<Vec<Vec<Bspline3>>>) -> CurvePatchesSpec {
     CurvePatchesSpec {
         patches: sides,
+        grids: Vec::new(),
         tolerance: 1e-4,
         source: 1,
     }
@@ -310,4 +311,49 @@ fn three_curves_make_a_patch_with_a_corner_for_a_side() {
     assert!((area(&k, r.bodies[0]) - 50.0).abs() < 1e-6);
     let m = k.mass_properties(r.bodies[0]).unwrap();
     assert!((m.surface_area - 50.0).abs() < 1e-6, "{}", m.surface_area);
+}
+
+#[test]
+fn a_grid_of_curves_is_one_surface_through_them_all() {
+    // Three parabolic arches (half-width 5, height 2.5, each in two halves) 5 apart, crossed
+    // by three straight lines: the parabolic cylinder of `a_patch_runs_through_its_curved_sides`
+    // as one face, with a triangle sewn onto one of its stretches.
+    let mut k = NativeKernel::new();
+    let arch = |y: f64| {
+        vec![
+            vec![span(&[[0.0, y, 0.0], [2.5, y, 2.5], [5.0, y, 2.5]])],
+            vec![span(&[[5.0, y, 2.5], [7.5, y, 2.5], [10.0, y, 0.0]])],
+        ]
+    };
+    let rail = |x: f64, z: f64| {
+        vec![
+            vec![span(&[[x, 0.0, z], [x, 5.0, z]])],
+            vec![span(&[[x, 5.0, z], [x, 10.0, z]])],
+        ]
+    };
+    let l = |a, b| vec![span(&[a, b])];
+    let (a, b, c) = ([0.0, 0.0, 0.0], [0.0, 5.0, 0.0], [-5.0, 0.0, 0.0]);
+    let r = k
+        .curve_patches(&CurvePatchesSpec {
+            patches: vec![vec![l(a, b), l(b, c), l(c, a)]],
+            grids: vec![CurveGrid {
+                rows: vec![arch(0.0), arch(5.0), arch(10.0)],
+                columns: vec![rail(0.0, 0.0), rail(5.0, 2.5), rail(10.0, 0.0)],
+            }],
+            tolerance: 1e-4,
+            source: 1,
+        })
+        .unwrap();
+    assert_eq!(r.bodies.len(), 1);
+    let body = r.bodies[0];
+    valid(&k, body);
+    assert_eq!(k.faces(body).unwrap().len(), 2);
+    // (Eight stretches round the grid; two more round the triangle, and its corner's.)
+    assert_eq!(k.edges(body).unwrap().len(), 11);
+    let length = 50f64.sqrt() + 5.0 * 1f64.asinh();
+    assert!(
+        (area(&k, body) - 10.0 * length - 12.5).abs() < 1e-6,
+        "{}",
+        area(&k, body)
+    );
 }

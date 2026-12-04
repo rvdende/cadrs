@@ -430,19 +430,30 @@ impl Rebuilder {
             dots: None,
             uses: Vec::new(),
         };
-        let patches = if x.surfaces { x.patches() } else { Vec::new() };
-        if patches.is_empty() {
+        if !x.surfaces {
             return Ok(curves_only(None));
         }
-        // The loops' surfaces, one sheet where they share sides; the curves stay if they fail.
+        let (grids, patches) = x.surfaces();
+        if grids.is_empty() && patches.is_empty() {
+            return Ok(curves_only(None));
+        }
+        // The grids' and loops' surfaces, one sheet where they share sides; a grid that fails
+        // is filled a cell at a time, and the curves stay if that fails too.
         let op = id.0;
+        let spec = |grids, patches| cadrs_kernel::CurvePatchesSpec {
+            patches,
+            grids,
+            tolerance: 1e-4,
+            source: op.as_u128() as u64,
+        };
+        let grids = grids
+            .into_iter()
+            .map(|(rows, columns)| cadrs_kernel::CurveGrid { rows, columns })
+            .collect();
         let made = self
             .kernel
-            .curve_patches(&cadrs_kernel::CurvePatchesSpec {
-                patches,
-                tolerance: 1e-4,
-                source: op.as_u128() as u64,
-            })
+            .curve_patches(&spec(grids, patches))
+            .or_else(|_| self.kernel.curve_patches(&spec(Vec::new(), x.patches())))
             .and_then(|r| self.name_new(&state, op, &r));
         let tool = match made {
             Ok(tool) => tool,
