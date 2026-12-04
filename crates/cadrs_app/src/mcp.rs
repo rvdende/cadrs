@@ -86,7 +86,16 @@ const SETTLE_LIMIT: u32 = 600;
 
 /// Starts or stops the server when the preference changes.
 fn sync_server(world: &mut World) {
-    let mcp = world.resource::<LocalPreferences>().0.mcp;
+    let mut mcp = world.resource::<LocalPreferences>().0.mcp;
+    // `CADRS_MCP_PORT=<port>`: this run on that port, whatever the preference (a second
+    // window beside one that has it, or an agent's client on another), not saved.
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(port) = std::env::var("CADRS_MCP_PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+    {
+        mcp.port = port;
+    }
     if world.resource::<McpServer>().applied == Some(mcp) {
         return;
     }
@@ -380,6 +389,7 @@ pub(crate) fn run(world: &mut World, call: &Call) -> Result<Value, String> {
         Call::AddMate(p) => add_mate(world, p),
         Call::SetMateValues(p) => set_mate_values(world, p),
         Call::MoveInstance(p) => crate::mcp_assembly::move_instance(world, p),
+        Call::DragPart(p) => crate::mcp_assembly::drag_part(world, p),
         Call::DeleteInstances(p) => crate::mcp_assembly::delete_instances(world, p),
         Call::SetInstances(p) => crate::mcp_assembly::set_instances(world, p),
         Call::DeleteMates(p) => crate::mcp_assembly::delete_mates(world, p),

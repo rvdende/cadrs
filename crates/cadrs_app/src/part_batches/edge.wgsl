@@ -40,8 +40,9 @@ struct Corner {
     // The piece's ends, in its part's frame.
     @location(0) a: vec3<f32>,
     @location(1) b: vec3<f32>,
-    // x: 0 at `a`, 1 at `b`; y: the side, -1 or 1.
-    @location(2) corner: vec2<f32>,
+    // x: 0 at `a`, 1 at `b`; y: the side, -1 or 1; z how far across its part is (mm) where
+    // its placement doesn't say (0: as it says).
+    @location(2) corner: vec3<f32>,
     // The placement: the rows of its matrix, and x 1 when it is selected, y 1 when hovered,
     // z how far across its part is (mm), w who outlines it.
     @location(3) row0: vec4<f32>,
@@ -130,7 +131,8 @@ fn vertex(in: Corner) -> Varyings {
     // The part's size on screen, at this piece of it (w is how far in front of the eye it
     // is, 1 in an orthographic view): each part has its edges by its own size, so the
     // regions they are drawn in don't show.
-    let px = in.flags.z * view.size.z / max(0.5 * (ca.w + cb.w), 1e-6);
+    let part_across = select(in.flags.z, in.corner.z, in.corner.z > 0.0);
+    let px = part_across * view.size.z / max(0.5 * (ca.w + cb.w), 1e-6);
     // A selected or hovered part that `crate::parts` outlines with lines of its own has no
     // stroke here: no dark edge under its outline.
     let how = look_of(in.flags);

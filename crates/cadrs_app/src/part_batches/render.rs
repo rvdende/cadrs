@@ -677,7 +677,7 @@ impl FromWorld for BatchPipeline {
                     shader_location: 1,
                 },
                 VertexAttribute {
-                    format: VertexFormat::Float32x2,
+                    format: VertexFormat::Float32x3,
                     offset: 24,
                     shader_location: 2,
                 },

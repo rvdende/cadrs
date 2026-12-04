@@ -22,6 +22,8 @@ Onshape-style CAD in Rust + Bevy (main, 0.21-dev). Notes in `docs/` (tracked): t
     scenario does with `Expect…` steps rather than a screenshot. Steps name what they act on
     (`ui("name")`, `ui_at(..)`, `world(..)`, `xyz(..)`, `flat(..)`), never pixel positions
     (a test checks; `tools/name_targets.py` converts a recorded run's).
+- `CADRS_MCP_PORT=<port>` runs the app's MCP server on that port for one run (the repo's
+  `.mcp.json` client uses 7680; a person's preference may say another).
 - Headless scenario: `cargo run -r -- --headless --scenario <name>` → `target/scenarios/<name>/`
   (`--no-gpu`: nothing drawn, no screenshots, runs anywhere).
 - Public documents seed peer: `cadrs --public-seed [--data-dir <dir>]` (no window; prints its

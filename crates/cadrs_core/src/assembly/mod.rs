@@ -792,11 +792,22 @@ pub fn instance_parts_placed(
     build_of: impl FnMut(ElementId) -> Option<Arc<Build>>,
     placed: &mut PlacedSolids,
 ) -> (Vec<Part>, Vec<PartProps>) {
+    occurrence_parts(doc, structure::occurrences(doc, asm), build_of, placed)
+}
+
+/// [`instance_parts_placed`] of these occurrences alone (an assembly's loose ones and a few of
+/// its groups' placements, [`structure::layout`]).
+pub fn occurrence_parts(
+    doc: &Document,
+    occurrences: impl IntoIterator<Item = structure::Occurrence>,
+    build_of: impl FnMut(ElementId) -> Option<Arc<Build>>,
+    placed: &mut PlacedSolids,
+) -> (Vec<Part>, Vec<PartProps>) {
     let mut build_of = once_per_studio(build_of);
     let mut last = std::mem::take(&mut placed.0);
     let mut parts = Vec::new();
     let mut props = Vec::new();
-    for o in structure::occurrences(doc, asm) {
+    for o in occurrences {
         let (element, part) = (o.element, o.part);
         let Some(build) = build_of(element) else {
             continue;

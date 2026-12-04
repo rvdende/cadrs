@@ -297,10 +297,6 @@ fn rows(
     built: &dyn Fn(usize) -> bool,
 ) -> Option<Vec<RowSpec>> {
     let model = doc.active_element()?.assembly_model()?;
-    // (Flattened only if a subassembly's row asks.)
-    let occ_cell = std::cell::OnceCell::new();
-    let occ =
-        || occ_cell.get_or_init(|| cadrs_core::assembly::structure::occurrences(&doc.doc, model));
     let name_of = |i: &cadrs_core::assembly::Instance| -> String {
         if i.source.is_composite() {
             let base = cadrs_core::assembly::source_part_name(&doc.doc, &i.source, None);
@@ -324,10 +320,16 @@ fn rows(
             return 0;
         }
         if i.source.is_composite() {
-            // A rigid subassembly moves as its first part does.
-            return occ()
-                .iter()
-                .find(|o| o.top == i.id)
+            // A rigid subassembly moves as its first part does. (Its own occurrences: the
+            // rows of a grid of thousands of robots worked the whole of it out for that, a
+            // twentieth of a second whenever the parts changed, the pointer moving onto
+            // another robot.)
+            let one = cadrs_core::assembly::Assembly {
+                instances: std::iter::once(i.clone()).collect(),
+                ..Default::default()
+            };
+            return cadrs_core::assembly::structure::occurrences(&doc.doc, &one)
+                .first()
                 .and_then(|o| dofs.dofs.get(&o.id).copied())
                 .unwrap_or(if i.flexible { 0 } else { 6 });
         }
