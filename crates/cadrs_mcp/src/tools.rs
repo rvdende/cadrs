@@ -1015,6 +1015,29 @@ pub struct MoveInstance {
     pub relative: bool,
 }
 
+/// Drags a part of an assembly as the pointer does.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DragPart {
+    /// The Assembly tab's name; omitted: the active tab.
+    #[serde(default)]
+    pub assembly: Option<String>,
+    /// The top-level instance's name ("AR4 <3>", as get_assembly lists it) or id.
+    pub instance: String,
+    /// For a subassembly instance, the part dragged: its instance's name in the subassembly's
+    /// tab ("J2 Arm <1>"); omitted: the instance itself.
+    #[serde(default)]
+    pub part: Option<String>,
+    /// The point grabbed, [x, y, z] in mm in the assembly's coordinates; omitted: the part's
+    /// origin.
+    #[serde(default)]
+    pub grab: Option<[f64; 3]>,
+    /// Where the grabbed point is pulled to, [x, y, z] in mm.
+    pub to: [f64; 3],
+    /// In how many steps along the straight line (frames of a drag); default 10.
+    #[serde(default)]
+    pub steps: Option<u32>,
+}
+
 /// Instances of an assembly, by name.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct DeleteInstances {

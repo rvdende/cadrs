@@ -37,7 +37,8 @@ pub struct CrashPlugin;
 impl Plugin for CrashPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(not(target_arch = "wasm32"))]
-        app.add_systems(Update, (native::track_context, native::open_pending));
+        app.add_systems(Update, (native::track_context, native::open_pending))
+            .add_systems(Last, native::closing);
         let _ = app;
     }
 }
@@ -496,6 +497,15 @@ mod native {
         prune(&crashes, "", KEEP);
         app.insert_resource(session.clone());
         Some(session)
+    }
+
+    /// The app was asked to close (its window, the menu, `kill`): the session closed
+    /// normally from here. A crash while it shuts down (a GPU driver's on SIGTERM, seen
+    /// tearing down worker threads) is after the person is done with it, and not reported.
+    pub(super) fn closing(mut exit: MessageReader<AppExit>) {
+        if exit.read().next().is_some() {
+            clean_exit();
+        }
     }
 
     /// The session closed normally: its lock file goes.

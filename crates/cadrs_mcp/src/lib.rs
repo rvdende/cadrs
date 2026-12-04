@@ -98,6 +98,7 @@ pub enum Call {
     AddMate(AddMate),
     SetMateValues(SetMateValues),
     MoveInstance(MoveInstance),
+    DragPart(DragPart),
     DeleteInstances(DeleteInstances),
     SetInstances(SetInstances),
     DeleteMates(DeleteMates),
@@ -700,6 +701,21 @@ impl Cadrs {
         Parameters(p): Parameters<MoveInstance>,
     ) -> Result<CallToolResult, ErrorData> {
         self.call(Call::MoveInstance(p)).await
+    }
+
+    #[tool(
+        description = "Drag a part of an assembly as the pointer does in the 3D view: a point of it (its \
+        origin unless grab is given) pulled in steps along a line to `to`, under the mates and limits, then \
+        let go. A part inside a rigid subassembly poses it (the subassembly is made flexible, its base \
+        stays). One undo step. The assembly's tab must be the active one (open_tab). Returns each step's \
+        reach (where the point got to, how far from where it was pulled, how far what is held still \
+        moved) and release_jump_mm, how far letting go moved a part from where the last step drew it."
+    )]
+    async fn drag_part(
+        &self,
+        Parameters(p): Parameters<DragPart>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Call::DragPart(p)).await
     }
 
     #[tool(

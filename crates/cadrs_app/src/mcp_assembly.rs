@@ -111,6 +111,69 @@ pub fn move_instance(world: &mut World, p: &tools::MoveInstance) -> Result<Value
     describe_assembly(doc(world)?, element)
 }
 
+/// Drags a part as the pointer does ([`crate::assembly::drag::drag_through`]).
+pub fn drag_part(world: &mut World, p: &tools::DragPart) -> Result<Value, String> {
+    let d = doc(world)?;
+    let (element, asm) = model(d, p.assembly.as_deref())?;
+    let top = instance_named(d, asm, &p.instance)?;
+    let one = |inst: &cadrs_core::assembly::Instance| Assembly {
+        instances: std::iter::once(inst.clone()).collect(),
+        ..Default::default()
+    };
+    let id = match &p.part {
+        // (A Part Studio instance by its first part, as a pick on it is.)
+        None => match asm.instance(top) {
+            Some(i) if i.source.part().is_none() => {
+                cadrs_core::assembly::structure::occurrences(&d.doc, &one(i))
+                    .first()
+                    .map(|o| o.id)
+                    .ok_or("the instance has no parts")?
+            }
+            _ => top,
+        },
+        Some(name) => {
+            let inst = asm.instance(top).ok_or("the instance is gone")?;
+            let child = d
+                .doc
+                .element(inst.source.element())
+                .and_then(|e| e.assembly_model())
+                .ok_or("the instance is not a subassembly: leave part out")?;
+            let cid = instance_named(d, child, name)?;
+            cadrs_core::assembly::structure::occurrences(&d.doc, &one(inst))
+                .into_iter()
+                .find(|o| o.child == Some(cid))
+                .map(|o| o.id)
+                .ok_or("that part is not shown in the subassembly")?
+        }
+    };
+    let r = crate::assembly::drag::drag_through(
+        world,
+        element,
+        id,
+        p.grab,
+        p.to,
+        p.steps.unwrap_or(10).clamp(1, 1000),
+    )?;
+    let round = |x: f64| (x * 1000.0).round() / 1000.0;
+    let steps: Vec<Value> = r
+        .steps
+        .iter()
+        .map(|(at, off, held)| {
+            json!({
+                "at_mm": at.map(round),
+                "off_mm": round(*off),
+                "held_moved_mm": round(*held),
+            })
+        })
+        .collect();
+    Ok(json!({
+        "steps": steps,
+        "moved": r.moved,
+        "posed_subassemblies": r.flexed.len(),
+        "release_jump_mm": round(r.release_jump_mm),
+    }))
+}
+
 /// Deletes instances, as the instance menu's Delete.
 pub fn delete_instances(world: &mut World, p: &tools::DeleteInstances) -> Result<Value, String> {
     let d = doc(world)?;
