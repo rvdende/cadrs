@@ -1563,7 +1563,7 @@ model-sketch-3d-arc = Arc
 model-sketch-3d-circle = Cercle
 model-sketch-3d-spline = Spline
 model-sketch-3d-bspline = B-spline
-model-sketch-3d-hint = Dessinez dans la vue : les points se posent sur le plan qui vous fait face. Faites glisser des points, ou appuyez sur G, R ou S pour les déplacer, les pivoter ou les mettre à l’échelle, puis X, Y ou Z et un nombre.
+model-sketch-3d-hint = Dessinez dans la vue : les points se posent sur le plan qui vous fait face. Faites glisser des points, ou appuyez sur G, R ou S pour les déplacer, les pivoter ou les mettre à l’échelle, puis X, Y ou Z et un nombre. Tapez = avant le nombre d’un déplacement pour aller à cette coordonnée (G Z = 860).
 model-wrap-emboss = Bossage
 model-wrap-deboss = Creux
 model-wrap-scribe = Tracé

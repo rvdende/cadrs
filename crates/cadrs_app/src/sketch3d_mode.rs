@@ -18,8 +18,8 @@
 //! - A box dragged from empty space selects the points in it; a point drawn onto a path or a
 //!   line joins it there, and one drawn onto a part's vertex or edge lands exactly on it.
 //! - *G*, *R* and *S* move, turn and scale the selection as Blender does: the pointer sets how
-//!   far, X, Y or Z keeps it to an axis, a number typed is exact, a click or Enter keeps it and
-//!   Escape undoes it.
+//!   far, X, Y or Z keeps it to an axis, a number typed is exact (after `=`, a move's number is
+//!   the coordinate to go to: G Z = 860), a click or Enter keeps it and Escape undoes it.
 //!
 //! `sketch-3d-<tool>` are its toolbar's buttons, `sketch-3d-readout` the number beside the arrows.
 
@@ -104,6 +104,8 @@ struct Op {
     axis: Option<usize>,
     /// The number typed, if any.
     typed: String,
+    /// The number typed is where along the axis the selection goes (`=`), not how far.
+    absolute: bool,
     /// The sketch and the selection as they were.
     base: Sketch3dFeature,
     points: Vec<[f64; 3]>,
@@ -411,6 +413,7 @@ impl Op {
         match self.kind {
             OpKind::Move => {
                 let delta = match (self.typed(), self.axis) {
+                    (Some(d), Some(a)) if self.absolute => axis(a) * (d as f32 - pivot[a]),
                     (Some(d), a) => axis(a.unwrap_or(0)) * d as f32,
                     (None, Some(a)) if self.follows => {
                         let dir = axis(a);
@@ -492,6 +495,7 @@ impl Op {
         };
         let axis = self.axis.map_or("", |a| ["X ", "Y ", "Z "][a]);
         match self.kind {
+            OpKind::Move if self.absolute => format!("{axis}= {number} mm"),
             OpKind::Move => format!("{axis}{number} mm"),
             OpKind::Rotate => format!("{axis}{number}°"),
             OpKind::Scale => format!("{axis}× {number}"),
@@ -515,6 +519,7 @@ fn begin_op(
         kind,
         axis,
         typed: String::new(),
+        absolute: false,
         base: x.clone(),
         points: mode.selected.clone(),
         pivot: centre(&mode.selected),
@@ -661,6 +666,12 @@ fn input(
                 }
                 KeyCode::Backspace => {
                     op.typed.pop();
+                }
+                KeyCode::Equal | KeyCode::NumpadEqual
+                    if op.kind == OpKind::Move && op.axis.is_some() =>
+                {
+                    op.absolute = !op.absolute;
+                    op.typed.clear();
                 }
                 KeyCode::KeyX | KeyCode::KeyY | KeyCode::KeyZ => {
                     let a = match code {

@@ -1563,7 +1563,7 @@ model-sketch-3d-arc = 圆弧
 model-sketch-3d-circle = 圆
 model-sketch-3d-spline = 样条
 model-sketch-3d-bspline = B 样条
-model-sketch-3d-hint = 在视图中绘制：点落在朝向您的平面上。拖动点，或按 G、R、S 移动、旋转、缩放，然后按 X、Y 或 Z 并输入数值。
+model-sketch-3d-hint = 在视图中绘制：点落在朝向您的平面上。拖动点，或按 G、R、S 移动、旋转、缩放，然后按 X、Y 或 Z 并输入数值。 在移动的数值前输入 = 可移到该坐标（G Z = 860）。
 model-wrap-emboss = 浮雕
 model-wrap-deboss = 凹雕
 model-wrap-scribe = 刻划

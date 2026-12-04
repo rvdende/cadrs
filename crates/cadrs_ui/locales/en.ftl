@@ -2318,7 +2318,7 @@ model-sketch-3d-arc = Arc
 model-sketch-3d-circle = Circle
 model-sketch-3d-spline = Spline
 model-sketch-3d-bspline = B-spline
-model-sketch-3d-hint = Draw in the view: points land on the plane that faces you. Drag points, or press G, R or S to move, turn or scale them, then X, Y or Z and a number.
+model-sketch-3d-hint = Draw in the view: points land on the plane that faces you. Drag points, or press G, R or S to move, turn or scale them, then X, Y or Z and a number. Type = before a move’s number to go to that coordinate (G Z = 860).
 # Wrap's tab: the regions raised off the face.
 model-wrap-emboss = Emboss
 # Wrap's tab: the regions sunk into the face.

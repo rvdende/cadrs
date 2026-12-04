@@ -1563,7 +1563,7 @@ model-sketch-3d-arc = 円弧
 model-sketch-3d-circle = 円
 model-sketch-3d-spline = スプライン
 model-sketch-3d-bspline = B スプライン
-model-sketch-3d-hint = ビューで描きます。点は手前を向いた平面に置かれます。点をドラッグするか、G、R、S で移動・回転・拡大縮小し、続けて X、Y、Z と数値を入力します。
+model-sketch-3d-hint = ビューで描きます。点は手前を向いた平面に置かれます。点をドラッグするか、G、R、S で移動・回転・拡大縮小し、続けて X、Y、Z と数値を入力します。 移動の数値の前に = を入力すると、その座標へ移動します（G Z = 860）。
 model-wrap-emboss = エンボス
 model-wrap-deboss = デボス
 model-wrap-scribe = スクライブ

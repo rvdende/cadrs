@@ -1563,7 +1563,7 @@ model-sketch-3d-arc = 호
 model-sketch-3d-circle = 원
 model-sketch-3d-spline = 스플라인
 model-sketch-3d-bspline = B-스플라인
-model-sketch-3d-hint = 뷰에서 그립니다. 점은 사용자를 향한 평면에 놓입니다. 점을 끌거나 G, R, S를 눌러 이동, 회전, 배율 조정한 다음 X, Y, Z와 숫자를 입력하세요.
+model-sketch-3d-hint = 뷰에서 그립니다. 점은 사용자를 향한 평면에 놓입니다. 점을 끌거나 G, R, S를 눌러 이동, 회전, 배율 조정한 다음 X, Y, Z와 숫자를 입력하세요. 이동 숫자 앞에 = 를 입력하면 그 좌표로 이동합니다(G Z = 860).
 model-wrap-emboss = 엠보스
 model-wrap-deboss = 디보스
 model-wrap-scribe = 스크라이브

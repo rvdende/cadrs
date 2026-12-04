@@ -1563,7 +1563,7 @@ model-sketch-3d-arc = Boog
 model-sketch-3d-circle = Sirkel
 model-sketch-3d-spline = Latkromme
 model-sketch-3d-bspline = B-latkromme
-model-sketch-3d-hint = Teken in die aansig: punte land op die vlak wat na jou wys. Sleep punte, of druk G, R of S om hulle te skuif, te draai of te skaal, dan X, Y of Z en ’n getal.
+model-sketch-3d-hint = Teken in die aansig: punte land op die vlak wat na jou wys. Sleep punte, of druk G, R of S om hulle te skuif, te draai of te skaal, dan X, Y of Z en ’n getal. Tik = voor ’n skuif se getal om na daardie koördinaat te gaan (G Z = 860).
 model-wrap-emboss = Reliëf
 model-wrap-deboss = Insink
 model-wrap-scribe = Inkrap

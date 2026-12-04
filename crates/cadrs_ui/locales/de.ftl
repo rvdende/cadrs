@@ -1563,7 +1563,7 @@ model-sketch-3d-arc = Bogen
 model-sketch-3d-circle = Kreis
 model-sketch-3d-spline = Spline
 model-sketch-3d-bspline = B-Spline
-model-sketch-3d-hint = In der Ansicht zeichnen: Punkte landen auf der Ebene, die Ihnen zugewandt ist. Punkte ziehen oder G, R oder S drücken, um sie zu verschieben, zu drehen oder zu skalieren, dann X, Y oder Z und eine Zahl.
+model-sketch-3d-hint = In der Ansicht zeichnen: Punkte landen auf der Ebene, die Ihnen zugewandt ist. Punkte ziehen oder G, R oder S drücken, um sie zu verschieben, zu drehen oder zu skalieren, dann X, Y oder Z und eine Zahl. Mit = vor der Zahl einer Verschiebung geht es zu dieser Koordinate (G Z = 860).
 model-wrap-emboss = Prägen
 model-wrap-deboss = Vertiefen
 model-wrap-scribe = Ritzen

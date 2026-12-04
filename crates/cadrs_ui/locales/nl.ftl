@@ -1563,7 +1563,7 @@ model-sketch-3d-arc = Boog
 model-sketch-3d-circle = Cirkel
 model-sketch-3d-spline = Spline
 model-sketch-3d-bspline = B-spline
-model-sketch-3d-hint = Teken in de weergave: punten komen op het vlak dat naar u toe is gekeerd. Sleep punten, of druk op G, R of S om ze te verplaatsen, te roteren of te schalen, dan X, Y of Z en een getal.
+model-sketch-3d-hint = Teken in de weergave: punten komen op het vlak dat naar u toe is gekeerd. Sleep punten, of druk op G, R of S om ze te verplaatsen, te roteren of te schalen, dan X, Y of Z en een getal. Typ = vóór het getal van een verplaatsing om naar die coördinaat te gaan (G Z = 860).
 model-wrap-emboss = Reliëf
 model-wrap-deboss = Verdiept
 model-wrap-scribe = Inkrassen

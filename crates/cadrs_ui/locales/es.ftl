@@ -1563,7 +1563,7 @@ model-sketch-3d-arc = Arco
 model-sketch-3d-circle = Círculo
 model-sketch-3d-spline = Spline
 model-sketch-3d-bspline = B-spline
-model-sketch-3d-hint = Dibuje en la vista: los puntos caen en el plano que mira hacia usted. Arrastre puntos, o pulse G, R o S para moverlos, girarlos o escalarlos, y luego X, Y o Z y un número.
+model-sketch-3d-hint = Dibuje en la vista: los puntos caen en el plano que mira hacia usted. Arrastre puntos, o pulse G, R o S para moverlos, girarlos o escalarlos, y luego X, Y o Z y un número. Escriba = antes del número de un movimiento para ir a esa coordenada (G Z = 860).
 model-wrap-emboss = Relieve
 model-wrap-deboss = Bajorrelieve
 model-wrap-scribe = Trazar
