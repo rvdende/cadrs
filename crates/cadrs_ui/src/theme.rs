@@ -3,7 +3,7 @@
 //! - Accent: the blue of the app icon. Primary `#1655ad` (dark `#2f6fd0`), links `#1655ad`,
 //!   selected rows `#dce8f8`, focus `#3d7bd9`.
 //! - Surfaces: glass panels ([`crate::glass`]) over a soft blue wallpaper: a see-through fill,
-//!   a light 1 px rim, a soft shadow and the 5 px radius every corner has.
+//!   a light 1 px rim, a soft shadow and the 2 px radius every corner has.
 //! - Neutrals: text `#212121`, muted `#5e5e5e`; borders `#d7d7d7`, rows `#f1f1f1`.
 //! - Feature dialog: ✓ `#009600`, ✕ `#c42b3c`, invalid title `#a3202e`.
 //! - Sizes: top bar 36 px, toolbar 38 px, tab bar 29 px, list rows 38 px, menu items 27 px,
@@ -344,10 +344,10 @@ impl Theme {
             font_xl: 20.0,
 
             space: [0.0, 2.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0],
-            radius_sm: 5.0,
-            radius: 5.0,
-            radius_lg: 5.0,
-            radius_panel: 5.0,
+            radius_sm: 2.0,
+            radius: 2.0,
+            radius_lg: 2.0,
+            radius_panel: 2.0,
 
             button_height_sm: 24.0,
             button_height: 30.0,

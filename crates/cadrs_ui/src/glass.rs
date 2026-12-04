@@ -153,8 +153,9 @@ fn glass_look(t: &Theme, dark: bool, kind: GlassKind, material: GlassMaterial) -
     } else {
         Color::WHITE
     };
-    // Raven's 0.55 in dark reads as an outline on our charcoal: a faint catch of light.
-    let mut rim = if dark { 0.2 } else { 0.85 };
+    // Raven's 0.55 in dark reads as an outline on our charcoal, and 0.2 still as a bright
+    // frame around every panel: a faint catch of light.
+    let mut rim = if dark { 0.09 } else { 0.85 };
     let mut tint = base.with_alpha(alpha);
     match material {
         GlassMaterial::Clear => {
@@ -219,8 +220,8 @@ fn sync_glass(
             let ink = |a: f32| Color::srgba(0.11, 0.18, 0.28, a);
             BorderGradient::from(LinearGradient::to_bottom(vec![
                 ColorStop::new(white(0.95), Val::Percent(0.0)),
-                ColorStop::new(ink(0.12), Val::Percent(35.0)),
-                ColorStop::new(ink(0.2), Val::Percent(100.0)),
+                ColorStop::new(ink(0.09), Val::Percent(35.0)),
+                ColorStop::new(ink(0.14), Val::Percent(100.0)),
             ]))
         };
         let mut ec = commands.entity(e);
@@ -294,11 +295,11 @@ pub fn glow(t: &Theme) -> BoxShadow {
 /// The height of a page's controls (buttons, fields, toggles), so a row of them lines up.
 pub const CONTROL_HEIGHT: f32 = 32.0;
 /// Their corner radius.
-pub const CONTROL_RADIUS: f32 = 5.0;
+pub const CONTROL_RADIUS: f32 = 2.0;
 /// The height of a top bar's controls.
 pub const BAR_CONTROL_HEIGHT: f32 = 32.0;
 /// Their corner radius.
-pub const BAR_CONTROL_RADIUS: f32 = 5.0;
+pub const BAR_CONTROL_RADIUS: f32 = 2.0;
 
 /// A secondary control's colors: a soft fill with no outline, deeper when hovered, the
 /// accent's label when selected.
