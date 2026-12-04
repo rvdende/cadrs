@@ -430,10 +430,22 @@ impl Sketch3dFeature {
                 let poles = span_poles(&a, &b);
                 // The span's point nearest `p`, by its samples.
                 let at = |t: f64| cubic(&poles, t);
-                let t = (1..64)
+                let coarse = (1..64)
                     .map(|k| k as f64 / 64.0)
                     .min_by(|x, y| dist(&at(*x), &p).total_cmp(&dist(&at(*y), &p)))
                     .unwrap_or(0.5);
+                // Then exactly: the nearest between the samples either side (golden section).
+                let (mut lo, mut hi) = (coarse - 1.0 / 64.0, coarse + 1.0 / 64.0);
+                let g = 0.5 * (5f64.sqrt() - 1.0);
+                for _ in 0..60 {
+                    let (m0, m1) = (hi - g * (hi - lo), lo + g * (hi - lo));
+                    if dist(&at(m0), &p) < dist(&at(m1), &p) {
+                        hi = m1;
+                    } else {
+                        lo = m0;
+                    }
+                }
+                let t = (0.5 * (lo + hi)).clamp(1e-6, 1.0 - 1e-6);
                 let l = |a: &[f64; 3], b: &[f64; 3]| -> [f64; 3] {
                     std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
                 };
@@ -1521,6 +1533,23 @@ mod tests {
             let next = columns[1][r][0].poles[0];
             assert!((rows[r][0].last().unwrap().poles.last().unwrap() - next).norm() < 1e-12);
         }
+    }
+
+    #[test]
+    fn a_point_lands_on_a_path_where_it_was_put() {
+        // A straight 120 mm path gains an anchor at x = 37.3, not at the nearest of 64 samples.
+        let mut s = Sketch3dFeature {
+            curves: vec![Sketch3dCurve::Path {
+                anchors: vec![
+                    Anchor::corner([0.0, 0.0, 0.0]),
+                    Anchor::corner([120.0, 0.0, 0.0]),
+                ],
+                closed: false,
+            }],
+            ..Default::default()
+        };
+        let p = s.land_on(0, 0, [37.3, 0.0, 0.0]).unwrap();
+        assert!(dist(&p, &[37.3, 0.0, 0.0]) < 1e-6, "landed at {p:?}");
     }
 
     #[test]

@@ -4,6 +4,8 @@
 //!   on the plane that faces the view (Top, Front or Right, whichever the view looks along most;
 //!   Top in a view that looks along none) through the last point placed. Enter, or a click on the
 //!   last point again, ends a spline, a curve or a chain of lines; Escape drops what is begun.
+//! - The *Pen*'s path goes on through the curves it lands on (a section across several lines is
+//!   one path, smooth where its anchors are dragged) until Enter or a click on its last point.
 //! - With no tool, a click selects a point (Shift adds; a click on a curve takes its points) and a
 //!   drag moves it in the plane of the screen. Points at one place are one point: curves joined
 //!   there stay joined.
@@ -137,8 +139,6 @@ pub struct Mode {
     /// The path the pen is drawing, and whether its last anchor's handles are being pulled.
     draft: Vec<Anchor>,
     pulling: Option<Vec2>,
-    /// The path ends when the button is let go (it reached a point of the sketch).
-    ends: Option<bool>,
     drag: Option<Drag>,
     op: Option<Op>,
     /// The box being dragged over points to select them: its corners.
@@ -223,7 +223,12 @@ fn curve_at(x: &Sketch3dFeature, view: &ViewState, at: Vec2) -> Option<(usize, u
     let mut best: Option<(f32, usize, usize, [f64; 3])> = None;
     for (c, curve) in x.curves.iter().enumerate() {
         let line = curve.polyline(PER);
-        let spans = curve.points().len().saturating_sub(1).max(1);
+        // (A path's points are its anchors and their handles: its spans are between anchors.)
+        let spans = match curve {
+            Sketch3dCurve::Path { anchors, closed } => anchors.len() - usize::from(!*closed),
+            _ => curve.points().len().saturating_sub(1),
+        }
+        .max(1);
         for (k, w) in line.windows(2).enumerate() {
             let (a, b) = (view.project(v(w[0])), view.project(v(w[1])));
             let ab = b - a;
@@ -243,13 +248,14 @@ fn curve_at(x: &Sketch3dFeature, view: &ViewState, at: Vec2) -> Option<(usize, u
     best.map(|(_, c, after, p)| (c, after, p))
 }
 
-/// A click at `at` on a curve (not on a point) gives the curve a point there to join at.
-fn land(x: &mut Sketch3dFeature, view: &ViewState, at: Vec2) {
-    if point_at(x, view, at).is_none()
-        && let Some((c, after, p)) = curve_at(x, view, at)
-    {
-        x.land_on(c, after, p);
+/// A click at `at` on a curve (not on a point) gives the curve a point there to join at: where
+/// that point is.
+fn land(x: &mut Sketch3dFeature, view: &ViewState, at: Vec2) -> Option<[f64; 3]> {
+    if point_at(x, view, at).is_some() {
+        return None;
     }
+    let (c, after, p) = curve_at(x, view, at)?;
+    x.land_on(c, after, p)
 }
 
 /// Where a click at `at` puts a point: on a point of the sketch, else on the work plane through
@@ -744,9 +750,11 @@ fn input(
                         }
                     }
                     Tool::Pen => {
-                        land(&mut x, view, at);
+                        let landed = land(&mut x, view, at);
                         let through = mode.draft.last().map(|a| a.at);
-                        if let Some((p, joined)) = place(&x, view, at, through, shift, &cache) {
+                        if let Some(p) = landed
+                            .or_else(|| place(&x, view, at, through, shift, &cache).map(|(p, _)| p))
+                        {
                             let first = mode.draft.first().map(|a| a.at);
                             if through.is_some_and(|l| near(&l, &p)) {
                                 finish_path(&mut x, mode, false);
@@ -755,10 +763,6 @@ fn input(
                             } else {
                                 mode.draft.push(Anchor::corner(p));
                                 mode.pulling = Some(at);
-                                // On a point of the sketch the path ends, joined to it.
-                                if joined && mode.draft.len() >= 2 {
-                                    mode.ends = Some(true);
-                                }
                             }
                             label = "Add curve";
                         }
@@ -772,9 +776,12 @@ fn input(
                         }
                     }
                     tool => {
-                        land(&mut x, view, at);
+                        let landed = land(&mut x, view, at);
                         let through = x.pending.last().copied();
-                        if let Some((p, joined)) = place(&x, view, at, through, shift, &cache) {
+                        if let Some((p, joined)) = landed
+                            .map(|p| (p, true))
+                            .or_else(|| place(&x, view, at, through, shift, &cache))
+                        {
                             if through.is_some_and(|l| near(&l, &p)) {
                                 finish_curve(&mut x, tool);
                             } else {
@@ -855,10 +862,6 @@ fn input(
                     label = "Move points";
                 }
                 mode.pulling = None;
-                if mode.ends.take().is_some() {
-                    finish_path(&mut x, mode, false);
-                    label = "Add curve";
-                }
             }
             _ => {}
         }
@@ -936,7 +939,6 @@ fn step_curve(x: &mut Sketch3dFeature, tool: Tool, joined: bool) {
 fn finish_path(x: &mut Sketch3dFeature, mode: &mut Mode, closed: bool) {
     let anchors = std::mem::take(&mut mode.draft);
     mode.pulling = None;
-    mode.ends = None;
     if anchors.len() >= 2 {
         x.curves.push(Sketch3dCurve::Path { anchors, closed });
     }
