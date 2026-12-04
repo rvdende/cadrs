@@ -59,6 +59,12 @@ impl Plugin for DocumentPlugin {
             .init_resource::<FeatureRowSlots>()
             .add_observer(remember_feature_split)
             .init_resource::<crate::WorkspaceUnits>()
+            .init_resource::<PartStudioToolbarTab>()
+            .add_observer(
+                |ev: On<cadrs_ui::ToolbarTabPicked>, mut tab: ResMut<PartStudioToolbarTab>| {
+                    tab.0 = ev.index;
+                },
+            )
             .add_systems(OnEnter(AppState::Document), spawn_shell)
             .add_systems(OnExit(AppState::Document), save_on_exit)
             .add_systems(
@@ -1356,11 +1362,13 @@ fn rebuild_element_ui(
     theme: Res<Theme>,
     split: Res<FeatureSplit>,
     areas: Res<crate::areas::Areas>,
+    toolbar_tab: Res<PartStudioToolbarTab>,
     mut commands: Commands,
 ) {
     let Some(doc) = doc else {
         return;
     };
+    let tab = toolbar_tab.0;
     // A kind of tab that is an area's (`crate::areas`: a crate above this one, like the CAM
     // Studio's `cadrs_app_cam`) has the toolbar and panel its area gives it.
     let area_of = |kind: TabKind| areas.tab(kind.active());
@@ -1422,7 +1430,7 @@ fn rebuild_element_ui(
             Some((_, TabKind::PartStudio, false)) => {
                 commands
                     .entity(toolbar)
-                    .with_children(|tb| part_studio_toolbar(tb, &t));
+                    .with_children(|tb| part_studio_toolbar(tb, &t, tab));
             }
             None => {}
         }
@@ -1615,103 +1623,197 @@ pub(crate) fn tool_group(tb: &mut ChildSpawnerCommands, t: &Theme, name: &str, f
     tb.spawn(cadrs_ui::toolbar_group(key, label, featured, t));
 }
 
-fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
+/// The Part Studio toolbar's tab, kept while the toolbar is built anew (another tab of the
+/// document, a sketch).
+#[derive(Resource, Debug, Default, Clone, Copy)]
+struct PartStudioToolbarTab(usize);
+
+fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme, active: usize) {
     // P3G.2 (ER4.3): shown when the document references versions.
     crate::reference_manager::update_all_button(tb, t);
     sketch_button(tb, t);
     tb.spawn(toolbar_separator(t));
-    // (name, icon, whether it has a menu: its corner is marked, tooltip.)
-    let groups: [&[(&str, &str, bool, &str)]; 6] = [
-        &[
-            ("extrude", "extrude", false, "shell-tool-extrude"),
-            ("revolve", "revolve", false, "shell-tool-revolve"),
-            ("hole", "hole", false, "shell-tool-hole"),
-            ("sweep", "sweep", false, "shell-tool-sweep"),
-            ("loft", "loft", false, "shell-tool-loft"),
-            ("thicken", "thicken", true, "shell-tool-thicken"),
-            ("rib", "rib", false, "shell-tool-rib"),
-        ],
-        &[
-            ("fillet", "fillet", false, "shell-tool-fillet"),
-            ("chamfer", "chamfer", false, "shell-tool-chamfer"),
-            // A thread is cut or tapped into a part, so it modifies it.
-            ("thread", "thread", false, "shell-tool-thread"),
-            ("shell", "shell", false, "shell-tool-shell"),
-            ("draft", "draft", false, "shell-tool-draft"),
-            ("dome", "dome", false, "shell-tool-dome"),
-            ("wrap", "wrap", false, "shell-tool-wrap"),
-            ("gear", "gear", false, "shell-tool-gear"),
-            ("frame", "frame", false, "shell-tool-frame"),
-            ("frame-trim", "frame-trim", false, "shell-tool-frame-trim"),
-            (
-                "cut-list-feature",
-                "cut-list-feature",
-                false,
-                "shell-tool-cut-list",
-            ),
-            ("move-face", "offset", true, "shell-tool-direct-edit"),
-        ],
-        &[
-            (
-                "pattern",
-                "linear-pattern",
-                true,
-                "shell-tool-linear-pattern",
-            ),
-            ("mirror", "mirror", false, "shell-tool-mirror"),
-            ("boolean", "boolean", false, "shell-tool-boolean"),
-            ("split", "split", false, "shell-tool-split"),
-            ("transform", "transform", false, "shell-tool-transform"),
-            (
-                "composite-part",
-                "composite-part",
-                false,
-                "shell-tool-composite-part",
-            ),
-            ("plane", "plane", false, "common-plane"),
-            (
-                "mate-connector",
-                "mate-connector",
-                false,
-                "common-mate-connector",
-            ),
-            ("variable", "variables", false, "shell-tool-variable"),
-        ],
-        // P3I.2 (X1): the sheet metal group, where Onshape has it (after the Part Studio's
-        // general tools, before custom features).
-        &[(
-            "sheet-metal-model",
-            "sheet-metal-model",
-            true,
-            "shell-tool-sheet-metal-model",
-        )],
-        &[(
-            "custom-feature",
-            "custom-feature",
-            false,
-            "shell-tool-custom-features",
-        )],
-        &[
-            ("import", "file-import", false, "shell-tool-import"),
-            ("derived", "link", false, "shell-tool-derived"),
-        ],
+    // A tab's groups: (name, how many of its tools a toolbar with labels shows, the others
+    // being in the group's menu, and its tools).
+    // A tool: (name, icon, whether it has a menu: its corner is marked, tooltip.)
+    type Tool = (&'static str, &'static str, bool, &'static str);
+    type Group = (&'static str, usize, &'static [Tool]);
+    // Each tool is in one tab, for the kind of part it is used on: without labels there are
+    // no tabs, and the toolbar shows them all in this order.
+    let tabs: [(&str, &[Group]); 5] = [
+        (
+            "model",
+            &[
+                (
+                    "create",
+                    3,
+                    &[
+                        ("extrude", "extrude", false, "shell-tool-extrude"),
+                        ("revolve", "revolve", false, "shell-tool-revolve"),
+                        ("hole", "hole", false, "shell-tool-hole"),
+                        ("rib", "rib", false, "shell-tool-rib"),
+                    ],
+                ),
+                (
+                    "modify",
+                    4,
+                    &[
+                        ("fillet", "fillet", false, "shell-tool-fillet"),
+                        ("chamfer", "chamfer", false, "shell-tool-chamfer"),
+                        ("shell", "shell", false, "shell-tool-shell"),
+                        ("move-face", "offset", true, "shell-tool-direct-edit"),
+                        // A thread is cut or tapped into a part, so it modifies it.
+                        ("thread", "thread", false, "shell-tool-thread"),
+                        ("draft", "draft", false, "shell-tool-draft"),
+                        ("dome", "dome", false, "shell-tool-dome"),
+                        ("wrap", "wrap", false, "shell-tool-wrap"),
+                        ("gear", "gear", false, "shell-tool-gear"),
+                    ],
+                ),
+                (
+                    "arrange",
+                    3,
+                    &[
+                        ("transform", "transform", false, "shell-tool-transform"),
+                        ("mirror", "mirror", false, "shell-tool-mirror"),
+                        (
+                            "pattern",
+                            "linear-pattern",
+                            true,
+                            "shell-tool-linear-pattern",
+                        ),
+                        ("boolean", "boolean", false, "shell-tool-boolean"),
+                        ("split", "split", false, "shell-tool-split"),
+                        (
+                            "composite-part",
+                            "composite-part",
+                            false,
+                            "shell-tool-composite-part",
+                        ),
+                    ],
+                ),
+                (
+                    "configure",
+                    2,
+                    &[("variable", "variables", false, "shell-tool-variable")],
+                ),
+                (
+                    "construct",
+                    2,
+                    &[
+                        ("plane", "plane", false, "common-plane"),
+                        (
+                            "mate-connector",
+                            "mate-connector",
+                            false,
+                            "common-mate-connector",
+                        ),
+                    ],
+                ),
+            ],
+        ),
+        (
+            "surface",
+            &[(
+                "create",
+                4,
+                &[
+                    ("loft", "loft", false, "shell-tool-loft"),
+                    ("sweep", "sweep", false, "shell-tool-sweep"),
+                    // Thicken, and in its menu Fill, Enclose and Helix.
+                    ("thicken", "thicken", true, "shell-tool-thicken"),
+                ],
+            )],
+        ),
+        (
+            "insert",
+            &[
+                (
+                    "insert",
+                    3,
+                    &[
+                        ("import", "file-import", false, "shell-tool-import"),
+                        ("derived", "link", false, "shell-tool-derived"),
+                    ],
+                ),
+                (
+                    "custom",
+                    2,
+                    &[(
+                        "custom-feature",
+                        "custom-feature",
+                        false,
+                        "shell-tool-custom-features",
+                    )],
+                ),
+            ],
+        ),
+        // P3I.2 (X1): the sheet metal tools.
+        (
+            "sheet-metal",
+            &[(
+                "sheet-metal",
+                4,
+                &[(
+                    "sheet-metal-model",
+                    "sheet-metal-model",
+                    true,
+                    "shell-tool-sheet-metal-model",
+                )],
+            )],
+        ),
+        (
+            "weldments",
+            &[
+                (
+                    "create",
+                    4,
+                    &[("frame", "frame", false, "shell-tool-frame")],
+                ),
+                (
+                    "modify",
+                    4,
+                    &[
+                        ("frame-trim", "frame-trim", false, "shell-tool-frame-trim"),
+                        (
+                            "cut-list-feature",
+                            "cut-list-feature",
+                            false,
+                            "shell-tool-cut-list",
+                        ),
+                    ],
+                ),
+            ],
+        ),
     ];
-    // The groups' names (`cadrs_ui::toolbar_group`: shown under them in a toolbar with labels).
-    // and how many of their tools it shows: the others are in the group's menu (Create's
-    // Sweep, Loft, Thicken and Rib; Modify's Draft and on).
-    let group_names = [
-        ("create", 3),
-        ("modify", 3),
-        ("arrange", 4),
-        ("sheet-metal", 4),
-        ("custom", 4),
-        ("insert", 4),
-    ];
-    for (i, group) in groups.iter().enumerate() {
-        if i > 0 {
+    // The tabs, over the tools in a toolbar with labels (`cadrs_ui::toolbar_tabs`).
+    tb.spawn(cadrs_ui::toolbar_tabs(
+        "toolbar-tabs",
+        tabs.iter()
+            .map(|(tab, _)| (tab.to_string(), tr(&format!("toolbar-tab-{tab}"))))
+            .collect(),
+        active.min(tabs.len() - 1),
+        t,
+    ));
+    let groups = tabs.iter().enumerate().flat_map(|(i, (tab, groups))| {
+        groups
+            .iter()
+            .enumerate()
+            .map(move |(g, group)| (i, *tab, g, group))
+    });
+    for (tab_index, tab, group_index, (group_name, featured, group)) in groups {
+        if group_index == 0 {
+            tb.spawn(cadrs_ui::toolbar_section(tab_index, t));
+        } else {
             tb.spawn(toolbar_separator(t));
         }
-        tool_group(tb, t, group_names[i].0, group_names[i].1);
+        // (Its name says its tab too: Model and Surface both have a Create.)
+        tb.spawn(cadrs_ui::toolbar_group(
+            format!("toolbar-group-{tab}-{group_name}"),
+            tr(&format!("toolbar-group-{group_name}")),
+            *featured,
+            t,
+        ));
         for (name, icon_name, dropdown, tip) in group.iter() {
             if *name == "fillet" || *name == "chamfer" {
                 let kind = if *name == "fillet" {

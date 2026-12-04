@@ -220,7 +220,8 @@ pub use toast::{
 pub use toolbar::{
     Kbd, TOOL_ROW_GAP, TOOL_ROW_HEIGHT, ToolButton, ToolCaption, ToolFace, ToolKey, ToolMenuPick,
     ToolSubmenu, ToolbarGrid, ToolbarGroup, ToolbarLabels, ToolbarLastRow, ToolbarRows,
-    ToolbarSeparator, ToolbarSpan, toolbar_grid, toolbar_group, toolbar_separator,
+    ToolbarSection, ToolbarSeparator, ToolbarSpan, ToolbarTabPicked, ToolbarTabs, toolbar_grid,
+    toolbar_group, toolbar_section, toolbar_separator, toolbar_tabs,
 };
 pub use tooltip::{Tooltip, TooltipFigure, TooltipStyle};
 pub use tree::{TreeItem, TreeRowToggle, TreeRowToggled, TreeToggle, tree_guide};
