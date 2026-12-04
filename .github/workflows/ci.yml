@@ -36,6 +36,25 @@ env:
 # To require it before merging, mark "cargo fmt, build, test" as a required status check for main.
 
 jobs:
+  # A push whose tree a successful run already tested (the pull request's merge commit, when main
+  # didn't move under it) skips the build; the artifact is uploaded by the job's last step.
+  tested:
+    name: Already tested?
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.find.outputs.skip }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)
+          n=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ci-passed-$tree" \
+            --jq '[.artifacts[] | select(.expired | not)] | length')
+          echo "tree $tree: $n successful run(s)"
+          echo "skip=$([ "$n" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
   # In order: the format check; the checks that fail in a minute or two (the kernel without the
   # tests' `testkit` feature, cadrs_core, the kernel clippy-clean); every test binary built and
   # run; then the whole workspace built, the app included.
@@ -50,6 +69,9 @@ jobs:
   # the workspace build.
   ci:
     name: cargo fmt, build, test
+    needs: tested
+    # `tested` is skipped on pull requests and may fail; either way this job runs.
+    if: ${{ !cancelled() && needs.tested.outputs.skip != 'true' }}
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 150
     env:
@@ -174,3 +196,18 @@ jobs:
       - name: cargo build --workspace
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         run: cargo build --workspace
+
+      # Read by the `tested` job; success() is false once any step above failed.
+      - name: Record the tested tree
+        id: tree
+        if: success()
+        run: |
+          mkdir -p ci-passed && echo "$GITHUB_SHA" > ci-passed/sha
+          echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        if: success()
+        with:
+          name: ci-passed-${{ steps.tree.outputs.tree }}
+          path: ci-passed/sha
+          retention-days: 30
