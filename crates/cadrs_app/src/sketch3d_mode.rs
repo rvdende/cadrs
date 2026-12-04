@@ -322,14 +322,14 @@ fn place(
         on_face,
     } = how;
     let through = lock.or(through);
+    if let Some(p) = point_at(x, view, at, lock) {
+        return Some((p, true));
+    }
     // With Ctrl held: on the face of a part under the pointer, where the eye sees it.
     if on_face && let Some((.., t)) = crate::parts::pick_opaque_face(parts, view, at, None) {
         let (o, d) = view.ray(at);
         let p = o + d * t;
         return Some(([p.x as f64, p.y as f64, p.z as f64], false));
-    }
-    if let Some(p) = point_at(x, view, at, lock) {
-        return Some((p, true));
     }
     // On a path or a line the point joins it there ([`land`] makes the join on the click).
     if let Some((c, _, p)) = curve_at(x, view, at, lock)
