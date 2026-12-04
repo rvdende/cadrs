@@ -43,13 +43,13 @@ jobs:
   # without .cargo/config.toml's mold and nightly flags (no mold on 22.04).
   linux:
     name: Build (Linux)
-    runs-on: ubuntu-22.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 180
     env:
       RUSTFLAGS: ""
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: cc
     steps:
-      - uses: actions/checkout@v4
+      - uses: useblacksmith/checkout@v1
 
       # Compiling cadrs_app alone takes about 11 GB of the runner's 16 (measured on the Linux
       # build): with swap, a build that peaks over them runs slower, and the runner isn't lost.
@@ -100,10 +100,10 @@ jobs:
   # binutils 2.45: the cadrs.exe that 24.04's binutils 2.41 linked doesn't start on Windows.
   windows:
     name: Build (Windows)
-    runs-on: ubuntu-26.04
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: useblacksmith/checkout@v1
 
       # Compiling cadrs_app alone takes about 11 GB of the runner's 16 (measured on the Linux
       # build): with swap, a build that peaks over them runs slower, and the runner isn't lost.
@@ -163,7 +163,7 @@ jobs:
   windows-installer:
     name: Installer (Windows)
     needs: windows
-    runs-on: windows-latest
+    runs-on: blacksmith-4vcpu-windows-2025
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -226,7 +226,7 @@ jobs:
   # say how).
   macos:
     name: Build (macOS, ${{ matrix.name }})
-    runs-on: macos-26
+    runs-on: blacksmith-6vcpu-macos-26
     timeout-minutes: 180
     strategy:
       fail-fast: false
@@ -277,10 +277,10 @@ jobs:
   # attached to the release. (The site is main's: .github/workflows/pages.yml.)
   web:
     name: Build (browser)
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: useblacksmith/checkout@v1
 
       # Compiling cadrs_app alone takes about 11 GB of the runner's 16 (measured on the Linux
       # build): with swap, a build that peaks over them runs slower, and the runner isn't lost.
@@ -341,7 +341,7 @@ jobs:
     name: Publish the release
     needs: [linux, windows, windows-installer, macos, web]
     if: ${{ !inputs.dry_run }}
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:
       contents: write
       actions: write
@@ -349,7 +349,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: useblacksmith/checkout@v1
 
       # The archives are named after Cargo.toml's version, so the tag has to match it.
       - name: Check the tag
