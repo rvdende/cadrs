@@ -2626,13 +2626,22 @@ mod tests {
             )
         );
         assert!(apply(&mut world));
-        let n = world.resource::<crate::part_numbering::PartNumbering>().0.clone();
+        let n = world
+            .resource::<crate::part_numbering::PartNumbering>()
+            .0
+            .clone();
         assert_eq!(n.format(NumberKind::Part, n.next), "P1000");
         assert_eq!(n.format(NumberKind::Assembly, n.next), "ASM-1000-A");
         // Lower again: not kept.
         numbering_edit(&mut world, |s| s.next = "999".into());
         assert!(!apply(&mut world));
-        assert_eq!(world.resource::<crate::part_numbering::PartNumbering>().0.next, 1000);
+        assert_eq!(
+            world
+                .resource::<crate::part_numbering::PartNumbering>()
+                .0
+                .next,
+            1000
+        );
         let e = named::<NumberFieldState>(&mut world, "pref-number-next").unwrap();
         assert!(world.get::<NumberFieldState>(e).unwrap().error);
         // Restore Defaults puts back the format, not the running number.
@@ -2641,7 +2650,10 @@ mod tests {
             s.restore_section();
         });
         assert!(apply(&mut world));
-        let n = world.resource::<crate::part_numbering::PartNumbering>().0.clone();
+        let n = world
+            .resource::<crate::part_numbering::PartNumbering>()
+            .0
+            .clone();
         assert_eq!(n.format(NumberKind::Part, n.next), "PRT-001000");
     }
 
