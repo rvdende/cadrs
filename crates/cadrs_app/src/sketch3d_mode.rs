@@ -1426,8 +1426,12 @@ fn on_tool_button(
         }
         Button::Join(how) => {
             let mut x = x.clone();
+            // (Many points smoothed at once: a net's corners stay corners.)
+            let many = mode.selected.len() > 1 && how == Join::Smooth;
             for p in mode.selected.clone() {
-                x.join(p, how);
+                if !(many && x.ends_turn_at(p)) {
+                    x.join(p, how);
+                }
             }
             set_sketch(&mut commands, x, "Join curves");
         }

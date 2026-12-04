@@ -1012,6 +1012,22 @@ impl Sketch3dFeature {
         }
     }
 
+    /// True if two curves end at `at` turning more than 60° from one into the other: a corner of
+    /// a net, which smoothing many points at once leaves alone.
+    pub fn ends_turn_at(&self, at: [f64; 3]) -> bool {
+        let unit = |d: &[f64; 3]| {
+            let len = dist(d, &[0.0; 3]).max(1e-12);
+            d.map(|x| x / len)
+        };
+        match &self.departures(&at)[..] {
+            [a, b] => {
+                let (u, w) = (unit(&a.2), unit(&b.2));
+                (0..3).map(|k| u[k] * w[k]).sum::<f64>() > -0.5
+            }
+            _ => false,
+        }
+    }
+
     /// Joins what meets at `at` smoothly or as a corner: a path's anchor there, and two curves
     /// that end there. True if anything changed.
     pub fn join(&mut self, at: [f64; 3], how: Join) -> bool {
@@ -1533,6 +1549,22 @@ mod tests {
             let next = columns[1][r][0].poles[0];
             assert!((rows[r][0].last().unwrap().poles.last().unwrap() - next).norm() < 1e-12);
         }
+    }
+
+    #[test]
+    fn two_ends_at_a_right_angle_are_a_corner_of_a_net() {
+        // Two lines' ends meet square at the origin, and in line at (10, 0, 0).
+        let line = |start, end| Sketch3dCurve::Line { start, end };
+        let s = Sketch3dFeature {
+            curves: vec![
+                line([0.0, 0.0, 0.0], [10.0, 0.0, 0.0]),
+                line([0.0, 0.0, 0.0], [0.0, 10.0, 0.0]),
+                line([10.0, 0.0, 0.0], [20.0, 1.0, 0.0]),
+            ],
+            ..Default::default()
+        };
+        assert!(s.ends_turn_at([0.0, 0.0, 0.0]));
+        assert!(!s.ends_turn_at([10.0, 0.0, 0.0]));
     }
 
     #[test]
