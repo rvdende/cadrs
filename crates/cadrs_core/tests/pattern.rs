@@ -717,6 +717,145 @@ fn split_types_and_options() {
     assert!(!e.build().errors.is_empty());
 }
 
+#[test]
+fn split_by_a_sketch_on_a_face() {
+    // Issue #507: a 20 mm cube, and on its top face an arc of radius 12 about (10, 6) from the
+    // edge x = 20 over (10, 18) to the edge x = 0, both at y = 6 + √44. Split by that sketch the
+    // cube is two parts: under the arc 20·(6 + √44) + the segment r²(θ − sin θ cos θ),
+    // cos θ = 10/12 measured from the arc's top, times the height 20; and the rest of 8000.
+    use cadrs_core::advanced::{SplitFeature, SplitToolRef};
+    let mut d = Doc::new();
+    let block = d.block(0.0, 0.0, 20.0, 20.0, 20.0);
+    let part = d.parts()[0].clone();
+    let top = top_face(&part, 20.0);
+    let Some(PlaneRef::Face(fp)) = cadrs_core::parts::face_plane(&d.features(), block, top.face)
+    else {
+        panic!("no sketch plane on the top face");
+    };
+    // World (x, y) on the top face in the sketch's own axes.
+    let at = |x: f64, y: f64| {
+        let r = [x - fp.origin[0], y - fp.origin[1]];
+        Vec2::new(
+            r[0] * fp.u[0] + r[1] * fp.u[1],
+            r[0] * fp.v[0] + r[1] * fp.v[1],
+        )
+    };
+    let h = 44f64.sqrt();
+    let (mut start, mut end) = (at(20.0, 6.0 + h), at(0.0, 6.0 + h));
+    // The sketch's axes may be the world's mirrored: an arc runs anticlockwise in its own.
+    if fp.u[0] * fp.v[1] - fp.u[1] * fp.v[0] < 0.0 {
+        std::mem::swap(&mut start, &mut end);
+    }
+    let s = d.sketch(
+        PlaneRef::Face(fp),
+        vec![SketchOp::AddArc {
+            center: at(10.0, 6.0),
+            start,
+            end,
+            construction: false,
+        }],
+    );
+    d.add(
+        "Split",
+        FeatureKind::Split(SplitFeature {
+            parts: vec![part.id],
+            tool: Some(SplitToolRef::Sketch(s)),
+            ..SplitFeature::default()
+        }),
+    );
+    let mut vols: Vec<f64> = d.parts().iter().map(|p| p.mass.unwrap().volume).collect();
+    vols.sort_by(f64::total_cmp);
+    assert_eq!(vols.len(), 2);
+    let theta = (10.0f64 / 12.0).asin();
+    let under = 20.0 * (6.0 + h) + 144.0 * theta - 10.0 * h;
+    close(vols[0], (400.0 - under) * 20.0, 1e-6);
+    close(vols[1], under * 20.0, 1e-6);
+    // A line that stops inside the cube cuts nothing off: an error that says so.
+    let mut e = Doc::new();
+    e.block(0.0, 0.0, 20.0, 20.0, 20.0);
+    let part = e.parts()[0].id;
+    let s = e.sketch(
+        PlaneRef::Top,
+        vec![SketchOp::AddPolyline {
+            points: vec![Vec2::new(-5.0, 10.0), Vec2::new(10.0, 10.0)],
+            closed: false,
+            construction: false,
+            label: "Add line",
+        }],
+    );
+    let f = e.add(
+        "Split",
+        FeatureKind::Split(SplitFeature {
+            parts: vec![part],
+            tool: Some(SplitToolRef::Sketch(s)),
+            ..SplitFeature::default()
+        }),
+    );
+    let b = e.build();
+    assert!(
+        b.error(f)
+            .is_some_and(|m| m.contains("doesn't cut the part through")),
+        "{:?}",
+        b.errors
+    );
+}
+
+#[test]
+fn split_by_a_curved_surface() {
+    // Issue #507: a block 20 × 20 × 10 and a surface, the circle of radius 5 about (10, 10)
+    // extruded 10: a tube through the block. Split by it the block is the cylinder inside,
+    // 250π, and the rest of 4000; the surface is used up. As a Face split of the block's top
+    // only, the top gains the disc: one part of 7 faces.
+    use cadrs_core::advanced::{SplitFeature, SplitToolRef, SplitType};
+    use cadrs_core::document::BodyType;
+    use cadrs_core::parts::PartKind;
+    let mut d = Doc::new();
+    d.block(0.0, 0.0, 20.0, 20.0, 10.0);
+    let s = d.sketch(PlaneRef::Top, vec![circle(10.0, 10.0, 5.0)]);
+    d.extrude(s, &[Vec2::new(10.0, 10.0)], |e| {
+        e.depth = 10.0;
+        e.body = BodyType::Surface;
+    });
+    let parts = d.parts();
+    let block = parts.iter().find(|p| p.kind == PartKind::Solid).unwrap();
+    let tube = parts.iter().find(|p| p.kind == PartKind::Surface).unwrap();
+    let wall = (0..tube.solid.faces.len())
+        .find(|&i| tube.solid.faces[i].plane.is_none())
+        .expect("the tube's wall");
+    let tool = SplitToolRef::Face(FaceRef {
+        part: tube.id,
+        face: tube.solid.faces[wall].name,
+        seed: tube.solid.face_point(wall).unwrap(),
+    });
+    let x = SplitFeature {
+        parts: vec![block.id],
+        tool: Some(tool),
+        ..SplitFeature::default()
+    };
+    let f = d.add("Split", FeatureKind::Split(x.clone()));
+    let parts = d.parts();
+    assert!(parts.iter().all(|p| p.kind == PartKind::Solid));
+    let mut vols: Vec<f64> = parts.iter().map(|p| p.mass.unwrap().volume).collect();
+    vols.sort_by(f64::total_cmp);
+    assert_eq!(vols.len(), 2);
+    close(vols[0], 250.0 * PI, 1e-6);
+    close(vols[1], 4000.0 - 250.0 * PI, 1e-6);
+    d.set(
+        f,
+        FeatureKind::Split(SplitFeature {
+            split_type: SplitType::Face,
+            parts: Vec::new(),
+            faces: vec![top_face(block, 10.0)],
+            keep_tools: true,
+            ..x
+        }),
+    );
+    let parts = d.parts();
+    let block = parts.iter().find(|p| p.kind == PartKind::Solid).unwrap();
+    close(block.mass.unwrap().volume, 4000.0, 1e-6);
+    assert_eq!(block.solid.faces.len(), 7);
+}
+
 fn circle(x: f64, y: f64, r: f64) -> SketchOp {
     SketchOp::AddCircle {
         center: Vec2::new(x, y),
