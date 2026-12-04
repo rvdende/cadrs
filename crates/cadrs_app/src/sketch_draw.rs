@@ -1022,7 +1022,15 @@ fn draw_sketches(
                 .0
                 .into_iter()
                 .map(|e| (e, false))
-                .chain(dim_tool.picks.iter().map(|e| (*e, true)));
+                .chain(dim_tool.picks.iter().map(|e| (*e, true)))
+                // A constraint tool's picks outside the sketch (#509).
+                .chain(
+                    selection
+                        .0
+                        .iter()
+                        .filter(|_| matches!(tool.tool, crate::sketch::SketchTool::Constrain(_)))
+                        .map(|e| (*e, true)),
+                );
             for (e, picked) in dim_entities {
                 let (band, core) = if picked {
                     (picked_band(), picked_core())

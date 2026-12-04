@@ -183,8 +183,20 @@ is drawn as a square instead of a round dot. Click a glyph to select it, then pr
 <kbd>Delete</kbd>, or right-click it for its menu. Hovering a glyph highlights the geometry it
 holds.
 
-Constraints can also refer to geometry outside the sketch: with a constraint tool, you can pick
-a part's corner as if it were a sketch point.
+Constraints can also refer to geometry outside the sketch, without **Use**. With a constraint
+tool active, pick another sketch's point (a line's end, a centre, a sketch point) or a part's
+corner as if it were a sketch point, and another sketch's curve or a part's edge as if it were
+a curve of the sketch: make a point coincident with another sketch's point, a line parallel to
+a part's edge, a circle concentric with another sketch's circle. What you pick is taken where
+it projects onto the sketch plane, and the sketch follows it when its source changes. A point
+comes in as a point on its own; a curve comes in as a construction curve. Both carry a link
+glyph, and the Constraint manager lists them under **External**. The **Dimension** tool
+measures to the same points and curves, and while you draw, the cursor snaps to another
+sketch's points and curves, so a line can start on another sketch's end point in one click.
+
+Only sketches and parts made before the sketch can be picked, and a sketch that a feature has
+used up (hidden in the view) is left out: show it first. If the source of a reference is
+deleted, its link shows an error and the geometry stays where it was.
 
 ## Dimensions
 

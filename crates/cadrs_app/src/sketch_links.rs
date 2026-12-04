@@ -14,6 +14,12 @@
 //!   first: a point held where the vertex projects, with a Use link, constrained to as any
 //!   point ([`cadrs_sketch::constraint::fit_op`]).
 //!
+//! - **Without Use** (issue #509): the constraint tools, the Dimension tool and inference take
+//!   another sketch's points and curves, and the first two part edges and corners too, where
+//!   they project onto the sketch plane ([`outside_refs`], added to the sketch's snap copy,
+//!   [`cadrs_sketch::external`]); what a constraint or dimension takes is used first, as
+//!   construction, and follows its source.
+//!
 //! Only parts and sketches made before the edited sketch can be used, as in Onshape.
 
 use bevy::picking::hover::HoverMap;
@@ -340,8 +346,8 @@ pub fn vertex_under(
         })
 }
 
-/// Where a part vertex is in the sketch plane (seen along its normal), and in space; `None` if
-/// it is gone.
+/// Where a part vertex (or another sketch's point) is in the sketch plane (seen along its
+/// normal), and in space; `None` if it is gone.
 pub fn vertex_at(
     features: &[Feature],
     sketch: FeatureId,
@@ -349,22 +355,81 @@ pub fn vertex_at(
     cache: &PartCache,
     link: Link,
 ) -> Option<(cadrs_sketch::Vec2, Vec3)> {
-    let Link::Vertex { feature, vertex } = link else {
-        return None;
+    let (earlier, solids) = before(features, sketch, cache);
+    let ctx = LinkContext {
+        solids,
+        features: earlier,
     };
+    let point = ctx.point(link)?;
+    Some((frame.to_sketch(point), v3(point)))
+}
+
+/// The most part edges a sketch takes as references ([`outside_refs`]): past that, picking
+/// among them every frame would cost more than it gives.
+const MAX_PART_EDGES: usize = 2000;
+
+/// The geometry outside the sketch that it can constrain and dimension to without Use (issue
+/// #509), as it projects onto the sketch plane, each with its link: the points and curves of
+/// the shown sketches made before it, and with `parts` the corners and edges of the parts made
+/// before it.
+pub fn outside_refs(
+    features: &[Feature],
+    sketch: FeatureId,
+    frame: &PlaneFrame,
+    cache: &PartCache,
+    parts: bool,
+) -> Vec<(Projected, Link)> {
     let (earlier, solids) = before(features, sketch, cache);
     let ctx = LinkContext {
         solids: solids.clone(),
         features: earlier,
     };
-    let at = ctx.pierce(link, frame, cadrs_sketch::Vec2::ZERO)?;
-    let point = solids
-        .iter()
-        .filter(|(f, _)| f.0 == feature)
-        .find_map(|(_, s)| s.vertex(&vertex))
-        .or_else(|| solids.iter().find_map(|(_, s)| s.vertex(&vertex)))?
-        .point;
-    Some((at, v3(point)))
+    let mut refs = Vec::new();
+    for f in earlier {
+        let Some(sk) = f.sketch() else { continue };
+        if sk.plane.is_none() || cache.hidden_sketches.contains(&f.id) {
+            continue;
+        }
+        for point in sk.geometry.points.keys() {
+            let link = Link::SketchPoint {
+                feature: f.id.0,
+                point,
+            };
+            if let Some(at) = ctx.pierce(link, frame, cadrs_sketch::Vec2::ZERO) {
+                refs.push((Projected::Point(at), link));
+            }
+        }
+        for curve in sk.geometry.curves.keys() {
+            let link = Link::SketchCurve {
+                feature: f.id.0,
+                curve,
+            };
+            if let Some(shape) = ctx.shape(link, frame) {
+                refs.push((shape, link));
+            }
+        }
+    }
+    if parts && solids.iter().map(|(_, s)| s.edges.len()).sum::<usize>() <= MAX_PART_EDGES {
+        for (feature, solid) in &solids {
+            for v in &solid.vertices {
+                let link = Link::Vertex {
+                    feature: feature.0,
+                    vertex: v.name,
+                };
+                refs.push((Projected::Point(frame.to_sketch(v.point)), link));
+            }
+            for e in &solid.edges {
+                let link = Link::Edge {
+                    feature: feature.0,
+                    edge: e.name,
+                };
+                if let Some(shape) = ctx.shape(link, frame) {
+                    refs.push((shape, link));
+                }
+            }
+        }
+    }
+    refs
 }
 
 /// [`vertex_at`] in the plane of the edited sketch, for

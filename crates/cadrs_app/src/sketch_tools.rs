@@ -327,16 +327,22 @@ pub(crate) fn session_plane(
 }
 
 /// The geometry of the sketch being edited.
-/// The edited sketch with the part edges in its plane added for snapping
-/// ([`cadrs_sketch::external`]), made again when the sketch changes.
+/// The edited sketch with the geometry outside it that it can snap, constrain and dimension to
+/// ([`cadrs_sketch::external`]), made again when the sketch changes: the part edges in its
+/// plane and the shown earlier sketches' points and curves; while a constraint tool or the
+/// Dimension tool is active, the earlier parts' edges and corners too
+/// ([`crate::sketch_links::outside_refs`], issue #509).
 #[derive(Resource, Default)]
 pub struct ExternalSnap {
-    /// The sketch it was made from, and the copy (none without part edges to snap to).
+    /// The sketch it was made from, and the copy (none with nothing outside to snap to).
     made: Option<(
         cadrs_core::FeatureId,
         Sketch,
         Option<cadrs_sketch::external::External>,
     )>,
+    /// What else the copy was made from: with the parts' edges or not, the parts' version and
+    /// the sketches hidden.
+    key: (bool, u64, usize),
 }
 
 impl ExternalSnap {
@@ -355,6 +361,7 @@ fn sync_external_snap(
     session: Option<Res<SketchSession>>,
     doc: Option<Res<ActiveDocument>>,
     cache: Res<crate::parts::PartCache>,
+    tool: Res<ActiveSketchTool>,
     mut snap: ResMut<ExternalSnap>,
 ) {
     let Some(sketch) = session_sketch(session.as_deref(), doc.as_deref()) else {
@@ -366,10 +373,19 @@ fn sync_external_snap(
     let Some(feature) = session.as_ref().map(|s| s.feature) else {
         return;
     };
-    if snap
-        .made
-        .as_ref()
-        .is_some_and(|(f, base, _)| *f == feature && base == sketch)
+    // A pick with a constraint tool or the Dimension tool is deliberate: it takes part edges
+    // and corners too. (Pierce picks its curve itself, `sketch_links`.)
+    let wide = match tool.tool {
+        SketchTool::Constrain(k) => k != cadrs_sketch::ConstraintKind::Pierce,
+        SketchTool::Dimension => true,
+        _ => false,
+    };
+    let key = (wide, cache.parts.version(), cache.hidden_sketches.len());
+    if snap.key == key
+        && snap
+            .made
+            .as_ref()
+            .is_some_and(|(f, base, _)| *f == feature && base == sketch)
     {
         return;
     }
@@ -384,9 +400,27 @@ fn sync_external_snap(
             with.imprint = imprint;
             cadrs_sketch::external::External::of(&with)
         }
-        None => cadrs_sketch::external::External::of(sketch),
+        None => {
+            // Other sketches' points and curves (and the parts' edges and corners), where they
+            // project onto the sketch plane.
+            let features = doc
+                .as_deref()
+                .zip(session.as_deref())
+                .and_then(|(d, s)| d.doc.element(s.element))
+                .map_or(&[][..], |el| el.features());
+            let refs = features
+                .iter()
+                .find(|f| f.id == feature)
+                .and_then(|f| f.sketch()?.plane)
+                .map(|p| {
+                    crate::sketch_links::outside_refs(features, feature, &p.frame(), &cache, wide)
+                })
+                .unwrap_or_default();
+            cadrs_sketch::external::External::with(sketch, &refs)
+        }
     };
     snap.made = Some((feature, sketch.clone(), ext));
+    snap.key = key;
 }
 
 pub(crate) fn session_sketch<'a>(
@@ -802,6 +836,7 @@ fn prune_selection(
     mut selection: ResMut<SketchSelection>,
     mut hover: ResMut<SketchHover>,
     external: Res<ExternalSnap>,
+    tool: Res<ActiveSketchTool>,
 ) {
     let Some(sketch) = session_sketch(session.as_deref(), doc.as_deref()) else {
         if !selection.0.is_empty() {
@@ -822,10 +857,8 @@ fn prune_selection(
         | SketchEntity::XAxis
         | SketchEntity::YAxis => true,
     };
-    if !selection.0.iter().all(exists) {
-        selection.0.retain(exists);
-    }
-    // The Dimension tool hovers the face's part edges too (on the snap copy).
+    // The Dimension tool hovers the face's part edges too (on the snap copy), and a constraint
+    // tool picks geometry outside the sketch there (kept while the tool waits for the rest).
     let on_copy = |e: &SketchEntity| {
         let Some((_, ext)) = session.as_deref().and_then(|s| external.get(s.feature)) else {
             return false;
@@ -836,6 +869,11 @@ fn prune_selection(
             _ => false,
         }
     };
+    let constraining = matches!(tool.tool, SketchTool::Constrain(_));
+    let keep = |e: &SketchEntity| exists(e) || (constraining && on_copy(e));
+    if !selection.0.iter().all(keep) {
+        selection.0.retain(keep);
+    }
     if hover.0.is_some_and(|h| !exists(&h) && !on_copy(&h)) {
         hover.0 = None;
     }
@@ -1058,6 +1096,9 @@ pub(crate) fn sketch_pointer(
     };
     let select = tool.tool.selects();
     let dimension_tool = tool.tool == SketchTool::Dimension;
+    // A constraint tool picks on the snap copy: another sketch's points and curves, part edges
+    // and corners (Pierce picks its curve itself, `sketch_links`).
+    let outside_picks = constraint_tool.is_some_and(|k| k != cadrs_sketch::ConstraintKind::Pierce);
     // A part vertex (selecting, or with a constraint tool): constrained to as a used point.
     let features = doc
         .as_deref()
@@ -1103,8 +1144,13 @@ pub(crate) fn sketch_pointer(
                     .map(SketchEntity::Dimension)
             })
             .or_else(|| {
-                // The Dimension tool measures to the face's part edges too (`sketch_dimension`).
-                let on = if dimension_tool { snap_sketch } else { sketch };
+                // The Dimension tool measures to the face's part edges too (`sketch_dimension`),
+                // and it and the constraint tools take geometry outside the sketch (#509).
+                let on = if dimension_tool || outside_picks {
+                    snap_sketch
+                } else {
+                    sketch
+                };
                 let hit = hit_test(on, SVec2::new(pos.x as f64, pos.y as f64), |p| {
                     map.to_screen64(p)
                 })
@@ -1335,6 +1381,7 @@ pub(crate) fn sketch_pointer(
                                 &mut selection,
                                 &mut commands,
                                 s,
+                                external.get(s.feature).filter(|_| outside_picks),
                                 |l| {
                                     let frame = frame?;
                                     crate::sketch_links::vertex_at(
