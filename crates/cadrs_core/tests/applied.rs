@@ -90,6 +90,11 @@ impl Doc {
     /// A box x0..x1 × y0..y1 on Top, `h` high (New).
     fn block(&mut self, x0: f64, y0: f64, x1: f64, y1: f64, h: f64) -> FeatureId {
         let s = self.sketch(PlaneRef::Top, vec![rect(x0, y0, x1, y1)]);
+        self.extrude(s, Vec2::new((x0 + x1) / 2.0, (y0 + y1) / 2.0), h)
+    }
+
+    /// The region of sketch `s` around `seed` extruded `h` (New).
+    fn extrude(&mut self, s: FeatureId, seed: Vec2, h: f64) -> FeatureId {
         let g = self
             .d
             .element(self.el)
@@ -100,7 +105,8 @@ impl Doc {
             .unwrap()
             .geometry
             .clone();
-        let regions = samples::region_refs(s, &g, &[Vec2::new((x0 + x1) / 2.0, (y0 + y1) / 2.0)]);
+        let regions = samples::region_refs(s, &g, &[seed]);
+        assert_eq!(regions.len(), 1, "no region at {seed:?}");
         let e = ExtrudeFeature {
             op: BooleanOp::New,
             ..samples::extrude_of(regions, h)
@@ -1050,4 +1056,122 @@ fn fillet_beside_a_chamfer_smaller_and_larger_than_it() {
             );
         }
     }
+}
+
+#[test]
+fn shell_after_a_draft_and_fillets() {
+    // Issue #503: an arch (the segment of a circle, chord 200 and height 60, so radius 340/3
+    // about z = −160/3, extruded 60 wide), its two flat sides drafted 5° about the Top plane,
+    // the edges where they meet the curved top rounded 15, then shelled 3 with the bottom open.
+    use cadrs_core::draft::DraftFeature;
+    use cadrs_core::pattern::MirrorPlane;
+    let mut d = Doc::new();
+    let v = Vec2::new;
+    let s = d.sketch(
+        PlaneRef::Front,
+        vec![
+            SketchOp::AddArc {
+                center: v(0.0, -160.0 / 3.0),
+                start: v(100.0, 0.0),
+                end: v(-100.0, 0.0),
+                construction: false,
+            },
+            SketchOp::AddPolyline {
+                points: vec![v(-100.0, 0.0), v(100.0, 0.0)],
+                closed: false,
+                construction: false,
+                label: "Add line",
+            },
+        ],
+    );
+    d.extrude(s, v(0.0, 30.0), 60.0);
+    let arch = d.parts()[0].clone();
+    let solid = arch.mass.unwrap().volume;
+    // The flat sides: the two planar faces square to Y.
+    let sides: Vec<(FaceRef, f64)> = (0..arch.solid.faces.len())
+        .filter_map(|i| {
+            let pl = arch.solid.faces[i].plane?;
+            (pl.normal()[1].abs() > 0.999).then(|| {
+                let face = FaceRef {
+                    part: arch.id,
+                    face: arch.solid.faces[i].name,
+                    seed: arch.solid.face_point(i).unwrap(),
+                };
+                (face, pl.origin[1])
+            })
+        })
+        .collect();
+    assert_eq!(sides.len(), 2);
+    let mid = (sides[0].1 + sides[1].1) / 2.0;
+    d.add(AddFeature::draft(
+        d.el,
+        FeatureId::new(),
+        DraftFeature {
+            neutral: Some(MirrorPlane::Plane(PlaneRef::Top)),
+            faces: sides.iter().map(|(f, _)| *f).collect(),
+            angle: 5.0,
+            angle_expr: "5 deg".into(),
+            ..DraftFeature::default()
+        },
+    ));
+    let drafted = d.parts()[0].clone();
+    assert!(drafted.mass.unwrap().volume < solid);
+    // Each side has leaned in 60·tan 5° at the arch's crown (z = 60).
+    let lean = 60.0 * 5f64.to_radians().tan();
+    let crowns = sides
+        .iter()
+        .map(|(_, y)| {
+            let y = y + lean * (mid - y).signum();
+            // (The nearest edge: a part's edges are held as polylines, off the ellipse here.)
+            let p = [0.0, y, 60.0];
+            let e = drafted
+                .solid
+                .edges
+                .iter()
+                .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
+                .unwrap();
+            assert!(e.distance(p) < 0.1, "no edge at {p:?}");
+            EdgeOrFace::Edge(EdgeRef {
+                part: drafted.id,
+                edge: e.name,
+                seed: p,
+            })
+        })
+        .collect();
+    d.add(AddFeature::fillet(
+        d.el,
+        FeatureId::new(),
+        FilletFeature {
+            entities: crowns,
+            size: 15.0,
+            size_expr: "15 mm".into(),
+            ..FilletFeature::default()
+        },
+    ));
+    let rounded = d.parts()[0].clone();
+    let before = rounded.mass.unwrap().volume;
+    let shell = d.add(AddFeature::shell(
+        d.el,
+        FeatureId::new(),
+        ShellFeature {
+            faces: vec![face_at(&rounded, [0.0, 0.0, -1.0], [0.0, mid, 0.0])],
+            thickness: 3.0,
+            thickness_expr: "3 mm".into(),
+            ..ShellFeature::default()
+        },
+    ));
+    assert_eq!(d.build().error(shell), None);
+    // A wall 3 thick over the part's skin less its open bottom, thinned where it bends inward.
+    let wall = d.volume();
+    let skin: f64 = rounded
+        .solid
+        .faces
+        .iter()
+        .filter_map(|f| f.area)
+        .sum::<f64>()
+        - 200.0 * 60.0;
+    assert!(
+        wall < before && wall < 3.0 * skin && wall > 2.5 * skin,
+        "{wall} of {before}, skin {skin}"
+    );
 }
