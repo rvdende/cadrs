@@ -1,7 +1,7 @@
 name: CI (extended)
 
 # The slower checks, on pushes to main and kernel-* branches, in the merge queue and by hand; not
-# on pull requests, whose checks are ci.yml's three (cargo fmt, cargo build, cargo test).
+# on pull requests, whose check is ci.yml's one job (cargo fmt, cargo build, cargo test).
 
 on:
   push:
