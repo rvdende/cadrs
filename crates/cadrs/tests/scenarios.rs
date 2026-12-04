@@ -1273,6 +1273,12 @@ fn scenario_model_sketch_3d_surface() {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_model_sketch_3d_panel() {
+    run_scenario("model_sketch_3d_panel");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_course_ps5_boolean_options() {
     run_scenario("course_ps5_boolean_options");
 }
