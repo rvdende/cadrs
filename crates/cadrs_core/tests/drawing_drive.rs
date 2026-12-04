@@ -269,10 +269,14 @@ fn the_drawing_update_after_a_drive_undoes_with_it() {
     assert_eq!(p.history.undo_len(), steps + 1);
     let part_after = p.doc.element(p.el).unwrap().clone();
     let drawing_after = p.doc.element(dr).unwrap().clone();
+    assert!(p.history.has_step(step));
     assert!(p.history.undo(&mut p.doc).is_some());
     assert_eq!(p.doc.element(p.el).unwrap(), &part_before);
     assert_eq!(p.doc.element(dr).unwrap(), &drawing_before);
+    // Undone, the change is no longer a step (the app stops waiting for its update).
+    assert!(!p.history.has_step(step));
     assert!(p.history.redo(&mut p.doc).is_some());
+    assert!(p.history.has_step(step));
     assert_eq!(p.doc.element(p.el).unwrap(), &part_after);
     assert_eq!(p.doc.element(dr).unwrap(), &drawing_after);
 }

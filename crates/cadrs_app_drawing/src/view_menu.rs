@@ -844,14 +844,9 @@ fn apply_view_properties(world: &mut World) {
     // (Left as shown: unchanged.)
     let depth_text =
         depth_text.filter(|t| Some(t.trim()) != dialog.depth_shown.as_deref().map(str::trim));
-    let depth = depth_text.as_deref().and_then(|t| {
-        let t = t.trim();
-        match t.parse::<f64>() {
-            Ok(n) => Some(n * units.mm()),
-            Err(_) => super::view_kind_tools::parse_mm(t),
-        }
-        .filter(|d| *d > 0.0 && d.is_finite())
-    });
+    let depth = depth_text
+        .as_deref()
+        .and_then(|t| super::view_kind_tools::parse_depth(t, units));
     if depth_text.is_some() && depth.is_none() {
         let theme = world.resource::<Theme>().clone();
         let mut commands = world.commands();

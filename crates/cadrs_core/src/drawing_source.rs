@@ -306,6 +306,8 @@ pub fn live_cut_list(
     words: &cadrs_drawing::cut_list::CutListWords,
 ) -> Option<cadrs_drawing::cut_list::CutListData> {
     let state = StudioState::of(doc.element(studio)?)?;
+    // (The rebuild cache's: the workspace has built this state already, for the studio's
+    // hash, so this is a lookup, not a rebuild.)
     let build = crate::rebuild::build(&state.features);
     let members = crate::frame::live_members(&build.frames, &build.parts);
     // An inch to a thousandth, as a drawing's dimensions; a millimetre to a tenth.

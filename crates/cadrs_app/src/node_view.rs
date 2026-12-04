@@ -3155,25 +3155,55 @@ struct HeaderConfiguration {
 const HEADER_CONFIG_CHARS: usize = 22;
 
 /// What the features header shows of Part Studio `e`'s configuration (none without inputs).
-fn header_configuration(e: &cadrs_core::document::Element) -> Option<HeaderConfiguration> {
+fn header_configuration(
+    e: &cadrs_core::document::Element,
+    units: &Units,
+) -> Option<HeaderConfiguration> {
     let c = e.configuration()?;
     if c.inputs.is_empty() {
         return None;
     }
-    let text = c.describe(&c.active);
-    let tip: Vec<String> = c
-        .inputs
+    // A value as the workspace shows it: a length in its units.
+    let value = |x: f64, kind: &cfg::ValueKind| match kind {
+        cfg::ValueKind::Length => {
+            let n = format!("{:.6}", x / units.length.mm());
+            let n = n.trim_end_matches('0').trim_end_matches('.');
+            format!("{n} {}", units.length.symbol())
+        }
+        _ => kind.plain(x),
+    };
+    let resolved: Vec<_> = c.inputs.iter().zip(c.resolve(&c.active)).collect();
+    // "M8, 20 mm, No Chamfer": each input's row, value or (un)checked name, in the user's
+    // language.
+    let text = resolved
         .iter()
-        .zip(c.resolve(&c.active))
+        .filter_map(|(i, r)| {
+            Some(match (r, &i.kind) {
+                (cfg::Resolved::Row(k), InputKind::List { rows, .. }) => rows.get(*k)?.name.clone(),
+                (cfg::Resolved::Checked(true), _) => i.name.clone(),
+                (cfg::Resolved::Checked(false), _) => cadrs_ui::i18n::tr_with(
+                    "node-view-configuration-unchecked",
+                    &[("name", &i.name)],
+                ),
+                (cfg::Resolved::Number(x), InputKind::Value { kind, .. }) => {
+                    format!("{} {}", i.name, value(*x, kind))
+                }
+                _ => return None,
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let tip: Vec<String> = resolved
+        .iter()
         .map(|(i, r)| {
             let v = match (r, &i.kind) {
                 (cfg::Resolved::Row(k), InputKind::List { rows, .. }) => {
-                    rows.get(k).map(|r| r.name.clone()).unwrap_or_default()
+                    rows.get(*k).map(|r| r.name.clone()).unwrap_or_default()
                 }
                 (cfg::Resolved::Checked(b), _) => {
-                    tr(if b { "config-yes" } else { "config-no" }).to_string()
+                    tr(if *b { "config-yes" } else { "config-no" }).to_string()
                 }
-                (cfg::Resolved::Number(x), InputKind::Value { kind, .. }) => kind.plain(x),
+                (cfg::Resolved::Number(x), InputKind::Value { kind, .. }) => value(*x, kind),
                 _ => String::new(),
             };
             format!("{}: {v}", i.name)
@@ -3214,7 +3244,9 @@ fn sync_header_preset(
     {
         return;
     }
-    let want = doc.active_element().and_then(header_configuration);
+    let want = doc
+        .active_element()
+        .and_then(|e| header_configuration(e, &doc.doc.units));
     let have = q_have.iter().next();
     if have.map(|(_, h)| h) == want.as_ref() {
         return;

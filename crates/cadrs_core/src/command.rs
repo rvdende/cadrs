@@ -337,6 +337,12 @@ impl History {
         self.undo.last().map(|e| e.id)
     }
 
+    /// Step `id` ([`History::last_step`]) is still on the undo stack: not undone (nor dropped
+    /// past the history's limit).
+    pub fn has_step(&self, id: u64) -> bool {
+        self.undo.iter().any(|e| e.id == id)
+    }
+
     /// Joins the last undo step into the one before it when that is step `onto`
     /// ([`History::last_step`]), which keeps its label and id: an edit and what followed from
     /// it elsewhere (a drawing updated after a driving dimension changed its part) undo

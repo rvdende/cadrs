@@ -44,7 +44,12 @@ impl Plugin for UpdatePlugin {
         app.init_resource::<Workspace>()
             .add_systems(
                 Update,
-                (track_workspace, drive_update, sync_update_button)
+                (
+                    track_workspace,
+                    drive_update,
+                    sync_update_button,
+                    flag_pending_update,
+                )
                     .chain()
                     .before(super::views::ViewsSet)
                     .run_if(in_state(cadrs_app::AppState::Document)),
@@ -53,6 +58,19 @@ impl Plugin for UpdatePlugin {
                 OnExit(cadrs_app::AppState::Document),
                 |mut w: ResMut<Workspace>| *w = Workspace::default(),
             );
+    }
+}
+
+/// An update being projected, or a driving dimension's update still to come, is work in
+/// flight: a scripted step (or a screenshot) waits for the drawing to show it.
+fn flag_pending_update(
+    ws: Res<Workspace>,
+    mut pending: ResMut<cadrs_ui::PendingWork>,
+    mut why: ResMut<cadrs_ui::PendingWhy>,
+) {
+    if ws.pending.is_some() || ws.update_when_stale.is_some() {
+        pending.0 = true;
+        why.add("drawing update");
     }
 }
 
@@ -117,9 +135,6 @@ pub struct Workspace {
     /// That change's undo step ([`cadrs_core::History::last_step`]): the update it brings joins
     /// it, so one undo takes back both, unless another step came in between.
     pub drive_step: Option<u64>,
-    /// The views already out of date when that change was made: its update leaves them for
-    /// the Update button, so the undo of the change doesn't take them back too.
-    pub stale_before_drive: Vec<ViewId>,
 }
 
 impl Workspace {
@@ -335,22 +350,28 @@ fn track_workspace(
     }
     // A driving dimension's change shown as soon as the rebuild has it (the view goes out of
     // date); with every rebuild done and the view still current, there is nothing to show.
-    // A step since the driving dimension's change (its undo, or another edit): the update it
-    // brings no longer joins it, so it isn't waited for, and one under way that would have
-    // joined it is dropped (it would show the change undone; the views stay out of date).
-    let last = doc.history.last_step();
-    if ws.drive_step.is_some_and(|s| last != Some(s)) {
-        ws.drive_step = None;
-        ws.update_when_stale = None;
-        ws.stale_before_drive.clear();
+    // The driving dimension's change undone: its update isn't waited for, and one under way
+    // is dropped (it would show the change undone; the views stay as they are). Another step
+    // since (the Update button pressed before the rebuild had the change, another edit): the
+    // update still comes, as a step of its own, since it can no longer join the change.
+    let history = &doc.history;
+    let last = history.last_step();
+    if let Some(s) = ws.drive_step {
+        if !history.has_step(s) {
+            ws.drive_step = None;
+            ws.update_when_stale = None;
+        } else if last != Some(s) {
+            ws.drive_step = None;
+        }
     }
-    if ws
-        .pending
-        .as_ref()
-        .and_then(|p| p.join)
-        .is_some_and(|s| last != Some(s))
-    {
-        ws.pending = None;
+    if let Some(s) = ws.pending.as_ref().and_then(|p| p.join) {
+        if !history.has_step(s) {
+            ws.pending = None;
+        } else if last != Some(s)
+            && let Some(p) = ws.pending.as_mut()
+        {
+            p.join = None;
+        }
     }
     if let Some(v) = ws.update_when_stale {
         let building = ws.live.values().any(|l| l.build.is_some())
@@ -363,7 +384,6 @@ fn track_workspace(
         } else if !ws.stale.contains(&v) && !dirty && !building && ws.pending.is_none() {
             ws.update_when_stale = None;
             ws.drive_step = None;
-            ws.stale_before_drive.clear();
         }
     }
 }
@@ -375,8 +395,9 @@ pub fn start_update(world: &mut World) {
 }
 
 /// Starts updating the active drawing's views of model `only` (all of its out-of-date views
-/// and tables for `None`): after a driving dimension, the views of the studio it changed, so
-/// the update undone with it is no more than what it brought.
+/// and tables for `None`): after a driving dimension, the views of the studio it changed. All
+/// of them, those already out of date before the change too: the drawing keeps one state of
+/// each studio, which every view of it shows.
 fn start_update_of(world: &mut World, only: Option<uuid::Uuid>) {
     let Some((drawing, d)) = world
         .get_resource::<ActiveDocument>()
@@ -390,10 +411,7 @@ fn start_update_of(world: &mut World, only: Option<uuid::Uuid>) {
         .iter()
         .copied()
         .filter(|id| {
-            only.is_none_or(|el| {
-                d.view(*id).is_some_and(|(_, v)| v.reference.element == el)
-                    && !ws.stale_before_drive.contains(id)
-            })
+            only.is_none_or(|el| d.view(*id).is_some_and(|(_, v)| v.reference.element == el))
         })
         .collect();
     if ws.pending.is_some() || (stale.is_empty() && (only.is_some() || ws.stale_boms.is_empty())) {
@@ -487,11 +505,10 @@ fn start_update_of(world: &mut World, only: Option<uuid::Uuid>) {
         .collect();
     views.extend(asm_views);
     let mut ws = world.resource_mut::<Workspace>();
-    // Only the update a driving dimension started joins its undo step: the Update button
-    // pressed before the rebuild has the change is an update of its own, and leaves the step
-    // for the one that shows it.
+    // Only the update a driving dimension started joins its undo step. The Update button
+    // pressed before the rebuild has the change is a step of its own; the update that shows
+    // the change still follows (`track_workspace`), as another, since a step now lies between.
     let join = if only.is_some() {
-        ws.stale_before_drive.clear();
         ws.drive_step.take()
     } else {
         None
