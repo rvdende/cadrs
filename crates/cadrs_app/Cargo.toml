@@ -68,6 +68,8 @@ naga = { version = "30", default-features = false, features = ["wgsl-in"] }
 wayland-client.workspace = true
 wayland-backend.workspace = true
 raw-window-handle.workspace = true
+# `poll` on the Wayland socket and the file-drop listener's stop pipe (`file_drop`).
+libc.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 # Read 3Dconnexion devices directly: the 3DxWare SDK is not redistributable with CADrs and is

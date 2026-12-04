@@ -2723,6 +2723,7 @@ dependencies = [
  "hidapi",
  "image",
  "js-sys",
+ "libc",
  "naga",
  "nalgebra",
  "postcard",
