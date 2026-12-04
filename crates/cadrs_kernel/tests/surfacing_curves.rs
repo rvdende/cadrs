@@ -223,6 +223,58 @@ fn a_face_split_along_a_line_across_it_keeps_its_area() {
     );
 }
 
+#[test]
+fn a_curve_drawn_near_a_face_cuts_it_along_its_feet() {
+    // The same cut by a line 0.2 above the square: it falls onto x = 4.
+    let mut k = NativeKernel::new();
+    let sq = square(&mut k);
+    let r = k
+        .split_faces(
+            sq,
+            &[FaceId(0)],
+            &SplitTool::Curves(vec![line([4.0, 0.0, 0.2], [4.0, 10.0, 0.2])]),
+        )
+        .unwrap();
+    let b = r.bodies[0];
+    valid(&k, b);
+    let mut areas: Vec<f64> = k.faces(b).unwrap().iter().map(|f| f.area).collect();
+    areas.sort_by(f64::total_cmp);
+    assert_eq!(areas.len(), 2, "{areas:?}");
+    assert!(
+        (areas[0] - 40.0).abs() < 1e-6 && (areas[1] - 60.0).abs() < 1e-6,
+        "{areas:?}"
+    );
+}
+
+#[test]
+fn lines_joined_end_to_end_cut_a_face_as_one() {
+    // x = 4 drawn as two lines that meet in the middle of the square.
+    let mut k = NativeKernel::new();
+    let sq = square(&mut k);
+    let r = k
+        .split_faces(
+            sq,
+            &[FaceId(0)],
+            &SplitTool::Curves(vec![
+                line([4.0, 0.0, 0.0], [4.0, 5.0, 0.0]),
+                line([4.0, 5.0, 0.0], [4.0, 10.0, 0.0]),
+            ]),
+        )
+        .unwrap();
+    let mut areas: Vec<f64> = k
+        .faces(r.bodies[0])
+        .unwrap()
+        .iter()
+        .map(|f| f.area)
+        .collect();
+    areas.sort_by(f64::total_cmp);
+    assert_eq!(areas.len(), 2, "{areas:?}");
+    assert!(
+        (areas[0] - 40.0).abs() < 1e-6 && (areas[1] - 60.0).abs() < 1e-6,
+        "{areas:?}"
+    );
+}
+
 /// A polynomial B-spline of one span through `poles`.
 fn span(poles: &[[f64; 3]]) -> Bspline3 {
     let d = poles.len() - 1;

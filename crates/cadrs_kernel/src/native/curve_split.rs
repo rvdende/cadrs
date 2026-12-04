@@ -297,6 +297,49 @@ pub fn split_faces_by_curves(
             }
         }
     }
+    // No curve alone runs across a face: the curves joined end to end, as one (a line drawn in
+    // several pieces from edge to edge).
+    if !cut
+        && segs.len() > 1
+        && let Ok((ordered, false)) = chain(segs)
+    {
+        const PER: usize = 32;
+        let mut points: Vec<P3> = Vec::new();
+        for s in &ordered {
+            for i in 0..=PER {
+                let w = i as f64 / PER as f64;
+                let t = if s.rev {
+                    s.t1 + (s.t0 - s.t1) * w
+                } else {
+                    s.t0 + (s.t1 - s.t0) * w
+                };
+                let p = s.c.point(t);
+                if points.last().is_none_or(|q| (q - p).norm() > tol::point()) {
+                    points.push(p);
+                }
+            }
+        }
+        if points.len() >= 4 {
+            let mut ts = vec![0.0];
+            for w in points.windows(2) {
+                ts.push(ts[ts.len() - 1] + (w[1] - w[0]).norm());
+            }
+            let total = ts[ts.len() - 1];
+            let whole = Curve::Nurbs(Arc::new(NurbsCurve::interpolate(
+                &points, &ts, 3, None, None,
+            )));
+            for f in faces {
+                let fi = f.0 as usize;
+                let pieces: Vec<usize> = (0..b.faces.len()).filter(|&g| from[g] == fi).collect();
+                for g in pieces {
+                    if let Some(out) = split_face_curve(&mut b, g, &whole, 0.0, total) {
+                        from.extend(out[1..].iter().map(|_| fi));
+                        cut = true;
+                    }
+                }
+            }
+        }
+    }
     if !cut {
         return Err(invalid("The split curve doesn't run across the faces"));
     }
@@ -347,8 +390,31 @@ fn split_in(b: &mut Body, fi: usize, c: &Curve, t0: f64, t1: f64) -> Option<Vec<
     let size = b.face_bbox(fi).diagonal().max(tol::point());
     // (A curve fitted to points on the face, as a blend's rail, strays a little between them.)
     let on = 1e-4 * size;
-    // 1. Which samples of the curve lie on the face.
     let at = |i: usize| t0 + (t1 - t0) * i as f64 / CUT_SAMPLES as f64;
+    // A curve drawn near the face (through points picked on it, straight between them): its
+    // feet on the surface are the cut.
+    let fitted;
+    let c = {
+        let mut hint: Option<(f64, f64)> = None;
+        let feet: Vec<P3> = (0..=CUT_SAMPLES)
+            .map(|i| {
+                let (u, v) = surf.project(&c.point(at(i)), hint);
+                hint = Some((u, v));
+                surf.eval(u, v)
+            })
+            .collect();
+        let stray = (0..=CUT_SAMPLES)
+            .map(|i| (feet[i] - c.point(at(i))).norm())
+            .fold(0.0, f64::max);
+        if stray > on && stray < 0.05 * size {
+            let ts: Vec<f64> = (0..=CUT_SAMPLES).map(at).collect();
+            fitted = Curve::Nurbs(Arc::new(NurbsCurve::interpolate(&feet, &ts, 3, None, None)));
+            &fitted
+        } else {
+            c
+        }
+    };
+    // 1. Which samples of the curve lie on the face.
     let mut hint: Option<(f64, f64)> = None;
     let mut inside = Vec::with_capacity(CUT_SAMPLES + 1);
     for i in 0..=CUT_SAMPLES {
