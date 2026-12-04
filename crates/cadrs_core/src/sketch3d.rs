@@ -1094,9 +1094,79 @@ impl Sketch3dFeature {
                     self.turn_end(b.0, b.1, dir.map(|x| -x));
                 }
             }
+            self.square_ends(at);
         }
         *self != before
     }
+
+    /// A path that ends at `at` on a flat path passing through leaves square to that path's
+    /// plane: sections off a centre line meet their mirror images smoothly.
+    fn square_ends(&mut self, at: [f64; 3]) {
+        let mut through = Vec::new();
+        let mut ending = Vec::new();
+        for (c, curve) in self.curves.iter().enumerate() {
+            let Sketch3dCurve::Path { anchors, closed } = curve else {
+                continue;
+            };
+            let n = anchors.len();
+            for (i, a) in anchors.iter().enumerate() {
+                if dist(&a.at, &at) > WELD {
+                    continue;
+                }
+                if *closed || (i > 0 && i + 1 < n) {
+                    through.push(flat_normal(anchors));
+                } else if n >= 2 {
+                    let next = anchors[if i == 0 { 1 } else { n - 2 }].at;
+                    ending.push((c, i == 0, sub(&next, &at)));
+                }
+            }
+        }
+        let [Some(normal)] = through[..] else { return };
+        for (c, start, to) in ending {
+            let side: f64 = (0..3).map(|k| normal[k] * to[k]).sum();
+            if side.abs() > 1e-9 {
+                self.turn_end(c, start, normal.map(|x| x * side.signum()));
+            }
+        }
+    }
+}
+
+/// The unit normal of the plane a path's anchors and handles lie in; none for a straight path
+/// or one that leaves a plane.
+fn flat_normal(anchors: &[Anchor]) -> Option<[f64; 3]> {
+    let points: Vec<[f64; 3]> = anchors
+        .iter()
+        .flat_map(|a| [a.at, add(&a.at, &a.before), add(&a.at, &a.after)])
+        .collect();
+    let origin = *points.first()?;
+    let cross = |a: &[f64; 3], b: &[f64; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let far = points
+        .iter()
+        .map(|p| sub(p, &origin))
+        .max_by(|a, b| dist(a, &[0.0; 3]).total_cmp(&dist(b, &[0.0; 3])))?;
+    let size = dist(&far, &[0.0; 3]);
+    let normal = points
+        .iter()
+        .map(|p| cross(&far, &sub(p, &origin)))
+        .max_by(|a, b| dist(a, &[0.0; 3]).total_cmp(&dist(b, &[0.0; 3])))?;
+    let len = dist(&normal, &[0.0; 3]);
+    if len < 1e-6 * size * size {
+        return None;
+    }
+    let normal = normal.map(|x| x / len);
+    points
+        .iter()
+        .all(|p| {
+            let d = sub(p, &origin);
+            (0..3).map(|k| d[k] * normal[k]).sum::<f64>().abs() < 1e-6 * size
+        })
+        .then_some(normal)
 }
 
 fn add(a: &[f64; 3], b: &[f64; 3]) -> [f64; 3] {
@@ -1565,6 +1635,39 @@ mod tests {
         };
         assert!(s.ends_turn_at([0.0, 0.0, 0.0]));
         assert!(!s.ends_turn_at([10.0, 0.0, 0.0]));
+    }
+
+    #[test]
+    fn a_section_smoothed_onto_a_flat_centre_line_leaves_it_square() {
+        // A centre line bent in the plane y = 0, and a section from its middle point out and
+        // down: smoothed there, the section's handle is along −y only.
+        let corner = Anchor::corner;
+        let mut s = Sketch3dFeature {
+            curves: vec![
+                Sketch3dCurve::Path {
+                    anchors: vec![
+                        corner([0.0, 0.0, 0.0]),
+                        corner([10.0, 0.0, 5.0]),
+                        corner([20.0, 0.0, 0.0]),
+                    ],
+                    closed: false,
+                },
+                Sketch3dCurve::Path {
+                    anchors: vec![corner([10.0, 0.0, 5.0]), corner([10.0, -9.0, 2.0])],
+                    closed: false,
+                },
+            ],
+            ..Default::default()
+        };
+        assert!(s.join([10.0, 0.0, 5.0], Join::Smooth));
+        let Sketch3dCurve::Path { anchors, .. } = &s.curves[1] else {
+            panic!("a path");
+        };
+        let h = anchors[0].after;
+        assert!(
+            h[0].abs() < 1e-12 && h[2].abs() < 1e-12 && h[1] < -1.0,
+            "{h:?}"
+        );
     }
 
     #[test]
