@@ -610,10 +610,21 @@ fn begin(
     let from = if direct { &near } else { &el_model };
     let whole = cadrs_core::assembly::structure::solver_model(&doc.doc, from);
     let mut model = cadrs_core::assembly::solver::coupled(&whole, &dragged);
-    // A subassembly posed keeps its base where it is (the parts fixed in its own tab):
-    // dragging a robot's arm turns the arm, it doesn't slide the robot. (Dragging the
-    // base itself moves the whole.)
-    for top in &flexed {
+    // A flexible subassembly posed (made so for this drag, or already) keeps its base where
+    // it is (the parts fixed in its own tab, whose Fix doesn't hold here): dragging a robot's
+    // arm turns the arm, it doesn't tip the robot. (Dragging the base itself moves the whole.)
+    let mut posed: Vec<InstanceId> = Vec::new();
+    for id in &dragged {
+        if let Some(top) = super::top_of(doc, *id).filter(|t| t != id)
+            && el_model
+                .instance(top)
+                .is_some_and(|i| i.flexible && i.source.is_assembly())
+            && !posed.contains(&top)
+        {
+            posed.push(top);
+        }
+    }
+    for top in &posed {
         let Some(inst) = el_model.instance(*top) else {
             continue;
         };
@@ -1225,5 +1236,66 @@ mod movement_tests {
                 assert_eq!(active.doc, after);
             }
         }
+    }
+
+    /// A part of a flexible subassembly dragged (a robot posed before) turns about its joints:
+    /// the subassembly's base, fixed in its own tab, stays where it is (its Fix doesn't hold in
+    /// the parent, so the whole of it tipped over).
+    #[test]
+    fn dragging_a_part_of_a_flexible_subassembly_keeps_its_base() {
+        use cadrs_core::samples::step_stool as ss;
+        let mut doc = ss::document().unwrap();
+        ss::add_connectors_and_hinge(&mut doc, &mut cadrs_core::command::History::default())
+            .unwrap();
+        let mut parent = cadrs_core::Element::assembly("Grid");
+        let top = InstanceId::new();
+        let mut inst = Instance::new(
+            top,
+            InstanceSource::Assembly {
+                element: ss::ASSEMBLY,
+            },
+            Pose::translation([500.0, 0.0, 0.0]),
+        );
+        inst.flexible = true;
+        parent.assembly.instances = vec![inst].into();
+        let element = parent.id;
+        doc.elements.push(parent);
+        let mut doc = ActiveDocument::new(doc);
+        doc.active = Some(element);
+        let el = doc.active_element().unwrap().clone();
+        let (mut cache, mut parts) = (PartCache::default(), super::super::AssemblyParts::default());
+        super::super::update_assembly_parts(&doc, &el, &mut cache, &mut parts, None);
+        let one = Assembly {
+            instances: el.assembly_model().unwrap().instances.clone(),
+            ..Default::default()
+        };
+        let occ = cadrs_core::assembly::structure::occurrences(&doc.doc, &one);
+        let of = |child: InstanceId| occ.iter().find(|o| o.child == Some(child)).unwrap();
+        let (large, base) = (of(ss::LARGE), of(ss::BASE));
+        assert!(large.base && !base.base);
+        // The swinging frame grabbed at its origin and pulled towards -Y, down.
+        let hit = base.pose.translation;
+        let mut a = begin(
+            &doc,
+            element,
+            base.id,
+            vec![base.id],
+            base.pose.inverse().apply(hit),
+            Vec3::new(hit[0] as f32, hit[1] as f32, hit[2] as f32),
+            &mut parts,
+        )
+        .unwrap();
+        assert!(a.flexed.is_empty(), "already flexible");
+        for k in 1..=5 {
+            let t = Vec3::new(
+                hit[0] as f32,
+                hit[1] as f32 - 3.0 * k as f32,
+                hit[2] as f32 - 2.0 * k as f32,
+            );
+            assert!(pull_to(&mut a, t, None));
+        }
+        let pose = |id: InstanceId| a.model.instance(id).unwrap().pose;
+        assert_eq!(pose(large.id), large.pose, "the base stays");
+        assert!(pose(base.id) != base.pose, "the frame swings");
     }
 }
