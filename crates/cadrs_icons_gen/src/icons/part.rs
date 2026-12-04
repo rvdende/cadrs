@@ -46,6 +46,13 @@ pub fn icons() -> Vec<Def> {
         def("transform", Solid, "Transform", transform).mono(super::mono::transform),
         def("composite-part", Solid, "Composite part", composite_part)
             .mono(super::mono::composite_part),
+        def(
+            "publish-geometry",
+            Solid,
+            "Publish geometry",
+            publish_geometry,
+        )
+        .mono(super::mono::publish_geometry),
         def("plane", Solid, "Plane", plane).mono(super::mono::plane),
         def("mate-connector", Solid, "Mate connector", mate_connector)
             .mono(super::mono::mate_connector),
@@ -863,6 +870,36 @@ fn composite_part() -> Vec<String> {
         iso_box(o, 1.2, 4.4, 1.0, 4.0, 1.4, 5.2),
         iso_box(o, 5.4, 8.4, 4.0, 6.8, 1.4, 3.6),
         poly(&sil, "", &format!(r#"stroke="{ACCENT}" {}"#, dash(1.1))),
+    ]
+}
+
+fn publish_geometry() -> Vec<String> {
+    // Context: a block. Output: its top face picked out (the references packed up) and the
+    // accent arrow that carries them on, down the design.
+    let o = (9.0, 9.4);
+    let p = projector(o);
+    els![
+        iso_box(o, 0.0, 8.0, 0.0, 8.0, 0.0, 6.0),
+        poly(
+            &[
+                p(0.0, 0.0, 6.0),
+                p(8.0, 0.0, 6.0),
+                p(8.0, 8.0, 6.0),
+                p(0.0, 8.0, 6.0)
+            ],
+            ACCENT,
+            &out(1.2)
+        ),
+        arrow(
+            14.6,
+            7.6,
+            21.6,
+            2.4,
+            3.0,
+            2.6,
+            ACCENT,
+            r#"stroke-width="1.4""#
+        ),
     ]
 }
 

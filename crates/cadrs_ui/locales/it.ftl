@@ -697,6 +697,7 @@ shell-tool-boolean = Booleana (Unione, Sottrazione, Intersezione)
 shell-tool-split = Dividi
 shell-tool-transform = Trasforma
 shell-tool-composite-part = Parte composita
+shell-tool-publish-geometry = Pubblica geometria
 shell-tool-variable = Variabile
 shell-tool-sheet-metal-model = Modello in lamiera
 shell-tool-custom-features = Aggiungi feature personalizzate
@@ -1920,6 +1921,12 @@ model-flat-sketch-note = La vista sviluppata resta aperta mentre si modifica uno
 ## crates/cadrs_app/src/composite_ui.rs
 model-composite-parts = Parti e parti composite
 model-composite-closed = Chiusa
+model-publish-name = Nome pubblicato
+model-publish-faces = Superfici e facce
+model-publish-parts = Corpi
+model-publish-edges = Curve e spigoli
+model-publish-sketches = Schizzi
+model-publish-connectors = Connettori di accoppiamento
 
 ## crates/cadrs_app/src/revolve_dialog.rs
 model-revolve-full = Completa

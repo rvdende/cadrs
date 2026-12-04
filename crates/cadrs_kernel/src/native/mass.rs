@@ -1824,9 +1824,23 @@ pub fn body_mass_with(
         shifted(&q, &center, &shift)
     };
     let qs: Vec<Q> = super::par::map_heavy(&faces, body.faces.iter().any(costly), one);
+    // A body of solids and sheets (a compound, issue #456's packages): only the solids' faces
+    // bound volume; every face counts for the area.
+    let mut bounds = vec![true; body.faces.len()];
+    if body.is_solid() {
+        bounds.iter_mut().for_each(|b| *b = false);
+        for s in 0..body.solids.len() {
+            for f in body.solid_faces(s) {
+                if let Some(b) = bounds.get_mut(f) {
+                    *b = true;
+                }
+            }
+        }
+    }
     let mut q = [0.0; NQ];
-    for f in &qs {
-        for k in 0..NQ {
+    for (i, f) in qs.iter().enumerate() {
+        let to = if bounds[i] { NQ } else { 4 };
+        for k in 0..to {
             q[k] += f[k];
         }
     }

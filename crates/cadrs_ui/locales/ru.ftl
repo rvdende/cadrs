@@ -697,6 +697,7 @@ shell-tool-boolean = Булева операция (объединение, вы
 shell-tool-split = Разделение
 shell-tool-transform = Преобразование
 shell-tool-composite-part = Составная деталь
+shell-tool-publish-geometry = Опубликовать геометрию
 shell-tool-variable = Переменная
 shell-tool-sheet-metal-model = Модель из листового металла
 shell-tool-custom-features = Добавить пользовательские элементы
@@ -1920,6 +1921,12 @@ model-flat-sketch-note = Вид развертки остается открыт
 ## crates/cadrs_app/src/composite_ui.rs
 model-composite-parts = Детали и составные детали
 model-composite-closed = Замкнутая
+model-publish-name = Опубликованное имя
+model-publish-faces = Поверхности и грани
+model-publish-parts = Тела
+model-publish-edges = Кривые и рёбра
+model-publish-sketches = Эскизы
+model-publish-connectors = Соединители сопряжения
 
 ## crates/cadrs_app/src/revolve_dialog.rs
 model-revolve-full = Полный

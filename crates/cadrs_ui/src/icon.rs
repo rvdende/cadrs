@@ -266,7 +266,7 @@ pub fn family_accent(name: &str) -> Option<[u8; 3]> {
         "fillet" | "chamfer" | "draft" => [0x1f, 0xa8, 0x5e],
         "shell" | "hole" | "thread" | "split" => [0xdc, 0x3f, 0x4a],
         "linear-pattern" | "circular-pattern" | "curve-pattern" | "mirror" => [0xd0, 0x3c, 0xa0],
-        "boolean" | "transform" | "composite-part" => [0xd9, 0x96, 0x12],
+        "boolean" | "transform" | "composite-part" | "publish-geometry" => [0xd9, 0x96, 0x12],
         "plane" | "mate-connector" => [0x12, 0x9e, 0xa8],
         _ => return None,
     })

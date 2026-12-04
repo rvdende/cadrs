@@ -385,6 +385,15 @@ pub fn composite_part() -> Vec<String> {
     ]
 }
 
+pub fn publish_geometry() -> Vec<String> {
+    // A body, and the arrow that sends its references on.
+    els![
+        rect(2.5, 9.5, 11.0, 11.0, 0.0, "", ""),
+        line(10.0, 14.0, 20.0, 4.0, ""),
+        head((20.5, 3.5), (1.0, -1.0), 3.2),
+    ]
+}
+
 pub fn plane() -> Vec<String> {
     // A plane, and the one it is offset from below it.
     els![

@@ -207,6 +207,32 @@ appear under **Composite parts** in the Parts list.
 - **Closed** makes the composite part behave as a single part: it is listed, picked and
   inserted into assemblies as one, and its members can't be picked on their own.
 
+## Publish geometry
+
+Publish geometry packs the references a top-down design passes down into one named package,
+which another Part Studio brings in with a single pick in [Derived](#derived). A skeleton Part
+Studio holds the hard points of a whole machine (mate connectors, a few sketches, rough space
+claims). It publishes one package for each area: the front suspension gets the front wheels,
+the vehicle's coordinate system and the steering axis; the skid plate gets the inside faces of
+the chassis rails and the sketches where its links join. Each detailed Part Studio derives only
+its package, so its references all come from one place and it can't refer back up the chain.
+
+- **Published name** names the package and its part.
+- **Surfaces and faces** copies faces (as surfaces).
+- **Bodies** copies whole parts. With this list active, clicking a face picks its part.
+- **Curves and edges** copies edges as one curve.
+- **Sketches** and **Mate connectors** name sketches and mate connectors of the Part Studio.
+
+Whichever list is active, a pick goes in the list for what it is. The faces and bodies become
+one part, listed under **Composite parts** and drawn see-through in magenta. The edges become a
+curve, drawn like a helix. The faces, parts, sketches and mate connectors you picked stay as
+they were.
+
+In a Derived feature, each package of the source is a row of its own: tick it to bring in its
+part, curve, sketches and mate connectors together, placed like everything else it derives. When
+the package changes upstream (a reference added to it), every Part Studio deriving it follows:
+at once from a tab of this document, at the next update from a version.
+
 ## Derived
 
 Derived brings parts, sketches, planes and mate connectors of another Part Studio into this one,

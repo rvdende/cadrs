@@ -697,6 +697,7 @@ shell-tool-boolean = Boolesche Operation (Vereinigen, Subtrahieren, Schnittmenge
 shell-tool-split = Trennen
 shell-tool-transform = Transformieren
 shell-tool-composite-part = Verbundteil
+shell-tool-publish-geometry = Geometrie veröffentlichen
 shell-tool-variable = Variable
 shell-tool-sheet-metal-model = Blechmodell
 shell-tool-custom-features = Benutzerdefinierte Features hinzufügen
@@ -1920,6 +1921,12 @@ model-flat-sketch-note = Die Abwicklungsansicht bleibt geöffnet, während eine 
 ## crates/cadrs_app/src/composite_ui.rs
 model-composite-parts = Teile und Verbundteile
 model-composite-closed = Geschlossen
+model-publish-name = Veröffentlichter Name
+model-publish-faces = Flächen
+model-publish-parts = Körper
+model-publish-edges = Kurven und Kanten
+model-publish-sketches = Skizzen
+model-publish-connectors = Verknüpfungskonnektoren
 
 ## crates/cadrs_app/src/revolve_dialog.rs
 model-revolve-full = Voll

@@ -2119,6 +2119,9 @@ pub(crate) const FEATURE_TYPES: &[FeatureType] = {
         ty("CompositePart", &["Composite"], || {
             FeatureKind::Composite(transform::CompositeFeature::default())
         }),
+        ty("PublishGeometry", &["Publish"], || {
+            FeatureKind::Publish(cadrs_core::publish::PublishFeature::default())
+        }),
         ty("Plane", &[], || {
             FeatureKind::Plane(plane::PlaneFeature::default())
         }),
@@ -4964,6 +4967,7 @@ mod tests {
         for t in [
             "MateConnector",
             "CompositePart",
+            "PublishGeometry",
             "SheetMetalModel",
             "Bend",
             "Derived",

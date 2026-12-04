@@ -60,6 +60,10 @@ pub const PAGES: &[(&str, &str)] = &[
     ("gear", "features/more-part-studio.html#gear"),
     ("frame", "features/more-part-studio.html#frame"),
     ("composite", "features/more-part-studio.html#composite-part"),
+    (
+        "publish-geometry",
+        "features/more-part-studio.html#publish-geometry",
+    ),
     ("derived", "features/more-part-studio.html#derived"),
     // Sheet metal.
     (

@@ -83,6 +83,7 @@ pub mod threemf;
 pub mod wrap;
 // Starts programs: not in a browser.
 pub mod gear;
+pub mod publish;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod slicer;
 pub mod solid;

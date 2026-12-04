@@ -697,6 +697,7 @@ shell-tool-boolean = 布尔（合并、减去、相交）
 shell-tool-split = 分割
 shell-tool-transform = 变换
 shell-tool-composite-part = 复合零件
+shell-tool-publish-geometry = 发布几何
 shell-tool-variable = 变量
 shell-tool-sheet-metal-model = 钣金模型
 shell-tool-custom-features = 添加自定义特征
@@ -1920,6 +1921,12 @@ model-flat-sketch-note = 编辑展开图上的草图时，展开视图会保持�
 ## crates/cadrs_app/src/composite_ui.rs
 model-composite-parts = 零件和复合零件
 model-composite-closed = 封闭
+model-publish-name = 发布名称
+model-publish-faces = 曲面和面
+model-publish-parts = 实体
+model-publish-edges = 曲线和边
+model-publish-sketches = 草图
+model-publish-connectors = 配合连接器
 
 ## crates/cadrs_app/src/revolve_dialog.rs
 model-revolve-full = 完整

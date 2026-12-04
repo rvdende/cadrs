@@ -117,6 +117,8 @@ pub enum EntityKey {
     Sketch(FeatureId),
     Plane(FeatureId),
     Connector(FeatureId),
+    /// A Publish geometry package (issue #456): its part, curve, sketches and connectors.
+    Package(FeatureId),
     /// A derived board's component (ticked: it comes in).
     Footprint(uuid::Uuid),
 }
@@ -765,6 +767,7 @@ fn on_check(
                     EntityKey::Sketch(f) => toggle(&mut d.selection.sketches, f, on),
                     EntityKey::Plane(f) => toggle(&mut d.selection.planes, f, on),
                     EntityKey::Connector(f) => toggle(&mut d.selection.connectors, f, on),
+                    EntityKey::Package(f) => toggle(&mut d.selection.packages, f, on),
                 }
                 "Derive"
             }
@@ -1223,7 +1226,20 @@ fn view(world: &World) -> Option<(View, bool)> {
     if d.board.is_some() {
     } else if d.source.is_some() && !d.selection.all {
         let build = cadrs_core::rebuild::build(&d.studio);
-        for p in &build.parts {
+        // Issue #456: the packages first, one tick each; their parts aren't listed again.
+        for q in &build.published {
+            entities.push((
+                EntityKey::Package(q.feature),
+                q.name.clone(),
+                "publish-geometry",
+                d.selection.packages.contains(&q.feature),
+            ));
+        }
+        for p in build
+            .parts
+            .iter()
+            .filter(|p| cadrs_core::publish::package_of(&build.published, p.id).is_none())
+        {
             entities.push((
                 EntityKey::Part(p.id),
                 cadrs_core::parts::display_name(p, &d.props).to_string(),
@@ -1782,6 +1798,7 @@ fn spawn_body(
                 EntityKey::Plane(_) => "plane",
                 EntityKey::Connector(_) => "connector",
                 EntityKey::Footprint(_) => "footprint",
+                EntityKey::Package(_) => "package",
             };
             c.spawn((
                 EntityRow(*k),
@@ -2364,6 +2381,11 @@ pub fn children(
                 .iter()
                 .map(|(id, n)| (DerivedChild::Connector(*id), n, "mate-connector")),
         )
+        .chain(
+            out.curves
+                .iter()
+                .map(|(id, n)| (DerivedChild::Curve(*id), n, "publish-geometry")),
+        )
         .collect();
     let id_of = |c: &DerivedChild| match c {
         DerivedChild::Sketch(s) | DerivedChild::Plane(s) | DerivedChild::Connector(s) => Some(*s),
@@ -2456,6 +2478,8 @@ pub enum DerivedChild {
     Sketch(FeatureId),
     Plane(FeatureId),
     Connector(FeatureId),
+    /// A package's curve (issue #456).
+    Curve(FeatureId),
     /// A derived board's view switch (3D model / layout).
     BoardView(FeatureId),
     /// A derived board's "Components (n)" group.
@@ -2575,7 +2599,7 @@ pub fn toggle_child(world: &mut World, child: DerivedChild) {
                 },
             );
         }
-        DerivedChild::Plane(s) => {
+        DerivedChild::Plane(s) | DerivedChild::Curve(s) => {
             let shown = world
                 .resource::<ActiveDocument>()
                 .active_element()

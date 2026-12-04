@@ -50,7 +50,10 @@ fn is_curve_feature(features: &[Feature], f: cadrs_core::FeatureId) -> bool {
         x.id == f
             && matches!(
                 x.kind,
-                FeatureKind::Helix(_) | FeatureKind::ProjectCurve(_) | FeatureKind::Sketch3d(_)
+                FeatureKind::Helix(_)
+                    | FeatureKind::ProjectCurve(_)
+                    | FeatureKind::Sketch3d(_)
+                    | FeatureKind::Publish(_)
             )
     })
 }
