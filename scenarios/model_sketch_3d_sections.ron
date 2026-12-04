@@ -20,11 +20,16 @@ Scenario(
         ExpectValue("sketch3d curves", 1),
         Click(xyz(50, 0, 30)),
         ExpectValue("sketch3d selected", 1),
+        // (Its coordinates show beside it.)
+        ExpectText("sketch-3d-readout", "X 50  Y 0  Z 30"),
         Key("Numpad3"),
         Wait(20),
         Click(ui("sketch-3d-pen")),
         Click(xyz(50, 0, 30)),
         Click(xyz(50, -30, 20)),
+        // (And the next point's, before it is placed.)
+        Hover(xyz(50, -40, 0)),
+        ExpectText("sketch-3d-readout", "X 50  Y -40  Z 0"),
         Click(xyz(50, -40, 0)),
         Key("Enter"),
         ExpectValue("sketch3d curves", 2),

@@ -22,7 +22,8 @@
 //!   far, X, Y or Z keeps it to an axis, a number typed is exact (after `=`, a move's number is
 //!   the coordinate to go to: G Z = 860), a click or Enter keeps it and Escape undoes it.
 //!
-//! `sketch-3d-<tool>` are its toolbar's buttons, `sketch-3d-readout` the number beside the arrows.
+//! `sketch-3d-<tool>` are its toolbar's buttons, `sketch-3d-readout` the number beside the arrows
+//! (a move's amount; else the X, Y and Z of the point about to be placed, or of the one selected).
 
 use bevy::input::ButtonState;
 use bevy::input::keyboard::KeyboardInput;
@@ -1282,20 +1283,35 @@ fn place_readout(
     let Ok((mut node, children)) = q.single_mut() else {
         return;
     };
-    let Some(op) = mode.op.as_ref() else {
+    // A move's amount beside the selection; else where the next point will land, or where the
+    // one selected point is.
+    let coordinates = |p: &[f64; 3]| {
+        let n = |v: f64| {
+            let s = format!("{v:.2}");
+            let s = s.trim_end_matches('0').trim_end_matches('.').to_string();
+            if s == "-0" { "0".to_string() } else { s }
+        };
+        format!("X {}  Y {}  Z {}", n(p[0]), n(p[1]), n(p[2]))
+    };
+    let shown = match (mode.op.as_ref(), mode.cursor, &mode.selected[..]) {
+        (Some(op), ..) => Some((centre(&mode.selected), op.readout())),
+        (None, Some((p, _)), _) => Some((v(p), coordinates(&p))),
+        (None, None, [p]) if mode.drag.is_none() => Some((v(*p), coordinates(p))),
+        _ => None,
+    };
+    let Some((beside, want)) = shown else {
         if node.display != Display::None {
             node.display = Display::None;
         }
         return;
     };
-    let at = rect.to_screen(view.view.project(centre(&mode.selected))) - rect.0.min;
+    let at = rect.to_screen(view.view.project(beside)) - rect.0.min;
     let (left, top) = (Val::Px(at.x + 14.0), Val::Px(at.y + 14.0));
     if node.display != Display::Flex || node.left != left || node.top != top {
         node.display = Display::Flex;
         node.left = left;
         node.top = top;
     }
-    let want = op.readout();
     for child in children.iter() {
         if let Ok(mut text) = texts.get_mut(child)
             && text.0 != want
