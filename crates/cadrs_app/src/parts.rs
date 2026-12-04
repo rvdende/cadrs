@@ -5940,6 +5940,20 @@ pub fn pick_edge_skipping(
     offset: Vec2,
     skip: Option<cadrs_sketch::OpId>,
 ) -> Option<(PartId, EdgeName, f32)> {
+    edge_under(cache, view, offset, skip).map(|(f, n, d, _)| (f, n, d))
+}
+
+/// The point of the edge [`pick_edge`] finds that is nearest the offset.
+pub fn pick_edge_point(cache: &PartCache, view: &ViewState, offset: Vec2) -> Option<Vec3> {
+    edge_under(cache, view, offset, None).map(|(.., p)| p)
+}
+
+fn edge_under(
+    cache: &PartCache,
+    view: &ViewState,
+    offset: Vec2,
+    skip: Option<cadrs_sketch::OpId>,
+) -> Option<(PartId, EdgeName, f32, Vec3)> {
     let mut near: Vec<(
         f32,
         PartId,
@@ -6006,7 +6020,7 @@ pub fn pick_edge_skipping(
             visible_skipping(cache, view, *p, skip)
                 || c.is_some_and(|c| hidden_by_its_shaft(cache, view, *f, *p, &c))
         })
-        .map(|(d, f, n, _, _)| (f, n, d))
+        .map(|(d, f, n, p, _)| (f, n, d, p))
 }
 
 /// A circular edge of a hole that another part fills (a rod through it, P3B.6 / A21.14): the

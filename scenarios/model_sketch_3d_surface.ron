@@ -76,6 +76,14 @@ Scenario(
         ExpectNear("sketch3d z", 20, 0.001),
         ExpectNear("sketch3d x", 5, 1),
         ExpectNear("sketch3d y", 55, 1),
+        // And one clicked on the middle of the edge that climbs to that corner lands on the
+        // edge, 10 mm up.
+        Click(xyz(60, 40, 0)),
+        Click(xyz(20, 55, 10)),
+        Key("Enter"),
+        ExpectValue("sketch3d curves", 2),
+        ExpectNear("sketch3d z", 10, 0.5),
+        ExpectNear("sketch3d y", 55, 0.5),
         Click(ui("sketch")),
         ExpectValue("errors", 0),
     ],

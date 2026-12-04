@@ -12,7 +12,7 @@
 //!   Several points also have a quarter ring for each axis (dragged, it turns them about it)
 //!   and a square past each arrow's tip (it scales them along it).
 //! - A box dragged from empty space selects the points in it; a point drawn onto a path or a
-//!   line joins it there, and one drawn onto a part's vertex lands exactly on it.
+//!   line joins it there, and one drawn onto a part's vertex or edge lands exactly on it.
 //! - *G*, *R* and *S* move, turn and scale the selection as Blender does: the pointer sets how
 //!   far, X, Y or Z keeps it to an axis, a number typed is exact, a click or Enter keeps it and
 //!   Escape undoes it.
@@ -274,8 +274,10 @@ fn place(
     {
         return Some((p, true));
     }
-    // On a vertex of a part: exactly there, wherever the work plane is.
-    if let Some(p) = crate::parts::pick_vertex_point(parts, view, at) {
+    // On a vertex of a part, or else on an edge of one: exactly there, wherever the work plane is.
+    if let Some(p) = crate::parts::pick_vertex_point(parts, view, at)
+        .or_else(|| crate::parts::pick_edge_point(parts, view, at))
+    {
         return Some(([p.x as f64, p.y as f64, p.z as f64], false));
     }
     let n = work_normal(view);
