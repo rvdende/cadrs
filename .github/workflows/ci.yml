@@ -63,10 +63,10 @@ jobs:
   docs:
     name: Docs
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: useblacksmith/checkout@v1
 
       - uses: taiki-e/install-action@v2
         with:
@@ -82,16 +82,18 @@ jobs:
   # Per push and pull request: the kernel's builds without the test feature, its clippy gate and
   # a fast subset of the gate (tools/kernel_gate.sh: the unit tests, conformance, smlib_booleans,
   # validity and determinism, classified as the full gate does: a regression, a stale or
-  # panicking known failure, a hang or a crash fails it); any failed step fails the job. It is the merge requirement for main and kernel-10: mark "Kernel (checks, clippy, fast
+  # panicking known failure, a hang or a crash fails it), then every other kernel test that
+  # isn't ignored (tests/basics.rs crosses the everyday shapes with fillets, chamfers, shells,
+  # cuts and joins); any failed step fails the job. It is the merge requirement for main and kernel-10: mark "Kernel (checks, clippy, fast
   # gate)" as a required status check in both branches' protection rules (Settings > Branches),
   # with "Build and test (Linux)" for main.
   kernel:
     name: Kernel (checks, clippy, fast gate)
     if: vars.CI_SELF_HOSTED != 'true'
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: useblacksmith/checkout@v1
 
       - name: System packages
         run: |
@@ -124,6 +126,15 @@ jobs:
           tools/kernel_gate.sh --tree . --commit "$GITHUB_SHA" --out "$GITHUB_WORKSPACE/kernel_gate" \
             --no-checks --only lib,conformance,smlib_booleans,validity,determinism,issue_reports --hang 600
 
+      # The gate's subset above classifies known failures; this runs every other kernel test
+      # too (all of tests/, the ignored ones aside: a minute or two once built), so a fillet,
+      # shell, loft or local-operation regression fails the pull request that makes it (#482
+      # wasn't caught: none of those suites ran in CI).
+      - name: Kernel tests (all)
+        env:
+          RUST_TEST_THREADS: 4
+        run: cargo test --profile kernel -p cadrs_kernel --tests --no-fail-fast
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -143,7 +154,7 @@ jobs:
   core-tests:
     name: Core integration tests
     if: vars.CI_SELF_HOSTED != 'true'
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 120
     env:
       # As "Build and test (Linux)": rustc takes about 8 GB for cadrs_core and for its tests.
@@ -152,7 +163,7 @@ jobs:
       CARGO_PROFILE_RELEASE_STRIP: debuginfo
       CARGO_PROFILE_RELEASE_INCREMENTAL: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: useblacksmith/checkout@v1
 
       - name: Free disk space
         run: |
@@ -183,7 +194,7 @@ jobs:
   test:
     name: Build and test (Linux)
     if: vars.CI_SELF_HOSTED != 'true'
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 120
     env:
       # Two compilers at a time, not one for each of the runner's four cores: the runner has
@@ -195,7 +206,7 @@ jobs:
       # 1 GB of swap.
       CARGO_BUILD_JOBS: 2
     steps:
-      - uses: actions/checkout@v4
+      - uses: useblacksmith/checkout@v1
 
       - name: Free disk space
         run: |
@@ -289,7 +300,8 @@ jobs:
     name: Build and test (self-hosted)
     if: vars.CI_SELF_HOSTED == 'true'
     runs-on: [self-hosted, linux, x64]
-    timeout-minutes: 150
+    # Green runs take 11 to 18 minutes; a cold build (a new toolchain or Bevy) some more.
+    timeout-minutes: 45
     env:
       # 32 threads and 64 GB; the runners' services share a 44 GB limit. Sixteen compilers at a
       # time, each with the 8-thread front end .cargo/config.toml has locally.
@@ -304,7 +316,7 @@ jobs:
       CARGO_BUILD_FINGERPRINT: content
       PROFILE: kernel
     steps:
-      - uses: actions/checkout@v4
+      - uses: useblacksmith/checkout@v1
 
       - name: Build folder
         run: echo "CARGO_TARGET_DIR=$HOME/ci-target/$RUNNER_NAME" >> "$GITHUB_ENV"
@@ -339,6 +351,15 @@ jobs:
         run: |
           tools/kernel_gate.sh --tree . --commit "$GITHUB_SHA" --out "$GITHUB_WORKSPACE/kernel_gate" \
             --no-checks --only lib,conformance,smlib_booleans,validity,determinism,issue_reports --hang 600
+
+      # The gate's subset above classifies known failures; this runs every other kernel test
+      # too (all of tests/, the ignored ones aside: a minute or two once built), so a fillet,
+      # shell, loft or local-operation regression fails the pull request that makes it (#482
+      # wasn't caught: none of those suites ran in CI).
+      - name: Kernel tests (all)
+        env:
+          RUST_TEST_THREADS: 4
+        run: cargo test --profile $PROFILE -p cadrs_kernel --tests --no-fail-fast
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -381,10 +402,10 @@ jobs:
   scenarios:
     name: Scenarios (no GPU)
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: useblacksmith/checkout@v1
 
       - name: Free disk space
         run: |
@@ -426,10 +447,10 @@ jobs:
   web:
     name: Check (browser)
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: useblacksmith/checkout@v1
 
       # clang and mold link the build scripts (.cargo/config.toml's host settings).
       - name: System packages
@@ -456,7 +477,7 @@ jobs:
   macos:
     name: Build (macOS)
     if: github.event_name != 'pull_request'
-    runs-on: macos-26
+    runs-on: blacksmith-6vcpu-macos-26
     # A cold build every time (the repository's cache space goes to the Linux jobs' caches),
     # which with cadmpeg comes close to two hours.
     timeout-minutes: 180

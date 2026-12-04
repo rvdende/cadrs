@@ -33,7 +33,7 @@ use cadrs_core::configuration::{
     self as cfg, ConfigInput, Configuration, ConnectParameter, DisconnectParameter, InputKind,
     MoveGraphNodes, SetNodeCollapsed,
 };
-use cadrs_core::ids::{ConfigInputId, ConfigRowId};
+use cadrs_core::ids::ConfigInputId;
 use cadrs_core::{Element, ElementId, Feature, FeatureId, FeatureKind};
 use cadrs_sketch::units::{Quantity, Units};
 use cadrs_ui::i18n::tr;
@@ -44,12 +44,12 @@ use cadrs_ui::node_graph::{
 };
 use cadrs_ui::{
     DoubleClickable, FeatureDialog, FeatureDialogState, IconButton, Menu, MenuItem, NumberField,
-    Select, SelectChange, Theme,
+    Theme,
 };
 
 use crate::ActiveDocument;
 use crate::config_table::{
-    self, ConfigElement, ConfigRole, begin_title_edit, edit_config, run, show_value, toast,
+    self, ConfigElement, ConfigRole, begin_title_edit, edit_config, run, toast,
 };
 use crate::configuration_ui::ProblemAt;
 use crate::document::FeatureRow;
@@ -2460,6 +2460,7 @@ fn spawn_input_node(
     let tb = t.clone();
     let body_input = input.clone();
     let body_features = features.clone();
+    let body_settings = world.resource::<ActiveDocument>().doc.properties.clone();
     let card_name = format!("node-config-{slug}-card");
     let card = FeatureDialog::new(card_name.clone())
         .static_copy()
@@ -2477,6 +2478,7 @@ fn spawn_input_node(
                     input: &body_input,
                     resolved,
                     features: &body_features,
+                    settings: &body_settings,
                     units,
                     problem,
                     link: config_table::ColumnsLink {
@@ -3137,49 +3139,114 @@ fn host_live_dialog(world: &mut World) {
     }
 }
 
-/// The features header's configuration dropdown: the first List's configurations, and which
-/// one the Part Studio shows (the other inputs: the Configuration panel and node).
+/// The features header's configuration: every input's value, as the BOM's Configuration
+/// column reads it ("M8, 40, A4"); a click opens the Configuration panel, where they are
+/// picked. Its tooltip names each input ("Size: M8").
 #[derive(Component, Debug, Clone, PartialEq)]
-struct HeaderPreset {
+struct HeaderConfiguration {
     element: ElementId,
-    input: ConfigInputId,
-    rows: Vec<(ConfigRowId, String)>,
-    active: usize,
+    text: String,
+    tip: String,
+    /// The language its tooltip is in: a change of language makes it again.
+    language: &'static str,
 }
 
-/// Shows the active Part Studio's first List in the features header (in the list and the node
-/// view alike), with the configuration shown chosen; none without a List.
+/// The longest configuration the header shows in full (characters; the rest is in the tooltip).
+const HEADER_CONFIG_CHARS: usize = 22;
+
+/// What the features header shows of Part Studio `e`'s configuration (none without inputs).
+fn header_configuration(
+    e: &cadrs_core::document::Element,
+    units: &Units,
+) -> Option<HeaderConfiguration> {
+    let c = e.configuration()?;
+    if c.inputs.is_empty() {
+        return None;
+    }
+    // A value as the workspace shows it: a length in its units.
+    let value = |x: f64, kind: &cfg::ValueKind| match kind {
+        cfg::ValueKind::Length => {
+            let n = format!("{:.6}", x / units.length.mm());
+            let n = n.trim_end_matches('0').trim_end_matches('.');
+            format!("{n} {}", units.length.symbol())
+        }
+        _ => kind.plain(x),
+    };
+    let resolved: Vec<_> = c.inputs.iter().zip(c.resolve(&c.active)).collect();
+    // "M8, 20 mm, No Chamfer": each input's row, value or (un)checked name, in the user's
+    // language.
+    let text = resolved
+        .iter()
+        .filter_map(|(i, r)| {
+            Some(match (r, &i.kind) {
+                (cfg::Resolved::Row(k), InputKind::List { rows, .. }) => rows.get(*k)?.name.clone(),
+                (cfg::Resolved::Checked(true), _) => i.name.clone(),
+                (cfg::Resolved::Checked(false), _) => cadrs_ui::i18n::tr_with(
+                    "node-view-configuration-unchecked",
+                    &[("name", &i.name)],
+                ),
+                (cfg::Resolved::Number(x), InputKind::Value { kind, .. }) => {
+                    format!("{} {}", i.name, value(*x, kind))
+                }
+                _ => return None,
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let tip: Vec<String> = resolved
+        .iter()
+        .map(|(i, r)| {
+            let v = match (r, &i.kind) {
+                (cfg::Resolved::Row(k), InputKind::List { rows, .. }) => {
+                    rows.get(*k).map(|r| r.name.clone()).unwrap_or_default()
+                }
+                (cfg::Resolved::Checked(b), _) => {
+                    tr(if *b { "config-yes" } else { "config-no" }).to_string()
+                }
+                (cfg::Resolved::Number(x), InputKind::Value { kind, .. }) => value(*x, kind),
+                _ => String::new(),
+            };
+            format!("{}: {v}", i.name)
+        })
+        .collect();
+    Some(HeaderConfiguration {
+        element: e.id,
+        text,
+        tip: format!("{}\n{}", tip.join("\n"), tr("node-view-configuration-open")),
+        language: cadrs_ui::i18n::language(),
+    })
+}
+
+/// `text` cut to `max` characters, with an ellipsis when it was longer.
+fn ellipsize(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let mut s: String = text.chars().take(max.saturating_sub(1)).collect();
+    s.push('…');
+    s
+}
+
+/// Shows the active Part Studio's configuration in the features header (in the list and the
+/// node view alike); none without inputs.
 fn sync_header_preset(
     doc: Res<ActiveDocument>,
     theme: Res<Theme>,
     q_header: Query<Entity, With<crate::document::FeaturesHeader>>,
-    q_have: Query<(Entity, &HeaderPreset)>,
+    q_have: Query<(Entity, &HeaderConfiguration)>,
     mut commands: Commands,
 ) {
-    if !doc.is_changed() && !q_have.is_empty() {
+    if !doc.is_changed()
+        && !q_have.is_empty()
+        && q_have
+            .iter()
+            .all(|(_, h)| h.language == cadrs_ui::i18n::language())
+    {
         return;
     }
-    let want = doc.active_element().and_then(|e| {
-        let c = e.configuration()?;
-        let (k, i) = c
-            .inputs
-            .iter()
-            .enumerate()
-            .find(|(_, i)| matches!(i.kind, InputKind::List { .. }))?;
-        let InputKind::List { rows, .. } = &i.kind else {
-            return None;
-        };
-        let active = match c.resolve(&c.active).get(k) {
-            Some(cfg::Resolved::Row(r)) => *r,
-            _ => 0,
-        };
-        Some(HeaderPreset {
-            element: e.id,
-            input: i.id,
-            rows: rows.iter().map(|r| (r.id, r.name.clone())).collect(),
-            active,
-        })
-    });
+    let want = doc
+        .active_element()
+        .and_then(|e| header_configuration(e, &doc.doc.units));
     let have = q_have.iter().next();
     if have.map(|(_, h)| h) == want.as_ref() {
         return;
@@ -3190,35 +3257,32 @@ fn sync_header_preset(
     let (Some(want), Some(header)) = (want, q_header.iter().next()) else {
         return;
     };
-    let mut sel = Select::new("feature-preset").width(Val::Px(110.0));
-    for (_, name) in &want.rows {
-        sel = sel.option(name.clone(), true);
-    }
-    let at = want.active;
-    let e = commands
-        .spawn((
-            want,
-            sel.selected(at).build(&theme),
-            cadrs_ui::Tooltip::new(tr("node-view-active-preset")),
-        ))
-        .id();
+    let button = cadrs_ui::Button::new("feature-configuration")
+        .label(ellipsize(&want.text, HEADER_CONFIG_CHARS))
+        .icon("configurations")
+        .outline()
+        .small()
+        .tooltip(want.tip.clone())
+        .build(&theme);
+    let e = commands.spawn((want, button)).id();
     commands.entity(e).entry::<Node>().and_modify(|mut n| {
         n.margin = UiRect::right(Val::Px(4.0));
-        n.width = Val::Px(120.0);
-        n.flex_grow = 0.0;
-        n.flex_shrink = 0.0;
+        n.flex_shrink = 1.0;
+        n.min_width = Val::Px(0.0);
+        n.overflow = Overflow::clip();
     });
     // After the count (which grows), before the buttons.
     commands.entity(header).insert_children(2, &[e]);
 }
 
-fn on_header_preset(ev: On<SelectChange>, q: Query<&HeaderPreset>, mut commands: Commands) {
-    let Ok(h) = q.get(ev.entity) else { return };
-    let (element, input, row) = (h.element, h.input, h.rows.get(ev.index).map(|r| r.0));
-    if let Some(row) = row {
-        commands.queue(move |world: &mut World| {
-            show_value(world, element, input, cfg::InputValue::Row(row));
-        });
+/// The header's configuration clicked: the Configuration panel opens (and stays open).
+fn on_header_preset(
+    ev: On<Activate>,
+    q: Query<(), With<HeaderConfiguration>>,
+    mut open: ResMut<crate::side_panel::SidePanel>,
+) {
+    if q.contains(ev.entity) && *open != crate::side_panel::SidePanel::Configuration {
+        *open = crate::side_panel::SidePanel::Configuration;
     }
 }
 

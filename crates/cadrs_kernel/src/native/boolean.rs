@@ -2145,6 +2145,41 @@ fn per_tool_solid(a: &Body, b: &Body, op: BoolOp, opts: BoolOptions) -> Option<R
 /// Whether the union of `a` and `b` is sure to be more than one solid: a solid of either lies
 /// apart from all the others (by their boxes, grown by the bodies' tolerances). Not for sheets
 /// (`false` when either has faces outside its solids).
+/// Whether no solid of `a` comes near any solid of `b`, by their boxes: their union joins
+/// none of them (each solid of a body of several stands for itself: an Add of two extrusions
+/// joins each to what it touches).
+pub(crate) fn solids_apart(a: &Body, b: &Body) -> bool {
+    let boxes = |x: &Body| -> Option<Vec<Bbox>> {
+        let in_solids: usize = (0..x.solids.len()).map(|s| x.solid_faces(s).len()).sum();
+        if x.solids.is_empty() || in_solids != x.faces.len() {
+            return None;
+        }
+        let tol = x
+            .edges
+            .iter()
+            .map(|e| e.tol)
+            .chain(x.verts.iter().map(|v| v.tol))
+            .fold(tol::point(), f64::max);
+        Some(
+            (0..x.solids.len())
+                .map(|s| {
+                    let mut bb = Bbox::empty();
+                    for f in x.solid_faces(s) {
+                        bb.union(&x.face_bbox(f));
+                    }
+                    bb.grow(2.0 * tol)
+                })
+                .collect(),
+        )
+    };
+    let (Some(ba), Some(bb)) = (boxes(a), boxes(b)) else {
+        return false;
+    };
+    ba.iter().all(|x| bb.iter().all(|y| !x.overlaps(y)))
+}
+
+/// Whether the union of `a` and `b` is sure to be several solids, by their solids' boxes.
+#[cfg(test)]
 pub(crate) fn union_falls_apart(a: &Body, b: &Body) -> bool {
     let mut boxes: Vec<Bbox> = Vec::new();
     for x in [a, b] {
@@ -4042,10 +4077,40 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
     // edge on the surface all the way between, when there is one; else as any other.
     for (e, fi, t) in deferred {
         let ed = pool.edges[e].clone();
-        let p = ed.curve.point(t);
         let et = ed.tol.max(faces[fi].tol).max(run_tol);
         let surf = &faces[fi].surf;
         let (lo, hi) = (ed.t[0].min(ed.t[1]), ed.t[0].max(ed.t[1]));
+        // The root where the edge comes nearest the surface, not wherever its distance first
+        // fell under the tolerance: a tangent contact's band is wide (microns along an edge a
+        // tenth of a micron off), and the surfaces' own crossing reaches the edge at its
+        // nearest. (|distance| has its least there, falling to it from both sides.)
+        let t = {
+            let off = |x: f64| {
+                let q = ed.curve.point(x);
+                let (u, v) = surf.project(&q, None);
+                (q - surf.eval(u, v)).dot(&surf.normal(u, v)).abs()
+            };
+            let span = 0.02 * (hi - lo);
+            let (mut a, mut b) = ((t - span).max(lo), (t + span).min(hi));
+            for _ in 0..80 {
+                let (m1, m2) = (a + (b - a) / 3.0, b - (b - a) / 3.0);
+                if off(m1) < off(m2) {
+                    b = m2;
+                } else {
+                    a = m1;
+                }
+            }
+            let m = 0.5 * (a + b);
+            // Where the edge is on the surface already (to rounding), it stays: an edge lying in
+            // the surface over a stretch (a curvature-continuous blend's) has no one nearest
+            // point, and the search would wander off along it.
+            if off(t) > 1e-10 && off(m) < off(t) {
+                m
+            } else {
+                t
+            }
+        };
+        let p = ed.curve.point(t);
         // (As far along the edge as it keeps to the surface: a G2 blend stays within the
         // tolerance of a wall for a tenth of a millimetre either side of where it touches.)
         let reach = (ed.curve.point(lo) - ed.curve.point(hi)).norm();
@@ -7793,7 +7858,8 @@ mod tests {
         assert_eq!(k.solid_count(r.bodies[0]).unwrap(), 1);
         assert!((v(k.get(r.bodies[0]).unwrap()) - (15.0 + 6.5)).abs() < 1e-9);
         // Two posts as one body: a rail over one of them can't join both, by their boxes; one
-        // over both can (and does).
+        // over both can (and does). Either joins a solid of the pair (`Kernel::joins`: the union
+        // has fewer solids than the two had).
         let pair = boolean(&mut k, BoolOp::Union, posts[0], &[posts[1]])
             .unwrap()
             .bodies[0];
@@ -7806,7 +7872,7 @@ mod tests {
         );
         assert!(union_falls_apart(pb, sb));
         assert!(!union_falls_apart(pb, lb));
-        assert!(!crate::Kernel::joins(&mut k, pair, short).unwrap());
+        assert!(crate::Kernel::joins(&mut k, pair, short).unwrap());
         assert!(crate::Kernel::joins(&mut k, pair, long).unwrap());
     }
 

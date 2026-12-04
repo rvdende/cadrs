@@ -7,6 +7,11 @@
 //!   page's menu and the document menu don't offer them, the Marketplace panel is the Public
 //!   documents panel, the social systems don't run, and letters from other people's cadrs are
 //!   refused at once. Turned on, it all starts at once (no restart).
+//! - **p2p_compute_use** (P2P Compute Use): rebuilds and the kernel's other work go to the peers
+//!   listed under it too, while they can be reached; this machine's kernel otherwise
+//!   ([`crate::compute`]).
+//! - **p2p_compute_provide** (P2P Compute Provide): this machine does the kernel work of the
+//!   peers listed under it, while cadrs is online ([`crate::compute`]).
 
 use bevy::prelude::*;
 use cadrs_core::preferences::FeatureFlags;
@@ -54,9 +59,7 @@ pub fn flags(world: &World) -> FeatureFlags {
 fn combined(prefs: Option<&LocalPreferences>, run: Option<&RunFeatureFlags>) -> FeatureFlags {
     let p = prefs.map(|p| p.0.feature_flags).unwrap_or_default();
     let r = run.map(|r| r.0).unwrap_or_default();
-    FeatureFlags {
-        social: p.social || r.social,
-    }
+    p.or(r)
 }
 
 /// Whether shops, quotes and orders are on.
@@ -72,8 +75,12 @@ pub struct InForce<'w> {
 }
 
 impl InForce<'_> {
+    pub fn all(&self) -> FeatureFlags {
+        combined(self.prefs.as_deref(), self.run.as_deref())
+    }
+
     pub fn social(&self) -> bool {
-        combined(self.prefs.as_deref(), self.run.as_deref()).social
+        self.all().social
     }
 }
 
@@ -101,5 +108,9 @@ mod tests {
             .feature_flags
             .social = true;
         assert!(social(&world));
+        // The compute flags, each by itself.
+        assert!(!flags(&world).p2p_compute_use && !flags(&world).p2p_compute_provide);
+        world.insert_resource(RunFeatureFlags::default().with(&["p2p_compute_provide".into()]));
+        assert!(flags(&world).p2p_compute_provide && !flags(&world).p2p_compute_use);
     }
 }

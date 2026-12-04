@@ -20,6 +20,11 @@
 //! instead of Onshape's company setting) and the saved BOM templates (A20.7, local to the
 //! document; see [`crate::assembly::bom`]).
 //!
+//! **Combined values** (#494): a text value can name other properties and configuration inputs
+//! in braces, `M{Size}x{Length}-A4` or `{Part number} {Material}`; reading it ([`text`]) puts
+//! in their values for that part (a configured part's own: each configuration reads its own
+//! size). A name that is neither stays as typed, and `{{` and `}}` are braces.
+//!
 //! Every edit goes through the commands at the end of this module ([`SetProperties`],
 //! [`AddPropertyDefinition`], …), one undo step each.
 //!
@@ -543,7 +548,26 @@ pub fn name(doc: &Document, owner: PropertyOwner, build: Option<&Build>) -> Stri
 /// are its configuration's (A19.3); its Category defaults to "Standard content". Name needs
 /// `build` for a part's default name; Material gives the material's name, Appearance its
 /// colour as `#RRGGBB`; Mass is left to [`mass`]; the BOM behaviour gives its label.
+///
+/// A combined value (#494) is read with its `{…}` references put in; [`typed`] gives it as
+/// typed, for editing.
 pub fn text(
+    doc: &Document,
+    owner: PropertyOwner,
+    key: PropertyKey,
+    build: Option<&Build>,
+) -> String {
+    let raw = typed(doc, owner, key, build);
+    if key.is_text() && raw.contains(['{', '}']) {
+        combined(doc, owner, &raw, build, &mut vec![key])
+    } else {
+        raw
+    }
+}
+
+/// A property as [`text`] gives it, but with a combined value's references left as typed (what
+/// the Properties dialog edits).
+pub fn typed(
     doc: &Document,
     owner: PropertyOwner,
     key: PropertyKey,
@@ -585,6 +609,91 @@ pub fn text(
             .text(key)
             .unwrap_or_default()
             .to_string(),
+    }
+}
+
+/// `value` with each `{name}` it holds replaced by that property's or configuration input's
+/// value for `owner` (#494). `seen` holds the properties being read, so one that names itself
+/// (or a loop of them) is left as typed.
+fn combined(
+    doc: &Document,
+    owner: PropertyOwner,
+    value: &str,
+    build: Option<&Build>,
+    seen: &mut Vec<PropertyKey>,
+) -> String {
+    let mut out = String::new();
+    let mut rest = value;
+    while let Some(i) = rest.find(['{', '}']) {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        if let Some(t) = tail.strip_prefix("{{") {
+            out.push('{');
+            rest = t;
+            continue;
+        }
+        if let Some(t) = tail.strip_prefix("}}") {
+            out.push('}');
+            rest = t;
+            continue;
+        }
+        let Some(end) = tail.strip_prefix('{').and_then(|t| t.find('}')) else {
+            out.push_str(&tail[..1]);
+            rest = &tail[1..];
+            continue;
+        };
+        let name = &tail[1..1 + end];
+        let whole = &tail[..end + 2];
+        rest = &tail[end + 2..];
+        out.push_str(
+            &reference(doc, owner, name.trim(), build, seen).unwrap_or_else(|| whole.to_string()),
+        );
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The value `{name}` stands for in a combined value: a property by its label (any case), else
+/// a configuration input of the part's studio.
+fn reference(
+    doc: &Document,
+    owner: PropertyOwner,
+    name: &str,
+    build: Option<&Build>,
+    seen: &mut Vec<PropertyKey>,
+) -> Option<String> {
+    let key = doc
+        .properties
+        .all_keys()
+        .into_iter()
+        .chain([PropertyKey::BomBehavior])
+        .find(|k| k.label(&doc.properties).eq_ignore_ascii_case(name));
+    if let Some(key) = key {
+        if seen.contains(&key) {
+            return None;
+        }
+        // (Mass is a number the BOM works out; it stays as typed here.)
+        if key == PropertyKey::Mass {
+            return None;
+        }
+        let raw = typed(doc, owner, key, build);
+        seen.push(key);
+        let v = combined(doc, owner, &raw, build, seen);
+        seen.pop();
+        // A property with no value doesn't hide a configuration input of the same name.
+        if !v.is_empty() {
+            return Some(v);
+        }
+        return input(doc, owner, name).or(Some(v));
+    }
+    input(doc, owner, name)
+}
+
+/// Configuration input `name`'s value for a part (none for an assembly or item).
+fn input(doc: &Document, owner: PropertyOwner, name: &str) -> Option<String> {
+    match owner {
+        PropertyOwner::Part { element, .. } => crate::configuration::input_text(doc, element, name),
+        PropertyOwner::Assembly { .. } | PropertyOwner::Item { .. } => None,
     }
 }
 

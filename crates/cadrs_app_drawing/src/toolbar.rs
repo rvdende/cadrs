@@ -23,7 +23,7 @@ use super::view_tools::ViewTool;
 use cadrs_drawing::annotation::DimTool;
 
 /// The tools that work now.
-const ENABLED: [&str; 22] = [
+const ENABLED: [&str; 23] = [
     "drawing-update",
     "drawing-insert-view",
     "drawing-projected-view",
@@ -42,6 +42,7 @@ const ENABLED: [&str; 22] = [
     "drawing-callout",
     "drawing-table",
     "drawing-bom",
+    "drawing-cut-list",
     "drawing-line",
     "drawing-spline",
     "drawing-insert-dxf",
@@ -169,6 +170,10 @@ fn start_tool(world: &mut World, name: &str) {
             } else {
                 super::bom_tools::open_bom_tool(world);
             }
+            return;
+        }
+        "drawing-cut-list" => {
+            super::bom_tools::insert_cut_list(world);
             return;
         }
         "drawing-callout" => {
@@ -323,6 +328,12 @@ pub const GROUPS: [&[Tool]; 7] = [
             "bill-of-materials",
             false,
             "drawing-tool-insert-bom",
+        ),
+        (
+            "drawing-cut-list",
+            "drawing-cut-list",
+            false,
+            "drawing-tool-insert-cut-list",
         ),
     ],
     &[

@@ -34,6 +34,24 @@ impl Rebuilder {
             x.major().ok_or("Unknown thread size")?,
             x.pitch_mm().ok_or("Unknown thread pitch")?,
         );
+        // A cosmetic thread (#493) leaves the part as it is: it is only drawn
+        // (`crate::views::threads`), so no groove is made; a size that doesn't match the
+        // cylinder is a warning, not an error.
+        if x.cosmetic {
+            return Ok(Output {
+                state: state.clone(),
+                error: None,
+                warning: (!x.matches(2.0 * cyl.radius, cyl.external))
+                    .then(|| "Exact match for thread size not found".into()),
+                contacts: None,
+                owned: Vec::new(),
+                stage: None,
+                axis: Some((cyl.start, cyl.dir)),
+                arrows: Vec::new(),
+                dots: None,
+                uses: Vec::new(),
+            });
+        }
         let section = groove(d, p, cyl.radius, cyl.external)?;
         // A pitch outside the edge, to the end of its length (less the groove's half width,
         // so the full thread is as long as asked) or a pitch past the cylinder's far end.
@@ -70,10 +88,13 @@ impl Rebuilder {
             r0: helix.r0,
             r1: helix.r1,
             height: helix.height,
+            // The kernel's turns are right-handed about the axis when positive, as a
+            // right-hand (clockwise) thread is: a turn clockwise seen from its entry advances
+            // it along `cyl.dir`, into the part (`a_right_hand_thread_is_right_handed`).
             turns: if helix.clockwise {
-                -helix.turns
-            } else {
                 helix.turns
+            } else {
+                -helix.turns
             },
             start_angle: helix.start_angle,
         };

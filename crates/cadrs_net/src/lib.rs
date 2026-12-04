@@ -17,6 +17,8 @@
 
 use std::path::PathBuf;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod compute;
 pub mod link;
 pub mod public;
 pub mod public_chat;
@@ -82,6 +84,8 @@ impl Plugin for NetPlugin {
             .cloned()
             .unwrap_or_default();
         let (social_handler, letters) = social::handler(mailboxes.clone());
+        // (Changed again below everywhere but in a page.)
+        #[cfg_attr(not(target_arch = "wasm32"), allow(unused_mut))]
         let mut iroh = IrohPlugin::default()
             .with_identity(identity)
             .with_relays(self.relays.clone())
@@ -100,6 +104,21 @@ impl Plugin for NetPlugin {
             .with_protocol_factory(social::ALPN, move || {
                 Box::new(social_handler.clone()) as Box<dyn DynProtocolHandler>
             });
+        // Kernel work for other peers, and by them (issue #146).
+        #[cfg(not(target_arch = "wasm32"))]
+        let mut iroh = {
+            let compute = app
+                .world()
+                .get_resource::<compute::Compute>()
+                .cloned()
+                .unwrap_or_default();
+            app.insert_resource(compute.clone())
+                .add_systems(Update, compute::keep_dialing);
+            let handler = compute::handler(compute);
+            iroh.with_protocol_factory(compute::ALPN, move || {
+                Box::new(handler.clone()) as Box<dyn DynProtocolHandler>
+            })
+        };
         // Documents travel as their own messages, never as replicated entities.
         iroh.replicate_transform = false;
         app.add_plugins(iroh)

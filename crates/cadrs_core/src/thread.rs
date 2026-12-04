@@ -80,6 +80,11 @@ pub struct ThreadFeature {
     pub custom_pitch: f64,
     #[serde(default)]
     pub custom_pitch_expr: String,
+    /// Cosmetic (#493): the part is left as it is (a plain cylinder or tap drill hole) and the
+    /// thread is only drawn, on the model and in drawings (ISO 6410), instead of cut as a
+    /// helical groove, which is heavy to build and to draw and seldom needed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cosmetic: bool,
 }
 
 fn yes() -> bool {
@@ -102,6 +107,7 @@ impl Default for ThreadFeature {
             diameter_expr: "10 mm".into(),
             custom_pitch: 1.5,
             custom_pitch_expr: "1.5 mm".into(),
+            cosmetic: false,
         }
     }
 }
@@ -141,6 +147,13 @@ impl ThreadFeature {
             HoleStandard::Iso => iso(&self.size).map(|m| m.d),
             HoleStandard::Ansi => ansi(&self.size).map(|a| a.d * 25.4),
         }
+    }
+
+    /// The basic minor diameter (mm): the major less 5H/4 (ISO 68-1; H = √3/2 · P), where an
+    /// external thread's root and an internal thread's crest are.
+    pub fn minor(&self) -> Option<f64> {
+        let (d, p) = (self.major()?, self.pitch_mm()?);
+        Some(d - 1.25 * 3f64.sqrt() / 2.0 * p)
     }
 
     /// The pitch in mm (an inch thread's 25.4 / tpi).

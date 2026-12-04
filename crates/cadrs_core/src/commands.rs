@@ -3,7 +3,8 @@
 mod applied;
 mod drawing;
 pub use applied::{
-    CreateFolder, MoveFeatures, SetFeature, SetFolder, UnpackFolder, normalize_folders,
+    CreateFolder, MoveFeatures, SetFeature, SetFolder, SetThreadsCosmetic, UnpackFolder,
+    normalize_folders,
 };
 pub use drawing::{EditDrawing, InsertElement};
 mod list;

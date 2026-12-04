@@ -253,7 +253,7 @@ pub fn update_op(
         let source_hash = sources
             .iter()
             .find(|s| s.element == v.reference.element)
-            .and_then(|s| s.hash_of(v.reference.part))
+            .and_then(|s| s.view_hash(v))
             .or(v.source_hash);
         // Callouts (P3C.5) follow their occurrences in the assembly's new state.
         let old_asm = d

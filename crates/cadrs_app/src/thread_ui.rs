@@ -9,6 +9,10 @@
 //!   *Pitch* typed in (mm), as a cylinder no size fits gets.
 //! - **Blind** with its *Length*, or **Up to end** (the whole cylinder).
 //! - **Right-hand** / **Left-hand**.
+//! - **Cosmetic** (#493): the part is left plain and the thread only drawn, on the model and in
+//!   drawings (ISO 6410), instead of cut as a helical groove. The view shows it as a texture
+//!   of its helix at its pitch ([`crate::threads_ui`]).
+//! - **All threads**: *Cosmetic* / *Modelled* sets every Thread of the Part Studio at once.
 //!
 //! The toolbar's Thread button starts it with the selected edge.
 
@@ -17,6 +21,7 @@ use cadrs_core::document::EdgeRef;
 use cadrs_core::hole::{HoleSpec, HoleStandard};
 use cadrs_core::thread::{Cylinder, ThreadEnd, ThreadFeature};
 use cadrs_core::{Feature, FeatureKind};
+use cadrs_ui::OptionRow;
 use cadrs_ui::i18n::{tr, tr_with};
 use cadrs_ui::prelude::*;
 
@@ -169,17 +174,17 @@ pub fn references(kind: &FeatureKind, cache: &PartCache) -> Vec<Pick> {
 pub(crate) fn name(kind: &FeatureKind) -> Option<&'static str> {
     match kind {
         FeatureKind::Thread(_) => Some("thread"),
-        k => crate::frame_ui::name(k),
+        k => crate::rib_ui::name(k),
     }
 }
 
 pub(crate) fn layout(kind: &FeatureKind) -> Option<String> {
     match kind {
         FeatureKind::Thread(x) => Some(format!(
-            "thread {:?} {} {} {:?} {}",
-            x.standard, x.size, x.custom, x.end, x.clockwise
+            "thread {:?} {} {} {:?} {} {}",
+            x.standard, x.size, x.custom, x.end, x.clockwise, x.cosmetic
         )),
-        k => crate::frame_ui::layout(k),
+        k => crate::rib_ui::layout(k),
     }
 }
 
@@ -211,14 +216,14 @@ pub(crate) fn items(
                 })
                 .collect(),
         ),
-        (k, r) => crate::frame_ui::items(features, cache, k, r),
+        (k, r) => crate::rib_ui::items(features, cache, k, r),
     }
 }
 
 pub(crate) fn list_field(role: Role) -> Option<AppliedField> {
     match role {
         Role::ThreadEdge => Some(AppliedField::ThreadEdge),
-        r => crate::frame_ui::list_field(r),
+        r => crate::rib_ui::list_field(r),
     }
 }
 
@@ -233,7 +238,7 @@ pub(crate) fn body(
     items_of: &dyn Fn(Role) -> Vec<String>,
 ) {
     let FeatureKind::Thread(x) = kind else {
-        crate::frame_ui::body(b, t, kind, field, items_of);
+        crate::rib_ui::body(b, t, kind, field, items_of);
         return;
     };
     body_column(b, |b| {
@@ -350,7 +355,86 @@ pub(crate) fn body(
             usize::from(!x.clockwise),
             None,
         );
+        b.spawn(
+            OptionRow::new("thread-cosmetic", tr("model-thread-cosmetic"))
+                .checked(x.cosmetic)
+                .build(t),
+        )
+        .insert(Tooltip::new(tr("model-thread-cosmetic-tip")));
+        all_threads(b, t);
     });
+}
+
+/// The *All threads* row: every Thread of the Part Studio, this one included, made cosmetic or
+/// modelled at once ([`cadrs_core::commands::SetThreadsCosmetic`]), to switch a model full of
+/// threads between quick to work on and true to make.
+fn all_threads(b: &mut ChildSpawner, t: &Theme) {
+    b.spawn((
+        Name::new("thread-all"),
+        Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(3.0),
+            margin: UiRect::new(Val::Px(6.0), Val::Px(6.0), Val::Px(6.0), Val::Px(2.0)),
+            ..default()
+        },
+    ))
+    .with_children(|c| {
+        c.spawn(t.text(
+            tr("model-thread-all"),
+            t.font_sm,
+            bevy::text::FontWeight::NORMAL,
+            t.muted_foreground,
+        ));
+        c.spawn(Node {
+            column_gap: Val::Px(4.0),
+            ..default()
+        })
+        .with_children(|r| {
+            for (cosmetic, name, label, tip) in [
+                (
+                    true,
+                    "thread-all-cosmetic",
+                    "model-thread-all-cosmetic",
+                    "model-thread-all-cosmetic-tip",
+                ),
+                (
+                    false,
+                    "thread-all-modelled",
+                    "model-thread-all-modelled",
+                    "model-thread-all-modelled-tip",
+                ),
+            ] {
+                // The two share the dialog's width.
+                r.spawn((
+                    Role::ThreadsAll(cosmetic),
+                    cadrs_ui::Button::new(name)
+                        .label(tr(label))
+                        .small()
+                        .outline()
+                        .tooltip(tr(tip))
+                        .build(t),
+                ))
+                .entry::<Node>()
+                .and_modify(|mut n| {
+                    n.flex_grow = 1.0;
+                    n.flex_basis = Val::Px(0.0);
+                    n.justify_content = JustifyContent::Center;
+                });
+            }
+        });
+    });
+}
+
+/// The *All threads* buttons: every Thread of the studio being edited cosmetic or modelled.
+pub(crate) fn set_all(world: &mut World, cosmetic: bool) {
+    let Some(element) = world.get_resource::<AppliedSession>().map(|s| s.element) else {
+        return;
+    };
+    let Some(mut doc) = world.get_resource_mut::<ActiveDocument>() else {
+        return;
+    };
+    // Every thread already so: nothing to do.
+    let _ = doc.execute(&cadrs_core::commands::SetThreadsCosmetic { element, cosmetic });
 }
 
 /// The Size dropdown's last entry: a diameter and pitch typed in (its catalog key).
@@ -376,13 +460,13 @@ pub(crate) fn number_text(kind: &FeatureKind, role: Role) -> Option<String> {
         (FeatureKind::Thread(x), Role::ThreadLength) => Some(x.length_expr.clone()),
         (FeatureKind::Thread(x), Role::ThreadDiameter) => Some(x.diameter_expr.clone()),
         (FeatureKind::Thread(x), Role::ThreadCustomPitch) => Some(x.custom_pitch_expr.clone()),
-        (k, r) => crate::frame_ui::number_text(k, r),
+        (k, r) => crate::rib_ui::number_text(k, r),
     }
 }
 
 pub(crate) fn select_index(kind: &FeatureKind, role: Role) -> Option<usize> {
     let FeatureKind::Thread(x) = kind else {
-        return crate::frame_ui::select_index(kind, role);
+        return crate::rib_ui::select_index(kind, role);
     };
     Some(match role {
         Role::ThreadStandard => usize::from(x.standard == HoleStandard::Ansi),
@@ -396,7 +480,7 @@ pub(crate) fn select_index(kind: &FeatureKind, role: Role) -> Option<usize> {
 
 pub(crate) fn select(k: &mut FeatureKind, role: Role, i: usize) {
     let FeatureKind::Thread(x) = k else {
-        crate::frame_ui::select(k, role, i);
+        crate::rib_ui::select(k, role, i);
         return;
     };
     match role {
@@ -421,27 +505,33 @@ pub(crate) fn select(k: &mut FeatureKind, role: Role, i: usize) {
 }
 
 pub(crate) fn tab(k: &mut FeatureKind, role: Role, i: usize) {
-    crate::frame_ui::tab(k, role, i)
+    crate::rib_ui::tab(k, role, i)
 }
 
 pub(crate) fn is_checkbox(name: &str) -> bool {
-    crate::frame_ui::is_checkbox(name)
+    name == "thread-cosmetic-checkbox" || crate::rib_ui::is_checkbox(name)
 }
 
 pub(crate) fn checkbox(k: &mut FeatureKind, name: &str, on: bool) -> Option<&'static str> {
-    crate::frame_ui::checkbox(k, name, on)
+    match (k, name) {
+        (FeatureKind::Thread(x), "thread-cosmetic-checkbox") => {
+            x.cosmetic = on;
+            Some("Cosmetic")
+        }
+        (k, name) => crate::rib_ui::checkbox(k, name, on),
+    }
 }
 
 pub(crate) fn is_signed(role: Role) -> bool {
-    crate::frame_ui::is_signed(role)
+    crate::rib_ui::is_signed(role)
 }
 
 pub(crate) fn is_plain(role: Role) -> bool {
-    crate::frame_ui::is_plain(role)
+    crate::rib_ui::is_plain(role)
 }
 
 pub(crate) fn is_angle(role: Role) -> bool {
-    crate::frame_ui::is_angle(role)
+    crate::rib_ui::is_angle(role)
 }
 
 pub(crate) fn number_label(role: Role) -> Option<&'static str> {
@@ -449,7 +539,7 @@ pub(crate) fn number_label(role: Role) -> Option<&'static str> {
         Role::ThreadLength => Some("Length"),
         Role::ThreadDiameter => Some("Major diameter"),
         Role::ThreadCustomPitch => Some("Pitch"),
-        r => crate::frame_ui::number_label(r),
+        r => crate::rib_ui::number_label(r),
     }
 }
 
@@ -467,18 +557,18 @@ pub(crate) fn set_number(k: &mut FeatureKind, role: Role, v: f64, expr: String) 
             x.custom_pitch = v;
             x.custom_pitch_expr = expr;
         }
-        (k, r) => crate::frame_ui::set_number(k, r, v, expr),
+        (k, r) => crate::rib_ui::set_number(k, r, v, expr),
     }
 }
 
 pub(crate) fn flip(k: &mut FeatureKind, role: Role) {
-    crate::frame_ui::flip(k, role)
+    crate::rib_ui::flip(k, role)
 }
 
 /// The edge's ✕.
 pub(crate) fn remove(k: &mut FeatureKind, role: Role, i: usize) {
     match (k, role) {
         (FeatureKind::Thread(x), Role::ThreadEdge) => x.edge = None,
-        (k, r) => crate::frame_ui::remove(k, r, i),
+        (k, r) => crate::rib_ui::remove(k, r, i),
     }
 }

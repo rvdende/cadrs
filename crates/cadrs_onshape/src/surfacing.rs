@@ -290,7 +290,7 @@ impl PartStudio<'_> {
         };
         for p in refs::picks(param(f, "entities")) {
             match p {
-                Pick::WholeSketch(s) => match self.features.get(&s) {
+                Pick::WholeSketch(s, _) => match self.features.get(&s) {
                     Some(id) => x.sketches.push(*id),
                     None => lost += 1,
                 },
@@ -865,7 +865,7 @@ impl PartStudio<'_> {
         let parts = self.parts();
         for p in picks {
             match p {
-                Pick::WholeSketch(s) => match self.features.get(&s) {
+                Pick::WholeSketch(s, _) => match self.features.get(&s) {
                     Some(id) => x.sketches.push(*id),
                     None => lost += 1,
                 },
@@ -1105,6 +1105,58 @@ pub(crate) fn sweep_law(
         None
     };
     Ok((twist, scale))
+}
+
+impl PartStudio<'_> {
+    /// Onshape's Rib: walls along sketch curves up to the parts, normal or parallel to the
+    /// sketch's plane (cadrs' Rib).
+    pub(crate) fn rib(
+        &mut self,
+        f: &Value,
+        fid: &str,
+        fr: &mut FeatureReport,
+    ) -> Result<(), CommandError> {
+        use cadrs_core::rib::{RibDirection, RibFeature};
+        let mut lost = 0;
+        let mut curves = Vec::new();
+        for p in refs::picks(param(f, "profiles")) {
+            match p {
+                Pick::Query(q) => match self.sketch_curve(&q) {
+                    Some(c) if !curves.contains(&c) => curves.push(c),
+                    Some(_) => {}
+                    None => lost += 1,
+                },
+                _ => lost += 1,
+            }
+        }
+        if curves.is_empty() {
+            return Err(CommandError::Invalid(
+                "none of its profiles is a sketch curve cadrs found".into(),
+            ));
+        }
+        let mut l = 0;
+        let parts = self.parts_param(f, "parts", &mut l);
+        let (thickness, thickness_expr) = self.length_or(f, "thickness", 2.0);
+        let x = RibFeature {
+            curves,
+            parts,
+            thickness,
+            thickness_expr,
+            direction: if Self::text(f, "ribExtrusionDirection") == "PARALLEL_TO_SKETCH_PLANE" {
+                RibDirection::Parallel
+            } else {
+                RibDirection::Normal
+            },
+            flip: Self::flag(f, "oppositeDirection"),
+            extend: Self::flag(f, "extendProfilesUpToPart"),
+            merge: Self::flag(f, "mergeRibs"),
+        };
+        Self::lost_note(fr, lost, "profiles");
+        Self::lost_note(fr, l, "parts");
+        self.add(f, fid, "Rib", FeatureKind::Rib(x), fr)?;
+        self.debug_parts(f);
+        Ok(())
+    }
 }
 
 #[cfg(test)]

@@ -83,7 +83,7 @@ Scenario(
         Wait(20),
         Click(ui("node-config-size-show-3")),
         Wait(10),
-        ExpectText("feature-preset", "config3"),
+        ExpectText("feature-configuration", "config3"),
         Wait(20),
         Screenshot("06-shown"),
         Click(ui("panel-configuration")),
@@ -98,7 +98,12 @@ Scenario(
         Screenshot("08-arranged"),
         Click(ui("feature-node-view")),
         Wait(20),
-        ExpectText("feature-preset", "config3"),
+        ExpectText("feature-configuration", "config3"),
         Screenshot("09-list"),
+        // The header's configuration opens the Configuration panel.
+        Click(ui("configuration-panel-close")),
+        Wait(5),
+        Click(ui("feature-configuration")),
+        WaitFor("configuration-panel"),
     ],
 )

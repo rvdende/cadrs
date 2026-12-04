@@ -27,7 +27,7 @@ pub(in crate::rebuild) fn plane_of(state: &State, p: &PlaneRef) -> Option<PlaneF
 }
 
 /// A kernel plane from a frame.
-fn kernel_plane(f: &PlaneFrame) -> cadrs_kernel::Plane {
+pub(super) fn kernel_plane(f: &PlaneFrame) -> cadrs_kernel::Plane {
     cadrs_kernel::Plane {
         origin: Point3::from(f.origin),
         x_dir: Unit::new_normalize(Vector3::from(f.u)),

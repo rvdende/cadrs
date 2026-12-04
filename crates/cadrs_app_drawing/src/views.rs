@@ -168,13 +168,15 @@ pub struct ViewKey {
     flat: bool,
 }
 
-/// The hash of a view's cut (0 without one).
+/// The hash of a view's cut and of an assembly view's arrangement (exploded, or in a named
+/// position: #267), which change what is projected as a cut does (0 with neither).
 fn cut_hash(v: &View) -> u64 {
-    match v.effective_cut() {
-        None => 0,
-        Some(c) => {
+    match (v.effective_cut(), v.arrangement) {
+        (None, None) => 0,
+        (c, a) => {
             let mut h = DefaultHasher::new();
             format!("{c:?}").hash(&mut h);
+            a.hash(&mut h);
             h.finish()
         }
     }
@@ -743,6 +745,9 @@ struct SceneKey {
     errors: Vec<Option<String>>,
     style: cadrs_drawing::DrawingStyle,
     tool_strokes: Vec<Vec<[f64; 2]>>,
+    region_preview: Option<View>,
+    region_hover: Option<cadrs_drawing::view_edit::RegionHandle>,
+    region_dragging: bool,
 }
 
 /// Half the side of the grip drawn at each end of a lit cutting line (sheet mm).
@@ -775,6 +780,13 @@ pub fn shown_views(d: &Drawing, index: usize, ui: &DrawingUi) -> Vec<View> {
                 .filter(|l| l.id == v.id)
                 .unwrap_or(v)
                 .clone();
+            // A detail, crop or break view whose region is being dragged (#489); a broken-out
+            // one keeps its cut until the button is let go (its new boundary is drawn apart).
+            if let Some(p) = ui.region_preview.as_ref().filter(|p| p.id == v.id)
+                && super::region_edit::shown_live(&v, p)
+            {
+                v = p.clone();
+            }
             if let Some((_, a)) = ui.drag_preview.iter().find(|(id, _)| *id == v.id) {
                 v.anchor = *a;
             }
@@ -962,6 +974,9 @@ fn rebuild_view_scene(
         errors: errors.clone(),
         style: d.style.clone(),
         tool_strokes: ui.tool_strokes.clone(),
+        region_preview: ui.region_preview.clone(),
+        region_hover: ui.region_hover,
+        region_dragging: ui.region_drag.is_some(),
     };
     // Children being placed show their cutting line or circle on their parent too.
     let avoid = d
@@ -1136,6 +1151,22 @@ fn rebuild_view_scene(
                     blue,
                 );
             }
+        }
+    }
+    // The regions of the selected views, with their grips (#489).
+    if ui.tool == super::view_tools::ViewTool::None {
+        let blue = super::annotations::blue();
+        let (lines, grips) = super::region_edit::overlay(d, index, &cache, &ui);
+        for l in &lines {
+            push_line(&mut strokes, l, LineKind::Hidden, blue);
+        }
+        for (at, big) in grips {
+            let h = if big {
+                SECTION_GRIP * 1.4
+            } else {
+                SECTION_GRIP
+            };
+            push_line(&mut strokes, &square(at, h), LineKind::Visible, blue);
         }
     }
     if let Some(p) = ui.section_snap {

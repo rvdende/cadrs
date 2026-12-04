@@ -42,6 +42,7 @@ mod mcp;
 mod note_bar;
 mod notes;
 mod panels;
+mod region_edit;
 mod script;
 mod sheet_dialog;
 mod sheet_items;
@@ -272,6 +273,11 @@ pub struct DrawingUi {
     /// for. It follows `section_preview` as each cut arrives, one at a time
     /// (`views::drive_view_cache`).
     pub section_live: Option<cadrs_drawing::View>,
+    /// A grip of a detail, crop, broken-out or break view being dragged (#489), the view as
+    /// the drag would leave it, and the grip under the pointer.
+    pub region_drag: Option<region_edit::RegionDrag>,
+    pub region_preview: Option<cadrs_drawing::View>,
+    pub region_hover: Option<cadrs_drawing::view_edit::RegionHandle>,
     /// An annotation tool is active (P3C.3): views are not hovered or picked.
     pub annotating: bool,
     /// The primary press went to an annotation (a tool click, a grip, an annotation).

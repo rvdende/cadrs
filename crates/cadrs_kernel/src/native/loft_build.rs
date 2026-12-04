@@ -817,6 +817,19 @@ fn assemble_rows(
         }
         flat(r, i)
     };
+    // Each patch's analytic surface, if it has one (it then gets p-curves of its own, worked
+    // out from its edges' 3D curves).
+    let analytic: Vec<Vec<Option<Surface>>> = (0..nr)
+        .map(|r| {
+            (0..n)
+                .map(|i| {
+                    triangle(r, i)
+                        .or_else(|| flat(r, i))
+                        .or_else(|| conical(r, i))
+                })
+                .collect()
+        })
+        .collect();
     // Section edges at each level (none at a point under triangles).
     let mut levels: Vec<Vec<usize>> = Vec::new();
     for r in 0..=nr {
@@ -840,7 +853,39 @@ fn assemble_rows(
             } else if point {
                 b.add_degenerate(b.verts[vs[r][0]].p, ua, ub, vs[r][0])
             } else {
-                b.add_edge(straight(c), ua, ub, vs[r][i], vs[r][j])
+                // Between analytic patches only (and the caps, whose p-curves come from the
+                // edges' 3D curves too), a section's circle or line is built as one rather than
+                // as its B-spline: the loft of two circles about one axis then has the same
+                // edges as the cone or cylinder extruded and drafted, and what is done to them
+                // next (fillets, then a shell: #482) sees circles.
+                let below = if r > 0 {
+                    Some(r - 1)
+                } else if closed_v {
+                    Some(nr - 1)
+                } else {
+                    None
+                };
+                let beside = [below, (r < nr).then_some(r)];
+                let exact = beside
+                    .iter()
+                    .flatten()
+                    .all(|&rr| analytic[rr][i].is_some())
+                    .then(|| super::recognize::curve(&c))
+                    .flatten()
+                    .and_then(|e| {
+                        let (p0, p1) = (b.verts[vs[r][i]].p, b.verts[vs[r][j]].p);
+                        let (t0, t1) =
+                            super::xbuild::edge_range(&e, &p0, &p1, vs[r][i] == vs[r][j])?;
+                        // The same way round as the B-spline.
+                        let mid = c.point(0.5 * (ua + ub));
+                        ((e.point(0.5 * (t0 + t1)) - mid).norm()
+                            <= tol::REL * (1.0 + (p1 - p0).norm() + (mid - p0).norm()))
+                        .then_some((e, t0, t1))
+                    });
+                match exact {
+                    Some((e, t0, t1)) => b.add_edge(e, t0, t1, vs[r][i], vs[r][j]),
+                    None => b.add_edge(straight(c), ua, ub, vs[r][i], vs[r][j]),
+                }
             });
         }
         levels.push(es);
@@ -849,10 +894,7 @@ fn assemble_rows(
     for (r, row) in rows.iter().enumerate() {
         for (i, s) in row.iter().enumerate() {
             let j = if closed_u { (i + 1) % n } else { i + 1 };
-            if let Some(surf) = triangle(r, i)
-                .or_else(|| flat(r, i))
-                .or_else(|| conical(r, i))
-            {
+            if let Some(surf) = analytic[r][i].clone() {
                 let mut lp = Vec::new();
                 for (e, fwd) in [
                     (levels[r][i], true),

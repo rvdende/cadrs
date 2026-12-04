@@ -49,6 +49,44 @@ impl Command for SetFeature {
     }
 }
 
+/// Makes every Thread feature of a Part Studio cosmetic (`cosmetic`) or modelled (#493): the
+/// Thread dialog's *All threads* button and MCP's `set_threads_cosmetic`, one step to undo.
+/// Fails when the studio has no thread to change.
+#[derive(Debug, Clone)]
+pub struct SetThreadsCosmetic {
+    pub element: ElementId,
+    pub cosmetic: bool,
+}
+
+impl Command for SetThreadsCosmetic {
+    fn label(&self) -> String {
+        if self.cosmetic {
+            "Make all threads cosmetic".into()
+        } else {
+            "Model all threads".into()
+        }
+    }
+    fn scope(&self) -> Scope {
+        Scope::Element(self.element)
+    }
+    fn apply(&self, doc: &mut Document) -> Result<(), CommandError> {
+        let mut changed = 0;
+        for f in part_studio_features(doc, self.element)? {
+            if let FeatureKind::Thread(x) = &mut f.kind
+                && x.cosmetic != self.cosmetic
+            {
+                x.cosmetic = self.cosmetic;
+                changed += 1;
+            }
+        }
+        if changed == 0 {
+            return Err(CommandError::Invalid("no thread to change".into()));
+        }
+        refresh(doc, self.element);
+        Ok(())
+    }
+}
+
 impl AddFeature {
     /// A Variable (P3F.4), listed as "#name".
     pub fn variable(

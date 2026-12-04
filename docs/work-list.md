@@ -224,3 +224,20 @@ peer still answers it.
 - ☐ A test with a live peer that sends a true manifest and false bytes (unit-tested only). **S**
 - ☐ Stars and holders in an answer are what the answering peer says; check them or weigh them
   by who said so. **M**
+
+## 10. Drawings (PR #496, 2026-12-04)
+
+- ✔ Region edit (#489): grips on detail circles, crops, broken-out boundaries and break lines.
+- ✔ Scales (#330): views follow the sheet scale; the first view is fitted to an empty sheet.
+- ✔ Cosmetic threads (#493), drawn on line views with Show threads.
+- ✔ Configurations on drawings (#494): the view's configuration, the title block's, and
+  properties made of others; the Part Studio header shows the configuration and opens its panel.
+- ✔ Driving dimensions: a drawing dimension's Model value changes the sketch dimension or Blind
+  extrude depth behind it, one undo step with the drawing's update.
+- ◐ Assemblies on drawings (#267): exploded views and named positions, the editable title block.
+  Still to do: explode lines on exploded views. **M**
+- ◐ Cut list (#318): the table of one Part Studio's frames. Still to do: a cut list of several
+  Part Studios, and #318's notes on slow drawing creation. **M**
+- ☐ Drive more values from a drawing: hole and fillet/chamfer sizes, revolve angles, Symmetric
+  and second-end extrudes. **M**
+- ☐ A part number generator (#495). **M**

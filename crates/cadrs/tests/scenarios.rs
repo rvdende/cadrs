@@ -2881,6 +2881,14 @@ fn scenario_model_plate_cut() {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_rib() {
+    // An L-bracket and a line across its corner; the toolbar's Rib, Parallel to sketch plane:
+    // the gusset fills the corner. The scenario checks the part's volume before and after.
+    run_scenario("rib");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_configurations() {
     run_scenario("configurations");
 }
@@ -2909,6 +2917,37 @@ fn scenario_gizmo_and_icon_styles() {
     // #377: the navigation gizmo's three looks and the mono icons; its `ExpectValue` steps
     // check that only the look in force is shown.
     run_scenario("gizmo_and_icon_styles");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_drawing_edit_detail() {
+    // #489: a detail view's circle resized by its rim's grip and moved by its centre's on the
+    // parent view, each one undo step; its `Expect…` steps read the circle.
+    run_scenario("drawing_edit_detail");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_drawing_drive_undo() {
+    // A driving dimension typed in a drawing dimension's palette, then one Ctrl+Z: the part
+    // and the drawing are back as they were (the update joined the change's undo step).
+    run_scenario("drawing_drive_undo");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_drawing_drive_rounded() {
+    // The Model value field on an inch drawing: Enter on it untouched changes nothing, its
+    // rounded size typed anew sets the part to exactly that.
+    run_scenario("drawing_drive_rounded");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_drawing_cut_list() {
+    // #318: Insert cut list places the frame's cut list table on the sheet, one undo step.
+    run_scenario("drawing_cut_list");
 }
 
 #[test]
@@ -2954,4 +2993,10 @@ fn scenario_drawing_typed_scale() {
 fn scenario_drawing_assembly_section() {
     // #267: an assembly's section view is cut and hatched (`section-hatch A`).
     run_scenario("drawing_assembly_section");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_p2p_compute_flags() {
+    run_scenario("p2p_compute_flags");
 }

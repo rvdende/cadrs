@@ -62,7 +62,10 @@ fn app_starting(name: &str, online: bool) -> App {
     .insert_resource(AppClock::system())
     // Shops, quotes and orders are behind a feature flag.
     .insert_resource(cadrs_app::feature_flags::RunFeatureFlags(
-        cadrs_core::preferences::FeatureFlags { social: true },
+        cadrs_core::preferences::FeatureFlags {
+            social: true,
+            ..Default::default()
+        },
     ))
     .insert_resource(cadrs_ui::theme::Theme::default())
     .init_resource::<Notifications>();

@@ -309,6 +309,13 @@ pub(crate) enum Role {
     ThreadDiameter,
     ThreadCustomPitch,
     ThreadHand,
+    // The Rib (`crate::rib_ui`).
+    RibCurves,
+    RibParts,
+    RibThickness,
+    RibDirection,
+    /// The *All threads* buttons: every Thread of the studio cosmetic (true) or modelled.
+    ThreadsAll(bool),
     // The Frame (`crate::frame_ui`).
     FramePath,
     FrameFamily,
@@ -994,6 +1001,8 @@ fn card(
         Role::FillEdges,
         Role::EncloseSurfaces,
         Role::ThreadEdge,
+        Role::RibCurves,
+        Role::RibParts,
         Role::FramePath,
         Role::FrameSketch,
         Role::FrameCorners,
@@ -2254,6 +2263,7 @@ fn on_select(ev: On<SelectChange>, q: Query<&Role>, mut commands: Commands) {
         Role::ThreadPitch => "Pitch",
         Role::ThreadEnd => "End type",
         Role::ThreadHand => "Direction",
+        Role::RibDirection => "Direction",
         Role::FrameFamily => "Profile",
         Role::FrameSize => "Size",
         Role::FrameAnchor => "Alignment",
@@ -2764,6 +2774,14 @@ fn on_button(a: On<Activate>, q: Query<&Role>, mut commands: Commands) {
                 }
             });
         }
+        // #493: every thread of the studio cosmetic or modelled.
+        Ok(Role::ThreadsAll(cosmetic)) => {
+            let cosmetic = *cosmetic;
+            commands.queue(move |world: &mut World| {
+                crate::thread_ui::set_all(world, cosmetic);
+                world.resource_mut::<InputFocus>().clear();
+            });
+        }
         // P3.10: the next edge picked adds a point on it.
         Ok(Role::AddEdgePoint) => commands.queue(|world: &mut World| {
             if let Some(mut s) = world.get_resource_mut::<AppliedSession>() {
@@ -3038,6 +3056,7 @@ pub fn toolbar_kind(name: &str) -> Option<AppliedKind> {
         "fill" => Some(AppliedKind::Fill),
         "enclose" => Some(AppliedKind::Enclose),
         "thread" => Some(AppliedKind::Thread),
+        "rib" => Some(AppliedKind::Rib),
         "gear" => Some(AppliedKind::Gear),
         "frame" => Some(AppliedKind::Frame),
         "sheet-metal-model" => Some(AppliedKind::SheetMetal),

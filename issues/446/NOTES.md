@@ -360,3 +360,219 @@ shade's rim) has an outer and an inner side over the same sketch line. In `eval.
 - Left in the new document: two Rib features (cadrs has no Rib; on the stalk, which the bmw
   mount does not derive), three fillets the kernel fails, an Extrude up to a vertex, a
   Boolean's offset.
+
+### Fourteenth round (branch `issue-446-derived-sketch-axis`)
+
+Picks through Derived features, a hole on mate connectors, and centurion_remote's surface
+sweep round a path with sharp corners, which needed the kernel.
+
+Importer (`features.rs`, `eval.rs`, `import.rs`, `raw.rs`):
+
+- **Through a Derived**: a sketch curve picked as an axis or direction through a Derived
+  (`derived_sketch_curve`, adding the sketch to the Derived's selection when it isn't);
+  derived parts picked by their source's bodies (`derived_bodies`); old-style Derived
+  features, which name their source in `buildFunction`'s namespace (`derived_namespace`).
+- **Picks by import tag** that share their candidates take them all (`parts_param`).
+- **A translation along a line Onshape names by its own tag** (`solve_translation_line`):
+  the straight edge of a moved part that carries the parts to where Onshape's final model
+  has them.
+- **A hole on mate connectors** (`locations` of `BodyType.MATE_CONNECTOR`, the connectors
+  being the Hole's `subFeatures`), and its start plane (`startStyle PLANE`).
+- **A cap edge picked by its profile's sketch curve** (`cap_edges_from_profile`).
+- **A sweep's face of one profile curve along one curve of its path** (`sweep_faces_along`):
+  of the faces named after the profile curve, those along the path curve; a closed path's
+  first piece, split by the profile, is both its parts.
+- **A fill's own face** (`FILL`): the one named as its cap, also when the fill closed the
+  surfaces round it into a solid.
+- Onshape documents are rebuilt by Onshape's rules (below): `cadrs-onshape` and
+  `rebuild_dump` switch to them at start.
+
+Kernel and core:
+
+- **Onshape's rules** (`KernelRules::Onshape`, `tol.rs`): Parasolid's tolerances and union
+  (`Parasolid` stays, now documented as Parasolid's own, as SolidWorks has it), and where
+  Onshape's features do more than Parasolid's operations, Onshape's way. The app keeps
+  cadrs's own rules.
+- **A surface sweep round sharp corners of its path** is one sheet by Onshape's rules: each
+  open chain of the profile closed by a chord sweeps a solid joined at the corners, and the
+  sheet is that solid's faces of the chain's own curves (`cornered_sheet`). Before, five
+  loose pieces, so centurion's Fills and everything after them failed.
+- **The mitre beside an arc** (`corner::mitre_curved`, every rule set): Onshape trims the
+  pieces where they meet (each profile point where its track along the piece before crosses
+  its track along the piece after; Parasolid's mitre), which for a line meeting an arc is a
+  curve, not the bisecting plane. Centurion's fill is bounded at y = ±16.32, where the line
+  x = 14 meets the arc's rim of radius 21.5: the plane misses that by 0.06 mm, and its two
+  cut faces didn't coincide, so they didn't glue and left cap slivers. Now both pieces are
+  cut by one prism standing on a spline through the crossings (through the corner exactly),
+  extended only where the profile reaches outside the turn. Test `mitre_beside_an_arc`
+  (closed form 102.86219…).
+- **A grazing root** in the boolean (`boolean.rs`) is placed where the edge comes nearest the
+  surface, not where its distance first fell under the tolerance: a profile curve tangent
+  to the path touches the corner's cut there.
+- **Parasolid's union rule** (bodies that only graze stay apart; `union_by_parasolid_rules`)
+  took two bodies whose common part the kernel couldn't make for a graze, though their
+  union was fine: speaker's Extrude 2 stayed a part of its own and Sketch 5 lost its plane.
+  The union now decides it (what area it loses).
+- **A fill that closes surfaces into a solid** (`kernel_ops/surfacing.rs`) keeps the sewn
+  faces' names from before as aliases; their own names stay the fill's generic ones, so
+  saved documents are unchanged.
+- centurion_remote: 12 full, 5 partial, 1 skipped (was 0 / 13 / 5 with five skipped); the
+  part "holder" matches (18623.4 against Onshape's 18626.1 mm³); Thicken 1 has Onshape's box.
+  Left: Fillet 1 (not translated), Fillet 2 (a mitre in the fillet that turns back), Fillet 3
+  (too large for the kernel), and Extrude 2, which needs Fillet 2's faces; holdern 68.7 % off.
+
+## Traced: innerdoor_honda92 (52 % off → volume matches)
+
+Stepped through its five features with `rebuild_dump` against Onshape's body details.
+- Extrude 2 picks the ring between two closed splines that Sketch 1's later rectangle cuts
+  across. `pieces_of_split_region` gave up on it twice: it wanted three or more curves, and
+  exactly one region bounded by the named curves, while the two splines bound both the ring
+  and the inner spline's inside. It now takes the one whose boundary is all of them, and
+  "not cut" means a region bounded by exactly those curves is still there. Test:
+  `refs::tests::a_ring_cut_by_a_later_line_is_all_its_pieces`.
+- Extrude 1 is a thin wall with `flipWall`: Onshape's thickness 1 lies on the other side of
+  the curve from cadrs's (the only thin extrude in the corpus; with it the part's box is
+  Onshape's), so the importer imports `!flipWall`. The saved field keeps its meaning.
+  Sweep's thin wall still imports `flipWall` as it is (no sample).
+- Left: 8 faces against Onshape's 6. Onshape keeps each wall side as one face with a hole
+  and splits each ring band at its seam; the native boolean cuts each wall side in three.
+
+## Traced: AR4 tool changer (frame 163 % off → matches)
+
+- Extrude 3 makes three bodies (frame, mechanism, actuator). Mirrors 1–5 and Extrude 8's scope
+  each name one by `SWEPT_BODY` with the sketch curves it was swept from
+  (ORIGINAL_DEPENDENCY); the importer took all three. A swept body's originals now vote
+  through the side faces they swept (`topology_votes`). The new `joins` rule only showed it.
+- Chamfer 2's corners of Extrude 21 are named by curves of three sketches; `coverage` compared
+  bare curve ids (each sketch's own), so all four corners tied. It counts (sketch, curve) now.
+- Left: Chamfer 2's two edges named by three faces (an INTERSECT with Extrude 15's end cap,
+  which cadrs resolves to another face): mechanism 0.6 % off. Actuators 58 vs 62 faces.
+- Corpus new33 against new32: 2248 / 186 / 10 (was 2243 / 191 / 10).
+
+## piboxv7 (68 → 63 full since new30 → 68 again)
+
+Traced: Extrude 11 goes up to the face Extrude 3 swept from Thicken 1's end-cap edge. This
+round's Thicken cap rule (`thicken_cap_offset`) read cadrs's sides as Onshape's, but the
+importer turns a Thicken of an extruded surface's faces the other way (their normals are the
+other way round in cadrs): the end cap landed on the sheet (the outer wall) instead of 0.8 mm
+in. The rule now swaps the sides back for such a Thicken. piboxv7 is 68 full / 0 skipped again,
+lamp_base at Onshape's volume; centurion unchanged.
+
+(A region query's `[edge, sign]` signs are not inside/outside: both loops of a rim carry -1.)
+
+Then speaker's Extrude 6 picked a plate region bounded by `juKtNZfgMvZU` where Onshape names
+`WvxAJzWlUghE` (the ring's inner edge): fixed below.
+
+## Traced: speaker_panel, 3030 2020 connect, babyproof's lever (all three match)
+
+- **speaker_panel** (33.5 % off → matches): a region named by several edges, none of which
+  bound it all round, is the region(s) that most of them bound, when the named edges agree on
+  which side (`refs::pieces_with_most_named`). And Extrude 9 of a whole sketch with "filter
+  inner loops" keeps a region in a hole of the face it is on: only loops of the sketch's own
+  curves count as inner loops, not the face's imprinted edges.
+- **3030 2020 connect** (20.6 % off → volume matches; faces 42 against 46): a sketch on a face
+  that its operation swept from one sketch line for several regions (one face in pieces, in
+  one plane) imprints every piece, as Onshape's face is all of them (`links::imprint_face`,
+  `same_sweep`). Not the pieces a later operation split off: that took racingrigrumble's
+  mount_a from 27.6 % to 74.8 % off when tried.
+- **babyproof's updated_lever** (32.5 % off → 4/4 parts match): `qSketchRegion(sketch, true)`
+  is "filter inner loops". The lever's sketch has an inner loop that hangs from the outline by
+  a stub of arc, so the region's outline runs the stub both ways (a slit). The importer leaves
+  out regions inside such a loop (`refs::outer_regions`); the kernel's profile merge now drops a
+  piece one loop runs both ways, so a slit bounds no side faces (its edge was used by four
+  faces, and Extrude 2's union with the block in the hole failed: `tests/profile_slit.rs`).
+- `union_of_bodies_apart` followed the old `Kernel::joins` (one solid); this branch made it
+  "fewer solids than before", so a rail over one post of a pair joins.
+
+## racingrigrumble (Extrude 10, nondeterminism; mount_b left)
+
+- mount_a flipped between 27.6 % and 74.8 % off from run to run: Extrude 11's scope names a
+  body of Extrude 10 by six sketch edges, and the two bodies cadrs made tied at 3 votes each
+  (`parts_param`'s offers came out of a HashMap in any order). The tie itself was the bug:
+  Extrude 10's second region is the ring between the rectangle and the face's square edges
+  (named by three rectangle sides and three imprinted edges), which two later lines cut across
+  into three strips. cadrs took only the top strip, so the band round the plate was missing
+  and the plate a body of its own. `pieces_of_split_region` now takes the named imprinted
+  edges too, closes the named curves first with only the curves that close a gap between
+  them (both ends on them), and keeps every piece when all of them are on the whole's outline
+  (a cut across). Onshape's mount_a bottom face (2739.3 mm²) has the whole rectangle with its
+  holes in it, as cadrs's body now does.
+- Left: mount_b. Onshape leaves a 1.25 mm gap between x = -53.35 and x = -52.1 (mount_a's face
+  at x = -52.1 faces -x, mount_b's at -53.35 faces +x), so Extrude 11's ring round the lobe
+  is a part of its own; cadrs keeps the two slivers of that ring in the gap (Extrude 11's
+  first region, named by both circles and the two short lines at x = -52.1), which join it
+  to mount_a. Neither rule known (all pieces; narrowed by the edges in order) leaves exactly
+  the slivers out, and there is no step-by-step data for this document.
+- Inner loops (`outer_regions`) are now found on the sketch's own curves alone: the
+  potentiometer's Extrude 8 (in the knob document, derived into kids cart's pedal) has two
+  circles that only the face's imprinted edge closes a region round; Onshape keeps them. And
+  only the pieces of the sketch's own regions are picked: a region that only the face's edges
+  bound is none of the sketch's (the door latch's Extrude 8 had extruded the whole face).
+- Corpus new36 (commit 3aa6cf64) lost 76 full features through these two (pedal derives the
+  potentiometer); new37 and this commit have them back.
+
+- When "filter inner loops" leaves none of the sketch's own regions out, the whole sketch is
+  kept as before (ESP32 Wemos's Extrudes 7, 12–14 had turned into lists of pieces and its
+  Fillet 2 failed; lamp_base in pibox got its Extrude 12 back).
+- The cut-across rule of last commit also took, where the named curves close the whole by
+  themselves, the rings between a face's holes and the sketch's larger circles round them
+  (POWER SUPPLY S-350-24's bracket, 38.8 % off since new37; the parts count was the only
+  sign). Only the pieces on the whole's outer outline are kept there now.
+
+## pibox nightlight_sphere (dome)
+
+- The screws (Derived 5) stood on their side after Transform 12, so Extrude 9 failed ("face is
+  parallel"): Mate connector 4 is on a sketch point, and Onshape's connector on a point has the
+  Part Studio's axes, not the sketch's. Imported as the origin's frame at the point (only
+  when no other entity or realign sets the axes).
+- The dome was 128.5 % off: Extrude 12's first region is the ring between the 50 mm circle and
+  the 48 mm arcs (plus the face's imprinted edge), every edge of it named; a side vote (an arc
+  in a hole, read the other way) ruled it out before the "whole fit" rule (`region_with_sides`,
+  a region bounded by every named edge and no other wins whatever the sides say) could pick
+  it, and the central disc won on hits. Whole fits now pass the side filter. The dome matches.
+- Left: base 2.3 % off (145 vs 139 faces), Chamfer 1 (a mitre past the face's edge).
+
+## kids cart pedal (42 % off)
+
+- Step by step from Onshape (bodydetails at rollbackBarIndex 8–19): cadrs matched through
+  Extrude 6 but for one face, and Extrude 7 added nothing where Onshape fills a 4 mm gap.
+- Extrude 5's cut tool had two faces on its x = -5 side: the sketch line was in two pieces in
+  the region, split where an imprinted edge touches it. The boolean merges a cut wall with a
+  coplanar face of the target but keeps two faces of one input apart, so one piece stayed a
+  face of its own; Onshape has one face (398.96 mm², Sketch 8's plane is that MERGE). So
+  Sketch 8's imprint lacked the face's top edge and the region Extrude 7 names (bounded by
+  Sketch 8's lines and that edge) never formed.
+- Extruded regions now join consecutive pieces of one curve that carry on from each other
+  (`brep::join_runs`, in `sweep_groups_of`: lines in the same direction, arcs short of a full
+  turn), except where another of the sketch's own curves ends (Onshape's sketch splits an edge
+  there, and sweeps a face of each piece: remote sentry's frame has 89 faces, 81 when joined
+  everywhere) and on a curve the ring runs both ways (a slit, whose pieces the kernel matches:
+  babyproof's lever). The pedal matches; face counts match Onshape's at every step. Test:
+  `flush_cut_wall`.
+- `CADRS_DUMP_BOOLEANS=1` (with `CADRS_DUMP_DIR`) writes every boolean's inputs, not only a
+  failed one's, to replay one in a test.
+- Left: pedal_mount 0.1 % off (28 vs 25 faces).
+- Left: pedal_mount 0.1 % off. Onshape's body after Extrude 8 is Sketch 9's ring (region 5)
+  with the strip between the lines (region 1) and the 0.9 mm² strip between the lower line
+  and the derived part's D-hole flat (region 0); cadrs picks regions 5 and 1. Onshape's
+  first and third picks name the 3.1 mm arc (outside it) and the D-hole's edges; cadrs reads
+  all three of the first picks as region 1.
+
+## Rib (BMW i3 phone mount)
+
+- Onshape's Rib was skipped. cadrs now has a Rib feature (`cadrs_core::rib`): walls along sketch
+  lines and arcs up to the parts, normal or parallel to the sketch plane, made as a slab less
+  the parts, keeping the piece next to the curve (a side that meets nothing gives way to the
+  other). Extend to part runs a line's ends on to the parts (a ray to the nearest face). The
+  toolbar's Rib opens its dialog (`rib_ui`), MCP's `Rib` makes one; #484 had made a normal rib
+  an Extrude, which the Rib now replaces. Tests: core `rib::`, MCP
+  `a_rib_is_a_wall_down_to_the_part`, scenario `rib`.
+- BMW Stalk: both ribs import, and each adds 3 faces after its step, as in Onshape (bodydetails
+  rollback 15–17). The Stalk is still 23 % off: Sweep stalk sweeps the lug's face, which
+  Onshape's Fine fillet lug (step 11) trims to 175.1 mm² and cadrs' fails to fillet ("a mitre
+  whose strip doesn't reach the third edge"), leaving it 241.7 mm². That fillet is next.
+- cadrs counts the sweep's faces as 6 (Onshape 18): each profile edge's four segments share one
+  name, so the solid's faces merge by name. Reporting only.
+- new39 (joining every run of one curve) also matched Pico2 (562/563), cable_mount and
+  staircase_procedural, which new40's rule (not where another sketch curve ends) loses again:
+  Onshape doesn't split there in those. Next to look at.

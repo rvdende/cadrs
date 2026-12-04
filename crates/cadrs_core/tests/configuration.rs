@@ -1092,3 +1092,103 @@ fn a_document_the_fork_saved_opens() {
     rel(vols[0], AREA * 10.0 - HOLE_VOLUME);
     rel(vols[1], AREA * 20.0 - HOLE_VOLUME);
 }
+
+/// #494: a text property can combine others and the configuration's inputs, `{Size}` reading
+/// each configuration's own row, so a configured fastener's Description reads "M8x40-A4" in
+/// the BOM without a column per configuration.
+#[test]
+fn a_property_combines_other_properties_and_configuration_inputs() {
+    use cadrs_core::properties::{
+        self as props, PropertyKey, PropertyOwner, PropertyValue, SetProperties,
+    };
+    let mut d = Doc::sized();
+    let owner = PropertyOwner::Part {
+        element: d.el,
+        part: PLATE_PART,
+    };
+    let set = |d: &mut Doc, k, v: &str| {
+        d.run(&SetProperties {
+            owners: vec![owner],
+            values: vec![(k, PropertyValue::Text(v.into()))],
+            label: "Edit property".into(),
+        })
+    };
+    set(&mut d, PropertyKey::PartNumber, "PL");
+    set(
+        &mut d,
+        PropertyKey::Description,
+        "Plate {size}-{Part number} {Nothing} {{x}}",
+    );
+    let text = |d: &Doc, k| props::text(&d.d, owner, k, None);
+    assert_eq!(
+        text(&d, PropertyKey::Description),
+        "Plate Thin-PL {Nothing} {x}"
+    );
+    // The dialog edits it as typed.
+    assert_eq!(
+        props::typed(&d.d, owner, PropertyKey::Description, None),
+        "Plate {size}-{Part number} {Nothing} {{x}}"
+    );
+    d.pick("Size", d.row("Size", "Thick"));
+    assert_eq!(
+        text(&d, PropertyKey::Description),
+        "Plate Thick-PL {Nothing} {x}"
+    );
+
+    // A Thin instance in an assembly reads Thin whatever the studio shows.
+    let size = d.input("Size").id;
+    let mut values = ConfigValues::default();
+    values.set(size, d.row("Size", "Thin"));
+    let thin = InstanceConfiguration {
+        studio: d.el,
+        values,
+    };
+    let asm = ElementId::new();
+    d.run(&AddElement {
+        id: asm,
+        kind: NewElementKind::Assembly,
+        name: None,
+        after: None,
+    });
+    let mut i = Instance::new(
+        InstanceId::new(),
+        InstanceSource::Part {
+            element: d.el,
+            part: PLATE_PART,
+        },
+        Pose::default(),
+    );
+    i.configuration = Some(thin.clone());
+    d.run(&InsertInstance {
+        element: asm,
+        instance: i,
+    });
+    let copy = PropertyOwner::Part {
+        element: thin.copy_id(),
+        part: PLATE_PART,
+    };
+    assert_eq!(
+        props::text(&d.d, copy, PropertyKey::Description, None),
+        "Plate Thin-PL {Nothing} {x}"
+    );
+
+    // Properties that name each other are left as typed, not read forever.
+    set(&mut d, PropertyKey::PartNumber, "PL-{Vendor}");
+    set(&mut d, PropertyKey::Vendor, "V{Part number}");
+    assert_eq!(text(&d, PropertyKey::PartNumber), "PL-V{Part number}");
+}
+
+/// #494: a Length input reads in the document's units in a property (`{Length}` of 2 in reads
+/// "2" in an inch document, not the "50.8" it is stored as).
+#[test]
+fn a_length_input_reads_in_the_document_s_units() {
+    use cadrs_core::configuration::{ValueKind, input_text};
+    let mut d = Doc::new();
+    d.edit(|c| {
+        c.inputs
+            .push(ConfigInput::value("Length", ValueKind::Length, 50.8))
+    });
+    assert_eq!(input_text(&d.d, d.el, "Length").as_deref(), Some("50.8"));
+    d.d.units.length = cadrs_sketch::units::LengthUnit::Inch;
+    assert_eq!(input_text(&d.d, d.el, "length").as_deref(), Some("2"));
+}

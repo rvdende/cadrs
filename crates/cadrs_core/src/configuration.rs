@@ -1668,6 +1668,56 @@ pub fn copy_of(doc: &Document, element: ElementId) -> Option<(ElementId, ConfigV
         .map(|c| (c.studio, c.values.clone()))
 }
 
+/// The value of configuration input `name` (any case) for `element` as a property shows it
+/// (#494: `{Size}` in a Description): a List's row name, a checked Checkbox's name (nothing unchecked), a Value's
+/// number without its unit, a length in the document's units (`40`, so `M{Size}x{Length}`
+/// reads `M8x40`). A configured copy's
+/// values, else the studio's active ones; `None` without such an input.
+pub fn input_text(doc: &Document, element: ElementId, name: &str) -> Option<String> {
+    let (studio, values) = match copy_of(doc, element) {
+        Some(x) => x,
+        None => {
+            let e = doc.element(element)?;
+            (e.id, e.configuration.active.clone())
+        }
+    };
+    let c = &doc.elements.iter().find(|e| e.id == studio)?.configuration;
+    let k = c
+        .inputs
+        .iter()
+        .position(|i| i.name.eq_ignore_ascii_case(name))?;
+    let input = &c.inputs[k];
+    Some(
+        match (input.resolve_value(values.get(input.id)), &input.kind) {
+            (Resolved::Row(i), InputKind::List { rows, .. }) => rows.get(i)?.name.clone(),
+            // A checked box reads as its name ("{Chamfered}" → "Chamfered"), an unchecked one as
+            // nothing, so a combined value needs no word in any one language.
+            (Resolved::Checked(b), _) => {
+                if b {
+                    input.name.clone()
+                } else {
+                    String::new()
+                }
+            }
+            (Resolved::Number(x), kind) => {
+                // A length in the document's units (2 in reads "2", not "50.8").
+                let x = match kind {
+                    InputKind::Value {
+                        kind: ValueKind::Length,
+                        ..
+                    } => x / doc.units.length.mm(),
+                    _ => x,
+                };
+                let s = format!("{x:.6}");
+                let s = s.trim_end_matches('0').trim_end_matches('.');
+                // (A tiny negative rounds to "-0".)
+                if s == "-0" { "0".into() } else { s.to_string() }
+            }
+            _ => return None,
+        },
+    )
+}
+
 /// How a part's configuration reads (the BOM's Configuration column): a configured copy's
 /// values, a configured studio's active ones ("M5, 20, Hole"); empty for a studio without one.
 pub fn describe_element(doc: &Document, element: ElementId) -> String {
@@ -1973,9 +2023,14 @@ fn rewrite_expressions(features: &mut [Feature], f: &dyn Fn(&str) -> String) {
 
 /// Writes the value of every expression that names `name` in its place (`name` is going
 /// away): fields keep their values as numbers, suppression by it is removed, dimensions keep
-/// their values.
+/// their values. A Variable of that name in the list still defines it for the features below
+/// it, so those keep their expressions (only the ones above it, which it can't reach, are
+/// baked).
 fn bake_name(features: &mut [Feature], name: &str) {
     for feat in features.iter_mut() {
+        if matches!(&feat.kind, FeatureKind::Variable(v) if v.name == name) {
+            break;
+        }
         if feat.suppress_by.as_ref().is_some_and(|r| {
             cadrs_sketch::units::variable_names(&r.expr)
                 .iter()

@@ -554,3 +554,76 @@ fn saved_and_loaded() {
     let back: Document = ron::from_str(&text).unwrap();
     assert!(back.elements[0].configuration.is_empty());
 }
+
+/// Removing an input bakes what read it, except where a Variable of the same name still
+/// defines it: the features below that Variable keep reading it (they would otherwise lose the
+/// link without a word, the extrude's depth frozen as "24 mm").
+#[test]
+fn a_removed_input_leaves_a_variable_of_its_name_its_readers() {
+    let mut t = T::new();
+    let len = ConfigInput::value("len", ValueKind::Length, 12.0);
+    let mut c = t.config().clone();
+    c.inputs.push(len);
+    t.run(&EditConfiguration {
+        element: t.ps,
+        configuration: c,
+        label: "Add input".into(),
+    });
+    t.run(&ConnectParameter {
+        element: t.ps,
+        feature: t.ext,
+        slot: "Depth".into(),
+        expr: "#len * 2".into(),
+    });
+    assert_eq!(t.extrude().depth, 24.0);
+    // A Variable #len at the top of the list (as an older document, or the UI's New variable
+    // while the input was there, can have).
+    t.d.element_mut(t.ps)
+        .unwrap()
+        .features_mut()
+        .unwrap()
+        .insert(
+            0,
+            Feature::new(
+                FeatureId::new(),
+                "#len",
+                FeatureKind::Variable(VariableFeature::length("len", "5 mm")),
+            ),
+        );
+    let mut c = t.config().clone();
+    c.inputs.clear();
+    t.run(&EditConfiguration {
+        element: t.ps,
+        configuration: c,
+        label: "Remove input".into(),
+    });
+    assert_eq!(t.extrude().depth_expr, "#len * 2");
+    assert_eq!(t.extrude().depth, 10.0);
+    assert!(crate::variables::check(&t.el().active_features(), &t.d.units).is_empty());
+
+    // Without the Variable, the input's removal bakes the value it showed.
+    let mut t = T::new();
+    let len = ConfigInput::value("len", ValueKind::Length, 12.0);
+    let mut c = t.config().clone();
+    c.inputs.push(len);
+    t.run(&EditConfiguration {
+        element: t.ps,
+        configuration: c,
+        label: "Add input".into(),
+    });
+    t.run(&ConnectParameter {
+        element: t.ps,
+        feature: t.ext,
+        slot: "Depth".into(),
+        expr: "#len * 2".into(),
+    });
+    let mut c = t.config().clone();
+    c.inputs.clear();
+    t.run(&EditConfiguration {
+        element: t.ps,
+        configuration: c,
+        label: "Remove input".into(),
+    });
+    assert!(!t.extrude().depth_expr.contains('#'));
+    assert_eq!(t.extrude().depth, 24.0);
+}

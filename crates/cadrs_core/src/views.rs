@@ -342,8 +342,64 @@ pub fn threads(parts: &[&Part], features: &[Feature]) -> Vec<ThreadInfo> {
                 minor,
                 length: tl,
                 through: through && tl >= length - 1e-6,
+                external: false,
             });
         }
+    }
+    out.extend(cosmetic_threads(parts, features));
+    out
+}
+
+/// The threads of the cosmetic Thread features of `features` in `parts` (#493): each from the
+/// cylinder its picked edge bounds, which the feature left as it was.
+pub fn cosmetic_threads(parts: &[&Part], features: &[Feature]) -> Vec<ThreadInfo> {
+    cosmetic_thread_cylinders(parts, features)
+        .into_iter()
+        .map(|(_, _, t)| t)
+        .collect()
+}
+
+/// [`cosmetic_threads`] with each one's feature and cylinder: the cylinder's `x` is where the
+/// thread's helix would start if it were modelled (`rebuild/kernel_ops/thread.rs`), which the
+/// view's texture of it follows (`cadrs_app::threads_ui`).
+pub fn cosmetic_thread_cylinders(
+    parts: &[&Part],
+    features: &[Feature],
+) -> Vec<(FeatureId, crate::thread::Cylinder, ThreadInfo)> {
+    use crate::thread::ThreadEnd;
+    let mut out = Vec::new();
+    for f in features {
+        let crate::document::FeatureKind::Thread(x) = &f.kind else {
+            continue;
+        };
+        if !x.cosmetic {
+            continue;
+        }
+        let (Some(r), Some(major), Some(minor)) = (&x.edge, x.major(), x.minor()) else {
+            continue;
+        };
+        let found = parts.iter().find_map(|p| {
+            let (i, _) = p
+                .solid
+                .resolve_edge(&r.edge, |e| Some(e.distance(r.seed)))
+                .ok()?;
+            crate::thread::cylinder(&p.solid, i)
+        });
+        let Some(cyl) = found else { continue };
+        let length = match x.end {
+            ThreadEnd::Blind => x.length.min(cyl.height),
+            ThreadEnd::Full => cyl.height,
+        };
+        let info = ThreadInfo {
+            center: cyl.start,
+            axis: cyl.dir,
+            major,
+            minor,
+            length,
+            through: length >= cyl.height - 1e-6,
+            external: cyl.external,
+        };
+        out.push((f.id, cyl, info));
     }
     out
 }

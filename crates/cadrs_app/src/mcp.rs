@@ -316,6 +316,12 @@ pub(crate) fn run(world: &mut World, call: &Call) -> Result<Value, String> {
             Ok(stats)
         }
         Call::Rebuild(p) => rebuild(world, p),
+        Call::GetVariables(p) => crate::mcp_vars::get_variables(world, p),
+        Call::SetVariable(p) => crate::mcp_vars::set_variable(world, p),
+        Call::DeleteVariable(p) => crate::mcp_vars::delete_variable(world, p),
+        Call::AddVariableStudio(p) => crate::mcp_vars::add_variable_studio(world, p),
+        Call::SetThreadsCosmetic(p) => crate::mcp_vars::set_threads_cosmetic(world, p),
+        Call::ListFeatureTypes(p) => list_feature_types(p),
         Call::AddPartStudio(p) => add_part_studio(world, p),
         Call::AddAssembly(p) => add_assembly(world, p),
         Call::AddSketch(p) => add_sketch(world, p),
@@ -1901,7 +1907,7 @@ fn sketch_regions(g: &Sketch) -> Vec<Value> {
         .collect()
 }
 
-fn add_sketch(world: &mut World, p: &tools::AddSketch) -> Result<Value, String> {
+pub(crate) fn add_sketch(world: &mut World, p: &tools::AddSketch) -> Result<Value, String> {
     let ops = sketch_ops(&p.entities)?;
     let mut d = doc_mut(world)?;
     let element = part_studio(&d, p.part_studio.as_deref())?;
@@ -1982,58 +1988,312 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 }
 
 /// A feature type's defaults, for add_feature.
-fn template(kind: &str) -> Option<FeatureKind> {
-    use cadrs_core::{advanced, applied, draft, pattern, plane, surfacing, transform};
-    Some(
-        match kind.to_ascii_lowercase().replace([' ', '_'], "").as_str() {
-            "extrude" => FeatureKind::Extrude(ExtrudeFeature::default()),
-            "revolve" => FeatureKind::Revolve(Default::default()),
-            "fillet" => FeatureKind::Fillet(applied::FilletFeature::default()),
-            "chamfer" => FeatureKind::Chamfer(applied::ChamferFeature::default()),
-            "hole" => FeatureKind::Hole(applied::HoleFeature::default()),
-            "shell" => FeatureKind::Shell(applied::ShellFeature::default()),
-            "dome" => FeatureKind::Dome(applied::DomeFeature::default()),
-            "wrap" => FeatureKind::Wrap(cadrs_core::wrap::WrapFeature::default()),
-            "sketch3d" | "3dsketch" => {
-                FeatureKind::Sketch3d(cadrs_core::sketch3d::Sketch3dFeature::default())
-            }
-            "plane" => FeatureKind::Plane(plane::PlaneFeature::default()),
-            "sweep" => FeatureKind::Sweep(advanced::SweepFeature::default()),
-            "loft" => FeatureKind::Loft(advanced::LoftFeature::default()),
-            "split" => FeatureKind::Split(advanced::SplitFeature::default()),
-            "pattern" | "linearpattern" => {
-                FeatureKind::Pattern(pattern::PatternFeature::new(pattern::PatternKind::Linear))
-            }
-            "circularpattern" => {
-                FeatureKind::Pattern(pattern::PatternFeature::new(pattern::PatternKind::Circular))
-            }
-            "mirror" => FeatureKind::Mirror(pattern::MirrorFeature::default()),
-            "draft" => FeatureKind::Draft(draft::DraftFeature::default()),
-            "boolean" => FeatureKind::Boolean(Default::default()),
-            "deletepart" => FeatureKind::DeletePart(Default::default()),
-            "transform" => FeatureKind::Transform(transform::TransformFeature::default()),
-            "thicken" => FeatureKind::Thicken(surfacing::ThickenFeature::default()),
-            "helix" => FeatureKind::Helix(surfacing::HelixFeature::default()),
-            "enclose" => FeatureKind::Enclose(surfacing::EncloseFeature::default()),
-            "thread" => FeatureKind::Thread(cadrs_core::thread::ThreadFeature::default()),
-            "gear" => FeatureKind::Gear(cadrs_core::gear::GearFeature::default()),
-            "frame" => FeatureKind::Frame(cadrs_core::frame::FrameFeature::default()),
-            "frametrim" => FeatureKind::FrameTrim(cadrs_core::frame::FrameTrimFeature::default()),
-            "cutlist" => FeatureKind::CutList(cadrs_core::frame::CutListFeature::default()),
-            "deleteface" => {
-                FeatureKind::DirectEdit(cadrs_core::direct_edit::DirectEditFeature::default())
-            }
-            "simplify" => FeatureKind::DirectEdit(cadrs_core::direct_edit::DirectEditFeature {
-                kind: cadrs_core::direct_edit::DirectEditKind::Simplify,
+/// A feature type add_feature takes: its name, the other names it answers to, and its
+/// defaults (None: built from the params by hand, as a Variable's and an Image's are).
+pub(crate) struct FeatureType {
+    pub name: &'static str,
+    pub aliases: &'static [&'static str],
+    pub template: Option<fn() -> FeatureKind>,
+}
+
+const fn ty(
+    name: &'static str,
+    aliases: &'static [&'static str],
+    template: fn() -> FeatureKind,
+) -> FeatureType {
+    FeatureType {
+        name,
+        aliases,
+        template: Some(template),
+    }
+}
+
+/// Every type add_feature takes (sketches are add_sketch's), in the toolbar's order.
+pub(crate) const FEATURE_TYPES: &[FeatureType] = {
+    use cadrs_core::sheetmetal_features::SheetMetalFeature as Sm;
+    use cadrs_core::sheetmetal_tools::SheetMetalTool as Tool;
+    use cadrs_core::{
+        advanced, applied, direct_edit, draft, frame, pattern, plane, sheetmetal_features as smf,
+        sheetmetal_tools as smt, surfacing, transform,
+    };
+    use direct_edit::{DirectEditFeature, DirectEditKind};
+    use pattern::{PatternFeature, PatternKind};
+    &[
+        ty("Extrude", &[], || {
+            FeatureKind::Extrude(ExtrudeFeature::default())
+        }),
+        ty("Revolve", &[], || FeatureKind::Revolve(Default::default())),
+        ty("Sweep", &[], || {
+            FeatureKind::Sweep(advanced::SweepFeature::default())
+        }),
+        ty("Loft", &[], || {
+            FeatureKind::Loft(advanced::LoftFeature::default())
+        }),
+        ty("Thicken", &[], || {
+            FeatureKind::Thicken(surfacing::ThickenFeature::default())
+        }),
+        ty("Enclose", &[], || {
+            FeatureKind::Enclose(surfacing::EncloseFeature::default())
+        }),
+        ty("Sketch3d", &["3dsketch"], || {
+            FeatureKind::Sketch3d(cadrs_core::sketch3d::Sketch3dFeature::default())
+        }),
+        ty("Fillet", &[], || {
+            FeatureKind::Fillet(applied::FilletFeature::default())
+        }),
+        ty("Chamfer", &[], || {
+            FeatureKind::Chamfer(applied::ChamferFeature::default())
+        }),
+        ty("Draft", &[], || {
+            FeatureKind::Draft(draft::DraftFeature::default())
+        }),
+        // A wall along sketch curves (lines and arcs) up to the parts, normal or parallel to
+        // the sketch's plane.
+        ty("Rib", &[], || {
+            FeatureKind::Rib(cadrs_core::rib::RibFeature::default())
+        }),
+        ty("Shell", &[], || {
+            FeatureKind::Shell(applied::ShellFeature::default())
+        }),
+        ty("Dome", &[], || {
+            FeatureKind::Dome(applied::DomeFeature::default())
+        }),
+        ty("Wrap", &[], || {
+            FeatureKind::Wrap(cadrs_core::wrap::WrapFeature::default())
+        }),
+        ty("Hole", &[], || {
+            FeatureKind::Hole(applied::HoleFeature::default())
+        }),
+        ty("Thread", &[], || {
+            FeatureKind::Thread(cadrs_core::thread::ThreadFeature::default())
+        }),
+        ty("Gear", &[], || {
+            FeatureKind::Gear(cadrs_core::gear::GearFeature::default())
+        }),
+        ty("Frame", &[], || {
+            FeatureKind::Frame(frame::FrameFeature::default())
+        }),
+        ty("FrameTrim", &[], || {
+            FeatureKind::FrameTrim(frame::FrameTrimFeature::default())
+        }),
+        ty("CutList", &[], || {
+            FeatureKind::CutList(frame::CutListFeature::default())
+        }),
+        ty("DeleteFace", &[], || {
+            FeatureKind::DirectEdit(DirectEditFeature::default())
+        }),
+        ty("MoveFace", &[], || {
+            FeatureKind::DirectEdit(DirectEditFeature {
+                kind: DirectEditKind::MoveFace,
                 ..Default::default()
-            }),
-            "moveface" => FeatureKind::DirectEdit(cadrs_core::direct_edit::DirectEditFeature {
-                kind: cadrs_core::direct_edit::DirectEditKind::MoveFace,
+            })
+        }),
+        ty("Simplify", &[], || {
+            FeatureKind::DirectEdit(DirectEditFeature {
+                kind: DirectEditKind::Simplify,
                 ..Default::default()
-            }),
-            _ => return None,
+            })
+        }),
+        ty("Pattern", &["LinearPattern"], || {
+            FeatureKind::Pattern(PatternFeature::new(PatternKind::Linear))
+        }),
+        ty("CircularPattern", &[], || {
+            FeatureKind::Pattern(PatternFeature::new(PatternKind::Circular))
+        }),
+        ty("CurvePattern", &[], || {
+            FeatureKind::Pattern(PatternFeature::new(PatternKind::Curve))
+        }),
+        ty("Mirror", &[], || {
+            FeatureKind::Mirror(pattern::MirrorFeature::default())
+        }),
+        ty("Boolean", &[], || FeatureKind::Boolean(Default::default())),
+        ty("Split", &[], || {
+            FeatureKind::Split(advanced::SplitFeature::default())
+        }),
+        ty("Transform", &[], || {
+            FeatureKind::Transform(transform::TransformFeature::default())
+        }),
+        ty("DeletePart", &[], || {
+            FeatureKind::DeletePart(Default::default())
+        }),
+        ty("CompositePart", &["Composite"], || {
+            FeatureKind::Composite(transform::CompositeFeature::default())
+        }),
+        ty("Plane", &[], || {
+            FeatureKind::Plane(plane::PlaneFeature::default())
+        }),
+        ty("MateConnector", &[], || {
+            FeatureKind::MateConnector(cadrs_core::mate::MateConnectorFeature::default())
+        }),
+        ty("Helix", &[], || {
+            FeatureKind::Helix(surfacing::HelixFeature::default())
+        }),
+        ty("ProjectedCurve", &["ProjectCurve"], || {
+            FeatureKind::ProjectCurve(surfacing::ProjectCurveFeature::default())
+        }),
+        ty("FaceBlend", &[], || {
+            FeatureKind::FaceBlend(surfacing::FaceBlendFeature::default())
+        }),
+        ty("Fill", &[], || {
+            FeatureKind::Fill(surfacing::FillFeature::default())
+        }),
+        FeatureType {
+            name: "Variable",
+            aliases: &[],
+            template: None,
         },
-    )
+        FeatureType {
+            name: "Image",
+            aliases: &[],
+            template: None,
+        },
+        ty("Derived", &[], || FeatureKind::Derived(Box::default())),
+        // A Custom feature (#476): a Derived of the Part Studio that defines it (its
+        // configuration inputs are the feature's parameters: `configuration`), merged with
+        // parts of this one (`merge: {op: Union | Subtract | Intersect, targets: [part ids]}`).
+        ty("Custom", &["CustomFeature"], || {
+            FeatureKind::Derived(Box::new(cadrs_core::derived::DerivedFeature {
+                merge: Some(cadrs_core::derived::DerivedMerge::default()),
+                ..Default::default()
+            }))
+        }),
+        ty("SheetMetalModel", &["SheetMetal"], || {
+            FeatureKind::SheetMetalModel(cadrs_core::sheetmetal::SheetMetalModelFeature::default())
+        }),
+        ty("Flange", &[], || {
+            FeatureKind::SheetMetal(Sm::Flange(smf::FlangeFeature::default()))
+        }),
+        ty("Hem", &[], || {
+            FeatureKind::SheetMetal(Sm::Hem(smf::HemFeature::default()))
+        }),
+        ty("MakeJoint", &[], || {
+            FeatureKind::SheetMetal(Sm::MakeJoint(smf::MakeJointFeature::default()))
+        }),
+        ty("Tab", &[], || {
+            FeatureKind::SheetMetalTool(Tool::Tab(smt::TabFeature::default()))
+        }),
+        ty("Bend", &[], || {
+            FeatureKind::SheetMetalTool(Tool::Bend(smt::BendFeature::default()))
+        }),
+        ty("Jog", &[], || {
+            FeatureKind::SheetMetalTool(Tool::Jog(smt::JogFeature::default()))
+        }),
+        ty("Corner", &[], || {
+            FeatureKind::SheetMetalTool(Tool::Corner(smt::CornerFeature::default()))
+        }),
+        ty("BendRelief", &[], || {
+            FeatureKind::SheetMetalTool(Tool::BendRelief(smt::BendReliefFeature::default()))
+        }),
+        ty("CornerBreak", &[], || {
+            FeatureKind::SheetMetalTool(Tool::CornerBreak(smt::CornerBreakFeature::default()))
+        }),
+        ty("ModifyJoint", &[], || {
+            FeatureKind::ModifyJoint(cadrs_core::sheetmetal_joint::ModifyJointFeature::default())
+        }),
+        ty("SheetMetalLoft", &[], || {
+            FeatureKind::SheetMetalLoft(
+                cadrs_core::sheetmetal_loft::SheetMetalLoftFeature::default(),
+            )
+        }),
+        ty("Form", &[], || {
+            FeatureKind::Form(cadrs_core::sheetmetal_form::FormFeature::default())
+        }),
+        ty("TagForm", &["Tag"], || {
+            FeatureKind::TagForm(cadrs_core::sheetmetal_form::TagFormFeature::default())
+        }),
+        ty("FlatExtrude", &[], || {
+            FeatureKind::FlatExtrude(cadrs_core::sheetmetal_flat::FlatExtrudeFeature::default())
+        }),
+        ty(
+            "FinishSheetMetal",
+            &["Finish", "FinishSheetMetalModel"],
+            || FeatureKind::SheetMetalTool(Tool::Finish(smt::FinishFeature::default())),
+        ),
+    ]
+};
+
+/// A type's fields with their defaults, as add_feature's `params` take them (under the enum
+/// tags, see [`innermost`]). Variable and Image are built from their params by hand, so theirs
+/// are written out here.
+fn type_defaults(t: &FeatureType) -> Value {
+    match (t.name, t.template) {
+        ("Variable", _) => json!({
+            "name": "", "expr": "0 mm", "var_type": "Length", "description": "",
+        }),
+        ("Image", _) => json!({
+            "file": "", "plane": "Top", "plane_feature": null, "center": [0.0, 0.0],
+            "width": null, "height": null, "dpi": null, "rotation": 0.0,
+        }),
+        (_, Some(make)) => {
+            let mut v = serde_json::to_value(make()).unwrap_or(Value::Null);
+            match v.as_object_mut().and_then(|o| o.values_mut().next()) {
+                Some(inner) => innermost(inner).clone(),
+                None => Value::Null,
+            }
+        }
+        (_, None) => Value::Null,
+    }
+}
+
+/// list_feature_types: every type's names and fields, or one type's defaults.
+fn list_feature_types(p: &tools::ListFeatureTypes) -> Result<Value, String> {
+    if let Some(name) = &p.kind {
+        let t = feature_type(name).ok_or_else(|| unknown_type(name))?;
+        return Ok(json!({
+            "type": t.name,
+            "aliases": t.aliases,
+            "defaults": type_defaults(t),
+        }));
+    }
+    let types: Vec<Value> = FEATURE_TYPES
+        .iter()
+        .map(|t| {
+            let fields: Vec<String> = match type_defaults(t) {
+                Value::Object(o) => o.keys().cloned().collect(),
+                _ => Vec::new(),
+            };
+            json!({ "type": t.name, "aliases": t.aliases, "fields": fields })
+        })
+        .collect();
+    Ok(json!({
+        "types": types,
+        "note": "list_feature_types {\"type\": name} gives a type's defaults; sketches are add_sketch's",
+    }))
+}
+
+/// A type name as add_feature compares it: any case, without spaces, `_` or `-`.
+fn type_key(name: &str) -> String {
+    name.to_ascii_lowercase().replace([' ', '_', '-'], "")
+}
+
+/// The feature type named `name` (or one of its other names).
+pub(crate) fn feature_type(name: &str) -> Option<&'static FeatureType> {
+    let k = type_key(name);
+    FEATURE_TYPES
+        .iter()
+        .find(|t| type_key(t.name) == k || t.aliases.iter().any(|a| type_key(a) == k))
+}
+
+/// The defaults of the type named `kind`.
+#[cfg(test)]
+fn template(kind: &str) -> Option<FeatureKind> {
+    feature_type(kind)?.template.map(|t| t())
+}
+
+/// Why add_feature can't make `kind`: a sketch (add_sketch's), or an unknown name (with the
+/// list of the ones it takes).
+fn unknown_type(kind: &str) -> String {
+    match type_key(kind).as_str() {
+        "sketch" => "use add_sketch for sketches".into(),
+        _ => format!(
+            "unknown feature type {kind:?}; the types are {}",
+            FEATURE_TYPES
+                .iter()
+                .map(|t| t.name)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
 }
 
 /// `patch` merged into `base`: objects key by key, anything else replaced.
@@ -2048,14 +2308,37 @@ fn merge(base: &mut Value, patch: &Value) {
     }
 }
 
-/// `kind` with the JSON fields of `patch` merged over its own.
-fn patched(kind: &FeatureKind, patch: &Value) -> Result<FeatureKind, String> {
-    let mut v = serde_json::to_value(kind).map_err(|e| e.to_string())?;
-    if !patch.is_null() {
+/// The fields of a feature's JSON under its enum tags: a sheet metal Flange is
+/// {"Flange": {fields}} inside its FeatureKind's tag. A tag is a one-key object whose key starts
+/// with a capital (fields are snake_case).
+fn innermost(v: &mut Value) -> &mut Value {
+    let is_tag = |v: &Value| {
+        v.as_object().is_some_and(|o| {
+            o.len() == 1
+                && o.iter()
+                    .all(|(k, x)| k.starts_with(|c: char| c.is_ascii_uppercase()) && x.is_object())
+        })
+    };
+    if is_tag(v) {
         let inner = v
             .as_object_mut()
             .and_then(|o| o.values_mut().next())
-            .ok_or("this feature has no fields to set")?;
+            .expect("a tag has one value");
+        innermost(inner)
+    } else {
+        v
+    }
+}
+
+/// `kind` with the JSON fields of `patch` merged over its own (its innermost ones).
+fn patched(kind: &FeatureKind, patch: &Value) -> Result<FeatureKind, String> {
+    let mut v = serde_json::to_value(kind).map_err(|e| e.to_string())?;
+    if !patch.is_null() {
+        let inner = innermost(
+            v.as_object_mut()
+                .and_then(|o| o.values_mut().next())
+                .ok_or("this feature has no fields to set")?,
+        );
         merge(inner, patch);
     }
     serde_json::from_value(v).map_err(|e| format!("bad params: {e}"))
@@ -2183,17 +2466,49 @@ fn expand_regions(d: &ActiveDocument, element: ElementId, patch: &Value) -> Resu
     Ok(patch)
 }
 
-fn add_feature(world: &mut World, p: &tools::AddFeature) -> Result<Value, String> {
-    let base = template(&p.kind).ok_or_else(|| format!("unknown feature type {:?}", p.kind))?;
+pub(crate) fn add_feature(world: &mut World, p: &tools::AddFeature) -> Result<Value, String> {
     let element = part_studio(doc(world)?, p.part_studio.as_deref())?;
-    let params = expand_regions(doc(world)?, element, &p.params)?;
-    let kind = patched(&base, &params)?;
+    let ty = feature_type(&p.kind).ok_or_else(|| unknown_type(&p.kind))?;
+    let kind = match (ty.name, ty.template) {
+        ("Variable", _) => variable_feature(doc(world)?, element, &p.params)?,
+        ("Image", _) => image_feature(doc(world)?, element, &p.params)?,
+        (_, Some(template)) => {
+            let params = expand_regions(doc(world)?, element, &p.params)?;
+            patched(&template(), &params)?
+        }
+        (name, None) => return Err(format!("{name} has no template")),
+    };
     if matches!(kind, FeatureKind::Sketch(_)) {
         return Err("use add_sketch for sketches".into());
     }
+    // Curves picked one by one (a thin wall's) extrude from their sketches.
+    let mut kind = kind;
+    if let FeatureKind::Extrude(x) = &mut kind {
+        for (sketch, _) in &x.curves {
+            if !x.sketches.contains(sketch) {
+                x.sketches.push(*sketch);
+            }
+        }
+    }
+    // Where it goes: above `before`, or at the rollback bar.
+    let to = match &p.before {
+        Some(name) => Some(
+            doc(world)?
+                .doc
+                .element(element)
+                .ok_or("the Part Studio is gone")?
+                .features()
+                .iter()
+                .position(|f| &f.name == name)
+                .ok_or_else(|| format!("no feature named {name:?}"))?,
+        ),
+        None => None,
+    };
     let mut d = doc_mut(world)?;
+    let mark = d.history.undo_len();
     let feature = FeatureId::new();
     let base_name = cadrs_core::feature_list::type_label(&kind).to_string();
+    let label = format!("Insert {}", base_name.to_lowercase());
     d.execute(&cadrs_core::commands::AddFeature {
         element,
         feature,
@@ -2201,10 +2516,158 @@ fn add_feature(world: &mut World, p: &tools::AddFeature) -> Result<Value, String
         kind,
     })
     .map_err(|e| e.to_string())?;
+    if let Some(to) = to {
+        let moved = d.execute(&cadrs_core::commands::MoveFeature {
+            element,
+            feature,
+            to,
+            label: label.clone(),
+        });
+        if let Err(e) = moved {
+            d.discard_element_since(mark, element);
+            return Err(e.to_string());
+        }
+        d.squash_element_since(mark, element, label);
+    }
     outcome(world, element, feature)
 }
 
-fn edit_feature(world: &mut World, p: &tools::EditFeature) -> Result<Value, String> {
+/// A Variable from add_feature's params: {"name", "expr" (or "value", a number in the type's
+/// unit), "var_type": "Length" | "Angle" | "Number" | "Any", "description"}.
+fn variable_feature(
+    d: &ActiveDocument,
+    element: ElementId,
+    params: &Value,
+) -> Result<FeatureKind, String> {
+    use cadrs_core::variables::{VariableFeature, VariableType};
+    let p = params
+        .as_object()
+        .ok_or("params: give the variable's name and expr")?;
+    let name = p
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim_start_matches('#');
+    let var_type: VariableType = match p.get("var_type").or_else(|| p.get("type")) {
+        Some(t) => serde_json::from_value(t.clone()).map_err(|e| format!("var_type: {e}"))?,
+        None => VariableType::Length,
+    };
+    let expr = match (p.get("expr"), p.get("value")) {
+        (Some(Value::String(e)), _) => e.clone(),
+        (Some(Value::Number(n)), _) | (None, Some(Value::Number(n))) => {
+            let n = n.as_f64().unwrap_or_default();
+            match var_type {
+                VariableType::Length => format!("{n} mm"),
+                VariableType::Angle => format!("{n} deg"),
+                _ => n.to_string(),
+            }
+        }
+        (None, Some(Value::String(e))) => e.clone(),
+        _ => return Err("give the variable's expr (\"10 mm\", \"#width / 2\") or value".into()),
+    };
+    let mut v = VariableFeature::typed(var_type, name, &expr);
+    if let Some(desc) = p.get("description").and_then(Value::as_str) {
+        v.description = desc.to_string();
+    }
+    if let Some(problem) = v.problem() {
+        return Err(problem.into());
+    }
+    let e = d.doc.element(element).ok_or("the Part Studio is gone")?;
+    let named =
+        |f: &cadrs_core::Feature| matches!(&f.kind, FeatureKind::Variable(o) if o.name == v.name);
+    // A configuration's inputs are Variables ahead of the list; a Variable Studio's may be
+    // shadowed by one of the tab's own, so they don't count.
+    if e.studio_features()
+        .iter()
+        .any(|f| f.name.starts_with(cadrs_core::configuration::INPUT_FEATURE) && named(f))
+    {
+        return Err(format!(
+            "#{} is a configuration input: give this Variable another name",
+            v.name
+        ));
+    }
+    if e.features().iter().any(named) {
+        return Err(format!(
+            "#{} is already a variable of this Part Studio",
+            v.name
+        ));
+    }
+    Ok(FeatureKind::Variable(v))
+}
+
+/// An Image from add_feature's params: {"file": a PNG, JPEG or GIF path, "plane": "Top" |
+/// "Front" | "Right" or "plane_feature": a Plane feature's name, "center": [u, v] mm, its size
+/// as "width" and/or "height" mm (one keeps the picture's aspect) or "dpi" (a scan's: its pixels
+/// at that resolution), "rotation": degrees counter-clockwise}.
+fn image_feature(
+    d: &ActiveDocument,
+    element: ElementId,
+    params: &Value,
+) -> Result<FeatureKind, String> {
+    let p = params.as_object().ok_or("params: give the image's file")?;
+    let path = std::path::Path::new(
+        p.get("file")
+            .and_then(Value::as_str)
+            .ok_or("give the image's file (a path)")?,
+    );
+    let bytes = cadrs_fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("image")
+        .to_string();
+    let plane = match (p.get("plane"), p.get("plane_feature")) {
+        (Some(pl), None) => {
+            let pl: tools::Plane =
+                serde_json::from_value(pl.clone()).map_err(|e| format!("plane: {e}"))?;
+            plane_ref(pl)
+        }
+        (None, Some(name)) => {
+            let name = name.as_str().ok_or("plane_feature: a feature's name")?;
+            let features = d
+                .doc
+                .element(element)
+                .ok_or("the Part Studio is gone")?
+                .part_features()
+                .to_vec();
+            let f = features
+                .iter()
+                .find(|f| f.name == name)
+                .ok_or_else(|| format!("no feature named {name:?}"))?;
+            cadrs_core::parts::plane_feature_ref(&features, f.id)
+                .ok_or_else(|| format!("{name:?} is not a Plane feature"))?
+        }
+        (None, None) => PlaneRef::Top,
+        _ => return Err("give plane or plane_feature, not both".into()),
+    };
+    let num = |k: &str| p.get(k).and_then(Value::as_f64);
+    let center = match p.get("center").and_then(Value::as_array) {
+        Some(c) if c.len() == 2 => [c[0].as_f64().unwrap_or(0.0), c[1].as_f64().unwrap_or(0.0)],
+        Some(_) => return Err("center: [u, v] in mm".into()),
+        None => [0.0, 0.0],
+    };
+    let mut x =
+        cadrs_core::picture::ImageFeature::from_file(&file_name, bytes.clone(), plane, center)?;
+    let aspect = x.height / x.width;
+    match (num("width"), num("height"), num("dpi")) {
+        (Some(w), Some(h), _) => (x.width, x.height) = (w, h),
+        (Some(w), None, _) => (x.width, x.height) = (w, w * aspect),
+        (None, Some(h), _) => (x.width, x.height) = (h / aspect, h),
+        (None, None, Some(dpi)) if dpi > 0.0 => {
+            let (pw, ph) = cadrs_core::picture::pixel_size(&bytes, x.format)?;
+            (x.width, x.height) = (pw as f64 * 25.4 / dpi, ph as f64 * 25.4 / dpi);
+        }
+        (None, None, Some(_)) => return Err("dpi must be above 0".into()),
+        (None, None, None) => {}
+    }
+    if !(x.width > 0.0 && x.height > 0.0) {
+        return Err("width and height must be above 0".into());
+    }
+    x.rotation = num("rotation").unwrap_or(0.0);
+    Ok(FeatureKind::Image(x))
+}
+
+pub(crate) fn edit_feature(world: &mut World, p: &tools::EditFeature) -> Result<Value, String> {
     let mut d = doc_mut(world)?;
     let element = part_studio(&d, p.part_studio.as_deref())?;
     let f = feature_named(&d, element, &p.name)?;
@@ -3118,7 +3581,7 @@ fn export_file(world: &mut World, p: &tools::ExportFile) -> Result<Value, String
     Ok(json!({ "path": p.path, "bytes": file.bytes.len(), "parts": parts }))
 }
 
-fn extrude(world: &mut World, p: &tools::Extrude) -> Result<Value, String> {
+pub(crate) fn extrude(world: &mut World, p: &tools::Extrude) -> Result<Value, String> {
     if p.depth.is_nan() || p.depth <= 0.0 {
         return Err("the depth must be positive (use flip to extrude the other way)".into());
     }
@@ -4326,6 +4789,295 @@ mod tests {
         for ex in &examples {
             if let Err(e) = sketch_op_from_json(ex) {
                 panic!("{ex} does not parse: {e}");
+            }
+        }
+    }
+
+    /// add_feature makes a Variable (listed as #name) above the feature `before` names, which a
+    /// feature's expression then follows, and an Image a scan's size at its dpi; an unknown
+    /// type's error lists the types.
+    #[test]
+    fn add_feature_makes_variables_and_images() {
+        let mut world = World::new();
+        world.insert_resource(ActiveDocument::new(Document::new("Doc")));
+        world.insert_resource(crate::WorkspaceUnits::default());
+        fn p<T: serde::de::DeserializeOwned>(v: Value) -> T {
+            serde_json::from_value(v).unwrap()
+        }
+        fn volume(world: &World) -> f64 {
+            let d = &world.resource::<ActiveDocument>().doc;
+            cadrs_core::rebuild::build(&d.elements[0].active_features())
+                .parts
+                .iter()
+                .map(|q| q.mass.as_ref().unwrap().volume)
+                .sum()
+        }
+        let sketch = add_sketch(
+            &mut world,
+            &p(json!({ "plane": "Top", "entities": [
+            { "type": "rectangle", "x0": 0, "y0": 0, "x1": 10, "y1": 10 },
+        ] })),
+        )
+        .unwrap();
+        super::extrude(
+            &mut world,
+            &p(json!({ "sketch": sketch["sketch"], "depth": 5 })),
+        )
+        .unwrap();
+        add_feature(
+            &mut world,
+            &p(json!({ "type": "Variable", "before": "Sketch 1",
+                "params": { "name": "height", "expr": "12 mm", "description": "tall" } })),
+        )
+        .unwrap();
+        let features = studio_features(&world, None).unwrap();
+        assert_eq!(features[0].name, "#height");
+        let FeatureKind::Variable(v) = &features[0].kind else {
+            panic!("a Variable first");
+        };
+        assert_eq!((v.value, v.description.as_str()), (12.0, "tall"));
+        // One undo step takes it away again, wherever it went.
+        let undo = world.resource::<ActiveDocument>().history.undo_len();
+        assert!(undo > 0);
+        edit_feature(
+            &mut world,
+            &p(json!({ "name": "Extrude 1", "params": { "depth_expr": "#height + 1 mm" } })),
+        )
+        .unwrap();
+        assert!((volume(&world) - 1300.0).abs() < 1e-6, "{}", volume(&world));
+        // A number is taken in the type's unit; a name in use, or a bad one, is refused.
+        add_feature(
+            &mut world,
+            &p(json!({ "type": "variable", "params": { "name": "turn", "var_type": "Angle", "value": 30 } })),
+        )
+        .unwrap();
+        let features = studio_features(&world, None).unwrap();
+        let FeatureKind::Variable(v) = &features.last().unwrap().kind else {
+            panic!("a Variable last");
+        };
+        assert_eq!(v.expr, "30 deg");
+        for bad in [
+            json!({ "name": "height", "expr": "1 mm" }),
+            json!({ "name": "1x", "expr": "1 mm" }),
+        ] {
+            assert!(
+                add_feature(&mut world, &p(json!({ "type": "Variable", "params": bad }))).is_err()
+            );
+        }
+        assert!(
+            add_feature(&mut world, &p(json!({ "type": "Variable", "before": "Nope", "params": { "name": "w", "expr": "1 mm" } })))
+                .unwrap_err()
+                .contains("Nope")
+        );
+
+        // A 60 × 30 px picture at 300 dpi is 5.08 × 2.54 mm.
+        let dir = std::env::temp_dir().join(format!("cadrs-mcp-image-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("scan.png");
+        image::RgbaImage::from_pixel(60, 30, image::Rgba([200, 30, 30, 255]))
+            .save(&file)
+            .unwrap();
+        add_feature(
+            &mut world,
+            &p(json!({ "type": "Image", "params": {
+                "file": file, "plane": "Front", "center": [1, 2], "dpi": 300, "rotation": 5,
+            } })),
+        )
+        .unwrap();
+        let features = studio_features(&world, None).unwrap();
+        let FeatureKind::Image(x) = &features.last().unwrap().kind else {
+            panic!("an Image last");
+        };
+        assert!((x.width - 5.08).abs() < 1e-9 && (x.height - 2.54).abs() < 1e-9);
+        assert_eq!(
+            (x.plane, x.center, x.rotation),
+            (PlaneRef::Front, [1.0, 2.0], 5.0)
+        );
+        // A width alone keeps the aspect.
+        add_feature(
+            &mut world,
+            &p(json!({ "type": "image", "params": { "file": file, "width": 40 } })),
+        )
+        .unwrap();
+        let features = studio_features(&world, None).unwrap();
+        let FeatureKind::Image(x) = &features.last().unwrap().kind else {
+            panic!("an Image last");
+        };
+        assert_eq!((x.width, x.height, x.plane), (40.0, 20.0, PlaneRef::Top));
+        std::fs::remove_dir_all(&dir).ok();
+
+        let e = add_feature(&mut world, &p(json!({ "type": "Ribbon" }))).unwrap_err();
+        assert!(e.contains("Variable") && e.contains("Image"), "{e}");
+    }
+
+    /// Every type in the table answers to its name in any spelling, builds its defaults and
+    /// takes an empty patch; the names don't collide; a nested type (a sheet metal Flange)
+    /// takes its fields at the top of `params`, in add_feature and edit_feature alike.
+    #[test]
+    fn every_feature_type_builds_and_takes_its_fields() {
+        let mut seen = std::collections::HashSet::new();
+        for t in FEATURE_TYPES {
+            for n in std::iter::once(t.name).chain(t.aliases.iter().copied()) {
+                assert!(seen.insert(type_key(n)), "{n} twice");
+                assert_eq!(feature_type(&n.to_ascii_uppercase()).unwrap().name, t.name);
+            }
+            if let Some(make) = t.template {
+                let kind = make();
+                assert_eq!(patched(&kind, &Value::Null).unwrap(), kind, "{}", t.name);
+                assert_eq!(patched(&kind, &json!({})).unwrap(), kind, "{}", t.name);
+            }
+        }
+        assert_eq!(
+            feature_type("sheet_metal_model").unwrap().name,
+            "SheetMetalModel"
+        );
+        assert_eq!(feature_type("bend-relief").unwrap().name, "BendRelief");
+
+        let mut world = World::new();
+        world.insert_resource(ActiveDocument::new(Document::new("Doc")));
+        world.insert_resource(crate::WorkspaceUnits::default());
+        fn p<T: serde::de::DeserializeOwned>(v: Value) -> T {
+            serde_json::from_value(v).unwrap()
+        }
+        fn flange(world: &World) -> (f64, f64) {
+            let features = studio_features(world, None).unwrap();
+            match &features.last().unwrap().kind {
+                FeatureKind::SheetMetal(
+                    cadrs_core::sheetmetal_features::SheetMetalFeature::Flange(f),
+                ) => (f.distance, f.angle),
+                k => panic!("a Flange last, not {k:?}"),
+            }
+        }
+        let out = add_feature(
+            &mut world,
+            &p(json!({ "type": "flange", "params": { "distance": 12.5, "angle": 60 } })),
+        )
+        .unwrap();
+        assert_eq!(out["feature"], "Flange 1");
+        assert_eq!(flange(&world), (12.5, 60.0));
+        edit_feature(
+            &mut world,
+            &p(json!({ "name": "Flange 1", "params": { "angle": 75 } })),
+        )
+        .unwrap();
+        assert_eq!(flange(&world), (12.5, 75.0));
+        for t in [
+            "MateConnector",
+            "CompositePart",
+            "SheetMetalModel",
+            "Bend",
+            "Derived",
+        ] {
+            add_feature(&mut world, &p(json!({ "type": t }))).unwrap();
+        }
+
+        assert!(add_feature(&mut world, &p(json!({ "type": "Custom" }))).is_ok());
+        assert!(add_feature(&mut world, &p(json!({ "type": "CustomFeature" }))).is_ok());
+        let e = add_feature(&mut world, &p(json!({ "type": "Nope" }))).unwrap_err();
+        assert!(
+            e.contains("SheetMetalModel") && e.contains("MateConnector"),
+            "{e}"
+        );
+    }
+
+    /// A Rib: a wall along an open sketch line on a plane above a plate, its thickness split
+    /// across the line, run down to the plate and joined to it.
+    #[test]
+    fn a_rib_is_a_wall_down_to_the_part() {
+        let mut world = World::new();
+        world.insert_resource(ActiveDocument::new(Document::new("Doc")));
+        world.insert_resource(crate::WorkspaceUnits::default());
+        fn p<T: serde::de::DeserializeOwned>(v: Value) -> T {
+            serde_json::from_value(v).unwrap()
+        }
+        fn parts(world: &World) -> Vec<f64> {
+            let d = &world.resource::<ActiveDocument>().doc;
+            cadrs_core::rebuild::build(&d.elements[0].active_features())
+                .parts
+                .iter()
+                .map(|q| q.mass.as_ref().unwrap().volume)
+                .collect()
+        }
+        // A 40 × 40 × 5 plate.
+        let plate = add_sketch(
+            &mut world,
+            &p(json!({ "plane": "Top", "entities": [
+                { "type": "rectangle", "x0": -20, "y0": -20, "x1": 20, "y1": 20 },
+            ] })),
+        )
+        .unwrap();
+        super::extrude(
+            &mut world,
+            &p(json!({ "sketch": plate["sketch"], "depth": 5 })),
+        )
+        .unwrap();
+        add_feature(
+            &mut world,
+            &p(json!({ "type": "Plane", "params": {
+                "entities": [{ "Plane": "Top" }], "offset": 20, "offset_expr": "20 mm",
+            } })),
+        )
+        .unwrap();
+        // A 30 mm line 20 mm above the plate.
+        let line = add_sketch(
+            &mut world,
+            &p(json!({ "plane_feature": "Plane 1", "entities": [
+                { "type": "line", "x0": -15, "y0": 0, "x1": 15, "y1": 0 },
+            ] })),
+        )
+        .unwrap();
+        let curve = &line["curves"][0]["id"];
+        let out = add_feature(
+            &mut world,
+            &p(json!({ "type": "rib", "params": {
+                "curves": [[line["id"], curve]], "flip": true,
+                "thickness": 3.0, "thickness_expr": "3 mm",
+            } })),
+        )
+        .unwrap();
+        assert_eq!(out["feature"], "Rib 1");
+        assert!(out.get("error").is_none(), "{out}");
+        // One part: the plate (8000) and a 30 × 3 wall from z 20 down to the plate's top at 5.
+        let v = parts(&world);
+        assert_eq!(v.len(), 1, "{v:?}");
+        assert!((v[0] - (8000.0 + 30.0 * 3.0 * 15.0)).abs() < 1e-3, "{v:?}");
+    }
+
+    /// list_feature_types names every type add_feature takes, with fields; one type's defaults
+    /// are the JSON add_feature merges `params` over (a Flange's under its two tags); an
+    /// unknown name is refused with the list.
+    #[test]
+    fn list_feature_types_matches_add_feature() {
+        let all = list_feature_types(&tools::ListFeatureTypes { kind: None }).unwrap();
+        let types = all["types"].as_array().unwrap();
+        assert_eq!(types.len(), FEATURE_TYPES.len());
+        for t in types {
+            let name = t["type"].as_str().unwrap();
+            assert!(feature_type(name).is_some(), "{name}");
+            assert!(
+                !t["fields"].as_array().unwrap().is_empty() || name == "DeletePart",
+                "{name} has no fields"
+            );
+        }
+        let one = |name: &str| {
+            list_feature_types(&tools::ListFeatureTypes {
+                kind: Some(name.into()),
+            })
+        };
+        let flange = one("flange").unwrap();
+        assert_eq!(flange["type"], "Flange");
+        assert!(flange["defaults"]["distance"].is_number(), "{flange}");
+        let extrude = one("Extrude").unwrap();
+        assert_eq!(extrude["defaults"]["depth"], 25.0);
+        let var = one("variable").unwrap();
+        assert_eq!(var["defaults"]["var_type"], "Length");
+        assert_eq!(one("LinearPattern").unwrap()["type"], "Pattern");
+        assert!(one("Nope").unwrap_err().contains("Extrude"));
+        // The defaults, given back as params, make the same feature.
+        for t in FEATURE_TYPES {
+            if let Some(make) = t.template {
+                let d = type_defaults(t);
+                assert_eq!(patched(&make(), &d).unwrap(), make(), "{}", t.name);
             }
         }
     }

@@ -7,6 +7,8 @@
 use cadrs_core::document::Feature;
 
 fn main() {
+    // As the importer rebuilds: by Onshape's rules.
+    cadrs_kernel::native::tol::use_rules(cadrs_kernel::native::tol::KernelRules::Onshape);
     let mut args = std::env::args().skip(1);
     let path = args.next().expect("a dumped feature list");
     let first: usize = args.next().and_then(|s| s.parse().ok()).unwrap_or(1);
@@ -45,8 +47,10 @@ fn main() {
         if std::env::var_os("CADRS_DUMP_PARTS").is_some() {
             for p in &b.parts {
                 eprintln!(
-                    "      part {:.1} mm³ {:?}",
+                    "      part {:.1} mm³ {:.1} mm² {} faces {:?}",
                     p.mass.as_ref().map_or(0.0, |m| m.volume),
+                    p.mass.as_ref().map_or(0.0, |m| m.surface_area),
+                    p.solid.faces.len(),
                     p.solid.bounds()
                 );
             }

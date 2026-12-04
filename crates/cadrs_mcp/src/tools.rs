@@ -18,6 +18,59 @@ pub struct OpenDocument {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct GetVariables {
+    /// The tab's name (a Part Studio or a Variable Studio); omitted: the active tab.
+    #[serde(default)]
+    pub tab: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SetVariable {
+    /// The variable's name, with or without its `#`.
+    pub name: String,
+    /// Its new value: an expression ("40 mm", "#width / 2") or a number in its type's unit;
+    /// omitted: as it is.
+    #[serde(default)]
+    pub expr: Option<serde_json::Value>,
+    /// "Length", "Angle", "Number" or "Any"; omitted: as it is (a new row: Length).
+    #[serde(default)]
+    pub var_type: Option<String>,
+    /// Its description; omitted: as it is.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// The tab's name (a Part Studio or a Variable Studio); omitted: the active tab.
+    #[serde(default)]
+    pub tab: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SetThreadsCosmetic {
+    /// true: every Thread feature cosmetic (the part left plain, the thread drawn on it as a
+    /// texture at its pitch); false: every one modelled (its groove cut).
+    pub cosmetic: bool,
+    /// The Part Studio's name; omitted: the active tab.
+    #[serde(default)]
+    pub tab: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DeleteVariable {
+    /// The variable's name, with or without its `#`.
+    pub name: String,
+    /// The tab's name (a Part Studio or a Variable Studio); omitted: the active tab.
+    #[serde(default)]
+    pub tab: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ListFeatureTypes {
+    /// One type's name (any case): its fields with their defaults, as add_feature's `params`
+    /// take them. Omitted: every type with its other names and its fields' names.
+    #[serde(default, rename = "type")]
+    pub kind: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct AddPartStudio {
     /// The tab's name; omitted: the next default ("Part Studio 2").
     #[serde(default)]
@@ -327,7 +380,17 @@ pub struct AddFeature {
     /// "transform_type": "ScaleXyz", "scale_xyz": [sx, sy, sz] scales along the axes. A Wrap
     /// ({"kind": "Emboss"|"Deboss"|"Scribe", "sketches": [sketch id] or "regions", "face": a
     /// cylindrical or flat face ref, "depth": mm, "depth_expr"}) wraps a sketch (on a plane
-    /// parallel to the face, or to the cylinder's axis) onto the face.
+    /// parallel to the face, or to the cylinder's axis) onto the face. A Variable ({"name":
+    /// "width", "expr": "40 mm" or "#other / 2" (or "value": a number), "var_type": "Length" |
+    /// "Angle" | "Number" | "Any", "description"}) is listed as "#width" and used in any field's
+    /// expression as #width; it must be above the features that use it (`before`). An Image
+    /// ({"file": a PNG, JPEG or GIF path, "plane": "Top" | "Front" | "Right" or
+    /// "plane_feature": a Plane feature's name, "center": [u, v] mm, "width" and/or "height"
+    /// mm (one alone keeps the aspect) or "dpi" (a scan at that resolution comes out its real
+    /// size), "rotation": degrees counter-clockwise}) is a picture on a plane, to trace or check
+    /// a model against. Also: Enclose, Thread, Gear, Frame, FrameTrim, CutList,
+    /// CircularPattern (Pattern is linear). list_feature_types lists every type with its fields
+    /// and their defaults; an unknown type's error lists the names.
     #[serde(rename = "type")]
     pub kind: String,
     /// The feature's fields as JSON, merged over the type's defaults (so only the fields that
@@ -343,6 +406,10 @@ pub struct AddFeature {
     /// The Part Studio tab's name; omitted: the active tab.
     #[serde(default)]
     pub part_studio: Option<String>,
+    /// Insert it just above this feature (by name), as dragging it there in the feature list
+    /// does; omitted: at the rollback bar (the end of the list). One undo step either way.
+    #[serde(default)]
+    pub before: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

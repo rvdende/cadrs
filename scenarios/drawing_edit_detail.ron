@@ -1,0 +1,72 @@
+// #489: a detail view's circle edited after the view was placed. On the Ex1 drawing of the
+// Universal Joint Flange stand-in (`Custom("ujoint-drawing")`: ANSI A, 1:2; Top's model origin
+// at sheet (66, 170.8) mm, so a model millimetre is half a sheet one; a counterbored hole's
+// centre at sheet (79.09, 191.64), model about (26, 41.9)). Sheet points are `world(x, y)` in
+// sheet mm; clicks land on whole pixels, so sizes are checked to a pixel or two. Detail A is drawn round the hole (8 sheet mm, 16 model mm, across) and placed;
+// selected, its circle on Top shows grips: the rim's (at −45°) is dragged out to 10 sheet mm,
+// then the centre's 2 sheet mm to the right; each is one undo step.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Custom("ujoint-drawing"),
+        Key("F"),
+        // Make room: delete Right and Isometric.
+        RightClick(world(179, 77)),
+        WaitFor("view-menu-delete"),
+        Click(ui("view-menu-delete")),
+        RightClick(world(236, 160)),
+        WaitFor("view-menu-delete"),
+        Click(ui("view-menu-delete")),
+        ExpectValue("drawing-views", 2),
+        // Detail A of the hole.
+        Click(ui("drawing-detail-view")),
+        ClickWorld(79.09, 191.64),
+        MoveWorld(86.5, 194),
+        Wait(5),
+        ClickWorld(87.09, 191.64),
+        MoveWorld(236, 168),
+        Wait(40),
+        ClickWorld(236, 168),
+        Key("Escape"),
+        Wait(20),
+        ExpectValue("drawing-views", 3),
+        ExpectNear("detail-radius A", 16, 0.2),
+        ExpectNear("detail-cx A", 26, 0.2),
+        // Selected (a click on the hole's edge in the detail): its circle's grips show on Top.
+        Click(world(239.38, 168)),
+        Wait(10),
+        Screenshot("01-detail-selected-grips"),
+        // The rim's grip, at −45° on the circle, dragged out to 10 sheet mm.
+        Press(world(84.747, 185.983)),
+        MoveWorld(85.4, 185.3),
+        Wait(3),
+        MoveWorld(86.161, 184.569),
+        Wait(10),
+        Screenshot("02-rim-dragged"),
+        Release,
+        Wait(20),
+        ExpectNear("detail-radius A", 20, 0.3),
+        ExpectNear("detail-cx A", 26, 0.2),
+        // The centre's grip moved 2 sheet mm to the right: the circle goes with it.
+        Press(world(79.09, 191.64)),
+        MoveWorld(80, 191.64),
+        Wait(3),
+        MoveWorld(81.09, 191.64),
+        Wait(10),
+        Release,
+        Wait(20),
+        ExpectNear("detail-cx A", 30, 0.5),
+        ExpectNear("detail-cy A", 41.86, 0.2),
+        ExpectNear("detail-radius A", 20, 0.3),
+        Screenshot("03-centre-moved"),
+        // Each drag is one undo step.
+        Key("Ctrl+Z"),
+        Wait(10),
+        ExpectNear("detail-cx A", 26, 0.2),
+        ExpectNear("detail-radius A", 20, 0.3),
+        Key("Ctrl+Z"),
+        Wait(10),
+        ExpectNear("detail-radius A", 16, 0.2),
+    ],
+)

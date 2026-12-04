@@ -39,6 +39,10 @@ impl BlobKey {
 pub trait BlobStore: Send + Sync {
     fn get(&self, key: &BlobKey) -> Option<Vec<u8>>;
     fn put(&self, key: &BlobKey, bytes: &[u8]);
+    /// Whether it holds `key` (as [`Self::get`] would find it), without reading it.
+    fn has(&self, key: &BlobKey) -> bool {
+        self.get(key).is_some()
+    }
 }
 
 /// Blobs as files in a folder: `<hex key>.blob`, written aside and renamed into place (a reader
@@ -108,6 +112,10 @@ impl BlobStore for DiskStore {
             .open(&path)
             .and_then(|f| f.set_modified(SystemTime::now()));
         Some(bytes)
+    }
+
+    fn has(&self, key: &BlobKey) -> bool {
+        cadrs_fs::is_file(self.path(key))
     }
 
     fn put(&self, key: &BlobKey, bytes: &[u8]) {

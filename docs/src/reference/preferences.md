@@ -157,3 +157,9 @@ Features still being built. Each is off unless you turn it on, and may change or
 - **Shops, quotes and orders:** Experimental, off by default.
 
   Organizations and shops, requests for quotes and orders, contacts, linking your devices, credits and the public chat, peer to peer. Experimental: what you make with it may not carry over to a later version, and the people you deal with need it turned on too.
+- **P2P Compute Use:** Experimental, off by default.
+
+  Rebuilds, exports and drawing views also go to the computers listed below, which compute them and send the results back. For heavy documents: each Part Studio goes to the same computer every time, so it keeps what it worked out. Needs the network on.
+- **P2P Compute Provide:** Experimental, off by default.
+
+  This computer does the geometry work of the computers listed below, while cadrs is online. Their documents' features come here to be computed; what is worked out is kept and shared by everyone it computes for.
