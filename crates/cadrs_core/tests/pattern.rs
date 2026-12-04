@@ -475,6 +475,50 @@ fn mirror_of_a_half_control_arm() {
     close(parts[0].mass.unwrap().center_of_mass.y, 0.0, 1e-9);
 }
 
+/// A 10 × 10 square of lines (y 5..15) in a 3D sketch that fills itself, mirrored across Front
+/// (y = 0) as a new part: its image is a surface too, not a solid.
+#[test]
+fn a_mirrored_surface_is_a_surface() {
+    use cadrs_core::parts::PartKind;
+    use cadrs_core::sketch3d::{Sketch3dCurve, Sketch3dFeature};
+    let mut d = Doc::new();
+    let c = [
+        [0.0, 5.0, 0.0],
+        [10.0, 5.0, 0.0],
+        [10.0, 15.0, 0.0],
+        [0.0, 15.0, 0.0],
+    ];
+    let curves = (0..4)
+        .map(|i| Sketch3dCurve::Line {
+            start: c[i],
+            end: c[(i + 1) % 4],
+        })
+        .collect();
+    d.add(
+        "3D sketch",
+        FeatureKind::Sketch3d(Sketch3dFeature {
+            curves,
+            surfaces: true,
+            ..Default::default()
+        }),
+    );
+    let parts: Vec<PartId> = d.parts().iter().map(|p| p.id).collect();
+    assert_eq!(parts.len(), 1);
+    d.add(
+        "Mirror",
+        FeatureKind::Mirror(MirrorFeature {
+            mirror_type: PatternType::Part,
+            parts,
+            plane: Some(MirrorPlane::Plane(PlaneRef::Front)),
+            op: BooleanOp::New,
+            ..MirrorFeature::default()
+        }),
+    );
+    let parts = d.parts();
+    assert_eq!(parts.len(), 2);
+    assert!(parts.iter().all(|p| p.kind == PartKind::Surface));
+}
+
 #[test]
 fn face_and_feature_mirror_of_a_pocket() {
     // A 20 × 10 × 5 pocket (x 10..30, y −5..5, from z 15 up through the top of the 100 × 100 ×
