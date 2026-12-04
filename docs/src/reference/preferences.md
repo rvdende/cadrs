@@ -98,7 +98,7 @@ What each choice of Mouse controls does with the mouse:
 
 ## Assembly
 
-How parts move in an assembly.
+How parts move in an assembly, and how parts and assemblies are numbered.
 
 ### Assembly manipulation
 
@@ -106,6 +106,18 @@ How parts move in an assembly.
 - **Snap tolerance:** default 10 deg.
 
   Snap when within the tolerance of an increment. Hold Shift to disable snapping. Increment: 0–180° (0 disables). Tolerance: 0–90°.
+
+### Part numbers
+
+- **Part prefix**
+- **Part suffix**
+- **Assembly prefix**
+- **Assembly suffix**
+- **Digits:** default 6.
+- **Next number:** default 1.
+
+  Shared by all your documents and kept between sessions, so a number is never given twice. It can be raised, not lowered.
+- **Next numbers**
 
 ## Import
 
