@@ -147,5 +147,8 @@ Onshape-style CAD in Rust + Bevy (main, 0.21-dev). Notes in `docs/` (tracked): t
   (`crates/cadrs_icons/HOWTO.md`); commit the generated SVGs and `src/generated.rs`. Every new
   tool or feature gets its own icon: don't reuse another tool's. Inter font.
   Never copy Onshape's logo, name or icons.
+- Comments: follow the `terse-comments` skill (`.claude/skills/terse-comments/SKILL.md`, from
+  https://github.com/fixed-width/skills, Apache-2.0) whenever you write or change one: one fact
+  the reader cannot get from the code, in one sentence.
 - Units are mm.
 - End commit messages with `Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>`.
