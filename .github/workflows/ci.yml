@@ -41,10 +41,10 @@ jobs:
   # Every crate is rustfmt-clean (default style; run `cargo fmt --all` before committing).
   fmt:
     name: cargo fmt
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v4
 
       - name: Rust toolchain
         run: rustup toolchain install && cargo fmt --version
@@ -57,13 +57,26 @@ jobs:
   # whole workspace, the app included.
   build:
     name: cargo build
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      # rustc takes up to 14 GB for cadrs_app; eight compilers at a time fit the runner's 64 GB.
-      CARGO_BUILD_JOBS: 8
+      # Two compilers at a time, not one per core: the runner has 16 GB, and rustc takes up to
+      # 14 GB for cadrs_app (8 for cadrs_core, cadmpeg-ir); with swap the peak runs slower
+      # instead of losing the runner.
+      CARGO_BUILD_JOBS: 2
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v4
+
+      # For cadrs_app's build, which by itself nearly fills the runner's 16 GB.
+      - name: Swap
+        run: |
+          sudo swapoff -a
+          sudo rm -f /mnt/swapfile /swapfile
+          sudo fallocate -l 16G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
 
       - name: System packages
         run: |
@@ -111,13 +124,25 @@ jobs:
   # need the optimised geometry. `dev` for the unit tests and the icons' generator.
   test:
     name: cargo test
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      # rustc takes up to 14 GB for cadrs_app's test build; eight at a time fit the runner's 64 GB.
-      CARGO_BUILD_JOBS: 8
+      # As "cargo build": two compilers at a time on the runner's 16 GB (cadrs_app's test build
+      # takes 14).
+      CARGO_BUILD_JOBS: 2
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v4
+
+      # For cadrs_app's build, which by itself nearly fills the runner's 16 GB.
+      - name: Swap
+        run: |
+          sudo swapoff -a
+          sudo rm -f /mnt/swapfile /swapfile
+          sudo fallocate -l 16G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
 
       - name: System packages
         run: |
@@ -167,7 +192,7 @@ jobs:
       # known failure, a hang or a crash fails it. The checks run in "cargo build" (--no-checks).
       - name: tools/kernel_gate.sh --only lib,conformance,smlib_booleans,validity,determinism,issue_reports
         env:
-          RUST_TEST_THREADS: 8
+          RUST_TEST_THREADS: 4
         run: |
           tools/kernel_gate.sh --tree . --commit "$GITHUB_SHA" --out "$GITHUB_WORKSPACE/kernel_gate" \
             --no-checks --only lib,conformance,smlib_booleans,validity,determinism,issue_reports --hang 600
@@ -179,7 +204,7 @@ jobs:
       - name: cargo test --profile kernel -p cadrs_kernel --tests --no-fail-fast
         if: ${{ !cancelled() && steps.build-tests.outcome == 'success' }}
         env:
-          RUST_TEST_THREADS: 8
+          RUST_TEST_THREADS: 4
         run: cargo test --profile kernel -p cadrs_kernel --tests --no-fail-fast
 
       - uses: actions/upload-artifact@v4
