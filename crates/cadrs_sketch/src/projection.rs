@@ -200,7 +200,8 @@ impl Sketch {
         Some(id)
     }
 
-    /// Adds a point held where a link puts it (a used part vertex, [`Link::Vertex`]), with its
+    /// Adds a point held where a link puts it (a used part vertex or point of another sketch,
+    /// [`Link::is_point`]), with its
     /// Pierce constraint. Returns `None` if the link is used already.
     pub fn add_projected_point(&mut self, at: Vec2, link: Link) -> Option<PointId> {
         if self.linked_point(link).is_some() {
@@ -212,11 +213,34 @@ impl Sketch {
         Some(p)
     }
 
-    /// True for the point of a used part vertex ([`Link::Vertex`]).
+    /// True for the point of a used part vertex or point of another sketch
+    /// ([`Link::is_point`]).
     pub fn is_used_vertex(&self, p: PointId) -> bool {
-        self.constraints
-            .values()
-            .any(|c| matches!(*c, ConstraintOf::Pierce(PointRef::Point(q), Link::Vertex { .. }) if q == p))
+        self.point_link(p).is_some_and(|l| l.is_point())
+    }
+
+    /// The link of the Pierce constraint that holds a point.
+    pub fn point_link(&self, p: PointId) -> Option<Link> {
+        self.constraints.values().find_map(|c| match *c {
+            ConstraintOf::Pierce(PointRef::Point(q), l) if q == p => Some(l),
+            _ => None,
+        })
+    }
+
+    /// The link of the Use constraint that holds a curve.
+    pub fn curve_link(&self, c: CurveId) -> Option<Link> {
+        self.constraints.values().find_map(|x| match *x {
+            ConstraintOf::Use(CurveRef::Curve(k), l) if k == c => Some(l),
+            _ => None,
+        })
+    }
+
+    /// The curve a Use constraint with this link holds.
+    pub fn linked_curve(&self, link: Link) -> Option<CurveId> {
+        self.constraints.values().find_map(|c| match *c {
+            ConstraintOf::Use(CurveRef::Curve(k), l) if l == link => Some(k),
+            _ => None,
+        })
     }
 
     /// The point a Pierce constraint with this link holds.

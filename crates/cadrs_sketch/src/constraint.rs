@@ -94,6 +94,9 @@ pub enum CurveSpec {
     Ellipse(Vec2, Vec2, f64),
     XAxis,
     YAxis,
+    /// The curve a link holds (a used part edge or curve of another sketch; see
+    /// [`Sketch::add_projected`](crate::Sketch::add_projected)).
+    Linked(crate::Link),
 }
 
 /// What a horizontal or vertical constraint applies to.
@@ -338,6 +341,7 @@ fn resolve_curve(s: &Sketch, c: CurveSpec) -> Option<CurveRef> {
         CurveSpec::Id(id) => s.curves.contains_key(id).then_some(CurveRef::Curve(id)),
         CurveSpec::XAxis => Some(CurveRef::XAxis),
         CurveSpec::YAxis => Some(CurveRef::YAxis),
+        CurveSpec::Linked(link) => s.linked_curve(link).map(CurveRef::Curve),
         CurveSpec::Between(a, b) => s
             .curves
             .keys()
@@ -587,30 +591,45 @@ pub fn fit_op(
             Fit::Invalid => FitOp::Invalid,
         };
     }
+    fit_using(kind, s, items, |_| Some(sel.to_vec()))
+}
+
+/// [`fit`] once `items` (geometry outside the sketch: part vertices and edges, another sketch's
+/// points and curves) are used, as construction, as the edit that uses them and adds the
+/// constraints. `sel` gives the selection in the sketch with them used (`None`: invalid). The
+/// constraints refer to the used geometry by link, and to the points of a used curve by where
+/// they are.
+pub(crate) fn fit_using(
+    kind: ConstraintKind,
+    s: &Sketch,
+    items: Vec<(crate::projection::Projected, crate::Link)>,
+    sel: impl FnOnce(&Sketch) -> Option<Vec<crate::SketchEntity>>,
+) -> FitOp {
     let mut trial = s.clone();
-    for (shape, l) in &items {
-        if let crate::projection::Projected::Point(p) = shape {
-            trial.add_projected_point(*p, *l);
-        }
+    let using = crate::SketchOp::UseConstruction { items };
+    if using.apply_raw(&mut trial).is_err() {
+        return FitOp::Invalid;
     }
-    match fit(kind, &trial, sel) {
+    let Some(sel) = sel(&trial) else {
+        return FitOp::Invalid;
+    };
+    match fit(kind, &trial, &sel) {
         Fit::Complete(cs) => {
-            // The new points by their links; everything else by id.
+            // The used geometry by its links; everything else by id.
             let point = |p: PointRef| {
                 Some(match p {
                     PointRef::Point(id) if s.points.contains_key(id) => PointSpec::Point(id),
-                    PointRef::Point(id) => PointSpec::Linked(
-                        items
-                            .iter()
-                            .map(|(_, l)| *l)
-                            .find(|l| trial.linked_point(*l) == Some(id))?,
-                    ),
+                    PointRef::Point(id) => match trial.point_link(id) {
+                        Some(l) => PointSpec::Linked(l),
+                        None => PointSpec::At(trial.pos(id)),
+                    },
                     PointRef::Origin => PointSpec::Origin,
                 })
             };
             let curve = |c: CurveRef| {
                 Some(match c {
-                    CurveRef::Curve(id) => CurveSpec::Id(id),
+                    CurveRef::Curve(id) if s.curves.contains_key(id) => CurveSpec::Id(id),
+                    CurveRef::Curve(id) => CurveSpec::Linked(trial.curve_link(id)?),
                     CurveRef::XAxis => CurveSpec::XAxis,
                     CurveRef::YAxis => CurveSpec::YAxis,
                 })
@@ -623,7 +642,7 @@ pub fn fit_op(
                 return FitOp::Invalid;
             };
             FitOp::Complete(Box::new(crate::SketchOp::Batch(vec![
-                crate::SketchOp::UseConstruction { items },
+                using,
                 crate::SketchOp::AddConstraints(specs),
             ])))
         }

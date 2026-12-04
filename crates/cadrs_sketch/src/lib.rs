@@ -329,15 +329,25 @@ pub enum Link {
         feature: uuid::Uuid,
         vertex: VertexName,
     },
+    /// A point of the sketch `feature` (a line's end, an arc's centre, a sketch point), seen
+    /// along the sketch normal: a point, held by a [`ConstraintOf::Pierce`] constraint as a
+    /// part vertex is (issue #509: constraining to another sketch's point).
+    SketchPoint { feature: uuid::Uuid, point: PointId },
 }
 
 impl Link {
+    /// True for a link that is a point (a part vertex, another sketch's point), not a curve.
+    pub fn is_point(&self) -> bool {
+        matches!(self, Link::Vertex { .. } | Link::SketchPoint { .. })
+    }
+
     /// The feature the link depends on.
     pub fn feature(&self) -> uuid::Uuid {
         match *self {
             Link::Edge { feature, .. }
             | Link::Silhouette { feature, .. }
             | Link::SketchCurve { feature, .. }
+            | Link::SketchPoint { feature, .. }
             | Link::Vertex { feature, .. } => feature,
             Link::FlatLine { model, .. } => model,
             Link::Plane(PlaneRef::Feature(fp)) => fp.feature,

@@ -1594,3 +1594,121 @@ fn an_elliptical_arc_edge_is_exact_seen_edge_on_and_from_above() {
     };
     assert_eq!(crossings(curve, &level).len(), 1);
 }
+
+/// Issue #509: a point of a sketch made coincident with another sketch's point follows it. A
+/// line on Top and a line on Front; the Front line's end is constrained to the Top line's end
+/// (seen along Front's normal), and then to be parallel to the Top line as it projects.
+#[test]
+fn a_point_constrained_to_another_sketchs_point_follows_it() {
+    use cadrs_sketch::external::External;
+    use cadrs_sketch::{ConstraintKind, SketchEntity, constraint::FitOp};
+    let mut d = Doc::new();
+    let s1 = d.sketch(PlaneRef::Top);
+    d.edit(
+        s1,
+        SketchOp::AddPolyline {
+            points: vec![Vec2::new(10.0, 5.0), Vec2::new(40.0, 20.0)],
+            closed: false,
+            construction: false,
+            label: "Add line",
+        },
+    );
+    let s2 = d.sketch(PlaneRef::Front);
+    d.edit(
+        s2,
+        SketchOp::AddPolyline {
+            points: vec![Vec2::new(0.0, 30.0), Vec2::new(20.0, 12.0)],
+            closed: false,
+            construction: false,
+            label: "Add line",
+        },
+    );
+    let front = PlaneRef::Front.frame();
+    // Sketch 1's points and line, as Sketch 2 sees them.
+    let refs = |d: &Doc| {
+        let features = d.features();
+        let ctx = cadrs_core::links::LinkContext {
+            solids: vec![],
+            features: &features[..1],
+        };
+        let g1 = d.g(s1);
+        let mut refs = Vec::new();
+        for p in g1.points.keys() {
+            let link = Link::SketchPoint {
+                feature: s1.0,
+                point: p,
+            };
+            let at = ctx.pierce(link, &front, Vec2::ZERO).unwrap();
+            refs.push((Projected::Point(at), link));
+        }
+        for c in g1.curves.keys() {
+            let link = Link::SketchCurve {
+                feature: s1.0,
+                curve: c,
+            };
+            refs.push((ctx.shape(link, &front).unwrap(), link));
+        }
+        refs
+    };
+    let end1 = d.g(s1).point_at(Vec2::new(40.0, 20.0), 1e-6).unwrap();
+    let link = Link::SketchPoint {
+        feature: s1.0,
+        point: end1,
+    };
+    // Where Sketch 1's end is seen in Sketch 2 (on Front's x axis: it lies in Top).
+    let seen = |d: &Doc| front.to_sketch(PlaneRef::Top.frame().to_world(d.g(s1).pos(end1)));
+    let at = seen(&d);
+    let ext = External::with(d.g(s2), &refs(&d)).unwrap();
+    let outside = ext.sketch.point_at(at, 1e-6).unwrap();
+    let own = d.g(s2).point_at(Vec2::new(20.0, 12.0), 1e-6).unwrap();
+    let sel = [SketchEntity::Point(own), SketchEntity::Point(outside)];
+    let FitOp::Complete(op) = ext.fit_op(d.g(s2), ConstraintKind::Coincident, &sel, |_| None)
+    else {
+        panic!("the two points fit Coincident");
+    };
+    d.edit(s2, *op);
+    assert!(d.g(s2).pos(own).distance(at) < 1e-6);
+    assert_eq!(d.g(s2).curves.len(), 1, "no curve was used");
+    assert!(d.g(s2).linked_point(link).is_some());
+    // Sketch 1's end moves: Sketch 2's follows.
+    d.edit(
+        s1,
+        SketchOp::MovePoints {
+            moves: vec![(end1, Vec2::new(55.0, 20.0))],
+        },
+    );
+    let now = seen(&d);
+    assert!(now.distance(at) > 1.0);
+    assert!(
+        d.g(s2).pos(own).distance(now) < 1e-6,
+        "{:?}",
+        d.g(s2).pos(own)
+    );
+    assert!(d.g(s2).broken.is_empty());
+    // Saved and loaded with its link.
+    let text = ron::to_string(&d.d).unwrap();
+    let back: Document = ron::from_str(&text).unwrap();
+    let g = &back
+        .element(d.el)
+        .unwrap()
+        .feature(s2)
+        .unwrap()
+        .sketch()
+        .unwrap()
+        .geometry;
+    assert!(g.linked_point(link).is_some());
+    // The other sketch's point deleted: the reference is lost (an error on its constraint),
+    // and the geometry stays where it was.
+    let line1 = d.g(s1).curves.keys().next().unwrap();
+    d.edit(
+        s1,
+        SketchOp::Delete {
+            curves: vec![line1],
+            points: vec![],
+            dimensions: vec![],
+            constraints: vec![],
+        },
+    );
+    assert_eq!(d.g(s2).broken.len(), 1);
+    assert!(d.g(s2).pos(own).distance(now) < 1e-6);
+}

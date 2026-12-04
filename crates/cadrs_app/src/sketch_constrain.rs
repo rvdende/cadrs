@@ -500,7 +500,10 @@ fn normal_to_plane(
 
 /// A pick with a constraint tool active: adds the entity to the picks and applies the
 /// constraint once they fit. `at` places part vertices in the sketch (see
-/// [`crate::sketch_links::sketch_vertex_at`]).
+/// [`crate::sketch_links::sketch_vertex_at`]). With `ext`, the sketch the snap copy was made
+/// from and the copy, the picks are made on the copy: geometry outside the sketch among them
+/// is used first ([`cadrs_sketch::external::External::fit_op`], issue #509).
+#[allow(clippy::too_many_arguments)]
 pub fn pick_for_constraint(
     kind: ConstraintKind,
     sketch: &Sketch,
@@ -508,8 +511,22 @@ pub fn pick_for_constraint(
     selection: &mut SketchSelection,
     commands: &mut Commands,
     session: &SketchSession,
+    ext: Option<(&Sketch, &cadrs_sketch::external::External)>,
     at: impl Fn(cadrs_sketch::Link) -> Option<SVec2>,
 ) {
+    let fit_op = |kind, _: &Sketch, sel: &[SketchEntity], at: &dyn Fn(_) -> Option<SVec2>| match ext
+    {
+        Some((base, ext)) => ext.fit_op(base, kind, sel, at),
+        None => fit_op(kind, sketch, sel, at),
+    };
+    // Symmetric's axis is kept for the next pair, unless it was outside the sketch (it is a
+    // used curve of the sketch now).
+    let kept_axis = |selection: &SketchSelection| {
+        (kind == ConstraintKind::Symmetric)
+            .then(|| selection.0.first().copied())
+            .flatten()
+            .filter(|e| !ext.is_some_and(|(base, ext)| ext.is_outside(base, *e)))
+    };
     if matches!(
         e,
         SketchEntity::Constraint(_) | SketchEntity::Dimension(_) | SketchEntity::Pattern(_)
@@ -524,9 +541,7 @@ pub fn pick_for_constraint(
             edit_sketch(commands, session, *op);
             // Symmetric keeps its axis for the next pair (Onshape "pre-selects the axis line",
             // `constraints.md`).
-            let axis = (kind == ConstraintKind::Symmetric)
-                .then(|| selection.0.first().copied())
-                .flatten();
+            let axis = kept_axis(selection);
             selection.0.clear();
             selection.0.extend(axis);
         }
@@ -534,9 +549,7 @@ pub fn pick_for_constraint(
         // There already (a line drawn tangent infers its Tangent): the picks are done with, as
         // if it had been added, so the next pick starts the next set.
         FitOp::Satisfied => {
-            let axis = (kind == ConstraintKind::Symmetric)
-                .then(|| selection.0.first().copied())
-                .flatten();
+            let axis = kept_axis(selection);
             selection.0.clear();
             selection.0.extend(axis);
         }
