@@ -321,8 +321,8 @@ impl DockPanel {
 }
 
 /// The corner triangle's button and its triangle, and the button that shows a hidden panel.
-const CORNER_SIZE: f32 = 14.0;
-const CORNER_ICON: f32 = 6.0;
+const CORNER_SIZE: f32 = 18.0;
+const CORNER_ICON: f32 = 9.0;
 const EXPAND_SIZE: f32 = 22.0;
 
 const GRIP_WIDTH: f32 = 8.0;

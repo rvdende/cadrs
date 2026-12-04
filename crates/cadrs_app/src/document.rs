@@ -9,10 +9,10 @@
 //!   ([`crate::identity`]).
 //! - **Top bar**: the app menu, the document's name, then Comments, History and Share, a
 //!   divider, and the version, network, scheme, notifications and account.
-//! - **Toolbar**: the feature list's toggle (▲ while it is shown, ▼ while hidden), **Sketch**
+//! - **Toolbar**: **Sketch**
 //!   (the only text button) and the feature tools, then "Search tools… alt c" (which also has
 //!   Undo and Redo). Assemblies get their own toolbar (Insert and the mate tools).
-//! - **Feature list** panel: filter (with the panel's ‹ that hides it), "Features (4)", the
+//! - **Feature list** panel: the triangle in its corner that hides it, the
 //!   Default geometry tree (Origin, Top, Front, Right), the rollback bar and a collapsible
 //!   "Parts (0)"; assemblies show the instance list instead. The grip in the gap on its right
 //!   resizes it.
@@ -72,7 +72,6 @@ impl Plugin for DocumentPlugin {
                     rebuild_feature_rows
                         .after(crate::sketch_constrain::update_analysis)
                         .in_set(FeatureRowsSet),
-                    space_features_header.after(rebuild_feature_rows),
                     sync_document_name,
                     crate::units_dialog::sync_units,
                     document_shortcuts,
@@ -236,60 +235,13 @@ pub struct FeatureRowsSet;
 #[derive(Component)]
 pub(crate) struct FeatureRows;
 
-/// "Features (N)" in the feature list header.
-#[derive(Component)]
-struct FeatureCountLabel;
-
-/// The red ⓘ before "Features (N)" while a feature is invalid.
+/// The red ⓘ in the feature list header while a feature is invalid.
 #[derive(Component)]
 struct FeatureErrorIcon;
 
-/// The "Features (N)" header row.
+/// The feature list's header row: the ⓘ, and the list's buttons at its right end.
 #[derive(Component)]
 pub(crate) struct FeaturesHeader;
-
-/// While the ⓘ shows, the header gives "Features (N)" room and keeps it clear of the folder
-/// button (P3.8, the P3.7 judge: it crowded the icon). Without it, the header is as before.
-#[allow(clippy::type_complexity)]
-fn space_features_header(
-    q_icon: Query<
-        &Node,
-        (
-            With<FeatureErrorIcon>,
-            Without<FeaturesHeader>,
-            Without<FeatureCountLabel>,
-        ),
-    >,
-    mut q_header: Query<
-        &mut Node,
-        (
-            With<FeaturesHeader>,
-            Without<FeatureErrorIcon>,
-            Without<FeatureCountLabel>,
-        ),
-    >,
-    mut q_label: Query<
-        &mut Node,
-        (
-            With<FeatureCountLabel>,
-            Without<FeatureErrorIcon>,
-            Without<FeaturesHeader>,
-        ),
-    >,
-) {
-    let error = q_icon.iter().any(|n| n.display != Display::None);
-    let (pad, gap) = if error { (4.0, 6.0) } else { (12.0, 0.0) };
-    for mut n in &mut q_header {
-        if n.padding.right != Val::Px(pad) {
-            n.padding.right = Val::Px(pad);
-        }
-    }
-    for mut n in &mut q_label {
-        if n.margin.right != Val::Px(gap) {
-            n.margin.right = Val::Px(gap);
-        }
-    }
-}
 
 /// The context menu anchor of a feature row's menu.
 #[derive(Component, Clone, Copy)]
@@ -2631,8 +2583,8 @@ fn feature_list(p: &mut ChildSpawnerCommands, t: &Theme, element: ElementId, hei
                         16.0,
                         t.feature_error,
                         Node {
-                            // Tight, so "Features (8)" still fits before the header buttons.
-                            margin: UiRect::new(Val::ZERO, Val::Px(3.0), Val::ZERO, Val::ZERO),
+                            // Clear of the corner triangle that hides the panel.
+                            margin: UiRect::left(Val::Px(12.0)),
                             display: Display::None,
                             ..default()
                         },
@@ -2640,23 +2592,11 @@ fn feature_list(p: &mut ChildSpawnerCommands, t: &Theme, element: ElementId, hei
                     Tooltip::new(tr("shell-doc-feature-errors")),
                     Pickable::default(),
                 ));
-                h.spawn((
-                    Name::new("features-count"),
-                    FeatureCountLabel,
-                    t.text(
-                        tr_with("features-count", &[("count", "4")]),
-                        t.font_sm,
-                        FontWeight::EXTRA_BOLD,
-                        t.foreground,
-                    ),
-                    Node {
-                        flex_grow: 1.0,
-                        flex_shrink: 1.0,
-                        min_width: Val::Px(0.0),
-                        overflow: Overflow::clip(),
-                        ..default()
-                    },
-                ));
+                // (The list's buttons keep to the right end.)
+                h.spawn(Node {
+                    flex_grow: 1.0,
+                    ..default()
+                });
                 header_button(
                     h,
                     "feature-new-folder",
@@ -4234,7 +4174,6 @@ fn rebuild_feature_rows(
         Ref<FeatureRows>,
         &mut cadrs_ui::virtual_rows::VirtualRows,
     )>,
-    mut q_count: Query<&mut Text, With<FeatureCountLabel>>,
     mut q_error: Query<&mut Node, With<FeatureErrorIcon>>,
     theme: Res<Theme>,
     mut last: Local<Option<FeatureRowsKey>>,
@@ -4466,7 +4405,7 @@ fn rebuild_feature_rows(
         derived_rows,
     );
     // Rebuilt when what the rows show changes, a long list scrolled to rows not built, or the
-    // interface's language changed (the count's label).
+    // interface's language changed.
     let now = cadrs_ui::i18n::language();
     if !added && !window.is_changed() && last.as_ref() == Some(&key) && *language == now {
         return;
@@ -4474,17 +4413,6 @@ fn rebuild_feature_rows(
     *language = now;
     let any_invalid = key.0.iter().any(|(_, _, valid, ..)| !valid);
     let _ = &key.2;
-    // The count stays with the error icon too ("Features (8)", `screens/05c`; Onshape's own
-    // header runs out of room there, `screens/15`, but the count is what the list is for).
-    let count = cadrs_ui::i18n::tr_with(
-        "features-count",
-        &[("count", &(4 + key.0.len()).to_string())],
-    );
-    for mut t in &mut q_count {
-        if t.0 != count {
-            t.0 = count.clone();
-        }
-    }
     for mut n in &mut q_error {
         let d = if any_invalid {
             Display::Flex
