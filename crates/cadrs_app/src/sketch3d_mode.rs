@@ -6,6 +6,8 @@
 //!   last point again, ends a spline, a curve or a chain of lines; Escape drops what is begun.
 //! - The *Pen*'s path goes on through the curves it lands on (a section across several lines is
 //!   one path, smooth where its anchors are dragged) until Enter or a click on its last point.
+//! - In a flat view (straight along an axis) with a point selected, drawing stays on the plane
+//!   through that point: clicks land on it and snap only to what lies in it.
 //! - With no tool, a click selects a point (Shift adds; a click on a curve takes its points) and a
 //!   drag moves it in the plane of the screen. Points at one place are one point: curves joined
 //!   there stay joined.
@@ -207,18 +209,44 @@ fn work_normal(view: &ViewState) -> Vec3 {
         .unwrap_or(Vec3::Z)
 }
 
-/// The sketch's point under `at`, the nearest within [`NEAR`].
-fn point_at(x: &Sketch3dFeature, view: &ViewState, at: Vec2) -> Option<[f64; 3]> {
+/// The point a flat view's drawing is kept to the plane of: the first selected, with a drawing
+/// tool up in a view that looks straight along an axis.
+fn locked(mode: &Mode, view: &ViewState) -> Option<[f64; 3]> {
+    let flat = view.back().dot(work_normal(view)).abs() > 0.9999;
+    (flat && !matches!(mode.tool, Tool::Select | Tool::Insert))
+        .then(|| mode.selected.first().copied())
+        .flatten()
+}
+
+/// True if `p` is on the work plane through `lock` (or there is none).
+fn on_lock(view: &ViewState, lock: Option<[f64; 3]>, p: &[f64; 3]) -> bool {
+    lock.is_none_or(|l| (v(*p) - v(l)).dot(work_normal(view)).abs() < 1e-4)
+}
+
+/// The sketch's point under `at`, the nearest within [`NEAR`] (on `lock`'s plane).
+fn point_at(
+    x: &Sketch3dFeature,
+    view: &ViewState,
+    at: Vec2,
+    lock: Option<[f64; 3]>,
+) -> Option<[f64; 3]> {
     x.handles()
         .into_iter()
+        .filter(|(_, _, p)| on_lock(view, lock, p))
         .map(|(_, _, p)| (view.project(v(p)).distance(at), p))
         .filter(|(d, _)| *d <= NEAR)
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, p)| p)
 }
 
-/// The curve under `at`: which, the point of it the place comes after, and the place.
-fn curve_at(x: &Sketch3dFeature, view: &ViewState, at: Vec2) -> Option<(usize, usize, [f64; 3])> {
+/// The curve under `at`: which, the point of it the place comes after, and the place (on
+/// `lock`'s plane).
+fn curve_at(
+    x: &Sketch3dFeature,
+    view: &ViewState,
+    at: Vec2,
+    lock: Option<[f64; 3]>,
+) -> Option<(usize, usize, [f64; 3])> {
     const PER: usize = 16;
     let mut best: Option<(f32, usize, usize, [f64; 3])> = None;
     for (c, curve) in x.curves.iter().enumerate() {
@@ -240,6 +268,9 @@ fn curve_at(x: &Sketch3dFeature, view: &ViewState, at: Vec2) -> Option<(usize, u
             let d = (a + ab * t).distance(at);
             if d <= NEAR * 0.7 && best.is_none_or(|(bd, ..)| d < bd) {
                 let p = std::array::from_fn(|i| w[0][i] + (w[1][i] - w[0][i]) * t as f64);
+                if !on_lock(view, lock, &p) {
+                    continue;
+                }
                 let after = (k * spans / (line.len() - 1).max(1)).min(spans - 1);
                 best = Some((d, c, after, p));
             }
@@ -250,11 +281,16 @@ fn curve_at(x: &Sketch3dFeature, view: &ViewState, at: Vec2) -> Option<(usize, u
 
 /// A click at `at` on a curve (not on a point) gives the curve a point there to join at: where
 /// that point is.
-fn land(x: &mut Sketch3dFeature, view: &ViewState, at: Vec2) -> Option<[f64; 3]> {
-    if point_at(x, view, at).is_some() {
+fn land(
+    x: &mut Sketch3dFeature,
+    view: &ViewState,
+    at: Vec2,
+    lock: Option<[f64; 3]>,
+) -> Option<[f64; 3]> {
+    if point_at(x, view, at, lock).is_some() {
         return None;
     }
-    let (c, after, p) = curve_at(x, view, at)?;
+    let (c, after, p) = curve_at(x, view, at, lock)?;
     x.land_on(c, after, p)
 }
 
@@ -267,12 +303,14 @@ fn place(
     through: Option<[f64; 3]>,
     exact: bool,
     parts: &PartCache,
+    lock: Option<[f64; 3]>,
 ) -> Option<([f64; 3], bool)> {
-    if let Some(p) = point_at(x, view, at) {
+    let through = lock.or(through);
+    if let Some(p) = point_at(x, view, at, lock) {
         return Some((p, true));
     }
     // On a path or a line the point joins it there ([`land`] makes the join on the click).
-    if let Some((c, _, p)) = curve_at(x, view, at)
+    if let Some((c, _, p)) = curve_at(x, view, at, lock)
         && matches!(
             x.curves[c],
             Sketch3dCurve::Path { .. } | Sketch3dCurve::Line { .. }
@@ -283,6 +321,7 @@ fn place(
     // On a vertex of a part, or else on an edge of one: exactly there, wherever the work plane is.
     if let Some(p) = crate::parts::pick_vertex_point(parts, view, at)
         .or_else(|| crate::parts::pick_edge_point(parts, view, at))
+        && on_lock(view, lock, &[p.x as f64, p.y as f64, p.z as f64])
     {
         return Some(([p.x as f64, p.y as f64, p.z as f64], false));
     }
@@ -712,7 +751,7 @@ fn input(
                     Tool::Select => {
                         if let Some((kind, a)) = handle_at(mode, view, at) {
                             begin_op(mode, kind, &x, at, mark, Some(a));
-                        } else if let Some(p) = point_at(&x, view, at) {
+                        } else if let Some(p) = point_at(&x, view, at, None) {
                             let had = mode.selected.iter().position(|s| near(s, &p));
                             match (had, shift) {
                                 (Some(i), true) => {
@@ -732,7 +771,7 @@ fn input(
                                     mark,
                                 });
                             }
-                        } else if let Some((c, ..)) = curve_at(&x, view, at) {
+                        } else if let Some((c, ..)) = curve_at(&x, view, at, None) {
                             if !shift {
                                 mode.selected.clear();
                             }
@@ -750,11 +789,12 @@ fn input(
                         }
                     }
                     Tool::Pen => {
-                        let landed = land(&mut x, view, at);
+                        let lock = locked(mode, view);
+                        let landed = land(&mut x, view, at, lock);
                         let through = mode.draft.last().map(|a| a.at);
-                        if let Some(p) = landed
-                            .or_else(|| place(&x, view, at, through, shift, &cache).map(|(p, _)| p))
-                        {
+                        if let Some(p) = landed.or_else(|| {
+                            place(&x, view, at, through, shift, &cache, lock).map(|(p, _)| p)
+                        }) {
                             let first = mode.draft.first().map(|a| a.at);
                             if through.is_some_and(|l| near(&l, &p)) {
                                 finish_path(&mut x, mode, false);
@@ -768,7 +808,7 @@ fn input(
                         }
                     }
                     Tool::Insert => {
-                        if let Some((c, after, p)) = curve_at(&x, view, at)
+                        if let Some((c, after, p)) = curve_at(&x, view, at, None)
                             && x.insert_point(c, after, p)
                         {
                             mode.selected = vec![p];
@@ -776,11 +816,12 @@ fn input(
                         }
                     }
                     tool => {
-                        let landed = land(&mut x, view, at);
+                        let lock = locked(mode, view);
+                        let landed = land(&mut x, view, at, lock);
                         let through = x.pending.last().copied();
                         if let Some((p, joined)) = landed
                             .map(|p| (p, true))
-                            .or_else(|| place(&x, view, at, through, shift, &cache))
+                            .or_else(|| place(&x, view, at, through, shift, &cache, lock))
                         {
                             if through.is_some_and(|l| near(&l, &p)) {
                                 finish_curve(&mut x, tool);
@@ -883,7 +924,15 @@ fn input(
             Tool::Pen => mode.draft.last().map(|a| a.at),
             _ => x.pending.last().copied(),
         };
-        place(&x, view, *last_at, through, shift, &cache)
+        place(
+            &x,
+            view,
+            *last_at,
+            through,
+            shift,
+            &cache,
+            locked(mode, view),
+        )
     })
     .flatten();
     if x != before {
