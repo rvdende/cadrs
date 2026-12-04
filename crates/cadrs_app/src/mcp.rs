@@ -3128,12 +3128,34 @@ fn set_part(world: &mut World, p: &tools::SetPart) -> Result<Value, String> {
         if let Some(rgb) = p.color {
             let appearance = cadrs_core::Appearance::rgb(rgb[0], rgb[1], rgb[2])
                 .with_alpha(p.alpha.unwrap_or(255));
-            d.execute(&cadrs_core::commands::SetPartAppearance {
-                element,
-                parts: vec![part],
-                appearance: Some(appearance),
-            })
-            .map_err(|e| e.to_string())?;
+            if let Some(faces) = &p.faces {
+                let faces = faces
+                    .iter()
+                    .map(|f| {
+                        serde_json::from_value::<cadrs_core::FaceRef>(f.clone())
+                            .map_err(|e| format!("a face is not a list_faces ref: {e}"))
+                            .and_then(|f| {
+                                (f.part == part)
+                                    .then_some(f.face)
+                                    .ok_or_else(|| format!("a face is not of {:?}", p.part))
+                            })
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                d.execute(&cadrs_core::commands::SetFaceAppearance {
+                    element,
+                    part,
+                    faces,
+                    appearance: Some(appearance),
+                })
+                .map_err(|e| e.to_string())?;
+            } else {
+                d.execute(&cadrs_core::commands::SetPartAppearance {
+                    element,
+                    parts: vec![part],
+                    appearance: Some(appearance),
+                })
+                .map_err(|e| e.to_string())?;
+            }
         }
         if let Some(hidden) = p.hidden {
             d.execute(&cadrs_core::commands::SetPartsHidden {

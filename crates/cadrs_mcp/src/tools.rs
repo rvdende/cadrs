@@ -345,6 +345,9 @@ pub struct SetPart {
     /// Its opacity, 0-255 (255: opaque, the default); with `color`.
     #[serde(default)]
     pub alpha: Option<u8>,
+    /// Faces of the part to colour instead of all of it: their `ref`s as list_faces gives them.
+    #[serde(default)]
+    pub faces: Option<Vec<serde_json::Value>>,
     /// Hide it (true) or show it again (false), as its eye in the parts list does.
     #[serde(default)]
     pub hidden: Option<bool>,
