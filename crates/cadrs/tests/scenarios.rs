@@ -1200,6 +1200,12 @@ fn scenario_course_ps3_folders() {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_feature_folder_ctrl_g() {
+    run_scenario("feature_folder_ctrl_g");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_course_ps11_dependencies() {
     run_scenario("course_ps11_dependencies");
 }

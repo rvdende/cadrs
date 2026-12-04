@@ -118,8 +118,10 @@ See [Keeping up to date](linking.md#keeping-up-to-date).
 New folder, at the head of a Part Studio's feature list and of an assembly's **Instances** list,
 puts the selected rows in a folder. A closed folder is one row, which shortens a long list.
 
-- In a Part Studio, select the features first. They go into a new folder where the first of them
-  was. With nothing selected the button does nothing.
+- In a Part Studio, select the features first, then click the button or press
+  <kbd>Ctrl</kbd>+<kbd>G</kbd>. They go into a new folder where the first of them was. The folder
+  opens selected, with its name selected: type a name and press <kbd>Enter</kbd>. With nothing
+  selected nothing happens.
 - In an assembly, type the **Folder name** and press <kbd>Enter</kbd>. With nothing selected the
   folder is empty, at the end of the list.
 - Drag rows onto a folder, or between the rows of an open one, to add them to it.

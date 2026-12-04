@@ -35,6 +35,7 @@ In cadrs, **Shift+/** (or the app menu's **Keyboard shortcuts**) opens this list
 | <kbd>Shift</kbd>+<kbd>S</kbd> | Sketch |
 | <kbd>K</kbd> | Show or hide mate connectors |
 | <kbd>Ctrl</kbd>+<kbd>M</kbd> | Mate connector |
+| <kbd>Ctrl</kbd>+<kbd>G</kbd> | Put the selected features in a new folder |
 
 ## Assembly
 

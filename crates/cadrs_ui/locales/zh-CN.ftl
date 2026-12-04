@@ -1245,6 +1245,7 @@ view-shortcut-note = 注释
 view-shortcut-update-workspace = 从此工作区更新
 view-shortcut-next-cell = 下一个/上一个表格单元格
 view-shortcut-no-inferencing = 按住以关闭推理
+view-shortcut-new-folder = 将所选特征放入新文件夹
 
 ## crates/cadrs_app/src/sketch.rs
 sketch-tool-use = 使用

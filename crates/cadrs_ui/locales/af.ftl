@@ -1245,6 +1245,7 @@ view-shortcut-note = Nota
 view-shortcut-update-workspace = Dateer op vanaf hierdie werkruimte
 view-shortcut-next-cell = Volgende / vorige tabelsel
 view-shortcut-no-inferencing = Hou in om afleiding af te skakel
+view-shortcut-new-folder = Plaas die gekose kenmerke in 'n nuwe vouer
 
 ## crates/cadrs_app/src/sketch.rs
 sketch-tool-use = Gebruik

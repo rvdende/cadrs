@@ -1245,6 +1245,7 @@ view-shortcut-note = 注記
 view-shortcut-update-workspace = このワークスペースから更新
 view-shortcut-next-cell = 次/前の表のセル
 view-shortcut-no-inferencing = 押している間は推定をオフ
+view-shortcut-new-folder = 選択したフィーチャーを新しいフォルダーに入れる
 
 ## crates/cadrs_app/src/sketch.rs
 sketch-tool-use = 使用

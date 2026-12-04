@@ -1245,6 +1245,7 @@ view-shortcut-note = Note
 view-shortcut-update-workspace = Mettre à jour depuis cet espace de travail
 view-shortcut-next-cell = Cellule de tableau suivante / précédente
 view-shortcut-no-inferencing = Maintenir pour désactiver les inférences
+view-shortcut-new-folder = Placer les fonctions sélectionnées dans un nouveau dossier
 
 ## crates/cadrs_app/src/sketch.rs
 sketch-tool-use = Utiliser

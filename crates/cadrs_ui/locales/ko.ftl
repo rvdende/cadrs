@@ -1245,6 +1245,7 @@ view-shortcut-note = 노트
 view-shortcut-update-workspace = 이 작업 공간에서 업데이트
 view-shortcut-next-cell = 다음/이전 표 셀
 view-shortcut-no-inferencing = 누르고 있으면 추론 끄기
+view-shortcut-new-folder = 선택한 피처를 새 폴더에 넣기
 
 ## crates/cadrs_app/src/sketch.rs
 sketch-tool-use = 사용

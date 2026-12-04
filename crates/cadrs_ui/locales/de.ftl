@@ -1245,6 +1245,7 @@ view-shortcut-note = Notiz
 view-shortcut-update-workspace = Aus diesem Arbeitsbereich aktualisieren
 view-shortcut-next-cell = Nächste / vorherige Tabellenzelle
 view-shortcut-no-inferencing = Gedrückt halten, um automatische Abhängigkeiten auszuschalten
+view-shortcut-new-folder = Ausgewählte Features in einen neuen Ordner legen
 
 ## crates/cadrs_app/src/sketch.rs
 sketch-tool-use = Übernehmen

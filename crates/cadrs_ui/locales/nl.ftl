@@ -1245,6 +1245,7 @@ view-shortcut-note = Notitie
 view-shortcut-update-workspace = Bijwerken vanuit deze werkruimte
 view-shortcut-next-cell = Volgende/vorige tabelcel
 view-shortcut-no-inferencing = Vasthouden om automatische uitlijning uit te schakelen
+view-shortcut-new-folder = Geselecteerde features in een nieuwe map plaatsen
 
 ## crates/cadrs_app/src/sketch.rs
 sketch-tool-use = Gebruiken

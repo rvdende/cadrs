@@ -81,6 +81,7 @@ pub const SHORTCUTS: &[(usize, &str, &str, u8)] = &[
     (1, "Shift+S", "common-sketch", 0),
     (1, "K", "view-shortcut-toggle-mate-connectors", 0),
     (1, "Ctrl+M", "common-mate-connector", 0),
+    (1, "Ctrl+G", "view-shortcut-new-folder", 0),
     (2, "M", "view-shortcut-fastened-mate", 0),
     (2, "I", "view-shortcut-insert-parts", 0),
     (2, "Y", "view-shortcut-hide-instance", 0),

@@ -1245,6 +1245,7 @@ view-shortcut-note = Примечание
 view-shortcut-update-workspace = Обновить из этой рабочей области
 view-shortcut-next-cell = Следующая / предыдущая ячейка таблицы
 view-shortcut-no-inferencing = Удерживайте, чтобы отключить автопривязку
+view-shortcut-new-folder = Поместить выбранные элементы построения в новую папку
 
 ## crates/cadrs_app/src/sketch.rs
 sketch-tool-use = Проецировать

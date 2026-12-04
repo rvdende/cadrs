@@ -7913,6 +7913,7 @@ asm-switch-to-preset = The instance is { $instance }; the Part Studio shows { $s
 shell-doc-select-same-type = Select all of this type
 # Keyboard shortcuts dialog: H hides (or shows) what is selected.
 view-shortcut-toggle-visibility = Hide or show the selection
+view-shortcut-new-folder = Put the selected features in a new folder
 ## crates/cadrs_app/src/configuration_ui.rs
 # The Configuration panel of a Part Studio: inputs (List, Checkbox) that build the studio in several variants.
 config-title = Configuration
