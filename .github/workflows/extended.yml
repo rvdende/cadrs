@@ -68,8 +68,9 @@ jobs:
       - name: Build folder
         run: echo "CARGO_TARGET_DIR=$HOME/ci-target/$RUNNER_NAME" >> "$GITHUB_ENV"
 
+      # The runners share one ~/.rustup: one installs a new toolchain while the other waits.
       - name: Rust toolchain
-        run: rustup toolchain install && rustc -V
+        run: flock ~/.rustup/ci-install.lock rustup toolchain install && rustc -V
 
       - name: cargo test -r -p cadrs --no-default-features -F app-tests,gpu,profiler --test scenarios --no-run
         run: cargo test -r -p cadrs --no-default-features -F app-tests,gpu,profiler --test scenarios --no-run
@@ -94,8 +95,9 @@ jobs:
       - name: Build folder
         run: echo "CARGO_TARGET_DIR=$HOME/ci-target/$RUNNER_NAME" >> "$GITHUB_ENV"
 
+      # The runners share one ~/.rustup: one installs a new toolchain while the other waits.
       - name: Rust toolchain
-        run: rustup toolchain install && rustc -V
+        run: flock ~/.rustup/ci-install.lock rustup toolchain install && rustc -V
 
       # With tools/web/build.sh's features: the WebGPU build, then the WebGL2 one.
       - name: cargo check --locked --target wasm32-unknown-unknown -p cadrs --no-default-features -F gpu,webgpu

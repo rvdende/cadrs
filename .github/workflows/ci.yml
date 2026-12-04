@@ -45,8 +45,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The runners share one ~/.rustup: one installs a new toolchain while the other waits.
       - name: Rust toolchain
-        run: rustup toolchain install && cargo fmt --version
+        run: flock ~/.rustup/ci-install.lock rustup toolchain install && cargo fmt --version
 
       - name: cargo fmt --all --check
         run: cargo fmt --all --check
@@ -72,8 +73,9 @@ jobs:
 
       # The nightly pinned in rust-toolchain.toml (.cargo/config.toml links with mold and uses a
       # nightly flag).
+      # The runners share one ~/.rustup: one installs a new toolchain while the other waits.
       - name: Rust toolchain
-        run: rustup toolchain install && rustc -V
+        run: flock ~/.rustup/ci-install.lock rustup toolchain install && rustc -V
 
       - name: cargo check -p cadrs_kernel
         run: cargo check -p cadrs_kernel
@@ -111,8 +113,9 @@ jobs:
       - name: Build folder
         run: echo "CARGO_TARGET_DIR=$HOME/ci-target/$RUNNER_NAME" >> "$GITHUB_ENV"
 
+      # The runners share one ~/.rustup: one installs a new toolchain while the other waits.
       - name: Rust toolchain
-        run: rustup toolchain install && rustc -V
+        run: flock ~/.rustup/ci-install.lock rustup toolchain install && rustc -V
 
       # Every test binary, built first, so the steps that run them build nothing. The unit tests
       # in two parts, so cadrs_app is never compiled twice at once: the areas of the app that are
