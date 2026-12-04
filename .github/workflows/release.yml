@@ -49,7 +49,7 @@ jobs:
       RUSTFLAGS: ""
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: cc
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Compiling cadrs_app alone takes about 11 GB of the runner's 16 (measured on the Linux
       # build): with swap, a build that peaks over them runs slower, and the runner isn't lost.
@@ -87,7 +87,7 @@ jobs:
       - name: AppImage
         run: tools/release/appimage.sh
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux
           path: |
@@ -103,7 +103,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Compiling cadrs_app alone takes about 11 GB of the runner's 16 (measured on the Linux
       # build): with swap, a build that peaks over them runs slower, and the runner isn't lost.
@@ -151,7 +151,7 @@ jobs:
       - name: Package
         run: tools/release/package.sh windows target/x86_64-pc-windows-gnu/release/cadrs.exe
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: dist/*.zip
@@ -166,9 +166,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: windows
           path: zip
@@ -212,7 +212,7 @@ jobs:
             if (Test-Path $f) { throw "left after uninstalling: $f" }
           }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-installer
           path: dist/*-setup.exe
@@ -240,7 +240,7 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
       TARGET: ${{ matrix.arch }}-apple-darwin
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: System packages
         run: brew install cmake
@@ -267,7 +267,7 @@ jobs:
       - name: Package
         run: tools/release/package.sh macos-${{ matrix.arch }} "target/$TARGET/release/cadrs"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos-${{ matrix.arch }}
           path: dist/*.dmg
@@ -280,7 +280,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Compiling cadrs_app alone takes about 11 GB of the runner's 16 (measured on the Linux
       # build): with swap, a build that peaks over them runs slower, and the runner isn't lost.
@@ -331,7 +331,7 @@ jobs:
       - name: Package
         run: tools/release/package.sh web target/web
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: web
           path: dist/*.tar.gz
@@ -349,7 +349,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The archives are named after Cargo.toml's version, so the tag has to match it.
       - name: Check the tag
@@ -357,7 +357,7 @@ jobs:
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
           [[ "$TAG" == "v$version" ]] || { echo "tag $TAG doesn't match Cargo.toml's version $version"; exit 1; }
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true

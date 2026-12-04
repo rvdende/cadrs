@@ -32,7 +32,7 @@ jobs:
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: taiki-e/install-action@v2
         with:
@@ -61,7 +61,7 @@ jobs:
       # takes up to 14 GB for cadrs_app, so eight compilers a job, two jobs at a time.
       CARGO_BUILD_JOBS: 8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Each runner keeps its own build folder from run to run, outside the checkout (which
       # actions/checkout cleans), so cargo rebuilds only what a change touched.
@@ -88,7 +88,7 @@ jobs:
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Each runner keeps its own build folder from run to run, outside the checkout (which
       # actions/checkout cleans), so cargo rebuilds only what a change touched.
@@ -116,7 +116,7 @@ jobs:
     # which with cadmpeg comes close to two hours.
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: brew install cmake
         run: brew install cmake

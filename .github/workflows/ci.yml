@@ -58,7 +58,7 @@ jobs:
       # requests) fit.
       CARGO_BUILD_JOBS: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Each runner keeps its own build folder from run to run, outside the checkout (which
       # actions/checkout cleans), so cargo rebuilds only what a change touched.
@@ -145,7 +145,7 @@ jobs:
           RUST_TEST_THREADS: 8
         run: cargo test --profile kernel -p cadrs_kernel --tests --no-fail-fast
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.build-tests.outcome == 'success' }}
         with:
           name: kernel-fast-gate
