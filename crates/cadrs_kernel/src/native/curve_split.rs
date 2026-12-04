@@ -290,7 +290,7 @@ pub fn split_faces_by_curves(
         for s in &segs {
             let pieces: Vec<usize> = (0..b.faces.len()).filter(|&g| from[g] == fi).collect();
             for g in pieces {
-                if let Some(out) = split_face_curve(&mut b, g, &s.c, s.t0, s.t1) {
+                if let Some(out) = split_face_drawn(&mut b, g, &s.c, s.t0, s.t1) {
                     from.extend(out[1..].iter().map(|_| fi));
                     cut = true;
                 }
@@ -332,7 +332,7 @@ pub fn split_faces_by_curves(
                 let fi = f.0 as usize;
                 let pieces: Vec<usize> = (0..b.faces.len()).filter(|&g| from[g] == fi).collect();
                 for g in pieces {
-                    if let Some(out) = split_face_curve(&mut b, g, &whole, 0.0, total) {
+                    if let Some(out) = split_face_drawn(&mut b, g, &whole, 0.0, total) {
                         from.extend(out[1..].iter().map(|_| fi));
                         cut = true;
                     }
@@ -377,13 +377,37 @@ pub(crate) fn split_face_curve(
     t0: f64,
     t1: f64,
 ) -> Option<Vec<usize>> {
+    split_face(b, fi, c, t0, t1, false)
+}
+
+/// [`split_face_curve`] for a curve a person drew, which may run near the face rather than on
+/// it.
+fn split_face_drawn(b: &mut Body, fi: usize, c: &Curve, t0: f64, t1: f64) -> Option<Vec<usize>> {
+    split_face(b, fi, c, t0, t1, true)
+}
+
+fn split_face(
+    b: &mut Body,
+    fi: usize,
+    c: &Curve,
+    t0: f64,
+    t1: f64,
+    near: bool,
+) -> Option<Vec<usize>> {
     let mut trial = b.clone();
-    let out = split_in(&mut trial, fi, c, t0, t1)?;
+    let out = split_in(&mut trial, fi, c, t0, t1, near)?;
     *b = trial;
     Some(out)
 }
 
-fn split_in(b: &mut Body, fi: usize, c: &Curve, t0: f64, t1: f64) -> Option<Vec<usize>> {
+fn split_in(
+    b: &mut Body,
+    fi: usize,
+    c: &Curve,
+    t0: f64,
+    t1: f64,
+    near: bool,
+) -> Option<Vec<usize>> {
     let f = b.faces[fi].clone();
     let surf = f.surf.clone();
     let polys = face_polygons(b, &f);
@@ -394,7 +418,9 @@ fn split_in(b: &mut Body, fi: usize, c: &Curve, t0: f64, t1: f64) -> Option<Vec<
     // A curve drawn near the face (through points picked on it, straight between them): its
     // feet on the surface are the cut.
     let fitted;
-    let c = {
+    let c = if !near {
+        c
+    } else {
         let mut hint: Option<(f64, f64)> = None;
         let feet: Vec<P3> = (0..=CUT_SAMPLES)
             .map(|i| {
