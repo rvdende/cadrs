@@ -433,14 +433,16 @@ pub struct ToolbarTabPicked {
 }
 
 /// The tabs of a toolbar, a [`ToolbarGrid`]'s child before its [`toolbar_section`]s: `tabs` are
-/// their names and labels, `active` the one shown first. Its tabs are named `<name>-<tab>`.
-/// Tools before it in the grid stay whatever the tab (a button that stands apart, as Sketch).
+/// the [`ToolbarSection`] each shows, its name and its label, `active` the section shown first.
+/// A tab is named `<name>-<tab>`; the + after them, `<name>-add`, is a [`crate::HoverMenu`]
+/// whose menu the app opens. Tools before the tabs in the grid stay whatever the tab.
 pub fn toolbar_tabs(
     name: &str,
-    tabs: Vec<(String, String)>,
+    tabs: Vec<(usize, String, String)>,
     active: usize,
     theme: &Theme,
 ) -> impl Bundle {
+    // A tab is its name over a line, which shows in the accent under the active one.
     let visuals = Visuals {
         background: StateColors::new(
             Color::NONE,
@@ -448,21 +450,24 @@ pub fn toolbar_tabs(
             theme.ghost_active,
             Color::NONE,
         )
-        .with_selected(theme.list_selected),
-        border: StateColors::all(Color::NONE),
+        .with_selected(Color::NONE),
+        border: StateColors::all(Color::NONE).with_selected(theme.primary),
         foreground: StateColors::new(
             theme.muted_foreground,
             theme.foreground,
             theme.foreground,
             theme.tool_disabled_foreground,
         )
-        .with_selected(theme.link),
+        .with_selected(theme.foreground),
         focus_ring: theme.focus_ring,
     };
     let fg = visuals.foreground.normal;
     let font = theme.font(theme.font_sm, FontWeight::SEMIBOLD);
     let radius = theme.radius;
     let prefix = name.to_string();
+    let add = crate::button::IconButton::new(format!("{prefix}-add"), "plus")
+        .icon_size(14.0)
+        .build(theme);
     (
         Name::new(prefix.clone()),
         ToolbarTabs { active },
@@ -475,15 +480,16 @@ pub fn toolbar_tabs(
             ..default()
         },
         Children::spawn(SpawnWith(move |p: &mut ChildSpawner| {
-            for (i, (tab, label)) in tabs.into_iter().enumerate() {
+            for (index, tab, label) in tabs {
                 p.spawn((
                     Name::new(format!("{prefix}-{tab}")),
-                    ToolbarTabButton(i),
+                    ToolbarTabButton(index),
                     Node {
-                        height: Val::Px(TAB_HEIGHT - 2.0),
+                        height: Val::Px(TAB_HEIGHT),
                         padding: UiRect::horizontal(Val::Px(10.0)),
                         align_items: AlignItems::Center,
-                        border_radius: BorderRadius::all(Val::Px(radius)),
+                        border: UiRect::bottom(Val::Px(2.0)),
+                        border_radius: BorderRadius::top(Val::Px(radius)),
                         ..default()
                     },
                     WidgetButton,
@@ -491,7 +497,7 @@ pub fn toolbar_tabs(
                     TabIndex(0),
                     visuals.clone(),
                     InitState {
-                        selected: i == active,
+                        selected: index == active,
                         ..default()
                     },
                     bevy::ui_widgets::observe(pick_tab),
@@ -505,6 +511,15 @@ pub fn toolbar_tabs(
                     )],
                 ));
             }
+            p.spawn((add, crate::HoverMenu, crate::HoverMenuOnly))
+                .insert(Node {
+                    width: Val::Px(TAB_HEIGHT - 2.0),
+                    height: Val::Px(TAB_HEIGHT - 2.0),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    border_radius: BorderRadius::all(Val::Px(radius)),
+                    ..default()
+                });
         })),
     )
 }

@@ -60,6 +60,12 @@ impl Plugin for DocumentPlugin {
             .add_observer(remember_feature_split)
             .init_resource::<crate::WorkspaceUnits>()
             .init_resource::<PartStudioToolbarTab>()
+            .init_resource::<ArrangedTabs>()
+            .add_observer(open_tabs_menu)
+            .add_systems(
+                OnEnter(AppState::Document),
+                load_arranged_tabs.before(spawn_shell),
+            )
             .add_observer(
                 |ev: On<cadrs_ui::ToolbarTabPicked>, mut tab: ResMut<PartStudioToolbarTab>| {
                     tab.0 = ev.index;
@@ -1363,12 +1369,17 @@ fn rebuild_element_ui(
     split: Res<FeatureSplit>,
     areas: Res<crate::areas::Areas>,
     toolbar_tab: Res<PartStudioToolbarTab>,
+    arranged: Res<ArrangedTabs>,
     mut commands: Commands,
 ) {
     let Some(doc) = doc else {
         return;
     };
     let tab = toolbar_tab.0;
+    // (Tabs made, hidden or deleted: the toolbar is built anew.)
+    if arranged.is_changed() {
+        snapshot.toolbar = None;
+    }
     // A kind of tab that is an area's (`crate::areas`: a crate above this one, like the CAM
     // Studio's `cadrs_app_cam`) has the toolbar and panel its area gives it.
     let area_of = |kind: TabKind| areas.tab(kind.active());
@@ -1430,7 +1441,7 @@ fn rebuild_element_ui(
             Some((_, TabKind::PartStudio, false)) => {
                 commands
                     .entity(toolbar)
-                    .with_children(|tb| part_studio_toolbar(tb, &t, tab));
+                    .with_children(|tb| part_studio_toolbar(tb, &t, tab, &arranged.0));
             }
             None => {}
         }
@@ -1628,7 +1639,128 @@ pub(crate) fn tool_group(tb: &mut ChildSpawnerCommands, t: &Theme, name: &str, f
 #[derive(Resource, Debug, Default, Clone, Copy)]
 struct PartStudioToolbarTab(usize);
 
-fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme, active: usize) {
+/// The Part Studio toolbar's built-in tabs, in order: a tab's place here is its section's index.
+const PART_STUDIO_TABS: [&str; 5] = ["model", "surface", "insert", "sheet-metal", "weldments"];
+
+/// The Part Studio toolbar's tabs as the user arranged them, saved beside the preferences.
+#[derive(Resource, Debug, Default, Clone)]
+struct ArrangedTabs(cadrs_core::toolbar_tabs::ToolbarTabs);
+
+/// Every tab the user has: its section's index, its id and its label.
+fn all_tabs(arranged: &cadrs_core::toolbar_tabs::ToolbarTabs) -> Vec<(usize, String, String)> {
+    let built_in = PART_STUDIO_TABS
+        .iter()
+        .enumerate()
+        .filter(|(_, tab)| !arranged.is_deleted(tab))
+        .map(|(i, tab)| (i, tab.to_string(), tr(&format!("toolbar-tab-{tab}"))));
+    let custom = arranged
+        .custom
+        .iter()
+        .enumerate()
+        .map(|(i, tab)| (PART_STUDIO_TABS.len() + i, tab.key(), tab.name.clone()));
+    built_in.chain(custom).collect()
+}
+
+/// The tabs the toolbar shows.
+fn shown_tabs(arranged: &cadrs_core::toolbar_tabs::ToolbarTabs) -> Vec<(usize, String, String)> {
+    all_tabs(arranged)
+        .into_iter()
+        .filter(|(_, key, _)| !arranged.is_hidden(key))
+        .collect()
+}
+
+fn load_arranged_tabs(store: Option<Res<DocumentStore>>, mut arranged: ResMut<ArrangedTabs>) {
+    if let Some(store) = store {
+        arranged.0 = cadrs_core::toolbar_tabs::ToolbarTabs::load(store.0.root());
+    }
+}
+
+/// Changes the arrangement of the tabs and saves it.
+fn arrange_tabs(
+    world: &mut World,
+    change: impl FnOnce(&mut cadrs_core::toolbar_tabs::ToolbarTabs),
+) {
+    change(&mut world.resource_mut::<ArrangedTabs>().0);
+    let arranged = world.resource::<ArrangedTabs>().0.clone();
+    if let Some(store) = world.get_resource::<DocumentStore>()
+        && let Err(e) = arranged.save(store.0.root())
+    {
+        warn!("cannot save the toolbar's tabs: {e}");
+    }
+}
+
+/// The menu of the + after the toolbar's tabs: Create tab, every tab with a tick while it shows
+/// (a click hides or shows it) and a × that deletes it, and Reset toolbar to default.
+fn open_tabs_menu(
+    ev: On<cadrs_ui::HoverMenuRequested>,
+    names: Query<&Name>,
+    q: Query<(&ComputedNode, &UiGlobalTransform)>,
+    arranged: Res<ArrangedTabs>,
+    theme: Res<Theme>,
+    mut commands: Commands,
+) {
+    if names.get(ev.entity).map(Name::as_str) != Ok("toolbar-tabs-add") {
+        return;
+    }
+    let at = q.get(ev.entity).map_or(Vec2::ZERO, |(n, t)| {
+        let s = n.inverse_scale_factor();
+        let size = n.size() * s;
+        t.translation * s + Vec2::new(-size.x / 2.0, size.y / 2.0 + 2.0)
+    });
+    let mut menu = Menu::new("toolbar-tabs-menu")
+        .min_width(210.0)
+        .item(MenuItem::new("toolbar-tabs-create", tr("toolbar-tabs-create")).icon("plus"))
+        .separator();
+    for (_, key, label) in all_tabs(&arranged.0) {
+        menu = menu.item(
+            MenuItem::new(format!("toolbar-tabs-show-{key}"), label)
+                .checked(!arranged.0.is_hidden(&key))
+                .action(
+                    format!("toolbar-tabs-delete-{key}"),
+                    "close",
+                    tr("toolbar-tabs-delete"),
+                ),
+        );
+    }
+    menu = menu.separator().item(MenuItem::new(
+        "toolbar-tabs-reset",
+        tr("toolbar-tabs-reset"),
+    ));
+    let anchor = cadrs_ui::open_hover_menu(&mut commands, ev.entity, at, menu.build(&theme));
+    commands
+        .entity(anchor)
+        .observe(|ev: On<MenuAction>, mut commands: Commands| {
+            let item = ev.item.clone();
+            commands.queue(move |world: &mut World| {
+                if item == "toolbar-tabs-create" {
+                    arrange_tabs(world, |tabs| {
+                        tabs.create(&tr("toolbar-tabs-new-name"));
+                    });
+                    // The new tab is the one shown.
+                    let last = PART_STUDIO_TABS.len()
+                        + world.resource::<ArrangedTabs>().0.custom.len()
+                        - 1;
+                    world.resource_mut::<PartStudioToolbarTab>().0 = last;
+                } else if item == "toolbar-tabs-reset" {
+                    arrange_tabs(world, |tabs| *tabs = default());
+                    world.resource_mut::<PartStudioToolbarTab>().0 = 0;
+                } else if let Some(key) = item.strip_prefix("toolbar-tabs-show-") {
+                    arrange_tabs(world, |tabs| tabs.toggle_hidden(key));
+                } else if let Some(key) = item.strip_prefix("toolbar-tabs-delete-") {
+                    // (The tabs after a deleted one of the user's move up a section.)
+                    arrange_tabs(world, |tabs| tabs.delete(key));
+                    world.resource_mut::<PartStudioToolbarTab>().0 = 0;
+                }
+            });
+        });
+}
+
+fn part_studio_toolbar(
+    tb: &mut ChildSpawnerCommands,
+    t: &Theme,
+    active: usize,
+    arranged: &cadrs_core::toolbar_tabs::ToolbarTabs,
+) {
     // P3G.2 (ER4.3): shown when the document references versions.
     crate::reference_manager::update_all_button(tb, t);
     sketch_button(tb, t);
@@ -1640,7 +1772,7 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme, active: usize) 
     type Group = (&'static str, usize, &'static [Tool]);
     // Each tool is in one tab, for the kind of part it is used on: without labels there are
     // no tabs, and the toolbar shows them all in this order.
-    let tabs: [(&str, &[Group]); 5] = [
+    let tabs: [(&str, &[Group]); PART_STUDIO_TABS.len()] = [
         (
             "model",
             &[
@@ -1786,15 +1918,16 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme, active: usize) 
             ],
         ),
     ];
-    // The tabs, over the tools in a toolbar with labels (`cadrs_ui::toolbar_tabs`).
-    tb.spawn(cadrs_ui::toolbar_tabs(
-        "toolbar-tabs",
-        tabs.iter()
-            .map(|(tab, _)| (tab.to_string(), tr(&format!("toolbar-tab-{tab}"))))
-            .collect(),
-        active.min(tabs.len() - 1),
-        t,
-    ));
+    // The tabs, over the tools in a toolbar with labels (`cadrs_ui::toolbar_tabs`): the
+    // built-in ones the user kept, then their own, which have no tools yet.
+    let shown = shown_tabs(arranged);
+    let active = if shown.iter().any(|(i, ..)| *i == active) {
+        active
+    } else {
+        // (No tab shown: no section is this one, so no tools show.)
+        shown.first().map_or(usize::MAX, |(i, ..)| *i)
+    };
+    tb.spawn(cadrs_ui::toolbar_tabs("toolbar-tabs", shown, active, t));
     let groups = tabs.iter().enumerate().flat_map(|(i, (tab, groups))| {
         groups
             .iter()

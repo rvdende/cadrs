@@ -9,6 +9,8 @@
 // 04 Its Create menu lists Thicken's Fill, Enclose and Helix in Thicken's place; Helix picked
 //    there opens the Helix dialog.
 // 05 The Weldments tab: Frame, Frame trim and Cut list.
+// 05b-e The + after the tabs: a tab of one's own, a tab hidden and shown, tabs deleted, and
+//    the toolbar reset.
 // 06 Buttons only again: no tabs, every tool is back, as an icon.
 Scenario(
     start: Some("document"),
@@ -52,6 +54,39 @@ Scenario(
         Click(ui("toolbar-tabs-weldments")),
         Wait(5),
         Screenshot("05-weldments"),
+        // The + after the tabs: a tab of one's own, shown at once.
+        Hover(ui("toolbar-tabs-add")),
+        WaitFor("toolbar-tabs-create"),
+        Screenshot("05b-tabs-menu"),
+        Click(ui("toolbar-tabs-create")),
+        WaitFor("toolbar-tabs-custom-1"),
+        Wait(5),
+        Screenshot("05c-own-tab"),
+        // A click on a tab's row hides it; another shows it again.
+        Hover(ui("toolbar-tabs-add")),
+        WaitFor("toolbar-tabs-show-surface"),
+        Click(ui("toolbar-tabs-show-surface")),
+        Wait(5),
+        Hover(ui("toolbar-tabs-add")),
+        WaitFor("toolbar-tabs-show-surface"),
+        Screenshot("05d-surface-hidden"),
+        Click(ui("toolbar-tabs-show-surface")),
+        WaitFor("toolbar-tabs-surface"),
+        // The × of a row deletes its tab.
+        Hover(ui("toolbar-tabs-add")),
+        WaitFor("toolbar-tabs-delete-custom-1"),
+        Click(ui("toolbar-tabs-delete-custom-1")),
+        Wait(5),
+        Hover(ui("toolbar-tabs-add")),
+        WaitFor("toolbar-tabs-delete-weldments"),
+        Click(ui("toolbar-tabs-delete-weldments")),
+        Wait(5),
+        Screenshot("05e-two-deleted"),
+        // Reset brings the built-in tabs back.
+        Hover(ui("toolbar-tabs-add")),
+        WaitFor("toolbar-tabs-reset"),
+        Click(ui("toolbar-tabs-reset")),
+        WaitFor("toolbar-tabs-weldments"),
         Click(ui("toolbar-tabs-model")),
         Wait(5),
         Click(ui("chamfer")),

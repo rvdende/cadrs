@@ -305,6 +305,8 @@ pub struct MenuItem {
     danger: bool,
     /// The icon in this colour (a folder on the active tab's path).
     icon_color: Option<Color>,
+    /// A small button at the row's end with an action of its own: its name, icon and tooltip.
+    action: Option<Box<(String, Cow<'static, str>, String)>>,
 }
 
 impl MenuItem {
@@ -325,7 +327,20 @@ impl MenuItem {
             planned: false,
             danger: false,
             icon_color: None,
+            action: None,
         }
+    }
+
+    /// A small button at the row's end (a × that deletes what the row names): picking it sends
+    /// a [`MenuAction`] with `name`, not the row's.
+    pub fn action(
+        mut self,
+        name: impl Into<String>,
+        icon: impl Into<Cow<'static, str>>,
+        tooltip: impl Into<String>,
+    ) -> Self {
+        self.action = Some(Box::new((name.into(), icon.into(), tooltip.into())));
+        self
     }
 
     /// Shows a picture in the icon column (an organization's logo), instead of an icon or an
@@ -961,6 +976,7 @@ fn item_bundle(
         planned: _,
         danger: _,
         icon_color: _,
+        action,
     } = item;
     let check_color = theme.primary;
     let check_name = format!("{name}-check");
@@ -1133,6 +1149,21 @@ fn item_bundle(
                     Name::new(check_name),
                     icon("check", 14.0, check_color),
                     Pickable::IGNORE,
+                ));
+            }
+            if let Some((name, icon_name, tooltip)) = action.map(|a| *a) {
+                p.spawn((
+                    crate::button::IconButton::new(name.clone(), icon_name)
+                        .icon_size(14.0)
+                        .tooltip(tooltip)
+                        .build(&t),
+                    bevy::ui_widgets::observe(move |ev: On<Activate>, mut commands: Commands| {
+                        commands.trigger(MenuAction {
+                            entity: ev.entity,
+                            item: name.clone(),
+                        });
+                        commands.queue(close_all_menus);
+                    }),
                 ));
             }
         })),
