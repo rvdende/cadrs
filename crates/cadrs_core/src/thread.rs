@@ -1,5 +1,8 @@
 //! Thread: a modelled screw thread cut into a cylinder (an external thread on a shaft) or into a
 //! hole's wall (an internal thread), picked by a circular edge at the end the thread starts from.
+//! Or added onto it (#377, [`ThreadMethod::Add`]): the thread's ridge ([`ridge`]) joined to a
+//! shaft modelled at the minor diameter, or to a hole's wall modelled at the major, within the
+//! cylinder's length.
 //!
 //! The thread is the ISO 68-1 basic profile (60°, `H = √3/2 · P`; ASME B1.1's UN profile is the
 //! same), its groove swept along a helix and subtracted from the part:
@@ -45,6 +48,22 @@ impl ThreadEnd {
     }
 }
 
+/// Whether the thread is cut into the cylinder or added onto it (#377).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ThreadMethod {
+    /// The groove cut into the cylinder: a shaft at the major diameter, a hole at the tap
+    /// drill.
+    #[default]
+    Cut,
+    /// The thread's ridge added onto it: a shaft modelled at the minor diameter, a hole at the
+    /// major; what is left between the turns is the plain cylinder.
+    Add,
+}
+
+impl ThreadMethod {
+    pub const ALL: [ThreadMethod; 2] = [ThreadMethod::Cut, ThreadMethod::Add];
+}
+
 /// A Thread feature.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ThreadFeature {
@@ -85,6 +104,10 @@ pub struct ThreadFeature {
     /// helical groove, which is heavy to build and to draw and seldom needed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cosmetic: bool,
+    /// Cut into the cylinder or added onto it (#377). (Always written, so MCP's
+    /// list_feature_types shows it.)
+    #[serde(default)]
+    pub method: ThreadMethod,
 }
 
 fn yes() -> bool {
@@ -108,6 +131,7 @@ impl Default for ThreadFeature {
             custom_pitch: 1.5,
             custom_pitch_expr: "1.5 mm".into(),
             cosmetic: false,
+            method: ThreadMethod::Cut,
         }
     }
 }
@@ -221,20 +245,32 @@ impl ThreadFeature {
         self.pitch = self.pitches().first().cloned().unwrap_or_default();
     }
 
-    /// The standard size that fits a cylinder of `diameter` mm best: an external thread's major
-    /// diameter, an internal thread's tap drill (the coarse thread's). Sets it, else (none
-    /// matches) a custom size of the cylinder's with the nearest size's coarse pitch. Returns
-    /// whether a standard size matches.
+    /// The standard size that fits a cylinder of `diameter` mm best: for a cut thread an
+    /// external thread's major diameter and an internal thread's tap drill (the coarse
+    /// thread's); for an added one (#377) a shaft's minor diameter and a hole's major. Sets it,
+    /// else (none matches) a custom size that fits the cylinder with the nearest size's coarse
+    /// pitch. Returns whether a standard size matches.
     pub fn fit_size(&mut self, diameter: f64, external: bool) -> bool {
-        let fit = |d: f64, tap: f64| if external { d } else { tap };
+        let add = self.method == ThreadMethod::Add;
+        let h = |p: f64| 3f64.sqrt() / 2.0 * p;
+        // The cylinder a size wants: its major diameter `d`, coarse pitch `p`, tap drill `tap`.
+        let seat = |d: f64, p: f64, tap: f64| match (external, add) {
+            (true, false) => d,
+            (false, false) => tap,
+            (true, true) => d - 1.25 * h(p),
+            (false, true) => d,
+        };
         let best = match self.standard {
             HoleStandard::Iso => crate::hole::ISO
                 .iter()
-                .map(|m| (m.name, fit(m.d, m.d - m.coarse)))
+                .map(|m| (m.name, seat(m.d, m.coarse, m.d - m.coarse)))
                 .min_by(|a, b| (a.1 - diameter).abs().total_cmp(&(b.1 - diameter).abs())),
             HoleStandard::Ansi => crate::hole::ANSI
                 .iter()
-                .map(|a| (a.name, fit(a.d, a.tap_unc) * 25.4))
+                .map(|a| {
+                    let p = 1.0 / f64::from(a.unc.max(1));
+                    (a.name, seat(a.d, p, a.tap_unc) * 25.4)
+                })
                 .min_by(|a, b| (a.1 - diameter).abs().total_cmp(&(b.1 - diameter).abs())),
         };
         let Some((name, _)) = best else {
@@ -245,27 +281,35 @@ impl ThreadFeature {
             return true;
         }
         let p = self.pitch_mm().unwrap_or(1.0);
-        // A hole is the custom thread's tap drill, d − P.
-        let d = if external { diameter } else { diameter + p };
+        let d = match (external, add) {
+            (true, false) => diameter,
+            // A hole is the custom thread's tap drill, d − P.
+            (false, false) => diameter + p,
+            // A shaft is its minor diameter, d − 5H/4.
+            (true, true) => diameter + 1.25 * h(p),
+            (false, true) => diameter,
+        };
         self.custom = true;
         self.set_custom_size(d, p);
         false
     }
 
-    /// Whether a cylinder of `diameter` mm is the right size for the thread: an external
-    /// thread's major diameter (within 2 %), an internal thread's hole between the minor and
-    /// the pitch diameters.
+    /// Whether a cylinder of `diameter` mm is the right size for the thread. Cut: an external
+    /// thread's major diameter (within 2 %), an internal thread's hole between the minor and the
+    /// pitch diameters. Added (#377): a shaft between the minor and the pitch diameters, a hole
+    /// at the major diameter (within 2 %).
     pub fn matches(&self, diameter: f64, external: bool) -> bool {
         let (Some(d), Some(p)) = (self.major(), self.pitch_mm()) else {
             return false;
         };
         let h = 3f64.sqrt() / 2.0 * p;
-        if external {
-            (diameter - d).abs() <= 0.02 * d
-        } else {
-            let minor = d - 1.25 * h;
-            let pitch_d = d - 0.75 * h;
-            diameter >= minor - 0.1 * p && diameter <= pitch_d
+        let minor = d - 1.25 * h;
+        let pitch_d = d - 0.75 * h;
+        let between = diameter >= minor - 0.1 * p && diameter <= pitch_d;
+        let at_major = (diameter - d).abs() <= 0.02 * d;
+        match (external, self.method) {
+            (true, ThreadMethod::Cut) | (false, ThreadMethod::Add) => at_major,
+            (false, ThreadMethod::Cut) | (true, ThreadMethod::Add) => between,
         }
     }
 
@@ -332,6 +376,58 @@ pub fn groove(d: f64, p: f64, r: f64, external: bool) -> Result<[[f64; 2]; 4], &
             [root, p / 16.0],
             [bottom, w],
         ])
+    }
+}
+
+/// An added thread's ridge (#377) in the plane through the axis: (radius, along the axis)
+/// corners, centred on the helix (along = 0), for a thread of major diameter `d` and pitch `p`
+/// added onto a cylinder of radius `r` (sunk a little into it, so the two join).
+///
+/// - **External**, on a shaft at about the minor diameter: from inside the shaft out to the
+///   major diameter, where its crest's flat is `P/8`; it widens `tan 30°` a side inward, `3P/4`
+///   wide at the root (`d/2 − 5H/8`), leaving the root's `P/4` flat between the turns.
+/// - **Internal**, in a hole at about the major diameter: from inside the wall in to the minor
+///   diameter `D1`, where its crest's flat is `P/4`; `7P/8` wide at the major diameter, leaving
+///   the root's `P/8` between the turns.
+///
+/// `Err` if the cylinder doesn't fit the thread.
+pub fn ridge(d: f64, p: f64, r: f64, external: bool) -> Result<[[f64; 2]; 4], &'static str> {
+    let h = 3f64.sqrt() / 2.0 * p;
+    let tan30 = 1.0 / 3f64.sqrt();
+    // The ridge may not be wider than this (adjacent turns would meet).
+    let widest = 0.96 * p / 2.0;
+    let sink = 0.05 * p;
+    if external {
+        let crest = d / 2.0;
+        let half = |rr: f64| p / 16.0 + (crest - rr) * tan30;
+        let reach = crest - (widest - p / 16.0) / tan30;
+        if r >= crest - 1e-6 {
+            return Err("The cylinder is larger than the thread's major diameter");
+        }
+        let bottom = r - sink;
+        if bottom < reach {
+            return Err("The cylinder is smaller than the thread's minor diameter");
+        }
+        let w = half(bottom);
+        Ok([
+            [bottom, -w],
+            [crest, -p / 16.0],
+            [crest, p / 16.0],
+            [bottom, w],
+        ])
+    } else {
+        let crest = d / 2.0 - 5.0 * h / 8.0;
+        let half = |rr: f64| p / 8.0 + (rr - crest) * tan30;
+        let reach = crest + (widest - p / 8.0) / tan30;
+        if r <= crest + 1e-6 {
+            return Err("The hole is smaller than the thread's minor diameter");
+        }
+        let top = r + sink;
+        if top > reach {
+            return Err("The hole is larger than the thread's major diameter");
+        }
+        let w = half(top);
+        Ok([[crest, -p / 8.0], [top, -w], [top, w], [crest, p / 8.0]])
     }
 }
 

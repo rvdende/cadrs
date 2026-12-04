@@ -8,7 +8,7 @@ use cadrs_kernel::{SweepControl, SweepSpec};
 use nalgebra::Point2;
 
 use crate::surfacing::HelixGeom;
-use crate::thread::{ThreadEnd, ThreadFeature, groove};
+use crate::thread::{ThreadEnd, ThreadFeature, ThreadMethod, groove, ridge};
 
 impl Rebuilder {
     pub(in crate::rebuild) fn thread(
@@ -34,7 +34,13 @@ impl Rebuilder {
             x.major().ok_or("Unknown thread size")?,
             x.pitch_mm().ok_or("Unknown thread pitch")?,
         );
-        let section = groove(d, p, cyl.radius, cyl.external)?;
+        let add = x.method == ThreadMethod::Add;
+        // Cut: the groove, subtracted; added (#377): the ridge, joined.
+        let section = if add {
+            ridge(d, p, cyl.radius, cyl.external)?
+        } else {
+            groove(d, p, cyl.radius, cyl.external)?
+        };
         // A cosmetic thread (#493) leaves the part as it is: it is only drawn
         // (`crate::views::threads`), once its size is known to fit the cylinder.
         if x.cosmetic {
@@ -52,20 +58,31 @@ impl Rebuilder {
                 uses: Vec::new(),
             });
         }
-        // A pitch outside the edge, to the end of its length (less the groove's half width,
-        // so the full thread is as long as asked) or a pitch past the cylinder's far end.
-        let run_in = p;
-        let length = match x.end {
-            ThreadEnd::Blind => x.length,
-            ThreadEnd::Full => cyl.height + p,
+        // Cut: a pitch outside the edge, to the end of its length (less the groove's half
+        // width, so the full thread is as long as asked) or a pitch past the cylinder's far end.
+        // Added: within the cylinder (a ridge past its end would stand out of it), its centre
+        // from half a pitch in (the ridge is under a pitch wide) to half a pitch from the end;
+        // the grooves between its turns are where a cut thread's would be, at whole pitches
+        // from the edge at angle 0, as the cosmetic thread's texture shows them.
+        let (start, height) = if add {
+            let end = match x.end {
+                ThreadEnd::Blind => x.length.min(cyl.height),
+                ThreadEnd::Full => cyl.height,
+            };
+            (p / 2.0, end - p)
+        } else {
+            let length = match x.end {
+                ThreadEnd::Blind => x.length,
+                ThreadEnd::Full => cyl.height + p,
+            };
+            (-p, p + length - p / 2.0)
         };
-        let height = run_in + length - p / 2.0;
-        if height <= run_in {
+        if height <= (if add { 0.0 } else { p }) {
             return Err("The thread is shorter than its pitch".into());
         }
         let at = |t: f64| [0, 1, 2].map(|k| cyl.start[k] + cyl.dir[k] * t);
         let helix = HelixGeom {
-            origin: at(-run_in),
+            origin: at(start),
             axis: cyl.dir,
             x: cyl.x,
             r0: d / 2.0,
@@ -143,7 +160,11 @@ impl Rebuilder {
             .map_err(|e| format!("Thread failed: {e}"))?;
         let scope = [target];
         let merge = Merge {
-            op: BooleanOp::Remove,
+            op: if add {
+                BooleanOp::Add
+            } else {
+                BooleanOp::Remove
+            },
             merge_all: false,
             scope: &scope,
             scope_set: true,

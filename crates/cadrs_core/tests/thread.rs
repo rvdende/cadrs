@@ -6,7 +6,7 @@ use cadrs_core::commands::{
     AddExtrude, AddFeature, AddSketch, EditSketch, SetExtrude, SetThreadsCosmetic,
 };
 use cadrs_core::document::{Document, EdgeRef, ExtrudeFeature, FeatureKind, RegionRef};
-use cadrs_core::thread::{ThreadEnd, ThreadFeature};
+use cadrs_core::thread::{ThreadEnd, ThreadFeature, ThreadMethod};
 use cadrs_core::{ElementId, Feature, FeatureId, History, Part, rebuild};
 use cadrs_sketch::{PlaneRef, Sketch, SketchOp, Vec2};
 
@@ -481,4 +481,155 @@ fn a_right_hand_thread_is_right_handed() {
             "clockwise {clockwise}: right {right:.3}, left {left:.3}"
         );
     }
+}
+
+/// M10x1.5's basic minor diameter, 10 − 5H/4: an added thread's shaft.
+fn m10_minor() -> f64 {
+    10.0 - 1.25 * 3f64.sqrt() / 2.0 * 1.5
+}
+
+/// #377: an added thread's size fits the cylinder the other way round from a cut one's: a
+/// shaft at the minor diameter, a hole at the major.
+#[test]
+fn an_added_thread_fits_a_shaft_at_its_minor_and_a_hole_at_its_major() {
+    let added = || ThreadFeature {
+        method: ThreadMethod::Add,
+        ..Default::default()
+    };
+    let mut x = added();
+    assert!(x.fit_size(m10_minor(), true));
+    assert_eq!((x.size.as_str(), x.custom), ("M10", false));
+    let mut x = added();
+    assert!(x.fit_size(12.0, false));
+    assert_eq!(x.size, "M12");
+    // A cut thread on the same shaft wants a smaller size's major.
+    let mut x = ThreadFeature::default();
+    x.fit_size(m10_minor(), true);
+    assert_ne!(x.size, "M10");
+    // No size: a custom one whose minor is the shaft.
+    let mut x = added();
+    assert!(!x.fit_size(150.0, true));
+    assert!(x.custom);
+    // (Its diameter is kept to a thousandth.)
+    assert!((x.minor().unwrap() - 150.0).abs() < 1e-3, "{:?}", x.minor());
+}
+
+/// #377: an external thread added onto a shaft modelled at its minor diameter: the ridge joins
+/// the shaft (one part), growing it out to the major diameter over the thread's length, its
+/// turns right-handed, its crests on the helix half a pitch from where a cut thread's grooves
+/// are.
+#[test]
+fn an_external_thread_is_added_onto_a_shaft() {
+    let mut st = Studio::new();
+    let r = m10_minor() / 2.0;
+    let s = st.sketch(PlaneRef::Top, vec![circle(r)]);
+    st.extrude(ExtrudeFeature {
+        sketches: vec![s],
+        depth: 20.0,
+        depth_expr: "20 mm".into(),
+        ..Default::default()
+    });
+    let shaft = st.parts()[0].clone();
+    let before = volume(&shaft);
+    let mut x = ThreadFeature {
+        method: ThreadMethod::Add,
+        length: 12.0,
+        length_expr: "12 mm".into(),
+        ..Default::default()
+    };
+    assert!(x.fit_size(2.0 * r, true));
+    x.edge = Some(edge_near(&shaft, [r, 0.0, 20.0]));
+    st.add("External thread", FeatureKind::Thread(x));
+    let b = st.build();
+    assert!(b.errors.is_empty(), "{:?}", b.errors);
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    assert_eq!(b.parts.len(), 1, "the ridge is joined to the shaft");
+    let added = volume(&b.parts[0]) - before;
+    // The ridge's section outside the shaft is ~0.53 mm², revolved at ~4.55 mm: ~10.2 mm³ a
+    // mm of thread, over about 11 mm (its centre over 10.5 mm, and its width).
+    assert!(added > 80.0 && added < 140.0, "{added}");
+    // Nothing beyond the major diameter, nor past the shaft's end.
+    for p in &b.parts[0].solid.positions {
+        assert!(p[0].hypot(p[1]) < 5.0 + 1e-6 && p[2] < 20.0 + 1e-6, "{p:?}");
+    }
+    // The crests (at Ø10) are on a right-handed helix.
+    let crests: Vec<[f64; 3]> = b.parts[0]
+        .solid
+        .positions
+        .iter()
+        .map(|p| [p[0], p[1], p[2] - 20.0])
+        .filter(|p| (p[0].hypot(p[1]) - 5.0).abs() < 1e-3 && p[2] < -1.0 && p[2] > -10.0)
+        .collect();
+    assert!(crests.len() > 20, "{} points on the crests", crests.len());
+    let (right, left) = (on_helix(&crests, 1.5, true), on_helix(&crests, 1.5, false));
+    assert!(
+        right > 0.6 && left < 0.3,
+        "right {right:.3}, left {left:.3}"
+    );
+}
+
+/// #377: an internal thread added into a hole modelled at its major diameter, up to the end
+/// of a through hole: the ridge grows in to the minor diameter, joined to the plate.
+#[test]
+fn an_internal_thread_is_added_into_a_hole() {
+    let mut st = Studio::new();
+    let s = st.sketch(
+        PlaneRef::Top,
+        vec![
+            SketchOp::AddPolyline {
+                points: vec![
+                    Vec2::new(-10.0, -10.0),
+                    Vec2::new(10.0, -10.0),
+                    Vec2::new(10.0, 10.0),
+                    Vec2::new(-10.0, 10.0),
+                ],
+                closed: true,
+                construction: false,
+                label: "Add rectangle",
+            },
+            circle(5.0),
+        ],
+    );
+    let regions = cadrs_sketch::region::regions(&st.g(s));
+    let plate = regions.iter().find(|r| !r.holes.is_empty()).unwrap();
+    st.extrude(ExtrudeFeature {
+        regions: vec![RegionRef::new(s, plate)],
+        depth: 8.0,
+        depth_expr: "8 mm".into(),
+        ..Default::default()
+    });
+    let block = st.parts()[0].clone();
+    let before = volume(&block);
+    let mut x = ThreadFeature {
+        method: ThreadMethod::Add,
+        end: ThreadEnd::Full,
+        ..Default::default()
+    };
+    assert!(x.fit_size(10.0, false));
+    assert_eq!(x.size, "M10");
+    x.edge = Some(edge_near(&block, [5.0, 0.0, 8.0]));
+    st.add("Internal thread", FeatureKind::Thread(x));
+    let b = st.build();
+    assert!(b.errors.is_empty(), "{:?}", b.errors);
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    assert_eq!(b.parts.len(), 1);
+    let added = volume(&b.parts[0]) - before;
+    // The ridge's section inside the hole is ~0.69 mm², revolved at ~4.6 mm: ~13 mm³ a mm,
+    // over about 7.5 mm of the 8 mm hole.
+    assert!(added > 65.0 && added < 130.0, "{added}");
+    // Nothing inside the minor diameter.
+    let minor = m10_minor() / 2.0;
+    for p in &b.parts[0].solid.positions {
+        assert!(p[0].hypot(p[1]) > minor - 1e-6, "{p:?}");
+    }
+}
+
+/// #377: an added thread on a shaft too thin for it (below its minor diameter's reach) says so.
+#[test]
+fn an_added_thread_on_a_shaft_too_thin_fails() {
+    assert!(cadrs_core::thread::ridge(10.0, 1.5, 3.0, true).is_err());
+    assert!(cadrs_core::thread::ridge(10.0, 1.5, 5.0, true).is_err());
+    assert!(cadrs_core::thread::ridge(10.0, 1.5, m10_minor() / 2.0, true).is_ok());
+    assert!(cadrs_core::thread::ridge(10.0, 1.5, 5.0, false).is_ok());
+    assert!(cadrs_core::thread::ridge(10.0, 1.5, 4.0, false).is_err());
 }

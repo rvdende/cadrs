@@ -2838,6 +2838,9 @@ model-thread-custom = Custom
 # The Thread dialog's Cosmetic checkbox (#493) and its tooltip.
 model-thread-cosmetic = Cosmetic
 model-thread-cosmetic-tip = Leave the part plain and only draw the thread, on the model and in drawings, instead of cutting it: much lighter to build and to show
+model-thread-method = Method
+model-thread-cut = Cut
+model-thread-add = Add
 model-thread-all = All threads
 model-thread-all-cosmetic = Cosmetic
 model-thread-all-cosmetic-tip = Make every thread of this Part Studio cosmetic: plain parts with the thread shown as a texture, quick to rebuild

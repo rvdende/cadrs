@@ -1,0 +1,45 @@
+// Added threads (#377): a shaft modelled at M10's minor diameter (Ø8.376 × 30), the toolbar's
+// Thread with its top edge picked, Method › Add: the size fits the shaft as M10 and the
+// thread's ridge is shown joined onto it. Cosmetic: the shaft stays plain (π·4.188²·30) with
+// the thread's texture on it. Modelled again and accepted: one part, its volume grown by the
+// ridge (~10 mm³ a mm of thread).
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Custom("sketch top circle 0 0 4.188"),
+        Key("Shift+7"),
+        Key("Shift+E"),
+        WaitFor("extrude-dialog"),
+        Click(xyz(0, 0, 0)),
+        Click(ui("extrude-depth-field")),
+        Key("Ctrl+A"),
+        Type("30"),
+        Key("Enter"),
+        Key("F"),
+        Click(ui("thread")),
+        WaitFor("thread-dialog"),
+        Click(xyz(4.188, 0, 30)),
+        Click(ui("thread-method")),
+        Click(ui("thread-method-option-1")),
+        Wait(6),
+        ExpectText("thread-size", "M10"),
+        ExpectValue("errors", 0.0),
+        Screenshot("01-added-m10"),
+        Click(ui("thread-cosmetic-checkbox")),
+        Wait(4),
+        ExpectNear("volume", 1653.07, 0.5),
+        ExpectValue("thread-textures", 1.0),
+        Screenshot("02-added-cosmetic"),
+        Click(ui("thread-cosmetic-checkbox")),
+        Wait(6),
+        Click(ui("thread-dialog-accept")),
+        Wait(6),
+        ExpectValue("errors", 0.0),
+        ExpectValue("parts", 1.0),
+        ExpectNear("volume", 1840.0, 60.0),
+        Key("F"),
+        Wait(2),
+        Screenshot("03-accepted"),
+    ],
+)
