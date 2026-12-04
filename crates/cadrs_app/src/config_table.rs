@@ -210,6 +210,8 @@ pub(crate) struct TableSpec<'a> {
     pub resolved: cfg::Resolved,
     /// The Part Studio's features (what a configured field measures).
     pub features: &'a [Feature],
+    /// The document's property definitions (a configured custom property's name, #494).
+    pub settings: &'a cadrs_core::properties::PropertySettings,
     pub units: Units,
     /// The value a feature can't take, outlined red.
     pub problem: Option<ProblemAt>,
@@ -345,9 +347,7 @@ pub(crate) fn spawn_table(b: &mut ChildSpawner, t: &Theme, s: &TableSpec) {
             }
             for (j, p) in input.params.iter().enumerate() {
                 let k = p.kind(s.features);
-                let tip = p
-                    .target
-                    .label(s.features, &Default::default(), &|_| String::new());
+                let tip = p.target.label(s.features, s.settings, &|_| String::new());
                 let out = &outs[j];
                 b.spawn((
                     Name::new(out.clone()),

@@ -251,6 +251,7 @@ icons! {
     CUSTOM_TABLE => ("custom-table", Line, "Custom tables"),
     COLUMN_ADD => ("column-add", Line, "Add column"),
     CUT_LIST => ("cut-list", Line, "Cut list"),
+    DRAWING_CUT_LIST => ("drawing-cut-list", Line, "Insert cut list"),
     CONFIGURATIONS => ("configurations", Line, "Configurations"),
     NODE_GRAPH => ("node-graph", Line, "Node view"),
     ZOOM_FIT => ("zoom-fit", Line, "Fit all"),

@@ -1254,3 +1254,69 @@ fn callout_preview(
 pub fn is_assembly_view(doc: &ActiveDocument, v: &cadrs_drawing::View) -> bool {
     da::is_assembly(&doc.doc, ElementId(v.reference.element))
 }
+
+/// Toolbar → **Insert cut list** (#318): the cut list of the frames in the Part Studio the sheet
+/// (or one of its views) shows, as a table in the frame's top right corner (one undoable step,
+/// selected so it can be moved). Without frame members a toast says so. Update refreshes its
+/// rows when the frames change, as a BOM table's.
+pub fn insert_cut_list(w: &mut World) {
+    notes::commit_edit(w);
+    let found = w.get_resource::<ActiveDocument>().and_then(|doc| {
+        let (id, d) = active_drawing(doc)?;
+        let sheet = d.sheets.get(w.resource::<DrawingUi>().sheet_index(id, d))?;
+        // The sheet's own Part Studios only (each once): another studio's frame is not this
+        // drawing's.
+        let mut studios: Vec<ElementId> = Vec::new();
+        for r in sheet
+            .reference
+            .into_iter()
+            .chain(sheet.views.iter().map(|v| v.reference))
+        {
+            let e = ElementId(r.element);
+            if !studios.contains(&e) {
+                studios.push(e);
+            }
+        }
+        // In the app's language, lengths in the drawing's units; the first studio with frame
+        // members.
+        let words = cadrs_drawing::cut_list::CutListWords {
+            columns: vec![
+                tr("drawing-cut-list-item"),
+                tr("cut-list-qty"),
+                tr("drawing-cut-list-profile"),
+                tr_with("drawing-cut-list-length", &[("unit", "{unit}")]),
+                tr_with("drawing-cut-list-angle", &[("end", "1")]),
+                tr_with("drawing-cut-list-angle", &[("end", "2")]),
+            ],
+            bent: tr_with("cut-list-bent", &[("length", "{length}")]),
+        };
+        let data = studios.into_iter().find_map(|e| {
+            cadrs_core::drawing_source::live_cut_list(&doc.doc, e, d.style.units, &words)
+                .filter(|c| !c.rows.is_empty())
+        });
+        let f = cadrs_drawing::standard::frame(sheet.format).inner;
+        let t = data.map(|data| {
+            let t = cadrs_drawing::cut_list::cut_list_table(
+                data,
+                Corner::TopRight,
+                [f.max[0], f.max[1]],
+                &d.style,
+            );
+            fit_within(&t, (f.min, f.max))
+        });
+        Some((sheet.id, t))
+    });
+    let Some((sheet, t)) = found else { return };
+    let Some(t) = t else {
+        let theme = w.resource::<Theme>().clone();
+        let mut commands = w.commands();
+        cadrs_ui::show_toast(&mut commands, &theme, tr("drawing-cut-list-none"));
+        w.flush();
+        return;
+    };
+    let id = t.id;
+    let t = notes::fit(w, t);
+    if edit_drawing(w, DrawingOp::AddTable { sheet, table: t }) {
+        w.resource_mut::<NotesUi>().selected = vec![Item::Table(id)];
+    }
+}

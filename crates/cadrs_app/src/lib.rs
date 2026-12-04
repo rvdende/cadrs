@@ -621,6 +621,18 @@ impl ActiveDocument {
         r
     }
 
+    /// Joins the last undo step into step `onto` before it ([`History::join_last`]): what
+    /// followed from an edit elsewhere (a drawing updated after a driving dimension) undoes
+    /// with it.
+    pub fn join_last(&mut self, onto: u64) -> bool {
+        if !self.history.join_last(onto) {
+            return false;
+        }
+        // The tab to go back to is the earlier step's.
+        self.undo_active.pop();
+        true
+    }
+
     /// Regenerates in the background the sketches the command just applied left
     /// ([`Regenerating`]), unless that takes no time at all.
     fn regenerate_left(&mut self, recorded: bool) {

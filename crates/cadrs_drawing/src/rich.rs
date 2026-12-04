@@ -120,10 +120,12 @@ pub enum RefProp {
     Material,
     Vendor,
     Project,
+    /// The configuration drawn ("M8, 40, A4").
+    Configuration,
 }
 
 impl RefProp {
-    pub const ALL: [RefProp; 7] = [
+    pub const ALL: [RefProp; 8] = [
         RefProp::Name,
         RefProp::Description,
         RefProp::PartNumber,
@@ -131,6 +133,7 @@ impl RefProp {
         RefProp::Material,
         RefProp::Vendor,
         RefProp::Project,
+        RefProp::Configuration,
     ];
 
     pub fn label(self) -> &'static str {
@@ -142,6 +145,7 @@ impl RefProp {
             RefProp::Material => "Material",
             RefProp::Vendor => "Vendor",
             RefProp::Project => "Project",
+            RefProp::Configuration => "Configuration",
         }
     }
 }
@@ -425,6 +429,7 @@ impl ReferenceProperties for ReferenceProps {
             RefProp::Material => self.material.clone(),
             RefProp::Vendor => self.vendor.clone(),
             RefProp::Project => None,
+            RefProp::Configuration => self.configuration.clone(),
         }
     }
 }

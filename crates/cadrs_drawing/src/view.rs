@@ -244,6 +244,24 @@ pub enum ViewKind {
     Detail,
 }
 
+/// How an assembly view arranges the assembly's instances (#267): as one of the assembly's
+/// exploded views (fully exploded), or in one of its named positions. Each is named by its id
+/// in the assembly; one deleted since shows the assembly as assembled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Arrangement {
+    Exploded(Uuid),
+    Position(Uuid),
+}
+
+impl Arrangement {
+    /// The exploded view's or named position's id.
+    pub fn id(self) -> Uuid {
+        match self {
+            Arrangement::Exploded(id) | Arrangement::Position(id) => id,
+        }
+    }
+}
+
 /// A view on a sheet.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct View {
@@ -293,6 +311,9 @@ pub struct View {
     /// Material removed before projecting (section views, P3C.8).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cut: Option<crate::view_kinds::ViewCut>,
+    /// An assembly view shown exploded or in a named position (#267); `None`: as assembled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrangement: Option<Arrangement>,
     /// A section view's cutting line (drawn on its parent).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<crate::view_kinds::SectionLine>,
@@ -353,6 +374,7 @@ impl View {
             broken_out: None,
             threads: false,
             flat: None,
+            arrangement: None,
         }
     }
 
@@ -540,6 +562,51 @@ pub fn aligned_anchor(origin: [f64; 2], n: [f64; 2], p: [f64; 2], t: Option<f64>
     [origin[0] + n[0] * t, origin[1] + n[1] * t]
 }
 
+/// The largest common scale (D4.7) at which model extents `width` × `height` (mm, summed over
+/// a layout's columns and rows, here two of each) fit `area` with `gap` between and around
+/// them; the smallest common scale when none does (#318, #330).
+pub fn fitting_scale(area: crate::standard::Rect, gap: f64, width: f64, height: f64) -> Scale {
+    let fits =
+        |s: f64| s * width + 3.0 * gap <= area.width() && s * height + 3.0 * gap <= area.height();
+    let mut candidates: Vec<Scale> = Scale::COMMON.to_vec();
+    candidates.sort_by(|a, b| b.factor().total_cmp(&a.factor()));
+    candidates
+        .iter()
+        .copied()
+        .find(|s| fits(s.factor()))
+        .unwrap_or(*candidates.last().unwrap_or(&Scale::new(1, 100)))
+}
+
+/// The scale a first view of a model fits its sheet at (#318, #330): the scale at which the
+/// standard three views (front, top and side, as `bounds` gives each frame's extents) and room
+/// for an isometric one fit `area`, as Four views lays them out.
+pub fn first_view_scale(
+    projection: Projection,
+    area: crate::standard::Rect,
+    gap: f64,
+    bounds: impl Fn(&Frame3) -> Option<([f64; 2], [f64; 2])>,
+) -> Scale {
+    let front = NamedView::Front.frame();
+    let (up, side_dir) = match projection {
+        Projection::Third => ([0.0, 1.0], [1.0, 0.0]),
+        Projection::First => ([0.0, -1.0], [1.0, 0.0]),
+    };
+    let top = fold_frame(&front, up, projection);
+    let side = fold_frame(&front, side_dir, projection);
+    let iso = NamedView::Isometric.frame();
+    let unit = ([-10.0, -10.0], [10.0, 10.0]);
+    let b = |f: &Frame3| bounds(f).unwrap_or(unit);
+    let (bf, bt, bs, bi) = (b(&front), b(&top), b(&side), b(&iso));
+    let w = |b: ([f64; 2], [f64; 2])| b.1[0] - b.0[0];
+    let h = |b: ([f64; 2], [f64; 2])| b.1[1] - b.0[1];
+    fitting_scale(
+        area,
+        gap,
+        w(bf).max(w(bt)) + w(bs).max(w(bi)),
+        h(bf).max(h(bs)) + h(bt).max(h(bi)),
+    )
+}
+
 /// The "Four views" template option (X2): Front, the top and side views folded from it by the
 /// projection method, and an isometric view in the free corner, at the largest common scale
 /// that fits them in `area` (sheet mm) with `gap` between them. `bounds` gives the 2D bounds
@@ -572,17 +639,7 @@ pub fn four_views(
     let col2 = w(bs).max(w(bi));
     let row_front = h(bf).max(h(bs));
     let row_other = h(bt).max(h(bi));
-    let fits = |s: f64| {
-        s * (col1 + col2) + 3.0 * gap <= area.width()
-            && s * (row_front + row_other) + 3.0 * gap <= area.height()
-    };
-    let mut candidates: Vec<Scale> = Scale::COMMON.to_vec();
-    candidates.sort_by(|a, b| b.factor().total_cmp(&a.factor()));
-    let scale = candidates
-        .iter()
-        .copied()
-        .find(|s| fits(s.factor()))
-        .unwrap_or(*candidates.last().unwrap_or(&Scale::new(1, 100)));
+    let scale = fitting_scale(area, gap, col1 + col2, row_front + row_other);
     let s = scale.factor();
     // The grid, centred in the area: columns (front | side), rows (front row | other row).
     let used_w = s * (col1 + col2) + gap;
@@ -615,6 +672,8 @@ pub fn four_views(
     );
     front.hidden_lines = hidden_lines;
     front.tangent_edges = tangent;
+    // It follows the sheet's scale, which it gives the empty sheet it goes on (#330).
+    front.scale_inherited = true;
     let child =
         |frame: Frame3, fold: Option<[f64; 2]>, center: [f64; 2], bb: ([f64; 2], [f64; 2])| {
             let mut v = front.clone();

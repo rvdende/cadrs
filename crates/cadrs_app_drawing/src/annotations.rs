@@ -801,6 +801,12 @@ fn annotation_pointer(
                     });
                     continue;
                 }
+                // A grip of a selected view's region (#489), such as a detail circle's centre
+                // on a hole's centermark, is the view tools' to drag.
+                if super::region_edit::grip_at(d, index, &cache, &dui, p, tol).is_some() {
+                    dui.annotation_press = false;
+                    continue;
+                }
                 match annotation_at(&scene, p, tol) {
                     Some(hit) => {
                         dui.annotation_press = true;

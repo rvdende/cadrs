@@ -1,7 +1,9 @@
 //! Sheet properties (D2.8, X5): opened from a right-click on empty sheet space ("Sheet
 //! properties…") or from a sheet's context menu in the Sheets flyout ("Properties…"). It edits
 //! only that sheet: its name, scale, size and orientation, border, zones and title block, and
-//! the referenced part or assembly the title block reads. OK applies it as one undoable step.
+//! the referenced part or assembly the title block reads, and the title block's own fields
+//! (drawn, checked and approved by and when, and the company: the drawing's, shown on every
+//! sheet, #267). OK applies it as one undoable step.
 
 use bevy::prelude::*;
 use bevy::text::FontWeight;
@@ -10,6 +12,7 @@ use cadrs_core::ElementKind;
 use cadrs_core::commands::EditDrawing;
 use cadrs_drawing::{
     DrawingOp, ObjectRef, Orientation, Scale, SheetFormat, SheetId, SheetProps, SheetSize,
+    TitleProps,
 };
 use cadrs_ui::Button;
 use cadrs_ui::i18n::{Translated, tr, tr_with};
@@ -34,6 +37,31 @@ struct SheetPropsDialog {
     sheet: SheetId,
     refs: Vec<Option<ObjectRef>>,
     scales: Vec<Scale>,
+}
+
+/// The title block's own fields as the dialog lists them: (field name, catalog key).
+const TITLE_FIELDS: [(&str, &str); 7] = [
+    ("drawn-by", "drawing-title-drawn-by"),
+    ("drawn-date", "drawing-title-drawn-date"),
+    ("checked-by", "drawing-title-checked-by"),
+    ("checked-date", "drawing-title-checked-date"),
+    ("approved-by", "drawing-title-approved-by"),
+    ("approved-date", "drawing-title-approved-date"),
+    ("company", "drawing-title-company"),
+];
+
+/// The title block field `name` of [`TITLE_FIELDS`].
+fn title_field<'a>(t: &'a mut TitleProps, name: &str) -> Option<&'a mut Option<String>> {
+    Some(match name {
+        "drawn-by" => &mut t.drawn_by,
+        "drawn-date" => &mut t.drawn_date,
+        "checked-by" => &mut t.checked_by,
+        "checked-date" => &mut t.checked_date,
+        "approved-by" => &mut t.approved_by,
+        "approved-date" => &mut t.approved_date,
+        "company" => &mut t.company,
+        _ => return None,
+    })
 }
 
 /// The anchor of the sheet's right-click menu.
@@ -133,6 +161,16 @@ pub fn open_sheet_properties(world: &mut World, sheet: SheetId) {
     let Some(s) = d.sheet(sheet).cloned() else {
         return;
     };
+    let mut title = d.title.clone();
+    // Locked drawing properties (Drawing properties ▸ Lock) lock the title block's too.
+    let title_locked = d.locked;
+    let title_values: Vec<(&str, &str, String)> = TITLE_FIELDS
+        .iter()
+        .map(|(name, key)| {
+            let v = title_field(&mut title, name).and_then(|v| v.clone());
+            (*name, *key, v.unwrap_or_default())
+        })
+        .collect();
     // Reference choices: none, then every Part Studio and Assembly of the document.
     let mut refs: Vec<Option<ObjectRef>> = vec![None];
     let mut ref_labels = vec![tr("common-none")];
@@ -299,6 +337,35 @@ pub fn open_sheet_properties(world: &mut World, sheet: SheetId) {
                     bevy::text::Justify::Left,
                     bevy::text::LineBreak::WordBoundary,
                 ));
+                // The title block's own fields, the same on every sheet (#267).
+                b.spawn((
+                    t.text(
+                        tr("drawing-title-fields"),
+                        t.font_base,
+                        FontWeight::SEMIBOLD,
+                        t.foreground,
+                    ),
+                    Translated("drawing-title-fields"),
+                    Node {
+                        margin: UiRect::top(Val::Px(6.0)),
+                        ..default()
+                    },
+                ));
+                for (name, key, value) in &title_values {
+                    b.spawn(form_row(
+                        t,
+                        format!("sheet-props-title-{name}-row"),
+                        tr(key),
+                        lw,
+                    ))
+                    .with_child(
+                        TextInput::new(format!("sheet-props-title-{name}"))
+                            .value(value.clone())
+                            .width(Val::Px(220.0))
+                            .disabled(title_locked)
+                            .build(t),
+                    );
+                }
             })
             .footer(move |f| {
                 let t = &tf;
@@ -381,12 +448,28 @@ fn apply_sheet_properties(world: &mut World) {
         .iter(world)
         .find(|(n, _)| n.as_str() == "sheet-props-scale-custom-field")
         .and_then(|(_, t)| Scale::parse(t.value().to_string().as_str()));
-    let Some((element, sheet)) = world.get_resource::<ActiveDocument>().and_then(|doc| {
-        let (id, d) = active_drawing(doc)?;
-        Some((id, d.sheet(dialog.sheet)?.clone()))
-    }) else {
+    let typed: std::collections::HashMap<String, String> = qt
+        .iter(world)
+        .filter(|(n, _)| n.as_str().starts_with("sheet-props-title-"))
+        .map(|(n, t)| (n.as_str().to_string(), t.value().to_string()))
+        .collect();
+    let Some((element, sheet, old_title)) =
+        world.get_resource::<ActiveDocument>().and_then(|doc| {
+            let (id, d) = active_drawing(doc)?;
+            Some((id, d.sheet(dialog.sheet)?.clone(), d.title.clone()))
+        })
+    else {
         return;
     };
+    let mut title = old_title.clone();
+    for (name, _) in TITLE_FIELDS {
+        if let Some(v) = typed.get(&format!("sheet-props-title-{name}-field"))
+            && let Some(f) = title_field(&mut title, name)
+        {
+            let v = v.trim();
+            *f = (!v.is_empty()).then(|| v.to_string());
+        }
+    }
     let get = |k: &str| selects.get(k).copied();
     let props = SheetProps {
         format: SheetFormat::new(
@@ -432,13 +515,19 @@ fn apply_sheet_properties(world: &mut World) {
                 },
             });
         }
-        if let Err(e) = doc.execute(&EditDrawing {
-            element,
-            op: DrawingOp::SetSheetProps {
-                id: sheet.id,
-                props,
-            },
-        }) {
+        let set = DrawingOp::SetSheetProps {
+            id: sheet.id,
+            props,
+        };
+        let op = if title == old_title {
+            set
+        } else {
+            DrawingOp::Batch {
+                label: set.label(),
+                ops: vec![set, DrawingOp::SetTitle(title)],
+            }
+        };
+        if let Err(e) = doc.execute(&EditDrawing { element, op }) {
             warn!("cannot change the sheet: {e}");
         }
     }

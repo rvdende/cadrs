@@ -2,9 +2,14 @@
 //! features and the Variable Studios' variables it can use, or a Variable Studio's table), set
 //! or delete one by name, and add a Variable Studio tab. Each change is one undo step of the
 //! open document; Variable features are made with add_feature's "Variable".
+//!
+//! Also `set_threads_cosmetic` (#493): every Thread feature of a Part Studio cosmetic or
+//! modelled at once, as the Thread dialog's *All threads* button.
 
 use bevy::prelude::*;
-use cadrs_core::commands::{AddElement, DeleteFeature, NewElementKind, SetFeature};
+use cadrs_core::commands::{
+    AddElement, DeleteFeature, NewElementKind, SetFeature, SetThreadsCosmetic,
+};
 use cadrs_core::document::{Element, ElementKind};
 use cadrs_core::variable_studio::{self as vs, SetVariableStudio, StudioVariable};
 use cadrs_core::variables::{VariableFeature, VariableType};
@@ -275,6 +280,50 @@ pub fn add_variable_studio(world: &mut World, p: &tools::AddPartStudio) -> Resul
     describe(world, e)
 }
 
+/// set_threads_cosmetic: every Thread feature of the tab cosmetic or modelled (one undo step).
+pub fn set_threads_cosmetic(
+    world: &mut World,
+    p: &tools::SetThreadsCosmetic,
+) -> Result<Value, String> {
+    let e = tab(world, p.tab.as_deref())?;
+    if !matches!(e.kind, ElementKind::PartStudio { .. }) {
+        return Err(format!("{:?} is not a Part Studio", e.name));
+    }
+    let (id, name) = (e.id, e.name.clone());
+    let count = |e: &Element| {
+        let threads: Vec<bool> = e
+            .features()
+            .iter()
+            .filter_map(|f| match &f.kind {
+                FeatureKind::Thread(x) => Some(x.cosmetic),
+                _ => None,
+            })
+            .collect();
+        let cosmetic = threads.iter().filter(|c| **c).count();
+        (threads.len(), cosmetic)
+    };
+    let (threads, cosmetic) = count(e);
+    if threads == 0 {
+        return Err(format!("{name:?} has no Thread feature"));
+    }
+    let already = if p.cosmetic {
+        cosmetic
+    } else {
+        threads - cosmetic
+    };
+    if already < threads {
+        doc_mut(world)?
+            .execute(&SetThreadsCosmetic {
+                element: id,
+                cosmetic: p.cosmetic,
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    let e = doc(world)?.doc.element(id).ok_or("the tab is gone")?;
+    let (threads, cosmetic) = count(e);
+    Ok(json!({ "tab": name, "threads": threads, "cosmetic": cosmetic }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -395,5 +444,60 @@ mod tests {
         let s = delete_variable(&mut world, &p(json!({ "name": "h", "tab": "Sizes" }))).unwrap();
         assert_eq!(s["variables"], json!([]));
         assert!(get_variables(&world, &p(json!({ "tab": "Assembly 1" }))).is_err());
+    }
+
+    /// #493: set_threads_cosmetic flips every thread of the studio in one undo step.
+    #[test]
+    fn all_threads_turn_cosmetic() {
+        let mut world = world();
+        let threads = |world: &World| -> Vec<bool> {
+            world.resource::<ActiveDocument>().doc.elements[0]
+                .features()
+                .iter()
+                .filter_map(|f| match &f.kind {
+                    FeatureKind::Thread(x) => Some(x.cosmetic),
+                    _ => None,
+                })
+                .collect()
+        };
+        let all = |world: &mut World, on: bool| {
+            set_threads_cosmetic(world, &p(json!({ "cosmetic": on })))
+        };
+        assert!(all(&mut world, true).is_err(), "no thread yet");
+        {
+            let mut d = world.resource_mut::<ActiveDocument>();
+            let element = d.doc.elements[0].id;
+            for cosmetic in [false, true] {
+                d.execute(&cadrs_core::commands::AddFeature {
+                    element,
+                    feature: cadrs_core::FeatureId::new(),
+                    base_name: "Thread".into(),
+                    kind: FeatureKind::Thread(cadrs_core::thread::ThreadFeature {
+                        cosmetic,
+                        ..Default::default()
+                    }),
+                })
+                .unwrap();
+            }
+        }
+        let undo = world.resource::<ActiveDocument>().history.undo_len();
+        let r = all(&mut world, true).unwrap();
+        assert_eq!(
+            (r["threads"].as_u64(), r["cosmetic"].as_u64()),
+            (Some(2), Some(2))
+        );
+        assert_eq!(threads(&world), [true, true]);
+        assert_eq!(
+            world.resource::<ActiveDocument>().history.undo_len(),
+            undo + 1
+        );
+        // Already so: no step.
+        all(&mut world, true).unwrap();
+        assert_eq!(
+            world.resource::<ActiveDocument>().history.undo_len(),
+            undo + 1
+        );
+        all(&mut world, false).unwrap();
+        assert_eq!(threads(&world), [false, false]);
     }
 }

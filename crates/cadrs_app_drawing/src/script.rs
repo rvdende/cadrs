@@ -1,6 +1,6 @@
 //! The Drawing tab's scenario steps and queries (`cadrs_app::areas`): the flat pattern
-//! drawings' `flat-drawing …` steps ([`crate::flat_views::script`]) and the section views'
-//! `section-…` queries.
+//! drawings' `flat-drawing …` steps ([`crate::flat_views::script`]), the section views'
+//! `section-…` and detail views' `detail-…` queries, and `cut-list-rows`.
 
 use bevy::prelude::*;
 use cadrs_app::ActiveDocument;
@@ -36,12 +36,60 @@ pub fn probe(world: &mut World, what: &str, part: Option<&str>) -> Option<Result
             _ => None,
         };
     }
+    if let Some(field) = what.strip_prefix("detail-") {
+        return Some(detail(world, field, part));
+    }
+    // `cut-list-rows`: the rows of the drawing's cut list tables (#318), all sheets.
+    if what == "cut-list-rows" {
+        return Some(drawing(world).map(|d| {
+            d.sheets
+                .iter()
+                .flat_map(|s| &s.tables)
+                .filter_map(|t| t.cut_list.as_ref())
+                .map(|c| c.rows.len() as f64)
+                .sum()
+        }));
+    }
     let field = what.strip_prefix("section-")?;
     let query = match part {
         Some(p) => format!("{what} {p}"),
         None => what.to_string(),
     };
     Some(section(world, field, part, &query))
+}
+
+/// The shown Drawing.
+fn drawing(world: &World) -> Result<&cadrs_drawing::Drawing, String> {
+    world
+        .get_resource::<ActiveDocument>()
+        .ok_or("no document is open")?
+        .active_element()
+        .and_then(|e| e.drawing_data())
+        .ok_or_else(|| "no Drawing is shown".into())
+}
+
+/// A detail view's circle, by its letter (#489): `detail-cx B`, `detail-cy B` (its centre in
+/// the parent view's millimetres), `detail-radius B`, and `detail-x B`, `detail-y B` (the
+/// detail view's anchor on the sheet).
+fn detail(world: &World, field: &str, part: Option<&str>) -> Result<f64, String> {
+    let letter = part.ok_or("which detail? `detail-radius B`")?;
+    let d = drawing(world)?;
+    let (view, c) = d
+        .sheets
+        .iter()
+        .flat_map(|s| &s.views)
+        .find_map(|v| Some((v, v.detail.as_ref().filter(|c| c.letter == letter)?)))
+        .ok_or_else(|| format!("no detail {letter:?} in the drawing"))?;
+    match field {
+        "cx" => Ok(c.center[0]),
+        "cy" => Ok(c.center[1]),
+        "radius" => Ok(c.radius),
+        "x" => Ok(view.anchor[0]),
+        "y" => Ok(view.anchor[1]),
+        _ => Err(format!(
+            "unknown query \"detail-{field}\" (detail-cx, -cy, -radius, -x, -y)"
+        )),
+    }
 }
 
 /// A section view's cutting line, by its letter (#424): `section-ax A`, `-ay`, `-bx`, `-by`

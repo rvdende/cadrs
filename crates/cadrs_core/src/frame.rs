@@ -1924,6 +1924,11 @@ fn trim(v: f64, places: usize) -> String {
     }
 }
 
+/// `v` to `places` decimals, without trailing zeros.
+pub fn trim_to(v: f64, places: usize) -> String {
+    trim(v, places)
+}
+
 /// A length for the cut list: "1234.5".
 pub fn length_text(mm: f64) -> String {
     trim(mm, 1)

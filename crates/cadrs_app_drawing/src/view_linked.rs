@@ -328,12 +328,12 @@ pub fn insert_view_op_in(
 ) -> cadrs_drawing::DrawingOp {
     use cadrs_drawing::DrawingOp;
     if let Some(src) = d.source(v.reference.element) {
-        v.source_hash = src.hash_of(v.reference.part);
+        v.source_hash = src.view_hash(&v);
         return DrawingOp::InsertView { sheet, view: v };
     }
     match cadrs_core::drawing_source::live_source(doc, ElementId(v.reference.element)) {
         Some(src) => {
-            v.source_hash = src.hash_of(v.reference.part);
+            v.source_hash = src.view_hash(&v);
             let insert = DrawingOp::InsertView { sheet, view: v };
             let label = insert.label();
             DrawingOp::Batch {

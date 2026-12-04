@@ -199,19 +199,24 @@ pub fn live_hash(doc: &Document, r: &cadrs_drawing::ObjectRef) -> Option<u64> {
 /// rebuilds; the app computes the same asynchronously).
 pub fn out_of_date(doc: &Document, d: &cadrs_drawing::Drawing) -> Vec<cadrs_drawing::ViewId> {
     let mut cache: std::collections::HashMap<uuid::Uuid, Option<ModelSource>> = Default::default();
-    let mut live = |r: &cadrs_drawing::ObjectRef| -> Option<u64> {
+    let mut live = |v: &cadrs_drawing::View| -> Option<u64> {
         let src = cache
-            .entry(r.element)
-            .or_insert_with(|| live_source(doc, ElementId(r.element)));
-        src.as_ref().map(|s| s.hash_of(r.part).unwrap_or(GONE))
+            .entry(v.reference.element)
+            .or_insert_with(|| live_source(doc, ElementId(v.reference.element)));
+        src.as_ref().map(|s| s.view_hash(v).unwrap_or(GONE))
     };
-    let hashes: Vec<(cadrs_drawing::ObjectRef, Option<u64>)> = d
+    let hashes: Vec<(cadrs_drawing::ViewId, Option<u64>)> = d
         .sheets
         .iter()
         .flat_map(|s| s.views.iter())
-        .map(|v| (v.reference, live(&v.reference)))
+        .map(|v| (v.id, live(v)))
         .collect();
-    d.out_of_date(&|r| hashes.iter().find(|(q, _)| q == r).and_then(|(_, h)| *h))
+    d.out_of_date(&|v| {
+        hashes
+            .iter()
+            .find(|(q, _)| *q == v.id)
+            .and_then(|(_, h)| *h)
+    })
 }
 
 /// The request that projects view `v` (hidden lines computed; shaded triangles if the view is
@@ -290,6 +295,64 @@ pub fn update_now(doc: &Document, d: &cadrs_drawing::Drawing) -> Option<cadrs_dr
     Some(with_bom_tables(doc, d, op))
 }
 
+/// The cut list of Part Studio `studio`'s frames as a drawing's table shows it (#318): its
+/// members as they are now, alike ones counted together, lengths in `unit` and written in
+/// `words`. No rows once its frames are gone (an update empties the table); `None` without
+/// the studio.
+pub fn live_cut_list(
+    doc: &Document,
+    studio: ElementId,
+    unit: cadrs_sketch::units::LengthUnit,
+    words: &cadrs_drawing::cut_list::CutListWords,
+) -> Option<cadrs_drawing::cut_list::CutListData> {
+    let state = StudioState::of(doc.element(studio)?)?;
+    let build = crate::rebuild::build(&state.features);
+    let members = crate::frame::live_members(&build.frames, &build.parts);
+    // An inch to a thousandth, as a drawing's dimensions; a millimetre to a tenth.
+    let places = if matches!(
+        unit,
+        cadrs_sketch::units::LengthUnit::Inch
+            | cadrs_sketch::units::LengthUnit::Foot
+            | cadrs_sketch::units::LengthUnit::Yard
+    ) {
+        3
+    } else {
+        1
+    };
+    let rows = crate::frame::cut_list(&members)
+        .into_iter()
+        .map(|r| {
+            let (length, a1, a2) = if r.plate {
+                Default::default()
+            } else {
+                let l = crate::frame::trim_to(r.length / unit.mm(), places);
+                (
+                    if r.curved { words.bent(&l) } else { l },
+                    r.ends[0].text(),
+                    r.ends[1].text(),
+                )
+            };
+            vec![
+                r.item.to_string(),
+                r.quantity().to_string(),
+                r.profile.clone(),
+                length,
+                a1,
+                a2,
+            ]
+        })
+        .collect();
+    Some(cadrs_drawing::cut_list::CutListData {
+        studio: studio.0,
+        columns: words.headers(unit.symbol()),
+        rows,
+        // (From the same build: the studio is rebuilt once.)
+        source_hash: source_of(studio, &state, &build).hash_of(None).unwrap_or(0),
+        words: words.clone(),
+        unit: unit.symbol().into(),
+    })
+}
+
 /// An update `op` together with the BOM tables of the assemblies it updates (P3C.5, D14.8):
 /// each out-of-date BOM table gets the workspace's rows, in one undoable step.
 pub fn with_bom_tables(
@@ -323,15 +386,16 @@ pub fn bom_updates(
 ) -> Vec<(cadrs_drawing::SheetId, cadrs_drawing::Table)> {
     let mut hashes: std::collections::HashMap<uuid::Uuid, Option<u64>> = Default::default();
     let mut live = |r: &cadrs_drawing::ObjectRef| -> Option<u64> {
-        *hashes
-            .entry(r.element)
-            .or_insert_with(|| live_source(doc, ElementId(r.element)).and_then(|s| s.hash_of(None)))
+        *hashes.entry(r.element).or_insert_with(|| {
+            // (A studio left with no parts is GONE, as the app has it: its table empties.)
+            live_source(doc, ElementId(r.element)).map(|s| s.hash_of(None).unwrap_or(GONE))
+        })
     };
     let known: Vec<(uuid::Uuid, Option<u64>)> = d
         .sheets
         .iter()
         .flat_map(|s| s.tables.iter())
-        .filter_map(|t| t.bom.as_ref().map(|b| b.assembly))
+        .filter_map(|t| t.model_source().map(|(a, _)| a))
         .map(|a| {
             (
                 a,
@@ -356,6 +420,16 @@ pub fn bom_updates(
         else {
             continue;
         };
+        // A cut list table (#318): the frame's members now.
+        if let Some(c) = &t.cut_list {
+            if let Some(data) = live_cut_list(doc, ElementId(c.studio), d.style.units, &c.words) {
+                out.push((
+                    sheet,
+                    cadrs_drawing::cut_list::refreshed_cut_list_table(t, data, &d.style),
+                ));
+            }
+            continue;
+        }
         let Some(b) = &t.bom else { continue };
         if let Ok(data) =
             crate::drawing_assembly::live_bom(doc, ElementId(b.assembly), b.kind, b.order)

@@ -311,6 +311,7 @@ pub(crate) fn run(world: &mut World, call: &Call) -> Result<Value, String> {
         Call::SetVariable(p) => crate::mcp_vars::set_variable(world, p),
         Call::DeleteVariable(p) => crate::mcp_vars::delete_variable(world, p),
         Call::AddVariableStudio(p) => crate::mcp_vars::add_variable_studio(world, p),
+        Call::SetThreadsCosmetic(p) => crate::mcp_vars::set_threads_cosmetic(world, p),
         Call::ListFeatureTypes(p) => list_feature_types(p),
         Call::AddPartStudio(p) => add_part_studio(world, p),
         Call::AddAssembly(p) => add_assembly(world, p),

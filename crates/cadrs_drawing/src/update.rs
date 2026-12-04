@@ -253,7 +253,7 @@ pub fn update_op(
         let source_hash = sources
             .iter()
             .find(|s| s.element == v.reference.element)
-            .and_then(|s| s.hash_of(v.reference.part))
+            .and_then(|s| s.view_hash(v))
             .or(v.source_hash);
         // Callouts (P3C.5) follow their occurrences in the assembly's new state.
         let old_asm = d
@@ -292,6 +292,26 @@ pub fn update_op(
             source_hash,
             annotations,
             section,
+        });
+    }
+    // A view of a model the update changes the source of, but not among the views updated
+    // (one already out of date that a driving dimension's update leaves for the Update
+    // button): it keeps the state it shows, rather than seeming to show the new one.
+    for v in d.sheets.iter().flat_map(|s| s.views.iter()) {
+        if v.source_hash.is_some()
+            || views.iter().any(|(id, _, _)| *id == v.id)
+            || !sources.iter().any(|s| s.element == v.reference.element)
+        {
+            continue;
+        }
+        let Some(shown) = d.shown_hash(v) else {
+            continue;
+        };
+        out.push(crate::ViewUpdate {
+            id: v.id,
+            source_hash: Some(shown),
+            annotations: v.annotations.clone(),
+            section: None,
         });
     }
     let mut notes = Vec::new();
@@ -846,5 +866,61 @@ mod tests {
         );
         let back: crate::view_kinds::SectionLine = ron::from_str(&text).unwrap();
         assert_eq!(&back, s.section.as_ref().unwrap());
+    }
+
+    /// An update of some of a model's views (a driving dimension's) leaves another view of it
+    /// that was out of date showing what it showed: still out of date, not seeming current.
+    #[test]
+    fn views_left_out_of_an_update_keep_what_they_show() {
+        use crate::{ModelSource, PartHash};
+        let el = uuid::Uuid::from_u128(7);
+        let (a, b) = ((uuid::Uuid::from_u128(8), 0), (uuid::Uuid::from_u128(8), 1));
+        let source = |ha: u64, hb: u64| ModelSource {
+            element: el,
+            snapshot: String::new(),
+            parts: vec![
+                PartHash {
+                    part: Some(a),
+                    hash: ha,
+                },
+                PartHash {
+                    part: Some(b),
+                    hash: hb,
+                },
+            ],
+            assembly: None,
+            pinned: false,
+        };
+        let mut d = crate::Drawing::from_template(
+            &crate::template::builtin("ANSI_A_INCH.dwt").unwrap(),
+            None,
+        );
+        let sheet = d.sheets[0].id;
+        d.apply(&crate::DrawingOp::SetSource(source(1, 2))).unwrap();
+        let view = |part| {
+            View::base(
+                crate::ObjectRef {
+                    element: el,
+                    part: Some(part),
+                },
+                NamedView::Front,
+                Scale::new(1, 1),
+                [100.0, 100.0],
+            )
+        };
+        let (va, vb) = (view(a), view(b));
+        for view in [va.clone(), vb.clone()] {
+            d.apply(&crate::DrawingOp::InsertView { sheet, view })
+                .unwrap();
+        }
+        // Both parts changed; only part A's view is updated.
+        let m = ModelData::default();
+        let op = update_op(&d, vec![source(3, 4)], &[(va.id, Some(&m), &m)]);
+        d.apply(&op).unwrap();
+        let shown = |id| d.shown_hash(d.view(id).unwrap().1);
+        assert_eq!(shown(va.id), Some(3));
+        assert_eq!(shown(vb.id), Some(2));
+        let live = |v: &View| source(3, 4).view_hash(v);
+        assert_eq!(d.out_of_date(&live), vec![vb.id]);
     }
 }
