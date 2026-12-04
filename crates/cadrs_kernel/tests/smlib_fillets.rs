@@ -1488,20 +1488,17 @@ fn case_230_box_extrusion1() {
 /// SMLib (the oracle) fails: fillet failed (1001).
 #[test]
 fn case_231_box_extrusion2() {
-    known_failure(
-        blend(
-            "box_extrusion2.smb",
-            &[(13, 17)],
-            true,
-            Op::Fillet(0.5),
-            &Expect {
-                edges: Some(45),
-                ..Expect::default()
-            },
-        ),
-        "fillets",
-        "case_231_box_extrusion2",
-    );
+    blend(
+        "box_extrusion2.smb",
+        &[(13, 17)],
+        true,
+        Op::Fillet(0.5),
+        &Expect {
+            edges: Some(45),
+            ..Expect::default()
+        },
+    )
+    .unwrap();
 }
 
 /// SMLib fillet test 232: `box_w_slot.smb`, radius 0.01, edges [(4, 4)].

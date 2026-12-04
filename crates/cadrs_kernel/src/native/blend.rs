@@ -1358,6 +1358,58 @@ fn end_cut(b: &Body, v: usize, out: V3, sides: &[usize], convex: bool) -> Option
     }
 }
 
+/// Whether two curves are arcs of one circle.
+fn same_circle(a: &Curve, b: &Curve) -> bool {
+    let (
+        Curve::Circle { c, x, y, r },
+        Curve::Circle {
+            c: c2,
+            x: x2,
+            y: y2,
+            r: r2,
+        },
+    ) = (a, b)
+    else {
+        return false;
+    };
+    (c - c2).norm() < tol::point()
+        && (r - r2).abs() < tol::point()
+        && x.cross(y).cross(&x2.cross(y2)).norm() < tol::ANGULAR
+}
+
+/// The flat end faces edge `e` (an open circular arc) runs tangent to at its end `end`, curving
+/// back inside them, as (point, outward normal): a fill is flush with such a wall along the edge
+/// before its end, where a cut square to the edge would leave it sticking out.
+fn tangent_walls(b: &Body, e: usize, end: usize, sides: &[usize]) -> Vec<(P3, V3)> {
+    let ed = &b.edges[e];
+    if ed.closed() || !matches!(ed.curve, Curve::Circle { .. }) {
+        return Vec::new();
+    }
+    let v = ed.v[end];
+    let p = b.verts[v].p;
+    let along = ed.curve.tangent(ed.t[end]).normalize();
+    let inside = ed.point(ed.mid_t()) - p;
+    b.faces
+        .iter()
+        .enumerate()
+        .filter(|(fi, f)| {
+            !sides.contains(fi)
+                && f.loops
+                    .iter()
+                    .flatten()
+                    .any(|c| b.edges[c.edge].v.contains(&v))
+        })
+        .filter_map(|(_, f)| {
+            let Surface::Plane { f: fr } = &f.surf else {
+                return None;
+            };
+            let n = fr.x.cross(&fr.y) * if f.sense { 1.0 } else { -1.0 };
+            (n.dot(&along).abs() < tol::ANGULAR_POINT && n.dot(&inside) < -tol::point())
+                .then_some((p, n))
+        })
+        .collect()
+}
+
 fn trim_tool(tool: &Body, src: &[Vec<FaceSrc>], o: P3, n: V3) -> Result<(Body, Vec<Vec<FaceSrc>>)> {
     let bb = tool.bbox();
     let size = bb.diagonal() * 2.0 + (bb.center() - o).norm() * 2.0 + 10.0;
@@ -1738,6 +1790,31 @@ pub fn blend(
                 plans.retain(|x| x.0 != end);
             }
         }
+        // A fill ending at a wall tangent to its edge stops there, cut by the wall. (Any piece of
+        // the arc may reach the wall at the far piece's end.)
+        let mut walls: Vec<(P3, V3)> = Vec::new();
+        let mut walled = [false; 2];
+        if edge_convex(&b, e) == Some(false) {
+            let sides = edge_sides(&b, e)?.map(|s| s.0);
+            for &o in &picked {
+                if o != e && !same_circle(&ed.curve, &b.edges[o].curve) {
+                    continue;
+                }
+                for (end, at_wall) in walled.iter_mut().enumerate() {
+                    let w = tangent_walls(&b, o, end, &sides);
+                    if o == e && !w.is_empty() {
+                        *at_wall = true;
+                        if end == 0 {
+                            extend.0 = false;
+                        } else {
+                            extend.1 = false;
+                        }
+                        plans.retain(|x| x.0 != end);
+                    }
+                    walls.extend(w);
+                }
+            }
+        }
         let tool = edge_tool_range(&b, body, e, kind.as_ref(), *swap, (0.0, 1.0), extend)?;
         // The section's contact points must lie on the faces (the blend fits).
         check_fits(&b, e, kind.as_ref())?;
@@ -1858,7 +1935,9 @@ pub fn blend(
         // into one, and where a tool adding material would stick out of one.
         let [s1, s2] = edge_sides(&b, e)?;
         for (end, v) in ed.v.iter().enumerate() {
-            if ed.closed() || (tool.convex && ((end == 0 && !extend.0) || (end == 1 && !extend.1)))
+            if ed.closed()
+                || walled[end]
+                || (tool.convex && ((end == 0 && !extend.0) || (end == 1 && !extend.1)))
             {
                 continue;
             }
@@ -1898,6 +1977,9 @@ pub fn blend(
                 tb = nb;
                 ts = ns;
             }
+        }
+        for (o, n) in walls {
+            (tb, ts) = trim_tool(&tb, &ts, o, n)?;
         }
         let op = if tool.convex {
             cut_volume += super::mass::body_volume(&tb).abs();
