@@ -133,6 +133,8 @@ pub struct Mode {
     ends: Option<bool>,
     drag: Option<Drag>,
     op: Option<Op>,
+    /// The box being dragged over points to select them: its corners.
+    band: Option<(Vec2, Vec2)>,
 }
 
 impl Mode {
@@ -233,6 +235,15 @@ fn curve_at(x: &Sketch3dFeature, view: &ViewState, at: Vec2) -> Option<(usize, u
     best.map(|(_, c, after, p)| (c, after, p))
 }
 
+/// A click at `at` on a curve (not on a point) gives the curve a point there to join at.
+fn land(x: &mut Sketch3dFeature, view: &ViewState, at: Vec2) {
+    if point_at(x, view, at).is_none()
+        && let Some((c, after, p)) = curve_at(x, view, at)
+    {
+        x.land_on(c, after, p);
+    }
+}
+
 /// Where a click at `at` puts a point: on a point of the sketch, else on the work plane through
 /// `through`, to a round number of mm at this zoom.
 fn place(
@@ -243,6 +254,15 @@ fn place(
     exact: bool,
 ) -> Option<([f64; 3], bool)> {
     if let Some(p) = point_at(x, view, at) {
+        return Some((p, true));
+    }
+    // On a path or a line the point joins it there ([`land`] makes the join on the click).
+    if let Some((c, _, p)) = curve_at(x, view, at)
+        && matches!(
+            x.curves[c],
+            Sketch3dCurve::Path { .. } | Sketch3dCurve::Line { .. }
+        )
+    {
         return Some((p, true));
     }
     let n = work_normal(view);
@@ -670,11 +690,16 @@ fn input(
                                     mode.selected.push(p);
                                 }
                             }
-                        } else if !shift {
-                            mode.selected.clear();
+                        } else {
+                            // Empty space: a box dragged from here selects the points in it.
+                            if !shift {
+                                mode.selected.clear();
+                            }
+                            mode.band = Some((at, at));
                         }
                     }
                     Tool::Pen => {
+                        land(&mut x, view, at);
                         let through = mode.draft.last().map(|a| a.at);
                         if let Some((p, joined)) = place(&x, view, at, through, shift) {
                             let first = mode.draft.first().map(|a| a.at);
@@ -702,6 +727,7 @@ fn input(
                         }
                     }
                     tool => {
+                        land(&mut x, view, at);
                         let through = x.pending.last().copied();
                         if let Some((p, joined)) = place(&x, view, at, through, shift) {
                             if through.is_some_and(|l| near(&l, &p)) {
@@ -716,6 +742,9 @@ fn input(
                 }
             }
             PointerAction::Move { .. } => {
+                if let Some(band) = mode.band.as_mut() {
+                    band.1 = at;
+                }
                 if let (Some(from), Some(a)) = (mode.pulling, mode.draft.last_mut())
                     && from.distance(at) >= 4.0
                     && let Some(hit) = on_plane(view, at, v(a.at), work_normal(view))
@@ -753,6 +782,18 @@ fn input(
                 }
             }
             PointerAction::Release(PointerButton::Primary) => {
+                if let Some((a, b)) = mode.band.take()
+                    && a.distance(b) >= 4.0
+                {
+                    let (lo, hi) = (a.min(b), a.max(b));
+                    for (_, _, p) in x.handles() {
+                        let s = view.project(v(p));
+                        let inside = s.cmpge(lo).all() && s.cmple(hi).all();
+                        if inside && !mode.selected.iter().any(|q| near(q, &p)) {
+                            mode.selected.push(p);
+                        }
+                    }
+                }
                 if let Some(drag) = mode.drag.take()
                     && drag.moved
                 {
@@ -933,6 +974,10 @@ fn draw(
         } else {
             square(&mut top, v(p), if on { 4.0 } else { 3.0 }, color);
         }
+    }
+    if let Some((a, b)) = mode.band {
+        let corners = [a, Vec2::new(b.x, a.y), b, Vec2::new(a.x, b.y), a];
+        thin.linestrip(corners.map(|c| view.unproject(c)), theme.primary);
     }
     // The pen's path so far, to the pointer.
     if !mode.draft.is_empty() {

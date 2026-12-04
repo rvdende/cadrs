@@ -1,6 +1,7 @@
 // A loop of curves drawn in a 3D sketch is filled with a surface: four lines round a 40 × 30
-// rectangle on the Top plane make a surface part of 1200 mm², which follows a corner lifted
-// 20 mm (no longer flat, so larger).
+// rectangle on the Top plane make a surface part of 1200 mm². A rib drawn between two sides
+// lands on them and splits the panel in two; a dragged box selects the points; the surface
+// follows a corner lifted 20 mm.
 Scenario(
     start: Some("document"),
     steps: [
@@ -21,7 +22,19 @@ Scenario(
         ExpectValue("parts", 1),
         Screenshot("00-filled"),
         ExpectNear("area", 1200, 0.001),
+        // A rib from the middle of one side to the middle of the other: each side gains a
+        // point where the rib lands on it, and the loop is two panels.
+        Click(xyz(20, 0, 0)),
+        Click(xyz(20, 30, 0)),
+        Key("Enter"),
+        ExpectValue("sketch3d curves", 7),
+        ExpectNear("area", 1200, 0.001),
         Key("Escape"),
+        // A box dragged over the sketch selects its six points.
+        Drag(xyz(-5, -5, 0), xyz(45, 35, 0)),
+        ExpectValue("sketch3d selected", 6),
+        Key("Escape"),
+        ExpectValue("sketch3d selected", 0),
         Key("Numpad0"),
         Wait(25),
         Click(xyz(40, 30, 0)),

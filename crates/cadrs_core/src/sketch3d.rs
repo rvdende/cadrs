@@ -388,6 +388,34 @@ impl Sketch3dFeature {
         }
     }
 
+    /// Makes `p`, on the curve's span after its point `after`, a point curves can join at: a
+    /// path gains an anchor there (its shape kept), a line becomes two. The point's place, or
+    /// None for curves that have no such point (arcs, splines).
+    pub fn land_on(&mut self, curve: usize, after: usize, p: [f64; 3]) -> Option<[f64; 3]> {
+        match self.curves.get(curve)? {
+            Sketch3dCurve::Path { .. } => {
+                if !self.insert_point(curve, after, p) {
+                    return None;
+                }
+                match &self.curves[curve] {
+                    Sketch3dCurve::Path { anchors, .. } => anchors.get(after + 1).map(|a| a.at),
+                    _ => None,
+                }
+            }
+            Sketch3dCurve::Line { start, end } => {
+                let (start, end) = (*start, *end);
+                if dist(&start, &p) <= WELD || dist(&end, &p) <= WELD {
+                    return None;
+                }
+                self.curves[curve] = Sketch3dCurve::Line { start, end: p };
+                self.curves
+                    .insert(curve + 1, Sketch3dCurve::Line { start: p, end });
+                Some(p)
+            }
+            _ => None,
+        }
+    }
+
     /// A point put into a spline or control curve, after its point `after` (a path's anchor
     /// `after`, where its span is split without changing its shape). False for other curves.
     pub fn insert_point(&mut self, curve: usize, after: usize, p: [f64; 3]) -> bool {
@@ -1276,6 +1304,35 @@ mod tests {
             unreachable!()
         };
         assert_eq!(anchors[1].after, [0.0; 3]);
+    }
+
+    #[test]
+    fn a_point_landed_on_a_curve_is_a_join() {
+        // A rib drawn from a rail's middle to another's: both rails gain a point, and the
+        // rectangle becomes two patches.
+        let line = |start, end| Sketch3dCurve::Line { start, end };
+        let mut s = Sketch3dFeature {
+            curves: vec![
+                line([0.0, 0.0, 0.0], [20.0, 0.0, 0.0]),
+                Sketch3dCurve::Path {
+                    anchors: vec![
+                        Anchor::corner([20.0, 0.0, 0.0]),
+                        Anchor::corner([20.0, 10.0, 0.0]),
+                        Anchor::corner([0.0, 10.0, 0.0]),
+                        Anchor::corner([0.0, 0.0, 0.0]),
+                    ],
+                    closed: false,
+                },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(s.patches().len(), 0);
+        let a = s.land_on(0, 0, [10.0, 0.0, 0.0]).unwrap();
+        // (The line became two, so the path is now the third curve.)
+        let b = s.land_on(2, 1, [10.0, 10.0, 0.0]).unwrap();
+        assert!(dist(&b, &[10.0, 10.0, 0.0]) < 0.2);
+        s.curves.push(line(a, b));
+        assert_eq!(s.patches().len(), 2);
     }
 
     #[test]
