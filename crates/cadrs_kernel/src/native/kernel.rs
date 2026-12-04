@@ -3266,7 +3266,14 @@ impl Kernel for NativeKernel {
 
     fn bounding_box(&self, body: BodyId) -> Result<Aabb> {
         let e = self.entry(body)?;
-        Ok(*e.aabb.get_or_init(|| {
+        if let Some(b) = e.aabb.get() {
+            return Ok(*b);
+        }
+        // Worked out first and kept after, never inside `get_or_init`: on a big body the three
+        // directions are rayon jobs, and a thread waiting on them can be handed another job (a
+        // rebuild's fork) that asks for this same box. Inside the cell's initialisation that
+        // would wait on itself for ever. Two threads that race work it out twice, the same.
+        let b = {
             let o = P3::origin();
             // (A big body's three side by side: a rebuild asks each new body's box on its own
             // thread. A box's few edges aren't worth the threads.)
@@ -3284,7 +3291,8 @@ impl Kernel for NativeKernel {
                 min: P3::new(x0, y0, z0),
                 max: P3::new(x1, y1, z1),
             }
-        }))
+        };
+        Ok(*e.aabb.get_or_init(|| b))
     }
 
     fn project(
