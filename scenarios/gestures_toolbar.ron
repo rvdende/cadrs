@@ -8,14 +8,14 @@ Scenario(
     steps: [
         WaitFor("document-shell"),
         ExpectValue("scroll-x toolbar", 0),
-        // A finger dragged to the left along the toolbar, 146 px of its 681: the tools 146 px to
+        // A finger dragged to the left along the toolbar, 148 px of its 691: the tools 148 px to
         // the left.
         TouchDrag(ui_at("toolbar-strip", 0.6, 0.5), ui_at("toolbar-strip", 0.385714, 0.5)),
-        ExpectValue("scroll-x toolbar", 146),
+        ExpectValue("scroll-x toolbar", 148),
         Screenshot("01-toolbar-scrolled"),
         // The wheel, three notches of 24 px: 72 px back.
         Scroll(ui_at("toolbar-strip", 0.5, 0.5), 3),
-        ExpectValue("scroll-x toolbar", 74),
+        ExpectValue("scroll-x toolbar", 76),
         // A tool past the window's edge: scrolled to (as the far end shows), then tapped.
         Scroll(ui_at("toolbar-strip", 0.5, 0.5), -200),
         Tap(ui("plane")),

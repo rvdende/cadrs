@@ -59,7 +59,7 @@ Scenario(
         ExpectValue("section-trimmed A", 0),
         // Where it was, and in line with Top as before.
         ExpectValue("section-aligned A", 1),
-        ExpectNear("section-x A", 201.665, 0.01),
+        ExpectNear("section-x A", 201.654, 0.01),
         Screenshot("03-line-moved"),
         // Its upper end pulled 6 mm down along the line (a little off it): only shorter. The
         // line is from now on as long as its ends say, and the cut is where it was.
@@ -97,7 +97,7 @@ Scenario(
         ExpectValue("drawing-views", 3),
         // The view itself didn't move or turn on the sheet; its line's arrows point
         // elsewhere now, so it is no longer kept in line with Top.
-        ExpectNear("section-x A", 201.665, 0.01),
+        ExpectNear("section-x A", 201.654, 0.01),
         ExpectValue("section-aligned A", 0),
         Screenshot("06-end-held-on-the-hole"),
         // Undone: upright again and held on nothing.

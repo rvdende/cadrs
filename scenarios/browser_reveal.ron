@@ -18,7 +18,7 @@ Scenario(
         Hover(world(121, 324)),
         Wait(2),
         Screenshot("01-parts-closed"),
-        RightClick(world(-13, -24)),
+        RightClick(xyz(0, -31.75, 8)),
         WaitFor("viewport-find-part"),
         Hover(ui("viewport-find-part")),
         Wait(3),

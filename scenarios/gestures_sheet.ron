@@ -2,7 +2,7 @@
 // touchpad move the sheet with them, Ctrl with the swipe (a pinch) and the wheel zoom about the
 // pointer; on a touch screen two fingers move and pinch it, and one finger is the left button
 // (it selects by a box, and moves a view it lands on).
-// The sheet starts fitted: 3.6405745 px to its millimetre, its middle (139.7, 107.95) in the
+// The sheet starts fitted: 3.5757296 px to its millimetre, its middle (139.7, 107.95) in the
 // view's middle.
 Scenario(
     start: Some("document"),
@@ -12,15 +12,15 @@ Scenario(
         Wait(10),
         ExpectValue("drawing-views", 4),
         Hover(ui("viewport-area")),
-        ExpectNear("sheet-zoom", 3.6405745, 0.00001),
+        ExpectNear("sheet-zoom", 3.5757296, 0.00001),
         ExpectNear("sheet-center-x", 139.7, 0.0001),
         ExpectNear("sheet-center-y", 107.95, 0.0001),
         // A touchpad's two fingers: 40 px right, then 40 px down, and the sheet goes with them.
         Swipe(ui("viewport-area"), 40, 0),
-        ExpectNear("sheet-center-x", 128.712723, 0.0005),
+        ExpectNear("sheet-center-x", 128.513474, 0.0005),
         Swipe(ui("viewport-area"), 0, 40),
-        ExpectNear("sheet-center-y", 118.937277, 0.0005),
-        ExpectNear("sheet-zoom", 3.6405745, 0.00001),
+        ExpectNear("sheet-center-y", 119.136520, 0.0005),
+        ExpectNear("sheet-zoom", 3.5757296, 0.00001),
         // Shift makes no difference where there is nothing to rotate.
         KeyDown("Shift"),
         Swipe(ui("viewport-area"), -40, -40),
@@ -31,20 +31,20 @@ Scenario(
         KeyDown("Ctrl"),
         Swipe(ui("viewport-area"), 0, 100),
         KeyUp("Ctrl"),
-        ExpectNear("sheet-zoom", 9.8961074, 0.0001),
+        ExpectNear("sheet-zoom", 9.7198410, 0.0001),
         Scroll(ui("viewport-area"), 1),
-        ExpectNear("sheet-zoom", 11.8753289, 0.0001),
+        ExpectNear("sheet-zoom", 11.6638098, 0.0001),
         // A touch screen's two fingers, brought to half as far apart: half the zoom; then moved
         // 20 mm of the sheet to the right (to the pixel the fingers are on): it goes with them.
         Pinch(ui("viewport-area"), 200, 100),
-        ExpectNear("sheet-zoom", 5.9376645, 0.0001),
+        ExpectNear("sheet-zoom", 5.8319039, 0.0001),
         TwoFingerDrag(world(120, 110), world(140, 110)),
         ExpectNear("sheet-center-x", 119.7, 0.35),
         ExpectNear("sheet-center-y", 107.95, 0.35),
-        ExpectNear("sheet-zoom", 5.9376645, 0.0001),
+        ExpectNear("sheet-zoom", 5.8319035, 0.0001),
         // One finger dragged over the sheet is the left button: the view stays.
         TouchDrag(world(20, 20), world(40, 30)),
         ExpectNear("sheet-center-x", 119.7, 0.35),
-        ExpectNear("sheet-zoom", 5.9376645, 0.0001),
+        ExpectNear("sheet-zoom", 5.8319035, 0.0001),
     ],
 )

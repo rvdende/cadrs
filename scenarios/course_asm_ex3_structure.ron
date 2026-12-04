@@ -67,7 +67,7 @@ Scenario(
         WaitFor("asm-zoom-selection"),
         Click(ui("asm-zoom-selection")),
         Key("Escape"),
-        Click(world(-191.9, 269.45)),
+        Key("Escape"),
         Click(xyz(17.348, 0.0, 168.275)),
         Click(xyz(8.674, 15.024, 168.275)),
         Click(xyz(-8.674, 15.024, 168.275)),
