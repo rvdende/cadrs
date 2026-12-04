@@ -3135,6 +3135,14 @@ fn set_part(world: &mut World, p: &tools::SetPart) -> Result<Value, String> {
             })
             .map_err(|e| e.to_string())?;
         }
+        if let Some(hidden) = p.hidden {
+            d.execute(&cadrs_core::commands::SetPartsHidden {
+                element,
+                parts: vec![part],
+                hidden,
+            })
+            .map_err(|e| e.to_string())?;
+        }
         if let Some(name) = &p.name {
             d.execute(&cadrs_core::commands::RenamePart {
                 element,
