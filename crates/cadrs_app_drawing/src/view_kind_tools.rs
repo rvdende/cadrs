@@ -550,6 +550,11 @@ struct DepthDialog {
 }
 
 fn open_depth_dialog(world: &mut World, view: ViewId, points: Vec<[f64; 2]>) {
+    // In the drawing's units.
+    let symbol = world
+        .get_resource::<ActiveDocument>()
+        .and_then(|doc| active_drawing(doc))
+        .map_or("mm", |(_, d)| d.style.units.symbol());
     let theme = world.resource::<Theme>().clone();
     let (tb, tf) = (theme.clone(), theme.clone());
     let mut commands = world.commands();
@@ -567,7 +572,7 @@ fn open_depth_dialog(world: &mut World, view: ViewId, points: Vec<[f64; 2]>) {
                 ))
                 .with_child(
                     TextInput::new("broken-out-depth")
-                        .value("0 mm")
+                        .value(format!("0 {symbol}"))
                         .width(Val::Px(140.0))
                         .select_all_on_focus()
                         .build(t),
@@ -653,7 +658,17 @@ fn apply_depth_dialog(world: &mut World) {
     let depth = qf
         .iter(world)
         .find(|(n, _)| n.as_str() == "broken-out-depth-field")
-        .and_then(|(_, t)| parse_mm(t.value().as_ref()));
+        .map(|(_, t)| t.value().to_string());
+    // A bare number is in the drawing's units.
+    let units = world
+        .get_resource::<ActiveDocument>()
+        .and_then(|doc| active_drawing(doc))
+        .map(|(_, d)| d.style.units)
+        .unwrap_or_default();
+    let depth = depth.and_then(|t| match t.trim().parse::<f64>() {
+        Ok(n) => Some(n * units.mm()),
+        Err(_) => parse_mm(&t),
+    });
     let Some(depth) = depth else {
         return;
     };

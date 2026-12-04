@@ -539,6 +539,9 @@ struct ViewPropsDialog {
     /// An assembly view's arrangement choices (#267): as assembled, then its assembly's
     /// exploded views and named positions; empty for a part's view.
     arrangements: Vec<Option<cadrs_drawing::view::Arrangement>>,
+    /// The broken-out depth as its field first shows it (rounded): left as it is, the depth
+    /// is not changed (in inches, 0.118 in is not the 3 mm it shows).
+    depth_shown: Option<String>,
 }
 
 /// View properties… (D2.9, D4.7, D7.3).
@@ -630,18 +633,21 @@ pub fn open_view_properties(world: &mut World, id: ViewId) {
         .unwrap_or(0);
     let theme = world.resource::<Theme>().clone();
     let (tb, tf) = (theme.clone(), theme.clone());
+    // A broken-out section's depth (#489), in the drawing's units.
+    let units = d.style.units;
+    let depth = v.broken_out.as_ref().map(|b| b.depth);
+    let depth_shown =
+        depth.map(|depth| format!("{} {}", trim_number(depth / units.mm()), units.symbol()));
     let dialog = ViewPropsDialog {
         view: id,
         follow,
         scales: list.clone(),
         sheets: sheets.iter().map(|s| s.0).collect(),
         arrangements: arrangements.iter().map(|(a, _)| *a).collect(),
+        depth_shown: depth_shown.clone(),
     };
     let name = v.name.clone();
     let flat = v.flat.clone();
-    // A broken-out section's depth (#489), in the drawing's units.
-    let units = d.style.units;
-    let depth = v.broken_out.as_ref().map(|b| b.depth);
     let mut commands = world.commands();
     commands.spawn((
         Dialog::new("view-properties-dialog")
@@ -739,7 +745,7 @@ pub fn open_view_properties(world: &mut World, id: ViewId) {
                     ))
                     .with_child(ar.selected(arrangement_selected).build(t));
                 }
-                if let Some(depth) = depth {
+                if let Some(shown) = &depth_shown {
                     b.spawn(form_row(
                         t,
                         "view-props-broken-out-depth-row",
@@ -748,11 +754,7 @@ pub fn open_view_properties(world: &mut World, id: ViewId) {
                     ))
                     .with_child(
                         cadrs_ui::TextInput::new("view-props-broken-out-depth")
-                            .value(format!(
-                                "{} {}",
-                                trim_number(depth / units.mm()),
-                                units.symbol()
-                            ))
+                            .value(shown.clone())
                             .width(Val::Px(200.0))
                             .select_all_on_focus()
                             .build(t),
@@ -839,6 +841,9 @@ fn apply_view_properties(world: &mut World) {
             .find(|(n, _)| n.as_str() == "view-props-broken-out-depth-field")
             .map(|(_, t)| t.value().to_string())
     };
+    // (Left as shown: unchanged.)
+    let depth_text =
+        depth_text.filter(|t| Some(t.trim()) != dialog.depth_shown.as_deref().map(str::trim));
     let depth = depth_text.as_deref().and_then(|t| {
         let t = t.trim();
         match t.parse::<f64>() {
