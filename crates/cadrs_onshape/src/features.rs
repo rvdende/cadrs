@@ -180,7 +180,8 @@ impl PartStudio<'_> {
             .filter(|(i, _)| chosen[*i].is_none())
             .flat_map(|(i, (_, v))| v.iter().map(move |(p, s)| (*s, i, *p)))
             .collect();
-        offers.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // (Ties in the parts' order, not the votes' hash order: the same import every run.)
+        offers.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
         for (_, i, p) in offers {
             if chosen[i].is_none() && !chosen.contains(&Some(p)) {
                 chosen[i] = Some(p);
@@ -217,37 +218,7 @@ impl PartStudio<'_> {
     /// the source studio, as the parts the Derived feature made of them here. `None` when the
     /// query isn't one, or nothing of it is found.
     fn derived_bodies(&self, q: &Q, parts: &[cadrs_core::parts::Part]) -> Option<Vec<PartId>> {
-        use cadrs_core::derived::{derived_part, legacy_part_id, part_id};
-        if q.get("queryType")?.as_str()? != "COPY" {
-            return None;
-        }
-        let (fid, lazy) = self
-            .derived
-            .get(op_feature(q.get("operationId")?.as_str()?))?;
-        let from = q.get("derivedFrom")?;
-        let from: Vec<&Q> = match from {
-            Q::Array(a) => a.iter().collect(),
-            v => vec![v],
-        };
-        let prefix = from.iter().find_map(|d| crate::eval::derived_prefix(d))?;
-        let ctx = lazy.get()?;
-        let mut out = Vec::new();
-        for d in from {
-            let d = crate::eval::strip_prefix(d, &prefix);
-            for src in body_parts_in(&d, &ctx.features, &ctx.parts, &[]) {
-                let here = [
-                    derived_part(*fid, src, 0),
-                    part_id(*fid, src),
-                    legacy_part_id(*fid, src),
-                ];
-                if let Some(p) = parts.iter().find(|p| here.contains(&p.id))
-                    && !out.contains(&p.id)
-                {
-                    out.push(p.id);
-                }
-            }
-        }
-        (!out.is_empty()).then_some(out)
+        derived_bodies_in(q, &self.derived, parts)
     }
 
     /// How strongly the entities in the query's TOPOLOGY disambiguation point at each of the
@@ -265,13 +236,44 @@ impl PartStudio<'_> {
             .map(Q::items)
             .unwrap_or_default()
         {
-            if d.get("disambiguationType").and_then(Q::as_str) != Some("TOPOLOGY") {
-                continue;
-            }
-            for e in d.get("entities").map(Q::items).unwrap_or_default() {
+            // TOPOLOGY names entities of the body; ORIGINAL_DEPENDENCY the sketch curves it was
+            // swept from (a SWEPT_BODY of an extrude that made several), which are its sides.
+            let ents = match d.get("disambiguationType").and_then(Q::as_str) {
+                Some("TOPOLOGY") => d.get("entities"),
+                Some("ORIGINAL_DEPENDENCY") => d.get("originals"),
+                _ => continue,
+            };
+            for e in ents.map(Q::items).unwrap_or_default() {
                 let e = match e {
                     Q::Array(pair) if !pair.is_empty() => &pair[0],
                     e => e,
+                };
+                // An original of a swept body: the side face the body's operation swept it to.
+                let swept;
+                let e = match (
+                    d.get("disambiguationType").and_then(Q::as_str),
+                    q.get("queryType").and_then(Q::as_str),
+                    q.get("operationId"),
+                ) {
+                    (Some("ORIGINAL_DEPENDENCY"), Some("SWEPT_BODY"), Some(op)) => {
+                        let m = |kv: Vec<(&str, Q)>| {
+                            Q::Map(kv.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+                        };
+                        swept = m(vec![
+                            ("queryType", Q::Str("SWEPT_FACE".into())),
+                            ("entityType", Q::Str("FACE".into())),
+                            ("operationId", op.clone()),
+                            (
+                                "disambiguationData",
+                                Q::Array(vec![m(vec![
+                                    ("disambiguationType", Q::Str("ORIGINAL_DEPENDENCY".into())),
+                                    ("originals", Q::Array(vec![e.clone()])),
+                                ])]),
+                            ),
+                        ]);
+                        &swept
+                    }
+                    _ => e,
                 };
                 let mut on: Vec<PartId> = Vec::new();
                 for ent in model.eval(e) {
@@ -280,6 +282,9 @@ impl PartStudio<'_> {
                     if among.contains(&id) && !on.contains(&id) {
                         on.push(id);
                     }
+                }
+                if std::env::var_os("CADRS_ONSHAPE_DEBUG_VOTES").is_some() {
+                    eprintln!("  VOTE {} -> {:?}", self.describe(e), on);
                 }
                 for id in &on {
                     *votes.entry(*id).or_default() += 1.0 / on.len() as f64;
@@ -297,6 +302,9 @@ impl PartStudio<'_> {
         for p in refs::picks(param(f, id)) {
             let Pick::Query(q) = p else {
                 *lost += 1;
+                if std::env::var_os("CADRS_ONSHAPE_DEBUG").is_some() {
+                    eprintln!("LOSTEDGE {} {id} | not a query: {p:?}", f["name"]);
+                }
                 continue;
             };
             let found: Vec<EdgeOrFace> = if q.get("entityType").and_then(Q::as_str) == Some("FACE")
@@ -367,20 +375,31 @@ impl PartStudio<'_> {
     /// source's `SKETCH_ENTITY`): the derived copy of that sketch, which keeps its curves' ids.
     /// The Derived feature is made to bring that sketch in if it chose its parts.
     fn derived_sketch_curve(&mut self, q: &Q) -> Option<(FeatureId, CurveId)> {
-        if q.get("queryType")?.as_str()? != "COPY" {
-            return None;
-        }
         let (fid, lazy) = self
             .derived
             .get(op_feature(q.get("operationId")?.as_str()?))?
             .clone();
-        let from = q.get("derivedFrom")?;
-        let from = from.items().first().unwrap_or(from);
-        if from.get("queryType")?.as_str()? != "SKETCH_ENTITY" {
-            return None;
-        }
-        let op = from.get("operationId")?.as_str()?;
-        let inner = &op[op.find(".derived.*.merge.")? + ".derived.*.merge.".len()..];
+        // The source's sketch entity whole (`<derived feature>.merge.<sketch op>`), or a copy
+        // by the Derived feature of it.
+        let (from, inner) = match q.get("queryType")?.as_str()? {
+            "SKETCH_ENTITY" => {
+                let op = q.get("operationId")?.as_str()?;
+                (q, op.split_once(".merge.")?.1)
+            }
+            "COPY" => {
+                let from = q.get("derivedFrom")?;
+                let from = from.items().first().unwrap_or(from);
+                if from.get("queryType")?.as_str()? != "SKETCH_ENTITY" {
+                    return None;
+                }
+                let op = from.get("operationId")?.as_str()?;
+                (
+                    from,
+                    &op[op.find(".derived.*.merge.")? + ".derived.*.merge.".len()..],
+                )
+            }
+            _ => return None,
+        };
         let ctx = lazy.get()?;
         let (map, _) = ctx.sketches.get(op_feature(inner))?;
         let curve = *map.curves.get(from.get("sketchEntityId")?.as_str()?)?;
@@ -460,6 +479,25 @@ impl PartStudio<'_> {
         }
         if let Some(c) = self.connector_of(&q) {
             return Some(DirectionRef::Connector(c));
+        }
+        // A cap edge an extrude made of one sketch line: along that line, as Onshape reads it
+        // (a model edge's own direction is cadrs's choice).
+        if q.get("queryType").and_then(Q::as_str) == Some("CAP_EDGE")
+            && let [o] = &q
+                .get("disambiguationData")
+                .map(Q::items)
+                .unwrap_or_default()
+                .iter()
+                .filter(|d| {
+                    d.get("disambiguationType").and_then(Q::as_str) == Some("ORIGINAL_DEPENDENCY")
+                })
+                .flat_map(|d| d.get("originals").map(Q::items).unwrap_or_default())
+                .collect::<Vec<_>>()[..]
+            && let Some((sketch, curve)) = self
+                .sketch_curve(o)
+                .or_else(|| self.derived_sketch_curve(o))
+        {
+            return Some(DirectionRef::SketchLine { sketch, curve });
         }
         let parts = self.parts();
         let model = self.model(&parts);
@@ -775,8 +813,11 @@ impl PartStudio<'_> {
         let mut lost = 0;
         for p in refs::picks(param(f, "entities")) {
             match p {
-                Pick::WholeSketch(s) => match self.features.get(&s) {
-                    Some(id) => x.sketches.push(*id),
+                Pick::WholeSketch(s, outer) => match self.features.get(&s) {
+                    Some(id) => match self.outer_regions(*id, outer) {
+                        Some(rs) => x.regions.extend(rs),
+                        None => x.sketches.push(*id),
+                    },
                     None => lost += 1,
                 },
                 Pick::Query(q) => {
@@ -1506,6 +1547,17 @@ impl PartStudio<'_> {
         if inferred {
             x.at = self.connector_param(f, "secondaryOriginQuery");
         }
+        // On a sketch point alone, Onshape's connector has the Part Studio's axes (cadrs's
+        // implicit one has the sketch's): the origin's axes, at the point. (piboxv7's Mate
+        // connector 4, on a point of a sketch on Front: the screws Transform 12 moves onto it
+        // stand up.)
+        if let ConnectorOrigin::SketchPoint { .. } = origin
+            && !inferred
+            && !x.realign
+        {
+            x.origin = Some(ConnectorOrigin::Origin);
+            x.at = Some(origin);
+        }
         if Self::text(f, "entityInferenceType") == "POINT"
             && x.at.is_none()
             && !matches!(
@@ -1843,7 +1895,7 @@ impl PartStudio<'_> {
             let mut profile = None;
             for p in refs::picks(param(item, "sheetProfileEntities")) {
                 match p {
-                    Pick::WholeSketch(s) => {
+                    Pick::WholeSketch(s, _) => {
                         profile = self.features.get(&s).map(|id| LoftProfile::Sketch(*id))
                     }
                     Pick::Query(q) => {
@@ -2848,6 +2900,68 @@ pub(crate) fn cadrs_instance(
         }
         _ => u32::try_from(o).ok(),
     }
+}
+
+/// The parts here a `COPY` by a Derived feature (one of `derived`) of bodies of its source
+/// picks: those bodies found in the source (through its own Derived features too), under
+/// their derived ids.
+fn derived_bodies_in(
+    q: &Q,
+    derived: &crate::eval::DerivedSources,
+    parts: &[cadrs_core::parts::Part],
+) -> Option<Vec<PartId>> {
+    use cadrs_core::derived::{derived_part, legacy_part_id, part_id};
+    let op = q.get("operationId")?.as_str()?;
+    let feature = op_feature(op);
+    let (fid, lazy) = derived.get(feature)?;
+    // The source's query whole (`<derived feature>.merge.<op>`), or a copy by the Derived
+    // feature of what its `derivedFrom` picks there.
+    let whole = format!("{feature}.merge.");
+    let inner: Vec<Q> = if op.starts_with(&whole) {
+        vec![crate::eval::strip_prefix(q, &whole)]
+    } else if q.get("queryType")?.as_str()? == "COPY" {
+        let from = q.get("derivedFrom")?;
+        let from: Vec<&Q> = match from {
+            Q::Array(a) => a.iter().collect(),
+            v => vec![v],
+        };
+        let prefix = from.iter().find_map(|d| crate::eval::source_prefix(d))?;
+        from.iter()
+            .map(|d| crate::eval::strip_prefix(d, &prefix))
+            .collect()
+    } else {
+        return None;
+    };
+    let ctx = lazy.get()?;
+    let mut out = Vec::new();
+    for d in inner {
+        let found = derived_bodies_in(&d, &ctx.derived, &ctx.parts)
+            .unwrap_or_else(|| body_parts_in(&d, &ctx.features, &ctx.parts, &ctx.studio));
+        if std::env::var_os("CADRS_ONSHAPE_DEBUG_BODIES").is_some() {
+            eprintln!(
+                "  IN SOURCE {:?} {:?} instance {:?}: {:?} of {} parts, {} derived",
+                d.get("queryType"),
+                d.get("operationId"),
+                d.get("instanceName"),
+                found,
+                ctx.parts.len(),
+                ctx.derived.len()
+            );
+        }
+        for src in found {
+            let here = [
+                derived_part(*fid, src, 0),
+                part_id(*fid, src),
+                legacy_part_id(*fid, src),
+            ];
+            if let Some(p) = parts.iter().find(|p| here.contains(&p.id))
+                && !out.contains(&p.id)
+            {
+                out.push(p.id);
+            }
+        }
+    }
+    (!out.is_empty()).then_some(out)
 }
 
 fn body_parts_in(

@@ -1,0 +1,37 @@
+// Rib (`cadrs_core::rib`): an L-bracket on Front (a 40 × 5 foot, a 5 × 40 wall, 20 deep,
+// symmetric), then a short line across its corner, drawn short of both walls. The toolbar's Rib
+// with the line picked, Parallel to sketch plane, 4 mm: the line runs on to the walls and the
+// gusset fills the corner between them (legs of 20, 200 mm² × 4 = 800 mm³), added to the part.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Custom("sketch front poly 0 0 40 0 40 5 5 5 5 40 0 40"),
+        Key("Shift+E"),
+        WaitFor("extrude-dialog"),
+        Click(xyz(2, 0, 20)),
+        Click(ui("extrude-symmetric-checkbox")),
+        Click(ui("extrude-depth-field")),
+        Key("Ctrl+A"),
+        Type("20"),
+        Key("Enter"),
+        ExpectValue("volume Part 1", 7500.0),
+        Custom("sketch front chain 10 20 20 10"),
+        Key("F"),
+        Click(ui("rib")),
+        WaitFor("rib-dialog"),
+        Click(xyz(15, 0, 15)),
+        Click(ui("rib-direction")),
+        Click(ui("rib-direction-option-1")),
+        Click(ui("rib-thickness-field")),
+        Key("Ctrl+A"),
+        Type("4"),
+        Key("Tab"),
+        Wait(3),
+        Screenshot("01-gusset-in-the-dialog"),
+        Click(ui("rib-dialog-accept")),
+        Wait(2),
+        Screenshot("02-accepted"),
+        ExpectValue("volume Part 1", 8300.0),
+    ],
+)

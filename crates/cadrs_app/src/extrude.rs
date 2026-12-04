@@ -251,65 +251,6 @@ pub fn begin_extrude(world: &mut World) {
     }
 }
 
-/// Starts a Rib in the active Part Studio (the Rib button): an Extrude set up as a rib normal to
-/// its sketch's plane (a 2 mm wall along the sketch's curves, split evenly across them, up to the
-/// part in the way and added to it), named "Rib N". A sketch selected before gives its curves;
-/// else the dialog asks for them, and edits it as it edits any Extrude.
-pub fn begin_rib(world: &mut World) {
-    use cadrs_core::document::{BodyType, ThinWall};
-    if world.contains_resource::<ExtrudeSession>()
-        || world.contains_resource::<crate::sketch::SketchSession>()
-    {
-        return;
-    }
-    let Some(element) = world
-        .get_resource::<ActiveDocument>()
-        .and_then(|d| d.active_element())
-        .filter(|e| matches!(e.kind, ElementKind::PartStudio { .. }))
-        .map(|e| e.id)
-    else {
-        return;
-    };
-    let units = world.resource::<crate::WorkspaceUnits>().0;
-    let mut extrude = ExtrudeFeature {
-        body: BodyType::Thin,
-        thin: ThinWall {
-            thickness1: RIB_THICKNESS,
-            thickness1_expr: units.with_unit(RIB_THICKNESS, Quantity::Length),
-            mid_plane: true,
-            ..Default::default()
-        },
-        end: EndType::UpToNext,
-        op: BooleanOp::Add,
-        ..Default::default()
-    };
-    if let Some(pre) = preselected(world) {
-        extrude.sketches = pre.sketches;
-    }
-    let Some(mut doc) = world.get_resource_mut::<ActiveDocument>() else {
-        return;
-    };
-    let feature = FeatureId::new();
-    let mark = doc.history.undo_len();
-    if let Err(e) = doc.execute(&cadrs_core::commands::AddFeature {
-        element,
-        feature,
-        base_name: "Rib".into(),
-        kind: cadrs_core::FeatureKind::Extrude(extrude),
-    }) {
-        warn!("cannot insert a rib: {e}");
-        return;
-    }
-    start_session(world, element, feature, true, mark, None);
-    if let Some(mut s) = world.get_resource_mut::<ExtrudeSession>() {
-        // A rib adds to the part it reaches, whatever it touches.
-        s.op_auto = false;
-    }
-}
-
-/// A new rib's wall thickness (mm).
-const RIB_THICKNESS: f64 = 2.0;
-
 /// The depth of an extrude of what was selected before it: a short step out of the part (or
 /// into it), so it shows without hiding what is around it.
 const PRESELECTED_DEPTH: f64 = 5.0;

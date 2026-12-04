@@ -35,6 +35,7 @@ pub const PAGES: &[(&str, &str)] = &[
     ("draft", "features/part-studio.html#draft"),
     ("hole", "features/part-studio.html#hole"),
     ("thread", "features/part-studio.html#thread"),
+    ("rib", "features/part-studio.html#rib"),
     ("boolean", "features/part-studio.html#boolean"),
     ("split", "features/part-studio.html#split"),
     ("transform", "features/part-studio.html#transform"),

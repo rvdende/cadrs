@@ -2881,6 +2881,14 @@ fn scenario_model_plate_cut() {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_rib() {
+    // An L-bracket and a line across its corner; the toolbar's Rib, Parallel to sketch plane:
+    // the gusset fills the corner. The scenario checks the part's volume before and after.
+    run_scenario("rib");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_configurations() {
     run_scenario("configurations");
 }

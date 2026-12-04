@@ -1600,12 +1600,14 @@ pub trait Kernel {
     /// The number of solids in a body (0 for a surface body).
     fn solid_count(&self, body: BodyId) -> Result<usize>;
 
-    /// Whether two solid bodies touch or overlap: their union is one solid. Only asks the
-    /// question (the automatic merge scope of a new body), so a backend can skip the work a
-    /// real union does to make a clean result.
+    /// Whether two solid bodies touch or overlap: their union joins some solid of one to some
+    /// solid of the other (it has fewer solids than they had between them; for two single
+    /// solids, it is one). Only asks the question (the automatic merge scope of a new body), so
+    /// a backend can skip the work a real union does to make a clean result.
     fn joins(&mut self, a: BodyId, b: BodyId) -> Result<bool> {
         let r = self.boolean(BoolOp::Union, a, &[b])?;
-        let joined = self.solid_count(r.bodies[0]).unwrap_or(2) == 1;
+        let n = |k: &Self, x: BodyId| k.solid_count(x).unwrap_or(1).max(1);
+        let joined = self.solid_count(r.bodies[0]).unwrap_or(usize::MAX) < n(self, a) + n(self, b);
         self.release(r.bodies[0]);
         Ok(joined)
     }

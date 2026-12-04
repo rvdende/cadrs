@@ -73,6 +73,7 @@ mod reference_robustness;
 mod reflector;
 mod render;
 mod revolve;
+mod rib;
 mod scale;
 mod session_snapshot;
 mod sheetmetal;

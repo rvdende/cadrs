@@ -1816,16 +1816,6 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                 ));
                 continue;
             }
-            if *name == "rib" {
-                // A rib normal to its sketch's plane: an Extrude set up as one.
-                tb.spawn((
-                    ToolButton::new(*name, *icon_name).tooltip(tr(tip)).build(t),
-                    observe(|_: On<Activate>, mut commands: Commands| {
-                        commands.queue(crate::extrude::begin_rib);
-                    }),
-                ));
-                continue;
-            }
             if *name == "revolve" {
                 // P3.4: Revolve works.
                 tb.spawn((
@@ -3987,6 +3977,7 @@ enum RowKind {
     Thicken,
     Helix,
     Thread,
+    Rib,
     Gear,
     Frame,
     FrameTrim,
@@ -4049,6 +4040,7 @@ fn row_kind(kind: &cadrs_core::FeatureKind) -> RowKind {
         }
         cadrs_core::FeatureKind::FaceBlend(_) => RowKind::Fillet,
         cadrs_core::FeatureKind::Thread(_) => RowKind::Thread,
+        cadrs_core::FeatureKind::Rib(_) => RowKind::Rib,
         cadrs_core::FeatureKind::Gear(_) => RowKind::Gear,
         cadrs_core::FeatureKind::Frame(_) => RowKind::Frame,
         cadrs_core::FeatureKind::FrameTrim(_) => RowKind::FrameTrim,
@@ -4117,6 +4109,7 @@ impl RowKind {
             // cadrs_icons has no helix or fill icon yet (recorded in PROGRESS.md).
             RowKind::Helix => "thread",
             RowKind::Thread => "thread",
+            RowKind::Rib => "rib",
             RowKind::Gear => "gear",
             RowKind::Frame => "frame",
             RowKind::FrameTrim => "frame-trim",

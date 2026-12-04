@@ -292,6 +292,8 @@ Debug output (on stderr; results don't change):
 - `CADRS_DUMP_DIR=<dir>`: shells, fillets and chamfers write their input body (exact bytes) and
   parameters there, with the outcome; slow mass properties too. `tests/native_debug.rs` replays
   them (`CADRS_REPRO=<file.body> cargo test -r -p cadrs_kernel --test kernel native_debug::debug_repro_shell`).
+  A failed boolean writes its target and tools; with `CADRS_DUMP_BOOLEANS=1` every boolean does
+  (`boolean-target-NNN.body`, `boolean-tool-NNN.body`; read them with `bodyio::read`).
 
 Debug switches that **change results** (to isolate a stage when a case fails; never set them
 otherwise):
