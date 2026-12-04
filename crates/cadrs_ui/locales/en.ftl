@@ -4017,7 +4017,7 @@ drawing-hint-boundary-point = Boundary point: drag to reshape the boundary · Es
 drawing-hint-break-move = Break line: drag to remove more or less of the view · Esc to cancel
 # A broken-out section's depth in a view's Properties (#489): how deep the material is removed, from the front of the view.
 drawing-view-props-broken-out-depth = Broken-out depth
-drawing-view-props-depth-invalid = The cut depth wasn't changed: type a depth greater than zero, such as 12, 12 mm or 0.5 in
+drawing-view-props-depth-invalid = The cut depth wasn't set: type a depth of zero or more, such as 12, 12 mm or 0.5 in
 drawing-view-props-arrangement = Arrangement
 # The first entry of a view's scale list in its Properties (#330): the view follows its sheet's scale, or its parent view's. { $scale } is that scale, as "1:2".
 drawing-view-props-scale-sheet = Sheet scale ({ $scale })
