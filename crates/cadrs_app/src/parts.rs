@@ -6055,6 +6055,19 @@ pub fn pick_vertex(
     view: &ViewState,
     offset: Vec2,
 ) -> Option<(PartId, VertexName, f32)> {
+    vertex_under(cache, view, offset).map(|(f, n, d, _)| (f, n, d))
+}
+
+/// Where the vertex [`pick_vertex`] finds is.
+pub fn pick_vertex_point(cache: &PartCache, view: &ViewState, offset: Vec2) -> Option<Vec3> {
+    vertex_under(cache, view, offset).map(|(.., p)| p)
+}
+
+fn vertex_under(
+    cache: &PartCache,
+    view: &ViewState,
+    offset: Vec2,
+) -> Option<(PartId, VertexName, f32, Vec3)> {
     let mut near: Vec<(f32, PartId, VertexName, Vec3)> = cache
         .pickable_in_reach(view, offset, VERTEX_PICK_PX)
         .filter(|part| {
@@ -6074,7 +6087,7 @@ pub fn pick_vertex(
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     near.into_iter()
         .find(|(_, _, _, p)| visible(cache, view, *p))
-        .map(|(d, f, n, _)| (f, n, d))
+        .map(|(d, f, n, p)| (f, n, d, p))
 }
 
 /// The parts an assembly tints as hovered: an instance under the pointer or its row, a

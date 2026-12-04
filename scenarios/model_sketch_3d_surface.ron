@@ -63,5 +63,20 @@ Scenario(
         Click(ui("sketch")),
         ExpectValue("errors", 0),
         ExpectValue("parts", 1),
+        // A second 3D sketch: a line's end clicked on the surface's lifted corner lands on that
+        // vertex, 20 mm up, not on the work plane behind it.
+        Hover(ui("sketch")),
+        Click(ui("sketch-menu-sketch-3d")),
+        WaitFor("sketch-3d-line"),
+        Click(ui("sketch-3d-line")),
+        Click(xyz(60, 60, 0)),
+        Click(xyz(5, 55, 20)),
+        Key("Enter"),
+        ExpectValue("sketch3d curves", 1),
+        ExpectNear("sketch3d z", 20, 0.001),
+        ExpectNear("sketch3d x", 5, 1),
+        ExpectNear("sketch3d y", 55, 1),
+        Click(ui("sketch")),
+        ExpectValue("errors", 0),
     ],
 )

@@ -12,7 +12,7 @@
 //!   Several points also have a quarter ring for each axis (dragged, it turns them about it)
 //!   and a square past each arrow's tip (it scales them along it).
 //! - A box dragged from empty space selects the points in it; a point drawn onto a path or a
-//!   line joins it there.
+//!   line joins it there, and one drawn onto a part's vertex lands exactly on it.
 //! - *G*, *R* and *S* move, turn and scale the selection as Blender does: the pointer sets how
 //!   far, X, Y or Z keeps it to an axis, a number typed is exact, a click or Enter keeps it and
 //!   Escape undoes it.
@@ -34,6 +34,7 @@ use cadrs_ui::{Selected, ShortcutKey, Theme, ToolButton};
 use crate::ActiveDocument;
 use crate::applied::{AppliedKind, AppliedSession};
 use crate::camera::ViewState;
+use crate::parts::PartCache;
 use crate::viewport::{HighlightGizmos, HoverGizmos, ViewportArea, ViewportRect, ViewportView};
 
 pub struct Sketch3dModePlugin;
@@ -259,6 +260,7 @@ fn place(
     at: Vec2,
     through: Option<[f64; 3]>,
     exact: bool,
+    parts: &PartCache,
 ) -> Option<([f64; 3], bool)> {
     if let Some(p) = point_at(x, view, at) {
         return Some((p, true));
@@ -271,6 +273,10 @@ fn place(
         )
     {
         return Some((p, true));
+    }
+    // On a vertex of a part: exactly there, wherever the work plane is.
+    if let Some(p) = crate::parts::pick_vertex_point(parts, view, at) {
+        return Some(([p.x as f64, p.y as f64, p.z as f64], false));
     }
     let n = work_normal(view);
     let hit = on_plane(view, at, through.map_or(Vec3::ZERO, v), n)?;
@@ -535,6 +541,7 @@ fn input(
     session: Option<Res<AppliedSession>>,
     doc: Option<Res<ActiveDocument>>,
     mut mode: ResMut<Mode>,
+    cache: Res<PartCache>,
     mut grab: ResMut<crate::assembly::ViewportGrab>,
     (focus, q_fields, q_dialogs): (
         Res<InputFocus>,
@@ -737,7 +744,7 @@ fn input(
                     Tool::Pen => {
                         land(&mut x, view, at);
                         let through = mode.draft.last().map(|a| a.at);
-                        if let Some((p, joined)) = place(&x, view, at, through, shift) {
+                        if let Some((p, joined)) = place(&x, view, at, through, shift, &cache) {
                             let first = mode.draft.first().map(|a| a.at);
                             if through.is_some_and(|l| near(&l, &p)) {
                                 finish_path(&mut x, mode, false);
@@ -765,7 +772,7 @@ fn input(
                     tool => {
                         land(&mut x, view, at);
                         let through = x.pending.last().copied();
-                        if let Some((p, joined)) = place(&x, view, at, through, shift) {
+                        if let Some((p, joined)) = place(&x, view, at, through, shift, &cache) {
                             if through.is_some_and(|l| near(&l, &p)) {
                                 finish_curve(&mut x, tool);
                             } else {
@@ -871,7 +878,7 @@ fn input(
             Tool::Pen => mode.draft.last().map(|a| a.at),
             _ => x.pending.last().copied(),
         };
-        place(&x, view, *last_at, through, shift)
+        place(&x, view, *last_at, through, shift, &cache)
     })
     .flatten();
     if x != before {
