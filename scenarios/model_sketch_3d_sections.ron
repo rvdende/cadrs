@@ -1,7 +1,7 @@
 // Sections drawn square to a centre line in a 3D sketch. The centre line is drawn in the Front
 // view. With its middle point selected, the Right view's drawing stays on the plane through that
 // point (x = 50), though the line's other points lie over it in that view; with its last point
-// selected instead, on x = 100.
+// selected instead, on x = 62.
 Scenario(
     start: Some("document"),
     steps: [
@@ -14,7 +14,7 @@ Scenario(
         Click(ui("sketch-3d-pen")),
         Click(xyz(0, 0, 30)),
         Click(xyz(50, 0, 30)),
-        Click(xyz(100, 0, 30)),
+        Click(xyz(62, 0, 30)),
         Key("Enter"),
         Key("Escape"),
         ExpectValue("sketch3d curves", 1),
@@ -35,17 +35,20 @@ Scenario(
         // The last point, picked in the Front view where the three are apart.
         Key("Numpad1"),
         Wait(20),
-        Click(xyz(100, 0, 30)),
+        // (The selected middle point's X arrow, 16 mm long here, lies over the last point: the
+        // click picks the point.)
+        Click(xyz(50, 0, 30)),
+        Click(xyz(62, 0, 30)),
         ExpectValue("sketch3d selected", 1),
         Key("Numpad3"),
         Wait(20),
         Click(ui("sketch-3d-pen")),
-        Click(xyz(100, 0, 30)),
-        Click(xyz(100, -30, 20)),
-        Click(xyz(100, -40, 0)),
+        Click(xyz(62, 0, 30)),
+        Click(xyz(62, -30, 20)),
+        Click(xyz(62, -40, 0)),
         Key("Enter"),
         ExpectValue("sketch3d curves", 3),
-        ExpectNear("sketch3d x", 100, 0.001),
+        ExpectNear("sketch3d x", 62, 0.001),
         ExpectNear("sketch3d y", -40, 0.001),
         Key("Escape"),
         Key("Numpad0"),

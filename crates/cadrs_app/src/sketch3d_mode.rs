@@ -749,7 +749,11 @@ fn input(
                 }
                 match mode.tool {
                     Tool::Select => {
-                        if let Some((kind, a)) = handle_at(mode, view, at) {
+                        // A point that is not selected, under the pointer, is picked before an
+                        // arrow that reaches across it.
+                        let other = point_at(&x, view, at, None)
+                            .is_some_and(|p| !mode.selected.iter().any(|s| near(s, &p)));
+                        if let Some((kind, a)) = handle_at(mode, view, at).filter(|_| !other) {
                             begin_op(mode, kind, &x, at, mark, Some(a));
                         } else if let Some(p) = point_at(&x, view, at, None) {
                             let had = mode.selected.iter().position(|s| near(s, &p));
