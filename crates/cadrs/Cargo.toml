@@ -28,6 +28,9 @@ cadrs_ui.workspace = true
 ctrlc.workspace = true
 cadrs_app_eda = { workspace = true, features = ["easyeda"] }
 
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 cadrs_fs.workspace = true
 # The page's address (`?quick-start`).

@@ -252,6 +252,7 @@ fn main() -> AppExit {
         cfg!(feature = "profiler"),
         profile_cpu,
     ));
+    stop_on_signals();
     // A person's runs keep a log file and crash reports (issue #319, `cadrs_app::crash`): made
     // before the log plugin, which writes the log there too.
     let crash_session = (!scripted && !opts.headless)
@@ -496,6 +497,36 @@ fn share_view_mapping(
     });
     if out.0 != want {
         out.0 = want;
+    }
+}
+
+/// A `kill`, a logout or Ctrl+C closes the app as its window's ✕ does, so the next start
+/// doesn't take it for a crash (`cadrs_app::crash`).
+///
+/// Bevy asks for the same handler itself, but only where none of the three signals is
+/// already ignored or handled: started under `nohup` (which ignores SIGHUP), or by a launcher
+/// that does, it got none, and SIGTERM killed the app outright. This one is installed first
+/// and whatever was set before; a SIGHUP that was ignored stays ignored.
+#[cfg(not(target_arch = "wasm32"))]
+fn stop_on_signals() {
+    // SAFETY: `signal` with `SIG_IGN`, at start, before any other thread handles signals.
+    #[cfg(unix)]
+    let hup_ignored = unsafe {
+        let old = libc::signal(libc::SIGHUP, libc::SIG_IGN);
+        if old != libc::SIG_IGN && old != libc::SIG_ERR {
+            libc::signal(libc::SIGHUP, old);
+        }
+        old == libc::SIG_IGN
+    };
+    if let Err(e) = ctrlc::set_handler(bevy::app::TerminalCtrlCHandlerPlugin::gracefully_exit) {
+        eprintln!("cannot close cleanly on a signal: {e}");
+    }
+    #[cfg(unix)]
+    if hup_ignored {
+        // SAFETY: as above.
+        unsafe {
+            libc::signal(libc::SIGHUP, libc::SIG_IGN);
+        }
     }
 }
 
