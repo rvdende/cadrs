@@ -803,7 +803,6 @@ fn hold_step(world: &mut World, text: &str) {
 }
 
 pub(crate) fn render_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
-    cadrs_app::document::feature_list_toggle(tb, t);
     tb.spawn(
         Button::new("render-toolbar-render")
             .label(tr("render-render-ellipsis"))

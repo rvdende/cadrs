@@ -19,7 +19,6 @@ pub(super) enum Needs {
 
 /// The toolbar of a CAM Studio tab.
 pub fn toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
-    cadrs_app::document::feature_list_toggle(tb, t);
     // (`tip` is a catalog key.)
     let tool = |name: &'static str, icon: &'static str, tip: &'static str| {
         ToolButton::new(name, icon)

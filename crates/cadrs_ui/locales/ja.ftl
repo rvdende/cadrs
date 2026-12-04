@@ -164,6 +164,7 @@ ui-color-scheme-cycle = カラースキーム: { $scheme }（クリックで { $
 
 ## crates/cadrs_ui/src/dock.rs
 ui-dock-hide-panel = パネルを隠す
+ui-dock-show-panel = パネルを表示
 
 ## crates/cadrs_ui/src/document_browser.rs
 ui-document-browser-search = 検索、またはドキュメント ID を貼り付け
@@ -649,7 +650,6 @@ shell-prefs-collab-note = ドキュメントはサーバーを介さず、iroh �
 
 ## crates/cadrs_app/src/document.rs
 shell-doc-workspaces = ワークスペース
-shell-doc-feature-list-toggle = フィーチャーリストの表示/非表示
 shell-doc-exploded-views = 分解ビュー
 shell-doc-named-positions = 名前付き位置
 shell-doc-section-view = 断面ビュー

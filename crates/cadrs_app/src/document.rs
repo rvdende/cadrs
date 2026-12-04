@@ -42,8 +42,8 @@ use cadrs_ui::i18n::{Translated, tr, tr_with};
 use cadrs_ui::menu::ContextMenuAnchor;
 use cadrs_ui::prelude::*;
 use cadrs_ui::{
-    DialogClose, InlineEdit, InlineEditLabel, InlineEditOptions, StateColors, ToggleDockPanel,
-    TreeToggle, Visuals, begin_inline_edit, tree_guide,
+    DialogClose, InlineEdit, InlineEditLabel, InlineEditOptions, StateColors, TreeToggle, Visuals,
+    begin_inline_edit, tree_guide,
 };
 
 use crate::sketch::{PartStudioMode, SketchSession};
@@ -76,7 +76,6 @@ impl Plugin for DocumentPlugin {
                     sync_document_name,
                     crate::units_dialog::sync_units,
                     document_shortcuts,
-                    sync_feature_list_toggle,
                     sync_viewport_readouts,
                     auto_save,
                     scroll_to_revealed.after(rebuild_feature_rows),
@@ -441,12 +440,11 @@ fn spawn_shell(
                     ))
                     .with_children(|mid| {
                         mid.spawn((
-                            // Shown and hidden by the toolbar's toggle
-                            // ([`feature_list_toggle`]).
+                            // Hidden by the triangle in its corner, shown again by the
+                            // small button left in its place.
                             DockPanel::new("feature-panel")
                                 .width(crate::assembly::list::PART_STUDIO_LIST_W)
                                 .gap(PANEL_GAP)
-                                .collapsible(false)
                                 .content(|c| {
                                     c.spawn((
                                         Name::new("feature-panel-content"),
@@ -684,66 +682,6 @@ fn top_bar(root: &mut ChildSpawnerCommands, t: &Theme, doc_name: &str, profile: 
             crate::identity::spawn_identity_button(r, t, profile);
         });
     });
-}
-
-/// The feature list's toggle at a toolbar's left end, and a separator after it: the list
-/// icon with a chevron, ▲ while the panel is shown (a click hides it), ▼ while it is hidden
-/// ([`sync_feature_list_toggle`]).
-pub fn feature_list_toggle(tb: &mut ChildSpawnerCommands, t: &Theme) {
-    tb.spawn((
-        ToolButton::new("feature-list-toggle", "list-details")
-            .icon_size(18.0)
-            .tooltip(tr("shell-doc-feature-list-toggle"))
-            .build(t),
-        observe(
-            |_: On<Activate>, q: Query<(Entity, &Name)>, mut commands: Commands| {
-                if let Some((e, _)) = q.iter().find(|(_, n)| n.as_str() == "feature-panel") {
-                    commands.trigger(ToggleDockPanel { entity: e });
-                }
-            },
-        ),
-    ))
-    // In the last row, with nothing above it.
-    .insert(cadrs_ui::ToolbarLastRow)
-    // As tall as the toolbar's other buttons, wide enough for the chevron too.
-    .entry::<Node>()
-    .and_modify(|mut n| {
-        n.padding = UiRect::horizontal(Val::Px(5.0));
-        n.column_gap = Val::Px(2.0);
-    })
-    .entity()
-    .with_children(|b| {
-        b.spawn((
-            cadrs_ui::icon("chevron-up", 18.0, t.foreground),
-            FeatureListChevron,
-            Pickable::IGNORE,
-        ));
-    });
-    tb.spawn(toolbar_separator(t));
-}
-
-/// The feature list toggle's chevron.
-#[derive(Component)]
-struct FeatureListChevron;
-
-/// The toggle's chevron follows the panel: ▲ while it is shown, ▼ while hidden.
-fn sync_feature_list_toggle(
-    q_panel: Query<(&Name, &cadrs_ui::dock::DockPanelState)>,
-    mut q_icon: Query<&mut cadrs_ui::Icon, With<FeatureListChevron>>,
-) {
-    let Some((_, state)) = q_panel.iter().find(|(n, _)| n.as_str() == "feature-panel") else {
-        return;
-    };
-    let want = if state.open {
-        "chevron-up"
-    } else {
-        "chevron-down"
-    };
-    for mut icon in &mut q_icon {
-        if icon.name != want {
-            icon.name = want.into();
-        }
-    }
 }
 
 /// An assembly's panel toggles on the viewport's right edge (the strip shows in assemblies only,
@@ -1727,7 +1665,6 @@ pub(crate) fn tool_group(tb: &mut ChildSpawnerCommands, t: &Theme, name: &str, f
 }
 
 fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
-    feature_list_toggle(tb, t);
     // P3G.2 (ER4.3): shown when the document references versions.
     crate::reference_manager::update_all_button(tb, t);
     sketch_button(tb, t);
@@ -2446,7 +2383,6 @@ fn pattern_menu() -> Menu {
 }
 
 fn assembly_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
-    feature_list_toggle(tb, t);
     // P3G.2 (ER4.3): shown when the document references versions.
     crate::reference_manager::update_all_button(tb, t);
     tb.spawn((

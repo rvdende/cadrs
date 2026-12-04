@@ -164,6 +164,7 @@ ui-color-scheme-cycle = 색 구성표: { $scheme } (클릭하면 { $next })
 
 ## crates/cadrs_ui/src/dock.rs
 ui-dock-hide-panel = 패널 숨기기
+ui-dock-show-panel = 패널 표시
 
 ## crates/cadrs_ui/src/document_browser.rs
 ui-document-browser-search = 검색 또는 문서 ID 붙여넣기
@@ -649,7 +650,6 @@ shell-prefs-collab-note = 문서는 서버 없이 iroh 릴레이를 거쳐 P2P�
 
 ## crates/cadrs_app/src/document.rs
 shell-doc-workspaces = 작업 공간
-shell-doc-feature-list-toggle = 피처 목록 표시/숨기기
 shell-doc-exploded-views = 분해도
 shell-doc-named-positions = 이름 지정 위치
 shell-doc-section-view = 단면도

@@ -164,6 +164,7 @@ ui-color-scheme-cycle = Kleurskema: { $scheme } (klik vir { $next })
 
 ## crates/cadrs_ui/src/dock.rs
 ui-dock-hide-panel = Versteek paneel
+ui-dock-show-panel = Wys paneel
 
 ## crates/cadrs_ui/src/document_browser.rs
 ui-document-browser-search = Soek of plak 'n dokument-ID
@@ -649,7 +650,6 @@ shell-prefs-collab-note = Dokumente word eweknie-tot-eweknie gedeel, sonder 'n b
 
 ## crates/cadrs_app/src/document.rs
 shell-doc-workspaces = Werkruimtes
-shell-doc-feature-list-toggle = Wys of versteek die kenmerklys
 shell-doc-exploded-views = Uitgeplofde aansigte
 shell-doc-named-positions = Benoemde posisies
 shell-doc-section-view = Snitaansig

@@ -55,12 +55,11 @@ under it says how far it is.
 
 ## Show or hide the feature list
 
-The first button of the toolbar hides the panel on the left of the view, or shows it again. In a
-Render Studio that panel holds the settings described above instead of a feature list.
+The small triangle in the top left corner of the panel on the left of the view hides the panel.
+In a Render Studio that panel holds the settings described above instead of a feature list.
 
-- Click it to hide the panel and give the picture the whole width.
-- Click it again to bring the panel back.
-- Its arrow points up while the panel is shown and down while it is hidden.
+- Click the triangle to hide the panel and give the picture the whole width.
+- Click the small button left in its place to bring the panel back.
 
 ## Render
 

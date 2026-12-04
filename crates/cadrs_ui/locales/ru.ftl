@@ -164,6 +164,7 @@ ui-color-scheme-cycle = Цветовая схема: { $scheme } (щелчок: 
 
 ## crates/cadrs_ui/src/dock.rs
 ui-dock-hide-panel = Скрыть панель
+ui-dock-show-panel = Показать панель
 
 ## crates/cadrs_ui/src/document_browser.rs
 ui-document-browser-search = Поиск или ID документа
@@ -649,7 +650,6 @@ shell-prefs-collab-note = Документы передаются напряму
 
 ## crates/cadrs_app/src/document.rs
 shell-doc-workspaces = Рабочие области
-shell-doc-feature-list-toggle = Показать или скрыть список элементов
 shell-doc-exploded-views = Разнесенные виды
 shell-doc-named-positions = Именованные положения
 shell-doc-section-view = Сечение

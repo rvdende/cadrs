@@ -164,6 +164,7 @@ ui-color-scheme-cycle = 配色方案：{ $scheme }（点击切换为{ $next }）
 
 ## crates/cadrs_ui/src/dock.rs
 ui-dock-hide-panel = 隐藏面板
+ui-dock-show-panel = 显示面板
 
 ## crates/cadrs_ui/src/document_browser.rs
 ui-document-browser-search = 搜索或粘贴文档 ID
@@ -649,7 +650,6 @@ shell-prefs-collab-note = 文档通过 iroh 的中继以点对点方式共享，
 
 ## crates/cadrs_app/src/document.rs
 shell-doc-workspaces = 工作区
-shell-doc-feature-list-toggle = 显示或隐藏特征列表
 shell-doc-exploded-views = 爆炸视图
 shell-doc-named-positions = 命名位置
 shell-doc-section-view = 剖视图

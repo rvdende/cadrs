@@ -2253,7 +2253,6 @@ pub fn sketch_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
             B::Tool(T::Dimension),
         )],
     ];
-    crate::document::feature_list_toggle(tb, t);
     // (Dimension and the constraints stand alone, without a group's name.)
     let group_names = ["project", "draw", "modify", ""];
     for (i, group) in groups.into_iter().enumerate() {

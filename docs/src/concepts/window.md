@@ -83,11 +83,11 @@ See [Editing together](../under-the-hood/editing-together.md) and
 
 ## Feature list
 
-The first button of the toolbar shows or hides the list on the left of the view: a Part Studio's
-features and parts, or an assembly's instances and mates.
+The list on the left of the view holds a Part Studio's features and parts, or an assembly's
+instances and mates.
 
-- A click hides the list, and the view takes its room. Another click brings it back.
-- The chevron on the button points up while the list is shown, and down while it is hidden.
+- The small triangle in the list's top left corner hides the list, and the view takes its room.
+- The small button left in its place shows the list again.
 - Drag the short line at the list's right edge to make the list wider or narrower.
 
 A Part Studio's list starts with **Default geometry**: the origin and the planes Top, Front and

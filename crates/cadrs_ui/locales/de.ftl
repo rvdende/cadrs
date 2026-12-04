@@ -164,6 +164,7 @@ ui-color-scheme-cycle = Farbschema: { $scheme } (Klick für { $next })
 
 ## crates/cadrs_ui/src/dock.rs
 ui-dock-hide-panel = Bereich ausblenden
+ui-dock-show-panel = Bereich einblenden
 
 ## crates/cadrs_ui/src/document_browser.rs
 ui-document-browser-search = Suchen oder Dokument-ID einfügen
@@ -649,7 +650,6 @@ shell-prefs-collab-note = Dokumente werden ohne Server Peer-to-Peer über die Re
 
 ## crates/cadrs_app/src/document.rs
 shell-doc-workspaces = Arbeitsbereiche
-shell-doc-feature-list-toggle = Feature-Liste ein- oder ausblenden
 shell-doc-exploded-views = Explosionsansichten
 shell-doc-named-positions = Benannte Positionen
 shell-doc-section-view = Schnittansicht

@@ -336,6 +336,7 @@ ui-color-scheme-cycle = Color scheme: { $scheme } (click for { $next })
 
 ## crates/cadrs_ui/src/dock.rs
 ui-dock-hide-panel = Hide panel
+ui-dock-show-panel = Show panel
 
 ## crates/cadrs_ui/src/document_browser.rs
 # The placeholder of the document browser's search field.
@@ -1125,7 +1126,6 @@ shell-prefs-collab-note = Documents are shared peer to peer, with no server, thr
 ## crates/cadrs_app/src/document.rs
 # Tooltip of the open workspace's name in the top bar (a click lists the workspaces).
 shell-doc-workspaces = Workspaces
-shell-doc-feature-list-toggle = Show or hide the feature list
 # Panels of an assembly.
 shell-doc-exploded-views = Exploded views
 shell-doc-named-positions = Named positions
