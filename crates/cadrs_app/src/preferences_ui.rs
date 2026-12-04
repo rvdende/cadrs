@@ -51,6 +51,7 @@ impl Plugin for PreferencesPlugin {
                 ),
             );
         crate::preferences_dialog::plugin(app);
+        crate::part_numbering::plugin(app);
     }
 }
 

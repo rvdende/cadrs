@@ -100,6 +100,7 @@ pub mod node_view;
 pub mod notifications;
 pub mod part_batches;
 pub mod part_folders;
+pub mod part_numbering;
 pub mod part_shading;
 pub mod part_tree;
 pub mod parts;

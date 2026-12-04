@@ -16,9 +16,9 @@
 //!
 //! **Custom properties** are defined per document ([`PropertySettings::definitions`]: a name and
 //! a [`PropertyKind`]); their values are kept per owner by definition id. The per-document
-//! settings also hold the sequential **part numbering** scheme ([`NumberingScheme`], A20.11,
-//! instead of Onshape's company setting) and the saved BOM templates (A20.7, local to the
-//! document; see [`crate::assembly::bom`]).
+//! settings also hold the saved BOM templates (A20.7, local to the document; see
+//! [`crate::assembly::bom`]). The **part numbering** scheme Generate uses is the person's, not
+//! the document's ([`crate::part_numbering`], issue #495).
 //!
 //! **Combined values** (#494): a text value can name other properties and configuration inputs
 //! in braces, `M{Size}x{Length}-A4` or `{Part number} {Material}`; reading it ([`text`]) puts
@@ -41,6 +41,7 @@ use crate::command::{Command, CommandError, Scope};
 use crate::document::{Document, PartProps};
 use crate::ids::{ElementId, PartId};
 use crate::material::Material;
+use crate::part_numbering::{NumberKind, NumberingScheme};
 use crate::rebuild::Build;
 
 /// What has properties: a part (of a Part Studio or a standard content configuration) or an
@@ -370,39 +371,13 @@ pub struct PropertyDef {
     pub kind: PropertyKind,
 }
 
-/// Sequential part numbers (A20.11): `prefix` and `next`, zero-padded to `digits` ("PRT-000001").
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct NumberingScheme {
-    pub prefix: String,
-    pub digits: u8,
-    /// The next number to give.
-    pub next: u32,
-}
-
-impl Default for NumberingScheme {
-    fn default() -> Self {
-        Self {
-            prefix: "PRT-".into(),
-            digits: 6,
-            next: 1,
-        }
-    }
-}
-
-impl NumberingScheme {
-    /// The part number for `n`.
-    pub fn format(&self, n: u32) -> String {
-        format!("{}{:0width$}", self.prefix, n, width = self.digits as usize)
-    }
-}
-
-/// A document's property settings: custom definitions, the numbering scheme and BOM templates.
+/// A document's property settings: custom definitions and BOM templates. (The part numbering
+/// scheme is the person's, not the document's: [`crate::part_numbering`]; a document from
+/// before kept one here, which is read and dropped.)
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PropertySettings {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub definitions: Vec<PropertyDef>,
-    #[serde(default)]
-    pub numbering: NumberingScheme,
     /// BOM templates saved with **Save as template** (A20.7).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bom_templates: Vec<crate::assembly::bom::BomTemplate>,
@@ -1251,42 +1226,33 @@ impl Command for RemovePropertyDefinition {
     }
 }
 
-/// Sets the document's part numbering scheme (A20.11). One undo step.
-#[derive(Debug, Clone)]
-pub struct SetNumberingScheme {
-    pub scheme: NumberingScheme,
-}
-
-impl Command for SetNumberingScheme {
-    fn label(&self) -> String {
-        "Part numbering".into()
-    }
-    fn scope(&self) -> Scope {
-        Scope::Document
-    }
-    fn apply(&self, doc: &mut Document) -> Result<(), CommandError> {
-        if self.scheme.digits > 12 {
-            return Err(CommandError::Invalid("at most 12 digits".into()));
-        }
-        doc.properties.numbering = self.scheme.clone();
-        Ok(())
-    }
-}
-
 /// **Generate missing part numbers** (A20.11, TD9.4): each of `owners` without a Part number
-/// gets the next sequential one of the document's scheme, skipping numbers already in use; the
-/// ones that have a Part number keep it. One undo step.
+/// gets the next number of the person's scheme ([`crate::part_numbering`]), skipping numbers
+/// already in use in the document; the ones that have a Part number keep it. One undo step.
+/// The scheme itself isn't the document's: the caller moves it on to [`Self::next`] (and
+/// keeps it there on undo, so a number once given is never given again).
 #[derive(Debug, Clone)]
 pub struct GenerateMissingPartNumbers {
     /// In the order to number them (the BOM's).
     pub owners: Vec<PropertyOwner>,
+    pub scheme: NumberingScheme,
 }
 
 impl GenerateMissingPartNumbers {
     /// The numbers the owners without one would get, in order.
     pub fn plan(&self, doc: &Document) -> Vec<(PropertyOwner, String)> {
+        self.plan_and_next(doc).0
+    }
+
+    /// The running number to give after these: the scheme's `next` if there is nothing to
+    /// number.
+    pub fn next(&self, doc: &Document) -> u64 {
+        self.plan_and_next(doc).1
+    }
+
+    fn plan_and_next(&self, doc: &Document) -> (Vec<(PropertyOwner, String)>, u64) {
         let used = part_numbers_in_use(doc);
-        let mut next = doc.properties.numbering.next.max(1);
+        let mut next = self.scheme.next.max(1);
         let mut out: Vec<(PropertyOwner, String)> = Vec::new();
         let mut seen: Vec<PropertyOwner> = Vec::new();
         for o in &self.owners {
@@ -1297,8 +1263,13 @@ impl GenerateMissingPartNumbers {
                 continue;
             }
             seen.push(*o);
+            let kind = if o.is_assembly() {
+                NumberKind::Assembly
+            } else {
+                NumberKind::Part
+            };
             let number = loop {
-                let n = doc.properties.numbering.format(next);
+                let n = self.scheme.format(kind, next);
                 next += 1;
                 if !used.contains(&n) {
                     break n;
@@ -1306,7 +1277,7 @@ impl GenerateMissingPartNumbers {
             };
             out.push((*o, number));
         }
-        out
+        (out, next)
     }
 }
 
@@ -1318,22 +1289,22 @@ impl Command for GenerateMissingPartNumbers {
         Scope::Whole
     }
     fn apply(&self, doc: &mut Document) -> Result<(), CommandError> {
-        let plan = self.plan(doc);
-        if plan.is_empty() {
-            return Ok(());
-        }
-        let last = plan.last().map(|(_, n)| n.clone()).unwrap_or_default();
-        for (o, n) in plan {
+        for (o, n) in self.plan(doc) {
             set(doc, o, PropertyKey::PartNumber, &PropertyValue::Text(n))?;
         }
-        // The scheme continues after the last number given.
-        let scheme = &mut doc.properties.numbering;
-        if let Some(k) = last
-            .strip_prefix(scheme.prefix.as_str())
-            .and_then(|d| d.parse::<u32>().ok())
-        {
-            scheme.next = k + 1;
-        }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod numbering_tests {
+    use super::*;
+
+    /// #495: a document from before kept its own numbering scheme; it reads, the scheme dropped.
+    #[test]
+    fn a_documents_old_numbering_scheme_reads_and_is_dropped() {
+        let old: PropertySettings =
+            ron::from_str("(numbering: (prefix: \"X-\", digits: 3, next: 7))").unwrap();
+        assert!(old.is_default());
     }
 }
