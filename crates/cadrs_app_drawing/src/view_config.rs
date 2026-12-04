@@ -164,7 +164,7 @@ fn set_configuration(world: &mut World, v: &View, c: InstanceConfiguration) {
     for x in all.iter().filter(|x| family.contains(&x.id)) {
         let mut nv = (*x).clone();
         nv.reference.element = copy.0;
-        nv.source_hash = src.as_ref().and_then(|s| s.hash_of(nv.reference.part));
+        nv.source_hash = src.as_ref().and_then(|s| s.view_hash(&nv));
         ops.push(DrawingOp::SetView {
             view: nv,
             label: label.clone(),

@@ -119,6 +119,14 @@ pub struct TabThumbs {
     pub generation: u64,
     /// The tab whose thumbnail is wanted now.
     wanted: Option<ElementId>,
+    /// The thumbnail being drawn on its own thread: the tab, as it was, and where the picture
+    /// comes.
+    job: Option<ThumbJob>,
+}
+
+struct ThumbJob {
+    el: cadrs_core::Element,
+    rx: std::sync::Mutex<std::sync::mpsc::Receiver<Option<image::RgbaImage>>>,
 }
 
 impl TabThumbs {
@@ -132,11 +140,69 @@ impl TabThumbs {
 const THUMB_FEATURE_LIMIT: usize = 60;
 const THUMB_SIZE: u32 = 160;
 
-/// Draws the wanted tab's thumbnail, unless it is up to date. Its studios' rebuilds run on the
-/// kernel thread, never waited for here: until they are done the card shows the tab's icon,
-/// and the thumbnail is drawn in the frame they finish (a studio that takes seconds to rebuild
-/// mustn't freeze the window when its tab is hovered).
+/// The Part Studios an assembly's parts come from, through its subassemblies.
+fn source_studios(
+    doc: &cadrs_core::Document,
+    asm: &cadrs_core::assembly::Assembly,
+) -> Vec<ElementId> {
+    use cadrs_core::assembly::InstanceSource;
+    let mut studios = Vec::new();
+    let mut seen = Vec::new();
+    let mut todo = vec![asm];
+    while let Some(a) = todo.pop() {
+        for i in &a.instances {
+            match i.source {
+                InstanceSource::Assembly { element } => {
+                    if !seen.contains(&element) {
+                        seen.push(element);
+                        if let Some(sub) = doc.element(element).and_then(|e| e.assembly_model()) {
+                            todo.push(sub);
+                        }
+                    }
+                }
+                src => {
+                    let e = src.element();
+                    if !studios.contains(&e) {
+                        studios.push(e);
+                    }
+                }
+            }
+        }
+    }
+    studios
+}
+
+/// Draws the wanted tab's thumbnail, unless it is up to date, without ever holding up a frame:
+/// its studios' rebuilds run on the kernel thread and are not waited for, and once they are
+/// done the parts are placed and drawn on a thread of their own (an assembly of thousands of
+/// instances takes seconds). Until the picture comes the card shows the tab's icon.
 fn fill_thumbs(world: &mut World) {
+    // A picture that has come.
+    if let Some(job) = &world.resource::<TabThumbs>().job {
+        let img = match job.rx.lock().map(|rx| rx.try_recv()) {
+            Ok(Ok(img)) => img,
+            Ok(Err(std::sync::mpsc::TryRecvError::Empty)) => return,
+            _ => None,
+        };
+        let handle = img.map(|img| {
+            let (w, h) = img.dimensions();
+            world.resource_mut::<Assets<Image>>().add(Image::new(
+                Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                TextureDimension::D2,
+                img.into_raw(),
+                TextureFormat::Rgba8UnormSrgb,
+                RenderAssetUsages::RENDER_WORLD,
+            ))
+        });
+        let mut th = world.resource_mut::<TabThumbs>();
+        let job = th.job.take().expect("a job");
+        th.map.insert(job.el.id, (job.el, handle));
+        th.generation += 1;
+    }
     let Some(id) = world.resource::<TabThumbs>().wanted else {
         return;
     };
@@ -170,103 +236,93 @@ fn fill_thumbs(world: &mut World) {
             return;
         }
     }
-    let doc = doc.doc.clone();
-    let Some(el) = doc.element(id).cloned() else {
-        return;
-    };
-    // (None: a rebuild it needs is still running; Some(None): nothing to draw.)
+    let el = el.clone();
+    // What to draw, gathered here without waiting (None: a rebuild it needs is still running).
+    enum Draw {
+        Parts(Vec<cadrs_core::Part>),
+        Assembly(
+            Box<cadrs_core::Document>,
+            HashMap<ElementId, Option<std::sync::Arc<cadrs_core::rebuild::Build>>>,
+        ),
+        Nothing,
+    }
     let now = Some(std::time::Duration::ZERO);
-    let img = world.resource_scope(
-        |world,
-         mut parts: Mut<crate::assembly::AssemblyParts>|
-         -> Option<Option<image::RgbaImage>> {
+    let draw = world.resource_scope(
+        |world, mut parts: Mut<crate::assembly::AssemblyParts>| -> Option<Draw> {
+            let doc = &world.resource::<ActiveDocument>().doc;
             Some(match &el.kind {
                 ElementKind::PartStudio { .. } if big => {
-                    let cache = world.resource::<crate::parts::PartCache>();
-                    let list: Vec<(&cadrs_core::Solid, [u8; 3])> = cache
-                        .parts
-                        .iter()
-                        .map(|p| {
-                            (
-                                &*p.solid,
-                                cadrs_core::appearance::part_appearance(p, el.part_props()).rgb,
-                            )
-                        })
-                        .collect();
-                    (!list.is_empty())
-                        .then(|| cadrs_core::assembly::thumb::render(&list, THUMB_SIZE))
+                    Draw::Parts(world.resource::<crate::parts::PartCache>().parts.to_vec())
                 }
                 ElementKind::PartStudio { .. } => {
-                    let (build, done) = parts.build_within(&doc, el.id, now);
+                    let (build, done) = parts.build_within(doc, el.id, now);
                     if !done {
                         return None;
                     }
-                    let Some(build) = build else {
-                        return Some(None);
-                    };
-                    let list: Vec<(&cadrs_core::Solid, [u8; 3])> = build
-                        .parts
-                        .iter()
-                        .map(|p| {
-                            (
-                                &*p.solid,
-                                cadrs_core::appearance::part_appearance(p, el.part_props()).rgb,
-                            )
-                        })
-                        .collect();
-                    (!list.is_empty())
-                        .then(|| cadrs_core::assembly::thumb::render(&list, THUMB_SIZE))
+                    match build {
+                        Some(b) => Draw::Parts(b.parts.clone()),
+                        None => Draw::Nothing,
+                    }
                 }
                 ElementKind::Assembly => {
                     let Some(asm) = el.assembly_model() else {
-                        return Some(None);
+                        return Some(Draw::Nothing);
                     };
+                    let mut builds = HashMap::new();
                     let mut waiting = false;
-                    let (ps, props) = cadrs_core::assembly::instance_parts(&doc, asm, |e| {
-                        let (b, done) = parts.build_within(&doc, e, now);
+                    for e in source_studios(doc, asm) {
+                        let (b, done) = parts.build_within(doc, e, now);
                         waiting |= !done;
-                        b
-                    });
+                        builds.insert(e, b);
+                    }
                     if waiting {
                         return None;
                     }
-                    let list: Vec<(&cadrs_core::Solid, [u8; 3])> = ps
-                        .iter()
-                        .map(|p| {
-                            (
-                                &*p.solid,
-                                cadrs_core::appearance::part_appearance(p, &props).rgb,
-                            )
-                        })
-                        .collect();
-                    (!list.is_empty())
-                        .then(|| cadrs_core::assembly::thumb::render(&list, THUMB_SIZE))
+                    Draw::Assembly(Box::new(doc.clone()), builds)
                 }
-                _ => None,
+                _ => Draw::Nothing,
             })
         },
     );
     // Its rebuilds still running: again next frame.
-    let Some(img) = img else {
+    let Some(draw) = draw else {
         return;
     };
-    let handle = img.map(|img| {
-        let (w, h) = img.dimensions();
-        world.resource_mut::<Assets<Image>>().add(Image::new(
-            Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-            TextureDimension::D2,
-            img.into_raw(),
-            TextureFormat::Rgba8UnormSrgb,
-            RenderAssetUsages::RENDER_WORLD,
-        ))
-    });
-    let mut th = world.resource_mut::<TabThumbs>();
-    th.map.insert(id, (el, handle));
-    th.generation += 1;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let job_el = el.clone();
+    let props = el.part_props().to_vec();
+    let render = move || {
+        let render = |ps: &[cadrs_core::Part], props: &[cadrs_core::document::PartProps]| {
+            let list: Vec<(&cadrs_core::Solid, [u8; 3])> = ps
+                .iter()
+                .map(|p| {
+                    (
+                        &*p.solid,
+                        cadrs_core::appearance::part_appearance(p, props).rgb,
+                    )
+                })
+                .collect();
+            (!list.is_empty()).then(|| cadrs_core::assembly::thumb::render(&list, THUMB_SIZE))
+        };
+        let img = match draw {
+            Draw::Parts(ps) => render(&ps, &props),
+            Draw::Assembly(doc, builds) => job_el.assembly_model().and_then(|asm| {
+                let (ps, props) = cadrs_core::assembly::instance_parts(&doc, asm, |e| {
+                    builds.get(&e).cloned().flatten()
+                });
+                render(&ps, &props)
+            }),
+            Draw::Nothing => None,
+        };
+        let _ = tx.send(img);
+    };
+    let job = ThumbJob {
+        el,
+        rx: std::sync::Mutex::new(rx),
+    };
+    if cadrs_core::background::spawn("tab-thumbnail", render).is_ok() {
+        world.resource_mut::<TabThumbs>().job = Some(job);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

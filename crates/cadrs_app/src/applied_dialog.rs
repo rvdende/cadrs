@@ -314,6 +314,8 @@ pub(crate) enum Role {
     RibParts,
     RibThickness,
     RibDirection,
+    /// The *All threads* buttons: every Thread of the studio cosmetic (true) or modelled.
+    ThreadsAll(bool),
     // The Frame (`crate::frame_ui`).
     FramePath,
     FrameFamily,
@@ -2770,6 +2772,14 @@ fn on_button(a: On<Activate>, q: Query<&Role>, mut commands: Commands) {
                     Err(why) if !why.is_empty() => warn!("3D sketch: {why}"),
                     Err(_) => {}
                 }
+            });
+        }
+        // #493: every thread of the studio cosmetic or modelled.
+        Ok(Role::ThreadsAll(cosmetic)) => {
+            let cosmetic = *cosmetic;
+            commands.queue(move |world: &mut World| {
+                crate::thread_ui::set_all(world, cosmetic);
+                world.resource_mut::<InputFocus>().clear();
             });
         }
         // P3.10: the next edge picked adds a point on it.

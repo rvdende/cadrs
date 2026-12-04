@@ -12,6 +12,14 @@
 //!   rebuild's code changes the fingerprint and so every key.
 //! - **When it's read**: before such a rebuild, if the session doesn't hold the outputs for its
 //!   features already. A snapshot that can't be read is ignored (the features are rebuilt).
+//! - **The latest of a Part Studio**: besides its own key, each snapshot is named the latest of
+//!   its Part Studio (by its first feature, [`studio_key`]). A list no snapshot has exactly
+//!   (another collaborator's edit, a feature added since) restores that one instead: its
+//!   outputs are kept by each feature's chain key, so what the two lists share up to where they
+//!   differ isn't computed again. That is how a peer computing for several collaborators of a
+//!   document (P2P compute) answers each from what it did for the others.
+//! - **Soon** ([`set_save_soon`]): while this machine computes for others, a snapshot is written
+//!   [`SAVE_SOON`] after a rebuild, so another peer's request finds it.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -22,6 +30,37 @@ use crate::document::Feature;
 
 /// How long the rebuild thread waits, idle, before writing the last rebuild's snapshot.
 pub const SAVE_AFTER: Duration = Duration::from_secs(3);
+
+/// The same while this machine computes for other peers ([`set_save_soon`]).
+pub const SAVE_SOON: Duration = Duration::from_millis(200);
+
+static SOON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Writes snapshots [`SAVE_SOON`] after a rebuild instead of [`SAVE_AFTER`] (P2P compute: other
+/// peers' requests read them).
+pub fn set_save_soon(on: bool) {
+    SOON.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// How long the rebuild thread waits, idle, before writing a snapshot.
+pub fn save_after() -> Duration {
+    if SOON.load(std::sync::atomic::Ordering::Relaxed) {
+        SAVE_SOON
+    } else {
+        SAVE_AFTER
+    }
+}
+
+/// Where the key of the latest snapshot of the Part Studio whose first feature is `first` is
+/// kept.
+pub fn studio_key(first: crate::ids::FeatureId) -> BlobKey {
+    BlobKey::of(&[
+        b"cadrs latest snapshot of a Part Studio",
+        GEOMETRY_FINGERPRINT.as_bytes(),
+        &persist::FORMAT.to_le_bytes(),
+        first.0.as_bytes(),
+    ])
+}
 
 static STORE: Mutex<Option<Arc<dyn BlobStore>>> = Mutex::new(None);
 
@@ -34,6 +73,10 @@ static WRITTEN_SINCE_CLEAR: Mutex<Option<Vec<BlobKey>>> = Mutex::new(None);
 pub(super) fn forget_written() {
     if let Ok(mut v) = WRITTEN_SINCE_CLEAR.lock() {
         *v = Some(Vec::new());
+    }
+    // (What is built after it is written again, not taken as written already.)
+    if let Ok(mut w) = LATELY_WRITTEN.lock() {
+        w.clear();
     }
 }
 
@@ -70,10 +113,29 @@ fn snapshot_key_of(final_key: u64) -> BlobKey {
     ])
 }
 
+/// The snapshots this process wrote lately (the last [`LATELY`]).
+static LATELY_WRITTEN: Mutex<std::collections::VecDeque<BlobKey>> =
+    Mutex::new(std::collections::VecDeque::new());
+
+const LATELY: usize = 64;
+
+fn written_lately(key: &BlobKey) -> bool {
+    LATELY_WRITTEN.lock().is_ok_and(|w| w.contains(key))
+}
+
+fn remember_written(key: BlobKey) {
+    if let Ok(mut w) = LATELY_WRITTEN.lock() {
+        w.push_front(key);
+        w.truncate(LATELY);
+    }
+}
+
 /// A snapshot waiting for the rebuild thread to go idle.
 pub(super) struct PendingSave {
     key: BlobKey,
     outputs: Vec<u64>,
+    /// The Part Studio's first feature ([`studio_key`]).
+    studio: Option<crate::ids::FeatureId>,
 }
 
 impl Rebuilder {
@@ -87,21 +149,36 @@ impl Rebuilder {
         if self.entries.contains_key(&key) {
             return 0;
         }
-        self.restore_snapshot_key(key)
+        self.restore_snapshot_key(key, features.first().map(|f| f.id))
     }
 
     /// [`Self::restore_snapshot`] of features whose [`final_key`] is `final_key` (not cached in
-    /// this session).
-    pub(super) fn restore_snapshot_key(&mut self, final_key: u64) -> usize {
+    /// this session): their own snapshot, or else (`studio` given, their first feature: the
+    /// session has nothing of that Part Studio) the latest of their Part Studio.
+    pub(super) fn restore_snapshot_key(
+        &mut self,
+        final_key: u64,
+        studio: Option<crate::ids::FeatureId>,
+    ) -> usize {
         let Some(store) = store() else { return 0 };
         let key = snapshot_key_of(final_key);
-        if !restorable(&key) {
-            return 0;
+        if restorable(&key)
+            && let Some(blob) = store.get(&key)
+        {
+            return self.restore(&blob).unwrap_or(0);
         }
-        let Some(blob) = store.get(&key) else {
+        let Some(latest) = studio
+            .and_then(|s| store.get(&studio_key(s)))
+            .and_then(|k| <[u8; 32]>::try_from(k.as_slice()).ok())
+            .map(BlobKey)
+            .filter(restorable)
+        else {
             return 0;
         };
-        self.restore(&blob).unwrap_or(0)
+        store
+            .get(&latest)
+            .and_then(|blob| self.restore(&blob).ok())
+            .unwrap_or(0)
     }
 
     /// After rebuilding `features` for the app: what to write once the thread is idle (nothing
@@ -117,14 +194,27 @@ impl Rebuilder {
                     .last_final
                     .map_or_else(|| snapshot_key(features), snapshot_key_of),
                 outputs: self.snapshot_keys(features),
+                studio: features.first().map(|f| f.id),
             })
     }
 
     /// Writes a planned snapshot (the outputs that are still cached).
     pub(super) fn save_snapshot(&self, save: PendingSave) {
         let Some(store) = store() else { return };
+        // The same features rebuilt again (an undo, a redo, a pause after nothing changed): its
+        // snapshot is there already, only the Part Studio's latest is named again.
+        if written_lately(&save.key) && store.has(&save.key) {
+            if let Some(studio) = save.studio {
+                store.put(&studio_key(studio), &save.key.0);
+            }
+            return;
+        }
         if let Ok(blob) = self.snapshot(&save.outputs) {
             store.put(&save.key, &blob);
+            remember_written(save.key);
+            if let Some(studio) = save.studio {
+                store.put(&studio_key(studio), &save.key.0);
+            }
             if let Ok(mut v) = WRITTEN_SINCE_CLEAR.lock()
                 && let Some(v) = v.as_mut()
             {

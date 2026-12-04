@@ -3800,6 +3800,8 @@ fn mitre(
     let mut st2 = (t2s, ball2s);
     let mut prev_u = 0.0;
     let mut last: Option<(f64, P3, f64, Ball, f64)> = None; // (u1, x, u2, ball1, t1)
+    // Every good step, for the trace past a turn (below).
+    let mut marched: Vec<MitrePt> = vec![(0.0, q1p, 0.0, ball1s, t1s, (t2s, ball2s))];
     let mut end_t = None;
     debug(|| format!("vertex {v}: mitre from t {t1s} (strip 1 end {t1e}), strip 2 at {t2s}"));
     for i in 1..=4 * n {
@@ -3820,6 +3822,7 @@ fn mitre(
         prev_u = u;
         cur = (t1, bl);
         last = Some((u, p, u2, bl, t1));
+        marched.push((u, p, u2, bl, t1, st2));
     }
     let (Some(mut t_bad), Some(l)) = (end_t, last) else {
         return Err(failed("corner", "the fillets' mitre doesn't end"));
@@ -3871,6 +3874,34 @@ fn mitre(
         }
         if good_end.0.max(good_end.2) - 1.0 > -1e-14 {
             break;
+        }
+    }
+    // A mitre that turns back along strip 1 (sides drafted in: the third edge leans back over
+    // the corner, and the mitre's far end lies behind its farthest section) has no crossing
+    // past the turn: traced on as a curve in (t1, u1) instead, each step predicted along the
+    // curve and corrected across it, to where it reaches a rail.
+    let mut traced: Option<Vec<MitrePt>> = None;
+    if good_end.0.max(good_end.2) < 1.0 - 1e-4 && marched.len() >= 2 {
+        traced = mitre_past_turn(
+            &marched,
+            t1e - t1s,
+            &|t, u, from: &(f64, Ball), st: &mut (f64, Ball)| {
+                let bl = s1.ball_from(b, &from.1, from.0, t)?;
+                let x = bl.arc_point(if k1s == 0 { u } else { 1.0 - u });
+                let (sd, u2) = on2(&x, st)?;
+                Some((sd, x, u2, bl))
+            },
+        );
+        if let Some(tr) = &traced {
+            let e = tr[tr.len() - 1];
+            good_end = (e.0, e.1, e.2, e.3, e.4);
+            st2 = e.5;
+            debug(|| {
+                format!(
+                    "vertex {v}: mitre traced past its turn, {} points",
+                    tr.len()
+                )
+            });
         }
     }
     let (u1, end_p, u2, bl1, t1q) = good_end;
@@ -3968,7 +3999,7 @@ fn mitre(
         ball: Ball,
         st2: (f64, Ball),
     }
-    let m = 24;
+    let m = if traced.is_some() { 0 } else { 24 };
     let mut pts: Vec<Pt> = vec![Pt {
         t: t1s,
         p: q1p,
@@ -3976,6 +4007,17 @@ fn mitre(
         ball: ball1s,
         st2: (t2s, ball2s),
     }];
+    if let Some(tr) = &traced {
+        for x in &tr[1..tr.len() - 1] {
+            pts.push(Pt {
+                t: x.4,
+                p: x.1,
+                u: x.0,
+                ball: x.3,
+                st2: x.5,
+            });
+        }
+    }
     for i in 1..m {
         let t1 = t1s + (t1q - t1s) * i as f64 / m as f64;
         let prev = &pts[pts.len() - 1];
@@ -4025,12 +4067,34 @@ fn mitre(
             }
             let (a, z) = (&pts[i], &pts[i + 1]);
             let tm = 0.5 * (a.t + z.t);
-            if (z.t - a.t).abs() < tol::REL * (1.0 + tm.abs()) {
-                continue;
-            }
             let mut st = a.st2;
-            let (u, p, _, bl) =
-                root(tm, &(a.t, a.ball), 0.5 * (a.u + z.u), &mut st)?.ok_or_else(lost)?;
+            let (tm, u, p, bl) = if traced.is_some() {
+                // Across the chord in (t1, u1): the trace may turn back in t1.
+                let scale = (t1e - t1s).abs().max(tol::DEGENERATE);
+                let Some((tm, u, p, _, bl)) = mitre_across(
+                    (a.t, a.u),
+                    (z.t, z.u),
+                    scale,
+                    &(a.t, a.ball),
+                    &mut st,
+                    &|t, u, from: &(f64, Ball), st: &mut (f64, Ball)| {
+                        let bl = s1.ball_from(b, &from.1, from.0, t)?;
+                        let x = bl.arc_point(if k1s == 0 { u } else { 1.0 - u });
+                        let (sd, u2) = on2(&x, st)?;
+                        Some((sd, x, u2, bl))
+                    },
+                ) else {
+                    return Err(lost());
+                };
+                (tm, u, p, bl)
+            } else {
+                if (z.t - a.t).abs() < tol::REL * (1.0 + tm.abs()) {
+                    continue;
+                }
+                let (u, p, _, bl) =
+                    root(tm, &(a.t, a.ball), 0.5 * (a.u + z.u), &mut st)?.ok_or_else(lost)?;
+                (tm, u, p, bl)
+            };
             pts.insert(
                 i + 1,
                 Pt {
@@ -16144,6 +16208,158 @@ fn assemble(
 fn any_perp(v: &V3) -> V3 {
     let a = if v.x.abs() < 0.9 { V3::x() } else { V3::y() };
     v.cross(&a).normalize()
+}
+
+/// One point of a fillet mitre in strip 1's (t1, u1): its u1, the point, strip 2's fraction
+/// there, strip 1's ball and t1, and strip 2's (t2, ball).
+type MitrePt = (f64, P3, f64, Ball, f64, (f64, Ball));
+
+/// Strip 1's section at `t` a fraction `u` across, from a ball near it: (strip 2's signed
+/// distance there, the point, strip 2's fraction, strip 1's ball), strip 2's ball moved on.
+type MitreEval<'a> =
+    dyn Fn(f64, f64, &(f64, Ball), &mut (f64, Ball)) -> Option<(f64, P3, f64, Ball)> + 'a;
+
+/// The mitre's point across the chord from `a` to `z` (in (t1, u1), t1 over `scale`): on the
+/// line square to the chord through its middle, nearest the middle.
+fn mitre_across(
+    a: (f64, f64),
+    z: (f64, f64),
+    scale: f64,
+    from: &(f64, Ball),
+    st2: &mut (f64, Ball),
+    eval: &MitreEval,
+) -> Option<(f64, f64, P3, f64, Ball)> {
+    let (ax, ay) = (a.0 / scale, a.1);
+    let (zx, zy) = (z.0 / scale, z.1);
+    let (dx, dy) = (zx - ax, zy - ay);
+    let len = dx.hypot(dy);
+    if len <= 1e-15 {
+        return None;
+    }
+    let (nx, ny) = (-dy / len, dx / len);
+    let (mx, my) = (0.5 * (ax + zx), 0.5 * (ay + zy));
+    let at = |s: f64| ((mx + nx * s) * scale, my + ny * s);
+    let f = |s: f64, st: &mut (f64, Ball)| -> Option<f64> {
+        let (t, u) = at(s);
+        // (Past the rail the section's arc carries on: the step that lands on it may look
+        // there.)
+        if !(-0.25..=1.25).contains(&u) {
+            return None;
+        }
+        eval(t, u, from, st).map(|x| x.0)
+    };
+    // Brackets out from the middle, a quarter of the chord each, to the chord's length.
+    let n = 8;
+    let h = len / 4.0;
+    let mut st = *st2;
+    let f0 = f(0.0, &mut st)?;
+    let mut found = None;
+    if f0 == 0.0 {
+        found = Some(0.0);
+    } else {
+        'scan: for k in 0..n {
+            for sign in [1.0, -1.0] {
+                let (s0, s1) = (sign * h * k as f64 / 2.0, sign * h * (k + 1) as f64 / 2.0);
+                let mut st_a = *st2;
+                let (Some(fa), Some(fb)) = (f(s0, &mut st_a), f(s1, &mut st_a)) else {
+                    continue;
+                };
+                if (fa < 0.0) != (fb < 0.0) {
+                    let mut st_r = *st2;
+                    let r = bracket_root(|s| f(s, &mut st_r), (s0, fa), (s1, fb));
+                    found = Some(r);
+                    break 'scan;
+                }
+            }
+        }
+    }
+    let s = found?;
+    let (t, u) = at(s);
+    let (_, p, u2, bl) = eval(t, u, from, st2)?;
+    Some((t, u, p, u2, bl))
+}
+
+/// The mitre traced on past where it turns back along strip 1, from the last two of the
+/// `marched` points (in order along it), to where it reaches a rail (u1 or u2 is 1): each step
+/// predicted along the curve in (t1, u1) and corrected across it ([`mitre_across`] of the
+/// predicted chord), the last landed on the rail. Every point, `marched`'s first, then the
+/// trace's; None when it can't be followed.
+fn mitre_past_turn(marched: &[MitrePt], span: f64, eval: &MitreEval) -> Option<Vec<MitrePt>> {
+    let scale = span.abs().max(tol::DEGENERATE);
+    let mut out: Vec<MitrePt> = marched.to_vec();
+    // Each step a sixty-fourth of the way across the section.
+    let h = 1.0 / 64.0;
+    for _ in 0..512 {
+        let (p, q) = (out[out.len() - 2], out[out.len() - 1]);
+        let (dx, dy) = ((q.4 - p.4) / scale, q.0 - p.0);
+        let len = dx.hypot(dy);
+        if len <= 1e-15 {
+            return None;
+        }
+        // The predicted point a step on, and the point across from it on the curve: the chord
+        // from q to twice the step on, corrected at its middle.
+        let ahead = (
+            (q.4 / scale + 2.0 * h * dx / len) * scale,
+            q.0 + 2.0 * h * dy / len,
+        );
+        let mut st = q.5;
+        let Some((t, u, x, u2, bl)) =
+            mitre_across((q.4, q.0), ahead, scale, &(q.4, q.3), &mut st, eval)
+        else {
+            debug(|| {
+                format!(
+                    "  mitre past its turn: lost after t1 {}, u1 {} ({} points)",
+                    q.4,
+                    q.0,
+                    out.len()
+                )
+            });
+            return None;
+        };
+        let next: MitrePt = (u, x, u2, bl, t, st);
+        if u.max(u2) >= 1.0 {
+            // On the rail: between q and next, where max(u1, u2) reaches 1, by bisection across
+            // the chord's points.
+            let (mut lo, mut hi) = (q, next);
+            for _ in 0..60 {
+                let mid = ((lo.4 + hi.4) / 2.0, (lo.0 + hi.0) / 2.0);
+                // (A chord from lo through mid's square line, corrected at its middle.)
+                let far = (2.0 * mid.0 - lo.4, 2.0 * mid.1 - lo.0);
+                let mut st = lo.5;
+                let Some((t, u, x, u2, bl)) =
+                    mitre_across((lo.4, lo.0), far, scale, &(lo.4, lo.3), &mut st, eval)
+                else {
+                    break;
+                };
+                let m: MitrePt = (u, x, u2, bl, t, st);
+                if u.max(u2) >= 1.0 {
+                    hi = m;
+                } else {
+                    lo = m;
+                }
+                if (hi.1 - lo.1).norm() <= 1e-13 * (1.0 + hi.1.coords.norm()) {
+                    break;
+                }
+            }
+            if lo.0.max(lo.2) < 1.0 - 1e-6 {
+                return None;
+            }
+            out.push(lo);
+            return Some(out);
+        }
+        if next.0 <= q.0 - 4.0 * h || next.0 < 0.0 {
+            // Walked back over itself.
+            debug(|| {
+                format!(
+                    "  mitre past its turn: walked back at t1 {}, u1 {}",
+                    next.4, next.0
+                )
+            });
+            return None;
+        }
+        out.push(next);
+    }
+    None
 }
 
 #[cfg(test)]

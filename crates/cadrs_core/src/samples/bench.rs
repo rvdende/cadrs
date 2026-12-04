@@ -227,6 +227,46 @@ fn extrude_of(
     )
 }
 
+/// `count` perforated plates, `depth` mm thick, side by side along X: each a sketch of a 120 mm
+/// square with a grid of `side` × `side` holes, extruded as a New part. None reads another, so a
+/// rebuild computes them side by side (and spreads them over P2P compute's peers); each takes a
+/// while (its many faces), as the features of a heavy Part Studio do.
+pub fn perforated_plates(count: usize, side: usize, depth: f64) -> Vec<Feature> {
+    let pitch = 110.0 / side.max(1) as f64;
+    let mut out = Vec::new();
+    for k in 0..count {
+        let base = 0x10_0000 + k as u128 * 10;
+        let x = 150.0 * k as f64;
+        let mut ops = vec![polygon(&[
+            [x - 60.0, -60.0],
+            [x + 60.0, -60.0],
+            [x + 60.0, 60.0],
+            [x - 60.0, 60.0],
+        ])];
+        for i in 0..side {
+            for j in 0..side {
+                ops.push(SketchOp::AddCircle {
+                    center: Vec2::new(
+                        x - 55.0 + pitch * (i as f64 + 0.5),
+                        -55.0 + pitch * (j as f64 + 0.5),
+                    ),
+                    radius: pitch * 0.3,
+                    construction: false,
+                });
+            }
+        }
+        out.push(sketch(feature(base + 1), format!("Plate {k} sketch"), &ops));
+        out.push(extrude(
+            feature(base + 2),
+            format!("Plate {k}"),
+            feature(base + 1),
+            depth,
+            BooleanOp::New,
+        ));
+    }
+    out
+}
+
 /// The features of the first `kinds` parts. The parts are all about the origin: each is placed
 /// by its instances.
 pub fn part_features(kinds: usize) -> Vec<Feature> {

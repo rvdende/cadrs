@@ -1330,24 +1330,21 @@ fn case_223_vase3() {
 /// SMLib fillet test 224: `0311.smb`, radius 203.2, edges [(6, 7)].
 #[test]
 fn case_224_0311() {
-    known_failure(
-        blend(
-            "0311.smb",
-            &[(6, 7)],
-            true,
-            Op::Fillet(203.2),
-            &Expect {
-                volume: Some(20125175639.9),
-                area: Some(46248576.4468),
-                faces: Some(7),
-                edges: Some(15),
-                solid: Some(true),
-                ..Expect::default()
-            },
-        ),
-        "fillets",
-        "case_224_0311",
-    );
+    blend(
+        "0311.smb",
+        &[(6, 7)],
+        true,
+        Op::Fillet(203.2),
+        &Expect {
+            volume: Some(20125175639.9),
+            area: Some(46248576.4468),
+            faces: Some(7),
+            edges: Some(15),
+            solid: Some(true),
+            ..Expect::default()
+        },
+    )
+    .unwrap();
 }
 
 /// SMLib fillet test 225: `box_diff_cyl.smb`, radius 1.0, edges [(12, 15)].

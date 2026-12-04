@@ -178,29 +178,29 @@ fn values(
     for (k, name, _) in TEXT_FIELDS {
         v.insert(
             name.into(),
-            properties::text(doc, owner, k, build.as_deref()),
+            properties::typed(doc, owner, k, build.as_deref()),
         );
     }
     v.insert(
         "props-unit".into(),
-        properties::text(doc, owner, PropertyKey::UnitOfMeasure, None),
+        properties::typed(doc, owner, PropertyKey::UnitOfMeasure, None),
     );
     v.insert(
         "props-category".into(),
-        properties::text(doc, owner, PropertyKey::Category, None),
+        properties::typed(doc, owner, PropertyKey::Category, None),
     );
     v.insert(
         "props-material".into(),
-        properties::text(doc, owner, PropertyKey::Material, None),
+        properties::typed(doc, owner, PropertyKey::Material, None),
     );
     v.insert(
         "props-bom-behavior".into(),
-        properties::text(doc, owner, PropertyKey::BomBehavior, None),
+        properties::typed(doc, owner, PropertyKey::BomBehavior, None),
     );
     for d in &doc.properties.definitions {
         v.insert(
             format!("props-custom-{}", d.id.0),
-            properties::text(doc, owner, PropertyKey::Custom(d.id), None),
+            properties::typed(doc, owner, PropertyKey::Custom(d.id), None),
         );
     }
     for (k, x) in draft {
@@ -287,6 +287,19 @@ fn spawn(world: &mut World) {
                                 r.spawn(
                                     IconButton::new("props-generate-part-number", "tag-new")
                                         .tooltip(tr("shell-props-generate-part-number"))
+                                        .build(t),
+                                );
+                            });
+                    } else if key == PropertyKey::Description {
+                        // Combined values (#494): the empty field shows how to write one.
+                        b.spawn(form_row(t, "props-description-row", label, LABEL_W))
+                            .with_children(|r| {
+                                r.spawn(
+                                    TextInput::new(name)
+                                        .value(value)
+                                        .placeholder(tr("shell-props-combined-placeholder"))
+                                        .width(Val::Px(FIELD_W))
+                                        .height(26.0)
                                         .build(t),
                                 );
                             });

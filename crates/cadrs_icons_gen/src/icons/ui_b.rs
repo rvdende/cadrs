@@ -29,6 +29,12 @@ pub fn icons() -> Vec<Def> {
         def("custom-table", Line, "Custom tables", custom_table),
         def("column-add", Line, "Add column", column_add),
         def("cut-list", Line, "Cut list", cut_list),
+        def(
+            "drawing-cut-list",
+            Line,
+            "Insert cut list",
+            drawing_cut_list,
+        ),
         def("configurations", Line, "Configurations", configurations),
         def("node-graph", Line, "Node view", node_graph),
         def("zoom-fit", Line, "Fit all", zoom_fit),
@@ -413,6 +419,20 @@ fn cut_list() -> Vec<String> {
         acc(path("M3 8 L7 4 H17 L21 8 Z", "", "")),
         rect(3.0, 11.0, 18.0, 10.0, R, "", ""),
         path("M3 16 H21 M9.5 11 V21", "", ""),
+    ]
+}
+
+fn drawing_cut_list() -> Vec<String> {
+    // A sheet with a cut list table in its lower right corner, a mitred member (accent) above
+    // the table: the frame's cut list placed on a drawing (#318).
+    els![
+        rect(2.5, 3.5, 19.0, 17.0, R, "", ""),
+        acc(path("M6 9.5 L8.5 7 H15.5 L18 9.5 Z", "", "")),
+        path(
+            "M9 13 H21.5 M9 13 V20.5 M9 16.75 H21.5 M14 13 V20.5",
+            "",
+            ""
+        ),
     ]
 }
 

@@ -20,9 +20,10 @@
 //!   the far side moves up to a fixed gap on paper. The break is part of the view's placement
 //!   ([`crate::View::to_sheet`]), so annotations follow it, and dimensions still measure the
 //!   model: a dimension across a break reads the true length.
-//! - **Show threads**: a tapped hole's major diameter as a thin 3/4 circle where the hole is
-//!   seen end on (ANSI), and as two thin lines along the thread where it is seen from the side
-//!   (dashed where hidden, solid in a section).
+//! - **Show threads** (ISO 6410, #493): a thread's root as a thin 3/4 circle where it is seen
+//!   end on and as two thin lines along it where it is seen from the side (a hole's dashed where
+//!   hidden, solid in a section), and a limit line where it stops short of its cylinder's end.
+//!   A hole's root is its major diameter; a shaft's (a cosmetic Thread feature) its minor.
 //!
 //! Clipping happens in the view's 2D frame (model mm) before the sheet transform ([`Clip`]).
 
@@ -1426,7 +1427,13 @@ fn cutting_line(
     path
 }
 
-/// Thread marks of the model's tapped holes in `view` (when the view shows threads).
+/// Thread marks of the model's threads in `view` (when the view shows threads), as ISO 6410
+/// draws them (#493): the thread's root as a thin line beside its crest (the part's own edge),
+/// that is the major diameter in a hole and the minor on a shaft; seen end on, a thin 3/4
+/// circle of the root (its gap in the upper right quadrant), seen from the side two thin lines
+/// along the thread; and where a thread stops short of its cylinder's end, a limit line across
+/// it as wide as the major diameter. A hole's thread is hidden (dashed) unless a cut opens it
+/// up; a shaft's is in sight.
 fn thread_marks(d: &mut Decor, view: &View, m: &dyn ViewModel) {
     if !view.threads {
         return;
@@ -1434,11 +1441,13 @@ fn thread_marks(d: &mut Decor, view: &View, m: &dyn ViewModel) {
     let f = view.frame.view_frame();
     let clip = view_clip(view);
     let sectioned = !m.hatch().is_empty();
-    let emit = |pts: Vec<P2>, dashed: bool, d: &mut Decor| {
+    let emit = |pts: Vec<P2>, dashed: bool, thick: bool, d: &mut Decor| {
         for piece in clip.apply(&pts) {
             let sheet: Vec<P2> = piece.iter().map(|p| view.to_sheet(*p)).collect();
             if dashed {
                 d.thin.extend(dashes(&sheet, &[2.0, 0.8]));
+            } else if thick {
+                d.medium.push(sheet);
             } else {
                 d.thin.push(sheet);
             }
@@ -1449,25 +1458,27 @@ fn thread_marks(d: &mut Decor, view: &View, m: &dyn ViewModel) {
             center,
             axis,
             major,
+            minor,
             length,
-            ..
+            through,
+            external,
         } = *t;
         let ax = nalgebra::Vector3::new(axis[0], axis[1], axis[2]);
         let c3 = nalgebra::Point3::new(center[0], center[1], center[2]);
         let c2 = f.to_2d(&c3);
         let along = ax.dot(&f.dir);
-        let r = major / 2.0;
+        let root = if external { minor } else { major } / 2.0;
         if along.abs() > 0.99 {
-            // End on: a 3/4 circle of the major diameter (the gap in the upper right quadrant).
+            // End on: a 3/4 circle of the root (the gap in the upper right quadrant).
             let pts: Vec<P2> = (0..=54)
                 .map(|i| {
                     let t =
                         std::f64::consts::FRAC_PI_2 + 1.5 * std::f64::consts::PI * i as f64 / 54.0;
-                    [c2.x + r * t.cos(), c2.y + r * t.sin()]
+                    [c2.x + root * t.cos(), c2.y + root * t.sin()]
                 })
                 .collect();
             // Seen from its entry (the axis runs away from the eye) or through: visible.
-            emit(pts, along < 0.0 && !t.through, d);
+            emit(pts, along < 0.0 && !through, false, d);
         } else if along.abs() < 0.01 {
             let a2 = f.dir_2d(&ax);
             let u = unit([a2.x, a2.y]);
@@ -1479,13 +1490,18 @@ fn thread_marks(d: &mut Decor, view: &View, m: &dyn ViewModel) {
                 && view
                     .effective_cut()
                     .is_some_and(|c| c.polygon.len() < 3 || inside(&c.polygon, [c2.x, c2.y]));
-            let hidden = !opened;
+            let hidden = !external && !opened;
             if hidden && !view.hidden_lines {
                 continue;
             }
             for sgn in [1.0, -1.0] {
-                let o = mul(n, sgn * r);
-                emit(vec![add(c, o), add(e, o)], hidden, d);
+                let o = mul(n, sgn * root);
+                emit(vec![add(c, o), add(e, o)], hidden, false, d);
+            }
+            // The limit line where the full thread ends, across the major diameter.
+            if !through {
+                let o = mul(n, major / 2.0);
+                emit(vec![add(e, o), sub(e, o)], hidden, true, d);
             }
         }
     }
@@ -1507,6 +1523,58 @@ mod tests {
             Scale::new(1, 2),
             [100.0, 80.0],
         )
+    }
+
+    /// #493: a screw's thread (a cosmetic Thread feature on a shaft) seen from the side: its
+    /// root as two thin lines at the minor diameter along the thread, and a limit line across
+    /// the major diameter where it stops; seen end on, a thin 3/4 circle of the minor diameter.
+    #[test]
+    fn an_external_thread_is_drawn_at_its_root_with_a_limit_line() {
+        use crate::annotation::ModelData;
+        let minor = 10.0 - 1.25 * 3f64.sqrt() / 2.0 * 1.5;
+        let m = ModelData {
+            threads: vec![ThreadInfo {
+                center: [0.0, 0.0, 20.0],
+                axis: [0.0, 0.0, -1.0],
+                major: 10.0,
+                minor,
+                length: 12.0,
+                through: false,
+                external: true,
+            }],
+            ..Default::default()
+        };
+        let len = |l: &Vec<P2>| (l[0][0] - l[l.len() - 1][0]).hypot(l[0][1] - l[l.len() - 1][1]);
+        let mut v = base();
+        // Off: nothing.
+        assert!(
+            view_decor(&DrawingStyle::default(), &[], &v, Some(&m), &[])
+                .thin
+                .is_empty()
+        );
+        v.threads = true;
+        let d = view_decor(&DrawingStyle::default(), &[], &v, Some(&m), &[]);
+        // At 1:2, in sight (solid, not dashed).
+        assert_eq!(d.thin.len(), 2, "{:?}", d.thin);
+        for l in &d.thin {
+            assert!((len(l) - 6.0).abs() < 1e-9);
+        }
+        let gap = (d.thin[0][0][0] - d.thin[1][0][0]).hypot(d.thin[0][0][1] - d.thin[1][0][1]);
+        assert!((gap - minor / 2.0).abs() < 1e-9, "{gap}");
+        assert_eq!(d.medium.len(), 1, "the limit line");
+        assert!((len(&d.medium[0]) - 5.0).abs() < 1e-9);
+        // End on, from the shaft's free end: a 3/4 circle of the minor diameter.
+        let mut top = v.clone();
+        top.frame = NamedView::Top.frame();
+        let d = view_decor(&DrawingStyle::default(), &[], &top, Some(&m), &[]);
+        assert_eq!(d.thin.len(), 1);
+        let c = top.to_sheet([0.0, 0.0]);
+        assert!(
+            d.thin[0]
+                .iter()
+                .all(|p| ((p[0] - c[0]).hypot(p[1] - c[1]) - minor / 4.0).abs() < 1e-9)
+        );
+        assert!(d.medium.is_empty());
     }
 
     #[test]

@@ -22,6 +22,7 @@ pub mod camera;
 pub mod change_preview;
 pub mod collab;
 pub mod composite_ui;
+pub mod compute;
 pub mod config_table;
 pub mod configuration_ui;
 pub mod crash;
@@ -89,6 +90,8 @@ pub mod mcp_button;
 pub mod mcp_config;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp_machine;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod mcp_vars;
 pub mod measure;
 pub mod move_document;
 pub mod native_document;
@@ -619,6 +622,18 @@ impl ActiveDocument {
         r
     }
 
+    /// Joins the last undo step into step `onto` before it ([`History::join_last`]): what
+    /// followed from an edit elsewhere (a drawing updated after a driving dimension) undoes
+    /// with it.
+    pub fn join_last(&mut self, onto: u64) -> bool {
+        if !self.history.join_last(onto) {
+            return false;
+        }
+        // The tab to go back to is the earlier step's.
+        self.undo_active.pop();
+        true
+    }
+
     /// Regenerates in the background the sketches the command just applied left
     /// ([`Regenerating`]), unless that takes no time at all.
     fn regenerate_left(&mut self, recorded: bool) {
@@ -1025,6 +1040,7 @@ impl Plugin for CadrsAppPlugin {
                 github::GitHubPlugin,
                 notifications::NotificationsPlugin,
                 network::NetworkPlugin,
+                compute::ComputePlugin,
                 identity::IdentityPlugin,
                 app_menu::AppMenuPlugin,
                 crash::CrashPlugin,

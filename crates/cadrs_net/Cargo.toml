@@ -26,7 +26,13 @@ serde.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 n0-future.workspace = true
 uuid.workspace = true
+web-time.workspace = true
 
+
+# Kernel work by other peers and for them (`compute`): their streams relayed through loopback
+# sockets on the network's runtime. Not in a page.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { workspace = true, features = ["sync", "rt", "net", "io-util", "time", "macros"] }
 
 # The browser build (`tools/web`): bevy_iroh's endpoint over the relays, its key in the page's
 # storage.
@@ -42,3 +48,8 @@ voice = ["bevy_iroh/media"]
 # The phone app's node, talking to this one (tests/social.rs).
 cadrs_social_net.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
+
+# Two peers computing for each other; the test executable is also their kernel process.
+[[test]]
+name = "compute"
+harness = false

@@ -33,7 +33,9 @@ use bevy::text::FontWeight;
 use bevy::ui_widgets::{Activate, observe};
 use cadrs_core::commands::EditDrawing;
 use cadrs_core::{ElementId, ElementKind, PartId};
-use cadrs_drawing::view::{Placement, auxiliary_view, placement_for, projected_view, rotate};
+use cadrs_drawing::view::{
+    Arrangement, Placement, auxiliary_view, placement_for, projected_view, rotate,
+};
 use cadrs_drawing::{DrawingOp, NamedView, ObjectRef, Scale, SheetId, View, ViewId};
 use cadrs_ui::i18n::{Translated, tr, tr_with};
 use cadrs_ui::prelude::*;
@@ -58,6 +60,7 @@ impl Plugin for ViewToolsPlugin {
                 (
                     view_pointer,
                     view_keys,
+                    fit_insert_scale,
                     update_ghost,
                     super::view_kind_tools::preview,
                     sync_insert_dialog,
@@ -198,6 +201,28 @@ pub struct InsertViewState {
     /// The configuration picked for each configured Part Studio (its active one until another
     /// is picked): the view shows the studio in it.
     pub configs: Vec<(ElementId, cadrs_core::configuration::ConfigValues)>,
+    /// A scale was picked or typed: the card no longer fits the view to an empty sheet (#330).
+    pub scale_chosen: bool,
+    /// The reference and configuration (as text) the scale was last fitted for.
+    pub fitted_for: Option<(ObjectRef, String)>,
+    /// The fit being measured off the main thread (building the model can take a while): its
+    /// scale once there, for the reference and configuration of `fitted_for`.
+    pub fitting: Option<Fitting>,
+    /// Each assembly's exploded views and named positions, and the one the view is to show
+    /// (`None`: as assembled, #267).
+    pub arrangements: Vec<(ElementId, Vec<(Arrangement, String)>)>,
+    pub arrangement: Option<Arrangement>,
+}
+
+/// A first view's scale being measured off the main thread ([`InsertViewState::fitting`]):
+/// `Some` once measured (`Some(None)`: nothing of the model could be measured).
+#[derive(Debug, Clone, Default)]
+pub struct Fitting(std::sync::Arc<std::sync::Mutex<Option<Option<Scale>>>>);
+
+impl PartialEq for Fitting {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
 }
 
 impl Default for InsertViewState {
@@ -225,11 +250,29 @@ impl Default for InsertViewState {
             filter_flat: false,
             flats: Vec::new(),
             configs: Vec::new(),
+            scale_chosen: false,
+            fitted_for: None,
+            fitting: None,
+            arrangements: Vec::new(),
+            arrangement: None,
         }
     }
 }
 
 impl InsertViewState {
+    /// The exploded views and named positions of the picked assembly (none for a part).
+    pub fn reference_arrangements(&self) -> &[(Arrangement, String)] {
+        self.reference
+            .and_then(|r| self.arrangements.iter().find(|(e, _)| e.0 == r.element))
+            .map_or(&[], |(_, l)| l.as_slice())
+    }
+
+    /// The arrangement the view is to have, if the picked assembly has it.
+    pub fn chosen_arrangement(&self) -> Option<Arrangement> {
+        self.arrangement
+            .filter(|a| self.reference_arrangements().iter().any(|(b, _)| b == a))
+    }
+
     /// The picked reference's configured Part Studio, its configuration and the values chosen.
     pub fn configuration(
         &self,
@@ -316,12 +359,12 @@ pub fn insert_view_op(world: &World, sheet: SheetId, mut v: View) -> DrawingOp {
         return DrawingOp::InsertView { sheet, view: v };
     };
     if let Some(src) = d.source(v.reference.element) {
-        v.source_hash = src.hash_of(v.reference.part);
+        v.source_hash = src.view_hash(&v);
         return DrawingOp::InsertView { sheet, view: v };
     }
     match cadrs_core::drawing_source::live_source(doc, cadrs_core::ElementId(v.reference.element)) {
         Some(src) => {
-            v.source_hash = src.hash_of(v.reference.part);
+            v.source_hash = src.view_hash(&v);
             let insert = DrawingOp::InsertView { sheet, view: v };
             let label = insert.label();
             DrawingOp::Batch {
@@ -368,6 +411,7 @@ pub fn open_insert_view(world: &mut World) {
     let mut studios = Vec::new();
     let mut assemblies = Vec::new();
     let mut flats = Vec::new();
+    let mut arrangements = Vec::new();
     for el in &doc.doc.elements {
         match &el.kind {
             ElementKind::PartStudio { .. } => {
@@ -399,7 +443,24 @@ pub fn open_insert_view(world: &mut World) {
                     configuration: el.configuration.clone(),
                 });
             }
-            ElementKind::Assembly => assemblies.push((el.id, el.name.clone())),
+            ElementKind::Assembly => {
+                assemblies.push((el.id, el.name.clone()));
+                if let Some(asm) = el.assembly_model() {
+                    let list: Vec<(Arrangement, String)> = asm
+                        .exploded_views
+                        .iter()
+                        .map(|v| (Arrangement::Exploded(v.id.0), v.name.clone()))
+                        .chain(
+                            asm.named_positions
+                                .iter()
+                                .map(|p| (Arrangement::Position(p.id.0), p.name.clone())),
+                        )
+                        .collect();
+                    if !list.is_empty() {
+                        arrangements.push((el.id, list));
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -432,6 +493,7 @@ pub fn open_insert_view(world: &mut World) {
             part: None,
         }),
         flats,
+        arrangements,
         ..default()
     };
     let mut ui = world.resource_mut::<DrawingUi>();
@@ -761,16 +823,29 @@ fn insert_card(p: &mut ChildSpawnerCommands, t: &Theme, st: &InsertViewState) {
                     .width(Val::Percent(100.0))
                     .build(t),
             );
-            // The display state row is for assemblies' named states (P3B.8): a part has none, so
-            // it isn't shown (`ex1-step4.png`). The named position / exploded view stays a stub.
-            b.spawn((
-                Select::new("insert-view-named-position")
+            // An assembly shown exploded or in a named position (#267): its exploded views
+            // and named positions, listed when it has any (a part has none).
+            let arrangements = st.reference_arrangements();
+            if !arrangements.is_empty() {
+                let mut sel = Select::new("insert-view-named-position")
                     .width(Val::Percent(100.0))
-                    .option(tr("common-none"), true)
-                    .option(tr("drawing-named-positions-option"), false)
-                    .build(t),
-                Tooltip::new(tr("drawing-named-positions-tooltip")),
-            ));
+                    .option(tr("drawing-arrangement-assembled"), true);
+                for (a, name) in arrangements {
+                    let key = match a {
+                        Arrangement::Exploded(_) => "drawing-arrangement-exploded",
+                        Arrangement::Position(_) => "drawing-arrangement-position",
+                    };
+                    sel = sel.option(tr_with(key, &[("name", name)]), true);
+                }
+                let at = st
+                    .chosen_arrangement()
+                    .and_then(|c| arrangements.iter().position(|(a, _)| *a == c))
+                    .map_or(0, |i| i + 1);
+                b.spawn((
+                    sel.selected(at).build(t),
+                    Tooltip::new(tr("drawing-arrangement-tooltip")),
+                ));
+            }
             if matches!(label, Some((_, false))) {
                 b.spawn((
                     Name::new("insert-view-warning"),
@@ -1160,6 +1235,7 @@ fn on_insert_scale_typed(
         && state.scale != s
     {
         state.scale = s;
+        state.scale_chosen = true;
     }
 }
 
@@ -1173,9 +1249,20 @@ fn on_insert_select(ev: On<SelectChange>, q: Query<&Name>, mut state: ResMut<Ins
                 state.orientation = *n;
             }
         }
+        "insert-view-named-position" => {
+            let a = ev
+                .index
+                .checked_sub(1)
+                .and_then(|i| state.reference_arrangements().get(i))
+                .map(|(a, _)| *a);
+            if state.arrangement != a {
+                state.arrangement = a;
+            }
+        }
         "insert-view-scale" => {
             if let Some(s) = scales(state.scale).get(ev.index) {
                 state.scale = *s;
+                state.scale_chosen = true;
             }
         }
         n if n.starts_with("insert-view-config-") => {
@@ -1383,6 +1470,16 @@ fn view_pointer(
                         ui.section_snap = snap;
                     }
                 }
+                // A grip of a detail, crop, broken-out or break view being dragged (#489).
+                if let Some(drag) = &mut ui.region_drag {
+                    if !drag.moving && (p - drag.start).length() as f64 > 3.0 * pad / 6.0 {
+                        drag.moving = true;
+                    }
+                    if drag.moving {
+                        let preview = super::region_edit::preview(drag, p);
+                        ui.region_preview = preview;
+                    }
+                }
                 if let Some(drag) = &mut ui.view_drag {
                     let delta = p - drag.start;
                     if !drag.moving && delta.length() as f64 > 3.0 * pad / 6.0 {
@@ -1411,7 +1508,19 @@ fn view_pointer(
                         moving: false,
                     });
                 }
-                if ui.tool == ViewTool::None && scene.section_mark_at(p, mark_tol).is_none() {
+                // A press on a grip of a selected view's region drags the grip, not the view.
+                let region = (ui.tool == ViewTool::None && ui.section_drag.is_none())
+                    .then(|| super::region_edit::grip_at(d, index, &cache, &ui, p, mark_tol))
+                    .flatten()
+                    .and_then(|h| super::region_edit::start(d, h, p));
+                let on_region = region.is_some();
+                if on_region {
+                    ui.region_drag = region;
+                }
+                if ui.tool == ViewTool::None
+                    && !on_region
+                    && scene.section_mark_at(p, mark_tol).is_none()
+                {
                     let hit = view_at(d, index, &cache, p, pad);
                     match hit {
                         Some(v) => {
@@ -1439,6 +1548,26 @@ fn view_pointer(
                 }
             }
             PointerAction::Release(PointerButton::Primary) => {
+                // A region grip let go where it was dragged to (#489).
+                let region = ui.region_drag.take();
+                let edited = ui.region_preview.take();
+                // (A grip pressed and let go without a move is a click, as anywhere else.)
+                if let Some(drag) = region.filter(|d| d.moving) {
+                    ui.press = None;
+                    if let Some(view) = edited.filter(|v| *v != drag.view) {
+                        let label = cadrs_drawing::view_edit::undo_label(drag.handle.grip);
+                        commands.queue(move |w: &mut World| {
+                            exec(
+                                w,
+                                DrawingOp::SetView {
+                                    view,
+                                    label: label.into(),
+                                },
+                            );
+                        });
+                    }
+                    continue;
+                }
                 // A cutting line let go where it was dragged to.
                 let line = ui.section_drag.take();
                 let moved = ui.section_preview.take();
@@ -1504,6 +1633,8 @@ fn view_pointer(
                 }
             }
             PointerAction::Cancel => {
+                ui.region_drag = None;
+                ui.region_preview = None;
                 ui.view_drag = None;
                 ui.drag_preview.clear();
                 ui.section_drag = None;
@@ -1534,6 +1665,18 @@ fn view_pointer(
         _ => None,
     };
     // A section's cutting line or label under the pointer, else the section view under it.
+    // A grip of a selected view's region under the pointer (#489): drawn larger, with a hint.
+    let region_hover = match (ui.pointer, ui.tool) {
+        (Some(p), ViewTool::None)
+            if over && !ui.annotating && ui.view_drag.is_none() && ui.region_drag.is_none() =>
+        {
+            super::region_edit::grip_at(d, index, &cache, &ui, p, mark_tol)
+        }
+        _ => None,
+    };
+    if ui.region_hover != region_hover {
+        ui.region_hover = region_hover;
+    }
     let on_mark = match (ui.pointer, ui.tool) {
         (Some(p), ViewTool::None)
             if over && !ui.annotating && !ui.annotation_hover && ui.view_drag.is_none() =>
@@ -1654,6 +1797,7 @@ fn update_ghost(
                     &d.style,
                 );
                 v.id = ghost_id;
+                v.arrangement = insert.chosen_arrangement();
                 // Configurations: the studio built in the configuration picked (its copy, not
                 // in the document until the view is placed; kept while the document is as it
                 // was).
@@ -1734,6 +1878,83 @@ fn update_ghost(
     }
 }
 
+/// The Insert view card's scale on an empty sheet: once a part or assembly is picked, the scale
+/// at which its views fit the sheet (#318, #330), until a scale is picked or typed.
+fn fit_insert_scale(
+    doc: Option<Res<ActiveDocument>>,
+    kind: Res<ActiveKind>,
+    ui: Res<DrawingUi>,
+    mut insert: ResMut<InsertViewState>,
+) {
+    if *kind != ActiveKind::Drawing
+        || ui.tool != ViewTool::Insert
+        || insert.scale_chosen
+        || insert.flat
+        || insert.reference.is_none()
+    {
+        insert.fitting = None;
+        return;
+    }
+    // Refitted when another reference or configuration is picked.
+    let key = insert
+        .reference
+        .map(|r| (r, format!("{:?}", insert.instance_configuration())));
+    if insert.fitted_for == key {
+        // The fit measured off the main thread, once it is there.
+        let done = insert
+            .fitting
+            .as_ref()
+            .and_then(|slot| slot.0.lock().ok()?.take());
+        if let Some(fitted) = done {
+            insert.fitting = None;
+            if let Some(s) = fitted
+                && insert.scale != s
+            {
+                insert.scale = s;
+            }
+        }
+        return;
+    }
+    let Some(doc) = doc else {
+        return;
+    };
+    let Some((id, d)) = active_drawing(&doc) else {
+        return;
+    };
+    let Some(sheet) = d.sheets.get(ui.sheet_index(id, d)) else {
+        return;
+    };
+    let Some(r) = insert.reference else {
+        return;
+    };
+    insert.fitted_for = key;
+    insert.fitting = None;
+    if !sheet.views.is_empty() {
+        return;
+    }
+    // Measured off the main thread, as building the model (or placing a large assembly's
+    // parts) would hold up the app: picked up above once there. A configured studio is
+    // measured as it is in the configuration picked.
+    let fitting = Fitting::default();
+    insert.fitting = Some(fitting.clone());
+    let slot = fitting.0;
+    let (document, drawing, sheet) = (doc.doc.clone(), d.clone(), sheet.clone());
+    let configuration = insert.instance_configuration();
+    let _ = cadrs_core::background::spawn("drawing-fit", move || {
+        let fitted = match configuration {
+            Some(c) => cadrs_core::configuration::with_copy(&document, &c).and_then(|with| {
+                let mut r = r;
+                r.element = c.copy_id().0;
+                super::create_dialog::first_view_scale(&with, &drawing, &sheet, r)
+            }),
+            None => super::create_dialog::first_view_scale(&document, &drawing, &sheet, r),
+        };
+        if let Ok(mut s) = slot.lock() {
+            *s = Some(fitted);
+        }
+    });
+}
+
 /// A click with a view tool active.
 fn tool_click(world: &mut World, p: Vec2) {
     if super::view_kind_tools::click(world, p, false) {
@@ -1758,6 +1979,11 @@ fn tool_click(world: &mut World, p: Vec2) {
         ViewTool::Insert => {
             if let Some(mut v) = ghost {
                 v.id = ViewId::new();
+                // A view at the sheet's scale follows it (the first one on an empty sheet gives
+                // the sheet its scale); one at another scale keeps its own (#330).
+                let sheet = &d.sheets[index];
+                v.scale_inherited =
+                    !v.is_flat() && (sheet.views.is_empty() || sheet.scale == v.scale);
                 // P3G.1 (D13.1): a view of a version (or of another document) stores the frozen
                 // copy it shows with it, in one undo step.
                 let links = super::view_linked::pending_links(world, v.reference.element);
@@ -1950,6 +2176,8 @@ fn view_keys(
                 });
             }
             KeyCode::Escape => {
+                ui.region_drag = None;
+                ui.region_preview = None;
                 ui.tool_points.clear();
                 ui.tool_strokes.clear();
                 ui.section_drag = None;
@@ -2006,6 +2234,9 @@ fn sync_tool_hint(
     } else {
         match ui.tool {
             // At a section view, its cutting line or its label: it opens in its Part Studio.
+            ViewTool::None if super::region_edit::hint(&ui).is_some() => {
+                super::region_edit::hint(&ui).map(tr)
+            }
             ViewTool::None => doc.as_deref().and_then(|doc| {
                 let hover = ui.section_hover.filter(|_| ui.view_drag.is_none())?;
                 let s = cadrs_app::drawing_sections::find(&doc.doc, hover.view)?;
@@ -2108,6 +2339,8 @@ pub fn inserted_view(
     v.hidden_lines = style.hidden_lines;
     if !flat {
         v.tangent_edges = style.tangent_edges;
+        // The drawing's Show threads (#493): tapped holes' and cosmetic threads' lines.
+        v.threads = style.show_threads;
     }
     v
 }

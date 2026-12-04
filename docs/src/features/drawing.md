@@ -73,9 +73,20 @@ metal parts' flat patterns instead of the parts (**Parts** goes back). Click the
 top of the card to show or hide the browser.
 
 The orientations are **Front**, **Top**, **Right**, **Back**, **Bottom**, **Left** and
-**Isometric**. The scale starts at **1:1** on an empty sheet, and at the sheet's scale once the
-sheet has views. For a configured Part Studio, the view shows the part in the configuration
-chosen in the card.
+**Isometric**. On an empty sheet the scale starts at the largest common scale at which the part's
+views fit the sheet; once the sheet has views, at the sheet's scale. A view placed at the
+sheet's scale follows it: change the sheet's **Scale** and its views change with it. A view
+given a scale of its own keeps it; choose **Sheet scale** at the top of its **Properties**
+scale list to have it follow the sheet again.
+
+An assembly with exploded views or named positions lists them in the card: the view shows the
+assembly fully exploded, or in that position, instead of as assembled. A view's
+**Properties** has the same choice under **Arrangement**, and projected views take their
+parent's. For a configured Part Studio, the view shows the part in the configuration
+chosen in the card, every input of it. The title block's title names that configuration after
+the part's name ("Bolt (M8, 40, A4)"), a note's **Configuration** reference property reads it,
+and a Description written as `M{Size}x{Length}-A4` reads each configuration's own value (see
+Properties in Assemblies).
 
 Pick a part rather than a whole Part Studio where you can: the title block and notes read a
 part's properties, and the card warns when a Part Studio is referenced instead.
@@ -183,6 +194,20 @@ The break lines are vertical when the two clicks are further apart across the sh
 and horizontal otherwise. The two sides close up to a gap of 8 mm on paper, and a dimension
 across the break still reads the true length.
 
+Select a view to change these afterwards. Its regions show square grips in blue: a detail's
+circle on its parent (select the detail, or its parent), a crop's or broken-out section's
+boundary and each break line.
+
+- Drag a detail circle's centre grip to show another part of the parent; the detail stays where
+  it is on the sheet. Drag the grip on its rim to make it larger or smaller.
+- Drag a boundary's point to reshape it; a rectangle's corner keeps the opposite corner where
+  it is. Drag the boundary's line to move the whole boundary.
+- Drag a break line to leave out more or less of the view.
+
+The view changes as you drag (a broken-out section shows its new boundary, and is cut again when
+you let go), and each drag is one undo step; <kbd>Esc</kbd> cancels one. A broken-out section's
+**Depth** can be changed in the view's **Properties**.
+
 To undo these, right-click the view and choose **Remove crop**, **Remove broken-out section** or
 **Remove breaks**.
 
@@ -226,6 +251,25 @@ onto other geometry to measure that instead. The small button beside the text (o
 the right-click menu) opens the **Dimension palette**: **Prefix**, **Suffix**, **Symbols**, a
 **Tolerance** (**None**, **Symmetric**, **Deviation** or **Limits**, with **Upper** and
 **Lower** values), the **Precision** and **Dual units**.
+
+### Changing the part from a dimension
+
+A dimension measured on a view of a Part Studio has a **Model value** at the top of its palette:
+the size in the part. Type a new one and press <kbd>Enter</kbd>, and the sketch dimension or
+the extrude depth that makes that size is set to it in the Part Studio, and the drawing updates
+to show the new part. The change and the update are one undo step: one **Undo** puts back the
+part and the drawing as they were. A bare number is in the drawing's units; `12 mm`
+or `0.5 in` give their own. The field shows the size rounded as the dimension is; pressing
+<kbd>Enter</kbd> without changing it changes nothing, but typing the rounded size sets the
+part to exactly that.
+
+cadrs looks for the value in the features that made the measured edges: a dimension of the
+sketch they were extruded or revolved from, or a Blind extrude's depth. When none has that size,
+when two could have made it, or when it comes from a variable (`#width`), nothing changes and a
+message says why: change it in the Part Studio then. A dimension that runs between both of the
+measured faces wins over one that only ends on one of them, so a square's width changes its
+width dimension, not its height. A view that is out of date with the Part Studio must be updated
+first, and a view of a configuration is changed in the Part Studio's Configuration panel.
 
 ## Hole callout
 
@@ -361,6 +405,20 @@ The table resizes and formats like any other [table](#table). **BOM Table proper
 right-click menu changes its type, order and fixed corner. When the assembly changes, the table
 is out of date until the drawing is [updated](#update-from-this-workspace).
 
+## Insert cut list
+
+Insert cut list, beside Insert BOM, places the cut list of a Part Studio's frames on the sheet:
+the first Part Studio with frames that the sheet or its views show. It has the columns
+**Item**, **Qty**, **Profile**, **Length**, **Angle 1** and **Angle 2**, in the language
+cadrs is set to, with alike members counted together as in the Part Studio's Cut list panel.
+Lengths are in the drawing's units (millimetres to a tenth, inches to a thousandth); a bent
+member's length says so, and a plate has no length or angles.
+
+The table goes in the border's top right corner and is selected, to move it elsewhere. It
+resizes and formats like any other [table](#table), and when the frames change it is out of
+date until the drawing is [updated](#update-from-this-workspace). If the frames are deleted,
+updating leaves the table with its headers only.
+
 ## Centerline
 
 Centerline draws a centre line or a centre circle in a view. The button starts the kind last
@@ -455,6 +513,10 @@ the drawing's sheets, each with the part or assembly it references and its views
 own settings: its **Name**, **Scale**, **Size** and **Orientation**, **Show border**, **Show
 zones** and **Show title block**, and the **Referenced object**, the part or assembly whose
 properties the title block and notes read.
+
+Its **Title block** fields are the drawing's own and show on every sheet: **Drawn by** and
+**Drawn on**, **Checked by** and **Checked on**, **Approved by** and **Approved on**, and the
+**Company**. An empty field shows `--`. **Drawn by** starts as your profile's name.
 
 ## Insert sheet
 

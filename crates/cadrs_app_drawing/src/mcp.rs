@@ -102,7 +102,7 @@ fn create_drawing(world: &mut World, p: &tools::CreateDrawing) -> Result<Value, 
         // P3C.6: the drawing shows the studio as it is now, until it is updated.
         if let Some(src) = cadrs_core::drawing_source::live_source(&doc(world)?.doc, element) {
             for v in &mut views {
-                v.source_hash = src.hash_of(v.reference.part);
+                v.source_hash = src.view_hash(v);
             }
             drawing.sources.push(src);
         }

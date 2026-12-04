@@ -20,6 +20,12 @@ Click the green **✓** (or press <kbd>Enter</kbd>) to accept the feature, or th
 <kbd>Esc</kbd>) to cancel. While something is missing or the feature fails, its name in the
 dialog's title is dark red, ✓ is disabled, and the dialog says what is wrong.
 
+### The configuration shown
+
+A configured Part Studio shows its configuration at the top of the feature list, every input's
+value in one line ("M8, 40, A4"); its tooltip names each input. Click it to open the
+**Configuration** panel and pick another.
+
 ### New, Add, Remove and Intersect
 
 Features that make solids (Extrude, Revolve, Sweep, Loft, and part patterns and mirrors) have a
@@ -268,6 +274,16 @@ hole's wall (an internal thread).
 - **Blind** (a **Length** from the edge) or **Up to end** (the whole cylinder, running out past
   its far end).
 - **Direction**: **Right-hand** or **Left-hand**.
+- **Cosmetic** leaves the cylinder plain and only draws the thread. On the model it is a texture
+  of the thread's turns on the plain wall, true to size: its helix at its pitch, of its hand,
+  over its length, where the modelled thread's groove would be. In drawings the thread's root is
+  a thin line and its end a thicker one (ISO 6410). A cosmetic thread costs almost nothing to
+  build or to show, so it suits fasteners and long threads that need not be cut.
+- **All threads**: **Cosmetic** makes every thread of the Part Studio cosmetic at once, and
+  **Modelled** cuts them all, to work quickly on a model with many threads and model them when
+  you need the real shape (an export to print, say).
+
+A tapped hole's thread is always cosmetic, and shown with the same texture.
 
 ## Boolean
 
@@ -425,5 +441,20 @@ file, or keep a STEP assembly's structure, see
 
 ## Add custom features
 
-Add custom features is on the toolbar but not available yet: cadrs has no custom features, and
-the button stays greyed out.
+A custom feature is a Part Studio used as a feature in another one: a slot, a counterbored
+pocket or a boss you model once and place many times. Model it in a Part Studio of its own,
+with its parameters as configuration inputs (a Length "width", a List of sizes) and, if it goes
+somewhere other than the origin, mate connectors to place it by.
+
+Click **Add custom features**: the dialog (the Derived dialog's) asks for that Part Studio.
+Then set:
+
+- **Merge with**: **Union** joins its parts to the parts you pick, **Subtract** cuts them out of
+  them, **Intersect** keeps what of them is inside. Pick the parts in the view.
+- **Configuration**: the feature's parameters, one field per input.
+- **Locations**: mate connectors to place a copy at each (the origin when empty), and
+  **Placement**, the definition's own point that goes there.
+
+It is listed as *Custom feature 1* and follows its definition: change the Part Studio that
+defines it and every place it is used changes with it. Over MCP it is `add_feature` with type
+`Custom` (the Derived fields, and `merge: {op, targets}`).

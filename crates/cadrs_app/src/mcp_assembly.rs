@@ -352,6 +352,93 @@ mod tests {
         assert!(e.contains("Part 1, Pedal"), "{e}");
     }
 
+    /// Another Assembly is inserted whole, as a subassembly; it can't be given a part.
+    #[test]
+    fn an_assembly_is_inserted_as_a_subassembly() {
+        let mut w = two_parts();
+        call(&mut w, Call::AddAssembly(p(json!({ "name": "Line" })))).unwrap();
+        let asm = call(
+            &mut w,
+            Call::InsertInstance(p(json!({
+                "assembly": "Line", "part_studio": "Assembly 1", "translation": [100, 0, 0],
+            }))),
+        )
+        .unwrap();
+        let line = &asm["instances"][0];
+        assert_eq!(line["name"], "Assembly 1 <1>", "{asm}");
+        let e = call(
+            &mut w,
+            Call::InsertInstance(p(json!({
+                "assembly": "Line", "part_studio": "Assembly 1", "part": "Pedal",
+            }))),
+        )
+        .unwrap_err();
+        assert!(e.contains("inserted whole"), "{e}");
+        // Not into itself.
+        assert!(
+            call(
+                &mut w,
+                Call::InsertInstance(p(json!({
+                    "assembly": "Line", "part_studio": "Line",
+                }))),
+            )
+            .is_err()
+        );
+    }
+
+    /// One instance goes on each point of a sketch (a point patterned into a grid in the
+    /// sketch), all one undo step; the sketch's curves' points are not places.
+    #[test]
+    fn instances_go_on_a_sketchs_points() {
+        let mut w = two_parts();
+        call(&mut w, Call::AddPartStudio(p(json!({ "name": "Layout" })))).unwrap();
+        call(
+            &mut w,
+            Call::AddSketch(p(json!({ "plane": "Front", "entities": [
+                { "type": "point", "x": 0, "y": 0 },
+                { "type": "point", "x": 50, "y": 0 },
+                { "type": "point", "x": 0, "y": 50 },
+                { "type": "line", "x0": 200, "y0": 0, "x1": 200, "y1": 10 },
+            ] }))),
+        )
+        .unwrap();
+        call(&mut w, Call::AddAssembly(p(json!({ "name": "Line" })))).unwrap();
+        let n = undo_len(&w);
+        let out = call(
+            &mut w,
+            Call::InsertInstance(p(json!({
+                "assembly": "Line", "part_studio": "Assembly 1",
+                "on_sketch_points": { "part_studio": "Layout", "sketch": "Sketch 1" },
+            }))),
+        )
+        .unwrap();
+        assert_eq!(out["inserted"], 3, "{out}");
+        assert_eq!(undo_len(&w), n + 1);
+        let asm = call(&mut w, Call::GetAssembly(p(json!({ "assembly": "Line" })))).unwrap();
+        let mut at: Vec<String> = asm["instances"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["translation_mm"].to_string())
+            .collect();
+        at.sort();
+        // Front: the sketch's y is world Z.
+        assert_eq!(
+            at,
+            ["[0.0,0.0,0.0]", "[0.0,0.0,50.0]", "[50.0,0.0,0.0]"],
+            "{asm}"
+        );
+        let e = call(
+            &mut w,
+            Call::InsertInstance(p(json!({
+                "assembly": "Line", "part_studio": "Assembly 1",
+                "on_sketch_points": { "part_studio": "Layout", "sketch": "Sketch 9" },
+            }))),
+        )
+        .unwrap_err();
+        assert!(e.contains("no sketch named"), "{e}");
+    }
+
     /// An instance is placed, moved from where it is, fixed, hidden and deleted, each one undo
     /// step.
     #[test]

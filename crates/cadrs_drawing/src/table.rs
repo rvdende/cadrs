@@ -128,12 +128,23 @@ pub struct Table {
     /// A BOM table's source (P3C.5, D11): the assembly, BOM type, order and rows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bom: Option<crate::assembly::BomData>,
+    /// A cut list table's source (#318): the Part Studio and its frame members' rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut_list: Option<crate::cut_list::CutListData>,
 }
 
 /// A cell (row, column).
 pub type Cell = (usize, usize);
 
 impl Table {
+    /// The model a BOM or cut list table's rows come from, and its hash they were made at.
+    pub fn model_source(&self) -> Option<(uuid::Uuid, u64)> {
+        self.bom
+            .as_ref()
+            .map(|b| (b.assembly, b.source_hash))
+            .or_else(|| self.cut_list.as_ref().map(|c| (c.studio, c.source_hash)))
+    }
+
     /// A table of `rows` × `cols` body cells, with a title row and a header row on top when
     /// asked, its fixed corner at `at` (the Table dialog, D10.1).
     pub fn new(
@@ -162,6 +173,7 @@ impl Table {
             header_last: false,
             text_height: style.table_text_height,
             bom: None,
+            cut_list: None,
         };
         if title && cols > 1 {
             t.merges.push(Merge {

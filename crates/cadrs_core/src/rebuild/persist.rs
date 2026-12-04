@@ -584,93 +584,27 @@ impl Rebuilder {
             .collect();
         keys.sort_unstable();
         keys.dedup();
-        let mut w = Writer {
-            kernel: &self.kernel,
-            bodies: Vec::new(),
-            body_index: HashMap::new(),
-            error: None,
-            solids: Table::default(),
-            names: Table::default(),
-            op_geoms: Table::default(),
-            part_props: Table::default(),
-            sketch_lists: Table::default(),
-            derived_maps: Table::default(),
-            geom_maps: Table::default(),
-            states: Table::default(),
-        };
-        let entries: Vec<(u64, u64, SavedOutput)> = keys
+        let outputs: Vec<(u64, u64, &Output)> = keys
             .iter()
             .map(|k| {
                 let e = &self.entries[k];
-                (*k, e.time.as_nanos() as u64, e.output.save(&mut w))
+                (*k, e.time.as_nanos() as u64, &e.output)
             })
             .collect();
-        if let Some(e) = w.error {
-            return Err(e);
-        }
-        let snapshot = Snapshot {
-            format: FORMAT,
-            fingerprint: super::GEOMETRY_FINGERPRINT.into(),
-            solids: w.solids.into_items(),
-            names: w.names.into_items(),
-            op_geoms: w.op_geoms.into_items(),
-            part_props: w.part_props.into_items(),
-            sketch_lists: w.sketch_lists.into_items(),
-            derived_maps: w.derived_maps.into_items(),
-            geom_maps: w.geom_maps.into_items(),
-            states: w.states.into_items(),
-            entries,
-        };
-        let ron = ron::to_string(&snapshot).map_err(|e| e.to_string())?;
-        let solids = bincode::serialize(&snapshot.solids).map_err(|e| e.to_string())?;
-        let mut out = Vec::with_capacity(
-            ron.len() + solids.len() + w.bodies.iter().map(|b| b.len() + 8).sum::<usize>() + 32,
-        );
-        out.extend_from_slice(MAGIC);
-        out.extend_from_slice(&FORMAT.to_le_bytes());
-        out.extend_from_slice(&(ron.len() as u64).to_le_bytes());
-        out.extend_from_slice(ron.as_bytes());
-        out.extend_from_slice(&(solids.len() as u64).to_le_bytes());
-        out.extend_from_slice(&solids);
-        out.extend_from_slice(&(w.bodies.len() as u32).to_le_bytes());
-        for b in &w.bodies {
-            out.extend_from_slice(&(b.len() as u64).to_le_bytes());
-            out.extend_from_slice(b);
-        }
-        Ok(out)
+        write_outputs(&self.kernel, &outputs)
     }
 
     /// Adds the outputs of a [`Self::snapshot`] blob to the cache (those not cached already),
     /// reading their bodies into this session. Returns how many were added. A blob of another
     /// format or fingerprint, or a broken one, adds nothing.
     pub fn restore(&mut self, blob: &[u8]) -> Result<usize, String> {
-        let (snapshot, bodies) = parse(blob)?;
-        if snapshot.format != FORMAT || snapshot.fingerprint != super::GEOMETRY_FINGERPRINT {
-            return Err("the snapshot is from another build".into());
-        }
         let generation = self.generation;
-        let n = bodies.len();
-        let mut r = Reader {
-            kernel: &mut self.kernel,
-            bodies,
-            loaded: vec![None; n],
-            added: Vec::new(),
-            solids: Shared::new(snapshot.solids),
-            names: Shared::new(snapshot.names),
-            op_geoms: Shared::new(snapshot.op_geoms),
-            part_props: Shared::new(snapshot.part_props),
-            sketch_lists: Shared::new(snapshot.sketch_lists),
-            derived_maps: Shared::new(snapshot.derived_maps),
-            geom_maps: Shared::new(snapshot.geom_maps),
-            states: Shared::new(snapshot.states),
-        };
-        let mut read = Vec::new();
-        for (key, nanos, saved) in snapshot.entries {
-            if self.entries.contains_key(&key) {
-                continue;
-            }
-            match Output::load(saved, &mut r) {
-                Ok(output) => read.push((
+        let entries = &self.entries;
+        let read = read_outputs(&mut self.kernel, blob, |k| entries.contains_key(&k))?;
+        let added = read.len();
+        self.entries
+            .extend(read.into_iter().map(|(key, nanos, output)| {
+                (
                     key,
                     Entry {
                         output,
@@ -678,19 +612,142 @@ impl Rebuilder {
                         last_used: generation,
                         sources: Vec::new(),
                     },
-                )),
-                Err(e) => {
-                    for b in r.added {
-                        r.kernel.release(b);
-                    }
-                    return Err(e);
-                }
-            }
-        }
-        let added = read.len();
-        self.entries.extend(read);
+                )
+            }));
         Ok(added)
     }
+}
+
+/// Outputs (each with a key and a time in ns) as a blob of the snapshot format, their bodies
+/// read from `kernel`.
+pub(super) fn write_outputs(
+    kernel: &dyn Kernel,
+    outputs: &[(u64, u64, &Output)],
+) -> Result<Vec<u8>, String> {
+    let mut w = Writer {
+        kernel,
+        bodies: Vec::new(),
+        body_index: HashMap::new(),
+        error: None,
+        solids: Table::default(),
+        names: Table::default(),
+        op_geoms: Table::default(),
+        part_props: Table::default(),
+        sketch_lists: Table::default(),
+        derived_maps: Table::default(),
+        geom_maps: Table::default(),
+        states: Table::default(),
+    };
+    let entries: Vec<(u64, u64, SavedOutput)> = outputs
+        .iter()
+        .map(|(k, nanos, o)| (*k, *nanos, o.save(&mut w)))
+        .collect();
+    if let Some(e) = w.error {
+        return Err(e);
+    }
+    let snapshot = Snapshot {
+        format: FORMAT,
+        fingerprint: super::GEOMETRY_FINGERPRINT.into(),
+        solids: w.solids.into_items(),
+        names: w.names.into_items(),
+        op_geoms: w.op_geoms.into_items(),
+        part_props: w.part_props.into_items(),
+        sketch_lists: w.sketch_lists.into_items(),
+        derived_maps: w.derived_maps.into_items(),
+        geom_maps: w.geom_maps.into_items(),
+        states: w.states.into_items(),
+        entries,
+    };
+    let ron = ron::to_string(&snapshot).map_err(|e| e.to_string())?;
+    let solids = bincode::serialize(&snapshot.solids).map_err(|e| e.to_string())?;
+    let mut out = Vec::with_capacity(
+        ron.len() + solids.len() + w.bodies.iter().map(|b| b.len() + 8).sum::<usize>() + 32,
+    );
+    out.extend_from_slice(MAGIC);
+    out.extend_from_slice(&FORMAT.to_le_bytes());
+    out.extend_from_slice(&(ron.len() as u64).to_le_bytes());
+    out.extend_from_slice(ron.as_bytes());
+    out.extend_from_slice(&(solids.len() as u64).to_le_bytes());
+    out.extend_from_slice(&solids);
+    out.extend_from_slice(&(w.bodies.len() as u32).to_le_bytes());
+    for b in &w.bodies {
+        out.extend_from_slice(&(b.len() as u64).to_le_bytes());
+        out.extend_from_slice(b);
+    }
+    Ok(out)
+}
+
+/// The outputs of a [`write_outputs`] blob (key, time in ns, output) but those `skip` names,
+/// their bodies read into `kernel`. A blob of another format or fingerprint, or a broken one,
+/// reads nothing (and leaves `kernel` as it was).
+pub(super) fn read_outputs(
+    kernel: &mut dyn Kernel,
+    blob: &[u8],
+    skip: impl Fn(u64) -> bool,
+) -> Result<Vec<(u64, u64, Output)>, String> {
+    let (snapshot, bodies) = parse(blob)?;
+    if snapshot.format != FORMAT || snapshot.fingerprint != super::GEOMETRY_FINGERPRINT {
+        return Err("the snapshot is from another build".into());
+    }
+    let n = bodies.len();
+    let mut r = Reader {
+        kernel,
+        bodies,
+        loaded: vec![None; n],
+        added: Vec::new(),
+        solids: Shared::new(snapshot.solids),
+        names: Shared::new(snapshot.names),
+        op_geoms: Shared::new(snapshot.op_geoms),
+        part_props: Shared::new(snapshot.part_props),
+        sketch_lists: Shared::new(snapshot.sketch_lists),
+        derived_maps: Shared::new(snapshot.derived_maps),
+        geom_maps: Shared::new(snapshot.geom_maps),
+        states: Shared::new(snapshot.states),
+    };
+    let mut read = Vec::new();
+    for (key, nanos, saved) in snapshot.entries {
+        if skip(key) {
+            continue;
+        }
+        match Output::load(saved, &mut r) {
+            Ok(output) => read.push((key, nanos, output)),
+            Err(e) => {
+                for b in r.added {
+                    r.kernel.release(b);
+                }
+                return Err(e);
+            }
+        }
+    }
+    Ok(read)
+}
+
+/// A blob split into what comes before its bodies, and its bodies (sent apart, each only once
+/// to a peer that has it, [`super::process`]).
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn split_bodies(blob: &[u8]) -> Result<(Vec<u8>, Vec<Vec<u8>>), String> {
+    let cut = |at: usize| -> Result<usize, String> {
+        let b = blob.get(at..at + 8).ok_or("the snapshot is cut short")?;
+        Ok(at + 8 + u64::from_le_bytes(b.try_into().unwrap()) as usize)
+    };
+    // The magic and format; the RON part; the meshes.
+    let head = cut(cut(12)?)?;
+    let (snapshot, bodies) = parse(blob)?;
+    drop(snapshot);
+    Ok((blob[..head].to_vec(), bodies))
+}
+
+/// The blob [`split_bodies`] split.
+pub(super) fn join_bodies(head: &[u8], bodies: &[Vec<u8>]) -> Vec<u8> {
+    let mut out =
+        Vec::with_capacity(head.len() + 4 + bodies.iter().map(|b| b.len() + 8).sum::<usize>());
+    out.extend_from_slice(head);
+    out.extend_from_slice(&(bodies.len() as u32).to_le_bytes());
+    for b in bodies {
+        out.extend_from_slice(&(b.len() as u64).to_le_bytes());
+        out.extend_from_slice(b);
+    }
+    out
 }
 
 /// The RON part and the bodies of a blob.

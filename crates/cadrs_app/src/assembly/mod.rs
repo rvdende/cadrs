@@ -343,7 +343,15 @@ pub struct AssemblyParts {
     /// ([`PartCache::moved`]), not by placing their solids again. Picking meanwhile sees them
     /// where they were, so the view doesn't pre-highlight.
     pub live: bool,
+    /// When the parts of an assembly whose studios are still building were last placed: while
+    /// they build, the view is placed again at most every [`PARTIAL_EVERY`] with what has come
+    /// (each placing costs a large assembly a long frame).
+    partial_at: Option<web_time::Instant>,
 }
+
+/// How often an assembly whose studios are still building is placed again with the builds
+/// that have come.
+const PARTIAL_EVERY: std::time::Duration = std::time::Duration::from_millis(1000);
 
 /// Whether the preview is live ([`AssemblyParts::live`]).
 fn mark_live(
@@ -858,6 +866,26 @@ impl AssemblyParts {
     }
 }
 
+impl AssemblyParts {
+    /// Takes the rebuilds that have finished, without waiting for any: true if one did.
+    fn take_finished(&mut self) -> bool {
+        let done: Vec<(ElementId, Vec<Feature>, Arc<Build>)> = self
+            .pending
+            .iter_mut()
+            .filter_map(|(e, (f, p))| {
+                p.wait(Some(std::time::Duration::ZERO))
+                    .map(|b| (*e, f.clone(), b))
+            })
+            .collect();
+        for (e, f, b) in &done {
+            self.pending.remove(e);
+            self.stale.remove(e);
+            self.builds.insert(*e, (f.clone(), b.clone()));
+        }
+        !done.is_empty()
+    }
+}
+
 /// The instances of the active Assembly tab `el`, with the overrides, as parts of the
 /// [`PartCache`] (called by the part cache's update while an Assembly tab is active).
 pub fn update_assembly_parts(
@@ -928,6 +956,42 @@ pub fn update_assembly_parts(
         }
         return;
     }
+    // Its studios still building and nothing previewed: placed again only when a build has
+    // come, and then at most every PARTIAL_EVERY (flattening and placing a large assembly each
+    // frame while its studios built held every frame for a large part of a second).
+    if cache.assembly == Some(el.id)
+        && cache.rebuilding
+        && asm.preview.is_empty()
+        && asm.ghosts.is_empty()
+        && asm.studio_preview.is_none()
+        && asm.exploded.is_empty()
+        && asm
+            .key
+            .as_ref()
+            .is_some_and(|k| k.0 == el.id && k.3.same(&model.instances))
+    {
+        let came = asm.take_finished();
+        let all_done = asm.pending.is_empty();
+        let recent = asm.partial_at.is_some_and(|t| t.elapsed() < PARTIAL_EVERY);
+        if !all_done && (!came || recent) {
+            // (The progress the indicator shows, from the builds as they are.)
+            if let Some(key) = &asm.key {
+                let mut progress = (0, 0);
+                for (s, ..) in &key.2 {
+                    let (d, t) = asm.progress_of(*s);
+                    progress = (progress.0 + d, progress.1 + t);
+                }
+                for e in asm.pending.keys().copied().collect::<Vec<_>>() {
+                    let (d, t) = asm.progress_of(e);
+                    progress = (progress.0 + d, progress.1 + t);
+                }
+                if progress.1 > 0 && cache.assembly_progress != Some(progress) {
+                    cache.assembly_progress = Some(progress);
+                }
+            }
+            return;
+        }
+    }
     // The previews (by occurrence: a part of a subassembly moves it, or moves within it).
     let mut view = model.clone();
     // P3B.8: a rigid studio instance being edited shows only the parts ticked.
@@ -988,8 +1052,12 @@ pub fn update_assembly_parts(
     let mut srcs = Vec::new();
     let mut waiting = false;
     let mut progress = (0, 0);
+    // One budget for the frame, not one for each studio (an assembly of fifty studios still
+    // building waited up to fifty times as long).
+    let deadline = budget.map(|b| web_time::Instant::now() + b);
     for s in &sources {
-        let (b, current) = asm.build_within(d, *s, budget);
+        let left = deadline.map(|t| t.saturating_duration_since(web_time::Instant::now()));
+        let (b, current) = asm.build_within(d, *s, left);
         waiting |= !current;
         let (done, total) = asm.progress_of(*s);
         progress = (progress.0 + done, progress.1 + total);
@@ -1003,6 +1071,7 @@ pub fn update_assembly_parts(
             ));
         }
     }
+    asm.partial_at = waiting.then(web_time::Instant::now);
     let progress = waiting.then_some(progress);
     if cache.assembly_progress != progress {
         cache.assembly_progress = progress;

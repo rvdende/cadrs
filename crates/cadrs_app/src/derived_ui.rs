@@ -105,6 +105,8 @@ impl Plugin for DerivedPlugin {
 pub enum PickTarget {
     #[default]
     Locations,
+    /// A Custom feature's parts to merge with.
+    Merge,
     None,
 }
 
@@ -204,6 +206,42 @@ pub fn begin_derived(world: &mut World) {
         feature,
         derived: DerivedFeature::default(),
         links: Vec::new(),
+    }) {
+        let m = e.to_string();
+        linked::toast(world, m);
+        return;
+    }
+    start(world, element, feature, true, mark, None);
+}
+
+/// Inserts "Custom feature N" in the active Part Studio and opens its dialog on the source
+/// picker (#476): a Derived of the Part Studio that defines the feature, merged with parts of
+/// this one (Union, Subtract, Intersect).
+pub fn begin_custom(world: &mut World) {
+    if world.contains_resource::<DerivedSession>() {
+        return;
+    }
+    close_other_sessions(world);
+    let Some(mut doc) = world.get_resource_mut::<ActiveDocument>() else {
+        return;
+    };
+    let Some(element) = doc
+        .active_element()
+        .filter(|e| matches!(e.kind, ElementKind::PartStudio { .. }))
+        .map(|e| e.id)
+    else {
+        return;
+    };
+    let feature = FeatureId::new();
+    let mark = doc.history.undo_len();
+    if let Err(e) = doc.execute(&cadrs_core::commands::AddFeature {
+        element,
+        feature,
+        base_name: "Custom feature".into(),
+        kind: FeatureKind::Derived(Box::new(DerivedFeature {
+            merge: Some(cadrs_core::derived::DerivedMerge::default()),
+            ..Default::default()
+        })),
     }) {
         let m = e.to_string();
         linked::toast(world, m);
@@ -442,6 +480,30 @@ fn derived_picks(
     };
     for p in picks.read() {
         let Some(pick) = p.0 else { continue };
+        if s.picks == PickTarget::Merge {
+            let part = match pick {
+                Pick::Part(p) | Pick::Face(p, _) | Pick::Edge(p, _) | Pick::Vertex(p, _) => p,
+                _ => continue,
+            };
+            commands.queue(move |world: &mut World| {
+                let Some((_, f, mut d)) = current(world) else {
+                    return;
+                };
+                // Its own copies aren't targets.
+                if part.feature == f.id {
+                    return;
+                }
+                let Some(m) = d.merge.as_mut() else { return };
+                match m.targets.iter().position(|x| *x == part) {
+                    Some(i) => {
+                        m.targets.remove(i);
+                    }
+                    None => m.targets.push(part),
+                }
+                set(world, d, Vec::new(), "Merge with");
+            });
+            continue;
+        }
         if s.picks != PickTarget::Locations {
             continue;
         }
@@ -534,6 +596,14 @@ fn on_tab(ev: On<TabStripSelect>, q: Query<&Name>, mut commands: Commands) {
     let Ok(name) = q.get(ev.entity) else { return };
     let i = ev.index;
     match name.as_str() {
+        "derived-merge-op" => commands.queue(move |world: &mut World| {
+            let Some((_, _, mut d)) = current(world) else {
+                return;
+            };
+            let Some(m) = d.merge.as_mut() else { return };
+            m.op = cadrs_core::document::BooleanKind::ALL[i.min(2)];
+            set(world, d, Vec::new(), "Merge");
+        }),
         "derived-source-tabs" => commands.queue(move |world: &mut World| {
             if let Some(mut s) = world.get_resource_mut::<DerivedSession>() {
                 s.source_tab = i.min(1);
@@ -897,15 +967,16 @@ fn on_graph_pick(
 }
 
 fn on_list_activate(ev: On<SelectionListActivate>, q: Query<&Name>, mut commands: Commands) {
-    if q.get(ev.entity)
-        .is_ok_and(|n| n.as_str() == "derived-locations")
-    {
-        commands.queue(|world: &mut World| {
-            if let Some(mut s) = world.get_resource_mut::<DerivedSession>() {
-                s.picks = PickTarget::Locations;
-            }
-        });
-    }
+    let target = match q.get(ev.entity).map(|n| n.as_str()) {
+        Ok("derived-locations") => PickTarget::Locations,
+        Ok("derived-merge-targets") => PickTarget::Merge,
+        _ => return,
+    };
+    commands.queue(move |world: &mut World| {
+        if let Some(mut s) = world.get_resource_mut::<DerivedSession>() {
+            s.picks = target;
+        }
+    });
 }
 
 fn on_list_remove(ev: On<SelectionListRemove>, q: Query<&Name>, mut commands: Commands) {
@@ -919,6 +990,17 @@ fn on_list_remove(ev: On<SelectionListRemove>, q: Query<&Name>, mut commands: Co
             if i < d.locations.len() {
                 d.locations.remove(i);
                 set(world, d, Vec::new(), "Remove location");
+            }
+        }),
+        "derived-merge-targets" => commands.queue(move |world: &mut World| {
+            let Some((_, _, mut d)) = current(world) else {
+                return;
+            };
+            if let Some(m) = d.merge.as_mut()
+                && i < m.targets.len()
+            {
+                m.targets.remove(i);
+                set(world, d, Vec::new(), "Merge with");
             }
         }),
         "derived-base-field" => commands.queue(|world: &mut World| {
@@ -1115,6 +1197,9 @@ struct View {
     entities: Vec<(EntityKey, String, &'static str, bool)>,
     locations: Vec<String>,
     locations_active: bool,
+    /// A Custom feature's operation (its index in `BooleanKind::ALL`), the parts it merges with,
+    /// and whether picks go to them.
+    merge: Option<(usize, Vec<String>, bool)>,
     placement: Option<Option<String>>,
     bases: Vec<(ConnectorRef, String)>,
     include_connectors: bool,
@@ -1274,6 +1359,27 @@ fn view(world: &World) -> Option<(View, bool)> {
             .map(|c| location_label(el.features(), c))
             .collect(),
         locations_active: s.picks == PickTarget::Locations,
+        merge: d.merge.as_ref().map(|m| {
+            let built = world.resource::<crate::parts::PartCache>();
+            (
+                cadrs_core::document::BooleanKind::ALL
+                    .iter()
+                    .position(|k| *k == m.op)
+                    .unwrap_or(0),
+                m.targets
+                    .iter()
+                    .map(|p| {
+                        built
+                            .parts
+                            .iter()
+                            .find(|q| q.id == *p)
+                            .map(|q| q.name.clone())
+                            .unwrap_or_else(|| "(missing part)".into())
+                    })
+                    .collect(),
+                s.picks == PickTarget::Merge,
+            )
+        }),
         placement,
         bases: source_connectors(&d),
         include_connectors: d.include_connectors,
@@ -1705,6 +1811,34 @@ fn spawn_body(
                 .build(t),
         );
     });
+    // A Custom feature: what it does with the parts it merges with.
+    if let Some((op, targets, active)) = &v.merge {
+        section(p, t, "derived-merge-label", "view-custom-merge");
+        p.spawn(
+            TabStrip::new("derived-merge-op")
+                .compact()
+                .equal()
+                .tab(tr("model-boolean-union"))
+                .tab(tr("model-boolean-subtract"))
+                .tab(tr("model-op-intersect"))
+                .selected(*op)
+                .build(t),
+        );
+        p.spawn(Node {
+            flex_direction: FlexDirection::Column,
+            padding: UiRect::new(Val::Px(4.0), Val::Px(4.0), Val::Px(4.0), Val::Px(0.0)),
+            ..default()
+        })
+        .with_children(|c| {
+            c.spawn(
+                SelectionList::new("derived-merge-targets")
+                    .placeholder(tr("view-custom-merge-placeholder"))
+                    .items(targets.clone())
+                    .active(*active)
+                    .build(t),
+            );
+        });
+    }
     // Placement.
     section(p, t, "derived-placement-label", "view-derived-placement");
     p.spawn(

@@ -13,6 +13,8 @@
 //! - #379: that surface thickened, inwards and outwards, however it was built.
 //! - #409: a torus with a slot cut through one side, the slot filled by one cut face extruded
 //!   up to the other, and the two joined: slots from narrow to wider than the torus's hole.
+//! - #482: a tapered cylinder lofted between two circles, its rims rounded and shelled, against
+//!   the same cylinder extruded and drafted.
 //!
 //! A test that fails today is `#[ignore]`d with the gap it waits on, as the springrep suites'.
 
@@ -1450,4 +1452,128 @@ fn opposite_edges_of_a_pyramid_rounded_cross_over_its_apex() {
         v_both < v_one + v_other && v_both > v_one,
         "{v_both} of {v_one} and {v_other}"
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// #482: a tapered cylinder by a loft between two circles, rounded and shelled.
+
+/// The circle of radius `r` about the Z axis at height `z`.
+fn disc(z: f64, r: f64) -> Profile {
+    let circle = Curve2::Circle {
+        center: Point2::new(0.0, 0.0),
+        radius: r,
+        source: None,
+    };
+    let plane = Plane {
+        origin: Point3::new(0.0, 0.0, z),
+        ..Plane::top()
+    };
+    Profile::new(
+        plane,
+        vec![Region {
+            outer: Loop {
+                curves: vec![circle],
+            },
+            holes: vec![],
+            source: None,
+        }],
+    )
+}
+
+/// The frustum from radius `r0` at z = 0 to `r1` at z = `h`, lofted between its end circles.
+fn frustum_by_loft(k: &mut NativeKernel, r0: f64, r1: f64, h: f64) -> BodyId {
+    let spec = LoftSpec {
+        body: BodyKind::Solid,
+        sections: vec![
+            LoftSection::Profile(disc(0.0, r0)),
+            LoftSection::Profile(disc(h, r1)),
+        ],
+        start: LoftEnd::default(),
+        end: LoftEnd::default(),
+        source: 0,
+    };
+    k.loft_with(&spec).unwrap().bodies[0]
+}
+
+/// The same frustum as a cylinder of radius `r0` extruded by `h` and its wall drafted.
+fn frustum_by_draft(k: &mut NativeKernel, r0: f64, r1: f64, h: f64) -> BodyId {
+    let b = prism(
+        k,
+        Plane::top(),
+        disc(0.0, r0).regions[0].outer.curves.clone(),
+        h,
+    );
+    if r0 == r1 {
+        return b;
+    }
+    let wall: Vec<FaceId> = k
+        .faces(b)
+        .unwrap()
+        .into_iter()
+        .filter(|f| f.plane.is_none())
+        .map(|f| f.id)
+        .collect();
+    let spec = DraftSpec {
+        faces: wall,
+        angle: ((r0 - r1) / h).atan(),
+        pull: Vector3::z_axis(),
+        neutral: Point3::origin(),
+        neutral_normal: None,
+        tangent_propagation: true,
+    };
+    k.draft(b, &spec).unwrap().bodies[0]
+}
+
+/// Issue #482: a tapered cylinder lofted between two circles, its rims filleted, didn't shell
+/// ("the moved faces no longer meet at a corner"); extruded and drafted, it did. The loft's rims
+/// were the circles' B-splines, the draft's circles. However the frustum was made (narrowing,
+/// widening, or a cylinder), with no rim, its bottom or both rounded, it is one shape: every
+/// shell of it builds, sound, to the same volume, opened at its top or bottom, inward or out.
+#[test]
+fn a_lofted_frustum_rounds_and_shells_as_the_drafted_one() {
+    let (r0, h, round, t) = (20.0, 40.0, 3.0, 2.0);
+    for r1 in [15.0, 20.0, 24.0] {
+        for rounded in ["none", "bottom", "both"] {
+            for (open, n) in [("top", Vector3::z()), ("bottom", -Vector3::z())] {
+                for outward in [false, true] {
+                    let mut k = NativeKernel::new();
+                    let mut got: Option<f64> = None;
+                    for made in ["draft", "loft"] {
+                        let what = format!(
+                            "r1 {r1}, by {made}, rounded {rounded}, open {open}, outward {outward}"
+                        );
+                        let b = if made == "loft" {
+                            frustum_by_loft(&mut k, r0, r1, h)
+                        } else {
+                            frustum_by_draft(&mut k, r0, r1, h)
+                        };
+                        sound(&k, b, &what);
+                        let rims: Vec<EdgeId> = k
+                            .edges(b)
+                            .unwrap()
+                            .iter()
+                            .filter(|e| (e.start - e.end).norm() < 1e-9)
+                            .filter(|e| rounded == "both" || e.start.z.abs() < 1e-9)
+                            .map(|e| e.id)
+                            .collect();
+                        let b = if rounded == "none" {
+                            b
+                        } else {
+                            k.fillet_with(b, &rims, &FilletSpec::radius(round))
+                                .unwrap_or_else(|e| panic!("{what}: fillet: {e}"))
+                                .bodies[0]
+                        };
+                        let s = k
+                            .shell_with(b, &shell_spec(face(&k, b, n), t, true, outward))
+                            .unwrap_or_else(|e| panic!("{what}: {e}"))
+                            .bodies[0];
+                        sound(&k, s, &what);
+                        let v = volume(&k, s);
+                        let want = *got.get_or_insert(v);
+                        close(v, want, 1e-7 * want, &what);
+                    }
+                }
+            }
+        }
+    }
 }

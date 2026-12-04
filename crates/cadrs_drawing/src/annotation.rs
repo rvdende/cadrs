@@ -126,6 +126,10 @@ pub struct ThreadInfo {
     pub length: f64,
     /// The hole goes through the part.
     pub through: bool,
+    /// A screw's thread (on a shaft), else a hole's (#493): its crest is the major diameter
+    /// and its thin root line the minor, the other way round from a hole's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub external: bool,
 }
 
 /// A Chamfer feature's spec as a chamfer dimension reads it (P3C.8, D6.4): lengths in mm, the

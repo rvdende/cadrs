@@ -6,7 +6,7 @@
 use crate::native::curve::Curve;
 use crate::native::kernel::NativeKernel;
 use crate::native::math::*;
-use crate::native::nurbs::NurbsCurve;
+use crate::native::nurbs::{NurbsCurve, NurbsSurface};
 use crate::native::surface::Surface;
 use crate::native::tol;
 use crate::native::topo::{Body, Coedge};
@@ -192,29 +192,47 @@ pub fn offset_surface(s: &Surface, sense: bool, d: f64) -> Option<Surface> {
                     None => s.eval(u, v) + normal(u, v) * d,
                 }
             };
+            // The surface's C0 joints (knots repeated to its degree: a corner blend made of
+            // pieces): the offset is fitted piece by piece between them and the pieces joined
+            // there, as the surface is, so it needn't bend smoothly across a kink in its
+            // parametrization (one cubic through a grid across a joint missed the offset by
+            // 1e-3 at the joint, and a tapered block's rounded corner didn't shell).
+            let ucuts = c0_cuts(&n.ku, n.du, (a0, a1), (u0, u1));
+            let vcuts = c0_cuts(&n.kv, n.dv, (b0, b1), (v0, v1));
             let mut k = 32;
             loop {
-                let us: Vec<f64> = (0..=k)
-                    .map(|i| u0 + (u1 - u0) * i as f64 / k as f64)
-                    .collect();
-                let vs: Vec<f64> = (0..=k)
-                    .map(|j| v0 + (v1 - v0) * j as f64 / k as f64)
-                    .collect();
-                let rows: Vec<NurbsCurve> = us
-                    .iter()
-                    .map(|&u| {
+                let ups = piece_params(&ucuts, k);
+                let vps = piece_params(&vcuts, k);
+                // Each row (a u) along v, piece by piece, joined at the v joints.
+                let row = |u: f64| -> NurbsCurve {
+                    let mut c: Option<NurbsCurve> = None;
+                    for vs in &vps {
                         let pts: Vec<P3> = vs.iter().map(|&v| at(u, v)).collect();
-                        NurbsCurve::interpolate(&pts, &vs, 3, None, None)
-                    })
-                    .collect();
-                let surf =
-                    crate::native::nurbs::NurbsSurface::through_curves(&rows, &us, 3, None, None);
+                        let piece = NurbsCurve::interpolate(&pts, vs, 3, None, None);
+                        c = Some(match c {
+                            None => piece,
+                            Some(c) => c.joined(&piece),
+                        });
+                    }
+                    c.expect("a piece")
+                };
+                // Through the rows along u, piece by piece, joined at the u joints.
+                let mut surf: Option<NurbsSurface> = None;
+                for us in &ups {
+                    let rows: Vec<NurbsCurve> = us.iter().map(|&u| row(u)).collect();
+                    let piece = NurbsSurface::through_curves(&rows, us, 3, None, None);
+                    surf = Some(match surf {
+                        None => piece,
+                        Some(sf) => joined_along_v(sf, &piece),
+                    });
+                }
+                let surf = surf.expect("a piece");
                 // through_curves runs its rows along v and interpolates them along u: transpose
                 // to keep the parameters' roles.
                 let cps: Vec<Vec<crate::native::nurbs::H>> = (0..surf.cps[0].len())
                     .map(|j| surf.cps.iter().map(|r| r[j]).collect())
                     .collect();
-                let off = Surface::Nurbs(std::sync::Arc::new(crate::native::nurbs::NurbsSurface {
+                let off = Surface::Nurbs(std::sync::Arc::new(NurbsSurface {
                     screw: None,
                     du: surf.dv,
                     dv: surf.du,
@@ -222,12 +240,15 @@ pub fn offset_surface(s: &Surface, sense: bool, d: f64) -> Option<Surface> {
                     kv: surf.ku.clone(),
                     cps,
                 }));
-                let err = us
-                    .windows(2)
-                    .flat_map(|a| {
-                        vs.windows(2)
-                            .map(move |b| (0.5 * (a[0] + a[1]), 0.5 * (b[0] + b[1])))
-                    })
+                let mids = |ps: &[Vec<f64>]| -> Vec<f64> {
+                    ps.iter()
+                        .flat_map(|p| p.windows(2).map(|w| 0.5 * (w[0] + w[1])))
+                        .collect()
+                };
+                let (mu, mv) = (mids(&ups), mids(&vps));
+                let err = mu
+                    .iter()
+                    .flat_map(|&u| mv.iter().map(move |&v| (u, v)))
                     .map(|(u, v)| (off.eval(u, v) - at(u, v)).norm())
                     .fold(0.0, f64::max);
                 if err < OFFSET_FIT * (1.0 + d.abs()) * 1e3 || k >= 32 {
@@ -938,4 +959,49 @@ fn prism_offset(b: &Body, dist: &[f64]) -> Option<Result<Body>> {
             Ok((**kk.get(id)?).clone())
         }),
     )
+}
+
+/// The cuts of `(lo, hi)` (a B-spline's range, perhaps grown past its own `(a, b)`) at its C0
+/// joints: the knots inside `(a, b)` repeated `deg` times or more, with `lo` and `hi`.
+fn c0_cuts(knots: &[f64], deg: usize, (a, b): (f64, f64), (lo, hi): (f64, f64)) -> Vec<f64> {
+    let mut cuts = vec![lo];
+    let room = 1e-6 * (b - a);
+    let mut i = 0;
+    while i < knots.len() {
+        let mut j = i;
+        while j + 1 < knots.len() && knots[j + 1] - knots[i] <= 1e-14 * (1.0 + knots[i].abs()) {
+            j += 1;
+        }
+        if j + 1 - i >= deg && knots[i] > a + room && knots[i] < b - room {
+            cuts.push(knots[i]);
+        }
+        i = j + 1;
+    }
+    cuts.push(hi);
+    cuts
+}
+
+/// Each piece's parameters between `cuts`, ends included: its share of `k` steps, four at
+/// least (a cubic through each).
+fn piece_params(cuts: &[f64], k: usize) -> Vec<Vec<f64>> {
+    let whole = cuts[cuts.len() - 1] - cuts[0];
+    cuts.windows(2)
+        .map(|w| {
+            let m = ((k as f64 * (w[1] - w[0]) / whole).ceil() as usize).max(4);
+            (0..=m)
+                .map(|i| w[0] + (w[1] - w[0]) * i as f64 / m as f64)
+                .collect()
+        })
+        .collect()
+}
+
+/// `a` followed along v by `next`, which starts where `a` ends (the same u knots and the same
+/// poles along the joint, non-rational): a C0 joint, as [`NurbsCurve::joined`] along v.
+fn joined_along_v(mut a: NurbsSurface, next: &NurbsSurface) -> NurbsSurface {
+    a.kv.pop();
+    a.kv.extend_from_slice(&next.kv[next.dv + 1..]);
+    for (col, more) in a.cps.iter_mut().zip(&next.cps) {
+        col.extend_from_slice(&more[1..]);
+    }
+    a
 }

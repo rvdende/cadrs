@@ -38,3 +38,4 @@
 - [How cadrs works](under-the-hood/how-cadrs-works.md)
 - [Editing together](under-the-hood/editing-together.md)
 - [Public documents](under-the-hood/public-documents.md)
+- [Computing on other computers](under-the-hood/p2p-compute.md)

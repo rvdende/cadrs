@@ -1806,6 +1806,16 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                 ));
                 continue;
             }
+            if *name == "custom-feature" {
+                // #476: a Derived of the Part Studio that defines the feature, merged with parts.
+                tb.spawn((
+                    ToolButton::new(*name, *icon_name).tooltip(tr(tip)).build(t),
+                    observe(|_: On<Activate>, mut commands: Commands| {
+                        commands.queue(crate::derived_ui::begin_custom);
+                    }),
+                ));
+                continue;
+            }
             if *name == "revolve" {
                 // P3.4: Revolve works.
                 tb.spawn((
@@ -3959,6 +3969,8 @@ enum RowKind {
     Image,
     /// P3G.4.
     Derived,
+    /// A Custom feature: a Derived merged with parts (#476).
+    Custom,
     /// P3H.6.
     Composite,
     /// The surfacing features.
@@ -4020,6 +4032,7 @@ fn row_kind(kind: &cadrs_core::FeatureKind) -> RowKind {
         cadrs_core::FeatureKind::Composite(_) => RowKind::Composite,
         cadrs_core::FeatureKind::Import(_) => RowKind::Import,
         cadrs_core::FeatureKind::Image(_) => RowKind::Image,
+        cadrs_core::FeatureKind::Derived(d) if d.merge.is_some() => RowKind::Custom,
         cadrs_core::FeatureKind::Derived(_) => RowKind::Derived,
         cadrs_core::FeatureKind::Thicken(_) => RowKind::Thicken,
         cadrs_core::FeatureKind::Helix(_) | cadrs_core::FeatureKind::ProjectCurve(_) => {
@@ -4087,6 +4100,7 @@ impl RowKind {
             RowKind::Draft => "draft",
             // Stand-in (see `docs/icon-migration.md`).
             RowKind::Derived => "file-import",
+            RowKind::Custom => "custom-feature",
             RowKind::Transform => "transform",
             RowKind::Composite => "composite-part",
             RowKind::Import => "file-import",

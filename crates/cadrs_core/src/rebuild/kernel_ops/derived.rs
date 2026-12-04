@@ -72,7 +72,8 @@ fn unique(base: &str, taken: &[String]) -> String {
 
 impl Rebuilder {
     /// A Derived feature: the source rebuilt, then its selected parts, sketches, planes and mate
-    /// connectors copied onto each location.
+    /// connectors copied onto each location. A Custom feature's copies are then merged with its
+    /// targets ([`DerivedFeature::merge`]): a Boolean of them, as one feature.
     pub(in crate::rebuild) fn derived(
         &mut self,
         before: &[Feature],
@@ -83,6 +84,66 @@ impl Rebuilder {
         if let Some(p) = d.problem() {
             return Err(p.into());
         }
+        let copied = self.derived_copies(before, id, d, state)?;
+        let Some(m) = &d.merge else {
+            return Ok(copied);
+        };
+        let release = |this: &mut Self, owned: &[BodyId]| {
+            for b in owned {
+                this.kernel.release(*b);
+            }
+        };
+        if m.targets.iter().any(|t| state.part(*t).is_none()) {
+            release(self, &copied.owned);
+            return Err("A part to merge with no longer exists".into());
+        }
+        let copies: Vec<PartId> = copied
+            .state
+            .parts
+            .iter()
+            .filter(|p| state.part(p.part.id).is_none() && p.body.is_some())
+            .map(|p| p.part.id)
+            .collect();
+        if copies.is_empty() {
+            release(self, &copied.owned);
+            return Err("The custom feature's Part Studio has no parts to merge".into());
+        }
+        // A union's tools are every part it joins (the targets first, so a target keeps its
+        // identity); a cut's or an intersection's are the copies.
+        let (tools, targets) = match m.op {
+            crate::document::BooleanKind::Union => (
+                m.targets.iter().copied().chain(copies).collect(),
+                Vec::new(),
+            ),
+            _ => (copies, m.targets.clone()),
+        };
+        let b = crate::document::BooleanFeature {
+            op: m.op,
+            tools,
+            targets,
+            ..Default::default()
+        };
+        match self.boolean(id, &b, &copied.state) {
+            Ok(mut o) => {
+                o.owned.extend(copied.owned);
+                o.warning = o.warning.or(copied.warning);
+                Ok(o)
+            }
+            Err(e) => {
+                release(self, &copied.owned);
+                Err(e)
+            }
+        }
+    }
+
+    /// [`Self::derived`]'s copies.
+    fn derived_copies(
+        &mut self,
+        before: &[Feature],
+        id: FeatureId,
+        d: &DerivedFeature,
+        state: &Arc<State>,
+    ) -> Result<Output, String> {
         if let Some(b) = &d.board {
             return self.derived_board(before, id, d, b, state);
         }

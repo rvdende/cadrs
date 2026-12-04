@@ -1009,3 +1009,122 @@ fn editing_a_derived_feature_swaps_what_it_brings() {
     );
     let _: Option<&Feature> = None;
 }
+
+/// #476: a Custom feature is a Derived of the Part Studio that defines it, merged with parts of
+/// this one. The Block (50 × 30 × 25 at the origin) on a 100 × 60 × 10 plate overlaps it by
+/// 50 · 30 · 10 = 15 000: Subtract leaves the plate 60 000 − 15 000, Union one part of
+/// 60 000 + 37 500 − 15 000, Intersect the overlap.
+#[test]
+fn a_custom_feature_merges_its_copies_with_parts() {
+    use cadrs_core::derived::DerivedMerge;
+    use cadrs_core::document::BooleanKind;
+    let mut a = lb::document().unwrap();
+    let mut h = History::default();
+    let ps2 = Element::part_studio("Part Studio 2");
+    let ps2_id = ps2.id;
+    a.elements.push(ps2);
+    let plate_sketch = FeatureId::new();
+    sketch(
+        &mut a,
+        &mut h,
+        ps2_id,
+        plate_sketch,
+        rect(0.0, 0.0, 100.0, 60.0),
+    );
+    let plate = FeatureId::new();
+    run(
+        &mut a,
+        &mut h,
+        &AddExtrude {
+            element: ps2_id,
+            feature: plate,
+            extrude: ExtrudeFeature {
+                sketches: vec![plate_sketch],
+                depth: 10.0,
+                depth_expr: "10 mm".into(),
+                ..ExtrudeFeature::default()
+            },
+        },
+    );
+    let b = build(&a, ps2_id);
+    let plate_part = parts_of(&b, plate)[0].id;
+    close(
+        "plate",
+        parts_of(&b, plate)[0].mass.as_ref().unwrap().volume,
+        60_000.0,
+    );
+
+    let r = SourceRef {
+        document: None,
+        at: cadrs_core::external::RefAt::Workspace,
+        element: lb::STUDIO,
+        pinned: false,
+    };
+    let mut res = Resolver::new(temp_store("custom"));
+    let custom = DerivedFeature {
+        merge: Some(DerivedMerge {
+            op: BooleanKind::Subtract,
+            targets: Vec::new(),
+        }),
+        ..DerivedFeature::default()
+    };
+    let got = derived::resolve(&mut res, &a, None, custom, r).unwrap();
+    // Without targets it says so.
+    assert_eq!(
+        got.derived.problem(),
+        Some("Select the parts to merge it with")
+    );
+    let mut d = got.derived;
+    d.merge.as_mut().unwrap().targets = vec![plate_part];
+    run(
+        &mut a,
+        &mut h,
+        &AddFeature {
+            element: ps2_id,
+            feature: DERIVED,
+            base_name: "Custom feature".into(),
+            kind: FeatureKind::Derived(Box::new(d.clone())),
+        },
+    );
+    let el = a.element(ps2_id).unwrap();
+    assert_eq!(el.feature(DERIVED).unwrap().name, "Custom feature 1");
+    assert_eq!(
+        cadrs_core::feature_list::type_label(&el.feature(DERIVED).unwrap().kind),
+        "Custom feature"
+    );
+    let volumes = |a: &Document| -> Vec<f64> {
+        let b = build(a, ps2_id);
+        assert!(b.errors.is_empty(), "{:?}", b.errors);
+        b.parts
+            .iter()
+            .map(|p| p.mass.as_ref().unwrap().volume)
+            .collect()
+    };
+    let v = volumes(&a);
+    assert_eq!(v.len(), 1, "the copy is used up: {v:?}");
+    close("subtract", v[0], 60_000.0 - 15_000.0);
+
+    for (op, want) in [
+        (BooleanKind::Union, 60_000.0 + V - 15_000.0),
+        (BooleanKind::Intersect, 15_000.0),
+    ] {
+        d.merge.as_mut().unwrap().op = op;
+        run(
+            &mut a,
+            &mut h,
+            &SetDerived {
+                element: ps2_id,
+                feature: DERIVED,
+                derived: d.clone(),
+                links: Vec::new(),
+                label: "Merge".into(),
+            },
+        );
+        let v = volumes(&a);
+        assert_eq!(v.len(), 1, "{op:?}: {v:?}");
+        close(&format!("{op:?}"), v[0], want);
+    }
+    // The source follows: the block 25 → 30 high still only overlaps the plate's 10.
+    lb::set_height(&mut DocHistory(&mut a, &mut h), lb::STUDIO, 30.0).unwrap();
+    close("intersect after the edit", volumes(&a)[0], 15_000.0);
+}

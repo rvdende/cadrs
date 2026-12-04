@@ -48,6 +48,9 @@ use crate::parts::{Part, PartKind};
 
 /// Import and export jobs on the worker (P3F.2).
 pub mod exchange;
+/// Features computed ahead on other peers (P2P compute).
+#[cfg(all(feature = "brep", not(target_arch = "wasm32")))]
+mod offload;
 #[cfg(feature = "brep")]
 pub mod persist;
 /// The kernel in a process of its own, so a crash in it isn't the app's.
@@ -75,6 +78,9 @@ pub struct Build {
     pub elapsed: Duration,
     /// How many features were computed rather than taken from the cache.
     pub computed: usize,
+    /// How many of those other peers computed (P2P compute, `rebuild::offload`).
+    #[serde(default)]
+    pub from_peers: usize,
     /// The last part feature's parts before it and its new body, if it is an extrude that
     /// joins parts (Add): the dialog previews the body over the parts as they were.
     pub stage: Option<(FeatureId, Stage)>,
@@ -391,6 +397,59 @@ struct Ahead {
     footprint: Option<cadrs_kernel::Aabb>,
     /// The parts it was computed on.
     snapshot: Arc<State>,
+    /// Another peer computed it ([`offload`]).
+    from_peer: bool,
+}
+
+/// What computing in a fork of a session reads of it ([`Rebuilder::fork_view`]): shared by the
+/// threads computing features side by side (the session itself isn't).
+#[cfg(feature = "brep")]
+#[derive(Clone, Copy)]
+struct ForkView<'a> {
+    kernel: &'a cadrs_kernel::DefaultKernel,
+    tools: &'a HashMap<FeatureId, Planned>,
+    generation: u64,
+    top_generation: u64,
+    largest: usize,
+}
+
+#[cfg(feature = "brep")]
+impl ForkView<'_> {
+    /// A session of its own, forked.
+    fn rebuilder(&self) -> Rebuilder {
+        Rebuilder {
+            kernel: self.kernel.fork(),
+            generation: self.generation,
+            top_generation: self.top_generation,
+            largest: self.largest,
+            ..Rebuilder::new()
+        }
+    }
+
+    /// Feature `features[j]` computed ahead here, in a fork of the session.
+    fn ahead_here(&self, features: &[Feature], j: usize, state: &Arc<State>) -> Ahead {
+        process::crash_if_asked(&features[j]);
+        let id = features[j].id;
+        let mut w = Rebuilder {
+            tools: self
+                .tools
+                .get(&id)
+                .map(|t| (id, t.clone()))
+                .into_iter()
+                .collect(),
+            ..self.rebuilder()
+        };
+        let t0 = Instant::now();
+        let output = w.compute_noting_meshes(&features[..j], &features[j], state);
+        Ahead {
+            kernel: Some(w.kernel),
+            output,
+            time: t0.elapsed(),
+            footprint: w.footprint,
+            snapshot: state.clone(),
+            from_peer: false,
+        }
+    }
 }
 
 /// An extrude's body made for planning the features computed ahead ([`Rebuilder::plan_ahead`]),
@@ -505,7 +564,8 @@ fn reuse_ok(f: &Feature) -> bool {
 #[cfg(feature = "brep")]
 impl Rebuilder {
     /// The features of `features` from `i` on that may be computed now, side by side, ahead of
-    /// those before them ([`ahead_ok`]), up to the next one uncached that may not and short of
+    /// those before them ([`reuse_ok`]: extrudes of their own sketches, Booleans, Transforms
+    /// moving parts), up to the next one uncached that may not and short of
     /// the last part feature `last` (its dialog's stage is made as it is computed). Cached ones,
     /// Plane features (which only add a plane, not read by these) and ones failing uncomputed
     /// are passed: what they change is checked as each result is taken.
@@ -527,7 +587,7 @@ impl Rebuilder {
             {
                 continue;
             }
-            if !ahead_ok(f) {
+            if !reuse_ok(f) {
                 break;
             }
             out.push(j);
@@ -539,13 +599,14 @@ impl Rebuilder {
     }
 
     /// What each of the features `run` of `features` (from [`Self::ahead_of`]) waits for among
-    /// those before it in the run, on the parts `state`: their bodies made first, side by side,
-    /// for their boxes ([`Self::footprint_only`]), and kept for computing them ([`Self::tools`]).
-    /// An Add, Remove or Intersect waits for one whose
-    /// body's box meets its own (what it makes may touch its body) or reaches a part its own
-    /// does (it may change it), or whose part its merge scope names; and for one changing a
-    /// part whose box, grown by that one's body, meets its own. A New waits for none. (What this
-    /// misses, [`Self::ahead_valid`] catches.)
+    /// those before it in the run, on the parts `state`: extrudes' bodies made first, side by
+    /// side, for their boxes ([`Self::footprint_only`]), and kept for computing them
+    /// ([`Self::tools`]). One waits for another that changes or makes a part it reads (an
+    /// extrude's parts near its body and merge scope, a Boolean's tools and targets, a
+    /// Transform's parts); an extrude adding, removing or intersecting also for one whose
+    /// changes can reach near its body (an extrude's body and the parts it reads, a Boolean's
+    /// parts, anywhere for a Transform). A New extrude waits for none. (What this misses,
+    /// [`Self::ahead_valid`] catches.)
     fn plan_ahead(
         &mut self,
         features: &[Feature],
@@ -558,7 +619,10 @@ impl Rebuilder {
         let (kernel, tools) = (&self.kernel, &self.tools);
         let made: Vec<_> = run
             .par_iter()
-            .filter(|&&j| !tools.contains_key(&features[j].id))
+            .filter(|&&j| {
+                matches!(features[j].kind, FeatureKind::Extrude(_))
+                    && !tools.contains_key(&features[j].id)
+            })
             .map(|&j| {
                 process::crash_if_asked(&features[j]);
                 let mut w = Rebuilder {
@@ -599,55 +663,112 @@ impl Rebuilder {
             .filter(|p| p.part.kind == PartKind::Solid)
             .filter_map(|p| Some((p.part.id, kernel.bounding_box(p.body?).ok()?)))
             .collect();
-        let extrude = |j: usize| match &features[j].kind {
-            FeatureKind::Extrude(e) => Some(e),
-            _ => None,
+        let boxes_of = |ids: &[PartId]| -> Option<cadrs_kernel::Aabb> {
+            let mut out: Option<cadrs_kernel::Aabb> = None;
+            for id in ids {
+                let (_, b) = solids.iter().find(|(p, _)| p == id)?;
+                out = Some(match out {
+                    None => *b,
+                    Some(mut u) => {
+                        for k in 0..3 {
+                            u.min[k] = u.min[k].min(b.min[k]);
+                            u.max[k] = u.max[k].max(b.max[k]);
+                        }
+                        u
+                    }
+                });
+            }
+            out
         };
-        // Each one's grown box, and the parts it may read (none for a New).
-        type Reach = (cadrs_kernel::Aabb, Vec<(PartId, cadrs_kernel::Aabb)>);
-        let reach: Vec<Option<Reach>> = run
+        let union = |a: &cadrs_kernel::Aabb, b: &cadrs_kernel::Aabb| {
+            let mut u = *a;
+            for k in 0..3 {
+                u.min[k] = u.min[k].min(b.min[k]);
+                u.max[k] = u.max[k].max(b.max[k]);
+            }
+            u
+        };
+        // What each one touches: the parts it reads (and may change); the box where what it
+        // makes or changes can be (`None`: anywhere, a Transform's moved parts); whether it reads
+        // geometry near it besides those parts (an extrude adding, removing or intersecting).
+        struct Touch {
+            reads: Vec<PartId>,
+            reach: Option<cadrs_kernel::Aabb>,
+            near: Option<cadrs_kernel::Aabb>,
+            new: bool,
+        }
+        let touch: Vec<Option<Touch>> = run
             .iter()
             .zip(&boxes)
-            .map(|(&j, b)| {
-                let b = grow(b.as_ref()?);
-                let e = extrude(j)?;
-                let reads = if e.op == crate::document::BooleanOp::New {
-                    Vec::new()
-                } else {
-                    solids
-                        .iter()
-                        .filter(|(id, pb)| meet(&b, pb) || e.merge_scope.contains(id))
-                        .copied()
-                        .collect()
-                };
-                Some((b, reads))
+            .map(|(&j, b)| match &features[j].kind {
+                FeatureKind::Extrude(e) => {
+                    let b = grow(b.as_ref()?);
+                    let new = e.op == crate::document::BooleanOp::New;
+                    let reads: Vec<(PartId, cadrs_kernel::Aabb)> = if new {
+                        Vec::new()
+                    } else {
+                        solids
+                            .iter()
+                            .filter(|(id, pb)| meet(&b, pb) || e.merge_scope.contains(id))
+                            .copied()
+                            .collect()
+                    };
+                    let reach = reads.iter().fold(b, |u, (_, pb)| union(&u, pb));
+                    // (Its merge scope may name a part one before it in the run makes.)
+                    let mut ids: Vec<PartId> = reads.iter().map(|(p, _)| *p).collect();
+                    for p in &e.merge_scope {
+                        if !ids.contains(p) {
+                            ids.push(*p);
+                        }
+                    }
+                    Some(Touch {
+                        reads: ids,
+                        reach: Some(reach),
+                        near: (!new).then_some(b),
+                        new,
+                    })
+                }
+                FeatureKind::Boolean(x) => {
+                    let reads: Vec<PartId> = x.tools.iter().chain(&x.targets).copied().collect();
+                    Some(Touch {
+                        reach: boxes_of(&reads).map(|b| grow(&b)),
+                        reads,
+                        near: None,
+                        new: false,
+                    })
+                }
+                FeatureKind::Transform(x) => Some(Touch {
+                    reads: x.parts.clone(),
+                    reach: None,
+                    near: None,
+                    new: false,
+                }),
+                _ => None,
             })
             .collect();
         let mut deps: HashMap<usize, Vec<usize>> = HashMap::new();
         for (x, &j) in run.iter().enumerate() {
-            let e = extrude(j);
             let mut waits = Vec::new();
-            if e.is_none_or(|e| e.op != crate::document::BooleanOp::New) {
-                for (y, &i) in run[..x].iter().enumerate() {
-                    let waits_for = match (&reach[y], &reach[x], e) {
-                        (Some((bi, ri)), Some((bj, rj)), Some(e)) => {
-                            meet(bi, bj)
-                                || ri.iter().any(|(p, _)| rj.iter().any(|(q, _)| p == q))
-                                || e.merge_scope.iter().any(|p| p.feature == features[i].id)
-                                || ri.iter().any(|(_, pb)| {
-                                    let mut u = *pb;
-                                    for k in 0..3 {
-                                        u.min[k] = u.min[k].min(bi.min[k]);
-                                        u.max[k] = u.max[k].max(bi.max[k]);
-                                    }
-                                    meet(&u, bj)
+            for (y, &i) in run[..x].iter().enumerate() {
+                let waits_for = match (&touch[y], &touch[x]) {
+                    (Some(ty), Some(tx)) => {
+                        // A New extrude reads nothing that was there.
+                        !tx.new
+                            && (
+                                // It reads a part that one changes, or makes.
+                                tx.reads.iter().any(|p| {
+                                    ty.reads.contains(p) || p.feature == features[i].id
                                 })
-                        }
-                        _ => true,
-                    };
-                    if waits_for {
-                        waits.push(i);
+                                // Or geometry near its body, where that one's can be.
+                                || tx.near.is_some_and(|near| {
+                                    ty.reach.is_none_or(|r| meet(&r, &near))
+                                })
+                            )
                     }
+                    _ => true,
+                };
+                if waits_for {
+                    waits.push(i);
                 }
             }
             deps.insert(j, waits);
@@ -658,46 +779,206 @@ impl Rebuilder {
     /// Computes the features `batch` of `features` side by side, each in a fork of the session,
     /// on the parts `state` (as they are before the first), for [`Self::take_ahead`] as the
     /// rebuild reaches them.
+    ///
+    /// With peers computing for this machine ([`process::offload_lanes`]), what this machine's
+    /// threads can't start at once goes to them ([`Self::offload_ahead`]). Each thread takes the
+    /// next feature: this machine's own first, then those sent out, a peer's answer when it is
+    /// in; one due well before the thread could compute it is waited for a little (a late one
+    /// costs the thread at most ~⅝ of computing it); otherwise it is computed here (a late
+    /// answer is dropped). What is sent is written out before this machine's threads start.
     fn compute_ahead(
         &self,
         features: &[Feature],
         batch: &[usize],
         state: &Arc<State>,
+        times: &HashMap<usize, Duration>,
     ) -> HashMap<usize, Ahead> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            use rayon::prelude::*;
+            let _ = times;
+            let _computing = process::computing_ahead();
+            let fork = self.fork_view();
+            batch
+                .par_iter()
+                .map(|&j| (j, fork.ahead_here(features, j, state)))
+                .collect()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let sent = self.offload_ahead(features, batch, state, times);
+            let sent_at = web_time::Instant::now();
+            let trip = process::offload_trip();
+            let _computing = process::computing_ahead();
+            let ids: Vec<u64> = sent.iter().map(|s| s.2).collect();
+            let here: Vec<usize> = batch
+                .iter()
+                .copied()
+                .filter(|j| !sent.iter().any(|s| s.0 == *j))
+                .collect();
+            // Each sent out: its place, the parts sent, where its answer comes, and the answer
+            // once it is in.
+            type Got = Result<process::AheadDone, String>;
+            type Sent = (usize, Arc<State>, mpsc::Receiver<Got>, Option<Got>);
+            let left: Mutex<Vec<Sent>> = Mutex::new(
+                sent.into_iter()
+                    .map(|(j, input, _, rx)| (j, input, rx, None))
+                    .collect(),
+            );
+            let next = AtomicUsize::new(0);
+            let theirs = AtomicUsize::new(0);
+            let out: Mutex<HashMap<usize, Ahead>> = Mutex::new(HashMap::new());
+            let fork = self.fork_view();
+            let work = || {
+                loop {
+                    let k = next.fetch_add(1, Ordering::Relaxed);
+                    if let Some(&j) = here.get(k) {
+                        let a = fork.ahead_here(features, j, state);
+                        out.lock().unwrap_or_else(|e| e.into_inner()).insert(j, a);
+                        continue;
+                    }
+                    // The ones sent out: one whose answer is in first.
+                    let item = {
+                        let mut left = left.lock().unwrap_or_else(|e| e.into_inner());
+                        for l in left.iter_mut().filter(|l| l.3.is_none()) {
+                            l.3 = l.2.try_recv().ok();
+                        }
+                        let i = left
+                            .iter()
+                            .position(|l| matches!(l.3, Some(Ok(_))))
+                            .unwrap_or(0);
+                        (i < left.len()).then(|| left.swap_remove(i))
+                    };
+                    let Some((j, input, rx, mut got)) = item else {
+                        break;
+                    };
+                    // Not in yet: waited for when it should come well before this thread could
+                    // compute it (from what it took last time, there and here), and a little
+                    // after; a late one costs this thread at most ~⅝ of computing it.
+                    if got.is_none()
+                        && let Some(&took) = times.get(&j)
+                    {
+                        let due = sent_at + trip + took;
+                        let now = web_time::Instant::now();
+                        if due < now + took / 2 {
+                            let wait = due.saturating_duration_since(now) + took / 8;
+                            got = rx.recv_timeout(wait).ok();
+                        }
+                    }
+                    let from_peer = match got {
+                        Some(Ok(d)) => fork.take_offloaded(input, d),
+                        _ => None,
+                    };
+                    let a = match from_peer {
+                        Some(a) => {
+                            theirs.fetch_add(1, Ordering::Relaxed);
+                            a
+                        }
+                        None => fork.ahead_here(features, j, state),
+                    };
+                    out.lock().unwrap_or_else(|e| e.into_inner()).insert(j, a);
+                }
+            };
+            let workers = rayon::current_num_threads().min(batch.len()).max(1);
+            rayon::scope(|s| {
+                for _ in 1..workers {
+                    s.spawn(|_| work());
+                }
+                work();
+            });
+            process::offloads_ended(&ids);
+            let theirs = theirs.into_inner();
+            #[cfg(test)]
+            process::tests_offload::TAKEN.set(process::tests_offload::TAKEN.get() + theirs);
+            if !ids.is_empty() && std::env::var_os("CADRS_PROFILE").is_some() {
+                eprintln!(
+                    "[profile] ahead: {} sent out, {theirs} of {} from peers",
+                    ids.len(),
+                    batch.len()
+                );
+            }
+            out.into_inner().unwrap_or_else(|e| e.into_inner())
+        }
+    }
+
+    /// What computing in forks of this session reads of it, to share between threads.
+    fn fork_view(&self) -> ForkView<'_> {
+        ForkView {
+            kernel: &self.kernel,
+            tools: &self.tools,
+            generation: self.generation,
+            top_generation: self.top_generation,
+            largest: self.largest,
+        }
+    }
+
+    /// The features of `batch` sent to peers to compute ([`Self::compute_ahead`]): each one's
+    /// place, the parts sent ([`Self::ahead_input`]), its offload id and where its answer comes.
+    /// Only what this machine's threads can't start at once, at most a share for each peer as
+    /// for this machine, the longest first; none that took less than twice what a trip to a peer
+    /// costs.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[allow(clippy::type_complexity)]
+    fn offload_ahead(
+        &self,
+        features: &[Feature],
+        batch: &[usize],
+        state: &Arc<State>,
+        times: &HashMap<usize, Duration>,
+    ) -> Vec<(
+        usize,
+        Arc<State>,
+        u64,
+        std::sync::mpsc::Receiver<Result<process::AheadDone, String>>,
+    )> {
         use rayon::prelude::*;
-        let _computing = process::computing_ahead();
-        let (kernel, tools) = (&self.kernel, &self.tools);
-        let (generation, top_generation, largest) =
-            (self.generation, self.top_generation, self.largest);
-        batch
+        let lanes = process::offload_lanes() as usize;
+        let spare = batch.len().saturating_sub(rayon::current_num_threads());
+        if lanes == 0 || spare == 0 {
+            return Vec::new();
+        }
+        let trip = process::offload_trip();
+        let mut chosen: Vec<usize> = batch
+            .iter()
+            .copied()
+            .filter(|j| times.get(j).is_none_or(|t| *t > trip * 2))
+            .collect();
+        chosen.sort_by_key(|j| std::cmp::Reverse(times.get(j).copied().unwrap_or(Duration::MAX)));
+        chosen.truncate(spare.min(batch.len() * lanes / (lanes + 1)));
+        let fork = self.fork_view();
+        let jobs: Vec<(usize, Arc<State>, Vec<u8>, Vec<Vec<u8>>)> = chosen
             .par_iter()
-            .map(|&j| {
-                process::crash_if_asked(&features[j]);
-                let id = features[j].id;
-                let mut w = Rebuilder {
-                    kernel: kernel.fork(),
-                    generation,
-                    top_generation,
-                    largest,
-                    tools: tools
-                        .get(&id)
-                        .map(|t| (id, t.clone()))
-                        .into_iter()
-                        .collect(),
-                    ..Rebuilder::new()
-                };
-                let t0 = Instant::now();
-                let output = w.compute_noting_meshes(&features[..j], &features[j], state);
-                let ahead = Ahead {
-                    kernel: Some(w.kernel),
-                    output,
-                    time: t0.elapsed(),
-                    footprint: w.footprint,
-                    snapshot: state.clone(),
-                };
-                (j, ahead)
+            .filter_map(|&j| {
+                let input = fork.ahead_input(&features[j], state)?;
+                let (head, bodies) = fork.ahead_blob(&input).ok()?;
+                Some((j, Arc::new(input), head, bodies))
             })
-            .collect()
+            .collect();
+        let mut by_lane: Vec<Vec<(usize, Arc<State>, process::AheadJob)>> =
+            (0..lanes).map(|_| Vec::new()).collect();
+        for (k, (j, input, head, bodies)) in jobs.into_iter().enumerate() {
+            let job = process::AheadJob::new(j as u32, head, bodies);
+            by_lane[k % lanes].push((j, input, job));
+        }
+        let mut out = Vec::new();
+        for (lane, group) in by_lane.into_iter().enumerate() {
+            if group.is_empty() {
+                continue;
+            }
+            let upto = group.iter().map(|g| g.0 + 1).max().unwrap_or(0) as u32;
+            let (places, jobs): (Vec<(usize, Arc<State>)>, Vec<process::AheadJob>) =
+                group.into_iter().map(|(j, i, job)| ((j, i), job)).unzip();
+            let ids: Vec<u64> = jobs.iter().map(|j| j.id).collect();
+            let answers = process::offload(lane as u32, features, upto, jobs);
+            out.extend(
+                places
+                    .into_iter()
+                    .zip(ids)
+                    .zip(answers)
+                    .map(|(((j, input), id), rx)| (j, input, id, rx)),
+            );
+        }
+        out
     }
 
     /// Whether feature `f`'s result computed ahead ([`Self::compute_ahead`]) is what computing
@@ -904,6 +1185,7 @@ impl Rebuilder {
             time: e.time,
             footprint: r.footprint,
             snapshot: r.snapshot.clone(),
+            from_peer: false,
         })
     }
 
@@ -1204,6 +1486,81 @@ pub(crate) fn start_progress(ticket: u64) {
     PROGRESS_DONE.store(0, Ordering::Relaxed);
     PROGRESS_TOTAL.store(0, Ordering::Relaxed);
     clear_partial();
+}
+
+/// Progress and parts as they come of rebuilds done by the kernel's lanes
+/// ([`process::run_remote`]), by ticket: several go on at once (and one in two lanes).
+static LANES: Mutex<Option<Lanes>> = Mutex::new(None);
+
+#[derive(Default)]
+struct Lanes {
+    by_ticket: HashMap<u64, LaneRebuild>,
+    /// The rebuilds done lately ([`end_lanes`]): what a lane that lost the race still says of
+    /// one is dropped.
+    ended: std::collections::VecDeque<u64>,
+}
+
+/// How many done rebuilds [`Lanes`] remembers.
+const LANES_ENDED: usize = 256;
+
+#[derive(Default)]
+struct LaneRebuild {
+    progress: Option<(usize, usize)>,
+    partial: Option<Arc<Vec<Part>>>,
+}
+
+fn with_lane(ticket: u64, f: impl FnOnce(&mut LaneRebuild)) {
+    if let Ok(mut l) = LANES.lock() {
+        let l = l.get_or_insert_with(Lanes::default);
+        if !l.ended.contains(&ticket) {
+            f(l.by_ticket.entry(ticket).or_default());
+        }
+    }
+}
+
+/// A lane's progress on the rebuild `ticket`: the furthest of the lanes doing it is shown.
+pub(crate) fn lane_progress(ticket: u64, done: usize, total: usize) {
+    with_lane(ticket, |l| {
+        let further = l.progress.is_none_or(|(d, t)| {
+            // done / total ≥ d / t, without dividing by zero.
+            done * t.max(1) >= d * total.max(1)
+        });
+        if further {
+            l.progress = Some((done, total));
+        }
+    });
+}
+
+/// A lane's parts so far of the rebuild `ticket`.
+pub(crate) fn keep_lane_partial(ticket: u64, parts: Vec<Part>) {
+    // (The lane furthest on: what is shown never goes back as two lanes race.)
+    with_lane(ticket, |l| {
+        if l.partial.as_ref().is_none_or(|p| parts.len() >= p.len()) {
+            l.partial = Some(Arc::new(parts));
+        }
+    });
+}
+
+/// The rebuild `ticket` is done in every lane.
+pub(crate) fn end_lanes(ticket: u64) {
+    if let Ok(mut l) = LANES.lock() {
+        let l = l.get_or_insert_with(Lanes::default);
+        l.by_ticket.remove(&ticket);
+        l.ended.push_back(ticket);
+        if l.ended.len() > LANES_ENDED {
+            l.ended.pop_front();
+        }
+    }
+}
+
+fn lane_rebuild<T>(ticket: u64, f: impl FnOnce(&LaneRebuild) -> Option<T>) -> Option<T> {
+    LANES
+        .lock()
+        .ok()?
+        .as_ref()?
+        .by_ticket
+        .get(&ticket)
+        .and_then(f)
 }
 
 /// Forgets the parts of the rebuild that was running (it finished).
@@ -1558,7 +1915,14 @@ impl Rebuilder {
             && last.is_some()
             && !self.entries.contains_key(&key)
         {
-            let _ = catch_unwind(AssertUnwindSafe(|| self.restore_snapshot_key(key)));
+            // (The Part Studio's latest snapshot only for a session that has none of it: an edit
+            // in one that has goes on from what it has, reading nothing.)
+            let cold = !keys
+                .iter()
+                .flatten()
+                .any(|(k, _)| self.entries.contains_key(k));
+            let studio = features.first().map(|f| f.id).filter(|_| cold);
+            let _ = catch_unwind(AssertUnwindSafe(|| self.restore_snapshot_key(key, studio)));
         }
         // The parts in `out.names` (a set: searching the list for each part after each feature
         // took a Part Studio of 600 parts and 1000 features most of a second).
@@ -1640,8 +2004,14 @@ impl Rebuilder {
                             self.footprint = None;
                         }
                         #[cfg(feature = "brep")]
-                        let mut taken =
-                            ahead.remove(&i).and_then(|a| self.take_ahead(a, f, &state));
+                        let mut from_peer = false;
+                        #[cfg(feature = "brep")]
+                        let mut taken = ahead.remove(&i).and_then(|a| {
+                            let peer = a.from_peer;
+                            let t = self.take_ahead(a, f, &state);
+                            from_peer = peer && t.is_some();
+                            t
+                        });
                         // As computed before an edit above it, if nothing it reads changed.
                         #[cfg(feature = "brep")]
                         if taken.is_none()
@@ -1663,7 +2033,7 @@ impl Rebuilder {
                             && cfg!(not(target_arch = "wasm32"))
                             && process::ahead_allowed()
                             && state.sheet_metal.is_empty()
-                            && ahead_ok(f)
+                            && reuse_ok(f)
                         {
                             ahead.retain(|j, _| *j > i);
                             if !plan.contains_key(&i) {
@@ -1688,9 +2058,28 @@ impl Rebuilder {
                                 .collect();
                             batch.sort_unstable();
                             if batch.len() > 1 {
-                                ahead.extend(self.compute_ahead(features, &batch, &state));
-                                taken =
-                                    ahead.remove(&i).and_then(|a| self.take_ahead(a, f, &state));
+                                // How long each took last time, for what goes to peers.
+                                let times: HashMap<usize, Duration> = if process::offload_lanes()
+                                    > 0
+                                {
+                                    batch
+                                        .iter()
+                                        .filter_map(|&j| {
+                                            let k = content_key_texts(features, j, &texts, &first);
+                                            let r = self.reusable.get(&k)?;
+                                            Some((j, self.entries.get(&r.entry)?.time))
+                                        })
+                                        .collect()
+                                } else {
+                                    HashMap::new()
+                                };
+                                ahead.extend(self.compute_ahead(features, &batch, &state, &times));
+                                taken = ahead.remove(&i).and_then(|a| {
+                                    let peer = a.from_peer;
+                                    let t = self.take_ahead(a, f, &state);
+                                    from_peer = peer && t.is_some();
+                                    t
+                                });
                             }
                         }
                         #[cfg(not(feature = "brep"))]
@@ -1700,6 +2089,9 @@ impl Rebuilder {
                                 #[cfg(all(test, feature = "brep"))]
                                 {
                                     self.taken += 1;
+                                }
+                                if from_peer {
+                                    out.from_peers += 1;
                                 }
                                 time = Some(t);
                                 o
@@ -5534,7 +5926,7 @@ fn run(rx: mpsc::Receiver<Job>) {
     let mut pending_save = ();
     loop {
         #[cfg(feature = "brep")]
-        let job = match rx.recv_timeout(session::SAVE_AFTER) {
+        let job = match rx.recv_timeout(session::save_after()) {
             Ok(job) => job,
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 if let Some(save) = pending_save.take() {
@@ -5987,6 +6379,9 @@ impl Rebuilder {
 /// a new kernel session) and no longer restores the session snapshots written so far, so the
 /// next rebuild of each Part Studio (and its Derived sources) computes every feature.
 pub fn clear_cache() {
+    // Peers computing for this machine start afresh too (with its next request).
+    #[cfg(not(target_arch = "wasm32"))]
+    process::cache_cleared();
     // Later requests queue behind it, so they find the new session.
     let _ = task::run(ClearCache);
 }
@@ -6219,8 +6614,11 @@ impl Pending {
     /// How far it is (part features done, part features in all) while it runs: `None` before
     /// it starts (another rebuild still running) and once it is done.
     pub fn progress(&self) -> Option<(usize, usize)> {
-        (self.done.is_none() && PROGRESS_TICKET.load(Ordering::Relaxed) == self.ticket)
-            .then(progress)
+        if self.done.is_some() {
+            return None;
+        }
+        lane_rebuild(self.ticket, |l| l.progress)
+            .or_else(|| (PROGRESS_TICKET.load(Ordering::Relaxed) == self.ticket).then(progress))
     }
 
     /// Its parts as far as it has got, while it runs for longer than a moment: after the
@@ -6228,6 +6626,9 @@ impl Pending {
     pub fn partial(&self) -> Option<Arc<Vec<Part>>> {
         if self.done.is_some() {
             return None;
+        }
+        if let Some(parts) = lane_rebuild(self.ticket, |l| l.partial.clone()) {
+            return Some(parts);
         }
         let p = PARTIAL.lock().ok()?;
         p.as_ref()
@@ -6839,6 +7240,108 @@ mod ahead_tests {
         assert_eq!(made(&again), made(&fresh));
     }
 
+    /// Booleans and Transforms computed ahead too (a heavy Part Studio's slow features are
+    /// often its Booleans): three pairs of overlapping blocks, each pair joined by a Union that
+    /// waits only for its own two blocks, so the three Unions are computed side by side; a
+    /// Transform moving the first pair up; a cut through the third pair. The same as in order,
+    /// here and with some sent to a peer.
+    #[test]
+    fn booleans_and_transforms_computed_ahead_as_in_order() {
+        use crate::document::{BooleanFeature, BooleanKind};
+        use crate::transform::{TransformFeature, TransformType};
+        let mut d = Document::new("Pairs");
+        let mut h = History::default();
+        let last = |d: &Document| d.elements[0].features().last().expect("a feature").id;
+        let mut blocks = Vec::new();
+        for k in 0..3 {
+            let x = 40.0 * k as f64;
+            for [x0, x1] in [[x, x + 12.0], [x + 8.0, x + 20.0]] {
+                block(&mut d, &mut h, [x0, 0.0, x1, 10.0], 10.0, BooleanOp::New);
+                blocks.push(last(&d));
+            }
+        }
+        let part = |f: FeatureId| PartId::new(f, 0);
+        let mut features = d.elements[0].features().to_vec();
+        let mut unions = Vec::new();
+        for k in 0..3 {
+            let union = Feature {
+                id: FeatureId::new(),
+                name: format!("Union {k}"),
+                kind: FeatureKind::Boolean(BooleanFeature {
+                    op: BooleanKind::Union,
+                    tools: vec![part(blocks[2 * k]), part(blocks[2 * k + 1])],
+                    targets: Vec::new(),
+                    keep_tools: false,
+                    keep_remainder: false,
+                    offset: None,
+                }),
+                suppress_by: None,
+            };
+            unions.push(union.id);
+            features.push(union);
+        }
+        features.push(Feature {
+            id: FeatureId::new(),
+            name: "Up".into(),
+            kind: FeatureKind::Transform(TransformFeature {
+                transform_type: TransformType::TranslateXyz,
+                parts: vec![part(blocks[0])],
+                dz: 30.0,
+                dz_expr: "30 mm".into(),
+                ..TransformFeature::default()
+            }),
+            suppress_by: None,
+        });
+        // A cut through the third pair, and a block apart, last.
+        block(
+            &mut d,
+            &mut h,
+            [88.0, 3.0, 92.0, 7.0],
+            20.0,
+            BooleanOp::Remove,
+        );
+        block(&mut d, &mut h, [0.0, 40.0, 10.0, 50.0], 4.0, BooleanOp::New);
+        let all = d.elements[0].features().to_vec();
+        // (Each a sketch and its extrude.)
+        features.extend(all[all.len() - 4..].iter().cloned());
+        let mut in_order = Rebuilder {
+            ahead: false,
+            ..Rebuilder::new()
+        };
+        let a = in_order.rebuild(&features);
+        assert!(a.errors.is_empty(), "{:?}", a.errors);
+        let mut ahead = Rebuilder::new();
+        let b = ahead.rebuild(&features);
+        assert_eq!(made(&b), made(&a));
+        // The six blocks and at least two Unions beside the first.
+        assert!(ahead.taken >= 8, "only {} computed ahead", ahead.taken);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(2)
+                .build()
+                .expect("a pool");
+            let (c, taken) = pool.install(|| {
+                process::tests_offload::TAKEN.set(0);
+                process::tests_offload::ON.set(true);
+                let c = Rebuilder::new().rebuild(&features);
+                process::tests_offload::ON.set(false);
+                (c, process::tests_offload::TAKEN.get())
+            });
+            assert!(taken > 0, "no answer from the peer was taken");
+            assert_eq!(made(&c), made(&a));
+        }
+        // Three parts and the block apart: the first pair moved up, the third cut.
+        let volumes: Vec<f64> = a
+            .parts
+            .iter()
+            .map(|p| p.mass.map_or(0.0, |m| m.volume))
+            .collect();
+        assert_eq!(volumes.len(), 4, "{volumes:?}");
+        assert!((volumes[0] - 2000.0).abs() < 1e-6, "{volumes:?}");
+        assert!((volumes[2] - (2000.0 - 160.0)).abs() < 1e-6, "{volumes:?}");
+    }
+
     /// Features computed ahead, side by side, give what computing them in order does: blocks
     /// apart (New), bars joining neighbours (Adds that wait for each other), an Add touching
     /// nothing (a new part, numbered as the parts before it are), cuts and an overlapping New.
@@ -6894,6 +7397,24 @@ mod ahead_tests {
         let (a, b) = (in_order.rebuild(&features), ahead.rebuild(&features));
         assert!(ahead.taken > 0, "nothing was computed ahead");
         assert_eq!(made(&b), made(&a));
+        // Some of them computed by a peer (P2P compute): the same.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            // (Two threads here: what they can't start at once goes out.)
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(2)
+                .build()
+                .expect("a pool");
+            let (c, taken) = pool.install(|| {
+                process::tests_offload::ON.set(true);
+                let mut shared = Rebuilder::new();
+                let c = shared.rebuild(&features);
+                process::tests_offload::ON.set(false);
+                (c, process::tests_offload::TAKEN.get())
+            });
+            assert!(taken > 0, "no answer from the peer was taken");
+            assert_eq!(made(&c), made(&a));
+        }
         assert!(b.errors.is_empty(), "{:?}", b.errors);
         // The blocks, bars and cuts one part; the other three numbered on.
         let parts: Vec<(&str, u32, f64)> = b

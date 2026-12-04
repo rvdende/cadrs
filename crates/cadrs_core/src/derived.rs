@@ -264,6 +264,22 @@ pub struct DerivedFeature {
     /// derived in; `None`: the one it shows ([`crate::configuration`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub configuration: Option<crate::configuration::ConfigValues>,
+    /// A Custom feature (#476): the copies are then united with, cut from or intersected with
+    /// parts of this Part Studio, as a Boolean of them would. The source Part Studio is the
+    /// feature's definition, its configuration inputs the feature's parameters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge: Option<DerivedMerge>,
+}
+
+/// What a Custom feature does with its copies ([`DerivedFeature::merge`]).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct DerivedMerge {
+    /// Union: the copies join the targets. Subtract: they cut them. Intersect: what of the
+    /// targets is inside them is kept.
+    pub op: crate::document::BooleanKind,
+    /// The parts of this Part Studio it merges into.
+    #[serde(default)]
+    pub targets: Vec<PartId>,
 }
 
 fn yes() -> bool {
@@ -309,6 +325,8 @@ struct DerivedRepr {
     board: Option<Box<DerivedBoard>>,
     #[serde(default)]
     configuration: Option<crate::configuration::ConfigValues>,
+    #[serde(default)]
+    merge: Option<DerivedMerge>,
     // Main's pre-merge fields (not flattened: RON can't read flattened structs).
     #[serde(default)]
     document: Option<DocumentId>,
@@ -351,6 +369,7 @@ impl From<DerivedRepr> for DerivedFeature {
                 b
             }),
             configuration: r.configuration,
+            merge: r.merge,
         };
         let is_legacy = r.document.is_some()
             || r.element.is_some()
@@ -399,6 +418,7 @@ impl Default for DerivedFeature {
             legacy_names: false,
             board: None,
             configuration: None,
+            merge: None,
         }
     }
 }
@@ -414,6 +434,9 @@ impl DerivedFeature {
         }
         if self.placement == DerivedPlacement::BaseConnector(None) {
             return Some("Select the base mate connector");
+        }
+        if self.merge.as_ref().is_some_and(|m| m.targets.is_empty()) {
+            return Some("Select the parts to merge it with");
         }
         None
     }
