@@ -9,6 +9,10 @@
 //!   there stay joined.
 //! - The selection has arrows along X, Y and Z: dragging one moves it along that axis, and a
 //!   distance typed then (or after a click on the arrow) is the move exactly.
+//!   Several points also have a quarter ring for each axis (dragged, it turns them about it)
+//!   and a square past each arrow's tip (it scales them along it).
+//! - A box dragged from empty space selects the points in it; a point drawn onto a path or a
+//!   line joins it there.
 //! - *G*, *R* and *S* move, turn and scale the selection as Blender does: the pointer sets how
 //!   far, X, Y or Z keeps it to an axis, a number typed is exact, a click or Enter keeps it and
 //!   Escape undoes it.
@@ -49,6 +53,9 @@ impl Plugin for Sketch3dModePlugin {
 
 /// How near the pointer a point or an arrow is taken (logical px).
 const NEAR: f32 = 9.0;
+/// Where the turning rings and the scaling squares are, in arrow lengths from the centre.
+const RING: f32 = 0.7;
+const SQUARE: f32 = 1.25;
 /// The arrows' length on screen (logical px).
 const ARROW: f32 = 64.0;
 
@@ -381,6 +388,7 @@ impl Op {
                 let angle = |p: Vec2| (-(p.y - on_screen.y)).atan2(p.x - on_screen.x);
                 let turn = match self.typed() {
                     Some(d) => (d as f32).to_radians(),
+                    None if !self.follows => (self.value as f32).to_radians(),
                     None => {
                         // (Seen from behind, an axis turns the other way.)
                         (angle(at) - angle(self.start)) * about.dot(view.back()).signum()
@@ -393,6 +401,7 @@ impl Op {
             OpKind::Scale => {
                 let factor = match self.typed() {
                     Some(f) => f as f32,
+                    None if !self.follows => self.value as f32,
                     None => {
                         let from = (self.start - on_screen).length().max(1.0);
                         (at - on_screen).length() / from
@@ -463,28 +472,55 @@ fn begin_op(
     });
 }
 
-/// The arrow of the selection under `at`, if any.
-fn arrow_at(mode: &Mode, view: &ViewState, at: Vec2) -> Option<usize> {
+/// The quarter ring that turns the selection about axis `i`: its points, between the other
+/// two arrows.
+fn ring(c: Vec3, i: usize, len: f32) -> [Vec3; 9] {
+    let (u, w) = (axis((i + 1) % 3), axis((i + 2) % 3));
+    std::array::from_fn(|k| {
+        let a = k as f32 / 8.0 * std::f32::consts::FRAC_PI_2;
+        c + (u * a.cos() + w * a.sin()) * len * RING
+    })
+}
+
+/// The handle of the selection under `at`: an arrow (move along its axis), with several points
+/// selected also a quarter ring (turn about its axis) or the square past an arrow's tip (scale
+/// along its axis).
+fn handle_at(mode: &Mode, view: &ViewState, at: Vec2) -> Option<(OpKind, usize)> {
     if mode.selected.is_empty() {
         return None;
     }
     let c = centre(&mode.selected);
     let from = view.project(c);
     let len = ARROW * view.scale / view.magnification(c);
-    (0..3)
-        .map(|i| {
-            let to = view.project(c + axis(i) * len);
-            let ab = to - from;
-            let t = if ab.length_squared() > 1.0 {
-                ((at - from).dot(ab) / ab.length_squared()).clamp(0.25, 1.0)
-            } else {
-                1.0
-            };
-            ((from + ab * t).distance(at), i)
-        })
-        .filter(|(d, _)| *d <= NEAR)
+    let to_segment = |a: Vec2, b: Vec2, least: f32| {
+        let ab = b - a;
+        let t = if ab.length_squared() > 1.0 {
+            ((at - a).dot(ab) / ab.length_squared()).clamp(least, 1.0)
+        } else {
+            1.0
+        };
+        (a + ab * t).distance(at)
+    };
+    let mut found: Vec<(f32, OpKind, usize)> = Vec::new();
+    for i in 0..3 {
+        let tip = view.project(c + axis(i) * len);
+        found.push((to_segment(from, tip, 0.25), OpKind::Move, i));
+        if mode.selected.len() >= 2 {
+            let square = view.project(c + axis(i) * len * SQUARE);
+            // (A little nearer than it is, so the square wins over its arrow's tip.)
+            found.push((square.distance(at) - 3.0, OpKind::Scale, i));
+            let d = ring(c, i, len)
+                .windows(2)
+                .map(|w| to_segment(view.project(w[0]), view.project(w[1]), 0.0))
+                .fold(f32::MAX, f32::min);
+            found.push((d, OpKind::Rotate, i));
+        }
+    }
+    found
+        .into_iter()
+        .filter(|(d, ..)| *d <= NEAR)
         .min_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, i)| i)
+        .map(|(_, kind, i)| (kind, i))
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -659,8 +695,8 @@ fn input(
                 }
                 match mode.tool {
                     Tool::Select => {
-                        if let Some(a) = arrow_at(mode, view, at) {
-                            begin_op(mode, OpKind::Move, &x, at, mark, Some(a));
+                        if let Some((kind, a)) = handle_at(mode, view, at) {
+                            begin_op(mode, kind, &x, at, mark, Some(a));
                         } else if let Some(p) = point_at(&x, view, at) {
                             let had = mode.selected.iter().position(|s| near(s, &p));
                             match (had, shift) {
@@ -1060,6 +1096,19 @@ fn draw(
             continue;
         }
         let (dir, tip) = (axis(i), c + axis(i) * len);
+        let kind = mode.op.as_ref().map(|op| op.kind);
+        if mode.selected.len() >= 2 || mode.op.is_some() {
+            // Several points can be turned and scaled: a quarter ring and a square for each axis.
+            if kind.is_none_or(|k| k == OpKind::Rotate) {
+                thin.linestrip(ring(c, i, len), color);
+            }
+            if kind.is_none_or(|k| k == OpKind::Scale) {
+                square(&mut top, c + dir * len * SQUARE, 3.0, color);
+            }
+        }
+        if kind.is_some_and(|k| k != OpKind::Move) {
+            continue;
+        }
         top.line(c + dir * len * 0.2, tip, color);
         // The head, flat to the screen.
         let side = dir.cross(view.back()).normalize_or_zero() * len * 0.07;

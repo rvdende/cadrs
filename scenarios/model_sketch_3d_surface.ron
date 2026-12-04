@@ -1,6 +1,7 @@
 // A loop of curves drawn in a 3D sketch is filled with a surface: four lines round a 40 × 30
 // rectangle on the Top plane make a surface part of 1200 mm². A rib drawn between two sides
-// lands on them and splits the panel in two; a dragged box selects the points; the surface
+// lands on them and splits the panel in two; a dragged box selects the points, which the
+// gizmo's square scales and its ring turns; the surface
 // follows a corner lifted 20 mm.
 Scenario(
     start: Some("document"),
@@ -33,11 +34,24 @@ Scenario(
         // A box dragged over the sketch selects its six points.
         Drag(xyz(-5, -5, 0), xyz(45, 35, 0)),
         ExpectValue("sketch3d selected", 6),
+        // The square past the X arrow's tip (64 px arrows at 3.95 px/mm: 20.25 mm from the
+        // selection's centre at 20, 15), dragged twice as far out: twice as long in X.
+        Drag(xyz(40.25, 15, 0), xyz(60.5, 15, 0)),
+        Key("Enter"),
+        ExpectNear("area", 2400, 3),
+        // The quarter ring about Z, dragged a quarter turn: the rib's end goes from 20, 30 to
+        // 5, 15.
+        Drag(xyz(28, 23, 0), xyz(12, 23, 0)),
+        Key("Enter"),
+        ExpectNear("sketch3d x", 5, 0.5),
+        ExpectNear("sketch3d y", 15, 0.5),
+        ExpectNear("area", 2400, 3),
+        Screenshot("00b-scaled-and-turned"),
         Key("Escape"),
         ExpectValue("sketch3d selected", 0),
         Key("Numpad0"),
         Wait(25),
-        Click(xyz(40, 30, 0)),
+        Click(xyz(5, 55, 0)),
         Key("G"),
         Key("Z"),
         Key("2"),
