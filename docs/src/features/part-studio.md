@@ -257,10 +257,15 @@ and **Lower**), **Limits**, **Min**, **Max** or **Basic**, with a **Precision**.
 ## Thread
 
 Thread cuts a modelled screw thread into a cylinder (an external thread on a shaft) or into a
-hole's wall (an internal thread).
+hole's wall (an internal thread), or adds one onto it.
 
 - **Cylinder or hole edge**: the circular edge at the end the thread starts from. The size is
   fitted to the cylinder you pick.
+- **Method**: **Cut** cuts the thread's groove into the cylinder: model a shaft at the thread's
+  major diameter and a hole at its tap drill. **Add** adds the thread's ridge onto it: model a
+  shaft at the thread's minor diameter and a hole at its major, and the ridge grows out to the
+  major diameter (or in to the minor) over the thread's length, within the cylinder. Changing
+  the method fits the size to the cylinder again.
 - **Standard** (**ISO** or **ANSI**), **Size** and **Pitch**. **Custom**, at the end of the
   sizes, takes a **Major diameter** and a **Pitch** you type.
 - **Blind** (a **Length** from the edge) or **Up to end** (the whole cylinder, running out past

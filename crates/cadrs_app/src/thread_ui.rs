@@ -4,6 +4,8 @@
 //! - *Cylinder or hole edge*: the circular edge the thread starts from, or the cylinder's face
 //!   (its edge at the open end, #377). Picking one fits the
 //!   size to it (an external thread's major diameter, an internal thread's tap drill).
+//! - **Method** (#377): **Cut** into the cylinder, or **Add** onto it (a shaft modelled at the
+//!   minor diameter, a hole at the major); the size is fitted to the cylinder either way.
 //! - **Standard** ISO (metric) or ANSI (inch); **Size**; **Pitch** (coarse and fine, as the hole
 //!   dialog lists them). The Size's last entry, **Custom**, takes a *Major diameter* and a
 //!   *Pitch* typed in (mm), as a cylinder no size fits gets.
@@ -19,7 +21,7 @@
 use bevy::prelude::*;
 use cadrs_core::document::EdgeRef;
 use cadrs_core::hole::{HoleSpec, HoleStandard};
-use cadrs_core::thread::{Cylinder, ThreadEnd, ThreadFeature};
+use cadrs_core::thread::{Cylinder, ThreadEnd, ThreadFeature, ThreadMethod};
 use cadrs_core::{Feature, FeatureKind};
 use cadrs_ui::OptionRow;
 use cadrs_ui::i18n::{tr, tr_with};
@@ -251,6 +253,26 @@ pub(crate) fn body(
             items_of(Role::ThreadEdge),
             field == AppliedField::ThreadEdge,
         );
+        let methods = opts(
+            &ThreadMethod::ALL,
+            |m| {
+                tr(match m {
+                    ThreadMethod::Cut => "model-thread-cut",
+                    ThreadMethod::Add => "model-thread-add",
+                })
+            },
+            |_| true,
+        );
+        select_row(
+            b,
+            t,
+            "thread-method",
+            &tr("model-thread-method"),
+            Role::ThreadMethod,
+            &methods,
+            index_of(&ThreadMethod::ALL, &x.method),
+            None,
+        );
         let standards = [("ISO".to_string(), true), ("ANSI".to_string(), true)];
         select_row(
             b,
@@ -425,6 +447,29 @@ fn all_threads(b: &mut ChildSpawner, t: &Theme) {
     });
 }
 
+/// The Method select (#377): the thread cut into its cylinder or added onto it, its size fitted
+/// to the cylinder again (a shaft is an added thread's minor diameter, a cut one's major).
+pub(crate) fn set_method(world: &mut World, i: usize) {
+    let Some(f) = crate::applied::current(world) else {
+        return;
+    };
+    let FeatureKind::Thread(mut x) = f.kind.clone() else {
+        return;
+    };
+    x.method = ThreadMethod::ALL[i.min(ThreadMethod::ALL.len() - 1)];
+    if let Some(c) = x
+        .edge
+        .and_then(|e| cylinder_of(world, Pick::Edge(e.part, e.edge)))
+        .map(|(_, c)| c)
+    {
+        x.fit_size(2.0 * c.radius, c.external);
+    }
+    let k = FeatureKind::Thread(x);
+    if k != f.kind {
+        crate::applied::set(world, k, "Method");
+    }
+}
+
 /// The *All threads* buttons: every Thread of the studio being edited cosmetic or modelled.
 pub(crate) fn set_all(world: &mut World, cosmetic: bool) {
     let Some(element) = world.get_resource::<AppliedSession>().map(|s| s.element) else {
@@ -469,6 +514,7 @@ pub(crate) fn select_index(kind: &FeatureKind, role: Role) -> Option<usize> {
         return crate::frame_ui::select_index(kind, role);
     };
     Some(match role {
+        Role::ThreadMethod => index_of(&ThreadMethod::ALL, &x.method),
         Role::ThreadStandard => usize::from(x.standard == HoleStandard::Ansi),
         Role::ThreadSize => size_index(x),
         Role::ThreadPitch => pitch_index(x),

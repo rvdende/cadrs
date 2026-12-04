@@ -301,6 +301,7 @@ pub(crate) enum Role {
     FillContinuity,
     // The Thread (`crate::thread_ui`).
     ThreadEdge,
+    ThreadMethod,
     ThreadStandard,
     ThreadSize,
     ThreadPitch,
@@ -2163,6 +2164,11 @@ fn on_select(ev: On<SelectChange>, q: Query<&Role>, mut commands: Commands) {
     let Ok(role) = q.get(ev.entity).copied() else {
         return;
     };
+    // #377: the Thread's Method refits its size to the cylinder.
+    if role == Role::ThreadMethod {
+        commands.queue(move |world: &mut World| crate::thread_ui::set_method(world, i));
+        return;
+    }
     // P3I.4: Flange, Hem and Make joint.
     if crate::sheetmetal_features_ui::owns(role) {
         commands.queue(move |world: &mut World| {
@@ -2251,6 +2257,7 @@ fn on_select(ev: On<SelectChange>, q: Query<&Role>, mut commands: Commands) {
         Role::HelixPathType => "Input type",
         Role::HelixHandedness => "Direction",
         Role::FillContinuity => "Continuity",
+        Role::ThreadMethod => "Method",
         Role::ThreadStandard => "Standard",
         Role::ThreadSize => "Size",
         Role::ThreadPitch => "Pitch",
