@@ -247,8 +247,15 @@ fn place(
     }
     let n = work_normal(view);
     let hit = on_plane(view, at, through.map_or(Vec3::ZERO, v), n)?;
-    // (A step no finer than two pixels: the point stays under the pointer.)
-    let step = 10f64.powf((view.scale as f64 * 2.0).log10().floor());
+    // The smallest of 1, 2 and 5 mm times a power of ten that four pixels fit in: a pointer a
+    // pixel off still lands on the round number.
+    let least = (view.scale as f64 * 4.0).max(1e-9);
+    let decade = 10f64.powf(least.log10().floor());
+    let step = [1.0, 2.0, 5.0, 10.0]
+        .into_iter()
+        .map(|m| m * decade)
+        .find(|s| *s >= least)
+        .unwrap_or(decade * 10.0);
     let mut p = [hit.x as f64, hit.y as f64, hit.z as f64];
     for (i, c) in p.iter_mut().enumerate() {
         if n[i].abs() > 0.5 {

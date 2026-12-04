@@ -24,7 +24,11 @@ pub fn initial(
     (kind == AppliedKind::Sketch3d).then(|| {
         (
             "3D sketch",
-            FeatureKind::Sketch3d(Sketch3dFeature::default()),
+            // (Drawn in the view, its loops are filled.)
+            FeatureKind::Sketch3d(Sketch3dFeature {
+                surfaces: true,
+                ..Default::default()
+            }),
             AppliedField::Sketch3dPoints,
         )
     })

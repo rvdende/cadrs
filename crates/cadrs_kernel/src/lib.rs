@@ -1445,6 +1445,9 @@ pub trait Kernel {
     /// A surface filling a closed chain of curves (Onshape's Fill).
     fn fill(&mut self, spec: &FillSpec) -> Result<OpResult>;
 
+    /// The patches of a net of curves, sewn into one sheet ([`CurvePatchesSpec`]).
+    fn curve_patches(&mut self, spec: &CurvePatchesSpec) -> Result<OpResult>;
+
     /// Sews surface bodies that meet along their edges into one solid, if they close it.
     fn sew_solid(&mut self, bodies: &[BodyId], tol: f64) -> Result<OpResult>;
     /// The faces a STEP file holds (loose: each its own surface with its own edges, as surface

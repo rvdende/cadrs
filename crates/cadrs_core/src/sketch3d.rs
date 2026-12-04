@@ -269,6 +269,9 @@ pub struct Sketch3dFeature {
     /// The surfaces filled between the curves.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub panels: Vec<Sketch3dPanel>,
+    /// Every loop of three or four curves is filled with a surface ([`Self::patches`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub surfaces: bool,
 }
 
 /// A surface of a 3D sketch: the patch its `sides` bound (indices into the sketch's curves, two
@@ -525,6 +528,184 @@ impl Sketch3dFeature {
             self.panels.push(Sketch3dPanel { sides });
         }
         Ok(())
+    }
+}
+
+/// A B-spline run the other way.
+fn reversed(b: &Bspline3) -> Bspline3 {
+    let (lo, hi) = (b.knots[0], b.knots[b.knots.len() - 1]);
+    Bspline3 {
+        degree: b.degree,
+        knots: b.knots.iter().rev().map(|k| lo + hi - k).collect(),
+        poles: b.poles.iter().rev().copied().collect(),
+        weights: b.weights.iter().rev().copied().collect(),
+    }
+}
+
+/// Stretches of the net end to end: each, and whether it is run backwards.
+type Walk = Vec<(usize, bool)>;
+
+/// A stretch of a curve between two points where curves join.
+struct Stretch {
+    /// The joins at its ends (indices into the net's nodes).
+    ends: (usize, usize),
+    pieces: Vec<Bspline3>,
+}
+
+impl Sketch3dFeature {
+    /// The sketch's curves as a net: each curve from end to end, a path cut at the anchors
+    /// where another curve joins it.
+    fn net(&self) -> Vec<Stretch> {
+        // Every place a curve can join another: its ends, and a path's anchors.
+        let stations: Vec<Vec<[f64; 3]>> = self
+            .curves
+            .iter()
+            .map(|c| match c {
+                Sketch3dCurve::Path { anchors, .. } => anchors.iter().map(|a| a.at).collect(),
+                c => c.ends().map_or_else(Vec::new, |(a, b)| vec![a, b]),
+            })
+            .collect();
+        let mut nodes: Vec<[f64; 3]> = Vec::new();
+        let mut node = |p: &[f64; 3]| -> usize {
+            nodes
+                .iter()
+                .position(|n| dist(n, p) <= WELD)
+                .unwrap_or_else(|| {
+                    nodes.push(*p);
+                    nodes.len() - 1
+                })
+        };
+        let shared = |c: usize, p: &[f64; 3]| {
+            stations
+                .iter()
+                .enumerate()
+                .any(|(o, s)| o != c && s.iter().any(|q| dist(q, p) <= WELD))
+        };
+        let mut out = Vec::new();
+        for (c, curve) in self.curves.iter().enumerate() {
+            let pieces = curve.pieces();
+            match curve {
+                Sketch3dCurve::Path { anchors, closed } => {
+                    let n = anchors.len();
+                    if pieces.is_empty() {
+                        continue;
+                    }
+                    // The anchors the path is cut at: its ends, and where others join it.
+                    let cut: Vec<usize> = (0..n)
+                        .filter(|&i| {
+                            (!closed && (i == 0 || i + 1 == n)) || shared(c, &anchors[i].at)
+                        })
+                        .collect();
+                    let spans = pieces.len();
+                    let stretch = |from: usize, to: usize| -> Vec<Bspline3> {
+                        let count = (to + spans - from - 1) % spans + 1;
+                        (0..count)
+                            .map(|k| pieces[(from + k) % spans].clone())
+                            .collect()
+                    };
+                    let mut pairs: Vec<(usize, usize)> =
+                        cut.windows(2).map(|w| (w[0], w[1])).collect();
+                    if *closed && cut.len() >= 2 {
+                        pairs.push((cut[cut.len() - 1], cut[0]));
+                    }
+                    for (from, to) in pairs {
+                        out.push(Stretch {
+                            ends: (node(&anchors[from].at), node(&anchors[to].at)),
+                            pieces: stretch(from, to),
+                        });
+                    }
+                }
+                curve => {
+                    if let Some((a, b)) = curve.ends()
+                        && !pieces.is_empty()
+                    {
+                        out.push(Stretch {
+                            ends: (node(&a), node(&b)),
+                            pieces,
+                        });
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The loops of three or four stretches of the net, each a patch's sides in order round
+    /// it (a side's pieces end to end, run the way the loop goes). A loop of four with a curve
+    /// across it is its two triangles instead.
+    pub fn patches(&self) -> Vec<Vec<Vec<Bspline3>>> {
+        let net = self.net();
+        let joined = |a: usize, b: usize| net.iter().any(|s| s.ends == (a, b) || s.ends == (b, a));
+        // Each stretch from a node: (the stretch, run backwards, the node it reaches).
+        let from = |n: usize| -> Vec<(usize, bool, usize)> {
+            net.iter()
+                .enumerate()
+                .filter(|(_, s)| s.ends.0 != s.ends.1)
+                .filter_map(|(i, s)| {
+                    if s.ends.0 == n {
+                        Some((i, false, s.ends.1))
+                    } else if s.ends.1 == n {
+                        Some((i, true, s.ends.0))
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        };
+        let mut found: Vec<Vec<(usize, bool)>> = Vec::new();
+        let mut seen: Vec<Vec<usize>> = Vec::new();
+        let nodes = net
+            .iter()
+            .flat_map(|s| [s.ends.0, s.ends.1])
+            .max()
+            .map_or(0, |m| m + 1);
+        for start in 0..nodes {
+            // Walks of three and four stretches that come back, through other nodes.
+            let mut stack: Vec<(Walk, Vec<usize>)> = vec![(Vec::new(), vec![start])];
+            while let Some((walk, visited)) = stack.pop() {
+                let at = visited[visited.len() - 1];
+                for (edge, back, to) in from(at) {
+                    if walk.iter().any(|(e, _)| *e == edge) {
+                        continue;
+                    }
+                    let mut next = walk.clone();
+                    next.push((edge, back));
+                    if to == start {
+                        if next.len() < 3 {
+                            continue;
+                        }
+                        let mut key: Vec<usize> = next.iter().map(|(e, _)| *e).collect();
+                        key.sort_unstable();
+                        let crossed = next.len() == 4
+                            && (joined(visited[0], visited[2]) || joined(visited[1], visited[3]));
+                        if !crossed && !seen.contains(&key) {
+                            seen.push(key);
+                            found.push(next);
+                        }
+                    } else if next.len() < 4 && !visited.contains(&to) {
+                        let mut v = visited.clone();
+                        v.push(to);
+                        stack.push((next, v));
+                    }
+                }
+            }
+        }
+        found
+            .into_iter()
+            .map(|sides| {
+                sides
+                    .into_iter()
+                    .map(|(edge, back)| {
+                        let pieces = &net[edge].pieces;
+                        if back {
+                            pieces.iter().rev().map(reversed).collect()
+                        } else {
+                            pieces.clone()
+                        }
+                    })
+                    .collect()
+            })
+            .collect()
     }
 }
 
@@ -1095,6 +1276,52 @@ mod tests {
             unreachable!()
         };
         assert_eq!(anchors[1].after, [0.0; 3]);
+    }
+
+    #[test]
+    fn loops_of_the_net_are_patches() {
+        let line = |start, end| Sketch3dCurve::Line { start, end };
+        let (a, b, c, d) = (
+            [0.0, 0.0, 0.0],
+            [10.0, 0.0, 0.0],
+            [10.0, 10.0, 2.0],
+            [0.0, 10.0, 2.0],
+        );
+        let mut s = Sketch3dFeature {
+            curves: vec![line(a, b), line(c, b), line(c, d), line(d, a)],
+            ..Default::default()
+        };
+        // One loop of four: each side starts where the one before ends.
+        let patches = s.patches();
+        assert_eq!(patches.len(), 1);
+        let sides = &patches[0];
+        assert_eq!(sides.len(), 4);
+        for i in 0..4 {
+            let end = sides[i].last().unwrap().poles.last().unwrap();
+            let start = sides[(i + 1) % 4][0].poles[0];
+            assert!((end - start).norm() < 1e-12);
+        }
+        // A curve across it: two triangles, not the four-sided loop.
+        s.curves.push(line(a, c));
+        let patches = s.patches();
+        assert_eq!(patches.len(), 2);
+        assert!(patches.iter().all(|p| p.len() == 3));
+        // A path along two sides is cut at the corner another curve joins.
+        let s = Sketch3dFeature {
+            curves: vec![
+                Sketch3dCurve::Path {
+                    anchors: vec![Anchor::corner(a), Anchor::corner(b), Anchor::corner(c)],
+                    closed: false,
+                },
+                line(c, d),
+                line(d, a),
+                line(b, d),
+            ],
+            ..Default::default()
+        };
+        let patches = s.patches();
+        assert_eq!(patches.len(), 2);
+        assert!(patches.iter().all(|p| p.len() == 3));
     }
 
     #[test]

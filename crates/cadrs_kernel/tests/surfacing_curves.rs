@@ -222,3 +222,92 @@ fn a_face_split_along_a_line_across_it_keeps_its_area() {
         "{areas:?}"
     );
 }
+
+/// A polynomial B-spline of one span through `poles`.
+fn span(poles: &[[f64; 3]]) -> Bspline3 {
+    let d = poles.len() - 1;
+    Bspline3 {
+        degree: d,
+        knots: [vec![0.0; d + 1], vec![1.0; d + 1]].concat(),
+        poles: poles.iter().map(|p| Point3::from(*p)).collect(),
+        weights: Vec::new(),
+    }
+}
+
+fn patches(sides: Vec<Vec<Vec<Bspline3>>>) -> CurvePatchesSpec {
+    CurvePatchesSpec {
+        patches: sides,
+        tolerance: 1e-4,
+        source: 1,
+    }
+}
+
+#[test]
+fn patches_of_a_net_of_curves_are_sewn_along_shared_sides() {
+    // Two 10 × 10 squares side by side, one's far side in two pieces: 200, in one sheet whose
+    // shared side is one edge (4 + 4 - 1 = 7).
+    let mut k = NativeKernel::new();
+    let l = |a, b| vec![span(&[a, b])];
+    let (a, b, c, d) = (
+        [0.0, 0.0, 0.0],
+        [10.0, 0.0, 0.0],
+        [10.0, 10.0, 0.0],
+        [0.0, 10.0, 0.0],
+    );
+    let (e, f) = ([20.0, 0.0, 0.0], [20.0, 10.0, 0.0]);
+    let far = vec![span(&[e, [20.0, 4.0, 0.0]]), span(&[[20.0, 4.0, 0.0], f])];
+    let r = k
+        .curve_patches(&patches(vec![
+            vec![l(a, b), l(b, c), l(c, d), l(d, a)],
+            vec![l(b, e), far, l(f, c), l(c, b)],
+        ]))
+        .unwrap();
+    assert_eq!(r.bodies.len(), 1);
+    let body = r.bodies[0];
+    valid(&k, body);
+    assert_eq!(k.faces(body).unwrap().len(), 2);
+    assert_eq!(k.edges(body).unwrap().len(), 7);
+    assert!((area(&k, body) - 200.0).abs() < 1e-6);
+    let m = k.mass_properties(body).unwrap();
+    assert!((m.surface_area - 200.0).abs() < 1e-6, "{}", m.surface_area);
+}
+
+#[test]
+fn a_patch_runs_through_its_curved_sides() {
+    // Two parabolas (half-width a = 5, height h = 2.5) 10 apart, lines between their ends: the
+    // parabolic cylinder, 10 × (√(a² + 4h²) + a²/2h · asinh(2h/a)).
+    let mut k = NativeKernel::new();
+    let arch = |y: f64| vec![span(&[[0.0, y, 0.0], [5.0, y, 5.0], [10.0, y, 0.0]])];
+    let back = vec![span(&[
+        [10.0, 10.0, 0.0],
+        [5.0, 10.0, 5.0],
+        [0.0, 10.0, 0.0],
+    ])];
+    let r = k
+        .curve_patches(&patches(vec![vec![
+            arch(0.0),
+            vec![span(&[[10.0, 0.0, 0.0], [10.0, 10.0, 0.0]])],
+            back,
+            vec![span(&[[0.0, 10.0, 0.0], [0.0, 0.0, 0.0]])],
+        ]]))
+        .unwrap();
+    let body = r.bodies[0];
+    valid(&k, body);
+    let length = 50f64.sqrt() + 5.0 * 1f64.asinh();
+    assert!((area(&k, body) - 10.0 * length).abs() < 1e-6);
+}
+
+#[test]
+fn three_curves_make_a_patch_with_a_corner_for_a_side() {
+    // The triangle (0, 0) (10, 0) (0, 10): 50.
+    let mut k = NativeKernel::new();
+    let l = |a, b| vec![span(&[a, b])];
+    let (a, b, c) = ([0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0]);
+    let r = k
+        .curve_patches(&patches(vec![vec![l(a, b), l(b, c), l(c, a)]]))
+        .unwrap();
+    valid(&k, r.bodies[0]);
+    assert!((area(&k, r.bodies[0]) - 50.0).abs() < 1e-6);
+    let m = k.mass_properties(r.bodies[0]).unwrap();
+    assert!((m.surface_area - 50.0).abs() < 1e-6, "{}", m.surface_area);
+}

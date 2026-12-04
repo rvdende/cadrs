@@ -2230,6 +2230,19 @@ pub struct FillSpec {
     pub source: u64,
 }
 
+/// The surfaces of a net of curves in space (a 3D sketch's panels): each patch the Coons patch
+/// of its three or four sides, sewn into one sheet where patches share a side.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CurvePatchesSpec {
+    /// Each patch's sides in order round it, each running from the end of the one before; a
+    /// side is one curve or several end to end.
+    pub patches: Vec<Vec<Vec<Bspline3>>>,
+    /// How near sides are one (mm).
+    pub tolerance: f64,
+    /// The caller's id for the new faces: face `i` is patch `i`'s.
+    pub source: u64,
+}
+
 /// What a body is (Onshape's body kinds, Phase 1b): its pieces are all solids, all sheets
 /// (open shells of faces), all wires (chains of free edges) or all points; `Mixed` holds
 /// several kinds (a compound); `Empty` nothing.

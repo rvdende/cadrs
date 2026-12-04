@@ -968,6 +968,15 @@ fn coons(path: &[Seg]) -> Result<Body> {
             }
         }
     };
+    Ok(patch_body(surf, [p00, p10, p11, p01], m == 4))
+}
+
+/// A sheet of one face on `surf` (over the unit square), its edges the surface's boundary
+/// curves between `corners` (at u, v = 0 0, 1 0, 1 1, 0 1); with three sides the u = 0 side is
+/// the point of the first corner.
+fn patch_body(surf: NurbsSurface, corners: [P3; 4], four: bool) -> Body {
+    let [p00, p10, p11, p01] = corners;
+    let m = if four { 4 } else { 3 };
     // Edges: the surface's boundary iso-curves (exact on the patch).
     let iso_u = |at_v1: bool| NurbsCurve {
         degree: surf.du,
@@ -1040,7 +1049,172 @@ fn coons(path: &[Seg]) -> Result<Body> {
         faces: vec![0],
         closed: false,
     });
-    Ok(b)
+    b
+}
+
+/// `a` and `b` over [0, 1] with one degree and one knot vector (the same curves).
+fn compatible(a: &NurbsCurve, b: &NurbsCurve) -> (NurbsCurve, NurbsCurve) {
+    let (mut a, mut b) = (a.reparam(0.0, 1.0), b.reparam(0.0, 1.0));
+    while a.degree < b.degree {
+        a = a.elevated();
+    }
+    while b.degree < a.degree {
+        b = b.elevated();
+    }
+    // Each curve takes the other's inner knots it lacks, as often as the other has them.
+    let inner = |c: &NurbsCurve| -> Vec<f64> {
+        c.knots[c.degree + 1..c.knots.len() - c.degree - 1].to_vec()
+    };
+    let same = |x: f64, y: f64| (x - y).abs() < 1e-9;
+    let give = |from: &NurbsCurve, mut to: NurbsCurve| {
+        let mut done: Vec<f64> = Vec::new();
+        for u in inner(from) {
+            if done.iter().any(|d| same(*d, u)) {
+                continue;
+            }
+            done.push(u);
+            let want = inner(from).iter().filter(|k| same(**k, u)).count();
+            let have: Vec<f64> = inner(&to).into_iter().filter(|k| same(*k, u)).collect();
+            // (At the knot's own value where the curve has it already.)
+            let at = have.first().copied().unwrap_or(u);
+            for _ in have.len()..want {
+                to = to.insert_knot(at);
+            }
+        }
+        to
+    };
+    let a2 = give(&b, a.clone());
+    let b2 = give(&a2, b);
+    (a2, b2)
+}
+
+/// The bilinearly blended Coons patch of four polynomial B-spline curves, exactly: with
+/// opposite sides on one knot vector, the two ruled surfaces and the bilinear patch of the
+/// corners are B-spline surfaces on those knots (the bilinear one by its values at the
+/// Greville abscissae), and so is their sum, pole by pole. `c0(u)` at v = 0, `c1(v)` at u = 1,
+/// `c2(u)` at v = 1 and `c3(v)` at u = 0, each over [0, 1].
+fn coons_of_bsplines(
+    c0: &NurbsCurve,
+    c1: &NurbsCurve,
+    c2: &NurbsCurve,
+    c3: &NurbsCurve,
+) -> NurbsSurface {
+    let (c0, c2) = compatible(c0, c2);
+    let (c1, c3) = compatible(c1, c3);
+    let greville = |c: &NurbsCurve| -> Vec<f64> {
+        (0..c.cps.len())
+            .map(|i| c.knots[i + 1..=i + c.degree].iter().sum::<f64>() / c.degree as f64)
+            .collect()
+    };
+    let (us, vs) = (greville(&c0), greville(&c1));
+    let (nu, nv) = (c0.cps.len(), c1.cps.len());
+    let (p00, p10, p01, p11) = (c0.cps[0], c0.cps[nu - 1], c2.cps[0], c2.cps[nu - 1]);
+    let cps = (0..nu)
+        .map(|i| {
+            let u = us[i];
+            (0..nv)
+                .map(|j| {
+                    let v = vs[j];
+                    c0.cps[i] * (1.0 - v) + c2.cps[i] * v + c3.cps[j] * (1.0 - u) + c1.cps[j] * u
+                        - (p00 * ((1.0 - u) * (1.0 - v))
+                            + p10 * (u * (1.0 - v))
+                            + p01 * ((1.0 - u) * v)
+                            + p11 * (u * v))
+                })
+                .collect()
+        })
+        .collect();
+    NurbsSurface {
+        screw: None,
+        du: c0.degree,
+        dv: c1.degree,
+        ku: c0.knots,
+        kv: c1.knots,
+        cps,
+    }
+}
+
+/// A side as a polynomial B-spline: itself, or (an arc, a circle's piece) the cubic through 33
+/// of its points, the same for every patch it bounds.
+fn polynomial_side(b: &Bspline3) -> Result<NurbsCurve> {
+    let c = NurbsCurve::from_bspline(b)?;
+    if !c.is_rational() {
+        return Ok(c);
+    }
+    let (t0, t1) = c.range();
+    let params: Vec<f64> = (0..=32).map(|i| i as f64 / 32.0).collect();
+    let pts: Vec<P3> = params.iter().map(|f| c.point(t0 + (t1 - t0) * f)).collect();
+    Ok(NurbsCurve::interpolate(&pts, &params, 3, None, None))
+}
+
+/// A side's pieces as one curve: all raised to the highest degree among them and joined.
+fn side_curve(pieces: &[Bspline3]) -> Result<NurbsCurve> {
+    let mut curves: Vec<NurbsCurve> = pieces.iter().map(polynomial_side).collect::<Result<_>>()?;
+    let degree = curves
+        .iter()
+        .map(|c| c.degree)
+        .max()
+        .ok_or_else(|| invalid("A side has no curve"))?;
+    for c in &mut curves {
+        while c.degree < degree {
+            *c = c.elevated();
+        }
+    }
+    let mut whole = curves[0].reparam(0.0, 1.0);
+    for next in &curves[1..] {
+        whole = whole.joined(&next.reparam(0.0, 1.0));
+    }
+    Ok(whole)
+}
+
+/// The patches of a net of curves ([`CurvePatchesSpec`]), sewn along the sides they share.
+pub fn curve_patches(k: &mut NativeKernel, spec: &CurvePatchesSpec) -> Result<OpResult> {
+    let mut all = Body::default();
+    for sides in &spec.patches {
+        if !(3..=4).contains(&sides.len()) {
+            return Err(invalid("A patch takes three or four curves round its edge"));
+        }
+        let c: Vec<NurbsCurve> = sides
+            .iter()
+            .map(|pieces| side_curve(pieces))
+            .collect::<Result<_>>()?;
+        let end = |c: &NurbsCurve, last: bool| {
+            super::nurbs::dehom(&c.cps[if last { c.cps.len() - 1 } else { 0 }])
+        };
+        let (p00, p10) = (end(&c[0], false), end(&c[0], true));
+        let (p11, p01) = (end(&c[2], false), end(&c[2], true));
+        let c2 = c[2].reversed();
+        let c3 = match c.get(3) {
+            Some(side) => side.reversed(),
+            // (The fourth side is the first corner: every pole there.)
+            None => NurbsCurve {
+                degree: 1,
+                knots: vec![0.0, 0.0, 1.0, 1.0],
+                cps: vec![super::nurbs::hom(&p00, 1.0); 2],
+            },
+        };
+        let four = c.len() == 4;
+        let p01 = if four { p01 } else { p00 };
+        let surf = coons_of_bsplines(&c[0], &c[1], &c2, &c3);
+        all.append(&patch_body(surf, [p00, p10, p11, p01], four));
+    }
+    if all.faces.is_empty() {
+        return Err(invalid("No curves close a patch"));
+    }
+    let body = sew_faces(all, spec.tolerance)?;
+    let n = body.faces.len();
+    let t = Tagged {
+        body,
+        tags: (0..n)
+            .map(|i| {
+                vec![Origin::ProfileCurve {
+                    region: spec.source,
+                    curve: i as u64,
+                }]
+            })
+            .collect(),
+    };
+    Ok(t.into_result(k))
 }
 
 /// Glues the faces of the bodies along coincident edges into one closed solid.
