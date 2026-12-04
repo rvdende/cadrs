@@ -7,7 +7,7 @@ Scenario(
     start: Some("document"),
     steps: [
         WaitFor("document-shell"),
-        Key("Shift+1"),
+        Key("Numpad1"),
         Hover(ui("viewport-area")),
         Wait(40),
         ExpectValue("view-azimuth", 0),
@@ -20,7 +20,7 @@ Scenario(
         ExpectNear("view-elevation", 10, 0.01),
         ExpectNear("view-scale", 0.2533784, 0.00001),
         ExpectNear("view-focus-x", 0, 0.0001),
-        Key("Shift+1"),
+        Key("Numpad1"),
         Wait(40),
         ExpectValue("view-azimuth", 0),
         // With Shift they pan: the view goes with the fingers, 40 px of it.

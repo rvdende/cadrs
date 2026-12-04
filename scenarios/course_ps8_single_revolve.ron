@@ -23,7 +23,7 @@ Scenario(
         Click(ui("units-mass-option-2")),
         Click(ui("units-ok")),
         Custom("sketch front centreline 0 0 177.8 0 poly 0 25.4 0 76.2 15.748 76.2 15.748 33.3375 133.223 47.625 133.223 95.25 152.273 95.25 152.273 39.6875 133.223 39.6875 15.748 25.4"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Key("Shift+W"),
         WaitFor("revolve-dialog"),

@@ -28,7 +28,7 @@ Scenario(
         Scroll(world(116.3, 110.4), -7),
         Wait(2),
         Screenshot("06-wheel-zoom-out"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Hover(world(134.9, 9.7)),
         Wait(2),
         Screenshot("07-shift-7-isometric"),

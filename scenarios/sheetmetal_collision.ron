@@ -9,7 +9,7 @@ Scenario(
     steps: [
         WaitFor("document-shell"),
         Custom("sketch top poly 0 0 60 0 60 30 30 30 30 60 0 60"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("Shift+E"),
         WaitFor("extrude-dialog"),
         Click(xyz(15, 15, 0)),

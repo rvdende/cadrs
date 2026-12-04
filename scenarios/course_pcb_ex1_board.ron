@@ -85,7 +85,7 @@ Scenario(
         Key("Ctrl+A"),
         Type("0.062"),
         Key("Enter"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(-12.1, 111.3)),
         Wait(3),

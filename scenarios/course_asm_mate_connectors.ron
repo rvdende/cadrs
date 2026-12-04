@@ -22,7 +22,7 @@ Scenario(
         WaitFor("insert-dialog"),
         Click(ui("insert-part-top-cap")),
         Click(ui("insert-dialog-accept")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Click(ui("mate-fastened")),
         WaitFor("mate-dialog"),

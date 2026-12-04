@@ -2,7 +2,7 @@
 //!
 //! - Orthographic, **Z-up** camera driven by a [`ViewState`] (see [`crate::camera`]): right-drag
 //!   orbits, middle-drag and Ctrl+right-drag pan, the wheel zooms toward the cursor. `N` turns
-//!   the view normal to the selected plane and `Shift+1`…`Shift+7` pick the standard views,
+//!   the view normal to the selected plane and the numpad picks the standard views,
 //!   animated (screenshots skip to the end).
 //! - The default planes Top (XY), Front (XZ) and Right (YZ) as translucent pale-blue squares with
 //!   thin blue outlines and in-plane blue labels at their corners; the origin as a small ringed
@@ -109,7 +109,7 @@ impl Plugin for ViewportPlugin {
                     fit_assembly_when_built,
                     track_viewport_rect,
                     track_dialog_inset,
-                    viewport_pointer,
+                    viewport_pointer.in_set(ViewportPointer),
                     apply_pick_requests.run_if(in_state(crate::sketch::PartStudioMode::Modeling)),
                     view_shortcuts,
                     arrow_keys_held,
@@ -256,7 +256,7 @@ impl ViewAnimation {
     }
 }
 
-/// Seconds a view change (N, Shift+7, view ball) takes.
+/// Seconds a view change (N, Numpad 0, view ball) takes.
 pub const VIEW_ANIMATION_TIME: f32 = 0.35;
 
 /// The current view, one per tab.
@@ -1119,6 +1119,7 @@ pub fn spawn_viewport_overlay(p: &mut ChildSpawnerCommands, theme: &Theme) {
             Pickable::IGNORE,
         ));
     }
+    p.spawn(crate::sketch3d_mode::readout(theme));
     p.spawn((
         Name::new("origin"),
         OriginMarker,
@@ -1348,6 +1349,11 @@ pub(crate) fn part_point(
     let (o, d) = view.ray(at);
     Some(o + d * t)
 }
+
+/// The view's own handling of the pointer (a system before it can take a press with
+/// [`crate::assembly::ViewportGrab`]).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ViewportPointer;
 
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::type_complexity)]
@@ -1949,7 +1955,7 @@ pub fn pick_in(view: &ViewState, offset: Vec2, planes: bool) -> Option<Pick> {
         .map(|(_, k)| Pick::Plane(k))
 }
 
-/// Keyboard view commands (`reference/onshape/shortcuts.md`, 3D view): Shift+1…7 standard
+/// Keyboard view commands (`reference/onshape/shortcuts.md`, 3D view): the numpad's standard
 /// views, N normal to (the sketch plane, a selected plane or a selected sketch's plane), F zoom
 /// to fit (to the selected part of a sketch, if part of one is selected), Z / Shift+Z zoom out /
 /// in, Ctrl+Shift+arrows pan, P shows or hides the default
@@ -1971,16 +1977,18 @@ fn view_shortcuts(
     mut planes: ResMut<PlanesVisible>,
     inset: Res<DialogInset>,
     mut commands: Commands,
-    (cache, asm_parts, eda_shown, eda2d, in_sketch, over_nodes): (
+    (cache, asm_parts, eda_shown, eda2d, in_sketch, over_nodes, sketch_3d): (
         Res<crate::parts::PartCache>,
         Res<crate::assembly::AssemblyParts>,
         Res<crate::eda_area::EdaShown>,
         Res<crate::eda_area::Eda2d>,
         Option<Res<crate::sketch_tools::SketchSelection>>,
         Option<Res<crate::node_view::PointerOverNodes>>,
+        Option<Res<crate::sketch3d_mode::Mode>>,
     ),
 ) {
-    if kind.is_flat() || eda2d.flat() {
+    // (A number typed for a 3D sketch's move is not a view.)
+    if kind.is_flat() || eda2d.flat() || sketch_3d.is_some_and(|m| m.typing()) {
         // No 3D views on a sheet or a render; F and Ctrl+S are handled by `crate::drawing`.
         keys_in.clear();
         return;
@@ -2030,6 +2038,10 @@ fn view_shortcuts(
                 view.animate_to(to);
                 continue;
             }
+            Some(NumpadKey::Isometric) => {
+                commands.queue(isometric_and_fit);
+                continue;
+            }
             Some(NumpadKey::Opposite) => {
                 if view.keep_up {
                     let to = view.target().upright_opposite();
@@ -2051,28 +2063,21 @@ fn view_shortcuts(
         if ctrl {
             continue;
         }
-        let standard = if shift {
-            match k.shortcut_code() {
-                KeyCode::Digit1 => Some(StandardView::Front),
-                KeyCode::Digit2 => Some(StandardView::Back),
-                KeyCode::Digit3 => Some(StandardView::Left),
-                KeyCode::Digit4 => Some(StandardView::Right),
-                KeyCode::Digit5 => Some(StandardView::Top),
-                KeyCode::Digit6 => Some(StandardView::Bottom),
-                KeyCode::Digit7 => Some(StandardView::Isometric),
-                _ => None,
-            }
-        } else {
-            None
+        // Shift+1 to Shift+9 are the toolbar's tabs; the standard views are the numpad's.
+        let digit = match k.shortcut_code() {
+            KeyCode::Digit1 => Some(0),
+            KeyCode::Digit2 => Some(1),
+            KeyCode::Digit3 => Some(2),
+            KeyCode::Digit4 => Some(3),
+            KeyCode::Digit5 => Some(4),
+            KeyCode::Digit6 => Some(5),
+            KeyCode::Digit7 => Some(6),
+            KeyCode::Digit8 => Some(7),
+            KeyCode::Digit9 => Some(8),
+            _ => None,
         };
-        if let Some(s) = standard {
-            if s == StandardView::Isometric {
-                commands.queue(isometric_and_fit);
-            } else {
-                let to = view.target().oriented(s);
-                view.drop_framed_pivot();
-                view.animate_to(to);
-            }
+        if let Some(n) = digit.filter(|_| shift) {
+            commands.queue(move |world: &mut World| cadrs_ui::pick_toolbar_tab(world, n));
             continue;
         }
         match k.shortcut_code() {
@@ -2217,7 +2222,7 @@ pub fn zoom_to_fit(world: &mut World) {
 }
 
 /// Turns the view (`orient` from the current one) and zooms to fit, as the view menu's
-/// isometric, dimetric and trimetric views and Shift+7 do. With nothing built in the tab, the
+/// isometric, dimetric and trimetric views and Numpad 0 do. With nothing built in the tab, the
 /// isometric view frames the default planes ([`fitted_isometric_for`]).
 pub fn orient_and_fit(world: &mut World, orient: impl FnOnce(ViewState) -> ViewState) {
     let kind = *world.resource::<ActiveKind>();
@@ -2361,11 +2366,13 @@ pub enum NumpadKey {
     Opposite,
     /// Perspective or orthographic, whichever the view isn't.
     Perspective,
+    /// The isometric view, zoomed to fit.
+    Isometric,
 }
 
 /// What a numpad key does, as in Blender (the keys themselves, Num Lock on or off): 7 Top, 1
 /// Front, 3 Right, with Ctrl the opposite (Bottom, Back, Left); 9 the other side; 5 perspective
-/// or orthographic. (8, 2, 4 and 6 turn the view as the arrows: [`held_direction`].)
+/// or orthographic; and 0, ours, the isometric view. (8, 2, 4 and 6 turn the view as the arrows: [`held_direction`].)
 pub fn numpad_key(key: KeyCode, ctrl: bool) -> Option<NumpadKey> {
     let (view, opposite) = match key {
         KeyCode::Numpad7 => (StandardView::Top, StandardView::Bottom),
@@ -2373,6 +2380,7 @@ pub fn numpad_key(key: KeyCode, ctrl: bool) -> Option<NumpadKey> {
         KeyCode::Numpad3 => (StandardView::Right, StandardView::Left),
         KeyCode::Numpad9 if !ctrl => return Some(NumpadKey::Opposite),
         KeyCode::Numpad5 if !ctrl => return Some(NumpadKey::Perspective),
+        KeyCode::Numpad0 if !ctrl => return Some(NumpadKey::Isometric),
         _ => return None,
     };
     Some(NumpadKey::View(if ctrl { opposite } else { view }))
@@ -3547,7 +3555,7 @@ pub fn readable_axes(view: &ViewState, u: Vec3, v: Vec3) -> (Vec3, Vec3) {
     (u, v)
 }
 
-/// The Shift+7 view: isometric, centered on the origin and zoomed so the default planes fill
+/// The Numpad 0 view: isometric, centered on the origin and zoomed so the default planes fill
 /// about 72% of the viewport, as Onshape's isometric view does.
 pub fn fitted_isometric(viewport: Vec2) -> ViewState {
     let v = ViewState::standard(StandardView::Isometric);
@@ -3927,10 +3935,14 @@ mod tests {
             numpad_key(KeyCode::Numpad5, false),
             Some(NumpadKey::Perspective)
         );
-        for key in [KeyCode::Numpad9, KeyCode::Numpad5] {
+        assert_eq!(
+            numpad_key(KeyCode::Numpad0, false),
+            Some(NumpadKey::Isometric)
+        );
+        for key in [KeyCode::Numpad9, KeyCode::Numpad5, KeyCode::Numpad0] {
             assert_eq!(numpad_key(key, true), None);
         }
-        for key in [KeyCode::Numpad8, KeyCode::Numpad0, KeyCode::Digit7] {
+        for key in [KeyCode::Numpad8, KeyCode::Digit7] {
             assert_eq!(numpad_key(key, false), None);
         }
         let held = |ks: &[KeyCode]| {

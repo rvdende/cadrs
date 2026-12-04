@@ -84,6 +84,23 @@ pub fn icons() -> Vec<Def> {
         def("dxf-import", Sketch, "Import DXF", dxf_import),
         def("dimension", Sketch, "Dimension", dimension),
         def("diagnostics", Sketch, "Sketch diagnostics", diagnostics),
+        def("line-3d", Sketch, "3D line", line_3d),
+        def("arc-3d", Sketch, "3D arc", arc_3d),
+        def("spline-3d", Sketch, "3D spline", spline_3d),
+        def(
+            "control-curve",
+            Sketch,
+            "Control point curve",
+            control_curve,
+        ),
+        def("move-points", Sketch, "Move", move_points),
+        def("rotate-points", Sketch, "Rotate", rotate_points),
+        def("scale-points", Sketch, "Scale", scale_points),
+        def("insert-point", Sketch, "Insert point", insert_point),
+        def("delete-points", Sketch, "Delete points", delete_points),
+        def("pen-path", Sketch, "Pen curve", pen_path),
+        def("smooth-join", Sketch, "Smooth join", smooth_join),
+        def("corner-join", Sketch, "Corner join", corner_join),
     ]
 }
 
@@ -600,5 +617,162 @@ fn diagnostics() -> Vec<String> {
             r#"stroke-width="2""#
         ),
         dot(v.0, v.1),
+    ]
+}
+
+/// The model's axes, thin in the lower left corner: what is drawn over them is in space.
+fn space() -> Vec<String> {
+    let thin = r#"stroke-width="1" stroke-opacity="0.5""#;
+    let o = (6.0, 17.0);
+    els![
+        seg(o, (6.0, 10.5), thin),
+        seg(o, (11.6, 20.2), thin),
+        seg(o, (1.6, 19.6), thin),
+    ]
+}
+
+fn line_3d() -> Vec<String> {
+    let (a, b) = ((9.5, 13.5), (20.5, 4.5));
+    els![space(), seg(a, b, ""), dots(&[a, b])]
+}
+
+fn arc_3d() -> Vec<String> {
+    let (c, r) = ((21.0, 15.5), 11.0);
+    let (a0, a1) = (188.0, 262.0);
+    els![
+        space(),
+        path(&arc_d(c, r, a0, a1), "", ""),
+        dots(&[on(c, r, a0), on(c, r, a1), on(c, r, 228.0)])
+    ]
+}
+
+fn spline_3d() -> Vec<String> {
+    let ps = [(9.0, 14.0), (12.5, 6.0), (17.0, 11.5), (21.0, 4.0)];
+    els![space(), polyline(&catmull(&ps, 12), ""), dots(&ps)]
+}
+
+fn control_curve() -> Vec<String> {
+    // The control points pull the curve without lying on it: their polygon is dashed.
+    let ps = [(3.5, 19.0), (7.5, 5.0), (16.5, 5.0), (20.5, 19.0)];
+    els![
+        polyline(&ps, CON),
+        polyline(&sample_cubic(ps[0], ps[1], ps[2], ps[3], 20), ""),
+        dots(&ps)
+    ]
+}
+
+fn move_points() -> Vec<String> {
+    let c = (10.0, 14.0);
+    els![
+        arrow(c.0, c.1, 10.0, 3.2, 3.6, 3.6, INK, ""),
+        arrow(c.0, c.1, 20.6, 19.2, 3.6, 3.6, INK, ""),
+        arrow(c.0, c.1, 2.6, 19.4, 3.6, 3.6, INK, ""),
+        dot(c.0, c.1)
+    ]
+}
+
+fn rotate_points() -> Vec<String> {
+    let c = (12.0, 12.0);
+    els![
+        curved_arrow(
+            &arc_points(c.0, c.1, 8.0, 8.0, 150.0, 400.0),
+            3.8,
+            3.8,
+            INK,
+            ""
+        ),
+        dot(c.0, c.1)
+    ]
+}
+
+fn scale_points() -> Vec<String> {
+    els![
+        rect(4.0, 12.0, 8.0, 8.0, 0.0, "none", CON),
+        rect(4.0, 4.0, 16.0, 16.0, 0.0, "none", ""),
+        arrow(9.0, 15.0, 16.6, 7.4, 3.6, 3.6, INK, ""),
+        dot(4.0, 20.0)
+    ]
+}
+
+fn insert_point() -> Vec<String> {
+    let ps = [(3.5, 16.0), (9.0, 19.5), (15.0, 13.5), (20.5, 15.5)];
+    let curve = catmull(&ps, 12);
+    let at = curve[curve.len() / 2];
+    els![
+        polyline(&curve, ""),
+        dot(at.0, at.1),
+        line(16.5, 3.5, 16.5, 9.5, ACC),
+        line(13.5, 6.5, 19.5, 6.5, ACC)
+    ]
+}
+
+fn delete_points() -> Vec<String> {
+    let ps = [(3.5, 16.0), (9.0, 19.5), (15.0, 13.5), (20.5, 15.5)];
+    let curve = catmull(&ps, 12);
+    let at = curve[curve.len() / 2];
+    els![
+        polyline(&curve, ""),
+        dot(at.0, at.1),
+        line(14.0, 4.0, 19.0, 9.0, ACC),
+        line(19.0, 4.0, 14.0, 9.0, ACC)
+    ]
+}
+
+fn pen_path() -> Vec<String> {
+    // A span into an anchor and out again, with the anchor's two handles: what a drag sets.
+    let (a, m, b) = ((3.5, 18.5), (12.0, 9.0), (20.5, 18.5));
+    let (h0, h1) = ((5.5, 5.5), (18.5, 12.5));
+    els![
+        polyline(&sample_cubic(a, (4.0, 13.0), (8.5, 7.2), m, 14), ""),
+        polyline(&sample_cubic(m, (15.5, 10.8), (19.5, 14.0), b, 14), ""),
+        seg(h0, h1, r##"stroke-width="1" stroke="#2563eb""##),
+        circle(
+            h0.0,
+            h0.1,
+            1.2,
+            TOP,
+            r##"stroke="#2563eb" stroke-width="1""##
+        ),
+        circle(
+            h1.0,
+            h1.1,
+            1.2,
+            TOP,
+            r##"stroke="#2563eb" stroke-width="1""##
+        ),
+        dots(&[a, m, b])
+    ]
+}
+
+fn smooth_join() -> Vec<String> {
+    // Two curves through their shared point in one direction (the dashed tangent).
+    let m = (12.0, 11.0);
+    els![
+        line(4.0, 11.0, 20.0, 11.0, CON),
+        polyline(
+            &sample_cubic((3.5, 19.5), (4.5, 13.5), (8.0, 11.0), m, 14),
+            ""
+        ),
+        polyline(
+            &sample_cubic(m, (16.0, 11.0), (19.5, 8.5), (20.5, 3.5), 14),
+            ""
+        ),
+        dot(m.0, m.1)
+    ]
+}
+
+fn corner_join() -> Vec<String> {
+    // Two curves that meet at an angle: a crease.
+    let m = (12.0, 7.0);
+    els![
+        polyline(
+            &sample_cubic((3.5, 19.5), (5.0, 14.0), (8.5, 9.5), m, 14),
+            ""
+        ),
+        polyline(
+            &sample_cubic(m, (15.5, 9.5), (19.0, 14.0), (20.5, 19.5), 14),
+            ""
+        ),
+        dot(m.0, m.1)
     ]
 }

@@ -24,7 +24,7 @@ Scenario(
     steps: [
         WaitFor("document-shell"),
         Custom("with-hole"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(148, -18)),
         Wait(3),

@@ -76,7 +76,7 @@ Scenario(
         Key("Ctrl+A"),
         Type("#depth"),
         Click(ui("extrude-dialog-title")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(132.9, -33.2)),
         Wait(3),

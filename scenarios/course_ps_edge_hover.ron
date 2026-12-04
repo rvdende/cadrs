@@ -20,7 +20,7 @@ Scenario(
         Custom("control-arm"),
         // The readout is off by default since P3.3 (Onshape has none); it shows the names here.
         Custom("selection-readout"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(126.4, 17.7)),
         Wait(3),

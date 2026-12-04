@@ -56,7 +56,7 @@ Scenario(
         Key("Ctrl+A"),
         Type("10"),
         Key("Enter"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Hover(world(134.4, -9.4)),
         Wait(3),
         Screenshot("05-extruded-smooth-side"),

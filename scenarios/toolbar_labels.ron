@@ -9,6 +9,8 @@
 // 04 Its Create menu lists Thicken's Fill, Enclose and Helix in Thicken's place; Helix picked
 //    there opens the Helix dialog.
 // 05 The Weldments tab: Frame, Frame trim and Cut list.
+// 05a Shift+2 picks the second tab; Surface renamed "Body panels" by a right click; Weldments
+//    dragged before Model.
 // 05b-e The + after the tabs: a tab of one's own, a tab hidden and shown, tabs deleted, and
 //    the toolbar reset.
 // 06 Buttons only again: no tabs, every tool is back, as an icon.
@@ -54,6 +56,26 @@ Scenario(
         Click(ui("toolbar-tabs-weldments")),
         Wait(5),
         Screenshot("05-weldments"),
+        // Shift+2 is the second tab, Surface, and the view stays as it is.
+        Key("Shift+1"),
+        WaitFor("extrude"),
+        Key("Shift+2"),
+        WaitFor("sweep"),
+        // A right click renames a tab in place.
+        RightClick(ui("toolbar-tabs-surface")),
+        WaitFor("toolbar-tab-rename"),
+        Click(ui("toolbar-tab-rename")),
+        WaitFor("toolbar-tab-name-field"),
+        Type("Body panels"),
+        Key("Enter"),
+        Wait(5),
+        ExpectText("toolbar-tabs-surface", "Body panels"),
+        // A tab dragged past another lands there: Weldments before Model is then Shift+1.
+        Drag(ui("toolbar-tabs-weldments"), ui_at("toolbar-tabs-model", 0.2, 0.5)),
+        Wait(5),
+        Screenshot("05a-renamed-and-moved"),
+        Key("Shift+1"),
+        WaitFor("frame"),
         // The + after the tabs: a tab of one's own, shown at once.
         Hover(ui("toolbar-tabs-add")),
         WaitFor("toolbar-tabs-create"),

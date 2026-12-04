@@ -30,7 +30,7 @@ Scenario(
         RightClick(ui("instance-row-2")),
         WaitFor("asm-fix"),
         Click(ui("asm-fix")),
-        Key("Shift+5"),
+        Key("Numpad7"),
         Key("F"),
         Hover(world(34.7, -13.4)),
         Wait(2),
@@ -113,7 +113,7 @@ Scenario(
         Wait(2),
         Screenshot("11-accepted-edits-on-the-mate"),
         // The plate slides along the slot's (realigned) X.
-        Key("Shift+5"),
+        Key("Numpad7"),
         Key("F"),
         Press(xyz(-20, 15, 18)),
         Hover(xyz(-20, 12, 18)),

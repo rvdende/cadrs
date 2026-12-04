@@ -12,7 +12,7 @@ Scenario(
         Custom("control-arm"),
         // The readout is off by default since P3.3 (Onshape has none); it shows the names here.
         Custom("selection-readout"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Click(xyz(-2, -26, 40)),
         Hover(world(126.4, 17.7)),
@@ -24,7 +24,7 @@ Scenario(
         Wait(3),
         Screenshot("02-sketch-plane-face-of-extrude-1"),
         Click(ui("sketch-dialog-cancel")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Click(world(-9, 119)),
         // The left web's top face (Extrude 2, 25 mm).
         Click(xyz(-60, 0, 25)),
@@ -34,7 +34,7 @@ Scenario(
         Wait(3),
         Screenshot("03-sketch-plane-face-of-extrude-2"),
         Click(ui("sketch-dialog-cancel")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Click(world(-9, 119)),
         // Rename Extrude 2.
         RightClick(ui("feature-extrude-2")),

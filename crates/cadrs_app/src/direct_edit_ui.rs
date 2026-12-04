@@ -200,7 +200,7 @@ pub(crate) fn number_text(kind: &FeatureKind, role: Role) -> Option<String> {
 
 /// The distance: either sign (negative moves the faces inward).
 pub(crate) fn is_signed(role: Role) -> bool {
-    role == Role::DirectEditDistance || crate::sketch3d_ui::is_signed(role)
+    role == Role::DirectEditDistance
 }
 
 pub(crate) fn number_label(role: Role) -> Option<&'static str> {

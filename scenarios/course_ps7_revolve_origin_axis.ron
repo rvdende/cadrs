@@ -14,7 +14,7 @@ Scenario(
         WaitFor("document-shell"),
         Custom("sketch front rect 10 0 20 30"),
         Key("P"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Key("Shift+W"),
         WaitFor("revolve-dialog"),

@@ -30,7 +30,7 @@ Scenario(
         Click(ui("sketch")),
         WaitFor("sketch-dialog"),
         Click(ui("feature-top")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("U"),
         Hover(xyz(7.07, -15, 37.07)),
         Wait(3),

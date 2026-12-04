@@ -17,9 +17,16 @@ pub struct ToolbarTabs {
     /// The built-in tabs the user deleted, by name.
     #[serde(default)]
     pub deleted: Vec<String>,
-    /// The tabs the user made, in the order they show after the built-in ones.
+    /// The tabs the user made, in the order they were made.
     #[serde(default)]
     pub custom: Vec<CustomTab>,
+    /// The names the user gave built-in tabs: (tab, name).
+    #[serde(default)]
+    pub renamed: Vec<(String, String)>,
+    /// The tabs' ids in the order they show, once a tab was dragged; a tab not listed follows
+    /// those that are.
+    #[serde(default)]
+    pub order: Vec<String>,
 }
 
 /// A toolbar tab the user made.
@@ -65,9 +72,47 @@ impl ToolbarTabs {
         }
     }
 
+    /// The name the user gave a built-in tab, if any.
+    pub fn name_of(&self, key: &str) -> Option<&str> {
+        self.renamed
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, name)| name.as_str())
+    }
+
+    /// Names a tab: a custom one's own name, a built-in one's in [`Self::renamed`].
+    pub fn rename(&mut self, key: &str, name: &str) {
+        if let Some(tab) = self.custom.iter_mut().find(|t| t.key() == key) {
+            tab.name = name.to_string();
+            return;
+        }
+        self.renamed.retain(|(k, _)| k != key);
+        self.renamed.push((key.to_string(), name.to_string()));
+    }
+
+    /// `keys` (every tab, in its default order) in the order the tabs show.
+    pub fn ordered(&self, keys: Vec<String>) -> Vec<String> {
+        let place = |key: &String| self.order.iter().position(|k| k == key);
+        let mut keys = keys;
+        // (Stable: the tabs not listed keep their order, after the others.)
+        keys.sort_by_key(|key| place(key).unwrap_or(usize::MAX));
+        keys
+    }
+
+    /// Moves tab `key` before tab `before` (none: last), among `keys` as they show now.
+    pub fn move_before(&mut self, keys: Vec<String>, key: &str, before: Option<&str>) {
+        let mut keys: Vec<String> = keys.into_iter().filter(|k| k != key).collect();
+        let at = before
+            .and_then(|b| keys.iter().position(|k| k == b))
+            .unwrap_or(keys.len());
+        keys.insert(at, key.to_string());
+        self.order = keys;
+    }
+
     /// Deletes a tab: a custom one is gone, a built-in one is remembered as deleted.
     pub fn delete(&mut self, key: &str) {
         self.hidden.retain(|h| h != key);
+        self.order.retain(|k| k != key);
         let before = self.custom.len();
         self.custom.retain(|t| t.key() != key);
         if self.custom.len() == before && !self.is_deleted(key) {
@@ -120,6 +165,17 @@ mod tests {
         tabs.delete("weldments");
         assert_eq!(tabs.custom.len(), 1);
         assert!(tabs.is_deleted("weldments"));
+        // A built-in tab renamed, and the last tab dragged before the first.
+        tabs.rename("model", "Solid");
+        assert_eq!(tabs.name_of("model"), Some("Solid"));
+        tabs.rename("custom-2", "Mine");
+        assert_eq!(tabs.custom[0].name, "Mine");
+        let keys = || vec!["model".to_string(), "surface".into(), "custom-2".into()];
+        assert_eq!(tabs.ordered(keys()), keys());
+        tabs.move_before(keys(), "custom-2", Some("model"));
+        assert_eq!(tabs.ordered(keys()), ["custom-2", "model", "surface"]);
+        tabs.move_before(tabs.ordered(keys()), "custom-2", None);
+        assert_eq!(tabs.ordered(keys()), keys());
         let text = ron::to_string(&tabs).unwrap();
         assert_eq!(ron::from_str::<ToolbarTabs>(&text).unwrap(), tabs);
     }

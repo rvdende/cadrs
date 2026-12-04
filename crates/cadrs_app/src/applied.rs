@@ -1537,6 +1537,13 @@ fn applied_keys(
         {
             continue;
         }
+        // (A 3D sketch's Enter ends a curve and its Escape drops one: `crate::sketch3d_mode`.)
+        if session
+            .as_ref()
+            .is_some_and(|s| s.kind == AppliedKind::Sketch3d)
+        {
+            continue;
+        }
         match k.shortcut_code() {
             KeyCode::Enter | KeyCode::NumpadEnter => commands.queue(accept),
             KeyCode::Escape => commands.queue(cancel),

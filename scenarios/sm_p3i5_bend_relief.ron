@@ -6,7 +6,7 @@ Scenario(
     steps: [
         WaitFor("document-shell"),
         Custom("sketch top poly 0 0 100 0 100 30 60 30 60 60 0 60"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Click(ui("sheet-metal-model")),
         WaitFor("sheet-metal-model-dialog"),
         Click(ui("sheet-metal-model-operation-2")),

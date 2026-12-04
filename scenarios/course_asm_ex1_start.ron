@@ -51,7 +51,7 @@ Scenario(
         Wait(2),
         Screenshot("04-a5.3-inserted"),
         // A5.4: seen from below, click the edge of the hole on the underside.
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("Shift+ArrowUp"),
         Key("F"),
         Click(xyz(84.944, -38.706, 0)),
@@ -82,7 +82,7 @@ Scenario(
         Screenshot("09-a5.7-z-arrow-menu"),
         Click(ui("asm-anti-align-z")),
         // A5.8: check the orientation (isometric).
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(220.7, -27.2)),
         Wait(2),

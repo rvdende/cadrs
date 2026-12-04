@@ -62,7 +62,7 @@ Scenario(
         Wait(3),
         Screenshot("06-gap-closed-row-gone"),
         Click(ui("sketch-dialog-accept")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(45.25, -0.12)),
         Wait(3),

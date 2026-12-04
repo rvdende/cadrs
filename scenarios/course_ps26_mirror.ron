@@ -15,7 +15,7 @@ Scenario(
         Custom("control-arm"),
         Custom("sketch top rect -200 -200 200 0"),
         Key("P"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("Shift+E"),
         WaitFor("extrude-dialog"),
         Click(ui("feature-sketch-2")),

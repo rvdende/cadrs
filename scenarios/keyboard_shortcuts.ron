@@ -23,7 +23,7 @@ Scenario(
         Screenshot("04-arrow-right-rotates-15"),
         Key("Shift+ArrowUp"),
         Screenshot("05-shift-arrow-up-rotates-90"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("Z"),
         Screenshot("06-z-zooms-out"),
         Key("F"),

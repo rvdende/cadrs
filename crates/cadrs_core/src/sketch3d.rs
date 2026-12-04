@@ -33,6 +33,43 @@ pub enum Sketch3dCurve {
     Spline { points: Vec<[f64; 3]> },
     /// A (rational) B-spline as it is (from an imported file).
     Bspline(Bspline3),
+    /// The clamped uniform B-spline of `degree` (less with fewer points) with `points` its poles:
+    /// it starts and ends at the first and last, and is pulled toward the others.
+    Control { points: Vec<[f64; 3]>, degree: u8 },
+    /// A path as a pen draws it: straight or cubic Bézier spans between `anchors`, shaped by
+    /// their handles; `closed`, a last span returns to the first anchor.
+    Path {
+        anchors: Vec<Anchor>,
+        #[serde(default)]
+        closed: bool,
+    },
+}
+
+/// A point a [`Sketch3dCurve::Path`] passes through, with the handles that shape the spans
+/// either side of it.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct Anchor {
+    pub at: [f64; 3],
+    /// The handle of the span that arrives, from `at` (zero: the span arrives straight).
+    #[serde(default, skip_serializing_if = "is_origin")]
+    pub before: [f64; 3],
+    /// The handle of the span that leaves, from `at`.
+    #[serde(default, skip_serializing_if = "is_origin")]
+    pub after: [f64; 3],
+    /// The handles stay in one line (the path is smooth through the anchor); false, they move
+    /// apart (a crease).
+    #[serde(default)]
+    pub smooth: bool,
+}
+
+impl Anchor {
+    /// A corner at `at`: the spans meet it straight.
+    pub fn corner(at: [f64; 3]) -> Self {
+        Self {
+            at,
+            ..Default::default()
+        }
+    }
 }
 
 impl Sketch3dCurve {
@@ -59,6 +96,16 @@ impl Sketch3dCurve {
                 || points.iter().any(|p| !fin(p))
                 || points.windows(2).any(|w| dist(&w[0], &w[1]) < 1e-9))
             .then_some("A 3D sketch spline needs two or more different points"),
+            Sketch3dCurve::Control { points, degree } => {
+                (points.len() < 2 || *degree == 0 || points.iter().any(|p| !fin(p)))
+                    .then_some("A 3D sketch curve needs two or more control points")
+            }
+            Sketch3dCurve::Path { anchors, .. } => (anchors.len() < 2
+                || anchors
+                    .iter()
+                    .any(|a| !fin(&a.at) || !fin(&a.before) || !fin(&a.after))
+                || anchors.windows(2).any(|w| dist(&w[0].at, &w[1].at) < 1e-9))
+            .then_some("A 3D sketch path needs two or more different points"),
             Sketch3dCurve::Bspline(b) => (b.poles.len() < 2
                 || b.knots.len() != b.poles.len() + b.degree + 1
                 || !(b.weights.is_empty() || b.weights.len() == b.poles.len()))
@@ -91,7 +138,92 @@ impl Sketch3dCurve {
             }
             Sketch3dCurve::Spline { points } => natural_spline(points),
             Sketch3dCurve::Bspline(b) => vec![b.clone()],
+            Sketch3dCurve::Control { points, degree } => vec![control_curve(points, *degree)],
+            Sketch3dCurve::Path { anchors, closed } => path_pieces(anchors, *closed),
         }
+    }
+
+    /// Its two ends (none for a circle or a closed path).
+    pub fn ends(&self) -> Option<([f64; 3], [f64; 3])> {
+        match self {
+            Sketch3dCurve::Circle { .. } | Sketch3dCurve::Path { closed: true, .. } => None,
+            Sketch3dCurve::Path { anchors, .. } => Some((anchors.first()?.at, anchors.last()?.at)),
+            _ => {
+                let p = self.points();
+                Some((*p.first()?, *p.last()?))
+            }
+        }
+    }
+
+    /// The point `i` of [`Self::points`], moved to `to`.
+    pub fn set_point(&mut self, i: usize, to: [f64; 3]) {
+        match self {
+            Sketch3dCurve::Line { start, end } => match i {
+                0 => *start = to,
+                _ => *end = to,
+            },
+            Sketch3dCurve::Arc { start, mid, end } => match i {
+                0 => *start = to,
+                1 => *mid = to,
+                _ => *end = to,
+            },
+            Sketch3dCurve::Circle { center, .. } => *center = to,
+            Sketch3dCurve::Spline { points } | Sketch3dCurve::Control { points, .. } => {
+                if let Some(p) = points.get_mut(i) {
+                    *p = to;
+                }
+            }
+            Sketch3dCurve::Bspline(b) => {
+                if let Some(p) = b.poles.get_mut(i) {
+                    *p = Point3::from(to);
+                }
+            }
+            // (Three points an anchor: itself, the handle before and the handle after.)
+            Sketch3dCurve::Path { anchors, .. } => {
+                let Some(a) = anchors.get_mut(i / 3) else {
+                    return;
+                };
+                let offset = sub(&to, &a.at);
+                match i % 3 {
+                    0 => a.at = to,
+                    1 => {
+                        a.before = offset;
+                        if a.smooth {
+                            a.after = opposite(&offset, &a.after);
+                        }
+                    }
+                    _ => {
+                        a.after = offset;
+                        if a.smooth {
+                            a.before = opposite(&offset, &a.before);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether the point `i` of [`Self::points`] is a path's handle, not a point of the curve.
+    pub fn is_handle(&self, i: usize) -> bool {
+        matches!(self, Sketch3dCurve::Path { .. }) && i % 3 != 0
+    }
+
+    /// Points along the curve, `per` to a piece (for drawing and for finding it under a cursor).
+    pub fn polyline(&self, per: usize) -> Vec<[f64; 3]> {
+        let mut out = Vec::new();
+        for piece in self.pieces() {
+            let (t0, t1) = (piece.knots[piece.degree], piece.knots[piece.poles.len()]);
+            let spans = piece.poles.len() - piece.degree;
+            let n = per * spans;
+            for k in 0..=n {
+                if k == 0 && !out.is_empty() {
+                    continue;
+                }
+                let p = eval(&piece, t0 + (t1 - t0) * k as f64 / n as f64);
+                out.push([p.x, p.y, p.z]);
+            }
+        }
+        out
     }
 
     /// Its points as the dialog lists them.
@@ -102,6 +234,11 @@ impl Sketch3dCurve {
             Sketch3dCurve::Circle { center, .. } => vec![*center],
             Sketch3dCurve::Spline { points } => points.clone(),
             Sketch3dCurve::Bspline(b) => b.poles.iter().map(|p| [p.x, p.y, p.z]).collect(),
+            Sketch3dCurve::Control { points, .. } => points.clone(),
+            Sketch3dCurve::Path { anchors, .. } => anchors
+                .iter()
+                .flat_map(|a| [a.at, add(&a.at, &a.before), add(&a.at, &a.after)])
+                .collect(),
         }
     }
 
@@ -113,6 +250,8 @@ impl Sketch3dCurve {
             Sketch3dCurve::Circle { .. } => "Circle",
             Sketch3dCurve::Spline { .. } => "Spline",
             Sketch3dCurve::Bspline(_) => "B-spline",
+            Sketch3dCurve::Control { .. } => "Curve",
+            Sketch3dCurve::Path { .. } => "Path",
         }
     }
 }
@@ -127,7 +266,20 @@ pub struct Sketch3dFeature {
     /// The dialog's X, Y and Z fields: the point its Add point button adds to `pending`.
     #[serde(default, skip_serializing_if = "is_origin")]
     pub entry: [f64; 3],
+    /// The surfaces filled between the curves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panels: Vec<Sketch3dPanel>,
 }
+
+/// A surface of a 3D sketch: the patch its `sides` bound (indices into the sketch's curves, two
+/// to four of them end to end round a loop).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Sketch3dPanel {
+    pub sides: Vec<usize>,
+}
+
+/// How near two points are one (mm): curves that end there are joined, and move together.
+pub const WELD: f64 = 1e-6;
 
 fn is_origin(p: &[f64; 3]) -> bool {
     *p == [0.0; 3]
@@ -142,6 +294,8 @@ pub enum Make {
     Arc,
     /// A spline through them all.
     Spline,
+    /// A curve with them as its control points (cubic, less with fewer than four).
+    Control,
 }
 
 impl Sketch3dFeature {
@@ -166,12 +320,17 @@ impl Sketch3dFeature {
                 })
                 .collect(),
             Make::Spline if p.len() >= 2 => vec![Sketch3dCurve::Spline { points: p.clone() }],
+            Make::Control if p.len() >= 2 => vec![Sketch3dCurve::Control {
+                points: p.clone(),
+                degree: 3,
+            }],
             _ => {
                 self.pending = p;
                 return Err(match how {
                     Make::Lines => "A line takes two points",
                     Make::Arc => "An arc takes three points (start, middle, end)",
                     Make::Spline => "A spline takes two or more points",
+                    Make::Control => "A curve takes two or more control points",
                 });
             }
         };
@@ -196,6 +355,460 @@ impl Sketch3dFeature {
     pub fn pieces(&self) -> Vec<Bspline3> {
         self.curves.iter().flat_map(|c| c.pieces()).collect()
     }
+
+    /// Every point that can be dragged: (curve, its point, where).
+    pub fn handles(&self) -> Vec<(usize, usize, [f64; 3])> {
+        self.curves
+            .iter()
+            .enumerate()
+            .flat_map(|(c, curve)| {
+                let points = curve.points();
+                // (A handle of no length is not there to be taken.)
+                let hidden = move |i: usize, p: &[f64; 3]| {
+                    curve.is_handle(i) && dist(p, &points_at(curve, i)) <= WELD
+                };
+                points
+                    .into_iter()
+                    .enumerate()
+                    .filter(move |(i, p)| !hidden(*i, p))
+                    .map(move |(i, p)| (c, i, p))
+            })
+            .collect()
+    }
+
+    /// Moves every point at `from` to `to`, so curves joined there stay joined.
+    pub fn move_points(&mut self, from: [f64; 3], to: [f64; 3]) {
+        for (c, i, p) in self.handles() {
+            if dist(&p, &from) <= WELD && !self.curves[c].is_handle(i) {
+                self.curves[c].set_point(i, to);
+            }
+        }
+    }
+
+    /// A point put into a spline or control curve, after its point `after` (a path's anchor
+    /// `after`, where its span is split without changing its shape). False for other curves.
+    pub fn insert_point(&mut self, curve: usize, after: usize, p: [f64; 3]) -> bool {
+        match self.curves.get_mut(curve) {
+            Some(Sketch3dCurve::Path { anchors, closed }) => {
+                let n = anchors.len();
+                let next = (after + 1) % n;
+                if after >= n || (after + 1 == n && !*closed) {
+                    return false;
+                }
+                let (a, b) = (anchors[after], anchors[next]);
+                let poles = span_poles(&a, &b);
+                // The span's point nearest `p`, by its samples.
+                let at = |t: f64| cubic(&poles, t);
+                let t = (1..64)
+                    .map(|k| k as f64 / 64.0)
+                    .min_by(|x, y| dist(&at(*x), &p).total_cmp(&dist(&at(*y), &p)))
+                    .unwrap_or(0.5);
+                let l = |a: &[f64; 3], b: &[f64; 3]| -> [f64; 3] {
+                    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+                };
+                // De Casteljau: the two halves' poles.
+                let (q0, q1, q2) = (
+                    l(&poles[0], &poles[1]),
+                    l(&poles[1], &poles[2]),
+                    l(&poles[2], &poles[3]),
+                );
+                let (r0, r1) = (l(&q0, &q1), l(&q1, &q2));
+                let mid = l(&r0, &r1);
+                let straight = a.after == [0.0; 3] && b.before == [0.0; 3];
+                let new = if straight {
+                    Anchor::corner(mid)
+                } else {
+                    anchors[after].after = sub(&q0, &a.at);
+                    anchors[next].before = sub(&q2, &b.at);
+                    Anchor {
+                        at: mid,
+                        before: sub(&r0, &mid),
+                        after: sub(&r1, &mid),
+                        smooth: true,
+                    }
+                };
+                anchors.insert(after + 1, new);
+                true
+            }
+            Some(Sketch3dCurve::Spline { points } | Sketch3dCurve::Control { points, .. })
+                if after < points.len() =>
+            {
+                points.insert(after + 1, p);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Takes a point out of a spline, control curve or path (a path's handle is laid flat); a
+    /// curve that can't lose one goes whole.
+    pub fn remove_point(&mut self, curve: usize, point: usize) {
+        match self.curves.get_mut(curve) {
+            Some(Sketch3dCurve::Path { anchors, .. }) if point / 3 < anchors.len() => {
+                let a = &mut anchors[point / 3];
+                match point % 3 {
+                    1 => a.before = [0.0; 3],
+                    2 => a.after = [0.0; 3],
+                    _ if anchors.len() > 2 => {
+                        anchors.remove(point / 3);
+                    }
+                    _ => self.remove_curve(curve),
+                }
+            }
+            Some(Sketch3dCurve::Spline { points } | Sketch3dCurve::Control { points, .. })
+                if points.len() > 2 && point < points.len() =>
+            {
+                points.remove(point);
+            }
+            Some(_) => self.remove_curve(curve),
+            None => {}
+        }
+    }
+
+    /// Removes a curve, and the panels it bounds.
+    pub fn remove_curve(&mut self, curve: usize) {
+        if curve >= self.curves.len() {
+            return;
+        }
+        self.curves.remove(curve);
+        self.panels.retain(|p| !p.sides.contains(&curve));
+        for side in self.panels.iter_mut().flat_map(|p| p.sides.iter_mut()) {
+            if *side > curve {
+                *side -= 1;
+            }
+        }
+    }
+
+    /// `sides` in order round their loop, each with whether it runs backwards; `Err` says why
+    /// they bound no panel.
+    pub fn panel_loop(&self, sides: &[usize]) -> Result<Vec<(usize, bool)>, &'static str> {
+        if !(2..=4).contains(&sides.len()) {
+            return Err("A panel takes two, three or four curves round its edge");
+        }
+        let ends = |c: usize| self.curves.get(c).and_then(Sketch3dCurve::ends);
+        let mut left: Vec<usize> = sides[1..].to_vec();
+        let (start, mut at) = ends(sides[0]).ok_or("A circle can't be a panel's side")?;
+        let mut out = vec![(sides[0], false)];
+        while !left.is_empty() {
+            let next = left.iter().enumerate().find_map(|(k, &c)| {
+                let (a, b) = ends(c)?;
+                if dist(&a, &at) <= WELD {
+                    Some((k, c, false, b))
+                } else if dist(&b, &at) <= WELD {
+                    Some((k, c, true, a))
+                } else {
+                    None
+                }
+            });
+            let (k, c, reversed, end) = next.ok_or("A panel's curves must meet end to end")?;
+            left.remove(k);
+            out.push((c, reversed));
+            at = end;
+        }
+        if dist(&at, &start) > WELD {
+            return Err("A panel's curves must close a loop");
+        }
+        Ok(out)
+    }
+
+    /// A panel between `sides`, unless there is one already.
+    pub fn add_panel(&mut self, sides: &[usize]) -> Result<(), &'static str> {
+        let sides: Vec<usize> = self
+            .panel_loop(sides)?
+            .into_iter()
+            .map(|(c, _)| c)
+            .collect();
+        let same = |p: &Sketch3dPanel| {
+            p.sides.len() == sides.len() && sides.iter().all(|s| p.sides.contains(s))
+        };
+        if !self.panels.iter().any(same) {
+            self.panels.push(Sketch3dPanel { sides });
+        }
+        Ok(())
+    }
+}
+
+/// How the points at `at` are joined.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Join {
+    /// The curves pass through in one direction.
+    Smooth,
+    /// Each curve keeps its own direction: a crease.
+    Corner,
+}
+
+impl Sketch3dFeature {
+    /// The direction each curve leaves `at` in, where one ends there: (curve, at its start,
+    /// unit direction, whether the curve can turn its end).
+    fn departures(&self, at: &[f64; 3]) -> Vec<(usize, bool, [f64; 3], bool)> {
+        let mut out = Vec::new();
+        for (c, curve) in self.curves.iter().enumerate() {
+            let Some((a, b)) = curve.ends() else { continue };
+            let pieces = curve.pieces();
+            let (Some(first), Some(last)) = (pieces.first(), pieces.last()) else {
+                continue;
+            };
+            let free = matches!(
+                curve,
+                Sketch3dCurve::Path { .. } | Sketch3dCurve::Control { .. }
+            );
+            let unit = |v: [f64; 3]| {
+                let n = dist(&v, &[0.0; 3]);
+                (n > 1e-12).then(|| v.map(|x| x / n))
+            };
+            // (The first pole off the end gives the direction, whatever the parametrisation.)
+            let away = |poles: &mut dyn Iterator<Item = &Point3<f64>>, from: &[f64; 3]| {
+                poles
+                    .map(|p| [p.x - from[0], p.y - from[1], p.z - from[2]])
+                    .find_map(unit)
+            };
+            if dist(&a, at) <= WELD
+                && let Some(d) = away(&mut first.poles.iter().skip(1), &a)
+            {
+                out.push((c, true, d, free));
+            }
+            if dist(&b, at) <= WELD
+                && let Some(d) = away(&mut last.poles.iter().rev().skip(1), &b)
+            {
+                out.push((c, false, d, free));
+            }
+        }
+        out
+    }
+
+    /// Turns the end of curve `c` at its start or end to leave in `dir` (a path's handle, a
+    /// control curve's next point), keeping how far the handle reaches.
+    fn turn_end(&mut self, c: usize, start: bool, dir: [f64; 3]) {
+        match &mut self.curves[c] {
+            Sketch3dCurve::Path { anchors, .. } => {
+                let n = anchors.len();
+                let (i, j) = if start { (0, 1) } else { (n - 1, n - 2) };
+                let reach = {
+                    let h = if start {
+                        anchors[i].after
+                    } else {
+                        anchors[i].before
+                    };
+                    let len = dist(&h, &[0.0; 3]);
+                    if len > 1e-9 {
+                        len
+                    } else {
+                        dist(&anchors[i].at, &anchors[j].at) / 3.0
+                    }
+                };
+                let handle = dir.map(|x| x * reach);
+                if start {
+                    anchors[i].after = handle;
+                } else {
+                    anchors[i].before = handle;
+                }
+            }
+            Sketch3dCurve::Control { points, .. } if points.len() > 2 => {
+                let n = points.len();
+                let (i, j) = if start { (0, 1) } else { (n - 1, n - 2) };
+                let reach = dist(&points[i], &points[j]);
+                points[j] = std::array::from_fn(|k| points[i][k] + dir[k] * reach);
+            }
+            _ => {}
+        }
+    }
+
+    /// Joins what meets at `at` smoothly or as a corner: a path's anchor there, and two curves
+    /// that end there. True if anything changed.
+    pub fn join(&mut self, at: [f64; 3], how: Join) -> bool {
+        let before = self.clone();
+        for curve in &mut self.curves {
+            let Sketch3dCurve::Path { anchors, closed } = curve else {
+                continue;
+            };
+            let n = anchors.len();
+            for i in 0..n {
+                if dist(&anchors[i].at, &at) > WELD {
+                    continue;
+                }
+                let inner = *closed || (i > 0 && i + 1 < n);
+                match how {
+                    Join::Smooth if inner => {
+                        let (prev, next) = (anchors[(i + n - 1) % n].at, anchors[(i + 1) % n].at);
+                        let a = &mut anchors[i];
+                        // Along the chord of its neighbours, a third of the way to each.
+                        let chord = sub(&next, &prev);
+                        let len = dist(&chord, &[0.0; 3]).max(1e-12);
+                        let dir = chord.map(|x| x / len);
+                        let reach = |h: &[f64; 3], to: &[f64; 3]| {
+                            let l = dist(h, &[0.0; 3]);
+                            if l > 1e-9 { l } else { dist(&a.at, to) / 3.0 }
+                        };
+                        let (rb, ra) = (reach(&a.before, &prev), reach(&a.after, &next));
+                        a.before = dir.map(|x| -x * rb);
+                        a.after = dir.map(|x| x * ra);
+                        a.smooth = true;
+                    }
+                    Join::Corner => {
+                        let a = &mut anchors[i];
+                        if a.smooth {
+                            a.smooth = false;
+                        } else {
+                            // (A second time: the spans straight into the corner.)
+                            a.before = [0.0; 3];
+                            a.after = [0.0; 3];
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if how == Join::Smooth {
+            let ends = self.departures(&at);
+            if let [a, b] = ends[..] {
+                // Opposite directions: the ends that can turn follow the one that can't, or
+                // both meet halfway.
+                let dir = match (a.3, b.3) {
+                    (true, false) => b.2.map(|x| -x),
+                    (false, true) => a.2,
+                    _ => {
+                        let d: [f64; 3] = std::array::from_fn(|k| a.2[k] - b.2[k]);
+                        let len = dist(&d, &[0.0; 3]);
+                        if len > 1e-9 { d.map(|x| x / len) } else { a.2 }
+                    }
+                };
+                if a.3 {
+                    self.turn_end(a.0, a.1, dir);
+                }
+                if b.3 {
+                    self.turn_end(b.0, b.1, dir.map(|x| -x));
+                }
+            }
+        }
+        *self != before
+    }
+}
+
+fn add(a: &[f64; 3], b: &[f64; 3]) -> [f64; 3] {
+    std::array::from_fn(|i| a[i] + b[i])
+}
+
+fn sub(a: &[f64; 3], b: &[f64; 3]) -> [f64; 3] {
+    std::array::from_fn(|i| a[i] - b[i])
+}
+
+/// `keep`'s length the other way from `dir` (a smooth anchor's second handle).
+fn opposite(dir: &[f64; 3], keep: &[f64; 3]) -> [f64; 3] {
+    let (d, k) = (dist(dir, &[0.0; 3]), dist(keep, &[0.0; 3]));
+    if d < 1e-12 {
+        return *keep;
+    }
+    dir.map(|x| -x / d * k)
+}
+
+/// The anchor a path's point `i` belongs to (the point itself for other curves).
+fn points_at(curve: &Sketch3dCurve, i: usize) -> [f64; 3] {
+    match curve {
+        Sketch3dCurve::Path { anchors, .. } => anchors[i / 3].at,
+        _ => [f64::NAN; 3],
+    }
+}
+
+/// The four poles of the path's span from `a` to `b`: a handle of no length points a third of
+/// the way along the chord.
+fn span_poles(a: &Anchor, b: &Anchor) -> [[f64; 3]; 4] {
+    let third = |from: &[f64; 3], to: &[f64; 3]| -> [f64; 3] {
+        std::array::from_fn(|i| from[i] + (to[i] - from[i]) / 3.0)
+    };
+    let p1 = if a.after == [0.0; 3] {
+        third(&a.at, &b.at)
+    } else {
+        add(&a.at, &a.after)
+    };
+    let p2 = if b.before == [0.0; 3] {
+        third(&b.at, &a.at)
+    } else {
+        add(&b.at, &b.before)
+    };
+    [a.at, p1, p2, b.at]
+}
+
+fn cubic(p: &[[f64; 3]; 4], t: f64) -> [f64; 3] {
+    let s = 1.0 - t;
+    let w = [s * s * s, 3.0 * s * s * t, 3.0 * s * t * t, t * t * t];
+    std::array::from_fn(|i| (0..4).map(|k| p[k][i] * w[k]).sum())
+}
+
+/// A path's spans: a line where both handles have no length, else a cubic Bézier.
+fn path_pieces(anchors: &[Anchor], closed: bool) -> Vec<Bspline3> {
+    let n = anchors.len();
+    let spans = if closed && n > 2 {
+        n
+    } else {
+        n.saturating_sub(1)
+    };
+    (0..spans)
+        .map(|i| {
+            let (a, b) = (&anchors[i], &anchors[(i + 1) % n]);
+            if a.after == [0.0; 3] && b.before == [0.0; 3] {
+                Bspline3 {
+                    degree: 1,
+                    knots: vec![0.0, 0.0, 1.0, 1.0],
+                    poles: vec![Point3::from(a.at), Point3::from(b.at)],
+                    weights: Vec::new(),
+                }
+            } else {
+                Bspline3 {
+                    degree: 3,
+                    knots: vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+                    poles: span_poles(a, b).iter().map(|p| Point3::from(*p)).collect(),
+                    weights: Vec::new(),
+                }
+            }
+        })
+        .collect()
+}
+
+/// The clamped uniform B-spline with `points` its poles.
+fn control_curve(points: &[[f64; 3]], degree: u8) -> Bspline3 {
+    let n = points.len();
+    let d = (degree as usize).clamp(1, n.saturating_sub(1).max(1));
+    let spans = n.saturating_sub(d).max(1);
+    let mut knots = vec![0.0; d + 1];
+    knots.extend((1..spans).map(|k| k as f64 / spans as f64));
+    knots.extend(std::iter::repeat_n(1.0, d + 1));
+    Bspline3 {
+        degree: d,
+        knots,
+        poles: points.iter().map(|p| Point3::from(*p)).collect(),
+        weights: Vec::new(),
+    }
+}
+
+/// The point of a (rational) B-spline at `t`, by de Boor.
+pub fn eval(b: &Bspline3, t: f64) -> Point3<f64> {
+    let (d, n) = (b.degree, b.poles.len());
+    let t = t.clamp(b.knots[d], b.knots[n]);
+    // The span [knots[k], knots[k + 1]) that holds t (the last one at the end).
+    let k = (d..n)
+        .rev()
+        .find(|&k| b.knots[k] <= t && b.knots[k] < b.knots[k + 1])
+        .unwrap_or(d);
+    let w = |i: usize| b.weights.get(i).copied().unwrap_or(1.0);
+    let mut h: Vec<(Vector3<f64>, f64)> = (0..=d)
+        .map(|j| (b.poles[k - d + j].coords * w(k - d + j), w(k - d + j)))
+        .collect();
+    for r in 1..=d {
+        for j in (r..=d).rev() {
+            let i = k - d + j;
+            let span = b.knots[i + d - r + 1] - b.knots[i];
+            let a = if span > 0.0 {
+                (t - b.knots[i]) / span
+            } else {
+                0.0
+            };
+            h[j] = (
+                h[j - 1].0 * (1.0 - a) + h[j].0 * a,
+                h[j - 1].1 * (1.0 - a) + h[j].1 * a,
+            );
+        }
+    }
+    Point3::from(h[d].0 / h[d].1)
 }
 
 fn v(p: &[f64; 3]) -> Vector3<f64> {
@@ -365,6 +978,163 @@ mod tests {
             den += bi;
         }
         num / den
+    }
+
+    #[test]
+    fn a_control_curve_ends_at_its_end_points() {
+        let pts = vec![
+            [0.0, 0.0, 0.0],
+            [10.0, 20.0, 0.0],
+            [20.0, 20.0, 5.0],
+            [30.0, 0.0, 5.0],
+            [40.0, -5.0, 0.0],
+        ];
+        let c = Sketch3dCurve::Control {
+            points: pts.clone(),
+            degree: 3,
+        };
+        assert!(c.problem().is_none());
+        let line = c.polyline(8);
+        assert_eq!(line.len(), 17);
+        assert!(dist(&line[0], &pts[0]) < 1e-12 && dist(&line[16], &pts[4]) < 1e-12);
+        // Two points make a line of it.
+        let two = Sketch3dCurve::Control {
+            points: pts[..2].to_vec(),
+            degree: 3,
+        };
+        assert_eq!(two.pieces()[0].degree, 1);
+        // The same curve as its Bézier form, where it is one.
+        let four = Sketch3dCurve::Control {
+            points: pts[..4].to_vec(),
+            degree: 3,
+        };
+        let piece = &four.pieces()[0];
+        assert!((super::eval(piece, 0.3).coords - eval(piece, 0.3)).norm() < 1e-12);
+    }
+
+    #[test]
+    fn a_path_is_shaped_by_its_handles_and_joins_smoothly() {
+        let mut path = Sketch3dCurve::Path {
+            anchors: vec![
+                Anchor::corner([0.0, 0.0, 0.0]),
+                Anchor {
+                    at: [10.0, 10.0, 0.0],
+                    before: [-4.0, 0.0, 0.0],
+                    after: [4.0, 0.0, 2.0],
+                    smooth: true,
+                },
+                Anchor::corner([20.0, 0.0, 5.0]),
+            ],
+            closed: false,
+        };
+        assert!(path.problem().is_none());
+        assert_eq!(path.pieces().len(), 2);
+        assert_eq!(path.ends().unwrap().1, [20.0, 0.0, 5.0]);
+        // A smooth anchor's handles stay in one line, each its own length.
+        path.set_point(5, [10.0, 13.0, 0.0]);
+        let Sketch3dCurve::Path { anchors, .. } = &path else {
+            unreachable!()
+        };
+        assert_eq!(anchors[1].after, [0.0, 3.0, 0.0]);
+        assert!(dist(&anchors[1].before, &[0.0, -4.0, 0.0]) < 1e-12);
+
+        // A point put into a span leaves the curve where it was.
+        let mut s = Sketch3dFeature {
+            curves: vec![path],
+            ..Default::default()
+        };
+        let was = s.curves[0].polyline(16);
+        let on = was[5];
+        assert!(s.insert_point(0, 0, on));
+        let Sketch3dCurve::Path { anchors, .. } = &s.curves[0] else {
+            unreachable!()
+        };
+        assert_eq!(anchors.len(), 4);
+        assert!(dist(&anchors[1].at, &on) < 0.05);
+        for p in &was {
+            let near = s.curves[0]
+                .polyline(2048)
+                .iter()
+                .map(|q| dist(p, q))
+                .fold(f64::MAX, f64::min);
+            assert!(near < 0.05, "{near}");
+        }
+
+        // A line and a path that end at one point: Smooth turns the path's end into the line's
+        // direction; Corner on an anchor frees, then flattens, its handles.
+        let mut s = Sketch3dFeature {
+            curves: vec![
+                Sketch3dCurve::Line {
+                    start: [-10.0, 0.0, 0.0],
+                    end: [0.0, 0.0, 0.0],
+                },
+                Sketch3dCurve::Path {
+                    anchors: vec![
+                        Anchor::corner([0.0, 0.0, 0.0]),
+                        Anchor::corner([10.0, 10.0, 0.0]),
+                        Anchor::corner([20.0, 10.0, 0.0]),
+                    ],
+                    closed: false,
+                },
+            ],
+            ..Default::default()
+        };
+        assert!(s.join([0.0; 3], Join::Smooth));
+        let Sketch3dCurve::Path { anchors, .. } = &s.curves[1] else {
+            unreachable!()
+        };
+        assert!(anchors[0].after[0] > 1.0 && anchors[0].after[1].abs() < 1e-12);
+        assert!(s.join([10.0, 10.0, 0.0], Join::Smooth));
+        let Sketch3dCurve::Path { anchors, .. } = &s.curves[1] else {
+            unreachable!()
+        };
+        assert!(anchors[1].smooth && anchors[1].before[0] < 0.0 && anchors[1].after[0] > 0.0);
+        assert!(s.join([10.0, 10.0, 0.0], Join::Corner));
+        assert!(s.join([10.0, 10.0, 0.0], Join::Corner));
+        let Sketch3dCurve::Path { anchors, .. } = &s.curves[1] else {
+            unreachable!()
+        };
+        assert_eq!(anchors[1].after, [0.0; 3]);
+    }
+
+    #[test]
+    fn joined_curves_move_together_and_bound_panels() {
+        let (a, b, c, d) = (
+            [0.0, 0.0, 0.0],
+            [10.0, 0.0, 0.0],
+            [10.0, 10.0, 2.0],
+            [0.0, 10.0, 2.0],
+        );
+        let line = |start, end| Sketch3dCurve::Line { start, end };
+        let mut s = Sketch3dFeature {
+            curves: vec![line(a, b), line(c, b), line(c, d), line(d, a), line(a, c)],
+            ..Default::default()
+        };
+        // Sides in any order and direction; a loop that doesn't close is refused.
+        assert_eq!(
+            s.panel_loop(&[0, 2, 1, 3]).unwrap(),
+            [(0, false), (1, true), (2, false), (3, false)]
+        );
+        assert!(s.panel_loop(&[0, 1, 2]).is_err());
+        s.add_panel(&[0, 1, 4]).unwrap();
+        s.add_panel(&[3, 2, 4]).unwrap();
+        s.add_panel(&[4, 1, 0]).unwrap();
+        assert_eq!(s.panels.len(), 2);
+        // The corner the three curves share moves as one.
+        let up = [10.0, 10.0, 8.0];
+        s.move_points(c, up);
+        assert_eq!(s.curves[1].ends().unwrap().0, up);
+        assert_eq!(s.curves[2].ends().unwrap().0, up);
+        assert_eq!(s.curves[4].ends().unwrap().1, up);
+        assert!(s.panel_loop(&[0, 1, 4]).is_ok());
+        // Without a side its panel goes, and the other's sides are renumbered.
+        s.remove_curve(0);
+        assert_eq!(
+            s.panels,
+            [Sketch3dPanel {
+                sides: vec![2, 3, 1]
+            }]
+        );
     }
 
     #[test]

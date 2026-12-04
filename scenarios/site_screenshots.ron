@@ -9,7 +9,7 @@ Scenario(
         WaitFor("document-shell"),
         Custom("fixture benchcad_case1"),
         Key("P"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(ui_at("viewport-area", 0.95, 0.5)),
         Wait(5),

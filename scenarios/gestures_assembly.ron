@@ -17,7 +17,7 @@ Scenario(
         Tap(ui("insert-dialog-accept")),
         ExpectValue("instances", 1),
         // Seen from above, a pixel 0.2533784 mm.
-        Key("Shift+5"),
+        Key("Numpad7"),
         Hover(ui("viewport-area")),
         Wait(40),
         ExpectValue("view-elevation", 90),

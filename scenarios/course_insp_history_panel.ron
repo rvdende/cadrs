@@ -31,7 +31,7 @@ Scenario(
         WaitFor("document-shell"),
         Custom("fixture conrod_standin"),
         Key("P"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Click(ui("document-history")),
         WaitFor("history-panel"),

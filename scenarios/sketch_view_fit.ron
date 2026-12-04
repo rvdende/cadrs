@@ -9,7 +9,7 @@ Scenario(
     steps: [
         WaitFor("document-shell"),
         Custom("sketch top circle 0 0 10 circle 120 40 6"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("Numpad5"),
         Hover(world(164.6, -20)),
         Wait(30),
@@ -23,7 +23,7 @@ Scenario(
         Hover(world(129.01, 33.36)),
         Wait(40),
         Screenshot("03-f-frames-the-selected-circle"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(129.01, 38.9)),
         Wait(40),

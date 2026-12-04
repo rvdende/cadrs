@@ -14,7 +14,7 @@ Scenario(
     steps: [
         WaitFor("document-shell"),
         Custom("sketch front chain 0 15 0 0 40 0 52 10 73 10 85 0 125 0 125 15"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Click(ui("sheet-metal-model")),
         WaitFor("sheet-metal-model-dialog"),
         Click(ui("sheet-metal-model-operation-1")),

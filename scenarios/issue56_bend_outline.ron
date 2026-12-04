@@ -13,7 +13,7 @@ Scenario(
         WaitFor("document-shell"),
         Custom("sketch front arc 0 0 -30 0 0 -30"),
         Custom("sketch top arc -30 0 -20 0 -40 0 arc -30 0 -40 0 -20 0"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Click(ui("sweep")),
         WaitFor("sweep-dialog"),

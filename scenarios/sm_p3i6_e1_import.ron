@@ -43,7 +43,7 @@ Scenario(
         Click(ui("sm-corner-relief-type-option-4")),
         Click(ui("sm-bend-relief-type")),
         Click(ui("sm-bend-relief-type-option-2")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(368.3, -24)),
         Wait(3),

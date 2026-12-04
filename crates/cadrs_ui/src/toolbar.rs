@@ -35,6 +35,7 @@ pub struct ToolButton {
     caption: Option<String>,
     shortcut: Option<String>,
     icon_size: f32,
+    lit: bool,
 }
 
 /// What a [`ToolButton`] is called under its icon ([`ToolbarLabels`]) and in its group's menu
@@ -107,7 +108,14 @@ impl ToolButton {
             caption: None,
             shortcut: None,
             icon_size: 24.0,
+            lit: false,
         }
+    }
+
+    /// Selected, it is filled with the primary colour: a mode that is on, not a tool picked.
+    pub fn lit(mut self, l: bool) -> Self {
+        self.lit = l;
+        self
     }
 
     /// A text label after the icon (Onshape shows one only on Sketch and Insert).
@@ -169,7 +177,11 @@ impl ToolButton {
                 theme.ghost_active,
                 Color::NONE,
             )
-            .with_selected(theme.list_selected),
+            .with_selected(if self.lit {
+                theme.primary.with_alpha(0.3)
+            } else {
+                theme.list_selected
+            }),
             border: StateColors::all(Color::NONE),
             foreground: StateColors::new(
                 theme.tool_foreground,
@@ -409,16 +421,45 @@ const GROUP_HEIGHT: f32 = 20.0;
 /// The row of tabs over them ([`toolbar_tabs`]).
 const TAB_HEIGHT: f32 = 22.0;
 
-/// A toolbar's tabs ([`toolbar_tabs`]), shown with [`ToolbarLabels`] over the tools: the tools
-/// after a [`ToolbarSection`] show while its tab is the active one.
+/// On a [`ToolbarGrid`] with tabs: the [`ToolbarSection`] whose tools show, with
+/// [`ToolbarLabels`]. A [`toolbar_tabs`] bar picks it.
 #[derive(Component, Debug, Clone, Copy, Default)]
 pub struct ToolbarTabs {
     pub active: usize,
 }
 
-/// One of a [`ToolbarTabs`]' tabs.
+/// A bar of tabs ([`toolbar_tabs`]) and the [`ToolbarGrid`] whose [`ToolbarTabs`] it sets.
 #[derive(Component, Debug, Clone, Copy)]
-struct ToolbarTabButton(usize);
+pub struct ToolbarTabBar(pub Entity);
+
+/// The line under a tab, shown under the active one.
+#[derive(Component, Debug, Clone, Copy)]
+struct ToolbarTabLine;
+
+/// One of a bar's tabs: the [`ToolbarSection`] it shows, and its label.
+#[derive(Component, Debug, Clone)]
+struct ToolbarTabButton(usize, String);
+
+/// The line that shows where a dragged tab would land.
+#[derive(Component, Debug, Clone, Copy)]
+struct ToolbarTabDrop;
+
+/// A tab was renamed in place (on the bar): `index` is its [`ToolbarSection`].
+#[derive(EntityEvent, Debug, Clone)]
+pub struct ToolbarTabRenamed {
+    pub entity: Entity,
+    pub index: usize,
+    pub name: String,
+}
+
+/// A tab was dragged along the bar (on the bar): tab `index` now comes before tab `before`,
+/// or last.
+#[derive(EntityEvent, Debug, Clone)]
+pub struct ToolbarTabMoved {
+    pub entity: Entity,
+    pub index: usize,
+    pub before: Option<usize>,
+}
 
 /// Where a tab's tools start in a [`ToolbarGrid`] ([`toolbar_section`]): those up to the next
 /// section are the tab's.
@@ -432,26 +473,21 @@ pub struct ToolbarTabPicked {
     pub index: usize,
 }
 
-/// The tabs of a toolbar, a [`ToolbarGrid`]'s child before its [`toolbar_section`]s: `tabs` are
-/// the [`ToolbarSection`] each shows, its name and its label, `active` the section shown first.
-/// A tab is named `<name>-<tab>`; the + after them, `<name>-add`, is a [`crate::HoverMenu`]
-/// whose menu the app opens. Tools before the tabs in the grid stay whatever the tab.
+/// The tabs of the toolbar `grid`, a bar that goes over it: `tabs` are the [`ToolbarSection`]
+/// each shows, its name and its label, `active` the section shown now. Each tab is a piece of
+/// glass of its own, so what is behind shows between them. A tab is named `<name>-<tab>`; the
+/// plus after them, `<name>-add`, is a [`crate::HoverMenu`] whose menu the app opens. The bar
+/// shows with [`ToolbarLabels`].
 pub fn toolbar_tabs(
     name: &str,
+    grid: Entity,
     tabs: Vec<(usize, String, String)>,
     active: usize,
     theme: &Theme,
 ) -> impl Bundle {
-    // A tab is its name over a line, which shows in the accent under the active one.
     let visuals = Visuals {
-        background: StateColors::new(
-            Color::NONE,
-            theme.ghost_hover,
-            theme.ghost_active,
-            Color::NONE,
-        )
-        .with_selected(Color::NONE),
-        border: StateColors::all(Color::NONE).with_selected(theme.primary),
+        background: StateColors::all(Color::NONE),
+        border: StateColors::all(Color::NONE),
         foreground: StateColors::new(
             theme.muted_foreground,
             theme.foreground,
@@ -463,35 +499,42 @@ pub fn toolbar_tabs(
     };
     let fg = visuals.foreground.normal;
     let font = theme.font(theme.font_sm, FontWeight::SEMIBOLD);
-    let radius = theme.radius;
+    let accent = theme.primary;
+    let key_font = theme.font(KEY_FONT, FontWeight::SEMIBOLD);
+    let key_color = theme.muted_foreground;
+    // Open at the bottom, where it meets the toolbar.
+    let tab = Node {
+        height: Val::Px(TAB_HEIGHT),
+        padding: UiRect::horizontal(Val::Px(8.0)),
+        column_gap: Val::Px(8.0),
+        align_items: AlignItems::Center,
+        border: UiRect::new(Val::Px(1.0), Val::Px(1.0), Val::Px(1.0), Val::ZERO),
+        border_radius: BorderRadius::top(Val::Px(theme.radius_panel)),
+        ..default()
+    };
     let prefix = name.to_string();
     let add = crate::button::IconButton::new(format!("{prefix}-add"), "plus")
         .icon_size(14.0)
         .build(theme);
     (
         Name::new(prefix.clone()),
-        ToolbarTabs { active },
+        ToolbarTabBar(grid),
         Node {
             display: Display::None,
-            height: Val::Px(TAB_HEIGHT),
-            justify_self: JustifySelf::Start,
-            align_items: AlignItems::Center,
+            align_items: AlignItems::FlexEnd,
             column_gap: Val::Px(2.0),
+            flex_shrink: 0.0,
             ..default()
         },
         Children::spawn(SpawnWith(move |p: &mut ChildSpawner| {
-            for (index, tab, label) in tabs {
+            for (place, (index, name, label)) in tabs.into_iter().enumerate() {
+                // Shift+1 to Shift+9 pick the first nine ([`pick_toolbar_tab`]).
+                let key = (place < 9).then(|| key_glyphs(&format!("Shift+{}", place + 1)));
                 p.spawn((
-                    Name::new(format!("{prefix}-{tab}")),
-                    ToolbarTabButton(index),
-                    Node {
-                        height: Val::Px(TAB_HEIGHT),
-                        padding: UiRect::horizontal(Val::Px(10.0)),
-                        align_items: AlignItems::Center,
-                        border: UiRect::bottom(Val::Px(2.0)),
-                        border_radius: BorderRadius::top(Val::Px(radius)),
-                        ..default()
-                    },
+                    Name::new(format!("{prefix}-{name}")),
+                    ToolbarTabButton(index, label.clone()),
+                    tab.clone(),
+                    crate::glass::Glass::panel(),
                     WidgetButton,
                     Hovered::default(),
                     TabIndex(0),
@@ -500,52 +543,116 @@ pub fn toolbar_tabs(
                         selected: index == active,
                         ..default()
                     },
-                    bevy::ui_widgets::observe(pick_tab),
-                    children![(
+                    crate::ContextMenuTarget,
+                    crate::InlineEdit::default(),
+                ))
+                .observe(pick_tab)
+                .observe(tab_menu)
+                .observe(tab_renamed)
+                .observe(tab_dragged)
+                .observe(tab_dropped)
+                .with_children(|tab| {
+                    tab.spawn((
                         Text::new(label),
                         font.clone(),
                         TextColor(fg),
                         TextLayout::no_wrap(),
                         InheritFg,
+                        crate::InlineEditLabel,
                         Pickable::IGNORE,
-                    )],
-                ));
-            }
-            p.spawn((add, crate::HoverMenu, crate::HoverMenuOnly))
-                .insert(Node {
-                    width: Val::Px(TAB_HEIGHT - 2.0),
-                    height: Val::Px(TAB_HEIGHT - 2.0),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    border_radius: BorderRadius::all(Val::Px(radius)),
-                    ..default()
+                    ));
+                    if let Some(key) = key {
+                        tab.spawn((
+                            Text::new(key),
+                            key_font.clone(),
+                            TextColor(key_color),
+                            TextLayout::no_wrap(),
+                            crate::inline_edit::InlineEditHide,
+                            Pickable::IGNORE,
+                        ));
+                    }
+                    tab.spawn((
+                        ToolbarTabLine,
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(0.0),
+                            right: Val::Px(0.0),
+                            bottom: Val::Px(0.0),
+                            height: Val::Px(2.0),
+                            display: if index == active {
+                                Display::Flex
+                            } else {
+                                Display::None
+                            },
+                            ..default()
+                        },
+                        BackgroundColor(accent),
+                        Pickable::IGNORE,
+                    ));
                 });
+            }
+            p.spawn((
+                ToolbarTabDrop,
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: Val::Px(2.0),
+                    bottom: Val::Px(0.0),
+                    width: Val::Px(2.0),
+                    display: Display::None,
+                    ..default()
+                },
+                BackgroundColor(accent),
+                Pickable::IGNORE,
+            ));
+            p.spawn((
+                add,
+                crate::glass::Glass::panel(),
+                crate::HoverMenu,
+                crate::HoverMenuOnly,
+            ))
+            .insert(Node {
+                width: Val::Px(TAB_HEIGHT),
+                justify_content: JustifyContent::Center,
+                ..tab.clone()
+            });
         })),
     )
 }
 
 fn pick_tab(
     ev: On<bevy::ui_widgets::Activate>,
-    buttons: Query<(&ToolbarTabButton, &ChildOf)>,
-    mut bars: Query<(&mut ToolbarTabs, &Children)>,
+    buttons: Query<(&ToolbarTabButton, &ChildOf, &Children)>,
+    bars: Query<(&ToolbarTabBar, &Children)>,
+    mut grids: Query<&mut ToolbarTabs>,
+    mut lines: Query<&mut Node, With<ToolbarTabLine>>,
     mut commands: Commands,
 ) {
-    let Ok((picked, parent)) = buttons.get(ev.entity) else {
+    let Ok((picked, parent, _)) = buttons.get(ev.entity) else {
         return;
     };
-    let Ok((mut bar, children)) = bars.get_mut(parent.parent()) else {
+    let Ok((bar, tabs)) = bars.get(parent.parent()) else {
         return;
     };
-    if bar.active == picked.0 {
+    let Ok(mut state) = grids.get_mut(bar.0) else {
+        return;
+    };
+    if state.active == picked.0 {
         return;
     }
-    bar.active = picked.0;
-    for child in children.iter() {
-        if let Ok((b, _)) = buttons.get(child) {
-            if b.0 == picked.0 {
-                commands.entity(child).insert(crate::Selected);
-            } else {
-                commands.entity(child).remove::<crate::Selected>();
+    state.active = picked.0;
+    for tab in tabs.iter() {
+        let Ok((b, _, kids)) = buttons.get(tab) else {
+            continue;
+        };
+        let on = b.0 == picked.0;
+        if on {
+            commands.entity(tab).insert(crate::Selected);
+        } else {
+            commands.entity(tab).remove::<crate::Selected>();
+        }
+        for kid in kids.iter() {
+            if let Ok(mut line) = lines.get_mut(kid) {
+                line.display = if on { Display::Flex } else { Display::None };
             }
         }
     }
@@ -555,7 +662,199 @@ fn pick_tab(
     });
 }
 
-/// Where the tools of tab `index` start in a [`ToolbarGrid`] with [`toolbar_tabs`]. Without
+/// Picks the `n`th tab (from 0) of the bar that shows, as a click on it would.
+pub fn pick_toolbar_tab(world: &mut World, n: usize) {
+    let mut bars = world.query_filtered::<(&Node, &Children), With<ToolbarTabBar>>();
+    let mut tabs = world.query_filtered::<(), With<ToolbarTabButton>>();
+    let tab = bars
+        .iter(world)
+        .filter(|(node, _)| node.display != Display::None)
+        .find_map(|(_, children)| {
+            children
+                .iter()
+                .filter(|c| tabs.get(world, *c).is_ok())
+                .nth(n)
+        });
+    if let Some(entity) = tab {
+        world.trigger(bevy::ui_widgets::Activate { entity });
+    }
+}
+
+/// A right click on a tab: Rename, which edits its name in place.
+fn tab_menu(
+    ev: On<crate::ContextMenuRequested>,
+    buttons: Query<&ToolbarTabButton>,
+    theme: Res<Theme>,
+    mut commands: Commands,
+) {
+    let Ok(button) = buttons.get(ev.entity) else {
+        return;
+    };
+    let (tab, label) = (ev.entity, button.1.clone());
+    let menu = crate::Menu::new("toolbar-tab-menu").min_width(140.0).item(
+        crate::MenuItem::new("toolbar-tab-rename", crate::i18n::tr("common-rename")).icon("edit"),
+    );
+    let anchor = crate::open_context_menu(&mut commands, ev.position, menu.build(&theme));
+    commands.entity(anchor).observe(
+        move |ev: On<crate::MenuAction>, theme: Res<Theme>, mut commands: Commands| {
+            if ev.item != "toolbar-tab-rename" {
+                return;
+            }
+            let mut opts = crate::InlineEditOptions::new("toolbar-tab-name");
+            opts.width = Val::Px(90.0);
+            opts.height = TAB_HEIGHT - 4.0;
+            opts.font_size = Some(theme.font_sm);
+            opts.grow_to = Some(220.0);
+            crate::begin_inline_edit(&mut commands, &theme, tab, label.clone(), opts);
+        },
+    );
+}
+
+fn tab_renamed(
+    ev: On<crate::InlineEditCommit>,
+    buttons: Query<(&ToolbarTabButton, &ChildOf)>,
+    mut commands: Commands,
+) {
+    let Ok((button, bar)) = buttons.get(ev.entity) else {
+        return;
+    };
+    let name = ev.value.trim();
+    if !name.is_empty() && name != button.1 {
+        commands.trigger(ToolbarTabRenamed {
+            entity: bar.parent(),
+            index: button.0,
+            name: name.to_string(),
+        });
+    }
+}
+
+/// A tab's left and right edges in the window (logical px).
+fn tab_span(node: &ComputedNode, at: &UiGlobalTransform) -> (f32, f32) {
+    let s = node.inverse_scale_factor();
+    let (x, half) = (at.translation.x * s, node.size().x * s / 2.0);
+    (x - half, x + half)
+}
+
+/// Where a tab dragged by `distance` would land: the tab it would come before (none: last),
+/// and the window x of the gap, unless that is where the tab is already.
+fn tab_landing(
+    dragged: Entity,
+    distance: f32,
+    tabs: &[(Entity, usize, (f32, f32))],
+) -> Option<(Option<usize>, f32)> {
+    let from = tabs.iter().position(|(e, ..)| *e == dragged)?;
+    // (The pointer, had it taken the tab by its middle.)
+    let x = (tabs[from].2.0 + tabs[from].2.1) / 2.0 + distance;
+    let at = tabs.iter().position(|(_, _, (l, r))| x < (l + r) / 2.0);
+    let to = at.unwrap_or(tabs.len());
+    if to == from || to == from + 1 {
+        return None;
+    }
+    Some(match at {
+        Some(i) => (Some(tabs[i].1), tabs[i].2.0 - 1.0),
+        None => (None, tabs.last()?.2.1 + 1.0),
+    })
+}
+
+type TabSpans<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static ToolbarTabButton,
+        &'static ComputedNode,
+        &'static UiGlobalTransform,
+    ),
+>;
+
+fn spans_of(bar: &Children, tabs: &TabSpans) -> Vec<(Entity, usize, (f32, f32))> {
+    bar.iter()
+        .filter_map(|e| {
+            let (button, node, at) = tabs.get(e).ok()?;
+            Some((e, button.0, tab_span(node, at)))
+        })
+        .collect()
+}
+
+/// While a tab is dragged along its bar, a line shows where it would land.
+fn tab_dragged(
+    ev: On<PointerDrag>,
+    parents: Query<&ChildOf, With<ToolbarTabButton>>,
+    bars: Query<(&Children, &ComputedNode, &UiGlobalTransform), With<ToolbarTabBar>>,
+    tabs: TabSpans,
+    mut drops: Query<&mut Node, With<ToolbarTabDrop>>,
+) {
+    let Ok(parent) = parents.get(ev.entity) else {
+        return;
+    };
+    let Ok((children, node, at)) = bars.get(parent.parent()) else {
+        return;
+    };
+    let landing = tab_landing(ev.entity, ev.distance.x, &spans_of(children, &tabs));
+    let left = tab_span(node, at).0;
+    for child in children.iter() {
+        if let Ok(mut drop) = drops.get_mut(child) {
+            match landing {
+                Some((_, x)) => {
+                    drop.display = Display::Flex;
+                    drop.left = Val::Px(x - left);
+                }
+                None => drop.display = Display::None,
+            }
+        }
+    }
+}
+
+fn tab_dropped(
+    ev: On<PointerDragEnd>,
+    buttons: Query<(&ToolbarTabButton, &ChildOf)>,
+    bars: Query<&Children, With<ToolbarTabBar>>,
+    tabs: TabSpans,
+    mut drops: Query<&mut Node, With<ToolbarTabDrop>>,
+    mut commands: Commands,
+) {
+    let Ok((button, parent)) = buttons.get(ev.entity) else {
+        return;
+    };
+    let Ok(children) = bars.get(parent.parent()) else {
+        return;
+    };
+    for child in children.iter() {
+        if let Ok(mut drop) = drops.get_mut(child) {
+            drop.display = Display::None;
+        }
+    }
+    let landing = tab_landing(ev.entity, ev.distance.x, &spans_of(children, &tabs));
+    if let Some((before, _)) = landing {
+        commands.trigger(ToolbarTabMoved {
+            entity: parent.parent(),
+            index: button.0,
+            before,
+        });
+    }
+}
+
+/// A bar of tabs shows with [`ToolbarLabels`]: without them every tool shows.
+pub(crate) fn show_tab_bars(
+    labels: Res<ToolbarLabels>,
+    mut bars: Query<&mut Node, With<ToolbarTabBar>>,
+    added: Query<(), Added<ToolbarTabBar>>,
+) {
+    if !labels.is_changed() && added.is_empty() {
+        return;
+    }
+    let want = if labels.0 {
+        Display::Flex
+    } else {
+        Display::None
+    };
+    for mut node in &mut bars {
+        if node.display != want {
+            node.display = want;
+        }
+    }
+}
+
+/// Where the tools of tab `index` start in a [`ToolbarGrid`] with [`ToolbarTabs`]. Without
 /// labels there are no tabs, and it is the rule between one tab's tools and the next's.
 pub fn toolbar_section(index: usize, theme: &Theme) -> impl Bundle {
     (toolbar_separator(theme), ToolbarSection(index))
@@ -768,7 +1067,7 @@ fn open_group_menu(
 pub(crate) fn layout_toolbars(
     rows: Res<ToolbarRows>,
     labels: Res<ToolbarLabels>,
-    mut grids: Query<(&mut Node, Option<&Children>), With<ToolbarGrid>>,
+    mut grids: Query<(&mut Node, Option<&Children>, Option<&ToolbarTabs>), With<ToolbarGrid>>,
     new_grids: Query<
         (),
         (
@@ -790,7 +1089,7 @@ pub(crate) fn layout_toolbars(
         Query<
             (
                 &mut Node,
-                (Has<ToolbarTabs>, Option<&ToolbarSection>),
+                Option<&ToolbarSection>,
                 Option<&ToolbarSpan>,
                 Has<ToolbarLastRow>,
                 Has<ToolbarSeparator>,
@@ -810,7 +1109,6 @@ pub(crate) fn layout_toolbars(
         (&mut Node, Has<ToolKey>),
         (Or<(With<ToolCaption>, With<ToolKey>)>, Without<ToolbarGrid>),
     >,
-    tabs: Query<&ToolbarTabs>,
     changed_tabs: Query<(), Changed<ToolbarTabs>>,
     theme: Res<Theme>,
     mut commands: Commands,
@@ -827,24 +1125,14 @@ pub(crate) fn layout_toolbars(
     let mut items = tools.p1();
     let n = u16::from(rows.count());
     let labelled_height = LABELLED_HEIGHT + TOOL_ROW_GAP + GROUP_HEIGHT;
-    for (mut grid, children) in &mut grids {
-        // The active tab, of a toolbar with labels that has tabs: they are its first row.
-        let active = children
-            .into_iter()
-            .flatten()
-            .find_map(|c| tabs.get(*c).ok())
-            .filter(|_| labels.0)
-            .map(|t| t.active);
-        let top: i16 = if active.is_some() { 2 } else { 1 };
+    for (mut grid, children, tabs) in &mut grids {
+        // The active tab, of a toolbar with labels that has tabs.
+        let active = tabs.filter(|_| labels.0).map(|t| t.active);
         let template = if labels.0 {
-            let mut rows = vec![
+            vec![
                 RepeatedGridTrack::px(1, LABELLED_HEIGHT),
                 RepeatedGridTrack::px(1, GROUP_HEIGHT),
-            ];
-            if active.is_some() {
-                rows.insert(0, RepeatedGridTrack::px(1, TAB_HEIGHT));
-            }
-            rows
+            ]
         } else {
             RepeatedGridTrack::px(n, TOOL_ROW_HEIGHT)
         };
@@ -854,9 +1142,8 @@ pub(crate) fn layout_toolbars(
         let Some(children) = children else {
             continue;
         };
-        // The tab whose tools these are, and the tabs with the column they start in.
+        // The tab whose tools these are.
         let mut section: Option<usize> = None;
-        let mut tabs_at: Option<(Entity, i16)> = None;
         // With labels: the column the next tool goes in, and the group being filled (its
         // name, its first column, how many of its tools show, and may).
         let mut column: i16 = 1;
@@ -865,7 +1152,7 @@ pub(crate) fn layout_toolbars(
         for child in children.iter() {
             let Ok((
                 mut node,
-                (is_tabs, section_start),
+                section_start,
                 span,
                 last,
                 separator,
@@ -882,10 +1169,6 @@ pub(crate) fn layout_toolbars(
             let stays = menu.0 && !menu.1;
             let mut want = node.clone();
             let mut show_caption = false;
-            if is_tabs {
-                tabs_at = Some((child, column));
-                continue;
-            }
             if let Some(start) = section_start {
                 groups.extend(group.take());
                 section = Some(start.0);
@@ -904,12 +1187,6 @@ pub(crate) fn layout_toolbars(
             }
             // (Another tab's: not shown.)
             let off_tab = active.is_some_and(|a| section.is_some_and(|s| s != a));
-            // What stands before the tabs is as tall as the tabs and the tools together.
-            let (row, row_span, taller) = if active.is_some() && tabs_at.is_none() {
-                (1, 3, TAB_HEIGHT + TOOL_ROW_GAP)
-            } else {
-                (top, 2, 0.0)
-            };
             if let Some(caption) = caption {
                 if !off_tab {
                     groups.extend(group.replace((child, column, 0, caption.featured)));
@@ -962,8 +1239,8 @@ pub(crate) fn layout_toolbars(
                     commands.entity(child).remove::<ToolbarCollapsed>();
                 }
                 want.grid_column = GridPlacement::start(column);
-                want.grid_row = GridPlacement::start_span(row, row_span);
-                want.height = Val::Px(labelled_height + taller - span.map_or(0.0, |s| s.inset));
+                want.grid_row = GridPlacement::start_span(1, 2);
+                want.height = Val::Px(labelled_height - span.map_or(0.0, |s| s.inset));
                 column += 1;
             } else {
                 let past = group.is_some_and(|(_, _, shown, featured)| shown >= featured);
@@ -980,16 +1257,16 @@ pub(crate) fn layout_toolbars(
                 }
                 want.grid_column = GridPlacement::start(column);
                 if let Some(span) = span {
-                    want.grid_row = GridPlacement::start_span(row, row_span);
-                    want.height = Val::Px(labelled_height + taller - span.inset);
+                    want.grid_row = GridPlacement::start_span(1, 2);
+                    want.height = Val::Px(labelled_height - span.inset);
                     if span.stack {
                         want.flex_direction = FlexDirection::Column;
                     }
                 } else if last {
-                    want.grid_row = GridPlacement::start_span(row, row_span);
+                    want.grid_row = GridPlacement::start_span(1, 2);
                     want.align_self = AlignSelf::End;
                 } else {
-                    want.grid_row = GridPlacement::start(top);
+                    want.grid_row = GridPlacement::start(1);
                     if face.is_some() {
                         want.flex_direction = FlexDirection::Column;
                         want.height = Val::Px(LABELLED_HEIGHT);
@@ -1060,45 +1337,13 @@ pub(crate) fn layout_toolbars(
                 Some((_, start, shown, _)) if labels.0 && *shown > 0 => {
                     want.display = Display::Flex;
                     want.grid_column = GridPlacement::start_span(*start, *shown as u16);
-                    want.grid_row = GridPlacement::start(top + 1);
+                    want.grid_row = GridPlacement::start(2);
                 }
                 _ => want.display = Display::None,
             }
             if *node != want {
                 *node = want;
             }
-        }
-        // The tabs, over their tools: from the column they are in to a last, empty one that
-        // takes what the tabs are wider than a tab's tools by (else the tools spread out).
-        let columns = match tabs_at {
-            Some((bar, first)) if active.is_some() => {
-                if let Ok((mut node, ..)) = items.get_mut(bar) {
-                    let mut want = node.clone();
-                    want.display = Display::Flex;
-                    want.grid_row = GridPlacement::start(1);
-                    want.grid_column =
-                        GridPlacement::start_span(first, (column - first + 1).max(1) as u16);
-                    if *node != want {
-                        *node = want;
-                    }
-                }
-                vec![
-                    RepeatedGridTrack::auto((column - 1).max(1) as u16),
-                    RepeatedGridTrack::flex(1, 1.0),
-                ]
-            }
-            Some((bar, _)) => {
-                if let Ok((mut node, ..)) = items.get_mut(bar)
-                    && node.display != Display::None
-                {
-                    node.display = Display::None;
-                }
-                Vec::new()
-            }
-            None => Vec::new(),
-        };
-        if grid.grid_template_columns != columns {
-            grid.grid_template_columns = columns;
         }
     }
 }

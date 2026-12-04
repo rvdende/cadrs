@@ -22,7 +22,7 @@ Scenario(
         WaitFor("extrude-dialog"),
         ClickWorld(0, 0),
         Click(ui("extrude-dialog-accept")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         RightClick(ui("part-row-part-1")),
         WaitFor("part-context-menu"),

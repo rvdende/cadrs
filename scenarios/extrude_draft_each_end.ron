@@ -27,7 +27,7 @@ Scenario(
         Key("Ctrl+A"),
         Type("100"),
         Key("Tab"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Wait(5),
         Screenshot("01-second-end-as-the-first"),

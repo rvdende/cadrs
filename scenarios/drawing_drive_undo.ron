@@ -18,7 +18,7 @@ Scenario(
         Key("Escape"),
         Key("Escape"),
         Click(ui("sketch-dialog-accept")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("Shift+E"),
         WaitFor("extrude-dialog"),
         Click(xyz(5, 5, 0)),

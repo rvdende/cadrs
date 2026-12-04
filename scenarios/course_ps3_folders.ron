@@ -21,7 +21,7 @@ Scenario(
         WaitFor("document-shell"),
         Custom("bracket"),
         Key("P"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         // Default geometry closed, so the whole list fits.
         Click(ui_at("feature-default-geometry", 0.05, 0.5)),

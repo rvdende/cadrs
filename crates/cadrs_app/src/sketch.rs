@@ -2255,10 +2255,13 @@ pub fn sketch_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
     ];
     // (Dimension and the constraints stand alone, without a group's name.)
     let group_names = ["project", "draw", "modify", ""];
+    // The tabs: Draw (what is projected and drawn), Modify, and Constrain.
+    let sections = [Some(0), None, Some(1), Some(2)];
     for (i, group) in groups.into_iter().enumerate() {
-        if i > 0 {
-            tb.spawn(toolbar_separator(t));
-        }
+        match sections[i] {
+            Some(section) => tb.spawn(cadrs_ui::toolbar_section(section, t)),
+            None => tb.spawn(toolbar_separator(t)),
+        };
         if !group_names[i].is_empty() {
             crate::document::tool_group(tb, t, group_names[i], 4);
         }

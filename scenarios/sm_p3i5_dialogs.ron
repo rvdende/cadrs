@@ -7,7 +7,7 @@ Scenario(
     start: Some("document"),
     steps: [
         WaitFor("document-shell"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Click(ui("sheet-metal-model-caret")),
         Click(ui("sheet-metal-menu-tab")),
         WaitFor("sheet-metal-tab-dialog"),

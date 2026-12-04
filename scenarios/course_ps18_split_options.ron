@@ -14,7 +14,7 @@ Scenario(
         WaitFor("document-shell"),
         Custom("sketch top rect -30 0 70 60"),
         Key("P"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("Shift+E"),
         WaitFor("extrude-dialog"),
         Click(xyz(20, 30, 0)),

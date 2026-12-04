@@ -180,7 +180,7 @@ Scenario(
         Screenshot("03-sketch-fully-defined"),
         Click(ui("sketch-dialog-accept")),
         // Step 3: Extrude 1, New, Blind 40.
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Key("Shift+E"),
         WaitFor("extrude-dialog"),

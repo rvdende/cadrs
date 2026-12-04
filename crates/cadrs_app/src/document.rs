@@ -59,16 +59,46 @@ impl Plugin for DocumentPlugin {
             .init_resource::<FeatureRowSlots>()
             .add_observer(remember_feature_split)
             .init_resource::<crate::WorkspaceUnits>()
-            .init_resource::<PartStudioToolbarTab>()
+            .init_resource::<ToolbarTab>()
             .init_resource::<ArrangedTabs>()
             .add_observer(open_tabs_menu)
+            .add_observer(
+                |ev: On<cadrs_ui::ToolbarTabRenamed>, mut commands: Commands| {
+                    let (index, name) = (ev.index, ev.name.clone());
+                    commands.queue(move |world: &mut World| {
+                        let Some(key) = tab_key(world, index) else {
+                            return;
+                        };
+                        arrange_tabs(world, |tabs| tabs.rename(&key, &name));
+                    });
+                },
+            )
+            .add_observer(
+                |ev: On<cadrs_ui::ToolbarTabMoved>, mut commands: Commands| {
+                    let (index, before) = (ev.index, ev.before);
+                    commands.queue(move |world: &mut World| {
+                        let Some(key) = tab_key(world, index) else {
+                            return;
+                        };
+                        let before = before.and_then(|b| tab_key(world, b));
+                        let set = world.resource::<ToolbarTab>().set;
+                        let keys = all_tabs(&world.resource::<ArrangedTabs>().0, set)
+                            .into_iter()
+                            .map(|(_, key, _)| key)
+                            .collect();
+                        arrange_tabs(world, |tabs| {
+                            tabs.move_before(keys, &key, before.as_deref())
+                        });
+                    });
+                },
+            )
             .add_systems(
                 OnEnter(AppState::Document),
                 load_arranged_tabs.before(spawn_shell),
             )
             .add_observer(
-                |ev: On<cadrs_ui::ToolbarTabPicked>, mut tab: ResMut<PartStudioToolbarTab>| {
-                    tab.0 = ev.index;
+                |ev: On<cadrs_ui::ToolbarTabPicked>, mut tab: ResMut<ToolbarTab>| {
+                    tab.pick(ev.index);
                 },
             )
             .add_systems(OnEnter(AppState::Document), spawn_shell)
@@ -154,6 +184,14 @@ pub(crate) struct DocumentName;
 #[derive(Component)]
 struct ToolbarRow;
 
+/// The grid of the panel before the toolbar, which holds Sketch.
+#[derive(Component)]
+struct ToolbarLead;
+
+/// The row over the toolbar: its tabs, and the search box.
+#[derive(Component)]
+struct ToolbarTabRow;
+
 /// The feature list / instance list panel body content.
 #[derive(Component)]
 struct PanelContent;
@@ -197,7 +235,7 @@ struct ShellSnapshot {
     active: Option<ElementId>,
     element: Option<(ElementId, String, TabKind)>,
     /// The toolbar also depends on whether a sketch is being edited.
-    toolbar: Option<(ElementId, TabKind, bool)>,
+    toolbar: Option<(ElementId, TabKind, ToolbarSet)>,
 }
 
 /// One tab of the tab bar's level (P3E.2).
@@ -324,53 +362,106 @@ fn spawn_shell(
                 },
             ));
             top_bar(root, &t, &doc_name, &profile);
-            // The toolbar runs the whole width, under the top bar, so the tools have room. In a
-            // window too narrow for them (a phone's, a tablet's) it scrolls sideways: the
-            // wheel, a touchpad's fingers or a finger dragged along it (issue #305).
             root.spawn((
                 Name::new("toolbar-strip"),
                 Node {
                     flex_shrink: 0.0,
+                    column_gap: Val::Px(PANEL_GAP),
+                    align_items: AlignItems::FlexEnd,
                     ..default()
                 },
                 Pickable::IGNORE,
             ))
             .with_children(|strip| {
-                // The tools are in rows (`cadrs_ui::ToolbarGrid`, as many as the preference
-                // says), a column at a time; the search box after them stays at the right end.
-                let row = strip
+                // Sketch, a panel of its own before the toolbar (shown in a Part Studio).
+                strip.spawn((
+                    Name::new("toolbar-lead"),
+                    Node {
+                        display: Display::None,
+                        min_height: Val::Px(t.toolbar_height),
+                        padding: UiRect::axes(Val::Px(4.0), Val::Px(2.0)),
+                        align_items: AlignItems::Center,
+                        flex_shrink: 0.0,
+                        border: UiRect::all(Val::Px(1.0)),
+                        border_radius: BorderRadius::all(Val::Px(t.radius_panel)),
+                        ..default()
+                    },
+                    cadrs_ui::glass::panel(&t),
+                    children![(
+                        Name::new("toolbar-lead-tools"),
+                        ToolbarLead,
+                        cadrs_ui::ToolbarGrid,
+                        cadrs_ui::toolbar_grid(default()),
+                        Pickable::IGNORE,
+                    )],
+                ));
+                strip
                     .spawn((
-                        Name::new("toolbar"),
-                        cadrs_ui::WheelScrollStrip,
                         Node {
-                            min_height: Val::Px(t.toolbar_height),
                             flex_grow: 1.0,
                             min_width: Val::Px(0.0),
-                            padding: UiRect::axes(Val::Px(4.0), Val::Px(2.0)),
-                            align_items: AlignItems::Center,
-                            column_gap: Val::Px(3.0),
-                            overflow: Overflow::scroll_x(),
-                            border: UiRect::all(Val::Px(1.0)),
-                            border_radius: BorderRadius::all(Val::Px(t.radius_panel)),
+                            flex_direction: FlexDirection::Column,
                             ..default()
                         },
-                        cadrs_ui::glass::panel(&t),
-                        children![(
-                            Name::new("toolbar-tools"),
-                            ToolbarRow,
-                            cadrs_ui::ToolbarGrid,
-                            cadrs_ui::toolbar_grid(default()),
-                            Pickable::IGNORE,
-                        )],
+                        Pickable::IGNORE,
                     ))
-                    .id();
-                // (Thin, under the tools: a click on a tool's lower edge is still the tool's.)
-                strip
-                    .spawn(cadrs_ui::horizontal_scrollbar("toolbar-hscroll", row))
-                    .entry::<Node>()
-                    .and_modify(|mut n| {
-                        n.height = Val::Px(4.0);
-                        n.bottom = Val::Px(0.0);
+                    .with_children(|column| {
+                        // Over the toolbar, with the view showing between them: the tabs, and
+                        // the search box at the right end.
+                        column.spawn((
+                            Name::new("toolbar-tab-row"),
+                            ToolbarTabRow,
+                            Node {
+                                align_items: AlignItems::FlexEnd,
+                                padding: UiRect::horizontal(Val::Px(t.radius_panel)),
+                                ..default()
+                            },
+                            Pickable::IGNORE,
+                        ));
+                        column
+                            .spawn((Node::default(), Pickable::IGNORE))
+                            .with_children(|strip| {
+                                // The tools are in rows (`cadrs_ui::ToolbarGrid`, as many as
+                                // the preference says), a column at a time. In a window too
+                                // narrow for them the toolbar scrolls sideways (issue #305).
+                                let row = strip
+                                    .spawn((
+                                        Name::new("toolbar"),
+                                        cadrs_ui::WheelScrollStrip,
+                                        Node {
+                                            min_height: Val::Px(t.toolbar_height),
+                                            flex_grow: 1.0,
+                                            min_width: Val::Px(0.0),
+                                            padding: UiRect::axes(Val::Px(4.0), Val::Px(2.0)),
+                                            align_items: AlignItems::Center,
+                                            column_gap: Val::Px(3.0),
+                                            overflow: Overflow::scroll_x(),
+                                            border: UiRect::all(Val::Px(1.0)),
+                                            border_radius: BorderRadius::all(Val::Px(
+                                                t.radius_panel,
+                                            )),
+                                            ..default()
+                                        },
+                                        cadrs_ui::glass::panel(&t),
+                                        children![(
+                                            Name::new("toolbar-tools"),
+                                            ToolbarRow,
+                                            cadrs_ui::ToolbarGrid,
+                                            cadrs_ui::toolbar_grid(default()),
+                                            Pickable::IGNORE,
+                                        )],
+                                    ))
+                                    .id();
+                                // (Thin, under the tools: a click on a tool's lower edge is
+                                // still the tool's.)
+                                strip
+                                    .spawn(cadrs_ui::horizontal_scrollbar("toolbar-hscroll", row))
+                                    .entry::<Node>()
+                                    .and_modify(|mut n| {
+                                        n.height = Val::Px(4.0);
+                                        n.bottom = Val::Px(0.0);
+                                    });
+                            });
                     });
             });
             root.spawn((
@@ -1362,20 +1453,22 @@ fn rebuild_element_ui(
     doc: Option<Res<ActiveDocument>>,
     mode: Option<Res<State<PartStudioMode>>>,
     mut snapshot: ResMut<ShellSnapshot>,
-    q_toolbar: Query<(Entity, &ChildOf), With<ToolbarRow>>,
-    q_search: Query<Entity, With<SearchTools>>,
+    q_toolbar: Query<Entity, With<ToolbarRow>>,
+    q_lead: Query<(Entity, &ChildOf), With<ToolbarLead>>,
+    q_tab_row: Query<Entity, With<ToolbarTabRow>>,
+    q_strip: Query<&ChildOf, With<ToolbarRow>>,
     q_panel: Query<Entity, With<PanelContent>>,
     theme: Res<Theme>,
     split: Res<FeatureSplit>,
     areas: Res<crate::areas::Areas>,
-    toolbar_tab: Res<PartStudioToolbarTab>,
+    mut toolbar_tab: ResMut<ToolbarTab>,
     arranged: Res<ArrangedTabs>,
+    applied: Option<Res<crate::applied::AppliedSession>>,
     mut commands: Commands,
 ) {
     let Some(doc) = doc else {
         return;
     };
-    let tab = toolbar_tab.0;
     // (Tabs made, hidden or deleted: the toolbar is built anew.)
     if arranged.is_changed() {
         snapshot.toolbar = None;
@@ -1383,31 +1476,93 @@ fn rebuild_element_ui(
     // A kind of tab that is an area's (`crate::areas`: a crate above this one, like the CAM
     // Studio's `cadrs_app_cam`) has the toolbar and panel its area gives it.
     let area_of = |kind: TabKind| areas.tab(kind.active());
-    let (Ok((toolbar, strip)), Ok(panel)) = (q_toolbar.single(), q_panel.single()) else {
+    let (Ok(toolbar), Ok(panel)) = (q_toolbar.single(), q_panel.single()) else {
+        return;
+    };
+    let (Ok((lead, lead_panel)), Ok(tab_row), Ok(strip)) =
+        (q_lead.single(), q_tab_row.single(), q_strip.single())
+    else {
         return;
     };
     let new = snapshot_of(&doc).element;
     let sketching = mode.is_some_and(|m| *m.get() == PartStudioMode::Sketching);
     let t = theme.clone();
-    let new_toolbar = new
-        .as_ref()
-        .map(|(id, _, kind)| (*id, *kind, sketching && *kind == TabKind::PartStudio));
+    let sketching_3d = applied
+        .as_deref()
+        .is_some_and(|a| a.kind == crate::applied::AppliedKind::Sketch3d);
+    let new_toolbar = new.as_ref().map(|(id, _, kind)| {
+        let set = match *kind {
+            TabKind::PartStudio if sketching => ToolbarSet::Sketch,
+            TabKind::PartStudio if sketching_3d => ToolbarSet::Sketch3d,
+            _ => ToolbarSet::Model,
+        };
+        (*id, *kind, set)
+    });
     if new_toolbar != snapshot.toolbar {
         snapshot.toolbar = new_toolbar;
-        // (Another tab's tools start at their first.)
-        let strip = strip.parent();
         commands.entity(toolbar).despawn_children();
-        commands.entity(strip).insert(ScrollPosition::default());
-        for e in &q_search {
-            commands.entity(e).despawn();
+        commands.entity(lead).despawn_children();
+        commands.entity(tab_row).despawn_children();
+        // (Another tab's tools start at their first.)
+        commands
+            .entity(strip.parent())
+            .insert(ScrollPosition::default());
+        // A Part Studio's toolbars have tabs, and Sketch in the panel before them.
+        let set = match new_toolbar {
+            Some((_, TabKind::PartStudio, set)) => Some(set),
+            _ => None,
+        };
+        let part_studio = set.is_some();
+        let set = set.unwrap_or_default();
+        if toolbar_tab.set != set {
+            toolbar_tab.set = set;
         }
-        // The search box, after the tools of a Part Studio (its sketches too) and an Assembly.
+        let tab = toolbar_tab.active[set as usize];
+        let shown = shown_tabs(&arranged.0, set);
+        let tab = if shown.iter().any(|(i, ..)| *i == tab) {
+            tab
+        } else {
+            // (No tab shown: no section is this one, so no tools show.)
+            shown.first().map_or(usize::MAX, |(i, ..)| *i)
+        };
+        commands.entity(lead_panel.parent()).insert(Node {
+            display: if part_studio {
+                Display::Flex
+            } else {
+                Display::None
+            },
+            min_height: Val::Px(t.toolbar_height),
+            padding: UiRect::axes(Val::Px(4.0), Val::Px(2.0)),
+            align_items: AlignItems::Center,
+            flex_shrink: 0.0,
+            border: UiRect::all(Val::Px(1.0)),
+            border_radius: BorderRadius::all(Val::Px(t.radius_panel)),
+            ..default()
+        });
+        if part_studio {
+            commands
+                .entity(toolbar)
+                .insert(cadrs_ui::ToolbarTabs { active: tab });
+            commands
+                .entity(lead)
+                .with_children(|tb| sketch_button(tb, &t, set));
+            commands.entity(tab_row).with_child(cadrs_ui::toolbar_tabs(
+                "toolbar-tabs",
+                toolbar,
+                shown,
+                tab,
+                &t,
+            ));
+        } else {
+            commands.entity(toolbar).remove::<cadrs_ui::ToolbarTabs>();
+        }
+        // The search box, after the tabs of a Part Studio (its sketches too) and an Assembly.
         if let Some((_, kind, _)) = new_toolbar
             && area_of(kind).is_none()
             && matches!(kind, TabKind::PartStudio | TabKind::Assembly)
         {
             commands
-                .entity(strip)
+                .entity(tab_row)
                 .with_children(|tb| search_tools(tb, &t));
         }
         match new_toolbar {
@@ -1433,15 +1588,20 @@ fn rebuild_element_ui(
                 | TabKind::VariableStudio,
                 _,
             )) => {}
-            Some((_, TabKind::PartStudio, true)) => {
+            Some((_, TabKind::PartStudio, ToolbarSet::Sketch)) => {
                 commands
                     .entity(toolbar)
                     .with_children(|tb| crate::sketch::sketch_toolbar(tb, &t));
             }
-            Some((_, TabKind::PartStudio, false)) => {
+            Some((_, TabKind::PartStudio, ToolbarSet::Sketch3d)) => {
                 commands
                     .entity(toolbar)
-                    .with_children(|tb| part_studio_toolbar(tb, &t, tab, &arranged.0));
+                    .with_children(|tb| crate::sketch3d_mode::toolbar(tb, &t));
+            }
+            Some((_, TabKind::PartStudio, ToolbarSet::Model)) => {
+                commands
+                    .entity(toolbar)
+                    .with_children(|tb| part_studio_toolbar(tb, &t));
             }
             None => {}
         }
@@ -1588,41 +1748,53 @@ fn sync_search_tools(
 }
 
 fn search_tools(tb: &mut ChildSpawnerCommands, t: &Theme) {
+    // A tab of its own at the row's right end, as the toolbar's tabs are: glass, open below.
     tb.spawn((
-        Name::new("search-tools"),
+        Name::new("search-tools-tab"),
         Node {
-            height: Val::Px(30.0),
-            width: Val::Px(166.0),
-            flex_shrink: 0.0,
-            // At the toolbar's right end, whatever the tab's tools: always in the same place.
             margin: UiRect::left(Val::Auto),
-            padding: UiRect::horizontal(Val::Px(8.0)),
-            align_items: AlignItems::Center,
-            column_gap: Val::Px(3.0),
-            border_radius: BorderRadius::all(Val::Px(t.radius)),
+            padding: UiRect::new(Val::Px(2.0), Val::Px(2.0), Val::Px(2.0), Val::ZERO),
+            border: UiRect::new(Val::Px(1.0), Val::Px(1.0), Val::Px(1.0), Val::ZERO),
+            border_radius: BorderRadius::top(Val::Px(t.radius_panel)),
+            flex_shrink: 0.0,
             ..default()
         },
-        BackgroundColor(t.search_background),
-        SearchTools,
-        Tooltip::new(tr("shell-doc-search-tools-tooltip")),
+        cadrs_ui::glass::Glass::panel(),
     ))
-    .with_children(|s| {
-        s.spawn((
-            t.text(
-                tr("shell-search-placeholder"),
-                t.font_base,
-                FontWeight::MEDIUM,
-                t.tool_foreground,
-            ),
-            Translated("shell-search-placeholder"),
+    .with_children(|tab| {
+        tab.spawn((
+            Name::new("search-tools"),
             Node {
-                margin: UiRect::right(Val::Px(2.0)),
+                height: Val::Px(22.0),
+                width: Val::Px(166.0),
+                padding: UiRect::horizontal(Val::Px(8.0)),
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(3.0),
+                border_radius: BorderRadius::all(Val::Px(t.radius)),
                 ..default()
             },
-            Pickable::IGNORE,
-        ));
-        s.spawn(Kbd::new("alt/⌥").build(t));
-        s.spawn(Kbd::new("c").build(t));
+            BackgroundColor(t.search_background),
+            SearchTools,
+            Tooltip::new(tr("shell-doc-search-tools-tooltip")),
+        ))
+        .with_children(|s| {
+            s.spawn((
+                t.text(
+                    tr("shell-search-placeholder"),
+                    t.font_sm,
+                    FontWeight::MEDIUM,
+                    t.tool_foreground,
+                ),
+                Translated("shell-search-placeholder"),
+                Node {
+                    margin: UiRect::right(Val::Px(2.0)),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ));
+            s.spawn(Kbd::new("alt/⌥").build(t));
+            s.spawn(Kbd::new("c").build(t));
+        });
     });
 }
 
@@ -1634,10 +1806,39 @@ pub(crate) fn tool_group(tb: &mut ChildSpawnerCommands, t: &Theme, name: &str, f
     tb.spawn(cadrs_ui::toolbar_group(key, label, featured, t));
 }
 
-/// The Part Studio toolbar's tab, kept while the toolbar is built anew (another tab of the
-/// document, a sketch).
+/// Which of a Part Studio's toolbars shows: its features', a sketch's tools, a 3D sketch's.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ToolbarSet {
+    #[default]
+    Model,
+    Sketch,
+    Sketch3d,
+}
+
+impl ToolbarSet {
+    /// Its built-in tabs, in order: a tab's place here is its section's index.
+    fn tabs(self) -> &'static [&'static str] {
+        match self {
+            ToolbarSet::Model => &PART_STUDIO_TABS,
+            ToolbarSet::Sketch => &["sketch-draw", "sketch-modify", "sketch-constrain"],
+            ToolbarSet::Sketch3d => &["sketch3d-curves", "sketch3d-edit"],
+        }
+    }
+}
+
+/// The toolbar that shows and each toolbar's tab, kept while the toolbar is built anew (another
+/// tab of the document, a sketch).
 #[derive(Resource, Debug, Default, Clone, Copy)]
-struct PartStudioToolbarTab(usize);
+struct ToolbarTab {
+    set: ToolbarSet,
+    active: [usize; 3],
+}
+
+impl ToolbarTab {
+    fn pick(&mut self, tab: usize) {
+        self.active[self.set as usize] = tab;
+    }
+}
 
 /// The Part Studio toolbar's built-in tabs, in order: a tab's place here is its section's index.
 const PART_STUDIO_TABS: [&str; 5] = ["model", "surface", "insert", "sheet-metal", "weldments"];
@@ -1646,24 +1847,50 @@ const PART_STUDIO_TABS: [&str; 5] = ["model", "surface", "insert", "sheet-metal"
 #[derive(Resource, Debug, Default, Clone)]
 struct ArrangedTabs(cadrs_core::toolbar_tabs::ToolbarTabs);
 
-/// Every tab the user has: its section's index, its id and its label.
-fn all_tabs(arranged: &cadrs_core::toolbar_tabs::ToolbarTabs) -> Vec<(usize, String, String)> {
-    let built_in = PART_STUDIO_TABS
+/// Every tab of a toolbar, in the order they show: its section's index, its id and its label.
+fn all_tabs(
+    arranged: &cadrs_core::toolbar_tabs::ToolbarTabs,
+    set: ToolbarSet,
+) -> Vec<(usize, String, String)> {
+    let built_in = set
+        .tabs()
         .iter()
         .enumerate()
         .filter(|(_, tab)| !arranged.is_deleted(tab))
-        .map(|(i, tab)| (i, tab.to_string(), tr(&format!("toolbar-tab-{tab}"))));
+        .map(|(i, tab)| {
+            let name = arranged
+                .name_of(tab)
+                .map_or_else(|| tr(&format!("toolbar-tab-{tab}")), str::to_string);
+            (i, tab.to_string(), name)
+        });
+    // (The user's own tabs are the features' toolbar's.)
     let custom = arranged
         .custom
         .iter()
+        .filter(|_| set == ToolbarSet::Model)
         .enumerate()
-        .map(|(i, tab)| (PART_STUDIO_TABS.len() + i, tab.key(), tab.name.clone()));
-    built_in.chain(custom).collect()
+        .map(|(i, tab)| (set.tabs().len() + i, tab.key(), tab.name.clone()));
+    let mut tabs: Vec<_> = built_in.chain(custom).collect();
+    let order = arranged.ordered(tabs.iter().map(|(_, key, _)| key.clone()).collect());
+    tabs.sort_by_key(|(_, key, _)| order.iter().position(|k| k == key));
+    tabs
+}
+
+/// The id of the tab that shows section `index`.
+fn tab_key(world: &World, index: usize) -> Option<String> {
+    let set = world.resource::<ToolbarTab>().set;
+    all_tabs(&world.resource::<ArrangedTabs>().0, set)
+        .into_iter()
+        .find(|(i, ..)| *i == index)
+        .map(|(_, key, _)| key)
 }
 
 /// The tabs the toolbar shows.
-fn shown_tabs(arranged: &cadrs_core::toolbar_tabs::ToolbarTabs) -> Vec<(usize, String, String)> {
-    all_tabs(arranged)
+fn shown_tabs(
+    arranged: &cadrs_core::toolbar_tabs::ToolbarTabs,
+    set: ToolbarSet,
+) -> Vec<(usize, String, String)> {
+    all_tabs(arranged, set)
         .into_iter()
         .filter(|(_, key, _)| !arranged.is_hidden(key))
         .collect()
@@ -1696,22 +1923,26 @@ fn open_tabs_menu(
     names: Query<&Name>,
     q: Query<(&ComputedNode, &UiGlobalTransform)>,
     arranged: Res<ArrangedTabs>,
+    toolbar_tab: Res<ToolbarTab>,
     theme: Res<Theme>,
     mut commands: Commands,
 ) {
     if names.get(ev.entity).map(Name::as_str) != Ok("toolbar-tabs-add") {
         return;
     }
+    let set = toolbar_tab.set;
     let at = q.get(ev.entity).map_or(Vec2::ZERO, |(n, t)| {
         let s = n.inverse_scale_factor();
         let size = n.size() * s;
         t.translation * s + Vec2::new(-size.x / 2.0, size.y / 2.0 + 2.0)
     });
-    let mut menu = Menu::new("toolbar-tabs-menu")
-        .min_width(210.0)
-        .item(MenuItem::new("toolbar-tabs-create", tr("toolbar-tabs-create")).icon("plus"))
-        .separator();
-    for (_, key, label) in all_tabs(&arranged.0) {
+    let mut menu = Menu::new("toolbar-tabs-menu").min_width(210.0);
+    if set == ToolbarSet::Model {
+        menu = menu
+            .item(MenuItem::new("toolbar-tabs-create", tr("toolbar-tabs-create")).icon("plus"))
+            .separator();
+    }
+    for (_, key, label) in all_tabs(&arranged.0, set) {
         menu = menu.item(
             MenuItem::new(format!("toolbar-tabs-show-{key}"), label)
                 .checked(!arranged.0.is_hidden(&key))
@@ -1740,31 +1971,24 @@ fn open_tabs_menu(
                     let last = PART_STUDIO_TABS.len()
                         + world.resource::<ArrangedTabs>().0.custom.len()
                         - 1;
-                    world.resource_mut::<PartStudioToolbarTab>().0 = last;
+                    world.resource_mut::<ToolbarTab>().pick(last);
                 } else if item == "toolbar-tabs-reset" {
                     arrange_tabs(world, |tabs| *tabs = default());
-                    world.resource_mut::<PartStudioToolbarTab>().0 = 0;
+                    world.resource_mut::<ToolbarTab>().pick(0);
                 } else if let Some(key) = item.strip_prefix("toolbar-tabs-show-") {
                     arrange_tabs(world, |tabs| tabs.toggle_hidden(key));
                 } else if let Some(key) = item.strip_prefix("toolbar-tabs-delete-") {
                     // (The tabs after a deleted one of the user's move up a section.)
                     arrange_tabs(world, |tabs| tabs.delete(key));
-                    world.resource_mut::<PartStudioToolbarTab>().0 = 0;
+                    world.resource_mut::<ToolbarTab>().pick(0);
                 }
             });
         });
 }
 
-fn part_studio_toolbar(
-    tb: &mut ChildSpawnerCommands,
-    t: &Theme,
-    active: usize,
-    arranged: &cadrs_core::toolbar_tabs::ToolbarTabs,
-) {
+fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
     // P3G.2 (ER4.3): shown when the document references versions.
     crate::reference_manager::update_all_button(tb, t);
-    sketch_button(tb, t);
-    tb.spawn(toolbar_separator(t));
     // A tab's groups: (name, how many of its tools a toolbar with labels shows, the others
     // being in the group's menu, and its tools).
     // A tool: (name, icon, whether it has a menu: its corner is marked, tooltip.)
@@ -1918,16 +2142,6 @@ fn part_studio_toolbar(
             ],
         ),
     ];
-    // The tabs, over the tools in a toolbar with labels (`cadrs_ui::toolbar_tabs`): the
-    // built-in ones the user kept, then their own, which have no tools yet.
-    let shown = shown_tabs(arranged);
-    let active = if shown.iter().any(|(i, ..)| *i == active) {
-        active
-    } else {
-        // (No tab shown: no section is this one, so no tools show.)
-        shown.first().map_or(usize::MAX, |(i, ..)| *i)
-    };
-    tb.spawn(cadrs_ui::toolbar_tabs("toolbar-tabs", shown, active, t));
     let groups = tabs.iter().enumerate().flat_map(|(i, (tab, groups))| {
         groups
             .iter()
@@ -2324,27 +2538,50 @@ fn part_studio_toolbar(
 }
 
 /// Sketch and 3D sketch in one button. Its click starts a sketch; hovering it opens its menu,
-/// where 3D sketch is. (No tooltip: the menu under the pointer names both.)
-fn sketch_button(tb: &mut ChildSpawnerCommands, t: &Theme) {
-    tb.spawn((
-        ToolButton::new("sketch", "sketch")
-            .label(tr("common-sketch"))
-            .shortcut("Shift+S")
-            .icon_size(18.0)
-            .dropdown(true)
-            .build(t),
+/// where 3D sketch is. (No tooltip: the menu under the pointer names both.) While a sketch or a
+/// 3D sketch is edited it is lit, and its click accepts the sketch.
+fn sketch_button(tb: &mut ChildSpawnerCommands, t: &Theme, set: ToolbarSet) {
+    let on = set != ToolbarSet::Model;
+    let (icon, label) = match set {
+        ToolbarSet::Sketch3d => ("sketch-3d", tr("shell-tool-sketch-3d")),
+        _ => ("sketch", tr("common-sketch")),
+    };
+    let mut tool = ToolButton::new("sketch", icon)
+        .label(label)
+        .shortcut("Shift+S")
+        .icon_size(18.0)
+        .dropdown(!on)
+        .selected(on)
+        .lit(on);
+    // (Off, the menu under the pointer names it.)
+    tool = match set {
+        ToolbarSet::Model => tool,
+        ToolbarSet::Sketch => tool.tooltip(tr("shell-tool-sketch")),
+        ToolbarSet::Sketch3d => tool.tooltip(tr("shell-tool-sketch-3d")),
+    };
+    let mut button = tb.spawn((
+        tool.build(t),
         // As tall as the toolbar's rows together.
         cadrs_ui::ToolbarSpan {
             inset: 0.0,
             stack: true,
         },
-        cadrs_ui::HoverMenu,
-        observe(|_: On<Activate>, mut commands: Commands| {
-            commands.queue(|world: &mut World| {
+        observe(move |_: On<Activate>, mut commands: Commands| {
+            commands.queue(move |world: &mut World| {
                 cadrs_ui::close_all_menus(world);
-                crate::sketch::begin_sketch(world);
+                match set {
+                    ToolbarSet::Model => crate::sketch::begin_sketch(world),
+                    ToolbarSet::Sketch => crate::sketch::accept_sketch(world),
+                    ToolbarSet::Sketch3d => crate::applied::accept(world),
+                }
             });
         }),
+    ));
+    if on {
+        return;
+    }
+    button.insert((
+        cadrs_ui::HoverMenu,
         observe(
             |ev: On<cadrs_ui::HoverMenuRequested>,
              q: Query<(&ComputedNode, &UiGlobalTransform)>,

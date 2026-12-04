@@ -30,7 +30,7 @@ Scenario(
         WaitFor("asm-fix"),
         Click(ui("asm-fix")),
         Click(ui("view-cube-image")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Click(ui("asm-variable")),
         WaitFor("variable-dialog"),

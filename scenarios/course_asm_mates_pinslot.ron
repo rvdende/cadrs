@@ -36,7 +36,7 @@ Scenario(
         WaitFor("asm-fix"),
         Click(ui("asm-fix")),
         Wait(5),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Wait(30),
         Key("F"),
         Wait(30),

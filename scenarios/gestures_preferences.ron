@@ -41,7 +41,7 @@ Scenario(
         Tap(ui("pref-restore-defaults")),
         ExpectText("pref-touchpad-swipe", "Rotates the view"),
         Tap(ui("pref-ok")),
-        Key("Shift+1"),
+        Key("Numpad1"),
         Hover(ui("viewport-area")),
         Wait(40),
         ExpectValue("view-azimuth", 0),
