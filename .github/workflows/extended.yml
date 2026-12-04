@@ -1,7 +1,7 @@
 name: CI (extended)
 
 # The slower checks, on pushes to main and kernel-* branches, in the merge queue and by hand; not
-# on pull requests, whose check is ci.yml's one job (cargo fmt, cargo build, cargo test).
+# on pull requests, whose checks are ci.yml's.
 
 on:
   push:
@@ -44,41 +44,6 @@ jobs:
       # The front page (site/): every language's page is made, with all its strings and images.
       - name: python3 site/build.py "$RUNNER_TEMP/site"
         run: python3 site/build.py "$RUNNER_TEMP/site"
-
-  # every app scenario (scenarios/*.ron) run headless with no GPU
-  # (`cadrs --headless --no-gpu`: nothing is drawn, the UI, input and the document run as usual),
-  # checked by its steps (ExpectValue on a part's volume and area, ExpectText, …) and the tests'
-  # own checks (crates/cadrs/tests/scenarios.rs). The few that compare screenshots need a GPU and
-  # are skipped here (CADRS_SKIP_IMAGES); run them locally. Release, as locally: debug apps are
-  # too slow for the scenarios' step timeouts. The scenarios test binary links no Bevy (the
-  # package has no library), so the disk holds the one app.
-  scenarios:
-    name: Scenarios (no GPU)
-    runs-on: [self-hosted, linux, x64]
-    timeout-minutes: 120
-    env:
-      # The runners share 24 of the machine's 32 threads and 46 GB (github-runners.slice); rustc
-      # takes up to 14 GB for cadrs_app, so eight compilers a job, two jobs at a time.
-      CARGO_BUILD_JOBS: 8
-    steps:
-      - uses: actions/checkout@v7
-
-      # Each runner keeps its own build folder from run to run, outside the checkout (which
-      # actions/checkout cleans), so cargo rebuilds only what a change touched.
-      - name: Build folder
-        run: echo "CARGO_TARGET_DIR=$HOME/ci-target/$RUNNER_NAME" >> "$GITHUB_ENV"
-
-      # The runners share one ~/.rustup: one installs a new toolchain while the other waits.
-      - name: Rust toolchain
-        run: flock ~/.rustup/ci-install.lock rustup toolchain install && rustc -V
-
-      - name: cargo test -r -p cadrs --no-default-features -F app-tests,gpu,profiler --test scenarios --no-run
-        run: cargo test -r -p cadrs --no-default-features -F app-tests,gpu,profiler --test scenarios --no-run
-
-      - name: cargo test -r -p cadrs --no-default-features -F app-tests,gpu,profiler --test scenarios -- --ignored
-        env:
-          CADRS_SKIP_IMAGES: 1
-        run: cargo test -r -p cadrs --no-default-features -F app-tests,gpu,profiler --test scenarios -- --ignored
 
   # The browser build (tools/web) compiles: code that also runs in a page reads files through
   # cadrs_fs, tells the time with web_time and starts no threads (CLAUDE.md), which a native build
