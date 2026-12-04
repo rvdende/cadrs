@@ -406,6 +406,11 @@ impl MenuItem {
         &self.name
     }
 
+    /// The text it shows.
+    pub fn text(&self) -> &str {
+        &self.label
+    }
+
     /// Makes this item open a submenu (shown with an arrow).
     pub fn submenu(mut self, entries: Vec<MenuEntry>) -> Self {
         self.submenu = Some(entries);

@@ -1746,10 +1746,10 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
         &[
             // Fillet and Chamfer: one button ([`edge_tool_button`]).
             ("fillet", "fillet", true, "shell-tool-fillet"),
-            ("draft", "draft", false, "shell-tool-draft"),
             ("shell", "shell", false, "shell-tool-shell"),
             // A thread is cut or tapped into a part, so it modifies it.
             ("thread", "thread", false, "shell-tool-thread"),
+            ("draft", "draft", false, "shell-tool-draft"),
             ("dome", "dome", false, "shell-tool-dome"),
             ("wrap", "wrap", false, "shell-tool-wrap"),
             ("gear", "gear", false, "shell-tool-gear"),
@@ -1810,10 +1810,10 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
     ];
     // The groups' names (`cadrs_ui::toolbar_group`: shown under them in a toolbar with labels).
     // and how many of their tools it shows: the others are in the group's menu (Create's
-    // Sweep, Loft and Thicken).
+    // Sweep, Loft, Thicken and Rib; Modify's Draft and on).
     let group_names = [
         ("create", 3),
-        ("modify", 4),
+        ("modify", 3),
         ("arrange", 4),
         ("sheet-metal", 4),
         ("custom", 4),
@@ -2316,21 +2316,40 @@ fn edge_tool_button(tb: &mut ChildSpawnerCommands, t: &Theme) {
                 commands
                     .entity(anchor)
                     .observe(|ev: On<MenuAction>, mut commands: Commands| {
-                        let Some(tool) = ev
-                            .item
-                            .strip_prefix("edge-tool-menu-")
-                            .and_then(EdgeTool::from_code)
-                        else {
-                            return;
-                        };
-                        commands.queue(move |world: &mut World| {
-                            crate::preferences_ui::set_edge_tool(world, tool);
-                            crate::applied::begin(world, edge_tool_kind(tool));
-                        });
+                        begin_edge_tool(&mut commands, &ev.item);
                     });
             },
         ),
+        // In its group's menu, Fillet and Chamfer are listed in its place.
+        cadrs_ui::ToolSubmenu(edge_tool_menu),
+        observe(|ev: On<cadrs_ui::ToolMenuPick>, mut commands: Commands| {
+            begin_edge_tool(&mut commands, &ev.item);
+        }),
     ));
+}
+
+/// The Fillet and Chamfer button's tools, as its group's menu lists them.
+fn edge_tool_menu() -> Menu {
+    let mut menu = Menu::new("edge-tool-menu").min_width(150.0);
+    for tool in cadrs_core::preferences::EdgeTool::ALL {
+        let (name, label) = edge_tool_names(*tool);
+        menu = menu.item(MenuItem::new(format!("edge-tool-menu-{name}"), tr(label)).icon(name));
+    }
+    menu
+}
+
+/// An `edge-tool-menu-<tool>` item picked: the button starts that tool from now on, and now.
+fn begin_edge_tool(commands: &mut Commands, item: &str) {
+    let Some(tool) = item
+        .strip_prefix("edge-tool-menu-")
+        .and_then(cadrs_core::preferences::EdgeTool::from_code)
+    else {
+        return;
+    };
+    commands.queue(move |world: &mut World| {
+        crate::preferences_ui::set_edge_tool(world, tool);
+        crate::applied::begin(world, edge_tool_kind(tool));
+    });
 }
 
 /// The Fillet and Chamfer button shows the icon of the tool it starts.

@@ -333,9 +333,9 @@ pub struct ToolbarGroup {
     pub featured: usize,
 }
 
-/// On a [`ToolButton`] that only opens a menu of tools (a [`crate::HoverMenuOnly`]): the menu,
-/// which its group's menu shows as the tool's submenu, so the button needn't show with
-/// [`ToolbarLabels`]. An item picked there comes to the button as a [`ToolMenuPick`]; the
+/// On a [`ToolButton`] with a menu of tools (a [`crate::HoverMenuOnly`] one, or Fillet's): the
+/// menu, whose tools its group's menu lists in the button's place (one list, by name, no
+/// submenus), so the button needn't show with [`ToolbarLabels`]. An item picked there comes to the button as a [`ToolMenuPick`]; the
 /// button's own menu should send the same.
 #[derive(Component, Clone, Copy)]
 pub struct ToolSubmenu(pub fn() -> crate::Menu);
@@ -481,13 +481,31 @@ fn open_group_menu(
     if tools.is_empty() {
         return;
     }
-    let mut menu = crate::Menu::new("toolbar-group-menu").min_width(190.0);
+    // Every tool of the group, by name: a tool with a menu of its own (Thicken's Fill and
+    // Helix, Fillet's Chamfer) has its tools listed instead, all in this one list.
+    let mut items: Vec<crate::MenuItem> = Vec::new();
     // The items of the tools' own menus, and whose they are.
     let mut picks: Vec<(String, Entity)> = Vec::new();
     for (i, tool) in tools.iter().enumerate() {
         let Ok((face, .., submenu)) = faces.get(*tool) else {
             continue;
         };
+        if let Some(submenu) = submenu {
+            let off = disabled.contains(*tool);
+            for entry in (submenu.0)().into_entries() {
+                if let crate::MenuEntry::Item(mut item) = entry {
+                    picks.push((item.name().to_string(), *tool));
+                    // "Fillet (Shift+F)" (a tooltip's text) is Fillet, with its shortcut.
+                    let (label, shortcut) = face_of(item.text());
+                    item = item.label(label);
+                    if let Some(s) = shortcut {
+                        item = item.shortcut(s);
+                    }
+                    items.push(if off { item.disabled(true) } else { item });
+                }
+            }
+            continue;
+        }
         let mut item = crate::MenuItem::new(format!("toolbar-group-menu-{i}"), face.label.clone())
             .disabled(disabled.contains(*tool));
         // The tool's icon as it is now (a button that shows the tool picked last).
@@ -501,16 +519,14 @@ fn open_group_menu(
         if let Some(s) = &face.shortcut {
             item = item.shortcut(s.clone());
         }
-        if let Some(submenu) = submenu {
-            let entries = (submenu.0)().into_entries();
-            picks.extend(entries.iter().filter_map(|e| match e {
-                crate::MenuEntry::Item(i) => Some((i.name().to_string(), *tool)),
-                _ => None,
-            }));
-            item = item.submenu(entries);
-        }
-        menu = menu.item(item);
+        items.push(item);
     }
+    // In alphabetical order, as the language spells them (case aside).
+    items.sort_by_cached_key(|item| item.text().to_lowercase());
+    let menu = items.into_iter().fold(
+        crate::Menu::new("toolbar-group-menu").min_width(190.0),
+        crate::Menu::item,
+    );
     // Under the group's name, from its left end.
     let at = q.get(ev.entity).map_or(Vec2::ZERO, |(n, t)| {
         let s = n.inverse_scale_factor();

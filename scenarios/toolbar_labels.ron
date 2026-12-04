@@ -1,11 +1,15 @@
 // The toolbar with labels (Preferences › Interface › Toolbar style › Buttons with labels; a
 // scenario starts with buttons only): each group shows its first tools with their names under
-// them, over the group's name, which opens a menu of all the group's tools.
-// 01 Create shows Extrude, Revolve and Hole; Modify and Arrange their first four tools.
-// 02 Create's menu: Sweep, Loft and Thicken are there too.
-// 03 Thicken's own menu is its submenu: Helix picked there opens the Helix dialog.
+// them, over the group's name, which opens a menu of all the group's tools: one list, by name,
+// where a tool with tools of its own (Thicken, Fillet) has them listed in its place.
+// 01 Create shows Extrude, Revolve and Hole; Modify Fillet, Shell and Thread; Arrange its first
+//    four tools.
+// 02 Create's menu, alphabetical: Sweep, Loft and Rib are there too, and Thicken's Fill,
+//    Enclose and Helix in Thicken's place.
+// 03 Helix picked there opens the Helix dialog.
 // 04 Sweep, which the toolbar doesn't show, starts from the menu.
-// 05 Buttons only again: every tool is back, as an icon.
+// 05 Modify's menu: Chamfer is there beside Fillet, and starts from there.
+// 06 Buttons only again: every tool is back, as an icon.
 Scenario(
     start: Some("document"),
     steps: [
@@ -24,13 +28,11 @@ Scenario(
         Wait(5),
         Screenshot("01-labels"),
         Hover(ui("toolbar-group-create")),
-        WaitFor("toolbar-group-menu-5"),
-        Screenshot("02-create-menu"),
-        Hover(ui("toolbar-group-menu-5")),
         WaitFor("surfacing-menu-helix"),
+        Screenshot("02-create-menu"),
         Click(ui("surfacing-menu-helix")),
         WaitFor("helix-dialog"),
-        Screenshot("03-helix-from-thickens-submenu"),
+        Screenshot("03-helix-from-the-menu"),
         Key("Escape"),
         Wait(5),
         Hover(ui("toolbar-group-create")),
@@ -38,6 +40,13 @@ Scenario(
         Click(ui("toolbar-group-menu-3")),
         WaitFor("sweep-dialog"),
         Screenshot("04-sweep-from-the-menu"),
+        Key("Escape"),
+        Wait(5),
+        Hover(ui("toolbar-group-modify")),
+        WaitFor("edge-tool-menu-chamfer"),
+        Screenshot("05-modify-menu"),
+        Click(ui("edge-tool-menu-chamfer")),
+        WaitFor("chamfer-dialog"),
         Key("Escape"),
         Wait(5),
         Click(ui("app-menu")),
@@ -51,7 +60,7 @@ Scenario(
         Click(ui("pref-ok")),
         WaitFor("sweep"),
         Wait(5),
-        Screenshot("05-buttons-only"),
+        Screenshot("06-buttons-only"),
         Click(ui("sweep")),
         WaitFor("sweep-dialog"),
     ],
