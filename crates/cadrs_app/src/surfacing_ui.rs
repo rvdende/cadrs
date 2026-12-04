@@ -315,6 +315,7 @@ pub(crate) fn name(kind: &FeatureKind) -> Option<&'static str> {
         FeatureKind::Helix(_) => "helix",
         FeatureKind::Fill(_) => "fill",
         FeatureKind::Enclose(_) => "enclose",
+        FeatureKind::Publish(_) => return crate::publish_ui::name(kind),
         // P3I.6: the flat pattern extrude ends the chain.
         k => return crate::flat_ui::name(k),
     })
@@ -332,6 +333,7 @@ pub(crate) fn layout(kind: &FeatureKind) -> Option<String> {
         ),
         FeatureKind::Fill(x) => format!("fill {} {:?}", x.add, x.continuity.first()),
         FeatureKind::Enclose(x) => format!("enclose {:?} {} {}", x.op, x.keep_tools, x.merge_all),
+        k @ FeatureKind::Publish(_) => return crate::publish_ui::layout(k),
         k => return crate::flat_ui::layout(k),
     })
 }
@@ -413,6 +415,7 @@ pub(crate) fn items(
         (FeatureKind::Enclose(x), Role::MergeScope) => {
             crate::applied::part_names(cache, &x.merge_scope)
         }
+        (k @ FeatureKind::Publish(_), r) => return crate::publish_ui::items(features, cache, k, r),
         (k, r) => return crate::flat_ui::items(features, k, r),
     })
 }
@@ -423,7 +426,9 @@ pub(crate) fn list_field(role: Role) -> Option<AppliedField> {
         Role::HelixEntity => AppliedField::HelixEntity,
         Role::FillEdges => AppliedField::FillEdges,
         Role::EncloseSurfaces => AppliedField::EncloseSurfaces,
-        r => return crate::flat_ui::list_field(r),
+        r => {
+            return crate::publish_ui::list_field(r).or_else(|| crate::flat_ui::list_field(r));
+        }
     })
 }
 
@@ -778,7 +783,11 @@ pub(crate) fn body(
                 }
             });
         }
-        k => crate::flat_ui::body(b, t, k, field, items_of),
+        k => {
+            if !crate::publish_ui::body(b, t, k, field, items_of) {
+                crate::flat_ui::body(b, t, k, field, items_of)
+            }
+        }
     }
 }
 
@@ -1003,6 +1012,10 @@ pub(crate) fn remove(k: &mut FeatureKind, role: Role, i: usize) {
         (FeatureKind::Enclose(x), Role::MergeScope) if i < x.merge_scope.len() => {
             x.merge_scope.remove(i);
         }
-        (k, r) => crate::flat_ui::remove(k, r, i),
+        (k, r) => {
+            if !crate::publish_ui::remove(k, r, i) {
+                crate::flat_ui::remove(k, r, i)
+            }
+        }
     }
 }

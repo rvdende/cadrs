@@ -663,6 +663,16 @@ shell-prefs-assembly-heading = 어셈블리 조작
 shell-prefs-rotation-snap = 회전 스냅 증분
 shell-prefs-snap-tolerance = 스냅 허용 오차
 shell-prefs-snap-hint = 증분 값의 허용 오차 안에 들어오면 스냅합니다. 스냅을 끄려면 Shift를 누르고 있으세요. 증분: 0–180° (0이면 끔). 허용 오차: 0–90°.
+preferences-group-part-numbers = 부품 번호
+preferences-part-number-prefix = 부품 접두사
+preferences-part-number-suffix = 부품 접미사
+preferences-assembly-number-prefix = 어셈블리 접두사
+preferences-assembly-number-suffix = 어셈블리 접미사
+preferences-part-number-digits = 자릿수
+preferences-part-number-next = 다음 번호
+preferences-part-number-next-note = 모든 문서가 공유하며 세션 간에 유지되므로 같은 번호가 두 번 부여되지 않습니다. 올릴 수는 있지만 내릴 수는 없습니다.
+preferences-part-numbers-example-label = 다음 번호
+preferences-part-numbers-example = 부품 { $part } · 어셈블리 { $assembly }
 shell-prefs-mcp-heading = AI 어시스턴트 (MCP)
 shell-prefs-mcp-server = MCP 서버
 shell-prefs-enabled = 사용
@@ -733,6 +743,7 @@ shell-tool-boolean = 불리언 (합치기, 빼기, 교차)
 shell-tool-split = 분할
 shell-tool-transform = 변환
 shell-tool-composite-part = 복합 파트
+shell-tool-publish-geometry = 지오메트리 게시
 shell-tool-variable = 변수
 shell-tool-sheet-metal-model = 판금 모델
 shell-tool-custom-features = 사용자 지정 피처 추가
@@ -1959,6 +1970,12 @@ model-flat-sketch-note = 전개도의 스케치를 편집하는 동안 전개 �
 ## crates/cadrs_app/src/composite_ui.rs
 model-composite-parts = 파트 및 복합 파트
 model-composite-closed = 닫힘
+model-publish-name = 게시 이름
+model-publish-faces = 서피스 및 면
+model-publish-parts = 바디
+model-publish-edges = 커브 및 모서리
+model-publish-sketches = 스케치
+model-publish-connectors = 메이트 커넥터
 
 ## crates/cadrs_app/src/revolve_dialog.rs
 model-revolve-full = 전체

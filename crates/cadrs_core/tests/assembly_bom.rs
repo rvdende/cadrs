@@ -16,6 +16,7 @@ use cadrs_core::assembly::bom::{
     self, ApplyBomTemplate, Bom, BomColumn, BomOptions, BomRowKey, BomSettings, BomView,
     SaveBomTemplate, SetBomSettings,
 };
+use cadrs_core::part_numbering::{Affixes, NumberingScheme};
 use cadrs_core::properties::{
     self, AddPropertyDefinition, GenerateMissingPartNumbers, PropertyKey, PropertyKind,
     PropertyOwner, PropertyValue, SetProperties, SubassemblyBom,
@@ -557,9 +558,12 @@ fn generate_missing_part_numbers() {
         label: "x".into(),
     });
     let owners = fx.bom(&all()).owners();
-    fx.run(&GenerateMissingPartNumbers {
+    let generate = GenerateMissingPartNumbers {
         owners: owners.clone(),
-    });
+        scheme: NumberingScheme::default(),
+    };
+    let next = generate.next(&fx.doc);
+    fx.run(&generate);
     let pn =
         |fx: &Fx, o: PropertyOwner| properties::text(&fx.doc, o, PropertyKey::PartNumber, None);
     assert_eq!(pn(&fx, barrel), "PRT-000002");
@@ -595,10 +599,19 @@ fn generate_missing_part_numbers() {
     unique.dedup();
     assert_eq!(unique.len(), all_numbers.len(), "unique: {all_numbers:?}");
     assert!(all_numbers.contains(&"HCS-1/4-28-0.75-SS".to_string()));
-    assert_eq!(fx.doc.properties.numbering.next, 11);
-    // Again: nothing is missing, nothing changes.
+    // The scheme carries on after the last number given.
+    assert_eq!(next, 11);
+    // Again: nothing is missing, nothing changes, and the scheme doesn't move.
     let before = fx.doc.clone();
-    fx.run(&GenerateMissingPartNumbers { owners });
+    let again = GenerateMissingPartNumbers {
+        owners,
+        scheme: NumberingScheme {
+            next,
+            ..NumberingScheme::default()
+        },
+    };
+    assert_eq!(again.next(&fx.doc), 11);
+    fx.run(&again);
     assert_eq!(fx.doc, before);
 }
 
@@ -859,4 +872,55 @@ fn old_documents_load_with_defaults() {
         .assembly_model()
         .unwrap();
     assert!(asm.bom.is_default() && asm.properties.is_empty());
+}
+
+/// #495: the scheme is the person's, so numbering a second document carries on from the first;
+/// parts and assemblies take their own prefix and suffix.
+#[test]
+fn part_numbers_carry_on_across_documents_with_their_kinds_affixes() {
+    let scheme = NumberingScheme {
+        parts: Affixes::new("P-", ""),
+        assemblies: Affixes::new("A-", "-X"),
+        digits: 4,
+        next: 1,
+    };
+    let mut first = Fx::new();
+    let owners = first.bom(&all()).owners();
+    let generate = GenerateMissingPartNumbers {
+        owners: owners.clone(),
+        scheme: scheme.clone(),
+    };
+    let next = generate.next(&first.doc);
+    first.run(&generate);
+    let pn =
+        |fx: &Fx, o: PropertyOwner| properties::text(&fx.doc, o, PropertyKey::PartNumber, None);
+    assert_eq!(pn(&first, PART(pc::REAR_CAP_MOUNT)), "P-0001");
+    assert_eq!(
+        pn(
+            &first,
+            PropertyOwner::Assembly {
+                element: ex3::REAR_SUB_EL
+            }
+        ),
+        "A-0003-X"
+    );
+    // A new document (a later session): nothing from the first is given again.
+    let mut second = Fx::new();
+    second.run(&GenerateMissingPartNumbers {
+        owners: owners.clone(),
+        scheme: NumberingScheme { next, ..scheme },
+    });
+    let firsts: Vec<String> = owners.iter().map(|o| pn(&first, *o)).collect();
+    for o in &owners {
+        let n = pn(&second, *o);
+        let generated = n.starts_with("P-") || n.starts_with("A-");
+        assert!(
+            !generated || !firsts.contains(&n),
+            "{n} was given in the first document too"
+        );
+    }
+    assert_eq!(
+        pn(&second, PART(pc::REAR_CAP_MOUNT)),
+        format!("P-{next:04}")
+    );
 }

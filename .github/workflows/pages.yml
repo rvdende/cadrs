@@ -30,10 +30,10 @@ jobs:
     name: Build the site
     # Only main: a push there, or by hand, run on main.
     if: github.ref == 'refs/heads/main'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v7
 
       # Release builds of the app outgrew the runner's memory (16 GB) when the kernel grew (the
       # release's runners were lost mid-build, v0.2.10). With swap they run slower instead.
@@ -106,14 +106,14 @@ jobs:
           printf '%s\n' '<!doctype html><meta charset="utf-8"><title>cadrs</title><link rel="canonical" href="https://cadrs.net/"><script>location.replace("/")</script><noscript><meta http-equiv="refresh" content="0; url=/"></noscript><a href="/">cadrs</a>' > _site/404.html
           ls -la _site
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
 
   deploy:
     name: Deploy to GitHub Pages
     needs: build
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     permissions:
       pages: write
       id-token: write
@@ -122,4 +122,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

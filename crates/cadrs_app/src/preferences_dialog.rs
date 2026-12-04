@@ -18,6 +18,7 @@ use bevy::text::{EditableText, FontWeight};
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::{Activate, observe};
 use cadrs_core::import::SolidWorksImporter;
+use cadrs_core::part_numbering::{MAX_DIGITS, NumberKind, NumberingScheme};
 use cadrs_core::preferences::{
     ColorScheme, DisplayChoice, FrameStatsMode, GizmoStyle, GridStyle, IconStyle, IpList, Language,
     McpAccess, MousePreset, OriginStyle, PeerList, PeerListError, Preferences, SPACE_MOUSE_SPEEDS,
@@ -177,6 +178,12 @@ pub struct PrefsDialog {
     compute_allowed: String,
     snap: String,
     tolerance: String,
+    /// The part numbering scheme (#495; kept in a file of its own, not the preferences), its
+    /// digits and next number as typed, and the scheme in force when opened or last applied.
+    numbering: NumberingScheme,
+    kept_numbering: NumberingScheme,
+    digits: String,
+    next: String,
     /// What the search field holds.
     query: String,
     /// The headings folded (by their catalog key).
@@ -184,7 +191,7 @@ pub struct PrefsDialog {
 }
 
 impl PrefsDialog {
-    fn new(p: Preferences, seeds: String) -> Self {
+    fn new(p: Preferences, seeds: String, numbering: NumberingScheme) -> Self {
         Self {
             section: Section::Interface,
             draft: p,
@@ -197,6 +204,10 @@ impl PrefsDialog {
             compute_allowed: p.compute.allowed.text(),
             snap: degrees(p.rotation_snap_degrees()),
             tolerance: degrees(p.rotation_snap_tolerance_degrees()),
+            digits: numbering.digits.to_string(),
+            next: numbering.next.to_string(),
+            kept_numbering: numbering.clone(),
+            numbering,
             query: String::new(),
             folded: HashSet::new(),
         }
@@ -214,6 +225,34 @@ impl PrefsDialog {
             || parse_rotation_snap(&self.snap) != Some(self.kept.rotation_snap_degrees())
             || parse_rotation_snap(&self.tolerance)
                 != Some(self.kept.rotation_snap_tolerance_degrees())
+            || self.numbering_typed().as_ref() != Some(&self.kept_numbering)
+    }
+
+    /// The numbering scheme as typed; `None` while a field can't be kept.
+    fn numbering_typed(&self) -> Option<NumberingScheme> {
+        let digits = parse_digits(&self.digits)?;
+        let next = parse_next(&self.next, self.kept_numbering.next)?;
+        Some(NumberingScheme {
+            digits,
+            next,
+            ..self.numbering.clone()
+        })
+    }
+
+    /// What the next part and assembly would be numbered, as typed.
+    fn numbering_example(&self) -> String {
+        let s = NumberingScheme {
+            digits: parse_digits(&self.digits).unwrap_or(self.numbering.digits),
+            next: self.next.trim().parse().unwrap_or(self.numbering.next),
+            ..self.numbering.clone()
+        };
+        tr_with(
+            "preferences-part-numbers-example",
+            &[
+                ("part", &s.format(NumberKind::Part, s.next)),
+                ("assembly", &s.format(NumberKind::Assembly, s.next)),
+            ],
+        )
     }
 
     /// Restore Defaults: the section's settings as they are for a new user.
@@ -250,6 +289,11 @@ impl PrefsDialog {
             Section::Assembly => {
                 self.snap = degrees(d.rotation_snap_degrees);
                 self.tolerance = degrees(d.rotation_snap_tolerance_degrees);
+                // The format; never the running number, which only goes on.
+                let n = NumberingScheme::default();
+                self.numbering.parts = n.parts;
+                self.numbering.assemblies = n.assemblies;
+                self.digits = n.digits.to_string();
             }
             Section::Import => p.solidworks_importer = d.solidworks_importer,
             Section::Collaboration => {
@@ -340,6 +384,10 @@ pub fn open_preferences_at(world: &mut World, section: Section) {
         .get_resource::<crate::collab::public::Seeds>()
         .map(|s| s.0.join(", "))
         .unwrap_or_default();
+    let numbering = world
+        .get_resource::<crate::part_numbering::PartNumbering>()
+        .map(|n| n.0.clone())
+        .unwrap_or_default();
     let state = *world.resource::<State<AppState>>().get();
     let theme = world.resource::<Theme>().clone();
     let (ts, tb, tf) = (theme.clone(), theme.clone(), theme.clone());
@@ -389,7 +437,7 @@ pub fn open_preferences_at(world: &mut World, section: Section) {
             .build(&tb),
         PrefsDialog {
             section,
-            ..PrefsDialog::new(prefs, seeds)
+            ..PrefsDialog::new(prefs, seeds, numbering)
         },
         DespawnOnExit(state),
     ));
@@ -834,24 +882,100 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
                 },
             ]
         }
-        Section::Assembly => vec![Group {
-            key: "shell-prefs-assembly-heading",
-            rows: vec![
-                Row::new(
-                    "pref-rotation-snap",
-                    tr("shell-prefs-rotation-snap"),
-                    "rotation snap increment angle",
-                    Control::Number(s.snap.clone()),
-                ),
-                Row::new(
-                    "pref-rotation-snap-tolerance",
-                    tr("shell-prefs-snap-tolerance"),
-                    "rotation snap tolerance angle",
-                    Control::Number(s.tolerance.clone()),
-                )
-                .note("shell-prefs-snap-hint"),
-            ],
-        }],
+        Section::Assembly => vec![
+            Group {
+                key: "shell-prefs-assembly-heading",
+                rows: vec![
+                    Row::new(
+                        "pref-rotation-snap",
+                        tr("shell-prefs-rotation-snap"),
+                        "rotation snap increment angle",
+                        Control::Number(s.snap.clone()),
+                    ),
+                    Row::new(
+                        "pref-rotation-snap-tolerance",
+                        tr("shell-prefs-snap-tolerance"),
+                        "rotation snap tolerance angle",
+                        Control::Number(s.tolerance.clone()),
+                    )
+                    .note("shell-prefs-snap-hint"),
+                ],
+            },
+            Group {
+                key: "preferences-group-part-numbers",
+                rows: {
+                    let n = &s.numbering;
+                    let text =
+                        |name: &'static str, label: &str, keywords: &'static str, value: &str| {
+                            let value = value.to_string();
+                            Row::new(
+                                name,
+                                tr(label),
+                                keywords,
+                                Control::Custom(Box::new(move |r, t| {
+                                    r.spawn(
+                                        TextInput::new(name)
+                                            .value(value)
+                                            .width(Val::Px(CONTROL_W))
+                                            .build(t),
+                                    );
+                                })),
+                            )
+                        };
+                    let example = s.numbering_example();
+                    vec![
+                        text(
+                            "pref-number-part-prefix",
+                            "preferences-part-number-prefix",
+                            "part number prefix",
+                            &n.parts.prefix,
+                        ),
+                        text(
+                            "pref-number-part-suffix",
+                            "preferences-part-number-suffix",
+                            "part number suffix",
+                            &n.parts.suffix,
+                        ),
+                        text(
+                            "pref-number-assembly-prefix",
+                            "preferences-assembly-number-prefix",
+                            "assembly part number prefix",
+                            &n.assemblies.prefix,
+                        ),
+                        text(
+                            "pref-number-assembly-suffix",
+                            "preferences-assembly-number-suffix",
+                            "assembly part number suffix",
+                            &n.assemblies.suffix,
+                        ),
+                        Row::new(
+                            "pref-number-digits",
+                            tr("preferences-part-number-digits"),
+                            "part number digits zero padding",
+                            Control::Number(s.digits.clone()),
+                        ),
+                        Row::new(
+                            "pref-number-next",
+                            tr("preferences-part-number-next"),
+                            "part number next running start root",
+                            Control::Number(s.next.clone()),
+                        )
+                        .note("preferences-part-number-next-note"),
+                        Row::new(
+                            "pref-number-example",
+                            tr("preferences-part-numbers-example-label"),
+                            "part number example",
+                            Control::Custom(Box::new(move |r, t| {
+                                r.spawn((
+                                    Name::new("pref-number-example"),
+                                    t.text(example, t.font_base, FontWeight::NORMAL, t.foreground),
+                                ));
+                            })),
+                        ),
+                    ]
+                },
+            },
+        ],
         Section::Import => vec![Group {
             key: "preferences-group-solidworks",
             rows: vec![
@@ -1804,6 +1928,26 @@ fn follow_texts(
             "pref-compute-allowed-field" if value != s.compute_allowed => {
                 commands.queue(move |w: &mut World| edit(w, |s| s.compute_allowed = value));
             }
+            "pref-number-part-prefix-field" if value != s.numbering.parts.prefix => {
+                commands.queue(move |w: &mut World| {
+                    numbering_edit(w, |s| s.numbering.parts.prefix = value)
+                });
+            }
+            "pref-number-part-suffix-field" if value != s.numbering.parts.suffix => {
+                commands.queue(move |w: &mut World| {
+                    numbering_edit(w, |s| s.numbering.parts.suffix = value)
+                });
+            }
+            "pref-number-assembly-prefix-field" if value != s.numbering.assemblies.prefix => {
+                commands.queue(move |w: &mut World| {
+                    numbering_edit(w, |s| s.numbering.assemblies.prefix = value)
+                });
+            }
+            "pref-number-assembly-suffix-field" if value != s.numbering.assemblies.suffix => {
+                commands.queue(move |w: &mut World| {
+                    numbering_edit(w, |s| s.numbering.assemblies.suffix = value)
+                });
+            }
             _ => {}
         }
     }
@@ -1815,6 +1959,12 @@ fn follow_texts(
             }
             Ok("pref-rotation-snap-tolerance") if value != s.tolerance => {
                 commands.queue(move |w: &mut World| edit(w, |s| s.tolerance = value));
+            }
+            Ok("pref-number-digits") if value != s.digits => {
+                commands.queue(move |w: &mut World| numbering_edit(w, |s| s.digits = value));
+            }
+            Ok("pref-number-next") if value != s.next => {
+                commands.queue(move |w: &mut World| numbering_edit(w, |s| s.next = value));
             }
             _ => {}
         }
@@ -1846,6 +1996,32 @@ pub fn apply(world: &mut World) -> bool {
         }
         return false;
     }
+    // The running number is the one in force now (a Generate since the dialog opened moved it).
+    let in_force = world
+        .get_resource::<crate::part_numbering::PartNumbering>()
+        .map(|n| n.0.next)
+        .unwrap_or(1);
+    let digits = parse_digits(&s.digits);
+    let next = parse_next(&s.next, s.kept_numbering.next);
+    if digits.is_none() || next.is_none() {
+        show_section(world, Section::Assembly);
+        for (name, bad) in [
+            ("pref-number-digits", digits.is_none()),
+            ("pref-number-next", next.is_none()),
+        ] {
+            let mut q = world.query::<(&Name, &mut NumberFieldState)>();
+            if let Some((_, mut state)) = q.iter_mut(world).find(|(n, _)| n.as_str() == name) {
+                state.error = bad;
+            }
+        }
+        return false;
+    }
+    let numbering = NumberingScheme {
+        digits: digits.unwrap_or_default(),
+        next: next.unwrap_or_default().max(in_force),
+        ..s.numbering.clone()
+    };
+    crate::part_numbering::set(world, numbering.clone());
     let port = if cfg!(target_arch = "wasm32") {
         s.draft.mcp.port
     } else {
@@ -1947,6 +2123,10 @@ pub fn apply(world: &mut World) -> bool {
         s.compute_allowed = compute_allowed.text();
         s.snap = degrees(draft.rotation_snap_degrees);
         s.tolerance = degrees(draft.rotation_snap_tolerance_degrees);
+        s.digits = numbering.digits.to_string();
+        s.next = numbering.next.to_string();
+        s.kept_numbering = numbering.clone();
+        s.numbering = numbering;
     }
     sync_apply(world, dialog);
     true
@@ -1984,20 +2164,56 @@ fn on_close(ev: On<DialogClose>, q: Query<&PrefsDialog>, mut commands: Commands)
     });
 }
 
-/// A rotation snap field shows what was typed, in error when it can't be kept.
-fn on_snap_commit(ev: On<NumberFieldCommit>, mut fields: Query<(&Name, &mut NumberFieldState)>) {
+/// A number field (the rotation snap's, the part numbering's) shows what was typed, in error
+/// when it can't be kept.
+fn on_snap_commit(
+    ev: On<NumberFieldCommit>,
+    mut fields: Query<(&Name, &mut NumberFieldState)>,
+    dialog: Query<&PrefsDialog>,
+) {
     let Ok((name, mut state)) = fields.get_mut(ev.entity) else {
         return;
     };
-    let tolerance = match name.as_str() {
-        "pref-rotation-snap" => false,
-        "pref-rotation-snap-tolerance" => true,
+    let error = match name.as_str() {
+        "pref-rotation-snap" => parse_rotation_snap(&ev.text).is_none(),
+        "pref-rotation-snap-tolerance" => parse_rotation_snap(&ev.text)
+            .filter(|v| *v <= 90.0)
+            .is_none(),
+        "pref-number-digits" => parse_digits(&ev.text).is_none(),
+        "pref-number-next" => {
+            let at_least = dialog.single().map(|s| s.kept_numbering.next).unwrap_or(1);
+            parse_next(&ev.text, at_least).is_none()
+        }
         _ => return,
     };
     state.text = ev.text.clone();
-    state.error = parse_rotation_snap(&ev.text)
-        .filter(|v| !tolerance || *v <= 90.0)
-        .is_none();
+    state.error = error;
+}
+
+/// A part numbering field changed: the draft, and the example under the fields.
+fn numbering_edit(world: &mut World, f: impl FnOnce(&mut PrefsDialog)) {
+    edit(world, f);
+    let mut q = world.query::<&PrefsDialog>();
+    let Some(example) = q.iter(world).next().map(PrefsDialog::numbering_example) else {
+        return;
+    };
+    let mut labels = world.query::<(&Name, &mut Text)>();
+    for (name, mut text) in labels.iter_mut(world) {
+        if name.as_str() == "pref-number-example" && text.0 != example {
+            text.0 = example.clone();
+        }
+    }
+}
+
+/// The digits a part number is padded to: 0 to [`MAX_DIGITS`].
+pub(crate) fn parse_digits(text: &str) -> Option<u8> {
+    text.trim().parse().ok().filter(|d| *d <= MAX_DIGITS)
+}
+
+/// The next running number: a whole number, not below `at_least` (the one already reached), so
+/// no number is given twice.
+pub(crate) fn parse_next(text: &str, at_least: u64) -> Option<u64> {
+    text.trim().parse().ok().filter(|n| *n >= at_least.max(1))
 }
 
 pub(crate) fn parse_rotation_snap(text: &str) -> Option<f64> {
@@ -2017,7 +2233,11 @@ pub(crate) fn parse_rotation_snap(text: &str) -> Option<f64> {
 #[cfg(test)]
 pub(crate) fn reference_markdown() -> String {
     use crate::docs_reference::{GENERATED, escape};
-    let dialog = PrefsDialog::new(Preferences::default(), String::new());
+    let dialog = PrefsDialog::new(
+        Preferences::default(),
+        String::new(),
+        NumberingScheme::default(),
+    );
     let facts = Facts {
         cadrs_id: None,
         compute_status: String::new(),
@@ -2398,6 +2618,77 @@ mod tests {
         assert_eq!(dialog(&mut world).section, Section::Assembly);
         let e = named::<NumberFieldState>(&mut world, "pref-rotation-snap-tolerance").unwrap();
         assert!(world.get::<NumberFieldState>(e).unwrap().error);
+    }
+
+    /// #495: the part numbering is set in the Assembly section, kept at Apply, shown by its
+    /// example, and its running number can be raised but never lowered.
+    #[test]
+    fn part_numbering_is_set_and_never_goes_back() {
+        assert_eq!(parse_digits("12"), Some(12));
+        assert_eq!(parse_digits("13"), None);
+        assert_eq!(parse_next("5", 7), None);
+        assert_eq!(parse_next("7", 7), Some(7));
+        assert_eq!(parse_next("0", 0), None);
+        let mut world = world();
+        world.init_resource::<crate::part_numbering::PartNumbering>();
+        crate::part_numbering::given_up_to(&mut world, 40);
+        open_preferences(&mut world);
+        show(&mut world, Section::Assembly);
+        for name in [
+            "pref-number-part-prefix",
+            "pref-number-assembly-suffix",
+            "pref-number-digits",
+            "pref-number-next",
+            "pref-number-example",
+        ] {
+            assert!(named::<Name>(&mut world, name).is_some(), "{name}");
+        }
+        assert_eq!(dialog(&mut world).next, "40");
+        numbering_edit(&mut world, |s| {
+            s.numbering.parts.prefix = "P".into();
+            s.numbering.assemblies.prefix = "ASM-".into();
+            s.numbering.assemblies.suffix = "-A".into();
+            s.digits = "4".into();
+            s.next = "1000".into();
+        });
+        let e = named::<Text>(&mut world, "pref-number-example").unwrap();
+        assert_eq!(
+            world.get::<Text>(e).unwrap().0,
+            tr_with(
+                "preferences-part-numbers-example",
+                &[("part", "P1000"), ("assembly", "ASM-1000-A")]
+            )
+        );
+        assert!(apply(&mut world));
+        let n = world
+            .resource::<crate::part_numbering::PartNumbering>()
+            .0
+            .clone();
+        assert_eq!(n.format(NumberKind::Part, n.next), "P1000");
+        assert_eq!(n.format(NumberKind::Assembly, n.next), "ASM-1000-A");
+        // Lower again: not kept.
+        numbering_edit(&mut world, |s| s.next = "999".into());
+        assert!(!apply(&mut world));
+        assert_eq!(
+            world
+                .resource::<crate::part_numbering::PartNumbering>()
+                .0
+                .next,
+            1000
+        );
+        let e = named::<NumberFieldState>(&mut world, "pref-number-next").unwrap();
+        assert!(world.get::<NumberFieldState>(e).unwrap().error);
+        // Restore Defaults puts back the format, not the running number.
+        numbering_edit(&mut world, |s| {
+            s.next = "1000".into();
+            s.restore_section();
+        });
+        assert!(apply(&mut world));
+        let n = world
+            .resource::<crate::part_numbering::PartNumbering>()
+            .0
+            .clone();
+        assert_eq!(n.format(NumberKind::Part, n.next), "PRT-001000");
     }
 
     /// Feature flags: off by default, said to be experimental, and on only from Apply.

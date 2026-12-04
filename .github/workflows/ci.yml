@@ -1,9 +1,9 @@
 name: CI
 
-# The three checks every change has to pass: on each pull request, on pushes to main and kernel-*
-# branches (main's runs save the caches pull requests read), in the merge queue and by hand.
-# The slower checks (docs, scenarios, the browser build, macOS) are in extended.yml, which pull
-# requests don't run, so a pull request shows only these three.
+# The check every change has to pass, as one job (cargo fmt, cargo build, cargo test): on each
+# pull request, on pushes to main and kernel-* branches, in the merge queue and by hand, on the
+# self-hosted runners (gray, gray-2). The slower checks (docs, scenarios, the browser build,
+# macOS) are in extended.yml, which pull requests don't run, so a pull request shows this one.
 
 on:
   push:
@@ -19,153 +19,138 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # Keep the cached target folder small: no incremental state, less debug info.
-  CARGO_INCREMENTAL: 0
+  # Each runner keeps its build folder from run to run, so incremental builds pay off; less
+  # debug info keeps the folder smaller.
+  CARGO_INCREMENTAL: 1
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
   CARGO_PROFILE_TEST_DEBUG: line-tables-only
   # .cargo/config.toml's Linux flags without -Zthreads=8 (an 8-thread front end per rustc takes
-  # more memory than a runner has once several crates build at once). The target's variable
+  # more memory than the runners have once several crates build at once). The target's variable
   # replaces the config's flags for Linux only.
   CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=mold -Zshare-generics=y
 
-# The cache (Swatinem/rust-cache: the dependencies' builds, not our own crates') is saved by
-# main's runs only (`save-if` in each job); every other run reads main's, which any branch and
-# pull request can. When each pull request saved a set of its own as well, three of them filled
-# the repository's 10 GB, GitHub dropped the least recently used, main's among them, and runs
-# started from nothing.
+# The job runs on the self-hosted runners: two runner services on one machine, which share
+# github-runners.slice (at most 24 of its 32 threads and 75% of its RAM). The machine has the
+# system packages installed and the job no sudo, so it has no package, swap or cache steps.
 #
-# To require them before merging, mark "cargo fmt", "cargo build" and "cargo test" as required
-# status checks for main.
+# To require it before merging, mark "cargo fmt, build, test" as a required status check for main.
 
 jobs:
-  # Every crate is rustfmt-clean (default style; run `cargo fmt --all` before committing).
-  fmt:
-    name: cargo fmt
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    timeout-minutes: 10
+  # A push whose tree a successful run already tested (the pull request's merge commit, when main
+  # didn't move under it) skips the build; the artifact is uploaded by the job's last step.
+  tested:
+    name: Already tested?
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.find.outputs.skip }}
     steps:
-      - uses: useblacksmith/checkout@v1
-
-      - name: Rust toolchain
-        run: rustup toolchain install && cargo fmt --version
-
-      - name: cargo fmt --all --check
-        run: cargo fmt --all --check
-
-  # Everything compiles: first the kernel without the tests' `testkit` feature and clippy-clean
-  # (warnings denied; lint levels in its Cargo.toml), which fail in a minute or two, then the
-  # whole workspace, the app included.
-  build:
-    name: cargo build
-    runs-on: blacksmith-16vcpu-ubuntu-2404
-    timeout-minutes: 90
-    env:
-      # rustc takes up to 14 GB for cadrs_app; eight compilers at a time fit the runner's 64 GB.
-      CARGO_BUILD_JOBS: 8
-    steps:
-      - uses: useblacksmith/checkout@v1
-
-      - name: System packages
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            cmake g++ pkg-config clang mold \
-            libwayland-dev libxkbcommon-dev libfontconfig1-dev
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)
+          n=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ci-passed-$tree" \
+            --jq '[.artifacts[] | select(.expired | not)] | length')
+          echo "tree $tree: $n successful run(s)"
+          echo "skip=$([ "$n" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
-      # The nightly pinned in rust-toolchain.toml (.cargo/config.toml links with mold and uses a
-      # nightly flag).
-      - name: Rust toolchain
-        run: rustup toolchain install && rustc -V
-
-      # OpenCASCADE is built from source on the first run (several minutes); the cache keeps it.
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          key: build
-
-      # So the fontconfig build script, and Bevy's text and UI crates with it, aren't built
-      # again on every runner (the script says why, and what it checks first).
-      - name: tools/ci/cache_is_current.sh
-        run: tools/ci/cache_is_current.sh
-
-      - name: cargo check -p cadrs_kernel
-        run: cargo check -p cadrs_kernel
-
-      - name: cargo check -p cadrs_core
-        run: cargo check -p cadrs_core
-
-      - name: tools/kernel_clippy.sh
-        run: tools/kernel_clippy.sh
-
-      - name: cargo build --workspace
-        run: cargo build --workspace
-
-  # Every test CI runs, in one job: the kernel's fast gate and all its other tests, cadrs_core's
-  # integration tests, the icons check and the workspace's unit tests. The steps after the build
-  # run even when an earlier one failed, so one run reports every failure; any failure fails
-  # the job.
+  # In order: the format check; the checks that fail in a minute or two (the kernel without the
+  # tests' `testkit` feature, cadrs_core, the kernel clippy-clean); every test binary built and
+  # run; then the whole workspace built, the app included.
+  #
+  # One failure doesn't hide the rest: after the toolchain, each stage runs whatever failed
+  # before it (a misformatted file still gets its build and tests), the tests run once their
+  # binaries are built, and any failed step fails the job.
   #
   # Two profiles, each thing built in one of them. `kernel` (Cargo.toml: release optimisation,
   # 64 codegen units), the gate's, for the kernel's tests and the core integration tests, which
-  # need the optimised geometry. `dev` for the unit tests and the icons' generator.
-  test:
-    name: cargo test
-    runs-on: blacksmith-16vcpu-ubuntu-2404
-    timeout-minutes: 120
+  # need the optimised geometry. `dev` for the checks, the unit tests, the icons' generator and
+  # the workspace build.
+  ci:
+    name: cargo fmt, build, test
+    needs: tested
+    # `tested` is skipped on pull requests and may fail; either way this job runs.
+    if: ${{ !cancelled() && needs.tested.outputs.skip != 'true' }}
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 150
     env:
-      # rustc takes up to 14 GB for cadrs_app's test build; eight at a time fit the runner's 64 GB.
-      CARGO_BUILD_JOBS: 8
+      # The runners share 24 of the machine's 32 threads and 46 GB (github-runners.slice); rustc
+      # takes up to 14 GB for cadrs_app. Twelve compilers a job, so two jobs at a time (two pull
+      # requests) fit.
+      CARGO_BUILD_JOBS: 12
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v7
 
-      - name: System packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            cmake g++ pkg-config clang mold \
-            libwayland-dev libxkbcommon-dev libfontconfig1-dev
+      # Each runner keeps its own build folder from run to run, outside the checkout (which
+      # actions/checkout cleans), so cargo rebuilds only what a change touched.
+      - name: Build folder
+        run: echo "CARGO_TARGET_DIR=$HOME/ci-target/$RUNNER_NAME" >> "$GITHUB_ENV"
 
+      # The nightly pinned in rust-toolchain.toml (.cargo/config.toml links with mold and uses a
+      # nightly flag). The runners share one ~/.rustup: one installs a new toolchain while the
+      # other waits.
       - name: Rust toolchain
-        run: rustup toolchain install && rustc -V
+        id: toolchain
+        run: flock ~/.rustup/ci-install.lock rustup toolchain install && rustc -V
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          key: test
+      # Every crate is rustfmt-clean (default style; run `cargo fmt --all` before committing).
+      - name: cargo fmt --all --check
+        run: cargo fmt --all --check
 
-      - name: tools/ci/cache_is_current.sh
-        run: tools/ci/cache_is_current.sh
+      # The kernel's library without the tests' `testkit` feature, and its real consumer.
+      - name: cargo check -p cadrs_kernel
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        run: cargo check -p cadrs_kernel
 
-      # Every test binary, built first, so the steps that run them build nothing. The unit tests
-      # in two parts, so cadrs_app is never compiled twice at once: the areas of the app that are
-      # crates above it (`cadrs_app_*`, issue #412) need cadrs_app itself for their tests, and
-      # cadrs_app's own tests need its test build; started together they take 14 GB each.
+      - name: cargo check -p cadrs_core
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        run: cargo check -p cadrs_core
+
+      # The kernel is kept clippy-clean (warnings denied; lint levels in its Cargo.toml).
+      - name: tools/kernel_clippy.sh
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        run: tools/kernel_clippy.sh
+
+      # Every test binary, built first, so the steps that run them build nothing; each build
+      # step runs when the one before it succeeded. The unit tests in two parts, so cadrs_app is
+      # never compiled twice at once: the areas of the app that are crates above it
+      # (`cadrs_app_*`, issue #412) need cadrs_app itself for their tests, and cadrs_app's own
+      # tests need its test build; started together they take 14 GB each.
       #
       # Unit tests only (--lib): each integration test (`crates/*/tests`) of the UI crates links
       # Bevy into its own large binary; run them locally with `cargo test --workspace`. Not
       # cadrs_py, a Python extension with no Rust tests whose test binary can't link.
       - name: cargo test --profile kernel -p cadrs_kernel --no-run
+        id: build-kernel-tests
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         run: cargo test --profile kernel -p cadrs_kernel --no-run
 
       - name: cargo test --profile kernel -p cadrs_core --tests --no-run
+        id: build-core-tests
+        if: ${{ !cancelled() && steps.build-kernel-tests.outcome == 'success' }}
         run: cargo test --profile kernel -p cadrs_core --tests --no-run
 
       - name: cargo test --workspace --exclude cadrs_py --exclude 'cadrs_app_*' --lib -F cadrs_kernel/cadquery --no-run
+        id: build-unit-tests-1
+        if: ${{ !cancelled() && steps.build-core-tests.outcome == 'success' }}
         run: cargo test --workspace --exclude cadrs_py --exclude 'cadrs_app_*' --lib -F cadrs_kernel/cadquery --no-run
 
       - name: cargo test --workspace --exclude cadrs_py --lib -F cadrs_kernel/cadquery --no-run
+        id: build-unit-tests-2
+        if: ${{ !cancelled() && steps.build-unit-tests-1.outcome == 'success' }}
         run: cargo test --workspace --exclude cadrs_py --lib -F cadrs_kernel/cadquery --no-run
 
       - name: cargo build -p cadrs_icons_gen
         id: build-tests
+        if: ${{ !cancelled() && steps.build-unit-tests-2.outcome == 'success' }}
         run: cargo build -p cadrs_icons_gen
 
       # tools/kernel_gate.sh: the unit tests, conformance, smlib_booleans, validity, determinism
       # and issue_reports, classified as the full gate does: a regression, a stale or panicking
-      # known failure, a hang or a crash fails it. The checks run in "cargo build" (--no-checks).
+      # known failure, a hang or a crash fails it. The checks ran above (--no-checks).
       - name: tools/kernel_gate.sh --only lib,conformance,smlib_booleans,validity,determinism,issue_reports
+        if: ${{ !cancelled() && steps.build-tests.outcome == 'success' }}
         env:
           RUST_TEST_THREADS: 8
         run: |
@@ -182,8 +167,8 @@ jobs:
           RUST_TEST_THREADS: 8
         run: cargo test --profile kernel -p cadrs_kernel --tests --no-fail-fast
 
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.build-tests.outcome == 'success' }}
         with:
           name: kernel-fast-gate
           path: |
@@ -206,3 +191,23 @@ jobs:
       - name: cargo test --workspace --exclude cadrs_py --lib -F cadrs_kernel/cadquery
         if: ${{ !cancelled() && steps.build-tests.outcome == 'success' }}
         run: cargo test --workspace --exclude cadrs_py --lib -F cadrs_kernel/cadquery
+
+      # Last: the whole workspace, the app included.
+      - name: cargo build --workspace
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        run: cargo build --workspace
+
+      # Read by the `tested` job; success() is false once any step above failed.
+      - name: Record the tested tree
+        id: tree
+        if: success()
+        run: |
+          mkdir -p ci-passed && echo "$GITHUB_SHA" > ci-passed/sha
+          echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        if: success()
+        with:
+          name: ci-passed-${{ steps.tree.outputs.tree }}
+          path: ci-passed/sha
+          retention-days: 30

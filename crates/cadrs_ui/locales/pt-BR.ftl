@@ -663,6 +663,16 @@ shell-prefs-assembly-heading = Manipulação de montagem
 shell-prefs-rotation-snap = Incremento de encaixe da rotação
 shell-prefs-snap-tolerance = Tolerância de encaixe
 shell-prefs-snap-hint = Encaixa quando estiver dentro da tolerância de um incremento. Segure Shift para desativar o encaixe. Incremento: 0–180° (0 desativa). Tolerância: 0–90°.
+preferences-group-part-numbers = Números de peça
+preferences-part-number-prefix = Prefixo de peça
+preferences-part-number-suffix = Sufixo de peça
+preferences-assembly-number-prefix = Prefixo de montagem
+preferences-assembly-number-suffix = Sufixo de montagem
+preferences-part-number-digits = Dígitos
+preferences-part-number-next = Próximo número
+preferences-part-number-next-note = Compartilhado por todos os seus documentos e mantido entre sessões, então nenhum número é dado duas vezes. Pode ser aumentado, não diminuído.
+preferences-part-numbers-example-label = Próximos números
+preferences-part-numbers-example = Peça { $part } · montagem { $assembly }
 shell-prefs-mcp-heading = Assistentes de IA (MCP)
 shell-prefs-mcp-server = Servidor MCP
 shell-prefs-enabled = Ativado
@@ -733,6 +743,7 @@ shell-tool-boolean = Booleana (União, Subtração, Interseção)
 shell-tool-split = Dividir
 shell-tool-transform = Transformar
 shell-tool-composite-part = Peça composta
+shell-tool-publish-geometry = Publicar geometria
 shell-tool-variable = Variável
 shell-tool-sheet-metal-model = Modelo de chapa metálica
 shell-tool-custom-features = Adicionar recursos personalizados
@@ -1959,6 +1970,12 @@ model-flat-sketch-note = A vista planificada fica aberta enquanto um esboço na 
 ## crates/cadrs_app/src/composite_ui.rs
 model-composite-parts = Peças e peças compostas
 model-composite-closed = Fechada
+model-publish-name = Nome publicado
+model-publish-faces = Superfícies e faces
+model-publish-parts = Corpos
+model-publish-edges = Curvas e arestas
+model-publish-sketches = Esboços
+model-publish-connectors = Conectores de posicionamento
 
 ## crates/cadrs_app/src/revolve_dialog.rs
 model-revolve-full = Completa

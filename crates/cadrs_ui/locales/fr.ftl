@@ -663,6 +663,16 @@ shell-prefs-assembly-heading = Manipulation d'assemblage
 shell-prefs-rotation-snap = Incrément d'accrochage en rotation
 shell-prefs-snap-tolerance = Tolérance d'accrochage
 shell-prefs-snap-hint = Accroche lorsque l'angle est dans la tolérance d'un incrément. Maintenez Shift pour désactiver l'accrochage. Incrément : 0–180° (0 désactive). Tolérance : 0–90°.
+preferences-group-part-numbers = Numéros de pièce
+preferences-part-number-prefix = Préfixe des pièces
+preferences-part-number-suffix = Suffixe des pièces
+preferences-assembly-number-prefix = Préfixe des assemblages
+preferences-assembly-number-suffix = Suffixe des assemblages
+preferences-part-number-digits = Chiffres
+preferences-part-number-next = Numéro suivant
+preferences-part-number-next-note = Commun à tous vos documents et conservé d'une session à l'autre : un numéro n'est jamais attribué deux fois. Il peut être augmenté, pas diminué.
+preferences-part-numbers-example-label = Numéros suivants
+preferences-part-numbers-example = Pièce { $part } · assemblage { $assembly }
 shell-prefs-mcp-heading = Assistants IA (MCP)
 shell-prefs-mcp-server = Serveur MCP
 shell-prefs-enabled = Activé
@@ -733,6 +743,7 @@ shell-tool-boolean = Booléenne (union, soustraction, intersection)
 shell-tool-split = Diviser
 shell-tool-transform = Transformer
 shell-tool-composite-part = Pièce composite
+shell-tool-publish-geometry = Publier la géométrie
 shell-tool-variable = Variable
 shell-tool-sheet-metal-model = Modèle de tôlerie
 shell-tool-custom-features = Ajouter des fonctions personnalisées
@@ -1959,6 +1970,12 @@ model-flat-sketch-note = La vue à plat reste ouverte pendant la modification d'
 ## crates/cadrs_app/src/composite_ui.rs
 model-composite-parts = Pièces et pièces composites
 model-composite-closed = Fermée
+model-publish-name = Nom publié
+model-publish-faces = Surfaces et faces
+model-publish-parts = Corps
+model-publish-edges = Courbes et arêtes
+model-publish-sketches = Esquisses
+model-publish-connectors = Connecteurs de liaison
 
 ## crates/cadrs_app/src/revolve_dialog.rs
 model-revolve-full = Complète

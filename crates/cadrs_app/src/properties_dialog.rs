@@ -24,8 +24,8 @@ use bevy::text::{EditableText, FontWeight};
 use bevy::ui_widgets::{Activate, observe};
 use cadrs_core::material;
 use cadrs_core::properties::{
-    self, AddPropertyDefinition, CATEGORIES, GenerateMissingPartNumbers, PropertyKey, PropertyKind,
-    PropertyOwner, PropertyValue, SetProperties, SubassemblyBom, UNITS_OF_MEASURE,
+    self, AddPropertyDefinition, CATEGORIES, PropertyKey, PropertyKind, PropertyOwner,
+    PropertyValue, SetProperties, SubassemblyBom, UNITS_OF_MEASURE,
 };
 use cadrs_ui::i18n::{Translated, tr, tr_with};
 use cadrs_ui::prelude::*;
@@ -691,11 +691,11 @@ fn generate_part_number(world: &mut World) {
         PropertyKey::PartNumber,
         &PropertyValue::Text(String::new()),
     );
-    let plan = GenerateMissingPartNumbers {
-        owners: vec![s.owner],
-    }
-    .plan(&probe);
+    let cmd = crate::part_numbering::command(world, vec![s.owner]);
+    let plan = cmd.plan(&probe);
     if let Some((_, n)) = plan.first() {
+        // Given once shown: Generate again, or Cancel, doesn't give it again.
+        crate::part_numbering::given_up_to(world, cmd.next(&probe));
         draft.insert("props-part-number".into(), n.clone());
         if let Some(mut s) = world.get_resource_mut::<PropertiesSession>() {
             s.draft = draft;

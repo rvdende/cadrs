@@ -906,6 +906,12 @@ fn scenario_sketch_pattern_part_edge() {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_constrain_to_other_sketch() {
+    run_scenario("constrain_to_other_sketch");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_sketch_pattern_rotate() {
     run_scenario("sketch_pattern_rotate");
 }

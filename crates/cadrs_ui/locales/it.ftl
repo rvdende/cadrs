@@ -663,6 +663,16 @@ shell-prefs-assembly-heading = Manipolazione dell'assieme
 shell-prefs-rotation-snap = Incremento di aggancio della rotazione
 shell-prefs-snap-tolerance = Tolleranza di aggancio
 shell-prefs-snap-hint = Aggancia quando si è entro la tolleranza di un incremento. Tenere premuto Shift per disattivare l'aggancio. Incremento: 0–180° (0 disattiva). Tolleranza: 0–90°.
+preferences-group-part-numbers = Codici parte
+preferences-part-number-prefix = Prefisso parti
+preferences-part-number-suffix = Suffisso parti
+preferences-assembly-number-prefix = Prefisso assiemi
+preferences-assembly-number-suffix = Suffisso assiemi
+preferences-part-number-digits = Cifre
+preferences-part-number-next = Numero successivo
+preferences-part-number-next-note = Condiviso da tutti i tuoi documenti e conservato tra le sessioni, così nessun numero viene dato due volte. Si può aumentare, non diminuire.
+preferences-part-numbers-example-label = Numeri successivi
+preferences-part-numbers-example = Parte { $part } · assieme { $assembly }
 shell-prefs-mcp-heading = Assistenti IA (MCP)
 shell-prefs-mcp-server = Server MCP
 shell-prefs-enabled = Attivato
@@ -733,6 +743,7 @@ shell-tool-boolean = Booleana (Unione, Sottrazione, Intersezione)
 shell-tool-split = Dividi
 shell-tool-transform = Trasforma
 shell-tool-composite-part = Parte composita
+shell-tool-publish-geometry = Pubblica geometria
 shell-tool-variable = Variabile
 shell-tool-sheet-metal-model = Modello in lamiera
 shell-tool-custom-features = Aggiungi feature personalizzate
@@ -1959,6 +1970,12 @@ model-flat-sketch-note = La vista sviluppata resta aperta mentre si modifica uno
 ## crates/cadrs_app/src/composite_ui.rs
 model-composite-parts = Parti e parti composite
 model-composite-closed = Chiusa
+model-publish-name = Nome pubblicato
+model-publish-faces = Superfici e facce
+model-publish-parts = Corpi
+model-publish-edges = Curve e spigoli
+model-publish-sketches = Schizzi
+model-publish-connectors = Connettori di accoppiamento
 
 ## crates/cadrs_app/src/revolve_dialog.rs
 model-revolve-full = Completa

@@ -2238,7 +2238,8 @@ pub fn orient_and_fit(world: &mut World, orient: impl FnOnce(ViewState) -> ViewS
 /// The isometric view, fitted: to what the tab shows, or (nothing built yet, so the planes
 /// alone would leave it far zoomed in or out) to the default planes as before.
 pub fn isometric_and_fit(world: &mut World) {
-    let built = !world.resource::<crate::parts::PartCache>().parts.is_empty();
+    let cache = world.resource::<crate::parts::PartCache>();
+    let built = !cache.parts.is_empty() || !cache.groups.is_empty();
     if built {
         orient_and_fit(world, |v| v.oriented(StandardView::Isometric));
     } else {

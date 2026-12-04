@@ -416,6 +416,7 @@ pub fn pick(world: &mut World, kind: &mut FeatureKind, field: AppliedField, pick
                                 FeatureKind::Helix(_)
                                     | FeatureKind::ProjectCurve(_)
                                     | FeatureKind::Sketch3d(_)
+                                    | FeatureKind::Publish(_)
                             )
                     }) =>
                 {

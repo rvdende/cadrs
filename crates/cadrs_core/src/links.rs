@@ -858,8 +858,8 @@ impl<'a> LinkContext<'a> {
             // A flat pattern's line lies in the flat, not in space ([`crate::parts::regenerate`]
             // places it from the build's flat pattern).
             Link::FlatLine { .. } => None,
-            // A vertex is a point (see [`LinkContext::pierce`]).
-            Link::Vertex { .. } => None,
+            // A vertex or another sketch's point is a point (see [`LinkContext::point`]).
+            Link::Vertex { .. } | Link::SketchPoint { .. } => None,
             Link::SketchCurve { feature, curve } => {
                 let f = self.features.iter().find(|f| f.id.0 == feature)?;
                 let sk = f.sketch()?;
@@ -1003,7 +1003,30 @@ impl<'a> LinkContext<'a> {
                         vertex: v.name,
                     })
             }
+            // Another sketch's point: there while that sketch has it.
+            Link::SketchPoint { .. } => self.point(link).map(|_| link),
             Link::SketchCurve { .. } | Link::Plane(_) | Link::FlatLine { .. } => Some(link),
+        }
+    }
+
+    /// A linked point in space: a part vertex, or a point of another sketch ([`Link::is_point`]).
+    /// `None` for other links, and when the point is gone.
+    pub fn point(&self, link: Link) -> Option<Vec3> {
+        match link {
+            Link::Vertex { feature, vertex } => Some(
+                self.solid_with_vertex(feature, &vertex)?
+                    .vertex(&vertex)?
+                    .point,
+            ),
+            Link::SketchPoint { feature, point } => {
+                let sk = self.features.iter().find(|f| f.id.0 == feature)?.sketch()?;
+                let src = sk.plane?.frame();
+                sk.geometry
+                    .points
+                    .contains_key(point)
+                    .then(|| src.to_world(sk.geometry.pos(point)))
+            }
+            _ => None,
         }
     }
 
@@ -1027,15 +1050,9 @@ impl<'a> LinkContext<'a> {
 
     /// Where the linked curve pierces the plane: the crossing nearest `near`.
     pub fn pierce(&self, link: Link, frame: &PlaneFrame, near: Vec2) -> Option<Vec2> {
-        // A part vertex: where it is seen along the normal.
-        if let Link::Vertex { feature, vertex } = link {
-            return Some(
-                frame.to_sketch(
-                    self.solid_with_vertex(feature, &vertex)?
-                        .vertex(&vertex)?
-                        .point,
-                ),
-            );
+        // A part vertex or another sketch's point: where it is seen along the normal.
+        if link.is_point() {
+            return Some(frame.to_sketch(self.point(link)?));
         }
         crossings(self.curve(link, frame)?, frame)
             .into_iter()

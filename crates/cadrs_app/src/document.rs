@@ -2046,6 +2046,12 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                             false,
                             "shell-tool-composite-part",
                         ),
+                        (
+                            "publish-geometry",
+                            "publish-geometry",
+                            false,
+                            "shell-tool-publish-geometry",
+                        ),
                     ],
                 ),
                 (
@@ -4348,6 +4354,7 @@ enum RowKind {
     Custom,
     /// P3H.6.
     Composite,
+    Publish,
     /// The surfacing features.
     Thicken,
     Helix,
@@ -4405,6 +4412,7 @@ fn row_kind(kind: &cadrs_core::FeatureKind) -> RowKind {
         cadrs_core::FeatureKind::Draft(_) => RowKind::Draft,
         cadrs_core::FeatureKind::Transform(_) => RowKind::Transform,
         cadrs_core::FeatureKind::Composite(_) => RowKind::Composite,
+        cadrs_core::FeatureKind::Publish(_) => RowKind::Publish,
         cadrs_core::FeatureKind::Import(_) => RowKind::Import,
         cadrs_core::FeatureKind::Image(_) => RowKind::Image,
         cadrs_core::FeatureKind::Derived(d) if d.merge.is_some() => RowKind::Custom,
@@ -4478,6 +4486,7 @@ impl RowKind {
             RowKind::Custom => "custom-feature",
             RowKind::Transform => "transform",
             RowKind::Composite => "composite-part",
+            RowKind::Publish => "publish-geometry",
             RowKind::Import => "file-import",
             RowKind::Image => "image",
             RowKind::Thicken => "thicken",
@@ -4712,7 +4721,8 @@ fn rebuild_feature_rows(
                             crate::derived_ui::DerivedChild::Sketch(s) => {
                                 !cache.hidden_sketches.contains(&s)
                             }
-                            crate::derived_ui::DerivedChild::Plane(s) => {
+                            crate::derived_ui::DerivedChild::Plane(s)
+                            | crate::derived_ui::DerivedChild::Curve(s) => {
                                 visibility.get(&s) != Some(&false)
                             }
                             _ => true,
@@ -5244,6 +5254,7 @@ fn rebuild_feature_rows(
                         D::Sketch(_) => "sketch",
                         D::Plane(_) => "plane",
                         D::Connector(_) => "connector",
+                        D::Curve(_) => "curve",
                         D::BoardView(_) => "board-view",
                         D::Components(_) => "components",
                         D::Component(_) => "component",
@@ -5259,7 +5270,7 @@ fn rebuild_feature_rows(
                         .left(left)
                         .muted(!shown && !matches!(child, D::BoardView(_)));
                     match child {
-                        D::Part(_) | D::Component(_) | D::Sketch(_) | D::Plane(_) => {
+                        D::Part(_) | D::Component(_) | D::Sketch(_) | D::Plane(_) | D::Curve(_) => {
                             let tip = tr_with(
                                 if *shown {
                                     "shell-doc-hide-named"
@@ -5297,6 +5308,7 @@ fn rebuild_feature_rows(
                         D::Sketch(s)
                         | D::Plane(s)
                         | D::Connector(s)
+                        | D::Curve(s)
                         | D::BoardView(s)
                         | D::Components(s)
                         | D::Folder(_, s) => Pick::Feature(*s),

@@ -1,0 +1,76 @@
+// #509: constraining to geometry outside the sketch without Use. Sketch 1 on Top: a line from
+// (10, 10) to (50, 30). Sketch 2 on Top: a line from (-40, -30) to (-10, -20). Coincident (I),
+// the line's end and then Sketch 1's end at (10, 10): the other point is used alone (a point
+// held by its link, no curve) and the line's end goes there. Parallel (B), the line and then
+// Sketch 1's line: that line is used as construction and the two are parallel. The Line tool
+// snaps to Sketch 1's other end, (50, 30): the new line starts on that point, used the same way.
+// Ctrl+Z takes each back in one step, with what it used.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Click(ui("sketch")),
+        WaitFor("sketch-dialog"),
+        Click(ui("feature-top")),
+        Key("N"),
+        Key("L"),
+        ClickWorld(10, 10),
+        ClickWorld(50, 30),
+        Key("Escape"),
+        Key("Escape"),
+        Click(ui("sketch-dialog-accept")),
+        Click(ui("sketch")),
+        WaitFor("sketch-dialog"),
+        Click(ui("feature-top")),
+        Key("N"),
+        Key("L"),
+        ClickWorld(-40, -30),
+        ClickWorld(-10, -20),
+        Key("Escape"),
+        Key("Escape"),
+        ExpectValue("sketch-curves", 1),
+        ExpectValue("sketch-constraints", 0),
+        // Coincident with Sketch 1's end.
+        Key("I"),
+        Click(world(-10, -20)),
+        Hover(world(10, 10)),
+        Wait(2),
+        Screenshot("01-other-sketch-point-hovered"),
+        Click(world(10, 10)),
+        Wait(2),
+        ExpectValue("sketch-curves", 1),
+        // The link that holds the used point, and the coincidence.
+        ExpectValue("sketch-constraints", 2),
+        ExpectNear("sketch-max-x", 10, 0.3),
+        Key("Escape"),
+        Hover(world(60, -40)),
+        Screenshot("02-coincident-with-other-sketch-point"),
+        // Parallel to Sketch 1's line, picked directly.
+        Key("B"),
+        Click(world(-15, -10)),
+        Click(world(30, 20)),
+        Wait(2),
+        ExpectValue("sketch-curves", 2),
+        ExpectValue("sketch-constraints", 4),
+        Key("Escape"),
+        Hover(world(60, -40)),
+        Screenshot("03-parallel-to-other-sketch-line"),
+        Key("Ctrl+Z"),
+        ExpectValue("sketch-curves", 1),
+        ExpectValue("sketch-constraints", 2),
+        Key("Ctrl+Z"),
+        ExpectValue("sketch-constraints", 0),
+        // A line drawn from Sketch 1's other end snaps to it and starts on it.
+        // (Its direction is no special one to Sketch 1's line: drawn perpendicular to it, inference
+        // would constrain it so and use that line too.)
+        Key("L"),
+        ClickWorld(50, 30),
+        ClickWorld(85, 3),
+        Key("Escape"),
+        Key("Escape"),
+        ExpectValue("sketch-curves", 2),
+        ExpectValue("sketch-constraints", 1),
+        Hover(world(60, -40)),
+        Screenshot("04-line-from-other-sketch-point"),
+    ],
+)

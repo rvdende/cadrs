@@ -663,6 +663,16 @@ shell-prefs-assembly-heading = Перемещение компонентов с�
 shell-prefs-rotation-snap = Шаг привязки поворота
 shell-prefs-snap-tolerance = Допуск привязки
 shell-prefs-snap-hint = Привязка срабатывает в пределах допуска от шага. Удерживайте Shift, чтобы отключить привязку. Шаг: 0–180° (0 — отключено). Допуск: 0–90°.
+preferences-group-part-numbers = Номера деталей
+preferences-part-number-prefix = Префикс деталей
+preferences-part-number-suffix = Суффикс деталей
+preferences-assembly-number-prefix = Префикс сборок
+preferences-assembly-number-suffix = Суффикс сборок
+preferences-part-number-digits = Цифр
+preferences-part-number-next = Следующий номер
+preferences-part-number-next-note = Общий для всех ваших документов и сохраняется между сеансами, поэтому номер никогда не выдаётся дважды. Его можно увеличить, но не уменьшить.
+preferences-part-numbers-example-label = Следующие номера
+preferences-part-numbers-example = Деталь { $part } · сборка { $assembly }
 shell-prefs-mcp-heading = ИИ-ассистенты (MCP)
 shell-prefs-mcp-server = Сервер MCP
 shell-prefs-enabled = Включено
@@ -733,6 +743,7 @@ shell-tool-boolean = Булева операция (объединение, вы
 shell-tool-split = Разделение
 shell-tool-transform = Преобразование
 shell-tool-composite-part = Составная деталь
+shell-tool-publish-geometry = Опубликовать геометрию
 shell-tool-variable = Переменная
 shell-tool-sheet-metal-model = Модель из листового металла
 shell-tool-custom-features = Добавить пользовательские элементы
@@ -1959,6 +1970,12 @@ model-flat-sketch-note = Вид развертки остается открыт
 ## crates/cadrs_app/src/composite_ui.rs
 model-composite-parts = Детали и составные детали
 model-composite-closed = Замкнутая
+model-publish-name = Опубликованное имя
+model-publish-faces = Поверхности и грани
+model-publish-parts = Тела
+model-publish-edges = Кривые и рёбра
+model-publish-sketches = Эскизы
+model-publish-connectors = Соединители сопряжения
 
 ## crates/cadrs_app/src/revolve_dialog.rs
 model-revolve-full = Полный

@@ -49,6 +49,7 @@ pub mod drag;
 pub mod explode;
 pub mod folders;
 pub mod group_dialog;
+pub mod groups;
 pub mod in_context;
 pub mod insert;
 pub mod insert_linked;
@@ -118,6 +119,15 @@ impl Plugin for AssemblyPlugin {
             .add_systems(
                 Update,
                 mark_live
+                    .before(crate::parts::PartsSet)
+                    .run_if(in_state(AppState::Document)),
+            )
+            // A big assembly's group placements under the pointer or selected: parts of
+            // their own.
+            .add_systems(
+                Update,
+                groups::expand_groups
+                    .after(mark_live)
                     .before(crate::parts::PartsSet)
                     .run_if(in_state(AppState::Document)),
             )
@@ -313,6 +323,9 @@ pub struct AssemblyParts {
     placed: HashMap<ElementId, PlacedParts>,
     /// Poses shown instead of the document's (a triad drag in progress).
     pub preview: HashMap<InstanceId, Pose>,
+    /// Rigid subassembly instances a drag in progress poses, flexible while it does
+    /// (`drag::posed_subassemblies`).
+    pub flexed: Vec<InstanceId>,
     /// P3B.8: the top-level instances' placements of the exploded view shown (a view state:
     /// the document's placements don't change, [`explode`]).
     pub exploded: HashMap<InstanceId, Pose>,
@@ -347,6 +360,42 @@ pub struct AssemblyParts {
     /// they build, the view is placed again at most every [`PARTIAL_EVERY`] with what has come
     /// (each placing costs a large assembly a long frame).
     partial_at: Option<web_time::Instant>,
+    /// A big assembly's layout ([`cadrs_core::assembly::structure::layout`]) as last worked
+    /// out: for this assembly, its instances and the document's change tick.
+    layout: Option<(LayoutKey, Arc<cadrs_core::assembly::structure::Layout>)>,
+    /// The groups' placements whose parts are made and drawn as any part's (under the
+    /// pointer, selected, dragged: [`expand_groups`]), by their first view part.
+    pub expanded: HashSet<PartId>,
+    /// What [`PartCache::groups`] were made for: the layout and the source studios' builds.
+    groups_made: Option<(usize, Vec<usize>)>,
+    /// [`Self::expanded`] as the parts were last placed for.
+    placed_expanded: HashSet<PartId>,
+}
+
+type LayoutKey = (ElementId, cadrs_core::assembly::InstanceList, u32);
+
+/// From this many occurrences an assembly's repeated subassemblies are drawn as groups
+/// ([`crate::parts::DrawGroup`]) instead of a part each.
+pub const GROUP_FROM: usize = 1_000;
+
+/// Whether `model`'s mates and groups name only its top-level instances (none inside a
+/// subassembly, whose parts a group doesn't have).
+fn mates_on_tops(model: &cadrs_core::assembly::Assembly) -> bool {
+    let tops: HashSet<InstanceId> = model.instances.iter().map(|i| i.id).collect();
+    let inside = std::cell::Cell::new(false);
+    for m in model.mates.iter() {
+        let mut m = m.clone();
+        cadrs_core::assembly::structure::map_instances(&mut m, &|i| {
+            if !tops.contains(&i) {
+                inside.set(true);
+            }
+            i
+        });
+        if inside.get() {
+            return false;
+        }
+    }
+    true
 }
 
 /// How often an assembly whose studios are still building is placed again with the builds
@@ -412,10 +461,11 @@ struct Seen {
 }
 
 /// How each previewed part is drawn moved from where its solid is ([`PartCache::moved`]),
-/// when the previews are of this assembly's own instances or of parts inside its rigid
-/// subassemblies (which move as one): found from the instances and the occurrences as last
-/// placed, without flattening the assembly. `None` when a preview is of anything else (a
-/// part of a flexible subassembly, a ghost): the whole view is worked out then.
+/// when the previews are of this assembly's own instances or of parts inside its
+/// subassemblies (a rigid one moves as one, a part of a flexible one or of one the drag poses
+/// alone): found from the instances and the occurrences as last placed, without flattening
+/// the assembly. `None` when a preview is of anything else (a flexible subassembly's own
+/// instance, a ghost): the whole view is worked out then.
 fn live_moves(
     model: &cadrs_core::assembly::Assembly,
     asm: &AssemblyParts,
@@ -442,8 +492,15 @@ fn live_moves(
             out.insert(top.id.part_id(), pose_matrix(&top.pose.inverse().then(to)));
             continue;
         }
-        if top.flexible {
-            return None;
+        if top.flexible || asm.flexed.contains(&top.id) {
+            // A part of a flexible subassembly (or of one the drag poses, rigid in the
+            // document until it is let go) moves alone, from where it was last placed.
+            if !inside {
+                return None;
+            }
+            let o = under(top.id)?.iter().find(|o| o.id == *id)?;
+            out.insert(o.view_part, pose_matrix(&o.pose.inverse().then(to)));
+            continue;
         }
         if !done.insert(top.id) {
             continue;
@@ -886,6 +943,59 @@ impl AssemblyParts {
     }
 }
 
+/// A big assembly's groups ([`cadrs_core::assembly::structure::Layout::groups`]) as the view
+/// draws them: each one's parts once, where they are in its tab.
+fn draw_groups(
+    d: &cadrs_core::Document,
+    l: &cadrs_core::assembly::structure::Layout,
+    builds: &HashMap<ElementId, Arc<Build>>,
+) -> Vec<crate::parts::DrawGroup> {
+    l.groups
+        .iter()
+        .map(|g| {
+            let (parts, props) = cadrs_core::assembly::occurrence_parts(
+                d,
+                g.inner.iter().cloned(),
+                |e| builds.get(&e).cloned(),
+                &mut cadrs_core::assembly::PlacedSolids::default(),
+            );
+            let mut bounds: Option<([f64; 3], [f64; 3])> = None;
+            for p in &parts {
+                if let Some((a, b)) = p.solid.pick_bounds() {
+                    let (lo, hi) = bounds.get_or_insert((a, b));
+                    for i in 0..3 {
+                        lo[i] = lo[i].min(a[i]);
+                        hi[i] = hi[i].max(b[i]);
+                    }
+                }
+            }
+            let mut group = crate::parts::DrawGroup {
+                element: g.element,
+                parts: Arc::new(parts),
+                props: Arc::new(props),
+                bounds,
+                places: g.places.clone(),
+                extent: None,
+            };
+            let mut extent: Option<([f64; 3], [f64; 3])> = None;
+            for i in 0..group.places.len() {
+                if group.places[i].hidden {
+                    continue;
+                }
+                if let Some((a, b)) = group.place_bounds(i) {
+                    let (lo, hi) = extent.get_or_insert((a, b));
+                    for k in 0..3 {
+                        lo[k] = lo[k].min(a[k]);
+                        hi[k] = hi[k].max(b[k]);
+                    }
+                }
+            }
+            group.extent = extent;
+            group
+        })
+        .collect()
+}
+
 /// The instances of the active Assembly tab `el`, with the overrides, as parts of the
 /// [`PartCache`] (called by the part cache's update while an Assembly tab is active).
 pub fn update_assembly_parts(
@@ -947,6 +1057,7 @@ pub fn update_assembly_parts(
             .seen
             .as_ref()
             .is_some_and(|s| s.element == el.id && s.doc == doc.doc)
+        && asm.expanded == asm.placed_expanded
     {
         if !cache.moved.is_empty() {
             cache.moved.clear();
@@ -994,6 +1105,11 @@ pub fn update_assembly_parts(
     }
     // The previews (by occurrence: a part of a subassembly moves it, or moves within it).
     let mut view = model.clone();
+    for id in &asm.flexed {
+        if let Some(i) = view.instance_mut(*id) {
+            i.flexible = true;
+        }
+    }
     // P3B.8: a rigid studio instance being edited shows only the parts ticked.
     if let Some((id, parts)) = &asm.studio_preview
         && let Some(i) = view.instance_mut(*id)
@@ -1025,12 +1141,64 @@ pub fn update_assembly_parts(
         with_links = crate::linked::with_links(&doc.doc, &asm.linked_extra);
         &with_links
     };
-    let occ = cadrs_core::assembly::structure::occurrences(d, &view);
+    // A big assembly of subassemblies: its repeated ones as groups, with the parts of only
+    // the few placements expanded ([`crate::parts::DrawGroup`]).
+    let layout = if view.instances.iter().any(|i| {
+        matches!(
+            i.source,
+            cadrs_core::assembly::InstanceSource::Assembly { .. }
+        )
+    }) {
+        let key: LayoutKey = (el.id, view.instances.clone(), asm.doc_tick);
+        let lay = match &asm.layout {
+            Some((k, l)) if k.0 == key.0 && k.1.same(&key.1) && k.2 == key.2 => l.clone(),
+            _ => {
+                let l = Arc::new(cadrs_core::assembly::structure::layout(d, &view));
+                asm.layout = Some((key, l.clone()));
+                l
+            }
+        };
+        (lay.count >= GROUP_FROM && !lay.groups.is_empty() && mates_on_tops(model)).then_some(lay)
+    } else {
+        None
+    };
+    // Each group's placements whose parts are made, by their place.
+    let mut apart: Vec<HashSet<u32>> = Vec::new();
+    let occ = match &layout {
+        None => cadrs_core::assembly::structure::occurrences(d, &view),
+        Some(l) => {
+            let mut occ = l.loose.clone();
+            for g in &l.groups {
+                let mut a = HashSet::new();
+                if !asm.expanded.is_empty() {
+                    for (pi, p) in g.places.iter().enumerate() {
+                        if asm.expanded.contains(&p.view_part(0)) {
+                            occ.extend(g.occurrences(p));
+                            a.insert(pi as u32);
+                        }
+                    }
+                }
+                apart.push(a);
+            }
+            occ
+        }
+    };
     // Live: each moved part's move from where its solid is to where the preview puts it.
     let mut moved = HashMap::new();
     if live {
         let mut to = view.clone();
         let _ = cadrs_core::assembly::structure::place_in(&doc.doc, &mut to, &poses);
+        // (In a big assembly, of the instances the preview moves alone: their parts are the
+        // expanded ones.)
+        if layout.is_some() {
+            let kept: Vec<cadrs_core::assembly::Instance> = to
+                .instances
+                .iter()
+                .filter(|i| view.instance(i.id) != Some(*i))
+                .cloned()
+                .collect();
+            to.instances = kept.into();
+        }
         let at: HashMap<PartId, Pose> = cadrs_core::assembly::structure::occurrences(d, &to)
             .into_iter()
             .map(|o| (o.view_part, o.pose))
@@ -1047,6 +1215,11 @@ pub fn update_assembly_parts(
         cache.moved = moved;
     }
     let mut sources: Vec<ElementId> = occ.iter().map(|o| o.element).collect();
+    if let Some(l) = &layout {
+        for g in &l.groups {
+            sources.extend(g.inner.iter().map(|o| o.element));
+        }
+    }
     sources.sort();
     sources.dedup();
     let mut srcs = Vec::new();
@@ -1077,7 +1250,32 @@ pub fn update_assembly_parts(
         cache.assembly_progress = progress;
     }
     let occ = Arc::new(occ);
+    let build_ptrs: Vec<usize> = srcs.iter().map(|s| s.1).collect();
     let key: AssemblyKey = (el.id, occ.clone(), srcs, view.instances.clone());
+    // The groups: made again when the layout or a build changed; else only which of their
+    // placements are expanded.
+    match &layout {
+        None => {
+            cache.set_groups(Vec::new());
+            asm.groups_made = None;
+        }
+        Some(l) => {
+            let made = (Arc::as_ptr(l) as usize, build_ptrs);
+            if asm.groups_made.as_ref() != Some(&made) || cache.groups.len() != l.groups.len() {
+                let builds: HashMap<ElementId, Arc<Build>> = sources
+                    .iter()
+                    .filter_map(|s| Some((*s, asm.builds.get(s)?.1.clone())))
+                    .collect();
+                let groups = draw_groups(d, l, &builds);
+                cache.set_groups(groups);
+                asm.groups_made = Some(made);
+            }
+            cache.set_group_apart(apart);
+        }
+    }
+    if asm.placed_expanded != asm.expanded {
+        asm.placed_expanded.clone_from(&asm.expanded);
+    }
     if cache.assembly == Some(el.id) && asm.key.as_ref() == Some(&key) {
         if cache.rebuilding != waiting {
             cache.rebuilding = waiting;
@@ -1115,9 +1313,9 @@ pub fn update_assembly_parts(
     let (parts, props) = match asm.placed.get(&el.id) {
         Some((k, parts, props)) if *k == key => (parts.clone(), props.clone()),
         _ => {
-            let (parts, props) = cadrs_core::assembly::instance_parts_placed(
+            let (parts, props) = cadrs_core::assembly::occurrence_parts(
                 d,
-                &view,
+                occ.iter().cloned(),
                 |e| builds.get(&e).cloned(),
                 &mut asm.placed_solids,
             );
@@ -2131,5 +2329,44 @@ mod live_tests {
         for (a, b) in placed.positions.iter().zip(&drawn) {
             assert!(v3(*a).distance(*b) < 1e-3, "{a:?} drawn at {b:?}");
         }
+    }
+
+    /// Dragging a part of a rigid subassembly the drag poses (a robot of a grid) draws that
+    /// part moved and nothing else: not the whole subassembly moved as the part was, which
+    /// flung the robot about while the drag lasted.
+    #[test]
+    fn a_live_preview_of_a_posed_subassembly_moves_its_part_alone() {
+        let mut doc = ss::document().unwrap();
+        let mut parent = Element::assembly("Grid");
+        let top = InstanceId::new();
+        parent.assembly.instances = vec![cadrs_core::assembly::Instance::new(
+            top,
+            cadrs_core::assembly::InstanceSource::Assembly {
+                element: ss::ASSEMBLY,
+            },
+            Pose::translation([500.0, 0.0, 0.0]),
+        )]
+        .into();
+        let parent_id = parent.id;
+        doc.elements.push(parent);
+        let mut doc = ActiveDocument::new(doc);
+        doc.active = Some(parent_id);
+        let el = doc.active_element().unwrap().clone();
+        let (mut cache, mut asm) = (PartCache::default(), AssemblyParts::default());
+        update_assembly_parts(&doc, &el, &mut cache, &mut asm, None);
+        let occ = asm.key.as_ref().unwrap().1.clone();
+        assert!(occ.len() >= 2, "the subassembly has parts");
+        let o = &occ[1];
+        let to = o
+            .pose
+            .then(&Pose::rotation_about([0.0; 3], [0.0, 0.0, 1.0], 0.5));
+        asm.preview.insert(o.id, to);
+        asm.flexed = vec![top];
+        asm.live = true;
+        update_assembly_parts(&doc, &el, &mut cache, &mut asm, None);
+        assert_eq!(cache.moved.keys().collect::<Vec<_>>(), vec![&o.view_part]);
+        let m = cache.moved[&o.view_part];
+        let want = pose_matrix(&o.pose.inverse().then(&to));
+        assert!(m.abs_diff_eq(want, 1e-4), "{m:?} != {want:?}");
     }
 }

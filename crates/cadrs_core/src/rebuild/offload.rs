@@ -266,6 +266,7 @@ impl ForkView<'_> {
         made.connectors = diff.state.connectors.clone();
         made.connector_owners = diff.state.connector_owners.clone();
         made.composites = diff.state.composites.clone();
+        made.published = diff.state.published.clone();
         made.curves = diff.state.curves.clone();
         let output = Output {
             state: Arc::new(made),

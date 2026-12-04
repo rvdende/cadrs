@@ -663,6 +663,16 @@ shell-prefs-assembly-heading = アセンブリの操作
 shell-prefs-rotation-snap = 回転スナップの増分
 shell-prefs-snap-tolerance = スナップの許容値
 shell-prefs-snap-hint = 増分から許容値以内に入るとスナップします。Shift を押している間はスナップしません。増分：0–180°（0 で無効）。許容値：0–90°。
+preferences-group-part-numbers = 部品番号
+preferences-part-number-prefix = 部品の接頭辞
+preferences-part-number-suffix = 部品の接尾辞
+preferences-assembly-number-prefix = アセンブリの接頭辞
+preferences-assembly-number-suffix = アセンブリの接尾辞
+preferences-part-number-digits = 桁数
+preferences-part-number-next = 次の番号
+preferences-part-number-next-note = すべてのドキュメントで共有され、セッションをまたいで保持されるため、同じ番号が二度付くことはありません。上げることはできますが、下げることはできません。
+preferences-part-numbers-example-label = 次の番号
+preferences-part-numbers-example = 部品 { $part } · アセンブリ { $assembly }
 shell-prefs-mcp-heading = AI アシスタント (MCP)
 shell-prefs-mcp-server = MCP サーバー
 shell-prefs-enabled = 有効
@@ -733,6 +743,7 @@ shell-tool-boolean = ブーリアン（結合、減算、交差）
 shell-tool-split = 分割
 shell-tool-transform = 変換
 shell-tool-composite-part = 複合パーツ
+shell-tool-publish-geometry = ジオメトリを公開
 shell-tool-variable = 変数
 shell-tool-sheet-metal-model = 板金モデル
 shell-tool-custom-features = カスタムフィーチャーを追加
@@ -1959,6 +1970,12 @@ model-flat-sketch-note = 展開図上のスケッチを編集している間は�
 ## crates/cadrs_app/src/composite_ui.rs
 model-composite-parts = パーツと複合パーツ
 model-composite-closed = クローズ
+model-publish-name = 公開名
+model-publish-faces = サーフェスと面
+model-publish-parts = ボディ
+model-publish-edges = カーブとエッジ
+model-publish-sketches = スケッチ
+model-publish-connectors = 合致コネクタ
 
 ## crates/cadrs_app/src/revolve_dialog.rs
 model-revolve-full = 全周

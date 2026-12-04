@@ -526,6 +526,7 @@ pub fn is_composite_part(doc: &Document, element: ElementId, part: PartId) -> bo
                 f.kind,
                 crate::document::FeatureKind::Composite(_)
                     | crate::document::FeatureKind::CutList(_)
+                    | crate::document::FeatureKind::Publish(_)
             )
         })
 }

@@ -303,7 +303,7 @@ other values that describe it, in a bill of materials or when it is used as a su
 
 - **Name**, **Part number**, **Description**, **Revision**, **Vendor**, **Unit of measure** and
   **Category** describe the assembly.
-- The button beside **Part number** fills in the document's next part number.
+- The button beside **Part number** fills in your next part number (see [Part numbers](#part-numbers)).
 - **Mass** is computed; tick **Override the computed mass** to type one.
 - **Subassembly BOM behavior** sets how it is listed in the bill of materials of an assembly
   that uses it.
@@ -350,6 +350,21 @@ Right-click a row for **Suppress from this BOM** (the row gets no item number an
 total), **Properties…**, **Assign material…** and **Generate next part number**. The ⋯ menu
 also has **Show excluded/suppressed**, **Show top-level assembly row** (the assembly itself, with
 the total quantity and mass), **Reset sort** and **Generate missing part numbers**.
+
+## Part numbers
+
+**Generate next part number** and **Generate missing part numbers** number parts and assemblies
+from your own running number. It is shared by every document you number and kept between
+sessions, so a number once given is never given again, in this document or another, even if
+the part it went to is deleted or the step is undone. In a document, a number already on one of
+its parts is skipped.
+
+Preferences › Assembly › **Part numbers** sets how a number is written: a prefix and a suffix for
+parts (and an assembly's items), another pair for assemblies, and how many digits the running
+number is padded to (0 for none). Leave a prefix or suffix empty for none, so `1042`,
+`PRT-001042`, `001042-A` and `ASM-001042-A` are all possible. **Next number** is where the running
+number goes on from: raise it to start at a number of your own, but it can't be lowered. The
+scheme is yours, on your computer: the people you share a document with number from their own.
 
 ## Large assemblies
 

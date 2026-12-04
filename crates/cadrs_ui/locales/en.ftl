@@ -179,7 +179,7 @@ preferences-navigation = Navigation
 preferences-assembly = Assembly
 preferences-interface-about = How cadrs looks, and what the 3D view shows.
 preferences-navigation-about = How the mouse, a touchpad and a touch screen move the view.
-preferences-assembly-about = How parts move in an assembly.
+preferences-assembly-about = How parts move in an assembly, and how parts and assemblies are numbered.
 preferences-import = Import
 preferences-import-about = How files from other CAD programs are read.
 preferences-group-solidworks = SolidWorks
@@ -1116,6 +1116,16 @@ shell-prefs-assembly-heading = Assembly manipulation
 shell-prefs-rotation-snap = Rotation snap increment
 shell-prefs-snap-tolerance = Snap tolerance
 shell-prefs-snap-hint = Snap when within the tolerance of an increment. Hold Shift to disable snapping. Increment: 0–180° (0 disables). Tolerance: 0–90°.
+preferences-group-part-numbers = Part numbers
+preferences-part-number-prefix = Part prefix
+preferences-part-number-suffix = Part suffix
+preferences-assembly-number-prefix = Assembly prefix
+preferences-assembly-number-suffix = Assembly suffix
+preferences-part-number-digits = Digits
+preferences-part-number-next = Next number
+preferences-part-number-next-note = Shared by all your documents and kept between sessions, so a number is never given twice. It can be raised, not lowered.
+preferences-part-numbers-example-label = Next numbers
+preferences-part-numbers-example = Part { $part } · assembly { $assembly }
 # MCP (Model Context Protocol) lets AI assistants use cadrs.
 shell-prefs-mcp-heading = AI assistants (MCP)
 shell-prefs-mcp-server = MCP server
@@ -1230,6 +1240,7 @@ shell-tool-boolean = Boolean (Union, Subtract, Intersect)
 shell-tool-split = Split
 shell-tool-transform = Transform
 shell-tool-composite-part = Composite part
+shell-tool-publish-geometry = Publish geometry
 shell-tool-variable = Variable
 shell-tool-sheet-metal-model = Sheet metal model
 shell-tool-custom-features = Add custom features
@@ -2907,6 +2918,12 @@ model-flat-sketch-note = The flat view stays open while a sketch on the flat pat
 model-composite-parts = Parts and composite parts
 # A checkbox: a closed composite part (its members can't be picked on their own).
 model-composite-closed = Closed
+model-publish-name = Published name
+model-publish-faces = Surfaces and faces
+model-publish-parts = Bodies
+model-publish-edges = Curves and edges
+model-publish-sketches = Sketches
+model-publish-connectors = Mate connectors
 # The Cut list dialog's checkbox: every frame member is listed, not only the parts picked.
 model-cut-list-all = All frame members
 # The Cut list dialog's list of parts, empty: what to pick.

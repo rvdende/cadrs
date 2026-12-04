@@ -33,7 +33,7 @@ pub struct Document {
     /// its instances' parts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub configured: Vec<crate::configuration::ConfiguredStudio>,
-    /// Custom property definitions, part numbering and BOM templates (P3B.6, see
+    /// Custom property definitions and BOM templates (P3B.6, see
     /// [`crate::properties`]).
     #[serde(
         default,
@@ -885,6 +885,7 @@ impl Feature {
             FeatureKind::Draft(x) => x.problem().is_none(),
             FeatureKind::Transform(x) => x.problem().is_none(),
             FeatureKind::Composite(x) => x.problem().is_none(),
+            FeatureKind::Publish(x) => x.problem().is_none(),
             FeatureKind::Import(x) => x.problem().is_none(),
             FeatureKind::Image(x) => x.problem().is_none(),
             FeatureKind::Derived(x) => x.problem().is_none(),
@@ -938,6 +939,7 @@ impl Feature {
             FeatureKind::Draft(x) => x.problem(),
             FeatureKind::Transform(x) => x.problem(),
             FeatureKind::Composite(x) => x.problem(),
+            FeatureKind::Publish(x) => x.problem(),
             FeatureKind::Import(x) => x.problem(),
             FeatureKind::Image(x) => x.problem(),
             FeatureKind::Derived(x) => x.problem(),
@@ -1192,6 +1194,7 @@ impl Feature {
                 .iter()
                 .filter(|p| !crate::assembly::context::is_context(p.feature))
                 .for_each(|p| add(p.feature)),
+            FeatureKind::Publish(x) => x.parents().into_iter().for_each(&mut add),
             FeatureKind::Thicken(x) => x.parents().into_iter().for_each(&mut add),
             FeatureKind::Enclose(x) => x.parents().into_iter().for_each(&mut add),
             FeatureKind::Helix(x) => x.parents().into_iter().for_each(&mut add),
@@ -1375,6 +1378,8 @@ pub enum FeatureKind {
     Image(crate::picture::ImageFeature),
     /// Parts grouped into a composite part (P3H.6, PCB7.9, [`crate::transform`]).
     Composite(crate::transform::CompositeFeature),
+    /// Publish geometry (issue #456): references packed into one part to derive downstream.
+    Publish(crate::publish::PublishFeature),
     /// Surfaces and faces made solid with a thickness (Onshape's Thicken).
     Thicken(crate::surfacing::ThickenFeature),
     /// Surfaces that close a volume, made the solid they enclose (Onshape's Enclose).

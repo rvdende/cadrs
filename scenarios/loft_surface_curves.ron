@@ -65,7 +65,10 @@ Scenario(
         WaitFor("loft-dialog"),
         Click(ui("loft-body-type-1")),
         Click(xyz(-20, -10, 20)),
-        Click(xyz(20, -10, 20)),
+        // (Not at half height: Sketch 2's points snap to Sketch 1's, #509, so they are exactly
+        // above them, and in this view (20, -10, 20) is then exactly in front of the corner at
+        // (0, 10, 40), which the pick would take.)
+        Click(xyz(20, -10, 30)),
         Wait(3),
         Screenshot("02-loft-through-edges"),
         Key("Enter"),

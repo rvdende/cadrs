@@ -238,6 +238,14 @@ fn main() -> AppExit {
     let data_dir = opts.resolved_data_dir_for(scenario.as_ref());
     let scripted = scenario.is_some();
     let mut app = App::new();
+    // Ctrl+C, SIGTERM and SIGHUP close the app as its window does (and are not taken for
+    // crashes, `cadrs_app::crash`). Bevy's own handler is only installed when the signals are
+    // as the system starts them: one started in the background (`&`, `nohup`, some launchers)
+    // has SIGINT ignored, so it had none, and a `kill` ended it on the spot.
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Err(e) = ctrlc::set_handler(bevy::app::TerminalCtrlCHandlerPlugin::gracefully_exit) {
+        eprintln!("cannot handle Ctrl+C and SIGTERM: {e}");
+    }
     // The frame panel's CPU times: every system's and schedule's tracing span, added up. They
     // cost about a fifth of a frame, so only when wanted: the user's preference (a scenario's
     // own setting). Systems make their spans as they're added, so it's decided before the plugins.

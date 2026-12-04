@@ -3,6 +3,8 @@
 //! in a long feature list), so the view isn't just empty or stale without a word. The count is
 //! the part features done of those in the rebuild ([`cadrs_core::rebuild::progress`]); in an
 //! Assembly tab, of all its source Part Studios' rebuilds ([`PartCache::assembly_progress`]).
+//! After them, while a big scene's coarser meshes are still being made (what parts far off
+//! are drawn with, [`crate::part_batches::PartBatches::meshing`]), it counts those.
 
 use bevy::prelude::*;
 use cadrs_ui::Theme;
@@ -82,13 +84,18 @@ pub fn spawn_rebuild_indicator(p: &mut ChildSpawnerCommands, t: &Theme) {
 
 fn sync_indicator(
     cache: Res<PartCache>,
+    batches: Option<Res<crate::part_batches::PartBatches>>,
     time: Res<Time<Real>>,
     mut since: Local<Option<f32>>,
     mut q: Query<&mut Node, With<RebuildIndicator>>,
     mut q_text: Query<&mut Text, With<RebuildIndicatorText>>,
 ) {
     let now = time.elapsed_secs();
-    let show = if cache.rebuilding {
+    let meshing = batches
+        .as_ref()
+        .filter(|_| !cache.rebuilding)
+        .and_then(|b| b.meshing());
+    let show = if cache.rebuilding || meshing.is_some() {
         now - *since.get_or_insert(now) >= SHOW_AFTER_SECS
     } else {
         *since = None;
@@ -101,11 +108,14 @@ fn sync_indicator(
         }
     }
     if show {
-        // An assembly's: all its Part Studios' (each rebuild counts from 1 on its own).
-        let (done, total) = cache
-            .assembly_progress
-            .filter(|_| cache.assembly.is_some())
-            .unwrap_or_else(cadrs_core::rebuild::progress);
+        // The coarser meshes' count; an assembly's: all its Part Studios' (each rebuild counts
+        // from 1 on its own).
+        let (done, total) = meshing.unwrap_or_else(|| {
+            cache
+                .assembly_progress
+                .filter(|_| cache.assembly.is_some())
+                .unwrap_or_else(cadrs_core::rebuild::progress)
+        });
         let label = if total > 0 {
             cadrs_ui::i18n::tr_with(
                 "view-rebuilding-progress",

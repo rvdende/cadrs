@@ -164,6 +164,8 @@ pub enum AppliedKind {
     Sketch3d,
     /// Wrap (`crate::wrap_ui`).
     Wrap,
+    /// Publish geometry (`crate::publish_ui`, issue #456).
+    Publish,
 }
 
 impl AppliedKind {
@@ -205,6 +207,7 @@ impl AppliedKind {
             FeatureKind::Dome(_) => Some(Self::Dome),
             FeatureKind::Sketch3d(_) => Some(Self::Sketch3d),
             FeatureKind::Wrap(_) => Some(Self::Wrap),
+            FeatureKind::Publish(_) => Some(Self::Publish),
             _ => None,
         }
     }
@@ -290,6 +293,12 @@ pub enum AppliedField {
     FillEdges,
     /// An Enclose's surfaces (a face picks the surface it is of).
     EncloseSurfaces,
+    /// Publish geometry's lists (issue #456): faces, bodies, edges, sketches, connectors.
+    PublishFaces,
+    PublishParts,
+    PublishEdges,
+    PublishSketches,
+    PublishConnectors,
     /// The Thread's cylinder or hole edge.
     ThreadEdge,
     /// The Rib's sketch curves, and the parts it runs up to.
@@ -745,6 +754,7 @@ impl AppliedSession {
                 ..none
             },
             f @ AppliedField::SmTool(_) => crate::sheetmetal_tools_ui::pick_filter(f, none),
+            f if crate::publish_ui::is_field(f) => crate::publish_ui::filter(f, none),
             f => crate::sheetmetal_ui::pick_filter(f, cadrs_core::document::EndType::Blind, none)
                 .or_else(|| crate::sheetmetal_features_ui::pick_filter(f, none))
                 .unwrap_or(none),
@@ -807,6 +817,7 @@ pub fn begin(world: &mut World, kind: AppliedKind) {
     let advanced = crate::advanced::initial(world, kind, &picked)
         .or_else(|| crate::pattern::initial(world, kind, &picked))
         .or_else(|| crate::surfacing_ui::initial(world, kind, &picked))
+        .or_else(|| crate::publish_ui::initial(world, kind, &picked))
         .or_else(|| crate::thread_ui::initial(world, kind, &picked))
         .or_else(|| crate::rib_ui::initial(world, kind, &picked))
         .or_else(|| crate::gear_ui::initial(world, kind, &picked))
@@ -921,6 +932,7 @@ pub fn begin(world: &mut World, kind: AppliedKind) {
         | AppliedKind::Helix
         | AppliedKind::Fill
         | AppliedKind::Enclose
+        | AppliedKind::Publish
         | AppliedKind::Thread
         | AppliedKind::Rib
         | AppliedKind::Gear
@@ -1013,6 +1025,7 @@ pub fn edit(world: &mut World, feature: FeatureId) {
         AppliedKind::Helix => AppliedField::HelixEntity,
         AppliedKind::Fill => AppliedField::FillEdges,
         AppliedKind::Enclose => AppliedField::EncloseSurfaces,
+        AppliedKind::Publish => AppliedField::PublishFaces,
         AppliedKind::Thread => AppliedField::ThreadEdge,
         AppliedKind::Rib => AppliedField::RibCurves,
         AppliedKind::Gear => AppliedField::GearFace,
@@ -1419,6 +1432,11 @@ fn applied_picks(
                     _,
                 ) => {
                     if !crate::surfacing_ui::pick(world, k, field, pick) {
+                        return;
+                    }
+                }
+                (k @ FeatureKind::Publish(_), _) => {
+                    if !crate::publish_ui::pick(world, k, field, pick) {
                         return;
                     }
                 }
@@ -1858,6 +1876,7 @@ fn show_references(
         | FeatureKind::Helix(_)
         | FeatureKind::Fill(_)
         | FeatureKind::Enclose(_)) => want.extend(crate::surfacing_ui::references(k, &cache)),
+        k @ FeatureKind::Publish(_) => want.extend(crate::publish_ui::references(k, &cache)),
         k @ FeatureKind::Thread(_) => want.extend(crate::thread_ui::references(k, &cache)),
         k @ FeatureKind::Rib(_) => want.extend(crate::rib_ui::references(k, &cache)),
         k @ FeatureKind::Gear(_) => want.extend(crate::gear_ui::references(k, &cache)),

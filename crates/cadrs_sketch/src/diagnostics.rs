@@ -464,7 +464,7 @@ pub fn constraint_type(c: &crate::Constraint) -> Option<ItemType> {
         SymmetricPoints(..) | SymmetricCurves(..) => ItemType::Symmetric,
         EqualOffset(..) => ItemType::Offset,
         Use(..) => ItemType::Projected,
-        Pierce(_, crate::Link::Vertex { .. }) => ItemType::Projected,
+        Pierce(_, l) if l.is_point() => ItemType::Projected,
         Pierce(..) => ItemType::Pierce,
         Curvature(..) => ItemType::Curvature,
         Center(..) | EqualDistance(..) | TextAspect(_) | Patterned(..) | PatternedRadius(..) => {

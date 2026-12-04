@@ -55,6 +55,7 @@ pub mod measure;
 pub mod move_doc;
 pub mod named_views;
 pub mod native;
+pub mod part_numbering;
 pub mod parts;
 pub mod pattern;
 pub mod pcb;
@@ -83,6 +84,7 @@ pub mod toolbar_tabs;
 pub mod wrap;
 // Starts programs: not in a browser.
 pub mod gear;
+pub mod publish;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod slicer;
 pub mod solid;

@@ -663,6 +663,16 @@ shell-prefs-assembly-heading = Hantering van samestellings
 shell-prefs-rotation-snap = Vasklikstap vir rotasie
 shell-prefs-snap-tolerance = Vaskliktoleransie
 shell-prefs-snap-hint = Klik vas wanneer dit binne die toleransie van 'n stap is. Hou Shift in om vasklik af te skakel. Stap: 0–180° (0 skakel dit af). Toleransie: 0–90°.
+preferences-group-part-numbers = Onderdeelnommers
+preferences-part-number-prefix = Onderdeel-voorvoegsel
+preferences-part-number-suffix = Onderdeel-agtervoegsel
+preferences-assembly-number-prefix = Samestelling-voorvoegsel
+preferences-assembly-number-suffix = Samestelling-agtervoegsel
+preferences-part-number-digits = Syfers
+preferences-part-number-next = Volgende nommer
+preferences-part-number-next-note = Gedeel deur al jou dokumente en bewaar tussen sessies, so 'n nommer word nooit twee keer gegee nie. Dit kan verhoog word, nie verlaag nie.
+preferences-part-numbers-example-label = Volgende nommers
+preferences-part-numbers-example = Onderdeel { $part } · samestelling { $assembly }
 shell-prefs-mcp-heading = KI-assistente (MCP)
 shell-prefs-mcp-server = MCP-bediener
 shell-prefs-enabled = Aangeskakel
@@ -733,6 +743,7 @@ shell-tool-boolean = Boole-bewerking (Verenig, Trek af, Sny)
 shell-tool-split = Verdeel
 shell-tool-transform = Transformeer
 shell-tool-composite-part = Saamgestelde onderdeel
+shell-tool-publish-geometry = Publiseer geometrie
 shell-tool-variable = Veranderlike
 shell-tool-sheet-metal-model = Plaatmetaalmodel
 shell-tool-custom-features = Voeg eie kenmerke by
@@ -1959,6 +1970,12 @@ model-flat-sketch-note = Die plat aansig bly oop terwyl 'n skets op die plat uit
 ## crates/cadrs_app/src/composite_ui.rs
 model-composite-parts = Onderdele en saamgestelde onderdele
 model-composite-closed = Geslote
+model-publish-name = Gepubliseerde naam
+model-publish-faces = Oppervlakke en vlakke
+model-publish-parts = Liggame
+model-publish-edges = Krommes en rande
+model-publish-sketches = Sketse
+model-publish-connectors = Koppelpunte
 
 ## crates/cadrs_app/src/revolve_dialog.rs
 model-revolve-full = Volledig

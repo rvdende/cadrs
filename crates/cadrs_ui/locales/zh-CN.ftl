@@ -663,6 +663,16 @@ shell-prefs-assembly-heading = 装配体操作
 shell-prefs-rotation-snap = 旋转捕捉增量
 shell-prefs-snap-tolerance = 捕捉公差
 shell-prefs-snap-hint = 在增量的公差范围内时捕捉。按住 Shift 可禁用捕捉。增量：0–180°（0 表示禁用）。公差：0–90°。
+preferences-group-part-numbers = 零件编号
+preferences-part-number-prefix = 零件前缀
+preferences-part-number-suffix = 零件后缀
+preferences-assembly-number-prefix = 装配体前缀
+preferences-assembly-number-suffix = 装配体后缀
+preferences-part-number-digits = 位数
+preferences-part-number-next = 下一个编号
+preferences-part-number-next-note = 所有文档共用，并在会话之间保留，因此同一编号绝不会给出两次。只能调高，不能调低。
+preferences-part-numbers-example-label = 下一个编号
+preferences-part-numbers-example = 零件 { $part } · 装配体 { $assembly }
 shell-prefs-mcp-heading = AI 助手 (MCP)
 shell-prefs-mcp-server = MCP 服务器
 shell-prefs-enabled = 已启用
@@ -733,6 +743,7 @@ shell-tool-boolean = 布尔（合并、减去、相交）
 shell-tool-split = 分割
 shell-tool-transform = 变换
 shell-tool-composite-part = 复合零件
+shell-tool-publish-geometry = 发布几何
 shell-tool-variable = 变量
 shell-tool-sheet-metal-model = 钣金模型
 shell-tool-custom-features = 添加自定义特征
@@ -1959,6 +1970,12 @@ model-flat-sketch-note = 编辑展开图上的草图时，展开视图会保持�
 ## crates/cadrs_app/src/composite_ui.rs
 model-composite-parts = 零件和复合零件
 model-composite-closed = 封闭
+model-publish-name = 发布名称
+model-publish-faces = 曲面和面
+model-publish-parts = 实体
+model-publish-edges = 曲线和边
+model-publish-sketches = 草图
+model-publish-connectors = 配合连接器
 
 ## crates/cadrs_app/src/revolve_dialog.rs
 model-revolve-full = 完整

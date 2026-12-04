@@ -73,6 +73,44 @@ struct Active {
     model: Assembly,
     base: Assembly,
     solids: HashMap<InstanceId, Arc<cadrs_core::Solid>>,
+    /// The rigid subassemblies the drag poses (a part inside one dragged): flexible for the
+    /// drag, and made flexible with the move ([`posed_subassemblies`]).
+    flexed: Vec<InstanceId>,
+}
+
+/// The rigid subassembly instances that dragging `dragged` poses: those a dragged part is
+/// inside of, whose own assembly has mates to move along. (A robot of a grid of them is a
+/// rigid subassembly: dragging its arm turns the arm about its joint, as it would in the
+/// robot's own tab, rather than the whole robot about the pointer.)
+fn posed_subassemblies(
+    doc: &ActiveDocument,
+    model: &Assembly,
+    dragged: &[InstanceId],
+) -> Vec<InstanceId> {
+    let mut out = Vec::new();
+    for id in dragged {
+        let Some(top) = super::top_of(doc, *id).filter(|t| t != id) else {
+            continue;
+        };
+        let Some(inst) = model.instance(top) else {
+            continue;
+        };
+        if inst.flexible || out.contains(&top) {
+            continue;
+        }
+        let cadrs_core::assembly::InstanceSource::Assembly { element } = &inst.source else {
+            continue;
+        };
+        let has_mates = doc
+            .doc
+            .element(*element)
+            .and_then(|e| e.assembly_model())
+            .is_some_and(|a| !a.mates.is_empty());
+        if has_mates {
+            out.push(top);
+        }
+    }
+    out
 }
 
 /// Whether `instance` is held by any mate or group (else it moves freely).
@@ -420,6 +458,7 @@ fn instance_drag(
         grab.0 = false;
         *state = InstanceDrag::default();
         parts.preview.clear();
+        parts.flexed.clear();
         return;
     }
     if let Some(pos) = last_move {
@@ -430,32 +469,54 @@ fn instance_drag(
     if finish.is_some() {
         state.press = None;
         parts.preview.clear();
-        if let Some(a) = state.active.take() {
-            let changed: Vec<_> = a
-                .model
-                .instances
-                .iter()
-                .filter(|i| a.base.instance(i.id).is_some_and(|b| b.pose != i.pose))
-                .map(|i| (i.id, i.pose))
-                .collect();
-            // (Parts inside rigid subassemblies as their subassemblies' instances, which
-            // the move finds as they are.)
-            let changed = top_level_moves(&doc, changed);
-            if !changed.is_empty() {
-                let el = a.element;
-                commands.queue(move |world: &mut World| {
-                    super::run(
-                        world,
-                        &MoveInstances {
-                            element: el,
-                            poses: changed,
-                            label: "Drag instances".into(),
-                        },
-                    );
-                });
-            }
+        parts.flexed.clear();
+        if let Some(a) = state.active.take()
+            && let Some(cmd) = release_command(&doc, &a)
+        {
+            commands.queue(move |world: &mut World| {
+                super::run(world, &*cmd);
+            });
         }
     }
+}
+
+/// What letting go of the drag `a` does to the document (`None`: nothing moved): the moves,
+/// and, with them in one step, the subassemblies it posed made flexible.
+fn release_command(doc: &ActiveDocument, a: &Active) -> Option<Box<dyn cadrs_core::Command>> {
+    let changed: Vec<_> = a
+        .model
+        .instances
+        .iter()
+        .filter(|i| a.base.instance(i.id).is_some_and(|b| b.pose != i.pose))
+        .map(|i| (i.id, i.pose))
+        .collect();
+    // (Parts inside rigid subassemblies as their subassemblies' instances, which the move
+    // finds as they are.)
+    let changed = top_level_moves(doc, changed, &a.flexed);
+    if changed.is_empty() {
+        return None;
+    }
+    let moved = MoveInstances {
+        element: a.element,
+        poses: changed,
+        label: "Drag instances".into(),
+    };
+    if a.flexed.is_empty() {
+        return Some(Box::new(moved));
+    }
+    // The subassemblies posed made flexible, with the pose: one step.
+    Some(Box::new(cadrs_core::command::Batch {
+        label: "Pose subassembly".into(),
+        scope: cadrs_core::command::Scope::Element(a.element),
+        commands: vec![
+            Box::new(cadrs_core::assembly::structure::SetSubassemblyFlexible {
+                element: a.element,
+                instances: a.flexed.clone(),
+                flexible: true,
+            }),
+            Box::new(moved),
+        ],
+    }))
 }
 
 /// The moves `changed` (of occurrences) with each part inside a rigid subassembly as the
@@ -466,6 +527,7 @@ fn instance_drag(
 fn top_level_moves(
     doc: &ActiveDocument,
     changed: Vec<(InstanceId, Pose)>,
+    flexed: &[InstanceId],
 ) -> Vec<(InstanceId, Pose)> {
     let Some(model) = doc.active_element().and_then(|e| e.assembly_model()) else {
         return changed;
@@ -479,7 +541,7 @@ fn top_level_moves(
         }
         let top = super::top_of(doc, id)
             .and_then(|t| model.instance(t))
-            .filter(|t| !t.flexible);
+            .filter(|t| !t.flexible && !flexed.contains(&t.id));
         let Some(top) = top else {
             out.push((id, pose));
             continue;
@@ -504,78 +566,106 @@ fn top_level_moves(
     out
 }
 
-/// Advance the preview before committing a release, including when move/release events
-/// arrive in the same frame. All requested placements are relative to the original poses.
+/// A drag of `instance` (with `targets`, the occurrences it moves) begun, grabbed at `local` in
+/// its coordinates, `hit` in the assembly's: what is solved while it lasts. The rigid
+/// subassemblies it poses are flexible for it ([`AssemblyParts::flexed`]).
 #[allow(clippy::too_many_arguments)]
-fn update_drag(
-    state: &mut InstanceDrag,
+fn begin(
     doc: &ActiveDocument,
     element: ElementId,
-    view: &ViewportView,
-    rect: &ViewportRect,
+    instance: InstanceId,
+    targets: Vec<InstanceId>,
+    local: [f64; 3],
+    hit: Vec3,
     parts: &mut super::AssemblyParts,
-    grab: &mut super::ViewportGrab,
-    pos: Vec2,
-) {
-    if state.active.is_none() {
-        let Some(p) = state.press.as_ref() else {
-            return;
-        };
-        if p.at.distance(pos) < 4.0 {
-            return;
+) -> Option<Active> {
+    let mut el_model = doc
+        .doc
+        .element(element)
+        .and_then(|e| e.assembly_model())
+        .cloned()?;
+    let mut posing: Vec<InstanceId> = targets.clone();
+    posing.push(instance);
+    let flexed = posed_subassemblies(doc, &el_model, &posing);
+    for id in &flexed {
+        if let Some(i) = el_model.instance_mut(*id) {
+            i.flexible = true;
         }
-        let Some(el_model) = doc
-            .active_element()
-            .and_then(|e| e.assembly_model())
-            .cloned()
-        else {
-            return;
+    }
+    parts.flexed.clone_from(&flexed);
+    // Only what the dragged instances are tied to is kept for the drag: the rest of the
+    // assembly can't move with them, and solving it (and comparing it, every frame) was
+    // what a drag cost (issue 400).
+    let mut dragged = targets.clone();
+    dragged.push(instance);
+    // When the dragged are instances of this assembly and its mates name only its own
+    // instances, those tied to them are found in the assembly as it is, and only they
+    // are flattened: a model of every part at every depth, and its solids, were made to
+    // drag one free part.
+    // (A part inside a subassembly by the subassembly's instance.)
+    let tops: Option<Vec<InstanceId>> = dragged.iter().map(|id| super::top_of(doc, *id)).collect();
+    let (near, own) =
+        cadrs_core::assembly::solver::coupled_with(&el_model, tops.as_deref().unwrap_or(&[]));
+    let direct = own && tops.is_some();
+    let from = if direct { &near } else { &el_model };
+    let whole = cadrs_core::assembly::structure::solver_model(&doc.doc, from);
+    let mut model = cadrs_core::assembly::solver::coupled(&whole, &dragged);
+    // A flexible subassembly posed (made so for this drag, or already) keeps its base where
+    // it is (the parts fixed in its own tab, whose Fix doesn't hold here): dragging a robot's
+    // arm turns the arm, it doesn't tip the robot. (Dragging the base itself moves the whole.)
+    let mut posed: Vec<InstanceId> = Vec::new();
+    for id in &dragged {
+        if let Some(top) = super::top_of(doc, *id).filter(|t| t != id)
+            && el_model
+                .instance(top)
+                .is_some_and(|i| i.flexible && i.source.is_assembly())
+            && !posed.contains(&top)
+        {
+            posed.push(top);
+        }
+    }
+    for top in &posed {
+        let Some(inst) = el_model.instance(*top) else {
+            continue;
         };
-        // Only what the dragged instances are tied to is kept for the drag: the rest of the
-        // assembly can't move with them, and solving it (and comparing it, every frame) was
-        // what a drag cost (issue 400).
-        let mut dragged = p.targets.clone();
-        dragged.push(p.instance);
-        // When the dragged are instances of this assembly and its mates name only its own
-        // instances, those tied to them are found in the assembly as it is, and only they
-        // are flattened: a model of every part at every depth, and its solids, were made to
-        // drag one free part.
-        // (A part inside a subassembly by the subassembly's instance.)
-        let tops: Option<Vec<InstanceId>> =
-            dragged.iter().map(|id| super::top_of(doc, *id)).collect();
-        let (near, own) =
-            cadrs_core::assembly::solver::coupled_with(&el_model, tops.as_deref().unwrap_or(&[]));
-        let direct = own && tops.is_some();
-        let from = if direct { &near } else { &el_model };
-        let whole = cadrs_core::assembly::structure::solver_model(&doc.doc, from);
-        let model = cadrs_core::assembly::solver::coupled(&whole, &dragged);
-        let solids =
-            cadrs_core::assembly::occurrence_solids(&doc.doc, from, |e| parts.build(&doc.doc, e));
-        grab.0 = true;
-        state.active = Some(Active {
-            instance: p.instance,
-            targets: p.targets.clone(),
-            local: p.local,
-            hit: p.hit,
-            element,
-            base: model.clone(),
-            model,
-            solids,
-        });
+        let one = Assembly {
+            instances: std::iter::once(inst.clone()).collect(),
+            ..Default::default()
+        };
+        let occ = cadrs_core::assembly::structure::occurrences(&doc.doc, &one);
+        let mut base: Vec<InstanceId> = occ.iter().filter(|o| o.base).map(|o| o.id).collect();
+        if base.is_empty() {
+            base.extend(occ.first().map(|o| o.id));
+        }
+        if base.iter().any(|b| dragged.contains(b)) {
+            continue;
+        }
+        for b in base {
+            if let Some(i) = model.instance_mut(b) {
+                i.fixed = true;
+            }
+        }
     }
-    let Some(a) = state.active.as_mut() else {
-        return;
-    };
-    // The pointer on the plane facing the viewer through the grabbed point.
-    let (o, d) = view.view.ray(rect.offset(pos));
-    let n = view.view.back();
-    let den = n.dot(d);
-    if den.abs() < 1e-6 {
-        return;
-    }
-    let target = o + d * (n.dot(a.hit - o) / den);
-    // Measured across the view: the point goes where it looks nearest the pointer.
-    let view = Some([n.x as f64, n.y as f64, n.z as f64]);
+    let solids =
+        cadrs_core::assembly::occurrence_solids(&doc.doc, from, |e| parts.build(&doc.doc, e));
+    Some(Active {
+        instance,
+        targets,
+        local,
+        hit,
+        element,
+        base: model.clone(),
+        model,
+        solids,
+        flexed,
+    })
+}
+
+/// One frame of the drag `a`: the grabbed point pulled to `target` (measured across `view`, the
+/// direction the viewer looks along, when given), what moves moved in `a.model`. `false` when
+/// the solve diverged: the frame is dropped, the instances stay where the last one left them
+/// (#191).
+fn pull_to(a: &mut Active, target: Vec3, view: Option<[f64; 3]>) -> bool {
     let pull = Pull {
         view,
         instance: a.instance,
@@ -602,15 +692,227 @@ fn update_drag(
     } else {
         cadrs_core::assembly::drag(&a.model, &a.solids, &[pull]).changed(&a.model)
     };
-    // (A frame whose solve diverged is dropped: the instances stay where the last one left
-    // them, #191.)
     if changed.iter().any(|(_, p)| !p.is_finite()) {
-        return;
+        return false;
     }
     for (id, p) in &changed {
         if let Some(i) = a.model.instance_mut(*id) {
             i.pose = *p;
         }
+    }
+    true
+}
+
+/// What [`drag_through`] did: each step's reach, and how far letting go moved things from
+/// where the last step drew them.
+#[derive(Debug, Clone, Default)]
+pub struct DragReport {
+    /// Each step: where the grabbed point got to, how far that is from where it was pulled,
+    /// and how far the instances held still (fixed, a posed subassembly's base) moved.
+    pub steps: Vec<([f64; 3], f64, f64)>,
+    /// How many occurrences the drag moved.
+    pub moved: usize,
+    /// The rigid subassembly instances it posed (made flexible).
+    pub flexed: Vec<InstanceId>,
+    /// After letting go: the furthest a moved part (a point 100 mm about its origin) is from
+    /// where the last step drew it.
+    pub release_jump_mm: f64,
+}
+
+/// A drag in the active assembly `element` as the pointer does one, without a pointer (the
+/// MCP server's `drag_part`): the occurrence `instance` grabbed at `grab` (its origin when
+/// `None`), the point pulled along a straight line to `to` in `steps`, then let go (one undo
+/// step). The pull is in 3D, not across a view.
+pub fn drag_through(
+    world: &mut World,
+    element: ElementId,
+    instance: InstanceId,
+    grab: Option<[f64; 3]>,
+    to: [f64; 3],
+    steps: u32,
+) -> Result<DragReport, String> {
+    let dist = |a: [f64; 3], b: [f64; 3]| {
+        ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+    };
+    // How far apart two placements put a part: its origin and points 100 mm along its axes.
+    let apart = |a: &Pose, b: &Pose| {
+        [
+            [0.0; 3],
+            [100.0, 0.0, 0.0],
+            [0.0, 100.0, 0.0],
+            [0.0, 0.0, 100.0],
+        ]
+        .iter()
+        .map(|q| dist(a.apply(*q), b.apply(*q)))
+        .fold(0.0f64, f64::max)
+    };
+    let (mut a, cmd) = world.resource_scope(
+        |world, mut parts: Mut<super::AssemblyParts>| -> Result<_, String> {
+            let doc = world
+                .get_resource::<ActiveDocument>()
+                .ok_or("no document is open")?;
+            if super::active_assembly(doc) != Some(element) {
+                return Err("open the assembly's tab first (open_tab)".into());
+            }
+            let inst = super::flat_instance(doc, instance).ok_or("no such part")?;
+            if inst.fixed {
+                return Err("the part is fixed".into());
+            }
+            let hit = grab.unwrap_or(inst.pose.translation);
+            let local = inst.pose.inverse().apply(hit);
+            let targets = movement_targets(doc, &crate::viewport::Selection::default(), instance);
+            let hit_v = Vec3::new(hit[0] as f32, hit[1] as f32, hit[2] as f32);
+            let mut a = begin(doc, element, instance, targets, local, hit_v, &mut parts)
+                .ok_or("the drag could not begin")?;
+            let mut report = DragReport {
+                flexed: a.flexed.clone(),
+                ..Default::default()
+            };
+            let n = steps.max(1);
+            for k in 1..=n {
+                let t = k as f64 / n as f64;
+                let want = [
+                    hit[0] + (to[0] - hit[0]) * t,
+                    hit[1] + (to[1] - hit[1]) * t,
+                    hit[2] + (to[2] - hit[2]) * t,
+                ];
+                pull_to(
+                    &mut a,
+                    Vec3::new(want[0] as f32, want[1] as f32, want[2] as f32),
+                    None,
+                );
+                let at = a
+                    .model
+                    .instance(instance)
+                    .map_or(hit, |i| i.pose.apply(local));
+                let held = a
+                    .model
+                    .instances
+                    .iter()
+                    .zip(&a.base.instances)
+                    .filter(|(i, _)| i.fixed)
+                    .map(|(i, b)| apart(&i.pose, &b.pose))
+                    .fold(0.0f64, f64::max);
+                report.steps.push((at, dist(at, want), held));
+            }
+            parts.flexed.clear();
+            report.moved = a
+                .model
+                .instances
+                .iter()
+                .zip(&a.base.instances)
+                .filter(|(i, b)| i.pose != b.pose)
+                .count();
+            let cmd = release_command(doc, &a);
+            Ok(((a, report), cmd))
+        },
+    )?;
+    if let Some(cmd) = cmd {
+        let mut doc = world
+            .get_resource_mut::<ActiveDocument>()
+            .ok_or("no document is open")?;
+        doc.execute(&*cmd).map_err(|e| e.to_string())?;
+    }
+    // Where the document now puts what moved.
+    let doc = world
+        .get_resource::<ActiveDocument>()
+        .ok_or("no document is open")?;
+    let model = doc
+        .doc
+        .element(element)
+        .and_then(|e| e.assembly_model())
+        .ok_or("not an Assembly")?;
+    let mut tops: Vec<InstanceId> = Vec::new();
+    for i in a.0.active_moved() {
+        if let Some(t) = super::top_of(doc, i)
+            && !tops.contains(&t)
+        {
+            tops.push(t);
+        }
+    }
+    let some = Assembly {
+        instances: tops
+            .iter()
+            .filter_map(|t| model.instance(*t).cloned())
+            .collect(),
+        ..Default::default()
+    };
+    let now: HashMap<InstanceId, Pose> =
+        cadrs_core::assembly::structure::occurrences(&doc.doc, &some)
+            .into_iter()
+            .map(|o| (o.id, o.pose))
+            .collect();
+    a.1.release_jump_mm =
+        a.0.model
+            .instances
+            .iter()
+            .filter_map(|i| now.get(&i.id).map(|p| apart(&i.pose, p)))
+            .fold(0.0f64, f64::max);
+    Ok(a.1)
+}
+
+impl Active {
+    /// The occurrences the drag has moved.
+    fn active_moved(&self) -> Vec<InstanceId> {
+        self.model
+            .instances
+            .iter()
+            .zip(&self.base.instances)
+            .filter(|(i, b)| i.pose != b.pose)
+            .map(|(i, _)| i.id)
+            .collect()
+    }
+}
+
+/// Advance the preview before committing a release, including when move/release events
+/// arrive in the same frame. All requested placements are relative to the original poses.
+#[allow(clippy::too_many_arguments)]
+fn update_drag(
+    state: &mut InstanceDrag,
+    doc: &ActiveDocument,
+    element: ElementId,
+    view: &ViewportView,
+    rect: &ViewportRect,
+    parts: &mut super::AssemblyParts,
+    grab: &mut super::ViewportGrab,
+    pos: Vec2,
+) {
+    if state.active.is_none() {
+        let Some(p) = state.press.as_ref() else {
+            return;
+        };
+        if p.at.distance(pos) < 4.0 {
+            return;
+        }
+        let Some(active) = begin(
+            doc,
+            element,
+            p.instance,
+            p.targets.clone(),
+            p.local,
+            p.hit,
+            parts,
+        ) else {
+            return;
+        };
+        grab.0 = true;
+        state.active = Some(active);
+    }
+    let Some(a) = state.active.as_mut() else {
+        return;
+    };
+    // The pointer on the plane facing the viewer through the grabbed point.
+    let (o, d) = view.view.ray(rect.offset(pos));
+    let n = view.view.back();
+    let den = n.dot(d);
+    if den.abs() < 1e-6 {
+        return;
+    }
+    let target = o + d * (n.dot(a.hit - o) / den);
+    // Measured across the view: the point goes where it looks nearest the pointer.
+    let view = Some([n.x as f64, n.y as f64, n.z as f64]);
+    if !pull_to(a, target, view) {
+        return;
     }
     // (The model and its base hold the same instances in the same order.)
     parts.preview = a
@@ -934,5 +1236,66 @@ mod movement_tests {
                 assert_eq!(active.doc, after);
             }
         }
+    }
+
+    /// A part of a flexible subassembly dragged (a robot posed before) turns about its joints:
+    /// the subassembly's base, fixed in its own tab, stays where it is (its Fix doesn't hold in
+    /// the parent, so the whole of it tipped over).
+    #[test]
+    fn dragging_a_part_of_a_flexible_subassembly_keeps_its_base() {
+        use cadrs_core::samples::step_stool as ss;
+        let mut doc = ss::document().unwrap();
+        ss::add_connectors_and_hinge(&mut doc, &mut cadrs_core::command::History::default())
+            .unwrap();
+        let mut parent = cadrs_core::Element::assembly("Grid");
+        let top = InstanceId::new();
+        let mut inst = Instance::new(
+            top,
+            InstanceSource::Assembly {
+                element: ss::ASSEMBLY,
+            },
+            Pose::translation([500.0, 0.0, 0.0]),
+        );
+        inst.flexible = true;
+        parent.assembly.instances = vec![inst].into();
+        let element = parent.id;
+        doc.elements.push(parent);
+        let mut doc = ActiveDocument::new(doc);
+        doc.active = Some(element);
+        let el = doc.active_element().unwrap().clone();
+        let (mut cache, mut parts) = (PartCache::default(), super::super::AssemblyParts::default());
+        super::super::update_assembly_parts(&doc, &el, &mut cache, &mut parts, None);
+        let one = Assembly {
+            instances: el.assembly_model().unwrap().instances.clone(),
+            ..Default::default()
+        };
+        let occ = cadrs_core::assembly::structure::occurrences(&doc.doc, &one);
+        let of = |child: InstanceId| occ.iter().find(|o| o.child == Some(child)).unwrap();
+        let (large, base) = (of(ss::LARGE), of(ss::BASE));
+        assert!(large.base && !base.base);
+        // The swinging frame grabbed at its origin and pulled towards -Y, down.
+        let hit = base.pose.translation;
+        let mut a = begin(
+            &doc,
+            element,
+            base.id,
+            vec![base.id],
+            base.pose.inverse().apply(hit),
+            Vec3::new(hit[0] as f32, hit[1] as f32, hit[2] as f32),
+            &mut parts,
+        )
+        .unwrap();
+        assert!(a.flexed.is_empty(), "already flexible");
+        for k in 1..=5 {
+            let t = Vec3::new(
+                hit[0] as f32,
+                hit[1] as f32 - 3.0 * k as f32,
+                hit[2] as f32 - 2.0 * k as f32,
+            );
+            assert!(pull_to(&mut a, t, None));
+        }
+        let pose = |id: InstanceId| a.model.instance(id).unwrap().pose;
+        assert_eq!(pose(large.id), large.pose, "the base stays");
+        assert!(pose(base.id) != base.pose, "the frame swings");
     }
 }

@@ -668,9 +668,59 @@ type ShownTree = Option<((u64, u64, u64), std::sync::Arc<crate::part_tree::PartT
 type Patch = (u64, std::sync::Arc<Vec<PartId>>, std::sync::Arc<Vec<usize>>);
 // (The parts' shape, the settings' version, the generation.)
 
+/// A subassembly a big assembly shows many times as it is in its tab
+/// ([`cadrs_core::assembly::structure::Group`]): its parts once, and where it is placed. Its
+/// placements have no parts in [`PartCache::parts`] (fifty million of them for a million
+/// robots) but those [`PartCache::group_apart`] says: the few under the pointer, selected or
+/// dragged, which are drawn and picked as any part. [`crate::part_batches`] draws the others.
+#[derive(Clone)]
+pub struct DrawGroup {
+    pub element: ElementId,
+    /// Its parts where they are in its tab (placements of their Part Studios' parts).
+    pub parts: std::sync::Arc<Vec<Part>>,
+    /// The settings of those of them that have some (an appearance), by their ids in `parts`.
+    pub props: std::sync::Arc<Vec<cadrs_core::PartProps>>,
+    /// The box of its parts in its tab.
+    pub bounds: Option<([f64; 3], [f64; 3])>,
+    pub places: std::sync::Arc<Vec<cadrs_core::assembly::structure::GroupPlace>>,
+    /// The box round all its placements (none hidden), for a fit and the scene's bounds.
+    pub extent: Option<([f64; 3], [f64; 3])>,
+}
+
+impl DrawGroup {
+    /// Where its placement `place` is: its box in the assembly.
+    pub fn place_bounds(&self, place: usize) -> Option<([f64; 3], [f64; 3])> {
+        let (lo, hi) = self.bounds?;
+        let p = self.places.get(place)?;
+        let (mut a, mut b) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        for k in 0..8 {
+            let c = [
+                if k & 1 == 0 { lo[0] } else { hi[0] },
+                if k & 2 == 0 { lo[1] } else { hi[1] },
+                if k & 4 == 0 { lo[2] } else { hi[2] },
+            ];
+            let w = p.pose.apply(c);
+            for i in 0..3 {
+                a[i] = a[i].min(w[i]);
+                b[i] = b[i].max(w[i]);
+            }
+        }
+        Some((a, b))
+    }
+}
+
 /// The parts of the active Part Studio, regenerated when its features change.
 #[derive(Resource, Default)]
 pub struct PartCache {
+    /// A big assembly's subassemblies drawn many times ([`DrawGroup`]); goes with
+    /// [`Self::groups_version`].
+    pub groups: std::sync::Arc<Vec<DrawGroup>>,
+    /// Goes up whenever [`Self::groups`] changes.
+    pub groups_version: u64,
+    /// Each group's placements whose parts are in [`Self::parts`] (by their place in its
+    /// `places`), drawn and picked as any part; goes with [`Self::apart_version`].
+    pub group_apart: std::sync::Arc<Vec<HashSet<u32>>>,
+    pub apart_version: u64,
     index: std::sync::RwLock<PartIndex>,
     tree: std::sync::Mutex<ShownTree>,
     key: Option<(ElementId, Vec<Feature>, PartOverride, ActiveKey)>,
@@ -1176,9 +1226,31 @@ impl PartCache {
             && self.index().hidden.is_empty()
     }
 
-    /// The box round the shown parts (from the tree of their boxes).
+    /// The box round the shown parts (from the tree of their boxes), and a big assembly's
+    /// groups.
     pub fn shown_bounds(&self) -> Option<cadrs_core::solid::Bounds> {
-        self.shown_tree().bounds()
+        let mut b = self.shown_tree().bounds();
+        for (lo, hi) in self.groups.iter().filter_map(|g| g.extent) {
+            let (a, z) = b.get_or_insert((lo, hi));
+            for i in 0..3 {
+                a[i] = a[i].min(lo[i]);
+                z[i] = z[i].max(hi[i]);
+            }
+        }
+        b
+    }
+
+    /// The corners of a big assembly's groups' boxes.
+    fn group_corners(&self) -> impl Iterator<Item = Vec3> + '_ {
+        self.groups
+            .iter()
+            .filter_map(|g| g.extent)
+            .flat_map(|(lo, hi)| {
+                (0..8).map(move |k| {
+                    let c = |i: usize| if k >> i & 1 == 0 { lo[i] } else { hi[i] };
+                    Vec3::new(c(0) as f32, c(1) as f32, c(2) as f32)
+                })
+            })
     }
 
     /// The points a view is fitted to: every point of the shown parts' meshes, or in a big
@@ -1186,7 +1258,7 @@ impl PartCache {
     /// closer than one to their boxes, and reading the points made a solid of every placement).
     pub fn shown_points(&self) -> Vec<Vec3> {
         let many = self.parts.len() > EDGE_LOD_FROM;
-        let mut out = Vec::new();
+        let mut out: Vec<Vec3> = self.group_corners().collect();
         // A very big scene: the corners of the boxes round groups of parts near each other
         // (the tree's), a little outside the parts' own at the scene's rim. A fit to a
         // million parts' eight corners each took a third of a second.
@@ -1627,6 +1699,36 @@ impl PartCache {
     /// Shows an assembly's instances (P3B.1, [`crate::assembly`]): `parts` in assembly
     /// coordinates with their settings; everything of a Part Studio (sketches, errors, the
     /// rebuild key) is cleared, so returning to a Part Studio rebuilds it.
+    /// Puts `groups` in place of the groups shown.
+    pub fn set_groups(&mut self, groups: Vec<DrawGroup>) {
+        if groups.is_empty() && self.groups.is_empty() {
+            return;
+        }
+        self.group_apart = std::sync::Arc::new(vec![HashSet::new(); groups.len()]);
+        self.groups = std::sync::Arc::new(groups);
+        self.groups_version += 1;
+        self.apart_version += 1;
+    }
+
+    /// Puts `apart` in place of the groups' placements drawn as parts.
+    pub fn set_group_apart(&mut self, apart: Vec<HashSet<u32>>) {
+        if *self.group_apart != apart {
+            self.group_apart = std::sync::Arc::new(apart);
+            self.apart_version += 1;
+        }
+    }
+
+    /// Every part shown, the groups' placements counted (a big assembly's size).
+    pub fn shown_count(&self) -> usize {
+        self.parts.len()
+            + self
+                .groups
+                .iter()
+                .zip(self.group_apart.iter())
+                .map(|(g, a)| g.parts.len() * (g.places.len() - a.len()))
+                .sum::<usize>()
+    }
+
     pub fn set_assembly_parts(
         &mut self,
         element: ElementId,
@@ -2099,6 +2201,10 @@ fn update_part_cache(
             asm.set_changed();
         }
         return;
+    }
+    // (A big assembly's groups are its own.)
+    if !cache.groups.is_empty() {
+        cache.set_groups(Vec::new());
     }
     // Only an assembly's drag draws parts moved, and a CAM Studio's preview that keeps the
     // machine still (the work turning with its table, `cadrs_app_cam::machine_view::place_work`).
@@ -6163,16 +6269,18 @@ fn most_magnified(view: &ViewState, (lo, hi): &cadrs_core::solid::Bounds) -> f32
         .fold(0.0f32, f32::max)
 }
 
-/// The solid a pick reads `part` as, and the placement to read it through: a placement not
-/// made into a solid is its seed and its pose ([`cadrs_core::SolidRef::unmade`]); any other
-/// part its own solid, where it is.
+/// The solid a pick reads `part` as, and the placement to read it through: a placement is its
+/// seed and its pose ([`cadrs_core::SolidRef::placed_seed`]); any other part its own solid,
+/// where it is.
 fn placed_or_made(
     part: &Part,
 ) -> (
     &cadrs_core::solid::Solid,
     Option<&cadrs_core::assembly::Pose>,
 ) {
-    match part.solid.unmade() {
+    // (Made into a solid to be drawn or not: the seed's index of its faces and edges, which
+    // every placement of it shares, is picked through.)
+    match part.solid.placed_seed() {
         Some((seed, pose)) => (seed, Some(pose)),
         None => (&part.solid, None),
     }

@@ -67,6 +67,7 @@ mod part_studio_options;
 mod pattern;
 mod phone_case;
 mod picture;
+mod publish;
 mod rebuild_stop;
 mod reference_parts;
 mod reference_robustness;

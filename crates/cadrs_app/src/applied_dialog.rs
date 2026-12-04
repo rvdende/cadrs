@@ -299,6 +299,13 @@ pub(crate) enum Role {
     FillEdges,
     EncloseSurfaces,
     FillContinuity,
+    // Publish geometry (`crate::publish_ui`).
+    PublishName,
+    PublishFaces,
+    PublishParts,
+    PublishEdges,
+    PublishSketches,
+    PublishConnectors,
     // The Thread (`crate::thread_ui`).
     ThreadEdge,
     ThreadStandard,
@@ -995,6 +1002,11 @@ fn card(
         Role::HelixEntity,
         Role::FillEdges,
         Role::EncloseSurfaces,
+        Role::PublishFaces,
+        Role::PublishParts,
+        Role::PublishEdges,
+        Role::PublishSketches,
+        Role::PublishConnectors,
         Role::ThreadEdge,
         Role::RibCurves,
         Role::RibParts,
@@ -2001,6 +2013,9 @@ pub(crate) fn sync_applied_dialog(
 }
 
 fn number_text(kind: &FeatureKind, role: Role) -> Option<String> {
+    if let Some(t) = crate::publish_ui::number_text(kind, role) {
+        return Some(t);
+    }
     Some(match (kind, role) {
         (FeatureKind::Fillet(x), Role::Size1) => x.size_expr.clone(),
         (FeatureKind::Fillet(x), Role::Rho) => plain(x.rho),
@@ -2487,6 +2502,20 @@ fn on_number(
         return;
     };
     let text = ev.text.trim().to_string();
+    // Publish geometry's name: text as typed.
+    if role == Role::PublishName {
+        let enter = ev.enter;
+        change(&mut commands, "Name", move |k| {
+            crate::publish_ui::set_name(k, &text)
+        });
+        if enter {
+            commands.queue(|world: &mut World| {
+                world.resource_mut::<InputFocus>().clear();
+                crate::applied::accept(world);
+            });
+        }
+        return;
+    }
     // P3I.4: Flange, Hem and Make joint.
     if matches!(role, Role::Smf(_)) {
         let (entity, enter) = (ev.entity, ev.enter);
@@ -3038,6 +3067,7 @@ pub fn toolbar_kind(name: &str) -> Option<AppliedKind> {
         "helix" => Some(AppliedKind::Helix),
         "fill" => Some(AppliedKind::Fill),
         "enclose" => Some(AppliedKind::Enclose),
+        "publish-geometry" => Some(AppliedKind::Publish),
         "thread" => Some(AppliedKind::Thread),
         "rib" => Some(AppliedKind::Rib),
         "gear" => Some(AppliedKind::Gear),

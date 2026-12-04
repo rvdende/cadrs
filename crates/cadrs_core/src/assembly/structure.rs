@@ -25,6 +25,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use std::sync::Arc;
+
 use uuid::Uuid;
 
 use super::commands::assembly_mut;
@@ -84,45 +86,55 @@ pub fn occurrences(doc: &Document, asm: &Assembly) -> Vec<Occurrence> {
     occurrences_at(doc, asm, 0)
 }
 
+/// The occurrences of a part or Part Studio instance (itself, or each of its parts).
+fn own_occurrences(doc: &Document, inst: &Instance, out: &mut Vec<Occurrence>) {
+    match inst.source {
+        InstanceSource::Part { element, part } => out.push(Occurrence {
+            id: inst.id,
+            top: inst.id,
+            child: None,
+            element,
+            part,
+            index: inst.index,
+            pose: inst.pose,
+            in_top: Pose::IDENTITY,
+            in_child: Pose::IDENTITY,
+            appearance: inst.appearance,
+            hidden: inst.hidden,
+            fixed: inst.fixed,
+            base: false,
+            view_part: inst.id.part_id(),
+        }),
+        InstanceSource::Studio { element, .. } => {
+            for (k, part) in inst.rigid_parts(doc).iter().enumerate() {
+                out.push(Occurrence {
+                    id: derive(inst.id, studio_part_key(*part)),
+                    top: inst.id,
+                    child: None,
+                    element,
+                    part: *part,
+                    index: inst.index,
+                    pose: inst.pose,
+                    in_top: Pose::IDENTITY,
+                    in_child: Pose::IDENTITY,
+                    appearance: inst.appearance,
+                    hidden: inst.hidden,
+                    fixed: inst.fixed,
+                    base: false,
+                    view_part: PartId::new(FeatureId(inst.id.0), k as u32 + 1),
+                });
+            }
+        }
+        InstanceSource::Assembly { .. } => {}
+    }
+}
+
 fn occurrences_at(doc: &Document, asm: &Assembly, depth: usize) -> Vec<Occurrence> {
     let mut out = Vec::new();
     for inst in asm.instances.iter().filter(|i| !i.suppressed) {
         match inst.source {
-            InstanceSource::Part { element, part } => out.push(Occurrence {
-                id: inst.id,
-                top: inst.id,
-                child: None,
-                element,
-                part,
-                index: inst.index,
-                pose: inst.pose,
-                in_top: Pose::IDENTITY,
-                in_child: Pose::IDENTITY,
-                appearance: inst.appearance,
-                hidden: inst.hidden,
-                fixed: inst.fixed,
-                base: false,
-                view_part: inst.id.part_id(),
-            }),
-            InstanceSource::Studio { element, .. } => {
-                for (k, part) in inst.rigid_parts(doc).iter().enumerate() {
-                    out.push(Occurrence {
-                        id: derive(inst.id, studio_part_key(*part)),
-                        top: inst.id,
-                        child: None,
-                        element,
-                        part: *part,
-                        index: inst.index,
-                        pose: inst.pose,
-                        in_top: Pose::IDENTITY,
-                        in_child: Pose::IDENTITY,
-                        appearance: inst.appearance,
-                        hidden: inst.hidden,
-                        fixed: inst.fixed,
-                        base: false,
-                        view_part: PartId::new(FeatureId(inst.id.0), k as u32 + 1),
-                    });
-                }
+            InstanceSource::Part { .. } | InstanceSource::Studio { .. } => {
+                own_occurrences(doc, inst, &mut out);
             }
             InstanceSource::Assembly { element } => {
                 if depth >= MAX_DEPTH {
@@ -168,6 +180,323 @@ fn occurrences_at(doc: &Document, asm: &Assembly, depth: usize) -> Vec<Occurrenc
         }
     }
     out
+}
+
+/// An assembly's occurrences with its repeated rigid subassemblies kept whole (a big
+/// assembly: a million robots of fifty parts each is fifty million occurrences, a few hundred
+/// bytes each before a part is drawn). [`Layout::occurrences`] is what [`occurrences`] gives;
+/// the view draws a [`Group`]'s parts once for all its [`GroupPlace`]s and makes the
+/// occurrences of the few it needs ([`Group::occurrences`]: one under the pointer, one
+/// selected).
+#[derive(Debug, Clone, Default)]
+pub struct Layout {
+    /// The occurrences outside every group, in list order.
+    pub loose: Vec<Occurrence>,
+    pub groups: Vec<Group>,
+    /// Every occurrence, how many: as many as [`occurrences`] gives.
+    pub count: usize,
+    /// The assembly's top-level instances in list order.
+    pub tops: Vec<InstanceId>,
+}
+
+/// A subassembly tab placed rigidly, as it is, any number of times: its own occurrences once
+/// (where they are in its tab) and where each placement puts them.
+#[derive(Debug, Clone)]
+pub struct Group {
+    pub element: ElementId,
+    /// The tab's occurrences, placed in it ([`occurrences`] of the tab).
+    pub inner: Arc<Vec<Occurrence>>,
+    pub places: Arc<Vec<GroupPlace>>,
+}
+
+/// One placement of a [`Group`]'s tab: an instance of it, at any depth.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GroupPlace {
+    /// The instances from the top-level one down to the instance of the group's tab.
+    pub path: Vec<InstanceId>,
+    /// The tab's coordinates to the assembly's.
+    pub pose: Pose,
+    /// The tab's coordinates to the top-level instance's.
+    pub in_top: Pose,
+    /// The tab's coordinates to the next instance down's ([`Occurrence::in_child`]), for a
+    /// group placed inside another subassembly (`None`: placed by the top-level instance).
+    pub in_child: Option<Pose>,
+    /// For one placed inside another subassembly: the next instance down is fixed there.
+    pub base: bool,
+    pub hidden: bool,
+    /// The top-level instance is fixed.
+    pub fixed: bool,
+    /// Its first occurrence's place among the top-level instance's (the `k - 1` of its view
+    /// parts, `PartId(top, k)`).
+    pub first: u32,
+}
+
+impl GroupPlace {
+    /// The top-level instance it is part of.
+    pub fn top(&self) -> InstanceId {
+        self.path[0]
+    }
+
+    /// The view part of the group's `j`-th occurrence here.
+    pub fn view_part(&self, j: usize) -> PartId {
+        PartId::new(FeatureId(self.top().0), self.first + j as u32 + 1)
+    }
+}
+
+impl Group {
+    /// The occurrences of the placement `place`: as [`occurrences`] gives them.
+    pub fn occurrences(&self, place: &GroupPlace) -> Vec<Occurrence> {
+        let deep = place.path.len() > 1;
+        self.inner
+            .iter()
+            .enumerate()
+            .map(|(j, o)| {
+                let id = place.path.iter().rev().fold(o.id, |id, p| derive(*p, id));
+                let in_top = o.pose.then(&place.in_top);
+                Occurrence {
+                    id,
+                    top: place.top(),
+                    child: Some(if deep { place.path[1] } else { o.top }),
+                    element: o.element,
+                    part: o.part,
+                    index: o.index,
+                    pose: o.pose.then(&place.pose),
+                    in_top,
+                    in_child: match place.in_child {
+                        Some(c) => o.pose.then(&c),
+                        None => o.in_top,
+                    },
+                    appearance: o.appearance,
+                    hidden: place.hidden || o.hidden,
+                    fixed: place.fixed,
+                    base: if deep { place.base } else { o.fixed },
+                    view_part: place.view_part(j),
+                }
+            })
+            .collect()
+    }
+}
+
+impl Layout {
+    /// Every occurrence, in list order: [`occurrences`].
+    pub fn occurrences(&self) -> Vec<Occurrence> {
+        let mut out = self.loose.clone();
+        for g in &self.groups {
+            for p in g.places.iter() {
+                out.extend(g.occurrences(p));
+            }
+        }
+        // (The list's order: by top-level instance as listed, then within it.)
+        let order: HashMap<InstanceId, usize> =
+            self.tops.iter().enumerate().map(|(i, t)| (*t, i)).collect();
+        out.sort_by_key(|o| (order.get(&o.top).copied(), o.view_part.index));
+        out
+    }
+
+    /// Where the view part `part` is in a group: the group and the placement.
+    pub fn place_of(&self, part: PartId) -> Option<(usize, usize)> {
+        if part.index == 0 {
+            return None;
+        }
+        let k = part.index - 1;
+        for (gi, g) in self.groups.iter().enumerate() {
+            let n = g.inner.len() as u32;
+            for (pi, p) in g.places.iter().enumerate() {
+                if p.top().0 == part.feature.0 && k >= p.first && k < p.first + n {
+                    return Some((gi, pi));
+                }
+            }
+        }
+        None
+    }
+}
+
+/// A subassembly tab whose instances can be a [`Group`]'s placements: its instances are all
+/// of parts and Part Studios (no subassembly further down).
+fn is_leaf(doc: &Document, element: ElementId) -> bool {
+    doc.element(element)
+        .and_then(|e| e.assembly_model())
+        .is_some_and(|a| {
+            a.instances
+                .iter()
+                .all(|i| !matches!(i.source, InstanceSource::Assembly { .. }))
+        })
+}
+
+/// An instance placed as a [`Group`]'s placement rather than flattened: its parts where its
+/// tab has them (rigid, or flexible and not moved yet: no overrides), without settings of
+/// its own for its parts.
+fn groupable(doc: &Document, inst: &Instance) -> bool {
+    matches!(inst.source, InstanceSource::Assembly { element } if is_leaf(doc, element))
+        && inst.follow.is_none()
+        && inst.overrides.is_empty()
+        && inst.appearance.is_none()
+        && inst.configuration.is_none()
+        && inst.link.is_none()
+}
+
+/// `asm`'s [`Layout`]: its rigid instances of subassembly tabs that hold only parts kept as
+/// groups, at any depth.
+pub fn layout(doc: &Document, asm: &Assembly) -> Layout {
+    let mut inner: HashMap<ElementId, Arc<Vec<Occurrence>>> = HashMap::new();
+    let (loose, places, count) = layout_at(doc, asm, 0, &mut inner);
+    let mut groups: Vec<(ElementId, Vec<GroupPlace>)> = Vec::new();
+    let mut of: HashMap<ElementId, usize> = HashMap::new();
+    for (_, (element, place)) in places {
+        let g = *of.entry(element).or_insert_with(|| {
+            groups.push((element, Vec::new()));
+            groups.len() - 1
+        });
+        groups[g].1.push(place);
+    }
+    let groups = groups
+        .into_iter()
+        .map(|(element, places)| Group {
+            element,
+            inner: inner[&element].clone(),
+            places: Arc::new(places),
+        })
+        .collect();
+    Layout {
+        loose: loose.into_iter().map(|(_, o)| o).collect(),
+        groups,
+        count,
+        tops: asm
+            .instances
+            .iter()
+            .filter(|i| !i.suppressed)
+            .map(|i| i.id)
+            .collect(),
+    }
+}
+
+/// A loose occurrence, or a group's placement, with its (first) occurrence's place in its
+/// assembly's list.
+type At<T> = (usize, T);
+
+/// [`layout_at`]'s answer: the loose occurrences, the group placements, and how many
+/// occurrences the assembly has in all.
+type LaidOut = (Vec<At<Occurrence>>, Vec<At<(ElementId, GroupPlace)>>, usize);
+
+fn layout_at(
+    doc: &Document,
+    asm: &Assembly,
+    depth: usize,
+    inner: &mut HashMap<ElementId, Arc<Vec<Occurrence>>>,
+) -> LaidOut {
+    let mut loose = Vec::new();
+    let mut places = Vec::new();
+    // How many occurrences came before, in this assembly's list.
+    let mut at = 0usize;
+    for inst in asm.instances.iter().filter(|i| !i.suppressed) {
+        let InstanceSource::Assembly { element } = inst.source else {
+            // A part or a Part Studio instance: its occurrences as `occurrences` makes them.
+            let mut own = Vec::new();
+            own_occurrences(doc, inst, &mut own);
+            for o in own {
+                loose.push((at, o));
+                at += 1;
+            }
+            continue;
+        };
+        if depth >= MAX_DEPTH {
+            continue;
+        }
+        let Some(child) = doc.element(element).and_then(|e| e.assembly_model()) else {
+            continue;
+        };
+        if groupable(doc, inst) {
+            let n = inner
+                .entry(element)
+                .or_insert_with(|| Arc::new(occurrences_at(doc, child, depth + 1)))
+                .len();
+            places.push((
+                at,
+                (
+                    element,
+                    GroupPlace {
+                        path: vec![inst.id],
+                        pose: inst.pose,
+                        in_top: Pose::IDENTITY,
+                        in_child: None,
+                        base: false,
+                        hidden: inst.hidden,
+                        fixed: inst.fixed,
+                        first: 0,
+                    },
+                ),
+            ));
+            at += n;
+            continue;
+        }
+        // Another subassembly: its own layout, each of its occurrences and placements put
+        // where this instance puts them (as `occurrences_at` does); `k` is the place in the
+        // child's list.
+        let followed = inst
+            .follow
+            .filter(|_| !inst.flexible)
+            .and_then(|f| child.named_position(f));
+        let (c_loose, c_places, c_count) = layout_at(doc, child, depth + 1, inner);
+        let placed_of = |top: InstanceId| {
+            let c = child.instance(top)?;
+            let placed = followed
+                .and_then(|np| np.pose_of(c.id))
+                .unwrap_or_else(|| inst.child_pose(c));
+            Some((c.fixed, placed))
+        };
+        for (k, o) in c_loose {
+            let Some((fixed_there, placed)) = placed_of(o.top) else {
+                continue;
+            };
+            let in_top = o.in_top.then(&placed);
+            loose.push((
+                at + k,
+                Occurrence {
+                    id: derive(inst.id, o.id),
+                    top: inst.id,
+                    child: Some(o.top),
+                    element: o.element,
+                    part: o.part,
+                    index: o.index,
+                    pose: in_top.then(&inst.pose),
+                    in_top,
+                    in_child: o.in_top,
+                    appearance: inst.appearance.or(o.appearance),
+                    hidden: inst.hidden || o.hidden,
+                    fixed: inst.fixed,
+                    base: fixed_there,
+                    view_part: PartId::new(FeatureId(inst.id.0), k as u32 + 1),
+                },
+            ));
+        }
+        for (k, (e, p)) in c_places {
+            let Some((fixed_there, placed)) = placed_of(p.top()) else {
+                continue;
+            };
+            let in_top = p.in_top.then(&placed);
+            let mut path = Vec::with_capacity(p.path.len() + 1);
+            path.push(inst.id);
+            path.extend_from_slice(&p.path);
+            places.push((
+                at + k,
+                (
+                    e,
+                    GroupPlace {
+                        path,
+                        pose: in_top.then(&inst.pose),
+                        in_top,
+                        in_child: Some(p.in_top),
+                        base: fixed_there,
+                        hidden: inst.hidden || p.hidden,
+                        fixed: inst.fixed,
+                        first: k as u32,
+                    },
+                ),
+            ));
+        }
+        at += c_count;
+    }
+    (loose, places, at)
 }
 
 /// The id a part of a rigid Part Studio instance has in it (its occurrence is
@@ -1088,4 +1417,146 @@ impl Command for SetInstancesSuppressed {
 /// How the top-level assembly is held (A16.3, the root row's icon): some instance fixed, or none.
 pub fn root_fixed(asm: &Assembly) -> bool {
     asm.instances.iter().any(|i| i.fixed && !i.suppressed)
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+    use crate::samples::bench::{self, Spec};
+
+    fn with(asm: &mut Assembly, more: Vec<Instance>) {
+        let mut v: Vec<Instance> = asm.instances.iter().cloned().collect();
+        v.extend(more);
+        asm.instances = v.into();
+    }
+
+    /// The benchmark's modules, inside a "Mid" assembly placed twice (once turned), next to
+    /// loose part and Part Studio instances at each level; one module flexible, one hidden.
+    fn nested() -> Document {
+        let mut doc = bench::document(Spec {
+            nest: 4,
+            ..Spec::flat(12)
+        });
+        let id = |n: u128| InstanceId(Uuid::from_u128(0x7e57_0000 + n));
+        let module = |n: u128, at: [f64; 3]| {
+            Instance::new(
+                id(n),
+                InstanceSource::Assembly {
+                    element: bench::MODULE,
+                },
+                Pose::translation(at),
+            )
+        };
+        let part = |n: u128, at: [f64; 3]| {
+            Instance::new(
+                id(n),
+                InstanceSource::Part {
+                    element: bench::PARTS,
+                    part: bench::part(1),
+                },
+                Pose::translation(at),
+            )
+        };
+        let mut studio = Instance::new(
+            id(9),
+            InstanceSource::Studio {
+                element: bench::PARTS,
+                board: None,
+            },
+            Pose::translation([0.0, 500.0, 0.0]),
+        );
+        studio.parts = vec![bench::part(0), bench::part(2)];
+        let mut mid = Element::assembly("Mid");
+        let mid_id = ElementId::from_u128(0x7e57_1000);
+        mid.id = mid_id;
+        let mut flexible = module(3, [0.0, 0.0, 900.0]);
+        flexible.flexible = true;
+        let mut hidden = module(4, [0.0, 900.0, 0.0]);
+        hidden.hidden = true;
+        let mut fixed = module(1, [10.0, 0.0, 0.0]);
+        fixed.fixed = true;
+        // A flexible one posed: its parts where its overrides put them, not in a group.
+        let mut posed = module(6, [900.0, 900.0, 0.0]);
+        posed.flexible = true;
+        posed.overrides = vec![(bench::instance(1, true), Pose::translation([3.0, 4.0, 5.0]))];
+        with(
+            &mut mid.assembly,
+            vec![
+                part(5, [1.0, 2.0, 3.0]),
+                fixed,
+                studio.clone(),
+                module(2, [900.0, 0.0, 0.0]),
+                flexible,
+                posed,
+                hidden,
+            ],
+        );
+        doc.elements.push(mid);
+        let top = doc.element_mut(bench::ASSEMBLY).unwrap();
+        let mut a = Instance::new(
+            id(20),
+            InstanceSource::Assembly { element: mid_id },
+            Pose::translation([5000.0, 0.0, 0.0]),
+        );
+        a.hidden = true;
+        let mut b = Instance::new(
+            id(21),
+            InstanceSource::Assembly { element: mid_id },
+            Pose::rotation_about([0.0; 3], [0.0, 0.0, 1.0], 0.7),
+        );
+        b.pose.translation = [0.0, 7000.0, 0.0];
+        b.fixed = true;
+        let mut s2 = studio;
+        s2.id = id(22);
+        with(
+            &mut top.assembly,
+            vec![a, part(23, [-50.0, 0.0, 0.0]), b, s2],
+        );
+        doc
+    }
+
+    fn close(a: &Pose, b: &Pose) -> bool {
+        let r = (0..3).all(|i| (0..3).all(|j| (a.rotation[i][j] - b.rotation[i][j]).abs() < 1e-9));
+        r && (0..3).all(|i| (a.translation[i] - b.translation[i]).abs() < 1e-6)
+    }
+
+    /// A layout's occurrences are [`occurrences`]' exactly: the same ids, view parts,
+    /// placements and flags, in the same order, at every depth.
+    #[test]
+    fn a_layout_is_the_assemblys_occurrences() {
+        let doc = nested();
+        let asm = &doc.element(bench::ASSEMBLY).unwrap().assembly;
+        let want = occurrences(&doc, asm);
+        let lay = layout(&doc, asm);
+        assert_eq!(lay.count, want.len());
+        // The modules are kept whole: three a top-level instance, and the two Mids' four each
+        // (rigid, hidden, flexible as its tab has it; not the posed one).
+        let g = lay
+            .groups
+            .iter()
+            .find(|g| g.element == bench::MODULE)
+            .expect("the module's group");
+        assert_eq!(g.places.len(), 3 + 2 * 4);
+        assert!(lay.loose.len() < want.len() / 2, "{}", lay.loose.len());
+        let got = lay.occurrences();
+        assert_eq!(got.len(), want.len());
+        for (k, (a, b)) in got.iter().zip(&want).enumerate() {
+            let same = Occurrence {
+                pose: b.pose,
+                in_top: b.in_top,
+                in_child: b.in_child,
+                ..a.clone()
+            };
+            assert_eq!(same, *b, "occurrence {k}");
+            assert!(close(&a.pose, &b.pose), "{k}: pose");
+            assert!(close(&a.in_top, &b.in_top), "{k}: in_top");
+            assert!(close(&a.in_child, &b.in_child), "{k}: in_child");
+        }
+        // Each placement's view parts are found again.
+        for (gi, g) in lay.groups.iter().enumerate() {
+            for (pi, p) in g.places.iter().enumerate() {
+                assert_eq!(lay.place_of(p.view_part(0)), Some((gi, pi)));
+            }
+        }
+    }
 }

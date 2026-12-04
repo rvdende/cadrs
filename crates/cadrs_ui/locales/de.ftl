@@ -663,6 +663,16 @@ shell-prefs-assembly-heading = Bewegen in Baugruppen
 shell-prefs-rotation-snap = Fangschritt für Drehung
 shell-prefs-snap-tolerance = Fangtoleranz
 shell-prefs-snap-hint = Rastet ein, wenn der Wert innerhalb der Toleranz eines Schritts liegt. Shift gedrückt halten, um das Fangen auszuschalten. Schritt: 0–180° (0 schaltet aus). Toleranz: 0–90°.
+preferences-group-part-numbers = Teilenummern
+preferences-part-number-prefix = Teile-Präfix
+preferences-part-number-suffix = Teile-Suffix
+preferences-assembly-number-prefix = Baugruppen-Präfix
+preferences-assembly-number-suffix = Baugruppen-Suffix
+preferences-part-number-digits = Stellen
+preferences-part-number-next = Nächste Nummer
+preferences-part-number-next-note = Gilt für alle Ihre Dokumente und bleibt über Sitzungen hinweg erhalten, sodass keine Nummer zweimal vergeben wird. Sie kann erhöht, aber nicht verringert werden.
+preferences-part-numbers-example-label = Nächste Nummern
+preferences-part-numbers-example = Teil { $part } · Baugruppe { $assembly }
 shell-prefs-mcp-heading = KI-Assistenten (MCP)
 shell-prefs-mcp-server = MCP-Server
 shell-prefs-enabled = Aktiviert
@@ -733,6 +743,7 @@ shell-tool-boolean = Boolesche Operation (Vereinigen, Subtrahieren, Schnittmenge
 shell-tool-split = Trennen
 shell-tool-transform = Transformieren
 shell-tool-composite-part = Verbundteil
+shell-tool-publish-geometry = Geometrie veröffentlichen
 shell-tool-variable = Variable
 shell-tool-sheet-metal-model = Blechmodell
 shell-tool-custom-features = Benutzerdefinierte Features hinzufügen
@@ -1959,6 +1970,12 @@ model-flat-sketch-note = Die Abwicklungsansicht bleibt geöffnet, während eine 
 ## crates/cadrs_app/src/composite_ui.rs
 model-composite-parts = Teile und Verbundteile
 model-composite-closed = Geschlossen
+model-publish-name = Veröffentlichter Name
+model-publish-faces = Flächen
+model-publish-parts = Körper
+model-publish-edges = Kurven und Kanten
+model-publish-sketches = Skizzen
+model-publish-connectors = Verknüpfungskonnektoren
 
 ## crates/cadrs_app/src/revolve_dialog.rs
 model-revolve-full = Voll

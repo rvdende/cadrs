@@ -189,17 +189,29 @@ impl SolidRef {
         }
     }
 
+    /// An assembly placement's seed and pose, made into a solid or not: the seed moved by
+    /// the pose is it (the made solid's faces, edges and points are the seed's, in the same
+    /// order). Unlike [`Self::placement`], not a pattern's copy.
+    pub fn placed_seed(&self) -> Option<(&Arc<Solid>, &crate::assembly::Pose)> {
+        match &self.0 {
+            Repr::Placed(p) => Some((&p.seed, &p.pose)),
+            Repr::Made(_) => None,
+        }
+    }
+
     /// The nearest of its faces `keep` passes that the line through `origin` along `dir`
-    /// hits, and how far along ([`Solid::pick_where`]). A placement not made into a solid is
-    /// asked through its seed, the line taken into the seed's frame: it stays a placement,
-    /// and every placement of a seed shares the seed's index of its faces.
+    /// hits, and how far along ([`Solid::pick_where`]). A placement is asked through its
+    /// seed, the line taken into the seed's frame, made into a solid (to be drawn) or not:
+    /// every placement of a seed shares the seed's index of its faces. (Each made one
+    /// indexing its own cost a robot of a grid of them a twentieth of a second the first
+    /// time the pointer came onto it.)
     pub fn pick_where(
         &self,
         origin: [f64; 3],
         dir: [f64; 3],
         keep: impl Fn(&crate::solid::SolidFace) -> bool,
     ) -> Option<(usize, f64)> {
-        match self.unmade() {
+        match self.placed_seed() {
             Some((seed, pose)) => {
                 let back = pose.inverse();
                 seed.pick_where(back.apply(origin), back.rotate(dir), keep)
